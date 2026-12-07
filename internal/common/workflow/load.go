@@ -92,6 +92,9 @@ type Lane struct {
 	// OwnerAsks is the lane's `owner_asks`: a step of the lane may ask
 	// the owner at run time (false when undeclared).
 	OwnerAsks bool
+	// Fits is the lane's `fits`: the machine-checkable part of what the
+	// lane fits (nil when undeclared).
+	Fits *LaneFits
 	// LeaseInterval is the lane's `landing_lock`: the closed step interval
 	// (enter..exit, inclusive) in which the daemon holds the server
 	// landing lease of the ticket's repositories at its target branch
@@ -287,6 +290,9 @@ type Step struct {
 	// question is a human stop the daemon's automatic reply never answers
 	// (polyforge#239) — an owner-only stop the gate flag cannot express.
 	ProtectedStop bool
+	// Wrap is `wrap` (default false): the lane's wrap step, run while the
+	// work item wraps up.
+	Wrap bool
 	// ToolMinutes is `budget.tool_minutes` (0 = none declared).
 	ToolMinutes int
 	// ModelTierDeclared is whether the step declares the retired
@@ -503,6 +509,9 @@ func (l *loader) load() *Lane {
 	}
 	if n, ok := keys["owner_asks"]; ok {
 		lane.OwnerAsks, _ = l.boolValue(file, off, n, "owner_asks")
+	}
+	if n, ok := keys["fits"]; ok {
+		lane.Fits = l.fits(file, off, n)
 	}
 	if n, ok := keys["epic"]; ok {
 		lane.Epic, _ = l.boolValue(file, off, n, "epic")
@@ -828,6 +837,49 @@ func (l *loader) defaults(file string, off int, n *yaml.Node) *Defaults {
 	return d
 }
 
+// LaneFits is a lane's `fits` (its absent keys are zero: no conf key, no
+// globs, no file bound).
+type LaneFits struct {
+	ConfPaths string
+	Paths     []string
+	MaxFiles  int
+}
+
+var confKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
+// fits decodes and judges a lane's `fits`.
+func (l *loader) fits(file string, off int, n *yaml.Node) *LaneFits {
+	keys := l.mapping(file, off, n, "fits", fitsKeys, removedKeys["fits"])
+	f := &LaneFits{}
+	if cn, ok := keys["conf_paths"]; ok {
+		if s, good := l.stringValue(file, off, cn, "fits.conf_paths"); good {
+			if !confKeyPattern.MatchString(s) {
+				l.at(CodeInvalidValue, file, off, cn, "fits.conf_paths", "%q is not a conf key (^[a-z][a-z0-9_]{0,63}$)", s)
+			} else {
+				f.ConfPaths = s
+			}
+		}
+	}
+	if pn, ok := keys["paths"]; ok {
+		f.Paths = l.nameList(file, off, pn, "fits.paths", "path glob", func(s string) string {
+			if strings.TrimSpace(s) == "" || strings.HasPrefix(s, "/") || contains(strings.Split(s, "/"), "..") {
+				return fmt.Sprintf("%q is not a repository-relative glob (non-empty, not absolute, no .. segment)", s)
+			}
+			return ""
+		})
+	}
+	if mn, ok := keys["max_files"]; ok {
+		if v, good := l.intValue(file, off, mn, "fits.max_files"); good {
+			if v < 1 {
+				l.at(CodeInvalidValue, file, off, mn, "fits.max_files", "%d is not a file count (want 1 or more)", v)
+			} else {
+				f.MaxFiles = v
+			}
+		}
+	}
+	return f
+}
+
 // uncountedRewinds decodes the lane's `uncounted_rewinds` (the
 // lane-declared uncounted rewind class): the reason substring a gate
 // FAIL's one-line hand-off reason carries, and the class's own cap —
@@ -878,7 +930,41 @@ func (l *loader) steps(file string, off int, n *yaml.Node) []Step {
 	}
 	l.rewindOnlyCoverage(file, off, n, out)
 	l.fixupOnlyPlace(file, off, n, out)
+	l.wrapPlace(file, off, n, out)
 	return out
+}
+
+// wrapPlace judges the wrap step: the work item is wrapping up from its
+// dispatch on, and nothing sends work back from wrapping, so it is the
+// lane's one last step, no gate, never skipped and never run only by a
+// rewind.
+func (l *loader) wrapPlace(file string, off int, n *yaml.Node, steps []Step) {
+	first := -1
+	for i, s := range steps {
+		if !s.Wrap {
+			continue
+		}
+		why := ""
+		switch {
+		case first >= 0:
+			why = fmt.Sprintf("step %q is already the lane's wrap step: a lane has one", steps[first].ID)
+		case i != len(steps)-1:
+			why = "it is not the lane's last step: the steps after it would run while the work item wraps up"
+		case s.Gate:
+			why = "it is a gate: nothing rewinds from wrapping"
+		case s.Skippable || s.RewindOnly || s.FixupOnly:
+			why = "it may be skipped: every run wraps up through it"
+		}
+		if first < 0 {
+			first = i
+		}
+		if why == "" {
+			continue
+		}
+		l.at(CodeInvalidValue, file, off, mappingNode(n.Content[i], "wrap"),
+			fmt.Sprintf("steps[%d](%s).wrap", i, s.ID),
+			"step %q declares wrap, but %s", s.ID, why)
+	}
 }
 
 // fixupOnlyPlace judges every fixup_only step's place: the gate right
@@ -1029,6 +1115,9 @@ func (l *loader) step(file string, off int, n *yaml.Node, path string, seen map[
 	}
 	if v, ok := keys["protected_stop"]; ok {
 		s.ProtectedStop, _ = l.boolValue(file, off, v, join(path, "protected_stop"))
+	}
+	if v, ok := keys["wrap"]; ok {
+		s.Wrap, _ = l.boolValue(file, off, v, join(path, "wrap"))
 	}
 	if v, ok := keys["model_candidates"]; ok {
 		s.ModelCandidates = l.candidates(file, off, v, join(path, "model_candidates"))

@@ -19,14 +19,16 @@ import { useReadAgain } from './after-outage.ts';
  * ×, Esc and 取消 close it at any time (owner 12-03): the review read is aborted; a publish under way goes on, and a toast
  * says how it ended.
  */
-export function PublishReview({ draft, onClose, onPublished }: {
+export function PublishReview({ draft, onClose, onPublished, installByDefault = false }: {
   draft: Draft; onClose: () => void; onPublished: (lane: string, version: number, profile: string, installed: string) => void;
+  /** A new lane is installed with its first version unless unticked (a draft made to improve a lane that ran). */
+  installByDefault?: boolean;
 }) {
   const [profile, setProfile] = useState<string>();
   // The AIHub the last review (or refusal) was for: the selector shows it.
   const [chosen, setChosen] = useState<string>();
   // A new lane: installed for every project with its first version when the person asks (an admin or a maintainer may).
-  const [install, setInstall] = useState(false);
+  const [install, setInstall] = useState(installByDefault);
   const [preview, setPreview] = useState<PublishPreview>();
   const [profiles, setProfiles] = useState<PublishPreview['profiles']>([]);
   const [readError, setReadError] = useState<{ text: string; absent: boolean }>();
@@ -140,7 +142,7 @@ export function PublishReview({ draft, onClose, onPublished }: {
       {preview.looser.length > 0 && <section aria-label="放宽项" className="wf-publish-section">
         <h3>比默认宽松的步骤权限（{preview.looser.length}）</h3>
         <ul>{preview.looser.map(item => <li key={`${item.step}:${item.key}`}>{looserText(item)}</li>)}</ul>
-        <p className="wf-muted">安装或克隆它的人会看到这些放宽项并须确认；认领它的主机没确认过就把工单停在阻塞。</p>
+        <p className="wf-muted">安装或克隆它的人会看到这些放宽项并须确认；认领它的主机没确认过就把工单停在搁置。</p>
       </section>}
       <section aria-label="需要逐项确认" className="wf-publish-section">
         <h3>需要逐项确认（{items.length}）</h3>

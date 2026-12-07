@@ -10,7 +10,7 @@
 import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, type GoType, type api } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
-import type { AihubClient } from '@polyforge/pf-core/aihub';
+import type { AihubClient, Relation } from '@polyforge/pf-core/aihub';
 
 /**
  * Go ticketKeyLine: the line a filed ticket's body carries its key in. A stored marker, not a lane concept: a data
@@ -31,7 +31,8 @@ const Created: GoType<{ id?: string; slug?: string }> = go.struct('', () => [go.
 /**
  * Go fileKeyed: files a work item of project on lane (not submitted), idempotent by key — a work item of the
  * project on that lane whose body carries the key's line (ticketKeyLine) is answered instead of filing another;
- * the filed body carries the line. An empty key files unconditionally.
+ * the filed body carries the line. An empty key files unconditionally. Its relations ride the create (AIHub writes
+ * them in the create transaction).
  */
 export async function fileKeyed(
   c: Pick<AihubClient, 'listWorkItems' | 'createWorkItem'> & Partial<Pick<AihubClient, 'createWorkItemStamped'>>,
@@ -44,6 +45,7 @@ export async function fileKeyed(
   labels: string[] | null,
   pin: api.LanePin | null = null,
   source = '',
+  relations: Relation[] | null = null,
 ): Promise<string> {
   const bundle = lane;
   if (key !== '') {
@@ -59,7 +61,11 @@ export async function fileKeyed(
     }
     content = content.replace(/\n+$/, '') + '\n\n' + line + '\n';
   }
-  const req = { project, goal, content, priority, labels, bundle_name: bundle, ...(pin !== null ? { lane_pin: pin } : {}) };
+  const req = {
+    project, goal, content, priority, labels, bundle_name: bundle,
+    ...(pin !== null ? { lane_pin: pin } : {}),
+    ...(relations !== null && relations.length > 0 ? { relations } : {}),
+  };
   // the station's stamp rides a signed create; without one (a test client) the create is plain
   const raw = source !== '' && c.createWorkItemStamped ? await c.createWorkItemStamped(req, source) : await c.createWorkItem(req);
   let wi: { id?: string; slug?: string } = {};

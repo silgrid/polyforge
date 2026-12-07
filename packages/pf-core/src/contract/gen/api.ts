@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 107 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 107;
+/** The 110 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 110;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -528,6 +528,16 @@ export const HolderInfo: GoType<HolderInfo> = go.struct("api.HolderInfo", () => 
   go.field("age_seconds", go.int, 'omitempty'),
   go.field("capability", go.ptr(CapabilityCard), 'omitempty'),
   go.field("deregistered", go.bool, 'omitempty'),
+]);
+
+/** api.KnownRedWaive (conformance/schema/api/KnownRedWaive.schema.json) */
+export interface KnownRedWaive {
+  reason: string; // Reason string
+  until: string; // Until string
+}
+export const KnownRedWaive: GoType<KnownRedWaive> = go.struct("api.KnownRedWaive", () => [
+  go.field("reason", go.string),
+  go.field("until", go.string),
 ]);
 
 /** api.LanePin (conformance/schema/api/LanePin.schema.json) */
@@ -1292,6 +1302,34 @@ export const RunNotesList: GoType<RunNotesList> = go.struct("api.RunNotesList", 
   go.field("next_cursor", go.string, 'omitempty'),
 ]);
 
+/** api.RunSummaryRecord (conformance/schema/api/RunSummaryRecord.schema.json) */
+export interface RunSummaryRecord {
+  id: string; // ID string
+  work_item_id: string; // WorkItemID string
+  capsule_id: string; // CapsuleID string
+  outcome: string; // Outcome string
+  written_at: string; // WrittenAt string
+  created: boolean; // Created bool
+}
+export const RunSummaryRecord: GoType<RunSummaryRecord> = go.struct("api.RunSummaryRecord", () => [
+  go.field("id", go.string),
+  go.field("work_item_id", go.string),
+  go.field("capsule_id", go.string),
+  go.field("outcome", go.string),
+  go.field("written_at", go.string),
+  go.field("created", go.bool),
+]);
+
+/** api.RunSummaryWrite (conformance/schema/api/RunSummaryWrite.schema.json) */
+export interface RunSummaryWrite {
+  summary: unknown; // Summary json.RawMessage
+  nonce?: string; // Nonce string
+}
+export const RunSummaryWrite: GoType<RunSummaryWrite> = go.struct("api.RunSummaryWrite", () => [
+  go.field("summary", go.raw),
+  go.field("nonce", go.string, 'omitempty'),
+]);
+
 /** api.SendMessage (conformance/schema/api/SendMessage.schema.json) */
 export interface SendMessage {
   to?: string; // To string
@@ -1413,11 +1451,13 @@ export interface TransitionRequest {
   from: string; // From string
   to: string; // To string
   note?: string; // Note string
+  approve?: boolean; // Approve bool
 }
 export const TransitionRequest: GoType<TransitionRequest> = go.struct("api.TransitionRequest", () => [
   go.field("from", go.string),
   go.field("to", go.string),
   go.field("note", go.string, 'omitempty'),
+  go.field("approve", go.bool, 'omitempty'),
 ]);
 
 /** api.User (conformance/schema/api/User.schema.json) */

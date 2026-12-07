@@ -22,9 +22,9 @@ import {
   pathFor as workspaceYAMLPath, type WorkspaceConfig,
 } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, decode } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, decode, wistatus } from '@polyforge/pf-core/contract';
 import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
-import { WorkflowFile, asLoadError, load as loadLane, paramValueProblem, type Lane } from '@polyforge/pf-core/workflow';
+import { WorkflowFile, asLoadError, isReplanBlock, load as loadLane, paramValueProblem, type Lane } from '@polyforge/pf-core/workflow';
 import { clearIndexLocks, commitPush, head, push, pushTaskWIP, type Opts as GitOpts } from '../../gitops/index.ts';
 import type { runtime as seams } from '../../seams/index.ts';
 import {
@@ -149,11 +149,23 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
         logTerminalClose(j, 'fail close', err);
       }
       return;
-    case WorkflowStatusBlocked:
+    case WorkflowStatusBlocked: {
+      const blockedReason = (await capsuleExecution(j.capsuleDir)).blocked_reason ?? '';
+      if (isReplanBlock(blockedReason)) {
+        // the work item's goal or acceptance moved: the session closes to draft and the work item is planned again
+        logf(`runtime: ${j.wi}: driver workflow sent back to draft — ${blockedReason}`);
+        try {
+          await stopOp(r, signal, j, wistatus.StatusDraft, false, blockedReason);
+        } catch (err) {
+          logTerminalClose(j, 'draft close', err);
+        }
+        return;
+      }
       logf(`runtime: ${j.wi}: driver workflow blocked on an incomplete result — the owner holds the next move (cause ${gostd.goQuote(cause)})`);
       // polyforge#116: seal the parked capsule explicitly (the bounded close commits and pushes it)
       await boundedFail(r, signal, j, await blockedWorkflowNote(j.capsuleDir));
       return;
+    }
   }
   // The single recovery ledger (C7): ONE counter of consecutive recovery failures; a lifecycle cause (restart,
   // attach, resume) neither counts nor resets it.
@@ -276,6 +288,12 @@ export async function startEngine(r: Runtime, signal: AbortSignal, j: JobCore, i
     compose: composeFor(r, j.wi, j.capsuleDir, project, bundle, manual),
     params: paramsFor(r, j.capsuleDir, project, bundle),
     epicChildren: await epicChildrenProvider(r, j),
+    ticketSpec: async () => {
+      const wi = await r.hub.getWorkItem(j.wi);
+      return { goal: wi.goal ?? '', content: wi.content ?? '' };
+    },
+    replanned: await replannedSinceClose(r, j),
+    enterWrapping: () => r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status: wistatus.StatusWrapping }),
     interruptedCause,
     ownerWait: (waiting: boolean) => {
       j.ownerWait = waiting;
@@ -457,6 +475,42 @@ export async function capsuleExecution(capsuleDir: string): Promise<Execution> {
 /** capsuleWorkflowStatus (recover.go:526): execution.json's workflow_status ("" when absent or unreadable). */
 export async function capsuleWorkflowStatus(capsuleDir: string): Promise<string> {
   return (await capsuleExecution(capsuleDir)).workflow_status ?? '';
+}
+
+/**
+ * Whether a person sent the work item back to draft since its session last closed (a parked work item's new
+ * direction): the newest return to draft is later than the newest session close. Only a capsule that arrives blocked
+ * asks; a hub that answers no history, or a read that fails, says no.
+ */
+export async function replannedSinceClose(r: Runtime, j: JobCore): Promise<boolean> {
+  const read = r.hub.getWorkItemEvents;
+  if (read === undefined) return false;
+  const ex = await capsuleExecution(j.capsuleDir);
+  if (ex.workflow_status !== WorkflowStatusBlocked || isReplanBlock(ex.blocked_reason)) return false;
+  let events;
+  try {
+    events = (await read.call(r.hub, j.wi)) ?? [];
+  } catch {
+    return false;
+  }
+  let closed = -1n;
+  let redrafted = -1n;
+  for (const e of events) {
+    const id = BigInt(e.id ?? 0);
+    if (e.type === 'session_ended' && id > closed) closed = id;
+    if (e.type === 'wi_resumed' && payloadTo(e.payload) === wistatus.StatusDraft && id > redrafted) redrafted = id;
+  }
+  return redrafted > closed;
+}
+
+/** The `to` of an event payload (raw JSON text or a decoded object). */
+function payloadTo(payload: unknown): string {
+  try {
+    const v = typeof payload === 'object' && payload !== null && 'text' in payload ? JSON.parse(String((payload as { text: string }).text)) : payload;
+    return typeof (v as { to?: unknown })?.to === 'string' ? (v as { to: string }).to : '';
+  } catch {
+    return '';
+  }
 }
 
 /** blockedReasonNoteMax (recover.go:534): the driver's blocked_reason inside the blocked close's note (runes). */

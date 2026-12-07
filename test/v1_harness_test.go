@@ -259,6 +259,9 @@ type v1Install struct {
 	// keepDeliver keeps the delivery bundles' `deliver` step in the
 	// daemons' workflows copy (stripped by default: see workflowsPath).
 	keepDeliver bool
+	// keepWrap keeps the lanes' wrap step in the daemons' workflows copy
+	// (stripped by default: see workflowsPath).
+	keepWrap bool
 	// ownerAsks names the lanes whose workflows copy declares
 	// `owner_asks: true`: the shipped lanes take no question at run time,
 	// so a scenario about `pf step ask` itself opts its lane back in.
@@ -677,10 +680,16 @@ const v1AcceptanceContent = "## Acceptance\n\n- AC1 the scenario's ticket runs �
 // (the recovery engine's resume spawn).
 func (u *v1Install) newWI(t *testing.T, goal string, actions, resumeActions []map[string]any) string {
 	t.Helper()
+	return u.newWIContent(t, goal, v1AcceptanceContent, actions, resumeActions)
+}
+
+// newWIContent is newWI with the ticket's content given.
+func (u *v1Install) newWIContent(t *testing.T, goal, content string, actions, resumeActions []map[string]any) string {
+	t.Helper()
 	raw, err := u.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
 		Project:    v1Project,
 		Goal:       goal,
-		Content:    strPtr(v1AcceptanceContent),
+		Content:    strPtr(content),
 		BundleName: strPtr(vehicleLane),
 		Attrs:      nil,
 	})
@@ -721,6 +730,34 @@ func handOver(t *testing.T, c *aihubclient.Client, raw json.RawMessage) json.Raw
 		t.Fatalf("hand over %s to ready: %v", wi.ID, err)
 	}
 	return moved
+}
+
+// confirmRelease files req on the release lane the one way AIHub binds it:
+// unbound, to needs_owner, then the release confirmation (the lane bound
+// with needs_owner → ready in one PATCH, by c's key — an admin's). Answers
+// the confirmed work item.
+func confirmRelease(t *testing.T, c *aihubclient.Client, req aihubclient.CreateWorkItemRequest) json.RawMessage {
+	t.Helper()
+	req.BundleName = nil
+	raw, err := c.CreateWorkItem(req)
+	if err != nil {
+		t.Fatalf("create the version ticket: %v", err)
+	}
+	var wi struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &wi); err != nil || wi.ID == "" {
+		t.Fatalf("create the version ticket answer: %v (%s)", err, raw)
+	}
+	if _, err := c.TransitionWorkItem(wi.ID, api.TransitionRequest{From: "draft", To: "needs_owner"}); err != nil {
+		t.Fatalf("the version ticket to needs_owner: %v", err)
+	}
+	confirmed, err := c.PatchWorkItem(wi.ID, map[string]any{
+		"bundle_name": "release", "transition": map[string]any{"from": "needs_owner", "to": "ready"}})
+	if err != nil {
+		t.Fatalf("confirm the release: %v", err)
+	}
+	return confirmed
 }
 
 // setPlan (re)writes the plan file the fake agent reads at process start.
@@ -858,7 +895,7 @@ type v1Daemon struct {
 	// every state read goes through the pf CLI (engine_host_test.go).
 	up         bool
 	waitedExit chan error
-	serverURL  string // --server override (optServerURL)
+	serverURL  string   // --server override (optServerURL)
 	projects   []string // the projects its workspace maps (optProjects); none = v1Project alone
 }
 

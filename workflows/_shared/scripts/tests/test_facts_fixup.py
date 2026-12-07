@@ -17,7 +17,7 @@ import os
 import subprocess
 import sys
 import unittest
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .gitworld import GitCase, Repo, write
 
@@ -57,7 +57,7 @@ class FixupCase(GitCase):
             "artifacts/review/record.json": json.dumps({"schema": "pf-step-result/1", "heads": {"app": repo.head()}}),
         })
 
-    def fix(self, cap: str, repo: Repo, fid: str = "F1", impl: Dict[str, str] = None, listed: bool = True) -> None:
+    def fix(self, cap: str, repo: Repo, fid: str = "F1", impl: Optional[Dict[str, str]] = None, listed: bool = True) -> None:
         t = repo.commit("%s: test" % fid, {"test/fix_test.sh": TEST})
         i = repo.commit("%s: fix" % fid, impl or {"fixed.txt": "yes\n"})
         tests = [{"id": "a1", "repo": "app", "file": "test/fix_test.sh", "argv": ["sh", "test/fix_test.sh"], "marker": "^ok$",

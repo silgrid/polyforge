@@ -27,6 +27,8 @@ import {
   effectiveSkips,
   emit,
   epicChildrenBlocked,
+  specChangedReason,
+  TransReplan,
   epicResumePath,
   epicResumePending,
   auditOnly,
@@ -74,6 +76,7 @@ import {
   consumeLeaseReentry,
   emitLeaseLoss,
   ensureLease,
+  enterWrapping,
   markLeaseReentry,
   markParkReentry,
   noteMessageResume,
@@ -285,6 +288,19 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
         return;
       }
 
+      // a goal or acceptance the work item changed since the claim: the landing gives way and the work item goes
+      // back to draft before this step runs (the runtime closes the replan block to draft)
+      const replan = await specChangedReason(d, stepID);
+      if (replan !== '') {
+        await releaseLease(d, 'the work item goes back to draft');
+        try {
+          await transition(d, { kind: TransReplan, stepID, reason: replan, spawnN: currentSpawnN(d) });
+        } catch (err) {
+          throw new WrappedError('driver: the replan write failed: ', err);
+        }
+        continue; // the workflow is blocked: plan stops the loop
+      }
+
       // the lane-declared landing-lock interval (polyforge#245)
       let handled: boolean;
       try {
@@ -314,6 +330,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       }
 
       if (await composeDispatch(d, stepID)) continue; // the workflow is blocked: plan stops the loop
+      if (await enterWrapping(d, signal, stepID)) continue; // parked: plan stops the loop
 
       const [spawn, n] = prepareDispatch(d, stepID);
       // item 6: the first dispatch of a round a rewind reset keeps its dispatch SHAPE across a crash that lands

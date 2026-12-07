@@ -12,6 +12,9 @@ import { PublicWorkflowDetail, WorkflowDetail } from './workflow-detail.tsx';
 import { WorkflowEditor } from './workflow-editor.tsx';
 import type { RenderChat } from './workflow-editor.tsx';
 import { InstallDialog, looserText } from './workflow-install.tsx';
+import { LaneAnalysisDialog } from './workflow-analysis.tsx';
+import { openingOf } from './lane-analysis-client.ts';
+import type { AnalysisPlace, Suggestion } from './lane-analysis-client.ts';
 import { WorkflowMarket } from './workflow-market.tsx';
 import { reviewChecklist } from './workflow-model.ts';
 import { DiffView } from './workflow-parts.tsx';
@@ -24,6 +27,32 @@ type ConnectionAction = { label: string; run: () => void };
 type Selection = { kind: 'lane'; source: WorkflowRow['source']; name: string } | { kind: 'public'; profile: string; name: string } | { kind: 'draft'; id: string };
 /** The lane name rule of the host and the authoring skill (WFS §0). */
 const laneName = /^[a-z][a-z0-9-]{0,39}$/;
+/** What a draft starts from, and when it improves a lane: why its source is what it is, and its conversation's opening text. */
+type Creating = { name: string; from: DraftSource; note?: string; opening?: string };
+/** A lane under analysis: where it comes from decides how 改进 makes its draft. */
+type Analyzing = { lane: string; source: 'builtin' } | { lane: string; source: 'workspace' } | { lane: string; source: 'public'; profile: string; mine: boolean; latest: number; publisher: string };
+
+/** `<lane>-<project>`, made a lane name: a copy improved for one project. */
+export function copyName(lane: string, project: string): string {
+  const name = `${lane}-${project.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`.replace(/-+/g, '-').slice(0, 40).replace(/-$/, '');
+  return laneName.test(name) ? name : `${lane}-copy`.slice(0, 40);
+}
+
+/** The draft 改进 makes for an analyzed lane: continue it when it is the owner's, else a copy; the note says which. */
+export function improveDraft(target: Analyzing, project: string, suggestions: readonly Suggestion[]): Creating {
+  const opening = openingOf(target.lane, suggestions);
+  if (target.source === 'builtin') {
+    return { name: copyName(target.lane, project), from: { source: 'builtin', lane: target.lane }, opening,
+      note: `内置工作流只读，改进做成副本。以后内置工作流 ${target.lane} 升级不会自动带到这个副本；发布后，新工单要选新名字才会用它。` };
+  }
+  if (target.source === 'workspace') {
+    return { name: target.lane, from: { source: 'workspace', lane: target.lane }, opening,
+      note: `本地工作流复制为草稿。发布并安装后，同名的公共工作流代替本地的 ${target.lane}。` };
+  }
+  if (target.mine) return { name: target.lane, from: { source: 'public', profile: target.profile, name: target.lane, version: target.latest }, opening };
+  return { name: copyName(target.lane, project), from: { source: 'public', profile: target.profile, name: target.lane, version: target.latest }, opening,
+    note: `${target.lane} 由 ${target.publisher || '别人'} 发布，只有原发布者能加版本：改进做成副本，原作者以后的更新不会自动带过来。` };
+}
 
 const searchIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round"
   strokeLinejoin="round" aria-hidden="true"><path d="M7 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm3-1 3 3" /></svg>;
@@ -65,7 +94,10 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState('');
   const [selection, setSelection] = useState<Selection>();
-  const [creating, setCreating] = useState<{ name: string; from: DraftSource }>();
+  const [creating, setCreating] = useState<Creating>();
+  const [analyzing, setAnalyzing] = useState<Analyzing>();
+  // The drafts started from an analysis (this page's): their opening text, and after a publish the install that makes it used.
+  const [improving, setImproving] = useState<ReadonlyMap<string, string>>(new Map());
   const [installing, setInstalling] = useState<{ hub: HubView; name: string; version: number }>();
   const [migrating, setMigrating] = useState<string>();
   const [marketOpen, setMarketOpen] = useState(false);
@@ -113,6 +145,10 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
   const selectedRow = selection?.kind === 'lane' ? (selection.source === 'builtin' ? list?.builtin : list?.local)?.find(row => row.name === selection.name) : undefined;
   const selectedHub = selection?.kind === 'public' ? hubs.find(hub => hub.profile === selection.profile) : undefined;
   const offered = list?.migration.filter(row => hubs.some(hub => hub.registry === 'ok' && !row.published.includes(hub.profile))) ?? [];
+  // Where a lane can be analyzed: each project the workspace maps on an AIHub with the registry (a public lane: its own AIHub's).
+  const placesOf = (profile?: string): AnalysisPlace[] => !workspace ? [] : hubs.filter(hub => hub.registry === 'ok' && (!profile || hub.profile === profile))
+    .flatMap(hub => hub.projects.map(project => ({ workspace, profile: hub.profile, project })));
+  const analysisPlaces = analyzing ? placesOf(analyzing.source === 'public' ? analyzing.profile : undefined) : [];
 
   function pickWorkspace(path: string) {
     setPicked(path);
@@ -172,7 +208,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
           尚未添加工作空间：工作流按工作空间查看，它映射的 AIHub 与项目决定可选的公共工作流。
           {phone && <><br /><span>{addWorkspaceElsewhere}</span></>}</EmptyState>
           : !workspace ? <p className="wf-muted" role="status">正在读取工作空间…</p>
-            : editing ? <WorkflowEditor key={selection.id} draftId={selection.id} readOnly={phone} renderChat={renderChat}
+            : editing ? <WorkflowEditor key={selection.id} draftId={selection.id} readOnly={phone} renderChat={renderChat} opening={improving.get(selection.id)}
               publishBlocked={list ? publishBlockedBy(list.hubs) : undefined}
               onBack={() => { setSelection(undefined); refresh(); }}
               onGone={() => {
@@ -181,7 +217,14 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                 setSelection(current => current?.kind === 'draft' && current.id === id ? undefined : current);
                 refresh();
               }}
-              onPublished={(name, profile) => { setSelection({ kind: 'public', profile, name }); refresh(); }} />
+              onPublished={(name, profile, version) => {
+                // An improved lane is used once installed: its new version is offered for install at once.
+                const installed = hubs.find(hub => hub.profile === profile)?.installs.find(row => row.name === name);
+                const hub = hubs.find(row => row.profile === profile);
+                if (improving.has(selection.id) && hub && installed && installed.version < version) setInstalling({ hub, name, version });
+                setSelection({ kind: 'public', profile, name });
+                refresh();
+              }} />
               : <>
                 <header className="work-page-head">
                   <div>
@@ -230,6 +273,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                   <div className="work-detail wf-detail-pane">
                     {selectedRow ? <WorkflowDetail key={`${selectedRow.source}:${selectedRow.name}`} row={selectedRow} workspace={workspace}
                       onBack={() => setSelection(undefined)}
+                      onAnalyze={placesOf().length ? () => setAnalyzing({ lane: selectedRow.name, source: selectedRow.source }) : undefined}
                       onCopy={phone ? undefined : () => setCreating({ name: selectedRow.source === 'workspace' ? selectedRow.name : `${selectedRow.name}-copy`,
                         from: { source: selectedRow.source, lane: selectedRow.name } })} />
                       : selectedHub && selection?.kind === 'public' ? <PublicWorkflowDetail key={`${selectedHub.profile}:${selection.name}`} hub={selectedHub}
@@ -239,6 +283,8 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                         onEdit={phone ? undefined : version => setCreating({ name: selection.name,
                           from: { source: 'public', profile: selectedHub.profile, name: selection.name, version } })}
                         onInstall={phone ? undefined : version => setInstalling({ hub: selectedHub, name: selection.name, version })}
+                        onAnalyze={placesOf(selectedHub.profile).length ? workflow => setAnalyzing({ lane: selection.name, source: 'public', profile: selectedHub.profile,
+                          mine: workflow.mine, latest: workflow.latest, publisher: workflow.publisher }) : undefined}
                         onChanged={phone ? undefined : refresh} />
                       : list && <EmptyState>选择一个工作流查看它的步骤图、步骤与文档。</EmptyState>}
                   </div>
@@ -247,12 +293,20 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
     </div>
     {creating && workspace && list && <CreateWorkflow workspace={workspace} list={list} initial={creating}
       onClose={() => setCreating(undefined)} onCreated={(id, background) => {
+        const opening = creating.opening;
+        if (opening) setImproving(current => new Map(current).set(id, opening));
         // A draft made after its dialog closed is only listed: the page stays where the owner went.
         if (!background) {
           setCreating(undefined);
           setSelection({ kind: 'draft', id });
         }
         refresh();
+      }} />}
+    {analyzing && analysisPlaces.length > 0 && <LaneAnalysisDialog key={analyzing.lane} lane={analyzing.lane} places={analysisPlaces} readOnly={phone}
+      onClose={() => setAnalyzing(undefined)}
+      onImprove={phone ? undefined : (place, suggestions) => {
+        setAnalyzing(undefined);
+        setCreating(improveDraft(analyzing, place.project, suggestions));
       }} />}
     {installing && workspace && <InstallDialog profile={installing.hub.profile} hub={hubName(installing.hub)} name={installing.name}
       version={installing.version} workspace={workspace}
@@ -282,7 +336,7 @@ const originOf = (from: DraftSource): Origin => from.source === 'blank' ? 'blank
  * here (OD-AM15). Closing it while the draft is being made lets that write finish; a toast then says how it ended.
  */
 function CreateWorkflow({ workspace, list, initial, onClose, onCreated }: {
-  workspace: string; list: WorkflowList; initial: { name: string; from: DraftSource };
+  workspace: string; list: WorkflowList; initial: Creating;
   onClose: () => void; onCreated: (id: string, closed: boolean) => void;
 }) {
   const closed = useClosed();
@@ -322,7 +376,7 @@ function CreateWorkflow({ workspace, list, initial, onClose, onCreated }: {
       else setState({ error: refusal ?? `无法新建草稿：${errorText(error)}` });
     }
   }
-  return <Dialog title="新建工作流" onClose={onClose}
+  return <Dialog title={initial.opening ? '改进工作流' : '新建工作流'} onClose={onClose}
     onSubmit={() => { if (value && !problem && !state.sending && (!looser || confirmed)) void create(); }} footer={<>
       <Button onClick={onClose}>取消</Button>
       <Button kind="primary" type="submit" disabled={!value || Boolean(problem) || Boolean(state.sending) || Boolean(looser && !confirmed)}>
@@ -339,6 +393,8 @@ function CreateWorkflow({ workspace, list, initial, onClose, onCreated }: {
           {`${row.name} v${row.latest}${row.status === 'deleted' ? '（已删除）' : ''}`}</option>)}</optgroup>)}
       {list.local.length > 0 && <optgroup label="复制本地工作流">{list.local.map(row => <option key={row.name} value={`workspace:${row.name}`}>{row.name}</option>)}</optgroup>}
     </select></Field>
+    {initial.note && <p className="wf-notice" role="note">{initial.note}</p>}
+    {initial.opening && <p className="wf-muted">新建后打开编辑器，选中的改进意见已放在 AI 对话的输入框里，看过再发送。</p>}
     <p className="wf-muted">草稿保存在本主机上，发布到 AIHub 前不影响任何工单。工作流不能是 epic 类；可以带 <code>scripts/*.py</code>，发布时须逐个审阅。</p>
     {looser && <section className="wf-publish-section" aria-label="放宽项">
       <p className="wf-error">这个起点有比默认宽松的步骤权限，确认后才能克隆：</p>

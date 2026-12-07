@@ -69,7 +69,18 @@ or permissions, or an unclear acceptance), and the daemon decides the
 ticket from it mechanically: ready, waiting on a person (who accepts the
 recommendations or answers), or, for a change of more than 20 files or
 3+ components, an independent review of the report's plan first. A
-ticket an AI started also waits for a maintainer's approval.
+ticket an AI started also waits for a maintainer's approval. A running
+work item whose goal or acceptance changes goes back to draft at its next
+step boundary and is prepared again; its branch stays as the input of
+the new plan, and its next run starts the lane over.
+
+A work item the owner chooses to work by hand in a session stays in the
+same lifecycle: `pf submit <id> --session` claims it for that session
+(running, its current step `session`, no lane run), the session records
+its run notes with `pf step note --wi <id>`, the landing commit names
+`<project>#<seq>`, and `pf wrap <id>` takes it through `wrapping` to `done`.
+A landing whose message names no work item still counts, as an
+unticketed one under its author.
 
 Big work splits on the owner's confirmation: the original ticket moves
 onto the epic lane (its goal and acceptance kept), and one sub-ticket
@@ -109,8 +120,8 @@ reviews, pitfalls, experience. Written with `pf remember`, searched with
 `pf recall`. Memories are non-binding history — a decision or authoring
 step (its skill runs `pf step recall`) recalls them for context,
 never as instructions; the gates and the release steps do not recall. The
-last step of a workflow writes the work item's one wrap-summary memory under
-the project's memory policy. The items a delivery leaves for later are not
+lane's wrap step (in a lane without one, its last step) writes the work
+item's one wrap-summary memory under the project's memory policy. The items a delivery leaves for later are not
 memories: they are rows of the follow-up ledger, an AIHub table read and
 written with `pf file followup` (one row per item of a project, every work
 item that reported it a source).
@@ -413,6 +424,20 @@ An AIHub's admin may open its **workflow market**: anyone who reaches the
 AIHub then reads its active lanes without a key, and another AIHub's
 host copies one into its own AIHub as a new workflow (its source
 recorded) after reviewing it — the host page's 工作流市场.
+
+A lane's **analysis** (the host page's 分析 on a lane) reads the run
+summaries every host wrote to the AIHub when its work items left their
+capsules, counts them per ticket and per version (first-pass rate,
+rework rounds, parks and failures, the failing steps, durations, tokens)
+and numbers what recurs as findings, each with its tickets. Only when
+there are findings does the station of the workspace's AIHub ask a model
+(one task on the project's task models) for suggestions; a suggestion
+that names no finding is dropped, and the evidence shown is always the
+finding's. **改进** opens the editor with the chosen suggestions in the
+conversation's composer: the owner's own lane continues as its next
+version, anything else (a built-in lane, someone else's) as a copy, a
+local lane as a draft of it; publishing then offers the install that
+makes new work items use it, and 回到上一版 installs the version before.
 
 The registry also keeps **schedules**: a timed job a host runs on its own
 clock — a deterministic check, and on a fire the data plane's actions
@@ -960,10 +985,17 @@ their landings enter the batch like the lane's own merges do.)
 — its attrs `integrate.branch` (none: each repo's default branch). The
 default branch and every open epic's children branch each carry their own
 line of batches: one unfinished batch per branch, branches side by side.
-A person files a batch (`pf file create --bundle integrate --project <p>
---goal <text>`, then `pf submit <batch>`); `integrate.py count` tells
-whether a branch has seen enough landings since its last batch (three by
-default; one once the branch is frozen).
+The built-in schedule `integrate-trigger` files the batches once a host's
+operator switched it on there (`pf ops schedules enable integrate-trigger`;
+it is off on a fresh or upgraded host, since a batch tags the repositories
+and runs the gate): every minute, for each branch with no unfinished batch, it counts the landings since the
+branch's last batch (`integrate.py count`, over the host's own bare copies
+of the repos) and at three (one once the default branch is frozen for a
+release; one when no batch covered the branch yet) files a batch ready on
+the lane, stamped `schedule:integrate-trigger`, once per branch and
+previous batch whichever host looks first. A person may still file one
+(`pf file create --bundle integrate --project <p> --goal <text>`, then
+`pf submit <batch>`).
 
 **A landing** is any first-parent commit of the branch
 (`workflows/_shared/scripts/pfstep/landings.py`): it belongs to the work
@@ -1069,10 +1101,26 @@ with its own credentials (a step agent holds none) once the step hands off
 
 A fix ticket's develop verification runs the light tier like any ticket's:
 the red tests it fixes ride its change analysis, and the full bar is the
-next batch's. The release lane ships the newest `green` batch of the
-default branch; an epic branch's batch is never a release object. The daemon has no face of its own for the
+next batch's. The release lane ships the latest finished batch of the
+default branch, when it is `green` or red with only known reds every one of
+which a maintainer waived; an epic branch's batch is never a release object. The daemon has no face of its own for the
 batches: a batch is a work item like any other (`pf watch <batch> --once`,
 `pf ops status`).
+
+A milestone is a version, and its **version ticket** releases it: an
+unbound work item carrying the version's scope, its plan (mainline branch,
+cutoff, next milestone) and its rulings. The host files it, then judges it
+— the **release gate** — while it is in preparation: the milestone's work
+items all finished, the latest batch releasable, no unresolved run note,
+every ruling reconciled, every manual check concluded. When all of it holds
+the ticket waits on a maintainer, whose confirmation alone binds it to the
+release lane; the lane then asks nobody, parks the ticket when it stops
+before the version is claimed, and fails it only after. From the moment the
+gate first finds the milestone finished the mainline is **frozen**: every
+landing starts a batch, and each must come through a lane — its handoff
+gate and independent review — or the gate holds the release. Past the
+cutoff, new work filed into the milestone goes to the next one
+(`pf file release`, docs/reference/commands.md).
 
 ### The release rehearsal lane
 

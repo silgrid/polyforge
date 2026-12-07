@@ -13,7 +13,7 @@ import type { ReqRec } from './golden.ts';
 /** Headers the recorder dropped (record_test.go recHeaders) or a transport adds on its own. */
 const TRANSPORT_HEADERS = new Set(['accept-encoding', 'user-agent', 'content-length', 'connection', 'date', 'host', 'transfer-encoding', 'keep-alive']);
 /** Headers the recorder masked as <volatile>. */
-const VOLATILE_HEADERS = new Set(['x-pf-signature', 'x-pf-timestamp']);
+const VOLATILE_HEADERS = new Set(['x-pf-signature', 'x-pf-timestamp', 'x-pf-nonce']);
 
 /** What the engine saw of one request. */
 export interface SeenRequest {

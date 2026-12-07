@@ -156,7 +156,7 @@ keeps one row per rule and every path and test a row names real.
 | Release and deploy | test, release kit | `test/deploy_sql_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/common.sh`, sql_frozen), as `.polyforge/deploy.sh` does |
 | Comments | lint, review | `tools/commentlint` with `.polyforge/comment-lint.conf`, pf CI's comment-lint job: a work item number or ruling date fails, a version warns |
 | Hand-kept lists | test | `TestSuiteListsNameExistingTests` (`test/suites/`); `tools/release/test/inputs-reach.mjs` (the per-check inputs); `apps/workstation/kiri/in-image-skip.test.mjs` (the in-image skip list); `tools/release/test/run-tests.sh` (the `release_check=` lines of `.polyforge/verify-scope.conf` against the release verify's checks and their inputs) |
-| Second occurrence | review | no check yet |
+| Second occurrence | the wrap step, review | an item the follow-up ledger already holds, reported again by a lane's wrap step, files a work item to encode it as a check (`packages/pf-station/src/step/stepfollowup.ts`, its test `packages/pf-station/test/step/followup.test.ts`); turning a review finding into a check: review |
 | Coupled obligations | review; the upgrade notes by test | `TestW254UpgradeAppendOnly`, `TestPF123UpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion`, `TestUpgradeFragmentsWaitBesideTheReleasedFile`; the release kit's freeze (`tools/release/lib/steps/freeze.sh`) |
 | Carries | the scope engine | a malformed declaration fails closed (docs/contributing.md, "Carries") |
 

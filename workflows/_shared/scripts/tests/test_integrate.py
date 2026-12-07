@@ -230,7 +230,7 @@ def known(wi_id: str, name: str, unit: str, state: str = "open") -> Dict[str, An
 
 
 class HandoffTest(GitCase):
-    LANDS = [{"repo": "app", "sha": "m2", "tickets": ["p#2"], "how": "record", "key": "items:p#2"},
+    LANDS: List[Dict[str, Any]] = [{"repo": "app", "sha": "m2", "tickets": ["p#2"], "how": "record", "key": "items:p#2"},
              {"repo": "app", "sha": "m3", "unticketed": True, "how": "none", "author": {"name": "h", "email": "hand@x"},
               "key": "commit:app:m3"}]
 
@@ -247,6 +247,7 @@ class HandoffTest(GitCase):
         culprit = [f for f in files if tk[f["key"]]["category"] == "attributed"][0]
         self.assertEqual((culprit["priority"], culprit["lane"], tk[culprit["key"]]["relations"]),
                          ("urgent", "develop", [{"kind": "fixes", "from": "wi_2"}]))
+        self.assertEqual(culprit["relations"], [{"kind": "fixes", "from": "wi_2"}], "the edge rides the file write")
         self.assertIn("`go test -run TestA` exits 0", culprit["content"])
         attrs = [o for o in ops if o["verb"] == "attrs" and o["target"] == "key:" + culprit["key"]]
         self.assertEqual({o["name"] for o in attrs}, {"known_red", "claim_for"})
@@ -259,6 +260,7 @@ class HandoffTest(GitCase):
         self.assertEqual(okr["category"], "env_or_flaky")
         self.assertFalse(any(o["name"] == "claim_for" for o in ops if o["verb"] == "attrs" and o["target"] == "key:" + other["key"]),
                          "no culprit: the ticket stays with its reporter")
+        self.assertNotIn("relations", other, "no culprit: no edge")
         self.assertEqual(d["flaky"], [{"repo": "app", "command": "c", "unit": "TestF"}])
 
     def test_only_known_reds_is_red_with_no_new_red_and_files_nothing(self) -> None:
@@ -285,6 +287,7 @@ class HandoffTest(GitCase):
         self.assertEqual(ops[0]["value"]["state"], "not_fixed")
         self.assertEqual([o for o in ops if o["verb"] == "file"][0]["priority"], "urgent")
         self.assertEqual(d["tickets"][0]["relations"], [{"kind": "fixes", "from": "wi_2"}, {"kind": "follows_up", "from": "wi_k"}])
+        self.assertEqual([o for o in ops if o["verb"] == "file"][0]["relations"], d["tickets"][0]["relations"])
         claim = [o for o in ops if o["verb"] == "attrs" and o["name"] == "claim_for"][0]
         self.assertEqual(claim["value"], {"user": "usr_two", "reason": "fixes:wi_2"}, "back to the same person")
 

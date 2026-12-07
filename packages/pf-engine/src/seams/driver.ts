@@ -67,6 +67,11 @@ export interface Config {
    */
   epicChildren?: (() => Promise<capsule.EpicChild[] | null>) | null;
   /**
+   * Answers the work item's goal and content as the hub holds them now (null = no re-check): the driver calls it at
+   * every step boundary and sends the work item back to draft when the goal or acceptance moved since the claim.
+   */
+  ticketSpec?: (() => Promise<{ goal: string; content: string }>) | null;
+  /**
    * Answers the per-step candidate lists (polyforge#33): the driver calls it at EVERY dispatch (outside its
    * serialized section), so a yaml, bundle or Host [step_tiers] edit governs the next dispatch. A failure blocks
    * the workflow (the owner fixes the config and resumes). null means no list: the harness default model runs
@@ -131,6 +136,11 @@ export interface Config {
    * interval's dispatches; null = none, and such a lane blocks naming it.
    */
   intervalLeases?: IntervalLeases | null;
+  /**
+   * Tells the hub the work item wraps up (the session end `wrapping`, the session kept) before the lane's wrap step
+   * dispatches; null = none (tests, an embedded driver), and the wrap step runs with the work item running.
+   */
+  enterWrapping?: (() => Promise<void>) | null;
   /**
    * Tells the runtime whether this work item's step waits on the owner (`pf ask`): true while an ask of the
    * current dispatch is open — the slot accounting then counts no running slot for the job. null = no accounting.

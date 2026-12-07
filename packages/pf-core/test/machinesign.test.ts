@@ -11,8 +11,10 @@ import { join } from 'node:path';
 import {
   canonical,
   HEADER_MACHINE_ID,
+  HEADER_NONCE,
   HEADER_SIGNATURE,
   HEADER_TIMESTAMP,
+  newNonce,
   privateKeyFromSeed,
   publicKeyRaw,
   sign,
@@ -25,11 +27,15 @@ const b = (s: string) => Buffer.from(s, 'base64');
 
 test('machinesign: constants are Go’s', () => {
   const c = file.constants;
-  assert.deepEqual([HEADER_MACHINE_ID, HEADER_TIMESTAMP, HEADER_SIGNATURE], [c.header_machine_id, c.header_timestamp, c.header_signature]);
+  assert.deepEqual([HEADER_MACHINE_ID, HEADER_TIMESTAMP, HEADER_SIGNATURE, HEADER_NONCE], [c.header_machine_id, c.header_timestamp, c.header_signature, c.header_nonce]);
+  const n = newNonce();
+  assert.match(n, new RegExp(`^[0-9a-f]{${c.nonce_len}}$`));
+  assert.notEqual(newNonce(), n);
 });
 
 test('machinesign: Go-signed vectors — same key, canonical string and signature', () => {
   assert.ok(file.sign.length >= 10);
+  assert.ok(file.sign.some((v: { nonce?: string }) => v.nonce) && file.sign.some((v: { nonce?: string }) => !v.nonce), 'both forms are covered');
   for (const v of file.sign) {
     const key = privateKeyFromSeed(Buffer.from(v.seed_hex, 'hex'));
     assert.equal(publicKeyRaw(key).toString('hex'), v.public_hex);
@@ -37,8 +43,8 @@ test('machinesign: Go-signed vectors — same key, canonical string and signatur
     const ts = BigInt(v.timestamp);
     const path = b(v.path_b64);
     const body = b(v.body_b64);
-    assert.equal(canonical(v.method, path, body, ts, v.machine_id).toString('base64'), v.canonical_b64, `canonical ${v.method}`);
-    assert.equal(sign(key, v.method, path, body, ts, v.machine_id), v.signature, `signature ${v.method}`);
+    assert.equal(canonical(v.method, path, body, ts, v.machine_id, v.nonce ?? '').toString('base64'), v.canonical_b64, `canonical ${v.method}`);
+    assert.equal(sign(key, v.method, path, body, ts, v.machine_id, v.nonce ?? ''), v.signature, `signature ${v.method}`);
   }
 });
 
@@ -48,5 +54,5 @@ test('machinesign: the TS-signed vector file is current (Go verifies it: conform
 
 test('machinesign: a seed of the wrong size and a timestamp outside int64 are refused', () => {
   assert.throws(() => privateKeyFromSeed(Buffer.alloc(31)), RangeError);
-  assert.throws(() => canonical('GET', '/', null, 2n ** 63n, 'm'), RangeError);
+  assert.throws(() => canonical('GET', '/', null, 2n ** 63n, 'm', ''), RangeError);
 });

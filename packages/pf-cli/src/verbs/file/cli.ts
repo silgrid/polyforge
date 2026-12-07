@@ -16,9 +16,10 @@ import { finishAs } from '../../render/index.ts';
 import { runCreate, scheduleAnalysisNotice } from './create.ts';
 import { followupUsage, runFollowup } from './followup.ts';
 import { runNote } from './note.ts';
+import { releaseUsage, runRelease } from './release.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { displayName } from '../../shared/wi.ts';
-import { fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
+import { cutoffMilestone, fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
 import { DepsView, renderComment, renderDeps, renderEvents, renderWIDetail } from './render.ts';
 import { decodeLoose } from '../exec/shared.ts';
 
@@ -31,19 +32,22 @@ export const fileUsage =
   'pf file dep add <blocking> <blocked> [--kind KIND]\n' +
   'pf file dep rm <blocking> <blocked> [--kind KIND]\n' +
   'pf file dep list <id>\n' +
-  'pf file analysis confirm <id> [--approve]\n' +
-  'pf file analysis answer <id> --content TEXT [--approve]\n' +
+  'pf file analysis confirm <id> [--bundle LANE] [--approve]\n' +
+  'pf file analysis answer <id> --content TEXT [--bundle LANE] [--approve]\n' +
   'pf file analysis redo <id>\n' +
   'pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]\n' +
   'pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R] | --disagree "<one sentence>"\n' +
-  followupUsage + '\n\n' +
+  followupUsage + '\n' +
+  releaseUsage + '\n\n' +
   "A finished analysis is decided by the station: the ticket goes ready, or\n" +
   'waits on a person (needs_owner) with its questions in a comment.\n' +
   '`pf file analysis confirm <id>` accepts every recommendation (written into\n' +
   '`## 已定`) and makes the ticket ready; `pf file analysis answer <id>`\n' +
   'records the answers in `## 已定`, sends the ticket back to draft and runs\n' +
   'an update round. An AI-started ticket needs --approve (a maintainer\'s,\n' +
-  'only when the owner has said so).\n\n' +
+  'only when the owner has said so). A ticket filed with --suggest-lane\n' +
+  "is bound to the analysis's suggested lane on confirm (--bundle names\n" +
+  'another).\n\n' +
   '`pf file analysis redo <id>` re-schedules a draft, needs_owner, ready or parked\n' +
   "execution ticket's pre-submit analysis for an analysis in the old format,\n" +
   'written against a stale base, or after a materially changed scope. The\n' +
@@ -84,7 +88,24 @@ export const fileUsage =
   'not be done (a reporter of a source, a maintainer or an admin); a claim\n' +
   'whose work item was canceled or failed reads as unclaimed again.\n' +
   'import-memories copies the memory ledger (doc.track memories titled\n' +
-  '`follow-up ledger: …`) into the table once; running it again adds nothing.';
+  '`follow-up ledger: …`) into the table once; running it again adds nothing.\n\n' +
+  'release keeps a milestone\'s version ticket. new files it (unbound, a\n' +
+  'draft; the host files one by itself for a milestone an open work item\n' +
+  'names, where a repository carries the release procedure); plan sets the\n' +
+  'mainline branch, the cutoff — after it, a work item filed or moved into\n' +
+  'the milestone goes to --next unless the create or edit says\n' +
+  '--after-cutoff — and the next milestone, in the ticket\'s `## 版本计划`.\n' +
+  'The host\'s release gate judges a version ticket in preparation every\n' +
+  'ten minutes: the milestone\'s work items all finished, the latest batch\n' +
+  'of the branch green with no known red left unwaived, no unresolved run\n' +
+  'note, every `## 已定` ruling marked 【已落地 #N】, 【推迟 → …】 or 【照发】,\n' +
+  'every manual acceptance check concluded; when all of it holds the\n' +
+  'ticket waits on a maintainer (needs_owner). check prints that judgement\n' +
+  'now and exits 1 while it fails. confirm — a project maintainer or an\n' +
+  'admin — judges again, then binds the release lane and makes the ticket\n' +
+  'ready in one write; nothing else binds that lane. waive lets a release\n' +
+  'past the known red a fix ticket carries, for a reason, until an end\n' +
+  '(a maintainer or an admin); the red stays known.';
 
 /** The human face of a work-item answer: a blank line, then the detail record. */
 function renderDetail(cli: CliContext, raw: RawJSON): void {
@@ -101,6 +122,8 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
   const approve = action === 'redo' ? null : f.bool('approve', false, "a maintainer's approval of an AI-started ticket (only when the owner has said so)");
   const content = new OptString();
   if (action === 'answer') f.var(content, 'content', "the answers; '-' reads stdin, '@file' reads a file");
+  const lane = new OptString();
+  if (action !== 'redo') f.var(lane, 'bundle', "bind this lane in the same write (default for confirm: the analysis's suggestion when the ticket has none)");
   const rest = args.length === 0 ? [] : parseCommandArgs(f, args.slice(1));
   if (args.length === 0 || rest.length !== 1) {
     throw new Error("file analysis: expected `confirm <id>`, `answer <id> --content …` or `redo <id>` — accept the analysis as it stands, answer its questions, or re-schedule a stale one (see `pf help file`)");
@@ -109,7 +132,7 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
   cli.bindRef(ref);
   switch (action) {
     case 'confirm': {
-      const raw = await fileAnalysisConfirm(await cli.opContext(), { ref, approve: approve?.value === true });
+      const raw = await fileAnalysisConfirm(await cli.opContext(), { ref, approve: approve?.value === true, ...(lane.isSet ? { bundle: lane.val } : {}) });
       finishAs(cli, raw, clic.WIView, (v) => {
         cli.stdout.write(`已确认分析（按建议放行；推荐已写进 \`## 已定\`）：${displayName(v.slug, v.id)}\n`);
       });
@@ -118,7 +141,7 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
     case 'answer': {
       if (!content.isSet) throw new Error('file analysis answer: --content is required (text, @file or -)');
       const answer = await readValueOrStdin(cli, content.val);
-      const r = await fileAnalysisAnswer(await cli.opContext(), { ref, answer, approve: approve?.value === true });
+      const r = await fileAnalysisAnswer(await cli.opContext(), { ref, answer, approve: approve?.value === true, ...(lane.isSet ? { bundle: lane.val } : {}) });
       if (r.state === 'scheduled') cli.stdout.write(`已记下回答，票回到草稿；更新分析已安排：${r.taskID}\n`);
       else cli.stdout.write(`已记下回答，票回到草稿；更新分析已排队（daemon 会在有空位时派出）\n`);
       return;
@@ -187,6 +210,7 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   const bundle = new OptString();
   const parent = new OptString();
   const useStdin = f.bool('stdin', false, 'read the full PATCH-body JSON from stdin');
+  const afterCutoff = f.bool('after-cutoff', false, "move it into --milestone even past the milestone version's cutoff (else it goes to the next version)");
   f.var(bundle, 'bundle', 'bundle_name (empty string unbinds); aihub accepts it only while the work item is queued and never claimed');
   f.var(goal, 'goal', 'new goal');
   f.var(content, 'content', "new markdown background; '-' reads stdin, '@file' reads a file");
@@ -226,9 +250,19 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   if (bundle.isSet) body.bundle_name = bundle.val === '' ? null : bundle.val;
   if (parent.isSet) body.parent_id = null;
   const ctx = await cli.opContext();
+  if (typeof body.milestone === 'string' && body.milestone !== '' && !afterCutoff.value) {
+    const wi = await ctx.hub.getWorkItem(id);
+    if (wi.milestone !== body.milestone) {
+      const d = await cutoffMilestone(ctx, wi.project, body.milestone, wi.attrs, false);
+      if (d.redirected) {
+        cli.stderr.write(`milestone ${body.milestone} closed for new work at ${d.cutoff_at}: moved ${d.milestone ? `into ${d.milestone}` : 'out of every milestone'} (--after-cutoff keeps ${body.milestone})\n`);
+        body.milestone = d.milestone;
+      }
+    }
+  }
   let raw: RawJSON;
   try {
-    raw = await fileEdit(ctx, { ref: id, body });
+    raw = await fileEdit(ctx, { ref: id, body, afterCutoff: true });
   } catch (err) {
     // --json keeps the server envelope verbatim
     throw cli.json ? err : reasonErr(err);
@@ -236,8 +270,11 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   renderDetail(cli, raw);
   // a lane bound to a draft starts its preparation, as a create on it does
   const bound = typeof body.bundle_name === 'string' ? body.bundle_name : '';
-  const edited = bound !== '' ? decodeLoose(api.WorkItem, raw) : null;
-  if (edited?.status === wistatus.StatusDraft) {
+  const edited = bound !== '' || body.goal !== undefined || body.content !== undefined ? decodeLoose(api.WorkItem, raw) : null;
+  if ((body.goal !== undefined || body.content !== undefined) && (edited?.status === wistatus.StatusRunning || edited?.status === wistatus.StatusPaused)) {
+    cli.stderr.write(`file edit: ${displayName(edited.slug ?? '', edited.id ?? id)} is ${edited.status}: a changed goal or acceptance sends it back to draft at its next step boundary (its branch stays, its analysis is redone)\n`);
+  }
+  if (bound !== '' && edited?.status === wistatus.StatusDraft) {
     await scheduleAnalysisNotice(cli, ctx, { project: edited.project ?? '', goal: edited.goal ?? '', bundle_name: bound }, edited.id ?? '', edited.status, 'file edit');
   }
 }
@@ -315,6 +352,8 @@ export const fileVerb: Verb = {
         return runFollowup(cli, rest);
       case 'note':
         return runNote(cli, rest);
+      case 'release':
+        return runRelease(cli, rest);
       default:
         throw new Error(`file: unknown action ${goQuote(sub)}`);
     }

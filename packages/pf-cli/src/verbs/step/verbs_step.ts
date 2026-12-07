@@ -14,6 +14,8 @@
 //	pf step hub get|list|file|attrs|wrap-attrs|batch …
 //	pf step note --kind K --title T [--evidence E]... [<reason> | - | @file]
 //	pf step note list | pf step note mark <id> --as <mark> [--reason R]
+//	pf step followup --title T [--area A] [--severity S] [--note N] [--recurs F] [<text> | - | @file]
+//	pf step followup list [--mine] [--state S] [--area A]
 //
 // Outside a step (no PF_WI_ID + PF_DAEMON_ID) it refuses before any
 // request; inside one the station is the judge (the step token it gave the
@@ -38,6 +40,7 @@ import { stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
 import { finishAs, itemList, MemorySearchHit, out, renderMemories } from '../../render/index.ts';
 import { memoryShowWith, recallTypeFilter } from '../../shared/memory.ts';
 import { callEngine } from '../../transport/index.ts';
+import * as d from '../exec/daemon.ts';
 
 /**
  * capsule.MaxAskBytes (internal/common/capsule/asks.go): the bound of one
@@ -73,13 +76,17 @@ export const step: Verb = {
     '       pf step hub batch <@ops.json | - (stdin)>\n' +
     '       pf step note --kind <decision|question|notice|out-of-scope|risk> --title "<one line>" [--evidence "<command → exit, file:line>"]... [<reason> | - (stdin) | @file]\n' +
     '       pf step note list\n' +
-    '       pf step note mark <id> --as <handled|pending|follow-up|dropped> [--reason "<one line>"]',
+    '       pf step note mark <id> --as <handled|pending|follow-up|dropped> [--reason "<one line>"]\n' +
+    '       pf step followup --title "<one line>" [--area A] [--severity S] [--note <note id>] [--recurs <follow-up id>] [<text> | - (stdin) | @file]\n' +
+    '       pf step followup list [--mine] [--state <unclaimed|claimed|dismissed|all>] [--area A]\n' +
+    '       pf step note --wi <id> ... | pf step note list --wi <id>   (outside a step: a work item your session claimed with pf submit --session)',
   setup() {},
   async run(cli, _fs, args) {
+    if (cli.step === '' && args[0] === 'note') return sessionNote(cli, args.slice(1));
     if (cli.step === '') {
       throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set): it is a step's entry point into the daemon that started it`);
     }
-    if (args.length === 0) throw new Error('step: expected handoff, ask, recall, memory, remember, lock-check, heavy, hub or note (see `pf help step`)');
+    if (args.length === 0) throw new Error('step: expected handoff, ask, recall, memory, remember, lock-check, heavy, hub, note or followup (see `pf help step`)');
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
       case 'handoff':
@@ -101,6 +108,8 @@ export const step: Verb = {
         return stepHeavy(cli, rest);
       case 'note':
         return stepNote(cli, rest);
+      case 'followup':
+        return stepFollowup(cli, rest);
     }
     throw new Error(`step: unknown subcommand ${gostd.goQuote(sub)} (see \`pf help step\`)`);
   },
@@ -416,9 +425,18 @@ async function stepHub(cli: CliContext, args: string[]): Promise<void> {
       const priority = f.string('priority', '', "the ticket's priority");
       const labels = new StringList();
       f.var(labels, 'label', 'a label (repeatable)');
+      const relations = new StringList();
+      f.var(relations, 'relation', 'KIND:ID — an edge from work item ID (an id, a slug or key:<K>) to the ticket, written with its create (repeatable)');
       parseCommandArgs(f, rest);
       const body = readAtArg(cli, 'step hub file --content', content.value, true);
       a = { key: key.value, lane: lane.value, goal: goal.value, content: body, priority: priority.value, labels: listOrNull(labels) };
+      if (relations.items.length > 0) {
+        // KIND is up to the first colon; the station checks both halves
+        a.relations = relations.items.map((r) => {
+          const i = r.indexOf(':');
+          return { kind: i < 0 ? r : r.slice(0, i), from: i < 0 ? '' : r.slice(i + 1).trim() };
+        });
+      }
       break;
     }
     case 'attrs': {
@@ -528,6 +546,42 @@ function noteLine(n: api.RunNote): string {
 }
 
 /**
+ * `pf step note --wi <id>` outside a step: a run note of a work item a session claim of this host holds (`pf submit
+ * --session`), written through the same AIHub route a step's note takes; the station stamps the time. The wrap marks
+ * the notes, so there is no mark here.
+ */
+async function sessionNote(cli: CliContext, args: string[]): Promise<void> {
+  const list = args[0] === 'list';
+  const f = subFlags(cli, list ? 'step note list' : 'step note');
+  const wi = f.string('wi', '', 'the work item your session claimed (pf submit --session)');
+  if (list) {
+    if (parseCommandArgs(f, args.slice(1)).length > 0) throw new Error('step note list: takes no argument but --wi');
+    if (wi.value === '') throw new Error('step note list: outside a step, --wi <id> names the work item your session claimed');
+    cli.bindRef(wi.value);
+    const raw = await d.sessionNotes(await cli.engine(), wi.value);
+    finishAs(cli, raw, api.RunNotesList, (l) => {
+      if ((l.notes ?? []).length === 0) cli.stdout.write('no notes\n');
+      for (const n of l.notes ?? []) cli.stdout.write(noteLine(n));
+    });
+    return;
+  }
+  if (args[0] === 'mark') throw new Error('step note mark: a step\'s own move; a session claim\'s notes are marked when pf wrap closes it');
+  const kind = f.string('kind', '', 'decision | question | notice | out-of-scope | risk (自行决定 | 待确认 | 注意点 | 范围外 | 风险)');
+  const title = f.string('title', '', 'one line: what you chose, doubted or noticed');
+  const evidence = new StringList();
+  f.var(evidence, 'evidence', 'what backs it: a command and its exit code, a file:line (repeatable)');
+  const rest = parseCommandArgs(f, args);
+  if (wi.value === '') throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set) — or, for pf step note, with --wi <id> naming a work item your session claimed (pf submit --session)`);
+  let body = '';
+  if (rest.length === 1 && (rest[0] === '-' || rest[0]!.startsWith('@'))) body = readAtArg(cli, 'step note', rest[0]!, true);
+  else if (rest.length >= 1) body = rest.join(' ');
+  if (kind.value === '') throw new Error('step note: --kind is required (decision, question, notice, out-of-scope, risk)');
+  cli.bindRef(wi.value);
+  const raw = await d.sessionNote(await cli.engine(), wi.value, { kind: kind.value, title: title.value, body, evidence: evidence.items.join('\n') });
+  finishAs(cli, raw, NoteAnswer, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) on ${wi.value}\n`));
+}
+
+/**
  * `pf step note`: a note of the step's own work item (the daemon fills in the work item and the time), its list, and
  * the wrap's mark on one. The kind and the mark also take their Chinese names.
  */
@@ -564,4 +618,56 @@ async function stepNote(cli: CliContext, args: string[]): Promise<void> {
   if (kind.value === '') throw new Error('step note: --kind is required (decision, question, notice, out-of-scope, risk)');
   const raw = await call(cli, 'note.add', { kind: kind.value, title: title.value, body, evidence: evidence.items.join('\n') });
   finishAs(cli, raw, NoteAnswer, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) — go on with your work\n`));
+}
+
+// ---- followup --------------------------------------------------------------
+
+const FollowupAnswer: GoType<{ followup?: api.Followup; created?: boolean; linked?: boolean; encode_check?: string }> = go.struct('cli.stepFollowup', () => [
+  go.field('followup', api.Followup),
+  go.field('created', go.bool),
+  go.field('linked', go.bool),
+  go.field('encode_check', go.string, 'omitempty'),
+]);
+
+/** One ledger item as a line: id, state, times seen, title. */
+function followupLine(f: api.Followup): string {
+  return `${f.id}  ${f.state}  seen ${f.occurrences}  ${f.title}\n`;
+}
+
+/**
+ * `pf step followup`: the wrap step's report of one item its work item leaves for later (the daemon fills in the work
+ * item; another step is refused), and the project's ledger to judge a recurrence against.
+ */
+async function stepFollowup(cli: CliContext, args: string[]): Promise<void> {
+  if (args[0] === 'list') {
+    const f = subFlags(cli, 'step followup list');
+    const mine = f.bool('mine', false, "only the items this work item reported");
+    const state = f.string('state', 'all', 'unclaimed | claimed | dismissed | all');
+    const area = f.string('area', '', 'only this area');
+    if (parseCommandArgs(f, args.slice(1)).length > 0) throw new Error('step followup list: takes no argument (the project is your own)');
+    const raw = await call(cli, 'followup.list', { mine: mine.value, state: state.value, area: area.value });
+    finishAs(cli, raw, api.FollowupsList, (l) => {
+      if ((l.followups ?? []).length === 0) cli.stdout.write('no follow-up\n');
+      for (const x of l.followups ?? []) cli.stdout.write(followupLine(x));
+    });
+    return;
+  }
+  const f = subFlags(cli, 'step followup');
+  const title = f.string('title', '', 'one line: the item, as the delivery leaves it');
+  const area = f.string('area', '', 'the component or area it belongs to');
+  const severity = f.string('severity', '', "its source's own rating (default unrated)");
+  const note = f.string('note', '', 'the run note it came from');
+  const recurs = f.string('recurs', '', 'an existing item (pf step followup list) you judge it the same as');
+  const rest = parseCommandArgs(f, args);
+  let body = '';
+  if (rest.length === 1 && (rest[0] === '-' || rest[0]!.startsWith('@'))) body = readAtArg(cli, 'step followup', rest[0]!, true);
+  else if (rest.length >= 1) body = rest.join(' ');
+  if (title.value === '') throw new Error('step followup: --title is required');
+  const raw = await call(cli, 'followup.add', { title: title.value, body, area: area.value, severity: severity.value, note: note.value, recurs: recurs.value });
+  finishAs(cli, raw, FollowupAnswer, (a) => {
+    const x = a.followup!;
+    const what = a.created ? 'reported' : a.linked ? 'already in the ledger, now seen again' : 'already reported';
+    cli.stdout.write(`${what}: ${x.id} (seen ${x.occurrences})\n`);
+    if (a.encode_check) cli.stdout.write(`seen more than once: ${a.encode_check} was filed to encode it as a check\n`);
+  });
 }

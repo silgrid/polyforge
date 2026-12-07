@@ -715,7 +715,9 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
     await replayPause(r, j, 'crash between the pause record persist and SessionEnd(paused); the pause replayed at restart');
     throw conflict(`${wi}: its pending operator pause was replayed; the record stays paused`);
   }
-  if (v.status === StatusRunning) {
+  // a work item wrapping up mid-run is its lane's wrap step cut short: resumed like a running one (the wrap step
+  // marks it wrapping again before it dispatches)
+  if (v.status === StatusRunning || v.status === StatusWrapping) {
     const merr = await requireMidflightCapsule(r, wi, rec.project, rec.capsule_dir);
     if (merr !== null) {
       await blockUnrecoverable(r, j, merr); // the typed mid-flight block (never a rebuild from the remote)

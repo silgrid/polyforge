@@ -89,6 +89,7 @@ at once, each with its code, file, line and YAML path.
 | `uncounted_rewinds` | a map holding `reason_contains` and `max` ([uncounted_rewinds keys](#uncounted_rewinds-keys)): the lane-declared class of gate-FAIL rewinds charged to no budget — a gate FAIL whose one-line hand-off `--reason` carries `reason_contains` rewinds without spending `max_rewinds`, counted on its own toward `max` (the default 2 when the lane declares none; `0` = every matching FAIL parks the work item, exactly like a spent `max_rewinds`); allowed only when a step declares `on_fail`, refused otherwise (`WFC-112`) |
 | `exclusive` | bool, default `false` ([Properties](#properties)): `true` holds the lane to one unfinished work item per project — a create on it reaches aihub exclusive, refused `CORE-409` `OPEN_ON_BUNDLE` while another work item of the project on the lane is not done, failed or canceled; a built-in lane, an installed public lane and a user lane alike (the station's create proxy adds `"exclusive": true` for each); any other value is `WFC-112` |
 | `owner_asks` | bool, default `false` ([Properties](#properties)): `true` lets a step of the lane put a question to the owner at run time (`pf step ask`); a lane that does not declare it takes none — the daemon refuses the call (`DAEMON-400`), and the step records what it decided or doubts and goes on, or hands off `blocked`, which parks the work item |
+| `fits` | map `{conf_paths, paths, max_files}`, each optional, default none ([Properties](#properties)): the machine-checkable part of what the lane fits — every path the pre-submit analysis expects the change to touch lies inside the paths each touched repository declares under the `.polyforge/verify-scope.conf` key `conf_paths`, matches one of the lane's own `paths` globs (repository-relative, no `..`), and the files number at most `max_files` (≥ 1); a malformed value is `WFC-112`. A work item bound to a lane it does not fit is a question for a person; the description stays the analysis's reading of what else the lane is for |
 | `acceptance` | `required` or `none`, default `required` ([Properties](#properties)): whether a work item on the lane must list an acceptance criterion (`## Acceptance` or `## 验收`) before it runs; `none` is a lane with no criterion to list — the shipped integrate and release lanes declare it, develop and micro do not; a built-in lane and a user lane alike; any other value is `WFC-112` |
 | `children_branch` | a branch-name template, one string (`WFC-112` any other shape): it must carry `{seq}` (the parent's seq — polyforge#1 → `epic/1`), may carry `{project}` (the parent's project name); the rest is literal and the substituted name must be a legal git branch ref ([Properties](#properties)). A sub-ticket of a work item whose parent runs on the lane has its task repos checked out on the substituted branch: the first claim fixes it into `runtime-state/target-branch.json`, every (re-)claim checks the fixed value out, and a claim that cannot read the parent or its lane is refused; a parent bound to no lane declares nothing the same way — the claim keeps the default branch |
 | `epic` | bool, default `false` ([Properties](#properties)): the lane's own work items are epics — each works on the children branch of its own seq (`children_branch`, which the lane must declare with the key, `WFC-112` otherwise) and merges into the origin's default branch; a built-in lane and a user lane alike; any other value is `WFC-112` |
@@ -112,7 +113,7 @@ process runs.
 
 | Key | Rule |
 |---|---|
-| `id` | string, required, `^[a-z][a-z0-9-]{0,39}$`, unique (`WFC-130`) |
+| `id` | string, required, `^[a-z][a-z0-9-]{0,39}$`, unique, not `session` — the current step a work item shows while a session holds it by hand (`pf submit --session`) (`WFC-130`) |
 | `access` | a map holding `files`, `network` and `deny` ([access keys](#access-keys)); default none: the step's tool surface — which files its file tools may write, whether it gets the web tools, which actions are refused. Each key comes from the nearest layer that declares it: this map, else `defaults.access`, else the built-in default (files `any`, network `off`, no deny — the tool surface a step has without the key). `autonomy`, `confirm` and `enforce` are a session's keys and `WFC-112` here, the message saying how to rewrite them |
 | `gate` | bool; only a gate may hand off `fail` |
 | `on_fail` | `{target}`, only on a gate (`WFC-140`) |
@@ -122,6 +123,7 @@ process runs.
 | `fixup_only` | bool, default false (`WFC-112` otherwise): the step runs only when the gate right before it hands off `fixup` — that gate's pass with a targeted fix owed. The gate's pass writes the decision in the same write: a `fixup` leaves the step pending (also when an earlier round had settled it), any other pass records it skipped (a `step_skipped` event, no dispatch). The loader refuses the key unless the step right before is a gate declaring `on_fail` and the step itself is a gate declaring `on_fail` (its own `fail` sends the work back like any gate FAIL, charged to `max_rewinds`) |
 | `human_mergeable` | bool, default false (`WFC-112` otherwise): a project may declare the step's work done by a person with `steps.<project>.<step>.by: human` in its workspace yaml ([config.md](config.md)); the declaration is fixed when the work item is first claimed, and a claim of a lane that does not declare the step `human_mergeable` is refused naming it — the mode never reaches a lane that does not ask for it |
 | `protected_stop` | bool, default false: the step's `pf step ask` question is a human stop the daemon's automatic reply never answers (polyforge#239) — for an owner-only stop that is not a gate. A gate is protected without the key; a step of a lane this build cannot verify is protected too |
+| `wrap` | bool, default false: the lane's wrap step. Before its dispatch the daemon marks the work item wrapping (the session stays this machine's); the step writes the run's conclusion (`wrap_attrs`), marks the run notes, reports the follow-ups and writes the wrap summary, and may hand off only `done` or `blocked` (a blocked wrap parks the work item; its resume runs the wrap step again). It must be the lane's last step, no gate and never skipped (`skippable`, `rewind_only`, `fixup_only`), and a lane has at most one (`WFC-112`). A lane without one wraps up when its last step ends; see [The wrap step](#the-wrap-step) |
 | `budget` | `{wall_minutes, tool_minutes}` |
 | `model_candidates` | the step's own candidates (`WFC-198`) |
 | `model_tier` | retired (polyforge#316): a string is accepted and never read (`WFC-112` when it is not a string); `pf workflows check` warns `WFL-172`. Delete the key; the step runs on its own `model_candidates`, else the workspace yaml's lists, else the host default chain |
@@ -255,7 +257,10 @@ checks its shape, takes it only on a work item in preparation and clears
 it at the claim. A work item a step files (`pf step hub file`) is stamped
 `source: ai` — save a step whose `hub.attrs` lists `claim_for` on a work
 item a schedule filed, whose filings keep that `schedule:<name>` — and
-starts `draft` like any other.
+starts `draft` like any other. Its `--relation KIND:ID` edges (`relations:
+[{kind, from}]` in a batch, `from` an id, a slug or `key:<K>`) are written
+with the create; a kind outside `blocks`, `supersedes`, `related`, `fixes`,
+`follows_up` or an empty work item refuses the call `DAEMON-400`.
 
 ### access keys
 
@@ -343,6 +348,7 @@ refused for its version (`WFC-101`).
 | `resume_reset` | the step id an owner-resumed epic's changed-children marker (runtime-state/epic-resume.json) resets the lane to — required when the lane declares epic and refused without it (WFC-112), and it must name a step of this lane: the runtime writes it into the marker and the driver lands it as one owner-class rewind, charged to no budget; the Go code names no step id (workflow contract ⑥) |
 | `exclusive` | one unfinished work item per project on the lane: the daemon's data-plane proxy reads it in the project's lane set (the built-in lanes, the project's installed public workflows, the workspace's user lanes) and forwards a work-item create on the lane (`pf file create --bundle <lane>`) to aihub exclusive, refused CORE-409 OPEN_ON_BUNDLE while another work item of the project on the lane is not done, failed or canceled; nothing else reads it |
 | `owner_asks` | whether a step of the lane may ask the owner at run time: the daemon's `pf step ask` reads it from the capsule's lane snapshot and refuses the call on a lane that does not declare it true; nothing else reads it |
+| `fits` | the machine-checkable part of what the lane fits: the station's preparation checks the analysis's expected paths and file count against it (the conf key's declared paths of each touched repository, the lane's globs, max_files) and makes a work item bound to a lane it does not fit a question for a person; the analysis prompt lists it beside each lane's description when it suggests a lane; nothing else reads it |
 
 A property is a declaration the code reads, never a lane's name: nothing
 finds a lane by its name. The `integration: true` marker was removed
@@ -445,7 +451,7 @@ and `--help` is its full reference: a skill does not repeat it.
 | `PF_CELL_SERVER` | that Cell's server as configured |
 | `PF_DEPLOY_ENV` | the deploy configuration file that Cell's deploys read |
 | `PF_CELL_TARGETS` | every serving Cell of this machine, one line each: its profile, its server and its deploy configuration file, tab-separated |
-| `TMPDIR` | `<capsule>/artifacts/downloads/tmp/`, created before the harness starts; capsule-local and distinct between capsules |
+| `TMPDIR` | `/tmp/pf-<uid>/<12 hex>`, a short link to `<capsule>/artifacts/downloads/tmp/` (a unix socket path must fit 107 bytes), made with the directory before the harness starts; the files stay capsule-local, distinct between capsules. Where `/tmp/pf-<uid>` is not this user's own `0700` directory the step gets the capsule path itself |
 
 A step's `TMPDIR` is daemon-owned for the process it starts. The daemon does not fall back to the host's shared `/tmp` when creation fails; spawn fails instead. A tool or configuration that explicitly overwrites `TMPDIR` is outside this guarantee. Shell background processes end with their tool call, so a later tool call must never wait for one; long commands run in the foreground and use `$TMPDIR` or `artifacts/downloads/` for temporary files.
 
@@ -667,7 +673,7 @@ guard (JSON, set only when there is something to enforce: files
 `read-only` or `workspace`, or a denied command); it is no credential and
 opens no entry point — only the guard reads it (below). A Claude step
 carries its access in its arguments instead ([config.md](config.md),
-`claude_bin`). A step's own copy of any of them never reaches it. A pi step and a pi task also carry the owner's Pi variables (the host's 设置 › Harness › 环境变量, polyforge#326): each name that is not a `PF_*` or `POLYFORGE_*` one, under every variable above, so none of those is replaced; a Claude step and task carry the `env` block of the operator's `~/.claude/settings.json`, which Claude Code applies itself and the same page edits. Both reach every step of that harness, a secret included. `TMPDIR` is `<capsule>/artifacts/downloads/tmp/`, created before the harness starts; failure to create it rejects the spawn rather than falling back to shared `/tmp`. A tool or configuration that explicitly overwrites `TMPDIR` is outside this daemon guarantee. The complete variable table is in [Scripts](#scripts), while this section describes process inheritance and `PATH`.
+`claude_bin`). A step's own copy of any of them never reaches it. A pi step and a pi task also carry the owner's Pi variables (the host's 设置 › Harness › 环境变量, polyforge#326): each name that is not a `PF_*` or `POLYFORGE_*` one, under every variable above, so none of those is replaced; a Claude step and task carry the `env` block of the operator's `~/.claude/settings.json`, which Claude Code applies itself and the same page edits. Both reach every step of that harness, a secret included. `TMPDIR` is a short link under `/tmp/pf-<uid>/` to `<capsule>/artifacts/downloads/tmp/`, created before the harness starts; failure to create the directory rejects the spawn rather than falling back to shared `/tmp`, and a link root that is not this user's private directory leaves the step the capsule path. A tool or configuration that explicitly overwrites `TMPDIR` is outside this daemon guarantee. The complete variable table is in [Scripts](#scripts), while this section describes process inheritance and `PATH`.
 
 A pi step process also loads the daemon-owned step guard from its dedicated agent directory (`extensions/guard/`, polyforge#214): before a `bash` tool call runs, the guard blocks a command that starts a background job this call does not wait for (`&` with no later `wait` or `kill` in the same call, `nohup`, `setsid`, `disown`) or sleeps more than 3 s in one go — the tool result is an error whose text starts with `step guard: blocked` and names the sanctioned shape (foreground with a logged exit code, or a bounded wait inside the same call). In the `build` step (every lane whose step id is `build`) it also blocks a whole-suite test command — a full-phase test command of the repository's own `verify-scope --full --json` declaration at the command's effective directory, run against the whole tree — with the reason naming the written fast-check form (`fast_checks.py --repo <name> --close-scoped …`, run from the capsule root) and the test runner's own name filter; a command the declaration puts in a cheaper phase (fast, scoped or a base setup), a `fast_checks.py` command, and a targeted or filtered test run pass, and a projection that cannot be read fails open. After an `edit` or `write` of a `.go`/`.ts`/`.tsx`/`.mts`/`.cts`/`.js`/`.mjs`/`.cjs`/`.py`/`.json` file, a fast syntax check of that file runs and its finding is appended to the tool result; the check never blocks or fails the edit, and a type without a checker is returned untouched. Before those rules the guard enforces the step's access from `PF_STEP_ACCESS`: `files: read-only` blocks an `edit` or `write` under `<capsule>/repos/` (`artifacts/` stays writable), `files: workspace` blocks one outside the capsule (each target judged where its symlinks lead), and a `bash` command one of the denied actions matches — segment by segment, by the station's own matcher — is blocked; every such refusal starts with `step access: blocked` and names the access that refused it, and a `PF_STEP_ACCESS` the guard cannot read refuses every write and every command but `pf step`. Only the main agent's file-tool writes and direct commands are judged: a write a command makes, a script or `bash -c` is not seen, nor what the daemon-owned worker does (`pi_subagents: on`; it starts without extensions). `network: open` has no pi form (pi has no web tool, and its shell reaches the network either way): it is recorded as not enforced, never refused. Claude steps run no guard (`--safe-mode` skips hooks): a Claude step's access is compiled into its own arguments — the rules into its `--settings`, the web tools onto its tool list ([config.md](config.md), `claude_bin`) — and Claude Code refuses a denied call under the step's `dontAsk`. What a step's tools may touch is declared by its lane's [`access`](#access-keys).
 
@@ -745,6 +751,7 @@ are wrong exits non-zero at once, naming why. The command's flags are
 | `pf step hub <verb> …` | reads sync; writes pending | below |
 | `pf step heavy [--] <command>…` | sync (`heavy.enter`, `heavy.wait`, `heavy.renew`, `heavy.release`) | takes one slot of the Host's heavy-run queue for the command — the queue `admission: heavy` waits in — and runs it once granted; a dispatch already holding a slot re-enters at once; the slot ends with the command, 90 s after a killed command's last renewal, or with the dispatch's accepted hand-off; nothing is judged while it waits, and past half the shell-call bound it exits 75 with its place kept ([commands.md](commands.md)) |
 | `pf step note --kind <k> --title "<line>" [--evidence "<…>"]… <why>` / `note list` / `note mark <id> --as <mark>` | sync, made at once | a run note on the step's own work item (any step, no `hub` declaration): a revocable choice (`decision`), a doubt passed on the safest default (`question`), something to watch (`notice`), a finding outside the work item (`out-of-scope`), a `risk`. The daemon takes the work item from the token and stamps the time; the note is kept whatever status the dispatch hands off with. When the lane wraps, every note still open gets its kind's default mark (`decision`, `question`, `risk` → `pending`, waiting for the owner; `notice`, `out-of-scope` → `follow_up`); `note mark` sets one earlier (`handled`, `pending`, `follow-up`, `dropped`) |
+| `pf step followup --title "<line>" [--area A] [--severity S] [--note <id>] [--recurs <fu id>] [<text>]` / `followup list [--mine]` | sync, made at once | the lane's wrap step only (any other step is `DAEMON-403`): one item its work item leaves for later, reported to the project's follow-up ledger through AIHub's signed report (the machine must hold the session while the work item wraps up). Items with the same fingerprint are one row; the same report again adds nothing; an unclaimed item reported a second time files a draft work item (source `ai`, following up this one, claiming the item) to encode it as a check, named in the answer. `followup list` reads the project's items (`--mine`: those this work item reported) |
 
 **Statuses.**
 
@@ -1164,6 +1171,56 @@ its `merge_commits` the actual default-branch landing, and a `children`
 key carrying the claim's snapshot verbatim — the ONE record that names
 the epic's default-branch landing, each child's landed_on_target evidence riding it
 with its source and staying on the child's own work item.
+
+## The wrap step
+
+A lane wraps its work item up after its last step. A lane may declare that
+wrap a step of its own — the step key `wrap: true` on its last step (no
+gate, never skipped, one per lane; `WFC-112` otherwise). The develop, micro,
+epic, integrate and release lanes end with the shared `wrap` step (`_shared/steps/wrap.md`, the `wrap`
+skill, `wrap_attrs: [wrap_report]`).
+
+- **The state.** Before the wrap step dispatches, the daemon tells AIHub the
+  work item is wrapping up (the session end `wrapping`, the session kept on
+  this machine); a redispatch, a restart or another machine's re-claim
+  repeats it. A transient failure is retried; a refusal parks the work
+  item, naming why, and the step never dispatches with the work item still
+  showing running.
+- **The step.** It reads the run's record — `handoff.md`, the run notes, the
+  delivery's leftovers — and writes `artifacts/wrap/wrap.json`
+  (`pf-wrap/1`: the conclusion and its evidence, a mark for every run note
+  still open, the follow-ups, the wrap summary). The script
+  `wrap.py` checks the record and carries it out through the daemon: the
+  note marks (only the notes still open), the follow-ups (`pf step
+  followup`), the summary (`pf step remember`, one per work item and step:
+  a later dispatch's call answers the stored one), and the report
+  `artifacts/wrap/report.json` registered as `wrap_report`. Every write is
+  repeatable, so a wrap cut off half-way — a crash, a lost machine whose
+  work item another machine claims again — is run again from the start and
+  comes to the same end.
+- **Its hand-offs.** `done` or `blocked` only: nothing sends work back from
+  wrapping, so `fail`, `rewind`, `cancel` and `waive` are refused
+  (`DAEMON-400`). A blocked wrap parks the work item; its resume runs the
+  wrap step again. An operator pause while the wrap step runs is refused
+  (`DAEMON-409`): let it finish, or close the work item with `pf wrap`.
+- **The close.** The wrap step's `done` closes the work item: the session
+  end `done` carries `wrap_report` with the other wrap attrs.
+- **A lane without a wrap step** wraps up when its last step ends: the close
+  marks the work item wrapping, gives each run note left open its kind's
+  default mark and ends `done`; its last step writes the wrap summary.
+
+At every session end that leaves the capsule — `done` after the wrap,
+`parked`, `failed` — the daemon writes the run's summary to AIHub
+(`pf-run-summary/1`, `conformance/tables/run-summary.schema.json`: the
+stamped hand-off sections, the execution record, the review record, the
+run notes, numbers only), before the end that clears the session; AIHub
+keeps one per session and outcome.
+`GET /api/v1/run-summaries?lane=<name>` reads one lane's summaries back,
+newest session end first, across the projects the key reads (or the one
+named by `project`), within `since`/`until` and a page (`limit`, at most
+200; `after` the previous page's `next_cursor`); each row carries its
+work item's slug and project and the summary as stored. A lane's
+analysis on the host page reads it; a step agent cannot.
 
 ## Error codes
 

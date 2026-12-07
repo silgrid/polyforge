@@ -111,6 +111,7 @@ when none) over the commands the step runs and the routes on each exit.
 | `acceptance` | `required` (default) or `none`: whether a work item must list acceptance criteria before it runs |
 | `exclusive` | one unfinished work item per project on the lane |
 | `owner_asks` | `true` lets a step ask the owner at run time (`pf step ask`); absent, every such call is refused |
+| `fits` | the machine-checkable part of what the lane fits: `conf_paths` (a verify-scope conf key each touched repository declares its fitting paths under), `paths` (repository-relative globs), `max_files`; the preparation checks the analysis's expected paths against it |
 | `landing_lock` | `{enter, exit}`: the step range run under the landing lease of the work item's repositories |
 | `defaults` | `{model_candidates, access}`: the fallback models (below the workspace yaml and the host default chain) and the `access` every step takes for a key it does not declare |
 | `epic` | an epic lane (children branches); not allowed in a custom lane |
@@ -130,6 +131,7 @@ when none) over the commands the step runs and the routes on each exit.
 | `fixup_only` | the step runs only when the gate right before it hands off `fixup` (its pass with a targeted fix owed), else it is skipped; it and that gate both declare `on_fail` |
 | `human_mergeable` | a project may declare the step's work done by a person (`by: human`) |
 | `protected_stop` | the step's question stops for the owner alone: no automatic reply answers it |
+| `wrap` | the lane's wrap step: its last step, run while the work item wraps up (no gate, never skipped, one per lane) |
 | `budget` | `{wall_minutes, tool_minutes}`: the step's time budget |
 | `model_candidates` | the step's own `<harness>:<model>[:<effort>]` chain; without it the step runs on the workspace yaml's lists, else the host default chain |
 | `model_tier` | retired: accepted and never read (a check warns); delete it and name the step's own chain with `model_candidates` |

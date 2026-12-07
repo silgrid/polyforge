@@ -4,11 +4,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { RunOutcome, RunSpec } from '@polyforge/pf-engine/task';
-import { T, World, waitFor } from './fixtures.ts';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { T, World, waitFor, writeLane } from './fixtures.ts';
 
 const body = '## 背景\n\nthe ticket body\n\n## 验收\n\n- AC1 it works\n';
 
 interface ReportParts {
+  paths?: string;
+  lane?: string;
   est?: string;
   comp?: string;
   ac?: string;
@@ -19,11 +23,13 @@ interface ReportParts {
 
 function report(p: ReportParts = {}): string {
   return [
-    '### 1. 改动范围', '', '- src/a.ts', '', p.est ?? '估算：app 新增 1 个文件、修改 2 个文件、单元 2 个', p.comp ?? '组件：1 个（core）', '',
+    '### 1. 改动范围', '', '- src/a.ts', '', p.est ?? '估算：app 新增 1 个文件、修改 2 个文件、单元 2 个', p.comp ?? '组件：1 个（core）',
+    p.paths ?? '涉及路径：app:src/a.ts', '',
     '### 2. 验收', '', p.ac ?? '- AC1 运行 (proof: `go test ./x`, run in app; expect: PASS) [能失败]', '',
     '### 3. 断言旧行为的已有测试与文档', '', '无', '', '### 4. 与其他未完成票的依赖或冲突', '', '无', '', '### 5. 相关记忆', '', '无', '',
     '### 6. 风险', '', '无', '', '### 7. 已定（原型验证）', '', '无', '',
     ...(p.drop8 ? [] : ['### 8. 问人清单', '', p.asks ?? '无', '']),
+    '### 9. 建议车道', '', p.lane ?? '建议车道：develop', '', '改的是代码', '',
     '### 何时必须交回', '', '无',
     ...(p.plan === undefined ? [] : ['', '### 方案', '', p.plan]),
   ].join('\n');
@@ -87,6 +93,36 @@ test('a question that names a trigger: needs_owner, the marker kept, one comment
     assert.equal(c.length, 1);
     for (const s of ['[改变产品行为] 默认开还是关', 'pf file analysis confirm wi_p', 'pf file analysis answer wi_p']) assert.ok(c[0]!.includes(s), s);
   } finally {
+    await w.dispose();
+  }
+});
+
+test('a draft written while the analysis task still runs keeps the ticket in draft; only the finished task moves it on', T, async () => {
+  const w = await world();
+  let written!: () => void;
+  const wrote = new Promise<void>((r) => { written = r; });
+  let finish!: () => void;
+  const finished = new Promise<void>((r) => { finish = r; });
+  try {
+    w.runner.custom = async (_signal, spec) => {
+      const res = await w.probeWrite(spec.taskID, report({ asks: '- [改变产品行为] 默认开还是关？选项：A 开／B 关；推荐：B' }));
+      assert.equal(res.code, 200, res.body);
+      written();
+      await finished;
+      return { result: { report: 'done', tokens: 5, tokenCapped: false }, err: null };
+    };
+    await w.enqueue('wi_p');
+    await wrote;
+    await new Promise((r) => setTimeout(r, 200));
+    const mid = w.hub.tickets.get('wi_p')!;
+    assert.equal(mid.status, 'draft', 'a half-written analysis is not yet anyone\'s to confirm');
+    assert.ok(mid.content!.includes('pf:auto-analysis'), 'the draft is on the ticket');
+    assert.ok(!patches(w).some((p) => p.transition), 'no write moved it while the task ran');
+    finish();
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'needs_owner');
+  } finally {
+    finish();
     await w.dispose();
   }
 });
@@ -235,6 +271,95 @@ test('a redo of a ready ticket takes it back to draft in the marker write, and t
     await settled(w);
     assert.equal(w.hub.tickets.get('wi_p')!.status, 'needs_owner');
     assert.ok(w.hub.content('wi_p').includes('## 历次分析'), 'the old analysis is archived');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a run sent back to draft: the station replans — the old analysis archived, the task told the branch is input, decided afresh', T, async () => {
+  const w = await world(body + '\n## 分析\n\n' + report() + '\n');
+  try {
+    w.runner.custom = writingRunner(w, () => report());
+    await w.face.replan('wi_p');
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'ready');
+    assert.ok(w.hub.content('wi_p').includes('## 历次分析'), 'the old analysis is archived');
+    assert.ok(w.runner.specs[0]!.prompt.includes('# 本轮：重新规划'), 'the task is told this is a replan');
+    const t = (await w.tasks.list())[0]!;
+    assert.equal(t.spec.analysis_mode, 'replan');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a replan of a work item on no lane that needs one is logged, nothing scheduled', T, async () => {
+  const w = await world(body, { bundle: null });
+  try {
+    await w.face.replan('wi_p');
+    assert.equal((await w.tasks.list()).length, 0);
+    assert.ok(w.logs.some((l) => l.includes('replan analysis of wi_p')), w.logs.join('\n'));
+  } finally {
+    await w.dispose();
+  }
+});
+
+/** A clone of repository app in the world's workspace whose conf declares micro_path=docs/. */
+function appClone(w: World): void {
+  mkdirSync(join(w.ws, '.repo', 'app', '.polyforge'), { recursive: true });
+  writeFileSync(join(w.ws, '.repo', 'app', '.polyforge', 'verify-scope.conf'), 'micro_path=docs/\n');
+}
+
+test('a ticket filed for the analysis to suggest its lane: analyzed without a lane, then waits on a person to confirm the suggestion', T, async () => {
+  const w = await world(body, { bundle: null, attrs: { prep_lane: 'suggest' } });
+  try {
+    w.runner.custom = writingRunner(w, () => report());
+    assert.equal((await w.enqueue('wi_p')).state, 'scheduled');
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'needs_owner', 'a suggested lane is always a person\'s to confirm');
+    assert.ok(w.hub.commentsOf('wi_p')[0]!.includes('[确认车道] 建议车道 develop：改的是代码'), w.hub.commentsOf('wi_p')[0]);
+    assert.ok(w.runner.specs[0]!.prompt.includes('# 可用车道') && w.runner.specs[0]!.prompt.includes('`develop`'), 'the prompt lists the lanes');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a registration ticket (no lane, nothing left to the analysis) is not analyzed', T, async () => {
+  const w = await world(body, { bundle: null });
+  try {
+    assert.equal((await w.enqueue('wi_p')).state, 'not_needed');
+    assert.equal((await w.tasks.list()).length, 0);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a micro ticket whose change touches code: the bound lane breaks its own fits, a question for a person', T, async () => {
+  const w = await world(body, { bundle: 'micro' });
+  try {
+    writeLane(w.wf, 'micro', 'fits:\n  conf_paths: micro_path\nsteps:\n  - { id: fix }\n');
+    appClone(w);
+    w.runner.custom = writingRunner(w, () => report({ paths: '涉及路径：app:docs/guide.md, app:src/a.ts' }));
+    await w.enqueue('wi_p');
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'needs_owner');
+    const c = w.hub.commentsOf('wi_p')[0]!;
+    assert.ok(c.includes('[车道条件冲突] 绑定的车道 micro 不适用：app:src/a.ts 不在仓库 app 用 micro_path 声明的路径里；建议改绑 develop'), c);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a workspace lane whose fits the change meets can be suggested: only the confirmation is asked', T, async () => {
+  const w = await world(body, { bundle: null, attrs: { prep_lane: 'suggest' } });
+  try {
+    mkdirSync(join(w.ws, '.polyforge', 'workflows'), { recursive: true });
+    writeLane(join(w.ws, '.polyforge', 'workflows'), 'docs-only', 'fits:\n  paths: ["docs/**"]\nsteps:\n  - { id: build }\n');
+    w.runner.custom = writingRunner(w, () => report({ paths: '涉及路径：app:docs/guide.md', lane: '建议车道：docs-only' }));
+    await w.enqueue('wi_p');
+    await settled(w);
+    const c = w.hub.commentsOf('wi_p')[0]!;
+    assert.ok(w.runner.specs[0]!.prompt.includes('`docs-only`：') && w.runner.specs[0]!.prompt.includes('改动路径匹配 docs/**'), 'the workspace lane and its fits are listed');
+    assert.ok(c.includes('[确认车道] 建议车道 docs-only') && !c.includes('车道条件冲突'), c);
   } finally {
     await w.dispose();
   }

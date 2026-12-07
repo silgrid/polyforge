@@ -722,3 +722,20 @@ test('record_proof: a fail citing the owner needs no record', T, async (t) => {
   const a = await f.call('handoff', { status: 'fail', body: c4Body(), per_owner: '2026-11-11T12:00:00.000000001Z' });
   assert.equal(a.code, 200, a.body);
 });
+
+test("the wrap step hands off done or blocked only: the work item is wrapping up and nothing sends work back from it", T, async (t) => {
+  const f = laneFixture('wi_wrapstep', 'steps:\n  - id: build\n  - id: wrap\n    wrap: true\n');
+  t.after(() => f.cleanup());
+  f.writeExec({ build: { status: capsule.StepDone, round: 1 }, wrap: { status: capsule.StepInProgress, round: 1 } });
+  f.as('wrap', 1);
+  await f.ownerSays('wrap', '2026-11-11T12:00:00.000000001Z', '回到 build。');
+  for (const [status, extra] of [['rewind', { to: 'build', per_owner: '2026-11-11T12:00:00.000000001Z' }], ['cancel', { per_owner: '2026-11-11T12:00:00.000000001Z' }]] as const) {
+    const before = f.handoffDoc();
+    const a = await f.call('handoff', { status, body: c4Body(), ...extra });
+    assert.equal(a.code, 400, `${status}: ${a.body}`);
+    assert.ok(a.body.includes("is not the wrap step's"), a.body);
+    assert.equal(f.handoffDoc(), before);
+  }
+  const a = await f.call('handoff', { status: 'done', body: c4Body() });
+  assert.equal(a.code, 200, a.body);
+});

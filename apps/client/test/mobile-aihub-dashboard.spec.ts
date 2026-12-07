@@ -147,8 +147,8 @@ test('我的工单 counted and listed as cards; a step past 60 minutes marks its
   const state = dashState();
   state.rows.running = [...stepRows(at), ...state.rows.running.slice(1)];
   await openInApp(page, state);
-  await expect(dash(page).getByRole('region', { name: '我的排队', exact: true }).locator('.dash-metric-value')).toHaveText('8');
-  await dash(page).getByRole('region', { name: '我的排队', exact: true }).locator('.dash-metric-value').click();
+  await expect(dash(page).getByRole('region', { name: '我的就绪', exact: true }).locator('.dash-metric-value')).toHaveText('8');
+  await dash(page).getByRole('region', { name: '我的就绪', exact: true }).locator('.dash-metric-value').click();
   await expect(tabs(page).getByRole('button', { name: '我的工单', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(cards(page)).toHaveCount(8);
   await noOverflow(page);

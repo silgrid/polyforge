@@ -214,6 +214,30 @@ test('TestRecoverTerminalWorkflowCloses', { timeout: 60_000 }, async (t) => {
   }
 });
 
+test('a workflow blocked for a replan closes the session to draft, a plain block still parks', { timeout: 30_000 }, async () => {
+  for (const [reason, wantReason, wantStatus] of [
+    ['replan: the work item\'s goal or acceptance changed since the claim; it goes back to draft before step review', 'draft', 'draft'],
+    ['tests red', 'blocked', 'parked'],
+  ] as const) {
+    const rig = await newTestRuntime();
+    try {
+      const wi = 'wi_replan_' + wantStatus;
+      const j = await seedJob(rig, wi);
+      await mkdir(join(j.capsuleDir, DirRuntimeState), { recursive: true });
+      await writeFile(join(j.capsuleDir, DirRuntimeState, 'execution.json'), JSON.stringify({ workflow_status: WorkflowStatusBlocked, blocked_reason: reason }));
+      j.agent = new FakeHandle(0);
+      j.agentPID = 0;
+      rig.r.cfg.agentStarter = async (_signal, input) => new FakeHandle(input.spawnN ?? 0);
+      await handleOB(rig.r, recoveryMsg(j, RecoverDeath));
+      const msg = await recvRT(rig.toOB);
+      assert.deepEqual([msg.kind, msg.reason], [RTFinished, wantReason]);
+      assert.equal(rig.hub.lastEnd()?.status, wantStatus);
+    } finally {
+      await rig.cleanup();
+    }
+  }
+});
+
 test('TestRecoverNonTerminalWorkflowRecovers', { timeout: 20_000 }, async () => {
   const rig = await newTestRuntime();
   try {

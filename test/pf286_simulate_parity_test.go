@@ -513,16 +513,22 @@ func pf286Simulate(t *testing.T, inst *v1Install, laneDir string) pf286SimDoc {
 // pf286File files one scenario's work item on the lane and writes its plan.
 func pf286File(t *testing.T, inst *v1Install, lane string, sc *pf286Scenario) string {
 	t.Helper()
-	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
+	req := aihubclient.CreateWorkItemRequest{
 		Project:    v1Project,
 		Goal:       "simulate parity " + lane + " " + sc.sim.Name,
 		Content:    strPtr(v1AcceptanceContent),
 		BundleName: strPtr(lane),
-	})
-	if err != nil {
-		t.Fatalf("create the %s work item of %s: %v", lane, sc.sim.Name, err)
 	}
-	raw = handOver(t, inst.client, raw)
+	var raw json.RawMessage
+	if lane == "release" {
+		raw = confirmRelease(t, inst.client, req)
+	} else {
+		var err error
+		if raw, err = inst.client.CreateWorkItem(req); err != nil {
+			t.Fatalf("create the %s work item of %s: %v", lane, sc.sim.Name, err)
+		}
+		raw = handOver(t, inst.client, raw)
+	}
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -541,10 +547,16 @@ func pf286File(t *testing.T, inst *v1Install, lane string, sc *pf286Scenario) st
 	return wi.ID
 }
 
-// pf286Await observes the runs until every one stopped (or the bound).
+// pf286Await observes the runs until every one stopped (or the bound). The
+// bound ends a minute before the test binary's own timeout: a wait cut by
+// that timeout panics without naming the runs that never stopped.
 func pf286Await(t *testing.T, inst *v1Install, runs []*pf286Live, bound time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(bound)
+	if end, ok := t.Deadline(); ok && end.Add(-time.Minute).Before(deadline) {
+		deadline = end.Add(-time.Minute)
+		bound = time.Until(deadline).Round(time.Second)
+	}
 	for {
 		pending := 0
 		for _, r := range runs {

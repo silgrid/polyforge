@@ -36,12 +36,12 @@ function claimingBench(outcome: unknown = null) {
 
 // --- the route table (owner_routes_test.go TestNoOwnerWaiveOrRewindRoute)
 
-test('TestNoOwnerWaiveOrRewindRoute: the eight job rows are served, no waive or rewind row exists', T, async () => {
+test('TestNoOwnerWaiveOrRewindRoute: the job rows are served, no waive or rewind row exists', T, async () => {
   const { b } = claimingBench();
   for (const p of ['/jobs/wi_x/waive', '/jobs/wi_x/rewind']) assert.equal((await b.call('POST', p, {})).status, 404, p);
   const served = b.router.routes().map((r) => `${r.scope} ${r.method} ${r.path}`);
   for (const r of JOBS_ROUTES) assert.ok(served.includes(`cell ${r.method} ${r.path}`), `${r.method} ${r.path}`);
-  assert.equal(JOBS_ROUTES.length, 8);
+  assert.equal(JOBS_ROUTES.length, 11);
 });
 
 // --- claim (submit)
@@ -470,4 +470,29 @@ test('warnMissingClones: one line naming the missing clones of an auto claim; a 
   await warnMissingClones(cell, 'wi_auto', fakeEngine(), (l) => lines.push(l));
   await warnMissingClones(cell, 'wi_unknown', fakeEngine(), (l) => lines.push(l));
   assert.deepEqual(lines, ['daemon: auto claim wi_auto: no local clone under .repo/ for repo(s) ra, rb — the claim clones fresh\n']);
+});
+
+test('a pause while the wrap step runs is refused: the work item is wrapping up; the wrap close still goes through', T, async (t) => {
+  const dir = await tempDir(t);
+  const lane = join(dir, 'workflows', 'demo');
+  await mkdir(join(lane, 'steps'), { recursive: true });
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(join(dir, 'capsule.json'), JSON.stringify({ work_item_id: 'wi_w', capsule_id: 'c', project: 'proj', bundle_name: 'demo', created_at: 't' }));
+  await writeFile(join(lane, 'workflow.yaml'), 'contract: 1\nname: demo\ndescription: test lane demo\nsteps:\n  - id: build\n  - id: wrap\n    wrap: true\n');
+  for (const id of ['build', 'wrap']) await writeFile(join(lane, 'steps', id + '.md'), `---\nname: ${id}\ndescription: test definition ${id}\n---\n\nRun ${id}.\n`);
+  await mkdir(join(dir, 'runtime-state'), { recursive: true });
+  const exec = (current: string) => writeFile(join(dir, 'runtime-state', 'execution.json'), JSON.stringify({ current_step: current, workflow_status: 'running', steps: {} }));
+  const cell = benchCell();
+  cell.rt.jobs.set('wi_w', jobInfo({ workItem: 'wi_w', slug: 'proj#9', capsuleDir: dir }));
+  cell.rt.stopImpl = async () => {};
+  const b = bench(cell);
+  await exec('wrap');
+  const r = json(await b.call('POST', '/jobs/wi_w/pause'));
+  assert.equal(r.code, 'DAEMON-409');
+  assert.match(String(r.detail), /proj#9 is wrapping up .*pf wrap proj#9/);
+  assert.deepEqual(cell.rt.called('stop'), []);
+  await exec('build');
+  assert.equal(json(await b.call('POST', '/jobs/wi_w/pause')).outcome, 'sealed');
+  await exec('wrap');
+  assert.equal(json(await b.call('POST', '/jobs/wi_w/wrap', {})).outcome, 'sealed');
 });

@@ -183,7 +183,7 @@ def run_of(root: str, ref: Any, rid: str) -> Tuple[Optional[Dict[str, Any]], str
     doc, why = read_json(path)
     if why or not isinstance(doc, dict):
         return None, "its run %s is unreadable: %s" % (ref, why or "not a JSON object")
-    det = doc.get("details") if isinstance(doc.get("details"), dict) else {}
+    det = raw if isinstance(raw := doc.get("details"), dict) else {}
     if doc.get("command") != COMMAND or det.get("id") != rid:
         return None, "its run %s is no `review.py run --id %s` result" % (ref, rid)
     return det, ""
@@ -218,7 +218,7 @@ def judge(root: str, rec: Dict[str, Any], crit: List[Dict[str, str]], fixup_max:
             det, why = run_of(root, a.get("evidence"), aid)
             if why:
                 hit("R1", "criterion %s (%s) %s" % (aid, res, why))
-            elif res == "pass" and det.get("runs") and det["runs"][0].get("exit_code") != 0:
+            elif det is not None and res == "pass" and det.get("runs") and det["runs"][0].get("exit_code") != 0:
                 hit("R1", "criterion %s is recorded pass, but its run exited %s" % (aid, det["runs"][0].get("exit_code")))
         elif res == "unreachable" and not str(a.get("missing", "")).strip():
             hit("R1", "criterion %s is unreachable without naming the missing prerequisite (`missing`)" % aid)
@@ -248,7 +248,7 @@ def judge(root: str, rec: Dict[str, Any], crit: List[Dict[str, str]], fixup_max:
         det, why = run_of(root, f.get("evidence"), fid)
         if why:
             hit("R3", "blocking finding %s %s" % (fid, why))
-        elif not det.get("reproduced"):
+        elif det is None or not det.get("reproduced"):
             hit("R3", "blocking finding %s: its run did not fail twice alike — it is not reproduced, so it is not kept" % fid)
     for aid, a in seen.items():
         if a.get("result") in ("fail", "undetermined") and not any(f.get("class") == "ac_gap" and f.get("ac_id") == aid for f in blocking):
@@ -327,7 +327,7 @@ def record(inv: Invocation, args: List[str]) -> int:
     if why or not isinstance(doc, dict):
         inv.summary = "not judged: %s is unreadable: %s" % (WORK_ITEM_DOC, why or "not a JSON object")
         return 2
-    content = doc.get("content") if isinstance(doc.get("content"), str) else ""
+    content = raw if isinstance(raw := doc.get("content"), str) else ""
     crit = briefdoc.criteria(content)
     hits, counts = judge(root, rec, crit, ns.fixup_max)
     units_sha = ""

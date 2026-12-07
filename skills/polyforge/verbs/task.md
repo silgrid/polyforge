@@ -62,7 +62,7 @@ The **pre-submit analysis** (polyforge#27, polyforge#72) is the one task
 that writes: when `pf file create` files a ticket on a lane that requires
 acceptance with no `## 分析` section, the daemon schedules an analysis task
 over the ticket and the code it touches (queued when the task lane is full;
-re-queued at most twice when interrupted). It follows the 8-item report
+re-queued at most twice when interrupted). It follows the 9-item report
 (the format lives once in `verbs/submit.md`, the analysis check), answers
 what one run can answer with a small prototype in its scratch directory
 (never in the workspace), and writes

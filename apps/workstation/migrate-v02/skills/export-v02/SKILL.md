@@ -59,7 +59,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    | `sessions` | 会话（聊天记录），导入后在会话列表里能续聊 |
    | `files` | 工作空间文件（不含 `capsules/`、`scratch/`、`.repo/`） |
    | `repos` | git 仓库：只带远端没有的提交（含打在这些提交上的 tag）、本地改动、未跟踪文件；远端已有的只记地址、分支和提交号，导入时从远端克隆到同一提交。`capsules/`、`scratch/` 下的仓库只带未推送的提交（`repos[].into` 是导入时放进的那个 `.repo/<名>`）；同一个仓库的多个 worktree 只带一份，worktree 的 `repos[].of` 是带它提交的那个仓库。`repos[].stashes` 是 stash 条数：stash 不随包，有的要告诉用户先处理（提交或丢弃）。`repos[].offBranchTags` 的 `count` 大于 0 时单列一行：「N 个 tag 指向不在任何分支上的提交，无法离线判断是否已推送，已随包带上（约 X MB）」（X 由 `bytes` 换算）。「是否已推送」按旧环境本地记下的远端分支判断，导出不联网：远端分支可能过期，提醒用户导出前先在各仓库 `git fetch --prune` 一次（不加 `--prune`，远端已删掉的分支在本地还留着记录，只在这些分支上的提交会被当成已推送而不进包，导入时就取不到） |
-   | `work-items` | 工单，连同评论、依赖和历史（已关闭的工单只作参考） |
+   | `work-items` | 工单，连同评论、依赖、历史和运行记录（已关闭的工单只作参考） |
    | `memories` | 记忆 |
    | `messages` | 团队消息 |
    | `capsules` | 未完成工单的进度，导入后能从中断处续跑；必须同时选 `work-items` |

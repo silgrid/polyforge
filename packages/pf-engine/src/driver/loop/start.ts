@@ -11,8 +11,8 @@ import type { driver, observe, runtime } from '../../seams/index.ts';
 import type { Spawner } from '../../spawn/index.ts';
 import type { Defaults, Link } from '../../supervise/index.ts';
 import { blockOnContract, newStepSpawnAdapter, snapshotContractMismatch, type StepSpawnAdapter } from '../prompt/index.ts';
-import { StatusBlocked, type DriverCore } from '../state/index.ts';
-import { newDriver, resumeCurrent, run } from './driver.ts';
+import { ReplanReasonPrefix, StatusBlocked, TransReplan, isReplanBlock, transition, type DriverCore } from '../state/index.ts';
+import { currentSpawnN, newDriver, resumeCurrent, run } from './driver.ts';
 import { ownerMessage } from '../interact/index.ts';
 
 /** Go: errNoDriver — a handle's answer when no driver runs behind it (a capsule parked kind contract). */
@@ -133,6 +133,10 @@ export interface StartConfig {
   compose?: (() => Promise<Map<string, string[]> | null>) | null;
   /** The runtime's read of the epic's children as aihub holds them (null on a capsule that is not an epic's). */
   epicChildren?: (() => Promise<capsule.EpicChild[] | null>) | null;
+  /** The runtime's read of the work item's goal and content (the step-boundary re-check; null = none). */
+  ticketSpec?: (() => Promise<{ goal: string; content: string }>) | null;
+  /** A person sent the parked work item back to draft since its last close: the lane starts over at its first step. */
+  replanned?: boolean;
   /** The runtime's dispatch-time param composition (polyforge#78), called at every dispatch beside compose. */
   params?: (() => Promise<Map<string, Map<string, string>> | null>) | null;
   /** Archives the dispatch the previous derivation left without a result (null on a fresh claim or a deliberate stop). */
@@ -155,6 +159,8 @@ export interface StartConfig {
   admission?: driver.VerifyAdmission | null;
   forge?: driver.Forge | null;
   intervalLeases?: driver.IntervalLeases | null;
+  /** the hub's wrapping mark before the wrap step (driver.Config.enterWrapping) */
+  enterWrapping?: (() => Promise<void>) | null;
   hubWrites?: driver.PendingWritesSink | null;
   ownerWait?: ((waiting: boolean) => void) | null;
   /** The live agent language (`[daemon] agent_language`), read at every dispatch and handoff.md section. */
@@ -223,6 +229,7 @@ export async function start(signal: AbortSignal, cfg: StartConfig): Promise<Hand
       textRulesFunc: cfg.textRulesFunc ?? null,
       compose: cfg.compose ?? null,
       epicChildren: cfg.epicChildren ?? null,
+      ticketSpec: cfg.ticketSpec ?? null,
       params: cfg.params ?? null,
       interrupted: cfg.interrupted ?? null,
       stepEnded: cfg.stepEnded ?? null,
@@ -230,6 +237,7 @@ export async function start(signal: AbortSignal, cfg: StartConfig): Promise<Hand
       admission: cfg.admission ?? null,
       forge: cfg.forge ?? null,
       intervalLeases: cfg.intervalLeases ?? null,
+      enterWrapping: cfg.enterWrapping ?? null,
       ownerWait: cfg.ownerWait ?? null,
       hubWrites: cfg.hubWrites ?? null,
       language: cfg.language ?? null,
@@ -241,6 +249,10 @@ export async function start(signal: AbortSignal, cfg: StartConfig): Promise<Hand
   // owner's resume, so the frozen step is re-dispatched in place
   if (drv.exec.workflow_status === StatusBlocked) {
     try {
+      // a new direction a person gave a parked work item: the lane starts over before the resume
+      if ((cfg.replanned ?? false) && !isReplanBlock(drv.exec.blocked_reason)) {
+        await transition(drv, { kind: TransReplan, reason: ReplanReasonPrefix + 'a person sent the parked work item back to draft for a new plan', spawnN: currentSpawnN(drv) });
+      }
       await resumeCurrent(drv);
     } catch (err) {
       throw new WrappedError('driver: owner resume of the parked workflow: ', err);

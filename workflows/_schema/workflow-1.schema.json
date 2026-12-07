@@ -93,6 +93,32 @@
       "description": "bool (default false): one unfinished work item per project on the lane — a create on it reaches aihub exclusive, refused while another is not done, failed or canceled",
       "type": "boolean"
     },
+    "fits": {
+      "additionalProperties": false,
+      "description": "map {conf_paths, paths, max_files} (default none): the machine-checkable part of what the lane fits — the pre-submit analysis's expected paths must lie inside the paths each touched repository declares under the conf key conf_paths (its .polyforge/verify-scope.conf), inside the lane's own paths globs, and number at most max_files; a lane that breaks its own fits is a question for a person, and the analysis suggests another lane",
+      "properties": {
+        "conf_paths": {
+          "description": "string ^[a-z][a-z0-9_]{0,63}$: a .polyforge/verify-scope.conf key each touched repository declares its fitting paths under (one path or prefix per line); a repository that declares none fits nothing",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "type": "string"
+        },
+        "max_files": {
+          "description": "int >= 1: the most files (new plus modified, every repository) a fitting change touches",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "paths": {
+          "description": "[]glob, each repository-relative, non-empty, not absolute, no .. segment: every expected path matches one",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "type": "object"
+    },
     "landing_lock": {
       "additionalProperties": false,
       "description": "map {enter, exit} (default none): the lane-declared landing-lock interval — the closed step range in which the daemon holds the server landing lease of the ticket's repositories at its target branch, acquired before the enter step first dispatches and released when the exit step is done or the workflow leaves the interval; enter is the re-entry point after a release",
@@ -404,6 +430,10 @@
           },
           "waivable": {
             "description": "bool (default false), gate only: the gate may hand off waive on the owner's word",
+            "type": "boolean"
+          },
+          "wrap": {
+            "description": "bool (default false): the lane's wrap step — the work item is wrapping up from its dispatch on (the daemon marks it before the step starts), the step writes the run's conclusion, marks the run notes, reports the follow-ups and writes the wrap summary; it must be the lane's last step, no gate and never skipped (skippable, rewind_only, fixup_only), and a lane has at most one (WFC-112). A lane without one wraps up when its last step ends",
             "type": "boolean"
           },
           "wrap_attrs": {

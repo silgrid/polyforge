@@ -62,7 +62,7 @@ const DEV29_ROWS = [
   'cell POST /task/analysis-write',
 ];
 
-/** The rows added since that table: this host's schedules (`pf ops schedules`) and the lane analysis. */
+/** The rows added since that table: this host's schedules (`pf ops schedules`), the lane analysis and the session claims (`pf submit --session`). */
 const ADDED_ROWS = [
   'cell GET /ops/schedules',
   'cell POST /ops/schedules/enable',
@@ -71,6 +71,9 @@ const ADDED_ROWS = [
   'cell POST /lane-analysis',
   'cell GET /lane-analysis',
   'cell GET /lane-analysis/{id}',
+  'cell POST /jobs/{wi}/session-claim',
+  'cell POST /jobs/{wi}/session-note',
+  'cell GET /jobs/{wi}/session-notes',
 ];
 
 /** The Cell copies dev.30 merged into their Host rows: only the Host's forward reached them. */
@@ -265,7 +268,7 @@ test('GET /ops/schedules: the built-in schedules for a human session, refused to
     const list = await w.call('GET', '/ops/schedules', user());
     assert.equal(list.status, 200, list.text);
     const rows = list.json().schedules as { name: string; source: string; state: string; project: string }[];
-    assert.deepEqual(rows.filter((r) => r.source === 'builtin').map((r) => [r.name, r.state, r.project]).sort(), [['alerts-scan', 'active', ''], ['prep-cascade', 'active', ''], ['pull-ready', 'active', '']]);
+    assert.deepEqual(rows.filter((r) => r.source === 'builtin').map((r) => [r.name, r.state, r.project]).sort(), [['alerts-scan', 'active', ''], ['branch-sweep', 'active', ''], ['integrate-trigger', 'disabled', 'p'], ['prep-cascade', 'active', ''], ['pull-ready', 'active', ''], ['release-gate', 'active', ''], ['release-ticket', 'active', '']]);
     for (const id of [agent('step', 'default'), agent('task', 'default')]) {
       const a = await w.call('GET', '/ops/schedules', id);
       assert.equal(a.status, 403, a.text);

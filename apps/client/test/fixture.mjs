@@ -771,7 +771,7 @@ export function createFixture({ tls, assets } = {}) {
   let remote; // 设置 → 常规 → 对外访问 (createRemote)
   let migrations; // 数据迁移 (createMigrations)
   let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails, lagEcho;
-  let job, jobQuestion, jobMode, notes, notesMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background;
+  let job, jobQuestion, jobMode, notes, notesMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background, detachable;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it),
   // `{ dropSelf: true }` (the page's own stream missing from the answer) or `{ holds }` (host holds over the quiet ones;
@@ -865,6 +865,9 @@ export function createFixture({ tls, assets } = {}) {
     deleteRefusals = options.deleteRefusals ?? 0;
     // Pi background work by `<session>:<taskId>` (`/__fixture/background`): its task, log and sub-agent session.
     background = new Map();
+    // Claude sub-agents' moves to the background by `<session>:<agentId>` (`/__fixture/detach`): a refusal, or the events
+    // the move reports.
+    detachable = new Map();
     // The page's saved UI state, like the workstation's client-state.json; `clientState` seeds it.
     clientState = structuredClone(options.clientState ?? {});
     losePrompt = options.losePrompt ?? false;
@@ -1373,6 +1376,11 @@ export function createFixture({ tls, assets } = {}) {
       }
       // Seeds Pi background work: `task` (a background_task event's fields, emitted now), `log` (appended), `transcript`
       // (`{ subagentType, messages }` in the history's projection).
+      if (pathname === '/__fixture/detach' && method === 'POST') {
+        if (!rows.has(input?.id) || typeof input.agentId !== 'string') return json(response, { error: 'Fixture session not found' }, 404);
+        detachable.set(`${input.id}:${input.agentId}`, { refuse: input.refuse, events: input.events });
+        return json(response, { ok: true });
+      }
       if (pathname === '/__fixture/background' && method === 'POST') {
         if (!rows.has(input?.id) || typeof input.task?.taskId !== 'string') return json(response, { error: 'Fixture task not found' }, 404);
         const slot = `${input.id}:${input.task.taskId}`;
@@ -1574,12 +1582,12 @@ export function createFixture({ tls, assets } = {}) {
           }
           if (pathname === '/api/polyforge/tasks') return json(response, { tasks: [], pairs });
           if (pathname === '/api/memory') return json(response, { items: pairs.map(memory) });
-          // The host's paged summary list (work-items.ts, polyforge#286): one queued work item per pair, newest first, in
-          // the views that hold a queued one (all, the page's default; active; a comma-separated status list with queued);
+          // The host's paged summary list (work-items.ts): one draft work item per pair (no lane), newest
+          // first, in the views that hold a draft (all, the page's default; active; a comma-separated status list with draft);
           // `cursor` continues after a page's `nextCursor`, `workItemPage` rows a page.
           const view = searchParams.get('status') ?? 'active';
-          const listed = ['active', 'all'].includes(view) || view.split(',').includes('queued') ? pairs.map(({ profile, project }, at) => ({ id: `wi_fixture${at + 10}`,
-            slug: `${project}#${at + 10}`, project, profile, goal: `检查 ${project} 的发布说明`, status: 'queued',
+          const listed = ['active', 'all'].includes(view) || view.split(',').includes('draft') ? pairs.map(({ profile, project }, at) => ({ id: `wi_fixture${at + 10}`,
+            slug: `${project}#${at + 10}`, project, profile, goal: `检查 ${project} 的发布说明`, status: 'draft',
             createdAt: new Date(Date.parse('2026-11-29T12:00:00Z') - at * 60_000).toISOString() })) : [];
           const size = workItemPage;
           const from = Number(searchParams.get('cursor')?.slice(1) ?? 0);
@@ -1635,7 +1643,16 @@ export function createFixture({ tls, assets } = {}) {
         if (streamRoute(response, method, pathname, input)) return;
         // The host's routes for Pi background work (pi-extensions/PROTOCOL.md §7): a log excerpt like `bg_output` (at most
         // `maxBytes`, the tail or the bytes before `before`, from a character boundary), a stop, a sub-agent's session.
-        const [, owner, taskId, part] = /^\/api\/sessions\/([^/]+)\/background\/([^/]+)\/(output|stop|steer|transcript|worktree)$/.exec(pathname) ?? [];
+        const [, owner, taskId, part] = /^\/api\/sessions\/([^/]+)\/background\/([^/]+)\/(output|stop|detach|steer|transcript|worktree)$/.exec(pathname) ?? [];
+        // A Claude sub-agent's move to the background (station.ts detach), as /__fixture/detach set it; with none set the
+        // host answers as one without the route does.
+        if (part === 'detach') {
+          const plan = detachable.get(`${owner}:${taskId}`);
+          if (!plan || method !== 'POST') return json(response, { error: 'Session not found.' }, 404);
+          if (plan.refuse) return json(response, { ok: false, outcome: 'refused', error: plan.refuse }, 409);
+          for (const event of plan.events ?? []) emit(owner, event);
+          return json(response, { ok: true });
+        }
         if (part) {
           const item = background.get(`${owner}:${taskId}`);
           if (!item) return json(response, { ok: false, outcome: 'refused', error: '主机上没有这项后台工作。' }, 404);

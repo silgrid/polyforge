@@ -46,6 +46,10 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     const ref = decodeURIComponent(req.path.slice('/api/v1/work-items/'.length));
     return answer(req, 'file show', ref, ['file', 'show', ref]);
   });
+  s.hub('GET', '/api/v1/work-items/{ref}/notes', req => {
+    const ref = decodeURIComponent(req.path.split('/')[4]!);
+    return answer(req, 'file note list', ref, ['file', 'note', 'list', ref]);
+  });
   // registered after the item row: the summary path matches its pattern too, and the latest registration wins
   s.hub('GET', '/api/v1/work-items/summary', req => {
     const q = req.query;
@@ -70,7 +74,7 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     const body = req.json();
     stdins.push(body.content);
     return answer(req, 'file create', '', ['file', 'create', `--project=${body.project}`, `--goal=${body.goal}`,
-      ...(body.bundle_name ? [`--bundle=${body.bundle_name}`] : []), '--content=-']);
+      ...(body.bundle_name ? [`--bundle=${body.bundle_name}`] : []), ...(body.attrs?.prep_lane === 'suggest' ? ['--suggest-lane'] : []), '--content=-']);
   });
   s.route('GET', '/status', req => answer(req, 'ops status', '', ['ops', 'status']), 'cell');
   s.route('GET', '/task/list', req => answer(req, 'task list', '', ['task', 'list']));

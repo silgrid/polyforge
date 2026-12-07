@@ -75,8 +75,8 @@ The procedure must end with production either on `V` or rolled back to the previ
 version, and it reports which.
 
 - Exit zero, and its output reports `V` as the version now serving: production state
-  `deployed` — hand off `done` (as the lane's last step, after the wrap summary of the
-  step header's Memory section). With several targets that is every target
+  `deployed` — hand off `done` (the lane's wrap step, after you, writes the wrap
+  summary). With several targets that is every target
   `deployed` or `already_deployed` (it served `V` before the run) in the last line.
 - Several targets, nonzero exit, and at least one target serving `V` before the
   failed one (`deployed` or `already_deployed`): production state `partial` — some targets serve `V`, the failed one
