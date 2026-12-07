@@ -246,3 +246,19 @@ test('the open bound: a rerun with the same key replays past it; a new key at th
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('the open bound is judged at each create: a later file at the bound keeps the earlier one filed', T, async () => {
+  const root = tmp();
+  try {
+    const script = '#!/bin/sh\necho "{\\"n\\":1,\\"batch\\":\\"c1\\"}"\n';
+    const two = yaml('pair', 'limits:\n  per_run: 2\n  open: 1\n').replace('action:\n', 'action:\n  - file:\n      goal: "first {{check.batch}}"\n');
+    const dir = writeSchedule(root, 'pair', two, script);
+    const hub = new FakeHub();
+    const r = await runOnce(input(dir, hub));
+    assert.equal(r.result, 'limit_reached', r.detail);
+    assert.deepEqual(r.filed, ['p#1'], 'the first file stays filed');
+    assert.equal(hub.byKey.size, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
