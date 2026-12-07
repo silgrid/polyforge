@@ -41,6 +41,8 @@ export interface Aihub {
   workItemNotes(id: string): Promise<api.RunNotesList>;
   /** The wrap's mark on one run note, on the station's machine key (only_open leaves a marked note as it is). */
   markNote(id: string, noteID: string, req: api.RunNoteMark): Promise<api.RunNote>;
+  /** A session end's run summary, on the station's machine key while it still holds the session. */
+  writeRunSummary(id: string, summary: unknown): Promise<api.RunSummaryRecord>;
 }
 
 /** AgentStartInput carries the fields the execution engine's starter needs (the bridge cannot see the runtime's job). */
