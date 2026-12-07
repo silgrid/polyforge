@@ -12,7 +12,7 @@
 import { dirname, join } from 'node:path';
 import { AihubClient, type ReadyItem } from '@polyforge/pf-core/aihub';
 import { DefaultProfile, LiveState, Plan, type Config as FileConfig } from '@polyforge/pf-core/config';
-import { protocol, type api, type cli } from '@polyforge/pf-core/contract';
+import { protocol, wistatus, type api, type cli } from '@polyforge/pf-core/contract';
 import type { capsule } from '@polyforge/pf-core';
 import { PfError } from '@polyforge/pf-core/errors';
 import { workflow } from '@polyforge/pf-core';
@@ -87,7 +87,7 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
+import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
 import { execDisabledNoWorkspace } from './cellconfig.ts';
@@ -594,7 +594,7 @@ export class CellEngine implements Cell {
       textRulesFunc: () => this.#textRules(),
       admission: cellAdmission(this.verifyQ),
       hubWrites: stepHubSink(this.hub, async (project, lane) => (await this.laneBinding(project, lane)).pin,
-        () => stepFileSource(this.hub, wi, inp.bundleName ?? '')),
+        async (step) => stepFileSource(this.hub, wi, ((await capsuleLaneGraph(capsuleDir))?.hubAttrs(step) ?? []).includes(wistatus.ClaimForKey))),
       forge: cellForge({ commandEnv: () => this.commandEnvLines(), leases: intervalLeasesOf(this.leases), wi, capsuleDir }),
       intervalLeases: intervalLeasesOf(this.leases),
       ownerWait: inp.ownerWait ?? null,

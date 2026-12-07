@@ -94,6 +94,26 @@ func TestTransitionDoorCompareAndSetAndWaitingOn(t *testing.T) {
 	if wi := mustStatus(t, env, id, api.StatusNeedsOwner); *wi.Content == "lost" {
 		t.Fatal("a refused move wrote the content")
 	}
+	// one confirm binds the lane, writes the body and leaves needs_owner in
+	// one transaction (the unbound ticket above is needs_owner)
+	wi, err = env.WIs.Patch(id, map[string]json.RawMessage{
+		"bundle_name": json.RawMessage(`"develop"`),
+		"content":     json.RawMessage(`"## 分析\nconfirmed"`),
+		"transition":  json.RawMessage(`{"from":"needs_owner","to":"ready"}`),
+	}, env.UserID)
+	if err != nil || wi.Status != api.StatusReady || wi.BundleName == nil || *wi.BundleName != "develop" || *wi.Content != "## 分析\nconfirmed" {
+		t.Fatalf("bind, write and move in one PATCH: %v %+v", err, wi)
+	}
+	// a stale move takes the binding and the body down with it
+	_, err = env.WIs.Patch(id, map[string]json.RawMessage{
+		"bundle_name": json.RawMessage(`"micro"`),
+		"content":     json.RawMessage(`"lost"`),
+		"transition":  json.RawMessage(`{"from":"needs_owner","to":"ready"}`),
+	}, env.UserID)
+	wantReason(t, err, api.ErrCoreConflict, "STATUS_CHANGED", "a stale bind-and-move")
+	if wi := mustStatus(t, env, id, api.StatusReady); *wi.BundleName != "develop" || *wi.Content == "lost" {
+		t.Fatalf("a refused move bound or wrote: %+v", wi)
+	}
 	// a held work item takes no preparation move
 	run := mustCreateExecWI(t, env, "held", nil, "")
 	m := NewSessionManager(env.DB)
@@ -416,7 +436,7 @@ func TestCreateRelationsAndKindsThatHoldNothingBack(t *testing.T) {
 	}
 }
 
-func TestClaimForIsAnIntegrateStepsKeyTheClaimClears(t *testing.T) {
+func TestClaimForIsADeclaredStepsKeyTheClaimClears(t *testing.T) {
 	env, m := sessionEnv(t)
 	id := mustCreateExecWI(t, env, "fix the red", nil, "")
 	write := func(value string) error {

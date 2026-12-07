@@ -19,8 +19,6 @@
 // Security note (soft policy, one line): the proxy gives a step indirect AIHub write capability, bounded by the
 // per-step whitelist.
 
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { capsule, gostd } from '@polyforge/pf-core';
 import { type AihubClient } from '@polyforge/pf-core/aihub';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
@@ -36,21 +34,11 @@ import type { StepCall } from './stepcall.ts';
 import type { DriverReadings, StepHub, StepJob } from './types.ts';
 
 /**
- * The attrs keys no step writes: the holding daemon's current step and AIHub's parked seal; claim_for only an
- * integrate lane's step (and only when its hub.attrs lists it, as for any key).
+ * The attrs keys no step writes whatever its hub.attrs lists: the holding daemon's current step and AIHub's parked
+ * seal. claim_for is a step's only when its lane lists it in that step's hub.attrs (the general rule below; AIHub
+ * checks its shape).
  */
-const reservedAttrKeys: readonly string[] = [wistatus.CurrentStepKey, 'parked_seal', wistatus.ClaimForKey];
-
-/** The lane a capsule runs (its capsule.json bundle_name; "" when unreadable). */
-async function capsuleLane(capsuleDir: string): Promise<string> {
-  try {
-    const raw = await readFile(join(capsuleDir, capsule.CapsuleJSON), 'utf8');
-    const v = JSON.parse(raw) as { bundle_name?: unknown };
-    return typeof v.bundle_name === 'string' ? v.bundle_name : '';
-  } catch {
-    return '';
-  }
-}
+const reservedAttrKeys: readonly string[] = [wistatus.CurrentStepKey, 'parked_seal'];
 
 /** Go laneHubAllow: the production whitelist — the calling step's hub verbs in the capsule's lane snapshot. */
 export async function laneHubAllow(driver: Pick<DriverReadings, 'laneGraph'>, j: StepJob): Promise<string[] | null> {
@@ -232,8 +220,7 @@ async function recordWrites(sc: StepCall, ops: stepcall.Op[], allowed: ReadonlyS
     if (op.verb === stepcall.HubFile) op.project = j.project;
     const defect = stepcall.checkOp(op);
     if (defect !== null) return answerError(ERROR_CODES.ErrDaemonBadInput, 'hub: ' + at + defect.message);
-    if (op.verb === stepcall.HubAttrs && reservedAttrKeys.includes(op.name ?? '') &&
-      !(op.name === wistatus.ClaimForKey && (await capsuleLane(j.capsuleDir)) === 'integrate')) {
+    if (op.verb === stepcall.HubAttrs && reservedAttrKeys.includes(op.name ?? '')) {
       return answerError(
         ERROR_CODES.ErrDaemonForbidden,
         `hub: ${at}attrs refused: ${gostd.goQuote(op.name ?? '')} is a reserved attrs key the daemon or AIHub writes itself, never a step (whatever the lane's hub.attrs says)`,
@@ -327,12 +314,12 @@ export type LanePinOf = (project: string, lane: string) => Promise<api.LanePin |
 type SinkHub = Pick<AihubClient, 'listWorkItems' | 'createWorkItem' | 'writeAttrs' | 'getWorkItem'> & Partial<Pick<AihubClient, 'createWorkItemStamped'>>;
 
 /**
- * stepFileSource: the source a step's filing is stamped with — ai, save an integrate lane's step on a work item a
- * schedule filed, whose follow-ups (its fix tickets) keep the schedule's source; a work item that cannot be read is
- * ai too. The stamp is the station's: AIHub takes it off the signed create only.
+ * stepFileSource: the source a step's filing is stamped with — ai, save a step whose hub.attrs lists claim_for (the
+ * step that names who fixes what it found) on a work item a schedule filed: its filings keep the schedule's source.
+ * A work item that cannot be read is ai too. The stamp is the station's: AIHub takes it off the signed create only.
  */
-export async function stepFileSource(hub: Pick<AihubClient, 'getWorkItem'>, wi: string, lane: string): Promise<string> {
-  if (lane !== 'integrate') return wistatus.SourceAI;
+export async function stepFileSource(hub: Pick<AihubClient, 'getWorkItem'>, wi: string, declaresClaimFor: boolean): Promise<string> {
+  if (!declaresClaimFor) return wistatus.SourceAI;
   try {
     const item = await hub.getWorkItem(wi);
     const source = item?.source ?? '';
@@ -347,16 +334,16 @@ export async function stepFileSource(hub: Pick<AihubClient, 'getWorkItem'>, wi: 
  * work item filed idempotently by its key's body line (fileKeyed), and the signed attrs write, tolerating its own
  * repeat.
  */
-export function stepHubSink(hub: SinkHub | StepHub | null, lanePin: LanePinOf | null = null, sourceOf: (() => Promise<string>) | null = null): Sink {
+export function stepHubSink(hub: SinkHub | StepHub | null, lanePin: LanePinOf | null = null, sourceOf: ((step: string) => Promise<string>) | null = null): Sink {
   const client = (): SinkHub => {
     if (hub === null) throw new Error("this daemon's aihub client cannot make a step's hub writes");
     return hub;
   };
   return {
     // a step's filing pins its lane as the station's create proxy does (dev.31 REG-HOST; none resolves: no pin)
-    async file(_signal, op) {
+    async file(_signal, op, step) {
       const pin = lanePin === null || !op.lane ? null : await lanePin(op.project ?? '', op.lane).catch(() => null);
-      const source = sourceOf === null ? '' : await sourceOf();
+      const source = sourceOf === null ? '' : await sourceOf(step);
       return fileKeyed(client(), op.project ?? '', op.lane ?? '', op.key ?? '', op.goal ?? '', op.content ?? '', op.priority ?? '', op.labels ?? null, pin, source);
     },
     /**

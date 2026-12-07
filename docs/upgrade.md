@@ -5401,8 +5401,8 @@ What changes for a user and a script:
 - **Where a work item came from.** A new `source` column: `human`, `ai`
   or `schedule:<name>`. AIHub trusts a body's `source` only on a
   machine-signed create; the station stamps it (a page or `pf file create`
-  is `human`, a step's filing `ai`, an integrate lane's step on a
-  scheduled work item keeps that `schedule:<name>`). Only a
+  is `human`, a step's filing `ai`; a step whose `hub.attrs` lists
+  `claim_for` keeps its scheduled work item's `schedule:<name>`). Only a
   `schedule:<name>` create with a lane may be filed straight as `ready`.
   `pf queue --source human|ai|schedule|schedule:<name>` filters by it.
 - **Relations.** Dependencies take two more kinds, `fixes` and
@@ -5412,8 +5412,9 @@ What changes for a user and a script:
 - **Reserved attrs.** `current_step` (`{step, since, machine}`) is written
   by the daemon holding the session as each step starts and cleared when
   the session ends; `claim_for` (`{user, reason: "fixes:<id>"}`) is written
-  only by an integrate lane's step through the station and cleared by the
-  claim. A create, a plain attrs write and `pf step hub attrs` refuse both.
+  only by a step whose `hub.attrs` lists it, through the station, and
+  cleared by the claim. A create and a plain attrs write refuse both, and
+  `pf step hub attrs` refuses `current_step` whatever the lane lists.
 - **Old words are refused.** `pf queue --status queued` (and `blocked`,
   `wrapped`) is `CORE-400`; the lanes, scripts and pages use the new
   words. Error reason `ADOPT_NOT_QUEUED` is now `ADOPT_NOT_IN_PREPARATION`

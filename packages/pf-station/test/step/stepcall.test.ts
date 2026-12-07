@@ -334,8 +334,8 @@ test('TestStepHubSinkFilesOncePerKey: the sink files a ticket idempotently by it
   };
   const sink = stepHubSink(hub.client);
   const op: stepcall.Op = { verb: stepcall.HubFile, key: 'K1', project: 'proj', lane: 'develop', goal: 'g', content: 'x' };
-  assert.equal(await sink.file(null, op), 'proj#7');
-  assert.equal(await sink.file(null, { ...op, key: 'K2' }), 'proj#8');
+  assert.equal(await sink.file(null, op, 'collect'), 'proj#7');
+  assert.equal(await sink.file(null, { ...op, key: 'K2' }, 'collect'), 'proj#8');
   assert.equal(posts.length, 1);
   assert.match(posts[0]!, /integration-ticket-key: K2/);
 });

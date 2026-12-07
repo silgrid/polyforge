@@ -20,7 +20,7 @@ import (
 )
 
 // fakeHubReads answers `pf step hub list/get` from the fixture's landed
-// items (as aihub carries them: status wrapped, attrs integration and
+// items (as aihub carries them: status done, attrs integration and
 // waivers) and the lane's batches, recording every call.
 type fakeHubReads struct {
 	mu      sync.Mutex
@@ -132,7 +132,7 @@ func TestIntegrateCollectReadsThePoolThroughTheHub(t *testing.T) {
 	if !waived {
 		t.Fatalf("the item with an owner waiver is waived in the batch: %s", gh)
 	}
-	if got := strings.Join(h.calls, " | "); !strings.HasPrefix(got, "list --status wrapped --attr integration.state=landed --limit 1000 | get p#9 | get p#10 | list --bundle integrate --limit 200") {
+	if got := strings.Join(h.calls, " | "); !strings.HasPrefix(got, "list --status done --attr integration.state=landed --limit 1000 | get p#9 | get p#10 | list --bundle integrate --limit 200") {
 		t.Fatalf("the hub's reads: %s", got)
 	}
 	// close on the hub's pool: the waived item on the record
@@ -194,7 +194,7 @@ func TestGateTriageReadsThePoolThroughTheHub(t *testing.T) {
 	if len(td.Units) != 1 || td.Units[0].Class != "attributed" || td.Units[0].Item != "wi_b" {
 		t.Fatalf("the triage on the hub's pool: %+v", td)
 	}
-	if got := strings.Join(h.calls, " | "); got != "list --status wrapped --attr integration.state=landed --limit 1000" {
+	if got := strings.Join(h.calls, " | "); got != "list --status done --attr integration.state=landed --limit 1000" {
 		t.Fatalf("the hub reads: %q", got)
 	}
 	// the hub unreachable: not judged

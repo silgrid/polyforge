@@ -521,8 +521,8 @@ a status is named (`pf queue --status`, the list filter).
 - `pf queue --source human|ai|schedule|schedule:<name>` filters by who
   filed the work item (`?source=`; list mode only, refused with
   `--ready`). The station stamps `source`: a person's create is `human`,
-  a workflow step's `ai`, an integrate lane's step on a scheduled work item
-  keeps that `schedule:<name>`; AIHub trusts a body's `source` only on a
+  a workflow step's `ai`, a step whose `hub.attrs` lists `claim_for` keeps
+  its scheduled work item's `schedule:<name>`; AIHub trusts a body's `source` only on a
   machine-signed create, and only a `schedule:<name>` create with a lane
   may be filed `ready`.
 - A run's end moves to `wrapping` (the session kept) and then `done`;
@@ -535,7 +535,7 @@ a status is named (`pf queue --status`, the list filter).
   `--accept-lost-work`). `CORE-409 NOT_PARKED` when it is no longer parked.
 - `pf cancel` takes `draft`, `needs_owner`, `ready`, `paused` and `parked`;
   `pf wrap` closes a work item with no bundle that is in preparation or
-  parked as `done`. There is no `pf wrap --fail`.
+  parked as `done`; it takes no failed verdict (`failed` is a run's own).
 
 Every `/api/v1/` answer of at least 1 KiB is gzip-compressed for a client
 whose `Accept-Encoding` takes gzip (`Vary: Accept-Encoding` on each); pf's

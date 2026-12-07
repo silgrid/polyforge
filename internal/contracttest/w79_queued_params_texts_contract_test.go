@@ -53,7 +53,7 @@ func TestW79QueuedParamsDocsContract(t *testing.T) {
 		w79Has(t, rel, text,
 			// the verb's reach names the queued posture
 			"# override — a work item's per-step overlay: the model chain, the skip switch and the step params",
-			"A **queued** work item (polyforge#79): the params only",
+			"A work item **in preparation** (polyforge#79; posture `preparation`): the params only",
 			"ride the reserved `step_params`",
 			// the claim's re-judgment and the race note
 			"the claim merged the params into its capsule",
@@ -62,7 +62,7 @@ func TestW79QueuedParamsDocsContract(t *testing.T) {
 			// the composed read face and the queued layer's label
 			"read back with `pf params <id>`",
 			// the failure table's queued row
-			"a queued work item's lane does not load on this daemon",
+			"a work item in preparation whose lane does not load on this daemon",
 		)
 	})
 
@@ -74,7 +74,7 @@ func TestW79QueuedParamsDocsContract(t *testing.T) {
 			"| GET | `/jobs/{wi}/params` |",
 			"the composed params view",
 			// the queued posture the write takes
-			"a QUEUED work item's param changes ride the reserved `step_params` attrs key",
+			"has its param changes ride the reserved `step_params` attrs key",
 			"whole-key read-merge-write",
 			"one `attrs_written` event at aihub the record",
 		)
@@ -87,7 +87,7 @@ func TestW79QueuedParamsDocsContract(t *testing.T) {
 			// the new verb
 			"`params` (a work item's composed params read:",
 			// the queued reach of the override verb
-			"a queued work item's params included, riding the reserved `step_params` attrs key until its claim",
+			"a work item in preparation has its params included, riding the reserved `step_params` attrs key until its claim",
 		)
 	})
 }

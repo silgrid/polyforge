@@ -46,7 +46,7 @@ export const DependencyKinds = ['blocks', 'supersedes', 'related', 'fixes', 'fol
 
 /** The reserved attrs key of a held work item's current step, written only by the daemon holding its session. */
 export const CurrentStepKey = 'current_step';
-/** The reserved attrs key naming whose host should claim a work item ({user, reason: "fixes:<culprit>"}): an integrate lane's step writes it, the claim clears it. */
+/** The reserved attrs key naming whose host should claim a work item ({user, reason: "fixes:<culprit>"}): a step whose hub.attrs lists it writes it, the claim clears it. */
 export const ClaimForKey = 'claim_for';
 
 /** The doors that move a status; a pair belongs to exactly one. */

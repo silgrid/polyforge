@@ -131,8 +131,8 @@ and on a plain attrs write: `parked_seal` — aihub itself writes it when a daem
 `parked` with a head (§3.5), through a direct update; `current_step` `{step, since, machine}` — written
 only by the holding daemon through the signed attrs write (aihub checks `session_machine` is the
 signing machine; the write does not move `updated_at`) and cleared when the session ends or is
-force-ended; `claim_for` `{user, reason: "fixes:<id>"}` — written only for an integrate lane's step
-through the station, on a work item in preparation, checked (an existing user, the reason's shape) and
+force-ended; `claim_for` `{user, reason: "fixes:<id>"}` — written only for a step whose lane lists it
+in that step's `hub.attrs`, through the station, on a work item in preparation, checked (an existing user, the reason's shape) and
 cleared by the claim.
 A top-level attrs key that carries a dot is refused the same way — plain `CORE-400`,
 whose `detail` spells the nested path it names: every reader (`GET /work-items`'s

@@ -242,16 +242,17 @@ never auto-answered, and a restart keeps the original T0.
 
 For example, the integrate lane's revert step: `hub: { verbs: [get, batch], attrs: [integration] }`.
 
-Three attrs keys are reserved and refused to every step whatever its
+Two attrs keys are reserved and refused to every step whatever its
 `hub.attrs` says (`DAEMON-403`): `current_step` (the holding daemon writes
 `{step, since, machine}` as each step starts; AIHub clears it when the
-session ends), `parked_seal` (AIHub's own) and `claim_for`
+session ends) and `parked_seal` (AIHub's own). A third, `claim_for`
 (`{user, reason: "fixes:<id>"}`, the user a fix ticket is to be claimed
-for) — `claim_for` alone is let through for a step of the `integrate` lane
-that lists it; AIHub checks its shape and clears it at the claim. A work
-item a step files (`pf step hub file`) is stamped `source: ai` — save an
-`integrate` step on a work item a schedule filed, whose filings keep that
-`schedule:<name>` — and starts `draft` like any other.
+for), is a step's only when its `hub.attrs` lists it, as any key; AIHub
+checks its shape, takes it only on a work item in preparation and clears
+it at the claim. A work item a step files (`pf step hub file`) is stamped
+`source: ai` — save a step whose `hub.attrs` lists `claim_for` on a work
+item a schedule filed, whose filings keep that `schedule:<name>` — and
+starts `draft` like any other.
 
 ### access keys
 

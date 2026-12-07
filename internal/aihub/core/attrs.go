@@ -192,8 +192,8 @@ func checkCurrentStep(tx *sql.Tx, id, status, machine string, value any) error {
 // checkClaimFor admits a claim_for write: the work item is in
 // preparation (draft, needs_owner or ready), and the value is null or
 // {"user","reason"} naming an existing user and a "fixes:<culprit>"
-// reason. Which step may write it is the station's to judge (only an
-// integrate lane's).
+// reason. Which step may write it is the station's to judge (one whose
+// lane lists the key in that step's hub.attrs).
 func checkClaimFor(tx *sql.Tx, status string, value any) error {
 	if !isPrepStatus(status) {
 		return Fail(api.ErrCoreConflict, "EXECUTION_STATE_REJECTED",
