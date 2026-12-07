@@ -38,6 +38,8 @@ interface Version {
 
 interface Wf {
   name: string;
+  /** lane or schedule (a schedule only where kindAware) */
+  kind: 'lane' | 'schedule';
   publisher_user_id: string;
   publisher_name: string;
   derived_from: string | null;
@@ -74,6 +76,8 @@ const T0 = '2026-12-05T12:00:00Z';
 /** The in-memory registry. absent: every registry route answers the router's plain-text 404 (an older AIHub). */
 export class FakeRegistry {
   absent = false;
+  /** false: an AIHub that keeps no schedules — it ignores ?kind= and echoes no kind */
+  kindAware = true;
   /**
    * GET /api/v1/fleet/live (the registry absence probe): 404 the router's plain text (a program before the registry),
    * 200 an empty live view (a current program), anything else a typed failure of that status
@@ -88,11 +92,11 @@ export class FakeRegistry {
   forced: { method: string; prefix: string; status: number; body: string }[] = [];
 
   /** seed: a published version straight into the store (archive bytes as encodeWorkflowArchive made them). */
-  seed(name: string, archive: Buffer, opts: { publisher?: string; derivedFrom?: string | null; policy?: unknown; project?: string } = {}): number {
+  seed(name: string, archive: Buffer, opts: { publisher?: string; derivedFrom?: string | null; policy?: unknown; project?: string; kind?: 'lane' | 'schedule' } = {}): number {
     let w = this.workflows.get(name);
     if (!w) {
       w = {
-        name, publisher_user_id: opts.publisher ?? 'usr_owner', publisher_name: 'Owner', derived_from: opts.derivedFrom ?? null, status: 'active',
+        name, kind: opts.kind ?? 'lane', publisher_user_id: opts.publisher ?? 'usr_owner', publisher_name: 'Owner', derived_from: opts.derivedFrom ?? null, status: 'active',
         scope: opts.project ? 'project' : 'global', ...(opts.project ? { project: opts.project } : {}), created_at: T0, versions: [],
       };
       this.workflows.set(name, w);
@@ -114,7 +118,7 @@ export class FakeRegistry {
   private wfJSON(w: Wf, versions: boolean): Record<string, unknown> {
     const latest = w.versions[w.versions.length - 1];
     return {
-      name: w.name, publisher_user_id: w.publisher_user_id, publisher_name: w.publisher_name, derived_from: w.derived_from, status: w.status,
+      name: w.name, ...(this.kindAware ? { kind: w.kind } : {}), publisher_user_id: w.publisher_user_id, publisher_name: w.publisher_name, derived_from: w.derived_from, status: w.status,
       scope: w.scope, ...(w.project ? { project_id: `prj_${w.project}`, project: w.project } : {}), created_at: w.created_at, ...(w.deleted_at ? { deleted_at: w.deleted_at, deleted_by: 'usr_owner' } : {}),
       latest_version: latest?.version ?? 0, ...(latest ? { latest: this.meta(latest) } : {}), ...(versions ? { versions: w.versions.map((v) => this.meta(v)) } : {}),
     };
@@ -127,7 +131,7 @@ export class FakeRegistry {
 
   private installJSON(i: Install): Record<string, unknown> {
     const w = this.workflows.get(i.name)!;
-    return { ...i, status: w.status, latest_version: w.versions.length };
+    return { ...i, ...(this.kindAware ? { kind: w.kind } : {}), status: w.status, latest_version: w.versions.length };
   }
 
   /** handle: one request (path without /aihub) → status and body. */
@@ -154,7 +158,8 @@ export class FakeRegistry {
     let m: RegExpExecArray | null;
     if (r.method === 'GET' && p === '/api/v1/workflows') {
       const all = url.searchParams.get('include_deleted') === '1';
-      return ok({ workflows: [...this.workflows.values()].filter((w) => this.visible(w) && (all || w.status === 'active')).sort((a, b) => (a.name < b.name ? -1 : 1)).map((w) => this.wfJSON(w, false)) });
+      const kind = this.kindAware ? url.searchParams.get('kind') ?? 'lane' : 'lane';
+      return ok({ ...(this.kindAware ? { kind } : {}), workflows: [...this.workflows.values()].filter((w) => this.visible(w) && w.kind === kind && (all || w.status === 'active')).sort((a, b) => (a.name < b.name ? -1 : 1)).map((w) => this.wfJSON(w, false)) });
     }
     if (r.method === 'POST' && (m = /^\/api\/v1\/workflows\/([^/]+)\/widen$/.exec(p))) {
       const w = this.workflows.get(m[1]!);
@@ -187,7 +192,7 @@ export class FakeRegistry {
       return err(404, 'CORE-404', 'archive not found');
     }
     if (r.method === 'POST' && (m = /^\/api\/v1\/workflows\/([^/]+)\/versions$/.exec(p))) {
-      const req = JSON.parse(r.body) as { base: number; scope?: string; project?: string; derived_from?: string; contract: number; built_against?: string; content_hash: string; policy_summary?: unknown; archive: string };
+      const req = JSON.parse(r.body) as { base: number; kind?: string; scope?: string; project?: string; derived_from?: string; contract: number; built_against?: string; content_hash: string; policy_summary?: unknown; archive: string };
       if (req.base === 0 && !(req.scope === 'global' && !req.project) && !(req.scope === 'project' && req.project)) return err(400, 'CORE-400', 'a base-0 publish names its scope: global, or project with project');
       const archive = Buffer.from(req.archive, 'base64');
       const hash = 'sha256:' + createHash('sha256').update(archive).digest('hex');
@@ -199,7 +204,8 @@ export class FakeRegistry {
       if (w && req.scope !== undefined && (req.scope !== w.scope || (req.project ?? '') !== (w.project ?? ''))) return err(400, 'CORE-400', `workflow ${m[1]} is ${w.scope}: a new version keeps its scope`);
       if (w && req.base !== w.versions.length) return err(409, 'CORE-409', `base ${req.base} is not the newest version ${w.versions.length}`, 'WORKFLOW_BASE_STALE');
       if (w && w.versions.some((v) => v.content_hash === hash)) return err(409, 'CORE-409', 'same content', 'WORKFLOW_SAME_CONTENT');
-      const n = this.seed(m[1]!, archive, { derivedFrom: req.derived_from ?? null, policy: req.policy_summary, ...(req.scope === 'project' ? { project: req.project } : {}) });
+      if (w && req.kind && req.kind !== w.kind) return err(409, 'CORE-409', 'another kind', 'WORKFLOW_KIND_MISMATCH');
+      const n = this.seed(m[1]!, archive, { kind: req.kind === 'schedule' && this.kindAware ? 'schedule' : 'lane', derivedFrom: req.derived_from ?? null, policy: req.policy_summary, ...(req.scope === 'project' ? { project: req.project } : {}) });
       const v = this.workflows.get(m[1]!)!.versions[n - 1]!;
       if (n === 1 && req.scope === 'project') {
         this.installs.set(`${req.project}/${m[1]}`, { project_id: `prj_${req.project}`, name: m[1]!, version: 1, content_hash: v.content_hash, installed_by: 'usr_owner', installed_at: T0 });
@@ -209,7 +215,8 @@ export class FakeRegistry {
       return ok(this.meta(v), 201);
     }
     if ((m = /^\/api\/v1\/projects\/([^/]+)\/workflows$/.exec(p)) && r.method === 'GET') {
-      return ok({ installs: [...this.installs.values()].filter((i) => i.project_id === `prj_${m![1]}`).sort((a, b) => (a.name < b.name ? -1 : 1)).map((i) => this.installJSON(i)) });
+      const kind = this.kindAware ? url.searchParams.get('kind') ?? 'lane' : 'lane';
+      return ok({ ...(this.kindAware ? { kind } : {}), installs: [...this.installs.values()].filter((i) => i.project_id === `prj_${m![1]}` && this.workflows.get(i.name)!.kind === kind).sort((a, b) => (a.name < b.name ? -1 : 1)).map((i) => this.installJSON(i)) });
     }
     if ((m = /^\/api\/v1\/projects\/([^/]+)\/workflows\/([^/]+)$/.exec(p))) {
       const [project, name] = [m[1]!, m[2]!];

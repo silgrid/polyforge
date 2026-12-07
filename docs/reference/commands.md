@@ -2514,6 +2514,16 @@ each revision of a custom lane's draft in a mirror of a workspace
 Cell maps), and validate judges it as the user lane it will become
 (polyforge#286).
 
+A directory holding a `schedule.yaml` is judged as a schedule instead, by
+the schedule loader, its defects with `SCH-*` codes ([schedule
+contract](schedule-contract.md)); with no directory the lane set's
+built-in schedules (`<workflows dir>/_schedules/`) and the workspace's own
+(`.polyforge/schedules/<name>/`) are judged beside the lanes. They report
+under `schedules` in `--json` (the lane report's fields; absent when none
+was judged), print `(schedule)`, `(built-in schedule)` or `(workspace
+schedule)` after the directory, and a defect exits 1 (`workflows validate:
+schedules with contract errors` when every lane is clean).
+
 ### `pf workflows show` — one lane as the loader read it
 
 `pf workflows show <lane> [--cwd <dir>]` prints one JSON document (with or
@@ -2674,6 +2684,32 @@ prints the document named below.
 | `widen <name>` | `--yes` (required) | Makes a project workflow global (its original publisher, with an unscoped key): every key sees it and any project may install it; a scope never narrows again. An already global workflow answers as it is. `--json`: the workflow. |
 | `delete <name>` | `--yes` (required) | Tombstones the workflow (its publisher or an admin — a project workflow also its project's maintainer — with an unscoped key): out of the catalog, no new install, no new pin, its name never reused; every version stays readable and pinned work items still run. `--json`: the workflow. |
 
+**Schedules.** The registry keeps schedules ([schedule
+contract](schedule-contract.md)) beside the lanes: one name space, the
+same subcommands, the kind read from the directory (`schedule.yaml`) or
+from the registry (the workflow's `kind`). `publish <dir>` judges a
+schedule with the schedule loader, holds its files to its layout
+(`schedule.yaml`, `README.md`, `scripts/<file>.py|.sh`), refuses a built-in
+schedule's name of this host, and its review prints the trigger, the lock,
+the check command, every action, the idempotency key, the limits and every
+script with its sha256; the request carries `kind: schedule`. `clone`
+takes a built-in schedule of this host that declares a check (one that
+runs the station's own handler has nothing to clone) or a public schedule
+version. `install` prints the same review and is refused without `--yes`
+(the check runs commands on the hosts that serve the project; `--no-repin`
+is refused: no work item is pinned to a schedule); confirmed, it writes the
+project's install and records this host's confirmation of the version's
+hash (`<data-dir>/schedule-confirmations.json`, never AIHub) — every other
+host runs it once its own operator confirmed it (`pf ops schedules
+enable`). `--json` for a schedule: publish `{plan, published}` (the plan's
+`kind`, `review`, `errors`, `diff`, `blockers`…), clone `{kind, name, dir,
+source, derived_from, files, publish}`, install `{plan, result, confirmed}`.
+Every registry read pf makes for a schedule asks `?kind=schedule`; an
+AIHub whose answer does not echo the kind keeps no schedules, and pf
+refuses it `CORE-404` with `extra.reason` `SCHEDULES_ABSENT` before
+anything is sent. A lane's install of a schedule's name (the host page's)
+is refused naming the kind.
+
 Who may: reading (the catalog, a workflow, a version, an archive) needs
 any key for a global workflow and read access to its project for a
 project one; publishing needs a human user's key not scoped to a project
@@ -2689,7 +2725,8 @@ version or install — or a project workflow the caller cannot see),
 `WORKFLOW_NAME_TAKEN`, `WORKFLOW_DELETED`, `WORKFLOW_SAME_CONTENT` or
 `WORKFLOW_PROJECT_SCOPED`, `CORE-400` (`WORKFLOW_HASH_MISMATCH`, a bad
 name, a scope missing from a new workflow or changed on a new version), `CORE-413` (over a limit), `AUTH-403`, `CORE-403
-PROJECT_DEACTIVATED`. An AIHub without the registry (an older one, or one
+PROJECT_DEACTIVATED`, `CORE-409 WORKFLOW_KIND_MISMATCH` (a later version of
+another kind than the workflow's). An AIHub without the registry (an older one, or one
 whose store lacks the v0.3.1 schema) answers each registry route the
 router's plain-text 404, and pf then probes `GET /api/v1/fleet/live`
 (registered whatever the store, shipped with the registry) once per

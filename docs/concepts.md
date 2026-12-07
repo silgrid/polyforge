@@ -366,6 +366,16 @@ happens on whichever host claims it, which fetches the pinned version by
 its content hash. The built-in lanes stay in the host Bundle: a host runs
 its own ([bundles: publishing and installing](bundles.md#publishing-and-installing-a-workflow)).
 
+The registry also keeps **schedules**: a timed job a host runs on its own
+clock — a deterministic check, and on a fire the data plane's actions
+(file, submit, comment, message), never a model. A schedule is defined
+like a lane (`<name>/schedule.yaml`: a workspace's own under
+`.polyforge/schedules/`, the built-in ones in the Bundle's
+`workflows/_schedules/`), published, cloned and installed with the same
+`pf workflows` subcommands, and runs on a host only once that host's
+operator confirmed its exact content ([schedule
+contract](reference/schedule-contract.md)).
+
 polyforge#228 adds no new concept (`none`): the pi build's worker reuses the
 daemon-owned step agent directory (`agents/worker.md` plus the embedded
 `extensions/subagent`), the existing bundle format and the subagent tool's

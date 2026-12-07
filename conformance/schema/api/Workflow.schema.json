@@ -23,6 +23,9 @@
         "null"
       ]
     },
+    "kind": {
+      "type": "string"
+    },
     "latest": {
       "anyOf": [
         {
@@ -70,6 +73,7 @@
   "required": [
     "created_at",
     "derived_from",
+    "kind",
     "latest_version",
     "name",
     "publisher_user_id",
