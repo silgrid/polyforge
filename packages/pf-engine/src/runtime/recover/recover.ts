@@ -293,6 +293,7 @@ export async function startEngine(r: Runtime, signal: AbortSignal, j: JobCore, i
       return { goal: wi.goal ?? '', content: wi.content ?? '' };
     },
     replanned: await replannedSinceClose(r, j),
+    enterWrapping: () => r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status: wistatus.StatusWrapping }),
     interruptedCause,
     ownerWait: (waiting: boolean) => {
       j.ownerWait = waiting;

@@ -149,6 +149,9 @@ export class FakeHub implements runtime.Aihub {
   async markNote(): Promise<api.RunNote> {
     throw new Error('fake hub: markNote');
   }
+  async writeRunSummary(): Promise<api.RunSummaryRecord> {
+    throw new Error('fake hub: writeRunSummary');
+  }
 }
 
 /** newRuntime: a RuntimeCore over cfg (dataDir defaulted under dir) and hub. */

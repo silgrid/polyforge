@@ -1285,13 +1285,19 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     void api.current.flush();
   }
 
+  /** Why the main session cannot take a 转话 now, else nothing. */
+  function relayRefusal(): string | undefined {
+    return !api.current || !(status.running ? canDeliver : canSend && !noModels && !switching) ? '主会话现在不能发送消息。' : undefined;
+  }
+
   /**
    * 转话 from a Claude sub-agent's panel (pi-web relayToClaudeSubagent): `text` goes as the main session's own message — a
    * steer into the turn running, else its next prompt — the composer's draft left as it is. Answers why it did not go.
    */
   function relay(text: string): string | undefined {
     const delivery: DeliveryMode | undefined = status.running ? 'steer' : undefined;
-    if (!api.current || !(delivery ? canDeliver : canSend && !noModels && !switching)) return '主会话现在不能发送消息。';
+    const notReady = relayRefusal();
+    if (notReady || !api.current) return notReady;
     const requestId = randomUuid();
     const restore: PendingDraft = { draft: text, attachments: [], references: [] };
     follow.current = true;
@@ -1814,9 +1820,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       </nav>}
       {shownDetail && <SessionRunningDetail key={shownDetail.taskId} transport={transport} connectionKey={key} sessionId={id}
         harness={session.harness} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result}
-        // A foreground agent's call holds the turn until it ends: Claude takes a SendMessage to it only from the background.
-        relay={session.harness === 'claude' ? { send: relay, ...(shownDetail.status === 'running' && detailCard?.agent && detailCard.agent.background !== true
-          ? { blocked: '前台运行的子 Agent 要等它结束后才能转话。' } : {}) } : undefined} onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
+        // A foreground agent's call holds the turn until it ends: the host moves it to the background before a 转话.
+        relay={session.harness === 'claude' ? { send: relay, ready: relayRefusal, ...(shownDetail.status === 'running' && detailCard?.agent
+          && detailCard.agent.background !== true ? { foreground: true as const } : {}) } : undefined} onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
     </div>
     <div className="session-dock"><div className="session-dock-column">
       <div className="session-notices">

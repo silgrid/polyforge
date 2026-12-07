@@ -14,6 +14,8 @@
 //	pf step hub get|list|file|attrs|wrap-attrs|batch …
 //	pf step note --kind K --title T [--evidence E]... [<reason> | - | @file]
 //	pf step note list | pf step note mark <id> --as <mark> [--reason R]
+//	pf step followup --title T [--area A] [--severity S] [--note N] [--recurs F] [<text> | - | @file]
+//	pf step followup list [--mine] [--state S] [--area A]
 //
 // Outside a step (no PF_WI_ID + PF_DAEMON_ID) it refuses before any
 // request; inside one the station is the judge (the step token it gave the
@@ -73,13 +75,15 @@ export const step: Verb = {
     '       pf step hub batch <@ops.json | - (stdin)>\n' +
     '       pf step note --kind <decision|question|notice|out-of-scope|risk> --title "<one line>" [--evidence "<command → exit, file:line>"]... [<reason> | - (stdin) | @file]\n' +
     '       pf step note list\n' +
-    '       pf step note mark <id> --as <handled|pending|follow-up|dropped> [--reason "<one line>"]',
+    '       pf step note mark <id> --as <handled|pending|follow-up|dropped> [--reason "<one line>"]\n' +
+    '       pf step followup --title "<one line>" [--area A] [--severity S] [--note <note id>] [--recurs <follow-up id>] [<text> | - (stdin) | @file]\n' +
+    '       pf step followup list [--mine] [--state <unclaimed|claimed|dismissed|all>] [--area A]',
   setup() {},
   async run(cli, _fs, args) {
     if (cli.step === '') {
       throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set): it is a step's entry point into the daemon that started it`);
     }
-    if (args.length === 0) throw new Error('step: expected handoff, ask, recall, memory, remember, lock-check, heavy, hub or note (see `pf help step`)');
+    if (args.length === 0) throw new Error('step: expected handoff, ask, recall, memory, remember, lock-check, heavy, hub, note or followup (see `pf help step`)');
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
       case 'handoff':
@@ -101,6 +105,8 @@ export const step: Verb = {
         return stepHeavy(cli, rest);
       case 'note':
         return stepNote(cli, rest);
+      case 'followup':
+        return stepFollowup(cli, rest);
     }
     throw new Error(`step: unknown subcommand ${gostd.goQuote(sub)} (see \`pf help step\`)`);
   },
@@ -564,4 +570,56 @@ async function stepNote(cli: CliContext, args: string[]): Promise<void> {
   if (kind.value === '') throw new Error('step note: --kind is required (decision, question, notice, out-of-scope, risk)');
   const raw = await call(cli, 'note.add', { kind: kind.value, title: title.value, body, evidence: evidence.items.join('\n') });
   finishAs(cli, raw, NoteAnswer, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) — go on with your work\n`));
+}
+
+// ---- followup --------------------------------------------------------------
+
+const FollowupAnswer: GoType<{ followup?: api.Followup; created?: boolean; linked?: boolean; encode_check?: string }> = go.struct('cli.stepFollowup', () => [
+  go.field('followup', api.Followup),
+  go.field('created', go.bool),
+  go.field('linked', go.bool),
+  go.field('encode_check', go.string, 'omitempty'),
+]);
+
+/** One ledger item as a line: id, state, times seen, title. */
+function followupLine(f: api.Followup): string {
+  return `${f.id}  ${f.state}  seen ${f.occurrences}  ${f.title}\n`;
+}
+
+/**
+ * `pf step followup`: the wrap step's report of one item its work item leaves for later (the daemon fills in the work
+ * item; another step is refused), and the project's ledger to judge a recurrence against.
+ */
+async function stepFollowup(cli: CliContext, args: string[]): Promise<void> {
+  if (args[0] === 'list') {
+    const f = subFlags(cli, 'step followup list');
+    const mine = f.bool('mine', false, "only the items this work item reported");
+    const state = f.string('state', 'all', 'unclaimed | claimed | dismissed | all');
+    const area = f.string('area', '', 'only this area');
+    if (parseCommandArgs(f, args.slice(1)).length > 0) throw new Error('step followup list: takes no argument (the project is your own)');
+    const raw = await call(cli, 'followup.list', { mine: mine.value, state: state.value, area: area.value });
+    finishAs(cli, raw, api.FollowupsList, (l) => {
+      if ((l.followups ?? []).length === 0) cli.stdout.write('no follow-up\n');
+      for (const x of l.followups ?? []) cli.stdout.write(followupLine(x));
+    });
+    return;
+  }
+  const f = subFlags(cli, 'step followup');
+  const title = f.string('title', '', 'one line: the item, as the delivery leaves it');
+  const area = f.string('area', '', 'the component or area it belongs to');
+  const severity = f.string('severity', '', "its source's own rating (default unrated)");
+  const note = f.string('note', '', 'the run note it came from');
+  const recurs = f.string('recurs', '', 'an existing item (pf step followup list) you judge it the same as');
+  const rest = parseCommandArgs(f, args);
+  let body = '';
+  if (rest.length === 1 && (rest[0] === '-' || rest[0]!.startsWith('@'))) body = readAtArg(cli, 'step followup', rest[0]!, true);
+  else if (rest.length >= 1) body = rest.join(' ');
+  if (title.value === '') throw new Error('step followup: --title is required');
+  const raw = await call(cli, 'followup.add', { title: title.value, body, area: area.value, severity: severity.value, note: note.value, recurs: recurs.value });
+  finishAs(cli, raw, FollowupAnswer, (a) => {
+    const x = a.followup!;
+    const what = a.created ? 'reported' : a.linked ? 'already in the ledger, now seen again' : 'already reported';
+    cli.stdout.write(`${what}: ${x.id} (seen ${x.occurrences})\n`);
+    if (a.encode_check) cli.stdout.write(`seen more than once: ${a.encode_check} was filed to encode it as a check\n`);
+  });
 }

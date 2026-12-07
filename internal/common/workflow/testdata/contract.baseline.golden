@@ -45,6 +45,7 @@ skippable: bool (default false): a project may switch the step off with `steps.<
 vars: map[string]string
 vars_files: map <var> -> a file of the lane (fragments/<name>.md), relative to the lane directory and inside it: the var's value is the file's text, exactly as if written in vars; a var is declared in vars or in vars_files, not both
 waivable: bool (default false), gate only: the gate may hand off waive on the owner's word
+wrap: bool (default false): the lane's wrap step — the work item is wrapping up from its dispatch on (the daemon marks it before the step starts), the step writes the run's conclusion, marks the run notes, reports the follow-ups and writes the wrap summary; it must be the lane's last step, no gate and never skipped (skippable, rewind_only, fixup_only), and a lane has at most one (WFC-112). A lane without one wraps up when its last step ends
 wrap_attrs: []attr name (^[a-z][a-z0-9_]{0,63}$), each at most once (default none): the wrap attrs the step registers (`pf step hub wrap-attrs <name>`) before its round may hand off done; listing one lets the step call wrap-attrs. When the steps at the lane's end are skipped (a skippable step a project switched off), their wrap_attrs are the last running step's to register
 
 [fast_check_proof keys]

@@ -33,6 +33,7 @@ import {
   ParkEngine, ParkEnv, appendHandoff, handoffPath, labelsOf, laneChangedLabels, parkKindOf, parkNote, read as readLedger, sprintf, Waiver, waivers,
 } from '../../stepcall/index.ts';
 import { Queue } from '../../supervise/index.ts';
+import { buildRunSummary, countNotes, type NotesCount } from './runsummary.ts';
 import {
   PinUnreadable, RelMaterializeMarker, adoptStaged, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs,
   sealReadOnly, stageAdopt, stageCheckedLane, type SceneHost,
@@ -1285,12 +1286,48 @@ export async function sealNetwork(r: Runtime, j: JobCore, reason: string, note: 
     if (parkKind === '') parkKind = (await parkKindOf(j.capsuleDir)) || ParkEngine;
     req.note = parkNote(parkKind, note);
   }
-  // the wrap's marks need the session: they are made in wrapping, before done ends it
+  // the wrap's marks and every end's run summary need the session: they are made before the end clears it — a done
+  // end's in wrapping, after the marks, so the summary counts them
+  const outcome = wistatus.closeStatus(finalReason);
+  if (outcome !== wistatus.StatusDone) await writeRunSummary(r, j, outcome, note);
   await endWithVerdict(r, j.wi, req, async () => {
     await markOpenNotes(r.hub, j.wi);
     at('seal.notes-marked');
+    await writeRunSummary(r, j, outcome, '');
   });
   return finalReason;
+}
+
+/**
+ * The run summary of the end being sent (done, parked or failed; any other end writes none). Best effort: the
+ * summary is a record of the run, not part of the close, so a failure only logs; a replayed close writes it again
+ * and AIHub keeps one row per session and outcome.
+ */
+export async function writeRunSummary(r: Runtime, j: JobCore, outcome: string, reason: string): Promise<void> {
+  if (outcome !== wistatus.StatusDone && outcome !== wistatus.StatusParked && outcome !== wistatus.StatusFailed) return;
+  try {
+    let notes: NotesCount | null = null;
+    try {
+      notes = countNotes((await r.hub.workItemNotes(j.wi)).notes ?? []);
+    } catch {
+      notes = null;
+    }
+    let laneVersion: number | null = null;
+    try {
+      laneVersion = (await r.hub.getWorkItem(j.wi)).lane_pin?.version ?? null;
+    } catch {
+      laneVersion = null;
+    }
+    const now = new Date().toISOString();
+    const summary = await buildRunSummary({
+      capsuleDir: j.capsuleDir, bundle: j.bundleName, outcome, reason, machine: r.cfg.machineID ?? '',
+      laneVersion, notes, endedAt: now, writtenAt: now,
+    });
+    await r.hub.writeRunSummary(j.wi, summary);
+    at('seal.summary-written');
+  } catch (err) {
+    process.stderr.write(`runtime: ${j.wi}: the ${outcome} run summary was not written: ${errorText(err)}\n`);
+  }
 }
 
 /**

@@ -55,6 +55,17 @@ func TestMainIsolatesGitConfig(t *testing.T) {
 	}
 }
 
+// Inside a Main-isolated binary no git command starts gc or maintenance by
+// itself: a detached one would outlive the test that ran the command.
+func TestMainTurnsOffAutomaticGitHousekeeping(t *testing.T) {
+	for key, want := range map[string]string{"gc.auto": "0", "maintenance.auto": "false"} {
+		out, err := exec.Command("git", "config", "--global", "--get", key).Output()
+		if got := strings.TrimSpace(string(out)); err != nil || got != want {
+			t.Fatalf("git config --global %s = %q (%v), want %q", key, got, err, want)
+		}
+	}
+}
+
 // Inside a Main-isolated binary TMPDIR is the run's private dir (short,
 // under /tmp), so every temp entry a test makes is checked at exit.
 func TestMainIsolatesTmpdir(t *testing.T) {

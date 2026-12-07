@@ -10,6 +10,7 @@ import { ReplanReasonPrefix, isReplanBlock } from '@polyforge/pf-core/workflow';
 import { currentSpawnN, resumeCurrent, run } from '../../src/driver/loop/driver.ts';
 import { TransReplan, transition } from '../../src/driver/state/index.ts';
 import { done, incomplete, runEnv, spec } from './helpers.ts';
+import type { StepSpec } from '../../src/driver/state/index.ts';
 
 const T = { timeout: 20_000 };
 const claimed = { goal: 'make it fast', content: '## 验收\n\n- AC1 it is fast\n' };
@@ -78,6 +79,25 @@ test('a parked work item a person sent back to draft: the start rewinds to the f
     env.sp.script = [done(), done()];
     await run(env.d, new AbortController().signal);
     assert.deepEqual(env.sp.dispatched().map((s) => s.split('@')[0]), ['build', 'review', 'build', 'review']);
+    assert.equal(env.d.exec.workflow_status, capsule.WorkflowStatusCompleted);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('an edit while the lane reaches its wrap step: the wrap runs, the work item is not sent back to draft', T, async () => {
+  let live = { ...claimed };
+  const wrap: StepSpec = { id: 'wrap', wrap: true };
+  const env = await runEnv([spec('build'), wrap], (cfg) => {
+    cfg.ticketSpec = async () => live;
+  });
+  try {
+    await writeClaim(env.dir);
+    env.sp.script = [{ ...done(), act: () => {
+      live = { ...claimed, goal: 'make it fast and small' };
+    } }, done()];
+    await run(env.d, new AbortController().signal);
+    assert.deepEqual(env.sp.dispatched().map((s) => s.split('@')[0]), ['build', 'wrap']);
     assert.equal(env.d.exec.workflow_status, capsule.WorkflowStatusCompleted);
   } finally {
     await env.cleanup();

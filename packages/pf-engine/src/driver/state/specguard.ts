@@ -22,7 +22,8 @@ export { ReplanReasonPrefix, isReplanBlock } from '@polyforge/pf-core/workflow';
  */
 export async function specChangedReason(d: DriverCore, stepID: string): Promise<string> {
   const read = d.cfg.ticketSpec;
-  if (!read) return '';
+  // the wrap step runs after the work landed, the work item already wrapping up, which never goes back to draft
+  if (!read || d.workflow.isWrap(stepID)) return '';
   let claimed: capsule.WorkItemDoc;
   try {
     claimed = decode(capsule.WorkItemDoc, await readFile(join(d.wi.capsuleDir, capsule.WorkItemJSON), 'utf8'));

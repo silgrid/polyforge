@@ -88,6 +88,11 @@ export interface Runtime {
   taskOutput?(taskId: string): Promise<{ output: string; totalBytes: number; truncated: boolean }>;
   /** Claude: stops background task `taskId`; its end comes as its own `background_task` report. */
   stopTask?(taskId: string): Promise<void>;
+  /**
+   * Claude: moves the sub-agent its call `toolCallId` runs in the foreground to the background (Ctrl+B): the call returns
+   * at once and the turn goes on. Answers whether Claude moved it.
+   */
+  backgroundAgent?(toolCallId: string): Promise<boolean>;
   close(): void;
 }
 

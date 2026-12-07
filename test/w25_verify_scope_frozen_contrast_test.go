@@ -95,16 +95,11 @@ func w25ioWorktree(t *testing.T, root, sha string) string {
 }
 
 // w25ioCommit stages everything in a worktree w25ioWorktree made, commits and
-// answers the new HEAD. The commit starts none of git's automatic housekeeping
-// (gc.auto=0, maintenance.auto=false): its objects land in the object store of
-// the clone every lane worktree shares, whose loose objects the other
-// worktrees' work keeps near gc's threshold, and an automatic gc a commit here
-// started ran detached on that store past the test — the process sweep then
-// redded a passing test (TDEBT2).
+// answers the new HEAD.
 func w25ioCommit(t *testing.T, dir, msg string) string {
 	t.Helper()
 	w25e2eGit(t, dir, "add", "-A")
-	w25e2eGit(t, dir, "-c", "gc.auto=0", "-c", "maintenance.auto=false", "commit", "-q", "-m", msg)
+	w25e2eGit(t, dir, "commit", "-q", "-m", msg)
 	return w25e2eGit(t, dir, "rev-parse", "HEAD")
 }
 

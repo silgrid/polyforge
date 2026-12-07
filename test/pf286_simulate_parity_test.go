@@ -541,10 +541,16 @@ func pf286File(t *testing.T, inst *v1Install, lane string, sc *pf286Scenario) st
 	return wi.ID
 }
 
-// pf286Await observes the runs until every one stopped (or the bound).
+// pf286Await observes the runs until every one stopped (or the bound). The
+// bound ends a minute before the test binary's own timeout: a wait cut by
+// that timeout panics without naming the runs that never stopped.
 func pf286Await(t *testing.T, inst *v1Install, runs []*pf286Live, bound time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(bound)
+	if end, ok := t.Deadline(); ok && end.Add(-time.Minute).Before(deadline) {
+		deadline = end.Add(-time.Minute)
+		bound = time.Until(deadline).Round(time.Second)
+	}
 	for {
 		pending := 0
 		for _, r := range runs {

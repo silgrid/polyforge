@@ -97,7 +97,12 @@ release procedure, stopped before anything is published, run at the pinned
 head; a red handed over like an integration batch's, as urgent fix tickets
 with known reds of source `l3`; one unfinished rehearsal per project;
 [workflow contract](reference/workflow-contract.md#release-rehearsal)),
-`micro` and `release` (the project-agnostic release flow). The four delivery
+`micro` and `release` (the project-agnostic release flow). The develop,
+micro, epic, integrate and release bundles end with the shared `wrap` step
+(the `wrap` key; the work item is wrapping up while it runs): the run's
+conclusion, a mark for every run note still open, the follow-ups reported
+to the project's ledger and the wrap summary, carried out by `wrap.py` (the
+[workflow contract](reference/workflow-contract.md#the-wrap-step)). The four delivery
 lanes `develop` superseded were removed
 (`workflows/_archive/README.md`).
 `micro` is the pure-text lane: `fix` → `review` → `sync` → `evidence` →
@@ -281,12 +286,15 @@ and YAML path, before a claim ever meets it. The keys:
     to the build step.
   - `waivable: true` — a gate whose FAIL the owner may waive: its agent
     hands off `--status waive` citing the owner's message.
+  - `wrap: true` — the lane's wrap step: its last step, run while the work
+    item wraps up (no gate, never skipped, one per lane); it hands off
+    `done` or `blocked` only.
   - `skippable: true` — a step a project may switch off with
     `steps.<project>.<step-id>.skip: true` in its workspace yaml (the
     [config reference](reference/config.md)): fixed when a work item is
     first claimed, the step is then never dispatched (its execution status
     `skipped`), and the wrap attrs of skipped steps at the lane's end pass
-    to the last step that runs. A step not declaring it runs on every round
+    to the last step that runs (the lane's wrap step aside). A step not declaring it runs on every round
     of the work item — a `rewind_only` declaration alone can hold a step's
     first round back; the shipped lanes declare it on develop's and epic's
     `merge` (micro's `merge` runs whatever the switch says).

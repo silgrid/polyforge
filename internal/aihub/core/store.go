@@ -555,6 +555,34 @@ CREATE TABLE IF NOT EXISTS followup_sources (
   PRIMARY KEY (followup_id, work_item_id)
 );
 CREATE INDEX IF NOT EXISTS idx_followup_sources_wi ON followup_sources(work_item_id);
+
+-- Run summaries (deploy/sql/v0.3.6; core/runsummaries.go): one row per
+-- session end that left a capsule — the work item, its session and the
+-- outcome are the key, so the holding host writing the same end again
+-- replaces its row, and a work item parked and resumed keeps a row per
+-- end. The lane and time columns are the summary's own fields, kept apart
+-- for the lane queries; summary is the pf-run-summary/1 document.
+CREATE TABLE IF NOT EXISTS run_summaries (
+  id                  TEXT PRIMARY KEY,
+  work_item_id        TEXT NOT NULL REFERENCES work_items(id),
+  project_id          TEXT NOT NULL REFERENCES projects(id),
+  capsule_id          TEXT NOT NULL,
+  session_fingerprint TEXT NOT NULL,
+  outcome             TEXT NOT NULL CHECK (outcome IN ('done','parked','failed')),
+  lane_name           TEXT NOT NULL,
+  lane_source         TEXT NOT NULL,
+  lane_version        INTEGER,
+  lane_hash           TEXT NOT NULL DEFAULT '',
+  session_ended_at    TEXT NOT NULL,
+  written_at          TEXT NOT NULL,
+  machine_id          TEXT NOT NULL,
+  summary             TEXT NOT NULL,
+  created_at          TEXT NOT NULL,
+  updated_at          TEXT NOT NULL,
+  UNIQUE (work_item_id, session_fingerprint, outcome)
+);
+CREATE INDEX IF NOT EXISTS idx_run_summaries_lane ON run_summaries(lane_name, session_ended_at);
+CREATE INDEX IF NOT EXISTS idx_run_summaries_wi ON run_summaries(work_item_id, capsule_id);
 `
 
 // Open opens (creating if needed) the Core database at

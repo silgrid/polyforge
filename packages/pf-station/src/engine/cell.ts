@@ -624,6 +624,7 @@ export class CellEngine implements Cell {
       epicChildren: inp.epicChildren ?? null,
       ticketSpec: inp.ticketSpec ?? null,
       replanned: inp.replanned ?? false,
+      enterWrapping: inp.enterWrapping ?? null,
       params: inp.params ?? null,
       interrupted: interruptedFromCause(inp.interruptedCause ?? ''),
       stepEnded: inp.stepEnded ?? null,
@@ -819,12 +820,16 @@ export class CellEngine implements Cell {
 
   /**
    * Go fetchAutoWave: pulls the ready queue and enqueues what is claimable — only with auto on, never once shutting
-   * down, never beyond the free slots; the switch is re-checked before each enqueue.
+   * down, never beyond the free slots, never while the Cell is degraded; the switch is re-checked before each enqueue.
    */
   async fetchAutoWave(): Promise<void> {
-    if (!this.modes.admitAutoPull() || this.executionDisabled() !== '' || pendingChange(this.core) !== '' || degradedReason(this.core) !== '') return;
+    if (!this.modes.admitAutoPull() || this.executionDisabled() !== '' || pendingChange(this.core) !== '') return;
+    // A Cell degraded only by a failed AIHub round trip still reads the queue, claiming nothing: a refused credential
+    // must surface as the denial event, and the heartbeat or a relayed call usually meets the 401 before a wave does.
+    const degraded = degradedReason(this.core);
+    if (degraded !== '' && degraded !== this.core.hb.degraded) return;
     let budget = this.q.freeSlots() - this.q.lenPending();
-    if (budget <= 0) return;
+    if (degraded === '' && budget <= 0) return;
     const items: ReadyItem[] = [];
     let denied = false;
     const log = this.host.log;
@@ -857,6 +862,7 @@ export class CellEngine implements Cell {
       items.push(...pis);
     }
     if (!denied) this.#queueFetchDenied = false;
+    if (degraded !== '') return;
     let badBundles = new Map<string, Error>();
     if (items.length > 0) {
       const pairs: [string, string, api.LanePin | null][] = [];

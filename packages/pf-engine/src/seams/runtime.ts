@@ -43,6 +43,8 @@ export interface Aihub {
   markNote(id: string, noteID: string, req: api.RunNoteMark): Promise<api.RunNote>;
   /** The work item's event history (a claim reads whether a person sent it back to draft since its last close). */
   getWorkItemEvents?(idOrSlug: string): Promise<{ id?: number | bigint; type?: string; payload?: unknown }[] | null>;
+  /** A session end's run summary, on the station's machine key while it still holds the session. */
+  writeRunSummary(id: string, summary: unknown): Promise<api.RunSummaryRecord>;
 }
 
 /** AgentStartInput carries the fields the execution engine's starter needs (the bridge cannot see the runtime's job). */
@@ -65,6 +67,8 @@ export interface AgentStartInput {
   ticketSpec?: (() => Promise<{ goal: string; content: string }>) | null;
   /** The claim follows a person's new direction (a parked work item sent back to draft): the lane starts over. */
   replanned?: boolean;
+  /** The hub's wrapping mark the driver sends before the lane's wrap step dispatches (the session kept). */
+  enterWrapping?: (() => Promise<void>) | null;
   /** The dispatch-time param composition (polyforge#78), read fresh at every dispatch like compose. */
   params?: (() => Promise<Map<string, Map<string, string>> | null>) | null;
   /** The recovery lane's cause when THIS derivation is a recovery re-derivation ("" on a fresh claim). */
