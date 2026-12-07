@@ -69,7 +69,7 @@
           "path": { "$ref": "#/$defs/memberPath" },
           "size": { "type": "integer", "minimum": 0 },
           "sha256": { "$ref": "#/$defs/sha256" },
-          "kind": { "description": "Increment 6: harness-memory (harness/claude/memory/<rel>), harness-rules (harness/claude/AGENTS.md, harness/claude/CLAUDE.md, harness/pi/AGENTS.md), harness-skill (harness/<claude|pi>/skills/<name>/<rel>). v2: environment (environment/snapshot.json).", "enum": ["records", "capsule", "session", "session-sidecar", "file", "repo-bundle", "repo-diff", "repo-untracked", "scratch", "harness-memory", "harness-rules", "harness-skill", "environment"] }
+          "kind": { "description": "Increment 6: harness-memory (harness/claude/memory/<rel>), harness-rules (harness/claude/AGENTS.md, harness/claude/CLAUDE.md, harness/pi/AGENTS.override.md, harness/pi/AGENTS.md, harness/pi/CLAUDE.md), harness-skill (harness/<claude|pi>/skills/<name>/<rel>). v2: environment (environment/snapshot.json).", "enum": ["records", "capsule", "session", "session-sidecar", "file", "repo-bundle", "repo-diff", "repo-untracked", "scratch", "harness-memory", "harness-rules", "harness-skill", "environment"] }
         }
       }
     },
@@ -297,7 +297,7 @@
       }
     },
     "harness": {
-      "description": "Increment 6 (owner 12-04): the harness's local memory, user-level rules and skills, chosen item by item like scratch. Ids: claude/memory (the workspace's Claude auto-memory), claude/AGENTS.md, claude/CLAUDE.md, pi/AGENTS.md, claude/skills/<name>, pi/skills/<name>; an item's files are the entries under harness/<id>.",
+      "description": "Increment 6 (owner 12-04): the harness's local memory, user-level rules and skills, chosen item by item like scratch. Ids: claude/memory (the workspace's Claude auto-memory), claude/AGENTS.md, claude/CLAUDE.md, pi/AGENTS.override.md, pi/AGENTS.md, pi/CLAUDE.md, claude/skills/<name>, pi/skills/<name>; an item's files are the entries under harness/<id>.",
       "type": "object",
       "additionalProperties": false,
       "required": ["offered", "selected"],

@@ -71,7 +71,7 @@ import (
 
 // pf286ParityLanes are the lanes the parity tests run — every lane the
 // repository ships (TestPF286SimulateParityCoversShippedLanes).
-var pf286ParityLanes = []string{"develop", "epic", "integrate", "micro", "release"}
+var pf286ParityLanes = []string{"develop", "epic", "integrate", "micro", "rehearse", "release"}
 
 // pf286ParityExpected names the known, accepted differences between the
 // simulator and the real run: "<lane> <scenario>" → the reason. Empty: the
@@ -233,8 +233,10 @@ func pf286Plan(t *testing.T, lane *workflow.Lane, sc *pf286Scenario) map[string]
 				output["landing"] = map[string]any{"state": "recorded", "by": "simulate parity"}
 			case "integration_batch":
 				output["integration_batch"] = map[string]any{"state": "recorded", "by": "simulate parity"}
+			case "rehearsal":
+				output["rehearsal"] = map[string]any{"state": "recorded", "by": "simulate parity"}
 			default:
-				t.Fatalf("lane %s step %s declares the wrap attr %q, which the fake agent cannot register (test/fakepi writeEnvelope knows integration and integration_batch)", lane.Name, step, a)
+				t.Fatalf("lane %s step %s declares the wrap attr %q, which the fake agent cannot register (test/fakepi writeEnvelope knows integration, integration_batch and rehearsal)", lane.Name, step, a)
 			}
 		}
 		return map[string]any{"id": step, "outcome": "completed", "output": output}
@@ -539,10 +541,16 @@ func pf286File(t *testing.T, inst *v1Install, lane string, sc *pf286Scenario) st
 	return wi.ID
 }
 
-// pf286Await observes the runs until every one stopped (or the bound).
+// pf286Await observes the runs until every one stopped (or the bound). The
+// bound ends a minute before the test binary's own timeout: a wait cut by
+// that timeout panics without naming the runs that never stopped.
 func pf286Await(t *testing.T, inst *v1Install, runs []*pf286Live, bound time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(bound)
+	if end, ok := t.Deadline(); ok && end.Add(-time.Minute).Before(deadline) {
+		deadline = end.Add(-time.Minute)
+		bound = time.Until(deadline).Round(time.Second)
+	}
 	for {
 		pending := 0
 		for _, r := range runs {
@@ -745,6 +753,10 @@ func TestPF286SimulateParityIntegrate(t *testing.T) {
 
 func TestPF286SimulateParityMicro(t *testing.T) {
 	pf286Parity(t, "micro")
+}
+
+func TestPF286SimulateParityRehearse(t *testing.T) {
+	pf286Parity(t, "rehearse")
 }
 
 func TestPF286SimulateParityRelease(t *testing.T) {

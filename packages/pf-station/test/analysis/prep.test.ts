@@ -1,0 +1,241 @@
+// prep.test.ts — the station's decision once an analysis round's task completed: ready, needs_owner with the
+// question list, or an independent plan review first; the hand-written analysis and the update round.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { RunOutcome, RunSpec } from '@polyforge/pf-engine/task';
+import { T, World, waitFor } from './fixtures.ts';
+
+const body = '## 背景\n\nthe ticket body\n\n## 验收\n\n- AC1 it works\n';
+
+interface ReportParts {
+  est?: string;
+  comp?: string;
+  ac?: string;
+  asks?: string;
+  plan?: string;
+  drop8?: boolean;
+}
+
+function report(p: ReportParts = {}): string {
+  return [
+    '### 1. 改动范围', '', '- src/a.ts', '', p.est ?? '估算：app 新增 1 个文件、修改 2 个文件、单元 2 个', p.comp ?? '组件：1 个（core）', '',
+    '### 2. 验收', '', p.ac ?? '- AC1 运行 (proof: `go test ./x`, run in app; expect: PASS) [能失败]', '',
+    '### 3. 断言旧行为的已有测试与文档', '', '无', '', '### 4. 与其他未完成票的依赖或冲突', '', '无', '', '### 5. 相关记忆', '', '无', '',
+    '### 6. 风险', '', '无', '', '### 7. 已定（原型验证）', '', '无', '',
+    ...(p.drop8 ? [] : ['### 8. 问人清单', '', p.asks ?? '无', '']),
+    '### 何时必须交回', '', '无',
+    ...(p.plan === undefined ? [] : ['', '### 方案', '', p.plan]),
+  ].join('\n');
+}
+
+const big = { est: '估算：app 新增 15 个文件、修改 10 个文件、单元 6 个', plan: '先做 A，再做 B。' };
+
+/** A runner whose analysis tasks write `draft(mode, round)` through the narrow path and complete. */
+function writingRunner(w: World, draft: (mode: string, round: number, n: number) => string): (s: AbortSignal, spec: RunSpec, n: number) => Promise<RunOutcome> {
+  return async (_signal, spec, n) => {
+    const tk = await w.tasks.show(spec.taskID);
+    const res = await w.probeWrite(spec.taskID, draft(tk.spec.analysis_mode ?? '', tk.spec.analysis_round ?? 0, n));
+    assert.equal(res.code, 200, res.body);
+    return { result: { report: 'done', tokens: 5, tokenCapped: false }, err: null };
+  };
+}
+
+async function world(content = body, over: Parameters<World['hub']['ticket']>[2] = {}): Promise<World> {
+  const w = await new World().start();
+  w.hub.ticket('wi_p', content, { status: 'draft', ...over });
+  return w;
+}
+
+const settled = (w: World, wi = 'wi_p') => waitFor('the decision', () => w.hub.tickets.get(wi)!.status !== 'draft' && !w.face.rounds.has(wi), 20_000);
+
+function patches(w: World): { transition?: { from: string; to: string }; lease_fence?: unknown; content?: string }[] {
+  return w.hub.calls.filter((c) => c.method === 'PATCH').map((c) => JSON.parse(c.body));
+}
+
+test('a clean report: one PATCH strips the marker and moves draft→ready under the round; the round is released', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = writingRunner(w, () => report());
+    assert.equal((await w.enqueue('wi_p')).state, 'scheduled');
+    await settled(w);
+    const t = w.hub.tickets.get('wi_p')!;
+    assert.equal(t.status, 'ready');
+    assert.ok(!t.content!.includes('pf:auto-analysis'), 'the marker is gone');
+    assert.ok(t.content!.includes('### 8. 问人清单'));
+    const decision = patches(w).filter((p) => p.transition !== undefined);
+    assert.equal(decision.length, 1);
+    assert.deepEqual(decision[0]!.transition, { from: 'draft', to: 'ready' });
+    assert.ok(decision[0]!.lease_fence, 'the decision carries the round fence');
+    assert.equal(w.hub.roundOf('wi_p'), undefined, 'the round is released');
+    assert.deepEqual(w.hub.commentsOf('wi_p'), []);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a question that names a trigger: needs_owner, the marker kept, one comment with the question and the two ways on', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = writingRunner(w, () => report({ asks: '- [改变产品行为] 默认开还是关？选项：A 开／B 关；推荐：B' }));
+    await w.enqueue('wi_p');
+    await settled(w);
+    const t = w.hub.tickets.get('wi_p')!;
+    assert.equal(t.status, 'needs_owner');
+    assert.ok(t.content!.includes('pf:auto-analysis'), 'the marker stays until a person decides');
+    const c = w.hub.commentsOf('wi_p');
+    assert.equal(c.length, 1);
+    for (const s of ['[改变产品行为] 默认开还是关', 'pf file analysis confirm wi_p', 'pf file analysis answer wi_p']) assert.ok(c[0]!.includes(s), s);
+  } finally {
+    await w.dispose();
+  }
+});
+
+const stationAsks: [string, ReportParts, { waitingFor?: { slug: string; status: string }[]; source?: string; content?: string }, string][] = [
+  ['an acceptance line without a command and a result', { ac: '- AC1 只说了动作' }, {}, '[验收写不清] AC1'],
+  ['a report missing its question list', { drop8: true }, {}, '[分析报告不完整] 缺第 8 项'],
+  ['a blocker that failed', {}, { waitingFor: [{ slug: 'proj#9', status: 'failed' }] }, '[前置票取消或失败] 前置票 proj#9 是 failed'],
+  ['an AI-started ticket nobody approved', {}, { source: 'ai' }, '[立项同意]'],
+  ['a ticket asking to see the plan', {}, { content: body + '\nconfirm_plan: true\n' }, '[要求过目方案]'],
+];
+for (const [name, parts, over, want] of stationAsks) {
+  test(`${name}: the station adds it to the questions → needs_owner`, T, async () => {
+    const { content, ...rest } = over;
+    const w = await world(content ?? body, rest);
+    try {
+      w.runner.custom = writingRunner(w, () => report(parts));
+      await w.enqueue('wi_p');
+      await settled(w);
+      assert.equal(w.hub.tickets.get('wi_p')!.status, 'needs_owner');
+      assert.ok(w.hub.commentsOf('wi_p')[0]!.includes(want), w.hub.commentsOf('wi_p')[0]);
+    } finally {
+      await w.dispose();
+    }
+  });
+}
+
+test('an AI-started ticket a maintainer approved (the event says approved, not a note) goes ready', T, async () => {
+  const w = await world(body, { source: 'ai', events: [{ type: 'status_changed', payload: { from: 'needs_owner', to: 'draft', note: '一条无关的备注' } }, { type: 'status_changed', payload: { from: 'needs_owner', to: 'draft', approved: true } }] });
+  try {
+    w.runner.custom = writingRunner(w, () => report());
+    await w.enqueue('wi_p');
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'ready');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a large change: an independent plan review task (round 1) under the same round; 通过 → ready', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = writingRunner(w, (mode) => (mode === 'plan_review' ? '结论：通过\n\n- 没有必须改的点' : report(big)));
+    await w.enqueue('wi_p');
+    await settled(w);
+    const t = w.hub.tickets.get('wi_p')!;
+    assert.equal(t.status, 'ready');
+    assert.ok(/## 方案审查\n\n<!-- pf:plan-review task_[0-9a-f]+ round 1 -->\n\n结论：通过/.test(t.content!), t.content!);
+    const specs = await w.tasks.list();
+    assert.deepEqual(specs.map((s) => s.spec.analysis_mode ?? '').sort(), ['', 'plan_review']);
+    const review = w.runner.specs.find((s) => s.prompt.includes('# 方案审查任务'));
+    assert.ok(review !== undefined && review.prompt.includes('先做 A，再做 B。'), 'the reviewer reads the ticket with its plan');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a plan review that does not pass: an update round, a second review, then needs_owner', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = writingRunner(w, (mode, round) => (mode === 'plan_review' ? `结论：改后通过\n\n- 第 ${round} 轮：补测试` : report(big)));
+    await w.enqueue('wi_p');
+    await settled(w);
+    const t = w.hub.tickets.get('wi_p')!;
+    assert.equal(t.status, 'needs_owner');
+    assert.ok(w.hub.commentsOf('wi_p')[0]!.includes('[方案审查未通过] 第 2 轮'), w.hub.commentsOf('wi_p')[0]);
+    const modes = (await w.tasks.list()).map((s) => `${s.spec.analysis_mode ?? ''}:${s.spec.analysis_round ?? 0}`).sort();
+    assert.deepEqual(modes, [':0', 'plan_review:1', 'plan_review:2', 'update:0']);
+    assert.ok(w.runner.specs.some((s) => s.prompt.includes('# 本轮：更新分析')), 'the update round is told so');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a ticket that left draft while its analysis ran is left alone', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = async (_s, spec) => {
+      await w.probeWrite(spec.taskID, report());
+      w.hub.tickets.get('wi_p')!.status = 'canceled';
+      return { result: { report: 'done', tokens: 5, tokenCapped: false }, err: null };
+    };
+    await w.enqueue('wi_p');
+    await waitFor('the round ends', () => !w.face.rounds.has('wi_p') && w.hub.roundOf('wi_p') === undefined, 20_000);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'canceled');
+    assert.equal(patches(w).filter((p) => p.transition !== undefined).length, 0);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('an analysis a session wrote itself is decided at enqueue, no task', T, async () => {
+  const w = await world(body + '\n## 分析\n\n' + report() + '\n');
+  try {
+    const r = await w.req('POST', '/analysis/enqueue', JSON.stringify({ work_item_id: 'wi_p', project: 'proj' }));
+    assert.deepEqual(r.json, { outcome: 'ready', state: 'decided' });
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'ready');
+    assert.equal((await w.tasks.list()).length, 0);
+    assert.equal(w.hub.roundOf('wi_p'), undefined);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a dated waiver (免分析) stands for the report: decided ready at enqueue', T, async () => {
+  const w = await world(body + '\n## 分析\n\n免分析（2026-12-07，owner）\n');
+  try {
+    const r = await w.req('POST', '/analysis/enqueue', JSON.stringify({ work_item_id: 'wi_p', project: 'proj' }));
+    assert.deepEqual(r.json, { outcome: 'ready', state: 'decided' });
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'ready');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('the update round after an answer: no archive, the draft updated in place, decided again', T, async () => {
+  const marked = body + '\n## 已定\n\n- 用 B（2026-12-07，owner）\n\n## 分析\n\n<!-- pf:auto-analysis task_00000000000000aa unconfirmed -->\n\n' + report({ asks: '- [改变产品行为] 开还是关？推荐：B' }) + '\n';
+  const w = await world(marked);
+  try {
+    w.runner.custom = writingRunner(w, () => report());
+    const r = await w.req('POST', '/analysis/redo', JSON.stringify({ work_item_id: 'wi_p', project: 'proj', mode: 'update' }));
+    assert.equal(r.code, 200, r.body);
+    assert.equal(r.json.state, 'scheduled');
+    await settled(w);
+    const t = w.hub.tickets.get('wi_p')!;
+    assert.equal(t.status, 'ready');
+    assert.ok(!t.content!.includes('## 历次分析'), 'nothing archived');
+    assert.ok(t.content!.includes('- 用 B（2026-12-07，owner）'));
+    assert.ok(w.runner.specs[0]!.prompt.includes('# 本轮：更新分析'));
+    w.hub.tickets.get('wi_p')!.status = 'ready';
+    const again = await w.req('POST', '/analysis/redo', JSON.stringify({ work_item_id: 'wi_p', project: 'proj', mode: 'update' }));
+    assert.equal(again.code, 409, 'only a ticket back in draft is updated');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a redo of a ready ticket takes it back to draft in the marker write, and the new analysis is decided afresh', T, async () => {
+  const w = await world(body + '\n## 分析\n\n' + report() + '\n', { status: 'ready' });
+  try {
+    w.runner.custom = writingRunner(w, () => report({ asks: '- [改变产品行为] 改成默认关？推荐：是' }));
+    const r = await w.req('POST', '/analysis/redo', JSON.stringify({ work_item_id: 'wi_p', project: 'proj' }));
+    assert.equal(r.code, 200, r.body);
+    const first = patches(w).find((p) => p.transition !== undefined)!;
+    assert.deepEqual(first.transition, { from: 'ready', to: 'draft', note: 'analysis redo' });
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'needs_owner');
+    assert.ok(w.hub.content('wi_p').includes('## 历次分析'), 'the old analysis is archived');
+  } finally {
+    await w.dispose();
+  }
+});

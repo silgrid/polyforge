@@ -11,8 +11,25 @@ export type Axis = 'columns' | 'rows';
  * [A-Za-z0-9_-]). `path` is the page's place under /preview/<port>, `title` its document's title or 「端口 <port>」.
  */
 export type WebTab = { kind: 'web'; id: string; port: number; path: string; title: string };
-export type Tab = Session | WebTab;
+/**
+ * A page tab: 数据迁移 or 重建环境 of one workspace on this host (MigrationPanel.tsx, RebuildPanel.tsx), one per page and
+ * workspace, so opening it again only brings it forward. It stays mounted behind other tabs: what it was choosing
+ * survives a look at a session. Its id `<page>:<workspace path>` names no session either.
+ */
+export type PageKind = 'migration' | 'rebuild';
+export type PageTab = { kind: 'page'; page: PageKind; id: string; workspace: string; title: string };
+export type Tab = Session | WebTab | PageTab;
 export const isWebTab = (tab: Tab | undefined): tab is WebTab => (tab as WebTab | undefined)?.kind === 'web';
+export const isPageTab = (tab: Tab | undefined): tab is PageTab => (tab as PageTab | undefined)?.kind === 'page';
+export const isSessionTab = (tab: Tab | undefined): tab is Session => Boolean(tab) && !isWebTab(tab) && !isPageTab(tab);
+export const pageLabels: Record<PageKind, string> = { migration: '数据迁移', rebuild: '重建环境' };
+export const pageTabId = (page: PageKind, workspace: string) => `${page}:${workspace}`;
+const validWorkspace = (path: string) => path.startsWith('/') && path.length <= 4_096 && !/[\0\n\r]/.test(path);
+const lastSegment = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path;
+/** `name`: the workspace's name as the sidebar shows it; until it is known, the last part of its path. */
+export function pageTab(page: PageKind, workspace: string, name = lastSegment(workspace)): PageTab {
+  return { kind: 'page', page, id: pageTabId(page, workspace), workspace, title: `${pageLabels[page]} · ${name}` };
+}
 export const webTabId = (port: number) => `web:${port}`;
 const maxWebPath = 2_048;
 const validPort = (port: number) => Number.isInteger(port) && port >= 1 && port <= 65_535;
@@ -37,7 +54,10 @@ export type PaneAction =
   | { type: 'reset' }
   | { type: 'restore'; layout: PaneLayout }
   | { type: 'select'; pane: number }
-  | { type: 'open'; row: Tab; pane?: number; fallbackToSelected?: boolean }
+  /** `after`: a new tab goes right after that tab of the same pane (else last). */
+  | { type: 'open'; row: Tab; pane?: number; fallbackToSelected?: boolean; after?: string }
+  /** The page tabs take their workspaces' names (the sidebar's), by workspace path. */
+  | { type: 'page-names'; names: Map<string, string> }
   /**
    * A 网页 tab's page moved (its path) or named itself (its title, kept when absent); the tab stays where it is. A path
    * the page did not report itself (a reply's link to an open port) moves the page there (WebTab.tsx).
@@ -97,7 +117,25 @@ function dropPane(node: PaneNode, id: number): PaneNode | undefined {
 
 function refreshTabs(node: PaneNode, rows: Map<string, Session>): PaneNode {
   if (node.kind === 'split') return { ...node, first: refreshTabs(node.first, rows), second: refreshTabs(node.second, rows) };
-  return { ...node, tabs: node.tabs.map(row => isWebTab(row) ? row : rows.get(row.id) ?? row) };
+  return { ...node, tabs: node.tabs.map(row => isSessionTab(row) ? rows.get(row.id) ?? row : row) };
+}
+
+function namePages(node: PaneNode, names: Map<string, string>): PaneNode {
+  if (node.kind === 'split') {
+    const first = namePages(node.first, names);
+    const second = namePages(node.second, names);
+    return first === node.first && second === node.second ? node : { ...node, first, second };
+  }
+  let changed = false;
+  const tabs = node.tabs.map(row => {
+    const name = isPageTab(row) ? names.get(row.workspace) : undefined;
+    if (!isPageTab(row) || name === undefined) return row;
+    const named = pageTab(row.page, row.workspace, name);
+    if (named.title === row.title) return row;
+    changed = true;
+    return named;
+  });
+  return changed ? { ...node, tabs } : node;
 }
 
 function updateWebTab(node: PaneNode, id: string, path: string, title: string | undefined): PaneNode {
@@ -117,6 +155,10 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
   if (action.type === 'reset') return initialPaneLayout;
   if (action.type === 'restore') return { ...action.layout, reveal: reveal + 1 };
   if (action.type === 'refresh') return { ...layout, tree: refreshTabs(tree, action.rows) };
+  if (action.type === 'page-names') {
+    const named = namePages(tree, action.names);
+    return named === tree ? layout : { ...layout, tree: named };
+  }
   if (action.type === 'web-page') {
     const updated = updateWebTab(tree, action.id, action.path, action.title);
     return updated === tree ? layout : { ...layout, tree: updated };
@@ -145,7 +187,8 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
       // A tab belongs to one pane for its entire lifetime, including when it is in the background.
       const existing = panes.find(item => item.tabs.some(row => row.id === action.row.id));
       const owner = existing ?? pane;
-      const tabs = existing ? owner.tabs : [...owner.tabs, action.row];
+      const after = action.after === undefined ? -1 : owner.tabs.findIndex(row => row.id === action.after);
+      const tabs = existing ? owner.tabs : after < 0 ? [...owner.tabs, action.row] : owner.tabs.toSpliced(after + 1, 0, action.row);
       const updated = updateNode(tree, owner.id, () => ({ ...owner, tabs, active: action.row.id }));
       return { ...layout, tree: updated, selected: owner.id, reveal: reveal + 1 };
     }
@@ -206,8 +249,8 @@ export function placePanes(tree: PaneNode, width: number, height: number, paneWi
   return items;
 }
 
-// A saved layout keeps session ids, and each 网页 tab as `web:<port><path>` (dev.31 finds no session by that and skips
-// it); restoring maps the ids back to the current session list.
+// A saved layout keeps session ids, each 网页 tab as `web:<port><path>` and each page tab as its id (an older page finds no
+// session by those and skips them); restoring maps the ids back to the current session list.
 export type SavedPaneNode =
   | { kind: 'pane'; id: number; tabs: string[]; active?: string }
   | { kind: 'split'; id: number; axis: Axis; ratio: number; even: boolean; first: SavedPaneNode; second: SavedPaneNode };
@@ -243,7 +286,10 @@ export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): P
       for (const id of node.tabs) {
         const saved = typeof id === 'string' ? /^web:([1-9][0-9]{0,4})(\/.*)$/s.exec(id) : null;
         const web = saved && validPort(Number(saved[1])) && validWebPath(Number(saved[1]), saved[2]) ? webTab(Number(saved[1]), saved[2]) : undefined;
-        const row = web && !placed.has(web.id) ? web : typeof id === 'string' && !web && !placed.has(id) ? rows.get(id) : undefined;
+        const page = typeof id === 'string' ? /^(migration|rebuild):(\/.*)$/s.exec(id) : null;
+        const opened = web ?? (page && validWorkspace(page[2]) ? pageTab(page[1] as PageKind, page[2]) : undefined);
+        const row = opened ? (placed.has(opened.id) ? undefined : opened)
+          : typeof id === 'string' && !saved && !page && !placed.has(id) ? rows.get(id) : undefined;
         if (!row) continue;
         placed.add(row.id);
         tabs.push(row);
