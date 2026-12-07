@@ -89,6 +89,8 @@ test.beforeAll(async ({}, info) => {
     try {
       const cwd = files?.[1] === 'seed-pi' ? work : places().find(place => place.id === files?.[1])?.path;
       if (files && cwd) {
+        // As station.ts: no-store on every answer (a cached one-byte read would skip the host).
+        res.setHeader('cache-control', 'no-store');
         const verify = () => { if (!(req.headers.cookie ?? '').includes(cookie)) throw new HttpError(401, '主机登录已失效，请重新登录。', { accepted: false }); };
         verify();
         if (files[2] === 'file-download') {

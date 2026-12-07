@@ -4,8 +4,9 @@
 // a refusal reads in words, and a phone (390) taps the same button without hovering. With a phone app that saves files
 // (dev.30 M-BRIDGE) the same button hands the app the host route instead, its failure in the panel's words. Screenshots go to
 // PF_DLFILE_SHOTS when it is set (lanes/D26-dist/DLFILE/shots). The package was written an hour ago, as a host's files
-// usually were: a browser may keep an answer about such a file fresh for a tenth of that age (heuristic freshness, as the
-// route sends no cache-control), and each 「下载」 must still ask the host, its one-byte read included.
+// usually were, and each 「下载」 still asks the host, its one-byte read included: the fixture answers no-store as
+// station.ts answers every request. Without it a browser keeps the read's answer fresh for a tenth of the file's age
+// (heuristic freshness from last-modified) and a refusal after a first download would go unsaid.
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -77,7 +78,8 @@ test.beforeAll(async () => {
     const files = /^\/api\/sessions\/seed-pi\/(files|file-preview|file-image|file-download)$/.exec(url.pathname);
     try {
       if (files) {
-        // As station.ts: behind the host login; the sessions' directory is `work`.
+        // As station.ts: no-store on every answer, behind the host login; the sessions' directory is `work`.
+        res.setHeader('cache-control', 'no-store');
         const verify = () => { if (!(req.headers.cookie ?? '').includes(cookie)) throw new HttpError(401, '主机登录已失效，请重新登录。', { accepted: false }); };
         verify();
         if (files[1] === 'file-download') {
