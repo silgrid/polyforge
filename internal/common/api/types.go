@@ -551,6 +551,13 @@ type TransitionRequest struct {
 	From string `json:"from"`
 	To   string `json:"to"`
 	Note string `json:"note,omitempty"`
+	// Approve makes the move a maintainer's approval (an AI-filed work
+	// item allowed to start, a release confirmed): only a project
+	// maintainer or an admin may send it.
+	Approve bool `json:"approve,omitempty"`
+	// Basis is server-set, never read from the wire: what the caller's
+	// right to the move rested on, recorded on its event.
+	Basis string `json:"-"`
 }
 
 // BasisHolderOperator is the decision basis recorded when the holder

@@ -81,9 +81,9 @@ func rolesErrVerdict(err error) string {
 	return err.Error()
 }
 
-// The transition doors are judged on the grant itself, and the answer and
-// prep rows also over POST /work-items/{id}/transition (rolesTransitionRows);
-// an approval has no move of its own on the route yet.
+// The transition doors are judged on the grant itself, and every row also
+// over POST /work-items/{id}/transition: an answer and an approval leave
+// needs_owner, a prep move leaves draft.
 var rolesGateDoors = map[string]struct {
 	from    string
 	approve bool
@@ -171,7 +171,7 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 			for _, c := range tab.Callers {
 				name := fmt.Sprintf("roles %s %s", d.Door, c)
 				switch d.Door {
-				case "transition_answer":
+				case "transition_answer", "transition_approve":
 					wi := create(creatorOf(c), name, true)
 					if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi+"/transition", e.key,
 						api.TransitionRequest{From: api.StatusReady, To: api.StatusNeedsOwner}, nil); code != 200 {
@@ -236,9 +236,12 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 					t.Errorf("%s / %s: %s (%v), want %s", d.Door, c, got, err, want)
 				}
 				if f, routed := fix[d.Door+"/"+c]; routed {
-					move := api.TransitionRequest{From: api.StatusNeedsOwner, To: api.StatusReady}
-					if d.Door == "transition_prep" {
-						move = api.TransitionRequest{From: api.StatusDraft, To: api.StatusNeedsOwner}
+					var move any = map[string]any{"from": api.StatusNeedsOwner, "to": api.StatusReady}
+					switch d.Door {
+					case "transition_prep":
+						move = map[string]any{"from": api.StatusDraft, "to": api.StatusNeedsOwner}
+					case "transition_approve":
+						move = map[string]any{"from": api.StatusNeedsOwner, "to": api.StatusReady, "approve": true}
 					}
 					code, raw := e.do(t, "POST", "/api/v1/work-items/"+f.wi+"/transition", keys[c], move, nil)
 					if got := rolesVerdict(code); got != want {
@@ -321,4 +324,66 @@ func rolesPendingNote(t *testing.T, e *srvEnv, wi string) string {
 		t.Fatal(err)
 	}
 	return n.ID
+}
+
+// TestTransitionRecordsTheApprovalAndItsBasis: the status_changed event of a
+// prep move names what the caller's right rested on, and an approval says
+// so; a writer's approval on a PATCH's transition is refused like the door's.
+func TestTransitionRecordsTheApprovalAndItsBasis(t *testing.T) {
+	e := newSrvEnv(t)
+	_, repKey := memberUser(t, e, "basis-reporter", "writer")
+	_, maintKey := memberUser(t, e, "basis-maint", "maintainer")
+	file := func(goal string) string {
+		var wi struct {
+			ID string `json:"id"`
+		}
+		if code, raw := e.do(t, "POST", "/api/v1/work-items", repKey, map[string]any{"project": "alpha", "goal": goal, "bundle_name": "demo-bundle"}, &wi); code != 201 {
+			t.Fatalf("create: %d %s", code, raw)
+		}
+		if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/transition", e.key, map[string]any{"from": "ready", "to": "needs_owner"}, nil); code != 200 {
+			t.Fatalf("to needs_owner: %d %s", code, raw)
+		}
+		return wi.ID
+	}
+	lastMove := func(id string) map[string]any {
+		var payload string
+		if err := e.db.QueryRow(`SELECT payload FROM wi_events WHERE work_item_id=?1 AND event_type='status_changed' ORDER BY id DESC LIMIT 1`, id).Scan(&payload); err != nil {
+			t.Fatal(err)
+		}
+		var p map[string]any
+		if err := json.Unmarshal([]byte(payload), &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	a := file("basis: an approval")
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+a+"/transition", repKey, map[string]any{"from": "needs_owner", "to": "ready", "approve": true}, nil); code != 403 {
+		t.Fatalf("the reporter's approval: %d %s, want 403", code, raw)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+a+"/transition", maintKey, map[string]any{"from": "needs_owner", "to": "ready", "approve": true}, nil); code != 200 {
+		t.Fatalf("the maintainer's approval: %d %s", code, raw)
+	}
+	if p := lastMove(a); p["approved"] != true || p["basis"] != api.BasisMaintainer {
+		t.Fatalf("the approval's event payload = %v, want approved and basis maintainer", p)
+	}
+
+	b := file("basis: an answer")
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+b+"/transition", repKey, map[string]any{"from": "needs_owner", "to": "ready"}, nil); code != 200 {
+		t.Fatalf("the reporter's answer: %d %s", code, raw)
+	}
+	if p := lastMove(b); p["basis"] != api.BasisReporter || p["approved"] != nil {
+		t.Fatalf("the answer's event payload = %v, want basis reporter and no approval", p)
+	}
+
+	c := file("basis: a PATCH's transition")
+	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+c, repKey, map[string]any{"transition": map[string]any{"from": "needs_owner", "to": "ready", "approve": true}}, nil); code != 403 {
+		t.Fatalf("the reporter's approval on a PATCH: %d %s, want 403", code, raw)
+	}
+	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+c, maintKey, map[string]any{"transition": map[string]any{"from": "needs_owner", "to": "ready", "approve": true}}, nil); code != 200 {
+		t.Fatalf("the maintainer's approval on a PATCH: %d %s", code, raw)
+	}
+	if p := lastMove(c); p["approved"] != true || p["basis"] != api.BasisMaintainer {
+		t.Fatalf("the PATCH approval's event payload = %v", p)
+	}
 }

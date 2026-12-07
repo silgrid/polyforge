@@ -970,12 +970,17 @@ func (s *Server) hPatchWI(w http.ResponseWriter, r *http.Request, idn *identity)
 		return err
 	}
 	// a content write that moves the status passes the transition door's gate too
-	if _, moves := fields["transition"]; moves {
-		if _, err := g.transitionGate(g.status, false); err != nil {
+	basis := ""
+	if raw, moves := fields["transition"]; moves {
+		var move struct {
+			Approve bool `json:"approve"`
+		}
+		_ = json.Unmarshal(raw, &move) // a malformed move is the core's CORE-400
+		if basis, err = g.transitionGate(g.status, move.Approve); err != nil {
 			return err
 		}
 	}
-	wi, err := s.WIs.Patch(g.id, fields, idn.UserID)
+	wi, err := s.WIs.PatchJudged(g.id, fields, idn.UserID, basis)
 	if err != nil {
 		return err
 	}
@@ -1294,8 +1299,10 @@ func (s *Server) hTransitionWI(w http.ResponseWriter, r *http.Request, idn *iden
 		return err
 	}
 	// judged on the status the row is at: the compare-and-set on from
-	// refuses a stale one inside the write
-	if _, err := g.transitionGate(g.status, false); err != nil {
+	// refuses a stale one inside the write; judged before the body is read,
+	// so a caller with no access learns nothing from a malformed one
+	basis, err := g.transitionGate(g.status, false)
+	if err != nil {
 		return err
 	}
 	if err := s.refuseDeactivated(g.projectID); err != nil {
@@ -1305,6 +1312,12 @@ func (s *Server) hTransitionWI(w http.ResponseWriter, r *http.Request, idn *iden
 	if err := decodeBodyStrict(r, &req); err != nil {
 		return err
 	}
+	if req.Approve {
+		if basis, err = g.transitionGate(g.status, true); err != nil {
+			return err
+		}
+	}
+	req.Basis = basis
 	wi, err := s.WIs.Transition(g.id, idn.UserID, req)
 	if err != nil {
 		return err
