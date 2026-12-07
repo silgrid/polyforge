@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
+import { useAfterOutage } from './after-outage.ts';
+import { connectionLost } from './host-login.ts';
 import './paged-list.css';
 
 /**
@@ -99,6 +101,8 @@ type Paged<R, P> = {
   /** Why the last later page could not be read (and what was thrown); reading it again retries. */
   error?: string;
   cause?: unknown;
+  /** The last later page got no answer: the end waits for the connection, then reads it again. */
+  lost?: true;
 };
 
 /**
@@ -116,6 +120,8 @@ export function usePagedRead<R, P extends Page<R>>(key: string | undefined,
   const pending = useRef<AbortController>(undefined);
   /** Counts first-page reads: a later page read for an earlier one is dropped. */
   const generation = useRef(0);
+  // A read that got no answer shows nothing of it (the connection bar does) and goes again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => () => pending.current?.abort(), []);
   useEffect(() => {
     if (key === undefined) return;
@@ -127,12 +133,12 @@ export function usePagedRead<R, P extends Page<R>>(key: string | undefined,
       if (!controller.signal.aborted) setState({ key, version, generation: run, basis, first: { value }, rows: dedupe(value.rows, identity),
         next: value.next, partials: value.unavailable !== undefined ? [value] : [] });
     }, error => {
-      if (!controller.signal.aborted) {
-        setState({ key, version, generation: run, basis, first: { error: errorText(error), cause: error }, rows: [], partials: [] });
-      }
+      if (controller.signal.aborted) return;
+      if (connectionLost(error)) outage.lost();
+      else setState({ key, version, generation: run, basis, first: { error: errorText(error), cause: error }, rows: [], partials: [] });
     });
     return () => controller.abort();
-  }, [key, read, version, basis]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, read, version, basis, outage.again]); // eslint-disable-line react-hooks/exhaustive-deps
   const current = state && state.key === key && state.version === version ? state : undefined;
   const more = useCallback(() => {
     // While the first page is read again (the scope changed), the rows on screen are the old read's: their cursor waits.
@@ -141,7 +147,7 @@ export function usePagedRead<R, P extends Page<R>>(key: string | undefined,
     const run = generation.current;
     const controller = new AbortController();
     pending.current = controller;
-    setState({ ...current, loading: true, error: undefined, cause: undefined });
+    setState({ ...current, loading: true, error: undefined, cause: undefined, lost: undefined });
     void read(key, cursor, controller.signal).then(page => {
       if (controller.signal.aborted || run !== generation.current) return;
       setState(previous => previous && previous.key === key && previous.version === version ? {
@@ -152,11 +158,17 @@ export function usePagedRead<R, P extends Page<R>>(key: string | undefined,
       } : previous);
     }, error => {
       if (controller.signal.aborted || run !== generation.current) return;
+      const lost = connectionLost(error);
+      if (lost) outage.lost();
       setState(previous => previous && previous.key === key && previous.version === version
-        ? { ...previous, loading: undefined, error: errorText(error), cause: error } : previous);
+        ? { ...previous, loading: undefined, ...(lost ? { lost: true as const } : { error: errorText(error), cause: error }) } : previous);
     });
   }, [current, key, read, version]); // eslint-disable-line react-hooks/exhaustive-deps
-  const end: ListEndState = current?.loading ? 'loading' : current?.error !== undefined ? 'error' : current?.next ? 'more' : 'done';
+  // Back from the outage: the end is `more` again, and reads on by itself while in view.
+  useEffect(() => {
+    setState(previous => previous?.lost ? { ...previous, lost: undefined } : previous);
+  }, [outage.again]);
+  const end: ListEndState = current?.loading || current?.lost ? 'loading' : current?.error !== undefined ? 'error' : current?.next ? 'more' : 'done';
   return {
     /** The first page's read: undefined while it reads. */
     first: current?.first,

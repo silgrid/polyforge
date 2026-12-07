@@ -354,7 +354,7 @@ test('the sidebar\'s 重新初始化 opens Settings at the workspace\'s 维护: 
   expect(inits).toHaveLength(3);
 });
 
-test('a proxy\'s 502 on the sidebar\'s workspace read (the host restarting, the network) is read again by itself; one that lasts says it is the connection, and 重试 reads again', async ({ page }) => {
+test('a proxy\'s 502 on the sidebar\'s workspace read (the host restarting, the network) is read again by itself; one that lasts leaves the sidebar quiet and is read again once the host answers', async ({ page }) => {
   // Caddy or tailscale serve in front of a host that is restarting answers 502 with no body (owner 12-04, dev.28).
   let failures = 2;
   let failed = 0;
@@ -376,15 +376,16 @@ test('a proxy\'s 502 on the sidebar\'s workspace read (the host restarting, the 
   await expect(note).toHaveCount(0);
   await expect(group(page, '/fixture/work')).toBeVisible();
 
-  // One that outlasts the retries (1 s, 2 s, 4 s) is said to be the connection, not the host's verdict.
+  // One that outlasts the retries (1 s, 2 s, 4 s) is the connection bar's to say, not the sidebar's.
   failures = Number.POSITIVE_INFINITY;
   failed = 0;
   served = 0;
   await page.reload();
-  await expect(note).toHaveText('无法读取工作空间：主机服务暂时连不上（HTTP 502，网络波动或主机正在重启），请稍后重试。重试', { timeout: 15_000 });
-  expect(failed).toBeGreaterThanOrEqual(4);
+  await expect.poll(() => failed, { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
+  await expect(note).toHaveCount(0);
+  await expect(rail(page)).not.toContainText('主机服务暂时连不上');
+  // The host answers again: once the page's connection is back, the sidebar reads the workspaces by itself.
   failures = 0;
-  await note.getByRole('button', { name: '重试', exact: true }).click();
-  await expect(group(page, '/fixture/work')).toBeVisible();
+  await expect(group(page, '/fixture/work')).toBeVisible({ timeout: 30_000 });
   await expect(note).toHaveCount(0);
 });
