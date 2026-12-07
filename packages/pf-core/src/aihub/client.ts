@@ -353,6 +353,7 @@ function filterPath(base: string, f: WorkItemFilter): string {
     ['parent', f.parent],
     ['after', f.after],
     ['mine', f.mine],
+    ['source', f.source],
   ] as const) {
     if (v) q.set(k, v);
   }

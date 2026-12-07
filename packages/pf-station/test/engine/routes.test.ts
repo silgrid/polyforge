@@ -62,6 +62,14 @@ const DEV29_ROWS = [
   'cell POST /task/analysis-write',
 ];
 
+/** The rows added since dev.29: this host's schedules (`pf ops schedules`). */
+const ADDED_ROWS = [
+  'cell GET /ops/schedules',
+  'cell POST /ops/schedules/enable',
+  'cell POST /ops/schedules/disable',
+  'cell POST /ops/schedules/run',
+];
+
 /** The Cell copies dev.30 merged into their Host rows: only the Host's forward reached them. */
 const MERGED_ROWS = ['cell GET /status', 'cell POST /ops/config', 'cell POST /config/reload'];
 
@@ -122,8 +130,8 @@ test('the station serves exactly STATION_ROUTES: dev.29\'s rows less the three m
     const served = w.engine.router.routes().map(key);
     assert.equal(new Set(served).size, served.length, 'no row twice');
     assert.deepEqual([...served].sort(), STATION_ROUTES.map(key).sort(), 'every table row registered, nothing else');
-    assert.deepEqual([...served].sort(), DEV29_ROWS.filter((k) => !MERGED_ROWS.includes(k)).sort(), 'dev.29\'s rows but the merged ones');
-    assert.deepEqual([...new Set(served.map(methodPath))].sort(), [...new Set(DEV29_ROWS.map(methodPath))].sort(), 'every method+path dev.29 served');
+    assert.deepEqual([...served].sort(), [...DEV29_ROWS.filter((k) => !MERGED_ROWS.includes(k)), ...ADDED_ROWS].sort(), 'dev.29\'s rows but the merged ones, and the added ones');
+    assert.deepEqual([...new Set(served.map(methodPath))].sort(), [...new Set([...DEV29_ROWS, ...ADDED_ROWS].map(methodPath))].sort(), 'every method+path dev.29 served, and the added ones');
   } finally {
     await dispose(w);
   }
@@ -243,6 +251,27 @@ test('another method on the three paths is ServeMux\'s 405 with Allow; an unknow
       assert.equal(r.status, 404, `${method} ${path}: ${r.text}`);
       assert.equal(r.text, '404 page not found\n');
     }
+  } finally {
+    await dispose(w);
+  }
+});
+
+test('GET /ops/schedules: the built-in schedules for a human session, refused to an agent; pull-ready is switched by pf ops auto', T, async () => {
+  const w = await world();
+  try {
+    const list = await w.call('GET', '/ops/schedules', user());
+    assert.equal(list.status, 200, list.text);
+    const rows = list.json().schedules as { name: string; source: string; state: string; project: string }[];
+    assert.deepEqual(rows.filter((r) => r.source === 'builtin').map((r) => [r.name, r.state, r.project]).sort(), [['alerts-scan', 'active', ''], ['pull-ready', 'active', '']]);
+    for (const id of [agent('step', 'default'), agent('task', 'default')]) {
+      const a = await w.call('GET', '/ops/schedules', id);
+      assert.equal(a.status, 403, a.text);
+    }
+    const off = await w.call('POST', '/ops/schedules/disable', user(), '{"name":"pull-ready"}');
+    assert.equal(off.status, 400, off.text);
+    assert.match(off.text, /pf ops auto off/);
+    const step = await w.call('POST', '/ops/schedules/run', agent('step', 'default'), '{"name":"alerts-scan"}');
+    assert.equal(step.status, 403, step.text);
   } finally {
     await dispose(w);
   }

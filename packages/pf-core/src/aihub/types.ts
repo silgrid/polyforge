@@ -83,6 +83,8 @@ export interface WorkItemFilter {
    * it ignores the parameter and echoes nothing — the caller refuses then.
    */
   mine?: string;
+  /** who filed them: human, ai, schedule, or schedule:<name> (an AIHub before sources ignores it) */
+  source?: string;
 }
 
 /**
