@@ -271,6 +271,10 @@ type Step struct {
 	// after a rewind covers it — the first round records it skipped
 	// without a dispatch.
 	RewindOnly bool
+	// FixupOnly is `fixup_only` (default false): the step runs only when
+	// the gate right before it hands off fixup; any other pass of that
+	// gate records it skipped without a dispatch.
+	FixupOnly bool
 	// HumanMergeable is `human_mergeable` (default false): a project may
 	// declare the step's work done by a person
 	// (`steps.<project>.<step>.by: human` in its workspace yaml,
@@ -308,6 +312,10 @@ type Step struct {
 	// it changed (polyforge#241). It shares fast_check_proof's shape: a
 	// result file's path template and the one command that writes it.
 	FactsProof *FastCheckProof
+	// RecordProof is `record_proof` (nil = none): the step's own record
+	// check, one result for the step (no {repo}), needed before its done,
+	// fixup and fail.
+	RecordProof *FastCheckProof
 	// Params is `params` (nil = none): the step's declared parameters,
 	// each name to its lane-default value (a single-line string). The
 	// final value is composed at every dispatch (lane default, the
@@ -863,7 +871,33 @@ func (l *loader) steps(file string, off int, n *yaml.Node) []Step {
 		out = append(out, s)
 	}
 	l.rewindOnlyCoverage(file, off, n, out)
+	l.fixupOnlyPlace(file, off, n, out)
 	return out
+}
+
+// fixupOnlyPlace judges every fixup_only step's place: the gate right
+// before it is the one whose fixup hand-off runs it, and its own fail
+// must have somewhere to send the work back to, so both are gates
+// declaring on_fail.
+func (l *loader) fixupOnlyPlace(file string, off int, n *yaml.Node, steps []Step) {
+	for i, s := range steps {
+		if !s.FixupOnly {
+			continue
+		}
+		why := ""
+		switch {
+		case i == 0 || !steps[i-1].Gate || steps[i-1].OnFailTarget == "":
+			why = "the step right before it is no gate declaring on_fail: nothing hands off fixup to run it"
+		case !s.Gate || s.OnFailTarget == "":
+			why = "the step itself is no gate declaring on_fail: a fix it cannot finish has nowhere to send the work back"
+		}
+		if why == "" {
+			continue
+		}
+		l.at(CodeInvalidValue, file, off, mappingNode(n.Content[i], "fixup_only"),
+			fmt.Sprintf("steps[%d](%s).fixup_only", i, s.ID),
+			"step %q declares fixup_only, but %s", s.ID, why)
+	}
 }
 
 // rewindOnlyCoverage judges every rewind_only step against the gates'
@@ -981,6 +1015,9 @@ func (l *loader) step(file string, off int, n *yaml.Node, path string, seen map[
 	if v, ok := keys["rewind_only"]; ok {
 		s.RewindOnly, _ = l.boolValue(file, off, v, join(path, "rewind_only"))
 	}
+	if v, ok := keys["fixup_only"]; ok {
+		s.FixupOnly, _ = l.boolValue(file, off, v, join(path, "fixup_only"))
+	}
 	if v, ok := keys["human_mergeable"]; ok {
 		s.HumanMergeable, _ = l.boolValue(file, off, v, join(path, "human_mergeable"))
 	}
@@ -1018,6 +1055,9 @@ func (l *loader) step(file string, off int, n *yaml.Node, path string, seen map[
 	}
 	if v, ok := keys["facts_proof"]; ok {
 		s.FactsProof = l.factsProof(file, off, v, join(path, "facts_proof"))
+	}
+	if v, ok := keys["record_proof"]; ok {
+		s.RecordProof = l.proof(file, off, v, join(path, "record_proof"), "record_proof", false)
 	}
 	if v, ok := keys["vars"]; ok {
 		s.Vars = l.stringMap(file, off, v, join(path, "vars"))
@@ -1411,25 +1451,30 @@ func (l *loader) nameList(file string, off int, n *yaml.Node, path, what string,
 // template and the command that writes it, both required, both carrying
 // {repo}, the result relative to the capsule and leaving it never.
 func (l *loader) fastCheckProof(file string, off int, n *yaml.Node, path string) *FastCheckProof {
-	return l.proof(file, off, n, path, "fast_check_proof")
+	return l.proof(file, off, n, path, "fast_check_proof", true)
 }
 
 // factsProof decodes a step's `facts_proof` (polyforge#241): the same
 // shape as `fast_check_proof`, the mechanical facts summary facts.py
 // handoff writes.
 func (l *loader) factsProof(file string, off int, n *yaml.Node, path string) *FastCheckProof {
-	return l.proof(file, off, n, path, "facts_proof")
+	return l.proof(file, off, n, path, "facts_proof", true)
 }
 
 // proof decodes one proof key's mapping: the result file's path template
-// and the command that writes it, both required, both carrying {repo},
-// the result relative to the capsule and leaving it never. key is the
-// lane key the messages name.
-func (l *loader) proof(file string, off int, n *yaml.Node, path, key string) *FastCheckProof {
-	m := l.mapping(file, off, n, path, fastCheckProofKeys, nil)
+// and the command that writes it, both required, the result relative to
+// the capsule and leaving it never. A per-repo proof carries {repo} in
+// both; a step-level one (record_proof) is one file. key is the lane key
+// the messages name.
+func (l *loader) proof(file string, off int, n *yaml.Node, path, key string, perRepo bool) *FastCheckProof {
+	keySet := fastCheckProofKeys
+	if !perRepo {
+		keySet = recordProofKeys
+	}
+	m := l.mapping(file, off, n, path, keySet, nil)
 	fp := &FastCheckProof{}
 	if v, ok := m["result"]; !ok {
-		l.at(CodeMissingKey, file, off, n, join(path, "result"), "%s declares no result (the result file's path template, carrying {repo})", key)
+		l.at(CodeMissingKey, file, off, n, join(path, "result"), "%s declares no result (%s)", key, proofResultHint(perRepo))
 	} else if s, good := l.stringValue(file, off, v, join(path, "result")); good {
 		switch {
 		case strings.TrimSpace(s) == "":
@@ -1438,27 +1483,50 @@ func (l *loader) proof(file string, off int, n *yaml.Node, path, key string) *Fa
 			l.at(CodeInvalidValue, file, off, v, join(path, "result"), "the result path is absolute: it is relative to the capsule")
 		case containsPathSegment(s, ".."):
 			l.at(CodeInvalidValue, file, off, v, join(path, "result"), "the result path carries a .. segment: it stays inside the capsule")
-		case !strings.Contains(s, "{repo}"):
+		case perRepo && !strings.Contains(s, "{repo}"):
 			l.at(CodeInvalidValue, file, off, v, join(path, "result"), "the result path carries no {repo}: the daemon fills it with the task repo's name")
 		default:
 			fp.Result = s
 		}
 	}
 	if v, ok := m["command"]; !ok {
-		l.at(CodeMissingKey, file, off, n, join(path, "command"), "%s declares no command (the line that writes a fresh result, carrying {repo})", key)
+		l.at(CodeMissingKey, file, off, n, join(path, "command"), "%s declares no command (%s)", key, proofCommandHint(perRepo))
 	} else if s, good := l.stringValue(file, off, v, join(path, "command")); good {
 		switch {
 		case strings.ContainsAny(s, "\n\r"):
 			l.at(CodeInvalidValue, file, off, v, join(path, "command"), "the command is more than one line")
 		case strings.TrimSpace(s) == "":
-			l.at(CodeInvalidValue, file, off, v, join(path, "command"), "the command is empty (it is one line carrying {repo})")
-		case !strings.Contains(s, "{repo}"):
+			l.at(CodeInvalidValue, file, off, v, join(path, "command"), "the command is empty (%s)", proofEmptyHint(perRepo))
+		case perRepo && !strings.Contains(s, "{repo}"):
 			l.at(CodeInvalidValue, file, off, v, join(path, "command"), "the command carries no {repo}: the daemon fills it with the task repo's name")
 		default:
 			fp.Command = s
 		}
 	}
 	return fp
+}
+
+// proofResultHint, proofCommandHint and proofEmptyHint word a missing or
+// empty proof key for its kind (per-repo or step-level).
+func proofResultHint(perRepo bool) string {
+	if perRepo {
+		return "the result file's path template, carrying {repo}"
+	}
+	return "the result file's path"
+}
+
+func proofCommandHint(perRepo bool) string {
+	if perRepo {
+		return "the line that writes a fresh result, carrying {repo}"
+	}
+	return "the line that writes a fresh result"
+}
+
+func proofEmptyHint(perRepo bool) string {
+	if perRepo {
+		return "it is one line carrying {repo}"
+	}
+	return "it is one line"
 }
 
 // containsPathSegment reports whether a slash path carries segment as one

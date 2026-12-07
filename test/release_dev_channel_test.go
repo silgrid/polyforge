@@ -208,7 +208,7 @@ func TestReleaseDevRefusals(t *testing.T) {
 			return []string{"--version", devVer, "--commit", c, "--dry-run"}
 		}, "the one channel is dev", nil},
 		{"pins with the dev channel", func(w *relWorld, c string) []string {
-			return dev(c, "--dry-run", "--pins", w.relPins(c, nil, nil))
+			return dev(c, "--dry-run", "--pins", w.relPins(c, nil))
 		}, "takes no --pins", nil},
 		{"a bump with the dev channel", func(w *relWorld, c string) []string { return dev(c, "patch", "--dry-run") }, "takes no --pins and no bump", nil},
 		{"no --commit", func(w *relWorld, c string) []string {

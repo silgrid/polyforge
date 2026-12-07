@@ -39,6 +39,7 @@ export class ConnectionStatus {
   private readonly listeners = new Set<() => void>();
   private since = 0;
   private pending = 0;
+  private recoveries = 0;
   private current: ConnectionSnapshot = up;
   private readonly clock: () => number;
 
@@ -88,6 +89,12 @@ export class ConnectionStatus {
 
   snapshot = (): ConnectionSnapshot => this.current;
 
+  /**
+   * How many times every link has come back up: a place whose read met the outage (and said nothing of it) reads again
+   * when this moves on.
+   */
+  recovered = (): number => this.recoveries;
+
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
@@ -100,6 +107,7 @@ export class ConnectionStatus {
     const sources = [...new Set(downs.map(entry => entry.source))];
     const detail = downs.find(entry => entry.detail)?.detail ?? '';
     const before = this.current;
+    if (before.down && !downs.length) this.recoveries++;
     if (before.down === downs.length > 0 && before.since === this.since && before.pending === this.pending &&
       before.detail === detail && before.sources.join(' ') === sources.join(' ')) return;
     this.current = { down: downs.length > 0, since: this.since, sources, pending: this.pending, detail };
@@ -117,4 +125,6 @@ export const setPendingMessages = (count: number) => page.setPending(count);
 /** The retry of each link down now, once (the bar's 「立即重试」, the window's online event). */
 export const retryConnections = () => page.retry();
 export const connectionSnapshot = (): ConnectionSnapshot => page.snapshot();
+/** How many outages of the page have ended (ConnectionStatus.recovered); with subscribeConnection. */
+export const connectionRecoveries = (): number => page.recovered();
 export const subscribeConnection = (listener: () => void): (() => void) => page.subscribe(listener);

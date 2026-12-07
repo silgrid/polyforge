@@ -13,6 +13,8 @@ import { phoneHosts } from './app-hosts.ts';
 // The lazily loaded views' stylesheets where their imports were (scripts/vite-lazy-styles.mjs); the views are below Icon.
 import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
 import { call } from './transport.ts';
+import { useAfterOutage } from './after-outage.ts';
+import { connectionLost, placeError } from './host-login.ts';
 import './lazy-styles.ts?of=./FileExplorer.tsx';
 import { JobsPane } from './JobsPane.tsx';
 import { HostMemoryNotice } from './HostMemoryNotice.tsx';
@@ -88,8 +90,11 @@ const workspaceRetryMs = [1_000, 2_000, 4_000];
 
 type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub' | 'migration' | 'rebuild';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
-/** The workspace index of one connection; `index` stays while a reread runs or fails. */
-type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; loading: boolean };
+/**
+ * The workspace index of one connection; `index` stays while a reread runs or fails. `lost`: the last read got no answer
+ * (the connection bar says so); it goes again once the connection is back.
+ */
+type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; lost?: true; loading: boolean };
 /** A sidebar group: `w:<path>` a workspace, `d:<cwd>` an uninitialized directory. */
 const workspaceKey = (path: string) => `w:${path}`;
 /** A group of 已删除的工作空间: the sessions of one deleted workspace, by its name. */
@@ -490,7 +495,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
           if (workspaceRequest.current !== revision) return;
           continue;
         }
-        setWorkspaceRead(current => ({ key, index: keep(current), error: errorText(error), loading: false }));
+        const lost = connectionLost(error);
+        setWorkspaceRead(current => ({ key, index: keep(current), ...(lost ? { lost: true as const } : { error: errorText(error) }), loading: false }));
         takeWorkspaces(key, undefined, workspaceChanged.current);
         return;
       }
@@ -500,6 +506,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
   useEffect(() => {
     if (connected?.key) void loadWorkspaces(connected.key);
   }, [connected?.key, loadWorkspaces]);
+  const workspacesLost = workspaceRead?.lost ? workspaceRead.key : undefined;
+  const workspaceOutage = useAfterOutage();
+  useEffect(() => { if (workspacesLost) workspaceOutage.lost(); }, [workspacesLost, workspaceOutage.lost]);
+  useEffect(() => {
+    if (workspacesLost && workspacesLost === connected?.key) void loadWorkspaces(workspacesLost);
+  }, [workspaceOutage.again]);
 
   useEffect(() => {
     let current = true;
@@ -1171,7 +1183,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       const result = await call(transport, 'list', { key });
       if (request.current !== revision) return;
       takeList(key, result);
-    } catch (error) { if (request.current === revision) setListError(errorText(error)); }
+    } catch (error) { if (request.current === revision) setListError(placeError(error)); }
     finally { if (request.current === revision) setRefreshing(false); }
   }
 

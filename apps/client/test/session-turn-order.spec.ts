@@ -214,7 +214,7 @@ test('a turn read back mid-run continues in order: its stored rows first, then w
   await expect(heads(page)).toHaveCount(2);
 });
 
-test('only a turn\'s answer keeps the 复制 row under it; the replies before it, and a running turn\'s, float 复制 on hover or focus', async ({ page, request }) => {
+test('every reply keeps 复制 in the row under its text, shown on hover or focus; only a turn\'s answer has its time there', async ({ page, request }) => {
   const at = (second: number) => Date.UTC(2026, 11, 1, 3, 0, second);
   const timed = (text: string, second: number) => ({ ...reply(text, 'glm-5.3', 'zai'), timestamp: at(second) });
   let rows: Row[] = [
@@ -230,7 +230,8 @@ test('only a turn\'s answer keeps the 复制 row under it; the replies before it
     const own = node.getBoundingClientRect();
     const row = node.closest('article')!.getBoundingClientRect();
     const body = node.closest('article')!.querySelector('.session-message-body')!.getBoundingClientRect();
-    return { position: style.position, opacity: style.opacity, top: Math.round(own.top - row.top), right: Math.round(row.right - own.right),
+    const copy = node.querySelector('button')!;
+    return { position: style.position, opacity: getComputedStyle(copy).opacity, under: own.top >= body.bottom - 1,
       extra: Math.round(row.height - body.height) };
   });
   await page.mouse.move(1, 1);
@@ -248,10 +249,11 @@ test('only a turn\'s answer keeps the 复制 row under it; the replies before it
   await expect.poll(copyShown).toBe('1');
   await page.mouse.move(1, 1);
 
-  // Open, a reply before the answer takes no height for 复制: it floats at the top right, hidden until hover.
+  // Open, a reply before the answer keeps 复制 in its row under the text, never over it; hidden until hover.
   await fold(page).click();
   await page.mouse.move(1, 1);
-  await expect.poll(() => look('先读第一份。')).toMatchObject({ position: 'absolute', opacity: '0', top: 0, right: 0, extra: 0 });
+  await expect.poll(() => look('先读第一份。')).toMatchObject({ position: 'static', opacity: '0', under: true });
+  expect((await look('先读第一份。')).extra).toBeGreaterThanOrEqual(22);
   await expect(group('先读第一份。').getByRole('button')).toHaveText(['复制']);
   await expect(group('先读第一份。').locator('time')).toHaveCount(0);
   await article('先读第一份。').hover();
@@ -272,7 +274,7 @@ test('only a turn\'s answer keeps the 复制 row under it; the replies before it
   await page.mouse.click(1, 1);
   expect((await look('先读第一份。')).opacity).toBe('1');
 
-  // A running turn keeps no 复制 row and no time until it ends; then its answer has them.
+  // A running turn's replies keep 复制 under their text and no time until it ends; then its answer has the time too.
   await promptRows(request, 'seed-pi', ['u2']);
   await page.getByLabel('消息', { exact: true }).fill('再核对一次');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -283,14 +285,14 @@ test('only a turn\'s answer keeps the 复制 row under it; the replies before it
   await expect(article('目录无误。')).toBeVisible();
   await page.mouse.move(1, 1);
   for (const text of ['先看目录。', '目录无误。']) {
-    await expect.poll(() => look(text)).toMatchObject({ position: 'absolute', opacity: '0', extra: 0 });
+    await expect.poll(() => look(text)).toMatchObject({ position: 'static', opacity: '0', under: true });
     await expect(group(text).locator('time')).toHaveCount(0);
   }
   rows = [...rows, ['u2', user('再核对一次')], ['b1', timed('先看目录。', 10)], ['s1', call(43, 'bash', { command: 'ls' })],
     ['b2', timed('目录无误。', 11)], ['b3', timed('流式回答完成', 12)]];
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', entryId: 'b3' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
-  expect(await look('流式回答完成')).toMatchObject({ position: 'static', opacity: '1' });
+  expect(await look('流式回答完成')).toMatchObject({ position: 'static', under: true });
   // Its 复制 on hover, as every message's (pi-web); the time shows.
   await page.mouse.move(1, 1);
   await expect.poll(() => group('流式回答完成').getByRole('button', { name: '复制', exact: true }).evaluate(node => getComputedStyle(node).opacity)).toBe('0');

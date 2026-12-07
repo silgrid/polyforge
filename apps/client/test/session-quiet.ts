@@ -269,3 +269,38 @@ export async function thinkingTurn(page: Page, request: APIRequestContext, id: '
       .toHaveText(['思考过程 · 已思考 2 秒', '思考过程']);
   }
 }
+
+/**
+ * A reply before its turn's answer whose first line runs the column's width: its 复制, shown (a hover, a tap on a
+ * phone), stands under the text, its box clear of the first line's. Then Tab reaches it, by its name.
+ */
+export async function copyClearOfText(page: Page) {
+  const long = '截至 10:17Z，rc.2 共 55 张票：已合入 25 张，部分合入 4 张，开发中 24 张。关键路径还是状态与数据模型那一张，还在开发，没交接，其余几张都在等门禁台的批次。';
+  const rows: Row[] = [['u1', say('user', '现在进度如何')], ['a1', say('assistant', long)],
+    ['t1', { type: 'tool', toolKey: '00000000-0000-4000-8000-000000000385', toolName: 'read', args: { path: 'wave-plan.md' }, ended: true, isError: false, output: 'ok' }],
+    ['a2', say('assistant', '就这些。')]];
+  await routeHistory(page, 'seed-pi', () => rows);
+  await open(page, /^Pi 历史/);
+  await expect(thread(page).getByText('就这些。')).toBeVisible();
+  await fold(page).click();
+  const reply = thread(page).locator('article.session-message[data-intermediate]').filter({ hasText: '截至 10:17Z' });
+  const copy = reply.getByRole('button', { name: '复制', exact: true });
+  if ((page.viewportSize()?.width ?? 1280) < 700) await reply.locator('.session-message-body').tap({ position: { x: 20, y: 8 } });
+  else await reply.hover();
+  await expect(copy).toHaveCSS('opacity', '1');
+  const overlap = await reply.evaluate(node => {
+    const text = node.querySelector('.session-message-body p')!.firstChild!;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const line = range.getClientRects()[0];
+    const button = node.querySelector('.session-message-actions button')!.getBoundingClientRect();
+    return { lines: range.getClientRects().length,
+      overlaps: button.left < line.right && line.left < button.right && button.top < line.bottom && line.top < button.bottom };
+  });
+  // The first line is a full line (the text wraps), and 复制 does not cover it.
+  expect(overlap.lines).toBeGreaterThan(1);
+  expect(overlap.overlaps).toBe(false);
+  await copy.focus();
+  await expect(copy).toBeFocused();
+  await expect(copy).toHaveAccessibleName('复制');
+}
