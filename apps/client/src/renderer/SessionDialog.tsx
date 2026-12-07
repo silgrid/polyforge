@@ -6,7 +6,13 @@ import { SessionIcon } from './SessionIcon.tsx';
 /** An input request the workstation sent on the stream `watch`; `attempted` when it was answered before. */
 export type OpenDialog = { dialog: Dialog; watch: string; attempted?: true };
 
-export function DialogCard({ request: { dialog, attempted }, onAnswer }: { request: OpenDialog; onAnswer: (value: Answer) => Promise<void> }) {
+/**
+ * One input request of session `session` (its title). The line over it names who asks — the session, and the sub-agent
+ * when one of its sub-agents does — since panes and a phone show several sessions' requests alike.
+ */
+export function DialogCard({ request: { dialog, attempted }, session, onAnswer }: {
+  request: OpenDialog; session: string; onAnswer: (value: Answer) => Promise<void>;
+}) {
   const titleId = useId();
   const [text, setText] = useState(dialog.method === 'editor' ? dialog.prefill ?? '' : '');
   const [expired, setExpired] = useState(false);
@@ -46,6 +52,7 @@ export function DialogCard({ request: { dialog, attempted }, onAnswer }: { reque
     <div className="session-dialog-body">
       <SessionIcon name={dialog.method === 'confirm' ? 'shield' : 'prompt'} />
       <div className="session-dialog-content">
+        <p className="session-dialog-source">会话「{session}」{dialog.agent && <> · 子 Agent「{dialog.agent}」</>}</p>
         <p className="session-dialog-title" id={titleId}>{dialog.title}</p>
         {dialog.method === 'confirm' && <p>{dialog.message}</p>}
         {dialog.method === 'input' && <input aria-label={dialog.title} placeholder={dialog.placeholder} maxLength={100_000} value={text} onChange={event => setText(event.target.value)} />}

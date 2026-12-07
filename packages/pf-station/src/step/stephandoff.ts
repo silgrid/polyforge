@@ -77,12 +77,38 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
     return answerError(ERROR_CODES.ErrDaemonInternal, 'handoff: ' + (e as Error).message);
   }
   const owner = sc.deps.driver.ownerMessagesOfRound(asks, j.step, st);
+  const released = await releasedReds(j.capsuleDir, status, perOwnerAt, a.accepts ?? null);
+  if (typeof released === 'string') return refuse(released);
   let perOwner: capsule.AskLine | null = null;
+  let acceptedFrom = '';
   if (perOwnerAt !== '') {
     for (const m of owner) if ((m.at ?? '') === perOwnerAt) perOwner = m;
+    if (perOwner === null && released !== null) {
+      // another step's release stands for this one only over the very reds the owner saw then
+      let earlier: stepcall.AcceptedReds | undefined;
+      try {
+        earlier = (await stepcall.readAcceptedReds(j.capsuleDir)).filter(r => r.per_owner === perOwnerAt).at(-1);
+      } catch (e) {
+        return answerError(ERROR_CODES.ErrDaemonInternal, 'handoff: ' + stepcall.AcceptedRedsFile + ': ' + (e as Error).message);
+      }
+      if (earlier !== undefined) {
+        const { added, gone } = stepcall.redsDiff(earlier.reds, released.reds);
+        if (added.length > 0 || gone.length > 0) {
+          return refuse(
+            `the reds are not the ones the owner released at ${perOwnerAt} (step ${earlier.step})` +
+              (added.length > 0 ? `; not released: ${added.map(stepcall.redText).join(', ')}` : '') +
+              (gone.length > 0 ? `; released but no longer red: ${gone.map(stepcall.redText).join(', ')}` : '') +
+              ' — hand off blocked --park approval naming the reds and ask again',
+          );
+        }
+        perOwner = asks.find(m => (m.kind === capsule.AskKindMessage || m.kind === capsule.AskKindReply) && (m.at ?? '') === perOwnerAt) ?? null;
+        acceptedFrom = earlier.step;
+      }
+    }
     if (perOwner === null) {
       return refuse(
-        `--per-owner ${perOwnerAt} names no owner message to step ${j.step} in its current round (runtime-state/asks.jsonl: the reply and message lines of this step since the round opened)`,
+        `--per-owner ${perOwnerAt} names no owner message to step ${j.step} in its current round (runtime-state/asks.jsonl: the reply and message lines of this step since the round opened)` +
+          (released !== null ? ', nor an earlier release of these reds (--accepts)' : ''),
       );
     }
   }
@@ -97,6 +123,22 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
   }
   const [h, rec] = await stamp(sc, st, status, to, reason, evidence, owner, perOwner);
   if (park !== '') rec.park = park;
+  if (released !== null) {
+    rec.accepts = released.paths;
+    if (acceptedFrom !== '') {
+      rec.accepted_from = acceptedFrom;
+    } else {
+      // recorded before the section: a hand-off that then fails leaves a release the owner did give
+      try {
+        await stepcall.appendAcceptedReds(j.capsuleDir, {
+          at: gostd.formatRFC3339NanoUTC(BigInt(sc.now().getTime()) * 1_000_000n), step: j.step, round: h.round ?? 0, spawn_n: j.attempt,
+          per_owner: perOwnerAt, reds: released.reds,
+        });
+      } catch (e) {
+        return answerError(ERROR_CODES.ErrDaemonInternal, 'handoff: the release could not be recorded: ' + (e as Error).message);
+      }
+    }
+  }
   try {
     await stepcall.appendHandoff(j.capsuleDir, stepcall.renderSection(h, body));
   } catch (e) {
@@ -605,6 +647,33 @@ async function diffStat(dir: string, start: string, end: string, l: stepcall.Lab
   }
   const s = out.trim();
   return s !== '' ? s : l.statNoChanges;
+}
+
+/**
+ * The reds a hand-off's --accepts files name: null without the flag, the refusal's words when the flag does not
+ * stand (it goes with --per-owner on done or waive, and names readable result files that carry at least one red).
+ */
+async function releasedReds(capsuleDir: string, status: string, perOwnerAt: string, paths: readonly string[] | null):
+  Promise<{ paths: string[]; reds: stepcall.Red[] } | string | null> {
+  if (paths === null || paths.length === 0) return null;
+  if (status !== stepcall.StatusDone && status !== stepcall.StatusWaive) return '--accepts belongs to done or waive';
+  if (gostd.trimSpace(perOwnerAt) === '') return "--accepts records the owner's release: --per-owner <at> names the owner message that gives it";
+  let rel: string[] | null;
+  try {
+    rel = await evidencePaths(capsuleDir, paths);
+  } catch (e) {
+    return '--accepts: ' + (e as Error).message;
+  }
+  const reds: stepcall.Red[] = [];
+  for (const p of rel ?? []) {
+    try {
+      reds.push(...stepcall.redsOf(JSON.parse(await readFile(join(capsuleDir, p), 'utf8'))));
+    } catch (e) {
+      return `--accepts ${p}: ${(e as Error).message}`;
+    }
+  }
+  if (reds.length === 0) return '--accepts names no red: a release covers the reds its result files name';
+  return { paths: rel ?? [], reds: stepcall.uniqueReds(reds) };
 }
 
 /**

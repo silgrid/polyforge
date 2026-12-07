@@ -52,7 +52,9 @@ read the result and route on it.
      and note it (`pf step note --kind question`); still red: hand off `blocked --park
      approval` with the red line, its output tail and your reading; on the message that
      wakes you — run again: 2; fix it: `fail --per-owner <its at>`; accept the red:
-     `waive --per-owner <its at>`.
+     `waive --per-owner <its at> --accepts artifacts/run/result.json` (the release then holds
+     for a later round over exactly those reds: `waive --per-owner <that at> --accepts
+     artifacts/run/result.json`, refused when the reds differ).
    - **2** — not judged (a line that could not start, a repository missing, the plan
      unreadable). Run 2 again at once, at most twice more; still 2: hand off
      `blocked`, the result's `summary` in the body and what the repository or the machine

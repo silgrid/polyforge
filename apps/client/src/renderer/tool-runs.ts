@@ -21,6 +21,11 @@ export type ToolRun = {
   startedAt?: number;
   /** Where the call's first report came among this page's live messages and calls (SessionView's arrival count). */
   seq?: number;
+  /**
+   * Known only from a sub-agent's report, its call never seen by this page (a background one reporting after a turn the
+   * page has not loaded): it has no place in the transcript, the running list shows it.
+   */
+  unanchored?: true;
 };
 
 export type ToolRuns = {
@@ -76,12 +81,14 @@ export function reduceToolRuns(state: ToolRuns, action: ToolAction): ToolRuns {
 
   const { toolCallId, toolName, toolKey, phase } = action;
   const id = toolKey ?? toolCallId;
-  const existing = state.current.get(id);
+  // A background sub-agent reports on after its turn: its call may be one of an earlier turn's, and stays that turn's.
+  const earlier = !state.current.has(id) && phase === 'agent' && toolKey ? state.previous.findLastIndex(run => run.key === toolKey) : -1;
+  const existing = state.current.get(id) ?? state.previous[earlier];
   // A background sub-agent keeps reporting after its call ended.
   if (existing && (existing.name !== toolName || phase === 'start' || (existing.ended && phase !== 'end' && phase !== 'agent'))) return state;
   const initialStatus = state.finished ? 'unknown' : 'running';
   let run: ToolRun = existing ?? { key: toolKey ?? `${state.turn}:${toolCallId}`, name: toolName, status: initialStatus,
-    ...(action.seq !== undefined ? { seq: action.seq } : {}) };
+    ...(action.seq !== undefined ? { seq: action.seq } : {}), ...(phase === 'agent' ? { unanchored: true as const } : {}) };
   if (phase === 'start') {
     if (action.args) run = { ...run, args: action.args };
     // The host's start time, else when this page saw the start.
@@ -105,5 +112,6 @@ export function reduceToolRuns(state: ToolRuns, action: ToolAction): ToolRuns {
       images: run.images ?? action.images,
     };
   }
+  if (earlier >= 0) return { ...state, previous: state.previous.with(earlier, run) };
   return { ...state, current: new Map(state.current).set(id, run) };
 }

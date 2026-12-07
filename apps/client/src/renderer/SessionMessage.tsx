@@ -208,12 +208,13 @@ export type MessageActions = { edit: (message: Message) => void; cancelEdit: () 
 /**
  * Whether 「从此处编辑」 and 「新会话」 cannot start now (a turn running, a send or a fork under way): one value for every row,
  * read by the buttons themselves, so a turn's start or end renders the buttons, not each message row (MessageRow).
+ * `editWhy`: why 「从此处编辑」 cannot, when the reason outlasts the turn (background work the edit would end).
  */
-export const MessageLocks = createContext({ edit: false, fork: false });
+export const MessageLocks = createContext<{ edit: boolean; fork: boolean; editWhy?: string }>({ edit: false, fork: false });
 
 function EditButton({ value, actions }: { value: Message; actions: MessageActions }) {
-  const locked = useContext(MessageLocks).edit;
-  return <button className="session-plain" type="button" title="从此处编辑，此会话内创建分支" disabled={locked}
+  const { edit: locked, editWhy } = useContext(MessageLocks);
+  return <button className="session-plain" type="button" title={editWhy ?? '从此处编辑，此会话内创建分支'} disabled={locked}
     onClick={() => actions.edit(value)}><BackIcon className="session-icon" strokeWidth={16 / 15} />从此处编辑</button>;
 }
 

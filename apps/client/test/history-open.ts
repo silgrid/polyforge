@@ -1,9 +1,11 @@
 // carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/HistorySkeleton.tsx, apps/client/src/renderer/history-cache.ts, apps/client/src/renderer/session-view.css, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts
 // Opening a session (session-history-open.spec.ts on a desktop, mobile-session-history-open.spec.ts on a phone): the
 // thread's shape while the history is read, a word once the read is slow, a failed first read with its retry, the
-// latest 20 rows first and the earlier ones as the thread scrolls up, and a session opened before shown at once.
+// latest 20 rows first and the earlier ones as the thread scrolls up, a session opened before shown at once, and the
+// composer's model and permission read beside the history, not after it.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page, Route } from '@playwright/test';
+import { permissionView } from './permission-views.ts';
 
 const rows = Array.from({ length: 60 }, (_, n) => n % 2
   ? { role: 'assistant', content: [{ type: 'text', text: `第 ${n} 条回答` }] }
@@ -121,4 +123,47 @@ export async function returnShowsLastContent(page: Page, request: APIRequestCont
   expect(history.state.requests.at(-1)).toBe('/api/sessions/seed-pi?tail=50');
   await history.release();
   await expect(thread(page).getByText('第 59 条回答', { exact: true })).toBeVisible();
+}
+
+/**
+ * The status is read beside the history: the composer's model and permission show while the history is still read. A
+ * message queued before the page opened still waits for the history, which says whether it went, and then goes once.
+ */
+export async function composerLineBesideHistory(page: Page, request: APIRequestContext) {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('queue-seeded')) return;
+    sessionStorage.setItem('queue-seeded', '1');
+    localStorage.setItem('polyforge.sendQueue.v2', JSON.stringify([{ session: 'seed-pi', requestId: 'queued-before-open',
+      text: '打开前排好的消息', images: [], kind: 'prompt', state: 'held', queuedAt: Date.now(), seq: 1 }]));
+  });
+  const history = await connect(page, request);
+  // The session's model as the host reports it (the fixture reports none).
+  await page.route(/\/api\/agent\/seed-pi$/, route => route.request().postDataJSON()?.type === 'get_harness_options'
+    ? route.fulfill({ json: { requested: { model: { id: 'pi-standard', provider: 'fixture' } }, runtime: {}, locked: false } })
+    : route.fallback());
+  await page.route('**/api/sessions/seed-pi/permissions', route => route.fulfill({ json: permissionView({ requested: 'workspace' }) }));
+  const sent: string[] = [];
+  const asked: { history?: number; lease?: number } = {};
+  page.on('request', item => {
+    if (/\/api\/sessions\/seed-pi\?/.test(item.url())) asked.history ??= Date.now();
+    if (/\/api\/agent\/seed-pi\/lease$/.test(item.url())) asked.lease ??= Date.now();
+    const body = item.method() === 'POST' && /\/api\/agent\/seed-pi$/.test(item.url()) ? item.postDataJSON() : undefined;
+    if (body?.type === 'prompt') sent.push(body.message);
+  });
+  history.state.mode = 'hold';
+  await open(page, 'Pi 历史');
+  await expect(thread(page).locator('.history-skeleton')).toBeVisible();
+  const model = page.locator('.session-chip[data-picker="model"]');
+  const permission = page.locator('.session-chip.session-permission');
+  await expect(model).not.toHaveText('模型 —', { timeout: 5_000 });
+  await expect(permission).not.toHaveText('权限 —');
+  // Read at once beside the history, not by the 2.5 s status poll.
+  expect(asked.lease! - asked.history!).toBeLessThan(1_000);
+  await expect(thread(page).locator('.history-skeleton')).toBeVisible();
+  // The status read is in; the queued message still waits for the history.
+  await page.waitForTimeout(500);
+  expect(sent).toEqual([]);
+  await history.release();
+  await expect(thread(page).getByText('第 59 条回答', { exact: true })).toBeVisible();
+  await expect.poll(() => sent).toEqual(['打开前排好的消息']);
 }
