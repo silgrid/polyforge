@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { claudeStepEnv } from '@polyforge/pf-engine/runtime/spawn';
+import { secretLikeName } from '@polyforge/shared';
 import { claudeManagedSettingsEnv, claudeSignInEnv } from './adapters/claude-auth-env.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
@@ -18,7 +19,8 @@ import type { NativeFile } from './model-connections.ts';
 //   (`<state>/harness-env.json`, 0600, `{"pi": {NAME: value}}`) and the host adds them when it starts a Pi: a session
 //   (adapters/pi.ts), a step or a task (the engine's piEnv). A `pi` run in a terminal does not get them.
 // A restricted profile (项目内隔离, 只读隔离) carries neither: it runs on its own minimal environment.
-// A read lists names only; one value leaves the host only on an explicit `reveal`. The route needs the host login
+// A read lists every name and the value of each plain one; a value whose name looks like a secret (secretLikeName)
+// leaves the host only on an explicit `reveal`, and a managed one never. The route needs the host login
 // cookie, which a step agent never holds, so a step agent can neither read the list nor change it; the values
 // themselves reach every session and step of the harness, as the page says.
 
@@ -26,9 +28,9 @@ export type EnvHarness = 'pi' | 'claude';
 /**
  * `gateway`: 授权状态's gateway pair; `signin`: a Claude sign-in variable the owner wrote by hand (授权状态 leaves that
  * file to the owner too), never revealed, set or deleted here; `reserved`: a name polyforge sets, which a hand edit may
- * have put there — it may be deleted, never set.
+ * have put there — it may be deleted, never set. `value`: only on a row neither managed nor named like a secret.
  */
-export type HarnessEnvRow = { name: string; managed?: 'gateway' | 'signin' | 'reserved' };
+export type HarnessEnvRow = { name: string; managed?: 'gateway' | 'signin' | 'reserved'; value?: string };
 export type HarnessEnvSide = { version: string; rows: HarnessEnvRow[]; error?: string };
 export type HarnessEnvRead = { claude: HarnessEnvSide; pi: HarnessEnvSide };
 
@@ -85,7 +87,8 @@ function rowsOf(harness: EnvHarness, side: Side): HarnessEnvRow[] {
   return Object.keys(side.vars).map(name => {
     if (gateway && (name === 'ANTHROPIC_BASE_URL' || name === 'ANTHROPIC_AUTH_TOKEN')) return { name, managed: 'gateway' as const };
     if (harness === 'claude' && claudeSignIn.has(name)) return { name, managed: 'signin' as const };
-    return refusedName(harness, name) ? { name, managed: 'reserved' as const } : { name };
+    if (refusedName(harness, name)) return { name, managed: 'reserved' as const };
+    return secretLikeName(name) ? { name } : { name, value: side.vars[name]! };
   });
 }
 
