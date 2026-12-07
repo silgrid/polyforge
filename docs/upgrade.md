@@ -5359,10 +5359,34 @@ list over the composer naming the same fifteen.
 - An item of the running list opens the fold that holds its card and
   brings the card into view, opened, as before for a card in a fold. An
   item with a detail panel (a background sub-agent, Claude's or Pi's)
-  still opens the panel; its 「定位到卡片」 does the same.
+  still opens the panel; its 「跳到启动处」 does the same.
 - A sub-agent that ends leaves the list; its card, in the fold, says how
   it ended. The turn's answer shows under the fold as before.
 - The same on a phone, and for a Pi session's background work.
 
 Rolling back to rc.1 keeps every session: nothing stored changed, and
 rc.1's page shows a running sub-agent outside the fold again.
+
+## v0.3.0, a sub-agent's detail panel reads like pi-web's: one head line, its task, its process, its result (polyforge#372, rc.2)
+
+The panel a running list item opens over the foot of the conversation
+now has pi-web's layout. Before, it had a head, a separate row of
+状态 / 耗时 / Profile, a separate 「定位到卡片」 button and a numbered list
+of cut command lines; the task and the result did not show.
+
+- One head line: the sub-agent's profile (a task's 「任务」 badge), its
+  name, its state (pulsing while it runs), the time, 「跳到启动处」 (it
+  opens the fold that holds the card and shows the card), a task's stop
+  and ×. A pane too narrow for it wraps after the name.
+- A sub-agent's body: 「任务」, the prompt it was given; 「过程」, its
+  replies and its calls as the conversation's own tool cards on a line,
+  the first 25 shown and 「再显示 N 条」 for the rest; once it ended,
+  「结果」, its card's result as Markdown, or 「没有结果」.
+- Its foot is the main composer's box. A running Pi sub-agent the host
+  can steer takes text there as before (Enter sends, on a phone the send
+  button); any other sub-agent has it disabled, with why. A failed run's
+  left edge is red.
+- A task's panel keeps its log and its stop (still asked first).
+
+Rolling back to rc.1 keeps everything: nothing stored or sent changed;
+the panel reads as before there.

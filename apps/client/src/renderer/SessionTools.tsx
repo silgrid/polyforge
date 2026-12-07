@@ -220,7 +220,7 @@ function EditCard({ run }: { run: ToolRun }) {
   </details>;
 }
 
-const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: ToolRun; inline: boolean; settled: boolean; open: boolean }) {
+export const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: ToolRun; inline: boolean; settled: boolean; open: boolean }) {
   const own = useContext(ToolCardContext)?.(run);
   if (own) return own;
   const plan = planItems(run);
