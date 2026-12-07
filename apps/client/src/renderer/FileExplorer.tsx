@@ -17,6 +17,8 @@ import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
 import type { SidePanelTab } from './SidePanelTabs.tsx';
 import { Button, Dialog, toast } from './ui/index.ts';
 import './file-explorer.css';
+import { connectionLost } from './host-login.ts';
+import { useAfterOutage } from './after-outage.ts';
 
 type Entry = { name: string; path: string; kind: 'directory' | 'file' };
 type Listing = { path: string; entries: Entry[]; truncated: boolean };
@@ -75,6 +77,8 @@ function decodeListing(body: unknown): Listing | undefined {
 /** A directory's listing, read again on each new `revision` (the panel's 「刷新文件」); the last one stays meanwhile. */
 function useListing(sessionId: string, path: string, revision: number) {
   const [resource, setResource] = useState<Resource<Listing>>();
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -85,10 +89,12 @@ function useListing(sessionId: string, path: string, revision: number) {
       if (!controller.signal.aborted) setResource({ value });
     }
     void load().catch(error => {
-      if (!controller.signal.aborted) setResource({ error: errorText(error) });
+      if (controller.signal.aborted) return;
+      if (connectionLost(error)) outage.lost();
+      else setResource({ error: errorText(error) });
     });
     return () => controller.abort();
-  }, [sessionId, path, revision]);
+  }, [sessionId, path, revision, outage.again]);
   return resource;
 }
 
