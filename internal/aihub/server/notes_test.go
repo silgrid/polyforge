@@ -87,8 +87,34 @@ func TestNoteDoorsWriteMarkListResolve(t *testing.T) {
 	if code, raw := e.do(t, "POST", resolve, e.key, map[string]any{"decision": "disagree"}, nil); code != 400 {
 		t.Fatalf("a disagreement here: %d %s", code, raw)
 	}
-	if code, raw := e.do(t, "POST", resolve, e.key, agree, nil); code != 200 || !strings.Contains(string(raw), `"state":"agreed"`) {
-		t.Fatalf("the reporter agrees: %d %s", code, raw)
+	// the strongest role that holds is recorded: a maintainer, then a writer as the reporter, then an admin
+	maintID, maintKey := memberUser(t, e, "notes-maintainer", "maintainer")
+	writerID, writerKey := memberUser(t, e, "notes-writer", "writer")
+	if _, err := e.db.Exec(`UPDATE work_items SET reporter=?2 WHERE id=?1`, id, writerID); err != nil {
+		t.Fatal(err)
+	}
+	pend := func(title string) string {
+		t.Helper()
+		body := map[string]any{"kind": "decision", "title": title, "noted_at": "2026-12-07T09:00:00Z", "dedup": title}
+		code, raw := e.doSigned(t, "POST", path, e.key, "m_notes", priv, 0, body)
+		var got api.RunNote
+		if code != 201 || json.Unmarshal(raw, &got) != nil {
+			t.Fatalf("note %s: %d %s", title, code, raw)
+		}
+		if code, raw := e.doSigned(t, "POST", path+"/"+got.ID+"/mark", e.key, "m_notes", priv, 0, map[string]any{"state": "pending"}); code != 200 {
+			t.Fatalf("mark %s: %d %s", title, code, raw)
+		}
+		return got.ID
+	}
+	for _, c := range []struct{ key, by, basis string }{{maintKey, maintID, "maintainer"}, {writerKey, writerID, "reporter"}, {e.key, e.adminID, "admin"}} {
+		var got api.RunNote
+		code, raw := e.do(t, "POST", "/api/v1/notes/"+pend("by-"+c.basis)+"/resolve", c.key, agree, &got)
+		if code != 200 || got.State != "agreed" || got.ResolvedBy != c.by || got.ResolvedBasis != c.basis {
+			t.Fatalf("%s agrees: %d %s", c.basis, code, raw)
+		}
+	}
+	if code, raw := e.do(t, "POST", resolve, e.key, agree, nil); code != 200 || !strings.Contains(string(raw), `"resolved_basis":"admin"`) {
+		t.Fatalf("the admin agrees: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", "/api/v1/notes/win_none/resolve", e.key, agree, nil); code != 404 {
 		t.Fatalf("no such note: %d %s", code, raw)
