@@ -294,7 +294,7 @@
 
 /* A sent message the host has not shown yet (polyforge#324, pending-send.ts): at the end of the conversation at once,
    its state under it — 正在发送… in the actions' muted type, a refusal in red with 重试 / 改后重发 beside it. */
-.session-message:is([data-pending='sending'], [data-pending='waiting']) .session-message-body {
+.session-message:is([data-pending='sending'], [data-pending='waiting'], [data-pending='queued']) .session-message-body {
   opacity: 0.72;
 }
 
