@@ -113,10 +113,10 @@ func TestResultSchemaValidatesEveryCommand(t *testing.T) {
 		// the workflow scripts' result files, checked the same way
 		{NameGate, TestGateCapsuleNothingGatedAndBarePins},
 		{NameFacts, TestFactsPlanConformanceBothWays},
-		{NameIntegrate, TestIntegrateCollectTakesTheNewHeads},
+		{NameIntegrate, TestIntegrateCollectTakesTheLandingsSinceTheStart},
 		{scriptSync, TestSyncMergesCleanlyAndFastForwards},
 		{scriptMerge, TestMergeMergesAtTheVerifiedHead},
-		{scriptRevert, TestRevertOneItemTwoReposResumable},
+		{scriptLand, TestLandLandsTheBatchRepair},
 		{scriptRun, TestRunOneLineInTheContainerWritesTheResult},
 		{scriptPublished, publishedRunsAtTheVerifiedHeads},
 	}
@@ -136,7 +136,7 @@ func TestResultSchemaValidatesEveryCommand(t *testing.T) {
 		}
 		covered = append(covered, r.command)
 	}
-	if want := []string{NameGate, NameFacts, NameIntegrate, scriptSync, scriptMerge, scriptRevert, scriptRun, scriptPublished}; !slices.Equal(covered, want) {
+	if want := []string{NameGate, NameFacts, NameIntegrate, scriptSync, scriptMerge, scriptLand, scriptRun, scriptPublished}; !slices.Equal(covered, want) {
 		t.Errorf("validated %v, want every step script %v", covered, want)
 	}
 }

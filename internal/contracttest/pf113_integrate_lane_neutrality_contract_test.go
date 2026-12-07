@@ -1,6 +1,6 @@
 package test
 
-// carries: workflows/integrate/**, workflows/_shared/scripts/verify-scope, workflows/_shared/scripts/audit-deps, workflows/_shared/scripts/gate.py, workflows/_shared/scripts/integrate.py, workflows/_shared/scripts/revert.py
+// carries: workflows/integrate/**, workflows/_shared/scripts/verify-scope, workflows/_shared/scripts/audit-deps, workflows/_shared/scripts/gate.py, workflows/_shared/scripts/integrate.py, workflows/_shared/scripts/land.py, workflows/_shared/scripts/pfstep/knownred.py
 
 // pf113_integrate_lane_neutrality_contract_test.go (polyforge#113 AC3, the
 // Q8 ruling): the integrate lane is project-neutral. No file of

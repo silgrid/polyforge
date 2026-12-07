@@ -6,7 +6,7 @@ over ``children_branch``; the file's shape is the daemon's, and every
 later claim keeps it over unchanged children — a changed set writes the
 next version beside the resume marker). The step scripts read it here,
 one reader for all of them: merge.py attaches the children to the epic's
-own landing record (the ONE record the integrate pool takes; each
+own landing record (the ONE record naming the default-branch landing; each
 child's ``landed_on_target`` evidence rides it verbatim and stays on the
 child's own work item).
 

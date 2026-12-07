@@ -1,10 +1,10 @@
 # carries: workflows/_shared/scripts/verify.py, workflows/_shared/scripts/tests/verifyfix.py
-"""verify.py's tier: the line's --tier auto reads the work item's attrs —
-an integration_fix ticket (the marker an integration batch's full-gate
-writes) runs the FULL bar (the engine asked --full, its fast and full
-commands; the whole tool window is the budget), every other ticket the
-light one; light and full are the hand run's explicit overrides, and the
-result names the requested tier, the effective one and why."""
+"""verify.py's tier: the line's --tier auto runs the light tier for every
+ticket — an integration batch's fix ticket too (its red tests ride the
+change analysis; the full bar is the next batch's); light and full are
+the hand run's explicit choices (full: the engine asked --full, its fast
+and full commands; the whole tool window is the budget), and the result
+names the requested tier, the effective one and why."""
 
 import json
 import os
@@ -62,7 +62,7 @@ class TiersTest(unittest.TestCase):
         assert r.doc is not None
         return r.doc
 
-    def test_auto_without_the_marker_is_light(self) -> None:
+    def test_auto_is_light(self) -> None:
         fx, eng = tier_fixture(self.root)
         work_item(fx, {})
         r = run_verify(fx.capsule, eng, tier="auto")
@@ -72,54 +72,22 @@ class TiersTest(unittest.TestCase):
                         engine_args(eng))
         self.assertEqual(r.check("app:gate")["status"], "pass")
 
-    def test_auto_with_the_marker_runs_the_full_bar(self) -> None:
+    def test_auto_is_light_for_a_fix_ticket(self) -> None:
         fx, eng = tier_fixture(self.root)
-        work_item(fx, {"integration_fix": True})
+        work_item(fx, {"known_red": {"source": "l2", "state": "open"}, "integration_fix": True})
         r = run_verify(fx.capsule, eng, tier="auto")
         self.assertEqual(r.exit, 0, r.result.get("summary"))
-        d = self.doc(r)
-        self.assertEqual(d["tier"]["requested"], "auto")
-        self.assertEqual(d["tier"]["effective"], "full")
-        self.assertTrue(any("integration_fix" in why for why in d["tier"].get("reasons", [])),
-                        d["tier"])
-        # the engine was asked for the full plan and the full tail ran
-        self.assertTrue(any(("--full" in ln and "--light" not in ln) for ln in engine_args(eng)),
-                        engine_args(eng))
-        self.assertEqual(r.check("app:gate")["status"], "pass")
-        self.assertEqual(r.check("app:tail")["status"], "pass")
-        self.assertIn("full verification passed", r.result.get("summary", ""))
+        self.assertEqual(self.doc(r)["tier"]["effective"], "light",
+                         "SYMPTOM: a fix ticket's own verification ran the full bar; it runs light, the full bar is the next batch's")
+        self.assertTrue(any(("--light" in ln and "--full" not in ln) for ln in engine_args(eng)), engine_args(eng))
 
-    def test_explicit_full_without_the_marker(self) -> None:
+    def test_explicit_full(self) -> None:
         fx, eng = tier_fixture(self.root)
         work_item(fx, {})
         r = run_verify(fx.capsule, eng, tier="full")
         self.assertEqual(r.exit, 0, r.result.get("summary"))
         self.assertEqual(self.doc(r)["tier"]["effective"], "full")
         self.assertEqual(r.check("app:tail")["status"], "pass")
-
-    def test_explicit_light_overrides_the_marker(self) -> None:
-        fx, eng = tier_fixture(self.root)
-        work_item(fx, {"integration_fix": True})
-        r = run_verify(fx.capsule, eng, tier="light")
-        self.assertEqual(r.exit, 0, r.result.get("summary"))
-        self.assertEqual(self.doc(r)["tier"]["effective"], "light")
-        self.assertTrue(any(("--light" in ln and "--full" not in ln) for ln in engine_args(eng)),
-                        engine_args(eng))
-
-    def test_a_string_marker_does_not_switch(self) -> None:
-        """The marker is the boolean the batch writes, never any string: a
-        string value (even a truthy-looking one) leaves the ticket light."""
-        for name, attrs in (("a string", {"integration_fix": "yes"}),
-                            ("a number", {"integration_fix": 1}),
-                            ("false", {"integration_fix": False})):
-            with self.subTest(name):
-                d = os.path.join(self.root, name.replace(" ", "-"))
-                os.makedirs(d)
-                fx, eng = tier_fixture(d)
-                work_item(fx, attrs)
-                r = run_verify(fx.capsule, eng, tier="auto")
-                self.assertEqual(r.exit, 0, r.result.get("summary"))
-                self.assertEqual(self.doc(r)["tier"]["effective"], "light", self.doc(r)["tier"])
 
     def test_no_work_item_doc_is_light(self) -> None:
         fx, eng = tier_fixture(self.root)
