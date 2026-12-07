@@ -908,7 +908,7 @@ test('a Claude sub-agent running in the foreground goes to the background first,
   const detached = () => page.waitForRequest(item => item.method() === 'POST' && item.url().endsWith(`/background/${agentId}/detach`));
   const sent = box.getByRole('list', { name: '已发送的插话' }).getByRole('listitem');
 
-  // A host without the move (rc.1) says so; nothing goes to the main session, the text stays to send again.
+  // A host without the move says so; nothing goes to the main session, the text stays to send again.
   let detach = detached();
   await input.fill('先读 a.md');
   await input.press('Enter');
