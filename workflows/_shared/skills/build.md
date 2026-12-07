@@ -172,8 +172,7 @@ record exactly what ran.
    already red, an `error`/`partial` result, or a lane that planned no check — is the owner's:
    `pf step ask`, and on the release hand off `done` with `--per-owner <the reply's at>`; the
    stamp records it. The step's close (3c) runs the build close's scoped selection once
-   per touched repo — for a work item whose verification runs the light tier (an integration
-   batch's fix ticket runs the full bar and closes without one) — `"$PF_PYTHON"
+   per touched repo — every work item's verification runs the light tier — `"$PF_PYTHON"
    "$PF_SHARED_DIR/scripts/fast_checks.py" --repo <name> --close-scoped --unit-runs
    artifacts/build/units.json --reuse
    artifacts/build/fast-checks/<repo>.json --json --out artifacts/build/scoped-close/<repo>.json`,

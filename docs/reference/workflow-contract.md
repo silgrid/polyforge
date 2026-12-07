@@ -120,7 +120,7 @@ process runs.
 | `rewind_only` | bool, default false (`WFC-112` otherwise): the step runs only after a rewind covers it. The first round records it skipped without a dispatch (a `step_skipped` event, no model session, no artifacts — nothing before the covering gate may rely on its output in the first round); once any rewind that covers it resets it to pending it runs, on that round and on every later round another rewind resets it to — a gate FAIL's rewind (automatic or `--per-owner`) and an owner's rewind record the same archives on the step's own attempts, so any of them activates it. A project skip of the step (a `skippable` it declares) wins over the declaration. The loader refuses a `rewind_only` step no gate's `[on_fail target, gate)` range covers (`WFC-112`, naming the step): without a covering gate it would never run. When every gate covering it is switched off for a project, the step does not run on that project's work items |
 | `fixup_only` | bool, default false (`WFC-112` otherwise): the step runs only when the gate right before it hands off `fixup` — that gate's pass with a targeted fix owed. The gate's pass writes the decision in the same write: a `fixup` leaves the step pending (also when an earlier round had settled it), any other pass records it skipped (a `step_skipped` event, no dispatch). The loader refuses the key unless the step right before is a gate declaring `on_fail` and the step itself is a gate declaring `on_fail` (its own `fail` sends the work back like any gate FAIL, charged to `max_rewinds`) |
 | `human_mergeable` | bool, default false (`WFC-112` otherwise): a project may declare the step's work done by a person with `steps.<project>.<step>.by: human` in its workspace yaml ([config.md](config.md)); the declaration is fixed when the work item is first claimed, and a claim of a lane that does not declare the step `human_mergeable` is refused naming it — the mode never reaches a lane that does not ask for it |
-| `protected_stop` | bool, default false: the step's `pf step ask` question is a human stop the daemon's automatic reply never answers (polyforge#239) — for an owner-only stop that is not a gate (a hold only the owner's word clears, an owner-ruled revert). A gate is protected without the key; a step of a lane this build cannot verify is protected too |
+| `protected_stop` | bool, default false: the step's `pf step ask` question is a human stop the daemon's automatic reply never answers (polyforge#239) — for an owner-only stop that is not a gate. A gate is protected without the key; a step of a lane this build cannot verify is protected too |
 | `budget` | `{wall_minutes, tool_minutes}` |
 | `model_candidates` | the step's own candidates (`WFC-198`) |
 | `model_tier` | retired (polyforge#316): a string is accepted and never read (`WFC-112` when it is not a string); `pf workflows check` warns `WFL-172`. Delete the key; the step runs on its own `model_candidates`, else the workspace yaml's lists, else the host default chain |
@@ -217,7 +217,7 @@ interval and names no step in the Go code. Develop and epic declare
 | Key | Rule |
 |---|---|
 | `admission` | `none` (the default) or `heavy`: the dispatch takes a heavy-run admission slot before its process starts and gives it back when the process is gone. A step that runs only some heavy commands declares none and wraps each in `pf step heavy --` (the same queue, one command at a time; [`pf step`](#pf-step)) |
-| `locks` | a list holding `merge` at most once: the dispatch takes the server landing lease of every task repo for its dispatch (the single-dispatch merge lock micro's merge and the integration lane's revert hold — the same key and before-merge check as a declared `landing_lock` interval). `bar` is `WFC-112` with its rewrite: "the bar lock is gone; delete `bar` from resources.locks (a step that runs heavy commands declares `resources: {admission: heavy}`)" |
+| `locks` | a list holding `merge` at most once: the dispatch takes the server landing lease of every task repo for its dispatch (the single-dispatch merge lock micro's merge and the integration lane's land hold — the same key and before-merge check as a declared `landing_lock` interval). `bar` is `WFC-112` with its rewrite: "the bar lock is gone; delete `bar` from resources.locks (a step that runs heavy commands declares `resources: {admission: heavy}`)" |
 
 Admission first, the lock after, all or nothing; released in reverse
 order when the dispatch ends. A step holding either is not kept warm while
@@ -249,7 +249,7 @@ never auto-answered, and a restart keeps the original T0.
 | `verbs` | the `pf step hub` verbs this step may call, a list of `get`, `list`, `file`, `wrap-attrs`, `batch`, each at most once; default none (`WFC-112` for an unknown or repeated verb). A `batch` holds the step to its verbs and attrs keys for every write inside it |
 | `attrs` | the top-level attrs keys this step may write with `pf step hub attrs <wi> --set <key>`, a list of keys (`^[a-z][a-z0-9_]{0,63}$`), each at most once; default none (`WFC-112`). Listing one grants the step `attrs`; the daemon refuses a write of any key not listed (`DAEMON-403`) |
 
-For example, the integrate lane's revert step: `hub: { verbs: [get, batch], attrs: [integration] }`.
+For example, the integrate lane's full-gate step: `hub: { verbs: [get, list, batch, file], attrs: [known_red, claim_for] }`.
 
 ### access keys
 
@@ -497,19 +497,19 @@ deadline, one script invocation — its flags parsed (`--flag` forms only),
 its usage errors, its result written atomically and printed (`invoke`) —
 the step's hub reads, `pf --json step hub <args>` on the `pf` of the
 step's `PATH`, a typed refusal raised as such (`hub`), and the merge
-mechanics the shared `sync.py`, `merge.py` and `revert.py` run (`gitmerge`:
+mechanics the shared `sync.py`, `merge.py` and `land.py` run (`gitmerge`:
 git and gh as the lane's own identity, a repository's integrate.conf, the
 default branch merged in place with its mechanical conflicts resolved, the
-landing rules, reverts that keep the log, and the in-process projection a
+landing rules, and the in-process projection a
 projected pin is computed under, POSIX regexes leftmost-longest as sed's).
 Beside them, `gotext`, `goglob` and `godecode`
 keep what the scripts that took over Go step commands keep of Go's
 behaviour: Go's whitespace, `%q` and `path` functions, `path.Match` and
 the scope engine's shell-case glob (never `fnmatch`), and JSON read into a
 typed shape as `encoding/json` reads it. The shared scripts are
-`_shared/scripts/sync.py`, `merge.py`, `revert.py`, `run.py` and
+`_shared/scripts/sync.py`, `merge.py`, `land.py`, `run.py` and
 `published.py`
-([commands.md](commands.md#step-scripts--syncpy-mergepy-revertpy-runpy)),
+([commands.md](commands.md#step-scripts--syncpy-mergepy-landpy-runpy)),
 and `facts.py` and `integrate.py`
 ([commands.md](commands.md#workflow-scripts--factspy-integratepy)), and
 `fast_checks.py`
@@ -729,6 +729,7 @@ are wrong exits non-zero at once, naming why. The command's flags are
 | `pf step recall` / `pf step memory show` / `pf step remember` | sync | the step's own project's memories through the daemon (the step holds no aihub key) |
 | `pf step hub <verb> …` | reads sync; writes pending | below |
 | `pf step heavy [--] <command>…` | sync (`heavy.enter`, `heavy.wait`, `heavy.renew`, `heavy.release`) | takes one slot of the Host's heavy-run queue for the command — the queue `admission: heavy` waits in — and runs it once granted; a dispatch already holding a slot re-enters at once; the slot ends with the command, 90 s after a killed command's last renewal, or with the dispatch's accepted hand-off; nothing is judged while it waits, and past half the shell-call bound it exits 75 with its place kept ([commands.md](commands.md)) |
+| `pf step note --kind <k> --title "<line>" [--evidence "<…>"]… <why>` / `note list` / `note mark <id> --as <mark>` | sync, made at once | a run note on the step's own work item (any step, no `hub` declaration): a revocable choice (`decision`), a doubt passed on the safest default (`question`), something to watch (`notice`), a finding outside the work item (`out-of-scope`), a `risk`. The daemon takes the work item from the token and stamps the time; the note is kept whatever status the dispatch hands off with. When the lane wraps, every note still open gets its kind's default mark (`decision`, `question`, `risk` → `pending`, waiting for the owner; `notice`, `out-of-scope` → `follow_up`); `note mark` sets one earlier (`handled`, `pending`, `follow-up`, `dropped`) |
 
 **Statuses.**
 
@@ -995,8 +996,8 @@ the project's to switch off: a switched-off step is skipped on every
 round, the rewind or not. Nothing the step would have built exists
 before the rewind: a later step or gate that reads its artifacts in the
 first round finds none. The shipped integrate lane declares it on its
-two repair steps: a batch's red hands it back over the units its repair
-fixed, and the lane's one rewind budget bounds the rounds.
+repair and review steps: a batch's red hands it back over the units its
+repair fixes, and the lane's one rewind budget bounds the rounds.
 
 **A step whose work a person does (polyforge#36).** A project declares a
 lane's `human_mergeable` step taken over by a person with
@@ -1087,9 +1088,9 @@ lands on it. A step that finds the file unreadable, not the JSON
 expected, or the branch missing on a task repo's origin is not judged
 (exit 2) naming why — never a silent fall-back to the default branch.
 The landing the sub-ticket's merge registers is `state:
-landed_on_target` with `target` naming the branch: the integrate pool's
-`integration.state=landed` filter (and the web UI's alike) never takes
-it. The record's shape keeps room for the epic ticket's own extension —
+landed_on_target` with `target` naming the branch: the web UI's
+`integration.state=landed` filter never takes it, and the epic branch's
+own batch line counts the merge as a landing. The record's shape keeps room for the epic ticket's own extension —
 keys the readers here tolerate and no shipped step reads, filled by the
 epic below.
 
@@ -1124,10 +1125,10 @@ own checkout branch, then the default branch), so the resumed lane
 judges a tree that contains them. The Go code names no step id
 (workflow contract ⑥): the lane declares the step, the runtime writes
 the declaration into the marker and the driver rewinds to it. The epic's merge registers the ONE landed
-record the work item is wrapped with: `state: landed` (the pool's own),
+record the work item is wrapped with: `state: landed`,
 its `merge_commits` the actual default-branch landing, and a `children`
-key carrying the claim's snapshot verbatim — the ONE record the
-integrate pool takes, each child's landed_on_target evidence riding it
+key carrying the claim's snapshot verbatim — the ONE record that names
+the epic's default-branch landing, each child's landed_on_target evidence riding it
 with its source and staying on the child's own work item.
 
 ## Error codes

@@ -5,6 +5,8 @@ import { Button, ErrorDetail } from './ui/index.ts';
 import { readPublicVersion } from './workflow-client.ts';
 import type { PublicVersionRow, PublicVersionView } from './workflow-client.ts';
 import { DiffView, LaneDocs } from './workflow-parts.tsx';
+import { connectionLost } from './host-login.ts';
+import { useReadAgain } from './after-outage.ts';
 
 /**
  * A public workflow's versions on its AIHub (the history since dev.31: versions never change, a deleted workflow keeps
@@ -47,12 +49,18 @@ function VersionView({ profile, name, version }: { profile: string; name: string
   const [read, setRead] = useState<{ value?: PublicVersionView; error?: string }>({});
   const [tab, setTab] = useState<Tab>('diff');
   const [attempt, setAttempt] = useState(0);
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const lost = useReadAgain(() => setAttempt(value => value + 1));
   useEffect(() => {
     const controller = new AbortController();
     readPublicVersion(profile, name, version, controller.signal).then(value => { if (!controller.signal.aborted) setRead({ value }); },
-      error => { if (!controller.signal.aborted) setRead({ error: errorText(error) }); });
+      error => {
+        if (controller.signal.aborted) return;
+        if (connectionLost(error)) lost();
+        else setRead({ error: errorText(error) });
+      });
     return () => controller.abort();
-  }, [profile, name, version, attempt]);
+  }, [profile, name, version, attempt, lost]);
   const view = read.value;
   if (read.error) {
     return <div className="wf-history-error">

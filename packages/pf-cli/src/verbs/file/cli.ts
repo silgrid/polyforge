@@ -15,6 +15,7 @@ import type { RawJSON } from '../../kernel/op.ts';
 import { finishAs } from '../../render/index.ts';
 import { runCreate } from './create.ts';
 import { followupUsage, runFollowup } from './followup.ts';
+import { runNote } from './note.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { displayName } from '../../shared/wi.ts';
 import { fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
@@ -31,6 +32,8 @@ export const fileUsage =
   'pf file dep list <id>\n' +
   'pf file analysis confirm <id>\n' +
   'pf file analysis redo <id>\n' +
+  'pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]\n' +
+  'pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R]\n' +
   followupUsage + '\n\n' +
   '`pf file analysis redo <id>` re-schedules a queued or blocked\n' +
   "execution ticket's pre-submit analysis for an analysis in the old format,\n" +
@@ -52,6 +55,14 @@ export const fileUsage =
   'blocker creates nothing.\n\n' +
   'Comments are append-only: each carries author, server time, body and an\n' +
   'optional reply_to on the SAME work item. There is no edit and no delete.\n\n' +
+  'Run notes are what steps recorded while they ran — a choice, a doubt,\n' +
+  'a finding — each kept on its work item. The wrap marks each one\n' +
+  'handled, pending, follow_up or dropped; a pending one waits for the work\n' +
+  "item's reporter, a project maintainer or an admin to agree or defer it\n" +
+  '(to a milestone or a work item). --unresolved lists the pending ones and\n' +
+  'the open ones of work items that stopped; with --milestone it also lists\n' +
+  'the notes deferred to that milestone. --json carries every note with its\n' +
+  'stamps, every page read.\n\n' +
   'followup reads and writes the follow-up ledger: one row per item of a\n' +
   'project (the same fingerprint is the same item), every work item that\n' +
   'reported it a source. list shows the unclaimed ones by default; add\n' +
@@ -266,6 +277,8 @@ export const fileVerb: Verb = {
         return runAnalysis(cli, rest);
       case 'followup':
         return runFollowup(cli, rest);
+      case 'note':
+        return runNote(cli, rest);
       default:
         throw new Error(`file: unknown action ${goQuote(sub)}`);
     }

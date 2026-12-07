@@ -2306,6 +2306,12 @@
           "omitempty": true
         },
         {
+          "name": "resolved_basis",
+          "go": "ResolvedBasis",
+          "type": "string",
+          "omitempty": true
+        },
+        {
           "name": "followup_wi",
           "go": "FollowupWI",
           "type": "string",

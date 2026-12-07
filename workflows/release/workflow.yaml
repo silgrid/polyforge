@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=../_schema/workflow-1.schema.json
 contract: 1
 name: release
-description: Release lane - cut a release from the project's most recent green integrate batch (its pinned commits are the release object; the lane resolves the batch and refuses without one) via the repo's own procedure, independently verify what was published, then deploy exactly that verified version if the project has a deploy procedure.
+description: Release lane - cut a release from the latest finished integrate batch of the default branch (its pinned commits are the release object; the lane resolves the batch and parks the work item while it is not green or a known red is left unwaived) via the repo's own procedure, independently verify what was published, then deploy exactly that verified version if the project has a deploy procedure.
 acceptance: none
 steps:
   - id: release

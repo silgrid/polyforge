@@ -211,7 +211,7 @@ test('bindingFor: an installed public lane declaring exclusive: true binds exclu
   ], cache.root));
   assert.deepEqual(bindingFor(set, 'ex-lane'), { pin: { source: 'public', name: 'ex-lane', version: 1, hash: workflowArchiveHash(ex) }, exclusive: true });
   assert.equal(bindingFor(set, 'plain-lane').exclusive, false);
-  assert.deepEqual(bindingFor(set, 'integrate'), { pin: { source: 'builtin', name: 'integrate' }, exclusive: true }, 'the shipped integrate lane');
+  assert.deepEqual(bindingFor(set, 'integrate'), { pin: { source: 'builtin', name: 'integrate' }, exclusive: false }, 'the shipped integrate lane runs one batch per branch, not per project');
   assert.deepEqual(bindingFor(set, 'nope'), { pin: null, exclusive: false });
 });
 

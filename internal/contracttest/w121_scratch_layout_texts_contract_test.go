@@ -142,7 +142,7 @@ func TestW121ScratchLayoutTextsContract(t *testing.T) {
 				"only ever reported",
 				"a closing `# Scratch` section naming the task's own scratch directories",
 				"`PF_SCRATCH_DIR` and `PF_SCRATCH_RAW_DIR`",
-				"creates `scratch/tasks/<task id>/` and the task's own raw batch `scratch/raw/<UTC time>-<task id>-<unique suffix>/` before the dispatch",
+				"creates `scratch/tasks/<task id>/` and the task's own raw batch `scratch/raw/<yyyy-mm-dd-hhmmss>-<task id>-<unique suffix>/` (UTC) before the dispatch",
 				// dev.29 dropped the read-only errand (TS-SPLIT §9.1 E-4, polyforge#286):
 				// every task gets both directories.
 			},
@@ -216,7 +216,8 @@ func TestW121ScratchLayoutSourceDrift(t *testing.T) {
 		"no loose file at its top level",
 		"agents/<id>/",
 		"removes only stale batches inside the categories",
-		"<UTC time>-<source id>-<unique suffix>",
+		"<yyyy-mm-dd-hhmmss>-<source id>-<unique suffix>` (UTC)",
+		"(`<yyyy-mm-dd-hhmmss>-<id>`, UTC)",
 	} {
 		if !strings.Contains(block, strings.Join(strings.Fields(w), " ")) {
 			t.Errorf("the layout block of %s must carry %q (the texts spell its words):\n%s", w121LayoutSource, w, block)
@@ -244,7 +245,7 @@ func TestW121ScratchLayoutSourceDrift(t *testing.T) {
 // name no concrete workspace, project or machine — the rule is spelled
 // for any workspace (review r1 #9). The blocklist is the negative
 // counterpart of the generic phrasing the contract above pins
-// ("whoever writes it", "<task id>", "<UTC time>-<source id>").
+// ("whoever writes it", "<task id>", "<yyyy-mm-dd-hhmmss>-<source id>").
 func TestW121ScratchLayoutProjectNeutral(t *testing.T) {
 	for _, rel := range []string{
 		"skills/polyforge/SKILL.md",

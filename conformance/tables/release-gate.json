@@ -1,0 +1,982 @@
+{
+ "comment": "The release object and known-red rules the release gate (pf-core workflow/releasegate.ts) and the release lane's resolver (workflows/_shared/scripts/release.py) both replay. Times are RFC 3339 with a zone; labels are the slug when the item has one, else its id.",
+ "batch_selection": [
+  {
+   "name": "the latest green batch wins",
+   "branch": "main",
+   "items": [
+    {
+     "id": "wi_b1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "1111111111111111111111111111111111111111"
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_b2",
+     "seq": 2,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T11:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "2222222222222222222222222222222222222222"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": true,
+    "batch": "wi_b2",
+    "result": "green",
+    "main": {
+     "app": "2222222222222222222222222222222222222222"
+    }
+   }
+  },
+  {
+   "name": "a red batch after a green one refuses: the latest must be green",
+   "branch": "main",
+   "items": [
+    {
+     "id": "wi_b1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "1111111111111111111111111111111111111111"
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_b2",
+     "seq": 2,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "red",
+       "closed_at": "2026-12-07T11:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "2222222222222222222222222222222222222222"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-LATEST_NOT_GREEN"
+   }
+  },
+  {
+   "name": "a red batch with no new red passes here and leaves the verdict to the known reds",
+   "branch": "main",
+   "items": [
+    {
+     "id": "wi_b1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "red",
+       "closed_at": "2026-12-07T11:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "3333333333333333333333333333333333333333"
+       },
+       "new_red": false
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": true,
+    "batch": "wi_b1",
+    "result": "red",
+    "main": {
+     "app": "3333333333333333333333333333333333333333"
+    }
+   }
+  },
+  {
+   "name": "an unfinished batch of the branch refuses",
+   "branch": "main",
+   "items": [
+    {
+     "id": "wi_b1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "1111111111111111111111111111111111111111"
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_b2",
+     "seq": 2,
+     "status": "running",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T11:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "2222222222222222222222222222222222222222"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-BATCH_RUNNING"
+   }
+  },
+  {
+   "name": "a wrapping batch is unfinished too",
+   "branch": "main",
+   "items": [
+    {
+     "id": "wi_b1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "1111111111111111111111111111111111111111"
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_b2",
+     "seq": 2,
+     "status": "wrapping",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T11:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "2222222222222222222222222222222222222222"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-BATCH_RUNNING"
+   }
+  },
+  {
+   "name": "another branch's batches count for nothing",
+   "branch": "main",
+   "items": [
+    {
+     "id": "wi_b1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "1111111111111111111111111111111111111111"
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_e1",
+     "seq": 2,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "red",
+       "closed_at": "2026-12-07T12:00:00Z",
+       "branch": "epic/7",
+       "main": {
+        "app": "1111111111111111111111111111111111111111"
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_e2",
+     "seq": 3,
+     "status": "running",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T13:00:00Z",
+       "branch": "epic/7",
+       "main": {
+        "app": "2222222222222222222222222222222222222222"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": true,
+    "batch": "wi_b1",
+    "result": "green",
+    "main": {
+     "app": "1111111111111111111111111111111111111111"
+    }
+   }
+  },
+  {
+   "name": "a batch record without a branch predates branch lines and counts for none",
+   "branch": "main",
+   "items": [
+    {
+     "id": "wi_b1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "main": {
+        "app": "1111111111111111111111111111111111111111"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-NO_GREEN_BATCH"
+   }
+  },
+  {
+   "name": "an empty batch selects nothing",
+   "branch": "main",
+   "items": [
+    {
+     "id": "wi_b1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "1111111111111111111111111111111111111111"
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_b2",
+     "seq": 2,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "empty",
+       "closed_at": "2026-12-07T11:00:00Z",
+       "branch": "main",
+       "main": {}
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": true,
+    "batch": "wi_b1",
+    "result": "green",
+    "main": {
+     "app": "1111111111111111111111111111111111111111"
+    }
+   }
+  },
+  {
+   "name": "a canceled or failed batch is no finished batch",
+   "branch": "main",
+   "items": [
+    {
+     "id": "wi_b1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "1111111111111111111111111111111111111111"
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_b2",
+     "seq": 2,
+     "status": "canceled",
+     "attrs": {
+      "integration_batch": {
+       "result": "red",
+       "closed_at": "2026-12-07T11:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "2222222222222222222222222222222222222222"
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_b3",
+     "seq": 3,
+     "status": "failed",
+     "attrs": {
+      "integration_batch": {
+       "result": "red",
+       "closed_at": "2026-12-07T12:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "3333333333333333333333333333333333333333"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": true,
+    "batch": "wi_b1",
+    "result": "green",
+    "main": {
+     "app": "1111111111111111111111111111111111111111"
+    }
+   }
+  },
+  {
+   "name": "the same closed_at: the higher seq is the later batch",
+   "branch": "main",
+   "items": [
+    {
+     "id": "wi_b2",
+     "seq": 2,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "red",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "2222222222222222222222222222222222222222"
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_b1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "1111111111111111111111111111111111111111"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-LATEST_NOT_GREEN"
+   }
+  },
+  {
+   "name": "closed_at is compared as an instant, not as text",
+   "branch": "main",
+   "items": [
+    {
+     "id": "wi_b1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "red",
+       "closed_at": "2026-12-07T11:30:00+02:00",
+       "branch": "main",
+       "main": {
+        "app": "1111111111111111111111111111111111111111"
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_b2",
+     "seq": 2,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "2222222222222222222222222222222222222222"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": true,
+    "batch": "wi_b2",
+    "result": "green",
+    "main": {
+     "app": "2222222222222222222222222222222222222222"
+    }
+   }
+  },
+  {
+   "name": "no batch at all refuses",
+   "branch": "main",
+   "items": [],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-NO_GREEN_BATCH"
+   }
+  },
+  {
+   "name": "a green batch that pins nothing refuses",
+   "branch": "main",
+   "items": [
+    {
+     "id": "wi_b1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "green",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "branch": "main",
+       "main": {}
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-LATEST_NOT_GREEN"
+   }
+  },
+  {
+   "name": "an unjudged result refuses",
+   "branch": "main",
+   "items": [
+    {
+     "id": "wi_b1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "integration_batch": {
+       "result": "maybe",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "branch": "main",
+       "main": {
+        "app": "1111111111111111111111111111111111111111"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-LATEST_NOT_GREEN"
+   }
+  }
+ ],
+ "known_red": [
+  {
+   "name": "no known red passes",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [],
+   "want": {
+    "ok": true,
+    "blocking": [],
+    "waived": []
+   }
+  },
+  {
+   "name": "a fixed red is gone",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "fixed",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": true,
+    "blocking": [],
+    "waived": []
+   }
+  },
+  {
+   "name": "an open red without a waiver blocks",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "open",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ]
+      }
+     },
+     "slug": "p#11"
+    }
+   ],
+   "want": {
+    "ok": false,
+    "blocking": [
+     "p#11"
+    ],
+    "waived": []
+   }
+  },
+  {
+   "name": "a not-fixed red without a waiver blocks",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "not_fixed",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "blocking": [
+     "wi_f1"
+    ],
+    "waived": []
+   }
+  },
+  {
+   "name": "a waiver with a reason, a signer and a later end passes",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "open",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ],
+       "waived": {
+        "reason": "flaky on the CI host only",
+        "until": "2026-12-08T00:00:00Z",
+        "by": "usr_m"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": true,
+    "blocking": [],
+    "waived": [
+     "wi_f1"
+    ]
+   }
+  },
+  {
+   "name": "a waiver that ended blocks",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "open",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ],
+       "waived": {
+        "reason": "flaky on the CI host only",
+        "until": "2026-12-07T11:59:59Z",
+        "by": "usr_m"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "blocking": [
+     "wi_f1"
+    ],
+    "waived": []
+   }
+  },
+  {
+   "name": "a waiver ending exactly now has ended",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "not_fixed",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ],
+       "waived": {
+        "reason": "flaky on the CI host only",
+        "until": "2026-12-07T12:00:00Z",
+        "by": "usr_m"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "blocking": [
+     "wi_f1"
+    ],
+    "waived": []
+   }
+  },
+  {
+   "name": "a waiver without a reason blocks",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "open",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ],
+       "waived": {
+        "reason": "  ",
+        "until": "2026-12-08T00:00:00Z",
+        "by": "usr_m"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "blocking": [
+     "wi_f1"
+    ],
+    "waived": []
+   }
+  },
+  {
+   "name": "a waiver without a signer blocks",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "open",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ],
+       "waived": {
+        "reason": "flaky on the CI host only",
+        "until": "2026-12-08T00:00:00Z",
+        "by": ""
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "blocking": [
+     "wi_f1"
+    ],
+    "waived": []
+   }
+  },
+  {
+   "name": "a waiver end without a zone is unreadable and blocks",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "open",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ],
+       "waived": {
+        "reason": "flaky on the CI host only",
+        "until": "2026-12-08T00:00:00",
+        "by": "usr_m"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "blocking": [
+     "wi_f1"
+    ],
+    "waived": []
+   }
+  },
+  {
+   "name": "a state the gate does not know blocks",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "waived",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ],
+       "waived": {
+        "reason": "flaky on the CI host only",
+        "until": "2026-12-08T00:00:00Z",
+        "by": "usr_m"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "blocking": [
+     "wi_f1"
+    ],
+    "waived": []
+   }
+  },
+  {
+   "name": "another branch's reds count for nothing",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "epic/7",
+       "state": "open",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": true,
+    "blocking": [],
+    "waived": []
+   }
+  },
+  {
+   "name": "a mix: one waived, one fixed, one open",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f3",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "open",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "open",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ],
+       "waived": {
+        "reason": "flaky on the CI host only",
+        "until": "2026-12-09T00:00:00+08:00",
+        "by": "usr_m"
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_f2",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "fixed",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "blocking": [
+     "wi_f3"
+    ],
+    "waived": [
+     "wi_f1"
+    ]
+   }
+  }
+ ]
+}
