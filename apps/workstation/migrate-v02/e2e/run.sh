@@ -10,7 +10,9 @@
 #   local     v0.2.4 with its built-in AIHub: seed, upload the kit through Pi Web's file browser, export (probe → build),
 #             download the package through Pi Web (checked against its .sha256); then a v0.3 host's 「数据迁移」 pulls
 #             the package over SSH from the running v0.2.4 container and imports it (①②③)
-#   external  the same against a team AIHub (a v0.3 AIHub the workstation reaches as hub.mige.test)
+#   external  the same against a team AIHub the workstation reaches as hub.mige.test: the previous release's AIHub image
+#             serves the v0.2.4 side (v0.2.4 has no word for the newer store's draft status), then this build's aihub
+#             migrates the store (deploy/sql, as a shared AIHub's upgrade does) and the import reads it
 #   v03       v0.3 → v0.3: 「⋯ → 导出」 on one host, 「数据迁移」 (the path typed by hand) on another
 # Docker resources are named ${MIGE_PREFIX}* (default pf-migrate-e2e-) and removed on exit unless --keep; v0.3 hosts
 # run in `unshare -n -m -p -f` (loopback only; their own /etc/hosts; an /etc/passwd whose root home is a throwaway
@@ -21,7 +23,9 @@
 # Needs root, Docker with compose, Node 24, Go, git, unshare, sshd (openssh-server), pi (1.4.0+) and claude
 # (2.1.326+) on this machine; docker, pi and claude are taken from PATH, else from $HOME/.local/bin.
 # Usage: run.sh --g-repo DIR [--g-ref REF] [--work DIR] [--only PHASES] [--keep]
-#               [--pf-artifact DIR] [--web DIR] [--fakepi-v03 F] [--fakepi-v024 F] [--v024-image IMAGE]
+#               [--pf-artifact DIR] [--web DIR] [--fakepi-v03 F] [--fakepi-v024 F] [--v024-image IMAGE] [--team-hub-image IMAGE]
+#   --team-hub-image  the external phase's first AIHub (default ghcr.io/silgrid/polyforge-aihub:v0.3.0-rc.1); taken from
+#               this machine's images, never pulled
 #   --g-ref     the G commit pf and the fake harness are built from (default HEAD); v0.2.4 always from tag v0.2.4
 #   the prebuilt inputs skip their build; built inputs are cached in <work>/build, so phases can run one call at a time
 # Exit 0 when no check failed. The report is <work>/report.txt (PASS / FAIL / KNOWN = a defect outside the migration
@@ -32,12 +36,13 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 V=$(cd -- "$here/../../.." && pwd -P)
 P=${MIGE_PREFIX:-pf-migrate-e2e-}
 work='' g='' gref=HEAD only='kit,local,external,v03' keep=no artifact='' web='' fakepi3='' fakepi2='' image=''
+hubimage=ghcr.io/silgrid/polyforge-aihub:v0.3.0-rc.1
 while (($#)); do
   case $1 in
     --g-repo) g=$2; shift 2 ;; --g-ref) gref=$2; shift 2 ;; --work) work=$2; shift 2 ;; --only) only=$2; shift 2 ;; --keep) keep=yes; shift ;;
     --pf-artifact) artifact=$2; shift 2 ;; --web) web=$2; shift 2 ;; --fakepi-v03) fakepi3=$2; shift 2 ;;
-    --fakepi-v024) fakepi2=$2; shift 2 ;; --v024-image) image=$2; shift 2 ;;
-    *) sed -n '2,25p' "$0" >&2; exit 2 ;;
+    --fakepi-v024) fakepi2=$2; shift 2 ;; --v024-image) image=$2; shift 2 ;; --team-hub-image) hubimage=$2; shift 2 ;;
+    *) sed -n '2,30p' "$0" >&2; exit 2 ;;
   esac
 done
 [[ -n $g || ( -n $artifact && -n $fakepi3 && -n $fakepi2 && -n $image ) ]] || { echo 'run.sh: --g-repo is required (or every prebuilt input)' >&2; exit 2; }
@@ -212,11 +217,11 @@ v024_phase() { # v024_phase local|external → <work>/<mode>/{facts.json,package
   head -c 24 /dev/urandom | base64 | tr -d '/+=\n' > "$work/client/$mode/pw"
   env+=(PI_WEB_PASSWORD="$(cat "$work/client/$mode/pw")")
   if [[ $mode == external ]]; then
-    rm -rf "$dir/hub-data" "$dir/hub-key"; mkdir -m 700 "$dir/hub-key"
-    "$release/station/aihub/aihub" init --data-dir "$dir/hub-data" --key-out "$dir/hub-key/key" --email=team@e2e.invalid --display-name=Team \
-      --role=admin --project=team --key-name=mige > "$dir/hub-init.log" 2>&1
-    docker run -d --name "${P}hub" --network "${P}net" --network-alias hub.mige.test -v "$release/station/aihub/aihub:/aihub:ro" -v "$dir/hub-data:/data" \
-      --entrypoint /aihub "$image" --data-dir /data --listen 0.0.0.0:8421 >/dev/null
+    rm -rf "$dir/hub-data" "$dir/hub-key"; mkdir -m 700 "$dir/hub-data" "$dir/hub-key"
+    docker run --rm --pull never -v "$dir/hub-data:/data" -v "$dir/hub-key:/key" --entrypoint /aihub "$hubimage" init --data-dir /data \
+      --key-out /key/key --email=team@e2e.invalid --display-name=Team --role=admin --project=team --key-name=mige > "$dir/hub-init.log" 2>&1
+    docker run -d --pull never --name "${P}hub" --network "${P}net" --network-alias hub.mige.test -v "$dir/hub-data:/data" \
+      --entrypoint /aihub "$hubimage" -data-dir /data -listen 0.0.0.0:8421 >/dev/null
     env+=(WORKSTATION_AIHUB_SERVER=http://hub.mige.test:8421 WORKSTATION_AIHUB_KEY="$(cat "$dir/hub-key/key")" WORKSTATION_AIHUB_PROJECT=team)
   fi
   # Empty volumes: a project left by an earlier run of the same prefix goes first.
@@ -283,6 +288,12 @@ v024_phase() { # v024_phase local|external → <work>/<mode>/{facts.json,package
       container:process.argv[4],container_package:process.argv[5],
       list_before:kv(dir+"/probe-dir-before.txt").list_status,list_after:kv(dir+"/probe-dir-after.txt").list_status,download:fs.readFileSync(dir+"/download.txt","utf8").trim()},null,2))' "$dir" "$mode" "$file" "$c" "$pkg"
   docker rm -f "${P}hub" >/dev/null 2>&1 || true
+  if [[ $mode == external ]]; then
+    # The team AIHub upgraded to this release before the import, as a shared AIHub is upgraded ahead of its hosts.
+    "$release/station/aihub/aihub" migrate --data-dir "$dir/hub-data" > "$dir/hub-migrate.log" 2>&1
+    check "② external: this release's aihub migrates the team AIHub's store from $hubimage (deploy/sql, ending up to date)" \
+      grep -qx 'aihub migrate: up to date' "$dir/hub-migrate.log"
+  fi
 }
 v024_down() { # v024_down MODE: the v0.2.4 project of MODE removed with its volumes (unless --keep)
   [[ $keep == no && -f $work/hostfiles/compose.yaml ]] || return 0
