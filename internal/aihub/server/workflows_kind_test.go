@@ -75,14 +75,14 @@ func TestRegistryScheduleKind(t *testing.T) {
 	}
 
 	// installs per kind; nothing is pinned to a schedule
-	code, body, res := r.install(t, r.bob, "sweep", api.WorkflowInstallRequest{Version: 1})
+	code, body, res := r.install(t, r.maint, "sweep", api.WorkflowInstallRequest{Version: 1})
 	if code != http.StatusOK || res.Install.Kind != api.WorkflowKindSchedule || res.Install.Version != 1 {
 		t.Fatalf("install a schedule: %d %s", code, body)
 	}
-	if code, body, _ := r.install(t, r.bob, "demo", api.WorkflowInstallRequest{}); code != http.StatusOK {
+	if code, body, _ := r.install(t, r.maint, "demo", api.WorkflowInstallRequest{}); code != http.StatusOK {
 		t.Fatalf("install the lane: %d %s", code, body)
 	}
-	code, body, _ = r.install(t, r.bob, "sweep", api.WorkflowInstallRequest{RepinUnclaimed: true})
+	code, body, _ = r.install(t, r.maint, "sweep", api.WorkflowInstallRequest{RepinUnclaimed: true})
 	r.wantErr(t, "re-pinning on a schedule's install", code, body, api.ErrCoreConflict, api.ReasonWorkflowKindMismatch, http.StatusConflict)
 	var list api.WorkflowInstallsList
 	r.do(t, "GET", "/api/v1/projects/alpha/workflows", r.carol, nil, &list)
