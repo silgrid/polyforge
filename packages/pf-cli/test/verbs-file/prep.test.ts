@@ -220,3 +220,29 @@ test('confirm on a ticket filed without a lane binds the suggested lane in the s
   }
   sc.cleanup();
 });
+
+test('a decision the AIHub refuses says why: not the reporter, a maintainer or an admin (CORE-403); moved on meanwhile (STATUS_CHANGED)', T, async () => {
+  const sc = scratch();
+  const refusals = [
+    [{ code: 'CORE-403', detail: 'only the reporter, a maintainer or an admin may move it on' }, 403, /only its reporter, a project maintainer or an admin may decide/],
+    [{ code: 'CORE-409', detail: 'work item wi_abc is ready, not needs_owner', extra: { reason: 'STATUS_CHANGED' } }, 409, /moved on meanwhile — nothing was written/],
+  ] as const;
+  for (const [envelope, status, want] of refusals) {
+    for (const args of [['confirm', 'pf-42'], ['answer', 'pf-42', '--content', 'B']]) {
+      const st = await startStation(sc.dir, {
+        'GET /profiles': noIndex,
+        'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner') },
+        'PATCH /aihub/api/v1/work-items/wi_abc': { status, body: JSON.stringify(envelope) },
+      });
+      try {
+        const r = await runPf(['file', 'analysis', ...args], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
+        assert.notEqual(r.code, 0);
+        assert.match(r.stderr, want);
+        assert.ok(!st.seen.some((s) => s.method === 'POST'), 'no update round after a refused answer');
+      } finally {
+        await st.close();
+      }
+    }
+  }
+  sc.cleanup();
+});

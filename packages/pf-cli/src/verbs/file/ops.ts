@@ -200,6 +200,24 @@ function approvalRefusal(verb: string, wi: PrepFields): Error {
     `add --approve only when the owner has said so, or approve it on the work item page`);
 }
 
+/**
+ * A person's decision the AIHub refused, in words the person acts on: only the reporter, a maintainer or an admin
+ * moves a ticket on from waiting on a person (CORE-403), and a ticket another write moved first (STATUS_CHANGED) is
+ * read again. The code stays; any other error as it is.
+ */
+function decisionRefusal(verb: string, wi: PrepFields, err: unknown): unknown {
+  const ae = asPfError(err);
+  if (ae === null) return err;
+  const name = displayName(wi.slug, wi.id);
+  if (ae.code === ERROR_CODES.ErrCoreForbidden) {
+    return new PfError(ae.code, `file analysis ${verb} ${name}: only its reporter, a project maintainer or an admin may decide a ticket waiting on a person — nothing was written (${ae.detail})`, ae.extra);
+  }
+  if (ae.code === ERROR_CODES.ErrCoreConflict && errorReason(ae) === 'STATUS_CHANGED') {
+    return new PfError(ae.code, `file analysis ${verb} ${name}: the ticket moved on meanwhile — nothing was written; read it again (pf file show ${name}): ${ae.detail}`, ae.extra);
+  }
+  return err;
+}
+
 /** The person a decided line names: the caller's user id, else "owner". */
 function who(ctx: { identity: { user: string } }): string {
   return ctx.identity.user !== '' ? ctx.identity.user : 'owner';
@@ -227,7 +245,11 @@ export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean; bundle?: 
   if (wi.bundle === '' && wi.suggest && lane === '') throw new Error(`file analysis confirm ${displayName(wi.slug, wi.id)}: the ticket has no lane and its analysis suggests none — name one with --bundle`);
   if (lane !== '' && lane !== wi.bundle) body['bundle_name'] = lane;
   if (wi.status === wistatus.StatusNeedsOwner) body['transition'] = { from: wistatus.StatusNeedsOwner, to: wistatus.StatusReady, ...(approve === true ? { approve: true } : {}) };
-  return raw(await ctx.hub.patchWorkItem(wi.id, body));
+  try {
+    return raw(await ctx.hub.patchWorkItem(wi.id, body));
+  } catch (err) {
+    throw decisionRefusal('confirm', wi, err);
+  }
 };
 
 /** What an answer came to: the update round's state at the station (scheduled, queued) and its task. */
@@ -251,12 +273,16 @@ export const fileAnalysisAnswer: Op<{ ref: string; answer: string; approve?: boo
   const stamp = ctx.now().toISOString().slice(0, 10);
   const lines = trimSpace(answer).split('\n').map((l) => (l.startsWith('- ') ? l : '- ' + l));
   lines[0] = lines[0]!.replace(/^- /, `- 回答（${stamp}，${who(ctx)}）：`);
-  await ctx.hub.patchWorkItem(wi.id, {
-    content: appendDecided(wi.content, lines.join('\n')),
-    expected_updated_at: wi.updated_at,
-    ...(bundle !== undefined && bundle !== '' && bundle !== wi.bundle ? { bundle_name: bundle } : {}),
-    transition: { from: wistatus.StatusNeedsOwner, to: wistatus.StatusDraft, ...(approve === true ? { approve: true } : {}) },
-  });
+  try {
+    await ctx.hub.patchWorkItem(wi.id, {
+      content: appendDecided(wi.content, lines.join('\n')),
+      expected_updated_at: wi.updated_at,
+      ...(bundle !== undefined && bundle !== '' && bundle !== wi.bundle ? { bundle_name: bundle } : {}),
+      transition: { from: wistatus.StatusNeedsOwner, to: wistatus.StatusDraft, ...(approve === true ? { approve: true } : {}) },
+    });
+  } catch (err) {
+    throw decisionRefusal('answer', wi, err);
+  }
   let out: Buffer;
   try {
     out = await callEngine(ctx.engine, 'POST', '/analysis/redo', { body: { work_item_id: wi.id, project: wi.project, mode: 'update' } });

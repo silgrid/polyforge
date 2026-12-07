@@ -174,6 +174,9 @@ export type WorkRow = {
   childCount?: number;
   /** Who started it: human, ai or schedule:<name>; absent: not sent. */
   source?: string;
+  /** Filed without a lane for its analysis to suggest one; `suggestedLane` the lane the analysis named, absent: none yet. */
+  suggestLane?: true;
+  suggestedLane?: string;
   /** A work item's detail: its comments in time order (the host's `comments`); absent: none. */
   comments?: WorkComment[];
 };
@@ -197,7 +200,7 @@ const optionalText = (value: unknown) => typeof value === 'string' && value.trim
 /** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
   const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
-    awaiting, childCount, comments, source } = record(value);
+    awaiting, childCount, comments, source, suggestLane, suggestedLane } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
       (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
@@ -218,6 +221,8 @@ export function workRow(value: unknown, task: boolean): WorkRow {
     ...(!task && typeof childCount === 'number' && Number.isSafeInteger(childCount) && childCount > 0 ? { childCount } : {}),
     ...(!task && thread ? { comments: thread } : {}),
     ...(!task && optionalText(source) ? { source: source as string } : {}),
+    ...(!task && suggestLane === true ? { suggestLane: true as const } : {}),
+    ...(!task && suggestLane === true && optionalText(suggestedLane) ? { suggestedLane: suggestedLane as string } : {}),
   };
 }
 
