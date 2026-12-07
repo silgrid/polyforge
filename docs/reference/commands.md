@@ -148,8 +148,13 @@ on its `pf ops status --json` row) does not keep the Host busy
 schedules ([schedule contract](schedule-contract.md)) — the Bundle's
 built-in ones (`pull-ready`, whose switch stays `pf ops auto`,
 `alerts-scan`, `prep-cascade`, which moves a ready work item whose
-dependency blocker failed or was canceled to needs_owner, and the release
-ones, `release-ticket` and `release-gate` — see `pf file release`), each mapped workspace's own (`.polyforge/schedules/`) and
+dependency blocker failed or was canceled to needs_owner,
+`integrate-trigger`, once per project: it files an
+integration batch ready on a branch once enough landings came after the
+branch's last batch, and is off on every host until `pf ops schedules
+enable integrate-trigger` there — switched on, a branch no batch ever
+covered gets one on its first look — and the release ones,
+`release-ticket` and `release-gate` — see `pf file release`), each mapped workspace's own (`.polyforge/schedules/`) and
 the schedules installed in its projects — each with its state (`active`,
 `unconfirmed`: not built in and not yet confirmed on this host at its
 current content, `disabled`, `invalid`), its project (`global` for a
@@ -1635,7 +1640,7 @@ pf step lock-check --repo <claim repo name>
 pf step heavy [--] <command> [args]...
 pf step hub get <wi>
 pf step hub list [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]
-pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]...
+pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]... [--relation KIND:ID]...
 pf step hub attrs <wi | key:K> --set <key> <json | @file> [--if <path>=<value>]... [--per-owner <at>]
 pf step hub wrap-attrs <name> <json | @file>
 pf step hub batch <@ops.json | ->
@@ -1768,7 +1773,10 @@ command's face.
   called: they are recorded pending, to be written in order only when the
   dispatch hands off `done` (a `file` idempotent by its `--key`; `key:<K>`
   names the work item a `file` of the same dispatch files) and dropped on
-  any other status. `hub attrs` replaces one top-level attrs key of a work
+  any other status. Each `--relation KIND:ID` of a `file` (a batch write's
+  `relations: [{kind, from}]`) is an edge from work item ID (an id, a slug
+  or `key:<K>`) to the filed ticket, KIND `blocks`, `supersedes`,
+  `related`, `fixes` or `follows_up`, written with its create. `hub attrs` replaces one top-level attrs key of a work
   item whole with the JSON value (`null` deletes it); each `--if` fences it
   — the write is made only while the attr at the path is that string, else
   aihub refuses it `CORE-409` and nothing is written; `--per-owner` names

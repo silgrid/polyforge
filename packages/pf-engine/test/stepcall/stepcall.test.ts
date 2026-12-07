@@ -122,6 +122,19 @@ test('TestOpRefs', T, () => {
   for (const b of bad) assert.notEqual(checkOp(b), null, `checkOp accepted ${JSON.stringify(b)}`);
 });
 
+test('TestOpFileRelations: a file names its edges; a key:<K> work item is a reference resolved when the write is made', T, () => {
+  const file = (relations: Op['relations']): Op => ({ verb: HubFile, key: 'B', lane: 'l', goal: 'g', content: 'c', relations });
+  const op = file([{ kind: 'fixes', from: 'wi_culprit' }, { kind: 'follows_up', from: 'key:A' }]);
+  assert.equal(checkOp(op), null);
+  assert.deepEqual(keyRefs(op), ['A']);
+  const r = resolveRefs(op, new Map([['A', 'p#9']]));
+  assert.deepEqual(r.relations, [{ kind: 'fixes', from: 'wi_culprit' }, { kind: 'follows_up', from: 'p#9' }]);
+  assert.equal(op.relations![1]!.from, 'key:A', 'resolveRefs changed the op it was given');
+  assert.throws(() => resolveRefs(op, new Map()), /A/);
+  assert.match(checkOp(file([{ kind: 'duplicates', from: 'wi_x' }]))?.message ?? '', /is not KIND:ID with KIND one of blocks, supersedes, related, fixes, follows_up/);
+  assert.match(checkOp(file([{ kind: 'fixes', from: ' ' }]))?.message ?? '', /is not KIND:ID/);
+});
+
 // ---- usage_test.go ----------------------------------------------------------
 
 function writeUsageFixture(...lines: string[]): string {

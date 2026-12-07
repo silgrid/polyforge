@@ -82,6 +82,38 @@ test('TestW432HubListsAndFilesOnTheNamedLanes: the ticket is looked up and filed
   assert.match(stepcall.checkOp({ verb: stepcall.HubFile, key: 'k2', goal: 'fix it', content: 'c' })?.message ?? '', /--lane is required/);
 });
 
+test('TestW404AFileCarriesItsRelations: a filed ticket\'s relations ride its create; a ticket filed before is answered as it is', T, async () => {
+  const hub = new FakeHub();
+  const bodies: Record<string, unknown>[] = [];
+  hub.handler = (c) => {
+    if (c.method === 'GET') return '{"items":[]}';
+    bodies.push(JSON.parse(c.body));
+    return '{"id":"wi_fix","slug":"p#101"}';
+  };
+  const sink = stepHubSink(hub.client);
+  const rels = [{ kind: 'fixes', from: 'wi_culprit' }, { kind: 'follows_up', from: 'p#9' }];
+  await sink.file(null, { verb: stepcall.HubFile, lane: 'develop', key: 'k1', project: 'p', goal: 'fix it', content: 'c', relations: rels }, 'full-gate');
+  await sink.file(null, { verb: stepcall.HubFile, lane: 'develop', key: 'k2', project: 'p', goal: 'fix that', content: 'c' }, 'full-gate');
+  assert.deepEqual(bodies.map((b) => b.relations), [rels, undefined], 'no relations: none sent');
+});
+
+test('TestW404AFileRelationsAreRecorded: a batch file\'s relations are recorded; one naming a key no file before it filed is refused', T, async (t) => {
+  const f = new Fixture('wi_rel');
+  t.after(() => f.cleanup());
+  f.as('full-gate', 1);
+  f.cell.stepHubAllow = async () => stepcall.HubVerbs;
+  const file = (key: string, relations: stepcall.Op['relations']) => ({ verb: 'file', key, lane: 'develop', goal: 'fix ' + key, content: 'c', relations });
+  let a = await f.call('hub.batch', { ops: [file('A', [{ kind: 'fixes', from: 'wi_culprit' }]), file('B', [{ kind: 'follows_up', from: 'key:A' }])] });
+  assert.equal(a.code, 200, a.body);
+  const pending = (await f.ledger()).find((l) => l.kind === 'result')?.pending ?? [];
+  assert.deepEqual(pending.map((o) => o.relations), [[{ kind: 'fixes', from: 'wi_culprit' }], [{ kind: 'follows_up', from: 'key:A' }]]);
+  a = await f.call('hub.batch', { ops: [file('C', [{ kind: 'follows_up', from: 'key:Z' }])] });
+  assert.equal(a.code, 400, a.body);
+  assert.match(a.body, /key:Z names no file of this step round/);
+  a = await f.call('hub.batch', { ops: [file('D', [{ kind: 'duplicates', from: 'wi_x' }])] });
+  assert.equal(a.code, 400, a.body);
+});
+
 test('TestC4EmptyBatchIsARecordedNoOp: an empty batch is an ok result recording nothing; after the hand-off it is refused', T, async (t) => {
   const f = new Fixture('wi_c4r4');
   t.after(() => f.cleanup());
