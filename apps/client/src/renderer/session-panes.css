@@ -23,6 +23,9 @@
 .pane-content .session-dock { min-height: 0; overflow-y: auto; }
 .pane-content .shell-empty[data-split='true'] { justify-content: center; padding: 12px; }
 .pane-content .shell-empty[data-split='true'] h1 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: 400; }
+/* A page tab (数据迁移, 重建环境) scrolls inside its pane; the hidden ones stay mounted behind the shown tab. */
+.pane-page { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: auto; }
+.pane-page[hidden] { display: none; }
 
 .pane-tabbar { position: relative; display: flex; min-width: 0; border-bottom: 1px solid var(--line); background: var(--sub); user-select: none; }
 .pane-workspace[data-split='true'] .conversation-pane[data-selected='true'][data-session=''] .pane-tabbar { border-bottom-color: var(--blue); }

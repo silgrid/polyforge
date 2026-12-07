@@ -11,7 +11,7 @@ export const verbs: Record<string, Verb> = { file: fileVerb };
 
 export { fileUsage, fileVerb } from './cli.ts';
 export {
-  analysisEnqueue, errorReason, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileCreate, fileDepAdd, fileDepList, fileDepRm, fileEdit,
+  analysisEnqueue, errorReason, fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileCreate, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileToReady,
   fileShow, openOnBundleRefusal, reasonErr,
   type AnalysisEnqueueResult, type FileAnalysisRedoResult, type FileCommentInput, type FileCreateInput, type FileDepEdge, type FileEditInput,
   type FileShowInput, type FileShowResult,
@@ -20,7 +20,7 @@ export {
   analysisWanted, attrsFromFlags, carrierAdvisory, inferProjectFromCwd, laneFor, requiredProjectFlagError, requiredProjectFlagErrorIn, runCreate,
   stationWorkflowsDir,
 } from './create.ts';
-export { fileNoteList, fileNoteResolve, runNote, type FileNoteListInput, type FileNoteResolveInput } from './note.ts';
+export { fileNoteDisagree, fileNoteList, fileNoteResolve, followupOf, runNote, type FileNoteDisagreeResult, type FileNoteListInput, type FileNoteResolveInput } from './note.ts';
 export { DepsView, renderComment, renderDeps, renderWIDetail, type DepEdge } from './render.ts';
 // the shared pieces F1 calls with the ops (one copy: src/shared)
 export { checkPlacementProject, placementError, unboundProjectRequired } from '../../shared/placement.ts';

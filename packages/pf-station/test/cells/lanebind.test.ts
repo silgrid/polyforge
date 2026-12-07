@@ -103,9 +103,9 @@ test("the station's lane read sees the project's installed public workflows (the
   const cache = new LaneCache(join(tempDir(t), 'lanes'));
   await cache.ensure(hash, 'pub-lane', async () => archive);
   const installed: InstalledLane[] = installedLanes([{ name: 'pub-lane', version: 1, content_hash: hash, status: 'active' }], cache.root);
-  const cell = { workflowsDir: builtin, plan: () => Plan.build([]), installedLanes: (p: string) => (p === 'proj' ? installed : []) };
+  const cell = { workflowsDir: builtin, plan: () => Plan.build([]), installedLanes: () => installed };
   assert.equal(laneOf(cell, 'proj', 'pub-lane')?.name, 'pub-lane');
-  assert.equal(laneOf(cell, 'other', 'pub-lane'), null, 'another project installs none');
+  assert.equal(laneOf(cell, 'other', 'pub-lane')?.name, 'pub-lane', 'an install serves every project of the AIHub');
   assert.equal(laneOf({ workflowsDir: builtin, plan: () => null }, 'proj', 'pub-lane'), null, 'no installs: two sources');
 });
 
@@ -147,7 +147,7 @@ test("the station's lane read by pin: a work item pinned to v1 reads v1 while th
   const cell = {
     workflowsDir: builtin,
     plan: () => Plan.build([]),
-    installedLanes: (p: string) => (p === 'proj' ? installedLanes([{ name: 'pub', version: 2, content_hash: workflowArchiveHash(v2), status: 'active' }], cache.root) : []),
+    installedLanes: () => installedLanes([{ name: 'pub', version: 2, content_hash: workflowArchiveHash(v2), status: 'active' }], cache.root),
     publicLaneDir: (name: string, hash: string) => {
       asked.push(hash);
       return cached1 || hash === workflowArchiveHash(v2) ? cache.dir(hash, name) : null;

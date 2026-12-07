@@ -1,8 +1,8 @@
 import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '@polyforge/shared';
 import type { InitResult, SessionCommands, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex } from '@polyforge/shared';
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from './contract.ts';
-import { connectionLink } from './connection-status.ts';
-import type { ConnectionLink } from './connection-status.ts';
+import { probeTimeoutMs, requestAnswered, requestReporter } from './request-links.ts';
+import type { RequestReporter } from './request-links.ts';
 import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, NoteDecision, NoteResolveResult, Output, Session, SessionList } from './contract.ts';
 import { trackedFetch } from './page-debug.ts';
 import { jobAck, jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
@@ -144,8 +144,8 @@ export class PiWeb {
   private readonly mode: boolean | 'browser';
   private readonly fetchImpl: typeof fetch;
   private readonly relogin?: Relogin;
-  // The `request` link of the connection bar (connection-status.ts): down while requests get no answer.
-  private link?: ConnectionLink;
+  // Its `request` link of the connection bar (request-links.ts): down while requests get no answer.
+  private link?: RequestReporter;
 
   constructor(origin: string, mode: boolean | 'browser' = false, fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis), relogin?: Relogin) {
     this.origin = origin;
@@ -162,13 +162,11 @@ export class PiWeb {
     this.link = undefined;
   }
 
-  /** No answer: the request link goes down; its retry asks the host something cheap, so an idle page notices the way back. */
+  /** No answer: the request link goes down; its probe asks the host something cheap, so an idle page notices the way back. */
   private unanswered(detail: string) {
     if (this.lifetime.signal.aborted) return;
-    this.link ??= connectionLink('request', () => {
-      void this.request('/api/web-auth', 'GET', undefined, () => AbortSignal.timeout(10_000))
-        .then(response => response.body?.cancel(), () => undefined);
-    });
+    this.link ??= requestReporter(() => this.request('/api/web-auth', 'GET', undefined, () => AbortSignal.timeout(probeTimeoutMs))
+      .then(response => { void response.body?.cancel(); return true; }, () => false));
     this.link.down(detail);
   }
 
@@ -203,7 +201,7 @@ export class PiWeb {
     }
     const unavailable = (response.status === 502 || response.status === 503 || response.status === 504) &&
       !(response.headers.get('content-type') ?? '').startsWith('application/json');
-    if (!unavailable) this.link?.up();
+    if (!unavailable) requestAnswered();
     const contentType = response.headers.get('content-type') ?? '';
     if (response.ok && contentType.startsWith(stream ? 'text/event-stream' : 'application/json')) return response;
     const result = contentType.startsWith('application/json') ? record(await response.json().catch(() => null)) : {};

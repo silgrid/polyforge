@@ -245,7 +245,7 @@ test("the login's own streams, the page's marked self; another login's only coun
   assert.equal(value.streams.total, 3);
   assert.equal(value.streams.others, 1);
   assert.equal(value.streams.max, 64);
-  assert.equal(value.streams.heartbeatMs, 10_000);
+  assert.equal(value.streams.heartbeatMs, 5_000);
   assert.equal(value.streams.maxQueuedBytes, 4 * 1024 * 1024);
   assert.ok(value.streams.opened >= 3);
   assert.equal(value.streams.refused, 0);

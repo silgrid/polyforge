@@ -16,7 +16,7 @@ const disp: Claims = { cell: 'default', wi: 'wi_a', step: 's1', round: 1, spawnN
 const task: Claims = { cell: 'default', wi: 'wi_t', step: 'task_7', round: 0, spawnN: 1, kind: 'task' };
 const hex = 'ab'.repeat(32);
 
-/** The registry's routes (REG-HUB interface.md §2, widen included), as the /aihub proxy would forward them. */
+/** The registry's routes, the lane installs and the market's switch included, as the /aihub proxy would forward them. */
 const REGISTRY: readonly [string, string][] = [
   ['GET', '/api/v1/workflows'],
   ['GET', '/api/v1/workflows?include_deleted=1'],
@@ -25,8 +25,12 @@ const REGISTRY: readonly [string, string][] = [
   ['GET', `/api/v1/workflow-archives/${hex}`],
   ['POST', '/api/v1/workflows/my-lane/versions'],
   ['DELETE', '/api/v1/workflows/my-lane'],
-  ['POST', '/api/v1/workflows/my-lane/widen'],
-  ['GET', '/api/v1/projects/proj/workflows'],
+  ['GET', '/api/v1/lane-installs'],
+  ['PUT', '/api/v1/lane-installs/my-lane'],
+  ['DELETE', '/api/v1/lane-installs/my-lane'],
+  ['GET', '/api/v1/market'],
+  ['PUT', '/api/v1/market'],
+  ['GET', '/api/v1/projects/proj/workflows?kind=schedule'],
   ['PUT', '/api/v1/projects/proj/workflows/my-lane'],
   ['DELETE', '/api/v1/projects/proj/workflows/my-lane'],
   ['POST', '/api/v1/work-items'],

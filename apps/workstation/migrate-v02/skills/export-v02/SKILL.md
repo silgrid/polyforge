@@ -71,7 +71,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    | `id` | 怎么说 |
    |---|---|
    | `claude/memory` | 这个工作空间的 Claude 自动记忆（`~/.claude/projects/<编码>/memory/`），导入后放到新工作空间对应的位置 |
-   | `claude/AGENTS.md`、`claude/CLAUDE.md`、`pi/AGENTS.md` | 用户级规则，对这台机器上所有工作空间生效；导入时新主机已有的保留，导入的另存 `.v02` |
+   | `claude/AGENTS.md`、`claude/CLAUDE.md`、`pi/AGENTS.override.md`、`pi/AGENTS.md`、`pi/CLAUDE.md` | 用户级规则，对这台机器上所有工作空间生效（Pi 只读其中第一个存在的，顺序 `AGENTS.override.md`、`AGENTS.md`、`CLAUDE.md`）；导入时新主机已有的保留，导入的另存 `.v02`（新主机已有自己的 Pi 规则文件时，导入的 Pi 规则全部另存 `.v02`） |
    | `claude/skills/<名字>`、`pi/skills/<名字>` | 用户自己装的 skill |
 
    `settings.json` 和凭据从来不在其中；主机自带的 skill（`polyforge`、`output-format`、`import-v02`、`export-v02`，`excluded` 里的 `bundle-skill`）、指到别处的链接（`skill-link`）也不带。记下选中的 `id`，原样使用。
