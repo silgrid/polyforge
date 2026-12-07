@@ -511,14 +511,16 @@
   .shell-rail .shell-button { min-height: 44px; }
   .shell-rail .shell-icon-button { width: 44px; }
   .shell-rail .shell-session-row { min-height: 48px; padding-block: 8px; }
-  /* 紧凑列表 here: a session row at the 44 px floor too, its two lines closer; the other rows are 44 px already. */
-  .app-shell[data-compact] .shell-rail .shell-session-row { min-height: 44px; padding-block: 4px; }
-  .app-shell[data-compact] .shell-rail .shell-session-text { line-height: 1.15; }
+  /* 紧凑列表 here: workspace and session rows 36 px, below the touch floor the owner accepted; their lines closer. */
+  .app-shell[data-compact] .shell-rail :is(.shell-session-row, .shell-workspace .shell-directory-toggle) { min-height: 36px; padding-block: 2px; }
+  .app-shell[data-compact] .shell-rail :is(.shell-session-text, .shell-workspace-label) { line-height: 1.15; }
+  .app-shell[data-compact] .shell-rail :is(.shell-session-item, .shell-workspace > .shell-directory-head) .shell-icon-button { min-height: 36px; }
   .shell-rail .shell-session-title { font-size: calc(13px * var(--pf-ui-scale, 1)); }
   .shell-rail .shell-workspace-name { font-size: calc(14px * var(--pf-ui-scale, 1)); }
   .shell-brand { margin-bottom: 3px; }
-  /* The page links 80% of their former 45 px apart, floored at the 44 px target: no gap. */
+  /* The page links 36 px, touching: a fifth less than the drawer's other one-line rows, so the sessions start higher. */
   .shell-rail-links { gap: 0; padding-bottom: 2px; margin-bottom: 2px; }
+  .shell-rail-links .shell-button { min-height: 36px; }
   .shell-rail .shell-directory { margin-block: 0; }
   .shell-rail .shell-directory-rows { gap: 0; margin-block: 1px 2px; }
   .shell-rail :is(.shell-general-group, .shell-directory-section) { margin-top: 3px; padding-top: 0; }
