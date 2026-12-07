@@ -230,6 +230,11 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err := schemaGate(fl.dataDir); err != nil {
 		log.Fatalf("aihub: %v", err)
 	}
+	// A store without schema.json is judged by the work-item states'
+	// version alone (sharedStoreGate).
+	if err := sharedStoreGate(fl.dataDir); err != nil {
+		log.Fatalf("aihub: %v", err)
+	}
 
 	db, err := core.Open(fl.dataDir)
 	if err != nil {

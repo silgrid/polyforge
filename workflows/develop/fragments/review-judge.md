@@ -10,9 +10,11 @@
    maps to a test is run by that test; a user-visible criterion with neither an e2e scenario
    nor a reason a unit test suffices is `undetermined` until you run what shows it.
 3. **The brief's rulings (`ruling`).** Every decided ruling and the approved plan read the
-   way the diff implements them; a deviation from the ticket, or an acceptance list `build`
-   wrote itself, needs an owner reply quoted in build's section headers, read faithfully in
-   its 关键决定和理由 (an "ok but drop AC3" is no plain yes).
+   way the diff implements them; a deviation from the ticket that changes behaviour, or an
+   acceptance list `build` wrote itself, needs an owner message quoted in build's section
+   headers (the one that resumed its park), read faithfully in its 关键决定和理由 (an "ok but
+   drop AC3" is no plain yes); a choice build noted (`pf step note list`) holds only where
+   no ruling and no criterion says otherwise.
 4. **Regressions (`regression`).** What the diff changes that an existing test already pins:
    find those tests the way build should have (the selectors, routes, copy keys and test
    names the diff touches; the engine's `--light` report and the `carries:` declarations),
@@ -27,4 +29,6 @@
    analysis test that does not exist — are recomputed by your facts lines; a hit there is
    non-blocking ("the hand-off gate should have refused this"), unless the gate's own result
    at the judged HEAD did not carry it: then the gate was bypassed or its result forged,
-   blocking `project_rule`, naming the item.
+   blocking `project_rule`, naming the item. Each relaxed gate the gate's result lists
+   (`artifacts/build/handoff-facts/<repo>.json`, `details.relaxations`) gets its own line in
+   your record: whether its reason holds — the sign-off it cites is the maintainer's, never yours.

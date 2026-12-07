@@ -90,7 +90,7 @@ test('TestSealSessionEndBlipIsRetriedToDone', { timeout: 20_000 }, async () => {
     hub.end.delete(wi);
     await waitFor(() => jobOf(rig.r, wi) === null, 10_000, 'the retried close');
     await settleOps(rig.r, 5_000); // the close's own persist and RTFinished follow the drop
-    assert.equal(hub.lastEnd()?.status, FinishWrapped);
+    assert.equal(hub.lastEnd()?.status, 'done');
     assert.deepEqual((await loadState(rig.r.statePath)).jobs, []);
   } finally {
     await rig.cleanup();
@@ -158,7 +158,7 @@ test('TestWrapAttrsWriteTheWaiversVerbatim', { timeout: 20_000 }, async () => {
 
 // w403_wrap_attrs_test.go
 
-for (const tc of [{ name: 'readable', status: 'wrapped' }, { name: 'unreadable', status: 'blocked' }]) {
+for (const tc of [{ name: 'readable', status: 'done' }, { name: 'unreadable', status: 'parked' }]) {
   test(`TestW403UnreadableHandOffBlocksTheWrap/${tc.name}`, { timeout: 20_000 }, async () => {
     // partial: Go reaches the wrapped close through recovery of a completed workflow (recover.go, D1e); here the
     // same sealNetwork runs from Stop(wrapped)
@@ -167,7 +167,7 @@ for (const tc of [{ name: 'readable', status: 'wrapped' }, { name: 'unreadable',
       const j = await seedJob(rig, 'wi_handoff_' + tc.name);
       await mkdir(join(j.capsuleDir, 'runtime-state'), { recursive: true });
       await writeFile(join(j.capsuleDir, 'runtime-state', 'execution.json'), '{"workflow_status":"completed","steps":{}}');
-      if (tc.status === 'wrapped') {
+      if (tc.status === 'done') {
         await ledgerWrites(j.capsuleDir, 'merge', 7, true, ['integration', '{"state":"landed","merge_commits":{"app":["m1"]}}']);
       } else {
         await mkdir(join(j.capsuleDir, StepCallsJSONL), { recursive: true });
@@ -178,7 +178,7 @@ for (const tc of [{ name: 'readable', status: 'wrapped' }, { name: 'unreadable',
       const end = rig.hub.lastEnd()!;
       assert.equal(end.status, tc.status);
       assert.equal(msgs.at(-1)?.kind, RTFinished);
-      if (tc.status === 'wrapped') {
+      if (tc.status === 'done') {
         assert.ok(end.attrs?.['integration'] !== undefined, 'the wrap carries the hand-off');
       } else {
         assert.equal(end.attrs ?? null, null);
@@ -376,8 +376,8 @@ test('TestStopParksOnLiveRunThenSeals', { timeout: 20_000 }, async () => {
     old.finish();
     await waitFor(() => jobOf(rig.r, j.wi) === null, 10_000, 'the parked close to finish after the Run exited');
     await settleOps(rig.r, 5_000);
-    assert.equal(rig.hub.endCount(), 1);
-    assert.equal(rig.hub.lastEnd()?.status, FinishWrapped);
+    assert.equal(rig.hub.endCount(), 2);
+    assert.equal(rig.hub.lastEnd()?.status, 'done');
     assert.deepEqual(rig.scene.commits, [{ wi: j.wi, message: 'seal: wrapped' }]);
     assert.equal(rig.toOB.drain().at(-1)?.reason, FinishWrapped);
   } finally {
@@ -422,7 +422,7 @@ test('TestTerminalCloseReleasesTheMonitorBeforeSessionEnd', { timeout: 20_000 },
       seen.push(hub.ends.length);
     };
     await stop(rig.r, null, wi, FinishWrapped);
-    assert.equal(hub.ends.length, 1);
+    assert.equal(hub.ends.length, 2);
     assert.deepEqual(seen, [0], 'exactly one release, before the SessionEnd');
   } finally {
     await rig.cleanup();

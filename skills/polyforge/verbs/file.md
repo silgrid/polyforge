@@ -23,8 +23,8 @@ pf file create --project P --goal G [flags]        # or --stdin for a full JSON 
 pf file edit <id> [flags]                           # or --stdin
 pf file comment <id> --body TEXT [--reply-to COMMENT]
 pf file show <id> [--events]                        # --events: also AIHub's event history
-pf file dep add <blocking> <blocked>                # "A blocks B" = pf file dep add A B
-pf file dep rm <blocking> <blocked>
+pf file dep add <blocking> <blocked> [--kind KIND]  # "A blocks B" = pf file dep add A B
+pf file dep rm <blocking> <blocked> [--kind KIND]
 pf file dep list <id>
 pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]
 pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R]
@@ -48,7 +48,15 @@ a dotted path nests: `split.origin=X` stores `{"split":{"origin":"X"}}` —
 the same dot path `pf queue --attr` filters on; colliding paths or an
 empty segment refuse the whole create),
 `--repo NAME` (repeatable), `--after ID` (repeatable; see Dependencies),
-`--stdin`.
+`--relation KIND:ID` (repeatable; see Dependencies), `--stdin`.
+
+A new work item starts `draft`. Filing it with `--bundle` (or binding a
+lane later with `pf file edit --bundle`) also hands it over: the CLI moves
+it to `ready` in the same step, so binding a lane is still enough to
+submit. An analysis the daemon writes with its unconfirmed marker moves it
+to `needs_owner` until `pf file analysis confirm` moves it back to
+`ready`. A work item filed here is stamped `source: human`; one a workflow
+step files is `ai` (`pf queue --source`).
 
 `--repo NAME` declares the repos this work item works in: a name of one
 of the project's repos (`pf projects get <project>` lists them). The
@@ -91,18 +99,19 @@ doc validator) and `review` judges that coverage criterion by criterion (`## 验
 counts the same). Filing does not grill: an idea may be filed as-is, and a ticket
 without the section is legal to file; `pf submit` refuses it without
 `--allow-no-acceptance` — the session grills its acceptance first
-(`verbs/submit.md`, the acceptance check). Submitted anyway, its build stops for
-the owner's list — the judged list is never self-written — asked once together
-with the plan; a content line `confirm_plan: true` stops the build after the
-plan as well. `build` does not grill the ticket (that is this session's job,
-before `pf submit`): it asks the owner (its own `pf step ask`) only on a surprise,
-right after the plan and never at completion — the code reveals something the
-ticket did not decide (a dead end), or the plan diverges from the ticket — each
-question with a recommended answer. The stops are human-only — never answer
-them for the owner, who answers in free text the build reads — and review
-blocks a build that took a decision the owner never gave. `develop`'s other
-human stops: a defect it cannot reproduce (a dead end), rewind exhaustion, and
-publish's owner-review.
+(`verbs/submit.md`, the acceptance check). Submitted anyway, its build parks for
+the owner's list — the judged list is never self-written — proposed together
+with the plan; a content line `confirm_plan: true` parks the build after the
+plan as well, unless the ticket carries an approved plan. `build` does not grill
+the ticket (that is this session's job, before `pf submit`) and asks no one: a
+choice that keeps the ticket's rulings is a run note, and it parks only right
+after the plan, never at completion — the code reveals something no ruling
+settles (a dead end), or the plan diverges from the ticket in behaviour — each
+park with a recommended answer. The parks are human-only — never resume them
+for the owner, who answers in free text the build reads — and review blocks a
+build that took a decision the owner never gave. `develop`'s other parks: a
+defect it cannot reproduce (a dead end), rewind exhaustion, and publish's
+owner-review.
 
 Pick the lane with the owner. Every filing proposal fills the two mandatory
 slots below **before** `pf file create` — they are slots the agent answers, not
@@ -151,12 +160,12 @@ behavior change — whose every touched repository declares `micro_path=` coveri
 the paths it changes (read each repository's `.polyforge/verify-scope.conf` on
 its default branch) may go down to `micro`; a ticket touching any
 repository without that declaration, or any path outside it, is never proposed
-`micro` (its fix would find the change out of bounds and ask the owner to re-file it on `develop`).
+`micro` (its fix would find the change out of bounds and park the work item for the owner to re-plan it on `develop`).
 Work on `docs/concepts.md`'s "never
 unattended" list counts as a high `lane risk surface` by definition and is
 **never down-laned** off a lane that always keeps a human in the loop —
-`develop` carrying `confirm_plan: true` (build asks before its first test, and
-review blocks a build that did not) —
+`develop` carrying `confirm_plan: true` (build parks before its first test unless
+the ticket carries an approved plan, and review blocks a build that did not) —
 whatever its `expected diff size`: that list's only
 safeguard is the filer picking such a lane, so the check never proposes a
 lighter lane for it — `micro` included — nor drops that `confirm_plan: true`
@@ -196,12 +205,13 @@ pre-submit analysis before it is submitted. When `pf file create` files such
 a ticket with no `## 分析` section, the daemon schedules the analysis at
 once — an analysis task that writes its draft into the ticket's
 `## 分析` section itself (`pf task analysis-write`); the create's output
-names the task, says it is queued, or says 未安排分析 (no daemon reachable —
+names the task, says it is queued for a free slot, or says 未安排分析 (no daemon reachable —
 fall back to a session errand). A ticket a workflow step files
 (`pf step hub file`) gets no automatic analysis. The draft stays unconfirmed until the owner
-runs `pf file analysis confirm <id>`; the owner may instead explicitly waive
-the analysis with one dated line 「免分析」. A queued or blocked execution
-ticket's analysis in the old format, written against a stale base, or after
+runs `pf file analysis confirm <id>` (a `needs_owner` ticket moves to
+`ready` in the same write); the owner may instead explicitly waive
+the analysis with one dated line 「免分析」. An execution ticket in
+preparation or parked has its analysis in the old format, written against a stale base, or after
 a materially changed scope is re-scheduled with `pf file analysis redo <id>`:
 the daemon keeps the old `## 分析` section verbatim in `## 历次分析`, schedules
 the same analysis prompt a create uses, and the new draft stays unconfirmed
@@ -239,8 +249,8 @@ item's workflow bundle, e.g. `--bundle release`; an empty string unbinds it),
 `--parent ""` (detaches the work item from its parent — see Parents and
 children; only the empty value is accepted: re-parenting is not supported,
 and a non-empty value is refused locally before any call).
-aihub accepts a bundle change only while the work item is queued and has
-never been claimed — once a daemon has claimed it, the bundle is fixed;
+aihub accepts a bundle change only while the work item is in preparation
+(`draft`, `needs_owner` or `ready`) and has never been claimed — once a daemon has claimed it, the bundle is fixed;
 the bundle of a bound parent is also fixed once any of its children was
 claimed (`PARENT_BUNDLE_FROZEN`). A refused edit names aihub's reason
 beside the code (`CORE-409 CHILD_RUNNING: …`).
@@ -328,11 +338,11 @@ must be an execution ticket (a bundle is bound) — a registration ticket
 (an unbound parent included) runs nothing: it closes only when someone runs
 `pf wrap` on it once done (an unbound parent only after its children are
 terminal), so aihub refuses it as a blocker. B
-stays queued — out of the ready queue, its claim refused — until A is
-**wrapped**. A failed or canceled A keeps B waiting; nobody releases it
+stays unclaimed — out of the ready queue, its claim refused — until A is
+**done**. A failed or canceled A keeps B waiting; nobody releases it
 automatically. When only the order mattered, remove the edge (`pf file
-dep rm A B`) and B becomes claimable; there is no `--force`. Wrapped
-means A finished, not that A's PR merged: a B released by a wrapped A
+dep rm A B`) and B becomes claimable; there is no `--force`. Done
+means A finished, not that A's PR merged: a B released by a done A
 whose PR is still open clones the default branch without A's changes.
 
 - `pf file create ... --after A` (repeatable, id or slug of an execution
@@ -343,14 +353,20 @@ whose PR is still open clones the default branch without A's changes.
   `pf file dep list X` shows both sides of X (adding an edge that already
   exists is harmless) (`after:` = what X waits
   for, `before:` = what waits for X), each with its slug and status.
-- Who a queued work item waits for shows as `waiting-for:` in `pf file
+- Who a work item waits for shows as `waiting-for:` in `pf file
   show` and as a WAITING-FOR column in `pf queue` (the server's derived
   `waiting_for`; it is not a status).
-- Only `blocks` exists on the CLI.
+- `--kind` (default `blocks`) and `--relation KIND:ID` name the other
+  kinds, which hold nothing back and accept a work item of any status on
+  the other side: `fixes` (B fixes the red A broke), `follows_up` (B
+  continues A), `supersedes`, `related`. `pf file create --relation
+  KIND:ID` writes the edge from ID to the new work item in the create's
+  transaction (`--relation blocks:ID` is `--after ID`); a bad entry creates
+  nothing.
 
 **When filing, check for overlap first.** Before `pf file create` of an
-execution ticket, run `pf queue --project P` and look at the queued,
-running and paused work items. When a second ticket is in the same area
+execution ticket, run `pf queue --project P` and look at the work items
+in preparation, running and paused. When a second ticket is in the same area
 （同一组文件或同一概念）, add `--after <slug>` as a dependency, or merge the
 work into one ticket. Do not run parallel tickets against the same semantic
 surface. If unsure whether the work overlaps, ask the owner before filing.
@@ -382,9 +398,9 @@ item with children may bind a bundle.
 - An unbound parent (no bundle) runs nothing: it is closed by hand with
   `pf wrap` once every child is terminal (`verbs/wrap.md`).
 - A bundle-bound parent waits for its children: every child that is not
-  wrapped holds it like a `blocks` blocker — out of the ready queue, its
+  done holds it like a `blocks` blocker — out of the ready queue, its
   claim refused `DEPENDENCY_BLOCKED`, the child listed in `waiting-for:` /
-  WAITING-FOR as `pf-2 (child, running)`. Only a wrapped child releases; a
+  WAITING-FOR as `pf-2 (child, running)`. Only a done child releases; a
   failed or canceled child keeps it waiting (`pf queue` marks the parent
   `需要交互：子票失败`), and a child filed later joins the wait. The parent
   runs its own workflow once all its children merged.
@@ -421,7 +437,7 @@ checked before it is filed, and an existing sub-ticket is reused, never
 re-filed.
 
 1. **The window.** `pf file show <original>` must show the original
-   `queued` and never claimed — the bundle-change window. A claimed,
+   in preparation (`draft`, `needs_owner` or `ready`) and never claimed — the bundle-change window. A claimed,
    paused or terminal original ends the procedure (a mid-run split is
    out of scope): report what you see and stop. Until the first child
    exists the original stays claimable, so check and file the first
@@ -457,7 +473,7 @@ re-filed.
    (`PARENT_BUNDLE_FROZEN`) loudly: stop and report, never guess.
 3. **Move the original to the epic lane.** Immediately after the first
    child, run `pf file edit <original> --bundle epic` — legal while
-   the ticket is queued and never claimed and no child was claimed
+   the ticket is in preparation and never claimed and no child was claimed
    yet. Every child filed after this points `--parent` at a ticket
    already bound to the epic lane, and every child's claim then reads
    the epic lane's `children_branch` as its fixed target branch — the
@@ -485,7 +501,7 @@ re-filed.
    pre-submit checks (its analysis confirmation, `verbs/submit.md`)
    and its `pf submit` follow the ordinary rules — until then the
    unconfirmed analysis holds the auto-claim away; the epic runs when
-   every child has wrapped. A failed or canceled child is never
+   every child is done. A failed or canceled child is never
    silently re-filed — the owner decides.
 
 ## Success
@@ -519,9 +535,9 @@ it never changes the request, the exit code or the `--json` stdout.
 | `CORE-400` `PARENT_BUNDLE_FROZEN` | `pf file edit <parent> --bundle …` on a bundle-bound parent one of whose children was already claimed | The parent's lane is fixed once its children started — nothing was changed; keep the bundle, and ask the owner if the lane really must change. |
 | `CORE-409` `CHILD_RUNNING` | `pf file edit <child> --parent ""` on a running child | A running child cannot be detached — wait for its session to end (or pause it), then detach. Nothing was changed. |
 | `CORE-409` `DEPENDENCY_CYCLE` | The new edge would close a loop (B already waits, directly or not, for the other side — a bound parent waits for its unwrapped children, so ordering a parent before its own child counts) | Refused — the order you asked for contradicts an existing one; `pf file dep list` shows the chain. |
-| `CORE-409` `OPEN_ON_BUNDLE` | `--bundle` names a lane declaring `exclusive: true` (the shipped `integrate`) and another work item of the project on it is not wrapped, failed or canceled; `detail` names it and its status | One at a time: nothing was filed. Follow the open one (`pf watch`); one still `queued` that no machine ever claimed is yours to run (`pf submit <wi>`) or drop (`pf cancel <wi>`), as `detail` says. |
+| `CORE-409` `OPEN_ON_BUNDLE` | `--bundle` names a lane declaring `exclusive: true` (the shipped `integrate`) and another work item of the project on it is not done, failed or canceled; `detail` names it and its status | One at a time: nothing was filed. Follow the open one (`pf watch`); one still in preparation that no machine ever claimed is yours to run (`pf submit <wi>`) or drop (`pf cancel <wi>`), as `detail` says. |
 | `CORE-409` | Create-time conflict (e.g. duplicate) | The state machine refuses this write — read `detail`. |
-| `CORE-410` | PATCH of a terminal work item (wrapped/failed/canceled) | This work item is closed and can no longer be edited — file a new one instead. |
+| `CORE-410` | PATCH of a terminal work item (done/failed/canceled) | This work item is closed and can no longer be edited — file a new one instead. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects): `show` / `edit` / `comment` / `dep` / `analysis` given a `wi_…` id (it names no project) or a slug whose project picks none of those Cells; `create` with a `--project` none of them maps — local refusal, exit 1, nothing sent | Nothing was sent. Name the work item as `<project>#<seq>` (on `create`, a `--project` the message lists); if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
 | (no code) `file create: --project is required — the working directory … is a workspace of N Cells mapping M project(s) there (…)` | `create` without `--project` in a shared directory whose Cells map several projects there in all — local refusal, exit 1, nothing sent | Pass `--project` with one of the listed projects — it names the Cell too; if the owner did not say which, ask. |
 

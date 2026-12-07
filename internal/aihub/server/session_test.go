@@ -101,7 +101,7 @@ func TestSessionVerifyOverHTTP(t *testing.T) {
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-verify", e.key,
 		map[string]string{"session_id": secret}, &resp); code != 200 {
 		t.Fatalf("verify unheld: %d %s", code, raw)
-	} else if resp.Matches || resp.CurrentFingerprint != "" || resp.Status != "queued" || resp.CleanPause {
+	} else if resp.Matches || resp.CurrentFingerprint != "" || resp.Status != "ready" || resp.CleanPause {
 		t.Fatalf("unheld verify wrong: %+v", resp)
 	} else if strings.Contains(string(raw), secret) {
 		t.Fatalf("verify echoes the secret: %s", raw)
@@ -209,7 +209,7 @@ func TestForceEndSessionOverHTTP(t *testing.T) {
 	if code, raw := e.do(t, "POST", path, e.key, map[string]string{"reason": "machine lost"}, &view); code != 200 {
 		t.Fatalf("force-end: %d %s", code, raw)
 	}
-	if view.ID != id || view.Status != "queued" {
+	if view.ID != id || view.Status != "ready" {
 		t.Fatalf("force-end response wrong: %+v", view)
 	}
 	// The old secret no longer verifies.
@@ -220,7 +220,7 @@ func TestForceEndSessionOverHTTP(t *testing.T) {
 	}
 	// The old secret can no longer end the WI (fenced).
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", e.key,
-		map[string]string{"session_id": oldSecret, "status": "wrapped"}, nil); code != 403 {
+		map[string]string{"session_id": oldSecret, "status": "done"}, nil); code != 403 {
 		t.Fatalf("old secret ended the WI after force-end: %d %s", code, raw)
 	} else if c, r := errEnvelope(t, raw); c != "CORE-403" || r != "STALE_SESSION" {
 		t.Fatalf("wrong refusal: %s %s", c, r)
@@ -317,7 +317,7 @@ func TestForceEndSessionAuthorization(t *testing.T) {
 	var view struct {
 		Status string `json:"status"`
 	}
-	if code, raw := e.do(t, "POST", path, mkey.Plain, map[string]string{"reason": "holder machine lost"}, &view); code != 200 || view.Status != "queued" {
+	if code, raw := e.do(t, "POST", path, mkey.Plain, map[string]string{"reason": "holder machine lost"}, &view); code != 200 || view.Status != "ready" {
 		t.Fatalf("maintainer force-end: %d %s %+v", code, raw, view)
 	}
 }
@@ -331,7 +331,7 @@ func TestSessionEndOverHTTP(t *testing.T) {
 	}
 	// Fence: a foreign secret answers CORE-403 STALE_SESSION.
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", e.key,
-		map[string]string{"session_id": "62626262626262626262626262626262", "status": "wrapped"}, nil); code != 403 {
+		map[string]string{"session_id": "62626262626262626262626262626262", "status": "done"}, nil); code != 403 {
 		t.Fatalf("unfenced session-end: %d %s", code, raw)
 	} else if c, r := errEnvelope(t, raw); c != "CORE-403" || r != "STALE_SESSION" {
 		t.Fatalf("wrong refusal: %s %s", c, r)
@@ -349,8 +349,8 @@ func TestSessionEndOverHTTP(t *testing.T) {
 		ClosedAt           string `json:"closed_at"`
 	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", e.key,
-		map[string]string{"session_id": secret, "status": "wrapped", "note": "done"}, &ended); code != 200 ||
-		ended.Status != "wrapped" || ended.SessionFingerprint != "" || ended.ClosedAt == "" {
+		map[string]string{"session_id": secret, "status": "done", "note": "done"}, &ended); code != 200 ||
+		ended.Status != "done" || ended.SessionFingerprint != "" || ended.ClosedAt == "" {
 		t.Fatalf("session-end: %d %s %+v", code, raw, ended)
 	}
 }
@@ -363,7 +363,7 @@ func TestSessionClaimGatesOverHTTP(t *testing.T) {
 		t.Fatalf("claim: %d %s", code, raw)
 	}
 	e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", e.key,
-		map[string]string{"session_id": "71717171717171717171717171717171", "status": "wrapped"}, nil)
+		map[string]string{"session_id": "71717171717171717171717171717171", "status": "done"}, nil)
 	if code, raw, _ := sessClaim(t, e, id, "72727272727272727272727272727272", "g2"); code != 410 {
 		t.Fatalf("terminal claim: %d %s", code, raw)
 	} else if c, r := errEnvelope(t, raw); c != "CORE-410" || r != "TERMINAL_STATE" {
@@ -422,11 +422,11 @@ func TestReadyQueueCarriesSessionBlock(t *testing.T) {
 }
 
 // TestBlockedExitsUnifiedAuthorization (v2-converge §7, §11 item 7): the
-// blocked exits — resume-blocked (continue) — and cancel (abandon) are
+// blocked exits — resume-parked (continue) — and cancel (abandon) are
 // open to the work item's reporter, a project maintainer, an admin, or
 // the current operator of the machine that holds it. A
 // plain project member (writer) who is none of those is refused on EVERY
-// door — resume-blocked used to check the key scope only.
+// door — resume-parked used to check the key scope only.
 func TestBlockedExitsUnifiedAuthorization(t *testing.T) {
 	e := newSrvEnv(t)
 	mk := func(name, role string) (string, string) {
@@ -466,7 +466,7 @@ func TestBlockedExitsUnifiedAuthorization(t *testing.T) {
 			t.Fatalf("claim: %d %s", code, raw)
 		}
 		if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/session-end", e.key,
-			map[string]string{"session_id": secret, "status": "blocked"}, nil); code != 200 {
+			map[string]string{"session_id": secret, "status": "parked"}, nil); code != 200 {
 			t.Fatalf("block: %d %s", code, raw)
 		}
 		return wi.ID
@@ -474,7 +474,7 @@ func TestBlockedExitsUnifiedAuthorization(t *testing.T) {
 	s := func(n byte) string { return strings.Repeat(string(rune('a'+n)), 32) }
 	id := block("blocked auth", s(1))
 
-	for _, door := range []string{"resume-blocked"} {
+	for _, door := range []string{"resume-parked"} {
 		// A plain member keeps the door's AUTH-403; an outsider is
 		// concealed — the missing-work-item answer.
 		if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/"+door, otherKey, map[string]any{}, nil); code != 403 {
@@ -493,13 +493,13 @@ func TestBlockedExitsUnifiedAuthorization(t *testing.T) {
 	var got struct {
 		Status string `json:"status"`
 	}
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-blocked", repKey, map[string]any{}, &got); code != 200 || got.Status != "queued" {
-		t.Fatalf("reporter resume-blocked: %d %s", code, raw)
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-parked", repKey, map[string]any{"to": "ready"}, &got); code != 200 || got.Status != "ready" {
+		t.Fatalf("reporter resume-parked: %d %s", code, raw)
 	}
 	// a maintainer continues another blocked WI
 	id2 := block("blocked auth 2", s(2))
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id2+"/resume-blocked", maintKey, map[string]any{}, &got); code != 200 || got.Status != "queued" {
-		t.Fatalf("maintainer resume-blocked: %d %s", code, raw)
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id2+"/resume-parked", maintKey, map[string]any{"to": "ready"}, &got); code != 200 || got.Status != "ready" {
+		t.Fatalf("maintainer resume-parked: %d %s", code, raw)
 	}
 	// an admin abandons a third
 	id3 := block("blocked auth 3", s(3))
@@ -523,9 +523,9 @@ func TestBlockedSealHeadRoundTrip(t *testing.T) {
 	// a create cannot plant the seal: only the blocked close writes it
 	if code, raw := e.do(t, "POST", "/api/v1/work-items", e.key, map[string]any{
 		"project": "alpha", "goal": "fake seal", "bundle_name": "demo-bundle",
-		"attrs": map[string]any{"blocked_seal": map[string]any{"head": "abc123", "machine": "m9"}},
+		"attrs": map[string]any{"parked_seal": map[string]any{"head": "abc123", "machine": "m9"}},
 	}, nil); code != 400 || !strings.Contains(string(raw), "EXECUTION_STATE_REJECTED") {
-		t.Fatalf("create with attrs.blocked_seal: %d %s, want 400 EXECUTION_STATE_REJECTED", code, raw)
+		t.Fatalf("create with attrs.parked_seal: %d %s, want 400 EXECUTION_STATE_REJECTED", code, raw)
 	}
 	id := createExecWIOverHTTP(t, e, "sealed head")
 	end := func(secret string, body map[string]string) {
@@ -537,8 +537,8 @@ func TestBlockedSealHeadRoundTrip(t *testing.T) {
 	}
 	unblock := func() {
 		t.Helper()
-		if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-blocked", e.key, map[string]any{}, nil); code != 200 {
-			t.Fatalf("resume-blocked: %d %s", code, raw)
+		if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-parked", e.key, map[string]any{"to": "ready"}, nil); code != 200 {
+			t.Fatalf("resume-parked: %d %s", code, raw)
 		}
 	}
 	s1, s2, s3 := strings.Repeat("a1", 16), strings.Repeat("b2", 16), strings.Repeat("c3", 16)
@@ -547,14 +547,14 @@ func TestBlockedSealHeadRoundTrip(t *testing.T) {
 	if first.Claim.SealedHead != "" {
 		t.Fatalf("a fresh WI has no seal: %+v", first.Claim)
 	}
-	end(s1, map[string]string{"status": "blocked", "head_sha": "abc123"})
+	end(s1, map[string]string{"status": "parked", "head_sha": "abc123"})
 	unblock()
 	code, raw, second := sessClaim(t, e, id, s2, "seal-2")
 	if code != 200 || second.Claim.SealedHead != "abc123" || second.Claim.SealedMachine != "m1" {
 		t.Fatalf("the claim must answer the sealed head + machine: %d %s", code, raw)
 	}
 	// an abandoned claim (blocked, no head) keeps the standing seal
-	end(s2, map[string]string{"status": "blocked", "note": "refused"})
+	end(s2, map[string]string{"status": "parked", "note": "refused"})
 	unblock()
 	_, _, third := sessClaim(t, e, id, s3, "seal-3")
 	if third.Claim.SealedHead != "abc123" {
@@ -571,7 +571,7 @@ func TestBlockedSealHeadRoundTrip(t *testing.T) {
 	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id, e.key, nil, &wi); code != 200 {
 		t.Fatalf("get: %d %s", code, raw)
 	}
-	if _, has := wi.Attrs["blocked_seal"]; has {
+	if _, has := wi.Attrs["parked_seal"]; has {
 		t.Fatalf("a pause must clear the seal: %v", wi.Attrs)
 	}
 }
@@ -629,7 +629,7 @@ func TestSessionClaimRequiresWriter(t *testing.T) {
 
 // TestReporterGateContinueAbandonOnly (polyforge#149 D5, ruling B): the
 // task owner IS the work item's reporter. A non-maintainer/non-admin
-// REPORTER may continue a resume-blocked WI and abandon (cancel) a
+// REPORTER may continue a resume-parked WI and abandon (cancel) a
 // queued/paused/blocked WI; a project maintainer and a global admin may
 // do the same; the reporter is still DENIED ForceEnd and every other
 // admin/maintainer-only recovery gate (no gate widening).
@@ -662,7 +662,7 @@ func TestReporterGateContinueAbandonOnly(t *testing.T) {
 	secret := func(n byte) string { return strings.Repeat(string(rune('0'+n)), 32) }
 
 	// The reporter creates and parks a WI blocked (the frozen-ticket
-	// shape); continue (resume-blocked) is the reporter's door.
+	// shape); continue (resume-parked) is the reporter's door.
 	block := func(goal string, n byte) string {
 		var wi struct {
 			ID string `json:"id"`
@@ -675,7 +675,7 @@ func TestReporterGateContinueAbandonOnly(t *testing.T) {
 			t.Fatalf("claim: %d %s", code, raw)
 		}
 		if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/session-end", e.key,
-			map[string]string{"session_id": secret(n), "status": "blocked"}, nil); code != 200 {
+			map[string]string{"session_id": secret(n), "status": "parked"}, nil); code != 200 {
 			t.Fatalf("block: %d %s", code, raw)
 		}
 		return wi.ID
@@ -686,16 +686,16 @@ func TestReporterGateContinueAbandonOnly(t *testing.T) {
 
 	// The REPORTER continues a parked WI (blocked → queued).
 	c := block("d5 reporter continue", 1)
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+c+"/resume-blocked", repKey, map[string]any{}, &got); code != 200 || got.Status != "queued" {
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+c+"/resume-parked", repKey, map[string]any{"to": "ready"}, &got); code != 200 || got.Status != "ready" {
 		t.Fatalf("reporter continue: %d %s %s", code, raw, got.Status)
 	}
 	// A maintainer and an admin may continue too.
 	c2 := block("d5 maintainer continue", 2)
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+c2+"/resume-blocked", maintKey, map[string]any{}, &got); code != 200 || got.Status != "queued" {
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+c2+"/resume-parked", maintKey, map[string]any{"to": "ready"}, &got); code != 200 || got.Status != "ready" {
 		t.Fatalf("maintainer continue: %d %s %s", code, raw, got.Status)
 	}
 	c3 := block("d5 admin continue", 3)
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+c3+"/resume-blocked", e.key, map[string]any{}, &got); code != 200 || got.Status != "queued" {
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+c3+"/resume-parked", e.key, map[string]any{"to": "ready"}, &got); code != 200 || got.Status != "ready" {
 		t.Fatalf("admin continue: %d %s %s", code, raw, got.Status)
 	}
 
@@ -718,7 +718,7 @@ func TestReporterGateContinueAbandonOnly(t *testing.T) {
 	// An outsider (plain writer, not the reporter) is concealed on both
 	// exits — the missing-work-item answer.
 	x := block("d5 outsider refused", 5)
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+x+"/resume-blocked", outKey, map[string]any{}, nil); code != 404 {
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+x+"/resume-parked", outKey, map[string]any{"to": "ready"}, nil); code != 404 {
 		t.Fatalf("outsider continue: want 404, got %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+x+"/cancel", outKey, map[string]any{}, nil); code != 404 {
@@ -750,7 +750,7 @@ func TestReporterGateContinueAbandonOnly(t *testing.T) {
 	// A maintainer may force-end (the recovery gate itself stays open to
 	// its intended audience).
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+own+"/force-end-session", maintKey,
-		map[string]string{"reason": "holder lost"}, &got); code != 200 || got.Status != "queued" {
+		map[string]string{"reason": "holder lost"}, &got); code != 200 || got.Status != "ready" {
 		t.Fatalf("maintainer force-end-session: %d %s %s", code, raw, got.Status)
 	}
 }
@@ -778,7 +778,7 @@ func TestClaimRefusedWithoutChainCommitsNothing(t *testing.T) {
 	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id, e.key, nil, &wi); code != 200 {
 		t.Fatalf("get: %d %s", code, raw)
 	}
-	if wi.Status != api.StatusQueued {
+	if wi.Status != api.StatusReady {
 		t.Fatalf("a refused claim must commit nothing: status %q", wi.Status)
 	}
 	if err := os.Remove(e.srv.Git.RepoDir(id)); err != nil {

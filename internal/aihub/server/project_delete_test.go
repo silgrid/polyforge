@@ -54,7 +54,7 @@ func deleteTerminalWI(t *testing.T, e *srvEnv, project, goal string) string {
 		t.Fatalf("claim %s: %d %s", id, code, body)
 	}
 	code, body = e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", e.key,
-		map[string]string{"session_id": sess, "status": "wrapped"}, nil)
+		map[string]string{"session_id": sess, "status": "done"}, nil)
 	if code != http.StatusOK {
 		t.Fatalf("session-end %s: %d %s", id, code, body)
 	}

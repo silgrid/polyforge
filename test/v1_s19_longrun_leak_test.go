@@ -278,7 +278,7 @@ func TestV1S19LongRunLeakProbe(t *testing.T) {
 	//     baseline instead.
 	warm := inst.newWI(t, "s19: hub-client warm-up job", envelopeMicro(), nil)
 	d.pf(t, "submit", warm)
-	inst.waitWIStatus(t, warm, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, warm, "done", 120*time.Second)
 	d.status(t)
 
 	// Baseline: after start-up idle-settle, before job 1.
@@ -296,7 +296,7 @@ func TestV1S19LongRunLeakProbe(t *testing.T) {
 			envelopeMicro(), nil)
 		wis = append(wis, wi)
 		d.pf(t, "submit", wi)
-		inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+		inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	}
 
 	// The daemon holds no job any more.

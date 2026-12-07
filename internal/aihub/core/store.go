@@ -171,9 +171,9 @@ CREATE TABLE IF NOT EXISTS work_items (
   goal         TEXT NOT NULL,
   content      TEXT,
   parent_id    TEXT REFERENCES work_items(id),
-  status       TEXT NOT NULL DEFAULT 'queued'
-               CHECK (status IN ('queued','running','paused','blocked',
-                                 'wrapped','failed','canceled')),
+  status       TEXT NOT NULL DEFAULT 'draft'
+               CHECK (status IN ('draft','needs_owner','ready','running','paused',
+                                 'parked','wrapping','done','canceled','failed')),
   priority     TEXT NOT NULL DEFAULT 'normal'
                CHECK (priority IN ('low','normal','high','urgent')),
   milestone    TEXT,
@@ -183,6 +183,10 @@ CREATE TABLE IF NOT EXISTS work_items (
   assignee     TEXT REFERENCES users(id),
   waiting_on   TEXT,
   bundle_name  TEXT,
+  -- who filed it, stamped at create and never changed. deploy/sql/v0.3.2
+  -- adds it to older databases.
+  source       TEXT NOT NULL DEFAULT 'human'
+               CHECK (source IN ('human','ai') OR source GLOB 'schedule:[a-z]*'),
   -- §4.6 repo inventory: JSON array of project repo names [{"name":..}]
   -- frozen at create (no UPDATE path; URLs are resolved from the project
   -- at claim); NULL = no inventory (the claim then serves every project
@@ -192,7 +196,7 @@ CREATE TABLE IF NOT EXISTS work_items (
   -- {source, name, version, hash}; NULL when none was written. Written
   -- when the work item binds its lane, frozen at the first claim (the
   -- bundle_name rule), changed afterwards only by the explicit repin of a
-  -- blocked work item. deploy/sql/v0.3.1 adds it to older databases.
+  -- parked work item. deploy/sql/v0.3.1 adds it to older databases.
   lane_pin     TEXT,
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL,
@@ -213,7 +217,7 @@ CREATE TABLE IF NOT EXISTS work_items (
 );
 
 CREATE INDEX IF NOT EXISTS idx_wi_status     ON work_items(status, priority DESC, created_at);
-CREATE INDEX IF NOT EXISTS idx_wi_assignee   ON work_items(assignee) WHERE status IN ('running','paused','blocked');
+CREATE INDEX IF NOT EXISTS idx_wi_assignee   ON work_items(assignee) WHERE status IN ('running','paused','parked','wrapping');
 CREATE INDEX IF NOT EXISTS idx_wi_waiting_on ON work_items(waiting_on) WHERE waiting_on IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_wi_parent     ON work_items(parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_wi_milestone  ON work_items(project_id, milestone) WHERE milestone IS NOT NULL;
@@ -221,7 +225,7 @@ CREATE INDEX IF NOT EXISTS idx_wi_milestone  ON work_items(project_id, milestone
 CREATE TABLE IF NOT EXISTS wi_dependencies (
   blocking_wi_id TEXT NOT NULL REFERENCES work_items(id),
   blocked_wi_id  TEXT NOT NULL REFERENCES work_items(id),
-  kind           TEXT NOT NULL CHECK (kind IN ('blocks','supersedes','related')),
+  kind           TEXT NOT NULL CHECK (kind IN ('blocks','supersedes','related','fixes','follows_up')),
   created_at     TEXT NOT NULL,
   PRIMARY KEY (blocking_wi_id, blocked_wi_id, kind),
   CHECK (blocking_wi_id <> blocked_wi_id)

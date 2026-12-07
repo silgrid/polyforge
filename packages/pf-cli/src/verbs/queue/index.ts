@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import type { Plan } from '@polyforge/pf-core/config';
-import { api, cli as wire, decode, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { api, cli as wire, decode, marshal, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import type { CliContext } from '../../kernel/context.ts';
 import { FlagSet, parseCommandArgs, StringList, type Ref } from '../../kernel/flag.ts';
@@ -62,7 +62,7 @@ const cliFacts = (cli: CliContext): FactsReader => () => readHostFacts(cli);
 // ---------------------------------------------------------------------------
 
 const queueVerb: Verb = {
-  usage: 'pf queue [--project P] [--status S] [--bundle L] [--attr <path>=<value>]... [--mine M] [--limit N] [--summary]\n' +
+  usage: 'pf queue [--project P] [--status S] [--source SRC] [--bundle L] [--attr <path>=<value>]... [--mine M] [--limit N] [--summary]\n' +
     'pf queue --project P [<filters>] [--limit N] [--summary] --after <cursor>\n' +
     'pf queue --readable [<filters>] [--limit N] [--summary] [--after <cursor>]\n' +
     'pf queue --ready [--project P]\n\n' +
@@ -102,7 +102,8 @@ const queueVerb: Verb = {
     fs.bool('ready', false, 'show the ready queue instead of the list');
     fs.bool('readable', false, 'list every project the Cell\'s AIHub key may read, in one query naming no project ' +
       '(AIHub filters by the key; the mapping does not choose the rows; cannot be combined with --project or --ready)');
-    fs.string('status', '', 'filter: queued|running|paused|blocked|wrapped|failed|canceled');
+    fs.string('status', '', 'filter: ' + wistatus.Statuses.join('|'));
+    fs.string('source', '', 'filter: who filed it — human|ai|schedule|schedule:<name>, passed to aihub as ?source= (list mode only)');
     fs.string('bundle', '', 'filter: the lane (bundle) name, passed to aihub as ?bundle= (list mode only)');
     fs.var(new StringList(), 'attr', 'filter <path>=<value>: the attr at the dot path is that string, passed to aihub as ' +
       '?attr=<path>:<value> (repeatable, all must hold; split at the first \'=\'; list mode only)');
@@ -119,7 +120,7 @@ const queueVerb: Verb = {
     if (args.length !== 0) throw new Error(`queue: unexpected arguments [${args.join(' ')}]`);
     const project = str(fs, 'project');
     const input: QueueInput = {
-      project, readable: bool(fs, 'readable'), ready: bool(fs, 'ready'), summary: bool(fs, 'summary'), status: str(fs, 'status'), bundle: str(fs, 'bundle'),
+      project, readable: bool(fs, 'readable'), ready: bool(fs, 'ready'), summary: bool(fs, 'summary'), status: str(fs, 'status'), source: str(fs, 'source'), bundle: str(fs, 'bundle'),
       attrs: (fs.lookup('attr')!.value as StringList).items, limit: fs.changed('limit') ? int(fs, 'limit') : undefined, after: str(fs, 'after'),
       mine: fs.changed('mine') ? str(fs, 'mine') : undefined,
     };

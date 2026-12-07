@@ -421,6 +421,7 @@ export interface WIView {
   assignee: string | null; // WorkItem.Assignee *string
   waiting_on: string | null; // WorkItem.WaitingOn *string
   bundle_name: string | null; // WorkItem.BundleName *string
+  source: string; // WorkItem.Source string
   created_at: string; // WorkItem.CreatedAt string
   updated_at: string; // WorkItem.UpdatedAt string
   closed_at: string | null; // WorkItem.ClosedAt *string
@@ -457,6 +458,7 @@ export const WIView: GoType<WIView> = go.struct("cli.WIView", () => [
   go.field("assignee", go.ptr(go.string)),
   go.field("waiting_on", go.ptr(go.string)),
   go.field("bundle_name", go.ptr(go.string)),
+  go.field("source", go.string),
   go.field("created_at", go.string),
   go.field("updated_at", go.string),
   go.field("closed_at", go.ptr(go.string)),

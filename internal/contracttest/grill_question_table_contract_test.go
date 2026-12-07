@@ -37,22 +37,14 @@ func grillStepDef(t *testing.T, bundle, step string) string {
 }
 
 func TestGrillStepsRequireQuestionTable(t *testing.T) {
-	for _, rel := range []string{
-		"develop/build", // its grill stop, build-grill (AC0)
-	} {
-		bundle, step, _ := strings.Cut(rel, "/")
-		s := grillStepDef(t, bundle, step)
-		if !strings.Contains(s, grillTableHeader) {
-			t.Errorf("%s does not require the %q question table", rel, grillTableHeader)
-		}
-		for _, want := range []string{"exactly four columns", "no fifth column"} {
-			if !strings.Contains(s, want) {
-				t.Errorf("%s does not state %q for the question table", rel, want)
-			}
-		}
-		if strings.Contains(s, "NUMBERED list") {
-			t.Errorf("%s still teaches the retired NUMBERED list format", rel)
-		}
+	// a step asks no one at run time: develop's build notes or parks, so its
+	// rendered definition carries no question table
+	s := grillStepDef(t, "develop", "build")
+	if strings.Contains(s, grillTableHeader) {
+		t.Errorf("develop/build still requires the %q question table", grillTableHeader)
+	}
+	if strings.Contains(s, "pf step ask") {
+		t.Errorf("develop/build still asks the owner with pf step ask")
 	}
 }
 

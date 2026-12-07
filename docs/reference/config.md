@@ -96,8 +96,6 @@ one partition; `packages/pf-core/src/config/cellcfg.ts` owns it):
 | `step_timeout` | `[daemon]` | Cell | live | execution configuration |
 | `stall_window` | `[daemon]` | Cell | live | execution configuration |
 | `ask_warm_window` | `[daemon]` | Cell | restart-only | how long a step process that asked the owner (`pf step ask`) stays resident for the reply |
-| `ask_auto_reply_enabled` | `[daemon]` | Cell | live | the automatic reply to a low-star question card (every row ★/★★) after the timeout; unquoted boolean, unset = on |
-| `ask_auto_reply_timeout` | `[daemon]` | Cell | live | how long such a card waits before the daemon answers it by its standing authorization; quoted Go duration > 0, default 30m |
 | `command_path` | `[daemon]` | Cell | live | the PATH of the commands the daemon runs in-process, and of every step process behind the daemon's `pf` directory and the harness binary's |
 | `cell_max_concurrent_jobs` | `[daemon]` | Cell | live | optional per-Cell ceiling; absent = no extra limit. A reload applies it to the Cell's admission at once, clamped to the Host ceiling (`max_concurrent_jobs`); unset (or `0`) falls back to the Host's current ceiling. A raise admits queued work up to the new value, a lower value only stops new starts (nothing is killed); other Cells are untouched. `GET /profiles` reports the applied value and the effective `max_concurrent` |
 | `machine_id` | `[daemon]` | Cell | restart-only | seeds `cells/<profile>/daemon-id`; the file wins once written |
@@ -229,14 +227,14 @@ file has no section, and becomes unbound when a write removes its last
 section (`pf config unset '[workspace."<path>"]'`): the running daemon
 closes the execution plane at once, and refuses the change (`DAEMON-409`
 naming the work, nothing applied) while the Cell holds work — a job record
-of any state (running, paused, waiting on a human, or a blocked close the
+of any state (running, paused, waiting on a human, or a parked close the
 hub has not taken), a queued or claiming submit, a submit or automatic
 claim still writing its queue entry, a running one-off task.
 The plane closes before that check, so a submit, resume or spawn arriving
 while the change applies is refused as on any closed Cell — a submit that
 passed its first check before the plane closed is refused when it queues
 (the plane is checked again in the same step) — and a refused change
-reopens it. A blocked work item holds nothing here: `pf resume`
+reopens it. A parked work item holds nothing here: `pf resume`
 claims it afresh and clones its capsule into the workspace its project
 maps to then. A section left with `projects = []` keeps its workspace
 mapped (the Cell is not unbound). Moving a project between two workspaces of one Cell is two
@@ -306,8 +304,6 @@ built-in default. At most one table per file.
 step_timeout = "45m"                 # --step-timeout: Go duration, > 0
 stall_window = "10m"                 # --stall-window: Go duration, non-zero; negative disables
 ask_warm_window = "15m"              # --ask-warm-window: Go duration, > 0
-ask_auto_reply_enabled = true       # no flag: unquoted boolean; unset = on
-ask_auto_reply_timeout = "30m"      # no flag: quoted Go duration > 0; default 30m
 harness_root = "/srv/polyforge/h"    # --harness-root: absolute path
 operator_agent_dir = "/home/u/.pi/agent"  # --operator-agent-dir: absolute path
 python = "/usr/bin/python3"         # no flag: absolute path, Python >= 3.9
@@ -331,8 +327,6 @@ defaults:
 | `step_timeout` | `--step-timeout` | `90m` | T: the cumulative step runtime bound across a step's dispatches. |
 | `stall_window` | `--stall-window` | `10m` | N: the driver between steps (not waiting on a human) for longer than this is judged stalled; a negative value disables it. |
 | `ask_warm_window` | `--ask-warm-window` | `15m` | How long a step process that asked the owner (`pf step ask`, docs/reference/commands.md) is kept resident for the reply before the daemon ends it (stdin closed, then the signal); the step stays awaiting the owner either way and the reply resumes the session. While it waits the job holds no running slot and nothing of the dispatch is judged. A dispatch that holds declared resources or the landing lock (a step inside the lane's `landing_lock` interval) keeps no warm window: it is ended at once and the lock released while the owner decides. Restart-only. |
-| `ask_auto_reply_enabled` | — | `true` | The Cell's switch for the daemon's automatic reply to a low-star question card (polyforge#239): a `pf step ask` card whose every row's `重点关注程度` is exactly ★ or ★★ is answered by the daemon's standing authorization after `ask_auto_reply_timeout` without an owner reply. An unquoted `true`/`false`; unset means on, an explicit `false` turns it off. Live: the next judgement reads the reloaded value. |
-| `ask_auto_reply_timeout` | — | `30m` | How long such a card waits before the automatic reply. A quoted Go duration `> 0`; a change applies at the next judgement and the deadline is still computed from the original T0 (the first moment the dispatch was seen awaiting the owner). Live. The automatic reply is recorded under the reserved author `daemon:auto-recommendation`, lists each row's 推荐选项, and is never an owner authorization (`--per-owner`, waive/rewind/force-fail, attrs). |
 | `harness_root` | `--harness-root` | `<data-dir>` | Parent root of the step harness dirs: `<root>/step-agent` (the dedicated step agent dir), `/step-agent-sessions` (pi sessions) and `/summarize-cwd` (the working directory of the summarize lane's one-shot dispatches, never the daemon's `$HOME` cwd). Claude has no dir here: claude steps run on the operator's `~/.claude` ([`claude_bin`](#claude_bin)). Host-only: every Cell, the default one included, keeps its own harness dirs under `<harness_root>/cells/<profile>/` (the `[model] source` row), so the doctor's `cells` object answers each Cell's own config roots (85a2, polyforge#142). Replaces the former `--harness-sessions-root`, which is refused. |
 | `operator_agent_dir` | `--operator-agent-dir` | `~/.pi/agent` | `auth.json` and `models.json` are copied from this source; embedded worker agents/extensions are not copied from it; a configured source without readable `auth.json` refuses startup. |
 | `python` | — | `python3` on the daemon's `PATH` | The interpreter a workflow's step scripts run under — every step process gets it as `PF_PYTHON`, and a skill runs a script as `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/<name>.py"` (docs/reference/workflow-contract.md, "Scripts"). The daemon resolves it once at its start — this key, else `python3` on the station's own `PATH` (the launcher's, not an interactive shell's) — and asks the interpreter for its version: a missing interpreter, one that does not answer, or one older than 3.9 refuses the start naming the source, the path, the version and this key; a set value is never replaced by the `PATH`'s. A quoted absolute path. `pf doctor`'s `python3` row judges the same rule from the shell it runs in. Host-only, restart-only. |
@@ -811,7 +805,7 @@ read, `pf doctor`, the candidate-precedence compose); there is no
 second parser. The daemon reads and validates it BEFORE the aihub
 claim: an invalid file refuses the work item with DAEMON-414 (`pf
 submit` shows it; auto-pull skips that project and logs once) and
-nothing is claimed, so the work item stays queued for other machines.
+nothing is claimed, so the work item stays `ready` for other machines.
 An edit takes effect at the next dispatch with no daemon restart: the file
 is read fresh at every dispatch — every step start, retry and resume — and
 the candidate list recomposed from it over the lane's own lists, read from
@@ -960,8 +954,8 @@ posture is published at once and holds on another machine's re-claim or
 The overlay has no capability tier any more (polyforge#316): `--tier`
 and `--clear-tier` are gone, and a tier an older release recorded in a
 capsule's overlay or in this daemon's pending record is dropped as the
-record is read — the step composes from its usual sources, as above. A
-**queued** ticket's model chain rides this daemon's local pending
+record is read — the step composes from its usual sources, as above. A ticket
+**in preparation** has its model chain ride this daemon's local pending
 override record, not an attrs key: the claim that follows on this
 machine inherits it (a claim on another machine does not; set it there
 instead).
@@ -983,14 +977,14 @@ step with a live dispatch or one that already ran refuses them. A
 **paused** ticket accepts chains for every step that has not finished —
 its frozen current step included, the change-before-wake window — and, as
 a running one, for a done step the lane can still dispatch again; and a
-**blocked** ticket's change rides the daemon's local pending record into
+**parked** ticket's change rides the daemon's local pending record into
 the fresh capsule of its next `pf resume` there (the sealed scene of the
-blocked close is never written). A parked (paused or blocked) ticket's
+parked close is never written). A paused or parked ticket's
 change **holds on this machine only**: it is not published (the answer
 and the `override_set`/`override_clear` event say `published: false`)
 until this machine's resume or claim publishes the capsule chain — a
 paused ticket's kept scene carries it into the resume's own publishes; a
-blocked ticket's claim merges the pending record into the fresh capsule,
+parked ticket's claim merges the pending record into the fresh capsule,
 publishes it at once and deletes the record only once that publish
 succeeded (a failed publish keeps it for a later claim here). The merge
 compares each aspect's time: a pending chain, clear or skip applies only
@@ -999,9 +993,9 @@ the capsule carries (a later paused or running write, a running clear —
 a clear records its own time) is never overwritten by an older pending
 record; `pf override` and `pf watch` show a pending aspect only where it
 would apply. A re-claim or `pf resume` on another machine does not see it;
-aihub refuses pushes while the ticket is not running. A blocked
+aihub refuses pushes while the ticket is not running or wrapping. A parked ticket's
 `--clear-models` also clears a chain the sealed scene carries (a pending
-clear the claim applies). A ticket in a terminal state (wrapped,
+clear the claim applies). A ticket in a terminal state (done,
 canceled, failed, …) refuses every override `DAEMON-409`. The pi candidates must exist in this Cell's step-agent
 `models.json` (`<provider>/<id>` or a globally unique bare id); claude
 candidates are not file-checked. The skip switch is the per-ticket
@@ -1064,7 +1058,7 @@ declare it on develop's and epic's `merge`.
   micro's `merge`, which declares no `skippable`, runs as usual.
 
 A develop work item whose project skips `merge` ends after `publish` with
-its PRs open, awaiting a human review, and is wrapped `integration: {state:
+its PRs open, awaiting a human review, and closes `done` with `integration: {state:
 published, …}`, never `landed` (`workflows/develop/README.md`, "Skipping
 merge"); `pf workflows --cwd` reports each step's `skippable` and the
 projects that skip it ([commands](commands.md)).
@@ -1083,7 +1077,7 @@ lane declares it `human_mergeable: true` (workflow.yaml, [workflow
 contract](workflow-contract.md#step-keys)); a step not declared
 human_mergeable always runs itself. The shipped lanes declare two:
 develop's and epic's `merge` — the PRs are handed to the project's
-reviewer, the merge step asks the owner instead of merging, and the
+reviewer, the merge step parks the work item for that person instead of merging, and the
 person's landing is taken by the human landing rules
 (`workflows/develop/README.md`, "Merging by a person"; the epic lane's
 merge follows the same rules its README names). `by` takes the
@@ -1116,9 +1110,10 @@ the bundle-less keys is a load error, as a `skip` is.
 reaches the integration lane.** The lane's own merge (no `by`, no `skip`)
 lands the work item `landed`: its merge is a landing the next batch on the
 branch covers. The person's merge (`steps.<project>.merge.by: human`) lands
-it `landed` the same way — the person merges on GitHub with any of the
-three methods, **Create a merge commit**, **Rebase and merge** or **Squash
-and merge**, and the lane takes the landing by the patch-id fingerprint.
+it `landed` the same way — the person merges on GitHub with **Create a merge
+commit** (only a merge commit lands a change: a **Rebase and merge** or
+**Squash and merge** landing is recognised by the patch-id fingerprint and
+refused by name, and the step puts it to the owner).
 The skipped merge (`steps.<project>.merge.skip: true`) ends the work item
 `published` with the PRs open: nothing landed until a person merges
 ([workflows/develop/README.md](../../workflows/develop/README.md),
@@ -1219,13 +1214,13 @@ again where an audit is required.
 
 #### Queued work items — params before the claim (polyforge#79)
 
-A queued work item's per-ticket params ride the reserved `step_params`
+A work item in preparation has its per-ticket params ride the reserved `step_params`
 attrs key of the work item (one JSON document, one entry per param:
 `{"<step-id>": {"<param>": {"value": "<value>", "at": "<write time>"}}}`)
 — any machine and any Cell that claims the ticket sees them, an
 auto-claimed one included. The CLI face is
 the same: `pf override <id> --step <step-id> --param <name>=<value>` (or
-`--clear-param <name>`) on a queued work item writes the key through the
+`--clear-param <name>`) on a work item in preparation writes the key through the
 daemon's machine-signed attrs route, judged against the writing machine's
 lane set; `pf file create --attr step_params=…` is refused (the daemon is
 the one writer). At the claim the fresh capsule's own lane snapshot is the
@@ -1235,7 +1230,7 @@ writes the chain carries loses to them — a residue never resurrects;
 a value written after a re-queue wins), anything else is dropped with a
 line — never a refused claim — and the claim merges them into the
 capsule and clears the key once that publish succeeded. `pf params <id>` reads every
-declared param's final value and its source back, a queued work item
+declared param's final value and its source back, a work item in preparation
 included ([commands](commands.md)).
 
 ### `steps.<project>.task` — the one-shot task agent
@@ -1322,7 +1317,9 @@ sourced or evaluated; an unknown key or a malformed line is diagnosed on
 stderr and contributes nothing — except the keys another tool owns
 (`not_runnable_rule=`, the replay judge's, and the epic-upgrade
 analysis's `component=`, `epic_components=`, `epic_units=` and
-`epic_files=`, the component tool's): the engine reads none of them, so
+`epic_files=`, the component tool's, and the hand-off gate's
+`handoff_rule=`, `handoff_rule_off=`, `relax_path=`, `golden_path=`,
+`handoff_check=` and `handoff_exempt=`): the engine reads none of them, so
 it accepts their lines without the diagnostic, and an engine that
 predates the keys diagnoses them as unknown and ignores them, so a conf
 may declare them before the release ships the engine.
@@ -1357,12 +1354,21 @@ may declare them before the release ships the engine.
 | `e2e_map` | `<glob>=<suite>` | Repeatable: declares `<glob>` as the coverage of the repository-relative `<suite>`, replacing that suite's `carries:` header outright (not merged); several lines for one suite union. A `<suite>` that is not a discovered suite forces the full tier. Echoed as `e2e_map`. |
 | `smoke_suite` | suite path | Repeatable: a repository-relative suite the full-tier e2e selection always runs. Declaring at least one is the repository's opt-in: full-tier verification (`--full`) of a non-empty diff then runs the fast gates plus the carries-selected suites union the smoke suites (only the smoke suites for a documentation-only diff), lists an uncovered non-documentation path instead of forcing the full tail, and runs the full tail on a forced-full match, a change to this conf or a structural diagnostic ([contributing's Carries](../contributing.md#carries--declaring-what-an-e2e-suite-covers)). The full-phase commands stay the carried full bar delivery re-runs. The scoped tier ignores the key. Echoed as `smoke_suite`; the selection as `e2e_selection`. |
 | `scoped_command` | `<glob>\|<command>` | Repeatable: one conditional command of the scoped selection (polyforge#111). A changed path an `exclude=` match has not removed that matches `<glob>` adds `<command>` to the scoped tier's report — once per declaration, in file order, after the analyzer's own scoped commands, reported as a scoped command of source `conf` (the light tier included); a nested engine root reads its own conf's lines, paths relative to itself. `--full`, `--micro` and no-analyzer reports never carry it. The value splits on its first `\|` (the command may carry more); a value without one, an empty glob or an empty command is diagnosed, naming the line, and fails the conf closed. The command is a bash command value like any other. Not echoed in the JSON report beyond the matched commands themselves. |
+| `release_check` | `<name>\|<glob>[,<glob>…]\|<command>` | Repeatable: a check the repository otherwise runs only for a release, registered by the paths that reach it. A changed path an `exclude=` match has not removed that matches one of its globs adds `<command>` to a scoped report (the light tier included) once, named `<name>`, phase `scoped`, source `release`, after the `scoped_command` lines; `--full`, `--micro` and no-analyzer reports never carry it. Every JSON report of a repository that declares one echoes the whole list as `release_checks: [{name, paths, cmd}]` — the checks a release's seal covers. `<name>` has the `check` name shape and no conf command shares it, so `check_requires_env`, `check_requires_cmd` and `check_timeout` bind to it. Verification runs it on the host whatever the repository's isolation and never skips it: a declared prerequisite missing there makes its check red (`pf-release-check-unmet`); the build's own checks never run it. A malformed or repeated declaration is diagnosed, naming the line, and fails the conf closed. |
+| `env_umask` | octal umask | The umask every check of the repository runs under — verification, the build's checks and the integration gate apply it to each command they run, and a repository's own release tooling may read it from `workflows/_shared/scripts/env-fingerprint --setting umask <root>`. Undeclared, each command keeps its caller's umask. A value that is not a 3- or 4-digit octal umask, or a second declaration, makes every command refused (named, never run). Read by `env-fingerprint`, never by the scope engine. |
+| `env_tool` | `<name>[ <name>…]` | Repeatable: tools whose resolved path enters the environment fingerprint a check result holds for (`env.tool.<name>`), beside the umask, user, HOME and container engine `env-fingerprint` always reads. Verification reuses a green run of the build close only under an equal fingerprint. A name outside letters, digits, `.`, `_`, `+`, `-` is refused. Read by `env-fingerprint`, never by the scope engine. |
 | `micro_path` | path pattern | Repeatable: a repository-relative path the `micro` lane may change. Declaring at least one is the repository's micro opt-in; a repository that declares none is refused by that lane. An absolute, `./`-prefixed, blank or `..`-escaping value is diagnosed and contributes nothing. Echoed as `micro_paths` (see the micro paragraph below). |
 | `micro_check` | command | Repeatable, ordered: an extra micro-lane evidence command, named `micro-<i>`, run after the fast phase only under `--micro`. Echoed as `micro_checks`. |
 | `component` | `<name>\|<path>[,<path>…]` | Repeatable: one named component of this repository for the epic-upgrade analysis. `<name>` has the `check` name shape; `<path>` is a repository-relative prefix — a declared path and everything under it, overlapping declarations taking the longest prefix. A malformed line (no `\|`, a bad name, an empty, absolute or `..`-escaping path), or a second line naming an already-declared component, is diagnosed and ignored. The engine reads none of the key (it accepts the line without the unknown-key diagnostic, like `not_runnable_rule`); the component tool `components.py` parses it, and the gate id hashes none of it. |
 | `epic_components` | positive integer | The epic-upgrade analysis's component-count threshold (rule ①'s "at least"); without a declaration 3 applies. A value that is not a positive integer, or a second declaration, is diagnosed and ignored — the first declaration wins. Like `component=`, the key is the component tool's: the engine reads none of it. These thresholds feed the pre-submit analysis's `### 升级 epic 建议`; the owner-confirmed split's filing steps are the routing skill's file verb's. |
 | `epic_units` | positive integer | The same for rule ①'s unit fallback ("more than"); without a declaration 8 applies. |
 | `epic_files` | positive integer | The same for rule ②'s single-repository file count ("more than"): above it the analysis marks a risk (at least one review rework round expected) and recommends a split only when the change has independent parts that can run in parallel; without a declaration 30 applies. |
+| `handoff_rule` | `<family>\|<name>\|<scope>\|<regex>` | Repeatable: a rule of the build hand-off gate's added-line checks (`facts.py handoff`), beside its defaults. `<family>` is `fixed_wait` (an e2e suite's fixed wait), `hermetic` (a test line that leans on the host), `swallow` (a swallowed error or skipped prerequisite) or `relax` (a relaxed gate, which stands only on a cited sign-off); `<scope>` is `tests`, `e2e`, `shell`, `all` or comma-separated globs; `<regex>` a Python regular expression searched in each line the change adds. Read from the root conf at the change's base, so a change never loosens the rules that judge it; a malformed line is reported in the result's `conf_problems` and contributes nothing. The engine reads none of these gate keys. |
+| `handoff_rule_off` | rule name | Repeatable: drops a default gate rule by its name (each named in the gate's hits). Adding one is itself a relaxed gate. |
+| `relax_path` | glob | Repeatable: every line a change adds to a matching file (an allowlist, an exemption list) is a relaxed gate. |
+| `golden_path` | glob | Repeatable: a golden file; one a change modifies must be named by a row of the build's behavior-change table (`artifacts/build/reconcile.json`). |
+| `handoff_exempt` | glob | Repeatable: no added-line rule of the gate (no lint, no relaxed-gate pattern) applies to a matching file — for the gate's own test fixtures, which spell what it refuses. Adding one is itself a relaxed gate. |
+| `handoff_check` | `<name>\|<command>` | Repeatable: a project check the gate runs in the repository with `sh -c`, `PF_CHANGE_BASE` naming the change's base commit; any exit but 0 is a hit naming the check and its last output lines. Removing one is itself a relaxed gate. |
 
 The epic-upgrade analysis's component definition, the one the component
 tool `workflows/_shared/scripts/components.py` divides a repository by
@@ -1381,7 +1387,7 @@ defaults 3 / 8 / 30 apply without declarations; a cross-repository ticket
 counts every repository as one component.
 
 Command values — `fast_gate`, `full_command`, the command of a `check`,
-`base_setup` and the command of a `scoped_command` — are bash: `--run` executes them with `bash -c` from the
+`base_setup`, the command of a `scoped_command` and of a `release_check` — are bash: `--run` executes them with `bash -c` from the
 repository root, and a value that begins with `$(` or a backtick is skipped
 with a lint diagnostic. A phase's conf lines, anonymous or named, replace the
 analyzer's default commands of that phase. A `<name>` is letters, digits,

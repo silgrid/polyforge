@@ -398,6 +398,7 @@ func (w *w404World) land(name, section string, files map[string]string) (wi, pr,
 	if err != nil {
 		t.Fatalf("create %s: %v", name, err)
 	}
+	raw = handOver(t, w.inst.client, raw)
 	var item struct {
 		ID string `json:"id"`
 	}
@@ -413,7 +414,10 @@ func (w *w404World) land(name, section string, files map[string]string) (wi, pr,
 	in := map[string]any{"state": "landed",
 		"repos":         []any{map[string]any{"repo": "demo", "pr": pr, "head": head, "light_verified_head": head, "merge_commit": merge}},
 		"merge_commits": map[string]any{"demo": []any{merge}}}
-	if err := w.inst.client.SessionEnd(wi, api.SessionEndRequest{SessionID: sid, Status: api.StatusWrapped, Attrs: map[string]any{"integration": in}}); err != nil {
+	if err := w.inst.client.SessionEnd(wi, api.SessionEndRequest{SessionID: sid, Status: api.StatusWrapping}); err != nil {
+		t.Fatalf("wrapping %s: %v", name, err)
+	}
+	if err := w.inst.client.SessionEnd(wi, api.SessionEndRequest{SessionID: sid, Status: api.StatusDone, Attrs: map[string]any{"integration": in}}); err != nil {
 		t.Fatalf("wrap %s: %v", name, err)
 	}
 	return wi, pr, merge
@@ -518,7 +522,7 @@ func (w *w404World) runBatch(t *testing.T, d *v1Daemon, plan []map[string]any) s
 	t.Cleanup(func() { killOrphans(b) })
 	w.inst.setPlanFull(t, b, plan, nil)
 	waitWorkflowStatus(t, d, b, "completed", 600*time.Second)
-	w.inst.waitWIStatus(t, b, "wrapped", 60*time.Second)
+	w.inst.waitWIStatus(t, b, "done", 60*time.Second)
 	return b
 }
 
@@ -720,7 +724,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 	kr, _ := ticket.Attrs["known_red"].(map[string]any)
 	if ticket.Priority != "urgent" || ticket.BundleName == nil || *ticket.BundleName != "develop" || ticket.Content == nil ||
 		!strings.Contains(*ticket.Content, "`sh tests/check.sh TestBroken` exits 0") ||
-		ticket.Attrs["claim_for"] != culpritWI.Reporter || kr["state"] != "open" || kr["branch"] != "main" || kr["category"] != "attributed" {
+		fmt.Sprint(ticket.Attrs["claim_for"]) != fmt.Sprint(map[string]any{"user": culpritWI.Reporter, "reason": "fixes:" + culprit}) || kr["state"] != "open" || kr["branch"] != "main" || kr["category"] != "attributed" {
 		t.Fatalf("the fix ticket: urgent, develop, claimed for the culprit's reporter, its red as known_red: %+v", ticket)
 	}
 	var hd struct {

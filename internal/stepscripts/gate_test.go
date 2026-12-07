@@ -398,7 +398,7 @@ func TestIntegrateReadsTheGateScriptsResultsAndTags(t *testing.T) {
 		t.Fatalf("the record: %v", ib)
 	}
 	// the next batch starts where this one ended: nothing new
-	prev := map[string]any{"id": "wi_prev", "slug": "p#99", "seq": 99, "status": "wrapped", "bundle_name": "integrate", "attrs": map[string]any{"integration_batch": ib}}
+	prev := map[string]any{"id": "wi_prev", "slug": "p#99", "seq": 99, "status": "done", "bundle_name": "integrate", "attrs": map[string]any{"integration_batch": ib}}
 	exit, cres, errb := f.collect(f.pool(prev))
 	if exit != 0 || cres == nil {
 		t.Fatalf("the next collect: exit %d\n%s", exit, errb)

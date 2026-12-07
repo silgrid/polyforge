@@ -25,7 +25,6 @@ export type CrashpointFamily =
   | "components.staged"
   | "config.after-rename"
   | "config.before-rename"
-  | "driver.autoanswer.reply"
   | "driver.collected"
   | "driver.owner_message"
   | "driver.settled"
@@ -39,6 +38,7 @@ export type CrashpointFamily =
   | "seal.ended"
   | "seal.notes-marked"
   | "seal.pushed"
+  | "seal.wrapping"
   | "lanes.cache.staged"
   | "schedule.filed";
 
@@ -68,7 +68,6 @@ export const CRASHPOINTS: readonly CrashpointInfo[] = [
   { point: "components.journaled", family: "components.journaled", package: "internal/polyforge/components", file: "internal/polyforge/components/install.go", ts: false },
   { point: "components.current-swapped", family: "components.current-swapped", package: "internal/polyforge/components", file: "internal/polyforge/components/install.go", ts: false },
   { point: "queue.replay:<i>", family: "queue.replay", package: "internal/polyforge/daemon", file: "internal/polyforge/daemon/modes.go", ts: true },
-  { point: "driver.autoanswer.reply:<Step>", family: "driver.autoanswer.reply", package: "internal/polyforge/driver", file: "internal/polyforge/driver/autoanswer.go", ts: true },
   { point: "driver.collected:<stepID>", family: "driver.collected", package: "internal/polyforge/driver", file: "internal/polyforge/driver/driver.go", ts: true },
   { point: "driver.writes:<stepID>", family: "driver.writes", package: "internal/polyforge/driver", file: "internal/polyforge/driver/handoff.go", ts: true },
   { point: "driver.settled:<stepID>", family: "driver.settled", package: "internal/polyforge/driver", file: "internal/polyforge/driver/handoff.go", ts: true },
@@ -84,6 +83,8 @@ export const CRASHPOINTS: readonly CrashpointInfo[] = [
   { point: "seal.pushed", family: "seal.pushed", package: "internal/polyforge/runtime", file: "internal/polyforge/runtime/runtime.go", ts: true },
   { point: "pause.persisted", family: "pause.persisted", package: "internal/polyforge/runtime", file: "internal/polyforge/runtime/runtime.go", ts: true },
   { point: "quarantine.between", family: "quarantine.between", package: "internal/polyforge/runtime", file: "internal/polyforge/runtime/scene.go", ts: true },
+  // rc.2 (TS only): a done close between its wrapping and its done session-end
+  { point: "seal.wrapping", family: "seal.wrapping", package: "packages/pf-engine/src/runtime", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
   // dev.31 REG-HOST (TS only): a public workflow download checked in its temporary directory, before the rename
   { point: "lanes.cache.staged", family: "lanes.cache.staged", package: "packages/pf-core/src/workflow", file: "packages/pf-core/src/workflow/lanecache.ts", ts: true },
   // TS only: the seal of a wrapped run gave the run notes left open their default mark, before the session ends

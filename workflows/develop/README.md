@@ -39,7 +39,7 @@ tags a release-ready commit; the release lane ships the newest such commit.
 header — status, round, the commits each repo moved through, the owner's words — and the
 step writes the body. Each skill says what its step reads and checks before it starts
 (**downstream checks upstream**: a hand-off that does not hold is a gate's `fail`, or a
-non-gate's question to the owner) and what its hand-off carries. Data a later command
+non-gate's park for the owner) and what its hand-off carries. Data a later command
 needs travels in result files, never in a body: `artifacts/plan.md`,
 `artifacts/build/units.json`, `artifacts/review.md`, `artifacts/sync/result.json`,
 `artifacts/verify/result.json`, `artifacts/publish.json`, `artifacts/merge/result.json`
@@ -54,7 +54,8 @@ The complete variable table is in [the workflow contract's Scripts environment s
 ## What each step owes
 
 - **build** (fresh session; skill `build`) — one session, four segments
-  (`steps/build.md`): a plan against the work item's acceptance criteria
+  (`steps/build.md`): from the brief review judges with (`facts.py brief`,
+  `artifacts/brief.md`), a plan against the work item's acceptance criteria
   (`artifacts/plan.md`, its `## Coverage` the criterion → test table, its `## 分析对照` section
   mapping the ticket's `## 分析` items to units or stated reasons, its `## 已定对照` section
   mapping every item of the ticket's `## 已定` sections to a unit or a stated reason (a
@@ -62,12 +63,16 @@ The complete variable table is in [the workflow contract's Scripts environment s
   and review judges by the same line), each `## Units` entry
   recording the behaviour its test observes, how its expected values are derived
   independently of the implementation and the change it
-  catches (`workflows/_shared/test_quality.md`)); per unit, a test — a
+  catches (`workflows/_shared/test_quality.md`) — its `Observes:`, `Expected from:`,
+  `Catches:` and `Stays green on:` lines — and its `## Pinned tests`
+  the existing tests that already pin what the change touches, or `none — <why>`); per unit, a test — a
   unit-level test, or an e2e scenario whose suite declares `carries:` — committed red
   before the implementation that turns it green, both runs the session's own, recorded in
   `artifacts/build/units.json` (`[{id, pre_existing_red?, timeout?, test_commit?, impl_commit,
   run{repo, cwd, argv}, marker}]`; a unit whose reproduction test already exists red
-  before the change declares `pre_existing_red: true` and carries no `test_commit`). Each
+  before the change declares `pre_existing_red: true` and carries no `test_commit`), then the
+  feature branch pushed at HEAD (`branch_push.py --unit <id>`: fast-forward only, never forced,
+  each push recorded in `artifacts/build/pushes.jsonl`), so another host can take the work up. Each
   unit's targeted command runs only that unit's test (the test runner's own name filter; a suite
   that offers no filter is named in the hand-off and runs once, in the scoped command); a result
   already in hand for its key — the same command text, the same working-tree hash of the root it
@@ -88,15 +93,30 @@ The complete variable table is in [the workflow contract's Scripts environment s
   the hand-off gate compares against HEAD; a repo the change touched without
   that pass at HEAD has its `done` refused. The close's order is fixed: the scoped selection green, then the facts, then the self-review, then the hand-off. The mechanical facts gate
   (`facts_proof`, `facts.py handoff`) refuses `done` while the result lists
-  a deterministic hit — a unit's commits or red-state replay, an undeclared
+  a hit — a unit's commits or red-state replay, an undeclared
   write, an existing test changed outside the plan's write set, an e2e
-  suite without `carries:`, a listed test that does not exist, a skip after
-  the test commit — so review reads a tree whose mechanical facts are
-  already green. Per-unit
+  suite without `carries:`, a listed test that does not exist; the close's
+  reconcile file (`artifacts/build/reconcile.json`: every criterion with its
+  check and a pass or manual result, a behavior-changing one with the units
+  whose red replay shows it can fail, the behavior-change table naming every
+  changed `golden_path=` file); the plan's pinned tests (each one in the change
+  analysis) and every unit's test-quality lines; a fixed wait added to an e2e
+  suite, an added test line that is not hermetic (a host path or port, the real
+  home, `/etc`, the locale), an added swallowed error or skipped prerequisite
+  (`|| true`, a pipe without `pipefail`, `command -v x || exit 0`); a relaxed gate
+  (a skip or xfail, a raised timeout or budget, a lint suppression or downgrade, a
+  loosened selection rule, an added line of a `relax_path=` file) or a lint
+  exception whose `pf-relax:` line cites no sign-off — a decided ruling of the
+  ticket, or a run note a maintainer agreed to (with none the build records the
+  question and hands off `blocked`, which parks the work item); the branch not
+  pushed at HEAD, or a unit no recorded push holds; a `handoff_check=` the
+  repository declares that fails — and a sub-item it cannot judge, so review reads
+  a tree whose mechanical facts are already green. The rules are the gate's defaults
+  plus the repository's own conf keys, read at the change's base
+  (`docs/reference/config.md`). Per-unit
   fast checks narrowed to the roots the unit's written `Touched files` reach (`--phase fast
   --root`, the green runs whose key is unchanged reused) plus every new test; the close's scoped selection — `fast_checks.py --close-scoped`,
-  the same light-tier selection verification plans, for a work item whose verification runs the
-  light tier (an integration batch's fix ticket closes without one) — run in the repository's
+  the same light-tier selection verification plans, for every work item — run in the repository's
   declared verification image when its HEAD carries `.polyforge/Dockerfile.verify` (the same
   isolation verification uses, the image and tool caches shared; no declaration keeps the
   host close, the per-unit runs always on the host), the result recording which isolation ran
@@ -105,13 +125,11 @@ The complete variable table is in [the workflow contract's Scripts environment s
   run's baseline triage records `pre_existing` excepted: not this change's, the close hands
   off citing the result file — and a green or pre-existing result's `details.selected` merged
   into the change analysis — before the close's
-  facts checks — `facts.py build --replay --isolation host` (each
-  unit's run replayed red at its test commit), `plan-conformance` and
-  `carries`, the same engine and the same lines review judges with, a
-  red naming the unit, the plan's undeclared or lapsed obligation, or
-  the repo, suite and reason and fixed before the hand-off (an exit 2
-  that stays 2 after its retries is disclosed in the hand-off, for
-  review to re-run). Once the close's scoped selection has run, a step that changes no code does not re-run it — the reuse key is the command text, the root's subtree tree hash and the declared prerequisites, so changing artifacts alone is not a code change; a step that does change code re-runs the selection only on the new tree, and on a host close the roots it did not touch are reused by `--reuse` (a boxed close consumes none). A red the scoped selection reports is reported from the result file's own baseline record (`details.baseline` and its `reds[]` classification); never reproduce it by hand on the base worktree. The change analysis's close check (`facts.py analysis` — the
+  facts, run once through the gate's own line: `facts.py handoff` judges
+  `build --replay --isolation host` (each unit's run replayed red at its test
+  commit), `plan-conformance`, `carries` and the change analysis in-process, the
+  same engine review judges with, a red naming the unit, the plan's undeclared or
+  lapsed obligation, or the repo, suite and reason and fixed before the hand-off. Once the close's scoped selection has run, a step that changes no code does not re-run it — the reuse key is the command text, the root's subtree tree hash and the declared prerequisites, so changing artifacts alone is not a code change; a step that does change code re-runs the selection only on the new tree, and on a host close the roots it did not touch are reused by `--reuse` (a boxed close consumes none). A red the scoped selection reports is reported from the result file's own baseline record (`details.baseline` and its `reds[]` classification); never reproduce it by hand on the base worktree. The change analysis's close check (the gate's `analysis` sub-item — the
   same shared validator `verify.py --analysis` calls; a red names the entry and the rule it
   violates and must be fixed before the hand-off); a self-review against review's five
   blocking classes and its doc-impact check, item by item — each document compared, its
@@ -120,13 +138,15 @@ The complete variable table is in [the workflow contract's Scripts environment s
   first: the run judges every still-red unit on the change's baseline (the same judgment
   verification runs) and records the pre-existing ones — signature and baseline commit in the
   result file — as no red of this change's. What is left — the default branch
-  already red, an `error`/`partial` fast check, or a lane that planned no check — is the
-  owner's: `pf step ask`, and on the release hand off `done` with `--per-owner <the reply's
-  at>`; the stamp records it. It asks the owner (`pf step ask`) only
-  when the code reveals something the ticket did not decide, when the plan diverges from
-  the ticket, when the ticket carries `confirm_plan: true`, or when it has no acceptance
-  list or an incomplete one — right after the plan, never at the end. Its hand-off states
-  each owner decision with the owner's words and its reading. A round a FAIL opened
+  already red, an `error`/`partial` fast check, or a lane that planned no check — needs the
+  owner's release: it parks (`blocked --park approval`), and on the release hands off `done`
+  with `--per-owner <the message's at>`; the stamp records it. It asks no one: when the code
+  reveals something the ticket did not decide or the plan diverges from the ticket, a choice
+  that keeps the ticket's rulings is a run note (`pf step note`); otherwise, and when the
+  ticket carries `confirm_plan: true` with no approved plan or has no acceptance list or an
+  incomplete one, it parks the work item right after the plan (`blocked --park question`),
+  never at the end. Its hand-off states each choice and each owner message it acted on with
+  the words and its reading. A round a FAIL opened
   changes the tree (or units.json), or states per point why not; `review` judges that.
   The session orchestrates fresh-context sub-agents (`workflows/_shared/build_subagents.md`; a pi build uses the daemon-owned worker when `pi_subagents` is on and records `main` when it is off). On pi the build session itself runs under the step guard (`docs/reference/workflow-contract.md`, "Environment"): a bash call that leaves a background job unwaited, or waits too long in one go, is blocked with the sanctioned shape, and a whole-suite test command the repository's own declaration runs in its full phase is blocked with the written fast-check form and the runner's name filter.
 - **review** (fresh, gate; skill `review`, tool window 20 minutes; its heavy commands take a
@@ -141,7 +161,9 @@ The complete variable table is in [the workflow contract's Scripts environment s
   --analysis` calls). The hand-off gate's items among those facts are non-blocking unless
   the gate was bypassed (`project_rule`). From the first round a blocking finding names one
   of five classes — `bug`, `ac_gap`, `regression`, `ruling`, `project_rule` — and everything
-  else is non-blocking (the test-quality bar is the build's and its gate's). Every
+  else is non-blocking (the test-quality bar is the build's and its gate's); each relaxed
+  gate the hand-off gate lists (`details.relaxations`) gets its own line judging its reason,
+  the sign-off staying the maintainer's. Every
   acceptance criterion is run through `review.py run` to one of `pass`, `fail`,
   `undetermined` (never a pass) or `unreachable` (the missing prerequisite named, left for a
   person); every blocking finding carries its command, the recorded output and the expected
@@ -173,10 +195,10 @@ The complete variable table is in [the workflow contract's Scripts environment s
   merge's the check itself triages first: one the baseline (after the merge, the default
   branch's tip) reproduces the same way is recorded `pre_existing` and the check passes;
   what is left — an `error`/`partial` result, no planned check, or a red the baseline could
-  not settle — is the owner's: `pf step ask`, and on the release hand off `done` with `--per-owner
-  <the reply's at>`, the stamp recording it. When the
-  resolution is not the agent's to make, it asks the owner, and hands the work back to
-  `build` (or cancels) only on the owner's word, after the skill's abort line.
+  not settle — needs the owner's release: it parks, and on the release hands off `done` with
+  `--per-owner <the message's at>`, the stamp recording it. When the resolution is not the
+  agent's to make, it parks the work item, and hands the work back to `build` (or cancels)
+  only on the owner's word, after the skill's abort line.
 - **verification** (gate, `waivable: true`; skill `verify`, `verify.py`, heavy-run
   admission, tool window 90 minutes) — checks the sync's result, then runs `verify.py
   --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json`
@@ -186,9 +208,16 @@ The complete variable table is in [the workflow contract's Scripts environment s
   tests, the e2e suites the change touched, the tests build's analysis listed under its
   supplement cap). Every ticket runs the light tier — an integration batch's fix ticket
   too: the red tests it fixes ride its change analysis, and the full bar is the next
-  batch's. Exit 0 passes; a red it can place on the change FAILs to `build`; a red it
-  cannot place is the owner's call — run again, have it fixed, or accept it (`waive`,
-  citing the owner's message). The step's `audit` parameter (the dispatch's
+  batch's. The line also passes `--reuse artifacts/build/scoped-close`: a command the
+  build close ran green over the same head and working tree — the sync merged nothing —
+  in an equal environment (the umask, user, HOME, container engine and declared tools
+  `scripts/env-fingerprint` reads, the same isolation and image) passes as reused instead
+  of running again; any difference runs it. A check the repository registers with
+  `release_check=<name>|<paths>|<command>` (one it otherwise runs only for a release) runs
+  when the change touches its paths — on the host, never left to the build — and is red,
+  never skipped, where its declared prerequisite is missing. Exit 0 passes; a red it can place on the change FAILs to `build`; a red it
+  cannot place parks the work item for the owner's call — run again, have it fixed, or
+  accept it (`waive`, citing the owner's message). The step's `audit` parameter (the dispatch's
   `PF_PARAM_AUDIT`, default `on`) turns the lane's dependency audit off
   when the project's owner sets it to `off`
   (`steps.<project>.verification.params.audit` in the workspace config, or
@@ -223,7 +252,7 @@ The complete variable table is in [the workflow contract's Scripts environment s
   by the forge FAILs back to `sync`; sync merges the new default branch and verification runs again. On a pass the command writes the landing record
   (`artifacts/merge/landing.json`: `{state: landed, repos, merge_commits}`) and the step
   registers it — `pf step hub wrap-attrs integration @artifacts/merge/landing.json` — so
-  the work item is wrapped with the attrs `integration` (the daemon adds the owner's
+  the work item closes with the attrs `integration` (the daemon adds the owner's
   waivers as `waivers`), awaiting the integration lane's full gate. The step declares
   `wrap_attrs: [integration]`: `pf step handoff --status done` is refused until that
   record is registered. As the lane's last
@@ -239,44 +268,47 @@ by every daemon, granted first come first served, every repo of the item taken i
 order — and holds it, renewing it on the server clock, across sync → verification →
 publish → merge; it releases it when merge is done or the workflow leaves the interval.
 While it waits the work item shows 「等待合入锁」 (`merge_lock_queued`): never a failure, no
-rewind spent, never a stall. A lost lease, or an ask of a non-gate step inside the
+rewind spent, never a stall. A lost lease, or a park of a non-gate step inside the
 interval, releases the lease and re-enters at `sync`, charged to no rewind budget; a
-gate's ask (the verification waiver, the human merge) resumes that gate in place. The
+gate's own park (the verification's red nobody can place, the human merge) resumes that
+gate in place. The
 merge script calls `pf step lock-check --repo <name>` before every real `gh pr merge`:
 the daemon renews the lease at once and a refused or failed check merges nothing. No step
 inside the interval takes a single-step merge lock of its own.
 
-## Human stops
+## Parks
 
-Every stop is the step's own agent running `pf step ask` and ending its turn; the owner's
-reply is its next turn. The owner may also write to a step at any time, and a message to
-a stopped work item wakes the step that stopped. Where the owner's words decide more than
-the step's own work, the step ends with `cancel`, `waive`, `rewind` or a `fail` citing that
-message (`--per-owner`); the daemon checks the message exists and never reads it.
+No step asks a question while it runs. A choice the step can undo, or a doubt it can take
+the safe way, is a run note (`pf step note`) the owner reviews afterwards; the work item
+parks — its slot freed, `blocked --park <kind>` — only where a person must decide, and a
+person resumes it (their message wakes the step that parked), sends it back to planning, or
+cancels it. Where the owner's words decide more than the step's own work, the step ends
+with `cancel`, `waive`, `rewind` or a `fail` citing that message (`--per-owner`); the daemon
+checks the message exists and never reads it.
 
-1. **A surprise in build** — a dead end or a contradiction, a deviation, `confirm_plan:
-   true`, a missing or incomplete acceptance list: once, right after the plan. No daemon
-   check enforces either stop: `review` judges a self-written list with no owner reply, or a
-   first test commit older than the reply to a `confirm_plan` ticket, a blocking
+1. **A decision in build** — a dead end or a contradiction no ruling settles, a deviation
+   that changes behaviour, `confirm_plan: true` with no approved plan, a missing or
+   incomplete acceptance list: once, right after the plan. `review` judges a self-written
+   list with no owner message, or a choice that was the owner's to make, a blocking
    `ruling`.
 2. **A machine that cannot run a step's command** — `facts.py`, `sync.py`, `fast_checks.py`, `verify.py` or
    `merge.py` exiting 2 after the skill's retries: the step hands off `blocked`; fix the
    machine, then write to the work item (or `pf resume`).
 3. **A sync that is not the agent's to resolve**, or a HEAD that is neither the reviewed
    tree nor the sync's own earlier head.
-4. **A red bar nobody can place** — verification asks; the same question replaces a
-   re-run when an earlier round failed on the same tree.
-5. **The rewind budget** — 3 rewinds in total (`max_rewinds: 3`, one budget across every
-   gate, merge's FAIL back to sync included). Once it is spent, `pf step handoff` refuses
-   a `fail` that cites no owner message: the gate asks the owner — one more round (a
-   `fail` citing the reply, charged to nothing), accepting the red (verification only, the
-   lane's one waivable gate), or cancel. Beside it the lane declares one uncounted class
+4. **A red bar nobody can place** — verification parks; the same park replaces a re-run
+   when an earlier round failed on the same tree.
+5. **The rewind budget** — 2 rewinds in total (`max_rewinds: 2`, one budget across every
+   gate, merge's FAIL back to sync included). A gate FAIL once it is spent still sends the
+   work back to the gate's target and parks the work item there (`rework exhausted: …`):
+   a person resumes it for one more round, sends it back to planning, or cancels it.
+   Beside it the lane declares one uncounted class
    (`uncounted_rewinds`): a FAIL whose reason carries its substring — merge's
    default-branch-moved FAIL, another lane's landing that moved the default branch past
    what verification ran over — spends none of `max_rewinds` and counts on its own toward
    its cap (`max: 2`); `pf watch` shows that count apart, and past the cap the same FAIL
-   asks the owner exactly like a spent `max_rewinds`.
-6. **Publish's owner-review** — an `owner-review:` line holds the publication for the
+   parks the work item exactly like a spent `max_rewinds`.
+6. **Publish's owner-review** — an `owner-review:` line parks the publication for the
    owner's 「过目通过」.
 
 Without any of these the lane merges unattended — unless the project skips `merge`, when it
@@ -304,7 +336,7 @@ verification → publish and ends:
   record `published.py` wrote (`artifacts/publish/integration.json`:
   `{state: published, repos: [{repo, pr, head, light_verified_head}]}`, each PR's link and
   its verified head);
-- the work item is wrapped with `integration.state = published` and never enters an
+- the work item closes `done` with `integration.state = published` and never enters an
   integration batch until a person merges: nothing of it landed on the branch.
 
 The micro lane shares the publish skill, but its merge declares no `skippable`: a project's
@@ -320,37 +352,42 @@ both). The mode is fixed when the work item is claimed
 (`runtime-state/step-modes.json`), exactly as the skipped-step set is: changing it later
 governs the next work item, never one already claimed, and a re-claim or `pf resume`
 keeps it. A claim of a lane that carries the step without declaring it `human_mergeable`
-— micro's — is refused naming it, so the mode never reaches a lane that does not ask for
+— micro's — is refused naming it, so the mode never reaches a lane that does not declare
 it; a `by` on a step the lane does not carry governs nothing (a skip's rule), so the
 project's integrate and release batches — lanes with no `merge` step — claim as usual.
 
 For such a work item every step still runs, and `merge` waits for the person:
 
 - `publish` pushes the branch and opens the PR with the human-merge closing lines
-  (「此 PR 等待人工审查并由人合并，合并后请回复车道」 and the hint to enable GitHub's
+  (「此 PR 等待人工审查并由人合并，合并后请回复车道」, that only *Create a merge commit*
+  is accepted, and the hint to enable GitHub's
   *Require branches to be up to date before merging*, 合并前分支必须最新) — never the
   lane's own "do not merge it by hand";
-- `merge` begins with `pf step ask`, listing every repo's PR link and the head the lane
-  verified, and ends its turn: the question stands in the decision stream (`pf watch`),
-  the step's process is released and its clocks stop while the owner answers — the ask's
-  release every step has, so the waiting holds no step process and no budget;
+- `merge` reads whether the person landed the PRs and, while they are not, parks the work
+  item (`blocked --park human-gate`) listing every repo's PR link and the head the lane
+  verified: its slot is freed and nothing runs while the person merges; the resume
+  dispatches `merge` again in place (a gate's own park never re-enters the landing
+  interval at `sync`);
 - the owner's revision request is carried to `build` as an owner rewind
   (`pf step handoff --status rewind --to build --per-owner <at>` — charged to nothing);
-- the person merges on GitHub with any of the three methods — **Create a merge commit,
-  Rebase and merge, Squash and merge** — and the owner's answer resumes the step:
-  `merge.py` never asks the forge to merge and never judges the default branch's
-  freshness (the person's landing is the integration lane's full gate to judge); it
-  takes the landing by the human landing rules — the patch-id fingerprint: a merge
-  commit must carry the verified head as its branch side, a rebase must replay every
-  commit of the branch, a squash must carry the branch's whole diff. What the person
-  merged lands on the merge rules and enters the next integration batch: the work
-  item is wrapped `integration: {state: landed, merge_commits: …}` naming, per repo,
-  the landed commit set — a rebase's replayed commits, a squash's one plain commit —
-  each with its merge flag, which the integration lane reads to name the work item a
+- the person merges on GitHub with **Create a merge commit** — the one method a
+  landing takes, since every landing on the default branch is a merge commit — and
+  resumes the work item: `merge.py` never asks the forge to merge and never
+  judges the default branch's freshness (the person's landing is the integration lane's
+  full gate to judge); it takes the landing by the human landing rules: the merge
+  commit must carry the verified head as its branch side. What the person merged lands
+  on the merge rules and enters the next integration batch: the work item closes `done` with
+  `integration: {state: landed, merge_commits: …}` naming, per repo, the landed merge
+  commit with its merge flag, which the integration lane reads to name the work item a
   landing commit belongs to;
+- a PR merged with **Rebase and merge** or **Squash and merge** is recognised by the
+  patch-id fingerprint (a rebase replays every commit of the branch, a squash carries
+  its whole diff) and refused by name — only a merge commit lands a change: `merge.py`
+  exits 3 and the step parks again with the refusal (revert it on the default branch
+  and merge the PR again with a merge commit), never `landed`;
 - a PR closed without merging, merged with content that does not match the verified
   change (a commit added to the branch, a content changed on the way), or still open
-  is `merge.py`'s exit 3: the step asks the owner again with that reason — never a
+  is `merge.py`'s exit 3: the step parks again with that reason — never a
   FAIL back to `sync`, never `landed`, and the summary is never a lane's
   `uncounted_rewinds` class's to match.
 
@@ -368,7 +405,7 @@ without an owner message spends one rewind; one citing the owner (`--per-owner`)
 none. **Same-tree rules** are the skills', never the daemon's: `review` judges whether a
 re-done build changed anything from the commits stamped on the sections, and
 `verification` never re-runs an unchanged tree and units.json that already failed — it
-asks instead.
+parks instead.
 
 ## Budget
 

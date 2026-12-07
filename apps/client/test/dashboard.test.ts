@@ -112,8 +112,8 @@ test('a page of 执行: the longest running first, the longest queued first, wit
   const running = [row('wi_1', { startedAt: '2026-12-05T10:20:00Z' }), row('wi_2', { startedAt: '2026-12-05T09:00:00Z' }), row('wi_3'),
     row('wi_4', { startedAt: '2026-12-05T10:00:00Z' })];
   assert.deepEqual(sortPage(running, 'running').map(item => item.id), ['wi_2', 'wi_4', 'wi_1', 'wi_3']);
-  const queued = [row('wi_5', { status: 'queued', updatedAt: '2026-12-05T10:00:00Z' }), row('wi_6', { status: 'queued', updatedAt: '2026-12-05T08:00:00Z' })];
-  assert.deepEqual(sortPage(queued, 'queued').map(item => item.id), ['wi_6', 'wi_5']);
+  const queued = [row('wi_5', { status: 'ready', updatedAt: '2026-12-05T10:00:00Z' }), row('wi_6', { status: 'ready', updatedAt: '2026-12-05T08:00:00Z' })];
+  assert.deepEqual(sortPage(queued, 'ready').map(item => item.id), ['wi_6', 'wi_5']);
 });
 
 test('grouping a page by project, workflow or machine keeps the first appearance order and names the group', { timeout: 10_000 }, () => {
@@ -146,7 +146,7 @@ test('the host paths carry only the parameters given, the cursor as it came', { 
   assert.equal(dashboardPaths.overview('team', 'ops'), '/api/dashboard?profile=team&lens=ops');
   assert.equal(dashboardPaths.active('team', 'running', 'mine', { project: 'polyforge', bundle: 'develop', cursor: 'c/2+=' }),
     '/api/dashboard/active?profile=team&status=running&project=polyforge&bundle=develop&lens=mine&cursor=c%2F2%2B%3D');
-  assert.equal(new URL(dashboardPaths.active('team', 'queued', 'ops', { cursor: 'c/2+=' }), 'http://x').searchParams.get('cursor'), 'c/2+=');
+  assert.equal(new URL(dashboardPaths.active('team', 'ready', 'ops', { cursor: 'c/2+=' }), 'http://x').searchParams.get('cursor'), 'c/2+=');
   assert.equal(dashboardPaths.machines('team'), '/api/dashboard/machines?profile=team');
 });
 

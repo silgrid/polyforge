@@ -38,7 +38,7 @@ var w80ContractPins = []string{
 	"BEFORE the task repos are cloned",
 	"from the default branch tip with a non-forced push",
 	"a push another claim won loses to the remote's copy",
-	"is refused naming why (`DAEMON-507`, the blocked note carries the reason), never a silent fall-back to the default branch",
+	"is refused naming why (`DAEMON-507`, the parked note carries the reason), never a silent fall-back to the default branch",
 	"a parent whose lane declares none leaves the sub-ticket untouched",
 	"a parent bound to no lane (a registry ticket used as the parent) declares nothing the same way: no target-branch file is written and the claim keeps the default branch",
 }

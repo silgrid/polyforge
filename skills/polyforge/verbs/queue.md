@@ -15,9 +15,9 @@ involved.
 ## Command
 
 ```
-pf queue [--project P] [--status S] [--bundle L] [--attr <path>=<value>]... [--mine M] [--limit N] [--summary]
-pf queue --project P [--status S] [--bundle L] [--attr <path>=<value>]... [--mine M] [--limit N] [--summary] --after <cursor>
-pf queue --readable [--status S] [--bundle L] [--attr <path>=<value>]... [--mine M] [--limit N] [--summary] [--after <cursor>]
+pf queue [--project P] [--status S] [--source W] [--bundle L] [--attr <path>=<value>]... [--mine M] [--limit N] [--summary]
+pf queue --project P [--status S] [--source W] [--bundle L] [--attr <path>=<value>]... [--mine M] [--limit N] [--summary] --after <cursor>
+pf queue --readable [--status S] [--source W] [--bundle L] [--attr <path>=<value>]... [--mine M] [--limit N] [--summary] [--after <cursor>]
 pf queue --ready [--project P]
 ```
 
@@ -37,9 +37,20 @@ without `--project` (`--ready` too) covers every Cell mapping it, while
 `--project P` picks the Cell that maps P (a P none of them maps is
 refused, below). The
 plain form is the list filter (`status`:
-queued|running|paused|blocked|wrapped|failed|canceled); `--ready`
-switches to the ready queue — the claimable-now projection, ordered
-priority-first.
+draft|needs_owner|ready|running|paused|parked|wrapping|done|canceled|failed;
+an old word — `queued`, `blocked`, `wrapped` — is refused `CORE-400`);
+`--ready` switches to the ready queue — the claimable-now projection
+(`ready`, a lane bound, no unfinished blocker), ordered priority-first.
+
+The ten statuses: `draft` (being written, not handed over), `needs_owner`
+(waits for the maintainer — an unconfirmed analysis, a gate), `ready`
+(claimable), `running`, `paused`, `parked` (the run stopped and waits for
+a person), `wrapping` (finished, the wrap-up still holds the session),
+then the terminal `done`, `canceled` and `failed`.
+
+`--source W` filters by who filed the work item (`?source=`, list mode
+only): `human`, `ai`, `schedule` (every scheduled one) or
+`schedule:<name>`; a row's `source` field says the same.
 
 `--readable` (polyforge#286 dev.30) reads every project the routed Cell's
 AIHub key may read, in ONE query that names no project: AIHub narrows the
@@ -71,7 +82,7 @@ filter by the key's user, sent as `?mine=` in every list form (with
 `--project`, `--readable`, and on each mapped project's query): `reported`
 = filed by them, `assigned` = assigned to them (a claim assigns the
 claiming machine's operator), `ran` = its session is on a machine they
-operate (running or paused only), `any` = one of the three. The value is
+operate (running, paused or wrapping only), `any` = one of the three. The value is
 required (`--mine` alone is a flag error) and is refused with `--ready`.
 aihub echoes the value in its answer (`"mine"`); an AIHub that predates
 the filter ignores it and answers every work item, so an answer without
@@ -127,7 +138,7 @@ paging); without either, one merged document (`items`, `total`). With
 server's raw page; the merged document's rows carry the marks below beside
 `content_facts`. The human table ends with `more work items: --after
 <cursor>` when a next page exists (`--project` / `--readable` only). Human mode: `N work item(s)` + a table
-(SLUG, PROJECT, STATUS, SESSION, PRIORITY, BUNDLE, GOAL). When a queued row waits for an
+(SLUG, PROJECT, STATUS, SESSION, PRIORITY, BUNDLE, GOAL). When a row in preparation waits for an
 unfinished blocker, a WAITING-FOR column (before GOAL) names it (`polyforge#164
 (running)`; a failed or canceled blocker keeps it waiting until the edge
 is removed — `verbs/file.md`, Dependencies).
@@ -150,27 +161,29 @@ a token, a machine id or another ticket. An old reader that has no such
 field keeps its old shape. A bundle-bound parent waits
 for its children the same way: an entry with `via: "child"` renders as
 `polyforge#165 (child, running)` — the shape is `<slug> (child, <status>)`
-— and is released by the child's wrap, or by detaching it (`pf file edit
+— and is released by the child's `done`, or by detaching it (`pf file edit
 <child> --parent ""`, `verbs/file.md`, Parents and children), never by `pf
 file dep rm`. Waiting rows never appear under `--ready`.
 
-A queued execution ticket (one with a bundle) whose content lists no
+An execution ticket in preparation (`draft`, `needs_owner` or `ready`,
+with a bundle) whose content lists no
 acceptance criterion (under `## Acceptance` or `## 验收` — the check `pf
 submit` applies), when its lane requires acceptance (the lane's
 `workflow.yaml` key `acceptance`, default `required`; a lane declaring
 `acceptance: none` is never marked, and while the daemon does not answer
-every lane counts as requiring it), has the STATUS cell `queued (需要交互：缺验收)`: the
-daemon's auto-pull skips it, so it stays queued until its acceptance is
+every lane counts as requiring it), has the STATUS cell `<status> (需要交互：缺验收)`
+(for example `ready (需要交互：缺验收)`): the
+daemon's auto-pull skips it, so it stays unclaimed until its acceptance is
 settled with the owner and written in (`pf file edit <id> --content
 @file`), then it is submitted (`verbs/submit.md`). The merged `--json`
 document carries `"acceptance_missing": true` on such an item (absent on
 every other); the `--project` `--json` body is the server's and does not.
 
 The same lane gate marks the missing **pre-submit analysis** (polyforge#27):
-a queued execution ticket whose content carries no `## 分析` (or `##
+an execution ticket in preparation whose content carries no `## 分析` (or `##
 Analysis`) section with content — 「免分析」 with its date counts as content —
-has the STATUS cell `queued (需要交互：未分析)`, and a ticket missing both
-shows both marks (`queued (需要交互：缺验收) (需要交互：未分析)`); the daemon's
+has the STATUS cell `<status> (需要交互：未分析)`, and a ticket missing both
+shows both marks (`ready (需要交互：缺验收) (需要交互：未分析)`); the daemon's
 auto-pull skips it the same way. The merged `--json` document carries
 `"analysis_missing": true` on such an item (absent on every other). The way
 out is `verbs/submit.md`'s analysis check: the analysis task the daemon
@@ -180,16 +193,16 @@ the ticket's `## 分析` section), or the owner's dated 「免分析」.
 
 An analysis the daemon's analysis task wrote stays unconfirmed until the
 owner confirms it: such a ticket has the STATUS cell
-`queued (需要交互：分析待确认)`, the merged `--json` document carries
+`needs_owner (需要交互：分析待确认)`, the merged `--json` document carries
 `"analysis_unconfirmed": true` on it (absent on every other), and the
 daemon's auto-pull skips it. The way out is the owner reading the draft and
 running `pf file analysis confirm` (`pf file analysis confirm <id>`).
 
-A queued parent that waits for a child (a `via: "child"` entry) which
-failed or was canceled has the STATUS cell `queued (需要交互：子票失败)`:
-only a wrapped child releases, so it would wait forever. The mark is read
+A parent that waits for a child (a `via: "child"` entry) which
+failed or was canceled has the STATUS cell `<status> (需要交互：子票失败)`:
+only a `done` child releases, so it would wait forever. The mark is read
 off `waiting_for` alone, whatever the lane, and shows beside the other marks
-(`queued (需要交互：缺验收) (需要交互：子票失败)`). The merged `--json` document
+(`ready (需要交互：缺验收) (需要交互：子票失败)`). The merged `--json` document
 carries `"child_failed": true` on such an item (absent on every other; the
 `--project` `--json` body is the server's and does not). The way out is the
 owner's call: detach the failed child with `pf file edit <child> --parent
@@ -221,7 +234,7 @@ answer may render the headers 状态 / 优先级 / 车道 / 一句话内容). SU
 a compressed one-line summary of the item's full GOAL; LANE is the item's
 bundle (the lane table in `verbs/file.md`). A row with
 `acceptance_missing: true` (set only when its lane requires acceptance) is presented with STATUS 「需要交互：缺验收」
-(needs interaction: no acceptance), never as a plain `queued`; a row with
+(needs interaction: no acceptance), never as a plain `ready`; a row with
 `analysis_missing: true` likewise with STATUS 「需要交互：未分析」
 (needs interaction: no analysis), a row with `analysis_unconfirmed: true`
 with STATUS 「需要交互：分析待确认」 (needs interaction: analysis awaiting

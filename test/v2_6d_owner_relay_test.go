@@ -180,17 +180,12 @@ func v26dCheckRecord(t *testing.T, dataDir, wi, capDir, kind, askAt string, spaw
 		t.Fatalf("the %s line: %+v", kind, owner)
 	}
 	line := owner[0]
-	want := []string{capsule.AskKindAsk, capsule.AskKindAwaiting, kind, capsule.AskKindDelivered}
+	want := []string{capsule.AskKindAsk, kind, capsule.AskKindDelivered}
 	if kind == capsule.AskKindMessage {
-		want = []string{kind, capsule.AskKindDelivered} // no ask, so no wait
+		want = []string{kind, capsule.AskKindDelivered} // no ask
 	}
 	if got := v26dKindsOf(t, capDir); !reflect.DeepEqual(got, want) {
 		t.Fatalf("asks.jsonl chain: %v, want %v", got, want)
-	}
-	if kind == capsule.AskKindReply {
-		v26cAwaitingLine(t, capDir, "fix", spawn, askAt)
-	} else if aw := v26dLines(t, capDir, capsule.AskKindAwaiting); len(aw) != 0 {
-		t.Fatalf("an interjection recorded an awaiting line: %+v", aw)
 	}
 	dl := v26dLines(t, capDir, "delivered")
 	if len(dl) != 1 || dl[0].MsgAt != line.At || dl[0].Spawn != delivered || dl[0].Step != "fix" {
@@ -285,7 +280,7 @@ func TestV26dClaudeReplyDeliveredToLiveProcess(t *testing.T) {
 	// the same process answered with its hand-off: accepted as dispatch 1,
 	// the workflow goes on to completion
 	w113WaitCompleted(t, capDir, 120*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 	if ho := acceptedHandoff(t, capDir, "fix", 1); ho.Handoff.Status != stepcall.StatusDone {
 		t.Fatalf("the hand-off of dispatch 1: %+v", *ho.Handoff)
 	}
@@ -358,7 +353,7 @@ func TestV26dPiReplyDeliveredToLiveProcessAndV1QuestionRefused(t *testing.T) {
 		}
 		return second && onMessage
 	})
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if ho := acceptedHandoff(t, capDir, "fix", 1); ho.Handoff.Status != stepcall.StatusDone {
 		t.Fatalf("the hand-off of dispatch 1: %+v", *ho.Handoff)
 	}
@@ -377,7 +372,7 @@ func TestV26dPiReplyDeliveredToLiveProcessAndV1QuestionRefused(t *testing.T) {
 	}, nil)
 	t.Cleanup(func() { killOrphans(wi2) })
 	d.pf(t, "submit", wi2)
-	inst.waitWIStatus(t, wi2, "wrapped", 240*time.Second)
+	inst.waitWIStatus(t, wi2, "done", 240*time.Second)
 	cap2 := d.capsuleDir(wi2)
 	var refused []stepcall.Line
 	for _, l := range ledgerLines(t, cap2) {
@@ -463,7 +458,7 @@ func TestV26dClaudeReplyAfterWarmWindowResumesSession(t *testing.T) {
 		t.Fatalf("the resume prompt: %q", p)
 	}
 	w113WaitCompleted(t, capDir, 120*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 	v26dResumedHandoff(t, capDir)
 	x := readExecution(t, capDir)
 	if st := x.Steps["fix"]; st.Status != "done" || len(st.Attempts) != 1 || st.Attempts[0]["cause"] != "accepted" {
@@ -516,7 +511,7 @@ func TestV26dClaudeInterjectionMidTurn(t *testing.T) {
 		t.Fatal("an interjection parked the step")
 	}
 	w113WaitCompleted(t, capDir, 120*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 	if cl := w159Spawns(t, capDir, "fakeclaude.jsonl"); len(cl) != 1 {
 		t.Fatalf("claude spawns %v", cl)
 	}
@@ -565,7 +560,7 @@ func TestV26dPiInterjectionMidTurn(t *testing.T) {
 		}
 		return queued && delivered
 	})
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if spawns := spawnJournal(t, capDir); len(spawns) != 2 {
 		t.Fatalf("spawns: %v", spawns)
 	}
@@ -611,13 +606,12 @@ func TestV26dPiCrashBetweenReplyAndDeliveryReplaysOnce(t *testing.T) {
 	if dl := v26dLines(t, capDir, "delivered"); len(dl) != 0 {
 		t.Fatalf("delivered before any delivery: %+v", dl)
 	}
-	// the crash left three lines — the ask, its one wait and the owner's
-	// reply, nothing delivered yet
+	// the crash left two lines — the ask and the owner's reply, nothing
+	// delivered yet
 	before := v26dAsks(t, capDir)
-	if kinds := v26dKindsOf(t, capDir); !reflect.DeepEqual(kinds, []string{capsule.AskKindAsk, capsule.AskKindAwaiting, capsule.AskKindReply}) {
+	if kinds := v26dKindsOf(t, capDir); !reflect.DeepEqual(kinds, []string{capsule.AskKindAsk, capsule.AskKindReply}) {
 		t.Fatalf("asks.jsonl before the restart: %v (%+v)", kinds, before)
 	}
-	v26cAwaitingLine(t, capDir, "fix", 1, ask.At)
 	if n := len(v26dKind(v26cEvents(t, d.dataDir, wi), "owner_message")); n != 1 {
 		t.Fatalf("owner_message events before the restart: %d", n)
 	}
@@ -645,13 +639,13 @@ func TestV26dPiCrashBetweenReplyAndDeliveryReplaysOnce(t *testing.T) {
 	if p := string(prompt); strings.Count(p, spawn.MessageMarker(line.At)) != 1 || !strings.Contains(p, v26dReply) {
 		t.Fatalf("the restart's prompt carries the reply %d times: %q", strings.Count(p, spawn.MessageMarker(line.At)), p)
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	v26dResumedHandoff(t, capDir)
 	time.Sleep(time.Second)
-	// the restart appended the one delivery and rewrote nothing: the three
-	// lines it found are the three lines it left (the wait's T0 included)
-	if after := v26dAsks(t, capDir); len(after) != 4 || !reflect.DeepEqual(after[:3], before) {
-		t.Fatalf("the restart rewrote the record (a moved T0, a second reply or an extra line): %+v, was %+v", after, before)
+	// the restart appended the one delivery and rewrote nothing: the two
+	// lines it found are the two lines it left
+	if after := v26dAsks(t, capDir); len(after) != 3 || !reflect.DeepEqual(after[:2], before) {
+		t.Fatalf("the restart rewrote the record (a second reply or an extra line): %+v, was %+v", after, before)
 	}
 	if dl := v26dLines(t, capDir, "delivered"); len(dl) != 1 {
 		t.Fatalf("delivered lines after the restart: %+v", dl)

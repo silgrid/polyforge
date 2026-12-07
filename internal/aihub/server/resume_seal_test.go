@@ -1,8 +1,8 @@
 package server
 
-// The owner's override of the blocked seal on the resume-blocked door:
-// accept_lost_work clears attrs.blocked_seal in the door's transaction and
-// records a blocked_seal_abandoned event, so the next claim — from any
+// The owner's override of the blocked seal on the resume-parked door:
+// accept_lost_work clears attrs.parked_seal in the door's transaction and
+// records a parked_seal_abandoned event, so the next claim — from any
 // machine — carries no seal; without it the seal stands (a different
 // machine's daemon refuses the continue, DAEMON-518). The door's
 // authorization is unchanged.
@@ -27,7 +27,7 @@ func sealedBlockedWI(t *testing.T, e *srvEnv, goal string) string {
 		t.Fatalf("claim: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", e.key,
-		map[string]string{"session_id": secret, "status": "blocked", "head_sha": "abc123"}, nil); code != 200 {
+		map[string]string{"session_id": secret, "status": "parked", "head_sha": "abc123"}, nil); code != 200 {
 		t.Fatalf("blocked close: %d %s", code, raw)
 	}
 	return id
@@ -74,17 +74,17 @@ func TestResumeBlockedAcceptLostWorkClearsSeal(t *testing.T) {
 	e := newSrvEnv(t)
 	id := sealedBlockedWI(t, e, "accept lost work")
 
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-blocked", e.key,
-		map[string]any{"accept_lost_work": true}, nil); code != 200 {
-		t.Fatalf("resume-blocked accept_lost_work: %d %s", code, raw)
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-parked", e.key,
+		map[string]any{"to": "ready", "accept_lost_work": true}, nil); code != 200 {
+		t.Fatalf("resume-parked accept_lost_work: %d %s", code, raw)
 	}
 	attrs, events := wiEvents(t, e, id)
-	if _, has := attrs["blocked_seal"]; has {
+	if _, has := attrs["parked_seal"]; has {
 		t.Fatalf("the override must clear the seal: %v", attrs)
 	}
-	abandoned := eventsOfType(events, "blocked_seal_abandoned")
+	abandoned := eventsOfType(events, "parked_seal_abandoned")
 	if len(abandoned) != 1 {
-		t.Fatalf("want one blocked_seal_abandoned event, got %v", events)
+		t.Fatalf("want one parked_seal_abandoned event, got %v", events)
 	}
 	ev := abandoned[0]
 	payload, _ := ev["payload"].(map[string]any)
@@ -109,17 +109,20 @@ func TestResumeBlockedWithoutAcceptKeepsSeal(t *testing.T) {
 	e := newSrvEnv(t)
 	id := sealedBlockedWI(t, e, "plain resume")
 
-	// an empty body (the pre-override client) and an explicit false are
-	// the plain door.
-	req, _ := http.NewRequest("POST", e.ts.URL+"/api/v1/work-items/"+id+"/resume-blocked", nil)
+	// an empty body names no exit and is refused, an older client's
+	// plain door included; to ready without the override is the plain one.
+	req, _ := http.NewRequest("POST", e.ts.URL+"/api/v1/work-items/"+id+"/resume-parked", nil)
 	req.Header.Set("Authorization", "Bearer "+e.key)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Fatalf("resume-blocked with no body: %d", resp.StatusCode)
+	if resp.StatusCode != 400 {
+		t.Fatalf("resume-parked with no body: %d", resp.StatusCode)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-parked", e.key, map[string]any{"to": "ready"}, nil); code != 200 {
+		t.Fatalf("resume-parked to ready: %d %s", code, raw)
 	}
 	c := claimOn(t, e, id, "m2", strings.Repeat("b2", 16))
 	if c.SealedHead != "abc123" || c.SealedMachine != "m1" {
@@ -128,17 +131,17 @@ func TestResumeBlockedWithoutAcceptKeepsSeal(t *testing.T) {
 	// the daemon abandons that claim back to blocked (no head): the seal
 	// still stands, and an explicit false keeps it too.
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", e.key,
-		map[string]string{"session_id": strings.Repeat("b2", 16), "status": "blocked"}, nil); code != 200 {
+		map[string]string{"session_id": strings.Repeat("b2", 16), "status": "parked"}, nil); code != 200 {
 		t.Fatalf("abandon: %d %s", code, raw)
 	}
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-blocked", e.key,
-		map[string]any{"accept_lost_work": false}, nil); code != 200 {
-		t.Fatalf("resume-blocked false: %d %s", code, raw)
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-parked", e.key,
+		map[string]any{"to": "ready", "accept_lost_work": false}, nil); code != 200 {
+		t.Fatalf("resume-parked false: %d %s", code, raw)
 	}
 	if c := claimOn(t, e, id, "m2", strings.Repeat("c3", 16)); c.SealedHead != "abc123" {
 		t.Fatalf("accept_lost_work=false must keep the seal: %+v", c)
 	}
-	if _, events := wiEvents(t, e, id); len(eventsOfType(events, "blocked_seal_abandoned")) != 0 {
+	if _, events := wiEvents(t, e, id); len(eventsOfType(events, "parked_seal_abandoned")) != 0 {
 		t.Fatalf("no override, no abandon event: %v", events)
 	}
 }
@@ -159,13 +162,13 @@ func TestResumeBlockedAcceptLostWorkGate(t *testing.T) {
 	if err := e.admin.AddMember(e.adminProjectID(t, "alpha"), u.ID, "writer"); err != nil {
 		t.Fatal(err)
 	}
-	code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-blocked", k.Plain,
-		map[string]any{"accept_lost_work": true}, nil)
+	code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-parked", k.Plain,
+		map[string]any{"to": "ready", "accept_lost_work": true}, nil)
 	if c, _ := errEnvelope(t, raw); code != 403 || c != string(api.ErrAuthForbidden) {
 		t.Fatalf("non-owner override: %d %s", code, raw)
 	}
 	// a malformed body is refused before anything changes.
-	req, _ := http.NewRequest("POST", e.ts.URL+"/api/v1/work-items/"+id+"/resume-blocked", bytes.NewReader([]byte("{")))
+	req, _ := http.NewRequest("POST", e.ts.URL+"/api/v1/work-items/"+id+"/resume-parked", bytes.NewReader([]byte("{")))
 	req.Header.Set("Authorization", "Bearer "+e.key)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -176,23 +179,23 @@ func TestResumeBlockedAcceptLostWorkGate(t *testing.T) {
 		t.Fatalf("malformed body: %d", resp.StatusCode)
 	}
 	attrs, events := wiEvents(t, e, id)
-	if _, has := attrs["blocked_seal"]; !has || len(eventsOfType(events, "blocked_seal_abandoned")) != 0 {
+	if _, has := attrs["parked_seal"]; !has || len(eventsOfType(events, "parked_seal_abandoned")) != 0 {
 		t.Fatalf("a refused override must leave the seal: %v %v", attrs, events)
 	}
 	var wi struct {
 		Status string `json:"status"`
 	}
-	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id, e.key, nil, &wi); code != 200 || wi.Status != api.StatusBlocked {
+	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id, e.key, nil, &wi); code != 200 || wi.Status != api.StatusParked {
 		t.Fatalf("a refused override must leave the WI blocked: %d %s", code, raw)
 	}
 	// a WI no longer blocked: NOT_BLOCKED, as before.
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-blocked", e.key,
-		map[string]any{"accept_lost_work": true}, nil); code != 200 {
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-parked", e.key,
+		map[string]any{"to": "ready", "accept_lost_work": true}, nil); code != 200 {
 		t.Fatalf("owner override: %d %s", code, raw)
 	}
-	code, raw = e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-blocked", e.key,
-		map[string]any{"accept_lost_work": true}, nil)
-	if c, r := errEnvelope(t, raw); code != 409 || c != string(api.ErrCoreConflict) || r != "NOT_BLOCKED" {
+	code, raw = e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-parked", e.key,
+		map[string]any{"to": "ready", "accept_lost_work": true}, nil)
+	if c, r := errEnvelope(t, raw); code != 409 || c != string(api.ErrCoreConflict) || r != "NOT_PARKED" {
 		t.Fatalf("override on a queued WI: %d %s", code, raw)
 	}
 }

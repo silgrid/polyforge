@@ -43,14 +43,14 @@ func w343Held(t *testing.T, e *srvEnv, goal, secret, machine, operator, key, hea
 		map[string]any{"session_id": secret, "machine_id": machine}, &claim); code != 200 {
 		t.Fatalf("fixture %q: claim on %s answered %d %s", goal, machine, code, raw)
 	}
-	body := map[string]any{"session_id": secret, "status": "blocked"}
+	body := map[string]any{"session_id": secret, "status": "parked"}
 	if head != "" {
 		body["head_sha"] = head
 	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", key, body, nil); code != 200 {
 		t.Fatalf("fixture %q: blocked close answered %d %s", goal, code, raw)
 	}
-	if st := w343Status(t, e, id); st != api.StatusBlocked {
+	if st := w343Status(t, e, id); st != api.StatusParked {
 		t.Fatalf("fixture %q: status %q, want blocked", goal, st)
 	}
 	return id
@@ -142,7 +142,7 @@ func w343Refusal(t *testing.T, raw []byte) api.Error {
 // w343Resume and w343Cancel drive the two widened doors.
 func w343Resume(t *testing.T, e *srvEnv, id, key string, body any) (int, []byte) {
 	t.Helper()
-	return e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-blocked", key, body, nil)
+	return e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-parked", key, body, nil)
 }
 
 func w343Cancel(t *testing.T, e *srvEnv, id, key string) (int, []byte) {
@@ -157,10 +157,10 @@ func TestW343HolderOperatorResumesBlocked(t *testing.T) {
 	op, opKey := memberUser(t, e, "w343-s1-operator", "writer")
 	id := w343Held(t, e, "s1 holder resume", strings.Repeat("a1", 16), "m-s1", op, opKey, "")
 
-	if code, raw := w343Resume(t, e, id, opKey, map[string]any{}); code != 200 {
+	if code, raw := w343Resume(t, e, id, opKey, map[string]any{"to": "ready"}); code != 200 {
 		t.Fatalf("holder operator resume answered %d %s, want 200", code, raw)
 	}
-	if st := w343Status(t, e, id); st != api.StatusQueued {
+	if st := w343Status(t, e, id); st != api.StatusReady {
 		t.Errorf("the resumed work item is %q, want queued", st)
 	}
 	if wo := w343WaitingOn(t, e, id); wo != "" {
@@ -173,25 +173,25 @@ func TestW343HolderOperatorResumesBlocked(t *testing.T) {
 }
 
 // S2 — the holder operator clears a blocked seal with accept_lost_work: 200,
-// queued, seal cleared, blocked_seal_abandoned records the head and machine.
+// queued, seal cleared, parked_seal_abandoned records the head and machine.
 func TestW343HolderOperatorClearsSeal(t *testing.T) {
 	e := newSrvEnv(t)
 	op, opKey := memberUser(t, e, "w343-s2-operator", "writer")
 	id := w343Held(t, e, "s2 holder accept_lost_work", strings.Repeat("a1", 16), "m-s2", op, opKey, "abc123")
 
-	if code, raw := w343Resume(t, e, id, opKey, map[string]any{"accept_lost_work": true}); code != 200 {
+	if code, raw := w343Resume(t, e, id, opKey, map[string]any{"to": "ready", "accept_lost_work": true}); code != 200 {
 		t.Fatalf("holder operator accept_lost_work answered %d %s, want 200", code, raw)
 	}
-	if st := w343Status(t, e, id); st != api.StatusQueued {
+	if st := w343Status(t, e, id); st != api.StatusReady {
 		t.Errorf("the resumed work item is %q, want queued", st)
 	}
 	attrs, events := wiEvents(t, e, id)
-	if _, has := attrs["blocked_seal"]; has {
-		t.Errorf("accept_lost_work must clear the seal: %v", attrs["blocked_seal"])
+	if _, has := attrs["parked_seal"]; has {
+		t.Errorf("accept_lost_work must clear the seal: %v", attrs["parked_seal"])
 	}
-	abandoned := eventsOfType(events, "blocked_seal_abandoned")
+	abandoned := eventsOfType(events, "parked_seal_abandoned")
 	if len(abandoned) != 1 {
-		t.Fatalf("want one blocked_seal_abandoned event, got %v", events)
+		t.Fatalf("want one parked_seal_abandoned event, got %v", events)
 	}
 	if p := w343Payload(t, abandoned[0]); p["head_sha"] != "abc123" || p["machine_id"] != "m-s2" {
 		t.Errorf("the abandoned event must name the head and machine: %v", p)
@@ -208,13 +208,13 @@ func TestW343OperatorHandoverMovesRight(t *testing.T) {
 	id := w343Held(t, e, "s3 handover", strings.Repeat("a1", 16), "m-s3", oldOp, oldKey, "")
 	w343SetOperator(t, e, "m-s3", newOp)
 
-	if code, raw := w343Resume(t, e, id, oldKey, map[string]any{}); code != 403 {
+	if code, raw := w343Resume(t, e, id, oldKey, map[string]any{"to": "ready"}); code != 403 {
 		t.Errorf("the previous operator's resume answered %d %s, want 403", code, raw)
 	}
-	if code, raw := w343Resume(t, e, id, newKey, map[string]any{}); code != 200 {
+	if code, raw := w343Resume(t, e, id, newKey, map[string]any{"to": "ready"}); code != 200 {
 		t.Fatalf("the new operator's resume answered %d %s, want 200", code, raw)
 	}
-	if st := w343Status(t, e, id); st != api.StatusQueued {
+	if st := w343Status(t, e, id); st != api.StatusReady {
 		t.Errorf("the resumed work item is %q, want queued", st)
 	}
 	w343Pass(t, "PASS S3")
@@ -228,10 +228,10 @@ func TestW343OfflineMachineOperatorKeepsRight(t *testing.T) {
 	w343StaleMachine(t, e, "m-s4", op)
 	id := w343Held(t, e, "s4 offline holder", strings.Repeat("a1", 16), "m-s4", op, opKey, "")
 
-	if code, raw := w343Resume(t, e, id, opKey, map[string]any{}); code != 200 {
+	if code, raw := w343Resume(t, e, id, opKey, map[string]any{"to": "ready"}); code != 200 {
 		t.Fatalf("a long-silent machine's operator answered %d %s, want 200", code, raw)
 	}
-	if st := w343Status(t, e, id); st != api.StatusQueued {
+	if st := w343Status(t, e, id); st != api.StatusReady {
 		t.Errorf("the resumed work item is %q, want queued", st)
 	}
 	w343Pass(t, "PASS S4")
@@ -246,7 +246,7 @@ func TestW343LaterClaimMovesHolder(t *testing.T) {
 	id := w343Held(t, e, "s5 first holder", strings.Repeat("a1", 16), "m-s5a", opA, keyA, "")
 
 	// the admin (the reporter) resumes, then machine B claims and blocks it.
-	if code, raw := w343Resume(t, e, id, e.key, map[string]any{}); code != 200 {
+	if code, raw := w343Resume(t, e, id, e.key, map[string]any{"to": "ready"}); code != 200 {
 		t.Fatalf("fixture: admin resume answered %d %s", code, raw)
 	}
 	seedSessionMachine(t, e, "m-s5b", opB)
@@ -257,17 +257,17 @@ func TestW343LaterClaimMovesHolder(t *testing.T) {
 		t.Fatalf("fixture: claim on m-s5b answered %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", keyB,
-		map[string]any{"session_id": secret, "status": "blocked"}, nil); code != 200 {
+		map[string]any{"session_id": secret, "status": "parked"}, nil); code != 200 {
 		t.Fatalf("fixture: blocked close on m-s5b answered %d %s", code, raw)
 	}
 
-	if code, raw := w343Resume(t, e, id, keyA, map[string]any{}); code != 403 {
+	if code, raw := w343Resume(t, e, id, keyA, map[string]any{"to": "ready"}); code != 403 {
 		t.Errorf("the earlier machine's operator answered %d %s, want 403", code, raw)
 	}
-	if code, raw := w343Resume(t, e, id, keyB, map[string]any{}); code != 200 {
+	if code, raw := w343Resume(t, e, id, keyB, map[string]any{"to": "ready"}); code != 200 {
 		t.Fatalf("the later machine's operator answered %d %s, want 200", code, raw)
 	}
-	if st := w343Status(t, e, id); st != api.StatusQueued {
+	if st := w343Status(t, e, id); st != api.StatusReady {
 		t.Errorf("the resumed work item is %q, want queued", st)
 	}
 	w343Pass(t, "PASS S5")
@@ -298,7 +298,7 @@ func TestW343HolderOnlyResumeAudit(t *testing.T) {
 	op, opKey := memberUser(t, e, "w343-s7-operator", "writer")
 	id := w343Held(t, e, "s7 resume audit", strings.Repeat("a1", 16), "m-s7", op, opKey, "")
 
-	if code, raw := w343Resume(t, e, id, opKey, map[string]any{}); code != 200 {
+	if code, raw := w343Resume(t, e, id, opKey, map[string]any{"to": "ready"}); code != 200 {
 		t.Fatalf("holder operator resume answered %d %s, want 200", code, raw)
 	}
 	ev := w343Event(t, e, id, "wi_resumed")
@@ -306,7 +306,7 @@ func TestW343HolderOnlyResumeAudit(t *testing.T) {
 	if p["basis"] != "holder_operator" || p["machine_id"] != "m-s7" {
 		t.Errorf("wi_resumed must carry basis and machine_id: %v", p)
 	}
-	if p["from"] != api.StatusBlocked || p["to"] != api.StatusQueued {
+	if p["from"] != api.StatusParked || p["to"] != api.StatusReady {
 		t.Errorf("wi_resumed must keep from/to: %v", p)
 	}
 	if ev["actor"] != op {
@@ -317,7 +317,7 @@ func TestW343HolderOnlyResumeAudit(t *testing.T) {
 	// today's shape — no basis, no machine_id (the holder is not the sole
 	// basis).
 	overlap := w343Held(t, e, "s7 overlap resume", strings.Repeat("b2", 16), "m-s7-admin", e.adminID, e.key, "")
-	if code, raw := w343Resume(t, e, overlap, e.key, map[string]any{}); code != 200 {
+	if code, raw := w343Resume(t, e, overlap, e.key, map[string]any{"to": "ready"}); code != 200 {
 		t.Fatalf("the reporter's own resume answered %d %s, want 200", code, raw)
 	}
 	opPayload := w343Payload(t, w343Event(t, e, overlap, "wi_resumed"))
@@ -364,7 +364,7 @@ func TestW343RefusalNamesHoldingMachine(t *testing.T) {
 		name, verb string
 		call       func() (int, []byte)
 	}{
-		{"resume-blocked", "resume", func() (int, []byte) { return w343Resume(t, e, id, wKey, map[string]any{}) }},
+		{"resume-parked", "resume", func() (int, []byte) { return w343Resume(t, e, id, wKey, map[string]any{"to": "ready"}) }},
 		{"cancel", "cancel", func() (int, []byte) { return w343Cancel(t, e, id, wKey) }},
 	}
 	for _, d := range doors {
@@ -387,7 +387,7 @@ func TestW343RefusalNamesHoldingMachine(t *testing.T) {
 			t.Errorf("%s: the detail must not carry the operator's user id: %q", d.name, refusal.Detail)
 		}
 	}
-	if st := w343Status(t, e, id); st != api.StatusBlocked {
+	if st := w343Status(t, e, id); st != api.StatusParked {
 		t.Errorf("a refused call must leave the work item blocked, got %q", st)
 	}
 	if _, events := wiEvents(t, e, id); len(eventsOfType(events, "wi_resumed")) != 0 ||

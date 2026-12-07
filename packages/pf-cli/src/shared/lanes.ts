@@ -12,7 +12,7 @@
 
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import { dataDir, userHomeDir, type Plan } from '@polyforge/pf-core/config';
-import { decode, go, type api, type cli as wire, type GoType } from '@polyforge/pf-core/contract';
+import { decode, go, type api, type cli as wire, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import {
   CodeLaneMissing, LaneCache, LaneSet, SourcePublic, installedLanes, laneCacheRoot, pinnedLane, type InstalledLane, type Lane,
 } from '@polyforge/pf-core/workflow';
@@ -196,14 +196,14 @@ export const LaneMissing: GoType<LaneMissing> = go.struct<LaneMissing>('cli.lane
 ]);
 
 /**
- * missingLanes: the queued items bound to a lane their project's set (setOf) does not carry — nor, when installs is
+ * missingLanes: the items in preparation (draft, needs_owner, ready) bound to a lane their project's set (setOf) does not carry — nor, when installs is
  * given, the project's installed public workflows (read only for such an item) — in id order; null when none.
  */
 export async function missingLanes(setOf: (project: string) => LaneSet, items: readonly Partial<wire.WIView>[], installs: InstallsOf | null = null): Promise<LaneMissing[] | null> {
   const out: LaneMissing[] = [];
   for (const it of items) {
     const bundle = it.bundle_name;
-    if (it.status !== 'queued' || bundle === null || bundle === undefined || bundle === '') continue;
+    if (!wistatus.PrepStatuses.includes(it.status ?? '') || bundle === null || bundle === undefined || bundle === '') continue;
     const set = await withInstalls(setOf(it.project ?? ''), bundle, installs, it.project ?? '');
     if (!set.resolve(bundle).ok) out.push({ id: it.id ?? '', slug: it.slug ?? '', bundle, code: CodeLaneMissing });
   }

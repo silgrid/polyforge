@@ -40,7 +40,7 @@ async function seedBlocked(t: { after(fn: () => Promise<void> | void): void }, w
   const ws = await tempDir(t);
   const cell = benchCell();
   cell.state.ws.set('proj', ws);
-  cell.hub.put({ id: wi, project: 'proj', status: 'blocked' });
+  cell.hub.put({ id: wi, project: 'proj', status: 'parked' });
   const dir = join(ws, 'capsules', wi);
   await writeCapsule(dir, {
     bundle: 'demo-bundle',
@@ -72,7 +72,7 @@ test('TestAnswerParkedNamesItsParkAndWritesNothing (real driver)', { ...T, skip 
   const { cell, dir } = await seedBlocked(t, 'wi_wake_q', supervisionPark);
   const b = bench(cell, realEngine());
   const r = await b.call('POST', '/jobs/wi_wake_q/answer', { answer_text: 'try again with more time', answered_by: 'alice' });
-  assert.deepEqual(json(r), { status: 'parked', at: '', kind: '', step: 's', spawn_n: 2, delivered: false, park: 'blocked', wake: 'step' });
+  assert.deepEqual(json(r), { status: 'parked', at: '', kind: '', step: 's', spawn_n: 2, delivered: false, park: 'parked', wake: 'step' });
   assert.deepEqual(await asks(dir), []);
 });
 
@@ -83,7 +83,7 @@ test('TestAnswerCannotStartStaysParked (real driver)', { ...T, skip }, async (t)
   ] as const) {
     const { cell, dir } = await seedBlocked(t, wi, reason);
     const b = bench(cell, realEngine());
-    for (const wake of ['', 'blocked']) {
+    for (const wake of ['', 'parked']) {
       const r = json(await b.call('POST', `/jobs/${wi}/answer`, { answer_text: 'go', answered_by: 'alice', wake }));
       assert.equal(r.code, 'DAEMON-409');
       assert.equal(r.extra.reason, 'WAKE_CANNOT_START');
@@ -118,7 +118,7 @@ test('TestAnswerContractParkOffersCancelAlone (real driver)', { ...T, skip }, as
 test('TestPfAnswerWakesABlockedWorkItemThroughTheDoor (station half, real driver)', { ...T, skip }, async (t) => {
   const { cell } = await seedBlocked(t, 'wi_wake_door', supervisionPark);
   const b = bench(cell, realEngine());
-  const r = json(await b.call('POST', '/jobs/wi_wake_door/answer', { answer_text: 'the flaky test is fixed upstream, run it again', answered_by: 'alice', wake: 'blocked' }));
+  const r = json(await b.call('POST', '/jobs/wi_wake_door/answer', { answer_text: 'the flaky test is fixed upstream, run it again', answered_by: 'alice', wake: 'parked' }));
   assert.equal(r.status, 'accepted');
   assert.equal(r.disposition, 'wake');
   const opts = cell.rt.called('start')[0]![2] as runtime.StartOpts;
@@ -132,7 +132,7 @@ test('TestPfAnswerWakesABlockedWorkItemThroughTheDoor (station half, real driver
 
 test('an empty message to a park is refused DAEMON-400 by the real validator, nothing recorded', { ...T, skip }, async (t) => {
   const { cell, dir } = await seedBlocked(t, 'wi_wake_empty', supervisionPark);
-  const r = await bench(cell, realEngine()).call('POST', '/jobs/wi_wake_empty/answer', { answer_text: '   ', answered_by: 'alice', wake: 'blocked' });
+  const r = await bench(cell, realEngine()).call('POST', '/jobs/wi_wake_empty/answer', { answer_text: '   ', answered_by: 'alice', wake: 'parked' });
   assert.equal(r.status, 400);
   assert.deepEqual(await asks(dir), []);
 });

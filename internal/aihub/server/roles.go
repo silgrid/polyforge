@@ -9,9 +9,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// TODO(STATE-MODEL): api.StatusNeedsOwner once the ten main states land.
-const statusNeedsOwner = "needs_owner"
-
 // transitionGate judges a prep transition (draft, needs_owner, ready
 // among themselves). Leaving needs_owner answers the ticket's questions:
 // the reporter's, a maintainer's or an admin's call, the reporter keeping
@@ -20,7 +17,7 @@ const statusNeedsOwner = "needs_owner"
 // admin's only. Every other move is a host's own prep work and needs
 // only write access, as the station acts with its operator's key.
 func (g *wiGrant) transitionGate(from string, approve bool) (basis string, err error) {
-	if approve || from == statusNeedsOwner {
+	if approve || from == api.StatusNeedsOwner {
 		if err := g.requireOwnerDecision(); err != nil {
 			return "", err
 		}

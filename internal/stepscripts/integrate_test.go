@@ -127,7 +127,7 @@ func (f *batchFixture) land(id, slug string, files map[string]string) string {
 	gitT(t, f.seed, "merge", "-q", "--no-ff", "-m", "Merge "+id, "feat-"+id)
 	merge := gitT(t, f.seed, "rev-parse", "HEAD")
 	gitT(t, f.seed, "push", "-q", "origin", "main")
-	f.items = append(f.items, map[string]any{"id": id, "slug": slug, "status": "wrapped", "reporter": "usr_" + id,
+	f.items = append(f.items, map[string]any{"id": id, "slug": slug, "status": "done", "reporter": "usr_" + id,
 		"attrs": map[string]any{"integration": map[string]any{
 			"state":         "landed",
 			"repos":         []any{map[string]any{"repo": "app", "pr": "https://forge.invalid/pr/" + id, "merge_commit": merge}},
@@ -267,9 +267,9 @@ func TestIntegrateCollectStartsWhereTheLastBatchEnded(t *testing.T) {
 	f := newBatchFixture(t)
 	mA := f.land("wi_a", "p#1", map[string]string{"pkg/a.go": "package pkg\n"})
 	mB := f.land("wi_b", "p#2", map[string]string{"pkg/b.go": "package pkg\n"})
-	prev := map[string]any{"id": "wi_prev", "slug": "p#99", "seq": 99, "status": "wrapped", "bundle_name": "integrate",
+	prev := map[string]any{"id": "wi_prev", "slug": "p#99", "seq": 99, "status": "done", "bundle_name": "integrate",
 		"attrs": map[string]any{"integration_batch": map[string]any{"result": "red", "branch": "main", "main": map[string]any{"app": mA}}}}
-	epic := map[string]any{"id": "wi_epic", "slug": "p#101", "seq": 101, "status": "wrapped", "bundle_name": "integrate",
+	epic := map[string]any{"id": "wi_epic", "slug": "p#101", "seq": 101, "status": "done", "bundle_name": "integrate",
 		"attrs": map[string]any{"integration_batch": map[string]any{"result": "green", "branch": "epic/7", "main": map[string]any{"app": mB}}}}
 	exit, res, errb := f.collect(f.pool(prev, epic))
 	if exit != 0 || res == nil {
@@ -447,7 +447,7 @@ func TestIntegrateRedBatchHandsTheCulpritAFixTicket(t *testing.T) {
 		t.Fatalf("the fix ticket fixes the culprit's work item, claimed for its reporter: %+v", hd)
 	}
 	kr, _ := names["known_red"].(map[string]any)
-	if names["claim_for"] != "usr_wi_b" || kr["state"] != "open" || kr["branch"] != "main" || kr["category"] != "attributed" {
+	if fmt.Sprint(names["claim_for"]) != "map[reason:fixes:wi_b user:usr_wi_b]" || kr["state"] != "open" || kr["branch"] != "main" || kr["category"] != "attributed" {
 		t.Fatalf("its attrs: %v", names)
 	}
 	dec, err := os.ReadFile(f.art("gate-decision.json"))
@@ -466,7 +466,7 @@ func TestIntegrateRedBatchHandsTheCulpritAFixTicket(t *testing.T) {
 	// the next batch: the fix ticket carries the red as an active known red
 	ticket := map[string]any{"id": "wi_fix", "slug": "p#103", "seq": 103, "status": "ready", "attrs": map[string]any{"known_red": kr}}
 	f.land("wi_d", "p#4", map[string]string{"pkg/d.go": "package pkg\n"})
-	prev := map[string]any{"id": "wi_prev", "slug": "p#99", "seq": 99, "status": "wrapped", "bundle_name": "integrate",
+	prev := map[string]any{"id": "wi_prev", "slug": "p#99", "seq": 99, "status": "done", "bundle_name": "integrate",
 		"attrs": map[string]any{"integration_batch": cd.IntegrationBatch}}
 	if exit, _, errb := f.collect(f.pool(prev, ticket)); exit != 0 {
 		t.Fatalf("collect: %d\n%s", exit, errb)

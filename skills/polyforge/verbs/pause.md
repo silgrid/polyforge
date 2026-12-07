@@ -47,8 +47,8 @@ disk as the read-only scene a later resume continues from.
 `claiming`: the capsule and task repos are still cloning, no agent ran
 yet): there is no scene to keep a paused record for, so the daemon
 cancels the clone, quarantines the partial capsule and ends the session
-**blocked** (event `claim_paused_ended_blocked`). Continue it with
-`pf resume <id>` — the blocked door (owner/maintainer/admin) re-claims
+**parked** (event `claim_paused_ended_blocked`). Continue it with
+`pf resume <id>` — the parked door (owner/maintainer/admin) re-claims
 it from the start; `pf cancel <id>` abandons it.
 
 A paused work item is still visible through `pf file show`; its live

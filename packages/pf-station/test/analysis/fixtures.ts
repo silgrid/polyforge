@@ -85,6 +85,8 @@ export class Hub {
   readonly reads = new Map<string, number>();
   readonly fail = new Map<string, HubFail>();
   readonly calls: HubCall[] = [];
+  /** the run summaries GET /api/v1/run-summaries pages through, newest first; null = an AIHub without the route */
+  runSummaries: Array<Record<string, any>> | null = [];
   /** Go staleOnce: the FIRST content PATCH of this id answers CONTENT_STALE and injects an owner edit elsewhere */
   staleOnce = '';
   /** every content PATCH of these ids answers a conflict without changing the ticket (pf233ConflictHub) */
@@ -178,9 +180,9 @@ export class Hub {
     return json(200, { kind: 'analysis', key: wi, request_id: req.request_id, status: 'released' });
   }
 
-  /** Go w72Ticket: one queued execution ticket on the develop lane with the given body. */
+  /** Go w72Ticket: one ready execution ticket on the develop lane with the given body. */
   ticket(id: string, body: string, over: Partial<Ticket> = {}): Ticket {
-    const t: Ticket = { id, slug: id, project: 'proj', status: 'queued', bundle: 'develop', content: body, updatedAt: w72Stamp, ...over };
+    const t: Ticket = { id, slug: id, project: 'proj', status: 'ready', bundle: 'develop', content: body, updatedAt: w72Stamp, ...over };
     this.tickets.set(id, t);
     return t;
   }
@@ -217,6 +219,21 @@ export class Hub {
       if (this.leaseDelayMs > 0) await new Promise((r) => setTimeout(r, this.leaseDelayMs));
       return this.#lease(m[1]!, machine, body);
     }
+    if (p === '/api/v1/run-summaries' && x.method === 'GET') {
+      if (this.runSummaries === null) return { status: 404, headers: { 'content-type': ['text/plain; charset=utf-8'] }, body: Buffer.from('404 page not found\n') };
+      const q = new URLSearchParams(query ?? '');
+      const ended = (s: Record<string, any>) => s.capsule.session_ended_at as string;
+      const rows = this.runSummaries
+        .filter((s) => s.lane.name === q.get('lane') && (!q.has('project') || s.work_item.project === q.get('project')))
+        .filter((s) => ended(s) >= (q.get('since') ?? '') && ended(s) <= (q.get('until') ?? '9'))
+        .sort((a, b) => (ended(a) < ended(b) ? 1 : ended(a) > ended(b) ? -1 : 0));
+      const from = Number(q.get('after') ?? '0');
+      const limit = Number(q.get('limit') ?? '200');
+      const page = rows.slice(from, from + limit);
+      const next = from + limit < rows.length ? String(from + limit) : '';
+      return json(200, JSON.stringify({ items: page.map((s) => ({ work_item_id: s.work_item.id, slug: s.work_item.slug, project: s.work_item.project,
+        capsule_id: s.capsule.id, written_at: s.written_at, summary: s })), next_cursor: next }));
+    }
     if ((m = /^\/api\/v1\/work-items\/([^/]+)\/comments$/.exec(p)) && x.method === 'POST') {
       const id = decodeURIComponent(m[1]!);
       const req = JSON.parse(body) as { body?: string };
@@ -249,7 +266,7 @@ export class Hub {
           t.updatedAt = this.freshStamp();
           return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
         }
-        const req = JSON.parse(body) as { content?: string; expected_updated_at?: string; lease_fence?: { kind: string; request_id: string; token: string } | null };
+        const req = JSON.parse(body) as { content?: string; expected_updated_at?: string; transition?: { from: string; to: string }; lease_fence?: { kind: string; request_id: string; token: string } | null };
         if (req.lease_fence !== undefined && req.lease_fence !== null) {
           const r = this.roundOf(id);
           if (r === undefined || r.requestID !== req.lease_fence.request_id || r.token !== req.lease_fence.token) {
@@ -258,6 +275,10 @@ export class Hub {
         }
         if (req.expected_updated_at && req.expected_updated_at !== t.updatedAt) {
           return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
+        }
+        if (req.transition !== undefined) {
+          if (req.transition.from !== t.status) return env(409, 'CORE-409', `work item ${id} is ${t.status}, not ${req.transition.from}`);
+          t.status = req.transition.to;
         }
         if (req.content !== undefined) {
           t.content = req.content;

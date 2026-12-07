@@ -6,17 +6,17 @@
 // before any of these handlers.
 
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { ERROR_CODES, cli, go, marshal, type GoType, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, cli, go, marshal, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
 import { normalizeModels } from '@polyforge/pf-core/config';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
-import { ErrClaimClosed, FinishFailed, FinishPaused, FinishWrapped } from '@polyforge/pf-engine/runtime/core';
+import { ErrClaimClosed, FinishPaused, FinishWrapped } from '@polyforge/pf-engine/runtime/core';
 import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
-import { AdoptNotQueued, adoptRefusal } from '@polyforge/pf-engine/runtime/scene';
+import { AdoptNotInPreparation, adoptRefusal } from '@polyforge/pf-engine/runtime/scene';
 import { StatePaused } from '@polyforge/pf-engine/runtime/state';
 import { shuttingDownText } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { decodeBody } from './body.ts';
-import { StatusBlocked, StatusQueued, canonWI, isError, mapCloseErr, resolveWI, terminalStatus } from './daemon.ts';
+import { StatusParked, canonWI, isError, mapCloseErr, resolveWI, terminalStatus } from './daemon.ts';
 import { ctxOf, type JobsCtx, type JobsDeps, type SubmitWait } from './deps.ts';
 import { ReqOrigin, originOf } from './identity.ts';
 import { placementFor, type SubmitPlacement } from './placement.ts';
@@ -259,12 +259,12 @@ export function adoptRoute(deps: JobsDeps): RouteHandler {
     rt.noteAlias(wi, item.id);
     const live = rt.info(item.id) !== null;
     const pending = queue.isPending(item.id);
-    if (item.status !== StatusQueued || live || pending) {
+    if (!wistatus.PrepStatuses.includes(item.status) || live || pending) {
       const why = live || pending ? 'this daemon holds it or has its claim queued' : 'it is ' + item.status + ' at aihub';
       return answerErrorOf(
         adoptRefusal(
-          AdoptNotQueued,
-          `adopt into ${item.id} refused: ${why} — a capsule chain is adopted only by a queued registration ticket that was never claimed`,
+          AdoptNotInPreparation,
+          `adopt into ${item.id} refused: ${why} — a capsule chain is adopted only by a registration ticket in preparation (draft, needs_owner or ready) that was never claimed`,
           null,
         ),
       );
@@ -294,8 +294,8 @@ export function resumePausedRoute(deps: JobsDeps): RouteHandler {
 }
 
 /**
- * Go parkedWIClose: a close that finds no local job because the workflow is parked blocked has nothing to seal —
- * refused with the owner-move copy. null = not blocked (the caller falls through to terminalOf/404).
+ * Go parkedWIClose: a close that finds no local job because the work item is parked has nothing to seal — refused
+ * with the owner-move copy. null = not parked (the caller falls through to terminalOf/404).
  */
 async function parkedWIClose(ctx: JobsCtx, wi: string): Promise<EngineResponse | null> {
   let item: api.WorkItem | null;
@@ -304,10 +304,10 @@ async function parkedWIClose(ctx: JobsCtx, wi: string): Promise<EngineResponse |
   } catch {
     return null;
   }
-  if (!item || item.status !== StatusBlocked) return null;
+  if (!item || item.status !== StatusParked) return null;
   return answerError(
     ERROR_CODES.ErrDaemonConflict,
-    'the work item is parked blocked (an incomplete result, or a pause that landed while its claim was still materializing — see its claim_paused_ended_blocked event) — the owner\'s moves are `pf resume <id>` to continue or `pf cancel <id>` to abandon; there is no completed run to wrap or fail',
+    'the work item is parked (an incomplete result, or a pause that landed while its claim was still materializing — see its claim_paused_ended_blocked event) — the owner\'s moves are `pf resume <id>` for another round, `pf resume <id> --replan` for a new direction or `pf cancel <id>` to abandon; there is no completed run to wrap',
   );
 }
 
@@ -362,7 +362,7 @@ export function pauseRoute(deps: JobsDeps): RouteHandler {
   return async (req) => closeJob(ctxOf(deps, req), req.signal, req.params['wi']!, reasonPaused);
 }
 
-/** POST /jobs/{wi}/wrap {"reason": "" | "wrap" | "fail"}: the wrap (or --fail) close. */
+/** POST /jobs/{wi}/wrap {"reason": "" | "wrap"}: the wrap close (a failed close is the engine's own, never asked for). */
 export function wrapRoute(deps: JobsDeps): RouteHandler {
   return async (req) => {
     const ctx = ctxOf(deps, req);
@@ -371,9 +371,6 @@ export function wrapRoute(deps: JobsDeps): RouteHandler {
     switch (body.reason ?? '') {
       case '':
       case 'wrap':
-        break;
-      case 'fail':
-        reason = FinishFailed;
         break;
       default:
         return answerError(ERROR_CODES.ErrDaemonBadInput, 'unknown wrap reason: ' + body.reason);

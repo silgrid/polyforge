@@ -26,10 +26,10 @@ test('TestW404AFiledTicketIsFoundUnderItsKey: a replayed file answers the ticket
     return '{"id":"wi_new","slug":"p#102"}';
   };
   const sink = stepHubSink(hub.client);
-  let ref = await sink.file(null, { verb: stepcall.HubFile, lane: 'develop', key: 'wi_batch/full-gate/s1/fix_tickets/0', project: 'p', goal: 'fix it', content: 'the fix' });
+  let ref = await sink.file(null, { verb: stepcall.HubFile, lane: 'develop', key: 'wi_batch/full-gate/s1/fix_tickets/0', project: 'p', goal: 'fix it', content: 'the fix' }, 'collect');
   assert.equal(ref, 'p#101');
   assert.equal(posted.length, 0);
-  ref = await sink.file(null, { verb: stepcall.HubFile, lane: 'develop', key: 'wi_batch/full-gate/s1/fix_tickets/1', project: 'p', goal: 'fix that', content: 'the other fix' });
+  ref = await sink.file(null, { verb: stepcall.HubFile, lane: 'develop', key: 'wi_batch/full-gate/s1/fix_tickets/1', project: 'p', goal: 'fix that', content: 'the other fix' }, 'collect');
   assert.equal(ref, 'p#102');
   assert.equal(posted.length, 1);
   assert.ok(posted[0]!.includes(ticketKeyLine('wi_batch/full-gate/s1/fix_tickets/1')));
@@ -77,7 +77,7 @@ test('TestW432HubListsAndFilesOnTheNamedLanes: the ticket is looked up and filed
     created.push(JSON.parse(c.body).bundle_name);
     return '{"id":"wi_fix","slug":"p#101"}';
   };
-  await stepHubSink(hub.client).file(null, { verb: stepcall.HubFile, lane: 'builder', key: 'k1', project: 'p', goal: 'fix it', content: 'c' });
+  await stepHubSink(hub.client).file(null, { verb: stepcall.HubFile, lane: 'builder', key: 'k1', project: 'p', goal: 'fix it', content: 'c' }, 'collect');
   assert.deepEqual([listed, created], [['builder'], ['builder']]);
   assert.match(stepcall.checkOp({ verb: stepcall.HubFile, key: 'k2', goal: 'fix it', content: 'c' })?.message ?? '', /--lane is required/);
 });

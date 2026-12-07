@@ -40,8 +40,9 @@ suggestion, listed for the owner in the PR body, never filed by a step):
   removed or weakened, with no ruling for it; a test relaxed, skipped or deleted so that it
   no longer catches it.
 - **`ruling`** — the change departs, in meaning, from a decided ruling, the approved plan or
-  an owner's reply on record (the brief, and the replies quoted in `{{rework_step}}`'s
-  section headers); or `{{rework_step}}` took a decision that was the owner's.
+  an owner's message on record (the brief, and the messages quoted in `{{rework_step}}`'s
+  section headers); or `{{rework_step}}` took, as a noted choice, a decision that was the
+  owner's (its run notes: `pf step note list`).
 - **`project_rule`** — a violation of the repository's `AGENTS.md` (else `CLAUDE.md`),
   a coupled document it names left stale included; a bypassed or forged hand-off gate
   result too.

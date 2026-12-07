@@ -156,6 +156,16 @@ shared validator's green-equivalent evidence — ``red`` or
 build's own) protects the files its test commits touched: a test this
 change authored is never pre-existing.
 
+A command a ``release_check=`` declaration selected (source ``release``) is
+never run here, in either mode: it checks the environment releases run in,
+and verification runs it on the host; the close names the ones it left in
+``details.release_checks_left``. The close also records
+``details.reuse_basis`` — the head and working tree its commands ran over
+and the environment they ran in (``scripts/env-fingerprint``'s lines probed
+where they ran, the isolation and the image; ``error`` when no environment
+could be probed) — which verification's ``--reuse`` compares before it
+stands on any green run of the close.
+
 ``--check-units`` is build's on-the-spot unit check: the build's
 ``artifacts/build/units.json`` re-run as written — every unit's own
 ``argv`` in its own ``cwd`` of its own ``repos/<repo>`` — each unit judged
@@ -220,10 +230,10 @@ import traceback  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple  # noqa: E402
 
-from pfstep import container, duration, git, gotext, layout, proc, runner  # noqa: E402
+from pfstep import container, duration, envprint, git, gotext, layout, proc, runner  # noqa: E402
 from pfstep import scoped_plan  # noqa: E402
 from pfstep.completion import completion_proof, harness_command, read_go_harness  # noqa: E402
-from pfstep.engine import TIER_LIGHT, EngineCommand, EngineReport, ReportError, decode_report  # noqa: E402
+from pfstep.engine import SOURCE_RELEASE, TIER_LIGHT, EngineCommand, EngineReport, ReportError, decode_report  # noqa: E402
 from pfstep.engine import argv_of as engine_argv_of  # noqa: E402
 from pfstep.engine import default_engine, nested_roots, reached_roots  # noqa: E402
 from pfstep.flaky import RerunRun, rerun_flaky  # noqa: E402
@@ -1310,7 +1320,7 @@ class CheckRun:
             # ran by hand — and only its fast and scoped phases ever run: a
             # change on a forced-full path behaves exactly as before (its
             # fast gates and nothing more)
-            chosen = [c for c in rep.commands if c.phase in phases]
+            chosen = [c for c in rep.commands if c.phase in phases and c.source != SOURCE_RELEASE]
             self.details["reports"].append({"root": self.cwd_rel(clone), "mode": rep.mode,
                                             "commands": len(chosen)})
             # the base setup the report declares: the baseline phase runs it
@@ -1335,7 +1345,7 @@ class CheckRun:
             if nrep is None:
                 self.inv.summary = "repos/%s: the nested engine root %s: %s" % (self.repo, d, nwhy)
                 return 2
-            nchosen = [c for c in nrep.commands if c.phase in phases]
+            nchosen = [c for c in nrep.commands if c.phase in phases and c.source != SOURCE_RELEASE]
             self.details["reports"].append({"root": root_rel, "mode": nrep.mode,
                                             "commands": len(nchosen)})
             self.base_setup = scoped_plan.append_new(
@@ -1684,6 +1694,28 @@ class CloseRun(CheckRun):
                 # so the record is the end state
                 self.details["container"] = self.box.report.as_dict()
 
+    def record_reuse_basis(self, clone: str, head: str) -> int:
+        """What verification may reuse this close's green runs under
+        (details.reuse_basis): the head and working tree the commands run
+        over and the environment they run in, probed where they run. 0, or
+        2 when the working tree's hash is unreadable (not judged)."""
+        try:
+            worktree = git.worktree_tree(clone, timeout=GIT_TIMEOUT)
+        except git.GitError as err:
+            self.inv.summary = "repos/%s: not judged: the working tree's hash is unreadable: %s" % (self.repo, err)
+            return 2
+        log_path = os.path.join(self.log_dir, self.repo, "env", "command.log")
+        os.makedirs(os.path.dirname(log_path), exist_ok=True)
+        lines, why = envprint.probe(self.r, clone, log_path, self.box)
+        isolation = "container" if self.box is not None else "host"
+        rb: Dict[str, Any] = {"head": head, "worktree": worktree}
+        rb.update(envprint.basis(lines, isolation, envprint.image_of(self.box)))
+        if why:
+            # no environment recorded: verification reuses nothing of this close
+            rb["error"] = why
+        self.details["reuse_basis"] = rb
+        return 0
+
     def close_run(self, clone: str, head: str, tree: str, base: str, branch: str) -> int:
         """The close's whole run once the isolation stands: the shared light
         plan of the repo's final tree, its commands run (or reused), the
@@ -1720,7 +1752,16 @@ class CloseRun(CheckRun):
             self.tree_of(c.dir)
         self.declared_parallel = declared_parallel(plan.report)
         planned: Set[Tuple[str, str]] = set()
-        close_plan = [PlannedCommand(c, clone, self.command_root(c), c.dir) for c in plan.commands]
+        # a release check is verification's alone (it runs where releases
+        # run, on the host); the close names what it left
+        left = [c.name for c in plan.commands if c.source == SOURCE_RELEASE]
+        if left:
+            self.details["release_checks_left"] = left
+        close_plan = [PlannedCommand(c, clone, self.command_root(c), c.dir) for c in plan.commands
+                      if c.source != SOURCE_RELEASE]
+        code = self.record_reuse_basis(clone, head)
+        if code:
+            return code
         try:
             runs = self.exec_phase(close_plan, planned, set())
         except container.BoxError as err:

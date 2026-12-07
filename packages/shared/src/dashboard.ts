@@ -9,7 +9,7 @@ import type { ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectsMe } from '
  */
 export type DashboardLens = 'ops' | 'mine';
 /** The four unfinished statuses the dashboard lists; `queued` counts and lists only executable work items (with a lane). */
-export type DashboardStatus = 'running' | 'paused' | 'blocked' | 'queued';
+export type DashboardStatus = 'running' | 'paused' | 'parked' | 'ready';
 
 /**
  * The live face of a work item a host runs, from that host's heartbeat summary (`pf fleet live`, dev.31): its step and
@@ -54,10 +54,10 @@ export type Row = {
 };
 
 /**
- * Why a row needs attention, in the order the owner can act on it: 本机待答 > 持有机器失联 > 受阻 > 限流中 > 他机待答 >
+ * Why a row needs attention, in the order the owner can act on it: 本机待答 > 持有机器失联 > 搁置 > 限流中 > 他机待答 >
  * 暂停 (the last two from the live summaries, dev.31).
  */
-export type AttentionReason = 'awaiting' | 'stale' | 'blocked' | 'throttled' | 'awaitingElsewhere' | 'paused';
+export type AttentionReason = 'awaiting' | 'stale' | 'parked' | 'throttled' | 'awaitingElsewhere' | 'paused';
 /** One work item that needs attention: once, with every reason it has, most urgent first. */
 export type AttentionRow = Row & { reasons: AttentionReason[] };
 
@@ -84,7 +84,7 @@ export type DashboardProject = {
 };
 
 /** Per project: how many of its work items run, wait, are paused or blocked (lens=mine: mine). */
-export type DashboardProjectCounts = { running: number; paused: number; blocked: number; queued: number };
+export type DashboardProjectCounts = { running: number; paused: number; parked: number; ready: number };
 
 /**
  * GET /api/dashboard?profile[&project][&lens]: 运行态势. A count is null when its read failed (the gap says why);
@@ -99,7 +99,7 @@ export type DashboardOverview = DashboardGap & {
   /** absent when the project list could not be read */
   projects?: DashboardProject[];
   counts: {
-    running: number | null; paused: number | null; blocked: number | null; queued: number | null;
+    running: number | null; paused: number | null; parked: number | null; ready: number | null;
     /** this host's engine's jobs that wait for the owner's answer (本机待答) */
     awaitingLocal: number | null;
     /** from the live summaries (null: the AIHub has none, `live`): other machines' jobs waiting for an answer, rate-limited jobs */
@@ -129,7 +129,7 @@ export type DashboardOverview = DashboardGap & {
 };
 
 /**
- * GET /api/dashboard/active?profile&status[&project][&bundle][&lens][&cursor]: 执行. Paused, blocked and queued: one page,
+ * GET /api/dashboard/active?profile&status[&project][&bundle][&lens][&cursor]: 执行. Paused, blocked and ready: one page,
  * at most 25 rows in the AIHub's order (newest first), paged at the AIHub (lens=mine with its own filter); `nextCursor`:
  * the page after it, passed back as `cursor` unchanged; a queued page may hold fewer than 25 rows (registered work items,
  * without a lane, are left out). Running (dev.31): every running work item at once (up to 200, `capped` past that),

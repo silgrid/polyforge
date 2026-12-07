@@ -291,8 +291,8 @@ func w079StayQueued(t *testing.T, d *w113Daemon, inst *v1Install, refused []w079
 			if r.name != "" {
 				label = fmt.Sprintf("%s (case %q)", r.wi, r.name)
 			}
-			if status := inst.wiStatus(t, r.wi); status != "queued" {
-				t.Fatalf("refused work item %s left the queued state: status %q — a pre-claim refusal must never claim it (log tail %s)", label, status, d.logTail())
+			if status := inst.wiStatus(t, r.wi); status != "ready" {
+				t.Fatalf("refused work item %s left the ready state: status %q — a pre-claim refusal must never claim it (log tail %s)", label, status, d.logTail())
 			}
 			if _, err := os.Stat(r.capDir); err == nil {
 				t.Fatalf("refused claim of %s materialized a capsule at %s", label, r.capDir)
@@ -316,7 +316,7 @@ func w079Run(t *testing.T, d *w113Daemon, inst *v1Install, ws, wi string) string
 	capDir := w079Capsule(t, inst, ws, wi)
 	w113WaitCapsule(t, capDir, 90*time.Second)
 	w113WaitCompleted(t, capDir, 240*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 	return capDir
 }
 
@@ -703,11 +703,11 @@ func TestW079RotationAdvancesAndCapsOnEffectiveList(t *testing.T) {
 			w113WaitCapsule(t, capDir, 90*time.Second)
 			if c.capped {
 				w079RequireCappedBlock(t, capDir, c.want)
-				inst.waitWIStatus(t, wi, "blocked", 60*time.Second)
+				inst.waitWIStatus(t, wi, "parked", 60*time.Second)
 				d.pfWant(inst, -1, "resume", wi)
 			}
 			w113WaitCompleted(t, capDir, 300*time.Second)
-			inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+			inst.waitWIStatus(t, wi, "done", 90*time.Second)
 
 			providerInfra, _ := w079AttemptStats(t, capDir, "fix")
 			if providerInfra != 2 {
@@ -781,7 +781,7 @@ func TestW079GateFailRewindKeepsTheEffectiveCandidate(t *testing.T) {
 	capDir := w079Capsule(t, inst, ws, wi)
 	w113WaitCapsule(t, capDir, 90*time.Second)
 	w113WaitCompleted(t, capDir, 300*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 
 	providerInfra, gateRewind := w079AttemptStats(t, capDir, "fix")
 	if providerInfra != 1 || gateRewind != 1 {
@@ -841,7 +841,7 @@ func TestW079RotationUntouchedWithoutYaml(t *testing.T) {
 	capDir := w079Capsule(t, inst, ws, wi)
 	w113WaitCapsule(t, capDir, 90*time.Second)
 	w113WaitCompleted(t, capDir, 300*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 
 	providerInfra, gateRewind := w079AttemptStats(t, capDir, "fix")
 	if providerInfra != 1 || gateRewind != 1 {
@@ -886,7 +886,7 @@ func TestW079RestartReadsLiveYaml(t *testing.T) {
 	d2.start()
 	defer d2.stop()
 	w113WaitCompleted(t, capDir, 300*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 
 	if got := w079Model(t, capDir, "fix"); got != "w079-n1" {
 		t.Fatalf("fix model after the restart %q, want the live-yaml head w079-n1 (polyforge#33: the yaml is read at every dispatch)", got)
@@ -1190,7 +1190,7 @@ func TestW079PlacementFollowsCliTomlOnly(t *testing.T) {
 	capDir := w079Capsule(t, inst, wsY, wi)
 	w113WaitCapsule(t, capDir, 90*time.Second)
 	w113WaitCompleted(t, capDir, 240*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 
 	// Placement went through the mapping; wsX's yaml never moved it.
 	if _, err := os.Stat(w079Capsule(t, inst, wsX, wi)); err == nil {

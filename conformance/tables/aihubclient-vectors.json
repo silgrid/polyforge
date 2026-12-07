@@ -4086,11 +4086,11 @@
       ],
       [
        "x-pf-signature",
-       "325e4c17bf7afd722c58c3a6591409254932c75676f56dec260309de51877107f69d00a480d6413bbc53bdd752547dbd2c7ed23d093a7e6a01183f98b2f4de0e"
+       "02db13ebecd521bb12c23e854abaf67aba21bdb98c7a9915c8f775451bdc9753d6af9b04c7d3906230982298c4b9cb241f9aff5b0fc5f69a83b2b4206500590e"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -4127,11 +4127,11 @@
       ],
       [
        "x-pf-signature",
-       "325e4c17bf7afd722c58c3a6591409254932c75676f56dec260309de51877107f69d00a480d6413bbc53bdd752547dbd2c7ed23d093a7e6a01183f98b2f4de0e"
+       "02db13ebecd521bb12c23e854abaf67aba21bdb98c7a9915c8f775451bdc9753d6af9b04c7d3906230982298c4b9cb241f9aff5b0fc5f69a83b2b4206500590e"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -5310,7 +5310,7 @@
    "results": [
     {
      "ok": {
-      "json": "{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}"
+      "json": "{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"source\":\"\",\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}"
      }
     }
    ]
@@ -5579,11 +5579,11 @@
       ],
       [
        "x-pf-signature",
-       "7ef9bbf269ef6a31216a910c13320e92e3890b421629f10c93d7f5ad4ba426e0f1f11a57f63866127547e303ace59c5b3822897e1f6097a8d7ab5ad9cff2ff03"
+       "c5aeb3ce8f71008866be02c405ce4b2369daeeeb7a3a6ee0ac35feaacf2c8e1064c08244d0bf89e6f639c6a1ec1abe73c82fc529063e3ff3f43b1b7b64a0120d"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -5659,11 +5659,11 @@
       ],
       [
        "x-pf-signature",
-       "e3943e7a196f79d4b94f0ec0cbf03e66790afc9ad26e4a8d82823164688f93c09a7694e5f641c1f9e36b7b9ed40ebc0dbc3380f0d05b8de2c5db7d4eec031d06"
+       "8d45152f33452019a19645065113d399870c16cf8c57bfa3473ce7e973140468c0fe20ba5c6f617c603dc0fd9057edcda32eb01155d77c540f1b8ff3033f1e07"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -5784,11 +5784,11 @@
       ],
       [
        "x-pf-signature",
-       "ef74888e404c08f5d5b9a6e3c9b3d35898fc55518f157e00373b00b261433c99c7947c6b47e10b2f0789b4b4babd849e0670fe02308876c969615d773e7bc00f"
+       "9f1a919654a636facb4bccccbd576cecebd97c655055d2e0d32c9c2e83e3663e313d835e2430fdb40cca8b7364e37f4b8cc72840018b2a7b88bee55d38c83305"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -5888,11 +5888,11 @@
       ],
       [
        "x-pf-signature",
-       "9b42a4cf9790b3b167dd99dfa6c6ff221ea94fa8968cd1f35ad6279dd7cabb17a1fa0a2c45aa81e96934967ae634eab28d152692eeec7fe5a67234ff9c0e780f"
+       "7c618b2e955a7f13a92bf996656591e4916aafc26adcd49556b793b18afdd5a8572acb307363a2af9d2bcb7be4c1e82ab0ff550c9f3df39111e4f65e35e2420f"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -5980,11 +5980,11 @@
       ],
       [
        "x-pf-signature",
-       "16ebadf5d6509274c5f863f52909e41a9b62239899894a5b003dcd04a041a91697de8386e274951f4865929f83bb8c92c74644f5e4bb222bbadc6518fb5b0602"
+       "c067aa3f386d746b5373e8a2e7d921a223bb1cc8e8fb53516dc563df20b331a7f88b6b33d47311593a64e43464857be81ac697dc7865a3b1407c5cbae15c700b"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -6045,7 +6045,7 @@
       ]
      ],
      "body": {
-      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
+      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
      }
     }
    ],
@@ -6084,11 +6084,11 @@
       ],
       [
        "x-pf-signature",
-       "82b07aeaedefb8a0120773a68277c28252b5464cae13f91b6b2248d0e5c427928d7feea07f7121b48e1065c67d4e159d1ded8a658334c84c303b3c1a872feb04"
+       "e7bb638c9430f70e08c7e69552d002899829158e7b9a5338399156aaee69844d5c6a7a12d04a4e6b2c8efccda5db621aa1551fae475fbeb9d4efab1c96342d03"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -6099,7 +6099,7 @@
    "results": [
     {
      "ok": {
-      "json": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \\u003c\\u0026\\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"a\":{\"n\":[1.5,\"x\"]},\"z\":1},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null}"
+      "json": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \\u003c\\u0026\\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"a\":{\"n\":[1.5,\"x\"]},\"z\":1},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"source\":\"\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null}"
      }
     }
    ]
@@ -6139,7 +6139,7 @@
       ]
      ],
      "body": {
-      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
+      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
      }
     }
    ],
@@ -6178,11 +6178,11 @@
       ],
       [
        "x-pf-signature",
-       "e353a90e14cdb8f91d4d906cf04660663e42a9ac5040cae829ceb500cd16c8fae2c8c7c9bd5276156eba41ea176c038ceff2b62939c5a4c443cd38e80b1cc50f"
+       "bcf305e830deb741ecadb743812c7656c986a27db48cd63bf9c3993ad9297455be1390330f8d584c327884193922e446308ed2a449fe4bf41416b31ca9592105"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -6193,7 +6193,7 @@
    "results": [
     {
      "ok": {
-      "json": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \\u003c\\u0026\\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"a\":{\"n\":[1.5,\"x\"]},\"z\":1},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null}"
+      "json": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \\u003c\\u0026\\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"a\":{\"n\":[1.5,\"x\"]},\"z\":1},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"source\":\"\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null}"
      }
     }
    ]
@@ -6272,11 +6272,11 @@
       ],
       [
        "x-pf-signature",
-       "85f286046126408cbff1982c4b14cbb7a648eb0b2ef5086736ab98ea243d2faf409b7bf0b1d45a5e235dc31b32839cea1906623612ee607a6d48ac3e6e94fc0e"
+       "1a22d8438420bc0baa797d5b8115ce9b049e4f2de340acb4d8609eb8de18ecb57c71f2e1a49a73878f42b7141cc002b87d926904baa487c4589daef34de15c0c"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -6287,7 +6287,7 @@
    "results": [
     {
      "ok": {
-      "json": "{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}"
+      "json": "{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"source\":\"\",\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}"
      }
     }
    ]
@@ -6355,11 +6355,11 @@
       ],
       [
        "x-pf-signature",
-       "7ef9bbf269ef6a31216a910c13320e92e3890b421629f10c93d7f5ad4ba426e0f1f11a57f63866127547e303ace59c5b3822897e1f6097a8d7ab5ad9cff2ff03"
+       "c5aeb3ce8f71008866be02c405ce4b2369daeeeb7a3a6ee0ac35feaacf2c8e1064c08244d0bf89e6f639c6a1ec1abe73c82fc529063e3ff3f43b1b7b64a0120d"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -6438,11 +6438,11 @@
       ],
       [
        "x-pf-signature",
-       "7ef9bbf269ef6a31216a910c13320e92e3890b421629f10c93d7f5ad4ba426e0f1f11a57f63866127547e303ace59c5b3822897e1f6097a8d7ab5ad9cff2ff03"
+       "c5aeb3ce8f71008866be02c405ce4b2369daeeeb7a3a6ee0ac35feaacf2c8e1064c08244d0bf89e6f639c6a1ec1abe73c82fc529063e3ff3f43b1b7b64a0120d"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -6521,11 +6521,11 @@
       ],
       [
        "x-pf-signature",
-       "7ef9bbf269ef6a31216a910c13320e92e3890b421629f10c93d7f5ad4ba426e0f1f11a57f63866127547e303ace59c5b3822897e1f6097a8d7ab5ad9cff2ff03"
+       "c5aeb3ce8f71008866be02c405ce4b2369daeeeb7a3a6ee0ac35feaacf2c8e1064c08244d0bf89e6f639c6a1ec1abe73c82fc529063e3ff3f43b1b7b64a0120d"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -6604,11 +6604,11 @@
       ],
       [
        "x-pf-signature",
-       "7ef9bbf269ef6a31216a910c13320e92e3890b421629f10c93d7f5ad4ba426e0f1f11a57f63866127547e303ace59c5b3822897e1f6097a8d7ab5ad9cff2ff03"
+       "c5aeb3ce8f71008866be02c405ce4b2369daeeeb7a3a6ee0ac35feaacf2c8e1064c08244d0bf89e6f639c6a1ec1abe73c82fc529063e3ff3f43b1b7b64a0120d"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -6696,11 +6696,11 @@
       ],
       [
        "x-pf-signature",
-       "b5ff8f469121a71ecdd6408f57fbb9a133f910b490ae4e4b87310f02b673371e710f4062d75ea7d301dd3b320c8070d4060bdcf772670c44e2f0c66859721302"
+       "1f9223c36be0a11c79138316a59bf1a9e3a206b491417d04352aeb447f45d1bc58c30645f929dabff5b0820e96e390bf6874c3016b33d9d61270e9e188f42607"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -6785,11 +6785,11 @@
       ],
       [
        "x-pf-signature",
-       "01610be5647d0991896f0b3361a499e5263f2a60d8c1f847d40de137486f2091e6fdf5af1b8084143a2d12575f46f31d0de89e09a57f584f9450d89be7c7c207"
+       "4baf12be9f0bdbe4a179a2f3babb42d94f4524608f4b10628f3b496012dc207dd5156bbba2ce7841beb475a7e172b4665db13058cede74c766843de55792f90e"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -6876,11 +6876,11 @@
       ],
       [
        "x-pf-signature",
-       "953968f1551a53b4e556ad6e44956037ed82121917c704f4fcf6fc8222a3379f11e89b4ba341479b032353c860b5ed5334454d008509668094a0ee4b263e0803"
+       "7aa2b95d99401a43009ef1e840464e9277814105cdb08f9d3b5d3b42ff774710c05fe83fd2dd62bb265c008ca70ba37bb1a53364ac26e9e9515833ef1b086b07"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -6973,15 +6973,15 @@
       ],
       [
        "x-pf-signature",
-       "aceac61002cbbc322a234c53132b8fc4b221874c117410af3e9ba37f3a35cde933f9a56a7bc5d3a27dbbe1c004332ca1c3c31dd295bbf93e0e17de49871c470e"
+       "f33e75947ce016a9fc4f3df74113fdc1d9f3421ed48c36d6b9c2b7a7eb5c13c7b09c1b85559f9775777e87077387e2e9f51496b3c64bf8d1ae6f9380a1c5190c"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
-      "text": "{\"repo\":\"polyforge\",\"branch\":\"main\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"nonce\":\"7b7cba4924ceeb254f60f205366bf651\"}"
+      "text": "{\"repo\":\"polyforge\",\"branch\":\"main\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"nonce\":\"4fa143d16ccb9c546b2a36f441ecd07e\"}"
      }
     }
    ],
@@ -7069,15 +7069,15 @@
       ],
       [
        "x-pf-signature",
-       "4151742a917a62e4ed0c48583aabc715c332cb2b0403e9fbbd2cf0c321a72d2f8ba2e91af67379165c7f5c7372ad003cc5d16ba8ac100a4e0c7391ef87235004"
+       "51449e0ce2633682566a0c64804f1189b736b22f660db36654818741b70148ef6d40ba6693a41c7070023f7effa9637c69a5ddba5703fab8a57f19c0a6fe110a"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
-      "text": "{\"key\":\"k\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"token\":\"tok\",\"nonce\":\"a7c76ff3477424af38d0c986cb0695c9\"}"
+      "text": "{\"key\":\"k\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"token\":\"tok\",\"nonce\":\"fd5354033d55e759db09111e4fb17d96\"}"
      }
     }
    ],
@@ -7164,15 +7164,15 @@
       ],
       [
        "x-pf-signature",
-       "78c2b372c925c9d6f9abbbfd15f0eb2bdca6dbc12e6227e28d2ac07bc9154005b20229133dfd1154b07747c63c68d8935debb6386ff75522246223ff2b275204"
+       "53b7fd8009765cc8be14ddbf82083fa3b8c64efb154f7640b6ddbeb38c4300685a76438d5fdcb514b4b2430f0b18f8394c5c6b819a23e65c38f5b52ccb5a1203"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
-      "text": "{\"key\":\"k\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"nonce\":\"bac0e72c9e7c3073142b6f0535c08147\"}"
+      "text": "{\"key\":\"k\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"nonce\":\"e447553518ab5ce6dc80990816baca22\"}"
      }
     }
    ],
@@ -7247,11 +7247,11 @@
       ],
       [
        "x-pf-signature",
-       "6e5daf227369d6211e041f3c30095ccc9c8ef1b0fe0e7d7edd267357f1e96206d5aacb6525f238d95c82bd0812caa198cfff50ff5dce94fdee2bb67f95b6dd02"
+       "b81075f65a05b4a1f33aa7099ead4e94c989b8e95cf080f64e4cece1a93c5291fb2bcddd3e8a1bae145aa0f1ad179ad7692a83d3aa3291d7af055da01f402304"
       ],
       [
        "x-pf-timestamp",
-       "1796361768"
+       "1796634040"
       ]
      ],
      "body": {
@@ -7298,7 +7298,7 @@
       ]
      ],
      "body": {
-      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
+      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
      }
     }
    ],
@@ -7332,7 +7332,7 @@
    "results": [
     {
      "ok": {
-      "json": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \\u003c\\u0026\\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"a\":{\"n\":[1.5,\"x\"]},\"z\":1},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null}"
+      "json": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \\u003c\\u0026\\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"a\":{\"n\":[1.5,\"x\"]},\"z\":1},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"source\":\"\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null}"
      }
     }
    ]
@@ -7402,7 +7402,7 @@
    "results": [
     {
      "ok": {
-      "json": "{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}"
+      "json": "{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"source\":\"\",\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}"
      }
     }
    ]
@@ -7472,7 +7472,7 @@
    "results": [
     {
      "ok": {
-      "json": "{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}"
+      "json": "{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"source\":\"\",\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}"
      }
     }
    ]
@@ -7542,7 +7542,7 @@
    "results": [
     {
      "ok": {
-      "json": "{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}"
+      "json": "{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"source\":\"\",\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}"
      }
     }
    ]
@@ -7612,7 +7612,7 @@
    "results": [
     {
      "ok": {
-      "json": "{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}"
+      "json": "{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"source\":\"\",\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}"
      }
     }
    ]
@@ -7788,7 +7788,7 @@
       ]
      ],
      "body": {
-      "text": "{\"items\":[{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}]}"
+      "text": "{\"items\":[{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}]}"
      }
     }
    ],
@@ -7822,7 +7822,7 @@
    "results": [
     {
      "ok": {
-      "json": "[{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \\u003c\\u0026\\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"a\":{\"n\":[1.5,\"x\"]},\"z\":1},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null}]"
+      "json": "[{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \\u003c\\u0026\\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"a\":{\"n\":[1.5,\"x\"]},\"z\":1},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"source\":\"\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null}]"
      }
     }
    ]
@@ -7875,7 +7875,19 @@
         "p#1",
         "wi_2"
        ],
-       "exclusive": true
+       "exclusive": true,
+       "status": "ready",
+       "source": "schedule:integrate",
+       "relations": [
+        {
+         "kind": "fixes",
+         "from": "p#7"
+        },
+        {
+         "kind": "follows_up",
+         "from": "wi_3"
+        }
+       ]
       }
      ]
     }
@@ -7909,7 +7921,7 @@
       ],
       [
        "content-length",
-       "303"
+       "430"
       ],
       [
        "content-type",
@@ -7925,7 +7937,7 @@
       ]
      ],
      "body": {
-      "text": "{\"project\":\"p\",\"goal\":\"build \\u003cit\\u003e \\u0026 ship\",\"content\":\"body\",\"parent_id\":\"wi_parent\",\"priority\":\"high\",\"milestone\":\"m1\",\"labels\":[\"x\",\"y\"],\"attrs\":{\"a\":{\"deep\":[true,null,1e+21]},\"b\":2},\"bundle_name\":\"develop\",\"repo_inventory\":[{\"name\":\"polyforge\"}],\"after\":[\"p#1\",\"wi_2\"],\"exclusive\":true}"
+      "text": "{\"project\":\"p\",\"goal\":\"build \\u003cit\\u003e \\u0026 ship\",\"content\":\"body\",\"parent_id\":\"wi_parent\",\"priority\":\"high\",\"milestone\":\"m1\",\"labels\":[\"x\",\"y\"],\"attrs\":{\"a\":{\"deep\":[true,null,1e+21]},\"b\":2},\"bundle_name\":\"develop\",\"repo_inventory\":[{\"name\":\"polyforge\"}],\"after\":[\"p#1\",\"wi_2\"],\"exclusive\":true,\"status\":\"ready\",\"source\":\"schedule:integrate\",\"relations\":[{\"kind\":\"fixes\",\"from\":\"p#7\"},{\"kind\":\"follows_up\",\"from\":\"wi_3\"}]}"
      }
     }
    ],
@@ -8137,7 +8149,7 @@
       ]
      ],
      "body": {
-      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
+      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
      }
     }
    ],
@@ -8171,7 +8183,7 @@
    "results": [
     {
      "ok": {
-      "b64": "eyJpZCI6IndpXzEiLCJzbHVnIjoicCMxIiwic2VxIjoxLCJwcm9qZWN0X2lkIjoicHJqXzEiLCJwcm9qZWN0IjoicCIsImdvYWwiOiJnIDwmPiIsImNvbnRlbnQiOiJjIiwicGFyZW50X2lkIjpudWxsLCJzdGF0dXMiOiJxdWV1ZWQiLCJwcmlvcml0eSI6Im5vcm1hbCIsIm1pbGVzdG9uZSI6bnVsbCwibGFiZWxzIjpbImIiLCJhIl0sImF0dHJzIjp7InoiOjEsImEiOnsibiI6WzEuNSwieCJdfX0sInJlcG9ydGVyIjoidXNyXzEiLCJhc3NpZ25lZSI6bnVsbCwid2FpdGluZ19vbiI6bnVsbCwiYnVuZGxlX25hbWUiOiJkZXZlbG9wIiwiY3JlYXRlZF9hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIiwidXBkYXRlZF9hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDFaIiwiY2xvc2VkX2F0IjpudWxsLCJ1bmtub3duX2ZpZWxkIjp7ImsiOnRydWV9fQ=="
+      "b64": "eyJpZCI6IndpXzEiLCJzbHVnIjoicCMxIiwic2VxIjoxLCJwcm9qZWN0X2lkIjoicHJqXzEiLCJwcm9qZWN0IjoicCIsImdvYWwiOiJnIDwmPiIsImNvbnRlbnQiOiJjIiwicGFyZW50X2lkIjpudWxsLCJzdGF0dXMiOiJyZWFkeSIsInByaW9yaXR5Ijoibm9ybWFsIiwibWlsZXN0b25lIjpudWxsLCJsYWJlbHMiOlsiYiIsImEiXSwiYXR0cnMiOnsieiI6MSwiYSI6eyJuIjpbMS41LCJ4Il19fSwicmVwb3J0ZXIiOiJ1c3JfMSIsImFzc2lnbmVlIjpudWxsLCJ3YWl0aW5nX29uIjpudWxsLCJidW5kbGVfbmFtZSI6ImRldmVsb3AiLCJjcmVhdGVkX2F0IjoiMjAyNi0xMi0wMVQwMDowMDowMFoiLCJ1cGRhdGVkX2F0IjoiMjAyNi0xMi0wMVQwMDowMDowMVoiLCJjbG9zZWRfYXQiOm51bGwsInVua25vd25fZmllbGQiOnsiayI6dHJ1ZX19"
      }
     }
    ]
@@ -8220,7 +8232,7 @@
       ]
      ],
      "body": {
-      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
+      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
      }
     }
    ],
@@ -8262,7 +8274,7 @@
    "results": [
     {
      "ok": {
-      "b64": "eyJpZCI6IndpXzEiLCJzbHVnIjoicCMxIiwic2VxIjoxLCJwcm9qZWN0X2lkIjoicHJqXzEiLCJwcm9qZWN0IjoicCIsImdvYWwiOiJnIDwmPiIsImNvbnRlbnQiOiJjIiwicGFyZW50X2lkIjpudWxsLCJzdGF0dXMiOiJxdWV1ZWQiLCJwcmlvcml0eSI6Im5vcm1hbCIsIm1pbGVzdG9uZSI6bnVsbCwibGFiZWxzIjpbImIiLCJhIl0sImF0dHJzIjp7InoiOjEsImEiOnsibiI6WzEuNSwieCJdfX0sInJlcG9ydGVyIjoidXNyXzEiLCJhc3NpZ25lZSI6bnVsbCwid2FpdGluZ19vbiI6bnVsbCwiYnVuZGxlX25hbWUiOiJkZXZlbG9wIiwiY3JlYXRlZF9hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIiwidXBkYXRlZF9hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDFaIiwiY2xvc2VkX2F0IjpudWxsLCJ1bmtub3duX2ZpZWxkIjp7ImsiOnRydWV9fQ=="
+      "b64": "eyJpZCI6IndpXzEiLCJzbHVnIjoicCMxIiwic2VxIjoxLCJwcm9qZWN0X2lkIjoicHJqXzEiLCJwcm9qZWN0IjoicCIsImdvYWwiOiJnIDwmPiIsImNvbnRlbnQiOiJjIiwicGFyZW50X2lkIjpudWxsLCJzdGF0dXMiOiJyZWFkeSIsInByaW9yaXR5Ijoibm9ybWFsIiwibWlsZXN0b25lIjpudWxsLCJsYWJlbHMiOlsiYiIsImEiXSwiYXR0cnMiOnsieiI6MSwiYSI6eyJuIjpbMS41LCJ4Il19fSwicmVwb3J0ZXIiOiJ1c3JfMSIsImFzc2lnbmVlIjpudWxsLCJ3YWl0aW5nX29uIjpudWxsLCJidW5kbGVfbmFtZSI6ImRldmVsb3AiLCJjcmVhdGVkX2F0IjoiMjAyNi0xMi0wMVQwMDowMDowMFoiLCJ1cGRhdGVkX2F0IjoiMjAyNi0xMi0wMVQwMDowMDowMVoiLCJjbG9zZWRfYXQiOm51bGwsInVua25vd25fZmllbGQiOnsiayI6dHJ1ZX19"
      }
     }
    ]
@@ -8299,7 +8311,7 @@
       ]
      ],
      "body": {
-      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
+      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
      }
     }
    ],
@@ -8341,7 +8353,7 @@
    "results": [
     {
      "ok": {
-      "b64": "eyJpZCI6IndpXzEiLCJzbHVnIjoicCMxIiwic2VxIjoxLCJwcm9qZWN0X2lkIjoicHJqXzEiLCJwcm9qZWN0IjoicCIsImdvYWwiOiJnIDwmPiIsImNvbnRlbnQiOiJjIiwicGFyZW50X2lkIjpudWxsLCJzdGF0dXMiOiJxdWV1ZWQiLCJwcmlvcml0eSI6Im5vcm1hbCIsIm1pbGVzdG9uZSI6bnVsbCwibGFiZWxzIjpbImIiLCJhIl0sImF0dHJzIjp7InoiOjEsImEiOnsibiI6WzEuNSwieCJdfX0sInJlcG9ydGVyIjoidXNyXzEiLCJhc3NpZ25lZSI6bnVsbCwid2FpdGluZ19vbiI6bnVsbCwiYnVuZGxlX25hbWUiOiJkZXZlbG9wIiwiY3JlYXRlZF9hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIiwidXBkYXRlZF9hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDFaIiwiY2xvc2VkX2F0IjpudWxsLCJ1bmtub3duX2ZpZWxkIjp7ImsiOnRydWV9fQ=="
+      "b64": "eyJpZCI6IndpXzEiLCJzbHVnIjoicCMxIiwic2VxIjoxLCJwcm9qZWN0X2lkIjoicHJqXzEiLCJwcm9qZWN0IjoicCIsImdvYWwiOiJnIDwmPiIsImNvbnRlbnQiOiJjIiwicGFyZW50X2lkIjpudWxsLCJzdGF0dXMiOiJyZWFkeSIsInByaW9yaXR5Ijoibm9ybWFsIiwibWlsZXN0b25lIjpudWxsLCJsYWJlbHMiOlsiYiIsImEiXSwiYXR0cnMiOnsieiI6MSwiYSI6eyJuIjpbMS41LCJ4Il19fSwicmVwb3J0ZXIiOiJ1c3JfMSIsImFzc2lnbmVlIjpudWxsLCJ3YWl0aW5nX29uIjpudWxsLCJidW5kbGVfbmFtZSI6ImRldmVsb3AiLCJjcmVhdGVkX2F0IjoiMjAyNi0xMi0wMVQwMDowMDowMFoiLCJ1cGRhdGVkX2F0IjoiMjAyNi0xMi0wMVQwMDowMDowMVoiLCJjbG9zZWRfYXQiOm51bGwsInVua25vd25fZmllbGQiOnsiayI6dHJ1ZX19"
      }
     }
    ]
@@ -8459,7 +8471,7 @@
       ]
      ],
      "body": {
-      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
+      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
      }
     }
    ],
@@ -8501,7 +8513,7 @@
    "results": [
     {
      "ok": {
-      "b64": "eyJpZCI6IndpXzEiLCJzbHVnIjoicCMxIiwic2VxIjoxLCJwcm9qZWN0X2lkIjoicHJqXzEiLCJwcm9qZWN0IjoicCIsImdvYWwiOiJnIDwmPiIsImNvbnRlbnQiOiJjIiwicGFyZW50X2lkIjpudWxsLCJzdGF0dXMiOiJxdWV1ZWQiLCJwcmlvcml0eSI6Im5vcm1hbCIsIm1pbGVzdG9uZSI6bnVsbCwibGFiZWxzIjpbImIiLCJhIl0sImF0dHJzIjp7InoiOjEsImEiOnsibiI6WzEuNSwieCJdfX0sInJlcG9ydGVyIjoidXNyXzEiLCJhc3NpZ25lZSI6bnVsbCwid2FpdGluZ19vbiI6bnVsbCwiYnVuZGxlX25hbWUiOiJkZXZlbG9wIiwiY3JlYXRlZF9hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIiwidXBkYXRlZF9hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDFaIiwiY2xvc2VkX2F0IjpudWxsLCJ1bmtub3duX2ZpZWxkIjp7ImsiOnRydWV9fQ=="
+      "b64": "eyJpZCI6IndpXzEiLCJzbHVnIjoicCMxIiwic2VxIjoxLCJwcm9qZWN0X2lkIjoicHJqXzEiLCJwcm9qZWN0IjoicCIsImdvYWwiOiJnIDwmPiIsImNvbnRlbnQiOiJjIiwicGFyZW50X2lkIjpudWxsLCJzdGF0dXMiOiJyZWFkeSIsInByaW9yaXR5Ijoibm9ybWFsIiwibWlsZXN0b25lIjpudWxsLCJsYWJlbHMiOlsiYiIsImEiXSwiYXR0cnMiOnsieiI6MSwiYSI6eyJuIjpbMS41LCJ4Il19fSwicmVwb3J0ZXIiOiJ1c3JfMSIsImFzc2lnbmVlIjpudWxsLCJ3YWl0aW5nX29uIjpudWxsLCJidW5kbGVfbmFtZSI6ImRldmVsb3AiLCJjcmVhdGVkX2F0IjoiMjAyNi0xMi0wMVQwMDowMDowMFoiLCJ1cGRhdGVkX2F0IjoiMjAyNi0xMi0wMVQwMDowMDowMVoiLCJjbG9zZWRfYXQiOm51bGwsInVua25vd25fZmllbGQiOnsiayI6dHJ1ZX19"
      }
     }
    ]
@@ -8525,7 +8537,6 @@
      "args": [
       "p#1",
       {
-       "fail": true,
        "note": "n"
       }
      ]
@@ -8541,7 +8552,7 @@
       ]
      ],
      "body": {
-      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
+      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
      }
     }
    ],
@@ -8560,7 +8571,7 @@
       ],
       [
        "content-length",
-       "24"
+       "12"
       ],
       [
        "content-type",
@@ -8576,14 +8587,14 @@
       ]
      ],
      "body": {
-      "text": "{\"fail\":true,\"note\":\"n\"}"
+      "text": "{\"note\":\"n\"}"
      }
     }
    ],
    "results": [
     {
      "ok": {
-      "b64": "eyJpZCI6IndpXzEiLCJzbHVnIjoicCMxIiwic2VxIjoxLCJwcm9qZWN0X2lkIjoicHJqXzEiLCJwcm9qZWN0IjoicCIsImdvYWwiOiJnIDwmPiIsImNvbnRlbnQiOiJjIiwicGFyZW50X2lkIjpudWxsLCJzdGF0dXMiOiJxdWV1ZWQiLCJwcmlvcml0eSI6Im5vcm1hbCIsIm1pbGVzdG9uZSI6bnVsbCwibGFiZWxzIjpbImIiLCJhIl0sImF0dHJzIjp7InoiOjEsImEiOnsibiI6WzEuNSwieCJdfX0sInJlcG9ydGVyIjoidXNyXzEiLCJhc3NpZ25lZSI6bnVsbCwid2FpdGluZ19vbiI6bnVsbCwiYnVuZGxlX25hbWUiOiJkZXZlbG9wIiwiY3JlYXRlZF9hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIiwidXBkYXRlZF9hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDFaIiwiY2xvc2VkX2F0IjpudWxsLCJ1bmtub3duX2ZpZWxkIjp7ImsiOnRydWV9fQ=="
+      "b64": "eyJpZCI6IndpXzEiLCJzbHVnIjoicCMxIiwic2VxIjoxLCJwcm9qZWN0X2lkIjoicHJqXzEiLCJwcm9qZWN0IjoicCIsImdvYWwiOiJnIDwmPiIsImNvbnRlbnQiOiJjIiwicGFyZW50X2lkIjpudWxsLCJzdGF0dXMiOiJyZWFkeSIsInByaW9yaXR5Ijoibm9ybWFsIiwibWlsZXN0b25lIjpudWxsLCJsYWJlbHMiOlsiYiIsImEiXSwiYXR0cnMiOnsieiI6MSwiYSI6eyJuIjpbMS41LCJ4Il19fSwicmVwb3J0ZXIiOiJ1c3JfMSIsImFzc2lnbmVlIjpudWxsLCJ3YWl0aW5nX29uIjpudWxsLCJidW5kbGVfbmFtZSI6ImRldmVsb3AiLCJjcmVhdGVkX2F0IjoiMjAyNi0xMi0wMVQwMDowMDowMFoiLCJ1cGRhdGVkX2F0IjoiMjAyNi0xMi0wMVQwMDowMDowMVoiLCJjbG9zZWRfYXQiOm51bGwsInVua25vd25fZmllbGQiOnsiayI6dHJ1ZX19"
      }
     }
    ]
@@ -8620,7 +8631,7 @@
       ]
      ],
      "body": {
-      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
+      "text": "{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}"
      }
     }
    ],
@@ -8662,7 +8673,7 @@
    "results": [
     {
      "ok": {
-      "b64": "eyJpZCI6IndpXzEiLCJzbHVnIjoicCMxIiwic2VxIjoxLCJwcm9qZWN0X2lkIjoicHJqXzEiLCJwcm9qZWN0IjoicCIsImdvYWwiOiJnIDwmPiIsImNvbnRlbnQiOiJjIiwicGFyZW50X2lkIjpudWxsLCJzdGF0dXMiOiJxdWV1ZWQiLCJwcmlvcml0eSI6Im5vcm1hbCIsIm1pbGVzdG9uZSI6bnVsbCwibGFiZWxzIjpbImIiLCJhIl0sImF0dHJzIjp7InoiOjEsImEiOnsibiI6WzEuNSwieCJdfX0sInJlcG9ydGVyIjoidXNyXzEiLCJhc3NpZ25lZSI6bnVsbCwid2FpdGluZ19vbiI6bnVsbCwiYnVuZGxlX25hbWUiOiJkZXZlbG9wIiwiY3JlYXRlZF9hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIiwidXBkYXRlZF9hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDFaIiwiY2xvc2VkX2F0IjpudWxsLCJ1bmtub3duX2ZpZWxkIjp7ImsiOnRydWV9fQ=="
+      "b64": "eyJpZCI6IndpXzEiLCJzbHVnIjoicCMxIiwic2VxIjoxLCJwcm9qZWN0X2lkIjoicHJqXzEiLCJwcm9qZWN0IjoicCIsImdvYWwiOiJnIDwmPiIsImNvbnRlbnQiOiJjIiwicGFyZW50X2lkIjpudWxsLCJzdGF0dXMiOiJyZWFkeSIsInByaW9yaXR5Ijoibm9ybWFsIiwibWlsZXN0b25lIjpudWxsLCJsYWJlbHMiOlsiYiIsImEiXSwiYXR0cnMiOnsieiI6MSwiYSI6eyJuIjpbMS41LCJ4Il19fSwicmVwb3J0ZXIiOiJ1c3JfMSIsImFzc2lnbmVlIjpudWxsLCJ3YWl0aW5nX29uIjpudWxsLCJidW5kbGVfbmFtZSI6ImRldmVsb3AiLCJjcmVhdGVkX2F0IjoiMjAyNi0xMi0wMVQwMDowMDowMFoiLCJ1cGRhdGVkX2F0IjoiMjAyNi0xMi0wMVQwMDowMDowMVoiLCJjbG9zZWRfYXQiOm51bGwsInVua25vd25fZmllbGQiOnsiayI6dHJ1ZX19"
      }
     }
    ]
@@ -8685,7 +8696,7 @@
      "call": "ListWorkItemsRaw",
      "args": [
       "p q",
-      "queued",
+      "ready",
       50
      ]
     }
@@ -8707,7 +8718,7 @@
    "requests": [
     {
      "method": "GET",
-     "uri": "/api/v1/work-items?limit=50\u0026project=p+q\u0026status=queued",
+     "uri": "/api/v1/work-items?limit=50\u0026project=p+q\u0026status=ready",
      "headers": [
       [
        "accept-encoding",
@@ -8876,7 +8887,7 @@
    "results": [
     {
      "ok": {
-      "json": "[{\"id\":\"a\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":\"wi_parent\",\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null},{\"id\":\"d\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":\"wi_parent\",\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}]"
+      "json": "[{\"id\":\"a\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":\"wi_parent\",\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"source\":\"\",\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null},{\"id\":\"d\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":\"wi_parent\",\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"source\":\"\",\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}]"
      }
     }
    ]
@@ -8993,7 +9004,7 @@
       ]
      ],
      "body": {
-      "text": "{\"items\":[{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}],\"next_cursor\":\"x\"}"
+      "text": "{\"items\":[{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}],\"next_cursor\":\"x\"}"
      }
     }
    ],
@@ -9027,7 +9038,7 @@
    "results": [
     {
      "ok": {
-      "json": "[{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \\u003c\\u0026\\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"a\":{\"n\":[1.5,\"x\"]},\"z\":1},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null}]"
+      "json": "[{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \\u003c\\u0026\\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"a\":{\"n\":[1.5,\"x\"]},\"z\":1},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"source\":\"\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null}]"
      }
     }
    ]
@@ -9050,7 +9061,7 @@
      "call": "ListWorkItemsFilteredRaw",
      "args": [
       {
-       "Status": "queued",
+       "Status": "ready",
        "Limit": -1
       }
      ]
@@ -9073,7 +9084,80 @@
    "requests": [
     {
      "method": "GET",
-     "uri": "/api/v1/work-items?status=queued",
+     "uri": "/api/v1/work-items?status=ready",
+     "headers": [
+      [
+       "accept-encoding",
+       "gzip"
+      ],
+      [
+       "authorization",
+       "Bearer pfk_test_key"
+      ],
+      [
+       "host",
+       "{{host}}"
+      ],
+      [
+       "x-pf-profile",
+       "p1"
+      ]
+     ],
+     "body": {
+      "text": ""
+     }
+    }
+   ],
+   "results": [
+    {
+     "ok": {
+      "b64": "eyJpdGVtcyI6W119"
+     }
+    }
+   ]
+  },
+  {
+   "name": "ListWorkItemsFilteredRaw source",
+   "client": {
+    "api_key": "pfk_test_key",
+    "header": [
+     [
+      "X-PF-Profile",
+      "p1"
+     ]
+    ],
+    "machine_id": "mach-1",
+    "seed_hex": "b4e5441b651d666db55807efd86d1b2b48d4896c491512977e64151e48e978a0"
+   },
+   "calls": [
+    {
+     "call": "ListWorkItemsFilteredRaw",
+     "args": [
+      {
+       "Project": "p",
+       "Source": "schedule:integrate"
+      }
+     ]
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "headers": [
+      [
+       "Content-Type",
+       "application/json"
+      ]
+     ],
+     "body": {
+      "text": "{\"items\":[]}"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "uri": "/api/v1/work-items?project=p\u0026source=schedule%3Aintegrate",
      "headers": [
       [
        "accept-encoding",
@@ -9252,7 +9336,7 @@
    ]
   },
   {
-   "name": "AddBlocksDependency",
+   "name": "AddDependency",
    "client": {
     "api_key": "pfk_test_key",
     "header": [
@@ -9266,10 +9350,11 @@
    },
    "calls": [
     {
-     "call": "AddBlocksDependency",
+     "call": "AddDependency",
      "args": [
       "p#2",
-      "p#3"
+      "p#3",
+      "blocks"
      ]
     }
    ],
@@ -9331,7 +9416,7 @@
    ]
   },
   {
-   "name": "RemoveBlocksDependency",
+   "name": "AddDependency fixes",
    "client": {
     "api_key": "pfk_test_key",
     "header": [
@@ -9345,10 +9430,91 @@
    },
    "calls": [
     {
-     "call": "RemoveBlocksDependency",
+     "call": "AddDependency",
      "args": [
       "p#2",
-      "p%233"
+      "p#3",
+      "fixes"
+     ]
+    }
+   ],
+   "responses": [
+    {
+     "status": 201,
+     "headers": [
+      [
+       "Content-Type",
+       "application/json"
+      ]
+     ],
+     "body": {
+      "text": "{\"blocked_by\":[]}"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "uri": "/api/v1/work-items/p%233/dependencies",
+     "headers": [
+      [
+       "accept-encoding",
+       "gzip"
+      ],
+      [
+       "authorization",
+       "Bearer pfk_test_key"
+      ],
+      [
+       "content-length",
+       "39"
+      ],
+      [
+       "content-type",
+       "application/json"
+      ],
+      [
+       "host",
+       "{{host}}"
+      ],
+      [
+       "x-pf-profile",
+       "p1"
+      ]
+     ],
+     "body": {
+      "text": "{\"blocking_wi_id\":\"p#2\",\"kind\":\"fixes\"}"
+     }
+    }
+   ],
+   "results": [
+    {
+     "ok": {
+      "b64": "eyJibG9ja2VkX2J5IjpbXX0="
+     }
+    }
+   ]
+  },
+  {
+   "name": "RemoveDependency",
+   "client": {
+    "api_key": "pfk_test_key",
+    "header": [
+     [
+      "X-PF-Profile",
+      "p1"
+     ]
+    ],
+    "machine_id": "mach-1",
+    "seed_hex": "b4e5441b651d666db55807efd86d1b2b48d4896c491512977e64151e48e978a0"
+   },
+   "calls": [
+    {
+     "call": "RemoveDependency",
+     "args": [
+      "p#2",
+      "p%233",
+      "blocks"
      ]
     }
    ],
@@ -9370,6 +9536,78 @@
     {
      "method": "DELETE",
      "uri": "/api/v1/work-items/p%233/dependencies/p%232/blocks",
+     "headers": [
+      [
+       "accept-encoding",
+       "gzip"
+      ],
+      [
+       "authorization",
+       "Bearer pfk_test_key"
+      ],
+      [
+       "host",
+       "{{host}}"
+      ],
+      [
+       "x-pf-profile",
+       "p1"
+      ]
+     ],
+     "body": {
+      "text": ""
+     }
+    }
+   ],
+   "results": [
+    {
+     "ok": {
+      "b64": "e30="
+     }
+    }
+   ]
+  },
+  {
+   "name": "RemoveDependency follows_up",
+   "client": {
+    "api_key": "pfk_test_key",
+    "header": [
+     [
+      "X-PF-Profile",
+      "p1"
+     ]
+    ],
+    "machine_id": "mach-1",
+    "seed_hex": "b4e5441b651d666db55807efd86d1b2b48d4896c491512977e64151e48e978a0"
+   },
+   "calls": [
+    {
+     "call": "RemoveDependency",
+     "args": [
+      "p#2",
+      "p#3",
+      "follows_up"
+     ]
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "headers": [
+      [
+       "Content-Type",
+       "application/json"
+      ]
+     ],
+     "body": {
+      "text": "{}"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "method": "DELETE",
+     "uri": "/api/v1/work-items/p%233/dependencies/p%232/follows_up",
      "headers": [
       [
        "accept-encoding",
@@ -11508,7 +11746,7 @@
       ]
      ],
      "body": {
-      "text": "{\"claim\":{\"work_item_id\":\"wi_1\",\"session_fingerprint\":\"fp\",\"machine_id\":\"mach-1\",\"bundle_name\":\"develop\",\"claimed_at\":\"t\"},\"work_item\":{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}}"
+      "text": "{\"claim\":{\"work_item_id\":\"wi_1\",\"session_fingerprint\":\"fp\",\"machine_id\":\"mach-1\",\"bundle_name\":\"develop\",\"claimed_at\":\"t\"},\"work_item\":{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \u003c\u0026\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"z\":1,\"a\":{\"n\":[1.5,\"x\"]}},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null,\"unknown_field\":{\"k\":true}}}"
      }
     }
    ],
@@ -11550,7 +11788,7 @@
    "results": [
     {
      "ok": {
-      "json": "{\"claim\":{\"work_item_id\":\"wi_1\",\"session_fingerprint\":\"fp\",\"machine_id\":\"mach-1\",\"bundle_name\":\"develop\",\"claimed_at\":\"t\"},\"work_item\":{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \\u003c\\u0026\\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"queued\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"a\":{\"n\":[1.5,\"x\"]},\"z\":1},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null}}"
+      "json": "{\"claim\":{\"work_item_id\":\"wi_1\",\"session_fingerprint\":\"fp\",\"machine_id\":\"mach-1\",\"bundle_name\":\"develop\",\"claimed_at\":\"t\"},\"work_item\":{\"id\":\"wi_1\",\"slug\":\"p#1\",\"seq\":1,\"project_id\":\"prj_1\",\"project\":\"p\",\"goal\":\"g \\u003c\\u0026\\u003e\",\"content\":\"c\",\"parent_id\":null,\"status\":\"ready\",\"priority\":\"normal\",\"milestone\":null,\"labels\":[\"b\",\"a\"],\"attrs\":{\"a\":{\"n\":[1.5,\"x\"]},\"z\":1},\"reporter\":\"usr_1\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":\"develop\",\"source\":\"\",\"created_at\":\"2026-12-01T00:00:00Z\",\"updated_at\":\"2026-12-01T00:00:01Z\",\"closed_at\":null}}"
      }
     }
    ]
@@ -11633,7 +11871,7 @@
    "results": [
     {
      "ok": {
-      "json": "{\"claim\":{\"work_item_id\":\"\",\"session_fingerprint\":\"\",\"machine_id\":\"\",\"bundle_name\":\"\",\"claimed_at\":\"\"},\"work_item\":{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}}"
+      "json": "{\"claim\":{\"work_item_id\":\"\",\"session_fingerprint\":\"\",\"machine_id\":\"\",\"bundle_name\":\"\",\"claimed_at\":\"\"},\"work_item\":{\"id\":\"\",\"slug\":\"\",\"seq\":0,\"project_id\":\"\",\"project\":\"\",\"goal\":\"\",\"content\":null,\"parent_id\":null,\"status\":\"\",\"priority\":\"\",\"milestone\":null,\"labels\":null,\"attrs\":null,\"reporter\":\"\",\"assignee\":null,\"waiting_on\":null,\"bundle_name\":null,\"source\":\"\",\"created_at\":\"\",\"updated_at\":\"\",\"closed_at\":null}}"
      }
     }
    ]
@@ -11873,7 +12111,7 @@
    ]
   },
   {
-   "name": "ResumeBlockedWorkItem",
+   "name": "ResumeParkedWorkItem",
    "client": {
     "api_key": "pfk_test_key",
     "header": [
@@ -11887,9 +12125,12 @@
    },
    "calls": [
     {
-     "call": "ResumeBlockedWorkItem",
+     "call": "ResumeParkedWorkItem",
      "args": [
-      "p#1"
+      "p#1",
+      {
+       "to": "ready"
+      }
      ]
     }
    ],
@@ -11910,7 +12151,7 @@
    "requests": [
     {
      "method": "POST",
-     "uri": "/api/v1/work-items/p%231/resume-blocked",
+     "uri": "/api/v1/work-items/p%231/resume-parked",
      "headers": [
       [
        "accept-encoding",
@@ -11922,7 +12163,7 @@
       ],
       [
        "content-length",
-       "2"
+       "14"
       ],
       [
        "content-type",
@@ -11938,7 +12179,7 @@
       ]
      ],
      "body": {
-      "text": "{}"
+      "text": "{\"to\":\"ready\"}"
      }
     }
    ],
@@ -11951,7 +12192,7 @@
    ]
   },
   {
-   "name": "ResumeBlockedWorkItemWith",
+   "name": "ResumeParkedWorkItem to draft",
    "client": {
     "api_key": "pfk_test_key",
     "header": [
@@ -11965,10 +12206,11 @@
    },
    "calls": [
     {
-     "call": "ResumeBlockedWorkItemWith",
+     "call": "ResumeParkedWorkItem",
      "args": [
       "p#1",
       {
+       "to": "draft",
        "accept_lost_work": true
       }
      ]
@@ -11991,7 +12233,7 @@
    "requests": [
     {
      "method": "POST",
-     "uri": "/api/v1/work-items/p%231/resume-blocked",
+     "uri": "/api/v1/work-items/p%231/resume-parked",
      "headers": [
       [
        "accept-encoding",
@@ -12003,7 +12245,7 @@
       ],
       [
        "content-length",
-       "25"
+       "38"
       ],
       [
        "content-type",
@@ -12019,7 +12261,90 @@
       ]
      ],
      "body": {
-      "text": "{\"accept_lost_work\":true}"
+      "text": "{\"to\":\"draft\",\"accept_lost_work\":true}"
+     }
+    }
+   ],
+   "results": [
+    {
+     "ok": {
+      "b64": "e30="
+     }
+    }
+   ]
+  },
+  {
+   "name": "TransitionWorkItem",
+   "client": {
+    "api_key": "pfk_test_key",
+    "header": [
+     [
+      "X-PF-Profile",
+      "p1"
+     ]
+    ],
+    "machine_id": "mach-1",
+    "seed_hex": "b4e5441b651d666db55807efd86d1b2b48d4896c491512977e64151e48e978a0"
+   },
+   "calls": [
+    {
+     "call": "TransitionWorkItem",
+     "args": [
+      "p#1",
+      {
+       "from": "draft",
+       "to": "ready",
+       "note": "filed"
+      }
+     ]
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "headers": [
+      [
+       "Content-Type",
+       "application/json"
+      ]
+     ],
+     "body": {
+      "text": "{}"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "uri": "/api/v1/work-items/p%231/transition",
+     "headers": [
+      [
+       "accept-encoding",
+       "gzip"
+      ],
+      [
+       "authorization",
+       "Bearer pfk_test_key"
+      ],
+      [
+       "content-length",
+       "44"
+      ],
+      [
+       "content-type",
+       "application/json"
+      ],
+      [
+       "host",
+       "{{host}}"
+      ],
+      [
+       "x-pf-profile",
+       "p1"
+      ]
+     ],
+     "body": {
+      "text": "{\"from\":\"draft\",\"to\":\"ready\",\"note\":\"filed\"}"
      }
     }
    ],

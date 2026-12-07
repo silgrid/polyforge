@@ -1096,6 +1096,7 @@ func TestW103S15DetailHeaderCard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create work item: %v", err)
 	}
+	rawWI = handOver(t, inst.client, rawWI)
 	var wi struct {
 		ID string `json:"id"`
 	}

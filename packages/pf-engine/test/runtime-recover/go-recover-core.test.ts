@@ -46,7 +46,7 @@ test('TestRecoverBudgetTwoFailuresBoundedFail', { timeout: 20_000 }, async () =>
     const msg = await recvRT(rig.toOB);
     assert.deepEqual([msg.kind, msg.reason], [RTFinished, FinishBlocked], 'expected RTFinished(blocked)');
     assert.equal(rig.hub.endCount(), 1, 'bounded fail must end the generation blocked');
-    assert.equal(rig.hub.lastEnd()?.status, FinishBlocked, 'bounded fail must end the generation blocked');
+    assert.equal(rig.hub.lastEnd()?.status, 'parked', 'bounded fail must end the generation blocked');
     assert.equal(jobOf(rig.r, wi), null, 'bounded-failed job must leave the live set');
     assert.equal(j.state, StateDone, 'bounded fail must reach DONE');
   } finally {

@@ -65,13 +65,13 @@ export async function rig(t: TestContext, workflowsDir?: string): Promise<Rig> {
       if (wi === ex.new && kind === 'capsule_adopted') events.push(body);
     },
   });
-  hub.items.set(ex.new, workItem({ id: ex.new, project: 'proj', status: 'queued' }));
+  hub.items.set(ex.new, workItem({ id: ex.new, project: 'proj', status: 'ready' }));
   const hubRepo = makeHubRepo(path.join(dir, 'remotes', ex.new + '.git'));
   return { dir, r, hub, host: testHost(r), ex, hubRepo, events };
 }
 
 export function newItem(ex: Export, bundle = ''): ReturnType<typeof workItem> {
-  return workItem({ id: ex.new, project: 'proj', status: 'queued', bundle_name: bundle === '' ? null : bundle });
+  return workItem({ id: ex.new, project: 'proj', status: 'ready', bundle_name: bundle === '' ? null : bundle });
 }
 
 export function claimJob(g: Rig, bundle?: string) {

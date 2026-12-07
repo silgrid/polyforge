@@ -56,7 +56,7 @@ func TestV1S17RecoveryBudgetBoundedFail(t *testing.T) {
 
 	// The counter: one failed retry, the second other exit in a row
 	// parks the WI. The terminal state is BLOCKED.
-	inst.waitWIStatus(t, wi, "blocked", 120*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 120*time.Second)
 
 	// blocked is waiting-on-owner, NOT closed: the owner can still
 	// resume it (that is the whole difference from a terminal failure).

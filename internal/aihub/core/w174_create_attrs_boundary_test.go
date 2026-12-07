@@ -66,9 +66,9 @@ func TestW174CreateRefusesTopLevelDottedAttrKeys(t *testing.T) {
 	// the kept reserved-key refusals keep their own shape.
 	if _, err := env.WIs.Create(CreateRequest{
 		Project: "alpha", Goal: "planted seal", Reporter: env.UserID,
-		Attrs: map[string]any{"blocked_seal": map[string]any{"head": "h", "machine": "m"}},
+		Attrs: map[string]any{"parked_seal": map[string]any{"head": "h", "machine": "m"}},
 	}); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "EXECUTION_STATE_REJECTED" {
-		t.Fatalf("a planted blocked_seal not refused as before: %v", err)
+		t.Fatalf("a planted parked_seal not refused as before: %v", err)
 	}
 	if _, err := env.WIs.Create(CreateRequest{
 		Project: "alpha", Goal: "planted params", Reporter: env.UserID,

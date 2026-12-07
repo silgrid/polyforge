@@ -89,7 +89,7 @@ test('AnalysisRedoWriteAndConfirmGate: the redo task writes through the narrow p
   }
 });
 
-for (const status of ['running', 'paused', 'wrapped', 'failed', 'canceled']) {
+for (const status of ['running', 'paused', 'done', 'failed', 'canceled']) {
   test(`AnalysisRedoRefusesIneligibleUnchanged (${status})`, T, async () => {
     const w = await new World().start();
     try {
@@ -97,7 +97,7 @@ for (const status of ['running', 'paused', 'wrapped', 'failed', 'canceled']) {
       const before = await snapshot(w, 'wi_redo_no');
       const r = await redo(w, 'wi_redo_no');
       assert.equal(r.code, 409, r.body);
-      assert.ok(r.body.includes('queued or blocked'), r.body);
+      assert.ok(r.body.includes('in preparation (draft, needs_owner, ready) or parked'), r.body);
       assert.deepEqual(await snapshot(w, 'wi_redo_no'), before);
     } finally {
       await w.dispose();
@@ -226,7 +226,7 @@ test('AnalysisRedoSlowHubKeepsAdmissionMoving: a redo waiting on its hub read ho
 test('PF233R1BlockedTicketRedo: a blocked, unclaimed ticket is eligible', T, async () => {
   const w = await new World().start();
   try {
-    w.hub.ticket('wi_redo_blocked', body, { status: 'blocked' });
+    w.hub.ticket('wi_redo_blocked', body, { status: 'parked' });
     const r = await redo(w, 'wi_redo_blocked');
     assert.equal(r.code, 200, r.body);
     const content = w.hub.content('wi_redo_blocked');

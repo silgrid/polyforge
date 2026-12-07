@@ -188,7 +188,7 @@ test('TestReplayWithInvalidYamlCompensatesBlocked', { timeout: 20_000 }, async (
     await writeYaml(rig, 'steps:\n  proj:\n    fix: [\n');
     await settled(claim(rig.r, rig.r.signal, wi, wi, {}));
     const end = rig.hub.lastEnd();
-    assert.equal(end?.status, 'blocked');
+    assert.equal(end?.status, 'parked');
     assert.notEqual(end?.note ?? '', '');
     assert.equal(end?.session_id, session, 'the replay carried the journaled secret');
     assert.equal(jobOf(rig.r, wi), null);

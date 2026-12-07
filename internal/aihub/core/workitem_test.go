@@ -15,11 +15,11 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// mustCreateBound creates a queued execution ticket with the given
-// bundle (no explicit digest → stand-in) and returns its id.
+// mustCreateBound files a ready execution ticket with the given bundle
+// and returns its id.
 func mustCreateBound(t *testing.T, env *testEnv, goal, bundle string) string {
 	t.Helper()
-	wi, err := env.WIs.Create(CreateRequest{
+	wi, err := fileWI(env, CreateRequest{
 		Project: "alpha", Goal: goal, Reporter: env.UserID,
 		BundleName: strPtrTest(bundle),
 	})
@@ -79,7 +79,7 @@ func TestPatchBundleR2ThreeWay(t *testing.T) {
 		t.Fatalf("X→Y: bundle name = %v, want w140-y", got.BundleName)
 	}
 
-	// X→NULL: the unbind; status stays queued.
+	// X→NULL: the unbind; status stays ready (a plan without a lane).
 	got, err = patchBundle(t, env, id, nil)
 	if err != nil {
 		t.Fatalf("X→NULL (unbind) refused inside the R2 window: %v", err)
@@ -87,7 +87,7 @@ func TestPatchBundleR2ThreeWay(t *testing.T) {
 	if got.BundleName != nil {
 		t.Fatalf("unbind left the reference set: %v", got.BundleName)
 	}
-	if got.Status != api.StatusQueued {
+	if got.Status != api.StatusDraft {
 		t.Fatalf("unbind wrote a status: %s", got.Status)
 	}
 	// a digest-carrying body and an empty-name shape are typed bad input.

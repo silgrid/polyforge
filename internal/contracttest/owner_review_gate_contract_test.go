@@ -38,7 +38,7 @@ var ownerReviewDutyLines = []string{
 	"`publish` step's owner-review gate",
 	"owner-review: <capsule-relative path>[, <path>...] — <one-line description>",
 	"That line is the only switch",
-	"publish then asks the owner (`pf step ask`) once the PRs are open, before the lane's `merge` step merges them",
+	"publish parks the work item for the owner's look",
 	"「过目通过」",
 	"shown read-only and never edited for the review",
 	"never declare one for material no human needs to judge",
@@ -135,19 +135,19 @@ func TestOwnerReviewDocsNameTheGate(t *testing.T) {
 // contract 2)
 func TestOwnerReviewQuestionIsHumanOnlyInTheSkill(t *testing.T) {
 	skill := ownerReviewFlat(w149CarrierRead(t, "skills/polyforge/SKILL.md"))
-	if !strings.Contains(skill, "never answer the publish step's owner-review question (its `pf step ask`) yourself: it is human-only") {
+	if !strings.Contains(skill, "never resolve the publish step's owner-review park yourself: it is human-only") {
 		t.Errorf("skills/polyforge/SKILL.md does not make publish-owner-review human-only")
 	}
 	intent := ownerReviewFlat(w149CarrierRead(t, "skills/polyforge/verbs/execute-intent.md"))
-	if !strings.Contains(intent, "the publish step's owner-review question (its `pf step ask`) is human-only") {
+	if !strings.Contains(intent, "step's owner-review park is human-only") {
 		t.Errorf("skills/polyforge/verbs/execute-intent.md does not make publish-owner-review human-only")
 	}
 	ship := ownerReviewFlat(w149CarrierRead(t, "skills/polyforge/verbs/ship.md"))
 	for _, want := range []string{
-		"the **human-only** owner-review question (its `pf step ask`, no question id) before any merge",
+		"item for the **human-only** owner review before any merge",
 		`pf answer <id> --text "过目通过"`,
 		`pf answer <id> --text "不通过: <what to change>"`,
-		"Only a human answers this question — never answer it on the user's behalf or on your own. 过目通过 is not a merge decision",
+		"Only a human resumes this park — never answer it on the user's behalf or on your own. 过目通过 is not a merge decision",
 		"the work item declared no owner-review artifact or the owner answered 过目通过",
 	} {
 		if !strings.Contains(ship, want) {

@@ -109,7 +109,7 @@ func TestWIRepoInventoryRefusals(t *testing.T) {
 		{"too-many", names("app", "lib", "big", "a", "b", "c", "d", "e", "f"), "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := env.WIs.Create(invCreate(env, c.in))
+			_, err := fileWI(env, invCreate(env, c.in))
 			wantTypedRefusal(t, env, err, api.ErrCoreBadInput, c.reason, c.sub)
 		})
 	}
@@ -118,7 +118,7 @@ func TestWIRepoInventoryRefusals(t *testing.T) {
 func TestWIRepoInventoryWellFormedCreatePersistsAndServes(t *testing.T) {
 	env := newEnv(t)
 	reposProject(t, env)
-	wi, err := env.WIs.Create(invCreate(env, names("lib", "app")))
+	wi, err := fileWI(env, invCreate(env, names("lib", "app")))
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestWIRepoInventoryPatchRefused(t *testing.T) {
 func TestClaimServesDeclaredInventoryOnly(t *testing.T) {
 	env := newEnv(t)
 	reposProject(t, env)
-	wi, err := env.WIs.Create(invCreate(env, names("lib")))
+	wi, err := fileWI(env, invCreate(env, names("lib")))
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -191,10 +191,10 @@ func TestClaimServesDeclaredInventoryOnly(t *testing.T) {
 		t.Fatalf("claim: %v", err)
 	}
 	wantLib(res, "file:///srv/lib.git")
-	if err := m.End(wi.ID, api.SessionEndRequest{SessionID: secret, Status: api.StatusBlocked, Note: "x"}, env.UserID); err != nil {
+	if err := m.End(wi.ID, api.SessionEndRequest{SessionID: secret, Status: api.StatusParked, Note: "x"}, env.UserID); err != nil {
 		t.Fatalf("block: %v", err)
 	}
-	if _, err := env.WIs.ResumeBlocked(wi.ID, env.UserID); err != nil {
+	if _, err := env.WIs.ResumeParked(wi.ID, env.UserID, api.ResumeParkedRequest{To: api.StatusReady}); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
 	// the project moves lib: the re-claim follows the project record
@@ -208,7 +208,7 @@ func TestClaimServesDeclaredInventoryOnly(t *testing.T) {
 	}
 	wantLib(res, "file:///srv/lib-moved.git")
 
-	plain, err := env.WIs.Create(CreateRequest{Project: "bravo", Goal: "no inventory",
+	plain, err := fileWI(env, CreateRequest{Project: "bravo", Goal: "no inventory",
 		Reporter: env.UserID, BundleName: strPtrTest("demo-bundle")})
 	if err != nil {
 		t.Fatalf("create plain: %v", err)
@@ -227,7 +227,7 @@ func TestClaimServesDeclaredInventoryOnly(t *testing.T) {
 func TestClaimRefusesInventoryRepoGone(t *testing.T) {
 	env := newEnv(t)
 	reposProject(t, env)
-	wi, err := env.WIs.Create(invCreate(env, names("big")))
+	wi, err := fileWI(env, invCreate(env, names("big")))
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -239,7 +239,7 @@ func TestClaimRefusesInventoryRepoGone(t *testing.T) {
 		t.Fatalf("want CORE-409 INVENTORY_REPO_GONE naming big, got %v", err)
 	}
 	got, err := env.WIs.Get(wi.ID, GetOptions{})
-	if err != nil || got.Status != api.StatusQueued {
+	if err != nil || got.Status != api.StatusReady {
 		t.Fatalf("refused claim must leave the WI queued, got %+v (%v)", got, err)
 	}
 }
@@ -251,11 +251,11 @@ func TestClaimRefusesInventoryRepoGone(t *testing.T) {
 func TestReadyQueueSkipsInventoryRepoGone(t *testing.T) {
 	env := newEnv(t)
 	reposProject(t, env)
-	withInv, err := env.WIs.Create(invCreate(env, names("big")))
+	withInv, err := fileWI(env, invCreate(env, names("big")))
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	plain, err := env.WIs.Create(invCreate(env, nil))
+	plain, err := fileWI(env, invCreate(env, nil))
 	if err != nil {
 		t.Fatalf("create plain: %v", err)
 	}

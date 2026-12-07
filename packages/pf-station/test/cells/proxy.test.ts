@@ -124,7 +124,8 @@ test('Go TestW107SessionWriterStamp: a session memory create is stamped with the
     const b = s.body.toString('utf8');
     assert.ok(b === '{"never":"parsed"}' || !b.includes('"writer_kind":"session"'), `${s.uri} was stamped: ${b}`);
   }
-  assert.equal(hub.seen[before]!.body.toString('utf8'), '{"project":"proj","bundle_name":"develop","goal":"g"}');
+  // a work-item create is the station's to stamp (source ai), its other fields kept
+  assert.equal(hub.seen[before]!.body.toString('utf8'), '{"bundle_name":"develop","goal":"g","project":"proj","source":"ai"}');
   assert.equal(hub.seen[before + 2]!.body.toString('utf8'), '{"writer_kind":"step"}');
 
   for (const body of ['nope{', '[1,2]', 'null', '']) {
@@ -297,14 +298,16 @@ test('Go TestC5ExclusiveCreateOnTheDeclaredLane: a create on a lane declaring ex
   assert.equal(Buffer.from(exclusiveCreate(bare, 'POST', '/api/v1/work-items', Buffer.from(body))).toString('utf8'), body);
 });
 
-test('Go TestC5ShippedLanesExclusive: the shipped lane set declares exclusive: true on integrate alone', T, (t) => {
+test('Go TestC5ShippedLanesExclusive: no shipped lane declares exclusive: true', T, (t) => {
+  // integrate batches run one at a time per target branch, which the batch's collect step enforces; a per-project
+  // exclusive would forbid two branches' batches side by side
   const shipped = fileURLToPath(new URL('../../../../workflows', import.meta.url));
   const dirs = laneDirs(shipped);
-  assert.ok(dirs.length > 0, shipped);
+  assert.ok(dirs.some((d) => d.endsWith('/integrate')), shipped);
   const { core } = testCell({ dataDir: tempDir(t), workflowsDir: shipped });
   for (const dir of dirs) {
     const name = dir.slice(dir.lastIndexOf('/') + 1);
-    assert.equal(laneExclusive(core, 'p', name), name === 'integrate', `the shipped lane ${name}`);
+    assert.equal(laneExclusive(core, 'p', name), false, `the shipped lane ${name} declares exclusive`);
   }
 });
 
@@ -322,6 +325,6 @@ test('Go TestC5ProxyForwardsTheCreateExclusive: through the proxy the Hub gets t
   const got = hub.seen.map((s) => s.body.toString('utf8'));
   assert.equal(got.length, 2);
   assert.ok(got[0]!.includes('"exclusive":true'), got[0]);
-  assert.equal(got[1], '{"project":"proj","goal":"g","bundle_name":"build"}');
+  assert.equal(got[1], '{"bundle_name":"build","goal":"g","project":"proj","source":"ai"}', 'another lane: only the source stamp');
   assert.equal(hub.seen[0]!.headers['content-type'], 'application/json');
 });

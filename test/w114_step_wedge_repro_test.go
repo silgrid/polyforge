@@ -142,7 +142,7 @@ func TestW114StepWedgeDetectedWithoutOperator(t *testing.T) {
 	}
 
 	// Detected and recovered, still with no operator action.
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	for _, pid := range wedged {
 		if syscall.Kill(pid, 0) == nil {
 			t.Fatalf("the wedged step process %d survived its verdict", pid)
@@ -214,7 +214,7 @@ func TestW114StepWedgeOperatorKillRecovers(t *testing.T) {
 	if f.Cause != "exit_other" || f.Disposition != "retry_same_model" || f.Next != "resume" || f.Count != 1 {
 		t.Fatalf("step_failed = %+v, want exit_other/retry_same_model/resume/1", f)
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	spawns := waitSpawnCount(t, d, wi, 3, 60*time.Second)
 	if len(spawns) != 3 || spawns[1]["resume"] != true {
 		t.Fatalf("the retry was not an in-place resume: %+v", spawns)

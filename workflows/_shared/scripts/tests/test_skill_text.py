@@ -40,8 +40,10 @@ class FastChecksParallelTextTest(unittest.TestCase):
         with open(os.path.join(self.ROOT, rel), encoding="utf-8") as f:
             return " ".join(f.read().split())
 
-    def test_the_build_skill_states_the_grouped_plan(self) -> None:
-        text = self.flat("workflows/_shared/skills/build.md")
+    def test_the_build_prompt_states_the_grouped_plan(self) -> None:
+        # the build step and its skill state each rule once between them
+        text = self.flat("workflows/develop/steps/build.md") + " " + self.flat("workflows/_shared/skills/build.md") + \
+            " " + self.flat("workflows/_shared/fast_checks_build.md")
         for want in ("group by group", "each group's own commands in the plan's order",
                      "`--parallel N`", "default 2", "one group, or `--parallel 1`",
                      "one container per group"):
@@ -67,8 +69,7 @@ class FastChecksParallelTextTest(unittest.TestCase):
         whole-command confirmation run in the close's own container. A
         document that says the serial phases run in the groups' containers
         contradicts the implementation."""
-        for rel in ("workflows/_shared/skills/build.md", "workflows/develop/steps/build.md",
-                    "docs/reference/commands.md"):
+        for rel in ("workflows/develop/steps/build.md", "docs/reference/commands.md"):
             text = self.flat(rel)
             self.assertIn("in the close's own container", text, rel)
             for stale in ("all of it in each group's own container",

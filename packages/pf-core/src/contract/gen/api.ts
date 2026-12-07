@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 103 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 103;
+/** The 104 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 104;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -1106,11 +1106,13 @@ export const RekeyRequest: GoType<RekeyRequest> = go.struct("api.RekeyRequest", 
   go.field("public_key", go.string),
 ]);
 
-/** api.ResumeBlockedRequest (conformance/schema/api/ResumeBlockedRequest.schema.json) */
-export interface ResumeBlockedRequest {
+/** api.ResumeParkedRequest (conformance/schema/api/ResumeParkedRequest.schema.json) */
+export interface ResumeParkedRequest {
+  to: string; // To string
   accept_lost_work?: boolean; // AcceptLostWork bool
 }
-export const ResumeBlockedRequest: GoType<ResumeBlockedRequest> = go.struct("api.ResumeBlockedRequest", () => [
+export const ResumeParkedRequest: GoType<ResumeParkedRequest> = go.struct("api.ResumeParkedRequest", () => [
+  go.field("to", go.string),
   go.field("accept_lost_work", go.bool, 'omitempty'),
 ]);
 
@@ -1372,6 +1374,18 @@ export const SessionVerifyResponse: GoType<SessionVerifyResponse> = go.struct("a
   go.field("clean_pause", go.bool),
 ]);
 
+/** api.TransitionRequest (conformance/schema/api/TransitionRequest.schema.json) */
+export interface TransitionRequest {
+  from: string; // From string
+  to: string; // To string
+  note?: string; // Note string
+}
+export const TransitionRequest: GoType<TransitionRequest> = go.struct("api.TransitionRequest", () => [
+  go.field("from", go.string),
+  go.field("to", go.string),
+  go.field("note", go.string, 'omitempty'),
+]);
+
 /** api.User (conformance/schema/api/User.schema.json) */
 export interface User {
   id: string; // ID string
@@ -1459,6 +1473,7 @@ export interface WorkItem {
   assignee: string | null; // Assignee *string
   waiting_on: string | null; // WaitingOn *string
   bundle_name: string | null; // BundleName *string
+  source: string; // Source string
   created_at: string; // CreatedAt string
   updated_at: string; // UpdatedAt string
   closed_at: string | null; // ClosedAt *string
@@ -1483,6 +1498,7 @@ export const WorkItem: GoType<WorkItem> = go.struct("api.WorkItem", () => [
   go.field("assignee", go.ptr(go.string)),
   go.field("waiting_on", go.ptr(go.string)),
   go.field("bundle_name", go.ptr(go.string)),
+  go.field("source", go.string),
   go.field("created_at", go.string),
   go.field("updated_at", go.string),
   go.field("closed_at", go.ptr(go.string)),
@@ -1503,6 +1519,7 @@ export interface WorkItemSummary {
   reporter: string; // Reporter string
   assignee: string | null; // Assignee *string
   bundle_name: string | null; // BundleName *string
+  source: string; // Source string
   created_at: string; // CreatedAt string
   updated_at: string; // UpdatedAt string
   closed_at: string | null; // ClosedAt *string
@@ -1526,6 +1543,7 @@ export const WorkItemSummary: GoType<WorkItemSummary> = go.struct("api.WorkItemS
   go.field("reporter", go.string),
   go.field("assignee", go.ptr(go.string)),
   go.field("bundle_name", go.ptr(go.string)),
+  go.field("source", go.string),
   go.field("created_at", go.string),
   go.field("updated_at", go.string),
   go.field("closed_at", go.ptr(go.string)),
@@ -1702,10 +1720,8 @@ export const WorkflowVersion: GoType<WorkflowVersion> = go.struct("api.WorkflowV
 
 /** api.WrapRequest (conformance/schema/api/WrapRequest.schema.json) */
 export interface WrapRequest {
-  fail?: boolean; // Fail bool
   note?: string; // Note string
 }
 export const WrapRequest: GoType<WrapRequest> = go.struct("api.WrapRequest", () => [
-  go.field("fail", go.bool, 'omitempty'),
   go.field("note", go.string, 'omitempty'),
 ]);

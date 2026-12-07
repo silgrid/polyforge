@@ -1,4 +1,4 @@
-// carries: skills/output-format/SKILL.md, workflows/_shared/batch_questions.md, workflows/_shared/build_subagents.md, workflows/_shared/readability_checklist.md, workflows/develop/steps/build.md
+// carries: skills/output-format/SKILL.md, workflows/_shared/build_subagents.md, workflows/_shared/readability_checklist.md, workflows/develop/steps/build.md
 
 package test
 
@@ -42,26 +42,13 @@ var readabilityCardRules = []string{
 	"问题卡只承载需要 owner 决定的取舍",
 }
 
-// TestQuestionCardReadabilityContract: the skill's envelope face and the
-// shared batch_questions fragment carry the same positive readability rules,
-// and develop/build's real rendered definition carries them through the
-// fragment.
+// TestQuestionCardReadabilityContract: the skill's envelope face carries the
+// positive readability rules of a question card.
 func TestQuestionCardReadabilityContract(t *testing.T) {
-	for _, rel := range []string{
-		"skills/output-format/SKILL.md",
-		"workflows/_shared/batch_questions.md",
-	} {
-		flat := w68Flat(t, rel)
-		for _, want := range readabilityCardRules {
-			if !strings.Contains(flat, want) {
-				t.Errorf("%s lacks the question-card rule %q", rel, want)
-			}
-		}
-	}
-	rendered := strings.Join(strings.Fields(grillStepDef(t, "develop", "build")), " ")
+	flat := w68Flat(t, "skills/output-format/SKILL.md")
 	for _, want := range readabilityCardRules {
-		if !strings.Contains(rendered, want) {
-			t.Errorf("the rendered develop/build lacks the question-card rule %q (batch_questions must render it)", want)
+		if !strings.Contains(flat, want) {
+			t.Errorf("skills/output-format/SKILL.md lacks the question-card rule %q", want)
 		}
 	}
 }

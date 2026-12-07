@@ -207,7 +207,7 @@ func TestW521DevelopMergeSkippedEndsPublished(t *testing.T) {
 
 	d.pf(t, "submit", wi)
 	waitWorkflowStatus(t, d, wi, "completed", 600*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 	x2 := readExecution(t, capDir)
 

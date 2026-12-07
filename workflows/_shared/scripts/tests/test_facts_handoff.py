@@ -8,9 +8,9 @@ skip", "changes the `carries:` header") with no finding cited for them.
 Expected values come from the ticket's definitions, never from the
 implementation: any deterministic hit exits 1 with the hit listed in
 `details.hits`; a clean tree exits 0 with an empty hit list; a sub-item
-that cannot be judged (exit 2) is recorded in `details.not_judged` and is
-no hit — except `carries`, whose exit 2 stays not-pass and refuses the
-hand-off (owner Q3 B). The red run of this file is the exit-code
+that cannot be judged (exit 2) refuses the hand-off like a hit — a
+script that continues past a missing prerequisite proves nothing. An
+added skip is a relaxed gate (test_handoff_gate.py, D15). The red run of this file is the exit-code
 assertion: the `handoff` kind does not exist yet, so the command answers a
 usage exit 2 where a hit (exit 1) is expected."""
 
@@ -21,6 +21,7 @@ import sys
 import unittest
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import handoffworld as hw
 from .gitworld import GitCase, Repo, write
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -52,12 +53,7 @@ class HandoffCase(GitCase):
     # --- fixtures --------------------------------------------------------
 
     def capsule(self, name: str, base: Optional[Dict[str, str]] = None) -> Tuple[str, Repo]:
-        cap = os.path.join(self.tmp, name)
-        repo = Repo(os.path.join(cap, "repos", "app"), base or {"app.go": "package app\n"})
-        repo.git("update-ref", "refs/remotes/origin/main", repo.head())
-        write(cap, {"capsule.json": json.dumps(
-            {"work_item_id": "wi_241", "bundle_name": "develop", "repos": {"app": "app"}})})
-        return cap, repo
+        return hw.capsule(self.tmp, name, base)
 
     def sound_unit(self, cap: str, repo: Repo, writes: List[str],
                    analysis: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -73,6 +69,7 @@ class HandoffCase(GitCase):
                  "marker": "^ok$"}]),
             "artifacts/build/change-analysis.json": json.dumps(analysis or CLEAN_ANALYSIS),
         })
+        hw.complete(cap, repo)
         return {"test": test, "impl": impl}
 
     def run_handoff(self, cap: str, *extra: str) -> Tuple[int, Dict[str, Any]]:
@@ -100,7 +97,7 @@ class HandoffCase(GitCase):
         self.assertEqual(code, 0, res["summary"])
         self.assertEqual(res["verdict"], "pass")
         self.assertEqual(res["details"]["hits"], [])
-        self.assertEqual(res["details"]["not_judged"], [])
+        self.assertEqual(res["details"]["relaxations"], [])
         self.assertEqual(res["details"]["checks"],
                          {"build": 0, "plan-conformance": 0, "carries": 0, "analysis": 0})
 
@@ -210,14 +207,16 @@ class HandoffCase(GitCase):
         self.assertIn("D4", self.items(res))
         self.assertIn("a1", res["summary"])
 
-    def test_d5_a_skip_added_after_the_test_commit_is_a_hit(self) -> None:
+    def test_a_skip_added_after_the_test_commit_is_a_relaxed_gate(self) -> None:
         cap, repo = self.capsule("d5")
         self.sound_unit(cap, repo, ["answer.txt"])
         repo.commit("weaken the test", {"test/check_test.sh": UNIT_TEST + 't.Skip("flaky")\n'})
+        hw.push(cap, repo)
         code, res = self.run_handoff(cap)
         self.assertEqual(code, 1, res["summary"])
-        self.assertIn("D5", self.items(res))
-        self.assertIn("adds a skip", res["summary"])
+        self.assertIn("D15", self.items(res))
+        self.assertNotIn("D5", self.items(res))
+        self.assertIn("skip-added", res["summary"])
 
     def test_d5_a_go_contract_test_carries_comment_is_no_suite(self) -> None:
         # a Go test file's `// carries:` line is a comment, not a suite
@@ -231,6 +230,7 @@ class HandoffCase(GitCase):
         impl = repo.commit("u1: impl", {"answer.txt": "42\n"})
         repo.commit("rewire the comment", {"internal/contracttest/x_test.go":
                                            "// carries: app.go, internal/contracttest/x_test.go\n\npackage test\n\n// pin\n"})
+        hw.push(cap, repo)
         write(cap, {
             "artifacts/plan.md": plan(["answer.txt", "internal/contracttest/x_test.go"]),
             "artifacts/build/units.json": json.dumps([
@@ -239,6 +239,7 @@ class HandoffCase(GitCase):
                  "marker": "^ok$"}]),
             "artifacts/build/change-analysis.json": json.dumps(CLEAN_ANALYSIS),
         })
+        hw.complete(cap)
         code, res = self.run_handoff(cap)
         self.assertEqual(code, 0, res["summary"])
         self.assertNotIn("D5", self.items(res))
@@ -296,33 +297,37 @@ class HandoffCase(GitCase):
         cap, repo = self.capsule("d5-plain")
         self.sound_unit(cap, repo, ["answer.txt"])
         repo.commit("rewrite the test", {"test/check_test.sh": 'test -f answer.txt && { echo ok; exit 0; }\nexit 2\n'})
+        hw.push(cap, repo)
         code, res = self.run_handoff(cap)
         self.assertEqual(code, 0, res["summary"])
         self.assertEqual(res["details"]["hits"], [])
         reasons = " ".join(h["reason"] for h in res["details"]["test_weakened"])
         self.assertIn("deletes or changes", reasons, "the semantic hunk stays review's to read")
 
-    def test_d5_a_cited_skip_is_exempt(self) -> None:
+    def test_a_cited_skip_still_needs_its_approval(self) -> None:
+        # a cited finding exempts the hunk from D5, never a relaxed gate
+        # from its approval
         cap, repo = self.capsule("d5-cited")
         self.sound_unit(cap, repo, ["answer.txt"])
         repo.commit("weaken the test", {"test/check_test.sh": UNIT_TEST + 't.Skip("flaky")\n'})
+        hw.push(cap, repo)
         code, res = self.run_handoff(cap, "--cite", "test/check_test.sh s1#2: the skip is the cited finding")
-        self.assertEqual(code, 0, res["summary"])
+        self.assertEqual(code, 1, res["summary"])
+        self.assertIn("D15", self.items(res))
         self.assertNotIn("D5", self.items(res))
 
-    # --- exit 2 semantics (owner Q3 B) -----------------------------------
+    # --- exit 2 semantics ------------------------------------------------
 
-    def test_a_sub_item_that_cannot_be_judged_is_no_hit(self) -> None:
+    def test_a_sub_item_that_cannot_be_judged_refuses(self) -> None:
         cap, repo = self.capsule("exit2")
         self.sound_unit(cap, repo, ["answer.txt"])
-        # a container replay the repo cannot provide: build exits 2, the
-        # other three judge the same tree and pass
+        # a container replay the repo cannot provide: build exits 2, and
+        # going on without its judgment would pass on no evidence
         code, res = self.run_handoff(cap, "--isolation", "container")
-        self.assertEqual(code, 0, res["summary"])
-        self.assertEqual(res["verdict"], "pass")
-        self.assertEqual(res["details"]["hits"], [])
-        self.assertIn("D1", [n["item"] for n in res["details"]["not_judged"]],
-                      "the unjudged sub-item is named, not counted as a hit")
+        self.assertEqual(code, 1, res["summary"])
+        self.assertEqual(res["verdict"], "fail")
+        self.assertEqual(self.items(res), ["D1"])
+        self.assertIn("not judged (exit 2)", res["summary"])
 
     def test_carries_exit_two_still_refuses(self) -> None:
         cap, repo = self.capsule("exit2-carries")

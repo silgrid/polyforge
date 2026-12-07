@@ -12,7 +12,7 @@
 import { dirname, join } from 'node:path';
 import { AihubClient, type ReadyItem } from '@polyforge/pf-core/aihub';
 import { DefaultProfile, LiveState, Plan, type Config as FileConfig } from '@polyforge/pf-core/config';
-import { protocol, type api, type cli } from '@polyforge/pf-core/contract';
+import { protocol, wistatus, type api, type cli } from '@polyforge/pf-core/contract';
 import type { capsule } from '@polyforge/pf-core';
 import { PfError } from '@polyforge/pf-core/errors';
 import { workflow } from '@polyforge/pf-core';
@@ -88,11 +88,12 @@ import {
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
 import { BuiltinAlertsScan, BuiltinPullReady, Scheduler } from '../schedules/index.ts';
-import { cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
+import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
 import { execDisabledNoWorkspace } from './cellconfig.ts';
 import { liveJob, type LiveRow } from './live.ts';
+import { stepMarkLog } from './stepmark.ts';
 
 /** protocol.JobNeedsInput: the presentation status of a running job holding a pending question. */
 const JobNeedsInput = 'needs_input';
@@ -184,8 +185,6 @@ export class CellEngine implements Cell {
   readonly #yamlRefused = new Map<string, string>();
   readonly #bundleRefused = new Map<string, string>();
   readonly #userLaneRefused = new Map<string, string>();
-  /** Go shippedLaneVerifier's set */
-  #shippedLanes = new Set<string>();
   #python = '';
   #ready = false;
 
@@ -203,8 +202,6 @@ export class CellEngine implements Cell {
     live.setModelErrorPatterns(f.daemon.modelErrorPatterns);
     live.setSlowModelMedianLatency(f.daemon.slowModelMedianLatency);
     live.setSlowModelP90Latency(f.daemon.slowModelP90Latency);
-    live.setAskAutoReplyEnabled(f.daemon.askAutoReplyEnabled);
-    live.setAskAutoReplyTimeout(f.daemon.askAutoReplyTimeout);
     if (cfg.profile !== DefaultProfile) live.setAgentLanguageFallback(() => host.defaultLive()?.getAgentLanguage() ?? '');
     live.setMemoryPolicy(f.memoryPolicy);
     live.setStepTiers(f.stepTiers);
@@ -326,7 +323,6 @@ export class CellEngine implements Cell {
     // the machine face's start state: the persisted role choice (E5's order: identity first, then the face)
     const d = new CellEngine(cfg, host, await readChosenRole(cfg.dataDir));
     d.#python = python;
-    d.#shippedLanes = await shippedLanes(cfg.workflowsDir);
     const rtCfg = d.rtCfg;
     fill(rtCfg);
     await syncStepAgentDir(rtCfg);
@@ -425,8 +421,6 @@ export class CellEngine implements Cell {
       driverStallMs: ms(this.live.getStallWindow()),
       modelErrorGraceMs: s.modelErrorGraceMs,
       askWarmWindowMs: s.askWarmWindowMs,
-      askAutoReplyEnabled: this.live.getAskAutoReplyEnabled(),
-      askAutoReplyTimeoutMs: ms(this.live.getAskAutoReplyTimeout()),
       slowModelMedianLatencyMs: ms(h.getSlowModelMedianLatency()),
       slowModelP90LatencyMs: ms(h.getSlowModelP90Latency()),
     };
@@ -624,18 +618,18 @@ export class CellEngine implements Cell {
       // hand-off header's reading, so a completed dispatch's two numbers are one
       dispatchUsage: (step, n) => handoffUsage(this.stepCell.locateTranscript, capsuleDir, step, n),
       claudeConfigDir: claudeConfigDir(),
-      log: this.obs.events(),
+      log: stepMarkLog(this.obs.events(), this.hub, () => this.cfg.machineID, (line) => this.host.log(line)),
       link: this.sup.link(wi),
       limits: this.#limits(),
       limitsFunc: () => this.liveLimits(),
       textRulesFunc: () => this.#textRules(),
       admission: cellAdmission(this.verifyQ),
-      hubWrites: stepHubSink(this.hub, async (project, lane) => (await this.laneBinding(project, lane)).pin),
+      hubWrites: stepHubSink(this.hub, async (project, lane) => (await this.laneBinding(project, lane)).pin,
+        async (step) => stepFileSource(this.hub, wi, ((await capsuleLaneGraph(capsuleDir))?.hubAttrs(step) ?? []).includes(wistatus.ClaimForKey))),
       forge: cellForge({ commandEnv: () => this.commandEnvLines(), leases: intervalLeasesOf(this.leases), wi, capsuleDir }),
       intervalLeases: intervalLeasesOf(this.leases),
       ownerWait: inp.ownerWait ?? null,
       language: () => this.live.getAgentLanguage(),
-      laneVerifiable: (lane) => this.#shippedLanes.has(lane),
     };
     return startDriver(signal, sc);
   }
@@ -1151,22 +1145,6 @@ export async function checkInstalledLanes(dir: string): Promise<void> {
   if (bad.length > 0) {
     throw new Error(`daemon: the installed lanes do not load under workflow contract ${workflow.ContractVersion} — a release defect; the daemon does not start (\`pf workflows validate\` prints the same report):\n${bad.join('\n')}`);
   }
-}
-
-/** Go shippedLaneVerifier's set: every lane name under workflowsDir that loads. */
-async function shippedLanes(workflowsDir: string): Promise<Set<string>> {
-  const out = new Set<string>();
-  let dirs: string[];
-  try {
-    dirs = workflow.laneDirs(workflowsDir);
-  } catch {
-    return out;
-  }
-  for (const dir of dirs) {
-    const { lane, errors } = workflow.load(dir);
-    if (errors.length === 0 && lane !== null) out.add(lane.name);
-  }
-  return out;
 }
 
 /** E2 claimRepoNames over a bare hub (the analysis face's port). */

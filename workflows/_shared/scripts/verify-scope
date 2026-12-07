@@ -175,6 +175,23 @@ value like any other (never evaluated at parse time), and a declaration
 whose value has no ``|``, an empty glob or an empty command is diagnosed
 and fails the conf closed.
 
+``release_check=<name>|<glob>[,<glob>...]|<command>`` registers a check
+the project otherwise runs only for a release by the paths that reach it:
+on a scoped report (the light tier included) a changed path an exclude=
+match has not removed that matches one of its globs adds the command once,
+named <name>, phase ``scoped``, source ``release``, after the scoped_command=
+lines; a full-tier, ``--micro`` or no-analyzer report never carries it. The
+name is a check name that no conf command shares, so check_requires_env=,
+check_requires_cmd= and check_timeout= bind to it. Every JSON report of a
+repository that declares one echoes the whole declaration as
+``release_checks: [{name, paths, cmd}]`` (the release's seal covers every
+entry); a repository that declares none keeps its key set. A malformed or
+repeated declaration is diagnosed and fails the conf closed.
+
+``env_umask=`` and ``env_tool=`` are env-fingerprint's (the environment a
+result holds for and the umask every check runs under): the engine reads
+neither and accepts their lines without the unknown-key diagnostic.
+
 ``group=<name>|<full-N|command>`` and ``full_parallel=<N>`` (polyforge#244)
 are the full gate's parallel groups, a declaration the engine only echoes:
 one line binds one full-phase command — by its name (``full-<i>`` or a
@@ -193,8 +210,10 @@ The conf is declarative: it is never evaluated at parse time and it has no
 hook-style keys (pre/post/exec); an unknown key is diagnosed and contributes
 nothing — except the keys another tool owns (``not_runnable_rule=``, the
 replay judge's, and ``component=`` / ``epic_components=`` / ``epic_units=`` /
-``epic_files=``, the component tool's, polyforge#89): the engine reads none
-of them, so it accepts their lines without the diagnostic. A command value
+``epic_files=``, the component tool's, polyforge#89; ``handoff_rule=``,
+``handoff_rule_off=``, ``relax_path=``, ``golden_path=``,
+``handoff_check=`` and ``handoff_exempt=``, the hand-off gate's): the engine reads none of them,
+so it accepts their lines without the diagnostic. A command value
 is an opaque string: it is reported as a
 ``command:`` line and, only with --run, executed by ``bash -c`` (command
 values are bash), with the same trust as the repository's own Makefile. A
@@ -436,6 +455,10 @@ class Engine:
         self.conf_smoke: List[str] = []
         self.conf_scoped_cmd: List[Tuple[str, str]] = []
         self.scoped_conf_cmds: List[str] = []
+        # release_check= declarations (name, globs, command) and the ones a
+        # changed path selects on a scoped report
+        self.conf_release: List[Tuple[str, List[str], str]] = []
+        self.release_cmds: List[Tuple[str, str]] = []
         self.conf_micro_path: List[str] = []
         self.conf_micro: List[Tuple[str, str]] = []
         self.conf_host: List[Tuple[str, ...]] = []
@@ -998,6 +1021,27 @@ class Engine:
                     self.conf_closed = True
                     continue
                 self.conf_scoped_cmd.append((glob, cmd))
+            elif key == "release_check":
+                # A check the project otherwise runs only for a release: the
+                # paths that reach it select it like scoped_command=, and
+                # every report echoes the whole list for the release's seal.
+                val = c_rstrip(val)
+                parts = val.split("|", 2)
+                rname = parts[0] if parts else ""
+                rglobs = [g for g in parts[1].split(",")] if len(parts) == 3 else []
+                if (len(parts) != 3 or parts[2] == "" or not rglobs or "" in rglobs
+                        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", rname, re.ASCII)):
+                    self.diag("conf rejects release_check value (expected <name>|<glob>[,<glob>...]|<command>,"
+                              " the name letters, digits, '.', '_' and '-' starting with a letter or digit);"
+                              " falling back to the full tier: %s" % line)
+                    self.conf_closed = True
+                    continue
+                if any(r[0] == rname for r in self.conf_release):
+                    self.diag("conf rejects a second release_check named '%s'; falling back to the full tier: %s"
+                              % (rname, line))
+                    self.conf_closed = True
+                    continue
+                self.conf_release.append((rname, rglobs, parts[2]))
             elif key == "smoke_suite":
                 self.smoke_declared = True
                 val = c_rstrip(val)
@@ -1062,10 +1106,19 @@ class Engine:
                     continue
                 self.conf_parallel = int(val)
                 self.conf_parallel_bad = False
+            elif key in ("env_umask", "env_tool"):
+                # env-fingerprint's keys: it validates them and the engine
+                # reads none, so they carry no unknown-key diagnostic.
+                continue
             elif key == "not_runnable_rule":
                 # facts.py's replay key: the engine reads none of it, so it
                 # accepts the line without the unknown-key diagnostic — no
                 # conf reader diagnoses a key another tool owns.
+                continue
+            elif key in ("handoff_rule", "handoff_rule_off", "relax_path", "golden_path", "handoff_check",
+                         "handoff_exempt"):
+                # facts.py's hand-off gate keys: read there, at the change's
+                # base, never here.
                 continue
             elif key in ("component", "epic_components", "epic_units", "epic_files"):
                 # components.py's keys (polyforge#89): the component
@@ -2416,6 +2469,9 @@ class Engine:
             "e2e_map": list(self.conf_e2e_map),
             "diagnostics": list(self.diag_lines),
         }
+        # A repository that declares no release_check keeps the report's key set.
+        if self.conf_release:
+            report["release_checks"] = [{"name": n, "paths": list(g), "cmd": c} for n, g, c in self.conf_release]
         # An opted-in repository (any smoke_suite= line) reports its smoke
         # suites and the full-tier selection (null when none was
         # attempted); a repository that declares none keeps the report's
@@ -2540,6 +2596,15 @@ class Engine:
                     conf = ""
             if conf != "" and os.path.isfile(conf):
                 self.read_conf(conf)
+            # a release check is named like a conf command, so check_requires_*
+            # and check_timeout bind to it; the two never share a name
+            for rname, _, _ in list(self.conf_release):
+                if rname in self.conf_names:
+                    self.diag("conf rejects release_check '%s': a conf command already has that name;"
+                              " falling back to the full tier" % rname)
+                    self.conf_closed = True
+                    self.conf_release = [r for r in self.conf_release if r[0] != rname]
+            self.conf_names.extend(r[0] for r in self.conf_release)
             self.conf_req_env = self.conf_bind("check_requires_env", self.conf_req_env)
             self.conf_req_cmd = self.conf_bind("check_requires_cmd", self.conf_req_cmd)
             self.conf_timeout = self.conf_bind("check_timeout", self.conf_timeout)
@@ -2816,6 +2881,10 @@ class Engine:
                         if case_match(g, p):
                             self.scoped_conf_cmds.append(c)
                             break
+                for rname, rglobs, c in self.conf_release:
+                    if any(p != "" and not self.path_excluded(p) and any(case_match(g, p) for g in rglobs)
+                           for p in self.changed):
+                        self.release_cmds.append((rname, c))
 
             # Commands: fast gates first, then the scoped selection or the
             # full tail.
@@ -2900,6 +2969,8 @@ class Engine:
                     self.add_cmd("scoped", c)
                 for c in self.scoped_conf_cmds:
                     self.commands.append(["", "scoped", "conf", c])
+                for rname, c in self.release_cmds:
+                    self.commands.append([rname, "scoped", "release", c])
 
             self.name_commands()
             # polyforge#244: bind the declared groups to the full plan's

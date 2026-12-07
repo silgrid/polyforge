@@ -14,7 +14,7 @@ function note(id: string, kind: string, state = 'open'): api.RunNote {
   };
 }
 
-test('a wrapped close marks the open notes by kind, before its session-end', { timeout: 20_000 }, async () => {
+test('a wrapped close marks the open notes by kind, in wrapping before done', { timeout: 20_000 }, async () => {
   const hub = new FakeHub();
   const rig = await newTestRuntime({}, hub);
   const wi = 'wi_notes_wrap';
@@ -23,7 +23,7 @@ test('a wrapped close marks the open notes by kind, before its session-end', { t
     await start(rig.r, null, wi, {});
     await stop(rig.r, null, wi, FinishWrapped);
     const tail = hub.log.filter((l) => l.startsWith('mark ') || l.startsWith('end '));
-    assert.deepEqual(tail, [`mark ${wi} a pending`, `mark ${wi} b follow_up`, `mark ${wi} c pending`, `mark ${wi} e follow_up`, `end ${wi} wrapped`]);
+    assert.deepEqual(tail, [`end ${wi} wrapping`, `mark ${wi} a pending`, `mark ${wi} b follow_up`, `mark ${wi} c pending`, `mark ${wi} e follow_up`, `end ${wi} done`]);
     assert.deepEqual(hub.notes.get(wi)!.map((n) => n.state), ['pending', 'follow_up', 'pending', 'handled', 'follow_up']);
   } finally {
     await rig.cleanup();

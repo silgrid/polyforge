@@ -168,6 +168,7 @@ func newWIWithBundle(t *testing.T, inst *v1Install, goal, bundle string, actions
 	if err != nil {
 		t.Fatalf("create work item: %v", err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}

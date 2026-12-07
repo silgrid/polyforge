@@ -11,9 +11,9 @@ each claim against the file or commit it names before you build on it or report 
   as settled before it was filed: the clarity checklist and the batched question round belong
   to the session that filed it.
   A work item without an acceptance section: the sub-agent proposes the list in the plan's
-  `## Acceptance` and returns it, and plans the units against it. You ask the owner — a sub-agent
-  cannot stop the step — only in the cases 3a names, right after the plan; folding the answer into
-  the plan is the sub-agent's, when you dispatch it again with the owner's words. You read the plan
+  `## Acceptance` and returns it, and plans the units against it. You note or park — a sub-agent
+  cannot stop the step — only in the cases 3a names, right after the plan; folding the owner's
+  answer into the plan is the sub-agent's, when you dispatch it again with the owner's words. You read the plan
   against its instructions before any unit; a plan that misses them goes back to it with what is
   wrong.
 - **Implementer sub-agents — the big plan.** Count the distinct paths the plan's `## Units` declare
@@ -27,14 +27,7 @@ each claim against the file or commit it names before you build on it or report 
   them by name (`git add <path>`); the run is that unit's test alone (the test runner's
   own name filter; a suite without one is named in the task's answer and runs once, in the
   scoped command), the red is taken once, at the test commit — the facts engine's replay is the
-  record — a flaky failure is re-run only in the suite that failed, once, by the written
-  fast-check command itself — the same rules verification runs: the check already contains that
-  one re-run, and a failure still red after it is red; a red-state run must exit non-zero within
-  its limit — a unit self-reports `timeout` in units.json, else the default — and a run its limit
-  kills is an evidence problem: the waiting inside it is bounded and an assertion failure exits
-  at once; and a long command writes its output to a log file with its exit code
-  (`> log 2>&1; echo exit=$?`) and the log is searched after the run; piping it straight into
-  grep, head or tail loses the failure detail and the exit code. Each task returns, per unit,
+  record — and 3b's four rules hold for every run it makes. Each task returns, per unit,
   `test_commit`, `impl_commit`, the run that went red then green (`repo`, `cwd`, `argv`) with both
   exit codes, its marker and the files it changed (a unit declared `pre_existing_red` returns no
   `test_commit` — its reproduction test predates the change and its red evidence is the engine's
@@ -61,7 +54,7 @@ each claim against the file or commit it names before you build on it or report 
   path), returns only a summary and an evidence index — paths, line ranges or JSON
   pointers, with hashes — that you can read on from, keeps each of its tool returns within
   rule 9's bound, and reads saved material from the file instead of loading it again.
-  Its whole surface is the brief: `pf step` (owner questions, hand-off, hub calls),
+  Its whole surface is the brief: `pf step` (notes, hand-off, hub calls),
   `runtime-state/` and `artifacts/handoff.md` stay yours, its commands run in the foreground,
   and it dispatches no sub-agent of its own; an open question comes back in its answer.
 - **Brief wording (STE80).** Write every sub-agent brief in STE80 (ASD-STE100 at 80%): short

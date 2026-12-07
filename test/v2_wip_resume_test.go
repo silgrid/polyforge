@@ -42,7 +42,7 @@ func TestV2BlockedResumeKeepsUncommittedTaskWork(t *testing.T) {
 	d := newV1Daemon(t, inst)
 	d.start()
 	d.pf(t, "submit", wi)
-	inst.waitWIStatus(t, wi, "blocked", 180*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 180*time.Second)
 
 	capA := d.capsuleDir(wi)
 	repoA := filepath.Join(capA, "repos", "demo-src")

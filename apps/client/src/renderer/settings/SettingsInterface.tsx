@@ -101,7 +101,7 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
           onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />
         <InlineRange label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。" {...range('paneMinWidth')} />
       </>}
-      <InlineSwitch label="紧凑列表" description={phone ? '抽屉里的会话行缩到 44 px（触控下限），一屏显示更多。' : '缩小侧栏的行高，一屏显示更多。'}
+      <InlineSwitch label="紧凑列表" description={phone ? '抽屉里的工作空间行和会话行缩到 36 px，一屏显示更多。' : '缩小侧栏的行高，一屏显示更多。'}
         checked={prefs?.compact ?? false}
         onChange={when('compact', (compact: boolean) => save!({ compact }))} />
     </Section>

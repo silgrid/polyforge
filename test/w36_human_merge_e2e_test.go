@@ -15,16 +15,16 @@ package test
 //     ({"merge": "human"}), and publish's PR body closes on the
 //     human-merge lines (await the person's merge, the up-to-date
 //     branches setting) — never "do not merge it by hand";
-//   - the merge step's first dispatch asks the owner (`pf step ask`)
-//     listing the PR link and the verified head and ends its turn: the
-//     question stands in the decision stream (`pf watch`), the fake forge
-//     is never asked to merge, and the step's process is gone (the ask's
-//     release — the same mechanism every step has);
-//   - the person squashes the PR on the forge (GitHub's Squash and merge,
-//     a plain commit on main); the owner's reply resumes the merge step,
-//     merge.py takes the person's landing by the human landing rules
-//     (exit 0, the landed set one plain commit) and the agent registers
-//     the landing record before its done;
+//   - the merge step's first dispatch parks the work item (`blocked
+//     --park human-gate`) naming the PR link and the verified head: the
+//     park's reason is the work item's blocked note, the fake forge is
+//     never asked to merge, and the step's process is gone;
+//   - the person merges the PR on the forge with GitHub's Create a merge
+//     commit (the one method a landing takes; a rebase or squash is
+//     refused, pfstep/gitmerge's tests); the owner's message wakes the
+//     merge step, merge.py takes the person's landing by the human landing
+//     rules (exit 0, the landed set the one merge commit) and the agent
+//     registers the landing record before its done;
 //   - the wrap carries integration.state landed — the landed set named
 //     with its merge flag, the verified head as the head — and nothing
 //     but the lane's own dispatches ran: no `gh pr merge`, no rewind
@@ -33,7 +33,6 @@ package test
 // Run (targeted): GOWORK=off go test ./test/ -run '^TestW36DevelopHumanMergeEndsLanded$' -count=1 -v -timeout 30m
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,7 +41,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
 	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 	"github.com/silgrid/polyforge/internal/common/workflow"
 )
@@ -75,38 +73,39 @@ func (x *w374DevelopWorld) w36HumanPublishAction(t *testing.T, branch string) ma
 		"run": literalBranch(branch, check, pub)}
 }
 
-// w36MergeAskAction is the scripted merge agent's first dispatch in the
-// human-merge mode: the skill's ask (the PR link and the verified head of
-// the publish artifact and the verified result), then its turn ends — the
-// step parks awaiting the owner.
-func (x *w374DevelopWorld) w36MergeAskAction() map[string]any {
-	ask := `url=$(python3 -I -c 'import json; print(json.load(open("artifacts/publish.json"))["repos"][0]["pr_url"])') && ` +
+// w36MergeParkAction is the scripted merge agent's first dispatch in the
+// human-merge mode: the skill's park (`blocked --park human-gate`), its
+// reason naming the PR link of the publish artifact and the verified head
+// of the verified result.
+func (x *w374DevelopWorld) w36MergeParkAction() map[string]any {
+	reason := `url=$(python3 -I -c 'import json; print(json.load(open("artifacts/publish.json"))["repos"][0]["pr_url"])') && ` +
 		`h=$(python3 -I -c 'import json; print(json.load(open("artifacts/verify/result.json"))["heads"]["demo"])') && ` +
-		`pf step ask "本工单的 merge 步在等人合模式：请人工审查并合并以下 PR，合并完成后回复本车道；如需修改，请回复修改意见。demo: $url（验证过的 head $h）"`
-	return map[string]any{"do": "envelope", "id": "merge", "end_turn": true, "run": []string{ask}}
+		`printf '%s' "本工单的 merge 步在等人合模式：请人工审查并合并以下 PR，合并完成后回复本车道；如需修改，请回复修改意见。demo: $url（验证过的 head $h）" > artifacts/merge-park.txt`
+	return map[string]any{"do": "envelope", "id": "merge", "outcome": "incomplete", "run": []string{reason},
+		"blocker": map[string]any{"reason_file": "artifacts/merge-park.txt", "park": "human-gate"}}
 }
 
-// w36MergeRunAction is the scripted merge agent's resumed dispatch (the
-// owner answered): the skill's line, the landing record registered when
+// w36MergeRunAction is the scripted merge agent's woken dispatch (the
+// owner's message): the skill's line, the landing record registered when
 // it landed, then the route (merge-out.py) — done on a landing.
 func (x *w374DevelopWorld) w36MergeRunAction() map[string]any {
 	return map[string]any{"do": "envelope", "id": "merge", "outcome": "completed", "output_file": "artifacts/merge-out.json", "no_started_at": true,
 		"run": []string{w374MergeLine, w374RegisterLanding, "python3 -I " + filepath.Join(x.scripts, "merge-out.py")}}
 }
 
-// w36HumanSquash performs the person's Squash and merge of the PR on the
-// forge (a plain commit on origin's main, never a `gh pr merge`) and
-// marks the PR MERGED at the forge's mergeCommit. Answers the squash.
-func w36HumanSquash(t *testing.T, x *w374DevelopWorld, branch string) string {
+// w36HumanMerge performs the person's Create a merge commit of the PR on
+// the forge (a merge commit on origin's main whose branch side is the
+// branch's head, never a `gh pr merge`) and marks the PR MERGED at the
+// forge's mergeCommit. Answers the merge commit.
+func w36HumanMerge(t *testing.T, x *w374DevelopWorld, branch string) string {
 	t.Helper()
-	tmp := filepath.Join(t.TempDir(), "human-squash")
+	tmp := filepath.Join(t.TempDir(), "human-merge")
 	// the bare origin itself (w.origin would re-seed its clone)
 	origin := filepath.Join(x.w.root, "demo.git")
 	gitRun(t, "", "clone", "-q", origin, tmp)
 	gitRun(t, tmp, "fetch", "-q", "origin")
 	gitRun(t, tmp, "checkout", "-q", "-B", "main", "origin/main")
-	gitRun(t, tmp, "merge", "-q", "--squash", "origin/"+branch)
-	gitRun(t, tmp, "commit", "-q", "-m", branch+" (#1)")
+	gitRun(t, tmp, "merge", "-q", "--no-ff", "-m", "Merge pull request #1 from "+branch, "origin/"+branch)
 	gitRun(t, tmp, "push", "-q", "origin", "HEAD:refs/heads/main")
 	sha := strings.TrimSpace(gitRun(t, tmp, "rev-parse", "HEAD"))
 	d := filepath.Join(x.w.state, "demo", "prs", "1")
@@ -157,8 +156,8 @@ func TestW36DevelopHumanMergeEndsLanded(t *testing.T) {
 		x.syncAction(),
 		verifyAction(map[string]any{"verdict": "pass", "summary": "light verification passed"}),
 		x.w36HumanPublishAction(t, branch),
-		// the human-merge mode: the ask first, then the run on the answer
-		x.w36MergeAskAction(),
+		// the human-merge mode: the park first, then the run on the owner's word
+		x.w36MergeParkAction(),
 		x.w36MergeRunAction(),
 	}, nil)
 	d := newV1Daemon(t, inst, w.daemonEnv())
@@ -188,31 +187,14 @@ func TestW36DevelopHumanMergeEndsLanded(t *testing.T) {
 	d.pf(t, "submit", wi)
 	capDir := d.capsuleDir(wi)
 
-	// AC2: the merge step asks the owner and parks — the question listing
-	// each repo's PR link and the verified head
-	waitUntil(t, 300*time.Second, "the merge step's awaiting_owner", func() bool {
-		for _, e := range d.eventsOf(t, wi) {
-			if e.Kind == "awaiting_owner" {
-				var body struct {
-					Step string `json:"step"`
-				}
-				_ = json.Unmarshal(e.Body, &body)
-				if body.Step == "merge" {
-					return true
-				}
-			}
-		}
-		return false
-	})
-	asks, err := capsule.ReadAsks(capDir)
-	if err != nil {
-		t.Fatalf("asks.jsonl: %v", err)
+	// AC2: the merge step parks the work item — its reason listing each
+	// repo's PR link and the verified head
+	waitWorkflowStatus(t, d, wi, "blocked", 300*time.Second)
+	x0 := readExecution(t, capDir)
+	question := x0.BlockedReason
+	if x0.CurrentStep != "merge" || !strings.Contains(question, "等人合") {
+		t.Fatalf("SYMPTOM: the merge step never parked on its human-merge question: %+v", x0)
 	}
-	open := capsule.OpenAsk(asks, "merge", 6)
-	if open == nil || !strings.Contains(open.Text, "等人合") {
-		t.Fatalf("SYMPTOM: the merge step never asked the owner its human-merge question: %+v", asks)
-	}
-	askAt, question := open.At, open.Text
 	pubJSON := w374ReadJSON(t, filepath.Join(capDir, "artifacts", "publish.json"))
 	prURL, _ := pubJSON["repos"].([]any)[0].(map[string]any)["pr_url"].(string)
 	verHeads := w374ReadJSON(t, filepath.Join(capDir, "artifacts", "verify", "result.json"))["heads"].(map[string]any)
@@ -220,9 +202,9 @@ func TestW36DevelopHumanMergeEndsLanded(t *testing.T) {
 	if !strings.Contains(question, prURL) || !strings.Contains(question, verifiedHead) {
 		t.Fatalf("SYMPTOM: the question must list the PR link and the verified head: %q (PR %s, head %s)", question, prURL, verifiedHead)
 	}
-	// the decision stream carries the question
-	if out := d.pf(t, "watch", wi, "--once"); !strings.Contains(out, "等人合") || !strings.Contains(out, prURL) {
-		t.Fatalf("SYMPTOM: pf watch must show the human-merge question with the PR link: %s", out)
+	// the merge step's hand-off is its human-gate park
+	if ms := stepcall.StepHandoffs(w374Ledger(t, capDir), "merge"); len(ms) != 1 || ms[0].Handoff.Status != stepcall.StatusBlocked || ms[0].Handoff.Park != "human-gate" {
+		t.Fatalf("SYMPTOM: the merge step must hand off its human-gate park: %+v", ms)
 	}
 	// the claim froze the step modes; publish's PR body closed on them
 	if mode := v1ReadString(filepath.Join(capDir, "runtime-state", "step-modes.json")); !strings.Contains(mode, `"merge":"human"`) {
@@ -236,16 +218,15 @@ func TestW36DevelopHumanMergeEndsLanded(t *testing.T) {
 	if n := w.calls("gh pr merge"); n != 0 {
 		t.Fatalf("SYMPTOM: the fake forge was asked to merge %d time(s)", n)
 	}
-	fmt.Println("PASS S2 the merge step asked over the PR link and the verified head; the PR body awaits the person")
+	fmt.Println("PASS S2 the merge step parked on the PR link and the verified head; the PR body awaits the person")
 
-	// AC7/AC3: the person squashes the PR (Squash and merge) and the owner
-	// answers; merge.py takes the person's landing, the wrap is landed
-	squash := w36HumanSquash(t, x, branch)
-	if out := d.pf(t, "answer", wi, "--text", "已合并（squash）", "--by", "usr_root"); !strings.Contains(out, "reply to ask "+askAt) {
-		t.Fatalf("SYMPTOM: pf answer must reply to the merge step's ask: %s", out)
-	}
+	// AC7/AC3: the person merges the PR (Create a merge commit) and the
+	// owner's message wakes merge; merge.py takes the person's landing, the
+	// wrap is landed
+	merged := w36HumanMerge(t, x, branch)
+	wakeParked(t, d, wi, "已合并（合并提交）")
 	waitWorkflowStatus(t, d, wi, "completed", 600*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 
 	// every pf step call of the run was accepted, and no rewind was spent
 	ledger := w374Ledger(t, capDir)
@@ -276,22 +257,22 @@ func TestW36DevelopHumanMergeEndsLanded(t *testing.T) {
 	mcs, _ := in["merge_commits"].(map[string]any)
 	demo, _ := mcs["demo"].([]any)
 	if len(demo) != 1 {
-		t.Fatalf("SYMPTOM: the landed set is the person's one squash commit: %v", mcs)
+		t.Fatalf("SYMPTOM: the landed set is the person's one merge commit: %v", mcs)
 	}
 	entry, _ := demo[0].(map[string]any)
-	if entry["sha"] != squash || entry["merge"] != false {
-		t.Fatalf("SYMPTOM: the landed set names the squash with its merge flag: %v", entry)
+	if entry["sha"] != merged || entry["merge"] != true {
+		t.Fatalf("SYMPTOM: the landed set names the merge commit with its merge flag: %v", entry)
 	}
 	repos, _ := in["repos"].([]any)
 	r0, _ := repos[0].(map[string]any)
-	if r0["pr"] != prURL || r0["head"] != verifiedHead || r0["light_verified_head"] != verifiedHead || r0["merge_commit"] != squash {
-		t.Fatalf("SYMPTOM: the landing record's repo entry: %v (PR %s, head %s, squash %s)", r0, prURL, verifiedHead, squash)
+	if r0["pr"] != prURL || r0["head"] != verifiedHead || r0["light_verified_head"] != verifiedHead || r0["merge_commit"] != merged {
+		t.Fatalf("SYMPTOM: the landing record's repo entry: %v (PR %s, head %s, merge %s)", r0, prURL, verifiedHead, merged)
 	}
 	if n := w.calls("gh pr merge"); n != 0 {
 		t.Fatalf("SYMPTOM: the lane never asked the forge to merge: %d call(s)", n)
 	}
 	if st := w.prState("demo", "1"); st != "MERGED" {
-		t.Fatalf("SYMPTOM: the person's squash merged the PR: state %q", st)
+		t.Fatalf("SYMPTOM: the person's merge merged the PR: state %q", st)
 	}
-	fmt.Println("PASS S3 the person's squash landed; wrapped landed with the landed set and its merge flag")
+	fmt.Println("PASS S3 the person's merge commit landed; wrapped landed with the landed set and its merge flag")
 }

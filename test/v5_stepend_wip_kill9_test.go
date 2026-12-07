@@ -78,7 +78,7 @@ func TestV5StepEndWIPSurvivesKill9(t *testing.T) {
 
 	d2 := d.restarted()
 	d2.start()
-	inst.waitWIStatus(t, wi, "blocked", 90*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 90*time.Second)
 	if out := d2.pf(t, "resume", wi); !strings.Contains(out, "resumed") {
 		t.Fatalf("resume answer: %q", out)
 	}
