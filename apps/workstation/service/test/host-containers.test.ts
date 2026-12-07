@@ -177,6 +177,7 @@ test('cancel stops a download under way: nothing installed, the launcher never a
   assert.equal((await refused(containers.act({ action: 'enable', extra: 1 }, verify))).status, 400);
   const cancelled = await containers.act({ action: 'cancel' }, verify);
   assert.deepEqual([cancelled.state, cancelled.enabled], ['off', false]);
+  assert.equal(containers.busy, false, 'a cancelled install lets maintenance go');
   assert.deepEqual(readdirSync(join(state, 'containers', 'bin')), []);
   assert.equal(launcher.asked.includes('start'), false);
   assert.deepEqual((await refused(containers.act({ action: 'cancel' }, verify))).extra.code, 'no-job');
