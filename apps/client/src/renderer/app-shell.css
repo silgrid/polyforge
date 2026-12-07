@@ -371,7 +371,10 @@
 .shell-theme-popover [aria-checked='true'] { color: var(--blue); }
 .shell-theme-popover .shell-icon:last-child:not(:first-child) { width: 13px; height: 13px; }
 .shell-side-tool[aria-expanded='true'] { color: var(--blue); border-color: var(--line); background: var(--nav-active); }
-.shell-side-tool:has(.shell-tool-count) { position: relative; }
+.shell-side-tool:has(:is(.shell-tool-count, .shell-tool-attention)) { position: relative; }
+/* Run notes wait for the owner (the jobs panel's 「待确认」): a small amber mark at the button's lower corner. */
+.shell-tool-attention { position: absolute; inset: auto -2px -2px auto; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--amber); box-shadow: 0 0 0 2px var(--surface); }
 .shell-tool-count { position: absolute; inset: -4px -4px auto auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: 7px;
   background: var(--blue-bg); color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium, 600); line-height: 14px; text-align: center; }
 .shell-mobile-nav, .shell-nav-scrim { display: none; }

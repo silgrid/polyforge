@@ -320,6 +320,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const [railFoldChosen, setRailFoldChosen] = useState(storedRailFold);
   const restoredView = useRef<string>(undefined);
   const [runningJobs, setRunningJobs] = useState<number>();
+  const [pendingNotes, setPendingNotes] = useState<number>();
+  const [notesRevision, setNotesRevision] = useState(0);
   const [jobsRevision, setJobsRevision] = useState(0);
   const [keptFiles, setKeptFiles] = useState<string>();
   // 「在文件浏览器里打开」's last request for the files panel (open-in-files.ts), until the panel applied it.
@@ -389,6 +391,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setWorkspaceRead(undefined);
     restoredView.current = undefined;
     setRunningJobs(undefined);
+    setPendingNotes(undefined);
     setListError('');
     setRefreshing(false);
     setShowArchived(false);
@@ -542,6 +545,15 @@ export function App({ transport }: { transport: BrowserTransport }) {
     const count = await call(transport, 'runningJobs', { key }).catch(() => undefined);
     if (!signal.aborted) setRunningJobs(count ?? undefined);
   }, connection?.key ? 60_000 : undefined, [connection?.key, transport, jobsRevision]);
+
+  // The run notes waiting for the owner mark the same button, read on the same cadence: a mark while any wait, no
+  // record of which were seen.
+  usePoll(async signal => {
+    const key = connection?.key;
+    if (!key) return;
+    const count = await call(transport, 'pendingNotes', { key }).catch(() => undefined);
+    if (!signal.aborted) setPendingNotes(count ?? undefined);
+  }, connection?.key ? 60_000 : undefined, [connection?.key, transport, jobsRevision, notesRevision]);
 
   useEffect(() => {
     if (viewport > 760) setMobileNav(false);
@@ -717,7 +729,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The data pages and panels (工单, 记忆, 团队消息) need a signed-in host.
   const dataBlocked = !connection ? connectPolyforgeHint : undefined;
   const teamUnreadLabel = !dataBlocked && teamUnread ? `${teamUnread} 条未读` : undefined;
-  const runningJobsLabel = runningJobs ? `${runningJobs} 个工单进行中` : undefined;
+  const runningJobsLabel = [runningJobs ? `${runningJobs} 个工单进行中` : '', pendingNotes ? `${pendingNotes} 条待确认` : '']
+    .filter(Boolean).join('，') || undefined;
   const filesVisible = panelOpen && panel === 'files';
   const filesWorkspace = session && fileWorkspace?.sessionId === session.id ? fileWorkspace : undefined;
   // What the files panel reads: the session's directory, or that workspace's folder by its place id.
@@ -1632,6 +1645,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {teamUnread > 99 ? '99+' : teamUnread}</span>}
             {which === 'jobs' && runningJobs ? <span className="shell-tool-count" title={runningJobsLabel} aria-hidden="true">
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
+            {which === 'jobs' && pendingNotes ? <span className="shell-tool-attention" title={`${pendingNotes} 条待确认`} aria-hidden="true" /> : null}
           </button>)}
         {/* The theme menu (ThemeMenu.tsx): the four choices of 设置 › 界面 › 外观, picked and saved at once. */}
         {/* A phone picks its theme in 设置 › 外观. */}
@@ -1746,6 +1760,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel}
           workspaceRevision={workspaceRevision}
           modelScope={settingsScope} onOpenAIHubSettings={() => openSettings('cells')}
+          onNotesResolved={() => setNotesRevision(value => value + 1)}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} icon={<Icon name="jobs" />} closeIcon={<Icon name="close" />} />
         {(filesVisible || keptFiles === filesKey) && <FileExplorer key={filesKey} hidden={!filesVisible}
           session={!connection || !session ? undefined : filesWorkspace
