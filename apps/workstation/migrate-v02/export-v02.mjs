@@ -1416,7 +1416,7 @@ export function readAihub(dbPath, want, { between = () => {} } = {}) {
       out.comments = all('SELECT seq, id, work_item_id, author, body, reply_to, created_at FROM wi_comments ORDER BY seq')
         .map(row => ({ ...row, author: user(row.author) }));
       out.events = events;
-      // run notes exist from AIHub v0.3.4 on; an older store has no table and the package no notes file
+      // a store from before run notes has no table, and its package no notes file
       if (columns('wi_notes').size) {
         out.notes = all(`SELECT id, work_item_id, kind, title, body, evidence, step, round, spawn, machine_id, noted_at, created_at, state, mark_reason,
           marked_at, resolution_reason, resolved_by, resolved_at, resolved_basis, followup_wi_id, defer_milestone, defer_wi_id
