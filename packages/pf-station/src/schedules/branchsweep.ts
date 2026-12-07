@@ -11,10 +11,9 @@
 //
 // One host sweeps a project at a time: the project's schedule lease, as a locked schedule's run takes it.
 //
-// Reach: the scheduler only; a step or task agent reaches no part of it. git runs with the station's own environment
-// (the host's credentials, as a claim's clone), GIT_* dropped and prompts off.
+// Reach: the scheduler only; a step or task agent reaches no part of it. git runs through the engine's hardened
+// command with the station's own environment (the host's credentials, as a claim's clone).
 
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
@@ -22,6 +21,7 @@ import { join } from 'node:path';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import { wistatus, type api } from '@polyforge/pf-core/contract';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
+import { ExitError, command } from '@polyforge/pf-engine/taskrepo';
 import { LockRenewEveryMs, ScheduleLeaseKind } from './runner.ts';
 
 export const BranchSweepName = 'branch-sweep';
@@ -83,28 +83,16 @@ export type SweepHub = Pick<AihubClient, 'getProject' | 'getWorkItem' | 'addComm
 /** One git call: its exit code, stdout and stderr. */
 export type GitRun = (cwd: string, args: string[]) => Promise<{ code: number; out: string; err: string }>;
 
-/** gitRun: git under the station's environment, GIT_* dropped, no prompt, killed past two minutes. */
-export const gitRun: GitRun = (cwd, args) =>
-  new Promise((resolve) => {
-    const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith('GIT_')) env[k] = v;
-    env.GIT_TERMINAL_PROMPT = '0';
-    env.LC_ALL = 'C';
-    const p = spawn('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    let err = '';
-    const timer = setTimeout(() => p.kill('SIGKILL'), 120_000);
-    p.stdout.on('data', (c: Buffer) => (out += c.toString('utf8')));
-    p.stderr.on('data', (c: Buffer) => (err = (err + c.toString('utf8')).slice(-4000)));
-    p.on('error', (e) => {
-      clearTimeout(timer);
-      resolve({ code: 127, out: '', err: e.message });
-    });
-    p.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ code: code ?? 1, out, err });
-    });
-  });
+/**
+ * gitRun: one git through the engine's hardened command (taskrepo.command: no program the repository's config names
+ * runs, GIT_* dropped, no prompt), killed past two minutes.
+ */
+export const gitRun: GitRun = async (cwd, args) => {
+  const r = await command(AbortSignal.timeout(120_000), null, cwd, ...args).run();
+  if (r.err === null) return { code: 0, out: r.stdout, err: r.stderr };
+  const code = r.err instanceof ExitError ? (r.err.exitCode < 0 ? 1 : r.err.exitCode) : 127;
+  return { code, out: r.stdout, err: (r.stderr.trim() || r.err.message).slice(-4000) };
+};
 
 export interface SweepDeps {
   dataDir: string;
