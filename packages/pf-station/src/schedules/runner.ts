@@ -185,7 +185,7 @@ function renderActions(s: Schedule, ctx: Record<string, unknown>, project: strin
         };
         if (a.content !== '') req.content = r(a.content);
         if (a.bundle !== '') req.bundle_name = a.bundle;
-        // TODO(#346): ready files through the create's status (T2, a schedule's stamp only) and every relation kind
+        // TODO(#346): ready files through the create's status (T2, a schedule's stamp only) and every relation kind (provenance-ok: a marker the merge removes)
         // through `relations`; until the state model lands a blocks relation rides `after` and the others wait
         const blocks = a.relations.filter((x) => x.kind === 'blocks').map((x) => r(x.from));
         if (blocks.length > 0) req.after = blocks;
@@ -207,7 +207,7 @@ function renderActions(s: Schedule, ctx: Record<string, unknown>, project: strin
  * tell (its answer carries no source: the bound is then not applied, and the log says so once per run).
  */
 async function openFiled(hub: RunHub, project: string, name: string): Promise<number | null> {
-  // TODO(#346): the source filter and the open status set are the state model's
+  // TODO(#346): the source filter and the open status set are the state model's (provenance-ok: a marker the merge removes)
   const raw = await hub.listWorkItemsFilteredRaw({ project, source: `schedule:${name}`, limit: 1000 });
   const doc = raw === null ? null : (JSON.parse(raw.toString('utf8')) as { items?: Record<string, unknown>[] } | Record<string, unknown>[]);
   const items = Array.isArray(doc) ? doc : (doc?.items ?? []);
@@ -296,7 +296,7 @@ export async function runOnce(input: RunInput): Promise<RunRecord> {
         const fill = (t: string): string => t.split(FiledMarker).join(filed);
         switch (a.verb) {
           case 'file': {
-            // TODO(#346): the station's machine-signed source stamp, schedule:<name>
+            // TODO(#346): the station's machine-signed source stamp, schedule:<name> (provenance-ok: a marker the merge removes)
             const r = await input.hub.createWorkItemIdempotent({ ...a.req, goal: fill(a.req.goal ?? ''), ...(a.req.content ? { content: fill(a.req.content) } : {}) });
             filed = r.workItem.slug || r.workItem.id;
             (r.created ? rec.filed : rec.replayed).push(filed);

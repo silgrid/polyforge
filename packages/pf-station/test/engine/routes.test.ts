@@ -62,7 +62,7 @@ const DEV29_ROWS = [
   'cell POST /task/analysis-write',
 ];
 
-/** The rows added since dev.29: this host's schedules (`pf ops schedules`). */
+/** The rows added since that table: this host's schedules (`pf ops schedules`). */
 const ADDED_ROWS = [
   'cell GET /ops/schedules',
   'cell POST /ops/schedules/enable',
