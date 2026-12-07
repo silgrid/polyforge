@@ -21,6 +21,7 @@ import type { PageTab } from './ui.tsx';
 import { invalidateSessionOptions } from '../useSessionOptions.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { HarnessEnv } from './HarnessEnv.tsx';
+import { HarnessInstructions } from './HarnessInstructions.tsx';
 import { HarnessSubagents } from './SettingsSubagents.tsx';
 
 export const harnesses: readonly Harness[] = ['pi', 'claude'];
@@ -202,12 +203,12 @@ function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: s
  */
 /**
  * A desktop's tabs of a Harness (owner 12-05): its install and login, its models, its defaults, its subagents (12-06), its
- * environment variables (polyforge#326).
+ * environment variables (polyforge#326), its global instructions file (polyforge#334).
  */
 const harnessTabs = [
   { id: 'setup', label: '安装与登录', sections: ['install', 'auth'] }, { id: 'models', label: '模型', sections: ['models'] },
   { id: 'defaults', label: '默认值', sections: ['defaults', 'default-chain'] }, { id: 'subagents', label: '子代理', sections: ['subagents', 'types'] },
-  { id: 'env', label: '环境变量', sections: ['env'] },
+  { id: 'env', label: '环境变量', sections: ['env'] }, { id: 'instructions', label: 'AGENTS.md', sections: ['instructions'] },
 ] as const satisfies readonly PageTab<string>[];
 type HarnessTab = typeof harnessTabs[number]['id'];
 
@@ -431,6 +432,9 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
       </div>
       <div role="tabpanel" hidden={!shows('env')}>
         <HarnessEnv harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'env')} />
+      </div>
+      <div role="tabpanel" hidden={!shows('instructions')}>
+        <HarnessInstructions harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'instructions')} />
       </div>
     </div>
     </div>
