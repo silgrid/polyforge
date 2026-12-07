@@ -195,6 +195,36 @@ test('one operation at a time; cancel stops mise and its children', async t => {
   await assert.rejects(hostEnv.act({ action: 'cancel' }, verify), (error: unknown) => error instanceof HttpError && error.status === 409);
 });
 
+test('cancel reaches what mise left in its group after mise itself exited: SIGKILL for a child ignoring SIGTERM', async t => {
+  const { hostEnv, ctl, home } = await fixture(t);
+  const pidOf = (name: string) => Number(readFileSync(join(home, '.fake-mise', name), 'utf8'));
+  await ctl('linger');
+  await hostEnv.act({ action: 'install', tool: 'go', version: '1.27' }, verify);
+  try {
+    for (let attempt = 0; attempt < 250 && !existsSync(join(home, '.fake-mise', 'mise.pid')); attempt++) await delay(20);
+    // mise has exited (and been reaped); the job still waits for the output its leftover child holds open.
+    for (let attempt = 0; attempt < 250 && existsSync(`/proc/${pidOf('mise.pid')}`); attempt++) await delay(20);
+    assert.equal(existsSync(`/proc/${pidOf('mise.pid')}`), false);
+    assert.equal((await hostEnv.status()).job?.state, 'running');
+    const lingering = pidOf('linger.pid');
+    assert.equal(alive(lingering), true);
+    const from = performance.now();
+    // SIGKILL comes three seconds after SIGTERM: well short of the child's 300 s even on a loaded machine.
+    let timer: NodeJS.Timeout | undefined;
+    const cancelled = await Promise.race([hostEnv.act({ action: 'cancel' }, verify),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('cancel not done within 12 s')), 12_000); })])
+      .finally(() => clearTimeout(timer));
+    assert.ok(performance.now() - from < 12_000);
+    assert.equal(cancelled.job?.state, 'cancelled');
+    assert.equal(cancelled.job?.error, '已取消。');
+    for (let attempt = 0; attempt < 50 && alive(lingering); attempt++) await delay(20);
+    assert.equal(alive(lingering), false);
+  } finally {
+    // Here, not in t.after: the fixture's close runs first there and waits for the job, so for this child.
+    try { process.kill(pidOf('linger.pid'), 'SIGKILL'); } catch { /* gone or never started */ }
+  }
+});
+
 function alive(pid: number) {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');

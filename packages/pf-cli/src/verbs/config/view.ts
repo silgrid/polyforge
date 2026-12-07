@@ -6,7 +6,7 @@
 import { dirname, join } from 'node:path';
 import { GoTyped, go } from '@polyforge/pf-core/contract';
 import {
-  cellFileName, defaultDaemonSocket, DefaultKey, DefaultLanguage, DefaultMaxConcurrentBars, DefaultProfile, defaultBarLoadThreshold,
+  cellFileName, defaultDaemonSocket, DefaultKey, DefaultLanguage, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, DefaultProfile, defaultBarLoadThreshold,
   defaultMemoryPolicy, defaultServer, loadFileConfig, parseConfigText,
   parseConfigTOML, readConfigText, resolveContainerEngine, type Config, type DaemonSettings, type KV, type WorkspaceSection,
 } from '@polyforge/pf-core/config';
@@ -160,10 +160,12 @@ const DefaultSlowModelP90LatencyNs = 180n * 1_000_000_000n;
 /** Go daemonDefault: the value an unset [daemon] key takes, for the keys whose default `pf config` shows ("" = <unset>). */
 export function daemonDefault(key: string): string {
   switch (key) {
+    case 'max_concurrent_jobs':
+      return String(defaultMaxConcurrentJobs());
     case 'max_concurrent_tasks':
       return String(TaskDefaultLimit);
     case 'max_concurrent_bars':
-      return String(DefaultMaxConcurrentBars);
+      return String(defaultMaxConcurrentBars());
     case 'bar_load_threshold':
       return gostd.formatFloatG(defaultBarLoadThreshold());
     case 'agent_language':

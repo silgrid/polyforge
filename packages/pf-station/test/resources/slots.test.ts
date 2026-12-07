@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import type { driver } from '@polyforge/pf-engine/seams';
-import { HostSlots, JobQueue, VerifyQueue, cellAdmission, nextTurn, readLoadAvg, type SlotCell } from '@polyforge/pf-station/resources';
+import { defaultMaxConcurrentBars } from '@polyforge/pf-core/config';
+import { HostSlots, JobQueue, SETTLE_MS, VerifyQueue, cellAdmission, nextTurn, readLoadAvg, type SlotCell } from '@polyforge/pf-station/resources';
 
 const T = { timeout: 20_000 };
 
@@ -138,17 +139,52 @@ test('TestQueuedVerificationHoldsNoSlot', T, async () => {
   tk.release();
 });
 
-// Go TestReloadAppliesVerifyKeysLive (the queue half): 0 = the defaults (2 slots, cores-4 at least 1)
+// Go TestReloadAppliesVerifyKeysLive (the queue half): 0 = the resource defaults (one slot per 16 CPUs, cores-4)
 test('TestReloadAppliesVerifyKeysLive', T, async () => {
-  const q = new VerifyQueue(1, 1000, { load: () => 0 });
+  let now = Date.UTC(2026, 11, 7, 9, 0, 0);
+  const q = new VerifyQueue(1, 1000, { load: () => 0, now: () => new Date(now) });
   const t1 = q.enter({ wi: 'wi_1' });
   const t2 = q.enter({ wi: 'wi_2' });
   assert.equal(await admitted(t2), false);
   q.setLimits(0, 0);
-  assert.ok(await admitted(t2), 'the default 2 slots admit the second run');
-  const t3 = q.enter({ wi: 'wi_3' });
-  assert.equal(t3.state()[1], 'heavy-run slots full (2/2 running)');
-  for (const t of [t1, t2, t3]) t.release();
+  now += SETTLE_MS;
+  q.tick();
+  const n = defaultMaxConcurrentBars();
+  if (n === 1) assert.equal(t2.state()[1], 'heavy-run slots full (1/1 running)');
+  else assert.ok(await admitted(t2), `the default ${n} slots admit the second run`);
+  for (const t of [t1, t2]) t.release();
+});
+
+test('a further run waits SETTLE_MS after an admission while another runs', T, async () => {
+  let now = Date.UTC(2026, 11, 7, 9, 0, 0);
+  let load: number | null = 1;
+  const q = new VerifyQueue(3, 10, { load: () => load, now: () => new Date(now) });
+  const a = q.enter({ wi: 'wi_a' });
+  assert.ok(await admitted(a), 'the only run starts at once');
+  const b = q.enter({ wi: 'wi_b' });
+  assert.equal(await admitted(b), false, 'the load is below the gate, but the first run has not shown in it yet');
+  assert.equal(b.state()[1], 'load settling after the last start (60 s left)');
+  now += 30_000;
+  q.tick();
+  assert.equal(await admitted(b), false);
+  assert.equal(b.state()[1], 'load settling after the last start (30 s left)');
+  now += 30_000;
+  q.tick();
+  assert.ok(await admitted(b), 'admitted once the settle has passed and the load is below the gate');
+  const c = q.enter({ wi: 'wi_c' });
+  now += SETTLE_MS;
+  load = 12;
+  q.tick();
+  assert.equal(c.state()[1], 'load 12.00 at or above the threshold 10');
+  a.release();
+  assert.equal(await admitted(c), false);
+  b.release();
+  assert.ok(await admitted(c), 'nothing runs: the next run starts at once');
+  load = null;
+  const d = q.enter({ wi: 'wi_d' });
+  assert.ok(await admitted(d), 'an unreadable load ignores the settle as it does the gate');
+  c.release();
+  d.release();
 });
 
 test('TestAdmissionHighRunGoesAheadOfEarlierQueued', T, async () => {

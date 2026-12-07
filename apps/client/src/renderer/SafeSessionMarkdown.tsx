@@ -1,4 +1,4 @@
-import { Component, createContext, memo, useContext, useState } from 'react';
+import { Component, createContext, memo, useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Components, Options } from 'react-markdown';
@@ -14,6 +14,7 @@ import { markdownImage } from './image-zoom.ts';
 import { MarkdownDiagram } from './MarkdownDiagram.tsx';
 import { atPreviewOrigin, previewHref, previewTarget, remarkPreviewLinks } from './preview-link.ts';
 import { OpenWebTabContext, PreviewOriginContext } from './web-tab-context.ts';
+import { remarkWorkRefs } from './work-ref.ts';
 import './code-highlight.css';
 import './session-markdown.css';
 
@@ -45,6 +46,19 @@ const urlTransform: NonNullable<Options['urlTransform']> = (url, key) => {
 
 const nodeText = (node: ElementContent): string => node.type === 'text' ? node.value : node.type === 'element' ? node.children.map(nodeText).join('') : '';
 
+
+/**
+ * Where a text's work-item references (work-ref.ts) open: given on the work page, a bare `#N` naming `project`'s.
+ * Elsewhere they stay text.
+ */
+export const WorkRefs = createContext<{ project: string; open: (ref: string) => void } | undefined>(undefined);
+
+/** A reference the work-ref plugin marked: a link-styled button that opens the work item on the work page. */
+function WorkRef({ reference, children }: { reference: string; children?: ReactNode }) {
+  const refs = useContext(WorkRefs);
+  if (!refs) return <>{children}</>;
+  return <button type="button" className="session-work-ref" title={`在工单页打开 ${reference}`} onClick={() => refs.open(reference)}>{children}</button>;
+}
 
 /** The session whose working directory a reply's relative image paths name; none outside a session's messages. */
 const ImageSession = createContext<string | undefined>(undefined);
@@ -159,6 +173,10 @@ function markdownComponents(highlight: boolean): Components {
       return <MarkdownDiagram code={text} language={diagram} streaming={!highlight} source={({ actions, note }) =>
         <CodeBlock code={text} language={diagram} highlight={highlight} actions={actions} note={note} />} />;
     },
+    span({ node, children }) {
+      const reference = node?.properties.dataWorkRef;
+      return typeof reference === 'string' ? <WorkRef reference={reference}>{children}</WorkRef> : <span>{children}</span>;
+    },
     table({ children }) {
       return (
         <div className="session-markdown-table" tabIndex={0}>
@@ -195,13 +213,16 @@ export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, str
   /** A session's message: its relative image paths name pictures in the session's working directory. */
   sessionId?: string;
 }) {
+  const refs = useContext(WorkRefs);
+  const project = refs?.project;
+  const plugins = useMemo<Options['remarkPlugins']>(() => project === undefined ? remarkPlugins : [...remarkPlugins, [remarkWorkRefs, { project }]], [project]);
   if (text.length > MAX_MARKDOWN_CHARS) return <RawMessage text={text} />;
   // Parse the full accumulated source so tables, fences and references can span deltas.
   // No rehype-raw: ReactMarkdown emits any raw HTML as escaped text.
   return <MarkdownBoundary key={streaming ? null : text} text={text}>
     <ImageSession.Provider value={sessionId}>
       <div className="session-markdown">
-        <ReactMarkdown components={streaming ? streamingComponents : settledComponents} remarkPlugins={remarkPlugins}
+        <ReactMarkdown components={streaming ? streamingComponents : settledComponents} remarkPlugins={plugins}
           urlTransform={urlTransform}>{text}</ReactMarkdown>
       </div>
     </ImageSession.Provider>

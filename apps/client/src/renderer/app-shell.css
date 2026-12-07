@@ -174,7 +174,6 @@
    it, and the 「⋯」 at its end. The item carries the row's background, so the menu shares it. */
 .shell-session-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: 4px; }
 .shell-session-item[data-current] { background: var(--nav-active); }
-.shell-session-item:not([data-current]):is(:hover, :has(> .shell-group-menu[open])) { background: var(--hover); }
 .shell-session-row { flex: 1 1 auto; width: 100%; min-width: 0; align-items: flex-start; gap: 6px; color: var(--muted); font-weight: 400; }
 .shell-session-row[aria-current] { color: var(--text); }
 /* The title in the text colour, the current one semibold; its time line stays muted (owner 12-06, polyforge#313). */
@@ -224,7 +223,17 @@
 .shell-group-menu { position: relative; flex: none; }
 .shell-group-menu summary { list-style: none; }
 .shell-group-menu summary::-webkit-details-marker { display: none; }
-.shell-group-menu[open] summary { background: var(--hover); }
+.shell-group-menu[open] summary { background: var(--nav-hover-layer); }
+/* A sidebar row — a section heading, a group header, a session, a deleted workspace's session — lights up as one while
+   the pointer is anywhere on it, focus is visible in it or its menu is open, so its count, 「⋯」 and 「+」 are inside the
+   highlight. Its main button draws no hover of its own (it would show as a patch in the row); the 「⋯」, 「+」 and other
+   small buttons add a layer over the row. The current session keeps its --nav-active. */
+.shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row) { border-radius: 4px; }
+.shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row, .shell-session-item:not([data-current])):is(
+  :hover, :has(:focus-visible), :has(> .shell-group-menu[open])) { background: var(--nav-hover); }
+.shell-rail :is(.shell-section-toggle, .shell-directory-toggle, .shell-session-row):hover:not(:disabled) { background: transparent; }
+.shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row, .shell-session-item)
+  :is(.shell-icon-button, .shell-session-restore):hover:not(:disabled) { background: var(--nav-hover-layer); }
 /* With a pointer the ⋯ replaces the count in the row while the header is hovered, holds keyboard focus or has its menu
    open: the count leaves the row and the ⋯ takes that slot beside the toggle, never drawn over it. At rest the ⋯ is
    zero-width yet still in the tab order, and Tab onto it brings it back. The count, its gap and the toggle's end
@@ -349,7 +358,7 @@
 .shell-empty-icon .shell-icon { width: 19px; height: 19px; }
 .shell-empty h1 { font-size: calc(18px * var(--pf-ui-scale, 1)); font-weight: 650; }
 .shell-empty p { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.55; }
-.shell-empty .pane-empty-choose { margin-top: 4px; }
+.shell-empty .pane-empty-actions { margin-top: 4px; }
 
 .shell-panel-slot { position: relative; flex: 0 0 var(--shell-panel-width); min-width: 0; }
 .shell-sidepanel { width: 100%; height: 100%; background: var(--surface); border-inline-start: 1px solid var(--line); overflow: auto; }
@@ -408,9 +417,9 @@
 @media (max-width: 350px) {
   .shell-station-menu summary .shell-icon:first-child { display: none; }
 }
-/* A phone (polyforge#318): the host is its icon (its name in the menu and the button's name), the open session's name
-   takes the bar's middle — a phone has no session tab bar — and opens the drawer, where sessions are switched. */
-.shell-top-title { display: none; }
+/* A phone: the host is its icon (its name in the menu and the button's name) and its state's dot, never
+   squeezed by the tools beside it. */
+.app-shell[data-phone] .shell-station-menu { flex: none; }
 .app-shell[data-phone] .shell-station-menu summary :is(span:not(.shell-station-dot), .shell-icon:last-child) { display: none; }
 .app-shell[data-phone] .shell-station-menu summary { justify-content: center; min-width: 40px; }
 .app-shell[data-phone] .shell-station-menu summary .shell-icon:first-child { display: block; width: 18px; height: 18px; }
@@ -420,10 +429,6 @@
   border-radius: 50%; background: var(--green); }
 .app-shell[data-phone] .shell-station-dot[data-state='down'] { background: var(--amber); }
 .app-shell[data-phone] .shell-station-dot[data-state='off'] { background: var(--red); }
-.app-shell[data-phone] .shell-top-title { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; min-height: 37px;
-  padding-inline: 4px; border: 0; background: none; font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: 600; }
-.app-shell[data-phone] .shell-top-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-shell[data-phone] .shell-top-title .shell-session-status { flex: none; }
 
 /* 删除会话's confirmation: the worktrees its sub-agents kept (branch, path below it) and whether they go too. */
 .session-delete-worktrees { display: grid; gap: 6px; margin: 0; padding-inline-start: 1.2em; }
@@ -456,6 +461,8 @@
    44 px wide. */
 @media (max-width: 700px) and (pointer: coarse) {
   .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 44px; height: 37px; }
+  /* The four tools 36 px wide, room for the host and the menu button beside them. */
+  .shell-top-tools .shell-icon-button { width: 36px; }
   .shell-station-menu summary { min-height: 37px; }
   .shell-station-popover .shell-button { min-height: 44px; }
   .shell-rail .shell-button { min-height: 44px; }
@@ -464,7 +471,8 @@
   .shell-rail .shell-session-title { font-size: calc(13px * var(--pf-ui-scale, 1)); }
   .shell-rail .shell-workspace-name { font-size: calc(14px * var(--pf-ui-scale, 1)); }
   .shell-brand { margin-bottom: 3px; }
-  .shell-rail-links { gap: 1px; padding-bottom: 3px; margin-bottom: 2px; }
+  /* The page links 80% of their former 45 px apart, floored at the 44 px target: no gap. */
+  .shell-rail-links { gap: 0; padding-bottom: 2px; margin-bottom: 2px; }
   .shell-rail .shell-directory { margin-block: 0; }
   .shell-rail .shell-directory-rows { gap: 0; margin-block: 1px 2px; }
   .shell-rail :is(.shell-general-group, .shell-directory-section) { margin-top: 3px; padding-top: 0; }

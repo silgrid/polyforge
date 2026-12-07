@@ -68,7 +68,7 @@ export function hostUpdatePhase(update: Extract<HostUpdate, { state: 'running' }
 type Status =
   | { phase: 'idle' }
   | { phase: 'running'; id: string; version: string; step: 'downloading' | 'switching' }
-  | { phase: 'done'; id: string; version: string; result: { status: string; version: string | null; reason?: string } };
+  | { phase: 'done'; id: string; version: string; result: { status: string; version: string | null; reason?: string; detail?: string } };
 
 /** The host's answer, or undefined for anything else (a proxy's error page, a station not ready). */
 function readStatus(value: unknown): Status | undefined {
@@ -82,7 +82,8 @@ function readStatus(value: unknown): Status | undefined {
   if (row.phase === 'done' && typeof result.status === 'string' && (result.version === null || typeof result.version === 'string') &&
       (result.reason === undefined || typeof result.reason === 'string')) {
     return { phase: 'done', id: row.id, version: row.version,
-      result: { status: result.status, version: result.version, ...(result.reason !== undefined && { reason: result.reason }) } };
+      result: { status: result.status, version: result.version, ...(result.reason !== undefined && { reason: result.reason }),
+        ...(typeof result.detail === 'string' && { detail: result.detail }) } };
   }
 }
 
@@ -191,7 +192,7 @@ function finish(result: Extract<Status, { phase: 'done' }>['result'], version: s
     case 'rolled-back': return reloadWith({ message: `主机更新失败，已恢复更新前的版本。${rollbackReason(result.reason) ?? ''}`, error: true });
     case 'unchanged':
       return set({ state: 'failed', message: result.reason === 'version-not-newer' ? '主机已是最新版本。'
-        : updateRefusal(result.reason, '主机') ?? '主机未更新，请稍后重试。' });
+        : updateRefusal(result.reason, '主机', result.detail) ?? '主机未更新，请稍后重试。' });
     case 'recovery-required': return set({ state: 'failed', message: recovery });
     default: return set({ state: 'failed', message: result.reason && result.reason !== 'runner-lost'
       ? `主机更新没有完成（${result.reason}），请重新检查更新。` : '主机更新没有完成，请重新检查更新。' });

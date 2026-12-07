@@ -806,8 +806,9 @@ export function createFixture({ tls, assets } = {}) {
   let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails;
   let job, jobQuestion, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
-  // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it) or
-  // `{ dropSelf: true }` (the page's own stream missing from the answer).
+  // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it),
+  // `{ dropSelf: true }` (the page's own stream missing from the answer) or `{ holds }` (host holds over the quiet ones;
+  // `writes.oldestAgeMs` gives the oldest write's age on the route /api/agent/:id).
   let debugOptions;
   // 主机资源 (GET /api/workstation/resources, workstation/service/host-resources.ts): `reset({ resources })` takes
   // 'linux' (the default: the container's own limits), 'mac' (none on the container: the virtual machine's, `kernel`),
@@ -841,8 +842,9 @@ export function createFixture({ tls, assets } = {}) {
     calls = [];
     const fixtureRows = options.empty ? [] : structuredClone(baseRows);
     rows = new Map(fixtureRows.map(row => [row.id, { ...row, cwd: '/fixture/work', running: false }]));
-    // Extra listed sessions `{ id, name, cwd, harness? (pi), modified? }`, and last-activity times of the seeds.
-    for (const row of options.sessions ?? []) rows.set(row.id, { harness: 'pi', ...row, context: [user(row.name)], running: false });
+    // Extra listed sessions `{ id, name, cwd, harness? (pi), modified? }`, and last-activity times of the seeds. A row with
+    // `message` instead of `name` is unnamed: the list names it by that first message, as the host does.
+    for (const { message, ...row } of options.sessions ?? []) rows.set(row.id, { harness: 'pi', ...row, context: [user(message ?? row.name)], running: false });
     for (const [id, modified] of Object.entries(options.modified ?? {})) if (rows.has(id)) rows.get(id).modified = modified;
     // The sidebar's marks (workstation/service/station.ts): each row's latest message time (`lastMessageAt`, two hours
     // ago unless given; a row whose messages grew since the last list read gets the read's time), how far it was seen
@@ -987,9 +989,14 @@ export function createFixture({ tls, assets } = {}) {
     const sessions = [...rows.values()].filter(row => (row.harness === 'pi' || row.harness === 'claude') && (row.running || watchers(row.id).length))
       .map(row => ({ id: row.id, harness: row.harness, kind: 'chat', runtime: row.running ? 'ready' : 'none', runtimeSince: row.running ? now - 1_000 : null,
         starts: row.running ? 1 : 0, turn: row.running ? 'running' : 'idle', turnSince: row.running ? now - 1_000 : null, abortRequested: false, queued: 0,
-        tools: 0, awaitingInput: row.dialog ? 1 : 0, background: 0, watchers: watchers(row.id).length, busy: idle, journal: { head: 0, kept: 0, bytes: 0 },
+        tools: 0, awaitingInput: row.dialog ? 1 : 0, background: 0, watchers: watchers(row.id).length, busy: idle,
+        runtimeBusy: Boolean(row.running), locked: Boolean(row.running || row.dialog), journal: { head: 0, kept: 0, bytes: 0 },
         lastEvent: null, lastExit: null }));
-    return { version: 1, now, service: { startedAt: now - 3_600_000, maintenance: false },
+    const { writes = { count: 0 }, ...flags } = debugOptions.holds ?? {};
+    const holds = { writes: { count: writes.count, oldest: writes.oldestAgeMs === undefined ? null : { route: '/api/agent/:id', since: now - writes.oldestAgeMs } },
+      harnesses: false, terminals: running > 0, claudeAccount: false, github: false, remote: false, hostEnv: false, containers: false,
+      systemPackages: false, rebuild: false, ...flags };
+    return { version: 2, now, service: { startedAt: now - 3_600_000, maintenance: false }, holds,
       streams: { max: 64, heartbeatMs: 10_000, maxQueuedBytes: 4 * 1024 * 1024, total: mine.length, others: 0, opened: pageSerial, refused: 0, cut: 0, mine },
       terminals: { running, detached: 0, max: 8 }, sessions: { rows: sessions, omitted: 0 } };
   }

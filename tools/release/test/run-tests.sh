@@ -685,6 +685,16 @@ eq 'shipped_revs：仓库的 v* tag 加 releases.tsv 记的提交（第 6 列）
   shipped_revs | tr "\n" " " | sed "s/ $//"' _ "$LIB/common.sh" "$FZ" "$T/fz-state" "$FZ_REL"
 eq 'released_versions：v* tag 加 releases.tsv 记的版本（加 v），排序去重' 'v0.3.0-dev.28 v0.3.0-rc.2 v1.0.0' bash -c '
   . "$1"; REPO=$2; STATE_DIR=$3; released_versions | tr "\n" " " | sed "s/ $//"' _ "$LIB/common.sh" "$FZ" "$T/fz-state"
+# A fragmented file (.polyforge/fragments.conf) ships whole: the freeze refuses a commit whose fragments still wait.
+ok 'fragments_assembled：没有 fragments.conf → 通过' bash -c '. "$1"; fragments_assembled "$2" HEAD' _ "$LIB/common.sh" "$FZ"
+mkdir -p "$FZ/.polyforge" "$FZ/docs/notes.d"; printf 'doc=docs/notes.md docs/notes.d\nsection=^## v\n' > "$FZ/.polyforge/fragments.conf"
+printf 'h\n' > "$FZ/docs/notes.md"; fz add -A && fz commit -q -m frag-conf
+ok 'fragments_assembled：声明了但没有片段 → 通过' bash -c '. "$1"; fragments_assembled "$2" HEAD' _ "$LIB/common.sh" "$FZ"
+printf '## v1.1.0, x (p#1)\n' > "$FZ/docs/notes.d/1.md"; fz add -A && fz commit -q -m frag-waits
+no 'fragments_assembled：有等待拼接的片段 → 拒绝' bash -c '. "$1"; fragments_assembled "$2" HEAD' _ "$LIB/common.sh" "$FZ"
+ok 'fragments_assembled：停下时说出片段和 assemble 命令' bash -c '. "$1"; out=$(fragments_assembled "$2" HEAD) && exit 1; [[ $out == *"docs/notes.d/1.md"*"tools/fragments assemble"* ]]' _ "$LIB/common.sh" "$FZ"
+fz rm -q -r docs/notes.d .polyforge && fz commit -q -m frag-assembled
+ok 'preflight 与 freeze 都核对片段已拼接' bash -c 'grep -q "verdict .没有等待拼接的片段.* fragments_assembled \"\$REPO\" HEAD" "$1" && [[ $(grep -c "fragments_assembled \"\$REPO\" \"\$commit\"" "$2") == 2 ]]' _ "$LIB/steps/preflight.sh" "$LIB/steps/freeze.sh"
 ok 'preflight：有 aihub 步的计划核对目录冻结（sql_frozen 对 HEAD 与已发版本）' bash -c '
   grep -q "^! in_plan \"\$MODE\" aihub || verdict .*sql_frozen \"\$REPO\" HEAD \$(shipped_revs)" "$1"' _ "$LIB/steps/preflight.sh"
 ok 'aihub 步：打包前再核目录冻结，部署包带上 released-versions' bash -c '
@@ -2311,6 +2321,9 @@ ok 'test-station.sh：两路时整组被 SIGKILL → 两路的进程都不剩，
 ok 'verify-items：各项测试经相对路径读到的文件都是该项的输入（inputs-reach.mjs）' node "$HERE/inputs-reach.mjs" "$REPO" "$T/inputs.tsv"
 no 'inputs-reach.mjs：少一条输入（客户端不再读 export-guide.json 的来源）就报出来' bash -c '
   grep -v "export-guide.json" "$2" > "$3" && node "$1" "$4" "$3"' _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-short.tsv" "$REPO"
+no 'inputs-reach.mjs：输入表里多一个守护不认识的项（VERIFY_ITEMS 加了项、守护没跟上）就报出来' bash -c '
+  { cat "$2"; printf "new-check\tapps/new/*\n"; } > "$3"; out=$(node "$1" "$4" "$3"); rc=$?
+  [[ $rc == 1 && $out == *"new-check: a check of"* ]] || exit 0; exit 1' _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-extra.tsv" "$REPO"
 ok 'inputs-reach.mjs：拼出来的路径（join(here, "..", …)）也认：删掉 launcher-test 的 engine-gate、station-src 两条就报出这两条' bash -c '
   grep -v "^launcher-test[[:space:]]apps/workstation/\(kiri/engine-gate.mjs\|bundle/station-src.ts\)\$" "$2" > "$3"
   (( $(wc -l < "$2") - $(wc -l < "$3") == 2 )) || exit 3

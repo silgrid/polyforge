@@ -426,7 +426,9 @@ async function handVolumes(docker, image) {
  * crash, starts again with the engine). Its label `ai.silgrid.polyforge.config` is the SHA-256 of its `docker run`
  * arguments and the station environment's values (password and owner included, so only a digest is shown): a start
  * of the same configuration starts the stopped container or takes over the running one, and any other — another image
- * (a trial, a revert), argument, password or owner — stops and removes it and runs a new one.
+ * (a trial, a revert), argument, password or owner — stops and removes it and runs a new one. Finding it running (the
+ * Mac app's background mode, or a crash) is said on stderr: `kiri-start adopt` when it is taken over,
+ * `kiri-start replace-running` before it is replaced.
  */
 const configLabel = 'ai.silgrid.polyforge.config';
 
@@ -514,12 +516,18 @@ async function hostContainer(docker, options) {
   const { config } = runArgs({ ...options, home: options.previous ? undefined : 'pending' }, station);
   const found = await findLocal(docker);
   if (found?.config === config) {
-    if (found.running) return found.id;
+    if (found.running) {
+      // The app says it takes over a host that ran on without it (only this exact line reaches the UI).
+      process.stderr.write('kiri-start adopt\n');
+      return found.id;
+    }
     try {
       await docker(['container', 'start', found.id], undefined, 60_000);
       return found.id;
     } catch { /* Replaced below. */ }
   }
+  // Replacing a host that runs interrupts its sessions: the app says so (only this exact line reaches the UI).
+  if (found?.running) process.stderr.write('kiri-start replace-running\n');
   // A new container: the state volume's home is read and made now (before anything is removed: a Kiri that gives
   // no usable directory stops the start with the old container in place).
   const home = options.previous ? undefined : await stateHome(docker);

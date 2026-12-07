@@ -56,7 +56,9 @@ station needs starting — the workstation launcher runs it), run
 The daemon's other production knobs are not ops verbs: they live in the
 `[daemon]` table of `cli.toml` (`step_timeout`, `stall_window`,
 `harness_root`, `operator_agent_dir`, `max_concurrent_jobs`,
-`max_concurrent_bars` — how many heavy runs run at once, default 2 —, the
+`max_concurrent_bars` — how many heavy runs run at once, by default one per
+16 CPUs —, `bar_load_threshold` — the load at which a further heavy run
+queues —, the
 failure-classification lists `transient_error_patterns` /
 `model_error_patterns` and the slow-model bounds
 `slow_model_median_latency` / `slow_model_p90_latency`, polyforge#51), which
@@ -74,7 +76,8 @@ mapping at the next claim, and reports the restart-only keys (`harness_root`, `o
 N` changes the cap at once; a `pf config set` that **changes**
 `max_concurrent_jobs` also overrides a temporary `pf ops max` (last
 action wins), while an unrelated change leaves it in force; every start
-takes the table's `max_concurrent_jobs` (else 4). Bare `pf ops max` shows
+takes the table's `max_concurrent_jobs` (else the host's default: CPUs − 2,
+at most one per 2.5 GiB of memory). Bare `pf ops max` shows
 the cap in force. A Cell's `cell_max_concurrent_jobs` is applied at once,
 clamped to the Host ceiling (unset = the Host ceiling); a
 Host-wide `pf ops max` never lifts a Cell above it.
