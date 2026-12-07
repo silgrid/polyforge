@@ -156,6 +156,8 @@ export class Step {
   fixupOnly = false;
   humanMergeable = false;
   protectedStop = false;
+  /** `wrap`: the lane's wrap step, run while the work item wraps up */
+  wrap = false;
   /** budget.tool_minutes (0 = none declared) */
   toolMinutes: GoInt = 0;
   /** whether the step declares the retired `model_tier` (accepted and never read; Defaults.tiersDeclared) */
@@ -750,7 +752,27 @@ export class Loader {
     });
     this.rewindOnlyCoverage(file, off, n, out);
     this.fixupOnlyPlace(file, off, n, out);
+    this.wrapPlace(file, off, n, out);
     return out;
+  }
+
+  /**
+   * wrapPlace judges the wrap step: the work item is wrapping up from its dispatch on, and nothing sends work back
+   * from wrapping, so it is the lane's one last step, no gate, never skipped and never run only by a rewind.
+   */
+  wrapPlace(file: string, off: number, n: Node, steps: Step[]): void {
+    let first = -1;
+    steps.forEach((s, i) => {
+      if (!s.wrap) return;
+      let why = '';
+      if (first >= 0) why = `step ${goQuote(steps[first]!.id)} is already the lane's wrap step: a lane has one`;
+      else if (i !== steps.length - 1) why = 'it is not the lane\'s last step: the steps after it would run while the work item wraps up';
+      else if (s.gate) why = 'it is a gate: nothing rewinds from wrapping';
+      else if (s.skippable || s.rewindOnly || s.fixupOnly) why = 'it may be skipped: every run wraps up through it';
+      if (first < 0) first = i;
+      if (why === '') return;
+      this.at(CodeInvalidValue, file, off, mappingNode(n.content[i], 'wrap'), `steps[${i}](${s.id}).wrap`, `step ${goQuote(s.id)} declares wrap, but ${why}`);
+    });
   }
 
   /**
@@ -866,6 +888,8 @@ export class Loader {
     if (v !== undefined) s.humanMergeable = this.boolValue(file, off, v, yjoin(path, 'human_mergeable')) ?? false;
     v = keys.get('protected_stop');
     if (v !== undefined) s.protectedStop = this.boolValue(file, off, v, yjoin(path, 'protected_stop')) ?? false;
+    v = keys.get('wrap');
+    if (v !== undefined) s.wrap = this.boolValue(file, off, v, yjoin(path, 'wrap')) ?? false;
     v = keys.get('model_candidates');
     if (v !== undefined) s.modelCandidates = this.candidates(file, off, v, yjoin(path, 'model_candidates'));
     v = keys.get('model_tier');

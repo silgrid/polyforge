@@ -56,6 +56,9 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
   if (stepcall.needsOwner(status) && gostd.trimSpace(perOwnerAt) === '') {
     return refuse(`${status} carries out the owner's word: --per-owner <at> names the owner message it rests on (its stamp in runtime-state/asks.jsonl)`);
   }
+  if (status !== stepcall.StatusDone && status !== stepcall.StatusBlocked && (await sc.deps.driver.laneGraph(j.capsuleDir))?.isWrap(j.step)) {
+    return refuse(`${status} is not the wrap step's: the work item is wrapping up and nothing sends work back from it — hand off done, or blocked when it cannot finish`);
+  }
   if (status !== stepcall.StatusBlocked && status !== stepcall.StatusCancel) {
     const [why, readable] = await laneRefusal(sc, status, to, perOwnerAt, reason, lines);
     if (!readable) {

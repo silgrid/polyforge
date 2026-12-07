@@ -141,6 +141,11 @@ export interface Config {
    */
   intervalLeases?: IntervalLeases | null;
   /**
+   * Tells the hub the work item wraps up (the session end `wrapping`, the session kept) before the lane's wrap step
+   * dispatches; null = none (tests, an embedded driver), and the wrap step runs with the work item running.
+   */
+  enterWrapping?: (() => Promise<void>) | null;
+  /**
    * Tells the runtime whether this work item's step waits on the owner (`pf ask`): true while an ask of the
    * current dispatch is open — the slot accounting then counts no running slot for the job. null = no accounting.
    */

@@ -55,7 +55,7 @@ async function fixture(dir: string): Promise<void> {
   const doc =
     '# 交接文档\n' +
     section({ step: 'build', round: 1, spawn: 1, startedAt: '2026-12-07T08:02:00Z', endedAt: '2026-12-07T08:20:00Z', duration: '18m0s', model: 'pi:glm', status: 'done', language: 'zh-CN', usage: usage(100, 50) }) +
-    section({ step: 'review', round: 1, spawn: 1, startedAt: '2026-12-07T08:21:00Z', endedAt: '2026-12-07T08:29:30.5Z', duration: '8m30.5s', model: 'claude:opus', status: 'fail', language: 'en', usage: { known: false } }) +
+    section({ step: 'review', round: 1, spawn: 1, startedAt: '2026-12-07T08:21:00Z', endedAt: '2026-12-07T08:29:30.5Z', duration: '8m30.5s', model: 'claude:opus', status: 'fail', language: 'en', usage: { ...usage(0, 0), known: false } }) +
     '\n---\n\n## 事件 · 回退\n\n- 触发：x\n' +
     section({ step: 'build', round: 2, spawn: 2, startedAt: '2026-12-07T08:31:00Z', endedAt: '2026-12-07T08:40:00Z', duration: '9m0s', model: 'pi:glm', status: 'done', language: 'en', usage: usage(40, 20) }) +
     section({ step: 'review', round: 2, spawn: 2, startedAt: '2026-12-07T08:41:00Z', endedAt: '2026-12-07T08:45:00Z', duration: '4m0s', model: 'claude:opus', status: 'done', language: 'zh-CN', usage: usage(30, 10) }) +

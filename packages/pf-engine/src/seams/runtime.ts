@@ -61,6 +61,8 @@ export interface AgentStartInput {
   compose?: (() => Promise<Map<string, string[]> | null>) | null;
   /** The hub read of the epic's children as they stand (polyforge#117); null on a capsule that is not an epic's. */
   epicChildren?: (() => Promise<capsule.EpicChild[] | null>) | null;
+  /** The hub's wrapping mark the driver sends before the lane's wrap step dispatches (the session kept). */
+  enterWrapping?: (() => Promise<void>) | null;
   /** The dispatch-time param composition (polyforge#78), read fresh at every dispatch like compose. */
   params?: (() => Promise<Map<string, Map<string, string>> | null>) | null;
   /** The recovery lane's cause when THIS derivation is a recovery re-derivation ("" on a fresh claim). */

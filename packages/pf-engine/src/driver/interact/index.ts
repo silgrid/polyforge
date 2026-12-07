@@ -16,3 +16,4 @@ export * from './ownermsg.ts';
 export * from './wake.ts';
 export * from './landing.ts';
 export * from './resources.ts';
+export * from './wrapping.ts';

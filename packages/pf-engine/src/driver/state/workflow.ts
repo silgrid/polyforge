@@ -29,6 +29,8 @@ export interface StepSpec {
   toolMinutes?: number;
   waivable?: boolean;
   protectedStop?: boolean;
+  /** the lane's wrap step: the work item wraps up from its dispatch on */
+  wrap?: boolean;
   skippable?: boolean;
   /** set by withSkipped: skippable and named by the work item's skip set */
   skipped?: boolean;
@@ -107,6 +109,11 @@ export class Workflow {
   /** Go: WrapAttrs — the wrap attrs step id's round must register before it hands off done. */
   wrapAttrs(id: string): string[] | null {
     return this.step(id)?.wrapAttrs ?? null;
+  }
+
+  /** Whether step id is the lane's wrap step. */
+  isWrap(id: string): boolean {
+    return this.step(id)?.wrap === true;
   }
 
   /** Go: ProtectedStop — whether step id declares `protected_stop: true` (polyforge#239). */
@@ -340,6 +347,7 @@ export function workflowOf(lane: workflow.Lane): Workflow {
         toolMinutes: Number(s.toolMinutes),
         waivable: s.waivable,
         protectedStop: s.protectedStop,
+        wrap: s.wrap,
         skippable: s.skippable,
         rewindOnly: s.rewindOnly,
         fixupOnly: s.fixupOnly,
