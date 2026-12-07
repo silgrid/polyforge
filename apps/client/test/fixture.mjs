@@ -1027,6 +1027,9 @@ export function createFixture({ tls, assets } = {}) {
       page.channels.set(name, { session: row.id });
       send({ type: 'connected', sessionId: row.id, isStreaming: row.running });
       if (row.dialog) send(row.dialog);
+      for (const [slot, item] of background) {
+        if (slot.startsWith(`${row.id}:`) && item.task.status === 'running') send({ type: 'background_task', ...item.task });
+      }
       if (row.running && row.reply) send(row.reply.start());
       return json(response, { ok: true }) ?? true;
     }
@@ -1786,8 +1789,11 @@ export function createFixture({ tls, assets } = {}) {
           } });
         }
         if (resource === 'lease' && method === 'POST') {
+          // The host counts the session's background work still running (host.ts status), as its watch replays it.
+          const work = [...background.entries()].filter(([slot, item]) => slot.startsWith(`${row.id}:`) && item.task.status === 'running').length;
           return json(response, { success: true, running: row.running, awaitingInput: row.awaiting === true,
-            ...(row.contextUsage ? { contextUsage: row.contextUsage } : {}), ...(row.usageStats ? { usageStats: row.usageStats } : {}) });
+            ...(row.contextUsage ? { contextUsage: row.contextUsage } : {}), ...(row.usageStats ? { usageStats: row.usageStats } : {}),
+            ...(work ? { background: work } : {}) });
         }
         if (input?.type === 'abort') { end(row, true); return json(response, { success: true, data: null }); }
         if (input?.type === 'resume') return json(response, { success: true });

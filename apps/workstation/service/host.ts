@@ -129,10 +129,11 @@ export class SessionHost {
   status() {
     const running = this.turn !== undefined;
     const awaitingInput = [...this.dialogs.values()].some(dialog => this.dialogActive(dialog));
-    // The lease carries the last usage, since an idle client does not open the event stream.
+    // The lease carries the last usage, since an idle client does not open the event stream; and how much background work
+    // runs, so a page opening the idle session watches it for that work (its watch replays it, subscribe).
     const { contextUsage, usageStats } = this.session;
     return { running, awaitingInput, interrupted: !running && this.session.inFlight, ...(contextUsage ? { contextUsage } : {}),
-      ...(usageStats ? { usageStats } : {}) };
+      ...(usageStats ? { usageStats } : {}), ...(this.background.size ? { background: this.background.size } : {}) };
   }
 
   /** A turn, an input request, a starting or retiring runtime, a fork or an options change holds the session. */
@@ -440,7 +441,7 @@ export class SessionHost {
     this.authorizeCommand();
     this.rejectDuringFork();
     const slot = this.slot ?? {};
-    if (this.controlling || slot.retiring) throw new HttpError(409, 'Session is busy.', { accepted: false });
+    if (this.controlling || slot.retiring) throw this.busy();
     if (slot.runtime) return;
     await (slot.starting ?? this.start(slot, this.store.runtimeDir(this.session.id)));
   }
@@ -451,7 +452,7 @@ export class SessionHost {
     const slot = this.slot ?? {};
     // A runtime the 「/」 palette's command list is starting is the one this prompt waits for (dispatch).
     if (this.turn || this.dispatching || this.delivering || this.controlling || slot.retiring || (slot.starting && (rewound || !slot.listing))) {
-      throw new HttpError(409, 'Session is busy.', { accepted: false });
+      throw this.busy();
     }
     if (rewound) Object.assign(slot, rewound);
     this.sends = sendId ? [{ id: sendId }] : [];
@@ -467,19 +468,24 @@ export class SessionHost {
   /**
    * 「从此处编辑」: the prompt continues the session from before the user message of history row `rowId`. The runtime is
    * stopped first, so the native transcript holds still while `rewind` moves its branch; a Claude rewind returns the
-   * entry its truncating resume keeps up to. Refused, changing nothing, while the session is held or background work runs.
+   * entry its truncating resume keeps up to. Refused, changing nothing and saying why, while the session is held or
+   * background work runs (editRefusal).
    */
   async edit(text: string, images: readonly ImageAttachment[], rowId: string, rewind: () => Promise<{ resumeAt?: string }>,
     verify: () => void, sendId?: string): Promise<void> {
     this.authorizeCommand();
     this.rejectDuringFork();
-    const slot = this.slot;
-    if (this.turn || this.dispatching || this.delivering || this.controlling || slot?.retiring || slot?.starting ||
-        this.status().awaitingInput || slot?.runtime?.permissionsBusy?.()) throw this.busy();
+    const refusal = this.editRefusal();
+    if (refusal) throw new HttpError(409, refusal.text, { accepted: false, reason: refusal.reason });
     this.controlling = true;
     let resumeAt: string | undefined;
     try {
-      if (slot?.runtime) await this.stop(slot);
+      // A runtime still starting (the 「/」 palette's, 恢复) or still going (a stop, a permission change) is waited for,
+      // not refused: stopping it, the rewind and the new prompt are one step of the idle session.
+      await this.slot?.starting?.catch(() => undefined);
+      const slot = this.slot;
+      if (slot?.retiring) await this.exitOf(slot);
+      else if (slot?.runtime) await this.stop(slot);
       verify();
       this.authorizeCommand();
       ({ resumeAt } = await rewind());
@@ -493,9 +499,19 @@ export class SessionHost {
    */
   private async stop(slot: RuntimeSlot, message = 'The session is continuing from an earlier message.',
     failure = new HttpError(502, 'The runtime did not stop.', { accepted: false })): Promise<void> {
-    const { promise, resolve } = Promise.withResolvers<void>();
-    slot.exited = resolve;
+    const exited = this.exitOf(slot, failure);
     this.interrupt(slot, message);
+    await exited;
+  }
+
+  /** Resolves once the runtime of `slot`, the session's and not exited yet, has exited; rejects `failure` after 10 s. */
+  private async exitOf(slot: RuntimeSlot, failure = new HttpError(502, 'The runtime did not stop.', { accepted: false })): Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const told = slot.exited;
+    slot.exited = () => {
+      told?.();
+      resolve();
+    };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(failure), 10_000);
@@ -513,9 +529,12 @@ export class SessionHost {
     const turn = this.turn;
     const slot = this.slot;
     const runtime = slot?.runtime;
-    if (!turn?.started || turn.abortRequested || !runtime?.deliver || slot?.retiring || this.delivering ||
-        this.controlling || this.status().awaitingInput) {
-      throw new HttpError(409, 'The session cannot accept a message during this turn.', { accepted: false });
+    // Each `reason` holds only until the turn ends: the page sends the message then as the next prompt (pi-web.ts).
+    const notNow = !turn ? 'turn-ended' : !turn.started ? 'turn-starting'
+      : turn.abortRequested || slot?.retiring ? 'turn-stopping'
+      : this.delivering || this.controlling || this.status().awaitingInput ? 'turn-busy' : undefined;
+    if (notNow || !runtime?.deliver) {
+      throw new HttpError(409, 'The session cannot accept a message during this turn.', { accepted: false, ...(notNow && { reason: notNow }) });
     }
     this.delivering = true;
     // Registered before it goes: a runtime may echo it before it confirms the delivery.
@@ -549,7 +568,21 @@ export class SessionHost {
   }
 
   private busy(): HttpError {
-    return new HttpError(409, 'Session is busy.', { accepted: false });
+    return new HttpError(409, '会话正在处理另一条命令，请稍后再试。', { accepted: false, reason: 'session-busy' });
+  }
+
+  /**
+   * Why 「从此处编辑」 cannot run now, if it cannot. A runtime starting or going is no reason (edit waits for it); background
+   * work is: the stop would end it.
+   */
+  private editRefusal(): { reason: string; text: string } | undefined {
+    const slot = this.slot;
+    if (this.turn || this.dispatching) return { reason: 'turn-running', text: '这一轮还在运行：等它结束或先停止，再从此处编辑。' };
+    if (this.status().awaitingInput) return { reason: 'awaiting-input', text: '会话在等你答复：答复后再从此处编辑。' };
+    if (this.delivering || this.controlling) return { reason: 'session-busy', text: '会话正在处理另一条命令，请稍后再从此处编辑。' };
+    if (!slot?.retiring && slot?.runtime?.permissionsBusy?.()) {
+      return { reason: 'background-work', text: '后台任务还在运行，从此处编辑会结束它们：等它们结束或先停止，再编辑。' };
+    }
   }
 
   private rejectDuringFork(): void {
@@ -863,13 +896,16 @@ export class SessionHost {
     if (!call) return;
     // A sub-agent started with its call unless the runtime knows better.
     const agent = { ...reported, startedAt: reported.startedAt ?? call.startedAt };
+    const known = call.saved.agent?.agentId !== undefined;
     call.saved = { ...call.saved, agent };
     // A sub-agent woken after it ended saves its next end too.
     if (agent.status === 'running') call.agentSaved = false;
-    // A running call saves its sub-agent with its end row. A finished call records only the final state.
-    if (call.ended && !call.agentSaved && agent.status !== 'running') {
+    // A running call saves its sub-agent with its end row. A finished call records the final state, and a sub-agent it
+    // first learns the id of (a background one, reported after its call's receipt): a later report through that id,
+    // after the turn, finds the card by it (agentCallOf).
+    if (call.ended && !call.agentSaved && (agent.status !== 'running' || (!known && agent.agentId !== undefined))) {
       this.store.appendTool(this.session.id, call.saved);
-      call.agentSaved = true;
+      call.agentSaved = agent.status !== 'running';
     }
     this.publish({ type: 'subagent_update', toolCallId: event.toolCallId, toolName: call.toolName, toolKey: call.toolKey, agent });
   }
@@ -883,7 +919,9 @@ export class SessionHost {
     if (!call) {
       const saved = this.store.agentTool(this.session.id, agentId);
       if (!saved) return;
-      call = { toolKey: saved.toolKey, toolName: saved.toolName, ended: true, saved, agentSaved: true, startedAt: saved.agent?.startedAt ?? Date.now() };
+      // A card saved as running still saves how its sub-agent ends.
+      call = { toolKey: saved.toolKey, toolName: saved.toolName, ended: true, saved, agentSaved: saved.agent?.status !== 'running',
+        startedAt: saved.agent?.startedAt ?? Date.now() };
     }
     this.agentCalls.set(id, call);
     if (this.agentCalls.size > agentCallMemory) this.agentCalls.delete(this.agentCalls.keys().next().value!);

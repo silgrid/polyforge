@@ -170,6 +170,37 @@ test('a sidebar row lights up whole under the pointer or keyboard focus, its 「
   }
 });
 
+// A keyboard focus ring in the sidebar's scrolling list is drawn whole: the list clips what lies outside it, so a ring
+// there may not reach past the list's edges.
+test('a focus ring in the sidebar\'s list is not clipped at the list\'s edges', async ({ page }) => {
+  await signIn(page);
+  const list = rail(page).locator('.shell-session-list');
+  const toggle = rail(page).locator('.shell-directory-toggle').first();
+  await toggle.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  const targets = list.locator('button:visible, summary:visible');
+  const count = await targets.count();
+  expect(count).toBeGreaterThan(3);
+  for (let index = 0; index < count; index++) {
+    const ring = await targets.nth(index).evaluate(element => {
+      (element as HTMLElement).focus();
+      const style = getComputedStyle(element);
+      const reach = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+      const box = element.getBoundingClientRect();
+      const scroller = element.closest('.shell-session-list')!;
+      const frame = scroller.getBoundingClientRect();
+      return { name: element.getAttribute('aria-label') ?? element.textContent, visible: element.matches(':focus-visible'),
+        drawn: style.outlineStyle !== 'none', left: box.left - reach - (frame.left + scroller.clientLeft),
+        right: frame.left + scroller.clientLeft + scroller.clientWidth - (box.right + reach) };
+    });
+    expect(ring.visible, ring.name!).toBe(true);
+    if (!ring.drawn) continue;
+    expect(ring.left, `${ring.name} left`).toBeGreaterThanOrEqual(0);
+    expect(ring.right, `${ring.name} right`).toBeGreaterThanOrEqual(0);
+  }
+});
+
 test('the Mac app\'s inset title bar moves the window by the toolbar and leaves the traffic lights their width', async ({ page }) => {
   await desktopBridge(page, { titleBar: 'inset', trafficLights: { width: 78 }, fullScreen: false });
   await signIn(page);

@@ -58,6 +58,8 @@ import './pull-refresh.css';
 import './session-view.css';
 
 const idle: Lease = { running: false, awaiting: false };
+/** A session the view watches: one at work, or with background work (the running list above the composer shows it). */
+const watched = (lease: Lease) => lease.running || lease.awaiting || Boolean(lease.background);
 const empty: History = { messages: [], tools: [], entryIds: [], hasMore: false };
 const retryDelays = [300, 900, 1_800];
 // Container startup can outlast the short budget for an isolated SSE failure.
@@ -421,20 +423,21 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     } else if (follow.current) el.scrollTop = el.scrollHeight;
     // `status`: the line that a running turn is at work comes and goes with it.
   }, [history, live, streaming, tools, loading, status]);
-  // The streaming row follows its own chunks (the view does not render for them): the thread keeps its tail in view.
-  const followReply = useCallback(() => {
-    const el = thread.current;
-    if (el && follow.current && !beforePrepend.current && !restoring.current) el.scrollTop = el.scrollHeight;
-    else if (el && !follow.current) setUnseen(true);
-  }, []);
+  // The streaming row grows on its own chunks (the view does not render for them): a reader scrolled up hears of it.
+  // Following them is the transcript's size observer's, after the frame's layout: a read of scrollHeight here, in a
+  // layout effect, would lay the whole transcript out once more for every chunk.
+  const followReply = useCallback(() => { if (thread.current && !follow.current) setUnseen(true); }, []);
   useEffect(() => () => cancelAnimationFrame(savePosition.current), []);
   useLayoutEffect(() => {
     const el = thread.current;
     if (!el) return;
+    // The thread's own box and its content's: after a layout, a following thread takes its new tail into view.
     const observer = new ResizeObserver(() => {
-      if (follow.current) el.scrollTop = el.scrollHeight;
+      if (follow.current && !beforePrepend.current && !restoring.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(el);
+    const content = el.querySelector(':scope > .session-transcript');
+    if (content) observer.observe(content);
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
@@ -484,6 +487,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     let leased = false;
     // A history read met the outage: it goes again once the connection is back (the connection bar says why meanwhile).
     let historyStale = false;
+    // The first history read is on its way. The status read beside it shows the composer's model and permission at once,
+    // but leaves the watch and the queue to the read's end: a queued message goes only once a history says whether it went.
+    let opening = true;
     // What streamed before an outage is out of date, but stays on screen until something replaces it in the same render:
     // the reply's live snapshot, or a history read once the turn has ended (it then holds the whole reply). Clearing
     // first left the thread without the reply until the read came back.
@@ -568,6 +574,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       try {
         const value = await call(transport, 'history', historyShown ? address : { ...address, tail: firstPage });
         if (closed || historyRead !== revision) return false;
+        opening = false;
         historyStale = false;
         historyShown = true;
         setReadFailure(undefined);
@@ -589,6 +596,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         return true;
       } catch (failure) {
         if (historyRead !== revision) return false;
+        opening = false;
         if (!recovering && connectionLost(failure)) historyStale = true;
         // With nothing shown the failure takes the thread's place, with its retry; the connection's is the bar's to say.
         if (!historyShown) {
@@ -766,6 +774,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           streamFailed = false;
           retryIndex = 0;
           setStreamError('');
+          if (watched(lease)) void watch().catch(() => undefined);
         } else if (document.visibilityState === 'visible') {
           // Clear the pre-gap partial before the server publishes its live snapshot.
           retryIndex++;
@@ -814,7 +823,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           staleStream = true;
           void readHistory();
         }
-        if ((value.running || value.awaiting) && attach && !watcher && !streamFailed && !suspended) void watch().catch(() => undefined);
+        if (watched(value) && attach && !opening && !watcher && !streamFailed && !suspended) void watch().catch(() => undefined);
         if (!recovering) void flush();
         return value;
       } catch (failure) {
@@ -1005,7 +1014,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
      * goes; a steer or follow-up stays in the queue until its echo.
      */
     async function flush() {
-      if (closed || flushing || streamFailed || retryInFlight || unavailable || !leased) return;
+      if (closed || opening || flushing || streamFailed || retryInFlight || unavailable || !leased) return;
       const entry = nextToSend(outbox.list(id));
       const end = pendingNow.current;
       if (!entry || (end && end.phase !== 'sent')) return;
@@ -1117,7 +1126,13 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       if (historyStale && !streamFailed && !retryInFlight) void readHistory();
       void flush();
     });
-    void readHistory().then(() => sync());
+    const opened = sync();
+    void readHistory().then(async () => {
+      const value = await opened;
+      if (closed || opening) return;
+      if (value && watched(value) && !watcher && !streamFailed && !suspended) void watch().catch(() => undefined);
+      void flush();
+    });
     // The status while the page is visible; a hidden page reads nothing (poll.ts).
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible' && syncDue()) void sync();
@@ -1636,7 +1651,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
   const actionsLocked = !canFork || forkPhase === 'submitting';
   // One value for every user row's 「从此处编辑」 and 「新会话」 (SessionMessage.tsx MessageLocks).
-  const messageLocks = useMemo(() => ({ edit: actionsLocked || Boolean(pending), fork: actionsLocked || Boolean(fork) }), [actionsLocked, pending, fork]);
+  // The host refuses an edit while background work runs (its stop would end that work): the button says so beforehand.
+  const backgroundWork = tasks.length > 0;
+  const messageLocks = useMemo(() => ({ edit: actionsLocked || Boolean(pending) || backgroundWork, fork: actionsLocked || Boolean(fork),
+    ...(backgroundWork && { editWhy: '后台任务还在运行，从此处编辑会结束它们；等它们结束后再编辑。' }) }), [actionsLocked, pending, fork, backgroundWork]);
   const composerOpen = !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
@@ -1847,7 +1865,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         <SessionRunningList items={runningWork(tools, history.tools, tasks)} onOpen={key => setReveal({ key })}
           onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))} />
         <SendQueueList ref={queuePanel} entries={queuedMessages} elsewhere={elsewhere} canRefresh={canRefresh}
-          context={{ running: status.running, awaiting: status.awaiting, followUps, offline, harness: harnessLabel(session.harness),
+          context={{ running: status.running, awaiting: status.awaiting, followUps, offline,
             blocked: pending?.phase === 'sending' ? 'sending' : pending && pending.phase !== 'sent' ? 'needs-user' : undefined }}
           onCancel={entry => dropQueued(entry, false)} onRecall={entry => dropQueued(entry, true)} onRetry={retryQueued}
           onCheck={refreshHistory} />
@@ -1861,7 +1879,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           <button type="button" className="session-link" disabled={sending} onClick={cancelEdit}>取消编辑</button></div>}
         {stopPending && status.running && <p className="session-notice" role="status">已发起停止，等待主机确认。</p>}
         {stopOverdue && status.running && <p className="session-notice" role="status">主机尚未确认停止，会话仍在运行。</p>}
-        {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} onAnswer={value => answer(request, value)} />)}
+        {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} session={session.title} onAnswer={value => answer(request, value)} />)}
         {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待输入请求；未显示时可在此停止。</p>}
         {unavailable && <p className="muted">{unavailable}</p>}
         {session.archived && (readOnly ? <div className="session-notice session-notice-action" role="note">
