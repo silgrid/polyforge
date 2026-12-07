@@ -121,14 +121,12 @@ pf step handoff --status <status> --body @<file> [--evidence <path>]... [--to <s
 - **`--evidence <path>`**: each capsule file a later step or the owner checks your
   account against — the result files you ran, the reports you wrote. Each must exist.
 - **`--reason`**: one line for the header (why blocked, what failed, what the owner ruled).
-- **`--park <kind>`** (`blocked` only): why the work item parks — `question` (a decision only a person can
-  take), `human-gate` (a planned person's checkpoint), `approval` (loosening a gate, passing a red nobody can
-  place) or `env` (the machine, a tool, an outside service; the default).
+- **`--park <kind>`** (`blocked` only): `question`, `human-gate`, `approval` or `env` (default).
 
 | status | when |
 |---|---|
 | `done` | The step's work is complete — for a gate, a pass. Your pending hub writes are made now, then the next step runs. |
-| `fail` | A gate only: what you judged does not pass. The lane goes back along the gate's `on_fail` (a gate without one ends the work item) and spends one rewind of the lane's budget; with `--per-owner <at>` (the owner's words decided this FAIL) it spends none. Once the budget is spent the FAIL still sends the work back, and the work item parks until a person decides. |
+| `fail` | A gate only: what you judged does not pass. The lane goes back along the gate's `on_fail` (a gate without one ends the work item) and spends one rewind of the lane's budget; with `--per-owner <at>` (the owner's words decided this FAIL) it spends none. Past the budget the FAIL still sends the work back and the work item parks. |
 | `blocked` | You cannot go on and a person must act: the machine, a tool your skill's retries could not get past, an input that is not there. Not for a question — that is `pf step ask`. The work item stops; the owner's next message to it wakes you. |
 | `cancel` | The owner's word: the work item ends. `--per-owner` required. |
 | `waive` | A `waivable` gate only, on the owner's word: this FAIL is accepted and the lane goes on. `--per-owner` required. |
