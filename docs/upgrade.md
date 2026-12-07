@@ -5345,31 +5345,3 @@ Nothing to do on upgrade. A migration started on rc.1 and continued after
 rolling back to dev.31 runs `docker` by name again: on such a machine its
 container steps stop with an error saying docker was not found (start the
 migration again after the rollback); on other machines nothing changes.
-
-## v0.3.0, 默认并发按主机资源计算 (polyforge#353, rc.2)
-
-A host that never set them now sizes its capacity from its own CPUs and
-memory instead of fixed numbers. The CPUs are the ones the station may use
-(a container's or VM's CPU quota counts), the memory its limit when one is
-set, else the machine's:
-
-- `max_concurrent_jobs` (work items running at once): CPUs − 2, at most one
-  per 2.5 GiB of memory, at least 1 — was 4. A 22-CPU, 58 GiB host now runs
-  20; the Mac app's default VM (70 % of a 10-core, 16 GiB Mac) still runs 4.
-- `max_concurrent_bars` (heavy runs at once: the verification, the
-  integration gate, the release steps): one per 16 CPUs, at least 1 — was 2.
-  A host under 32 CPUs now runs one heavy run at a time.
-- `bar_load_threshold` keeps its default (CPUs − 4). A further heavy run
-  beside a running one now also waits 60 s after the last one started,
-  since the 1-minute load average shows a new run's load only after about a
-  minute; its queue reason reads `load settling after the last start`.
-
-设置 › 此主机 ›「运行容量」 shows the three values and their defaults and
-edits them in place; a blank field removes the key so the default applies
-again. `pf config get <key> --host` prints the default too.
-
-Nothing to do on upgrade: a value already in `cli.toml` is kept. To keep the
-old behaviour, set `max_concurrent_jobs = 4` and `max_concurrent_bars = 2`.
-Rolling back to rc.1 reads the same keys: a value set here is kept, an
-unset key returns to rc.1's defaults (4, 2, CPUs − 4); no file format
-changes.
