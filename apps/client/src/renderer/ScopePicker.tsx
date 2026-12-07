@@ -63,7 +63,7 @@ export type Scope = {
 type Index = { workspaces: Workspace[]; cells: Pick<CellRef, 'profile' | 'builtin'>[]; unavailable?: string };
 
 /** `GET /api/workspaces`: the registered workspaces with each Cell's projects (shared/workspace-wire.ts). */
-async function readIndex(signal: AbortSignal): Promise<Index> {
+export async function readIndex(signal: AbortSignal): Promise<Index> {
   const { workspaces, cells, unavailable } = workspaceIndex(await hostJson('/api/workspaces', { signal }));
   // A disabled workspace (停用) is hidden from every picker until it is enabled again.
   return { workspaces: workspaces.filter(row => !row.disabled), cells, ...(unavailable !== undefined ? { unavailable } : {}) };

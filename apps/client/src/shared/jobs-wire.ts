@@ -172,17 +172,34 @@ export type WorkRow = {
   awaiting?: true;
   /** How many work items name it their parent (the AIHub's summary row, polyforge#286); absent: none known. */
   childCount?: number;
+  /** A work item's detail: its comments in time order (the host's `comments`); absent: none. */
+  comments?: WorkComment[];
 };
+/** One comment of a work item; `replyTo` names the comment it answers. */
+export type WorkComment = { id: string; author: string; body: string; createdAt: string; replyTo?: string };
+
+/** The host's comments of a detail; one that does not name itself and its time is left out. */
+function workComments(value: unknown): WorkComment[] | undefined {
+  if (!Array.isArray(value)) return;
+  const rows = value.flatMap(entry => {
+    const { id, author, body, createdAt, replyTo } = record(entry);
+    if (typeof id !== 'string' || !id || typeof body !== 'string' || !isoTime(createdAt)) return [];
+    return [{ id, author: typeof author === 'string' ? author : '', body, createdAt,
+      ...(typeof replyTo === 'string' && replyTo ? { replyTo } : {}) }];
+  });
+  return rows.length ? rows : undefined;
+}
 
 const optionalText = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined;
 
 /** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
   const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
-    awaiting, childCount } = record(value);
+    awaiting, childCount, comments } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
       (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
+  const thread = workComments(comments);
   return {
     id, project, goal, status, profile,
     slug: !task && typeof slug === 'string' ? slug : undefined,
@@ -197,6 +214,7 @@ export function workRow(value: unknown, task: boolean): WorkRow {
     wallMs: task && typeof wallMs === 'number' && Number.isFinite(wallMs) && wallMs > 0 ? wallMs : undefined,
     ...(!task && awaiting === true ? { awaiting: true as const } : {}),
     ...(!task && typeof childCount === 'number' && Number.isSafeInteger(childCount) && childCount > 0 ? { childCount } : {}),
+    ...(!task && thread ? { comments: thread } : {}),
   };
 }
 

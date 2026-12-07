@@ -48,10 +48,10 @@ const nodeText = (node: ElementContent): string => node.type === 'text' ? node.v
 
 
 /**
- * Where a text's work-item references (work-ref.ts) open: given on the work page, a bare `#N` naming `project`'s.
- * Elsewhere they stay text.
+ * Where a text's work-item references (work-ref.ts) open on the work page: given there (a bare `#N` naming `project`'s)
+ * and around the sessions (only `project#N`). Elsewhere they stay text.
  */
-export const WorkRefs = createContext<{ project: string; open: (ref: string) => void } | undefined>(undefined);
+export const WorkRefs = createContext<{ project?: string; open: (ref: string) => void } | undefined>(undefined);
 
 /** A reference the work-ref plugin marked: a link-styled button that opens the work item on the work page. */
 function WorkRef({ reference, children }: { reference: string; children?: ReactNode }) {
@@ -212,8 +212,9 @@ export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, str
   sessionId?: string;
 }) {
   const refs = useContext(WorkRefs);
+  const on = refs !== undefined;
   const project = refs?.project;
-  const plugins = useMemo<Options['remarkPlugins']>(() => project === undefined ? remarkPlugins : [...remarkPlugins, [remarkWorkRefs, { project }]], [project]);
+  const plugins = useMemo<Options['remarkPlugins']>(() => on ? [...remarkPlugins, [remarkWorkRefs, { project }]] : remarkPlugins, [on, project]);
   if (text.length > MAX_MARKDOWN_CHARS) return <RawMessage text={text} />;
   // Parse the full accumulated source so tables, fences and references can span deltas.
   // No rehype-raw: ReactMarkdown emits any raw HTML as escaped text.
