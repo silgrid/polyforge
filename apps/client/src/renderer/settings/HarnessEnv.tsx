@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
+import { secretLikeName } from '@polyforge/shared';
 import { errorText, harnessLabel } from '../../shared/contract.ts';
 import type { Harness } from '../../shared/contract.ts';
 import { object } from '../../shared/wire.ts';
 import { HostError, hostJson } from '../host-login.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { ConfirmDialog } from '../ui/index.ts';
-import { GroupField, GroupSecret, InlineAdd, InlineSecret } from './inline.tsx';
+import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from './inline.tsx';
 import { Button, Help, LearnMore, ReadState, Section, StatusBadge } from './ui.tsx';
 import './settings-harness-env.css';
 
@@ -15,17 +16,18 @@ import './settings-harness-env.css';
  * are its answers as the page reads them, kept in step by client/test/settings-harness-env.spec.ts and the service's
  * harness-env.test.ts).
  *
- * GET → { claude: side, pi: side }, side { version, rows: [{ name, managed? }], error? } — names only. POST one entry:
- * { action: 'set' | 'delete', harness, name, value?, version } → the read after it; { action: 'reveal', harness, name } →
- * { value }, the only answer carrying a value. A value shows masked; 「显示」 reads it once, and leaving the tab masks it
- * again. A row the gateway (授权状态) owns, or a Claude sign-in the owner wrote by hand (授权状态 leaves that file to the
+ * GET → { claude: side, pi: side }, side { version, rows: [{ name, managed?, value? }], error? } — a plain variable's value
+ * comes with it. POST one entry: { action: 'set' | 'delete', harness, name, value?, version } → the read after it;
+ * { action: 'reveal', harness, name } → { value }. A plain value shows and is edited in plain text; a row without one (its
+ * name looks like a secret, secretLikeName) shows masked, 「显示」 reads it once, and leaving the tab masks it again; the
+ * add form's value field follows the typed name by the same rule. A row the gateway (授权状态) owns, or a Claude sign-in the owner wrote by hand (授权状态 leaves that file to the
  * owner), has no button; a name polyforge sets that a hand edit put there may only be deleted. A phone only says where
  * to edit them (owner 12-06).
  */
 
 type Managed = 'gateway' | 'signin' | 'reserved';
 const managedKinds: readonly unknown[] = ['gateway', 'signin', 'reserved'];
-type EnvRow = { name: string; managed?: Managed };
+type EnvRow = { name: string; managed?: Managed; value?: string };
 type EnvSide = { version: string; rows: EnvRow[]; error?: string };
 export type HarnessEnvSnapshot = Record<Harness, EnvSide>;
 
@@ -39,8 +41,10 @@ function readSide(value: unknown): EnvSide | undefined {
   const side = object(value);
   if (!side || typeof side.version !== 'string' || !Array.isArray(side.rows)) return;
   const rows = side.rows.map(object);
-  if (!rows.every(row => typeof row?.name === 'string' && (row.managed === undefined || managedKinds.includes(row.managed)))) return;
-  return { version: side.version, rows: rows.map(row => ({ name: row!.name as string, ...(row!.managed ? { managed: row!.managed as Managed } : {}) })),
+  if (!rows.every(row => typeof row?.name === 'string' && (row.managed === undefined || managedKinds.includes(row.managed)) &&
+      (row.value === undefined || typeof row.value === 'string'))) return;
+  return { version: side.version, rows: rows.map(row => ({ name: row!.name as string, ...(row!.managed ? { managed: row!.managed as Managed } : {}),
+    ...(typeof row!.value === 'string' ? { value: row!.value } : {}) })),
     ...(typeof side.error === 'string' ? { error: side.error } : {}) };
 }
 
@@ -56,6 +60,14 @@ const nameProblem = (value: string) => !value.trim() ? '请输入变量名。'
   : namePattern.test(value.trim()) ? undefined : '变量名只能包含字母、数字和下划线，不能以数字开头。';
 const valueProblem = (value: string) => value.includes('\0') || new TextEncoder().encode(value).length > maxValueBytes
   ? '变量值不能包含空字符，最长 8 KiB。' : undefined;
+
+/** The add form's value field: plain text, masked once the typed name looks like a secret. */
+function NewValue() {
+  const { draft } = useInlineGroup<{ name: string; value: string }>();
+  return secretLikeName(draft.name.trim())
+    ? <GroupSecret name="value" configured={false} label="值" layout="row" trim={false} validate={valueProblem} placeholder="值" />
+    : <GroupField name="value" label="值" layout="row" mono trim={false} validate={valueProblem} placeholder="值" />;
+}
 
 const managedLabel: Record<Managed, string> = { gateway: '由「授权状态」的网关管理',
   signin: '认证变量：在「授权状态」或直接在 settings.json 里管理', reserved: '由 polyforge 设置，不能在这里修改' };
@@ -149,7 +161,14 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
               <code>{row.name}</code><StatusBadge label={managedLabel[row.managed]} />
               {row.managed === 'reserved' && editable && <Button size="small" aria-label={`删除 ${row.name}`}
                 onClick={() => { setRemoveError(''); setRemoving(row.name); }}>删除</Button>}
-            </div> : <>
+            </div> : row.value !== undefined ? <>
+              <InlineField value={row.value} label={row.name} mono trim={false} validate={valueProblem}
+                onSave={editable ? value => write('set', row.name, value) : undefined} />
+              {editable && <div className="pf-settings-env-actions">
+                <Button size="small" aria-label={`删除 ${row.name}`}
+                  onClick={() => { setRemoveError(''); setRemoving(row.name); }}>删除</Button>
+              </div>}
+            </> : <>
               <InlineSecret configured label={row.name} trim={false} validate={valueProblem} placeholder="••••••••"
                 description={Object.hasOwn(shown, row.name) ? <code className="pf-settings-env-value">{shown[row.name]}</code> : undefined}
                 onSave={editable ? value => write('set', row.name, value) : undefined} />
@@ -169,9 +188,9 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
             validate={draft => names.has(draft.name.trim()) ? `已有 ${draft.name.trim()}，请直接修改它的值。` : undefined}
             onSave={draft => write('set', draft.name.trim(), draft.value)}>
             <GroupField name="name" label="变量名" layout="row" mono maxLength={128} validate={nameProblem} placeholder="例如 HTTPS_PROXY" />
-            <GroupSecret name="value" configured={false} label="值" layout="row" trim={false} validate={valueProblem} placeholder="值" />
+            <NewValue />
           </InlineAdd>)}
-        <LearnMore>值默认遮住；输入新值后回车即替换。polyforge 自己设置的变量（PATH、HOME、PF_* 等）不能在这里设置；Claude Code 的认证变量在「授权状态」或直接在 settings.json 里管理。</LearnMore>
+        <LearnMore>名字里含 TOKEN、KEY、SECRET、PASSWORD、PASSWD、CREDENTIAL 或 AUTH 的变量（不分大小写）当作密钥，值默认遮住，点「显示」才读出；其余的直接显示。改值后回车即替换。polyforge 自己设置的变量（PATH、HOME、PF_* 等）不能在这里设置；Claude Code 的认证变量在「授权状态」或直接在 settings.json 里管理。</LearnMore>
       </>}
     {removing && <ConfirmDialog title={`删除 ${removing}？`} danger busy={busy} confirmLabel="删除"
       message={<>删除后，新开的 {label} 会话和步骤不再带这个变量。{removeError && <span className="pf-settings-error" role="alert">{removeError}</span>}</>}

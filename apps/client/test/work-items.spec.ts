@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pickScope, scopeButton, scopeChoices, scopeGroup, scopeMenu } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
@@ -30,7 +31,7 @@ const tasks = [
 const report = '已核对 Client App 与 AIHub 的边界，实施范围已整理回 #286 的分析。';
 const question = '确认首期支持平台';
 const at = '2026-11-29T09:39:00Z';
-const longBody = `# 实施范围\n${'逐项核对服务边界和验收范围。\n'.repeat(60)}工单正文末尾。`;
+const longBody = `# 实施范围\n${'逐项核对服务边界和验收范围。\n'.repeat(60)}\n工单正文末尾。`;
 const workflow = ['build', 'review', 'sync', 'verification', 'publish', 'merge'].map(id => ({ id }));
 // The workstation's connected models, as its Settings read them; `sonnet[1m]` is no pf candidate and never offered.
 const catalogs = {
@@ -111,6 +112,10 @@ async function mock(page: Page, options: {
   team?: { aboutWi: string; text: string }; transcript?: 'ready' | 'running' | 'not-found' | 'unrounded' | 'starting';
   /** A blocked work item wi_290 pinned to a public version whose step loosens network access this host has not confirmed. */
   laneConfirm?: boolean;
+  /** The body the host returns for a work item, by its wi_ ID. */
+  bodies?: Record<string, string>;
+  /** The review step's pending question, by default `question`. */
+  questionText?: string;
 } = {}) {
   /** The host's watch answer of a work item other than wi_286 (default `{ status: null }`); setWatch changes it. */
   const watches = new Map<string, unknown>();
@@ -139,7 +144,7 @@ async function mock(page: Page, options: {
   } as Record<string, unknown>]));
   let failList = options.failList;
   let pending: { id: string; question: string; step: string; askedAt: string } | undefined = {
-    id: 'review:1', question, step: 'review', askedAt: at,
+    id: 'review:1', question: options.questionText ?? question, step: 'review', askedAt: at,
   };
   let overrideGate: Promise<void> | undefined;
   // In scope: the Pairs of the requested workspace (all registered ones without it), narrowed by profile and project.
@@ -321,7 +326,7 @@ async function mock(page: Page, options: {
       // The host reads a work item by its wi_ ID or its slug.
       const row = queue.find(item => item.id === id || item.slug === id);
       return row && row.profile === searchParams.get('profile') && inScope(searchParams, row)
-        ? send({ item: { ...row, content: options.longDetail ? longBody : '工单正文由主机返回。' } }) : send({}, 404);
+        ? send({ item: { ...row, content: options.bodies?.[row.id] ?? (options.longDetail ? longBody : '工单正文由主机返回。') } }) : send({}, 404);
     }
     if (pathname.startsWith('/api/polyforge/tasks/')) {
       const row = tasks.find(task => task.id === id);
@@ -446,9 +451,12 @@ test('任务报告、项目搜索和紧凑布局按设计切换列表详情', as
   expect(detailRect.y).toBe(toolbarRect.y);
   expect(listRect.y - toolbarRect.y).toBe(46);
   await page.screenshot({ path: testInfo.outputPath('client-task-detail-1440x980.png') });
-  await page.setViewportSize({ width: 901, height: 844 });
-  await expect(list(page, '任务')).toBeVisible();
+  // Two columns while the page is at least 500px wide, whatever the window; below it one.
   await page.setViewportSize({ width: 900, height: 844 });
+  await expect(list(page, '任务')).toBeVisible();
+  await page.setViewportSize({ width: 520, height: 844 });
+  await expect(list(page, '任务')).toBeVisible();
+  await page.setViewportSize({ width: 499, height: 844 });
   await expect(list(page, '任务')).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(list(page, '任务')).toBeHidden();
@@ -543,7 +551,7 @@ test('手机长工单保留首屏步骤与贴底答复，正文可完整展开',
   const composer = item.getByRole('textbox', { name: '答复原文' });
   await expect(composer).toBeInViewport({ ratio: 1 });
   await expect(steps).toBeInViewport({ ratio: 1 });
-  await expect(item.getByText(/工单正文末尾/)).toBeHidden();
+  await expect(item.getByText(/工单正文末尾/)).not.toBeInViewport();
   const stepButtons = await steps.getByRole('button').all();
   const rects = await Promise.all(stepButtons.map(button => button.boundingBox()));
   expect(rects).toHaveLength(6);
@@ -559,9 +567,10 @@ test('手机长工单保留首屏步骤与贴底答复，正文可完整展开',
   expect(footer.y + footer.height).toBeCloseTo(viewport.y + viewport.height, 0);
   await noOverflow(page, '.work-workspace');
   await page.screenshot({ path: testInfo.outputPath('client-long-work-item-sticky-390x844.png') });
-  await item.getByText('工单正文', { exact: true }).click();
-  await expect(item.getByText(/工单正文末尾/)).toBeVisible();
-  await item.getByText('工单正文', { exact: true }).click();
+  await item.getByRole('button', { name: '展开全文' }).click();
+  await item.getByText(/工单正文末尾/).scrollIntoViewIfNeeded();
+  await expect(item.getByText(/工单正文末尾/)).toBeInViewport();
+  await item.getByRole('button', { name: '收起正文' }).click();
   await steps.getByRole('button', { name: '构建' }).click();
   await expect(item.locator('#work-job-reply')).toBeHidden();
   await item.getByRole('button', { name: '返回列表' }).click();
@@ -2311,7 +2320,7 @@ test('工单页左右两栏各自滚动：页头与筛选不动，切换选中�
   expect(listRect.y + listRect.height).toBeLessThanOrEqual(980);
   expect(await listPane.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(500);
   await list(page).getByRole('button', { name: /#286/ }).click();
-  await detail(page).locator('.work-body > summary').click();
+  await detail(page).getByRole('button', { name: '展开全文' }).click();
   expect(await detailPane.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(300);
   const detailRect = await box(page, '.work-detail');
   expect(detailRect.y + detailRect.height).toBeLessThanOrEqual(980);
@@ -2335,6 +2344,75 @@ test('工单页左右两栏各自滚动：页头与筛选不动，切换选中�
   expect(await workspace.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(500);
   expect(await listPane.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
   await noOverflow(page, '.work-workspace');
+});
+
+test('桌面工单详情在右边详情栏：列表留在左边，切换只换右边，可关闭详情栏；筛选、分页与滚动位置不变，链接打开时定位到那一行', async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
+  await mock(page, { pane: true, more: 60 });
+  // The Mac app's default window with the right panel open: the work page is about 510 px wide.
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto(url + '?answers=1');
+  await page.getByRole('button', { name: '工单入口' }).click();
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '工单', exact: true }).click();
+  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
+  await expect(jobs).toBeVisible();
+  expect((await box(page, '.work-workspace')).width).toBeLessThan(560);
+  await pickStatuses(page, ['排队中']);
+  await expect(workRows(page)).toHaveCount(50);
+  await scrollToEnd(list(page));
+  await expect(workRows(page)).toHaveCount(61);
+  const first = workRows(page).nth(30);
+  const second = workRows(page).nth(31);
+  await first.scrollIntoViewIfNeeded();
+  const scrolled = await list(page).evaluate(element => element.scrollTop);
+  expect(scrolled).toBeGreaterThan(200);
+  await first.click();
+  await expect(detail(page).getByRole('heading', { name: /批量工单 971/ })).toBeVisible();
+  // Both columns show: the list where it was, the detail to its right.
+  await expect(list(page)).toBeVisible();
+  const [listRect, detailRect] = await Promise.all([box(page, '.work-list'), box(page, '.work-detail')]);
+  expect(detailRect.x).toBeGreaterThanOrEqual(listRect.x + listRect.width);
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).getByRole('button', { name: '返回列表' })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '关闭详情' })).toBeVisible();
+  expect(await list(page).evaluate(element => element.scrollTop)).toBe(scrolled);
+  await page.screenshot({ path: testInfo.outputPath('client-work-detail-pane-1280x840-panel.png') });
+  // Another row changes only the detail.
+  await second.click();
+  await expect(detail(page).getByRole('heading', { name: /批量工单 970/ })).toBeVisible();
+  await expect(first).toHaveAttribute('aria-pressed', 'false');
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  expect(await list(page).evaluate(element => element.scrollTop)).toBe(scrolled);
+  await expect(workRows(page)).toHaveCount(61);
+  await expect(statusButton(page)).toHaveText('排队中');
+  // Closing the detail pane leaves the list as it was, the row focused.
+  await detail(page).getByRole('button', { name: '关闭详情' }).click();
+  await expect(detail(page)).toContainText('从左侧选择一张工单。');
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute('aria-pressed', 'false');
+  expect(await list(page).evaluate(element => element.scrollTop)).toBe(scrolled);
+  await expect(workRows(page)).toHaveCount(61);
+  // A link (the right panel's 「完整工单」) selects its row in the list, scrolled into view, and shows it on the right.
+  await pickPreset(page, '全部');
+  await expect(workRows(page)).toHaveCount(50);
+  await scrollToEnd(list(page));
+  await expect(workRows(page)).toHaveCount(64);
+  await jobs.getByRole('button', { name: /polyforge#286/ }).click();
+  await jobs.getByRole('button', { name: '完整工单' }).click();
+  await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
+  const linked = list(page).getByRole('button', { name: /#286/ });
+  await expect(linked).toHaveAttribute('aria-pressed', 'true');
+  await expect(linked).toBeInViewport();
+  await expect(list(page)).toBeVisible();
+  await expect(workRows(page)).toHaveCount(64);
+  // Too narrow for two columns, the detail takes the list's place until 返回列表 (no 关闭详情 there).
+  await jobs.getByRole('button', { name: '关闭工单栏' }).click();
+  await page.setViewportSize({ width: 480, height: 840 });
+  await expect(list(page)).toBeHidden();
+  await expect(detail(page).getByRole('button', { name: '关闭详情' })).toHaveCount(0);
+  await detail(page).getByRole('button', { name: '返回列表' }).click();
+  await expect(list(page)).toBeVisible();
+  await expect(linked).toBeFocused();
 });
 
 test('记忆页左右两栏各自滚动，列表滚到底自动加载下一页，切换记忆时详情回到顶部', async ({ page }, testInfo) => {
@@ -2447,6 +2525,110 @@ test('记忆正文按 Markdown 显示：标题、列表、表格、代码、链�
   await page.screenshot({ path: testInfo.outputPath('client-memory-markdown-1440x980.png') });
   // The reference still carries the memory's original text.
   await expect(detail(page, '记忆').getByRole('button', { name: '引用到当前会话' })).toBeEnabled();
+});
+
+/** Two real work items' bodies: headings, lists, tables, a ```svg diagram and work-item references. */
+const realBody = (seq: number) => readFileSync(join('test', 'fixtures', 'work-bodies', `${seq}.md`), 'utf8');
+
+test('工单正文按 Markdown 显示：真实工单的标题、表格、SVG 图与代码块，长正文先显示前一屏可展开', async ({ page }, testInfo) => {
+  const withCode = `${realBody(294)}\n\n## 复现命令\n\n\`\`\`bash\npf watch polyforge#286 --once\n\`\`\`\n\n正文最后一段。`;
+  await mock(page, { bodies: { wi_286: withCode, wi_280: realBody(346) } });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#286/ }).click();
+  const body = detail(page).locator('.work-body');
+  await expect(body.getByRole('heading', { name: '背景', level: 2 })).toBeVisible();
+  await expect(body.getByRole('table').first()).toContainText('首轮打回率');
+  await expect(body.locator('strong').first()).toBeVisible();
+  // The ```svg fence is a picture, sanitised as a session's.
+  await expect(body.locator('.session-diagram .svg-picture-host svg text').first()).toContainText('review 打回 build');
+  // The start shows, about a screen's worth; the rest after 展开全文.
+  const clamped = await box(page, '.work-body-text');
+  expect(clamped.height).toBeLessThanOrEqual(520);
+  await expect(body.getByText('正文最后一段。')).not.toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('client-work-body-294-1440x980.png') });
+  await body.getByRole('button', { name: '展开全文' }).click();
+  expect((await box(page, '.work-body-text')).height).toBeGreaterThan(clamped.height * 2);
+  await expect(body.locator('.session-code').filter({ hasText: 'pf watch' })).toContainText('pf watch polyforge#286 --once');
+  await body.getByText('正文最后一段。').scrollIntoViewIfNeeded();
+  await expect(body.getByText('正文最后一段。')).toBeInViewport();
+  await detail(page).screenshot({ path: testInfo.outputPath('client-work-body-294-expanded.png') });
+  await body.getByRole('button', { name: '收起正文' }).click();
+  await expect(body.getByRole('button', { name: '展开全文' })).toBeVisible();
+  // Another real body: its tables.
+  await list(page).getByRole('button', { name: /#280/ }).click();
+  await expect(body.getByRole('heading', { name: '验收', level: 2 })).toBeVisible();
+  await expect(body.getByRole('table').first()).toContainText('草稿');
+  await page.screenshot({ path: testInfo.outputPath('client-work-body-346-1440x980.png') });
+  // A short body is no different: no 展开全文.
+  await list(page).getByRole('button', { name: /#285/ }).click();
+  await expect(body).toContainText('工单正文由主机返回。');
+  await expect(body.getByRole('button', { name: /展开全文|收起正文/ })).toHaveCount(0);
+});
+
+test('工单正文里的票号可点：#123 指本项目、项目#123 指那个项目，点了在工单页打开那张票', async ({ page }) => {
+  const { requests } = await mock(page, { bodies: {
+    wi_280: '依赖：先做 #286，再核对 sandbox#285；#343 已在别处。链接里的 [#284](https://example.com/284) 和 `#284` 不算。',
+  } });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#280/ }).click();
+  const body = detail(page).locator('.work-body');
+  await expect(body.getByRole('button', { name: '#286', exact: true })).toBeVisible();
+  await expect(body.getByRole('button', { name: /#284/ })).toHaveCount(0);
+  await expect(body.getByRole('link', { name: '#284' })).toBeVisible();
+  await body.getByRole('button', { name: '#286', exact: true }).click();
+  await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
+  await expect(list(page).getByRole('button', { name: /#286/ })).toHaveAttribute('aria-pressed', 'true');
+  await list(page).getByRole('button', { name: /#280/ }).click();
+  await body.getByRole('button', { name: 'sandbox#285', exact: true }).click();
+  await expect(detail(page).getByRole('heading', { name: '#285 干净环境部署验证' })).toBeVisible();
+  await list(page).getByRole('button', { name: /#280/ }).click();
+  // A bare number names the project of the work item it stands in.
+  await body.getByRole('button', { name: '#343', exact: true }).click();
+  await expect(page.locator('.work-notice').getByRole('alert')).toHaveText('工作空间「polyforge」中没有工单 polyforge#343。');
+  expect(requests.some(request => request.startsWith(`GET /api/polyforge/work-items/${encodeURIComponent('polyforge#343')}?`))).toBe(true);
+});
+
+test('工单正文与问题卡的 Markdown 不执行脚本、不加载外部资源；问题卡与步骤结论同样按 Markdown 显示', async ({ page }, testInfo) => {
+  const external: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).hostname.endsWith('evil.example')) external.push(request.url()); });
+  page.on('dialog', dialog => { external.push(`dialog:${dialog.message()}`); void dialog.dismiss(); });
+  const hostile = ['# 恶意正文', '', '<script>window.pwned = 1</script>', '',
+    '<img src="https://evil.example/a.png" onerror="window.pwned = 2">', '', '![远程图](https://evil.example/b.png)', '',
+    '[外链](https://evil.example/c) 与 [脚本](javascript:alert(1))', '',
+    '```svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><script>window.pwned = 3</script>' +
+    '<image href="https://evil.example/d.png" width="10" height="10"/><rect width="10" height="10" onclick="window.pwned = 4"/>' +
+    '<text x="12" y="14">安全图</text></svg>', '```'].join('\n');
+  const { appendTranscript } = await mock(page, { answer: 'ack', bodies: { wi_286: hostile },
+    questionText: '请确认首期平台：\n\n| 平台 | 首期 |\n|---|---|\n| Mac | 是 |\n\n参考 #285。' });
+  appendTranscript('## 结论\n\n- 构建**通过**\n- 待确认 `Mac`');
+  const item = await openWaitingItem(page);
+  const body = item.locator('.work-body');
+  await expect(body.getByRole('heading', { name: '恶意正文' })).toBeVisible();
+  // Raw HTML is text; a remote image its placeholder; a javascript: link no link.
+  await expect(body).toContainText('<script>window.pwned = 1</script>');
+  await expect(body.locator('img')).toHaveCount(0);
+  await expect(body).toContainText('[图片：远程图]');
+  await expect(body.getByRole('link', { name: '外链' })).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(body.getByRole('link', { name: '脚本' })).toHaveCount(0);
+  const picture = body.locator('.session-diagram .svg-picture-host svg');
+  await expect(picture.locator('text')).toHaveText('安全图');
+  // No script survives, and the picture keeps only #fragment references (svg-sanitize.ts): the remote image has no source.
+  await expect(picture.locator('script')).toHaveCount(0);
+  expect(await picture.locator('image').evaluate(node => node.getAttribute('href') ?? node.getAttribute('xlink:href'))).toBeNull();
+  expect(await picture.locator('rect').evaluate(node => node.getAttribute('onclick'))).toBeNull();
+  // The question card: a table, and a reference that opens on the work page.
+  const form = item.locator('form.jobs-question');
+  await expect(form.getByRole('table')).toContainText('Mac');
+  await expect(form.getByRole('button', { name: '#285', exact: true })).toBeVisible();
+  // The step agent's conclusion in the review step's conversation.
+  const chat = item.getByRole('region', { name: '审查进度' }).getByRole('region', { name: 'Agent 对话' });
+  await chat.getByRole('button', { name: '加载更多' }).click();
+  const reply = chat.locator('.step-transcript-entry[data-role="assistant"]').last();
+  await expect(reply.getByRole('heading', { name: '结论' })).toBeVisible();
+  await expect(reply.getByRole('listitem')).toHaveText(['构建通过', '待确认 Mac']);
+  await page.screenshot({ path: testInfo.outputPath('client-work-markdown-safety-1440x980.png') });
+  expect(await page.evaluate(() => (window as unknown as { pwned?: number }).pwned)).toBeUndefined();
+  expect(external).toEqual([]);
 });
 
 test('结束状态在右栏与工单页都显示中文：工单 wrapped、canceled，任务 capped、interrupted', async ({ page }) => {
