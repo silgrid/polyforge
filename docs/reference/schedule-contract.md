@@ -63,7 +63,7 @@ params:
 | `limits` | `{per_run, per_day, open}`, each bounded (`SCH-112`) |
 | `idempotency_key` | a template, required when an action files: two runs — two hosts, a retry after a crash — that render the same key file one work item |
 | `params` | `<name>: <one-line string>` (≤ 256 bytes), read as `{{params.<name>}}` |
-| `run` | `{builtin: <handler>}`: a built-in schedule's station handler instead of `check` and `action`; a schedule of yours declaring it is `SCH-140` |
+| `run` | `{builtin: <handler>, opt_in}`: a built-in schedule's station handler instead of `check` and `action`; `opt_in: true` keeps it off on every host until that host's `pf ops schedules enable <name>`; a schedule of yours declaring `run` is `SCH-140` |
 
 ### Actions
 
@@ -91,7 +91,8 @@ half-written.
 
 ## Running a schedule
 
-- A host runs a built-in schedule unless it switched it off, and any other
+- A host runs a built-in schedule unless it switched it off (an opt-in one
+  only once it switched it on), and any other
   schedule only once its operator **confirmed this exact content** — its
   content hash — on this host: by installing it here (`pf workflows install
   … --yes`, after the review that prints the check command, every action
@@ -126,7 +127,7 @@ half-written.
   `limit_reached`, `check_error` or `action_error`, with its detail.
 - A built-in schedule's handler gets its name, project and params (no
   check, no actions, no run record). `landing-batches` (the built-in
-  `integrate-trigger`): per project, the default branch and the children
+  `integrate-trigger`, opt-in): per project, the default branch and the children
   branch of every open epic each make a line; a line with an unfinished
   batch on `params.lane` waits; otherwise `params.counter` (a script under
   the Bundle's workflows dir, `count`) counts the landings after the line's

@@ -19,7 +19,8 @@ collect --> repair* --> review* --> land --> full-gate --> close
 `integrate.branch` (none: each repo's default branch). The default branch and every
 open epic's children branch each carry their own line of batches: one unfinished batch per
 branch at a time, branches side by side. The built-in schedule `integrate-trigger` files
-them ready (`workflows/_schedules/integrate-trigger/`): a branch with no unfinished batch
+them ready (`workflows/_schedules/integrate-trigger/`), on a host whose operator switched it
+on (`pf ops schedules enable integrate-trigger`; off until then): a branch with no unfinished batch
 gets one once `integrate.py count` sees enough landings since its last batch (three by
 default; one once the default branch is frozen; one when no batch covered it yet). A person
 may still file one (`pf file create --bundle integrate`, then `pf submit`). The lane declares `acceptance: none`: the gate is the check.

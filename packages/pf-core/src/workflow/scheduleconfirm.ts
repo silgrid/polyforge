@@ -1,10 +1,10 @@
 // scheduleconfirm.ts — this host's word on the schedules it runs. A schedule that is not built in runs its check
 // command on this host, so it runs only once this host's operator confirmed that exact content (its hash): an install
 // here, or `pf ops schedules enable`, after the review that prints every command. A changed file is a new hash and
-// asks again. The record also holds the built-in schedules this host switched off. It stays on this host, never in
-// AIHub:
+// asks again. The record also holds the built-in schedules this host switched off, and those it switched on (an
+// opt-in built-in one runs only then). It stays on this host, never in AIHub:
 //
-//   <data-dir>/schedule-confirmations.json   {"version":1,"confirmed":[{hash,name,source,at,by}],"disabled":[name]}
+//   <data-dir>/schedule-confirmations.json   {"version":1,"confirmed":[{hash,name,source,at,by}],"disabled":[name],"enabled":[name]}
 //
 // An unreadable record confirms nothing and disables nothing (the station logs its error). Written atomically.
 
@@ -27,6 +27,7 @@ export interface ScheduleRecord {
   version: 1;
   confirmed: ScheduleConfirmation[];
   disabled: string[];
+  enabled: string[];
 }
 
 export function scheduleConfirmationsPath(dataDir: string): string {
@@ -39,7 +40,7 @@ export async function readScheduleRecord(dataDir: string): Promise<ScheduleRecor
   try {
     raw = await fsp.readFile(scheduleConfirmationsPath(dataDir), 'utf8');
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1, confirmed: [], disabled: [] };
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1, confirmed: [], disabled: [], enabled: [] };
     throw err;
   }
   const rec = JSON.parse(raw) as Partial<ScheduleRecord> | null;
@@ -50,6 +51,7 @@ export async function readScheduleRecord(dataDir: string): Promise<ScheduleRecor
     version: 1,
     confirmed: rec.confirmed.filter((c) => typeof c?.hash === 'string' && typeof c.name === 'string'),
     disabled: Array.isArray(rec.disabled) ? rec.disabled.filter((n) => typeof n === 'string') : [],
+    enabled: Array.isArray(rec.enabled) ? rec.enabled.filter((n) => typeof n === 'string') : [],
   };
 }
 
@@ -61,7 +63,7 @@ async function readOrEmpty(dataDir: string): Promise<ScheduleRecord> {
   try {
     return await readScheduleRecord(dataDir);
   } catch {
-    return { version: 1, confirmed: [], disabled: [] };
+    return { version: 1, confirmed: [], disabled: [], enabled: [] };
   }
 }
 
@@ -80,15 +82,23 @@ export async function disableSchedule(dataDir: string, name: string, builtin: bo
   const rec = await readOrEmpty(dataDir);
   rec.confirmed = rec.confirmed.filter((x) => x.name !== name);
   rec.disabled = rec.disabled.filter((n) => n !== name);
+  rec.enabled = rec.enabled.filter((n) => n !== name);
   if (builtin) rec.disabled.push(name);
   await write(dataDir, rec);
 }
 
-/** enableBuiltin: a built-in schedule this host switched off runs again. */
+/** enableBuiltin: a built-in schedule runs on this host — one it switched off again, an opt-in one from now on. */
 export async function enableBuiltin(dataDir: string, name: string): Promise<void> {
   const rec = await readOrEmpty(dataDir);
   rec.disabled = rec.disabled.filter((n) => n !== name);
+  rec.enabled = [...rec.enabled.filter((n) => n !== name), name];
   await write(dataDir, rec);
+}
+
+/** builtinOn: whether this host runs the built-in schedule name (optIn: it is off until switched on). */
+export function builtinOn(rec: ScheduleRecord, name: string, optIn: boolean): boolean {
+  if (rec.disabled.includes(name)) return false;
+  return !optIn || rec.enabled.includes(name);
 }
 
 /** isConfirmed: the record confirms name at exactly hash. */

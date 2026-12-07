@@ -1,18 +1,20 @@
 // The built-in integrate-trigger over a fake AIHub and real repositories, counted by the lane's own counter: a line
 // nothing covered yet starts one batch; an unfinished batch on the line holds the next; after a done batch, two
 // landings wait and the third files the next batch (ready, on the lane, the schedule's stamp, keyed by line and
-// previous batch); a frozen default branch fires on one landing; an open epic's children branch is its own line.
+// previous batch); a frozen default branch fires on one landing; an open epic's children branch is its own line. The
+// Bundle's integrate-trigger is off on a fresh or upgraded host — its handler never runs — until switched on there.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import type { api } from '@polyforge/pf-core/contract';
-import { landingBatches, type BuiltinRun, type LandingBatchesHub } from '../../src/schedules/index.ts';
+import { disableSchedule, enableBuiltin } from '@polyforge/pf-core/workflow';
+import { landingBatches, Scheduler, StateActive, StateDisabled, type BuiltinRun, type LandingBatchesHub } from '../../src/schedules/index.ts';
 
 const T = { timeout: 120_000 };
 const workflowsDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'workflows');
@@ -129,5 +131,41 @@ test('integrate-trigger: a frozen default branch fires on one landing; an open e
     assert.deepEqual([by('integrate-trigger:epic/7:after:none').integrate.trigger.frozen, by('integrate-trigger:epic/7:after:none').integrate.branch], [false, 'epic/7'], 'only the default branch freezes');
   } finally {
     rmSync(w.root, { recursive: true, force: true });
+  }
+});
+
+test('integrate-trigger: off on a fresh or upgraded host — no run, no batch — until its operator switches it on', T, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pf-itrig-off-'));
+  try {
+    const data = join(root, 'data');
+    mkdirSync(data);
+    let runs = 0;
+    let now = Date.parse('2026-12-07T12:00:00Z');
+    const sch = new Scheduler({
+      dataDir: data, workflowsDir, projects: () => ['p'], workspaceFor: () => '', workspaces: () => [],
+      hub: { projectSchedules: async () => ({ kind: 'schedule', installs: [] }), workflowArchive: async () => Buffer.alloc(0) } as never,
+      builtins: { 'pull-ready': async () => {}, 'alerts-scan': async () => {}, 'landing-batches': async () => void runs++ },
+      submit: async () => {}, env: {}, log: () => {}, now: () => now, admit: () => true,
+    });
+    const state = async () => {
+      await sch.refresh();
+      return sch.entries().find((e) => e.name === 'integrate-trigger')!.state;
+    };
+    assert.equal(await state(), StateDisabled, 'a fresh host (no record) leaves it off');
+    // an upgraded host's record from before: other built-ins switched, nothing about this one
+    writeFileSync(join(data, 'schedule-confirmations.json'), '{"version":1,"confirmed":[],"disabled":["alerts-scan"]}\n');
+    assert.equal(await state(), StateDisabled, 'an upgraded host leaves it off');
+    for (let i = 0; i < 3; i++) {
+      now += 120_000;
+      sch.tick();
+    }
+    await sch.stop();
+    assert.equal(runs, 0, 'its handler never ran');
+    await enableBuiltin(data, 'integrate-trigger');
+    assert.equal(await state(), StateActive);
+    await disableSchedule(data, 'integrate-trigger', true);
+    assert.equal(await state(), StateDisabled);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

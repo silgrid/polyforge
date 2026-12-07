@@ -1,9 +1,9 @@
 // scheduler.ts — the Cell's schedules: which ones this host runs (the catalog) and when (the clock). The catalog is
 // the Bundle's built-in schedules (workflows/_schedules/), each mapped workspace's own (.polyforge/schedules/) and
 // the schedules installed in each project the Cell serves (the AIHub registry, kind schedule, fetched by content hash
-// into <data-dir>/schedules/cache/). A built-in schedule runs unless this host switched it off; any other runs only
-// at the exact content this host's operator confirmed (scheduleconfirm.ts) — a changed file waits for a new
-// confirmation. A project-scoped schedule runs once per project it applies to, a global one once per Cell.
+// into <data-dir>/schedules/cache/). A built-in schedule runs unless this host switched it off (an opt-in one only
+// once this host switched it on); any other runs only at the exact content this host's operator confirmed
+// (scheduleconfirm.ts) — a changed file waits for a new confirmation. A project-scoped schedule runs once per project it applies to, a global one once per Cell.
 //
 // The clock ticks every second; a schedule whose run is still going skips its next fire. An interval fires one
 // interval after the schedule entered the catalog and every interval after its last start; a cron expression fires
@@ -16,7 +16,7 @@ import { decodeWorkflowArchive, workflowArchiveHash } from '@polyforge/pf-core/a
 import type { api } from '@polyforge/pf-core/contract';
 import { errorText } from '@polyforge/pf-core/errors';
 import {
-  BuiltinSchedulesDir, cronMatches, isConfirmed, loadSchedule, nextCron, parseCron, readScheduleRecord, ScheduleScopeGlobal, scheduleDirs,
+  BuiltinSchedulesDir, builtinOn, cronMatches, isConfirmed, loadSchedule, nextCron, parseCron, readScheduleRecord, ScheduleScopeGlobal, scheduleDirs,
   scheduleHash, WorkspaceSchedulesDir, type ContractError, type Schedule, type ScheduleRecord,
 } from '@polyforge/pf-core/workflow';
 import { firedToday, RunLog } from './runlog.ts';
@@ -156,7 +156,7 @@ export class Scheduler {
       rec = await readScheduleRecord(this.#d.dataDir);
     } catch (err) {
       this.#note('record', `daemon: schedules: ${errorText(err)}; no schedule but the built-in ones runs`);
-      rec = { version: 1, confirmed: [], disabled: [] };
+      rec = { version: 1, confirmed: [], disabled: [], enabled: [] };
     }
     const projects = this.#d.projects();
     const out: ScheduleEntry[] = [];
@@ -172,7 +172,7 @@ export class Scheduler {
       for (const project of targets) {
         let state = StateActive;
         if (schedule === null || (builtin && schedule.builtin !== '' && this.#d.builtins[schedule.builtin] === undefined)) state = StateInvalid;
-        else if (builtin && rec.disabled.includes(name)) state = StateDisabled;
+        else if (builtin && !builtinOn(rec, name, schedule.optIn)) state = StateDisabled;
         else if (!builtin && !isConfirmed(rec, name, hash)) state = StateUnconfirmed;
         const ws = project === '' ? '' : this.#workspace(project);
         out.push({

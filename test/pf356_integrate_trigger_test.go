@@ -3,13 +3,15 @@
 package test
 
 // pf356_integrate_trigger_test.go: the built-in integrate-trigger on a real
-// station and AIHub. A project whose default branch no batch covered yet
+// station and AIHub. A fresh host leaves it off: it does not run and files
+// nothing. Switched on, a project whose default branch no batch covered yet
 // gets one batch, filed ready on the integrate lane under the schedule's
 // stamp; a station killed right after the AIHub filed it (crash point
 // schedule.filed) files nothing more on the next run.
 
 import (
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 )
@@ -42,6 +44,12 @@ func TestPF356IntegrateTriggerCrashFilesOnce(t *testing.T) {
 	d := newV1Daemon(t, inst, optMachineID("m-a"))
 	d = armed(d, "schedule.filed")
 	d.start()
+	if out, errOut, code := pf352Ops(t, inst, d, "run", "integrate-trigger", "--project", v1Project); code == 0 || !strings.Contains(out+errOut, "is disabled") {
+		t.Fatalf("a fresh host runs integrate-trigger before its operator switched it on: exit %d\n%s%s", code, out, errOut)
+	}
+	if got := pf356Batches(t, inst); len(got) != 0 {
+		t.Fatalf("a fresh host filed %q with integrate-trigger off", got)
+	}
 	if out, errOut, code := pf352Ops(t, inst, d, "enable", "integrate-trigger"); code != 0 {
 		t.Fatalf("enable: exit %d\n%s%s", code, out, errOut)
 	}

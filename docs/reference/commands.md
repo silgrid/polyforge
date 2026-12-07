@@ -149,7 +149,9 @@ schedules ([schedule contract](schedule-contract.md)) — the Bundle's
 built-in ones (`pull-ready`, whose switch stays `pf ops auto`,
 `alerts-scan`, and `integrate-trigger`, once per project: it files an
 integration batch ready on a branch once enough landings came after the
-branch's last batch), each mapped workspace's own (`.polyforge/schedules/`) and
+branch's last batch, and is off on every host until `pf ops schedules
+enable integrate-trigger` there — switched on, a branch no batch ever
+covered gets one on its first look), each mapped workspace's own (`.polyforge/schedules/`) and
 the schedules installed in its projects — each with its state (`active`,
 `unconfirmed`: not built in and not yet confirmed on this host at its
 current content, `disabled`, `invalid`), its project (`global` for a

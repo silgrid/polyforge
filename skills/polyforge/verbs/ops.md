@@ -54,9 +54,12 @@ pf ops schedules run <name> [--project <p>]          # run an active schedule no
 A schedule that is not built in runs its check command on this host:
 enable one only when the owner asked for it, after showing them what it
 runs (`pf workflows install` prints that review). `pull-ready` is switched
-with `pf ops auto`, not enable/disable. The built-in `integrate-trigger`
-files integration batches by itself (`disable integrate-trigger` stops it on
-this host; batches can still be filed by hand).
+with `pf ops auto`, not enable/disable. The built-in `integrate-trigger` is
+off until `pf ops schedules enable integrate-trigger` on a host: it then
+files integration batches by itself — a branch no batch ever covered gets
+one within a minute, and a batch tags the owner's repositories and runs the
+gate — so enable it only when the owner asked; `disable` stops it again
+(batches can still be filed by hand).
 
 The daemon is the station's engine: the workstation launcher starts the
 station, restarts it when it exits and stops it — no `pf` verb and no
