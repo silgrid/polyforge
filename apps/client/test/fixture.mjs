@@ -839,8 +839,9 @@ export function createFixture({ tls, assets } = {}) {
     calls = [];
     const fixtureRows = options.empty ? [] : structuredClone(baseRows);
     rows = new Map(fixtureRows.map(row => [row.id, { ...row, cwd: '/fixture/work', running: false }]));
-    // Extra listed sessions `{ id, name, cwd, harness? (pi), modified? }`, and last-activity times of the seeds.
-    for (const row of options.sessions ?? []) rows.set(row.id, { harness: 'pi', ...row, context: [user(row.name)], running: false });
+    // Extra listed sessions `{ id, name, cwd, harness? (pi), modified? }`, and last-activity times of the seeds. A row with
+    // `message` instead of `name` is unnamed: the list names it by that first message, as the host does.
+    for (const { message, ...row } of options.sessions ?? []) rows.set(row.id, { harness: 'pi', ...row, context: [user(message ?? row.name)], running: false });
     for (const [id, modified] of Object.entries(options.modified ?? {})) if (rows.has(id)) rows.get(id).modified = modified;
     // The sidebar's marks (workstation/service/station.ts): each row's latest message time (`lastMessageAt`, two hours
     // ago unless given; a row whose messages grew since the last list read gets the read's time), how far it was seen

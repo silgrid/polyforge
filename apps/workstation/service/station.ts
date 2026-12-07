@@ -45,6 +45,7 @@ import { createMigrations } from './migrations.ts';
 import { createOrigins, remoteRefusal } from './origins.ts';
 import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.ts';
 import { createHarnessEnv, maxHarnessEnvRequestBytes } from './harness-env.ts';
+import { createHarnessInstructions, maxInstructionsRequestBytes } from './harness-instructions.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
 import type { Access } from '@polyforge/harness/access';
 import { harnessUpdateBlock, needsAttestation, postedAccess } from './permissions.ts';
@@ -200,6 +201,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
   const clientState = createClientState(state);
   const harnessEnv = createHarnessEnv({ state });
+  const harnessInstructions = createHarnessInstructions();
   // Each managed Pi connection's name by its provider key; empty when the connections cannot be read.
   const piConnectionNames = (): ReadonlyMap<string, string> => {
     try {
@@ -695,6 +697,18 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         return json(res, 200, harnessEnv.write(body, verify));
       }
       throw new HttpError(405, 'Method not allowed.');
+    }
+    // 设置 › Harness › AGENTS.md (harness-instructions.ts). Like every settings route it needs the host login cookie, which
+    // step agents never hold, so a step agent can neither read nor change the files.
+    if (path === '/api/settings/harness-instructions') {
+      if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
+      const verify = () => authorizeRequest(token);
+      if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+      const body = method === 'POST' ? await readJson(req, maxInstructionsRequestBytes) : undefined;
+      verify();
+      // A paired phone (its app or its browser) neither reads nor writes them: its page says to edit them on a computer.
+      if (devices.sessionDevice(token)) throw new HttpError(403, 'AGENTS.md 请在电脑上编辑。');
+      return json(res, 200, body ? harnessInstructions.write(body, verify) : harnessInstructions.read(verify));
     }
     if (path === '/api/settings/subagents') {
       if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');

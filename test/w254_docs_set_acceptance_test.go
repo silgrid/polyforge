@@ -40,6 +40,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/silgrid/polyforge/internal/docfrag"
 )
 
 // w254Pages is the new/moved doc set (the spec's destinations; the page
@@ -490,7 +492,12 @@ func w254UpgradeAppendOnly(raw []byte) string {
 // been append-only from that section on. The file is only routed to, from
 // the install ops page and the README landing page.
 func TestW254UpgradeAppendOnly(t *testing.T) {
-	if why := w254UpgradeAppendOnly([]byte(w254Read(t, "docs/upgrade.md"))); why != "" {
+	// The file as a release assembles it: its fragments are sections too.
+	assembled, err := docfrag.Compose(w254Root(t), "docs/upgrade.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if why := w254UpgradeAppendOnly(assembled); why != "" {
 		t.Fatal(why)
 	}
 	install := w254Norm(w254Page(t, "docs/install.md"))

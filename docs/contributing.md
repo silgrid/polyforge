@@ -153,6 +153,51 @@ sweep runs.
 - [ ] Skill face triggered? → observation-window ticket registered (blocks
   cutover-grade release, not merge)
 
+## Upgrade notes: fragments
+
+`docs/upgrade.md` is kept as a head plus fragments
+(`.polyforge/fragments.conf`; AGENTS.md, "Coupled obligations"). A change
+that needs an upgrade note writes its whole section — the bytes it would
+have appended, a blank line, a `## v<version>, <title> (polyforge#<n>, <channel>)`
+heading and its text, ending with a newline — into
+`docs/upgrade.d/<n>.md`, or `<n>-<part>.md` for another change of the same
+work item, and never edits `docs/upgrade.md`. Parallel changes therefore
+never conflict on the notes.
+
+- `go run ./tools/fragments compose docs/upgrade.md` prints the notes as
+  a release assembles them: the file, then every fragment byte for byte,
+  ordered by the leading number of their names, then the whole name. A
+  test reads them the same way, through `docfrag.Compose`
+  (`internal/docfrag`); `TestW254UpgradeAppendOnly` and
+  `TestPF123UpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion`
+  judge that assembled text.
+- `go run ./tools/fragments check` judges every fragment's shape and that,
+  while any wait, `docs/upgrade.md` is byte for byte the latest tag's.
+- `go run ./tools/fragments adopt` moves sections appended to
+  `docs/upgrade.md` past the latest tag (or `-tag <tag>`) into fragments
+  named by the work item their heading names, and cuts the file back; run
+  it on a branch that appended directly (`-C <checkout>` works on another
+  checkout), then commit the result.
+- Release preparation runs `go run ./tools/fragments assemble`, which
+  appends the fragments to `docs/upgrade.md` and deletes them, and merges
+  that commit before the freeze; the release kit's preflight and freeze
+  refuse a commit whose fragments still wait.
+
+## Comment provenance lint
+
+`go run ./tools/commentlint <base> <head>` judges the comment lines a
+change adds or edits (AGENTS.md, "Comments") under the rules of
+`.polyforge/comment-lint.conf`: a `polyforge#<n>` or `#<n>` reference or a
+ruling date (`owner <m>-<d>`, 裁定) fails, a version (`dev.<n>`, `rc.<n>`,
+`v<x>.<y>.<z>`) is reported as a warning, a URL is allowed; docs,
+conformance goldens, test data and fixtures are not judged. A comment line
+that must keep such a reference carries `provenance-ok: <reason>`; the
+marker without a reason fails. pf CI's comment-lint job runs it on every
+pull request; locally, against the branch's base:
+`go run ./tools/commentlint $(git merge-base origin/main HEAD) HEAD`.
+`go run ./tools/commentlint -all HEAD` counts the provenance already in
+the tree (a backlog, cleaned as the code around it is touched; exit 0).
+
 ## Verification tiers
 
 `develop` 的 build 逐单元只运行本单元定向测试，以及本单元写入路径所触及
@@ -399,7 +444,8 @@ items that merged.
   `docs/reference/*.md`, and the design
   docs `docs/design/polyforge-vnext/*.md` and its `archive/*.md`. They leave
   out `docs/upgrade.md` (append-only: a test pins its frozen prefix, and
-  only a section appended at its end passes) and the design directory's
+  a change's note goes into a fragment, `docs/upgrade.d/`, which the micro
+  lane does not take either) and the design directory's
   `tools/` (the xrefs check is a fast gate, which a micro change must not
   rewrite).
   Its `micro_check=` lines run the doc-reading tests that the

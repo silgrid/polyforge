@@ -358,7 +358,7 @@
 .shell-empty-icon .shell-icon { width: 19px; height: 19px; }
 .shell-empty h1 { font-size: calc(18px * var(--pf-ui-scale, 1)); font-weight: 650; }
 .shell-empty p { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.55; }
-.shell-empty .pane-empty-choose { margin-top: 4px; }
+.shell-empty .pane-empty-actions { margin-top: 4px; }
 
 .shell-panel-slot { position: relative; flex: 0 0 var(--shell-panel-width); min-width: 0; }
 .shell-sidepanel { width: 100%; height: 100%; background: var(--surface); border-inline-start: 1px solid var(--line); overflow: auto; }
