@@ -416,7 +416,7 @@ class RevertScriptTest(unittest.TestCase):
         m = w.land("app", "p1", {"pkg/code.go": "package pkg\n\nfunc F() int { return 2 }\n"})
         items = os.path.join(w.root, "items.json")
         with open(items, "w", encoding="utf-8") as f:
-            json.dump([{"id": "wi_1", "slug": "p#1", "status": "wrapped", "attrs": {"integration": {"state": "landed", "merge_commits": {"app": [m]}}}}], f)
+            json.dump([{"id": "wi_1", "slug": "p#1", "status": "done", "attrs": {"integration": {"state": "landed", "merge_commits": {"app": [m]}}}}], f)
         w.land("app", "p2", {"other.txt": "o\n"})
         pins = {"app": w.git(w.seeds["app"], "rev-parse", "HEAD")}
         batch = os.path.join(w.capsule, "artifacts", "integrate", "batch.json")
@@ -440,7 +440,7 @@ class RevertScriptTest(unittest.TestCase):
         m = w.land("app", "p1", {"pkg/code.go": "package pkg\n\nfunc F() int { return 2 }\n"})
         items = os.path.join(w.root, "items.json")
         with open(items, "w", encoding="utf-8") as f:
-            json.dump([{"id": "wi_1", "slug": "p#1", "status": "wrapped", "attrs": {"integration": {"state": "landed", "merge_commits": {"app": [m]}}}}], f)
+            json.dump([{"id": "wi_1", "slug": "p#1", "status": "done", "attrs": {"integration": {"state": "landed", "merge_commits": {"app": [m]}}}}], f)
         w.land("app", "p2", {"other.txt": "o\n"})
         pins = {"app": w.git(w.seeds["app"], "rev-parse", "HEAD")}
         batch = os.path.join(w.capsule, "artifacts", "integrate", "batch.json")
@@ -468,7 +468,7 @@ class RevertScriptTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         # the record moved meanwhile (merged by another batch): refused, no file
         with open(items, "w", encoding="utf-8") as f:
-            json.dump([{"id": "wi_1", "status": "wrapped", "attrs": {"integration": {"state": "merged", "green_tag": "green/20261101-1"}}}], f)
+            json.dump([{"id": "wi_1", "status": "done", "attrs": {"integration": {"state": "merged", "green_tag": "green/20261101-1"}}}], f)
         code, res, err = w.run("revert.py", "--batch", batch, "--ops-out", ops, "--capsule", w.capsule, "--out", out, PF_WI_ID="wi_batch",
                                FAKE_PF_ITEMS=items)
         assert res is not None

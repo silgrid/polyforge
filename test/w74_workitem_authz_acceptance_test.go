@@ -233,7 +233,7 @@ func TestW74NonMemberRouteMatrixConcealsWorkItem(t *testing.T) {
 		}
 		w74Concealed(t, inst, key, wi, missing, r.name, r.method, r.suffix, r.body, s)
 	}
-	if st := inst.wiStatus(t, wi); st != api.StatusQueued {
+	if st := inst.wiStatus(t, wi); st != api.StatusReady {
 		t.Fatalf("concealment probe changed the work item: status %q", st)
 	}
 }
@@ -410,7 +410,7 @@ func TestW74DeMemberedHolderStaysRunningUntilForceEnd(t *testing.T) {
 	if st != http.StatusOK {
 		t.Fatalf("maintainer force-end = %d %s", st, body)
 	}
-	if got := inst.wiStatus(t, wi); got != api.StatusQueued {
+	if got := inst.wiStatus(t, wi); got != api.StatusReady {
 		t.Fatalf("maintainer force-end left status %q, want queued", got)
 	}
 	if got := inst.sessionOf(t, wi).Fingerprint; got != "" {
@@ -471,7 +471,7 @@ func TestW74MachineOwnershipOnClaimAndAttach(t *testing.T) {
 	}); w74ErrCode(err) != api.ErrAuthForbidden {
 		t.Fatalf("foreign-machine claim code = %q (%v), want %s", w74ErrCode(err), err, api.ErrAuthForbidden)
 	}
-	if st := inst.wiStatus(t, wi); st != api.StatusQueued {
+	if st := inst.wiStatus(t, wi); st != api.StatusReady {
 		t.Fatalf("rejected claim left status %q, want queued", st)
 	}
 	if got := w74Scalar(t, inst, `SELECT COALESCE(session_hash,'<null>') FROM work_items WHERE id=?1`, wi); got != "<null>" {

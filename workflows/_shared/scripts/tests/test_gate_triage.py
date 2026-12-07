@@ -326,16 +326,16 @@ class HubPoolTest(unittest.TestCase):
             write_files(bindir, {"pf": FAKE_PF}, 0o755)
             hub = os.path.join(td, "hub.json")
             with open(hub, "w", encoding="utf-8") as f:
-                json.dump({"items": [{"id": "wi_a", "slug": "p#1", "status": "wrapped", "closed_at": "2026-11-10T00:00:00Z",
+                json.dump({"items": [{"id": "wi_a", "slug": "p#1", "status": "done", "closed_at": "2026-11-10T00:00:00Z",
                                       "attrs": {"integration": {"state": "landed", "merge_commits": {"app": ["m1"]}}}},
-                                     {"id": "wi_b", "slug": "", "status": "wrapped", "attrs": {}}]}, f)
+                                     {"id": "wi_b", "slug": "", "status": "done", "attrs": {}}]}, f)
             log = os.path.join(td, "calls.log")
             env = {"PATH": bindir + os.pathsep + "/usr/bin:/bin", "PF_FAKE_HUB": hub, "PF_FAKE_LOG": log}
             items = gate.hub_landed_items(env)
             self.assertEqual([(it["id"], it["integration"].get("merge_commits")) for it in items],
                              [("wi_a", {"app": ["m1"]}), ("wi_b", None)])
             with open(log, encoding="utf-8") as f:
-                self.assertEqual(f.read().strip(), "--json step hub list --status wrapped --attr integration.state=landed --limit 1000")
+                self.assertEqual(f.read().strip(), "--json step hub list --status done --attr integration.state=landed --limit 1000")
             env["PF_FAKE_REFUSE"] = "1"
             with self.assertRaises(gate.TriageError) as cm:
                 gate.hub_landed_items(env)

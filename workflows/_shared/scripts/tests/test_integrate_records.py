@@ -38,7 +38,7 @@ class RecordsCase(unittest.TestCase):
             held_item("wi_n", "p#3"),
             held_item("wi_m", "p#4", state="merged", green_tag="green/20261101-1"),
             wi("wi_q", status="running", slug="p#5", attrs={"integration": {"state": "landed", "red_rounds": 1}}),
-        ], batches=[wi("wi_old", status="wrapped", slug="p#50"), wi(BATCH, status="running", slug="p#51")])
+        ], batches=[wi("wi_old", status="done", slug="p#50"), wi(BATCH, status="running", slug="p#51")])
         self.asks([{"at": "2026-11-11T09:00:00Z", "step": "collect", "spawn": 1, "kind": "ask", "text": "清还是修？"},
                    {"at": OWNER_AT, "step": "collect", "spawn": 1, "kind": "reply", "text": WORDS, "by": "u_alice"},
                    {"at": "2026-11-11T10:10:00Z", "step": "collect", "spawn": 1, "kind": "reply", "text": "自动", "by": "daemon:auto-recommendation"},
@@ -137,7 +137,7 @@ class RecordsFixAndClearTest(RecordsCase):
             ("a fix on no hold", [{"item": "wi_n", "fix": ["p#10"]}], "NOT_HELD"),
             ("a clear of no hold", [{"item": "wi_n", "clear": OWNER_AT}], "NOT_HELD"),
             ("a clear of a merged record", [{"item": "wi_m", "clear": OWNER_AT}], "NOT_HELD"),
-            ("a fix on a work item not wrapped", [{"item": "wi_q", "fix": ["p#10"]}], "NOT_HELD"),
+            ("a fix on a work item not done", [{"item": "wi_q", "fix": ["p#10"]}], "NOT_HELD"),
             ("a clear on no owner message", [{"item": "wi_h", "clear": "2026-11-11T09:00:00Z"}], "NO_REASON"),
             ("a clear on another step's message", [{"item": "wi_h", "clear": "2026-11-11T10:05:00Z"}], "NO_REASON"),
             ("a clear on the daemon's automatic reply", [{"item": "wi_h", "clear": "2026-11-11T10:10:00Z"}], "NO_REASON"),
@@ -152,14 +152,14 @@ class RecordsFixAndClearTest(RecordsCase):
                 self.assertIn("refused, nothing written", res["summary"])
 
     def test_no_clear_while_another_batch_runs(self) -> None:
-        self.hub.batches.append(wi("wi_other", status="queued", slug="p#52"))
+        self.hub.batches.append(wi("wi_other", status="ready", slug="p#52"))
         code, ops, res = self.run_records([{"item": "wi_h", "clear": OWNER_AT}])
         self.assertEqual(code, 1, res.get("summary"))
         self.assertIsNone(ops)
         self.assertEqual(res["details"]["refused"][0]["reason"], "BATCH_RUNNING")
-        self.assertIn("p#52 (queued)", res["summary"])
+        self.assertIn("p#52 (ready)", res["summary"])
         # a batch that is not running clears nothing in its own name
-        self.hub.batches = [wi(BATCH, status="wrapped", slug="p#51")]
+        self.hub.batches = [wi(BATCH, status="done", slug="p#51")]
         code, _, res = self.run_records([{"item": "wi_h", "clear": OWNER_AT}])
         self.assertEqual((code, res["details"]["refused"][0]["reason"]), (1, "BATCH_NOT_RUNNING"))
 

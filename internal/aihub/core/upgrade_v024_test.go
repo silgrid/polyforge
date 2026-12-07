@@ -153,7 +153,7 @@ func TestW174SplitAttrsMigration(t *testing.T) {
 	w2 := w174Age(t, env, raw, "nested unit flat origin", `{"split":{"unit":"rt"},"split.origin":"O2"}`)
 	w3 := w174Age(t, env, raw, "same-value double shape", `{"split":{"origin":"O3"},"split.origin":"O3","note":"same"}`)
 	w4 := w174Age(t, env, raw, "other dotted key", `{"deploy.env":"prod","split.unit":"cli","seq":7}`)
-	if _, err := raw.Exec(`UPDATE work_items SET status='wrapped' WHERE id=?1`, w3); err != nil {
+	if _, err := raw.Exec(`UPDATE work_items SET status='done' WHERE id=?1`, w3); err != nil {
 		t.Fatalf("wrap %s: %v", w3, err)
 	}
 	preW1, preW2, preW3, preW4 := w174Attrs(t, raw, w1), w174Attrs(t, raw, w2), w174Attrs(t, raw, w3), w174Attrs(t, raw, w4)
@@ -184,7 +184,7 @@ func TestW174SplitAttrsMigration(t *testing.T) {
 		t.Fatal("a row still carries a flat split key after the upgrade")
 	}
 	var w3Status string
-	if err := raw.QueryRow(`SELECT status FROM work_items WHERE id=?1`, w3).Scan(&w3Status); err != nil || w3Status != "wrapped" {
+	if err := raw.QueryRow(`SELECT status FROM work_items WHERE id=?1`, w3).Scan(&w3Status); err != nil || w3Status != "done" {
 		t.Fatalf("the migration must not touch statuses: %s is %q (%v)", w3, w3Status, err)
 	}
 

@@ -19,7 +19,7 @@
 import { readFile, rename } from 'node:fs/promises';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, decode, formatTime, go, marshal, marshalIndent, type GoType, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, decode, formatTime, go, marshal, marshalIndent, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import { analysisItemCount, analysisUnconfirmed, hasAnalysis, requiresAcceptance } from '@polyforge/pf-core/workflow';
@@ -272,10 +272,6 @@ export function analysisRetryable(err: unknown): boolean {
   return ae !== null && (ae.code === ERROR_CODES.ErrDaemonConflict || ae.code === ERROR_CODES.ErrDaemonGone);
 }
 
-const StatusWrapped = 'wrapped';
-const StatusCanceled = 'canceled';
-const StatusFailed = 'failed';
-
 /** The ticket body ("" for none). */
 export function contentOf(item: api.WorkItem): string {
   return item.content ?? '';
@@ -289,7 +285,7 @@ export function contentOf(item: api.WorkItem): string {
 export function analysisNeeds(face: AnalysisFace, item: api.WorkItem, retries: number): boolean {
   const bundle = item.bundle_name ?? '';
   if (gostd.trimSpace(bundle) === '') return false;
-  if (item.status === StatusWrapped || item.status === StatusCanceled || item.status === StatusFailed) return false;
+  if (wistatus.isTerminal(item.status)) return false;
   const content = contentOf(item);
   const needs = !hasAnalysis(content) || (retries > 0 && analysisUnconfirmed(content));
   return needs && requiresAcceptance(face.ports.laneOf(item.project, bundle, item.lane_pin ?? null));

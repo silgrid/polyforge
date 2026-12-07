@@ -20,7 +20,7 @@ the step's hub reads it now:
   never rewritten, and a move never writes ``hold_cleared``;
 - ``landed -> merged`` names the green tag it is on (``green_tag`` or
   ``green_tags``);
-- only a wrapped work item carries a hand-off;
+- only a done work item carries a hand-off;
 - a hold — a landed record a red batch blamed (``red_rounds > 0`` or a
   ``fix_tickets`` entry) — is cleared only on the owner's word, to
   ``merged`` with its ``hold_cleared`` record ``{reason, by, at,
@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 KEY = "integration"
 
-STATUS_WRAPPED = "wrapped"
+STATUS_DONE = "done"
 LANDED = "landed"
 MERGED = "merged"
 REVERTED = "reverted"
@@ -53,7 +53,7 @@ MOVES: Dict[str, Sequence[str]] = {LANDED: (LANDED, MERGED, REVERTED)}
 HANDOFF_KEYS = ("repos", "merge_commits", "waived")
 
 # The batches of the lane that are finished.
-FINISHED = ("wrapped", "failed", "canceled")
+FINISHED = ("done", "failed", "canceled")
 
 # A green tag's name: green/<yyyymmdd>-<n>.
 GREEN_NAME = re.compile(r"green/([0-9]{8})-([0-9]+)", re.ASCII)
@@ -63,7 +63,7 @@ NO_STATE = "NO_STATE"
 NOT_A_MOVE = "INTEGRATION_MOVE"
 LANE_KEY = "INTEGRATION_KEY"
 FENCED = "INTEGRATION_FENCE"
-NOT_WRAPPED = "NOT_WRAPPED"
+NOT_DONE = "NOT_DONE"
 NO_HANDOFF = "NO_HANDOFF"
 NOT_HELD = "NOT_HELD"
 NO_REASON = "NO_REASON"
@@ -171,8 +171,8 @@ def _carries(record: Mapping[str, Any], changes: Mapping[str, Any]) -> bool:
 
 
 def _handoff(status: str, record: Optional[Mapping[str, Any]], name: str) -> Dict[str, Any]:
-    if status != STATUS_WRAPPED:
-        raise RuleError(NOT_WRAPPED, "%s is %s: only a wrapped work item carries an integration hand-off" % (name, status or "of no status"))
+    if status != STATUS_DONE:
+        raise RuleError(NOT_DONE, "%s is %s: only a done work item carries an integration hand-off" % (name, status or "of no status"))
     if record is None:
         raise RuleError(NO_HANDOFF, "%s carries no integration hand-off" % name)
     return copy.deepcopy(dict(record))

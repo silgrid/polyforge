@@ -19,6 +19,6 @@ export { RelMaterializeMarker, materializationComplete, stageCheckedLane, stageL
 export { reposSeams } from './repos.ts';
 export { epicChildrenProvider } from './epicchildren.ts';
 export {
-  AdoptChainNotEmpty, AdoptInfo, AdoptLaneMismatch, AdoptLaneUnfit, AdoptNotQueued, adoptRefusal, adoptSeams,
+  AdoptChainNotEmpty, AdoptInfo, AdoptLaneMismatch, AdoptLaneUnfit, AdoptNotInPreparation, adoptRefusal, adoptSeams,
   adoptStaged, sweepAdoptResidue, stageAdopt,
 } from './adopt.ts';

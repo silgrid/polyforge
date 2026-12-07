@@ -21,7 +21,7 @@
 // which drain waits for.
 
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, wistatus, type api } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
 import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
@@ -42,14 +42,8 @@ import {
   tryTransition,
 } from './recover.ts';
 
-// api.Status* (api/types.go:135): the hub's work-item statuses this file compares (not in pf-core's contract yet).
-const StatusQueued = 'queued';
-const StatusRunning = 'running';
-const StatusPaused = 'paused';
-const StatusBlocked = 'blocked';
-const StatusWrapped = 'wrapped';
-const StatusFailed = 'failed';
-const StatusCanceled = 'canceled';
+// The hub's work-item statuses this file compares.
+const { StatusRunning, StatusPaused, StatusParked, StatusWrapping, StatusDone, StatusFailed, StatusCanceled } = wistatus;
 
 // ---------------------------------------------------------------------------
 // the typed mid-flight failures (restart.go:57-104)
@@ -321,7 +315,7 @@ export async function finishSealLocally(r: Runtime, j: JobCore, reason: string, 
     error: cause.message,
   });
   if (hubStatus !== '') {
-    send(r, { kind: RTFinished, spawn_n: 0, work_item: j.wi, reason: hubStatus });
+    send(r, { kind: RTFinished, spawn_n: 0, work_item: j.wi, reason: wistatus.verdictOf(hubStatus) });
     return;
   }
   send(r, { kind: RTFinished, spawn_n: 0, work_item: j.wi, reason, unconfirmed: true });
@@ -337,13 +331,13 @@ export const closeRetry: closeOutcome = 1;
 export const closeRefused: closeOutcome = 2;
 
 /**
- * Runtime.endBlockedAtHub (restart.go:384): SessionEnd(blocked) fenced on the secret — settled (accepted, or a
+ * Runtime.endBlockedAtHub (restart.go:384): SessionEnd(parked) fenced on the secret — settled (accepted, or a
  * verify shows the session no longer holds the WI), refused (typed 4xx: parked end_pending) or retry.
  */
 export async function endBlockedAtHub(r: Runtime, j: JobCore, secret: string, note: string, headSHA: string): Promise<closeOutcome> {
   let err: unknown;
   try {
-    await r.hub.sessionEnd(j.wi, { session_id: secret, status: StatusBlocked, note, head_sha: headSHA });
+    await r.hub.sessionEnd(j.wi, { session_id: secret, status: StatusParked, note, head_sha: headSHA });
     return closeSettled;
   } catch (x) {
     err = x;
@@ -490,18 +484,20 @@ export async function finishBlocked(r: Runtime, j: JobCore, detail: string, outc
 }
 
 /**
- * Runtime.notOurs (restart.go:567): settles a job whose session the hub no longer holds. A terminal, blocked or
- * queued work item: the local tree collected and the record dropped. Another holder: released (supersede). No hub
+ * Runtime.notOurs (restart.go:567): settles a job whose session the hub no longer holds. A terminal or parked work
+ * item, or one back in preparation: the local tree collected and the record dropped. Another holder: released (supersede). No hub
  * transition. A Run that outlives its teardown parks the drop (kind release) and rejects the parked 409.
  */
 export async function notOurs(r: Runtime, j: JobCore, v: api.SessionVerifyResponse): Promise<void> {
   switch (v.status) {
-    case StatusWrapped:
+    case StatusDone:
     case StatusFailed:
     case StatusCanceled:
-    case StatusBlocked:
-    case StatusQueued: {
-      if (v.status === StatusWrapped || v.status === StatusFailed || v.status === StatusCanceled) await clearManualModels(r, j.wi);
+    case StatusParked:
+    case wistatus.StatusDraft:
+    case wistatus.StatusNeedsOwner:
+    case wistatus.StatusReady: {
+      if (wistatus.isTerminal(v.status)) await clearManualModels(r, j.wi);
       try {
         await killAgentTree(r, j);
       } catch {
@@ -517,7 +513,7 @@ export async function notOurs(r: Runtime, j: JobCore, v: api.SessionVerifyRespon
       dropJob(r, j);
       await persistLog(r, j.wi);
       // the release names the hub's state (the decision feed records a hub cancel or block learned here)
-      send(r, { kind: RTFinished, spawn_n: 0, work_item: j.wi, reason: v.status });
+      send(r, { kind: RTFinished, spawn_n: 0, work_item: j.wi, reason: wistatus.verdictOf(v.status) });
       return;
     }
     default:
@@ -657,7 +653,7 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
   if (!v.matches) {
     if (rec.state === StateEndPending) {
       await settleEndPending(r, j); // our close landed with its answer lost, or another session took over
-      if (v.status === StatusBlocked) await cancelIfRequested(r, j.wi, j.capsuleDir); // the lost-answer close settled
+      if (v.status === StatusParked) await cancelIfRequested(r, j.wi, j.capsuleDir); // the lost-answer close settled
       return '';
     }
     if (rec.state === StateSealing) {
@@ -685,7 +681,8 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
     }
     throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, wi + ': the blocked close has not reached aihub yet (retrying)');
   }
-  if ((v.status === StatusRunning || v.status === StatusPaused) && closePending(rec)) {
+  // a close persisted without its end landing is replayed; wrapping is a done close cut between its two ends
+  if ((v.status === StatusRunning || v.status === StatusPaused || v.status === StatusWrapping) && closePending(rec)) {
     tap(r, wi, 'pending_close_replay', {
       reason: rec.stop_reason ?? '',
       session_fingerprint: rec.session_fingerprint,
@@ -744,7 +741,7 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
     await attach(r, j);
     return resumeRecord(r, j, attachCause, "session attach after the operator's pf resume");
   }
-  if (v.status === StatusWrapped || v.status === StatusFailed || v.status === StatusCanceled) {
+  if (wistatus.isTerminal(v.status)) {
     await notOurs(r, j, v);
     return ResumeClosed;
   }

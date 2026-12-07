@@ -198,7 +198,7 @@ async function main() {
       const wi = findWi(sf._[0]);
       if (!wi) fail('CORE-404', `work item ${sf._[0]}`);
       // G1 step 2: W' must still be queued and unknown to this daemon
-      if (wi.status !== 'queued' || wi.daemon) fail('DAEMON-409', `${wi.slug} is not queued`, { reason: 'ADOPT_NOT_QUEUED' });
+      if (wi.status !== 'queued' || wi.daemon) fail('DAEMON-409', `${wi.slug} is not queued`, { reason: 'ADOPT_NOT_IN_PREPARATION' });
       const mode = state.submit?.mode ?? 'ok';
       const { spawnSync } = await import('node:child_process');
       const { mkdtempSync, rmSync } = await import('node:fs');

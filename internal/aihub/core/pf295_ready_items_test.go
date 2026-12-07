@@ -22,7 +22,7 @@ func TestPF295ItemsOnlyIsTheFullQueuesItems(t *testing.T) {
 		if content != "" {
 			c = &content
 		}
-		wi, err := env.WIs.Create(CreateRequest{Project: project, Goal: goal, Reporter: env.UserID, BundleName: bundle, ParentID: parent, Content: c})
+		wi, err := fileWI(env, CreateRequest{Project: project, Goal: goal, Reporter: env.UserID, BundleName: bundle, ParentID: parent, Content: c})
 		if err != nil {
 			t.Fatalf("create %s: %v", goal, err)
 		}
@@ -55,11 +55,11 @@ func TestPF295ItemsOnlyIsTheFullQueuesItems(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	gone, err := env.WIs.Create(invCreate(env, names("big")))
+	gone, err := fileWI(env, invCreate(env, names("big")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.WIs.Create(invCreate(env, nil)); err != nil {
+	if _, err := fileWI(env, invCreate(env, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.DB.Exec(`UPDATE projects SET repos=?1 WHERE name='bravo'`, `[{"name":"app","url":"file:///srv/app.git"}]`); err != nil {

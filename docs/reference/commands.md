@@ -276,7 +276,7 @@ apply: the chain carries the run they guard. In order:
    absolute): it verifies and imports it into the daemon's data dir and
    judges this daemon's lane against it. Refusals stage nothing:
    `DAEMON-400` (not an importable capsule chain), `DAEMON-409` with
-   `extra.reason` `ADOPT_NOT_QUEUED` (the ticket is not queued, or this daemon
+   `extra.reason` `ADOPT_NOT_IN_PREPARATION` (the ticket is not queued, or this daemon
    holds it), `ADOPT_LANE_MISMATCH` (the ticket is bound to another lane than
    the chain's), `ADOPT_LANE_UNFIT` (the lane cannot continue the chain: not
    installed or not loading, a recorded step it lacks — `extra.missing_steps`

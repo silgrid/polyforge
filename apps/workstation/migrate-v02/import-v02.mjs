@@ -2087,7 +2087,7 @@ function failureReason(snap, wi) {
 /**
  * Where the adoption of ROW's capsule stands, read only (`pf file show` + `pf watch --once`), with one rule for every
  * answer `pf submit --adopt-capsule` gave — accepted, DAEMON-409 because this machine's auto-pull claimed first, or
- * ADOPT_NOT_QUEUED on a retry (MIG-G1; MIG-E D4: an accepted claim is not yet an adoption):
+ * ADOPT_NOT_IN_PREPARATION on a retry (MIG-G1; MIG-E D4: an accepted claim is not yet an adoption):
  *   confirmed   — this machine holds W' with the chain's lane and the chain is the imported one (a capsule_adopted
  *                 event of the v0.2 work item, or the execution at the interrupted step / past the done ones);
  *   failed      — W' went blocked, failed or canceled (the claim's adoption failed): the reason the daemon recorded;
@@ -2181,7 +2181,7 @@ export async function resume(ctx, ref) {
     if (run.code === 'DAEMON-400') stop('damaged', 'adopt-damaged', `${name} 的 capsule 损坏（${run.detail}），只能参考 work-items/ 下的记录重新做`);
     if (run.reason === 'ADOPT_LANE_MISMATCH') throw new Refusal('adopt-lane-mismatch', `${name} 已绑定了别的 lane（${run.detail}）：导入的登记工单不要手动绑 lane`, extra);
     if (run.code === 'DAEMON-507') throw new Refusal('repos-missing', `${name} 领取时缺仓库（${run.detail}），已进 blocked：补好仓库后 pf resume ${name}`, extra);
-    // the claim lost to this machine's auto-pull, or W' started already (ADOPT_NOT_QUEUED): the same settling rule
+    // the claim lost to this machine's auto-pull, or W' started already (ADOPT_NOT_IN_PREPARATION): the same settling rule
     if (run.code === 'DAEMON-409') return settled(run.detail);
     throw new Refusal('pf-failed', `pf submit --adopt-capsule (${name}): ${run.code ? `${run.code}: ` : ''}${run.detail}`, { pfCode: run.code ?? null, exit: run.exit });
   }, confirm);

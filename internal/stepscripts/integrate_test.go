@@ -344,7 +344,7 @@ func TestIntegrateCollectRefusedAndHolds(t *testing.T) {
 		s.Items[0].Integration["red_rounds"] = 1.0
 		s.Items[0].Integration["fix_tickets"] = []any{"p#9"}
 		s.Items[0].Integration["red_heads"] = map[string]any{"app": head}
-		s.Tickets = map[string]poolTicket{"p#9": {Status: "wrapped", Integration: "landed", MergeCommits: map[string][]string{"app": {mA}}}}
+		s.Tickets = map[string]poolTicket{"p#9": {Status: "done", Integration: "landed", MergeCommits: map[string][]string{"app": {mA}}}}
 	})
 	if _, res, _ = f.collect(pool); res == nil {
 		t.Fatal("no result")

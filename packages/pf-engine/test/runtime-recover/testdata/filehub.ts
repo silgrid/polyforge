@@ -75,7 +75,7 @@ export class FileHub implements seams.Aihub {
     return {
       id, slug: '', seq: 0, project_id: '', project: 'proj', goal: 'g3', content: null, parent_id: null, status,
       priority: '', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
-      bundle_name: null, created_at: '', updated_at: '', closed_at: null,
+      bundle_name: null, source: 'human', created_at: '', updated_at: '', closed_at: null,
     };
   }
   private claimResponse(wi: string, it: HubItem, sessionID: string): api.SessionClaimResponse {

@@ -63,7 +63,7 @@ func TestCancelNote(t *testing.T) {
 		t.Fatalf("a refused cancel writes nothing, status %q", s)
 	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/session-end", e.key,
-		map[string]string{"session_id": secret, "status": "blocked"}, nil); code != 200 {
+		map[string]string{"session_id": secret, "status": "parked"}, nil); code != 200 {
 		t.Fatalf("block: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/cancel", repKey,

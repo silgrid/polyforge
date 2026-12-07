@@ -569,7 +569,7 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 	_, _, typo := r.createPinned(t, r.alice, "typo", nil)
 	code, body = claim(typo.ID, "s-typo", &api.LanePin{Source: "public", Name: "typo", Version: 1, Hash: hash})
 	r.wantErr(t, "a first claim pinning an unknown workflow", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
-	if got := r.getWI(t, bare.ID); got.Status != api.StatusQueued || got.LanePin != nil {
+	if got := r.getWI(t, bare.ID); got.Status != api.StatusReady || got.LanePin != nil {
 		t.Fatalf("a refused claim wrote: %+v", got)
 	}
 	if code, body := claim(bare.ID, "s-bare", publicPin(v1)); code != http.StatusOK {
@@ -613,15 +613,15 @@ func TestRepinOnlyABlockedPublicPin(t *testing.T) {
 		return code, body, out
 	}
 	code, body, _ := repin(wi.ID, 2)
-	r.wantErr(t, "repin a queued work item", code, body, api.ErrCoreConflict, api.ReasonWorkItemNotBlocked, http.StatusConflict)
+	r.wantErr(t, "repin a queued work item", code, body, api.ErrCoreConflict, api.ReasonWorkItemNotParked, http.StatusConflict)
 	if code, body := r.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/claim", r.key,
 		map[string]string{"session_id": "s-repin", "machine_id": "m1"}, nil); code != http.StatusOK {
 		t.Fatalf("claim: %d %s", code, body)
 	}
 	code, body, _ = repin(wi.ID, 2)
-	r.wantErr(t, "repin a running work item", code, body, api.ErrCoreConflict, api.ReasonWorkItemNotBlocked, http.StatusConflict)
+	r.wantErr(t, "repin a running work item", code, body, api.ErrCoreConflict, api.ReasonWorkItemNotParked, http.StatusConflict)
 	if code, body := r.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/session-end", r.key,
-		map[string]string{"session_id": "s-repin", "status": "blocked"}, nil); code != http.StatusOK {
+		map[string]string{"session_id": "s-repin", "status": "parked"}, nil); code != http.StatusOK {
 		t.Fatalf("session-end blocked: %d %s", code, body)
 	}
 	code, body, _ = repin(wi.ID, 9)
@@ -631,33 +631,35 @@ func TestRepinOnlyABlockedPublicPin(t *testing.T) {
 	code, body = r.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/repin", r.carol, api.LaneRepinRequest{Version: 2}, nil)
 	r.wantErr(t, "a viewer repins", code, body, api.ErrAuthForbidden, "", http.StatusForbidden)
 	code, body, got := repin(wi.ID, 2)
-	if code != http.StatusOK || got.LanePin == nil || got.LanePin.Version != 2 || got.Status != api.StatusBlocked {
+	if code != http.StatusOK || got.LanePin == nil || got.LanePin.Version != 2 || got.Status != api.StatusParked {
 		t.Fatalf("repin a blocked work item: %d %s", code, body)
 	}
 	var withEvents struct {
 		Attrs struct {
 			Events []struct {
-				Type    string `json:"type"`
-				Actor   string `json:"actor"`
-				Payload struct {
-					From api.LanePin `json:"from"`
-					To   api.LanePin `json:"to"`
-					By   string      `json:"by"`
-				} `json:"payload"`
+				Type    string          `json:"type"`
+				Actor   string          `json:"actor"`
+				Payload json.RawMessage `json:"payload"`
 			} `json:"events"`
 		} `json:"attrs"`
 	}
 	r.do(t, "GET", "/api/v1/work-items/"+wi.ID+"?include=events", r.key, nil, &withEvents)
 	evs := withEvents.Attrs.Events
 	last := evs[len(evs)-1]
-	if last.Type != "lane_repinned" || last.Actor != r.aliceID || last.Payload.By != "repin" ||
-		last.Payload.From != *publicPin(v1) || last.Payload.To != *got.LanePin {
-		t.Fatalf("the repin event: %+v", last)
+	var lp struct {
+		From api.LanePin `json:"from"`
+		To   api.LanePin `json:"to"`
+		By   string      `json:"by"`
+	}
+	_ = json.Unmarshal(last.Payload, &lp)
+	if last.Type != "lane_repinned" || last.Actor != r.aliceID || lp.By != "repin" ||
+		lp.From != *publicPin(v1) || lp.To != *got.LanePin {
+		t.Fatalf("the repin event: %+v %s", last, last.Payload)
 	}
 	// a builtin pin is never re-pinned
 	_, _, b := r.createPinned(t, r.alice, "develop", &api.LanePin{Source: "builtin", Name: "develop"})
 	r.do(t, "POST", "/api/v1/work-items/"+b.ID+"/claim", r.key, map[string]string{"session_id": "s-b", "machine_id": "m1"}, nil)
-	r.do(t, "POST", "/api/v1/work-items/"+b.ID+"/session-end", r.key, map[string]string{"session_id": "s-b", "status": "blocked"}, nil)
+	r.do(t, "POST", "/api/v1/work-items/"+b.ID+"/session-end", r.key, map[string]string{"session_id": "s-b", "status": "parked"}, nil)
 	code, body, _ = repin(b.ID, 2)
 	r.wantErr(t, "repin a builtin pin", code, body, api.ErrCoreConflict, "", http.StatusConflict)
 }

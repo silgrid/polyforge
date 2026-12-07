@@ -14,7 +14,7 @@
 // Reach: GET /jobs/{wi}/artifact refuses a step token DAEMON-403 (Go stepOriginRefusal); a task token and the user
 // face read. The relay runs on the Cell's own signed machine face: no credential leaves the station.
 
-import { ERROR_CODES, api, decode, marshal, protocol } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, api, decode, marshal, protocol, wistatus } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, errorText } from '@polyforge/pf-core/errors';
 import { gostd } from '@polyforge/pf-core';
 import { stepOriginRefusal } from '../guard/index.ts';
@@ -95,10 +95,13 @@ export class RemoteSnapCache {
   }
 }
 
-/** Go wouldRemote: the snapshot would be relayed from the holder (a running/blocked WI the Cell neither runs nor queues). */
+/** The statuses whose snapshot the holder answers (the hub's progress query serves the same three). */
+const relayedStatuses: readonly string[] = [wistatus.StatusRunning, wistatus.StatusWrapping, wistatus.StatusParked];
+
+/** Go wouldRemote: the snapshot would be relayed from the holder (a running/wrapping/parked WI the Cell neither runs nor queues). */
 export function wouldRemote(cell: Pick<WatchCell, 'face' | 'faceAvailable'>, item: api.WorkItem | null, local: protocol.WatchSnapshot): boolean {
   if (item === null || local.known || local.queued) return false;
-  if (item.status !== 'running' && item.status !== 'blocked') return false;
+  if (!relayedStatuses.includes(item.status)) return false;
   return cell.face() !== null && cell.faceAvailable();
 }
 
@@ -192,11 +195,11 @@ export function artifactRoute(deps: WatchDeps): RouteHandler {
     }
     // 2. aihub could not resolve the work item.
     if (item === null) return answerError(ERROR_CODES.ErrCoreNotFound, `work item ${wi} is unknown or unreadable at aihub`);
-    // 3. queued/terminal: the pointer only, never content.
-    if (item.status !== 'running' && item.status !== 'blocked') {
+    // 3. in preparation or terminal: the pointer only, never content.
+    if (!relayedStatuses.includes(item.status)) {
       return answerJSON(200, marshal(api.ArtifactAnswer, { work_item: canonical, slug: item.slug, status: item.status, pointer: true, path: rel }));
     }
-    // 4-8. running/blocked: the holder answers; typed refusals surface.
+    // 4-8. running/wrapping/parked: the holder answers; typed refusals surface.
     const client = cell.face();
     if (client === null || !cell.faceAvailable()) {
       return answerError(ERROR_CODES.ErrCoreUnsupported, 'this machine cannot relay a cross-machine artifact query');

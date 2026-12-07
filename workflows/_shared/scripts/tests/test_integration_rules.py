@@ -39,9 +39,9 @@ class W404UpdateIntegrationFencedTest(RulesCase):
 
     def test_fenced_and_keeps_the_develop_lanes_keys(self) -> None:
         rnd = {"state": "landed", "batch": "p#9", "red_rounds": 1, "fix_tickets": ["p#10"], "red_heads": {"app": "d" * 40}}
-        # a work item that is not wrapped carries no hand-off
-        self.refused(rules.NOT_WRAPPED, rules.move, "queued", None, rnd)
-        self.refused(rules.NO_HANDOFF, rules.move, "wrapped", None, rnd)
+        # a work item that is not done carries no hand-off
+        self.refused(rules.NOT_DONE, rules.move, "ready", None, rnd)
+        self.refused(rules.NO_HANDOFF, rules.move, "done", None, rnd)
         rec = landed_handoff("https://github.com/o/r/pull/7")
         for reason, bad in (
             (rules.NO_STATE, {}),
@@ -50,8 +50,8 @@ class W404UpdateIntegrationFencedTest(RulesCase):
             (rules.LANE_KEY, {"state": "landed", "repos": []}),
             (rules.LANE_KEY, {"state": "landed", "waived": None}),
         ):
-            self.refused(reason, rules.move, "wrapped", rec, bad)
-        got = rules.move("wrapped", rec, rnd)
+            self.refused(reason, rules.move, "done", rec, bad)
+        got = rules.move("done", rec, rnd)
         assert got is not None
         self.assertEqual(got["state"], "landed")
         self.assertEqual(got["batch"], "p#9")
@@ -59,15 +59,15 @@ class W404UpdateIntegrationFencedTest(RulesCase):
         self.assertEqual(got["merge_commits"], rec["merge_commits"])
         self.assertEqual(got["repos"], rec["repos"], "the move keeps the develop lane's keys")
         self.assertEqual(rec, landed_handoff("https://github.com/o/r/pull/7"), "the record read is never changed in place")
-        merged = rules.move("wrapped", got, {"state": "merged", "green_tag": "green/20261108-1", "batch": None})
+        merged = rules.move("done", got, {"state": "merged", "green_tag": "green/20261108-1", "batch": None})
         assert merged is not None
         self.assertNotIn("batch", merged, "a null value deletes the key")
         self.assertEqual(merged["green_tag"], "green/20261108-1")
         # a move from the state the record left hits the fence
-        self.refused(rules.FENCED, rules.move, "wrapped", merged, {"state": "merged", "green_tag": "green/20261108-2"})
+        self.refused(rules.FENCED, rules.move, "done", merged, {"state": "merged", "green_tag": "green/20261108-2"})
         # the record already carrying the move (a resumed step repeating
         # it) needs no write
-        self.assertIsNone(rules.move("wrapped", merged, {"state": "merged", "green_tag": "green/20261108-1", "batch": None}))
+        self.assertIsNone(rules.move("done", merged, {"state": "merged", "green_tag": "green/20261108-1", "batch": None}))
 
     def test_the_write_is_fenced_on_the_record_as_read(self) -> None:
         read = {"state": "landed", "repos": [{"repo": "app"}], "red_rounds": 1}
@@ -92,10 +92,10 @@ class W404MovesAreLandedOnlyTest(RulesCase):
                 rec = dict(landed_handoff("https://github.com/o/r/pull/5"), state=frm)
                 changes = {"state": to, "green_tag": "green/20261108-1"}
                 if frm == "landed" and to in ("landed", "merged", "reverted"):
-                    self.assertIsNotNone(rules.move("wrapped", rec, changes), (frm, to))
+                    self.assertIsNotNone(rules.move("done", rec, changes), (frm, to))
                     continue
                 with self.assertRaises(RuleError, msg="%s -> %s" % (frm, to)) as cm:
-                    rules.move("wrapped", rec, changes)
+                    rules.move("done", rec, changes)
                 self.assertIn(cm.exception.reason, (rules.NOT_A_MOVE, rules.FENCED), (frm, to))
                 if to not in ("landed", "merged", "reverted"):
                     self.assertIn("not a move of the integration lane", str(cm.exception))
@@ -103,10 +103,10 @@ class W404MovesAreLandedOnlyTest(RulesCase):
     def test_reverted_is_final(self) -> None:
         rec = landed_handoff("https://github.com/o/r/pull/5")
         for changes in ({"state": "landed", "red_rounds": 1}, {"state": "reverted"}):
-            got = rules.move("wrapped", rec, changes)
+            got = rules.move("done", rec, changes)
             assert got is not None
             rec = got
-        self.refused(rules.FENCED, rules.move, "wrapped", rec, {"state": "landed"})
+        self.refused(rules.FENCED, rules.move, "done", rec, {"state": "landed"})
 
 
 class W404ClearIntegrationHoldTest(RulesCase):
@@ -117,12 +117,12 @@ class W404ClearIntegrationHoldTest(RulesCase):
     batch's own record carries the ruling, hold_rulings.)"""
 
     def test_clear(self) -> None:
-        rec = rules.move("wrapped", landed_handoff("https://github.com/o/r/pull/1"), {"state": "landed", "batch": "p#8"})
-        self.refused(rules.NOT_HELD, rules.clear_hold, "wrapped", rec, "the red is the environment's", "u_owner", "t1", "wi_b", "t2")
-        rec = rules.move("wrapped", rec, {"state": "landed", "red_rounds": 1, "fix_tickets": ["p#9"]})
-        self.refused(rules.NO_REASON, rules.clear_hold, "wrapped", rec, " ", "u_owner", "t1", "wi_b", "t2")
-        self.refused(rules.NOT_WRAPPED, rules.clear_hold, "running", rec, "w", "u_owner", "t1", "wi_b", "t2")
-        got = rules.clear_hold("wrapped", rec, "the red is the environment's", "u_owner", "t1", "wi_b", "t2")
+        rec = rules.move("done", landed_handoff("https://github.com/o/r/pull/1"), {"state": "landed", "batch": "p#8"})
+        self.refused(rules.NOT_HELD, rules.clear_hold, "done", rec, "the red is the environment's", "u_owner", "t1", "wi_b", "t2")
+        rec = rules.move("done", rec, {"state": "landed", "red_rounds": 1, "fix_tickets": ["p#9"]})
+        self.refused(rules.NO_REASON, rules.clear_hold, "done", rec, " ", "u_owner", "t1", "wi_b", "t2")
+        self.refused(rules.NOT_DONE, rules.clear_hold, "running", rec, "w", "u_owner", "t1", "wi_b", "t2")
+        got = rules.clear_hold("done", rec, "the red is the environment's", "u_owner", "t1", "wi_b", "t2")
         assert got is not None
         hc = got["hold_cleared"]
         self.assertEqual(got["state"], "merged")
@@ -130,8 +130,8 @@ class W404ClearIntegrationHoldTest(RulesCase):
         self.assertEqual(hc["by"], "u_owner")
         self.assertEqual(got["merge_commits"], landed_handoff("x")["merge_commits"])
         # the same batch's clear again: carried, no write; another batch's: refused
-        self.assertIsNone(rules.clear_hold("wrapped", got, "again", "u_owner", "t1", "wi_b", "t3"))
-        self.refused(rules.NOT_HELD, rules.clear_hold, "wrapped", got, "again", "u_owner", "t1", "wi_c", "t3")
+        self.assertIsNone(rules.clear_hold("done", got, "again", "u_owner", "t1", "wi_b", "t3"))
+        self.refused(rules.NOT_HELD, rules.clear_hold, "done", got, "again", "u_owner", "t1", "wi_c", "t3")
 
     def test_the_hold_definition(self) -> None:
         base = landed_handoff("x")
@@ -156,7 +156,7 @@ class W404HoldIsClearedOnlyOnTheOwnersWordTest(RulesCase):
     owner's words, who answered and when, and the batch."""
 
     def test_moves_never_clear(self) -> None:
-        rec = rules.move("wrapped", landed_handoff("https://github.com/o/r/pull/3"), {"state": "landed", "red_rounds": 1, "fix_tickets": ["p#10"]})
+        rec = rules.move("done", landed_handoff("https://github.com/o/r/pull/3"), {"state": "landed", "red_rounds": 1, "fix_tickets": ["p#10"]})
         for changes in (
             {"state": "merged"},
             {"state": "merged", "green_tag": ""},
@@ -165,13 +165,13 @@ class W404HoldIsClearedOnlyOnTheOwnersWordTest(RulesCase):
             {"state": "landed", "hold_cleared": {"by": "owner"}},
         ):
             with self.assertRaises(RuleError, msg=str(changes)):
-                rules.move("wrapped", rec, changes)
-        self.assertIsNotNone(rules.move("wrapped", rec, {"state": "merged", "green_tags": {"app": "green/20261108-1"}}))
-        got = rules.clear_hold("wrapped", rec, "the environment's", "u_owner", "2026-11-08T10:00:00Z", "wi_b", "2026-11-08T10:05:00Z")
+                rules.move("done", rec, changes)
+        self.assertIsNotNone(rules.move("done", rec, {"state": "merged", "green_tags": {"app": "green/20261108-1"}}))
+        got = rules.clear_hold("done", rec, "the environment's", "u_owner", "2026-11-08T10:00:00Z", "wi_b", "2026-11-08T10:05:00Z")
         assert got is not None
         self.assertEqual(got["hold_cleared"], {"reason": "the environment's", "by": "u_owner", "at": "2026-11-08T10:05:00Z",
                                                "answered_by": "u_owner", "answered_at": "2026-11-08T10:00:00Z", "cleared_in": "wi_b"})
-        anon = rules.clear_hold("wrapped", rec, "w", "", "t1", "wi_b", "t2")
+        anon = rules.clear_hold("done", rec, "w", "", "t1", "wi_b", "t2")
         assert anon is not None
         self.assertEqual(anon["hold_cleared"]["by"], "owner", "a message naming no writer is the owner's")
 
@@ -183,18 +183,18 @@ class W404ClearHoldRefusedWhileABatchRunsTest(RulesCase):
     name; the running batch alone clears, and the record names it."""
 
     def batches(self, *extra: Dict[str, Any]) -> list:  # type: ignore[type-arg]
-        return [{"id": "wi_old", "slug": "p#50", "status": "wrapped"}, {"id": "wi_f", "slug": "p#51", "status": "failed"},
+        return [{"id": "wi_old", "slug": "p#50", "status": "done"}, {"id": "wi_f", "slug": "p#51", "status": "failed"},
                 {"id": "wi_c", "slug": "p#52", "status": "canceled"}, {"id": "wi_b", "slug": "p#53", "status": "running"}] + list(extra)
 
     def test_refused_while_another_runs(self) -> None:
-        err = self.refused(rules.BATCH_RUNNING, rules.refuse_while_batches_run, self.batches({"id": "wi_o", "slug": "p#54", "status": "queued"}), "wi_b")
-        self.assertIn("p#54 (queued)", str(err))
+        err = self.refused(rules.BATCH_RUNNING, rules.refuse_while_batches_run, self.batches({"id": "wi_o", "slug": "p#54", "status": "ready"}), "wi_b")
+        self.assertIn("p#54 (ready)", str(err))
         self.refused(rules.BATCH_NOT_RUNNING, rules.refuse_while_batches_run, self.batches(), "p#nope")
         self.refused(rules.BATCH_NOT_RUNNING, rules.refuse_while_batches_run, self.batches(), "wi_old")
         rules.refuse_while_batches_run(self.batches(), "wi_b")
         rules.refuse_while_batches_run(self.batches(), "p#53")
-        rec = rules.move("wrapped", landed_handoff("x"), {"state": "landed", "red_rounds": 1})
-        got = rules.clear_hold("wrapped", rec, "the environment's", "u_owner", "t1", "p#53", "t2")
+        rec = rules.move("done", landed_handoff("x"), {"state": "landed", "red_rounds": 1})
+        got = rules.clear_hold("done", rec, "the environment's", "u_owner", "t1", "p#53", "t2")
         assert got is not None
         self.assertEqual(got["hold_cleared"]["cleared_in"], "p#53")
 
@@ -209,7 +209,7 @@ class RecordOfTest(unittest.TestCase):
         item = {"attrs": {"integration": {"state": "landed", "fix_tickets": ["p#9"]}}}
         got = rules.record_of(item)
         assert got is not None
-        changed = rules.move("wrapped", got, {"state": "landed", "fix_tickets": ["p#9", "p#10"]})
+        changed = rules.move("done", got, {"state": "landed", "fix_tickets": ["p#9", "p#10"]})
         self.assertEqual(item, {"attrs": {"integration": {"state": "landed", "fix_tickets": ["p#9"]}}}, copy.deepcopy(changed))
 
 
@@ -248,8 +248,8 @@ class CompareAndSwapTest(RulesCase):
         read = landed_handoff("https://forge.invalid/pr/1")
         read.update({"red_rounds": 1, "fix_tickets": ["p#9"]})
         attrs: Dict[str, Any] = {"integration": copy.deepcopy(read)}
-        fix = rules.move("wrapped", read, {"state": "landed", "fix_tickets": ["p#9", "p#10"]})
-        green = rules.move("wrapped", read, {"state": "merged", "green_tag": "green/20261112-1", "batch": "wi_b"})
+        fix = rules.move("done", read, {"state": "landed", "fix_tickets": ["p#9", "p#10"]})
+        green = rules.move("done", read, {"state": "merged", "green_tag": "green/20261112-1", "batch": "wi_b"})
         assert fix is not None and green is not None
         first, second = rules.write("wi_s", fix, read), rules.write("wi_s", green, read)
         aihub_write(attrs, first)
@@ -258,7 +258,7 @@ class CompareAndSwapTest(RulesCase):
         self.assertEqual(attrs["integration"], fix, "the first write's keys stand; the second wrote nothing")
         self.assertEqual(attrs["integration"]["fix_tickets"], ["p#9", "p#10"])
         # a write built from the record as it is now is made
-        now = rules.move("wrapped", attrs["integration"], {"state": "merged", "green_tag": "green/20261112-1", "batch": "wi_b"})
+        now = rules.move("done", attrs["integration"], {"state": "merged", "green_tag": "green/20261112-1", "batch": "wi_b"})
         assert now is not None
         aihub_write(attrs, rules.write("wi_s", now, attrs["integration"]))
         self.assertEqual((attrs["integration"]["state"], attrs["integration"]["fix_tickets"]), ("merged", ["p#9", "p#10"]))

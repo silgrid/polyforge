@@ -9,7 +9,7 @@ import { ArrowRightIcon } from '../icons'
 import { buttonClass, Chip, DataTable, EmptyState, inputClass, Muted, PageHeader } from '../components/ui'
 
 // The status filter row: All plus each api status.
-const STATUSES = ['queued', 'running', 'paused', 'blocked', 'wrapped', 'failed', 'canceled']
+const STATUSES = ['draft', 'needs_owner', 'ready', 'running', 'paused', 'parked', 'wrapping', 'done', 'canceled', 'failed']
 
 // WorkItemsPage is the project's work-item list: the status filter and
 // substring search ride the URL query (a filter change is navigation),

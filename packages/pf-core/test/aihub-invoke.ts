@@ -119,10 +119,10 @@ export async function invoke(c: AihubClient, call: Call): Promise<Result> {
         return okJSON(api.WorkItem, await c.writeAttrs(s(0), typed(api.AttrsWriteRequest, 1)));
       case 'ReadyQueueRaw':
         return okBytes(await c.readyQueueRaw(s(0)));
-      case 'AddBlocksDependency':
-        return okBytes(await c.addBlocksDependency(s(0), s(1)));
-      case 'RemoveBlocksDependency':
-        return okBytes(await c.removeBlocksDependency(s(0), s(1)));
+      case 'AddDependency':
+        return okBytes(await c.addDependency(s(0), s(1), s(2)));
+      case 'RemoveDependency':
+        return okBytes(await c.removeDependency(s(0), s(1), s(2)));
       case 'DependenciesRaw':
         return okBytes(await c.dependenciesRaw(s(0)));
       case 'SearchMemories':
@@ -193,10 +193,10 @@ export async function invoke(c: AihubClient, call: Call): Promise<Result> {
       case 'SessionEnd':
         await c.sessionEnd(s(0), typed(api.SessionEndRequest, 1));
         return { ok: null };
-      case 'ResumeBlockedWorkItem':
-        return okBytes(await c.resumeBlockedWorkItem(s(0)));
-      case 'ResumeBlockedWorkItemWith':
-        return okBytes(await c.resumeBlockedWorkItem(s(0), typed(api.ResumeBlockedRequest, 1)));
+      case 'ResumeParkedWorkItem':
+        return okBytes(await c.resumeParkedWorkItem(s(0), typed(api.ResumeParkedRequest, 1)));
+      case 'TransitionWorkItem':
+        return okBytes(await c.transitionWorkItem(s(0), typed(api.TransitionRequest, 1)));
       case 'Inbox':
         return okJSON(api.MachineInbox, await c.inbox(s(0), n(1)));
       case 'AnswerQuery':

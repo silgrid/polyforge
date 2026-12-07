@@ -256,7 +256,7 @@ func projDelTerminalBundledWI(t *testing.T, inst *v1Install, project, goal strin
 		t.Fatalf("claim %s: %v", id, err)
 	}
 	if err := inst.client.SessionEnd(id, api.SessionEndRequest{
-		SessionID: sess, Status: api.StatusWrapped,
+		SessionID: sess, Status: api.StatusDone,
 	}); err != nil {
 		t.Fatalf("session-end %s: %v", id, err)
 	}
@@ -498,7 +498,7 @@ func TestProjectDeleteFullCascade(t *testing.T) {
 	wiT := projDelTerminalBundledWI(t, inst, proj, "cascade terminal bundled ticket")
 	wiR := projDelWrapBundlelessWI(t, inst, proj, "cascade terminal registry ticket")
 	memID := projDelMemoryID(t, inst, proj)
-	if _, err := inst.client.AddBlocksDependency(wiT, wiR); err != nil {
+	if _, err := inst.client.AddDependency(wiT, wiR, "blocks"); err != nil {
 		t.Fatalf("dependency edge: %v", err)
 	}
 	writerID, _, _ := projDelUserKey(t, inst, "pd cascade writer", "writer", nil)

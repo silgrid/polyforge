@@ -10,7 +10,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { ERROR_CODES, GoRawJSON, decode, go, marshal, protocol, type GoType, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, GoRawJSON, decode, go, marshal, protocol, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
 import { CapsuleJSON, DirWorkflows, ExecutionJSON, Identity, StepDone, StepInProgress, StepPending, StepSkipped, readStepOverrides } from '@polyforge/pf-core/capsule';
 import type { capsule, config } from '@polyforge/pf-core';
 import { Pi, normalizeModels, parseCandidate, readPiModels, stepModelSources, type ModelSource } from '@polyforge/pf-core/config';
@@ -19,9 +19,9 @@ import { WorkflowFile, load as loadLane, paramValueProblem, type Lane, type Step
 import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { effectiveSkips, loadWorkflowGraph, readSkippedSteps, type StepSpec, type Workflow } from '@polyforge/pf-engine/driver/state';
 import {
-  OverridePostureBlocked,
+  OverridePostureParked,
   OverridePosturePaused,
-  OverridePostureQueued,
+  OverridePosturePreparation,
   OverridePostureRunning,
   StatePaused,
   StateRunning,
@@ -34,7 +34,7 @@ import {
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { answerError, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { decodeStrict } from './body.ts';
-import { StatusBlocked, StatusPaused, StatusQueued, laneOf, resolveWI } from './daemon.ts';
+import { StatusParked, StatusPaused, laneOf, resolveWI } from './daemon.ts';
 import { ctxOf, type JobsCell, type JobsDeps, type JobsEngine } from './deps.ts';
 import { queuedOverrideView } from './paramsview.ts';
 import { loadExecution, readExecutionFile } from './watchsnap.ts';
@@ -79,11 +79,11 @@ export async function resolveOverrideScene(
     if (ji.state === StatePaused) return { posture: OverridePosturePaused, capsuleDir: ji.capsuleDir, bundle: ji.bundleName, live: true };
     throw conflict(`${wi} is ${ji.state} on this daemon right now; try again in a moment`);
   }
-  // polyforge#79: a QUEUED work item takes the attrs face — never a local scene, not even one an earlier claim left
-  if (item !== null && item.status === StatusQueued) {
-    return { posture: OverridePostureQueued, capsuleDir: '', bundle: item.bundle_name ?? '', live: false };
+  // polyforge#79: a work item in preparation takes the attrs face — never a local scene, not even one an earlier claim left
+  if (item !== null && wistatus.PrepStatuses.includes(item.status)) {
+    return { posture: OverridePosturePreparation, capsuleDir: '', bundle: item.bundle_name ?? '', live: false };
   }
-  // no job here: the sealed scene of the last close (a blocked or long-paused work item), located the answer path's way
+  // no job here: the sealed scene of the last close (a parked or long-paused work item), located the answer path's way
   const [ex, dir] = await loadExecution(cell, wi, item, engine.pathName);
   if (dir === '') {
     throw new PfError(
@@ -91,13 +91,13 @@ export async function resolveOverrideScene(
       `${wi} is not running on this daemon and holds no capsule of it here; set the overlay on the machine that runs it`,
     );
   }
-  // only a work item that will be claimed again takes the change: a blocked one, or a paused one whose record went
-  if (item === null || (item.status !== StatusBlocked && item.status !== StatusPaused)) {
+  // only a work item that will be claimed again takes the change: a parked one, or a paused one whose record went
+  if (item === null || (item.status !== StatusParked && item.status !== StatusPaused)) {
     const status = item === null ? 'unknown to aihub' : item.status;
-    throw conflict(`${wi} is ${status}: the overlay is for a work item that runs again (running, paused or blocked)`);
+    throw conflict(`${wi} is ${status}: the overlay is for a work item that runs again (running, paused or parked)`);
   }
   const idn = await capsuleIdentityOf(dir);
-  return { posture: OverridePostureBlocked, capsuleDir: dir, bundle: idn.bundle_name ?? '', exec: ex, live: false };
+  return { posture: OverridePostureParked, capsuleDir: dir, bundle: idn.bundle_name ?? '', exec: ex, live: false };
 }
 
 /** Go capsuleIdentityOf: a capsule's capsule.json; a torn or absent one answers the zero identity. */
@@ -236,7 +236,7 @@ async function workspaceOf(rt: runtime.RuntimeFacade, project: string): Promise<
 export async function overrideView(cell: JobsCell, wi: string, item: api.WorkItem | null, engine: JobsEngine): Promise<protocol.OverrideView> {
   const scene = await resolveOverrideScene(cell, wi, item, engine);
   // polyforge#79: a queued work item owns no capsule here — its view composes from this machine's lane set
-  if (scene.posture === OverridePostureQueued) return queuedOverrideView(cell, wi, item!, scene);
+  if (scene.posture === OverridePosturePreparation) return queuedOverrideView(cell, wi, item!, scene);
   const wf = await laneGraph(scene);
   // the capsule's overlay record, and (parked) the pending entries merged over it by the claim's own rule
   let ov: capsule.StepOverrides;
@@ -383,7 +383,7 @@ export function overrideWriteRoute(deps: JobsDeps): RouteHandler {
     const operator = r.operator ?? '';
     const scene = await resolveOverrideScene(cell, wi, item, engine);
     // polyforge#79: a queued work item's write is the attrs-key face (params)
-    if (scene.posture === OverridePostureQueued) {
+    if (scene.posture === OverridePosturePreparation) {
       return answerTyped(protocol.OverrideWriteResult, await queuedParamWrite(cell, wi, item!, r, step, operator, now));
     }
     const wf = await laneGraph(scene);
@@ -492,7 +492,7 @@ export function overrideWriteRoute(deps: JobsDeps): RouteHandler {
       if (status === StepDone) note = appendOverrideNote(note, "the change applies on the step's next dispatch; the round that already ran is unchanged");
       else if (status === StepInProgress) note = appendOverrideNote(note, "the change applies on the step's next dispatch; the live dispatch is not interrupted");
     }
-    if (out.changed && out.posture === OverridePostureBlocked) row.pending = true;
+    if (out.changed && out.posture === OverridePostureParked) row.pending = true;
     if (out.changed && row.models !== undefined && row.models !== null) {
       row.effective = row.models;
       row.source = row.pending ? overrideSourcePend : overrideSource;
@@ -575,7 +575,7 @@ async function queuedParamWrite(
   const raw = merged.size === 0 ? 'null' : marshal(StepParamsValue, merged);
   const out = await cell.hub.writeAttrs(wi, { key: StepParamsKey, value: new GoRawJSON(raw) });
   let note = 'queued: the params ride the work item\'s step_params attrs key — the claim merges them into its capsule and clears the key once that publish succeeded';
-  if (out && out.status !== StatusQueued) {
+  if (out && !wistatus.PrepStatuses.includes(out.status)) {
     // the claim race the write side detects: one re-read says which of the two races it was
     let cur: api.WorkItem | null = null;
     try {
@@ -615,5 +615,5 @@ function queuedParamAnswer(
   for (const name of [...(params?.keys() ?? [])].sort(gostd.compareGo)) {
     (row.params ??= []).push({ name, value: params!.get(name)!.value, by: operator });
   }
-  return { work_item: wi, changed, posture: OverridePostureQueued, published: false, note, step: row };
+  return { work_item: wi, changed, posture: OverridePosturePreparation, published: false, note, step: row };
 }

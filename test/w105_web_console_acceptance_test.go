@@ -731,7 +731,7 @@ func TestW105DependenciesPointBothWaysWithoutLeaking(t *testing.T) {
 	origin, _ := w105WIBundle(t, inst, v1Project, "w105 dependency origin", "autopilot")
 	target, targetSlug := w105WI(t, inst, v1Project, "w105 readable target", "", nil, "normal")
 	hidden, _ := w105WI(t, inst, "w105-dep-foreign", "w105 hidden secret blocker", "", nil, "normal")
-	if _, err := inst.client.AddBlocksDependency(origin, target); err != nil {
+	if _, err := inst.client.AddDependency(origin, target, "blocks"); err != nil {
 		t.Fatalf("add readable dependency: %v", err)
 	}
 	db := w105DB(t, inst)

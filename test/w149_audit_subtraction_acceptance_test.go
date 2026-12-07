@@ -162,11 +162,11 @@ func w149Block(t *testing.T, inst *v1Install, id string) {
 		t.Fatalf("claim %s: %v", id, err)
 	}
 	if err := inst.client.SessionEnd(id, api.SessionEndRequest{
-		SessionID: req.SessionID, Status: api.StatusBlocked,
+		SessionID: req.SessionID, Status: api.StatusParked,
 	}); err != nil {
 		t.Fatalf("session-end(blocked) %s: %v", id, err)
 	}
-	if st := inst.wiStatus(t, id); st != api.StatusBlocked {
+	if st := inst.wiStatus(t, id); st != api.StatusParked {
 		t.Fatalf("work item %s is %s after the blocked verdict, want blocked", id, st)
 	}
 }
@@ -269,15 +269,15 @@ func TestW149C9TerminateBlockedRemoved(t *testing.T) {
 	if status != http.StatusNotFound {
 		t.Errorf("POST .../terminate-blocked answered %d (%.200s), want 404: the route must be gone", status, body)
 	}
-	if st := inst.wiStatus(t, a); st != api.StatusBlocked {
+	if st := inst.wiStatus(t, a); st != api.StatusParked {
 		t.Errorf("the blocked work item is %s after the terminate-blocked attempt, want blocked", st)
 	}
 
 	// Kept face: continue (resume-blocked) recovers the parked WI.
-	if _, err := inst.client.ResumeBlockedWorkItem(a); err != nil {
+	if _, err := inst.client.ResumeParkedWorkItem(a, api.ResumeParkedRequest{To: api.StatusReady}); err != nil {
 		t.Fatalf("continue (resume-blocked) of %s: %v", a, err)
 	}
-	if st := inst.wiStatus(t, a); st != api.StatusQueued {
+	if st := inst.wiStatus(t, a); st != api.StatusReady {
 		t.Errorf("after continue, %s is %s, want queued", a, st)
 	}
 
@@ -303,7 +303,7 @@ func TestW149C9CLIWrapFailBlockedBranchRemoved(t *testing.T) {
 	w149Block(t, inst, id)
 
 	out, code := w149Pf(t, inst, "wrap", id, "--fail")
-	if st := inst.wiStatus(t, id); st != api.StatusBlocked {
+	if st := inst.wiStatus(t, id); st != api.StatusParked {
 		t.Errorf("`pf wrap --fail` moved the blocked work item to %s (exit %d, output %q): the blocked-specific terminate branch must be deleted", st, code, out)
 	}
 	if code == 0 {

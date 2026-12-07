@@ -1,0 +1,21 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/TransitionRequest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "from": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "to": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "from",
+    "to"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.TransitionRequest",
+  "type": "object"
+}

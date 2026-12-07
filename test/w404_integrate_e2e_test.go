@@ -670,7 +670,7 @@ func (w *w404World) land(name, section string, files map[string]string) (wi, pr,
 	in := map[string]any{"state": "landed",
 		"repos":         []any{map[string]any{"repo": "demo", "pr": pr, "head": head, "light_verified_head": head, "merge_commit": merge}},
 		"merge_commits": map[string]any{"demo": []any{merge}}}
-	if err := w.inst.client.SessionEnd(wi, api.SessionEndRequest{SessionID: sid, Status: api.StatusWrapped, Attrs: map[string]any{"integration": in}}); err != nil {
+	if err := w.inst.client.SessionEnd(wi, api.SessionEndRequest{SessionID: sid, Status: api.StatusDone, Attrs: map[string]any{"integration": in}}); err != nil {
 		t.Fatalf("wrap %s: %v", name, err)
 	}
 	return wi, pr, merge
@@ -774,7 +774,7 @@ func (w *w404World) secondBatchRefused(t *testing.T, d *v1Daemon, open string) {
 		t.Fatal(err)
 	}
 	for _, it := range items {
-		if it.ID != open && it.Status != api.StatusWrapped {
+		if it.ID != open && it.Status != api.StatusDone {
 			t.Fatalf("the refused create filed %s (%s)", it.ID, it.Status)
 		}
 	}
@@ -999,7 +999,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 	}
 	fixRef := rin["fix_tickets"].([]any)[0].(string)
 	ticket, err := w.inst.client.GetWorkItem(fixRef)
-	if err != nil || ticket.Priority != "high" || ticket.BundleName == nil || *ticket.BundleName != "develop" || ticket.Status != api.StatusQueued ||
+	if err != nil || ticket.Priority != "high" || ticket.BundleName == nil || *ticket.BundleName != "develop" || ticket.Status != api.StatusReady ||
 		ticket.Content == nil || !strings.Contains(*ticket.Content, prR) || !strings.Contains(*ticket.Content, "the tree carries broken") ||
 		!strings.Contains(*ticket.Content, "integration-ticket-key: "+b2+"/fix/"+r+"/0") {
 		t.Fatalf("the fix ticket: develop, high, not submitted, linking the source PR, carrying the excerpt and its stable key: %+v %v", ticket, err)
@@ -1036,7 +1036,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 
 	// the pool after the red batch: a red batch moves nothing, both items
 	// stay landed at aihub
-	landed, err := w.inst.client.ListWorkItems(aihubclient.WorkItemFilter{Project: v1Project, Status: api.StatusWrapped, Attrs: []string{"integration.state:landed"}, Limit: 1000})
+	landed, err := w.inst.client.ListWorkItems(aihubclient.WorkItemFilter{Project: v1Project, Status: api.StatusDone, Attrs: []string{"integration.state:landed"}, Limit: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1087,7 +1087,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 	}
 	newFix := fixes[1].(string)
 	nt, err := w.inst.client.GetWorkItem(newFix)
-	if err != nil || nt.Status != api.StatusQueued || nt.Priority != "high" || nt.BundleName == nil || *nt.BundleName != "develop" || nt.Content == nil ||
+	if err != nil || nt.Status != api.StatusReady || nt.Priority != "high" || nt.BundleName == nil || *nt.BundleName != "develop" || nt.Content == nil ||
 		!strings.Contains(*nt.Content, "integration-ticket-key: hold-fix/"+r+"/1") || !strings.Contains(*nt.Content, "## Acceptance\n- the full gate is green") {
 		t.Fatalf("the hold's fix ticket: develop, high, queued, its acceptance and its stable key: %+v %v", nt, err)
 	}

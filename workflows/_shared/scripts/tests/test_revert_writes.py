@@ -50,7 +50,7 @@ class RevertWritesTest(unittest.TestCase):
         d = details(entry("wi_src", "p#1", revert.RevertRepo("app", ["m"], "pr1", "rm1")))
         for name, items, want in (
             ("merged by another batch", [landed("wi_src", "p#1", state="merged", green_tag="green/20261101-1")], "INTEGRATION_FENCE"),
-            ("not wrapped", [wi("wi_src", status="running", slug="p#1", attrs={"integration": {"state": "landed"}})], "NOT_WRAPPED"),
+            ("not done", [wi("wi_src", status="running", slug="p#1", attrs={"integration": {"state": "landed"}})], "NOT_DONE"),
             ("no hand-off", [wi("wi_src", slug="p#1")], "NO_HANDOFF"),
         ):
             with self.subTest(name):

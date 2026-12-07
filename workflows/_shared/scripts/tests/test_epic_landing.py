@@ -38,15 +38,15 @@ def fix_epic(w: World, children: Optional[List[Dict[str, Any]]] = None,
 
 
 def epic_children() -> List[Dict[str, Any]]:
-    """Two wrapped children, the first with its landing record, the
+    """Two done children, the first with its landing record, the
     second without one (its own verify-children step judges it)."""
     return [
-        {"id": "wi_c1", "slug": "proj#1", "status": "wrapped",
+        {"id": "wi_c1", "slug": "proj#1", "status": "done",
          "landing": {"state": "landed_on_target", "target": "epic/2",
                      "repos": [{"repo": "app", "pr": "https://github.com/fake/app/pull/1",
                                 "head": "aaaa", "light_verified_head": "aaaa"}],
                      "merge_commits": {"app": [{"sha": "bbbb", "merge": True}]}}},
-        {"id": "wi_c2", "slug": "proj#3", "status": "wrapped", "landing": None},
+        {"id": "wi_c2", "slug": "proj#3", "status": "done", "landing": None},
     ]
 
 

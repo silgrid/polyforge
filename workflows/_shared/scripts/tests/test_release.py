@@ -26,8 +26,8 @@ from .gitworld import GitCase, git, write
 
 
 def batch(wid: str, result: str, main: Dict[str, str], closed_at: str, seq: int = 1) -> Dict[str, Any]:
-    """A wrapped integrate batch work item as the hub list answers it."""
-    return {"id": wid, "slug": "", "seq": seq, "status": "wrapped", "closed_at": closed_at,
+    """A done integrate batch work item as the hub list answers it."""
+    return {"id": wid, "slug": "", "seq": seq, "status": "done", "closed_at": closed_at,
             "updated_at": closed_at, "attrs": {"integration_batch": {"result": result, "main": main, "closed_at": closed_at}}}
 
 
@@ -147,7 +147,7 @@ class ReleaseBatchTest(GitCase):
         code, res, pins = self.resolve(hub)
         self.assertEqual(code, 0, res["summary"])
         self.assertEqual(res["verdict"], "pass")
-        self.assertEqual(self.calls, ["list --status wrapped --bundle integrate --limit 1000"])
+        self.assertEqual(self.calls, ["list --status done --bundle integrate --limit 1000"])
         self.assertEqual(pins, {"batch": "wi_b2", "repos": {"app": heads["second"]}})
         d = res["details"]
         self.assertEqual((d["batch"], d["decision"], d["owner"], d["owner_pin"]),
@@ -293,11 +293,11 @@ class ReleaseBatchTest(GitCase):
         cases: List[Tuple[str, Any, str]] = [
             ("the hub", FakeHub([], fail=RuntimeError("pf step hub list: exit status 1: DAEMON-403")), "hub"),
             ("an empty main", FakeHub([batch("wi_g", "green", {}, "2026-11-18T08:00:00Z")]), "main"),
-            ("a missing closed_at", FakeHub([{"id": "wi_g", "status": "wrapped",
+            ("a missing closed_at", FakeHub([{"id": "wi_g", "status": "done",
                                               "attrs": {"integration_batch": {"result": "green", "main": {"app": heads["second"]}}}}]), "closed_at"),
             ("a short sha", FakeHub([batch("wi_g", "green", {"app": "deadbeef"}, "2026-11-18T08:00:00Z")]), "full commit id"),
             ("a repo no clone is of", FakeHub([batch("wi_g", "green", {"ghost": "0" * 40}, "2026-11-18T08:00:00Z")]), "ghost"),
-            ("an unreadable batch record", FakeHub([{"id": "wi_g", "status": "wrapped", "attrs": {}}]), "integration_batch"),
+            ("an unreadable batch record", FakeHub([{"id": "wi_g", "status": "done", "attrs": {}}]), "integration_batch"),
         ]
         for name, hub, want in cases:
             with self.subTest(name):

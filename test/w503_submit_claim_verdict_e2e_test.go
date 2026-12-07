@@ -137,7 +137,7 @@ func TestW503SubmitRefusedByUnfinishedBlockerFailsOnTheSpot(t *testing.T) {
 
 	blocker := inst.newWI(t, "w503 blocker, never submitted", envelopeMicro(), nil)
 	wi := inst.newWI(t, "w503 blocked submit", envelopeMicro(), nil)
-	if _, err := inst.client.AddBlocksDependency(blocker, wi); err != nil {
+	if _, err := inst.client.AddDependency(blocker, wi, "blocks"); err != nil {
 		t.Fatalf("add blocks edge %s -> %s: %v", blocker, wi, err)
 	}
 	blockerSlug := w161Slug(t, inst, blocker)
@@ -220,7 +220,7 @@ func TestW503SubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
 
 	blocker := inst.newWI(t, "w503 blocker, never submitted", envelopeMicro(), nil)
 	wi := inst.newWI(t, "w503 queued submit", envelopeMicro(), nil)
-	if _, err := inst.client.AddBlocksDependency(blocker, wi); err != nil {
+	if _, err := inst.client.AddDependency(blocker, wi, "blocks"); err != nil {
 		t.Fatalf("add blocks edge %s -> %s: %v", blocker, wi, err)
 	}
 
@@ -276,7 +276,7 @@ func TestW503RefusalHeardOnTheSpotStillRecordsSubmitRejected(t *testing.T) {
 
 	blocker := inst.newWI(t, "w503 blocker, never submitted", envelopeMicro(), nil)
 	wi := inst.newWI(t, "w503 blocked submit, refusal recorded", envelopeMicro(), nil)
-	if _, err := inst.client.AddBlocksDependency(blocker, wi); err != nil {
+	if _, err := inst.client.AddDependency(blocker, wi, "blocks"); err != nil {
 		t.Fatalf("add blocks edge %s -> %s: %v", blocker, wi, err)
 	}
 

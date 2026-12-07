@@ -10,16 +10,17 @@
 // as the PfError it is.
 
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
-import { api, decode, ERROR_CODES, go, type GoType } from '@polyforge/pf-core/contract';
+import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import { confirmAnalysisSection } from '@polyforge/pf-core/workflow';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { callEngine } from '../../transport/index.ts';
 import { displayName } from '../../shared/wi.ts';
+import { decodeLoose } from '../exec/shared.ts';
 
-/** The work-item states that end a work item (api.StatusWrapped, StatusFailed, StatusCanceled). */
-const terminal = new Set(['wrapped', 'failed', 'canceled']);
+/** The work-item states that end a work item. */
+const terminal = new Set(wistatus.TerminalStatuses);
 
 /** A server body as RawJSON (an empty answer is an empty body). */
 function raw(b: Buffer | null): RawJSON {
@@ -87,7 +88,7 @@ export async function openOnBundleRefusal(hub: AihubClient, req: CreateWorkItemR
   if (open === null) return err;
   const name = displayName(open.slug, open.id);
   let msg = `file create: ${name} of ${req.project ?? ''} is ${open.status ?? ''} on the lane ${req.bundle_name}, which declares exclusive: true — one unfinished work item at a time, nothing was filed`;
-  if (open.status === 'queued' && (open.assignee === null || open.assignee === undefined)) {
+  if (wistatus.PrepStatuses.includes(open.status ?? '') && (open.assignee === null || open.assignee === undefined)) {
     msg += `; it was filed at ${open.created_at ?? ''} and no machine has claimed it: unless its filer is submitting it right now, run it with \`pf submit ${name}\` or drop it with \`pf cancel ${name}\``;
   }
   return new PfError(ae.code, msg, ae.extra);
@@ -100,10 +101,21 @@ export interface FileCreateInput {
 
 /** Files one work item (POST /work-items); an exclusive lane's OPEN_ON_BUNDLE refusal names the open work item. */
 export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req }) => {
+  let created: Buffer | null;
   try {
-    return raw(await ctx.hub.createWorkItem(req));
+    created = await ctx.hub.createWorkItem(req);
   } catch (err) {
     throw await openOnBundleRefusal(ctx.hub, req, err);
+  }
+  // Filing on a lane is the move to ready as well (until the preparation
+  // flow decides it from the analysis): the draft AIHub files is moved now.
+  if (!req.bundle_name || req.status) return raw(created);
+  const wi = decodeLoose(api.WorkItem, raw(created));
+  if (wi?.status !== wistatus.StatusDraft) return raw(created);
+  try {
+    return raw(await ctx.hub.transitionWorkItem(wi.id ?? '', { from: wistatus.StatusDraft, to: wistatus.StatusReady }));
+  } catch (err) {
+    throw new WrappedError(`file create: ${displayName(wi.slug, wi.id)} is filed but stays draft — moving it to ready failed (\`pf submit\` still runs it): `, err);
   }
 };
 
@@ -130,8 +142,17 @@ export interface FileEditInput {
   body: Record<string, unknown>;
 }
 
-/** PATCHes one work item's whitelisted fields; the refusal is AIHub's as it is (the CLI's human face adds the reason). */
-export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body }) => raw(await ctx.hub.patchWorkItem(ref, body));
+/**
+ * PATCHes one work item's whitelisted fields; the refusal is AIHub's as it is (the CLI's human face adds the reason).
+ * Binding a lane to a draft moves it to ready in the same write, as filing on a lane does.
+ */
+export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body }) => {
+  if (typeof body.bundle_name === 'string' && body.bundle_name !== '' && body.transition === undefined) {
+    const wi = await ctx.hub.getWorkItem(ref);
+    if (wi?.status === wistatus.StatusDraft) body = { ...body, transition: { from: wistatus.StatusDraft, to: wistatus.StatusReady } };
+  }
+  return raw(await ctx.hub.patchWorkItem(ref, body));
+};
 
 /** fileComment's input. */
 export interface FileCommentInput {
@@ -142,17 +163,18 @@ export interface FileCommentInput {
 /** Appends one comment (there is no edit and no delete). */
 export const fileComment: Op<FileCommentInput, RawJSON> = async (ctx, { ref, req }) => raw(await ctx.hub.addComment(ref, req));
 
-/** A `blocks` edge: blocking blocks blocked. */
+/** A dependency edge (blocking, blocked, kind): for blocks, blocking blocks blocked. */
 export interface FileDepEdge {
   blocking: string;
   blocked: string;
+  kind: string;
 }
 
-/** Adds the `blocks` edge; answers blocked's dependency view. */
-export const fileDepAdd: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, blocked }) => raw(await ctx.hub.addBlocksDependency(blocking, blocked));
+/** Adds the edge; answers blocked's dependency view. */
+export const fileDepAdd: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, blocked, kind }) => raw(await ctx.hub.addDependency(blocking, blocked, kind));
 
-/** Removes the `blocks` edge; answers blocked's dependency view. */
-export const fileDepRm: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, blocked }) => raw(await ctx.hub.removeBlocksDependency(blocking, blocked));
+/** Removes the edge; answers blocked's dependency view. */
+export const fileDepRm: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, blocked, kind }) => raw(await ctx.hub.removeDependency(blocking, blocked, kind));
 
 /** One work item's two-sided dependency view. */
 export const fileDepList: Op<{ ref: string }, RawJSON> = async (ctx, { ref }) => raw(await ctx.hub.dependenciesRaw(ref));
@@ -160,8 +182,9 @@ export const fileDepList: Op<{ ref: string }, RawJSON> = async (ctx, { ref }) =>
 /**
  * `pf file analysis confirm`: removes the unconfirmed auto-analysis marker
  * (the auto-pull wave may claim the ticket again), the draft untouched, the
- * write fenced by the content CAS (expected_updated_at). No marker is a
- * local refusal; nothing is written.
+ * write fenced by the content CAS (expected_updated_at); a needs_owner
+ * ticket moves to ready in the same write (the owner's confirmation is the
+ * answer it waited for). No marker is a local refusal; nothing is written.
  */
 export const fileAnalysisConfirm: Op<{ ref: string }, RawJSON> = async (ctx, { ref }) => {
   const wi = await ctx.hub.getWorkItem(ref);
@@ -169,7 +192,9 @@ export const fileAnalysisConfirm: Op<{ ref: string }, RawJSON> = async (ctx, { r
   if (!changed) {
     throw new Error(`file analysis confirm ${displayName(wi.slug, wi.id)}: no unconfirmed auto-analysis marker on the ticket — nothing to confirm (\`pf file show ${ref}\` to read the section)`);
   }
-  return raw(await ctx.hub.patchWorkItem(wi.id ?? '', { content, expected_updated_at: wi.updated_at ?? '' }));
+  const body: Record<string, unknown> = { content, expected_updated_at: wi.updated_at ?? '' };
+  if (wi.status === wistatus.StatusNeedsOwner) body.transition = { from: wistatus.StatusNeedsOwner, to: wistatus.StatusReady };
+  return raw(await ctx.hub.patchWorkItem(wi.id ?? '', body));
 };
 
 interface RedoAnswer {

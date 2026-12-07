@@ -132,7 +132,7 @@ RESULT_GREEN = "green"
 RESULT_RED = "red"
 RESULT_EMPTY = "empty"
 
-STATUS_WRAPPED = "wrapped"
+STATUS_DONE = "done"
 STATUS_FAILED = "failed"
 STATUS_CANCELED = "canceled"
 INTEGRATION_LANDED = rules.LANDED
@@ -424,7 +424,7 @@ def read_pool(lister: HubLister, lane: str) -> Dict[str, Any]:
     (polyforge#90)."""
     if not lane:
         raise RuntimeError("no integration lane named: the batches cannot be listed")
-    items = lister.list(status=STATUS_WRAPPED, attrs=[LANDED_FILTER], limit=ITEMS_LIMIT)
+    items = lister.list(status=STATUS_DONE, attrs=[LANDED_FILTER], limit=ITEMS_LIMIT)
     snap: Dict[str, Any] = {"items": None, "open_batches": None, "red_heads": {}, "tickets": None}
     refs: List[str] = []
     pool_items: List[Dict[str, Any]] = []
@@ -460,7 +460,7 @@ def read_pool(lister: HubLister, lane: str) -> Dict[str, Any]:
     batches = lister.list(bundle=lane, limit=BATCHES_LIMIT)
     batches.sort(key=lambda b: b["seq"], reverse=True)  # newest first
     for b in batches:
-        if b["status"] == STATUS_WRAPPED:
+        if b["status"] == STATUS_DONE:
             snap["red_heads"] = red_heads_of(snap["red_heads"], b["attrs"] or {})
         elif b["status"] in (STATUS_FAILED, STATUS_CANCELED):
             pass
@@ -673,7 +673,7 @@ def _ticket_open(t: Mapping[str, Any]) -> bool:
     st = t["status"]
     if st in ("", STATUS_FAILED, STATUS_CANCELED):
         return False
-    if st == STATUS_WRAPPED:
+    if st == STATUS_DONE:
         return bool(t["integration"] == INTEGRATION_LANDED and t["merged_after"])
     return True
 
@@ -691,7 +691,7 @@ def hold_stuck(fixes: Sequence[Mapping[str, Any]]) -> Tuple[bool, str]:
         st = f["status"] or "not found"
         if f["integration"]:
             st += ", " + f["integration"]
-        if f["status"] == STATUS_WRAPPED and f["integration"] == INTEGRATION_LANDED:
+        if f["status"] == STATUS_DONE and f["integration"] == INTEGRATION_LANDED:
             st += " after the blaming gate" if f["merged_after"] else " before the blaming gate"
         parts.append("%s %s" % (f["ref"], st))
     return stuck, "; ".join(parts)
@@ -735,7 +735,7 @@ def holds_of(repo_dir: Callable[[str], str], snap: Mapping[str, Any]) -> List[Di
         landed_fixes = []
         for f in fixes:
             t = tickets.get(f, empty_ticket)
-            if t["status"] == STATUS_WRAPPED and t["integration"] == INTEGRATION_LANDED and t["merge_commits"]:
+            if t["status"] == STATUS_DONE and t["integration"] == INTEGRATION_LANDED and t["merge_commits"]:
                 landed_fixes.append({"ref": f, "merge_commits": sorted_dict(t["merge_commits"])})
         if landed_fixes:
             h["landed_fixes"] = landed_fixes
@@ -1288,9 +1288,9 @@ def _close_run(inv: Invocation, ns: argparse.Namespace, environ: Mapping[str, st
         f["green_items"] = [m.get("name", "") for m in moves]
         records = {it["id"]: it["integration"] for it in snap["items"] or []}
         for m in moves:
-            # the pool is the landed wrapped items: each record as read now
+            # the pool is the landed done items: each record as read now
             try:
-                rec = rules.move(STATUS_WRAPPED, records.get(m["wi"]), m["set"], m.get("name", m["wi"]))
+                rec = rules.move(STATUS_DONE, records.get(m["wi"]), m["set"], m.get("name", m["wi"]))
             except rules.RuleError as err:
                 inv.summary = "the move of %s to merged: %s" % (m.get("name", m["wi"]), err)
                 return 2
@@ -1489,7 +1489,7 @@ def _records_run(inv: Invocation, ns: argparse.Namespace, environ: Mapping[str, 
             rec = rules.record_of(wi)
             per_owner = ""
             if kind == "fix":
-                if not rules.held(rec) or wi["status"] != STATUS_WRAPPED:
+                if not rules.held(rec) or wi["status"] != STATUS_DONE:
                     raise rules.RuleError(rules.NOT_HELD, "%s holds no default branch: a fix ticket is registered only on a hold" % name)
                 assert rec is not None
                 fixes = strings_of(rec.get("fix_tickets"))

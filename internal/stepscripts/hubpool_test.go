@@ -76,7 +76,7 @@ func (f *batchFixture) hubOf(mod func(*fakeHubReads)) *fakeHubReads {
 		raw, _ := json.Marshal(attrs)
 		var a map[string]any
 		_ = json.Unmarshal(raw, &a)
-		h.items = append(h.items, api.WorkItem{ID: it.ID, Slug: it.Slug, ProjectName: "p", Status: api.StatusWrapped, ClosedAt: &landed, Attrs: a})
+		h.items = append(h.items, api.WorkItem{ID: it.ID, Slug: it.Slug, ProjectName: "p", Status: api.StatusDone, ClosedAt: &landed, Attrs: a})
 	}
 	if mod != nil {
 		mod(h)
@@ -106,7 +106,7 @@ func TestIntegrateCollectReadsThePoolThroughTheHub(t *testing.T) {
 	fromFile := readResult(t, f.art("batch.json"))
 	h := f.hubOf(func(h *fakeHubReads) {
 		h.tickets = []api.WorkItem{{ID: "wi_t9", Slug: "p#9", Status: "running"}}
-		h.batches = []api.WorkItem{{ID: "wi_old", Seq: 1, Status: api.StatusWrapped, Attrs: map[string]any{"integration_batch": red}}, {ID: "wi_batch", Seq: 2, Status: "running"}}
+		h.batches = []api.WorkItem{{ID: "wi_old", Seq: 1, Status: api.StatusDone, Attrs: map[string]any{"integration_batch": red}}, {ID: "wi_batch", Seq: 2, Status: "running"}}
 	})
 	exit, _, errb := invokeScript(t, NameIntegrate, []string{"collect", "--capsule", f.dir, "--json", "--out", f.art("batch.json")}, batchEnv(), newFakeRuntime(t), h)
 	if exit != 0 {

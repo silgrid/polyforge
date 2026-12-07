@@ -195,18 +195,18 @@ class HoldTest(unittest.TestCase):
         for name, fixes, stuck in (
             ("none registered", [], True),
             ("one in development", [t("p#1", "running")], False),
-            ("one queued", [t("p#1", "queued")], False),
-            ("one landed after the blaming gate", [t("p#1", "wrapped", "landed", True)], False),
-            ("one landed before the blaming gate", [t("p#1", "wrapped", "landed")], True),
+            ("one queued", [t("p#1", "ready")], False),
+            ("one landed after the blaming gate", [t("p#1", "done", "landed", True)], False),
+            ("one landed before the blaming gate", [t("p#1", "done", "landed")], True),
             ("failed and canceled", [t("p#1", "failed"), t("p#2", "canceled")], True),
-            ("one reverted, one still in development", [t("p#1", "wrapped", "reverted"), t("p#3", "queued")], False),
-            ("wrapped with no hand-off", [t("p#1", "wrapped")], True),
+            ("one reverted, one still in development", [t("p#1", "done", "reverted"), t("p#3", "ready")], False),
+            ("done with no hand-off", [t("p#1", "done")], True),
             ("not found", [t("p#9")], True),
         ):
             got, why = integrate.hold_stuck(fixes)
             self.assertEqual(got, stuck, (name, why))
-        _, why = integrate.hold_stuck([t("p#1", "wrapped", "landed", True), t("p#9")])
-        self.assertEqual(why, "p#1 wrapped, landed after the blaming gate; p#9 not found")
+        _, why = integrate.hold_stuck([t("p#1", "done", "landed", True), t("p#9")])
+        self.assertEqual(why, "p#1 done, landed after the blaming gate; p#9 not found")
 
 
 class FakeHub:
@@ -230,7 +230,7 @@ class FakeHub:
         raise HubError("DAEMON-404", "get: work item %s not found in project p" % args[1])
 
 
-def wi(wid: str, status: str = "wrapped", attrs: Optional[Dict[str, Any]] = None, **kw: Any) -> Dict[str, Any]:
+def wi(wid: str, status: str = "done", attrs: Optional[Dict[str, Any]] = None, **kw: Any) -> Dict[str, Any]:
     d: Dict[str, Any] = {"id": wid, "slug": "", "seq": 0, "status": status, "attrs": attrs or {}, "updated_at": "2026-11-10T08:00:00Z", "closed_at": None}
     d.update(kw)
     return d
@@ -243,11 +243,11 @@ class PoolTest(unittest.TestCase):
             batches=[wi("wi_b1", seq=1, attrs={"integration_batch": {"result": "red", "main": {"app": "red-old", "lib": "lib-red"}}}),
                      wi("wi_b2", seq=2, attrs={"integration_batch": {"result": "red", "main": {"app": "red-new"}}}),
                      wi("wi_b3", seq=3, status="failed", attrs={"integration_batch": {"result": "red", "main": {"app": "failed"}}}),
-                     wi("wi_b4", seq=4, status="running"), wi("wi_b5", seq=5, status="queued")],
+                     wi("wi_b4", seq=4, status="running"), wi("wi_b5", seq=5, status="ready")],
             tickets=[wi("wi_t9", slug="p#9", attrs={"integration": {"state": "landed", "merge_commits": {"app": [{"sha": "m1", "merge": True}, "m2", ""]}}}),
                      wi("wi_t3", slug="p#3", attrs={"integration": {"state": "landed", "merge_commits": {"app": ["m1", 3]}}})])
         s = integrate.read_pool(integrate.HubLister(hub), "integrate")
-        self.assertEqual(hub.calls, ["list --status wrapped --attr integration.state=landed --limit 1000", "get p#9", "get other#1", "get p#3", "list --bundle integrate --limit 200"])
+        self.assertEqual(hub.calls, ["list --status done --attr integration.state=landed --limit 1000", "get p#9", "get other#1", "get p#3", "list --bundle integrate --limit 200"])
         self.assertEqual(s["items"][0]["landed"], "2026-11-10T07:00:00Z")
         # polyforge#90: a ticket's merge_commits come from the one decode
         # (pfstep.integration.merge_commits_of) — the pin moved to it: #36's
@@ -255,8 +255,8 @@ class PoolTest(unittest.TestCase):
         # (an empty string is skipped), an entry of any other shape voids
         # the record's merge_commits whole; the old pin (per-entry skip:
         # ["m1", "", 3] read ["m1"]) held the decode #36 deleted.
-        self.assertEqual(s["tickets"]["p#9"], {"status": "wrapped", "integration": "landed", "merge_commits": {"app": ["m1", "m2"]}})
-        self.assertEqual(s["tickets"]["p#3"], {"status": "wrapped", "integration": "landed", "merge_commits": None}, "an invalid entry voids the record's merge_commits whole")
+        self.assertEqual(s["tickets"]["p#9"], {"status": "done", "integration": "landed", "merge_commits": {"app": ["m1", "m2"]}})
+        self.assertEqual(s["tickets"]["p#3"], {"status": "done", "integration": "landed", "merge_commits": None}, "an invalid entry voids the record's merge_commits whole")
         self.assertEqual(s["tickets"]["other#1"]["status"], "", "a ticket the hub does not find")
         self.assertEqual(s["red_heads"], {"app": "red-new", "lib": "lib-red"})
         self.assertEqual(s["open_batches"], ["wi_b5", "wi_b4"])

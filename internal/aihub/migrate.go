@@ -255,6 +255,45 @@ func schemaGate(dataDir string) error {
 	return nil
 }
 
+// stateModelVersion is the deploy/sql version that rebuilds work_items for
+// the work-item main states; a binary that reads them cannot run on a
+// store without it.
+const stateModelVersion = "v0.3.2"
+
+// sharedStoreGate is the start gate of a store without schema.json (a
+// deploy.sh-served AIHub): schemaGate does not judge it, so its
+// stateModelVersion probe does — a store the deploy window has not
+// migrated is refused before the Core opens it, instead of answering
+// statuses its CHECK cannot hold. A store with no database yet passes
+// (the Core DDL creates the current schema).
+func sharedStoreGate(dataDir string) error {
+	if _, exists, err := readSchemaRecord(dataDir); err != nil || exists {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, dbFile)); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	v, err := core.LoadSQLVersion(embeddedSQL, stateModelVersion)
+	if err != nil {
+		return err
+	}
+	db, err := core.OpenMigration(dataDir)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	n, err := core.ProbeSQLVersion(db, v)
+	if err != nil {
+		return err
+	}
+	if n != 0 {
+		return fmt.Errorf("aihub-schema-pending: the store at %s has not applied deploy/sql/%s (the work-item states) — apply it in the deploy window first", dataDir, stateModelVersion)
+	}
+	return nil
+}
+
 // recordNewStoreSchema records a store that has no database yet: its
 // schema set is every embedded version (the Core DDL about to create it
 // is the current schema, pinned by test). It runs before core.Open

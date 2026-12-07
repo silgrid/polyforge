@@ -295,6 +295,7 @@ export function workItem(id: string, init: Partial<api.WorkItem> = {}): api.Work
     assignee: null,
     waiting_on: null,
     bundle_name: null,
+    source: 'human',
     created_at: '',
     updated_at: '',
     closed_at: null,

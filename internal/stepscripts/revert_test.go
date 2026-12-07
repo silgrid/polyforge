@@ -77,7 +77,7 @@ func revertHub(t *testing.T, batch string) *fakeHubReads {
 			mc[repo] = entries
 		}
 		rec["state"], rec["merge_commits"] = "landed", mc
-		h.items = append(h.items, api.WorkItem{ID: id, Slug: slug, Status: api.StatusWrapped, Attrs: map[string]any{"integration": rec}})
+		h.items = append(h.items, api.WorkItem{ID: id, Slug: slug, Status: api.StatusDone, Attrs: map[string]any{"integration": rec}})
 	}
 	for _, it := range res.Details.Items {
 		add(it.ID, it.Slug, it.MergeCommits, map[string]any{})

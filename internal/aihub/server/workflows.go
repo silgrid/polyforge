@@ -281,8 +281,8 @@ func (s *Server) hUninstallWorkflow(w http.ResponseWriter, r *http.Request, idn 
 }
 
 // hRepinWI serves POST /api/v1/work-items/{id}/repin: the explicit
-// re-pin of a BLOCKED work item's public lane (`pf resume
-// --lane-version`), under the resume-blocked gate (blockedDecision).
+// re-pin of a PARKED work item's public lane (`pf resume
+// --lane-version`), under the resume-parked gate (parkedDecision).
 func (s *Server) hRepinWI(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
 	if err != nil {
@@ -291,7 +291,7 @@ func (s *Server) hRepinWI(w http.ResponseWriter, r *http.Request, idn *identity)
 	if err := g.requireOwnerDecision(); err != nil {
 		return err
 	}
-	if _, _, err := s.blockedDecision(g, "repin", "repin",
+	if _, _, err := s.parkedDecision(g, "repin", "repin",
 		"repin requires the work item's reporter, a project maintainer or admin"); err != nil {
 		return err
 	}

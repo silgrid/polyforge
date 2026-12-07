@@ -2035,11 +2035,11 @@ def read_pool_file(path: str) -> List[Dict[str, Any]]:
 
 def hub_landed_items(environ: Mapping[str, str]) -> List[Dict[str, Any]]:
     """The project's landed work items read now through the step's hub —
-    ``pf --json step hub list --status wrapped --attr integration.state=landed`` (the
+    ``pf --json step hub list --status done --attr integration.state=landed`` (the
     daemon scopes it to the step's project and its hub whitelist; the
     script holds no credential) — as pool items {id, slug, landed,
     integration}. A refusal raises TriageError naming it."""
-    args = ["list", "--status", "wrapped", "--attr", "integration.state=landed", "--limit", str(POOL_ITEMS_LIMIT)]
+    args = ["list", "--status", "done", "--attr", "integration.state=landed", "--limit", str(POOL_ITEMS_LIMIT)]
     try:
         raw = hub.run(args, environ)
     except (hub.HubError, RuntimeError) as err:

@@ -59,8 +59,8 @@ from pfstep.git import GitError, git as ggit, run as grun  # noqa: E402
 
 COMMAND = "release.py"
 
-# The one hub read: every wrapped batch of the integrate lane.
-LIST_ARGS = ["list", "--status", "wrapped", "--bundle", "integrate", "--limit", "1000"]
+# The one hub read: every done batch of the integrate lane.
+LIST_ARGS = ["list", "--status", "done", "--bundle", "integrate", "--limit", "1000"]
 
 # A pin is one full commit id: 40 lowercase hex digits.
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -109,7 +109,7 @@ def owner_among(root: str, repos: Sequence[str]) -> List[str]:
 
 
 def read_batches(reader: HubRunner) -> List[Mapping[str, Any]]:
-    """The wrapped integrate batches through the step's hub."""
+    """The done integrate batches through the step's hub."""
     raw = reader(list(LIST_ARGS))
     try:
         doc = json.loads(raw.decode("utf-8", "replace"))
@@ -138,17 +138,17 @@ def read_batches_file(path: str) -> List[Mapping[str, Any]]:
 
 
 def batch_of(item: Mapping[str, Any]) -> Tuple[str, str, Dict[str, str], str, int]:
-    """One wrapped item's batch record: (id, result, main, closed_at, seq);
+    """One done item's batch record: (id, result, main, closed_at, seq);
     NotJudged when the record is unreadable — a shape the resolver cannot
     read never silently selects or skips a batch."""
     wid = item.get("id")
     if not isinstance(wid, str) or not wid:
-        raise NotJudged("a wrapped integrate item carries no id")
+        raise NotJudged("a done integrate item carries no id")
     attrs = item.get("attrs")
     attrs = attrs if isinstance(attrs, dict) else {}
     rec = attrs.get("integration_batch")
     if not isinstance(rec, dict):
-        raise NotJudged("wrapped integrate item %s carries no integration_batch record" % wid)
+        raise NotJudged("done integrate item %s carries no integration_batch record" % wid)
     result = rec.get("result")
     # empty is a closed batch that gated nothing: it selects nothing; a
     # result this resolver does not know refuses rather than guesses
@@ -175,7 +175,7 @@ def batch_of(item: Mapping[str, Any]) -> Tuple[str, str, Dict[str, str], str, in
 
 
 def classify(items: Sequence[Mapping[str, Any]]) -> Tuple[List[Tuple[datetime.datetime, int, str, Dict[str, str], str]], List[Tuple[datetime.datetime, int, str]]]:
-    """The wrapped batches as (greens, reds): a green is (closed_at, seq,
+    """The done batches as (greens, reds): a green is (closed_at, seq,
     id, main, closed_at text) orderable latest-first, a red (closed_at,
     seq, id). Results that are neither green nor red select nothing."""
     greens: List[Tuple[datetime.datetime, int, str, Dict[str, str], str]] = []
@@ -285,7 +285,7 @@ def _run(inv: invoke.Invocation, ns: argparse.Namespace, batches: Sequence[Mappi
 
     greens, reds = classify(batches)
     if not greens:
-        inv.summary = "PF-RELEASE-NO_GREEN_BATCH: the project has no wrapped integrate batch judged green — there is nothing to release (a release object is never invented; run an integrate batch to a green close first)"
+        inv.summary = "PF-RELEASE-NO_GREEN_BATCH: the project has no done integrate batch judged green — there is nothing to release (a release object is never invented; run an integrate batch to a green close first)"
         return 1
     green_when, green_seq, wid, main, closed_at = greens[0]
     red_after = sorted(rid for (when, seq, rid) in reds if (when, seq) > (green_when, green_seq))

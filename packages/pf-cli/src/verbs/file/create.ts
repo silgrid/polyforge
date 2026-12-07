@@ -15,7 +15,7 @@
 import type { CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/pf-core/aihub';
 import { bundles, candidates, HostFileName, type CwdCandidate, type Plan } from '@polyforge/pf-core/config';
-import { cli as clic, decode, go, GoRawJSON, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { cli as clic, decode, go, GoRawJSON, marshal, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { hasAnalysis, LaneSet, requiresAcceptance, type InstalledLane, type Lane } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/context.ts';
@@ -285,9 +285,11 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   const attrs = new KVList();
   const repos = new StringList();
   const after = new StringList();
+  const relations = new StringList();
   const useStdin = f.bool('stdin', false, 'read the full create-body JSON from stdin');
   f.var(repos, 'repo', 'project repo this work item works in (repeatable; only these are cloned at claim)');
-  f.var(after, 'after', 'execution ticket (id or slug) that must WRAP before this one is claimed (repeatable; a blocks edge, written atomically with the create)');
+  f.var(after, 'after', 'execution ticket (id or slug) that must be DONE before this one is claimed (repeatable; a blocks edge, written atomically with the create)');
+  f.var(relations, 'relation', 'KIND:ID — an edge from work item ID (id or slug) to the new one, written atomically with the create (repeatable; KIND fixes, follows_up, supersedes, related or blocks)');
   f.var(content, 'content', "markdown background; '-' reads stdin, '@file' reads a file");
   f.var(labels, 'label', 'label (repeatable)');
   f.var(milestone, 'milestone', 'milestone name');
@@ -295,6 +297,15 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   const rest = parseCommandArgs(f, args);
   if (rest.length !== 0) throw new Error(`file create: unexpected arguments ${goList(rest)} (file create takes flags only)`);
   for (const a of after.items) if (trimSpace(a) === '') throw new Error('file create: --after needs a work item id or slug');
+  const rels = relations.items.map((r) => {
+    const i = r.indexOf(':');
+    const kind = i < 0 ? '' : r.slice(0, i);
+    const from = i < 0 ? '' : trimSpace(r.slice(i + 1));
+    if (!(wistatus.DependencyKinds as readonly string[]).includes(kind) || from === '') {
+      throw new Error(`file create: --relation ${goQuote(r)} is not KIND:ID with KIND one of ${wistatus.DependencyKinds.join(', ')}`);
+    }
+    return { kind, from };
+  });
 
   let req: CreateWorkItemRequest = {};
   if (useStdin.value) {
@@ -331,6 +342,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   }
   // --after rides the create body: AIHub writes the edges inside the create transaction
   if (after.items.length > 0) req.after = [...(req.after ?? []), ...after.items];
+  if (rels.length > 0) req.relations = [...(req.relations ?? []), ...rels];
   if (attrs.items.length > 0) req.attrs = attrsFromFlags(attrs.items);
 
   if (req.bundle_name) {

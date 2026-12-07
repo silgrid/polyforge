@@ -11,4 +11,5 @@ export * from './projects.ts';
 export * from './resources.ts';
 export * from './session-tools.ts';
 export * from './versions.ts';
+export * from './wi-status.ts';
 export * from './workspaces.ts';

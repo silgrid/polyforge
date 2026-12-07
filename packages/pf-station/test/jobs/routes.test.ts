@@ -244,7 +244,7 @@ test('TestAdoptRouteStagesAQueuedRegistrationTicket: the staged chain\'s info is
   assert.deepEqual(cell.rt.called('loadWorkspace'), [['workstation']]);
 });
 
-test('TestAdoptRouteRefusals: not queued → ADOPT_NOT_QUEUED, unknown → CORE-404 passed through, no bundle → 400', T, async () => {
+test('TestAdoptRouteRefusals: not queued → ADOPT_NOT_IN_PREPARATION, unknown → CORE-404 passed through, no bundle → 400', T, async () => {
   const cell = benchCell();
   cell.hub.put({ id: 'wi_run', project: 'p', status: 'running' });
   cell.hub.put({ id: 'wi_q', project: 'p', status: 'queued' });
@@ -252,7 +252,7 @@ test('TestAdoptRouteRefusals: not queued → ADOPT_NOT_QUEUED, unknown → CORE-
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_run/adopt', { bundle: '/b' })), {
     code: 'DAEMON-409',
     detail: 'adopt into wi_run refused: it is running at aihub — a capsule chain is adopted only by a queued registration ticket that was never claimed',
-    extra: { reason: 'ADOPT_NOT_QUEUED' },
+    extra: { reason: 'ADOPT_NOT_IN_PREPARATION' },
   });
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_gone/adopt', { bundle: '/b' })), { code: 'CORE-404', detail: 'work item wi_gone not found' });
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_q/adopt', { bundle: '' })), { code: 'DAEMON-400', detail: 'adopt: the request names no bundle' });
@@ -264,7 +264,7 @@ test('TestAdoptRouteRefusals: not queued → ADOPT_NOT_QUEUED, unknown → CORE-
   assert.equal(cell.rt.called('stageAdopt').length, 0);
 });
 
-test('TestAdoptRouteRefusesATicketThisDaemonHolds: a live job or a queued claim here → ADOPT_NOT_QUEUED naming the hold', T, async () => {
+test('TestAdoptRouteRefusesATicketThisDaemonHolds: a live job or a queued claim here → ADOPT_NOT_IN_PREPARATION naming the hold', T, async () => {
   const cell = benchCell();
   cell.hub.put({ id: 'wi_live', project: 'p', status: 'queued' });
   cell.hub.put({ id: 'wi_wait', project: 'p', status: 'queued' });
@@ -273,7 +273,7 @@ test('TestAdoptRouteRefusesATicketThisDaemonHolds: a live job or a queued claim 
   const b = bench(cell);
   for (const wi of ['wi_live', 'wi_wait']) {
     const r = json(await b.call('POST', `/jobs/${wi}/adopt`, { bundle: '/b' }));
-    assert.equal(r.extra.reason, 'ADOPT_NOT_QUEUED');
+    assert.equal(r.extra.reason, 'ADOPT_NOT_IN_PREPARATION');
     assert.match(r.detail, /this daemon holds it or has its claim queued/);
   }
   assert.equal(cell.rt.called('stageAdopt').length, 0);

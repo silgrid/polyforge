@@ -127,10 +127,15 @@ func (s *Server) routes() {
 	// Recovery door: an admin/maintainer force-ends a stuck holder's session
 	// (WI -> queued); any daemon then claims it normally.
 	m.HandleFunc("POST /api/v1/work-items/{id}/force-end-session", s.auth(s.hForceEndSession))
-	// polyforge#116: the §6.4 owner resume door on a workflow parked
-	// blocked — resume (the owner's re-dispatch-in-place verdict, claimed
-	// back immediately). The abandon exit is cancel.
-	m.HandleFunc("POST /api/v1/work-items/{id}/resume-blocked", s.auth(s.hResumeBlockedWI))
+	// The parked work item's exits: another round (to ready, claimed back
+	// in place) or a new direction (to draft); the third exit is cancel.
+	// Reachability: a step agent cannot reach it — a step process holds no
+	// aihub key and the station's /aihub proxy refuses a step or task agent.
+	m.HandleFunc("POST /api/v1/work-items/{id}/resume-parked", s.auth(s.hResumeParkedWI))
+	// The preparation moves among draft, needs_owner and ready (one also
+	// rides a PATCH's transition field). Reachability: as resume-parked —
+	// no step agent reaches it.
+	m.HandleFunc("POST /api/v1/work-items/{id}/transition", s.auth(s.hTransitionWI))
 	m.HandleFunc("POST /api/v1/work-items/{id}/dependencies", s.auth(s.hAddDep))
 	m.HandleFunc("GET /api/v1/work-items/{id}/dependencies", s.auth(s.hDeps))
 	m.HandleFunc("DELETE /api/v1/work-items/{id}/dependencies/{blocking}/{kind}", s.auth(s.hDelDep))
@@ -252,7 +257,7 @@ func (s *Server) routes() {
 	// The workflow registry (polyforge#286 dev.31, workflows.go): workflows
 	// scoped global or to one project (a project's visible to its readers
 	// only), their immutable versions, the scope's widening, the project
-	// installs and the explicit repin of a blocked work item's lane. Registered only on
+	// installs and the explicit repin of a parked work item's lane. Registered only on
 	// a store that carries deploy/sql/v0.3.1 — elsewhere these paths answer
 	// the router's plain-text 404, as an AIHub before the registry does
 	// (transition code: the condition goes with core.DB.RegistryPresent,
@@ -609,9 +614,9 @@ func (g *wiGrant) requireWrite() error {
 
 // requireOwnerDecision conceals the work item from a caller with no
 // relationship to it. A reporter keeps the retained cancel/wrap/
-// resume-blocked right even after losing project membership.
+// resume-parked right even after losing project membership.
 // The decision itself is the reporter/maintainer/admin
-// rule, widened on cancel and resume-blocked by the blocked-only holder
+// rule, widened on cancel and resume-parked by the parked-only holder
 // operator (a project writer or maintainer).
 func (g *wiGrant) requireOwnerDecision() error {
 	if g.scopedAway {
@@ -624,26 +629,26 @@ func (g *wiGrant) requireOwnerDecision() error {
 }
 
 // ownerDecision is the reporter/maintainer/admin verdict on the human
-// decision doors (cancel, wrap, resume-blocked) after concealment. The
-// two blocked exits widen it through blockedDecision.
+// decision doors (cancel, wrap, resume-parked) after concealment. The
+// two parked exits widen it through parkedDecision.
 func (g *wiGrant) ownerDecision() bool {
 	return g.admin || g.reporter || g.role == "maintainer"
 }
 
-// blockedDecision is the owner-decision verdict of cancel and
-// resume-blocked after concealment: ownerDecision, or —
-// on a BLOCKED work item only — the current operator of the machine that
-// most recently held it (core.HolderMachine: no liveness test), provided
-// that operator is a current project writer or maintainer. basis and
-// machine are set only when holding the machine is the caller's sole
-// basis, for the decision event's audit. A refused member on a blocked
-// work item with a holder is told the holding machine's id — never its
-// operator's user id; otherwise the door's existing refusal stands.
-func (s *Server) blockedDecision(g *wiGrant, door, verb, refusal string) (basis, machine string, err error) {
+// parkedDecision is the owner-decision verdict of cancel and
+// resume-parked after concealment: ownerDecision, or — on a PARKED work
+// item only — the current operator of the machine that most recently held
+// it (core.HolderMachine: no liveness test), provided that operator is a
+// current project writer or maintainer. basis and machine are set only
+// when holding the machine is the caller's sole basis, for the decision
+// event's audit. A refused member on a parked work item with a holder is
+// told the holding machine's id — never its operator's user id; otherwise
+// the door's existing refusal stands.
+func (s *Server) parkedDecision(g *wiGrant, door, verb, refusal string) (basis, machine string, err error) {
 	if g.ownerDecision() {
 		return "", "", nil
 	}
-	if g.status != api.StatusBlocked {
+	if g.status != api.StatusParked {
 		return "", "", core.Fail(api.ErrAuthForbidden, "", "%s", refusal)
 	}
 	machine, operator, err := s.WIs.HolderMachine(g.id)
@@ -657,7 +662,7 @@ func (s *Server) blockedDecision(g *wiGrant, door, verb, refusal string) (basis,
 		return api.BasisHolderOperator, machine, nil
 	}
 	return "", "", core.Fail(api.ErrAuthForbidden, "",
-		"%s requires the work item's reporter, a project maintainer or admin; machine %s holds this blocked work item and its current operator may %s it as a project writer",
+		"%s requires the work item's reporter, a project maintainer or admin; machine %s holds this parked work item and its current operator may %s it as a project writer",
 		door, machine, verb)
 }
 
@@ -684,6 +689,15 @@ func (g *wiGrant) requireMaintainer(what string) error {
 // Work items
 
 func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	// The source is the station's stamp: trusted only on a create the
+	// station's machine key signed for the caller (checked before the body
+	// is read: the signature covers it), else human whatever the body said.
+	signed := r.Header.Get(machinesign.HeaderMachineID) != ""
+	if signed {
+		if _, err := s.verifyMachine(r, idn, laneCreate, nil); err != nil {
+			return err
+		}
+	}
 	var body struct {
 		core.CreateRequest
 		// RepoInventoryBase is the removed pre-v2.5.0 second array:
@@ -700,6 +714,9 @@ func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity
 	}
 	req := body.CreateRequest
 	req.Reporter = idn.UserID
+	if !signed {
+		req.Source = api.SourceHuman
+	}
 	projectID, err := s.projectIDOf(req.Project)
 	if err != nil {
 		return err
@@ -712,6 +729,11 @@ func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity
 	}
 	for _, ref := range req.After {
 		if _, err := s.visibleWI(idn, ref); err != nil {
+			return err
+		}
+	}
+	for _, rel := range req.Relations {
+		if _, err := s.visibleWI(idn, rel.From); err != nil {
 			return err
 		}
 	}
@@ -837,6 +859,7 @@ func (s *Server) listWIs(r *http.Request, idn *identity) ([]core.WIView, string,
 		Project:          q.Get("project"),
 		Parent:           q.Get("parent"),
 		Status:           q.Get("status"),
+		Source:           q.Get("source"),
 		Assignee:         q.Get("assignee"),
 		Priority:         q.Get("priority"),
 		Milestone:        q.Get("milestone"),
@@ -911,13 +934,13 @@ func (s *Server) hCancelWI(w http.ResponseWriter, r *http.Request, idn *identity
 		return err
 	}
 	// Cancel authorization: reporter, project maintainer, or admin, and on
-	// a blocked work item also the holder machine's current operator
+	// a parked work item also the holder machine's current operator
 	// (reference.md §2.1); a caller with no relationship to
 	// the work item gets the missing-work-item answer.
 	if err := g.requireOwnerDecision(); err != nil {
 		return err
 	}
-	basis, machine, err := s.blockedDecision(g, "cancel", "cancel", "cancel requires reporter, maintainer or admin")
+	basis, machine, err := s.parkedDecision(g, "cancel", "cancel", "cancel requires reporter, maintainer or admin")
 	if err != nil {
 		return err
 	}
@@ -940,7 +963,9 @@ func (s *Server) hCancelWI(w http.ResponseWriter, r *http.Request, idn *identity
 
 // hWrapWI is the terminal verdict on a work item with no bundle
 // (core.Wrap). Same authorization as cancel: reporter, project
-// maintainer, or admin. The body is optional ({"fail":bool,"note":"..."}).
+// maintainer, or admin. The body is optional ({"note":"..."}); an unknown
+// field is refused, so a client asking for the removed failed verdict
+// never closes the work item done.
 func (s *Server) hWrapWI(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
 	if err != nil {
@@ -956,7 +981,9 @@ func (s *Server) hWrapWI(w http.ResponseWriter, r *http.Request, idn *identity) 
 		return err
 	}
 	var req api.WrapRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<16))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		return core.Fail(api.ErrCoreBadInput, "", "invalid JSON body: %v", err)
 	}
 	wi, err := s.WIs.Wrap(g.id, idn.UserID, req)
@@ -1113,12 +1140,11 @@ func (s *Server) hForceEndSession(w http.ResponseWriter, r *http.Request, idn *i
 	return s.replyWI(w, g.id)
 }
 
-// hSessionEnd serves the session-fenced terminal verdict (wrapped|
-// failed|blocked) and — the merge amend — the M3 pause transition
-// ("paused": the session is KEPT, clean_pause rides the same fenced
-// update). Write access is required, like claim; a
+// hSessionEnd serves the session-fenced verdicts (core.End: wrapping,
+// done, failed, parked, draft) and the M3 pause transition ("paused":
+// the session is KEPT, clean_pause rides the same fenced update). Write access is required, like claim; a
 // leaked session secret does not lift the membership gate. It fully
-// replaces the deleted v1 /end-generation endpoint. The wrapped verdict's
+// replaces the deleted v1 /end-generation endpoint. The done verdict's
 // attrs (the wrap attrs the lane's steps registered) ride
 // the same fenced update. Reachability: the daemon's close only — a step
 // process holds no aihub key, so no step agent reaches it.
@@ -1172,15 +1198,13 @@ func (s *Server) hWriteAttrs(w http.ResponseWriter, r *http.Request, idn *identi
 	return reply(w, http.StatusOK, wi)
 }
 
-// hResumeBlockedWI serves the §6.4 owner resume verdict's hub door
-// (polyforge#116): the door `pf resume` exercises on a workflow parked
-// blocked on an honest incomplete result. Authorization (v2-converge §7):
-// the WI's reporter, a project maintainer, an admin, or
-// the current operator of the machine that holds it (a project writer or
-// maintainer) — blockedDecision, the same gate as a blocked cancel.
-// accept_lost_work clears the blocked seal (core.ResumeBlockedWith) under
-// the same gate.
-func (s *Server) hResumeBlockedWI(w http.ResponseWriter, r *http.Request, idn *identity) error {
+// hResumeParkedWI serves the parked work item's exits (core.ResumeParked):
+// to ready or to draft. Authorization: the work item's reporter, a project
+// maintainer, an admin, or the current operator of the machine that holds
+// it (a project writer or maintainer) — parkedDecision, the same gate as a
+// parked cancel. accept_lost_work clears the parked seal under the same
+// gate.
+func (s *Server) hResumeParkedWI(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
 	if err != nil {
 		return err
@@ -1188,21 +1212,44 @@ func (s *Server) hResumeBlockedWI(w http.ResponseWriter, r *http.Request, idn *i
 	if err := g.requireOwnerDecision(); err != nil {
 		return err
 	}
-	basis, machine, err := s.blockedDecision(g, "resume-blocked", "resume",
-		"resume-blocked requires the work item's reporter, a project maintainer or admin")
+	basis, machine, err := s.parkedDecision(g, "resume-parked", "resume",
+		"resume-parked requires the work item's reporter, a project maintainer or admin")
 	if err != nil {
 		return err
 	}
 	if err := s.refuseDeactivated(g.projectID); err != nil {
 		return err
 	}
-	// The body is optional: an empty one is a plain resume.
-	var req api.ResumeBlockedRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-		return core.Fail(api.ErrCoreBadInput, "", "invalid JSON body: %v", err)
+	var req api.ResumeParkedRequest
+	if err := decodeBodyStrict(r, &req); err != nil {
+		return err
 	}
 	req.Basis, req.MachineID = basis, machine
-	wi, err := s.WIs.ResumeBlockedWith(g.id, idn.UserID, req)
+	wi, err := s.WIs.ResumeParked(g.id, idn.UserID, req)
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, wi)
+}
+
+// hTransitionWI serves the preparation moves (core.Transition): a project
+// writer, like PATCH.
+func (s *Server) hTransitionWI(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if err := g.requireWrite(); err != nil {
+		return err
+	}
+	if err := s.refuseDeactivated(g.projectID); err != nil {
+		return err
+	}
+	var req api.TransitionRequest
+	if err := decodeBodyStrict(r, &req); err != nil {
+		return err
+	}
+	wi, err := s.WIs.Transition(g.id, idn.UserID, req)
 	if err != nil {
 		return err
 	}

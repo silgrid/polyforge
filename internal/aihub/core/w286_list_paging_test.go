@@ -140,7 +140,7 @@ func TestW286ListPagingFilters(t *testing.T) {
 			req.BundleName = &develop
 			req.Attrs = map[string]any{"split": map[string]any{"unit": "u"}}
 		}
-		wi, err := env.WIs.Create(req)
+		wi, err := fileWI(env, req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -155,9 +155,9 @@ func TestW286ListPagingFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range []ListFilters{
-		{Project: "alpha", Status: api.StatusQueued},
+		{Project: "alpha", Status: api.StatusReady},
 		{Project: "alpha", Bundle: develop},
-		{Project: "alpha", Bundle: develop, Attrs: attrs, Status: api.StatusQueued},
+		{Project: "alpha", Bundle: develop, Attrs: attrs, Status: api.StatusReady},
 	} {
 		want := w286IDs(t, env, f)
 		got, _ := w286Walk(t, env, f, 2, nil)

@@ -21,7 +21,7 @@
 
 import { capsule, gostd } from '@polyforge/pf-core';
 import { type AihubClient } from '@polyforge/pf-core/aihub';
-import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
 import { WrappedError, asPfError } from '@polyforge/pf-core/errors';
 import type { Sink } from '@polyforge/pf-engine/pendingwrites';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
@@ -32,6 +32,9 @@ import { fileKeyed } from './keyedfile.ts';
 import { hubOf } from './stepmem.ts';
 import type { StepCall } from './stepcall.ts';
 import type { DriverReadings, StepHub, StepJob } from './types.ts';
+
+/** The attrs keys no step writes: the holding daemon's current step and AIHub's parked seal. */
+const reservedAttrKeys: readonly string[] = [wistatus.CurrentStepKey, 'parked_seal'];
 
 /** Go laneHubAllow: the production whitelist — the calling step's hub verbs in the capsule's lane snapshot. */
 export async function laneHubAllow(driver: Pick<DriverReadings, 'laneGraph'>, j: StepJob): Promise<string[] | null> {
@@ -213,6 +216,12 @@ async function recordWrites(sc: StepCall, ops: stepcall.Op[], allowed: ReadonlyS
     if (op.verb === stepcall.HubFile) op.project = j.project;
     const defect = stepcall.checkOp(op);
     if (defect !== null) return answerError(ERROR_CODES.ErrDaemonBadInput, 'hub: ' + at + defect.message);
+    if (op.verb === stepcall.HubAttrs && reservedAttrKeys.includes(op.name ?? '')) {
+      return answerError(
+        ERROR_CODES.ErrDaemonForbidden,
+        `hub: ${at}attrs refused: ${gostd.goQuote(op.name ?? '')} is a reserved attrs key the daemon or AIHub writes itself, never a step (whatever the lane's hub.attrs says)`,
+      );
+    }
     if (op.verb === stepcall.HubAttrs) {
       keys ??= await stepHubKeys(sc);
       if (!keys.has(op.name ?? '')) {

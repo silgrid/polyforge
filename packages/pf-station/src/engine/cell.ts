@@ -90,6 +90,7 @@ import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
 import { execDisabledNoWorkspace } from './cellconfig.ts';
 import { liveJob, type LiveRow } from './live.ts';
+import { stepMarkLog } from './stepmark.ts';
 
 /** protocol.JobNeedsInput: the presentation status of a running job holding a pending question. */
 const JobNeedsInput = 'needs_input';
@@ -583,7 +584,7 @@ export class CellEngine implements Cell {
       // hand-off header's reading, so a completed dispatch's two numbers are one
       dispatchUsage: (step, n) => handoffUsage(this.stepCell.locateTranscript, capsuleDir, step, n),
       claudeConfigDir: claudeConfigDir(),
-      log: this.obs.events(),
+      log: stepMarkLog(this.obs.events(), this.hub, () => this.cfg.machineID, (line) => this.host.log(line)),
       link: this.sup.link(wi),
       limits: this.#limits(),
       limitsFunc: () => this.liveLimits(),

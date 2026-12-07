@@ -75,6 +75,9 @@
     "slug": {
       "type": "string"
     },
+    "source": {
+      "type": "string"
+    },
     "status": {
       "type": "string"
     },
@@ -106,6 +109,7 @@
     "reporter",
     "seq",
     "slug",
+    "source",
     "status",
     "updated_at"
   ],

@@ -13,7 +13,7 @@ import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wi
 import type { Pf, ReadFailure } from './station-pf.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
 import { dataDir, userHomeDir } from '@polyforge/pf-core/config';
-import { protocol } from '@polyforge/pf-core/contract';
+import { protocol, wistatus } from '@polyforge/pf-core/contract';
 import { installedLanes, laneCacheRoot } from '@polyforge/pf-core/workflow';
 import { answer as answerOp, opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
 import { analysisEnqueue, analysisWanted, checkPlacementProject, fileCreate, fileShow, laneFor, stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
@@ -46,16 +46,16 @@ const listTimeout = 65_000;
  * that settled is never reused, so a job claimed after it shows at the next request (the jobs panel reads once on open).
  */
 const jobsShare = 5_000;
-/** The work-item statuses of the AIHub (internal/common/api). */
-const unfinished = ['queued', 'running', 'paused', 'blocked'] as const;
-const finished = ['wrapped', 'failed', 'canceled'] as const;
+/** The work-item statuses of the AIHub (pf-core's wistatus): the unfinished ones first. */
+const unfinished = wistatus.Statuses.filter(s => !wistatus.isTerminal(s));
+const finished = wistatus.Statuses.filter(s => wistatus.isTerminal(s));
 /**
  * The `status` of a work-item list: `active` (the default: every unfinished status), `awaiting` (the jobs this host's
  * daemons run that wait for the owner's answer), `all`, or one or more AIHub statuses, comma-separated, each once (the
- * client's status filter, e.g. `running,wrapped`).
+ * client's status filter, e.g. `running,done`).
  */
 type QueueView = string;
-const namedViews: Readonly<Record<string, readonly string[]>> = { active: unfinished, awaiting: ['running', 'paused', 'blocked'], all: [''] };
+const namedViews: Readonly<Record<string, readonly string[]>> = { active: unfinished, awaiting: ['running', 'paused', 'parked'], all: [''] };
 const aihubStatuses: readonly string[] = [...unfinished, ...finished];
 /**
  * The AIHub statuses a view reads, one paged `pf queue --summary` list each, merged into one order (pagedList); `''` is
@@ -420,10 +420,10 @@ export function watchNote(raw: Data | undefined, item: WorkRow): string | undefi
   if (raw.queued === true) return '工单已提交到本机，等待开始执行。';
   if (!item.bundle_name) return '登记工单只作记录，不会执行，没有执行步骤。';
   switch (line(raw.hub_status, 64) ?? item.status) {
-    case 'queued': return '还没有开始执行。';
-    case 'running': case 'paused': case 'blocked': return '此工单由其他机器执行，本机看不到它的执行步骤。';
+    case 'draft': case 'needs_owner': case 'ready': return '还没有开始执行。';
+    case 'running': case 'paused': case 'parked': case 'wrapping': return '此工单由其他机器执行，本机看不到它的执行步骤。';
     case 'canceled': return '工单已取消，本机没有它的执行记录。';
-    case 'wrapped': case 'failed': return '本机没有此工单的执行记录：它在其他机器上执行，或本机的记录已清理。';
+    case 'done': case 'failed': return '本机没有此工单的执行记录：它在其他机器上执行，或本机的记录已清理。';
     default: return '本机没有此工单的执行记录。';
   }
 }
@@ -508,7 +508,7 @@ function answerRefusal(result: PfRefusal, wi: string): HttpError | undefined {
     const message = wakeRefusals.get(reason);
     if (message) return refuse(`DAEMON-409: ${message}`, { reason });
   }
-  if (code === 'CORE-403' && context === `answer: ${wi} is parked blocked; opening its door was refused, so nothing was recorded:`) {
+  if (code === 'CORE-403' && context === `answer: ${wi} is parked; opening its door was refused, so nothing was recorded:`) {
     return refuse(`${context}\nCORE-403: 当前身份无权恢复工单。`);
   }
   // A failed second wake request can follow the recording of the answer.
@@ -782,7 +782,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
 
   /**
    * The awaiting view: the jobs this host's daemons run whose step waits for the owner's answer, listed from their
-   * pairs' running, paused and blocked summary lists (one page of `wideLimit` each). Not paged.
+   * pairs' running, paused and parked summary lists (one page of `wideLimit` each). Not paged.
    */
   async function awaitingList(pairs: readonly Scoped[], cells: readonly Cell[], actives: readonly ActiveJobs[], verify: Verify) {
     const waiting = new Set(cells.flatMap((cell, index) => (actives[index].jobs ?? []).flatMap(job =>

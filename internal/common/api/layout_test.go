@@ -32,6 +32,7 @@ var layoutChecked = []any{
 	LanePin{}, WorkflowFile{}, WorkflowVersion{}, Workflow{}, WorkflowCatalog{},
 	WorkflowPublishRequest{}, WorkflowInstall{}, WorkflowInstallsList{},
 	WorkflowInstallRequest{}, WorkflowInstallResult{}, LaneRepinRequest{},
+	WorkItemSummary{}, ResumeParkedRequest{}, TransitionRequest{}, WrapRequest{},
 }
 
 func TestGoLayoutMatchesTheStructs(t *testing.T) {

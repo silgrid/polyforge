@@ -37,9 +37,12 @@ type WorkItem struct {
 	Assignee    *string        `json:"assignee"`
 	WaitingOn   *string        `json:"waiting_on"`
 	BundleName  *string        `json:"bundle_name"`
-	CreatedAt   string         `json:"created_at"`
-	UpdatedAt   string         `json:"updated_at"`
-	ClosedAt    *string        `json:"closed_at"`
+	// Source is who filed it: human, ai or schedule:<name>, stamped by the
+	// station at create and never changed.
+	Source    string  `json:"source"`
+	CreatedAt string  `json:"created_at"`
+	UpdatedAt string  `json:"updated_at"`
+	ClosedAt  *string `json:"closed_at"`
 	// LeaseProjection is the read-only landing-lock projection (polyforge#245
 	// epic 3/3): this ticket's own queue state only. Omitted when a reader
 	// or a hub that predates it has no evidence; never a hub main status.
@@ -71,6 +74,7 @@ type WorkItemSummary struct {
 	Reporter   string  `json:"reporter"`
 	Assignee   *string `json:"assignee"`
 	BundleName *string `json:"bundle_name"`
+	Source     string  `json:"source"`
 	CreatedAt  string  `json:"created_at"`
 	UpdatedAt  string  `json:"updated_at"`
 	ClosedAt   *string `json:"closed_at"`
@@ -83,7 +87,7 @@ type WorkItemSummary struct {
 	SessionStartedAt   string           `json:"session_started_at,omitempty"`
 	LeaseProjection    *LeaseProjection `json:"landing_lock,omitempty"`
 	// WaitingFor is the full list's derived waiting_for: the unfinished
-	// blockers of a queued work item (omitted when it waits on nobody).
+	// blockers of a ready work item (omitted when it waits on nobody).
 	WaitingFor   []WaitingBlocker `json:"waiting_for,omitempty"`
 	ContentFacts ContentFacts     `json:"content_facts"`
 	// ChildCount is how many work items name this one their parent, of
@@ -142,16 +146,67 @@ func PathName(slug, id string) string {
 // name (core/admin.go's charset) and a decimal seq.
 var slugShape = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}#[0-9]+$`)
 
-// WI statuses (reference.md §2.1).
+// WI main statuses (reference.md §2.1). The legal transitions between them
+// are conformance/tables/wi-status.json; core/wistatus.go judges them.
 const (
-	StatusQueued   = "queued"
-	StatusRunning  = "running"
-	StatusPaused   = "paused"
-	StatusBlocked  = "blocked"
-	StatusWrapped  = "wrapped"
-	StatusFailed   = "failed"
-	StatusCanceled = "canceled"
+	StatusDraft      = "draft"
+	StatusNeedsOwner = "needs_owner"
+	StatusReady      = "ready"
+	StatusRunning    = "running"
+	StatusPaused     = "paused"
+	StatusParked     = "parked"
+	StatusWrapping   = "wrapping"
+	StatusDone       = "done"
+	StatusCanceled   = "canceled"
+	StatusFailed     = "failed"
 )
+
+// Statuses lists every main status in display order: preparation, run,
+// wrap-up, then the terminal ones.
+var Statuses = []string{StatusDraft, StatusNeedsOwner, StatusReady, StatusRunning, StatusPaused,
+	StatusParked, StatusWrapping, StatusDone, StatusCanceled, StatusFailed}
+
+// ValidStatus answers whether s is a main status.
+func ValidStatus(s string) bool {
+	for _, v := range Statuses {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// Work-item sources (the source column): who filed it. A schedule's source
+// is SourceSchedulePrefix + its name.
+const (
+	SourceHuman          = "human"
+	SourceAI             = "ai"
+	SourceSchedulePrefix = "schedule:"
+)
+
+// ValidSource answers whether s is a source: human, ai, or schedule:
+// followed by a schedule name (the lane name rule).
+func ValidSource(s string) bool {
+	if s == SourceHuman || s == SourceAI {
+		return true
+	}
+	name, ok := strings.CutPrefix(s, SourceSchedulePrefix)
+	return ok && WorkflowNameRe.MatchString(name)
+}
+
+// Dependency kinds. Only KindBlocks holds a work item back.
+const (
+	KindBlocks     = "blocks"
+	KindSupersedes = "supersedes"
+	KindRelated    = "related"
+	KindFixes      = "fixes"
+	KindFollowsUp  = "follows_up"
+)
+
+// CurrentStepKey is the reserved attrs key carrying a held work item's
+// current step {"step","since","machine"}: written only by the daemon
+// holding its session, cleared by the hub when the session ends.
+const CurrentStepKey = "current_step"
 
 // Priorities.
 const (
@@ -427,9 +482,9 @@ type SessionClaim struct {
 	BundleName         string        `json:"bundle_name"`
 	ClaimedAt          string        `json:"claimed_at"`
 	Repos              []ProjectRepo `json:"repos,omitempty"`
-	// SealedHead/SealedMachine are the blocked verdict's recorded capsule
+	// SealedHead/SealedMachine are the parked verdict's recorded capsule
 	// head and the machine that sealed it (v2-converge §7); empty unless
-	// the WI was last closed blocked with a head. A claim by another
+	// the WI was last closed parked with a head. A claim by another
 	// machine must find exactly this head in its clone or refuse.
 	SealedHead    string `json:"sealed_head,omitempty"`
 	SealedMachine string `json:"sealed_machine,omitempty"`
@@ -462,9 +517,9 @@ type ForceEndSessionRequest struct {
 	Reason string `json:"reason"`
 }
 
-// ResumeBlockedRequest is the resume-blocked door's body. AcceptLostWork
+// ResumeParkedRequest is the resume-parked door's body. AcceptLostWork
 // is the human's explicit acceptance that the work the sealing machine
-// never pushed is lost: the door then clears the blocked seal (the
+// never pushed is lost: the door then clears the parked seal (the
 // recorded head and machine, see SessionClaim.SealedHead) so a claim on
 // any machine continues from the chain aihub holds.
 //
@@ -472,22 +527,33 @@ type ForceEndSessionRequest struct {
 // sets Basis to "holder_operator" and MachineID to the holder machine
 // only when holding that machine is the caller's sole basis,
 // and the wi_resumed event then records both.
-type ResumeBlockedRequest struct {
+type ResumeParkedRequest struct {
+	// To is where the parked work item goes: ready (another round) or
+	// draft (a new direction: its plan is rewritten).
+	To             string `json:"to"`
 	AcceptLostWork bool   `json:"accept_lost_work,omitempty"`
 	Basis          string `json:"-"`
 	MachineID      string `json:"-"`
 }
 
+// TransitionRequest is the body of POST /work-items/{id}/transition and
+// of a PATCH's transition field: a preparation move between draft,
+// needs_owner and ready on a work item no session holds, compare-and-set
+// on From.
+type TransitionRequest struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	Note string `json:"note,omitempty"`
+}
+
 // BasisHolderOperator is the decision basis recorded when the holder
-// machine's current operator is the caller's only right on a blocked
+// machine's current operator is the caller's only right on a parked
 // work item's resume or cancel door.
 const BasisHolderOperator = "holder_operator"
 
 // WrapRequest is the hub wrap door's body (a work item with no bundle):
-// Fail records the failed verdict instead of wrapped; Note lands in the
-// work_item_closed event.
+// Note lands in the work_item_closed event.
 type WrapRequest struct {
-	Fail bool   `json:"fail,omitempty"`
 	Note string `json:"note,omitempty"`
 }
 
@@ -522,7 +588,7 @@ type OwnerMessage struct {
 // stamp; a daemon carrying out an `intent: cancel`) ride the
 // work_item_canceled event. An empty body is the plain cancel. Basis and
 // MachineID are server-set, never read from the wire (see
-// ResumeBlockedRequest).
+// ResumeParkedRequest).
 type CancelRequest struct {
 	Reason     string `json:"reason,omitempty"`
 	QuestionID string `json:"question_id,omitempty"`
@@ -558,28 +624,27 @@ type SessionVerifyResponse struct {
 // terminal verdict sets the status and clears the session row entirely.
 type SessionEndRequest struct {
 	SessionID string `json:"session_id"`
-	Status    string `json:"status"` // wrapped|failed|blocked|paused
+	Status    string `json:"status"` // wrapping|done|failed|parked|paused|draft
 	Note      string `json:"note,omitempty"`
 	// CleanPause rides the paused verdict only (merge amend: the atomic
 	// pause transition — session KEPT, clean_pause set — is the M3 pause;
 	// true = operator pause, restart must not auto-resume).
 	CleanPause bool `json:"clean_pause,omitempty"`
-	// HeadSHA rides the blocked verdict only (v2-converge §7): the capsule
+	// HeadSHA rides the parked verdict only (v2-converge §7): the capsule
 	// revision-chain head the sealing daemon holds locally after its
 	// best-effort commit+push. aihub records it (with the session's
 	// machine) so a continue never starts from a clone whose head is not
 	// this one (the #116 stale-state hazard): the sealing daemon adopts it
 	// from its quarantined scene, any other daemon refuses.
 	HeadSHA string `json:"head_sha,omitempty"`
-	// Attrs rides the wrapped verdict only: business attrs
+	// Attrs rides the done verdict only: business attrs
 	// merged key by key into the work item's attrs in the same fenced
 	// transaction (a null value deletes the key; every other attr stays).
-	// The daemon's wrapped close carries here the wrap attrs the lane's
+	// The daemon's done close carries here the wrap attrs the lane's
 	// steps registered (develop's landing record among them) and the
 	// owner's waivers.
-	// Any other verdict with attrs, and the Core-owned
-	// blocked_seal key, are refused (CORE-400). An aihub older than this
-	// field ignores it: it ships before the daemon that sends it.
+	// Any other verdict with attrs, and the reserved keys, are refused
+	// (CORE-400).
 	Attrs map[string]any `json:"attrs,omitempty"`
 }
 

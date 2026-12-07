@@ -349,6 +349,7 @@ function filterPath(base: string, f: WorkItemFilter): string {
   for (const [k, v] of [
     ['project', f.project],
     ['status', f.status],
+    ['source', f.source],
     ['bundle', f.bundle],
     ['parent', f.parent],
     ['after', f.after],
@@ -726,13 +727,16 @@ export class AihubClient {
     return this.#raw('GET', '/api/v1/projects/' + p(project) + '/ready-queue');
   }
 
-  /** The `blocks` edge "blocking blocks blocked"; answers blocked's dependency view. */
-  addBlocksDependency(blocking: string, blocked: string): Promise<Buffer | null> {
-    return this.#raw('POST', '/api/v1/work-items/' + wi(blocked) + '/dependencies', { blocking_wi_id: blocking, kind: 'blocks' });
+  /**
+   * The edge (blocking, blocked, kind) — "blocking blocks blocked" for blocks, "blocked fixes blocking" for fixes,
+   * "blocked follows up blocking" for follows_up; answers blocked's dependency view.
+   */
+  addDependency(blocking: string, blocked: string, kind: string): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(blocked) + '/dependencies', { blocking_wi_id: blocking, kind });
   }
 
-  removeBlocksDependency(blocking: string, blocked: string): Promise<Buffer | null> {
-    return this.#raw('DELETE', '/api/v1/work-items/' + wi(blocked) + '/dependencies/' + wi(blocking) + '/blocks');
+  removeDependency(blocking: string, blocked: string, kind: string): Promise<Buffer | null> {
+    return this.#raw('DELETE', '/api/v1/work-items/' + wi(blocked) + '/dependencies/' + wi(blocking) + '/' + pathEscape(Buffer.from(kind, 'utf8')));
   }
 
   dependenciesRaw(idOrSlug: string): Promise<Buffer | null> {
@@ -892,9 +896,13 @@ export class AihubClient {
   async sessionEnd(workItem: string, req: api.SessionEndRequest): Promise<void> {
     await this.#call('POST', '/api/v1/work-items/' + wi(workItem) + '/session-end', new GoTypedBody(api.SessionEndRequest, req));
   }
-  /** `pf resume` on a workflow parked blocked (req: the door's options). */
-  resumeBlockedWorkItem(idOrSlug: string, req: api.ResumeBlockedRequest = {}): Promise<Buffer | null> {
-    return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/resume-blocked', new GoTypedBody(api.ResumeBlockedRequest, req));
+  /** A parked work item's exit (`pf resume`): to ready (another round) or to draft (a new direction). */
+  resumeParkedWorkItem(idOrSlug: string, req: api.ResumeParkedRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/resume-parked', new GoTypedBody(api.ResumeParkedRequest, req));
+  }
+  /** The preparation door: draft, needs_owner and ready move among themselves, compare-and-set on req.from. */
+  transitionWorkItem(idOrSlug: string, req: api.TransitionRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/transition', new GoTypedBody(api.TransitionRequest, req));
   }
 
   // ---- messaging -------------------------------------------------------------
