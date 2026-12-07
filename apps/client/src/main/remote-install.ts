@@ -21,7 +21,8 @@ import type {
 } from '../shared/client-app-bridge.ts';
 import {
   authorizedKeyCommand, compareHostVersions, dockerInstallOffer, dockerInstallScript, HOST_VERSION, httpsMove,
-  installAddressIssue, installerError, installerOutcome, installPathIssue, installPlanIssue, keyIssue, nameIssue, normalizeInstallPath, osFamily, parseOrigin,
+  installAddressIssue, installerError, installerOutcome, installPathIssue, installPlanIssue, keyIssue, loopbackHost, nameIssue, normalizeInstallPath,
+  osFamily, parseOrigin,
   parseOsRelease, parseRemoteMarker, parseSshTarget, REMOTE_MARKER, remoteIssueFailure, resourceIssue, ROOT_AUTHORIZED_KEYS,
   shellPath, shellQuote, sshAuthIssue, sshImageUpgradeScript, sshInstallScript, validAihubOwner,
 } from '../shared/workstation-install.ts';
@@ -333,6 +334,17 @@ export function probeScript(plan: Pick<WorkstationInstall, 'scheme' | 'host' | '
       `${shellQuote(`${plan.scheme}://${authority}/api/web-auth`)} </dev/null 2>/dev/null`,
     '',
   ].join('\n');
+}
+
+/**
+ * The SSH tunnel to a host published on its server's loopback (`host`:`port`), through the login of `target`: the same
+ * port on this Mac, so the address the page signs in at is the host's own origin (its Host check).
+ */
+export function tunnelCommand(target: SshTarget, host: string, port: number): string {
+  const server = target.host.startsWith('[') ? target.host.slice(1, -1) : target.host;
+  const login = `${target.user}@${server}`;
+  return `ssh -N -L ${port}:${host}:${port}${target.port === 22 ? '' : ` -p ${target.port}`} ` +
+    (/^[A-Za-z0-9._@:-]+$/.test(login) ? login : shellQuote(login));
 }
 
 // ---- Reading a report ----
@@ -1111,7 +1123,11 @@ export class RemoteInstaller {
     });
     // The new host's page is shown and this one detached: the session ends here, not by the page's close.
     if (opened.ok) this.sessions.delete(session.id);
-    return opened;
+    if (opened.ok || (opened.code !== 'unreachable' && opened.code !== 'timeout')) return opened;
+    if (address.ok && loopbackHost(address.host)) {
+      return failure('unreachable', { message: installerCopy.loopbackOnly(host.origin), fix: tunnelCommand(session.target, address.host, address.port) });
+    }
+    return this.unreachable(session, connection, host.origin, true);
   }
 
   async startExisting(owner: number, id: unknown, input: unknown): Promise<WorkstationResult<{ id: WorkstationId }> | SshFailure> {
@@ -1578,14 +1594,24 @@ export class RemoteInstaller {
       opened = await this.open(run.session, draft, open);
       if (opened.ok || (opened.code !== 'unreachable' && opened.code !== 'timeout')) return opened;
     }
-    // The Mac cannot reach it: ask the server whether the host answers there.
-    const probe = run.connection.alive ? await run.connection.run(probeScript(host.plan)).catch(() => undefined) : undefined;
+    return this.unreachable(run.session, run.connection, host.origin, false);
+  }
+
+  /**
+   * The Mac cannot reach the host at `origin`: asks the server whether the host answers there. It does: a closed port
+   * (with 对外访问 as the way around it when `remote`). It does not: the host's container logs to read.
+   */
+  private async unreachable(session: Session, connection: SshConnection, origin: string, remote: boolean): Promise<SshFailure> {
+    const address = parseOrigin(origin);
+    const probe = address.ok && connection.alive
+      ? await connection.run(probeScript({ scheme: address.scheme, host: address.host, port: address.port })).catch(() => undefined) : undefined;
     const status = probe?.stdout.at(-1)?.trim() ?? '';
-    if (/^[1-4]\d\d$/.test(status)) {
-      return failure('unreachable', { message: installerCopy.macUnreachable(host.origin, host.plan.port), fix: installerCopy.macUnreachableFix(host.plan.port) });
+    if (address.ok && /^[1-4]\d\d$/.test(status)) {
+      const message = installerCopy.macUnreachable(origin, address.port);
+      return failure('unreachable', { message: remote ? `${message}${installerCopy.remoteAccess}` : message, fix: installerCopy.macUnreachableFix(address.port) });
     }
-    const found = run.connection.alive ? await this.found(run.session, run.connection).catch(() => undefined) : undefined;
-    const station = found && !('ok' in found) ? found.found.hosts.find(item => item.origin === host.origin)?.container : undefined;
+    const found = connection.alive ? await this.found(session, connection).catch(() => undefined) : undefined;
+    const station = found && !('ok' in found) ? found.found.hosts.find(item => item.origin === origin)?.container : undefined;
     return failure('unreachable', { message: installerCopy.noResponse, ...(station && { fix: installerCopy.noResponseFix(station) }) });
   }
 

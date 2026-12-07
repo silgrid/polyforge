@@ -358,12 +358,27 @@ export const WORKSTATION_COPY = {
   /** The add dialog's SSH install steps (page only). */
   wizard: {
     steps: '安装步骤',
-    step: { form: '填信息', login: '登录', precheck: '预检结果', run: '安装日志', done: '完成' },
+    step: { form: '填信息', login: '登录', precheck: '预检结果', run: '安装日志', hosts: '选择主机', done: '完成' },
     target: (user: string, host: string, port: number) => `${user}@${host}:${port}`,
     hostChanged: (host: string, port: number) => `${host}:${port} 的指纹和上次不同`,
     checking: '正在检查…',
     log: '安装日志',
     copied: '已复制。',
+  },
+  /** 连接已有主机 › 通过 SSH: log in to the server, pick one of its hosts, and the app reads its address and key. */
+  attach: {
+    via: '连接方法',
+    key: '地址 + 密钥',
+    ssh: '通过 SSH',
+    intro: `用 SSH 登录服务器，从上面已有的${TERM.host}里选一台连接，不用手填地址和密钥。`,
+    steps: '连接步骤',
+    hostHint: '服务器的域名或 IP。',
+    connect: `登录并查找${TERM.host}`,
+    finding: `正在查找${TERM.host}…`,
+    none: `这台机器上没有${TERM.host}，可改用新建 Docker ${TERM.host}。`,
+    toInstall: `改用新建 Docker ${TERM.host}`,
+    refind: '重新查找',
+    opening: `正在打开${TERM.host}…`,
   },
   /** Precheck lines, by HostCheckId; deb / rpm fixes follow /etc/os-release's ID and ID_LIKE. */
   check: {
@@ -523,6 +538,11 @@ export const WORKSTATION_COPY = {
     macUnreachable: (origin: string, port: number) =>
       `${TERM.host}已运行但连不上 ${origin}：请放行端口 ${port}（云服务器含安全组）。`,
     macUnreachableFix: (port: number) => `ufw allow ${port}/tcp\nfirewall-cmd --add-port=${port}/tcp --permanent && firewall-cmd --reload`,
+    /** Connecting over SSH to a host published on its server's loopback only: this login's tunnel is the way in. */
+    loopbackOnly: (origin: string) => `${TERM.host}只在服务器本机可达（${origin}）：在这台 Mac 上运行下面的命令打开 SSH 隧道（保持终端开着）后点「重试」；` +
+      `长期使用请在${TERM.host}的 设置 › 对外访问 打开 Tailscale。`,
+    /** After macUnreachable when connecting to a host that is there: 对外访问 avoids opening the port. */
+    remoteAccess: `也可以在${TERM.host}的 设置 › 对外访问 打开 Tailscale，经 Tailscale 连接。`,
     noResponse: `${TERM.host}没有响应。可在服务器上查看容器日志后重试。`,
     noResponseFix: (container: string) => `docker logs --tail 100 ${container}`,
     /** An HTTPS host's internal CA could not be read over SSH (remote-install.ts caScript). */

@@ -365,7 +365,7 @@ type Operations = {
    * id (its stream dropped, the page reloaded) onto channel `terminal` instead, with its output from byte `since`;
    * `'gone'` when the host no longer runs it (detached too long, stopped, or the host restarted).
    */
-  openTerminal: [{ key: string; id?: string; terminal: string; cols: number; rows: number; attach?: { terminal: string; since: number } }, void | 'gone'];
+  openTerminal: [{ key: string; id?: string; path?: string; terminal: string; cols: number; rows: number; attach?: { terminal: string; since: number } }, void | 'gone'];
   terminalInput: [{ key: string; terminal: string } & TerminalCommand, void];
   /** Stops the terminal; no exit event follows. `host` (its host id) stops it also when no channel holds it any more. */
   closeTerminal: [{ key: string; terminal: string; host?: string }, void];
