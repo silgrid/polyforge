@@ -25,8 +25,11 @@ station's execution engine):
         handoff.md          # the hand-off body's seven-section template
         steps/<id>.md        # shared step definitions
         skills/<name>.md     # shared skills
-      _schema/               # not a bundle: the lane file's JSON Schema
-        workflow-1.schema.json
+      _schema/               # not a bundle: the lane file's and the schedule
+        workflow-1.schema.json  # file's JSON Schemas
+        schedule-1.schema.json
+      _schedules/            # not a bundle: the built-in schedules the
+        <name>/schedule.yaml # station runs (docs/reference/schedule-contract.md)
       _authoring/            # not a bundle: the authoring skill the host
         SKILL.md            # page's Workflows view gives its AI session
       develop/               # a shipped bundle
