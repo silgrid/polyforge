@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } from '@polyforge/shared';
-import type { BackgroundTask, Catalog, DebugSessionRow, HarnessPicks, SessionCommand, SessionCommands } from '@polyforge/shared';
+import type { BackgroundTask, Catalog, DebugSessionRow, HarnessPicks, SessionCommand, SessionCommands, SessionHold } from '@polyforge/shared';
 import { allowAll, compileClaudeSession, sameAccess } from '@polyforge/harness/access';
 import type { Access } from '@polyforge/harness/access';
 import { DeliveryRefused } from './adapters/types.ts';
@@ -136,7 +136,27 @@ export class SessionHost {
   }
 
   /** A turn, an input request, a starting or retiring runtime, a fork or an options change holds the session. */
-  get held(): boolean { return this.optionsSnapshot().locked; }
+  get held(): boolean { return this.holds().length > 0; }
+
+  /**
+   * What holds the session now, read synchronously from this host's fields and the runtime's options() (an in-memory
+   * report, no I/O). Neither its directory nor the login is checked: a session whose directory went away runs nothing,
+   * and only what runs may hold off maintenance.
+   */
+  holds(): SessionHold[] {
+    const slot = this.slot;
+    const flags: Record<SessionHold, unknown> = {
+      turn: this.turn, awaitingInput: this.status().awaitingInput, runtimeBusy: this.runtimeBusy(), starting: slot?.starting,
+      retiring: slot?.retiring, dispatching: this.dispatching, delivering: this.delivering, controlling: this.controlling,
+      forking: this.forkLock,
+    };
+    return (Object.keys(flags) as SessionHold[]).filter(key => flags[key]);
+  }
+
+  private runtimeBusy(): boolean {
+    try { return this.slot?.runtime?.options?.().busy === true; }
+    catch { return false; }
+  }
 
   /** Background work `taskId` while the live runtime still runs it; undefined once it ended or the runtime is gone. */
   runningBackground(taskId: string): BackgroundTask | undefined { return this.background.get(taskId); }
@@ -145,8 +165,8 @@ export class SessionHost {
   get backgroundRunning(): boolean { return this.background.size > 0; }
 
   /**
-   * The 调试 panel's row (debug-snapshot.ts): states, counts and times from this host's own fields, read without a call
-   * and changing nothing — not `held` (it asks the runtime for its options), not expireDialogs (it publishes); the queue's
+   * The 调试 panel's row (debug-snapshot.ts): states, counts and times from this host's own fields and the runtime's
+   * options() (in memory), changing nothing — not expireDialogs (it publishes); the queue's
    * two counts, never its previews. `watchers` counts the listeners: event-stream.ts's watches are the only subscribers,
    * so another subscriber needs a count of its own here.
    */
@@ -154,6 +174,7 @@ export class SessionHost {
     const { slot, turn } = this;
     const runtime = !slot ? 'none' : slot.retiring ? 'retiring' : slot.runtime ? 'ready' : slot.starting ? 'starting' : 'none';
     const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : 0;
+    const holds = this.holds();
     return {
       id: this.session.id, harness: this.session.harness, kind: this.session.kind === 'workflow-author' ? 'workflow-author' : 'chat',
       runtime, runtimeSince: runtime === 'none' ? null : this.runtimeAt ?? null, starts: this.starts,
@@ -164,6 +185,7 @@ export class SessionHost {
       awaitingInput: [...this.dialogs.values()].filter(dialog => this.dialogActive(dialog)).length,
       background: this.background.size, watchers: this.listeners.size,
       busy: { dispatching: this.dispatching, delivering: this.delivering, controlling: this.controlling, forking: this.forkLock !== undefined },
+      runtimeBusy: holds.includes('runtimeBusy'), locked: holds.length > 0,
       journal: { head: this.seq, kept: this.journal.length, bytes: this.journalSize },
       lastEvent: this.lastEvent ? { ...this.lastEvent } : null,
       lastExit: this.lastExit ? { ...this.lastExit } : null,
@@ -243,12 +265,8 @@ export class SessionHost {
   }
 
   private optionsSnapshot() {
-    const { busy, ...runtime } = this.slot?.runtime?.options?.() ?? {};
-    return {
-      requested: this.session.requested ?? {}, runtime,
-      locked: Boolean(busy || this.turn || this.dispatching || this.delivering || this.controlling ||
-        this.slot?.starting || this.slot?.retiring || this.forkLock || this.status().awaitingInput),
-    };
+    const { busy: _busy, ...runtime } = this.slot?.runtime?.options?.() ?? {};
+    return { requested: this.session.requested ?? {}, runtime, locked: this.held };
   }
 
   async permissions(verify: () => void) {

@@ -1576,8 +1576,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
             aria-current={turnTarget === key ? 'location' : undefined} onClick={() => jumpToTurn(key, targetId)} /></li>;
         })}</ol>
       </nav>}
-      {shownDetail && <SessionRunningDetail key={shownDetail.taskId} transport={transport} connectionKey={key} sessionId={id} task={shownDetail}
-        args={detailCard?.args} onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
+      {shownDetail && <SessionRunningDetail key={shownDetail.taskId} transport={transport} connectionKey={key} sessionId={id}
+        harness={session.harness} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result} onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
     </div>
     <div className="session-dock"><div className="session-dock-column">
       <div className="session-notices">

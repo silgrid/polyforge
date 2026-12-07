@@ -11,7 +11,7 @@ import { errorText } from '@polyforge/pf-core/errors';
 // Pi and Claude Code in harnesses.ts, the Bundle bootstrap's runner in host-update.ts): a failure with its page sentence
 // and 「复制详情」 detail, the network reason of a failed request, a bounded https GET and a download with a stall timer,
 // short and long child processes (a long one in its own process group, its pid recorded so the next station can kill
-// a leftover), and the redacted tail of a tool's output.
+// a leftover; its group stop is mise's in host-env.ts too), and the redacted tail of a tool's output.
 
 /** A step's failure: `message` is the page's one line, `detail` what 「复制详情」 copies, `reason` a route's fixed code. */
 export class StepFailure extends Error {
@@ -219,13 +219,43 @@ export function processStat(pid: number): { state: string; start: string } | und
   } catch { return; }
 }
 
-/** Signals the child's process group (its own: spawned detached), else the child alone; nothing once it has ended. */
-export function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
-  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+/**
+ * Signals the child's process group (its own: spawned detached), else the child alone, while `open`: by default while the
+ * child runs. Nothing after (its pid may be reused); a group outlives its leader only while a member is alive, which keeps the id.
+ */
+export function signalGroup(child: ChildProcess, signal: NodeJS.Signals, open = child.exitCode === null && child.signalCode === null): void {
+  if (!child.pid || !open) return;
   try { process.kill(-child.pid, signal); }
   catch {
     try { child.kill(signal); } catch { /* already gone */ }
   }
+}
+
+/**
+ * A stop for the process group of `child` (spawned detached): SIGTERM, SIGKILL `killMs` later, and a second after that its
+ * stdout and stderr are closed. Signals go until close, not only the child's exit: what it left running in the group may still
+ * hold the output open. Calling it again repeats SIGTERM and keeps the first deadline.
+ */
+export function groupStopper(child: ChildProcess, killMs = 2000): () => void {
+  let closed = false;
+  let killTimer: NodeJS.Timeout | undefined;
+  let releaseTimer: NodeJS.Timeout | undefined;
+  child.once('close', () => {
+    closed = true;
+    clearTimeout(killTimer);
+    clearTimeout(releaseTimer);
+  });
+  return () => {
+    signalGroup(child, 'SIGTERM', !closed);
+    killTimer ??= setTimeout(() => {
+      signalGroup(child, 'SIGKILL', !closed);
+      // A process that left the group (setsid) is out of reach and may hold the pipes for as long as it lives.
+      releaseTimer = setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      }, 1000).unref();
+    }, killMs).unref();
+  };
 }
 
 /**
@@ -252,7 +282,10 @@ export type Long = { code: number | null; signal?: string | null; error?: string
 
 export type LongOptions = {
   env: NodeJS.ProcessEnv;
-  /** Cancels the command (SIGTERM to its group, SIGKILL two seconds later). */
+  /**
+   * Cancels the command: SIGTERM to its group, SIGKILL two seconds later, whether or not its first process still runs; a second
+   * after that it no longer waits for its output to close.
+   */
   signal: AbortSignal;
   timeoutMs: number;
   /** Output beyond this many characters stops the command. */
@@ -286,11 +319,7 @@ export async function runLong(file: string, args: string[], { env, signal, timeo
   let output = '';
   let overflow = false;
   let timedOut = false;
-  let killTimer: NodeJS.Timeout | undefined;
-  const stop = () => {
-    signalGroup(child, 'SIGTERM');
-    killTimer ??= setTimeout(() => signalGroup(child, 'SIGKILL'), 2000);
-  };
+  const stop = groupStopper(child);
   const take = (out: boolean) => (chunk: string) => {
     if (output.length + chunk.length > maxOutput) {
       overflow = true;
@@ -310,7 +339,6 @@ export async function runLong(file: string, args: string[], { env, signal, timeo
     return { ...end, stdout, output, timedOut, overflow };
   } finally {
     clearTimeout(limit);
-    clearTimeout(killTimer);
     signal.removeEventListener('abort', stop);
     rmSync(pidFile, { force: true });
   }
