@@ -106,4 +106,3 @@ test('diffFiles: added, removed and modified files as unified hunks with three l
   assert.deepEqual(diffFiles(new Map([['s', 'same\n']]), new Map([['s', 'same\n']])), []);
   assert.equal(unifiedPatch('a\n', 'a\n').patch, '');
 });
-

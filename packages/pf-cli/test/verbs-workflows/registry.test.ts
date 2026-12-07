@@ -458,4 +458,3 @@ test('market: reads this AIHub\'s switch; --open or --close sets it (an admin); 
   assert.equal(r.stderr, 'pf: AUTH-403: admin role required — an admin of this AIHub opens or closes its market\n');
   assert.equal(b.reg.market, true);
 }));
-
