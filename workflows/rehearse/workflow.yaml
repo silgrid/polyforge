@@ -20,5 +20,4 @@ steps:
   - id: close
     skill: close
     budget: { wall_minutes: 15, tool_minutes: 10 }
-    hub: { verbs: [get] }
     wrap_attrs: [rehearsal]

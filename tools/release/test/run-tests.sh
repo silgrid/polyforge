@@ -855,6 +855,10 @@ no '清理前缀不带横线：拒绝' cleanup_prefix pf286-dev23
 no '清理前缀不带横线：拒绝（rc）' cleanup_prefix pf286-rc1
 no '清理前缀 pf286-beta1-：拒绝' cleanup_prefix pf286-beta1-
 ok 'cleanup_prefix 的守卫认 pf286-rcN-（rc 版本的运行前缀）' bash -c '[[ pf286-rc1- =~ $1 ]] && [[ pf286-dev23- =~ $1 ]] && ! [[ pf286-beta1- =~ $1 ]]' _ "$(sed -n 's/^  \[\[ \$prefix =~ \(.*\) \]\] || die "拒绝清理前缀.*/\1/p' "$LIB/common.sh")"
+ok 'cleanup_prefix 的守卫认演练的运行前缀 pf286-rh-<tag>-，只认本 kit 的形状' bash -c '[[ pf286-rh-rc2- =~ $1 ]] && [[ pf286-rh-dev90- =~ $1 ]] &&
+  ! [[ pf286-rh- =~ $1 ]] && ! [[ pf286-rh-beta1- =~ $1 ]] && ! [[ pf286-rhrc2- =~ $1 ]] && ! [[ pf286-rh-rc2 =~ $1 ]]' _ "$(sed -n 's/^  \[\[ \$prefix =~ \(.*\) \]\] || die "拒绝清理前缀.*/\1/p' "$LIB/common.sh")"
+no '清理前缀 pf286-rh-（没有版本）：拒绝' cleanup_prefix pf286-rh-
+no '清理前缀 pf286-rh-beta1-：拒绝' cleanup_prefix pf286-rh-beta1-
 # (the environment fingerprint asks the engine its version: a read, never a container operation)
 ok '被拒的清理前缀一次 docker 也没调' bash -c '! grep -v "^docker version " "$1" 2> /dev/null' _ "$T/docker-calls"
 eq '运行上下文缺失：need_context 失败' '' bash -c '. "$1"; need_context' _ "$LIB/common.sh"

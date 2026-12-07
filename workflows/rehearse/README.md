@@ -22,8 +22,9 @@ procedure for named checks only, used to judge a red). Its other keys — the re
 the capability a host needs, the environment probe, the daily time — are the trigger's.
 A repository without the file is not rehearsed; a project with none rehearses nothing.
 
-**A rehearsal** is a work item on this bundle. The rehearsal schedule files it (a label
-`trigger:<why>` names why: daily, release_paths, environment, fix_landed) or a person does;
+**A rehearsal** is a work item on this bundle. The rehearsal schedule files it (its attrs
+`rehearsal_start` name why — daily, release_paths, environment, fix_landed — and carry the
+environment fingerprint the schedule computed) or a person does;
 `exclusive` holds a project to one unfinished rehearsal. It claims only on a host that has
 the capability the declaration requires — the one that holds the release environment;
 the procedure reads its credentials there itself and the lane never reads them.

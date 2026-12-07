@@ -107,7 +107,6 @@ class ContractTest(World):
         c = rehearsal.contract_of(CONTRACT)
         self.assertEqual(c["run"], ["sh", "rehearse.sh"])
         self.assertEqual(c["timeout_minutes"], 5)
-        self.assertEqual(c["probe"], [])
         for bad in ({"contract": 2}, {"contract": 1, "run": {"command": ["x"]}},
                     {"contract": 1, "run": {"command": []}, "rerun": {"command": ["x"]}},
                     {"contract": 1, "run": {"command": ["x"], "timeout_minutes": 0}, "rerun": {"command": ["x"]}},
@@ -120,6 +119,11 @@ class ContractTest(World):
         with open(os.path.join(root, ".polyforge", "rehearsal.json"), encoding="utf-8") as f:
             c = rehearsal.contract_of(f.read())
         self.assertLessEqual(c["timeout_minutes"], rehearsal.MAX_TIMEOUT_MINUTES)
+
+    def test_the_start_key_is_the_trigger_schedules_attr_param(self) -> None:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(rehearsal.__file__))))
+        with open(os.path.join(root, "_schedules", "l3-rehearsal", "schedule.yaml"), encoding="utf-8") as f:
+            self.assertIn("\n  attr: %s\n" % rehearsal.START_KEY, f.read())
 
     def test_a_result_its_exit_code_contradicts_is_an_error(self) -> None:
         ok = {"schema": "pf-rehearsal-result/1", "commit": "c", "status": "green", "checks": [{"name": "a", "status": "pass"}]}
@@ -154,7 +158,7 @@ class RunTest(RehearsalWorld):
         app = d["repos"]["app"]
         self.assertEqual((app["head"], app["from"], app["result"]), (head, start, "green"))
         self.assertEqual(fake.calls[0][1], head, "the rehearsal runs at the pinned head")
-        self.assertEqual(len(app["env_fingerprint"]), 64)
+        self.assertEqual((app["env_fingerprint"], d["trigger"]), ("", "manual"), "filed by hand: no trigger, no fingerprint")
         self.assertEqual([ln["tickets"] for ln in d["landings"]], [["p#1"], ["p#2"]])
         self.assertEqual(d["items"]["p#2"]["reporter"], "usr_b")
         self.assertEqual(git(os.path.join(self.capsule, "repos", "app"), "rev-parse", "HEAD"), head)
@@ -279,7 +283,7 @@ class CloseTest(RehearsalWorld):
         start = self.declare("app")
         culprit = self.merge("app", "a", "Merge a\n\np#1: a")
         me = wi("wi_r", 20, "running", bundle="rehearse")
-        me["labels"] = ["trigger:release_paths"]
+        me["attrs"] = {"rehearsal_start": {"trigger": "release_paths", "env_fingerprint": "f" * 64, "repo": "app", "head": culprit}}
         hub = FakeHub([previous(5, start), wi("wi_1", 1), me])
         fake = FakeRehearsal(lambda: os.path.join(self.capsule, "repos", "app"), ["stage"], red_after={"stage": culprit})
         self.call("run", hub, runner=fake)
@@ -292,6 +296,7 @@ class CloseTest(RehearsalWorld):
         with open(self.path("record.json"), encoding="utf-8") as f:
             rec = json.load(f)
         self.assertEqual((rec["result"], rec["trigger"], rec["fix_tickets"]), ("red", "release_paths", ["p#21"]))
+        self.assertEqual(rec["repos"]["app"]["env_fingerprint"], "f" * 64, "the fingerprint the trigger computed, recorded as it is")
         self.assertEqual(rec["repos"]["app"]["commit"], culprit)
         self.assertEqual(rec["repos"]["app"]["from"], start)
         self.assertEqual(rec["culprits"][0]["commit"], culprit)

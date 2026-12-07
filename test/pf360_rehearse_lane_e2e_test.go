@@ -1,4 +1,4 @@
-// carries: workflows/rehearse/*, workflows/_shared/scripts/rehearsal.py, workflows/_shared/scripts/pfstep/knownred.py, workflows/_shared/scripts/pfstep/landings.py
+// carries: workflows/rehearse/*, workflows/_shared/scripts/rehearsal.py, workflows/_shared/scripts/pfstep/knownred.py, workflows/_shared/scripts/pfstep/landings.py, packages/pf-station/src/schedules/rehearsal.ts, workflows/_schedules/l3-rehearsal/*
 
 package test
 
@@ -9,20 +9,27 @@ package test
 // answers 3 — and `close`) from the capsule's lane snapshot under the
 // daemon's PF_PYTHON, registers the hub writes with the skill's `pf step
 // hub batch` / `wrap-attrs` lines and hands off. The repository declares a
-// fake rehearsal (.polyforge/rehearsal.json): its check `stage` fails at
-// any commit that carries a file named broken. A rehearsal is filed as a
-// person or the trigger does (`pf file create --bundle rehearse`, a
-// `trigger:` label, then `pf submit`).
+// fake rehearsal (.polyforge/rehearsal.json, requiring release-env): its
+// check `stage` fails at any commit that carries a file named broken; it
+// declares release-env in .polyforge/capabilities.json, which the host has
+// once its workspace clone carries release.ok. Every rehearsal is filed by
+// the built-in l3-rehearsal (switched on, run with `pf ops schedules run`).
 //
-//   - rehearsal 1: green at main's head; the record names the commit;
-//   - three develop landings, the second adding broken; rehearsal 2 is red,
+//   - off on a fresh host; switched on (the capability gate is the
+//     station's unit test), the first
+//     look on the host files rehearsal 1 (environment), green at main's
+//     head, the record carrying the commit and the fingerprint it filed;
+//     a second look files nothing (same head, same environment);
+//   - three develop landings, the second adding broken, the third touching
+//     a release path: the look files rehearsal 2 (release_paths) — red, it
 //     records main's head, bisects `stage` to the breaking landing and files
 //     one urgent fix ticket claimed for its reporter, `stage` its known red
-//     (source l3); the release gate's known-red rule (release.py) refuses a
-//     release because of it;
-//   - the fix ticket lands (a commit naming it removes broken); rehearsal 3
-//     is green, settles the known red fixed, and the release gate's rule
-//     passes again.
+//     (source l3); the release gate's known-red rule (release.py) refuses;
+//   - the fix ticket lands (done, its commit removing broken): the look
+//     files rehearsal 3 (fix_landed), green, the known red settled fixed,
+//     the release gate's rule passes again.
+// TestPF360RehearsalTriggerCrashFilesOnce: a station killed right after the
+// AIHub filed a rehearsal (crash point schedule.filed) files nothing more.
 //
 // Run (targeted): GOWORK=off go test ./test/ -run '^TestPF360RehearseLaneEndToEnd$' -count=1 -v -timeout 20m
 
@@ -146,8 +153,9 @@ func newPF360World(t *testing.T) (*w404World, string) {
 		}
 	}
 	contract := `{"contract": 1, "run": {"command": ["sh", "rehearse.sh"], "timeout_minutes": 10},
- "rerun": {"command": ["sh", "rehearse.sh", "--rerun"]}, "release_paths": ["rehearse.sh"], "daily_after": "00:00"}`
-	w.write(map[string]string{".polyforge/rehearsal.json": contract, "rehearse.sh": pf360Rehearse})
+ "rerun": {"command": ["sh", "rehearse.sh", "--rerun"]}, "release_paths": ["tools/**"], "requires": ["release-env"], "daily_after": "23:59"}`
+	caps := `{"format": "pf-capabilities/1", "capabilities": [{"id": "release-env", "label": "release", "check": "test -f release.ok"}]}`
+	w.write(map[string]string{".polyforge/rehearsal.json": contract, ".polyforge/capabilities.json": caps, "rehearse.sh": pf360Rehearse})
 	gitRun(t, w.seed, "add", "-A")
 	gitRun(t, w.seed, "commit", "-q", "-m", "declare the release rehearsal")
 	gitRun(t, w.seed, "push", "-q", "origin", "HEAD:refs/heads/main")
@@ -156,23 +164,24 @@ func newPF360World(t *testing.T) (*w404World, string) {
 	return w, filepath.Join(dw.root, "rehearsals.log")
 }
 
-// startRehearsal files a rehearsal as the trigger does: on the rehearse
-// lane with its trigger label, then submitted; it answers the work item.
-func pf360Start(t *testing.T, w *w404World, d *v1Daemon, trigger string) string {
+// pf360Look runs the built-in l3-rehearsal once on the project and answers
+// the newest rehearsal work item ("" = none) and how many there are.
+func pf360Look(t *testing.T, w *w404World, d *v1Daemon) (string, int) {
 	t.Helper()
-	code, out, errOut := w.filer(t, d, "--json", "file", "create", "--project", v1Project, "--bundle", "rehearse",
-		"--goal", "rehearse the release on main", "--label", "trigger:"+trigger)
-	var wi struct {
-		ID string `json:"id"`
+	if out, errOut, code := pf352Ops(t, w.inst, d, "run", "l3-rehearsal", "--project", v1Project); code != 0 {
+		t.Fatalf("pf ops schedules run l3-rehearsal: exit %d\n%s%s\n%s", code, out, errOut, d.logTail())
 	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &wi); code != 0 || err != nil || wi.ID == "" {
-		t.Fatalf("pf file create --bundle rehearse: exit %d, %v\n%s\n%s", code, err, out, errOut)
+	items, err := w.inst.client.ListWorkItems(aihubclient.WorkItemFilter{Project: v1Project, Bundle: "rehearse", Limit: 100})
+	if err != nil {
+		t.Fatal(err)
 	}
-	w.inst.trackWI(wi.ID)
-	if code, out, errOut := w.filer(t, d, "submit", wi.ID); code != 0 {
-		t.Fatalf("pf submit %s: exit %d\n%s\n%s", wi.ID, code, out, errOut)
+	newest, seq := "", int64(-1)
+	for _, it := range items {
+		if it.Seq > seq {
+			newest, seq = it.ID, it.Seq
+		}
 	}
-	return wi.ID
+	return newest, len(items)
 }
 
 func pf360Action(step string) map[string]any {
@@ -180,14 +189,47 @@ func pf360Action(step string) map[string]any {
 		"output_file": "artifacts/rehearse/" + step + "-output.json", "intent_file": "artifacts/rehearse/" + step + "-intent.json"}
 }
 
-func pf360Run(t *testing.T, w *w404World, d *v1Daemon, trigger string) string {
+// pf360Run lets the l3-rehearsal file one rehearsal, plays its three steps
+// and waits for its wrap; it answers the rehearsal.
+func pf360Run(t *testing.T, w *w404World, d *v1Daemon, before int) string {
 	t.Helper()
-	r := pf360Start(t, w, d, trigger)
+	r, n := pf360Look(t, w, d)
+	if n != before+1 {
+		t.Fatalf("the look filed %d rehearsal(s), want one\n%s", n-before, d.logTail())
+	}
+	w.inst.trackWI(r)
 	t.Cleanup(func() { killOrphans(r) })
 	w.inst.setPlanFull(t, r, []map[string]any{pf360Action("rehearse"), pf360Action("settle"), pf360Action("close")}, nil)
+	if code, out, errOut := w.filer(t, d, "submit", r); code != 0 {
+		t.Fatalf("pf submit %s: exit %d\n%s\n%s", r, code, out, errOut)
+	}
 	waitWorkflowStatus(t, d, r, "completed", 600*time.Second)
 	w.inst.waitWIStatus(t, r, "done", 60*time.Second)
 	return r
+}
+
+// pf360Done lands a work item the way its lane ends it: ready, claimed by
+// another machine, wrapping, done.
+func pf360Done(t *testing.T, w *w404World, id string) {
+	t.Helper()
+	got, err := w.inst.client.GetWorkItem(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status == "draft" {
+		if _, err := w.inst.client.TransitionWorkItem(id, api.TransitionRequest{From: "draft", To: "ready"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sid := strings.Repeat("ab", 32)
+	if _, err := w.inst.client.SessionClaim(api.SessionClaimRequest{WorkItemID: id, SessionID: sid, MachineID: "pf360-fixer"}); err != nil {
+		t.Fatalf("claim %s: %v", id, err)
+	}
+	for _, st := range []string{api.StatusWrapping, api.StatusDone} {
+		if err := w.inst.client.SessionEnd(id, api.SessionEndRequest{SessionID: sid, Status: st}); err != nil {
+			t.Fatalf("%s %s: %v", st, id, err)
+		}
+	}
 }
 
 func pf360Record(t *testing.T, w *w404World, r string) map[string]any {
@@ -242,27 +284,48 @@ func TestPF360RehearseLaneEndToEnd(t *testing.T) {
 	d := newV1Daemon(t, w.inst, optEnv("PATH="+w.bin+sep+v1BinDir+sep+os.Getenv("PATH"), "FAKE_GH_STATE="+w.state, "FAKE_GH_ORIGINS="+w.root,
 		"REHEARSAL_LOG="+log, "GIT_COMMITTER_NAME=pf-e2e", "GIT_COMMITTER_EMAIL=pf-e2e@invalid", "GIT_AUTHOR_NAME=pf-e2e", "GIT_AUTHOR_EMAIL=pf-e2e@invalid"))
 	d.start()
+	clone := filepath.Join(d.workspace, ".repo", "demo")
+	gitRun(t, "", "clone", "-q", w.origin, clone)
 
-	// --- rehearsal 1: green at main's head
+	// --- off on a fresh host; switched on, the clone carrying release.ok
+	if out, errOut, code := pf352Ops(t, w.inst, d, "run", "l3-rehearsal", "--project", v1Project); code == 0 || !strings.Contains(out+errOut, "is disabled") {
+		t.Fatalf("a fresh host runs l3-rehearsal before its operator switched it on: exit %d\n%s%s", code, out, errOut)
+	}
+	if out, errOut, code := pf352Ops(t, w.inst, d, "enable", "l3-rehearsal"); code != 0 {
+		t.Fatalf("enable: exit %d\n%s%s", code, out, errOut)
+	}
+	if err := os.WriteFile(filepath.Join(clone, "release.ok"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// --- rehearsal 1: the first look on the host, green at main's head
 	head1 := strings.TrimSpace(gitRun(t, w.origin, "rev-parse", "main"))
-	r1 := pf360Run(t, w, d, "environment")
+	r1 := pf360Run(t, w, d, 0)
 	rec := pf360Record(t, w, r1)
 	repo, _ := rec["repos"].(map[string]any)["demo"].(map[string]any)
-	if rec["result"] != "green" || rec["trigger"] != "environment" || repo["commit"] != head1 || repo["result"] != "green" {
-		t.Fatalf("the first rehearsal is green and records main's head: %v", rec)
+	got, _ := w.inst.client.GetWorkItem(r1)
+	start, _ := got.Attrs["rehearsal_start"].(map[string]any)
+	if rec["result"] != "green" || rec["trigger"] != "environment" || repo["commit"] != head1 || repo["result"] != "green" ||
+		repo["env_fingerprint"] == "" || repo["env_fingerprint"] != start["env_fingerprint"] || got.Source != "schedule:l3-rehearsal" {
+		t.Fatalf("the first rehearsal: filed by the schedule (environment), green at main's head, the fingerprint it filed recorded: %v\n%v", rec, got.Attrs)
 	}
-	fmt.Println("PASS R1 a rehearsal records the commit it ran: main's head, green")
+	if _, n := pf360Look(t, w, d); n != 1 {
+		t.Fatalf("same head, same environment: the look files nothing, got %d rehearsals", n)
+	}
+	fmt.Println("PASS R1 the schedule files the first rehearsal on a host with release-env (environment); green, the commit and fingerprint recorded; nothing new, nothing filed")
 
-	// --- rehearsal 2: three landings, the second breaks stage
+	// --- rehearsal 2: three landings, the second breaks stage, the third
+	// touches a release path
 	w.land("pa", "", map[string]string{"a.txt": "a\n"})
 	culprit, _, breaking := w.land("pb", "", map[string]string{"broken": "x\n"})
-	w.land("pc", "", map[string]string{"c.txt": "c\n"})
+	w.land("pc", "", map[string]string{"tools/release.txt": "c\n"})
 	head2 := strings.TrimSpace(gitRun(t, w.origin, "rev-parse", "main"))
-	r2 := pf360Run(t, w, d, "daily")
+	r2 := pf360Run(t, w, d, 1)
 	rec = pf360Record(t, w, r2)
 	repo, _ = rec["repos"].(map[string]any)["demo"].(map[string]any)
-	if rec["result"] != "red" || repo["commit"] != head2 || repo["from"] != head1 || !strings.Contains(fmt.Sprint(rec["culprits"]), breaking) {
-		t.Fatalf("the red rehearsal records main's head, its range from the last green one, and the culprit: %v", rec)
+	if rec["result"] != "red" || rec["trigger"] != "release_paths" || repo["commit"] != head2 || repo["from"] != head1 ||
+		!strings.Contains(fmt.Sprint(rec["culprits"]), breaking) {
+		t.Fatalf("the red rehearsal (release_paths) records main's head, its range from the last green one, and the culprit: %v", rec)
 	}
 	cap2 := d.capsuleDir(r2)
 	files := w404Made(t, cap2, "settle", stepcall.HubFile)
@@ -293,14 +356,18 @@ func TestPF360RehearseLaneEndToEnd(t *testing.T) {
 		t.Fatalf("the release gate refuses while the rehearsal's known red is open: ok %v blocking %v", ok, blocking)
 	}
 	reruns, _ := os.ReadFile(log)
-	fmt.Println("PASS R2 a red rehearsal: bisected to the breaking landing, an urgent fix ticket for its reporter, the red a known red the release gate refuses")
+	if !strings.Contains(string(reruns), "rehearsed stage at") {
+		t.Fatalf("the red was re-run with the declared rerun: %s", reruns)
+	}
+	fmt.Println("PASS R2 a landing on a release path files a rehearsal; red: bisected to the breaking landing, an urgent fix ticket for its reporter, the red a known red the release gate refuses")
 
-	// --- rehearsal 3: the fix lands; green, the known red settles fixed
+	// --- rehearsal 3: the fix lands; the look files one (fix_landed), green
 	w.direct("remove the broken file ("+ticket.Slug+")", map[string]string{}, "broken")
-	r3 := pf360Run(t, w, d, "fix_landed")
+	pf360Done(t, w, fixRef)
+	r3 := pf360Run(t, w, d, 2)
 	rec = pf360Record(t, w, r3)
 	if rec["result"] != "green" || rec["trigger"] != "fix_landed" || !strings.Contains(fmt.Sprint(rec["known_red"]), "fixed:["+ticket.Slug+"]") {
-		t.Fatalf("the rehearsal after the fix is green and settles the known red: %v", rec)
+		t.Fatalf("the rehearsal after the fix (fix_landed) is green and settles the known red: %v", rec)
 	}
 	ticket, _ = w.inst.client.GetWorkItem(fixRef)
 	if kr, _ := ticket.Attrs["known_red"].(map[string]any); kr["state"] != "fixed" {
@@ -309,8 +376,40 @@ func TestPF360RehearseLaneEndToEnd(t *testing.T) {
 	if ok, blocking := pf360GateOK(t, w); !ok {
 		t.Fatalf("the release gate passes once the known red is fixed: %v", blocking)
 	}
-	if !strings.Contains(string(reruns), "rehearsed stage at") {
-		t.Fatalf("the red was re-run with the declared rerun: %s", reruns)
+	fmt.Println("PASS R3 the fix landed: the schedule files a rehearsal (fix_landed); green, the known red settled fixed, the release gate passes")
+}
+
+func TestPF360RehearsalTriggerCrashFilesOnce(t *testing.T) {
+	w, _ := newPF360World(t)
+	d := newV1Daemon(t, w.inst, optMachineID("m-a"), optEnv("PATH="+w.bin+string(os.PathListSeparator)+os.Getenv("PATH")))
+	d = armed(d, "schedule.filed")
+	d.start()
+	clone := filepath.Join(d.workspace, ".repo", "demo")
+	gitRun(t, "", "clone", "-q", w.origin, clone)
+	if err := os.WriteFile(filepath.Join(clone, "release.ok"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	fmt.Println("PASS R3 the fix landed: the rehearsal is green, the known red settled fixed, the release gate passes")
+	if out, errOut, code := pf352Ops(t, w.inst, d, "enable", "l3-rehearsal"); code != 0 {
+		t.Fatalf("enable: exit %d\n%s%s", code, out, errOut)
+	}
+	d.pfAnyExit("ops", "schedules", "run", "l3-rehearsal", "--project", v1Project)
+	d.waitCrashed(120 * time.Second)
+	count := func() int {
+		items, err := w.inst.client.ListWorkItems(aihubclient.WorkItemFilter{Project: v1Project, Bundle: "rehearse", Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(items)
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("before the crash the AIHub filed %d rehearsal(s), want one", n)
+	}
+	d2 := d.restarted()
+	d2.start()
+	if out, errOut, code := pf352Ops(t, w.inst, d2, "run", "l3-rehearsal", "--project", v1Project); code != 0 {
+		t.Fatalf("the run after the crash: exit %d\n%s%s\n%s", code, out, errOut, d2.logTail())
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("after the restart the AIHub holds %d rehearsals, want still the one", n)
+	}
 }
