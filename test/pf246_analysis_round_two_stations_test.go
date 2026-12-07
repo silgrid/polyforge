@@ -2,8 +2,8 @@
 
 package test
 
-// pf246_analysis_round_two_stations_test.go (polyforge#246): one analysis
-// round per ticket across machines, on processes only — one real AIHub and
+// pf246_analysis_round_two_stations_test.go: one analysis round per ticket
+// across machines, on processes only — one real AIHub and
 // two stations (machines m-a and m-b, each its own data dir, workspace and
 // queue), the pf CLI against each station's socket, fakepi's task persona
 // holding the analysis open (hold_until) while the other station acts.

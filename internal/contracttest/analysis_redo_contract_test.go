@@ -8,7 +8,7 @@ package test
 // use cases (old format, stale base, changed scope), its eligible states
 // (queued or blocked), where the old analysis goes (`## 历次分析`), the
 // unconfirmed/confirm flow and the one-round-per-ticket guarantee across the
-// machines sharing one AIHub (polyforge#246).
+// machines sharing one AIHub.
 
 import (
 	"path/filepath"
