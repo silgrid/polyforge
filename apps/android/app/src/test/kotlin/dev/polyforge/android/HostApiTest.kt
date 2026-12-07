@@ -137,4 +137,19 @@ class HostApiTest {
             assertEquals("此 Tailscale 账号不能访问这台主机。", f.message)
         } finally { s.stop(0) }
     }
+
+    @Test fun alertsReadWithTheSessionCookie() = FakeHost().use { h ->
+        val api = HostApi(h.origin)
+        val c = ok(api.claim(h.ticket(), "Pixel 7"))
+        h.alerts = JSONObject("""{"cells":[{"profile":"team","alerts":[]}]}""")
+        assertEquals(listOf("team"), ok(api.alerts(c.session.cookie)).map { it.profile })
+        val read = h.seen.last()
+        assertEquals("GET /api/alerts", "${read.method} ${read.path}")
+        assertTrue(read.headers["cookie"]!!.startsWith("pi_web_session="))
+        assertTrue("an ended login", err(api.alerts("pi_web_session=stale")) is HostApi.Failure.LoggedOut)
+        h.alerts = null
+        assertTrue("a host before alerts", err(api.alerts(c.session.cookie)) is HostApi.Failure.NoAlerts)
+        h.alerts = JSONObject("""{"rows":[]}""")
+        assertTrue(err(api.alerts(c.session.cookie)) is HostApi.Failure.Invalid)
+    }
 }

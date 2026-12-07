@@ -39,7 +39,7 @@ SERIAL = f"127.0.0.1:{os.environ.get('ADB_PORT', '15555')}"
 ADB = ["adb", "-s", SERIAL]
 GW = f"{NET_BASE}.1"
 CDP_PORT = int(os.environ.get("PF_E2E_CDP_PORT", "9333"))
-VERSION = "0.3.0-rc.1"
+VERSION = "0.3.0-rc.2"
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--work", required=True)

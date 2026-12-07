@@ -7,7 +7,9 @@ import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.cert.X509Certificate
@@ -32,6 +34,10 @@ open class PolyforgeApp : Application() {
         // The embedded node starts on demand (a tailnet host is opened or 「登录 Tailscale」 tapped), foreground only.
         EmbeddedTs.init(this)
         auth = DeviceAuth(hosts, creds, WebCookieJar, deviceName(), api = ::api, readCa = ::readCa)
+        AlertPoller(hosts = { hosts.all() }, cookie = { id, fresh -> auth.cookie(id, fresh) },
+            read = { h, cookie -> api(h.origin, h.pinnedCa).alerts(cookie) }, shade = NotificationShade(this),
+            muted = { AlertWatch.muted(settings.alertsOn, settings.alertsMuteUntil, System.currentTimeMillis()) }, log = ::alertLog)
+            .start(CoroutineScope(SupervisorJob() + Dispatchers.IO)) { TsLifecycle.inForeground || KeepAliveService.running }
     }
 
     /**
@@ -100,6 +106,21 @@ class AppSettings(ctx: Context) {
     var keepAlive: Boolean
         get() = p.getBoolean("keepAlive", false)
         set(v) { p.edit().putBoolean("keepAlive", v).apply() }
+
+    /** 设置 → 告警通知 (default on): the paired hosts' alerts as notifications. Per phone. */
+    var alertsOn: Boolean
+        get() = p.getBoolean("alertsOn", true)
+        set(v) { p.edit().putBoolean("alertsOn", v).apply() }
+
+    /** Muted until then (the phone's clock, ms; 0 = not muted). */
+    var alertsMuteUntil: Long
+        get() = p.getLong("alertsMuteUntil", 0)
+        set(v) { p.edit().putLong("alertsMuteUntil", v).apply() }
+
+    /** The notification permission was asked once for the alerts (Android 13+): later the settings row asks. */
+    var alertsAsked: Boolean
+        get() = p.getBoolean("alertsAsked", false)
+        set(v) { p.edit().putBoolean("alertsAsked", v).apply() }
 
     /** The logged-in tailnet's MagicDNS suffix, learned from the node (Origins.tailnetSuffix). */
     var tsSuffix: String?
