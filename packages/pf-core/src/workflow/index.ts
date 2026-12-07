@@ -23,4 +23,5 @@ export {
 } from './acceptance.ts';
 export * from './analysis.ts';
 export * from './candidate.ts';
+export * from './releasegate.ts';
 export { type GoStr } from './gofs.ts';
