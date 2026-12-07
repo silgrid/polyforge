@@ -13,7 +13,7 @@ import { AihubError } from '../aihub/client.ts';
 import type { WorkItemFilter } from '../aihub/types.ts';
 import { trimSpace } from '../gostd/text.ts';
 import {
-  BatchAttr, KnownRedAttr, ReleaseAttr, ReleaseGateAttr, ReleaseGateHeading, TerminalStatuses, evaluateReleaseGate, manualChecksOf,
+  BatchAttr, KnownRedAttr, ReleaseAttr, ReleaseGateAttr, ReleaseGateHeading, TerminalStatuses, cutoffDecision, evaluateReleaseGate, manualChecksOf,
   releasePlanOf, releaseTicketDraft, renderGateSection, replaceGateSection, rulingsOf,
   type GateNote, type GateResult, type GateWorkItem, type ReleasePlan,
 } from '../workflow/releasegate.ts';
@@ -261,4 +261,14 @@ export async function fileMissingVersionTickets(hub: ReleaseHub, project: string
     if (created) filed.push(m);
   }
   return filed;
+}
+
+/**
+ * The milestone a work item filed (or moved) into milestone ends up in: past its version's cutoff, the version's next
+ * milestone, else none; before the cutoff, with none set, or asked explicitly (afterCutoff), the milestone itself.
+ */
+export async function milestoneAfterCutoff(hub: Pick<ReleaseHub, 'listWorkItemsFilteredRaw' | 'getWorkItem'>, project: string, milestone: string, now: number, afterCutoff: boolean): Promise<{ milestone: string | null; redirected: boolean; cutoff_at: string }> {
+  if (milestone === '' || afterCutoff) return { milestone, redirected: false, cutoff_at: '' };
+  const plans = (await openVersionTickets(hub, project, milestone)).map((w) => releasePlanOf(w.attrs, w.content ?? '').plan).filter((p): p is ReleasePlan => p !== null);
+  return cutoffDecision(milestone, plans, now, false);
 }

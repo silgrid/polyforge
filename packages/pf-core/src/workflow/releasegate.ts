@@ -159,6 +159,41 @@ export function releasePlanOf(attrs: Record<string, unknown> | null | undefined,
   return { plan, problems };
 }
 
+/**
+ * content with the plan entries given set in its `## 版本计划` section (the section added before `## 已定`, or at
+ * the end, when absent); an entry given as '' is emptied. Other lines of the section stay as they are.
+ */
+export function setPlanEntries(content: string, set: { branch?: string; cutoff_at?: string; next?: string }): string {
+  const names: [keyof typeof set, string][] = [['branch', '主线分支'], ['cutoff_at', '加票截止'], ['next', '下一版']];
+  const lines = content.split('\n');
+  let i = lines.findIndex((l) => planHeadingRe.test(trimSpace(l)));
+  if (i < 0) {
+    const at = lines.findIndex((l) => /^##[\t ]+已定/.test(trimSpace(l)));
+    const block = [ReleasePlanHeading, '', ...names.map(([, n]) => `- ${n}：`), ''];
+    if (at < 0) {
+      while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+      lines.push('', ...block);
+    } else lines.splice(at, 0, ...block);
+    i = lines.findIndex((l) => planHeadingRe.test(trimSpace(l)));
+  }
+  let end = i + 1;
+  while (end < lines.length && !/^#{1,2} /.test(trimSpace(lines[end]!))) end++;
+  for (const [key, name] of names) {
+    const v = set[key];
+    if (v === undefined) continue;
+    const row = `- ${name}：${v}`;
+    const j = lines.slice(i + 1, end).findIndex((l) => { const m = planItemRe.exec(l); return m !== null && trimSpace(m[1]!) === name; });
+    if (j >= 0) lines[i + 1 + j] = row;
+    else {
+      let k = end;
+      while (k > i + 1 && trimSpace(lines[k - 1]!) === '') k--;
+      lines.splice(k, 0, row);
+      end++;
+    }
+  }
+  return lines.join('\n');
+}
+
 /** The draft of a milestone's version ticket: unbound (binding the release lane is the maintainer's confirmation). */
 export function releaseTicketDraft(milestone: string): { goal: string; content: string; attrs: Record<string, unknown> } {
   return {

@@ -12,7 +12,8 @@
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
-import { confirmAnalysisSection } from '@polyforge/pf-core/workflow';
+import { confirmAnalysisSection, releasePlanOf } from '@polyforge/pf-core/workflow';
+import { milestoneAfterCutoff } from '@polyforge/pf-core/release';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { callEngine } from '../../transport/index.ts';
@@ -97,10 +98,25 @@ export async function openOnBundleRefusal(hub: AihubClient, req: CreateWorkItemR
 /** fileCreate's input: the create body as the CLI built it (flags or --stdin, project placed, attrs built). */
 export interface FileCreateInput {
   req: CreateWorkItemRequest;
+  /** keep the milestone past its version's cutoff (the caller has judged the cutoff itself, or overrides it) */
+  afterCutoff?: boolean;
+}
+
+/**
+ * The milestone a create or an edit files a work item into, past the version's cutoff: the version's next milestone
+ * (null: none). A version ticket itself is never moved.
+ */
+export async function cutoffMilestone(ctx: { hub: AihubClient }, project: string, milestone: string, attrs: Record<string, unknown> | null | undefined, afterCutoff: boolean): Promise<{ milestone: string | null; redirected: boolean; cutoff_at: string }> {
+  if (releasePlanOf(attrs ?? null).plan !== null) return { milestone, redirected: false, cutoff_at: '' };
+  return milestoneAfterCutoff(ctx.hub, project, milestone, Date.now(), afterCutoff);
 }
 
 /** Files one work item (POST /work-items); an exclusive lane's OPEN_ON_BUNDLE refusal names the open work item. */
-export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req }) => {
+export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req, afterCutoff }) => {
+  if (req.milestone && req.project) {
+    const d = await cutoffMilestone(ctx, req.project, req.milestone, req.attrs, afterCutoff ?? false);
+    if (d.redirected) req = { ...req, milestone: d.milestone };
+  }
   let created: Buffer | null;
   try {
     created = await ctx.hub.createWorkItem(req);
@@ -141,13 +157,22 @@ export const fileShow: Op<FileShowInput, FileShowResult> = async (ctx, { ref, de
 export interface FileEditInput {
   ref: string;
   body: Record<string, unknown>;
+  /** keep a milestone moved into past its version's cutoff (see FileCreateInput) */
+  afterCutoff?: boolean;
 }
 
 /**
  * PATCHes one work item's whitelisted fields; the refusal is AIHub's as it is (the CLI's human face adds the reason).
  * Binding a lane to a draft moves it to ready in the same write, as filing on a lane does.
  */
-export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body }) => {
+export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body, afterCutoff }) => {
+  if (typeof body.milestone === 'string' && body.milestone !== '' && !afterCutoff) {
+    const wi = await ctx.hub.getWorkItem(ref);
+    if (wi.milestone !== body.milestone) {
+      const d = await cutoffMilestone(ctx, wi.project, body.milestone, wi.attrs, false);
+      if (d.redirected) body = { ...body, milestone: d.milestone };
+    }
+  }
   if (typeof body.bundle_name === 'string' && body.bundle_name !== '' && body.transition === undefined) {
     const wi = await ctx.hub.getWorkItem(ref);
     if (wi?.status === wistatus.StatusDraft) body = { ...body, transition: { from: wistatus.StatusDraft, to: wistatus.StatusReady } };

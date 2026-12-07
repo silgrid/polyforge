@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AihubError } from '../src/aihub/client.ts';
 import type { api } from '../src/contract/index.ts';
-import { checkVersionTicket, fileMissingVersionTickets, recordGateAnswer, type ReleaseHub } from '../src/release/index.ts';
+import { checkVersionTicket, fileMissingVersionTickets, milestoneAfterCutoff, recordGateAnswer, type ReleaseHub } from '../src/release/index.ts';
 
 type WI = api.WorkItem;
 
@@ -159,4 +159,15 @@ test('release flow: one version ticket per milestone an open ticket names, filed
   h.writes = [];
   assert.deepEqual(await fileMissingVersionTickets(h, 'p'), []);
   assert.deepEqual(h.writes, []);
+});
+
+test('release flow: past the cutoff a milestone sends new work to the next version', { timeout: 10_000 }, async () => {
+  const h = world();
+  h.items.get('wi_r')!.content = '## 版本计划\n\n- 主线分支：main\n- 加票截止：2026-12-07T11:00:00Z\n- 下一版：v3\n';
+  assert.deepEqual(await milestoneAfterCutoff(h, 'p', 'v2', now, false), { milestone: 'v3', redirected: true, cutoff_at: '2026-12-07T11:00:00Z' });
+  assert.deepEqual(await milestoneAfterCutoff(h, 'p', 'v2', now, true), { milestone: 'v2', redirected: false, cutoff_at: '' });
+  assert.deepEqual(await milestoneAfterCutoff(h, 'p', 'v2', Date.UTC(2026, 11, 7, 10), false), { milestone: 'v2', redirected: false, cutoff_at: '' });
+  assert.deepEqual(await milestoneAfterCutoff(h, 'p', 'v7', now, false), { milestone: 'v7', redirected: false, cutoff_at: '' });
+  h.items.get('wi_r')!.status = 'done';
+  assert.deepEqual(await milestoneAfterCutoff(h, 'p', 'v2', now, false), { milestone: 'v2', redirected: false, cutoff_at: '' }, 'a shipped version holds nothing back');
 });

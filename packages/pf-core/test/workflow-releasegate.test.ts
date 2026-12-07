@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { repoRoot } from '../scripts/gen-contract.ts';
 import {
   cutoffDecision, evaluateReleaseGate, frozenLandings, frozenSince, knownRedVerdict, latestBatch, manualChecksOf, releasePlanOf,
-  releaseTicketDraft, renderGateSection, replaceGateSection, rulingsProblems, stampOf, unbatchedLandings,
+  releaseTicketDraft, renderGateSection, replaceGateSection, rulingsProblems, setPlanEntries, stampOf, unbatchedLandings,
   type GateInputs, type GateNote, type GateWorkItem,
 } from '../src/workflow/releasegate.ts';
 
@@ -248,4 +248,17 @@ test('release gate: items 2c and 2d fail item 2', { timeout: 10_000 }, () => {
   assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, late], batches: withLanding })), []);
   const frozenRelease = { ...base.release, attrs: { release: { milestone: 'v2', frozen_at: '2026-12-07T09:00:00Z' } } };
   assert.deepEqual(fails(world({ release: frozenRelease, milestoneItems: [frozenRelease, ...base.milestoneItems.slice(1), late], batches: withLanding })), ['2']);
+});
+
+test('release gate: plan entries are set in place, the section added before the rulings when absent', { timeout: 10_000 }, () => {
+  const d = releaseTicketDraft('v2');
+  const set = setPlanEntries(d.content, { cutoff_at: '2026-12-10T00:00:00Z', next: 'v3' });
+  assert.deepEqual(releasePlanOf(d.attrs, set).plan, { milestone: 'v2', branch: 'main', cutoff_at: '2026-12-10T00:00:00Z', next: 'v3' });
+  assert.equal(set.split('\n').filter((l) => l.startsWith('- 加票截止')).length, 1);
+  assert.deepEqual(releasePlanOf(d.attrs, setPlanEntries(set, { cutoff_at: '' })).plan, { milestone: 'v2', branch: 'main', next: 'v3' });
+  const bare = setPlanEntries('## 范围\n\nx\n\n## 已定\n\n- a【照发】\n', { branch: 'trunk' });
+  assert.equal(bare, '## 范围\n\nx\n\n## 版本计划\n\n- 主线分支：trunk\n- 加票截止：\n- 下一版：\n\n## 已定\n\n- a【照发】\n');
+  assert.match(setPlanEntries('just text', { next: 'v9' }), /^just text\n\n## 版本计划\n\n- 主线分支：\n- 加票截止：\n- 下一版：v9\n$/);
+  // a line the section lacks is added after its last entry
+  assert.equal(setPlanEntries('## 版本计划\n\n- 主线分支：main\n\n## 已定\n', { next: 'v3' }), '## 版本计划\n\n- 主线分支：main\n- 下一版：v3\n\n## 已定\n');
 });
