@@ -28,7 +28,7 @@ const fail = () => {
   process.stderr.write(`private diagnostic ${f.password}\n`);
   process.exit(1);
 };
-const port = { '30141/tcp': [{ HostIp: '127.0.0.1', HostPort: '30143' }] };
+const port = { '30141/tcp': [{ HostIp: '127.0.0.1', HostPort: '30143' }, { HostIp: '127.0.0.1', HostPort: '30144' }] };
 
 const stage0 = ['/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs'];
 // start.mjs stateHome: the state volume's directory in Kiri, its home bound to /root.
@@ -79,11 +79,11 @@ if (command === 'image' && verb === 'ls') {
   assert.ok(!Object.values(db.containers).some(c => c.name === '/polyforge-kiri-workstation'));
   const image = args.at(-1);
   assert.equal(image, f.previousId);
-  assert.equal(value('--publish'), '127.0.0.1:30143:30141/tcp');
+  assert.deepEqual(values('--publish'), ['127.0.0.1:30143:30141/tcp', '127.0.0.1:30144:30141/tcp']);
   // The host owner (main/mac-owner.ts) names the built-in AIHub's administrator; on a Mac it starts by default (P2).
   // Kept and restarted unless stopped, privileged, root (dev.31, kiri/start.mjs: the Mac's host user is root).
   assert.deepEqual(args.slice(0, 8), ['run', '--detach', '--restart', 'unless-stopped', '--init', '--privileged', '--user', '0:0']);
-  assert.deepEqual(values('--env'), ['PF_STATION_ORIGIN=http://127.0.0.1:30143', 'PF_STATION_USER=0:0', 'IS_SANDBOX=1',
+  assert.deepEqual(values('--env'), ['PF_STATION_ORIGIN=http://127.0.0.1:30143', 'PF_STATION_PREVIEW_ORIGIN=http://127.0.0.1:30144', 'PF_STATION_USER=0:0', 'IS_SANDBOX=1',
     'HOME=/root', 'PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN', 'PF_STATION_OWNER_NAME', 'PF_STATION_AIHUB_DEFAULT']);
   const [, config] = /^ai\.silgrid\.polyforge\.config=([0-9a-f]{64})$/.exec(values('--label')[1]);
   assert.equal(process.env.PF_STATION_AIHUB_DEFAULT, 'on');

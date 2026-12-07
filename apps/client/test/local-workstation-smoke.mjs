@@ -229,7 +229,7 @@ const launchOptions = {
 async function configure(changes = {}) {
   await writeFile(callsFile, '');
   await writeFile(config, JSON.stringify({ archive, calls: callsFile, secretFile: passwordFile, overrides, platform: 'linux/arm64', imageId, container,
-    endpoint: kiriEndpoint, contextState, engineState, ports: { '30141/tcp': [{ HostIp: '127.0.0.1', HostPort: '30143' }] }, ...changes }));
+    endpoint: kiriEndpoint, contextState, engineState, ports: { '30141/tcp': [{ HostIp: '127.0.0.1', HostPort: '30143' }, { HostIp: '127.0.0.1', HostPort: '30144' }] }, ...changes }));
 }
 // The only password field is the key of 「连接已有主机」: the local start never asks for one.
 const passwordPrompts = launcher => launcher.locator('input[type=password]:not(#host-key)');
@@ -370,8 +370,8 @@ try {
     const { readdir } = await import('node:fs/promises');
     const local = window => window.evaluate(() => Object.keys(window.polyforgeLocalWorkstation ?? {}).sort());
     assert.deepEqual(await local(page),
-      ['checkAppUpdate', 'copyHostKey', 'exportData', 'hostKey', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal',
-        'revealExport', 'revealWorkspace', 'setResources', 'update', 'upgradeImage']);
+      ['checkAppUpdate', 'copyHostKey', 'exportData', 'hostKey', 'hostMode', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources',
+        'restartForMode', 'restartLocal', 'revealExport', 'revealWorkspace', 'setHostMode', 'setResources', 'update', 'upgradeImage']);
     assert.deepEqual(await local(launcher), []);
     const macHome = join(scratch, 'mac home');
     const kiriWorkspace = join(macHome, 'Kiri', 'polyforge-kiri-workstation', 'workspace');
@@ -705,7 +705,7 @@ try {
   assert.deepEqual(await stops(), []);
   assert.deepEqual(await windows(), [launcher.url()]);
 
-  await configure({ ports: { '30141/tcp': [{ HostIp: '0.0.0.0', HostPort: '30143' }] } });
+  await configure({ ports: { '30141/tcp': [{ HostIp: '0.0.0.0', HostPort: '30143' }, { HostIp: '127.0.0.1', HostPort: '30144' }] } });
   await start(launcher);
   await expect(status(launcher)).toContainText('无法启动本机');
   assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
