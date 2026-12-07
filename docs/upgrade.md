@@ -5345,3 +5345,24 @@ Nothing to do on upgrade. A migration started on rc.1 and continued after
 rolling back to dev.31 runs `docker` by name again: on such a machine its
 container steps stop with an error saying docker was not found (start the
 migration again after the rollback); on other machines nothing changes.
+
+## v0.3.0, a running sub-agent folds with its turn's other calls; the running list is its one live place (polyforge#370, rc.2)
+
+A turn that started sub-agents and answered while they still run no
+longer shows them as a 「子 Agent」 group between its fold line and its
+answer. They fold with the turn's other calls and count among them
+(「1 条消息 · 15 次工具调用」); the running list above the composer,
+which already listed each of them, is where they show while they run.
+Before, fifteen background sub-agents filled a screen with cards, the
+list over the composer naming the same fifteen.
+
+- An item of the running list opens the fold that holds its card and
+  brings the card into view, opened, as before for a card in a fold. An
+  item with a detail panel (a background sub-agent, Claude's or Pi's)
+  still opens the panel; its 「定位到卡片」 does the same.
+- A sub-agent that ends leaves the list; its card, in the fold, says how
+  it ended. The turn's answer shows under the fold as before.
+- The same on a phone, and for a Pi session's background work.
+
+Rolling back to rc.1 keeps every session: nothing stored changed, and
+rc.1's page shows a running sub-agent outside the fold again.

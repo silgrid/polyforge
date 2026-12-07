@@ -105,3 +105,80 @@ export async function endTurn(page: Page, request: APIRequestContext, rows: { no
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: turn.at(-1)![1] } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
 }
+
+const agentKey = (n: number) => `00000000-0000-4000-8000-${String(370 + n).padStart(12, '0')}`;
+const say = (role: 'user' | 'assistant', text: string) => ({ role, content: [{ type: 'text', text }] });
+
+/**
+ * #370: a turn answered while three background sub-agents it started still run. They fold with its other calls, the
+ * running list above the composer is their one live place; an item of it shows its card in the fold — straight away, or
+ * (`detail`: a task with a detail panel, as Claude's background sub-agents are) through the panel's 「定位到卡片」. Ended,
+ * they leave the list and their cards stay in the fold.
+ */
+export async function runningSubagentsFold(page: Page, request: APIRequestContext, id: 'seed-claude' | 'seed-pi', detail: boolean) {
+  const name = id === 'seed-claude' ? /^Claude 历史/ : /^Pi 历史/;
+  const ask = say('user', '分三处并行核对');
+  const plan = say('assistant', '拆成三份，各交一个子 Agent。');
+  const answer = say('assistant', '三个子 Agent 已在后台核对，完成后汇报。');
+  const rows = { now: [['u1', ask]] as Row[] };
+  await routeHistory(page, id, () => rows.now);
+  await emit(request, id, { type: 'agent_start' });
+  await open(page, name);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain(id);
+
+  await emit(request, id, { type: 'message_end', message: plan });
+  const agent = (n: number, status: string, more = {}) =>
+    ({ status, toolCount: 0, tools: [], background: true, agentId: `agent-${n}`, startedAt: Date.now() - 5_000, ...more });
+  const args = (n: number) => ({ description: `核对第 ${n} 部分`, prompt: `Check part ${n}.`, run_in_background: true });
+  const task = (n: number, status: string) => ({ taskId: `agent-${n}`, kind: 'agent', label: `核对第 ${n} 部分`, status,
+    startedAt: Date.now() - 5_000, toolKey: agentKey(n), ...(detail ? { detail: 'transcript' } : {}) });
+  const identity = (n: number) => ({ toolCallId: `agent-call-${n}`, toolName: 'Agent', toolKey: agentKey(n) });
+  for (const n of [1, 2, 3]) {
+    await emit(request, id, { type: 'tool_execution_start', ...identity(n), args: args(n) });
+    await emit(request, id, { type: 'subagent_update', ...identity(n), agent: agent(n, 'running') });
+    await emit(request, id, { type: 'tool_execution_end', ...identity(n), isError: false,
+      result: { content: [{ type: 'text', text: `Async agent launched successfully.\nagentId: agent-${n}` }] } });
+    expect((await request.post('/__fixture/background', { data: { id, task: task(n, 'running') } })).ok()).toBe(true);
+  }
+  const saved = (n: number): Row => [`agent-${n}`, { type: 'tool', toolKey: agentKey(n), toolName: 'Agent', args: args(n), ended: true,
+    isError: false, output: 'Async agent launched successfully.', agent: agent(n, 'running') }];
+  rows.now = [['u1', ask], ['a1', plan], saved(1), saved(2), saved(3), ['a2', answer]];
+  expect((await request.post('/__fixture/release', { data: { id, reply: answer } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+
+  // Answered: one fold holds the plan and the three sub-agents; nothing of them shows outside it. The list has all three.
+  const items = page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('listitem');
+  await expect(items).toHaveText([/核对第 1 部分/, /核对第 2 部分/, /核对第 3 部分/]);
+  await expect(thread(page).getByRole('article').filter({ hasText: '三个子 Agent 已在后台核对' })).toBeVisible();
+  await expect(fold(page)).toHaveCount(1);
+  await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*1 条消息 · 3 次工具调用$/);
+  await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(thread(page).getByRole('region', { name: '子 Agent' })).toHaveCount(0);
+  await expect(thread(page).locator('details.session-tool')).toHaveCount(0);
+
+  // An item shows its card: the fold opens, the card opens and takes the focus.
+  await items.nth(1).getByRole('button').click();
+  if (detail) {
+    const panel = page.getByRole('dialog', { name: '子 Agent 详情' });
+    await expect(panel.getByRole('heading', { level: 2 })).toHaveText('核对第 2 部分');
+    await panel.getByRole('button', { name: '定位到卡片' }).click();
+  }
+  await expect(fold(page)).toHaveAttribute('aria-expanded', 'true');
+  const body = thread(page).locator('.session-process-body');
+  const card = body.locator(`details[data-tool-key="${agentKey(2)}"]`);
+  await expect(card).toHaveAttribute('open', '');
+  await expect(card.locator('summary')).toBeFocused();
+  await expect(card.locator('.session-tool-status')).toHaveText('运行中');
+  await expect(body.getByRole('region', { name: '子 Agent' }).locator('details')).toHaveCount(3);
+  await expect(thread(page).locator('.session-tools > .session-tool-group')).toHaveCount(0);
+
+  // Ended, each leaves the list; its card, in the fold, says how it ended.
+  for (const n of [1, 2, 3]) {
+    await emit(request, id, { type: 'subagent_update', ...identity(n), agent: agent(n, 'completed', { result: `第 ${n} 部分无误。` }) });
+    expect((await request.post('/__fixture/background', { data: { id, task: task(n, 'completed') } })).ok()).toBe(true);
+  }
+  await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' })).toHaveCount(0);
+  await expect(body.locator('details.session-tool .session-tool-status')).toHaveText(['已完成', '已完成', '已完成']);
+  await expect(thread(page).locator('.session-tools > .session-tool-group')).toHaveCount(0);
+}
