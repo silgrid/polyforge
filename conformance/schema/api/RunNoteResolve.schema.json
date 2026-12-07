@@ -1,0 +1,23 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/RunNoteResolve.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "decision": {
+      "type": "string"
+    },
+    "defer_milestone": {
+      "type": "string"
+    },
+    "defer_wi": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "decision"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.RunNoteResolve",
+  "type": "object"
+}
