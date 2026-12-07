@@ -1383,6 +1383,12 @@ export function createFixture({ tls, assets } = {}) {
         for (const page of streams.values()) event(page.response, input);
         return json(response, { ok: true, streams: streams.size });
       }
+      // A watch that dies unseen: the session's channels stop getting its events, the page stream stays open and says
+      // nothing (a phone back from sleep with no visibility change).
+      if (pathname === '/__fixture/mute' && method === 'POST') {
+        for (const { page, name } of watchers(input?.id)) page.channels.delete(name);
+        return json(response, { ok: true });
+      }
       if (pathname === '/__fixture/drop' && method === 'POST') {
         eventFailures = input?.failures ?? 0;
         if (input?.missedText) rows.get(input.id).context.push(assistant(input.missedText));

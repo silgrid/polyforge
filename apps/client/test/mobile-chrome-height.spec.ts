@@ -234,3 +234,38 @@ test('the row under the message box is 32 px, its chips 30 px tall and a finger 
     expect((await bar.getByRole('button', { name, exact: true }).boundingBox())!.width, name).toBeGreaterThanOrEqual(44);
   }
 });
+
+// 紧凑列表 on a phone: the drawer's session rows at the 44 px floor too (48 without it), their two lines closer; the
+// workspace rows and the page links are 44 px either way. How many sessions the first screen holds, logged.
+test('紧凑列表 on a phone: the drawer\'s session rows are 44 px, every row at the touch floor', async ({ page, request }, info) => {
+  const rows: Record<string, number> = {};
+  for (const compact of [false, true]) {
+    expect((await request.post('/__fixture/reset', { data: { clientState: { compact }, workspaces: {
+      list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'public', projects: ['polyforge'] }] }],
+      cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }],
+    } } })).ok()).toBe(true);
+    if (!compact) await signIn(page);
+    else {
+      // Signed in already: the page loads again with the host's new client state.
+      await page.goto('/');
+      await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+      await expect(page.locator('.app-shell')).toHaveAttribute('data-compact', 'true');
+    }
+    await navButton(page).click();
+    const drawer = rail(page);
+    await expect(drawer).toBeVisible();
+    const sessions = drawer.locator('.shell-session-row');
+    expect(await sessions.count()).toBeGreaterThanOrEqual(2);
+    const height = compact ? 44 : sessionRow;
+    expect(Math.round((await box(sessions.first())).height), `compact ${compact}`).toBe(height);
+    expect(Math.round((await box(sessions.nth(1))).top - (await box(sessions.nth(0))).top), `compact ${compact}`).toBe(height);
+    expect(Math.round((await box(drawer.locator('.shell-workspace .shell-directory-toggle').first())).height)).toBe(drawerTarget);
+    expect(Math.round((await box(drawer.getByRole('button', { name: '记忆', exact: true }))).height)).toBe(drawerTarget);
+    // The first screen: from the first session row down to the drawer's foot, in whole rows.
+    const first = (await box(sessions.first())).top;
+    const foot = (await box(drawer.locator('.shell-rail-footer'))).top;
+    rows[compact ? 'compact' : 'normal'] = Math.floor((foot - first) / height);
+    await page.screenshot({ path: info.outputPath(`drawer-${compact ? 'compact' : 'normal'}-${page.viewportSize()!.width}.png`), animations: 'disabled' });
+  }
+  console.log(`first screen sessions at ${page.viewportSize()!.width}x844: ${JSON.stringify(rows)}`);
+});

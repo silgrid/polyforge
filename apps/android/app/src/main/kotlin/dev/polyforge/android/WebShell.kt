@@ -69,6 +69,8 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         fun pageScript()
         /** CONN-BAR: 「立即重试」 on the page's connection bar: check the way to the host now. */
         fun retryConnection()
+        /** onBottomInset: the page pads its own bottom (PageEdge). */
+        fun pageEdge()
         fun chooseFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean
         fun openExternal(url: String)
         /** B4 (#307): a preview of the active host (Origins.isPreviewPage), opened in the app's preview screen. */
@@ -205,6 +207,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
                 is Bridge.Message.Switch -> events.switchHost(m.host) { result -> replyProxy.postMessage(Bridge.reply(m.id, result)) }
                 Bridge.Message.HostList -> events.openHostList()
                 is Bridge.Message.Theme -> events.theme(m.value, m.canvas)
+                Bridge.Message.Edge -> events.pageEdge()
                 Bridge.Message.Retry -> events.retryConnection()
                 null -> Unit
             }
