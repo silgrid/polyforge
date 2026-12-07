@@ -42,19 +42,10 @@
     "name": {
       "type": "string"
     },
-    "project": {
-      "type": "string"
-    },
-    "project_id": {
-      "type": "string"
-    },
     "publisher_name": {
       "type": "string"
     },
     "publisher_user_id": {
-      "type": "string"
-    },
-    "scope": {
       "type": "string"
     },
     "status": {
@@ -77,7 +68,6 @@
     "latest_version",
     "name",
     "publisher_user_id",
-    "scope",
     "status"
   ],
   "title": "github.com/silgrid/polyforge/internal/common/api.Workflow",

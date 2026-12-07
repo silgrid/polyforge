@@ -54,7 +54,7 @@ export function mapCloseErr(err: unknown): { graceful: boolean; ae: PfError | nu
 /**
  * Go laneOf: the lane of project's work item on bundle — by its pin when it has one (dev.31 REG-HOST review S2: a work
  * item keeps the version it was bound to; a public version from the host's lane cache, fetched in the background when
- * absent, so the lane reads as unknown until then), else project's lane set (the built-in lanes, the project's
+ * absent, so the lane reads as unknown until then), else project's lane set (the built-in lanes, the AIHub's
  * installed public workflows as last read and the user lanes of the workspace the project maps to); null when there
  * is no workflows dir or the lane does not load.
  */
@@ -67,7 +67,7 @@ export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan' | 'installed
     ws = '';
   }
   if (pin !== null) return pinnedLane(LaneSet.forWorkspace(cell.workflowsDir, ws), bundle, pin, (name, hash) => cell.publicLaneDir?.(name, hash) ?? null);
-  const { lane, error } = LaneSet.forWorkspace(cell.workflowsDir, ws, cell.installedLanes?.(project) ?? []).load(bundle);
+  const { lane, error } = LaneSet.forWorkspace(cell.workflowsDir, ws, cell.installedLanes?.() ?? []).load(bundle);
   if (error !== null) return null;
   return lane;
 }

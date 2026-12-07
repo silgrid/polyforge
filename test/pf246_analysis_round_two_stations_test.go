@@ -139,8 +139,9 @@ func TestPF246TwoStationsOneAnalysisRound(t *testing.T) {
 	// ① two redos at once, one through each station
 	race, state, _ := pf246Create(t, inst, dA, "pf246: the redo race",
 		"## 分析\n\n### 1. 改动范围\n\n- the old analysis\n\n"+accept)
-	if state != "not_needed" && state != "" {
-		t.Fatalf("a ticket that carries its analysis needs none, got %q", state)
+	// a ticket that carries its analysis is decided at create, no task scheduled
+	if state != "decided" && state != "" {
+		t.Fatalf("a ticket that carries its analysis is decided, not analyzed, got %q", state)
 	}
 	type answer struct {
 		stdout, stderr string

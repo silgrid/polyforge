@@ -25,6 +25,7 @@ import { RunCheckError, runOnce, type RunHub, type RunRecord } from './runner.ts
 /** The built-in handlers the Bundle's schedules name (workflows/_schedules/<name>/schedule.yaml). */
 export const BuiltinPullReady = 'pull-ready';
 export const BuiltinAlertsScan = 'alerts-scan';
+export const BuiltinPrepCascade = 'prep-cascade';
 
 export const SourceBuiltin = 'builtin';
 export const SourceWorkspace = 'workspace';

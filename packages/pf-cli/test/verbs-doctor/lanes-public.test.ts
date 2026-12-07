@@ -29,7 +29,7 @@ async function station(root: string, registry: boolean) {
     status: () => JSON.stringify({ machine_id: 'm-l', workflows_dir: root, step_path: process.env.PATH, jobs: [], queue: {}, reload: {} }),
     hub: ({ path, query }) => {
       if (path.endsWith('/ready-queue')) return { body: '{"items":[],"running":[],"paused":[]}' };
-      if (path === '/api/v1/projects/polyforge/workflows') {
+      if (path === '/api/v1/lane-installs') {
         return registry ? { body: JSON.stringify({ installs: [install('pub-lane', 3), install('mine', 2)] }) } : { status: 404, body: '404 page not found\n' };
       }
       return query.get('status') === 'ready' ? { body: queued } : { body: '{"items":[]}' };
@@ -47,7 +47,7 @@ test('the workflow lanes row: installed public lanes are in the set, a shadowed 
   assert.equal(row.status, 'warn', row.detail);
   assert.ok(row.detail.includes('polyforge#8 (lane ghost)'), row.detail);
   assert.ok(!row.detail.includes('lane pub-lane'), `an installed public lane is no WFC-123 row: ${row.detail}`);
-  assert.ok(row.detail.includes('1 user lane(s) shadowed by a public workflow their project installs: ' + join(m.ws.polyforge!, '.polyforge', 'workflows', 'mine') + ' (project polyforge installs mine@v2)'), row.detail);
+  assert.ok(row.detail.includes('1 user lane(s) shadowed by a public workflow their AIHub installs: ' + join(m.ws.polyforge!, '.polyforge', 'workflows', 'mine') + ' (its AIHub installs mine@v2)'), row.detail);
   assert.ok(!row.detail.includes('workflows/solo ('), row.detail);
 });
 

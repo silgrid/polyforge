@@ -23,14 +23,14 @@ import type {
   MigrationWorkspace, StartedSession,
 } from './migration-api.ts';
 import {
-  duration, failureText, kitFailureText, madeJob, mergeHistory, moving, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
+  duration, failureText, kitFailureText, madeJob, mergeHistory, moving, packageRows, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
 } from './migration-model.ts';
-import type { FailureContext, HistoryRead } from './migration-model.ts';
+import type { FailureContext, HistoryRead, PackageRow } from './migration-model.ts';
 import './migration.css';
 
 /** A host whose jobs the page shows: its own (same origin, the one new jobs go to), or in the Mac app another one through the relay. */
 type Target = { key: string; id?: string; name: string; current: boolean; local: boolean; online: boolean; api: MigrationApi };
-type HostRead = { jobs?: MigrationJob[]; kit?: MigrationKit | null; workspaces?: MigrationWorkspace[]; error?: string; loading: boolean };
+type HostRead = { jobs?: MigrationJob[]; kit?: MigrationKit | null; workspaces?: MigrationWorkspace[]; imported?: string[]; error?: string; loading: boolean };
 type Active = { key: string; job: MigrationJob };
 type Step = 'target' | 'source' | 'transfer' | 'import';
 type Failure = { step: Step; text: string };
@@ -77,8 +77,8 @@ export type MigrationPanelProps = {
   workspaces: readonly MigrationWorkspace[];
   /** Where this host's workspaces live on its machine; set on a Linux install only (「本主机所在的机器」). */
   hostRoot: string | null;
-  /** The entry's workspace (「⋯ → 导入」, or a workspace just added to import into); `serial` makes each opening count. */
-  preset?: { workspace: string; serial: number };
+  /** The workspace the packages go to: the tab's (its 「⋯ → 导入」, or a workspace just added to import into). */
+  workspace: string;
   /** The page is shown: it reads and polls only then. */
   visible: boolean;
   /** Why the panel cannot work now (no login). */
@@ -87,7 +87,7 @@ export type MigrationPanelProps = {
   onOpenSession(session: StartedSession): void;
 };
 
-export function MigrationPanel({ hosts, station, localStation, origin, workspaces: ownWorkspaces, hostRoot, preset, visible, blocked, onOpenSession }: MigrationPanelProps) {
+export function MigrationPanel({ hosts, station, localStation, origin, workspaces: ownWorkspaces, hostRoot, workspace, visible, blocked, onOpenSession }: MigrationPanelProps) {
   const [bridge] = useState(migrationBridge);
   const rows = bridge ? hosts?.rows : undefined;
   const ownId = hosts?.current?.id;
@@ -103,7 +103,6 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
 
   /** New jobs go to this host: the entry fixed it (design §1.1's other targets are no longer chosen). */
   const target = targets[0];
-  const [workspace, setWorkspace] = useState<string>();
   const [reads, setReads] = useState<Record<string, HostRead>>({});
   const [free, setFree] = useState<{ key: string; path: string; bytes: number }>();
   /** 「下载导出工具，手动装」: being fetched, or where it went and its sha256. */
@@ -125,6 +124,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
   const [container, setContainer] = useState<string>();
   const [packages, setPackages] = useState<Listing<MigrationPackage>>({});
   const [chosenPackage, setChosenPackage] = useState<string>();
+  const [showTests, setShowTests] = useState(false);
   const [manual, setManual] = useState<{ open: boolean; path: string; error?: string }>({ open: false, path: '' });
   // 本机 Docker 里的旧容器 (Mac app): the engine its containers run on, and the pump this page started.
   const [engines, setEngines] = useState<Listing<LocalEngine>>({});
@@ -160,10 +160,10 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     }
   }, []);
 
-  const entry = preset?.workspace;
+  const entry = workspace;
   /**
-   * Reads every host the page reaches (offline ones are not asked) and, the first time after an entry, picks up this
-   * host's job into the entry's workspace still under way; any other stays in the history.
+   * Reads every host the page reaches (offline ones are not asked) and, the first time, picks up this host's job into the
+   * tab's workspace still under way (after a reload too); any other stays in the history.
    */
   const readAll = useCallback(async () => {
     const asked = targets.filter(one => one.online || one.current);
@@ -190,15 +190,6 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     if (!bridge || typeof read !== 'function') return;
     read().then(value => { if (live.current) setSaved(value ?? {}); }, () => undefined);
   }, [bridge]);
-
-  // The entry's workspace: a new migration into it, unless one into it is still under way on this host.
-  useEffect(() => {
-    if (!preset) return;
-    setWorkspace(preset.workspace);
-    startOver();
-    resumed.current = false;
-    if (visible && !blocked) void readAll();
-  }, [preset?.serial]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const targetRead = reads[target.key];
   const workspaceRows: readonly MigrationWorkspace[] = targetRead?.workspaces ?? ownWorkspaces;
@@ -259,6 +250,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     setContainer(undefined);
     setPackages({});
     setChosenPackage(undefined);
+    setShowTests(false);
     setManual({ open: false, path: '' });
     setSession(undefined);
     setPollError(undefined);
@@ -387,7 +379,8 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     findPackages().then(rows => {
       if (!current) return;
       setPackages(rows.length ? { rows } : { rows, error: copy.source.notFound });
-      setChosenPackage((rows.find(row => row.path === kept) ?? rows[0])?.path);
+      // Nothing is chosen for the owner: only the path a job kept (a login again after a lost key) stays.
+      setChosenPackage(rows.some(row => row.path === kept) ? kept : undefined);
       if (!rows.length) setManual(value => ({ ...value, open: true }));
     }, error => {
       if (!current) return;
@@ -685,6 +678,9 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
   const sshReady = ssh.host.trim() && ssh.user.trim() && /^\d{1,5}$/.test(ssh.port);
   const noHarness = Boolean(job?.import && !job.import.sessionId) || Boolean(session && 'error' in session);
   const localNoSha = localMode && Boolean(chosenPackage) && !packages.rows?.find(row => row.path === chosenPackage)?.sha256;
+  /** What the host the package goes to imported already: marked in the list. */
+  const importedHere = reads[(localMode ? target : activeTarget ?? target).key]?.imported ?? [];
+  const tests = { shown: showTests, onToggle: () => setShowTests(value => !value) };
 
   if (blocked) {
     return <main className="migration-page" aria-label={copy.title}>
@@ -697,7 +693,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     <header className="migration-head">
       <h1>{copy.title}</h1>
       <div className="migration-head-tools">
-        {job && <Button size="small" onClick={startOver}>{copy.restart}</Button>}
+        {(job || sourceChoice) && <Button size="small" onClick={startOver}>{copy.restart}</Button>}
         <Button size="small" aria-expanded={historyOpen} aria-controls="migration-history"
           onClick={() => { if (!historyOpen) void readAll(); setHistoryOpen(!historyOpen); }}>{copy.history.toggle}</Button>
       </div>
@@ -761,7 +757,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
           {engines.error && <p className="migration-error" role="alert">{engines.error}</p>}
           {engine && <ContainerChoice listing={containers} value={container} onChange={setContainer} machine={copy.source.macDir} />}
           {kitBlock}
-          {container !== undefined && <PackageChoice listing={packages} value={chosenPackage} onChange={setChosenPackage}
+          {container !== undefined && <PackageChoice listing={packages} value={chosenPackage} onChange={setChosenPackage} imported={importedHere} tests={tests}
             note={localNoSha ? copy.source.noSha : undefined} />}
           {container !== undefined && !packages.loading && <ManualPath manual={manual} busy={Boolean(busy)} onChange={setManual} onCheck={checkManual} />}
           <div className="migration-row"><Button kind="primary" disabled={!chosenPackage || localNoSha || dirMissing || Boolean(busy)} onClick={startLocal}>
@@ -795,7 +791,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
         <p role="status">{copy.source.signedIn(job.source.label)}</p>
         <ContainerChoice listing={containers} value={container} onChange={value => { setContainer(value); setFailure(undefined); }} machine={copy.source.machineDir} />
         {kitBlock}
-        {container !== undefined && <PackageChoice listing={packages} value={chosenPackage} onChange={setChosenPackage} />}
+        {container !== undefined && <PackageChoice listing={packages} value={chosenPackage} onChange={setChosenPackage} imported={importedHere} tests={tests} />}
         {container !== undefined && !packages.loading && <ManualPath manual={manual} busy={Boolean(busy)} onChange={setManual} onCheck={checkManual} />}
         <div className="migration-row"><Button kind="primary" disabled={!chosenPackage || Boolean(busy)} onClick={startTransfer}>
           {busy === 'start' ? copy.source.starting : copy.source.start}</Button></div>
@@ -908,19 +904,46 @@ function KitInstallRow({ place, state, offered, downloads, download, busy, insta
   </div>;
 }
 
-/** The packages found; `note`: what stops the chosen one. */
-function PackageChoice({ listing, value, onChange, note }: {
-  listing: Listing<MigrationPackage>; value?: string; onChange: (value: string) => void; note?: string;
+/**
+ * The packages found, one row per sha256 with every place in its tooltip, where each was exported, those this host
+ * imported marked; a test run's packages folded under one line until shown. Nothing is chosen until the owner picks.
+ * `note`: what stops the chosen one.
+ */
+function PackageChoice({ listing, value, onChange, note, imported, tests }: {
+  listing: Listing<MigrationPackage>; value?: string; onChange: (value: string) => void; note?: string; imported: readonly string[];
+  tests: { shown: boolean; onToggle: () => void };
 }) {
   if (listing.loading) return <p className="migration-muted" role="status">{copy.source.searching}</p>;
   if (!listing.rows?.length && !listing.error) return null;
+  const { rows, tests: testRows } = packageRows(listing.rows ?? [], imported);
+  // A test package the job itself kept shows, whatever the fold says.
+  const testsShown = tests.shown || testRows.some(row => value !== undefined && row.paths.includes(value));
+  const option = (row: PackageRow) => {
+    const checked = value !== undefined && row.paths.includes(value);
+    const source = [row.workspace ?? copy.source.unknownSource, row.environment,
+      row.createdAt !== undefined ? copy.source.exportedAt(timeText(row.createdAt)) : undefined].filter(Boolean).join(' · ');
+    const file = [fileName(row.path), formatBytes(row.size), timeText(row.mtime), row.paths.length > 1 ? copy.source.places(row.paths.length) : undefined]
+      .filter(Boolean).join(' · ');
+    return <label key={row.path} title={row.paths.join('\n')} data-test={row.test ? true : undefined}>
+      <input type="radio" name="migration-package" checked={checked} onChange={() => onChange(row.path)} />
+      <span className="migration-package-main"><span className="migration-package-name">{source}</span>
+        {row.imported && <span className="migration-package-mark">{copy.source.importedMark}</span>}
+        {row.test && <span className="migration-package-mark" data-kind="test">{copy.source.testMark}</span>}
+        <small>{file}</small></span>
+    </label>;
+  };
   return <fieldset className="migration-options migration-packages">
     <legend>{copy.source.packages}</legend>
     {listing.error && <p className="migration-error" role="alert">{listing.error}</p>}
     {note && !listing.error && <p className="migration-error" role="alert">{note}</p>}
-    {(listing.rows ?? []).map(row => <label key={row.path} title={row.path}><input type="radio" name="migration-package" checked={value === row.path}
-      onChange={() => onChange(row.path)} /><span className="migration-package-name">{fileName(row.path)}</span>
-      <small>{formatBytes(row.size)} · {timeText(typeof row.mtime === 'number' ? row.mtime : Date.parse(row.mtime))}</small></label>)}
+    {rows.map(option)}
+    {testRows.length > 0 && <>
+      <div className="migration-row migration-tests">
+        <small className="migration-muted">{copy.source.testsHidden(testRows.length)}</small>
+        <Button size="small" kind="plain" aria-expanded={testsShown} onClick={tests.onToggle}>{testsShown ? copy.source.hideTests : copy.source.showTests}</Button>
+      </div>
+      {testsShown && testRows.map(option)}
+    </>}
   </fieldset>;
 }
 

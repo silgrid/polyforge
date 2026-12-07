@@ -207,13 +207,23 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 			case "note_resolve":
 				f.wi = create(creatorOf(c), name, true)
 				f.note = rolesPendingNote(t, e.srvEnv, f.wi)
-			case "workflow_install", "workflow_uninstall":
+			case "lane_install", "lane_uninstall":
 				f.workflow = fmt.Sprintf("roles-%d-%s", i, strings.ReplaceAll(c, "_", "-"))
-				if code, raw, _ := e.publish(t, e.alice, f.workflow, projectBody(regLane(f.workflow), "alpha")); code != 201 {
+				if code, raw, _ := e.publish(t, e.alice, f.workflow, regPublishBody(regLane(f.workflow), 0)); code != 201 {
 					t.Fatalf("publish %s: %d %s", f.workflow, code, raw)
 				}
-				if d.Door == "workflow_uninstall" {
-					if code, raw := e.do(t, "PUT", "/api/v1/projects/alpha/workflows/"+f.workflow, e.key, api.WorkflowInstallRequest{}, nil); code != 200 {
+				if d.Door == "lane_uninstall" {
+					if code, raw, _ := e.install(t, e.key, f.workflow, api.WorkflowInstallRequest{}); code != 200 {
+						t.Fatalf("install %s: %d %s", f.workflow, code, raw)
+					}
+				}
+			case "schedule_install", "schedule_uninstall":
+				f.workflow = fmt.Sprintf("roles-%d-%s", i, strings.ReplaceAll(c, "_", "-"))
+				if code, raw, _ := e.publish(t, e.alice, f.workflow, schedBody(regSchedule(f.workflow), 0)); code != 201 {
+					t.Fatalf("publish %s: %d %s", f.workflow, code, raw)
+				}
+				if d.Door == "schedule_uninstall" {
+					if code, raw, _ := e.installSchedule(t, e.key, f.workflow, api.WorkflowInstallRequest{}); code != 200 {
 						t.Fatalf("install %s: %d %s", f.workflow, code, raw)
 					}
 				}
@@ -267,9 +277,13 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 				method, path, body = "POST", "/api/v1/work-items/"+f.wi+"/force-end-session", map[string]any{"reason": "roles matrix"}
 			case "note_resolve":
 				method, path, body = "POST", "/api/v1/notes/"+f.note+"/resolve", map[string]any{"decision": "agree"}
-			case "workflow_install":
+			case "lane_install":
+				method, path, body = "PUT", "/api/v1/lane-installs/"+f.workflow, api.WorkflowInstallRequest{}
+			case "lane_uninstall":
+				method, path, body = "DELETE", "/api/v1/lane-installs/"+f.workflow, nil
+			case "schedule_install":
 				method, path, body = "PUT", "/api/v1/projects/alpha/workflows/"+f.workflow, api.WorkflowInstallRequest{}
-			case "workflow_uninstall":
+			case "schedule_uninstall":
 				method, path, body = "DELETE", "/api/v1/projects/alpha/workflows/"+f.workflow, nil
 			}
 			code, raw := e.do(t, method, path, keys[c], body, nil)

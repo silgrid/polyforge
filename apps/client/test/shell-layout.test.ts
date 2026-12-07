@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Session } from '../src/shared/contract.ts';
-import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from '../src/renderer/pane-layout.ts';
+import { initialPaneLayout, listPanes, pageTab, reducePanes, restorePaneLayout, savePaneLayout } from '../src/renderer/pane-layout.ts';
 import { decodeClientState } from '../src/renderer/client-state.ts';
 import { defaultPreferences, fontStackProblem, mergePreferences, rangePreferences, scrollbackProblem, terminalFontFamily, uiScale } from '../src/renderer/shell-preferences.ts';
 
@@ -94,6 +94,55 @@ test('malformed 网页 entries are skipped like a gone session', () => {
   const [pane] = listPanes(restorePaneLayout(saved, rows())!.tree);
   assert.deepEqual(pane.tabs, [web(3000)]);
   assert.equal(pane.active, 'web:3000');
+});
+
+test('a page tab (数据迁移, 重建环境) is one per page and workspace: opening it again brings it forward, nothing else', () => {
+  let layout = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  layout = reducePanes(layout, { type: 'open', row: pageTab('migration', '/srv/ws/alpha') });
+  layout = reducePanes(layout, { type: 'open', row: row('b') });
+  layout = reducePanes(layout, { type: 'split', pane: 0, axis: 'columns' });
+  const again = reducePanes(layout, { type: 'open', row: pageTab('migration', '/srv/ws/alpha'), pane: layout.selected });
+  const tabs = (value: typeof layout) => listPanes(value.tree).map(pane => [pane.tabs.map(tab => tab.id), pane.active]);
+  assert.deepEqual(tabs(again), [[['a', 'migration:/srv/ws/alpha', 'b'], 'migration:/srv/ws/alpha'], [[], undefined]]);
+  assert.equal(again.selected, 0);
+  // Another workspace, or 重建环境 of the same one, is a tab of its own.
+  const more = reducePanes(reducePanes(again, { type: 'open', row: pageTab('rebuild', '/srv/ws/alpha') }), { type: 'open', row: pageTab('migration', '/srv/ws/beta') });
+  assert.deepEqual(listPanes(more.tree)[0].tabs.map(tab => tab.title), ['a', '数据迁移 · alpha', 'b', '重建环境 · alpha', '数据迁移 · beta']);
+  // The sidebar's names replace the path's last part; a list read leaves page tabs alone.
+  const named = reducePanes(more, { type: 'page-names', names: new Map([['/srv/ws/alpha', 'Alpha 项目']]) });
+  assert.deepEqual(listPanes(named.tree)[0].tabs.map(tab => tab.title), ['a', '数据迁移 · Alpha 项目', 'b', '重建环境 · Alpha 项目', '数据迁移 · beta']);
+  assert.equal(reducePanes(named, { type: 'page-names', names: new Map([['/srv/ws/alpha', 'Alpha 项目']]) }), named);
+  const refreshed = reducePanes(named, { type: 'refresh', rows: rows('a', 'b') });
+  assert.deepEqual(listPanes(refreshed.tree)[0].tabs.filter(tab => 'kind' in tab), listPanes(named.tree)[0].tabs.filter(tab => 'kind' in tab));
+});
+
+test('a tab opened after another goes right beside it; one already open stays where it is', () => {
+  let layout = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  layout = reducePanes(layout, { type: 'open', row: pageTab('migration', '/srv/ws/alpha') });
+  layout = reducePanes(layout, { type: 'open', row: row('b') });
+  layout = reducePanes(layout, { type: 'open', row: row('c'), after: 'migration:/srv/ws/alpha' });
+  layout = reducePanes(layout, { type: 'open', row: row('a'), after: 'migration:/srv/ws/alpha' });
+  layout = reducePanes(layout, { type: 'open', row: row('d'), after: 'gone' });
+  assert.deepEqual(listPanes(layout.tree)[0].tabs.map(tab => tab.id), ['a', 'migration:/srv/ws/alpha', 'c', 'b', 'd']);
+});
+
+test('a page tab is saved as its id and comes back with the tab; an older page skips it, as it names no session', () => {
+  let layout = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  layout = reducePanes(layout, { type: 'open', row: pageTab('migration', '/srv/ws/my space', 'mine') });
+  layout = reducePanes(layout, { type: 'open', row: pageTab('rebuild', '/srv/ws/b') });
+  const saved = JSON.parse(JSON.stringify(savePaneLayout(layout)));
+  assert.deepEqual(saved.tree.tabs, ['a', 'migration:/srv/ws/my space', 'rebuild:/srv/ws/b']);
+  assert.equal(saved.tree.active, 'rebuild:/srv/ws/b');
+  for (const id of saved.tree.tabs.slice(1)) assert.equal(/^[A-Za-z0-9_-]+$/.test(id), false, id);
+  const [pane] = listPanes(restorePaneLayout(saved, rows('a'))!.tree);
+  assert.deepEqual(pane.tabs, [row('a'), pageTab('migration', '/srv/ws/my space'), pageTab('rebuild', '/srv/ws/b')]);
+  assert.equal(pane.active, 'rebuild:/srv/ws/b');
+  // Malformed ones are skipped like a gone session; a page tab twice is kept once.
+  const odd = { tree: { kind: 'pane', id: 0, tabs: ['migration:relative', 'migration:', 'export:/srv/ws/b', 'rebuild:/srv/ws/b', 'rebuild:/srv/ws/b',
+    `migration:/${'x'.repeat(4_096)}`, 'migration:/a\nb'], active: 'export:/srv/ws/b' }, selected: 0, nextId: 1 };
+  const [kept] = listPanes(restorePaneLayout(odd, rows())!.tree);
+  assert.deepEqual(kept.tabs.map(tab => tab.id), ['rebuild:/srv/ws/b']);
+  assert.equal(kept.active, 'rebuild:/srv/ws/b');
 });
 
 test('malformed or oversized layouts are ignored', () => {

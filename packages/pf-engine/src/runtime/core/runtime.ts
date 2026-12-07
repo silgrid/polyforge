@@ -157,7 +157,7 @@ export function sceneHost(r: Runtime): SceneHost {
     checkBundle: (wi, project, bundle, pin) => checkBundle(r, wi, project, bundle, pin ?? null),
     bundleNotInstalled: (project, bundle, pin) => bundleNotInstalled(r, project, bundle, pin ?? null),
     resolveLane: (project, bundle, pin) => resolveLane(r, project, bundle, pin),
-    refreshInstalls: (project) => refreshInstalls(r, project),
+    refreshInstalls: () => refreshInstalls(r),
     unconfirmed: async (lane, hash) => (r.cfg.publicLanes ? r.cfg.publicLanes.unconfirmed(lane, hash) : []),
     laneChanged: (j, source, before, after, why) => laneChanged(r, j, source, before, after, why),
     claimRefused,
@@ -783,14 +783,14 @@ export function laneSet(r: Runtime, project: string): LaneSet {
   } catch {
     ws = ''; // an unmapped project sees the built-in lanes alone
   }
-  return LaneSet.forWorkspace(r.cfg.workflowsDir ?? '', ws, r.cfg.publicLanes?.known(project) ?? []);
+  return LaneSet.forWorkspace(r.cfg.workflowsDir ?? '', ws, r.cfg.publicLanes?.known() ?? []);
 }
 
-/** refreshInstalls: the project's installs read from AIHub now (best effort: a failed read keeps the last one). */
-export async function refreshInstalls(r: Runtime, project: string): Promise<void> {
+/** refreshInstalls: the AIHub's lane installs read now (best effort: a failed read keeps the last one). */
+export async function refreshInstalls(r: Runtime): Promise<void> {
   if (!r.cfg.publicLanes || !r.cfg.workflowsDir) return;
-  await r.cfg.publicLanes.refresh(project).catch((err: unknown) => {
-    process.stderr.write(`runtime: the public workflows of project ${gostd.goQuote(project)} were not read (the last read stands): ${errorText(err)}\n`);
+  await r.cfg.publicLanes.refresh().catch((err: unknown) => {
+    process.stderr.write(`runtime: the installed public workflows were not read (the last read stands): ${errorText(err)}\n`);
   });
 }
 
@@ -816,8 +816,8 @@ export async function resolveLane(r: Runtime, project: string, bundle: string, p
   if (set.builtin === '') return null;
   if (pin === null) {
     if (!set.resolve(bundle).ok && r.cfg.publicLanes) {
-      // a name in no source as last read: the project may have installed it since (read again, at most every recentMs)
-      const installed = await r.cfg.publicLanes.recent(project).catch(() => null);
+      // a name in no source as last read: it may have been installed since (read again, at most every recentMs)
+      const installed = await r.cfg.publicLanes.recent().catch(() => null);
       if (installed !== null) set = new LaneSet(set.builtin, set.user, installed);
     }
     const res = set.resolve(bundle);

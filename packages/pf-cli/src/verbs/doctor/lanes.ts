@@ -76,7 +76,7 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
   const shadowed = await shadowedUserLanes(r, root, installs);
   if (shadowed.length > 0) {
     warns.push(
-      `${shadowed.length} user lane(s) shadowed by a public workflow their project installs: ${shadowed.join('; ')} — the installed version runs and the user lane never does; rename the user lane (its directory and name) or uninstall the public workflow (pf workflows uninstall <name> --project <p>)`,
+      `${shadowed.length} user lane(s) shadowed by a public workflow their AIHub installs: ${shadowed.join('; ')} — the installed version runs and the user lane never does; rename the user lane (its directory and name) or uninstall the public workflow (pf workflows uninstall <name>)`,
     );
   }
   const items: cli.WIView[] = [];
@@ -100,9 +100,9 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
 }
 
 /**
- * shadowedUserLanes: each mapped workspace's user lane a project mapped to that workspace installs a public workflow
- * of the same name (and no built-in lane carries the name): "<dir> (project <p> installs <name>@v<N>)". The installs
- * are read only for a workspace that has user lanes.
+ * shadowedUserLanes: each mapped workspace's user lane whose name a public workflow its projects' AIHub installs
+ * carries (and no built-in lane does): "<dir> (its AIHub installs <name>@v<N>)", once per lane. The installs are read
+ * only for a workspace that has user lanes.
  */
 async function shadowedUserLanes(r: DoctorRun, root: string, installs: InstallsOf): Promise<string[]> {
   const out: string[] = [];
@@ -127,7 +127,8 @@ async function shadowedUserLanes(r: DoctorRun, root: string, installs: InstallsO
       for (const l of LaneSet.forWorkspace(root, ws, inst).userLanes()) {
         if (l.shadowedBy !== SourcePublic) continue;
         const i = inst.find((x) => x.name === l.name)!;
-        out.push(`${l.dir} (project ${p} installs ${i.name}@v${i.version})`);
+        const line = `${l.dir} (its AIHub installs ${i.name}@v${i.version})`;
+        if (!out.includes(line)) out.push(line);
       }
     }
   }

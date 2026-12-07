@@ -1721,6 +1721,64 @@
         }
       ]
     },
+    "api/MarketCatalog.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.MarketCatalog",
+      "fields": [
+        {
+          "name": "workflows",
+          "go": "Workflows",
+          "type": "[]api.MarketWorkflow"
+        }
+      ]
+    },
+    "api/MarketState.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.MarketState",
+      "fields": [
+        {
+          "name": "open",
+          "go": "Open",
+          "type": "bool"
+        }
+      ]
+    },
+    "api/MarketWorkflow.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.MarketWorkflow",
+      "fields": [
+        {
+          "name": "name",
+          "go": "Name",
+          "type": "string"
+        },
+        {
+          "name": "publisher_name",
+          "go": "PublisherName",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "created_at",
+          "go": "CreatedAt",
+          "type": "string"
+        },
+        {
+          "name": "latest_version",
+          "go": "LatestVersion",
+          "type": "int64"
+        },
+        {
+          "name": "latest",
+          "go": "Latest",
+          "type": "*api.WorkflowVersion",
+          "omitempty": true
+        },
+        {
+          "name": "versions",
+          "go": "Versions",
+          "type": "[]api.WorkflowVersion",
+          "omitempty": true
+        }
+      ]
+    },
     "api/Me.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.Me",
       "fields": [
@@ -3172,23 +3230,6 @@
           "type": "string"
         },
         {
-          "name": "scope",
-          "go": "Scope",
-          "type": "string"
-        },
-        {
-          "name": "project_id",
-          "go": "ProjectID",
-          "type": "string",
-          "omitempty": true
-        },
-        {
-          "name": "project",
-          "go": "ProjectName",
-          "type": "string",
-          "omitempty": true
-        },
-        {
           "name": "created_at",
           "go": "CreatedAt",
           "type": "string"
@@ -3265,7 +3306,8 @@
         {
           "name": "project_id",
           "go": "ProjectID",
-          "type": "string"
+          "type": "string",
+          "omitempty": true
         },
         {
           "name": "name",
@@ -3371,21 +3413,15 @@
           "omitempty": true
         },
         {
-          "name": "scope",
-          "go": "Scope",
-          "type": "string",
-          "omitempty": true
-        },
-        {
-          "name": "project",
-          "go": "Project",
-          "type": "string",
-          "omitempty": true
-        },
-        {
           "name": "derived_from",
           "go": "DerivedFrom",
           "type": "*string",
+          "omitempty": true
+        },
+        {
+          "name": "install",
+          "go": "Install",
+          "type": "bool",
           "omitempty": true
         },
         {
