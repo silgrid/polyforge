@@ -9,6 +9,7 @@ type Row = TurnRow & { id: string };
 const user = (id: string, timestamp?: number): Row => ({ id, role: 'user', timestamp });
 const reply = (id: string, timestamp?: number): Row => ({ id, role: 'assistant', timestamp });
 const tool = (id: string): Row => ({ id, tool: true });
+const silent = (id: string): Row => ({ id, role: 'assistant', silent: true });
 const settled = { running: false, interrupted: false };
 const ids = (rows: Row[] | undefined) => rows?.map(row => row.id);
 const shape = (rows: Row[], options = settled) => layoutTurns(rows, options).map(turn => turn.kind === 'flat'
@@ -64,6 +65,14 @@ test('a steering message starts a new turn; the one before folds once it has an 
 test('only the last turn stays open after a stop or an error', () => {
   const rows = [user('u1'), reply('a1'), tool('t1'), reply('a2'), user('u2'), reply('b1'), tool('t2'), reply('b2')];
   assert.deepEqual(shape(rows, { running: false, interrupted: true }).map(turn => turn.answered), [true, false]);
+});
+
+test('a reply of thinking alone folds with the process and counts as no message; it is never the answer', () => {
+  assert.deepEqual(shape([user('u'), silent('s1'), tool('t'), reply('a1'), silent('s2'), tool('t2'), reply('a2')]), [
+    { anchor: 'u', process: ['s1', 't', 'a1', 's2', 't2'], final: 'a2', messages: 1, tools: 2, durationMs: undefined, answered: true },
+  ]);
+  // Thinking after the last text, then nothing: the turn did not answer.
+  assert.deepEqual(shape([user('u'), reply('a1'), silent('s')]).map(turn => 'final' in turn ? turn.final : 'flat'), [undefined]);
 });
 
 test('every call before the answer folds and counts, a sub-agent still running among them (the running list is its live place)', () => {
