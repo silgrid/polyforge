@@ -49,6 +49,18 @@ export interface Command {
   load(): Promise<Verb>;
 }
 
+/**
+ * ExitStatus: a verb that ran a command of its own ends with that command's exit status (what it had to say is
+ * already written): run answers the code and renders nothing.
+ */
+export class ExitStatus extends Error {
+  readonly code: number;
+  constructor(code: number) {
+    super(`exit status ${code}`);
+    this.code = code;
+  }
+}
+
 /** Thrown by Command.load when the verb's module is not in this build (a lane not landed yet). */
 export class VerbMissingError extends Error {
   constructor(name: string, options?: ErrorOptions) {

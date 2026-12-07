@@ -7,7 +7,7 @@ description: Merge origin's default branch into every task repo with the pre-wri
 
 The lane's merge of the default branch into the branch, after review passed and before
 the `{{verifying_gate}}` step runs. Your skill is the whole procedure: check that every task
-repo stands at the tree review judged, run the skill's start line as written, resolve a real
+repo stands at the tree review judged (or the targeted fix after it left), run the skill's start line as written, resolve a real
 conflict in place and run its continue line, run the fast-check line over every repo the merge
 moved, and ask the owner when a resolution is not yours to make. The result file the script
 writes (`artifacts/sync/result.json`) is what the `{{verifying_gate}}` step checks first, and

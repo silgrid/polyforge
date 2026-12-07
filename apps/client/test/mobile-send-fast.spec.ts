@@ -1,8 +1,8 @@
 // carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/pending-send.ts, apps/client/src/renderer/session-view.css, apps/client/src/renderer/send-queue.ts
 // On a phone (owner 2026-12-06, polyforge#324), once per phone width (playwright.config.ts phone-*): 发送 empties the
 // composer at once and the message stands at the end of the conversation with 正在发送… under it, inside the screen,
-// until the host takes it. A message sent into a turn Claude started by itself waits under it with 「这一轮结束后自动发送」
-// and goes once when that turn ends. A message the history holds before the page's stream does shows once.
+// until the host takes it. A message sent into a turn Claude started by itself waits in the send queue with
+// 「本轮结束后发送」, in view, and goes once when that turn ends. A message the history holds before the page's stream does shows once.
 import { expect, test } from '@playwright/test';
 import { openComposerSession } from './composer-layout.ts';
 
@@ -65,15 +65,15 @@ test('on a phone a message refused by Claude\'s own turn waits in view and goes 
 
   await composer.fill('手机上插的话');
   await page.getByRole('button', { name: '引导', exact: true }).click();
-  const sent = page.getByRole('region', { name: '会话历史' }).locator('article[data-pending]').filter({ hasText: '手机上插的话' });
+  const sent = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '手机上插的话' });
   const line = sent.getByRole('status');
-  await expect(line).toHaveText(/这一轮结束后自动发送/);
+  await expect(line).toHaveText('本轮结束后发送');
   await expect(line).toBeInViewport();
   const width = page.viewportSize()!.width;
   const box = (await line.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(width);
-  await expect(sent.getByRole('button', { name: '取消发送', exact: true })).toBeInViewport();
+  await expect(sent.getByRole('button', { name: '撤回', exact: true })).toBeInViewport();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   await release();
@@ -116,4 +116,46 @@ test('on a phone a sent message the history holds before the stream does shows o
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await once();
+});
+
+test('on a phone the send queue stays in view above the composer, rows inside the screen, the composer still reachable', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  const session = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ });
+  if (!(await session.isVisible())) await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await session.click();
+  const composer = page.getByRole('textbox', { name: '消息', exact: true });
+  await composer.fill('先跑一轮');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  // Claude takes steers into its queue and echoes each only when it starts on it.
+  await page.route(/\/api\/agent\/seed-claude$/, route => route.request().postDataJSON()?.streamingBehavior
+    ? route.fulfill({ json: { success: true, data: null } }) : route.fallback());
+  for (const text of ['第一条引导', '第二条引导', '第三条引导', '第四条引导', '第五条引导', '第六条引导']) {
+    await composer.fill(text);
+    await page.getByRole('button', { name: '引导', exact: true }).click();
+  }
+  // Claude has no follow-up queue: the page keeps this one for the turn's end.
+  await composer.fill('结束后再说');
+  await page.getByRole('button', { name: '后续消息', exact: true }).click();
+  const queue = page.getByRole('region', { name: '待发送', exact: true });
+  const rows = queue.getByRole('listitem');
+  await expect(rows).toHaveCount(7);
+  await expect(rows.first().getByRole('status')).toHaveText('引导中 · 等 Claude Code 接收');
+  await expect(rows.last().getByRole('status')).toHaveText('本轮结束后发送');
+  const width = page.viewportSize()!.width;
+  const box = (await queue.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(width);
+  // Only the rows scroll: the composer and its buttons stay on the screen.
+  expect(box.height).toBeLessThanOrEqual(page.viewportSize()!.height * 0.25 + 60);
+  await expect(composer).toBeInViewport();
+  await expect(page.getByRole('button', { name: '后续消息', exact: true })).toBeInViewport();
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect(rows.last().getByRole('button', { name: '撤回', exact: true })).toBeInViewport();
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
 });

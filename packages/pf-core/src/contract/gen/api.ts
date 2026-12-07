@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 96 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 96;
+/** The 103 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 103;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -378,6 +378,130 @@ export const FleetLiveMachine: GoType<FleetLiveMachine> = go.struct("api.FleetLi
   go.field("slots", go.ptr(MachineLiveSlots), 'omitempty'),
   go.field("drain", go.string, 'omitempty'),
   go.field("jobs", go.slice(FleetLiveJob)),
+]);
+
+/** api.Followup (conformance/schema/api/Followup.schema.json) */
+export interface Followup {
+  id: string; // ID string
+  project: string; // Project string
+  fp: string; // FP string
+  title: string; // Title string
+  body?: string; // Body string
+  area?: string; // Area string
+  severity: string; // Severity string
+  state: string; // State string
+  claim_wi?: string; // ClaimWI string
+  claim_slug?: string; // ClaimSlug string
+  reason?: string; // Reason string
+  occurrences: number; // Occurrences int
+  sources: FollowupSource[] | null; // Sources []api.FollowupSource
+  created_by: string; // CreatedBy string
+  created_at: string; // CreatedAt string
+  updated_at: string; // UpdatedAt string
+  resolved_by?: string; // ResolvedBy string
+  resolved_at?: string; // ResolvedAt string
+}
+export const Followup: GoType<Followup> = go.struct("api.Followup", () => [
+  go.field("id", go.string),
+  go.field("project", go.string),
+  go.field("fp", go.string),
+  go.field("title", go.string),
+  go.field("body", go.string, 'omitempty'),
+  go.field("area", go.string, 'omitempty'),
+  go.field("severity", go.string),
+  go.field("state", go.string),
+  go.field("claim_wi", go.string, 'omitempty'),
+  go.field("claim_slug", go.string, 'omitempty'),
+  go.field("reason", go.string, 'omitempty'),
+  go.field("occurrences", go.int),
+  go.field("sources", go.slice(FollowupSource)),
+  go.field("created_by", go.string),
+  go.field("created_at", go.string),
+  go.field("updated_at", go.string),
+  go.field("resolved_by", go.string, 'omitempty'),
+  go.field("resolved_at", go.string, 'omitempty'),
+]);
+
+/** api.FollowupAdd (conformance/schema/api/FollowupAdd.schema.json) */
+export interface FollowupAdd {
+  work_item?: string; // WorkItem string
+  title: string; // Title string
+  body?: string; // Body string
+  area?: string; // Area string
+  severity?: string; // Severity string
+  note_id?: string; // NoteID string
+  step?: string; // Step string
+  recurs?: string; // Recurs string
+  nonce?: string; // Nonce string
+}
+export const FollowupAdd: GoType<FollowupAdd> = go.struct("api.FollowupAdd", () => [
+  go.field("work_item", go.string, 'omitempty'),
+  go.field("title", go.string),
+  go.field("body", go.string, 'omitempty'),
+  go.field("area", go.string, 'omitempty'),
+  go.field("severity", go.string, 'omitempty'),
+  go.field("note_id", go.string, 'omitempty'),
+  go.field("step", go.string, 'omitempty'),
+  go.field("recurs", go.string, 'omitempty'),
+  go.field("nonce", go.string, 'omitempty'),
+]);
+
+/** api.FollowupAddResult (conformance/schema/api/FollowupAddResult.schema.json) */
+export interface FollowupAddResult {
+  followup: Followup; // Followup api.Followup
+  created: boolean; // Created bool
+  linked: boolean; // Linked bool
+}
+export const FollowupAddResult: GoType<FollowupAddResult> = go.struct("api.FollowupAddResult", () => [
+  go.field("followup", Followup),
+  go.field("created", go.bool),
+  go.field("linked", go.bool),
+]);
+
+/** api.FollowupClaim (conformance/schema/api/FollowupClaim.schema.json) */
+export interface FollowupClaim {
+  work_item: string; // WorkItem string
+}
+export const FollowupClaim: GoType<FollowupClaim> = go.struct("api.FollowupClaim", () => [
+  go.field("work_item", go.string),
+]);
+
+/** api.FollowupDismiss (conformance/schema/api/FollowupDismiss.schema.json) */
+export interface FollowupDismiss {
+  reason: string; // Reason string
+}
+export const FollowupDismiss: GoType<FollowupDismiss> = go.struct("api.FollowupDismiss", () => [
+  go.field("reason", go.string),
+]);
+
+/** api.FollowupSource (conformance/schema/api/FollowupSource.schema.json) */
+export interface FollowupSource {
+  work_item_id: string; // WorkItemID string
+  slug: string; // Slug string
+  note_id?: string; // NoteID string
+  step?: string; // Step string
+  machine_id?: string; // MachineID string
+  created_at: string; // CreatedAt string
+}
+export const FollowupSource: GoType<FollowupSource> = go.struct("api.FollowupSource", () => [
+  go.field("work_item_id", go.string),
+  go.field("slug", go.string),
+  go.field("note_id", go.string, 'omitempty'),
+  go.field("step", go.string, 'omitempty'),
+  go.field("machine_id", go.string, 'omitempty'),
+  go.field("created_at", go.string),
+]);
+
+/** api.FollowupsList (conformance/schema/api/FollowupsList.schema.json) */
+export interface FollowupsList {
+  followups: Followup[] | null; // Followups []api.Followup
+  total: number; // Total int
+  next?: string; // Next string
+}
+export const FollowupsList: GoType<FollowupsList> = go.struct("api.FollowupsList", () => [
+  go.field("followups", go.slice(Followup)),
+  go.field("total", go.int),
+  go.field("next", go.string, 'omitempty'),
 ]);
 
 /** api.ForceEndSessionRequest (conformance/schema/api/ForceEndSessionRequest.schema.json) */

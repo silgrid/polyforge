@@ -36,7 +36,7 @@ import { createHostHealth } from './host-health.ts';
 import { createHostRemote } from './host-remote.ts';
 import { createHostImage } from './host-image.ts';
 import { createHostUpdate } from './host-update.ts';
-import { HttpError, json, readJson, refused, requestAborted } from './http.ts';
+import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { maxSessionCommandBytes, readImages } from './images.ts';
 import { importV02Sessions } from './import-v02-sessions.ts';
@@ -1094,7 +1094,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const before = contextRoute ? url.searchParams.get('before') : undefined;
       const tail = Number(url.searchParams.get('tail') ?? '50');
       if ((contextRoute && !validId(before)) || !Number.isInteger(tail) || tail < 1 || tail > 200) throw new HttpError(400, 'Invalid history page.');
-      return json(res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined) });
+      return compressedJson(req, res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined) });
     }
     if (agent) {
       const [, id, action] = agent;

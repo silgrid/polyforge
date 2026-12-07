@@ -164,7 +164,7 @@ it). Then `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" carries --json --out a
 suite and reason — fix it and re-run until green, never handing off on one; exit 2 is no pass either (fix the input it names; a real machine blocker
 is `blocked`). These are the build's own runs — `review` recomputes every line fresh, so no file here is review's evidence. Read your full diff (per
 repo `git diff $(git merge-base HEAD origin/<base>)..HEAD`, `<base>` the step header's base branch) as `review` will, against its five blocking
-classes: `bug`, `ac_gap`, `project_rule`, `test_weakened`, `guarantee`; write each hit and its disposition to `artifacts/self-review.md` and fix what
+classes: `bug`, `ac_gap`, `regression`, `ruling`, `project_rule`; write each hit and its disposition to `artifacts/self-review.md` and fix what
 you can now (a new unit for a behaviour fix). Then review's doc-impact check, item by item: each document that describes what the change altered (the
 repository's README, its reference docs, upgrade notes, skill documents, the coupled obligations its `AGENTS.md` names) compared with the diff, and
 `artifacts/self-review.md` lists each document compared, its conclusion, and synced or no-change-needed with the reason.
