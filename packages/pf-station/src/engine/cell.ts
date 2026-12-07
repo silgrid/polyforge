@@ -43,6 +43,8 @@ import { AnalysisFace, newTaskManager } from '../analysis/index.ts';
 import {
   AlertLookEveryMs,
   AlertPatrol,
+  CascadeLookEveryMs,
+  CascadePatrol,
   CellCore,
   beginAdmit,
   degradedReason,
@@ -661,6 +663,10 @@ export class CellEngine implements Cell {
     this.#timers.push(setInterval(() => {
       if (!this.modes.shuttingDown()) void alerts.look();
     }, AlertLookEveryMs));
+    const cascade = new CascadePatrol(this.hub, () => this.plan().projects(), log);
+    this.#timers.push(setInterval(() => {
+      if (!this.modes.shuttingDown()) void cascade.look();
+    }, CascadeLookEveryMs));
   }
 
   /** The Cell reached its serving point. */
