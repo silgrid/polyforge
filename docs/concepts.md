@@ -123,10 +123,17 @@ checks: develop's `build` and `sync` do (`fast_check_proof`), so their
 `done` is refused until every task repo the round moved has a `pass` result
 at its HEAD — the daemon reads the result file the lane's declaration names
 and never runs the check itself. develop's `build` does (`facts_proof`), so its `done` is refused while the mechanical facts summary
-it writes lists a deterministic hit — a unit's commits or red-state replay,
+it writes lists a hit — a unit's commits or red-state replay,
 an existing test changed outside the plan's write set, an e2e suite without
-`carries:`, a listed test that does not exist — and the refusal returns
-each hit. A red the change did not cause the check
+`carries:`, a listed test that does not exist; a criterion without its check
+and passing result or a behavior change without its row in the close's
+reconcile file; a pinned test the change analysis omits or a unit without its
+test-quality lines; an added fixed wait, non-hermetic test line or swallowed
+error; a relaxed gate whose `pf-relax:` exception cites no sign-off (a decided
+ruling, or a run note a maintainer agreed to — without one the build hands off
+`blocked` and the work item parks); the branch not pushed at HEAD after each
+verified unit; a failing `handoff_check=`; or a sub-item it cannot judge — and
+the refusal returns each hit. A red the change did not cause the check
 itself triages first: every unit still red after its one re-run is replayed
 on the change's baseline (the same judgment verification runs), and one
 the baseline carries the same way is recorded `pre_existing` — not the
@@ -1158,9 +1165,9 @@ setting:
   replay are bounded by (the default is 10m, and a run its limit kills is an evidence
   problem, never a pass); the
   daemon checks only that the file parses), and the steps after it verify
-  it. Its close runs the same facts first — `plan-conformance`, `build`
-  with the replay (each unit's run red at its test commit) and `carries` — and hands off
-  only on green. Before them its close runs the scoped selection
+  it. Its close runs the same facts first, in one line — `facts.py handoff` judges
+  `plan-conformance`, `build` with the replay (each unit's run red at its test commit)
+  and `carries` in-process, beside the gate's own items — and hands off only on green. Before them its close runs the scoped selection
   verification plans — `fast_checks.py --close-scoped`, one shared
   implementation (every work item's verification runs the light tier),
   in the repository's declared verification image when its HEAD

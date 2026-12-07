@@ -114,8 +114,9 @@ Their own `README.md` files carry each lane's narrative. Every step of
 every lane is an agent step (the daemon runs no step
 itself); develop's verification runs `verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json` through its skill (the build's recorded unit runs ride along; every ticket runs the light tier, an integration batch's fix ticket too). The change analysis's listed tests run beside the plan, add-only, under its supplement cap. develop's `build` and `review`
 follow skills too: build records each unit's red-then-green run in
-`artifacts/build/units.json` (its close running the `build` replay,
-`plan-conformance` and `carries` facts first, the scoped selection
+`artifacts/build/units.json` and pushes its branch after each verified unit
+(its close running the `build` replay, `plan-conformance` and `carries` facts
+first, in the hand-off gate's one `facts.py handoff` line, the scoped selection
 `fast_checks.py --close-scoped` before them — in the repository's declared verification image when its
 HEAD carries `.polyforge/Dockerfile.verify`, the host close otherwise,
 the result recording which isolation ran — a green record the change

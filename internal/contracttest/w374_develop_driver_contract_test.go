@@ -38,6 +38,7 @@ func TestW374DevelopDriverChecksContract(t *testing.T) {
 		"workflows/develop/steps/build.md": {
 			"Your skill is what you read before you start, how you ask the owner, how a round a FAIL opened must change the tree, how each unit's run is recorded in `artifacts/build/units.json`, and what your hand-off carries.",
 			"(5) record the unit in `artifacts/build/units.json` as your skill says — the run exactly as it ran red and green, and its marker.",
+			"(2) commit the test files alone (T_i, `test_commit`) and run the unit's targeted command on that clean commit: red.",
 			// the build close's scoped selection (polyforge#164): the same
 			// light-tier selection verification plans, run over the final
 			// tree before the hand-off; its record lands in the change
@@ -59,7 +60,6 @@ func TestW374DevelopDriverChecksContract(t *testing.T) {
 		},
 		"workflows/_shared/skills/build.md": {
 			"`review` replays each unit's run on the tree of its test commit (`facts.py build --replay`: it must be red there) and `verification` runs it again on the final tree (`verify.py --unit-runs`: it must be green)",
-			"Commit the unit's test files alone (`test_commit`) and run its targeted command on that clean commit yourself: it fails on an assertion.",
 		},
 		"workflows/_shared/skills/review.md": {
 			"`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/facts.py\" plan-conformance --json --out artifacts/facts/plan-conformance.json`",

@@ -38,9 +38,15 @@ write it, its supplement cap the lane's `vars.supplement_limit`
 ({{supplement_limit}}); the fast checks run over the whole increment;
 the close's facts checks (`facts.py build` with the replay and
 `carries`, and `plan-conformance` beside them when the plan is this
-lane's own — an inherited plan skips that line; the skill's own lines)
+lane's own — an inherited plan skips that line; the lines below)
 run over it too, a red fixed before
-the hand-off; a plan this lane writes maps the ticket's `## 已定`
+the hand-off —
+`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" plan-conformance --json --out artifacts/facts/plan-conformance.json`,
+`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" build --replay --isolation host --json --out artifacts/facts/build.json`,
+`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" carries --json --out artifacts/facts/carries.json`
+(an exit 2 is run again at once, at most twice more, then disclosed for
+review to re-run; `carries` exit 2 is no pass); this lane declares no
+reconcile file and no per-unit push; a plan this lane writes maps the ticket's `## 已定`
 rulings in its `## 已定对照` section, as the skill states, an unmapped
 ruling red; the
 self-review reads the full diff review judges — the WHOLE epic against

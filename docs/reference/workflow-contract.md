@@ -761,13 +761,17 @@ are wrong exits non-zero at once, naming why. The command's flags are
 - a `done` from a step whose lane declares `facts_proof` is refused
   unless every task repo its round moved has a `pf-step-result/1` result at
   the declared path (verdict `pass`, `heads` carrying that repo at its
-  HEAD) — the mechanical facts summary `facts.py handoff` writes: the
-  deterministic items (a unit's commits and red-state replay, an undeclared
-  write, an unchanged coupled obligation, an unmapped decided ruling, an e2e
-  suite without `carries:`, a listed test that does not exist, a skip or a
-  `carries:` change after the test commit, and an existing test changed
-  outside the plan's write set) refuse the hand-off and are returned one
-  line each; the same exemptions as `fast_check_proof` apply, and
+  HEAD) — the mechanical facts summary `facts.py handoff` writes: its
+  items (a unit's commits and red-state replay, an undeclared write, an
+  unchanged coupled obligation, an unmapped decided ruling, an e2e suite
+  without `carries:`, a listed test that does not exist, a `carries:` change
+  after the test commit, an existing test changed outside the plan's write
+  set; the close's reconcile file, pinned tests and test-quality lines; an
+  added fixed wait, non-hermetic test line or swallowed error; a relaxed gate
+  without the sign-off its `pf-relax:` line cites; the branch not pushed at
+  HEAD after each unit; a failing `handoff_check=`; a sub-item not judged —
+  `docs/reference/commands.md`, facts.py) refuse the hand-off and are returned
+  one line each; the same exemptions as `fast_check_proof` apply, and
   `--per-owner` releases a red the change did not cause;
 - a `done` from a step whose lane declares `fast_check_proof` is refused
   unless every task repo its round moved has a `pf-step-result/1` result at

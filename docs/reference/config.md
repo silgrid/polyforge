@@ -1322,7 +1322,9 @@ sourced or evaluated; an unknown key or a malformed line is diagnosed on
 stderr and contributes nothing — except the keys another tool owns
 (`not_runnable_rule=`, the replay judge's, and the epic-upgrade
 analysis's `component=`, `epic_components=`, `epic_units=` and
-`epic_files=`, the component tool's): the engine reads none of them, so
+`epic_files=`, the component tool's, and the hand-off gate's
+`handoff_rule=`, `handoff_rule_off=`, `relax_path=`, `golden_path=`,
+`handoff_check=` and `handoff_exempt=`): the engine reads none of them, so
 it accepts their lines without the diagnostic, and an engine that
 predates the keys diagnoses them as unknown and ignores them, so a conf
 may declare them before the release ships the engine.
@@ -1363,6 +1365,12 @@ may declare them before the release ships the engine.
 | `epic_components` | positive integer | The epic-upgrade analysis's component-count threshold (rule ①'s "at least"); without a declaration 3 applies. A value that is not a positive integer, or a second declaration, is diagnosed and ignored — the first declaration wins. Like `component=`, the key is the component tool's: the engine reads none of it. These thresholds feed the pre-submit analysis's `### 升级 epic 建议`; the owner-confirmed split's filing steps are the routing skill's file verb's. |
 | `epic_units` | positive integer | The same for rule ①'s unit fallback ("more than"); without a declaration 8 applies. |
 | `epic_files` | positive integer | The same for rule ②'s single-repository file count ("more than"): above it the analysis marks a risk (at least one review rework round expected) and recommends a split only when the change has independent parts that can run in parallel; without a declaration 30 applies. |
+| `handoff_rule` | `<family>\|<name>\|<scope>\|<regex>` | Repeatable: a rule of the build hand-off gate's added-line checks (`facts.py handoff`), beside its defaults. `<family>` is `fixed_wait` (an e2e suite's fixed wait), `hermetic` (a test line that leans on the host), `swallow` (a swallowed error or skipped prerequisite) or `relax` (a relaxed gate, which stands only on a cited sign-off); `<scope>` is `tests`, `e2e`, `shell`, `all` or comma-separated globs; `<regex>` a Python regular expression searched in each line the change adds. Read from the root conf at the change's base, so a change never loosens the rules that judge it; a malformed line is reported in the result's `conf_problems` and contributes nothing. The engine reads none of these gate keys. |
+| `handoff_rule_off` | rule name | Repeatable: drops a default gate rule by its name (each named in the gate's hits). Adding one is itself a relaxed gate. |
+| `relax_path` | glob | Repeatable: every line a change adds to a matching file (an allowlist, an exemption list) is a relaxed gate. |
+| `golden_path` | glob | Repeatable: a golden file; one a change modifies must be named by a row of the build's behavior-change table (`artifacts/build/reconcile.json`). |
+| `handoff_exempt` | glob | Repeatable: no added-line rule of the gate (no lint, no relaxed-gate pattern) applies to a matching file — for the gate's own test fixtures, which spell what it refuses. Adding one is itself a relaxed gate. |
+| `handoff_check` | `<name>\|<command>` | Repeatable: a project check the gate runs in the repository with `sh -c`, `PF_CHANGE_BASE` naming the change's base commit; any exit but 0 is a hit naming the check and its last output lines. Removing one is itself a relaxed gate. |
 
 The epic-upgrade analysis's component definition, the one the component
 tool `workflows/_shared/scripts/components.py` divides a repository by
