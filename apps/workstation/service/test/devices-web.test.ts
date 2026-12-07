@@ -283,3 +283,25 @@ test('a paired phone never gets a 环境变量 value: its page only says to edit
   assert.doesNotMatch(refused.text, /synthetic-phone-hidden/);
   assert.deepEqual((await send('POST', '/api/settings/harness-env', page(origin, host), reveal)).body, { value });
 });
+
+test('a paired phone neither reads nor writes a Harness\'s AGENTS.md: its page only says to edit it on a computer (polyforge#334)', async t => {
+  const root = await stateDir(t);
+  const home = process.env.HOME;
+  process.env.HOME = join(root, 'home');
+  t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
+  const origin = 'http://127.0.0.1:30280';
+  const { send } = await station(t, root);
+  const host = await hostLogin(send, origin);
+  const claimed = await browserClaim(send, await ticket(send, host, origin), origin);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
+  const phone = cookieOf(claimed);
+  const path = '/api/settings/harness-instructions';
+  const read = await send('GET', path, page(origin, host));
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  assert.equal((await send('GET', path, page(origin, phone))).status, 403);
+  const save = { harness: 'claude', content: 'from a phone', version: (read.body as { claude: { version: string } }).claude.version };
+  const refused = await send('POST', path, page(origin, phone), save);
+  assert.equal(refused.status, 403);
+  assert.match(refused.text, /AGENTS\.md 请在电脑上编辑。/);
+  assert.equal((await send('GET', path, page(origin, host))).body.claude.exists, false);
+});

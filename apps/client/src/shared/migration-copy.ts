@@ -94,6 +94,8 @@ export const MIGRATION_COPY = {
     noEngine: '这台 Mac 上没有找到在运行的 Docker。',
     macDir: '这台 Mac 本身的目录',
     packages: '数据包',
+    // Where a package was exported (its manifest's source.environment).
+    environments: { 'v0.2-workstation': 'v0.2 旧容器', 'v0.3-host': 'v0.3 主机', 'bare-metal': '裸机' } as Record<string, string>,
     searching: '正在查找数据包…',
     manual: '手动输入路径…',
     path: '数据包路径',

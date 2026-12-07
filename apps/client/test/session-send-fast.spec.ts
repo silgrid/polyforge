@@ -205,8 +205,10 @@ test('刷新核对 while the session runs keeps the outcome unknown; the echo th
   expect((await request.post('/__fixture/reset', { data: { startFails: true } })).ok()).toBe(true);
   await openPi(page);
   // The host takes the prompt; its answer is lost on the way back (a proxy's 502).
+  let requestId = '';
   await page.route(/\/api\/agent\/seed-pi$/, async route => {
     if (!isPrompt(route)) return route.fallback();
+    requestId = route.request().headers()['idempotency-key'] ?? '';
     await route.fetch();
     return route.fulfill({ status: 502, json: { error: 'bad gateway' } });
   });
@@ -219,7 +221,8 @@ test('刷新核对 while the session runs keeps the outcome unknown; the echo th
   // Running: it may still show up; not 未送达, no 重试 that would send it twice.
   await expect(sent.getByRole('alert')).toContainText('发送结果未知');
   await expect(sent.getByRole('button', { name: '重试', exact: true })).toHaveCount(0);
-  const echo = { role: 'user', content: [{ type: 'text', text: '冷启动时结果未知' }] };
+  // The runtime echoes it late; the host names the send it echoes (host.ts stamp).
+  const echo = { role: 'user', content: [{ type: 'text', text: '冷启动时结果未知' }], requestId };
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', history: echo, event: { type: 'message_end', message: echo } } })).ok()).toBe(true);
   await expect(sent).toHaveCount(1);
   await expect(thread(page).getByRole('alert')).toHaveCount(0);

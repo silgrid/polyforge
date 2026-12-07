@@ -413,6 +413,25 @@ test('another configuration (here the owner\'s name) replaces the container: sto
   assert.deepEqual(runs((await f.log()).slice(again)), []);
 });
 
+// A host left running (the Mac app's background mode, or a crash) is what a new app version finds: start.mjs says on
+// stderr whether it takes that container over or must replace it, so the app can say the host restarts. A stopped
+// container interrupts nothing and says nothing.
+test('a running container: taken over saying kiri-start adopt, replaced saying kiri-start replace-running; a stopped one says nothing', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }] });
+  const alice = { login: 'alice', name: 'Alice' };
+  const renamed = { login: 'alice', name: 'Alice Liddell' };
+  assert.equal((await f.start({ owner: alice })).stderr, '');
+  assert.equal((await f.start({ owner: alice })).stderr, 'kiri-start adopt\n');
+  const before = (await f.log()).length;
+  assert.equal((await f.start({ owner: renamed })).stderr, 'kiri-start replace-running\n');
+  assert.deepEqual(commands((await f.log()).slice(before)).filter(c => /^(container (find|stop|rm|start)|hand|run)/.test(c)),
+    ['container find', 'container stop', 'container rm', 'hand check', 'run']);
+  await f.stopAll();
+  assert.equal((await f.start({ owner: renamed })).stderr, '');
+  await f.stopAll();
+  assert.equal((await f.start({ owner: alice })).stderr, '');
+});
+
 // handScript itself on real files: as root here (it owns files as uid 1000 and hands them to 0), with a chown that is
 // killed at the state directory's own chown — the mark — the way an app quit or a power loss cuts a handover short.
 test('handScript hands node\'s files to root, the state directory last, and a run cut short before the mark converges on the next',

@@ -227,7 +227,10 @@ export function tarFirstFile(stream: Buffer): { size: number; mtime: number; off
 }
 
 /** What a package's manifest says, shown beside a candidate (design §3). */
-export type ManifestSummary = { exportId?: string; createdAt?: string; environment?: string; workspace?: string; entries?: number; bytes?: number };
+export type ManifestSummary = { exportId?: string; createdAt?: string; environment?: string; workspace?: string; entries?: number; bytes?: number; test?: string };
+
+/** The label a test run gives the packages it makes (export-v02.mjs --test-mark): the page lists those apart. */
+export const TEST_MARK = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 /**
  * Reads manifest.json, the package's first member, from its first bytes (a truncated gzip inflated with
@@ -250,7 +253,8 @@ export function readManifest(head: Buffer, whole: boolean): { summary: ManifestS
   const text = (value: unknown) => typeof value === 'string' ? value.slice(0, 4096) : undefined;
   const number = (value: unknown) => Number.isSafeInteger(value) ? value as number : undefined;
   return { summary: { exportId: text(manifest.exportId), createdAt: text(manifest.createdAt), environment: text(manifest.source?.environment),
-    workspace: text(manifest.source?.workspace), entries: number(manifest.totals?.entries), bytes: number(manifest.totals?.bytes) } };
+    workspace: text(manifest.source?.workspace), entries: number(manifest.totals?.entries), bytes: number(manifest.totals?.bytes),
+    ...(typeof manifest.test === 'string' && TEST_MARK.test(manifest.test) && { test: manifest.test }) } };
 }
 
 /**
