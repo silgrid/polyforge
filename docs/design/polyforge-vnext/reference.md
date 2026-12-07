@@ -89,6 +89,7 @@ work items only, and restoring it makes every door work again at once.
 |---|---|---|
 | — → draft (— → ready) | `POST /work-items` → `WIManager.Create` | writer on the project; files `draft`; `status: ready` only with `source` `schedule:<name>` (`CORE-400 READY_NEEDS_SCHEDULE`) and a bundle (`READY_NEEDS_BUNDLE`); `source` (`human`, `ai`, `schedule:<name>`) is read from the body only on a machine-signed create (the station stamps it), else `human`; `relations: [{kind, from}]` are written in the create's transaction (a bad one creates nothing); `repo_inventory` frozen at create (names only, must be project repos — `core/inventory.go`); `attrs`: a top-level key that carries a dot is `CORE-400` (the nested path it names is the one accepted shape — the CLI nests dotted `--attr` paths, `detail` shows the object); `exclusive: true` (needs `bundle_name`, else `CORE-400`) refuses the create `CORE-409 OPEN_ON_BUNDLE`, naming the open work item and its status, while another work item of the same project on the same bundle is not done/failed/canceled — checked inside the create transaction, so racing creators never both commit (the integration lane's one open batch per project) |
 | draft ⇄ needs_owner ⇄ ready | `POST …/transition` `{from, to, note, approve}` → `Transition` (or a PATCH's `transition` field) | writer on the project; leaving `needs_owner` the work item's reporter, a project maintainer or an admin; `approve: true` (a maintainer's approval) a project maintainer or an admin (`AUTH-403` else; `conformance/tables/wi-roles.json`); compare-and-set on `from` (`CORE-409 STATUS_CHANGED`); event `status_changed` `{from, to, note, basis, approved}` — `basis` what the caller's right rested on (`admin`, `maintainer`, `reporter`, `writer`) |
+| the release lane bound, needs_owner → ready | `PATCH …` `{bundle_name: "release", transition: {from: needs_owner, to: ready}}` (`server/release.go`) | the release confirmation: a project maintainer or admin (`AUTH-403` else); no create binds the release lane, a PATCH binds it only with this transition (`CORE-409 RELEASE_NEEDS_CONFIRM`); a bound work item reaches `ready` again only from `parked` (maintainer or admin) and never goes back to `draft` or `needs_owner` (`CORE-409 RELEASE_BOUND`) |
 | ready → running | `POST …/claim` → `core/session.go` `Claim` | §3.2; `ready` only, a bundle bound; clears `attrs.claim_for` |
 | running → paused | `POST …/session-end` `status=paused` → `Pause` | must be running (`ILLEGAL_TRANSITION`; a `wrapping` one cannot be paused); session kept; `clean_pause` set atomically; event `session_paused` |
 | paused → running | `POST …/session-attach` → `Attach` | hash mismatch → `CORE-403 STALE_SESSION`; not paused or `clean_pause=true` → `CORE-409 NOT_ATTACHABLE`; event `session_attached`; operator unpause = PATCH `clean_pause:false` |
@@ -133,7 +134,11 @@ only by the holding daemon through the signed attrs write (aihub checks `session
 signing machine; the write does not move `updated_at`) and cleared when the session ends or is
 force-ended; `claim_for` `{user, reason: "fixes:<id>"}` — written only for a step whose lane lists it
 in that step's `hub.attrs`, through the station, on a work item in preparation, checked (an existing user, the reason's shape) and
-cleared by the claim.
+cleared by the claim. One nested path is reserved too: `known_red.waived` — written only by a
+maintainer's waiver (`POST …/known-red/waive`, which also moves the record's state to `waived`); a
+create, an attrs write (a step's included) or a done session end whose `known_red` carries a
+`waived` other than the stored one is `CORE-400 KNOWN_RED_WAIVER_RESERVED`, and a rewrite of
+`known_red` that leaves it out keeps the stored waiver.
 A top-level attrs key that carries a dot is refused the same way — plain `CORE-400`,
 whose `detail` spells the nested path it names: every reader (`GET /work-items`'s
 `json_extract`, the attrs write's `if`) walks dot paths, and the CLI writes a dotted
@@ -258,6 +263,7 @@ health route. All paths under `/api/v1` except `/git/` and the read-only web con
 | POST | `/work-items/{id}/force-end-session` | admin/maintainer | §2.1 |
 | POST | `/work-items/{id}/resume-parked` | reporter/maintainer/admin, or the holder operator (writer/maintainer) | §2.1 |
 | POST | `/work-items/{id}/transition` | writer on the project; leaving `needs_owner`: reporter, maintainer or admin; `approve`: maintainer or admin | §2.1 (the preparation door) |
+| POST | `/work-items/{id}/known-red/waive` | admin/maintainer | `{reason, until}` → `known_red.waived {reason, until, by, at}` on a work item whose known red is open or not fixed (`CORE-409 NO_KNOWN_RED` else; an empty reason or an end not later than now `CORE-400`); event `known_red_waived`. Reach: no step agent (no AIHub key) |
 | POST, GET | `/work-items/{id}/dependencies` | add: writer; list: read | add / list edges; an unreadable blocker is `CORE-404` |
 | DELETE | `/work-items/{id}/dependencies/{blocking}/{kind}` | writer | physical delete |
 | POST | `/work-items/{id}/comments` | key + writer | append one comment (`{body, reply_to}`); append-only — no edit and no delete route; `reply_to` must name a comment on the SAME work item, else `CORE-404` and nothing is written |

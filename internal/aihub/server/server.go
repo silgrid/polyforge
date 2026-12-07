@@ -146,6 +146,7 @@ func (s *Server) routes() {
 	// rides a PATCH's transition field). Reachability: as resume-parked —
 	// no step agent reaches it.
 	m.HandleFunc("POST /api/v1/work-items/{id}/transition", s.auth(s.hTransitionWI))
+	m.HandleFunc("POST /api/v1/work-items/{id}/known-red/waive", s.auth(s.hWaiveKnownRed))
 	m.HandleFunc("POST /api/v1/work-items/{id}/dependencies", s.auth(s.hAddDep))
 	m.HandleFunc("GET /api/v1/work-items/{id}/dependencies", s.auth(s.hDeps))
 	m.HandleFunc("DELETE /api/v1/work-items/{id}/dependencies/{blocking}/{kind}", s.auth(s.hDelDep))
@@ -595,6 +596,7 @@ type wiGrant struct {
 	ref        string // the reference the caller sent (echoed in refusals)
 	projectID  string
 	status     string // the work item's status when the grant was resolved
+	bundle     string // the work item's bundle when the grant was resolved ("" = none)
 	caller     string // the authenticated caller's user id
 	role       string // the caller's project role ("" = not a member)
 	admin      bool
@@ -616,14 +618,15 @@ func (s *Server) resolveWIGrant(idn *identity, ref string) (*wiGrant, error) {
 		return nil, err
 	}
 	var projectID, reporter, status string
-	if err := s.DB.QueryRow(`SELECT project_id, reporter, status FROM work_items WHERE id=?1`, id).
-		Scan(&projectID, &reporter, &status); err != nil {
+	var bundle sql.NullString
+	if err := s.DB.QueryRow(`SELECT project_id, reporter, status, bundle_name FROM work_items WHERE id=?1`, id).
+		Scan(&projectID, &reporter, &status, &bundle); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, core.Fail(api.ErrCoreNotFound, "", "work item %s", ref)
 		}
 		return nil, err
 	}
-	g := &wiGrant{id: id, ref: ref, projectID: projectID, status: status, caller: idn.UserID,
+	g := &wiGrant{id: id, ref: ref, projectID: projectID, status: status, bundle: bundle.String, caller: idn.UserID,
 		admin: idn.Role == "admin", reporter: reporter == idn.UserID,
 		scopedAway: idn.KeyScope != nil && *idn.KeyScope != projectID}
 	if !g.admin {
@@ -769,6 +772,9 @@ func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity
 			"repo_inventory_base is not supported; omit it (the work machine clones each repo's default branch)")
 	}
 	req := body.CreateRequest
+	if err := releaseCreateDoor(req.BundleName); err != nil {
+		return err
+	}
 	req.Reporter = idn.UserID
 	if !signed {
 		req.Source = api.SourceHuman
@@ -993,14 +999,20 @@ func (s *Server) hPatchWI(w http.ResponseWriter, r *http.Request, idn *identity)
 	if err := decodeBody(r, &fields); err != nil {
 		return err
 	}
+	approve, err := releasePatchDoor(g, fields)
+	if err != nil {
+		return err
+	}
 	// a content write that moves the status passes the transition door's gate too
 	basis := ""
-	if raw, moves := fields["transition"]; moves {
+	if raw, moves := fields["transition"]; moves || approve {
 		var move struct {
 			Approve bool `json:"approve"`
 		}
-		_ = json.Unmarshal(raw, &move) // a malformed move is the core's CORE-400
-		if basis, err = g.transitionGate(g.status, move.Approve); err != nil {
+		if moves {
+			_ = json.Unmarshal(raw, &move) // a malformed move is the core's CORE-400
+		}
+		if basis, err = g.transitionGate(g.status, approve || move.Approve); err != nil {
 			return err
 		}
 	}
@@ -1307,6 +1319,13 @@ func (s *Server) hResumeParkedWI(w http.ResponseWriter, r *http.Request, idn *id
 	if err := decodeBodyStrict(r, &req); err != nil {
 		return err
 	}
+	if approve, err := releaseMoveDoor(g, api.StatusParked, req.To); err != nil {
+		return err
+	} else if approve {
+		if _, err := g.transitionGate(g.status, true); err != nil {
+			return err
+		}
+	}
 	req.Basis, req.MachineID = basis, machine
 	wi, err := s.WIs.ResumeParked(g.id, idn.UserID, req)
 	if err != nil {
@@ -1336,7 +1355,11 @@ func (s *Server) hTransitionWI(w http.ResponseWriter, r *http.Request, idn *iden
 	if err := decodeBodyStrict(r, &req); err != nil {
 		return err
 	}
-	if req.Approve {
+	releaseConfirm, err := releaseMoveDoor(g, req.From, req.To)
+	if err != nil {
+		return err
+	}
+	if req.Approve || releaseConfirm {
 		if basis, err = g.transitionGate(g.status, true); err != nil {
 			return err
 		}

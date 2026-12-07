@@ -119,6 +119,11 @@ export const RECORD_FIELDS = {
   dependencies: [F('blocking_wi_id', 'string'), F('blocked_wi_id', 'string'), F('kind', 'string'), F('created_at', 'string')],
   comments: [F('seq', 'integer'), F('id', 'string'), F('work_item_id', 'string'), F('author', 'string'), F('body', 'string'), F('reply_to', 'string', true), F('created_at', 'string')],
   events: [F('id', 'integer'), F('work_item_id', 'string'), F('created_at', 'string'), F('actor', 'string', true), F('event_type', 'string'), F('payload', 'json')],
+  notes: [F('id', 'string'), F('work_item_id', 'string'), F('kind', 'string'), F('title', 'string'), F('body', 'string'), F('evidence', 'string'),
+    F('step', 'string'), F('round', 'integer'), F('spawn', 'integer'), F('machine_id', 'string'), F('noted_at', 'string'), F('created_at', 'string'),
+    F('state', 'string'), F('mark_reason', 'string', true), F('marked_at', 'string', true), F('resolution_reason', 'string', true),
+    F('resolved_by', 'string', true), F('resolved_at', 'string', true), F('resolved_basis', 'string', true), F('followup_wi_id', 'string', true),
+    F('defer_milestone', 'string', true), F('defer_wi_id', 'string', true)],
   memories: [F('id', 'string'), F('project', 'string'), F('owner_user_id', 'string'), F('work_item_id', 'string', true), F('type', 'string'), F('title', 'string', true),
     F('visibility', 'string'), F('tags', 'json'), F('related', 'json'), F('content', 'string', true), F('content_sha', 'string'), F('writer_kind', 'string', true),
     F('writer_details', 'json', true), F('created_at', 'string'), F('updated_at', 'string')],
@@ -153,9 +158,15 @@ export function makeRecords(spec = {}, { only } = {}) {
   const conversations = (spec.conversations ?? []).map(c => ({ id: c.id, kind: c.name ? 'group' : 'direct', name: c.name ?? null, created_at: T(8), members: ['usr_ws', 'usr_bob'] }));
   const messages = (spec.conversations ?? []).flatMap(c => c.messages.map((text, i) => ({ seq: i + 1, id: `msg_${c.id}${i}`, conversation_id: c.id,
     sender_id: i % 2 ? 'usr_bob' : 'usr_ws', text, about_wi: null, reply_to: null, created_at: T(9) })));
-  const tables = { projects, users, workItems, dependencies, comments, events, memories, conversations, messages };
+  // run notes only when the spec names them: a v0.2 package has none (its AIHub predates them)
+  const notes = spec.notes?.map((n, i) => ({ id: n.id, work_item_id: n.wi, kind: n.kind ?? 'decision', title: n.title, body: n.body ?? '',
+    evidence: n.evidence ?? '', step: n.step ?? 'build', round: n.round ?? 1, spawn: 1, machine_id: 'm-old', noted_at: T(10 + i), created_at: T(10 + i),
+    state: n.state ?? 'open', mark_reason: n.mark ?? null, marked_at: n.mark ? T(20) : null, resolution_reason: n.resolution ?? null,
+    resolved_by: n.resolution ? 'usr_bob' : null, resolved_at: n.resolution ? T(21) : null, resolved_basis: n.resolution ? 'reporter' : null,
+    followup_wi_id: n.followup ?? null, defer_milestone: n.milestone ?? null, defer_wi_id: null }));
+  const tables = { projects, users, workItems, dependencies, comments, events, ...(notes ? { notes } : {}), memories, conversations, messages };
   spec.edit?.(tables);
-  const category = { projects: 'any', users: 'any', workItems: 'workItems', dependencies: 'workItems', comments: 'workItems', events: 'workItems', memories: 'memories', conversations: 'messages', messages: 'messages' };
+  const category = { projects: 'any', users: 'any', workItems: 'workItems', dependencies: 'workItems', comments: 'workItems', events: 'workItems', notes: 'workItems', memories: 'memories', conversations: 'messages', messages: 'messages' };
   const names = Object.keys(tables).filter(name => !only || only.includes(category[name]) || category[name] === 'any');
   const file = name => `records/${name.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}.jsonl`;
   const schema = { format: RECORDS_FORMAT, files: Object.fromEntries(names.map(name => [name, { fields: RECORD_FIELDS[name] }])),

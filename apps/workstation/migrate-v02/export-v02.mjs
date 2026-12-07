@@ -11,7 +11,7 @@
 //   - a bare-metal pf (pf and its daemon straight on the host: a pf data dir in the Cell layout, no workstation, no
 //     station): one registered workspace, the sessions of the operator's Pi and Claude stores whose cwd lies in it, the
 //     AIHub always external (its Cell's server and project from read-only pf).
-// The AIHub's work items, comments, events, dependencies, memories and team messages travel as contract JSON records
+// The AIHub's work items, comments, events, run notes, dependencies, memories and team messages travel as contract JSON records
 // (aihub/*.jsonl), read inside ONE read-only transaction on the live database: in WAL mode that is a consistent snapshot
 // that never waits for, blocks or joins the service's writes, and nothing is copied. No database file enters the package.
 // This script does all reading and writing. Single file, Node standard library only, no network code; the only child
@@ -1316,7 +1316,7 @@ const parsedJson = text => {
 
 /** The record files, in package order: name in manifest `records.files` → the category that carries it. */
 const RECORD_FILES = [['projects', null], ['users', null], ['workItems', 'work-items'], ['dependencies', 'work-items'],
-  ['comments', 'work-items'], ['events', 'work-items'], ['memories', 'memories'], ['conversations', 'messages'], ['messages', 'messages']];
+  ['comments', 'work-items'], ['events', 'work-items'], ['notes', 'work-items'], ['memories', 'memories'], ['conversations', 'messages'], ['messages', 'messages']];
 export const recordPath = name => `records/${name.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}.jsonl`;
 export const RECORDS_SCHEMA_PATH = 'records/schema.json';
 
@@ -1345,6 +1345,16 @@ export const RECORD_FIELDS = {
     F('created_at', 'string', false, `发表${TIME}`)],
   events: [F('id', 'integer', false, '全库事件序号'), F('work_item_id', 'string', false, '所属工单 id'), F('created_at', 'string', false, `发生${TIME}`),
     F('actor', 'string', true, '触发者用户 id'), F('event_type', 'string', false, '事件类型'), F('payload', 'json', false, '事件内容（JSON 解析后；非 JSON 时为原文）')],
+  notes: [F('id', 'string', false, '原运行记录 id'), F('work_item_id', 'string', false, '所属工单 id'),
+    F('kind', 'string', false, 'decision/question/notice/out_of_scope/risk'), F('title', 'string', false, '一行标题'), F('body', 'string', false, '理由'),
+    F('evidence', 'string', false, '证据'), F('step', 'string', false, '记录时的步骤'), F('round', 'integer', false, '步骤的轮次'),
+    F('spawn', 'integer', false, '派发序号'), F('machine_id', 'string', false, '会话所在机器'), F('noted_at', 'string', false, `记录${TIME}（主机的时间戳）`),
+    F('created_at', 'string', false, `写入${TIME}`),
+    F('state', 'string', false, 'open/handled/pending/follow_up/dropped/agreed/disagreed/deferred'), F('mark_reason', 'string', true, '收尾标记的理由'),
+    F('marked_at', 'string', true, `收尾标记${TIME}`), F('resolution_reason', 'string', true, '处理结论的理由'),
+    F('resolved_by', 'string', true, '处理人用户 id'), F('resolved_at', 'string', true, `处理${TIME}`),
+    F('resolved_basis', 'string', true, 'reporter/maintainer/admin'), F('followup_wi_id', 'string', true, '不同意时建的后续工单 id'),
+    F('defer_milestone', 'string', true, '延后到的里程碑'), F('defer_wi_id', 'string', true, '延后到的工单 id')],
   memories: [F('id', 'string', false, '原记忆 id'), F('project', 'string', false, '所属项目名'), F('owner_user_id', 'string', false, '作者用户 id'),
     F('work_item_id', 'string', true, '关联工单 id'), F('type', 'string', false, '记忆类型（如 doc.design、fact.x）'), F('title', 'string', true, '标题'),
     F('visibility', 'string', false, '可见范围'), F('tags', 'array', false, '标签'), F('related', 'array', false, '相关记忆 id'),
@@ -1360,7 +1370,7 @@ export const RECORD_FIELDS = {
 
 /** The tables each record file is read from (their DDL goes into records/schema.json). */
 const RECORD_TABLES = { projects: ['projects'], users: ['users'], workItems: ['work_items'], dependencies: ['wi_dependencies'],
-  comments: ['wi_comments'], events: ['wi_events'], memories: ['memories'], conversations: ['conversations', 'conversation_members'], messages: ['messages'] };
+  comments: ['wi_comments'], events: ['wi_events'], notes: ['wi_notes'], memories: ['memories'], conversations: ['conversations', 'conversation_members'], messages: ['messages'] };
 
 // deploy/sql/<version>/probe.sql, verbatim (v0.2.x at tag v0.2.4, v0.3.0 at G HEAD): 0 = the version is applied.
 const SCHEMA_PROBES = [
@@ -1406,6 +1416,12 @@ export function readAihub(dbPath, want, { between = () => {} } = {}) {
       out.comments = all('SELECT seq, id, work_item_id, author, body, reply_to, created_at FROM wi_comments ORDER BY seq')
         .map(row => ({ ...row, author: user(row.author) }));
       out.events = events;
+      // a store from before run notes has no table, and its package no notes file
+      if (columns('wi_notes').size) {
+        out.notes = all(`SELECT id, work_item_id, kind, title, body, evidence, step, round, spawn, machine_id, noted_at, created_at, state, mark_reason,
+          marked_at, resolution_reason, resolved_by, resolved_at, resolved_basis, followup_wi_id, defer_milestone, defer_wi_id
+          FROM wi_notes ORDER BY noted_at, id`).map(row => ({ ...row, resolved_by: user(row.resolved_by) }));
+      }
     }
     if (want.has('memories')) {
       const writer = columns('memories').has('writer_kind');

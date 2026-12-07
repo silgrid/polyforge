@@ -38,6 +38,7 @@ const fixtureTask = { id: taskId, spec: { project }, state: 'completed' };
 const baseline: Record<string, unknown> = {
   queue: { items: [row], total: 1, next_cursor: '' },
   'file show': { ...row, content: '# 工单正文' },
+  'file note list': { notes: [], tickets: [] },
   'task list': { tasks: [{ ...fixtureTask, prompt_summary: '验证任务', report_tail: '任务结论' }] },
   'task show': { ...fixtureTask, spec: { project, prompt: '验证任务\n原始提示' }, report: '# 任务报告\n任务结论' },
   'ops status': { queue: { running: 1, max_concurrent: 2 }, jobs: [{ work_item_id: wi, slug: row.slug, status: 'needs_input' }] },
@@ -168,7 +169,7 @@ test('list and detail commands project the official pf JSON onto the workstation
   ] });
   assert.deepEqual((await f.raw(`${prefix}/tasks/${taskId}?profile=fixture-cell`)).body, { task: { ...baseTask, content: '# 任务报告\n任务结论' } });
   assert.deepEqual(unordered(await f.calls()), unordered([...activeQueue('polyforge'), ['ops', 'status'], ['file', 'show', wi],
-    ['task', 'list'], ['task', 'show', taskId]]));
+    ['file', 'note', 'list', wi], ['task', 'list'], ['task', 'show', taskId]]));
 });
 
 const multi = (a: string, b: string): Pair[] => [
@@ -416,6 +417,54 @@ test('a detail carries its comments as the AIHub stores them, in time order, a r
   assert.equal(shown.length, 200);
   assert.equal(shown[0].id, 'c_5');
   assert.equal(shown.at(-1).body, 'x'.repeat(65_535));
+});
+
+test('a detail carries the run notes its steps recorded, after its scope is checked; none: no notes key; unreadable: why', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const detail = `${prefix}/work-items/${wi}?profile=fixture-cell`;
+  const stored = (id: string, extra: Record<string, unknown> = {}) => ({ id, work_item_id: wi, slug: row.slug, kind: 'decision', title: '选了保守做法',
+    body: '默认值更安全。', evidence: 'go test ./... 0', step: 'build', round: 2, spawn: 3, machine_id: 'mch_1', noted_at: '2026-11-29T16:10:00Z',
+    created_at: '2026-11-29T16:10:01Z', state: 'pending', ...extra });
+  await f.replies({ 'file note list': { json: { notes: [
+    stored('win_a'),
+    stored('win_b', { kind: 'question', title: '要不要改名', body: '', evidence: '', step: '', round: 0, state: 'disagreed', mark_reason: '要人定',
+      resolution_reason: '不改', resolved_by: 'usr_owner', resolved_basis: 'reporter', followup_wi: 'wi_follow1', noted_at: '2026-11-29T16:20:00Z' }),
+    stored('win_c', { kind: 'risk', state: 'deferred', defer_milestone: 'rc.3', noted_at: '2026-11-29T16:05:00Z' }),
+    // Not a note the page can show: no id, an unknown kind, a title with a control character, no time.
+    stored('', {}), stored('win_d', { kind: 'gossip' }), stored('win_e', { title: 'bad\u0000' }), stored('win_f', { noted_at: '' }),
+  ], tickets: [{ id: wi, slug: row.slug, goal: row.goal, status: 'running', reporter: 'usr_owner' }] } } });
+  const read = await f.raw(detail);
+  assert.equal(read.status, 200);
+  assert.equal(read.body.item.id, wi);
+  assert.deepEqual(read.body.item.notes, [
+    { id: 'win_c', kind: 'risk', state: 'deferred', title: '选了保守做法', body: '默认值更安全。', evidence: 'go test ./... 0', step: 'build', round: 2,
+      notedAt: '2026-11-29T16:05:00Z', deferMilestone: 'rc.3' },
+    { id: 'win_a', kind: 'decision', state: 'pending', title: '选了保守做法', body: '默认值更安全。', evidence: 'go test ./... 0', step: 'build', round: 2,
+      notedAt: '2026-11-29T16:10:00Z' },
+    { id: 'win_b', kind: 'question', state: 'disagreed', title: '要不要改名', notedAt: '2026-11-29T16:20:00Z', markReason: '要人定',
+      resolutionReason: '不改', followupWi: 'wi_follow1' },
+  ]);
+  assert.equal('notesError' in read.body.item, false);
+  // The detail is read first: its project decides whether the notes may be read at all.
+  assert.deepEqual(await f.calls(), [['file', 'show', wi], ['file', 'note', 'list', wi]]);
+  // None: no notes key.
+  await f.replies({ 'file note list': { json: { notes: [], tickets: [] } } });
+  const none = (await f.raw(detail)).body.item;
+  assert.equal('notes' in none, false);
+  assert.equal('notesError' in none, false);
+  // An AIHub that predates run notes, or one that cannot answer: the detail as usual, and why its notes are missing.
+  for (const [code, detailText] of [['HTTP-404', 'not found'], ['DAEMON-503', 'AIHub unreachable']]) {
+    await f.replies({ 'file note list': { exit: 1, stderr: JSON.stringify({ code, detail: detailText }) } });
+    const failed = await f.raw(detail);
+    assert.equal(failed.status, 200, code);
+    assert.equal(failed.body.item.id, wi);
+    assert.equal('notes' in failed.body.item, false);
+    assert.match(failed.body.item.notesError, /^无法读取此工单的运行记录/, code);
+  }
+  // A work item of a project outside the workspace: refused before any note is read.
+  await f.replies({ 'file show': { json: { ...row, project: 'polyforge-other', slug: 'polyforge-other#1' } } });
+  assert.equal((await f.raw(detail)).status, 403);
+  assert.deepEqual((await f.calls()).at(-1), ['file', 'show', wi]);
 });
 
 test('answer preserves literal text and distinguishes accepted, refused and unknown writes', async t => {
@@ -1281,7 +1330,8 @@ test('a single work item is read by its wi_ ID or by its slug, within the scope'
   const f = await fixture(t);
   assert.deepEqual((await f.raw(`${prefix}/work-items/${encodeURIComponent('polyforge#286')}?profile=fixture-cell`)).body,
     { item: { ...projectedWork, content: '# 工单正文' } });
-  assert.deepEqual(await f.calls(), [['file', 'show', 'polyforge#286']]);
+  // the run notes are read by the ID the slug named
+  assert.deepEqual(await f.calls(), [['file', 'show', 'polyforge#286'], ['file', 'note', 'list', wi]]);
   for (const path of ['/work-items/polyforge%23?profile=fixture-cell', '/work-items/%23286?profile=fixture-cell', '/work-items/a%2Fb%23286?profile=fixture-cell',
     '/work-items/%E0%A4%A?profile=fixture-cell', '/work-items/--help%231?profile=fixture-cell']) {
     assert.equal((await f.raw(prefix + path)).status, 400, path);
@@ -1290,7 +1340,8 @@ test('a single work item is read by its wi_ ID or by its slug, within the scope'
   assert.equal((await f.raw(`${prefix}/work-items/${encodeURIComponent('polyforge#9')}?profile=fixture-cell`)).status, 404);
   await f.replies({ 'file show': { json: { ...row, project: 'other', slug: 'other#286' } } });
   assert.equal((await f.raw(`${prefix}/work-items/${encodeURIComponent('other#286')}?profile=fixture-cell`)).status, 403);
-  assert.equal((await f.calls()).length, 3);
+  // the two refused reads stopped at their file show
+  assert.equal((await f.calls()).length, 4);
 });
 
 test('a list request that ends while its pf reads wait for a slot runs none of them later (R5-27)', async t => {

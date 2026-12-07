@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { EXPORT_KIT_FILE, fillExportGuide, INSTALL_KIT_SCRIPT, PACKAGE_FIND } from '../src/index.ts';
+import { EXPORT_KIT_FILE, fillExportGuide, INSTALL_KIT_SCRIPT, manifestSummary, PACKAGE_FIND } from '../src/index.ts';
 
 test('a guide\'s words take the kit\'s file name and sha256; without a known sha256, the guide\'s own words for it', { timeout: 10_000 }, () => {
   const guide = { sha256: '（新主机给出的 sha256）' };
@@ -33,4 +33,21 @@ test('the package search reaches ten levels (a bare-metal pf\'s scratch/raw seve
     const found = execFileSync('sh', ['-c', `find "$1" ${PACKAGE_FIND}`, '_', root], { encoding: 'utf8' }).split('\n').filter(Boolean).sort();
     assert.deepEqual(found, [deep, ten].sort());
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a manifest\'s summary: where and when it was exported, its size, a test label of the export\'s shape; another format is none', { timeout: 10_000 }, () => {
+  const manifest = {
+    format: 'pf-v02-export/2', exportId: 'e1', createdAt: '2026-12-04T01:02:03Z', test: 'migx',
+    source: { environment: 'docker', workspace: '/workspace/demo-ws', project: 'demo' }, totals: { entries: 12, bytes: 3456 }, entries: [],
+  };
+  assert.deepEqual(manifestSummary(manifest), {
+    exportId: 'e1', createdAt: '2026-12-04T01:02:03Z', environment: 'docker', workspace: '/workspace/demo-ws', entries: 12, bytes: 3456, test: 'migx',
+  });
+  assert.equal(manifestSummary({ ...manifest, format: 'pf-v02-export/1' })?.exportId, 'e1');
+  for (const other of [{ ...manifest, format: 'pf-v02-export/3' }, { ...manifest, format: undefined }, null, 'x', []]) {
+    assert.equal(manifestSummary(other), undefined, JSON.stringify(other));
+  }
+  const odd = manifestSummary({ format: 'pf-v02-export/2', exportId: 7, createdAt: 'x'.repeat(5000), source: 'gone', totals: { entries: 1.5, bytes: 0 }, test: 'Has Space' });
+  assert.deepEqual(odd, { createdAt: 'x'.repeat(4096), bytes: 0 });
+  assert.equal('test' in (manifestSummary({ format: 'pf-v02-export/2' }) ?? {}), false);
 });
