@@ -2705,7 +2705,7 @@ def session_metrics(run, transcripts, since, until, freeze_at, out):
         inc = sum(1 for g in rs if g[3] == 'incomplete')
         extra = ', '.join(x for x in (f'reused {reused}' if reused else '', f'incomplete {inc}' if inc else '') if x)
         value = rate(sum(1 for g in ran if g[3] == 'red'), len(ran)) + (f'; {extra}' if extra else '')
-        return (label, value, len(ran), inc or '', 'L2 red batches: yes' if level == 'L2' else 'no')
+        return (label, value, len(ran), inc or '', 'no (per gate run, not per batch)' if level == 'L2' else 'no')
     if freeze_at:
         fz = parse_instant(freeze_at)
         after = [g for g in gates if g[2] >= fz and g[3] in ('red', 'green')]
