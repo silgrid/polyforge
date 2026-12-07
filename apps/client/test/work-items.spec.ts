@@ -1396,18 +1396,20 @@ test('运行工单侧栏的「任务」只列运行中的任务，详情可跳�
   await page.goto(url + '?pane=1');
   const jobs = page.getByRole('complementary', { name: '工单', exact: true });
   const tabs = jobs.getByRole('tablist', { name: '工单', exact: true });
-  // Both counts are read once when the panel opens; the side panel reads every registered workspace (no workspace query).
+  // Both counts are read once when the panel opens, the tab again when it is shown; the side panel reads every
+  // registered workspace (no workspace query).
   await expect(tabs.getByRole('tab')).toHaveText(['工单1', '任务1', /^待确认/]);
   await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(1);
   await tabs.getByRole('tab', { name: /^任务/ }).click();
   await expect(tabs.getByRole('tab', { name: /^任务/ })).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(2);
   const rows = jobs.locator('.jobs-row');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('分析会话工作台的导航');
   await expect(rows).toContainText('polyforge');
   await expect(rows).toContainText('运行中');
   await jobs.getByRole('button', { name: '刷新任务', exact: true }).click();
-  await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(2);
+  await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(3);
   await rows.click();
   await expect(jobs.getByRole('heading', { name: '分析会话工作台的导航' })).toBeVisible();
   await expect(jobs.getByRole('region', { name: '报告摘要' })).toContainText('暂无报告输出');
@@ -1419,6 +1421,72 @@ test('运行工单侧栏的「任务」只列运行中的任务，详情可跳�
   await expect(rows).toBeFocused();
   await tabs.getByRole('tab', { name: /^工单/ }).click();
   await expect(jobs.getByRole('button', { name: /polyforge#286/ })).toBeVisible();
+});
+
+// A task or a job that starts after the pane's first read shows up without the owner pressing 刷新.
+test('右栏打开时、切换页签时都重读；可见且有运行中的工单或任务时每 15 秒重读显示的页签，收起或页面在后台时不读', async ({ page }) => {
+  await mock(page, { pane: true });
+  let started = false;
+  let running = true;
+  const reads = { cards: 0, tasks: 0, notes: 0 };
+  await page.route(url => ['/api/polyforge/cards', '/api/polyforge/tasks', '/api/polyforge/notes'].includes(url.pathname) && !url.search, route => {
+    const name = new URL(route.request().url()).pathname.split('/').at(-1) as keyof typeof reads;
+    reads[name]++;
+    if (name === 'cards') return route.fulfill({ json: { pfPresent: true, cards: running ? [{
+      job: { wi: 'wi_286', slug: 'polyforge#286', profile: 'public', status: 'running' }, currentStep: 'review', goal: items[0].goal }] : [] } });
+    if (name === 'tasks') return route.fulfill({ json: { pairs: [], tasks: started ? [
+      { id: 'task_00000000000000a1', project: 'yingfang', goal: '后起的任务', status: 'running', profile: 'default' }] : [] } });
+    return route.fulfill({ json: { notes: [] } });
+  });
+  const seen = () => ({ ...reads });
+  const visibility = (state: 'hidden' | 'visible') => page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  await page.clock.install();
+  await page.goto(url + '?pane=1');
+  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
+  const tabs = jobs.getByRole('tablist', { name: '工单', exact: true });
+  await expect(jobs.getByRole('button', { name: /polyforge#286/ })).toBeVisible();
+  await expect.poll(seen).toEqual({ cards: 1, tasks: 1, notes: 1 });
+
+  // The task started after the pane opened: switching to its tab reads it.
+  started = true;
+  await tabs.getByRole('tab', { name: /^任务/ }).click();
+  await expect(jobs.locator('.jobs-row')).toContainText('后起的任务');
+  await tabs.getByRole('tab', { name: /^待确认/ }).click();
+  await tabs.getByRole('tab', { name: /^工单/ }).click();
+  await expect.poll(seen).toEqual({ cards: 2, tasks: 2, notes: 2 });
+
+  // Something runs and the pane is shown: its shown tab is read every 15 s.
+  await page.clock.fastForward(15_000);
+  await expect.poll(seen).toEqual({ cards: 3, tasks: 2, notes: 2 });
+
+  // Collapsed: no reads; opening it again reads every tab once.
+  await jobs.getByRole('button', { name: '关闭工单栏' }).click();
+  await expect(jobs).toBeHidden();
+  await page.clock.fastForward(45_000);
+  await page.getByRole('button', { name: '打开工单栏', exact: true }).click();
+  await expect(jobs).toBeVisible();
+  await expect.poll(seen).toEqual({ cards: 4, tasks: 3, notes: 3 });
+
+  // In the background: no reads; shown again, the reads go on.
+  await visibility('hidden');
+  await page.clock.fastForward(45_000);
+  await visibility('visible');
+  await page.clock.fastForward(15_000);
+  await expect.poll(seen).toEqual({ cards: 5, tasks: 3, notes: 3 });
+
+  // Nothing runs: no reads until the owner asks.
+  running = false;
+  started = false;
+  await jobs.getByRole('button', { name: '刷新工单', exact: true }).click();
+  await expect(jobs.getByText('暂无活动工单', { exact: true })).toBeVisible();
+  await tabs.getByRole('tab', { name: /^任务/ }).click();
+  await expect(jobs.getByText('暂无进行中的任务', { exact: true })).toBeVisible();
+  await expect.poll(seen).toEqual({ cards: 6, tasks: 4, notes: 3 });
+  await page.clock.fastForward(45_000);
+  await expect.poll(seen).toEqual({ cards: 6, tasks: 4, notes: 3 });
 });
 
 test('运行工单侧栏的下次派发设置经主机连接读写', async ({ page }) => {
@@ -2861,6 +2929,7 @@ test('右栏刷新：任务详情刷新时保持显示，两个刷新按钮都�
   const jobs = page.getByRole('complementary', { name: '工单', exact: true });
   const tabs = jobs.getByRole('tablist', { name: '工单', exact: true });
   await tabs.getByRole('tab', { name: /^任务/ }).click();
+  await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(2);
   await jobs.locator('.jobs-row').click();
   const heading = jobs.getByRole('heading', { name: '分析会话工作台的导航' });
   await expect(heading).toBeVisible();
@@ -2873,7 +2942,7 @@ test('右栏刷新：任务详情刷新时保持显示，两个刷新按钮都�
   await expect(jobs.getByText('正在读取任务列表…')).toHaveCount(0);
   open();
   gate = undefined;
-  await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(2);
+  await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(3);
   await expect(heading).toBeVisible();
   await expect(refreshTasks).toBeFocused();
 

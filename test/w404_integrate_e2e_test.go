@@ -738,6 +738,19 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 	if len(hd.Details.Tickets) != 1 || fmt.Sprint(hd.Details.Tickets[0].Relations) != "[map[from:"+culprit+" kind:fixes]]" {
 		t.Fatalf("the fix ticket fixes the culprit's work item: %+v", hd.Details)
 	}
+	rawDeps, err := w.inst.client.DependenciesRaw(fixRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var deps struct {
+		BlockedBy []struct {
+			WI   string `json:"wi_id"`
+			Kind string `json:"kind"`
+		} `json:"blocked_by"`
+	}
+	if err := json.Unmarshal(rawDeps, &deps); err != nil || len(deps.BlockedBy) != 1 || deps.BlockedBy[0].WI != culprit || deps.BlockedBy[0].Kind != "fixes" {
+		t.Fatalf("AIHub holds the edge the file wrote with its create (fixes, from the culprit): %s %v", rawDeps, err)
+	}
 	if tags := strings.TrimSpace(gitRun(t, w.origin, "tag", "--points-at", main2)); tags != "" {
 		t.Fatalf("a red head is never tagged: %q", tags)
 	}

@@ -529,6 +529,38 @@ function backgroundShellOutput() {
 }
 const liveShells = new Set(['shell-out']);
 
+// A foreground Agent call that holds the turn until the host moves it to the background (background_tasks with its
+// tool_use_id), as claude 2.1.322 answers it: the level, the task's is_backgrounded, the answer, then the call's async
+// receipt and the turn's end; the agent ends later on its own.
+let foreground;
+function foregroundAgent() {
+  const agent = { type: 'tool_use', id: 'toolu_fg', name: 'Agent', input: { description: '长任务', prompt: 'Read every file.', subagent_type: 'general-purpose' } };
+  emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content: [agent] } });
+  emit({ type: 'system', subtype: 'task_started', task_id: 'af0e1d2c3b4a59687', tool_use_id: agent.id, task_type: 'local_agent', description: '长任务',
+    subagent_type: 'general-purpose', is_backgrounded: false, spawn_depth: 1 });
+  foreground = { taskId: 'af0e1d2c3b4a59687', toolUseId: agent.id };
+}
+function moveToBackground(requestId, toolUseId) {
+  if (!foreground || foreground.toolUseId !== toolUseId) {
+    emit({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response: { backgrounded: false } } });
+    return;
+  }
+  const { taskId } = foreground;
+  foreground = undefined;
+  const level = tasks => emit({ type: 'system', subtype: 'background_tasks_changed', tasks });
+  level([{ task_id: taskId, task_type: 'local_agent', subagent_type: 'general-purpose', description: '长任务' }]);
+  emit({ type: 'system', subtype: 'task_updated', task_id: taskId, patch: { is_backgrounded: true } });
+  emit({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response: { backgrounded: true } } });
+  emit({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId,
+    content: [textFrame(`Async agent launched successfully.\nagentId: ${taskId}`)] }] } });
+  finish('转到后台了');
+  setTimeout(() => {
+    emit({ type: 'system', subtype: 'task_notification', task_id: taskId, tool_use_id: toolUseId, status: 'completed', output_file: '',
+      summary: '长任务做完了', usage: { total_tokens: 40, tool_uses: 1, duration_ms: 20 } });
+    level([]);
+  }, 30);
+}
+
 /** Resolves once the file `name` is in the working directory: a test releases a held fixture by writing it. */
 async function released(name) {
   while (!existsSync(join(process.cwd(), name))) {
@@ -773,6 +805,10 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       backgroundShell();
       continue;
     }
+    if (prompt === 'foreground agent') {
+      foregroundAgent();
+      continue;
+    }
     if (prompt === 'tool input stream') {
       void toolInputStream();
       continue;
@@ -968,6 +1004,11 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       emit({ type: 'control_response', response: known
         ? { subtype: 'success', request_id: frame.request_id, response: { output: 'listening on :8080\nGET / 200\n', total_bytes: 9000, truncated: true } }
         : { subtype: 'error', request_id: frame.request_id, error: `No task ${frame.request.task_id}` } });
+      continue;
+    }
+    if (frame.request.subtype === 'background_tasks') {
+      assert.deepEqual(Object.keys(frame.request).sort(), ['subtype', 'tool_use_id']);
+      moveToBackground(frame.request_id, frame.request.tool_use_id);
       continue;
     }
     if (frame.request.subtype === 'stop_task') {

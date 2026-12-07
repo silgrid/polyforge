@@ -981,6 +981,21 @@ export class SessionHost {
     catch (error) { throw new HttpError(502, `停止任务未确认：${error instanceof Error ? error.message : String(error)}`); }
   }
 
+  /**
+   * Moves a Claude sub-agent running in the foreground to the background, so the main agent can SendMessage it: Claude
+   * takes a message to a sub-agent only from the background. One already there needs no move.
+   */
+  async detachAgent(agentId: string): Promise<void> {
+    const runtime = this.slot?.retiring ? undefined : this.slot?.runtime;
+    const found = [...this.turn?.tools ?? []].find(([, call]) => call.saved.agent?.agentId === agentId && call.saved.agent.status === 'running');
+    if (!found || !runtime?.backgroundAgent) throw refused(409, '这个子 Agent 不在前台运行。');
+    if (found[1].saved.agent!.background) return;
+    let moved;
+    try { moved = await runtime.backgroundAgent(found[0]); }
+    catch (error) { throw new HttpError(502, `转到后台未确认：${error instanceof Error ? error.message : String(error)}`); }
+    if (!moved) throw refused(409, 'Claude 没有把它转到后台，没有转话。');
+  }
+
   private finish(inFlight = false): void {
     this.store.update(this.session, { inFlight });
     // The turn's sub-agents that can report on after it (subagentEvent).

@@ -393,10 +393,11 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   /** A sub-agent's result as its card has it. */
   result?: string;
   /**
-   * 转话, for a Claude sub-agent (which takes no steer of the host's): hands `message` to the main session to pass on;
-   * answers why it could not, else nothing. `blocked`: why no text can go now.
+   * 转话, for a Claude sub-agent (which takes no steer of the host's): `send` hands `message` to the main session to pass
+   * on, `ready` says whether it could now; each answers why not, else nothing. `foreground`: the agent runs in the
+   * foreground, so the host moves it to the background before the text goes.
    */
-  relay?: { send: (message: string) => string | undefined; blocked?: string };
+  relay?: { send: (message: string) => string | undefined; ready: () => string | undefined; foreground?: true };
   onClose: () => void;
   /** Shows the call's card in the transcript. */
   onOpenCard?: (key: string) => void;
@@ -470,7 +471,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   // A Claude agent takes text through the main session (SendMessage), also once it ended (it runs again): it needs the
   // agent id, which is its task's.
   const relayed = harness === 'claude' && relay !== undefined;
-  const steerReason = relayed ? relay.blocked ?? (backgroundId(task.taskId) ? undefined : '还没拿到这个子 Agent 的 id，暂不能转话。')
+  const steerReason = relayed ? (backgroundId(task.taskId) ? undefined : '还没拿到这个子 Agent 的 id，暂不能转话。')
     : !running ? '本次运行已结束，不能再发送消息。'
       : task.steerable ? undefined : harness === 'claude' ? '暂不能从这里给 Claude 的子 Agent 发消息。' : '主机不能给这个子 Agent 发消息。';
   const relayText = (message: string) =>
@@ -527,10 +528,19 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
         waiting={running ? task.waiting : undefined}
         onProfile={setProfile} onTranscript={setTranscript} />
       : <TaskLog read={before => call(transport, 'backgroundOutput', before === undefined ? target : { ...target, before })} running={running} />}
-    {agent && relayed && <SteerBox transcript={transcript} reason={steerReason} hint="交给主会话，由它用 SendMessage 转给这个子 Agent"
+    {agent && relayed && <SteerBox transcript={transcript} reason={steerReason}
+      hint={relay.foreground ? '先把它转到后台（转到后台后主会话不再等它的结果），再交给主会话用 SendMessage 转给它'
+        : '交给主会话，由它用 SendMessage 转给这个子 Agent'}
       send={async message => {
+        // A foreground agent's call holds the turn, and Claude takes a SendMessage to it only from the background. The
+        // move cannot be undone, so it goes only once the main session could send.
+        if (relay.foreground) {
+          const notReady = relay.ready();
+          if (notReady) throw new Error(notReady);
+          await call(transport, 'detachAgent', target);
+        }
         const refused = relay.send(relayText(message));
-        if (refused) throw new Error(refused);
+        if (refused) throw new Error(relay.foreground ? `已转到后台，但转话没有发出：${refused}` : refused);
       }} />}
     {agent && !relayed && <SteerBox transcript={transcript} reason={steerReason}
       send={message => call(transport, 'steerBackground', { ...target, message })} />}

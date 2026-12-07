@@ -841,6 +841,26 @@ test('a Claude background command reads its output and stops through its control
   await s.close();
 });
 
+test('a foreground Claude sub-agent moves to the background through its control request; the turn goes on without it', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  await s.runtime.prompt('foreground agent');
+  const deadline = Date.now() + 3000;
+  const card = () => s.events.findLast(event => event.type === 'subagent_update' && event.toolCallId === 'toolu_fg')?.agent;
+  while (card()?.agentId !== 'af0e1d2c3b4a59687' && Date.now() < deadline) await pause(5);
+  assert.deepEqual([card()?.status, card()?.background], ['running', undefined]);
+  // A call Claude does not know is answered, not moved.
+  assert.equal(await s.runtime.backgroundAgent!('toolu_none'), false);
+  assert.equal(await s.runtime.backgroundAgent!('toolu_fg'), true);
+  await s.event('agent_settled');
+  assert.equal(card()?.background, true);
+  const task = s.events.find(event => event.type === 'background_task' && event.taskId === 'af0e1d2c3b4a59687');
+  assert.deepEqual([task?.kind, task?.status, task?.toolCallId], ['agent', 'running', 'toolu_fg']);
+  const asked = turns(await h.records()).filter(frame => frame.type === 'control_request').map(frame => frame.request);
+  assert.deepEqual(asked, [{ subtype: 'background_tasks', tool_use_id: 'toolu_none' }, { subtype: 'background_tasks', tool_use_id: 'toolu_fg' }]);
+  await s.close();
+});
+
 test('a turn Claude starts by itself after background work ended runs as a workstation turn, opened by its notices', testOptions, async t => {
   const s = await (await environment(t)).launch();
   await s.runtime.prompt('background wake');

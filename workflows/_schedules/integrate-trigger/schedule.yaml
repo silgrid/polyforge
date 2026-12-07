@@ -1,0 +1,14 @@
+contract: 1
+name: integrate-trigger
+description: Starts an integration batch on a branch once enough landings came after the branch's last batch — the default branch, and the children branch of every open epic, each its own line with one unfinished batch at a time; once the default branch is frozen for a release every landing starts one. The batch is filed ready on the lane, once per branch and previous batch whichever host looks first. Off on every host until its operator runs pf ops schedules enable integrate-trigger there; then a branch no batch ever covered gets one on the first look.
+trigger:
+  every: 60s
+params:
+  lane: integrate
+  attr: integrate
+  counter: _shared/scripts/integrate.py
+  title: 集成
+  landings: "3"
+run:
+  builtin: landing-batches
+  opt_in: true

@@ -1,0 +1,17 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/RunSummaryWrite.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "nonce": {
+      "type": "string"
+    },
+    "summary": {
+      "description": "json.RawMessage: any JSON value"
+    }
+  },
+  "required": [
+    "summary"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.RunSummaryWrite",
+  "type": "object"
+}

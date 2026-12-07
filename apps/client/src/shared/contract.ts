@@ -342,6 +342,11 @@ type Operations = {
   /** Asks the host to stop a background task; its end arrives as a `background` event. */
   stopBackground: [{ key: string; id: string; taskId: string }, void];
   /**
+   * Moves a Claude sub-agent running in the foreground to the background (`taskId` its agent id), where the main
+   * session's SendMessage reaches it. Resolves once Claude moved it; WriteRefused when it did not.
+   */
+  detachAgent: [{ key: string; id: string; taskId: string }, void];
+  /**
    * Queues a steer for a running Pi sub-agent (`BackgroundTask.steerable`): it reaches the agent after its current step,
    * before its next model call. Resolves once the agent's Pi queued it; WriteRefused when it was not delivered.
    */

@@ -6,7 +6,10 @@
 // before any of these handlers.
 
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { ERROR_CODES, cli, go, marshal, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { capsule } from '@polyforge/pf-core';
+import { ERROR_CODES, cli, decode, go, marshal, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
 import { normalizeModels } from '@polyforge/pf-core/config';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { ErrClaimClosed, FinishPaused, FinishWrapped } from '@polyforge/pf-engine/runtime/core';
@@ -15,6 +18,7 @@ import { AdoptNotInPreparation, adoptRefusal } from '@polyforge/pf-engine/runtim
 import { StatePaused } from '@polyforge/pf-engine/runtime/state';
 import { shuttingDownText } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
+import { capsuleLaneGraph } from '../step/lanegraph.ts';
 import { decodeBody } from './body.ts';
 import { StatusParked, canonWI, isError, mapCloseErr, resolveWI, terminalStatus } from './daemon.ts';
 import { ctxOf, type JobsCtx, type JobsDeps, type SubmitWait } from './deps.ts';
@@ -342,6 +346,12 @@ async function closeJob(ctx: JobsCtx, signal: AbortSignal, spelled: string, reas
   const alreadyPaused = (): EngineResponse =>
     answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji!.slug, outcome: 'already_paused', status: StatePaused });
   if (repeatPause && ji.pauseSettled) return alreadyPaused();
+  if (reason === reasonPaused && ji !== null && ji.state !== StatePaused && (await inWrapStep(ji.capsuleDir))) {
+    return answerError(
+      ERROR_CODES.ErrDaemonConflict,
+      `${ji.slug || wi} is wrapping up (its wrap step runs): a wrap step is never paused half-way — let it finish, or close the work item now with \`pf wrap ${ji.slug || wi}\``,
+    );
+  }
   // the agent's death in this close is expected: the monitor's suppression is armed before the teardown starts
   ctx.cell.obs?.markClosing(wi);
   try {
@@ -355,6 +365,17 @@ async function closeJob(ctx: JobsCtx, signal: AbortSignal, spelled: string, reas
   }
   if (repeatPause) return alreadyPaused();
   return answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji?.slug ?? '', outcome: 'sealed', reason });
+}
+
+/** Whether the capsule's current step is its lane's wrap step (the hub takes no pause while it wraps up). */
+async function inWrapStep(capsuleDir: string): Promise<boolean> {
+  let current = '';
+  try {
+    current = (decode(capsule.Execution, await readFile(join(capsuleDir, capsule.ExecutionJSON), 'utf8')) ?? {}).current_step ?? '';
+  } catch {
+    return false;
+  }
+  return current !== '' && ((await capsuleLaneGraph(capsuleDir))?.isWrap(current) ?? false);
 }
 
 /** POST /jobs/{wi}/pause: the operator pause close. */

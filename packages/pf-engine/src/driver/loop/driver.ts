@@ -74,6 +74,7 @@ import {
   consumeLeaseReentry,
   emitLeaseLoss,
   ensureLease,
+  enterWrapping,
   markLeaseReentry,
   markParkReentry,
   noteMessageResume,
@@ -314,6 +315,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       }
 
       if (await composeDispatch(d, stepID)) continue; // the workflow is blocked: plan stops the loop
+      if (await enterWrapping(d, signal, stepID)) continue; // parked: plan stops the loop
 
       const [spawn, n] = prepareDispatch(d, stepID);
       // item 6: the first dispatch of a round a rewind reset keeps its dispatch SHAPE across a crash that lands
