@@ -9,12 +9,12 @@
 #   sh .polyforge/release.sh --help
 #
 # The release object is the green integrate batch's pinned commits: the
-# release lane resolves the latest finished integrate batch of the default branch, releasable only when green with no known red
-# left unwaived, and passes its pins with --pins - one JSON file,
-# {"batch": "<batch id>", "repos": {"<repo>": "<sha>", ...}}, one entry per
-# repo the batch judged. The repo this
-# script runs in releases ITS pinned commit: the clone must sit at it (HEAD
-# is one of the pins' shas) and it must be on the origin default branch's
+# release lane resolves the latest finished integrate batch of the default
+# branch, releasable only when green with no known red left unwaived, and
+# passes its pins with --pins - one JSON file, {"batch": "<batch id>",
+# "repos": {"<repo>": "<sha>", ...}}, one entry per repo the batch judged.
+# The repo this script runs in releases ITS pinned commit: the clone must
+# sit at it (HEAD is one of the pins' shas) and it must be on the origin default branch's
 # history (an ancestor-or-equal of origin/$BRANCH) - a pinned commit the
 # default branch has moved PAST still releases, exactly the shape the
 # origin-head release could not; one the branch no longer carries refuses.
