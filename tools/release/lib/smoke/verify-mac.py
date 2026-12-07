@@ -51,7 +51,7 @@ def client_build_checks(out_dir, package_json):
     # opened through window.open with overrideBrowserWindowOptions, scriptless (javascript: false) and locked by
     # lockImageWindow on did-create-window; and dev.31 PREVIEW's preview window (main/index.ts openPreview), a host's
     # /preview/<port>/ pages in a BrowserWindow of the host page's session with the isolated preferences and no preload,
-    # opened only for a page isPreviewPage accepts (same origin, /preview/<port>/), whose navigations, redirects and new
+    # opened only for a page isPreviewPage accepts (the host's name, /preview/<port>/), whose navigations, redirects and new
     # windows stay on such pages and which attaches no webview; where else it may go is previewExit's (PORTS B3, rc.1):
     # the host's own page brings that host's window forward (showHost), a new window for another site opens in the system
     # browser at most once a second, a page navigating itself off the host stays. The word may appear there and nowhere
@@ -63,18 +63,26 @@ def client_build_checks(out_dir, package_json):
     need(main.count('BrowserWindow') == main.count('overrideBrowserWindowOptions') + len(in_preview) and
          main.count('overrideBrowserWindowOptions') <= 1 and len(in_preview) <= 1 and len(created) == len(in_preview),
          "main names BrowserWindow only in the image window's overrideBrowserWindowOptions and the preview window (openPreview)")
-    # The host page's window carries the app's bridges (preload): no subframe of it navigates, so a dev server's page can
-    # never sit in a frame of it and reach them through `parent` (PORTS rc.1 review: the app opens no 网页 tab).
-    need('contents.on("will-frame-navigate", (event) => {\n    if (!event.isMainFrame || !allowsAppNavigation(origin, event.url)) event.preventDefault();\n  });' in main
-         and '!event.isMainFrame && isPreviewPage' not in main, 'host page: no subframe navigates (no dev page beside the bridges)')
+    # The host page's window carries the app's bridges (preload): a subframe of it goes only to the 网页 tab's pages on
+    # the host's preview origin (MAC-WEBTAB: the same scheme and name on another port), another origin than the page, so
+    # a dev server's page never reaches them through `parent`; never the page's own origin, and a redirect no further.
+    need('contents.on("will-frame-navigate", (event) => {\n    if (!(event.isMainFrame ? allowsAppNavigation(origin, event.url) : isWebTabFrame(origin, event.url))) event.preventDefault();\n  });' in main,
+         'host page: a subframe goes only to the preview origin (will-frame-navigate)')
+    need('contents.on("will-redirect", (event) => {\n    if (event.isMainFrame ? allowsAppNavigation(origin, event.url) : isWebTabFrame(origin, event.url)) return;\n    event.preventDefault();' in main,
+         'host page: a subframe goes only to the preview origin (will-redirect)')
+    need('function isWebTabFrame(origin, address) {\n  const url = URL.parse(address);\n  return !!url && url.origin !== origin && onHostName(origin, url) && (url.pathname === "/frame/" || previewPath(url));\n}' in main,
+         'host page: isWebTabFrame takes another origin than the page, on its scheme and name, its frame page or previews only')
+    need('function onHostName(origin, url) {\n  const home = URL.parse(origin);\n  return !!home && url.protocol === home.protocol && url.hostname === home.hostname && !url.username && !url.password && (url.protocol === "https:" || url.protocol === "http:");\n}' in main,
+         'host page: onHostName compares the scheme and the host name, no credentials, http(s) only')
     if 'overrideBrowserWindowOptions' in main:
         for needle in ('javascript: false', 'lockImageWindow', 'did-create-window'):
             need(needle in main, f'image window: main has {needle!r}')
     if in_preview:
         is_preview = re.search(r'\nfunction isPreviewPage\(origin, address\) \{(.*?)\n\}\n', main, re.S)
         rule = is_preview.group(1) if is_preview else ''
-        need('url.origin !== origin' in rule and r'/^\/preview\/' in rule,
-             'preview window: isPreviewPage accepts only the same origin\'s /preview/<port>/ pages')
+        path = re.search(r'\nconst previewPath = \(url\) => (.*?);\n', main)
+        need('onHostName(origin, url) && previewPath(url)' in rule and path is not None and path.group(1).startswith(r'/^\/preview\/'),
+             'preview window: isPreviewPage accepts only the host name\'s /preview/<port>/ pages (its origin\'s and its preview origin\'s)')
         prefs = re.search(r'\nconst isolatedPreferences = \{(.*?)\};', main, re.S)
         prefs_text = prefs.group(1) if prefs else ''
         need(all(flag in prefs_text for flag in ('sandbox: true', 'contextIsolation: true', 'nodeIntegration: false'))
