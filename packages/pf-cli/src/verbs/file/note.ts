@@ -3,12 +3,15 @@
 //	pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]
 //	pf file note resolve <note> --agree [--reason R]
 //	pf file note resolve <note> --defer (--milestone M | --wi W) [--reason R]
+//	pf file note resolve <note> --disagree "<one sentence>"
 //
 // The list reads every page AIHub answers (next_cursor) into one document, so `--json` carries every note with
 // its stamps. A conclusion is the work item's reporter's, a project maintainer's or an admin's; AIHub records which
-// of the three it was made as.
+// of the three it was made as. A disagreement files the follow-up work item — draft, in the note's project, a
+// follows_up of the note's work item — and concludes the note in that create's one transaction.
 
-import { api, decode, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { api, decode, ERROR_CODES, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { asPfError } from '@polyforge/pf-core/errors';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../../kernel/context.ts';
@@ -63,6 +66,50 @@ export interface FileNoteResolveInput {
 
 export const fileNoteResolve: Op<FileNoteResolveInput, RawJSON> = async (ctx, { note, req }) => (await ctx.hub.resolveNoteRaw(note, req)) ?? Buffer.alloc(0);
 
+/** fileNoteDisagree's answer: the note as concluded, and its follow-up work item's id. */
+export interface FileNoteDisagreeResult {
+  note: api.RunNote;
+  followup: string;
+}
+
+/** The follow-up's goal and body: the note's work item and title, the person's reason, the note quoted. */
+export function followupOf(n: api.RunNote, reason: string): { goal: string; content: string } {
+  const quote = (t: string) => t.split('\n').map((line) => '> ' + line).join('\n');
+  let content = `运行记录 ${n.id}（${n.kind}，${n.slug} 的步骤 ${n.step}）：${n.title}\n\n不同意的理由：${reason}\n`;
+  if (n.body) content += `\n原条目的理由：\n\n${quote(n.body)}\n`;
+  if (n.evidence) content += `\n原条目的证据：\n\n${quote(n.evidence)}\n`;
+  return { goal: `${n.slug} 不同意：${n.title}`, content };
+}
+
+/**
+ * A disagreement: the follow-up is filed with the follows_up relation and resolves_note in one create, so the note
+ * and its follow-up exist together or not at all. A retry after a lost answer meets the note already disagreed with
+ * (CORE-409 NOTE_RESOLVED, naming its follow-up) and answers that follow-up instead of filing a second one.
+ */
+export const fileNoteDisagree: Op<{ note: string; reason: string }, FileNoteDisagreeResult> = async (ctx, { note, reason }) => {
+  const why = reason.trim();
+  if (why === '') throw new Error('file note resolve --disagree: say why in one sentence');
+  const n = await ctx.hub.note(note);
+  const { goal, content } = followupOf(n, why);
+  const project = n.slug.slice(0, n.slug.lastIndexOf('#'));
+  let followup = '';
+  try {
+    const raw = await ctx.hub.createWorkItem({
+      project, goal, content, relations: [{ kind: 'follows_up', from: n.work_item_id }], resolves_note: { id: n.id, reason: why },
+    });
+    followup = (decode(CreatedID, (raw ?? Buffer.alloc(0)).toString('utf8')) ?? {}).id ?? '';
+  } catch (err) {
+    const pe = asPfError(err);
+    const extra = pe?.extra ? (JSON.parse(pe.extra.text) as Record<string, string>) : {};
+    if (pe?.code !== ERROR_CODES.ErrCoreConflict || extra.reason !== 'NOTE_RESOLVED' || !extra.followup_wi) throw err;
+    followup = extra.followup_wi;
+  }
+  return { note: await ctx.hub.note(note), followup };
+};
+
+/** The created work item's id, all the disagreement reads of the create's answer. */
+const CreatedID: GoType<{ id?: string }> = go.struct('cli.createdID', () => [go.field('id', go.string)]);
+
 /** The human list: each work item, then its notes (id, kind, state, title). */
 function renderList(cli: CliContext, l: api.RunNotesList): void {
   const notes = l.notes ?? [];
@@ -106,6 +153,8 @@ async function runResolve(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'file note resolve');
   const agree = f.bool('agree', false, 'agree with the note');
   const defer = f.bool('defer', false, 'defer the note to a milestone (--milestone) or a work item (--wi)');
+  const disagree = new OptString();
+  f.var(disagree, 'disagree', 'disagree, saying why in one sentence: a follow-up work item is filed');
   const milestone = new OptString();
   const wi = new OptString();
   f.var(milestone, 'milestone', 'with --defer: the milestone that handles it');
@@ -113,7 +162,24 @@ async function runResolve(cli: CliContext, args: string[]): Promise<void> {
   const reason = f.string('reason', '', 'one line: why');
   const rest = parseCommandArgs(f, args);
   if (rest.length !== 1) throw new Error('file note resolve: expected exactly one note id (`pf file note list` shows them)');
-  if (agree.value === defer.value) throw new Error('file note resolve: give exactly one of --agree and --defer');
+  if ([agree.value, defer.value, disagree.isSet].filter(Boolean).length !== 1) {
+    throw new Error('file note resolve: give exactly one of --agree, --defer and --disagree');
+  }
+  if (disagree.isSet) {
+    if (milestone.isSet || wi.isSet || reason.value) throw new Error('file note resolve --disagree: its sentence is the reason; it takes no other flag');
+    let r: FileNoteDisagreeResult;
+    try {
+      r = await fileNoteDisagree(await cli.opContext(), { note: rest[0]!, reason: disagree.val });
+    } catch (err) {
+      throw cli.json ? err : reasonErr(err);
+    }
+    if (cli.json) {
+      printJSON(cli.stdout, JSON.stringify({ note: JSON.parse(marshal(api.RunNote, r.note)), followup: r.followup }));
+      return;
+    }
+    cli.stdout.write(`${r.note.id} ${r.note.state} (as ${r.note.resolved_basis ?? ''}): follow-up ${r.followup}\n`);
+    return;
+  }
   const req: api.RunNoteResolve = { decision: agree.value ? 'agree' : 'defer', reason: reason.value };
   if (defer.value) {
     if (milestone.isSet === wi.isSet) throw new Error('file note resolve --defer: name exactly one of --milestone and --wi');
