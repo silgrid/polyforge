@@ -50,7 +50,7 @@ func TestW132BuildSelfReviewRunsTheDocImpactCheck(t *testing.T) {
 	review := w68Flat(t, "workflows/_shared/steps/review.md")
 	for _, want := range []string{
 		"The doc-impact check: when the change alters user-visible behaviour, a configuration key, a command or a step definition, the documents that describe it change in the same diff",
-		"Record in `artifacts/review.md` every document you compared.",
+		"List every document you compared in the record's `documents` (rendered into `artifacts/review.md`).",
 	} {
 		if !strings.Contains(review, want) {
 			t.Errorf("the shared review step keeps its doc-impact check, missing %q", want)

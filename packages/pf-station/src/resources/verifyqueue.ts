@@ -7,10 +7,12 @@
 //     and the last admission is at least SETTLE_MS old — both ignored when the load cannot be read, and while no
 //     admitted run is running.
 // A denied run waits in the admission order (priority, then the time it first queued, then arrival) and holds no
-// process, no budget and no job slot. State is memory only (the driver's execution.json is the durable record).
+// process, no budget and no job slot. A running dispatch's own heavy command (`pf step heavy`) asks the same queue
+// through enterCommand; it waits with its agent resident. State is memory only (the driver's execution.json is the
+// durable record).
 //
-// Reach: station code only — the drivers call it in-process through the VerifyAdmission port (cellAdmission); the
-// status and watch faces read statusFace/waiting. No route serves it.
+// Reach: station code only — the drivers call it in-process through the VerifyAdmission port (cellAdmission), the
+// step face's heavy verbs through HeavyLeases; the status and watch faces read statusFace/waiting.
 
 import { loadavg } from 'node:os';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars } from '@polyforge/pf-core/config';
@@ -63,6 +65,8 @@ class Entry implements VerifyTicket {
   position = 0;
   reason = '';
   readonly wi: string;
+  /** a command-level ask (`pf step heavy`): its agent process stays resident while it waits */
+  readonly command: boolean;
   readonly priority: string;
   readonly since: Date;
   readonly seq: number;
@@ -70,8 +74,9 @@ class Entry implements VerifyTicket {
   readonly #ready: Promise<void>;
   #open!: () => void;
 
-  constructor(wi: string, priority: string, since: Date, seq: number, onRelease: (e: Entry) => void) {
+  constructor(wi: string, command: boolean, priority: string, since: Date, seq: number, onRelease: (e: Entry) => void) {
     this.wi = wi;
+    this.command = command;
     this.priority = priority;
     this.since = since;
     this.seq = seq;
@@ -155,10 +160,20 @@ export class VerifyQueue {
   }
   /** Go enter: queues one ask and admits what the gates allow now */
   enter(req: driver.AdmissionRequest): VerifyTicket {
+    return this.#enter(req, false);
+  }
+  /**
+   * enterCommand: a command-level ask of a running dispatch (`pf step heavy`), in the same slots, load gate and
+   * order as a step's; it differs only in what waiting means — its agent keeps its job slot (queuedFor ignores it).
+   */
+  enterCommand(req: driver.AdmissionRequest): VerifyTicket {
+    return this.#enter(req, true);
+  }
+  #enter(req: driver.AdmissionRequest, command: boolean): VerifyTicket {
     const load = this.#load();
     this.#seq++;
     const since = req.since ?? this.#now();
-    const e = new Entry(req.wi ?? '', req.priority ?? '', since, this.#seq, (x) => this.#release(x));
+    const e = new Entry(req.wi ?? '', command, req.priority ?? '', since, this.#seq, (x) => this.#release(x));
     this.#queued.push(e);
     this.#admit(load);
     return e;
@@ -207,9 +222,14 @@ export class VerifyQueue {
     }
     this.#admit(load);
   }
-  /** Go queuedFor: a run of wi waits in the queue (it then holds no job slot) */
+  /** Go queuedFor: a step-level run of wi waits in the queue (it then holds no job slot) */
   queuedFor(wi: string): boolean {
-    return this.#queued.some((e) => e.wi === wi);
+    return this.#queued.some((e) => e.wi === wi && !e.command);
+  }
+  /** admittedFor: wi holds an admitted heavy-run slot (step- or command-level): a further ask of it re-enters */
+  admittedFor(wi: string): boolean {
+    for (const e of this.#running) if (e.wi === wi) return true;
+    return false;
   }
   /** Go waiting: wi's queued state; null when no run of wi is queued */
   waiting(wi: string): VerifyWaiting | null {

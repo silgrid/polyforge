@@ -186,9 +186,11 @@ With --events the report also gains the blocking-findings block
                readable history falls back to the stamped hand-off
                sections, never both). The round number is the report
                title's, the verdict its conclusion line.
-  classes      the five review classes — bug, ac_gap, project_rule,
-               test_weakened and guarantee — read from the item's own
-               line; an item that names none is unclassified. The
+  classes      the review classes — bug, ac_gap, regression, ruling,
+               project_rule, and the older test_weakened and guarantee
+               an earlier review used — read from the item's own line; an
+               item that names none is unclassified. A fixup verdict
+               counts as FAIL: it carried blocking findings. The
                document dimension is not a sixth class.
   linkage      an item is chained to a later round only by the
                `r<n>#<k>` reference (the round's number and the item
@@ -443,12 +445,13 @@ def stamped_reviews(cap):
         if step != 'review':
             continue
         status = section_row(sec, ('状态',)) or section_row(sec, ('Status',))
-        if status not in ('done', 'fail'):
+        if status not in ('done', 'fail', 'fixup'):
             continue
         try:
             rnd = int(section_row(sec, ('轮次',)) or section_row(sec, ('Round',)))
         except ValueError:
             continue
+        # a fixup passed with blocking findings owed: no first pass
         out.append((rnd, 'PASS' if status == 'done' else 'FAIL'))
     return sorted(out)
 
@@ -462,16 +465,16 @@ def stamped_reviews(cap):
 # source (a capsule without a readable history falls back to the stamped
 # hand-off sections). Read-only.
 
-BLOCK_CLASSES = ('bug', 'ac_gap', 'project_rule', 'test_weakened', 'guarantee')
+BLOCK_CLASSES = ('bug', 'ac_gap', 'regression', 'ruling', 'project_rule', 'test_weakened', 'guarantee')
 BLOCK_ROUND = re.compile(r'第\s*(\d+)\s*轮|[Rr]ound\s+(\d+)')
-BLOCK_VERDICT = re.compile(r'\b(PASS|FAIL)\b')
+BLOCK_VERDICT = re.compile(r'\b(PASS|FAIL|FIXUP)\b')
 BLOCK_REF = re.compile(r'r(\d+)#(\d+)')
 BLOCK_HEADING = re.compile(r'^\s{0,3}(#{2,4})\s+(.*)$')
 BLOCK_SECTION_BLOCK = re.compile(r'阻断|阻塞|blocking')
 BLOCK_SECTION_NON = re.compile(r'非阻断|非阻塞|non-blocking|无阻断|无阻塞|不阻断|不阻塞|没有阻断|没有阻塞|no blocking|without blocking')
 BLOCK_NEGATIVE = re.compile(r'非阻断|非阻塞|不阻断|不阻塞|无阻断|无阻塞|没有阻断|没有阻塞|non-blocking|no blocking|without blocking')
 BLOCK_RANGE = re.compile(r'^#\d+\s*[–—~-]\s*#?\d+')
-BLOCK_OLD_ITEM = re.compile(r'^\d+\.\s*(?:\*\*|`)*(?:#\d+\s*)?(?:blocking|阻断|阻塞|bug|ac_gap|project_rule|test_weakened|guarantee)\b', re.I)
+BLOCK_OLD_ITEM = re.compile(r'^\d+\.\s*(?:\*\*|`)*(?:#\d+\s*)?(?:blocking|阻断|阻塞|bug|ac_gap|regression|ruling|project_rule|test_weakened|guarantee)\b', re.I)
 BLOCK_THIS_ROUND = re.compile(r'(?:本轮|this round)\s*#(\d+)', re.I)
 OWNER_RULING_WORDS = re.compile(r'改判|放行|非阻断|不阻断|不算阻断')
 OWNER_DECISION_WORDS = re.compile(r'接受|放行|改判|非阻断|不阻断|不再阻断|移出')
@@ -499,7 +502,7 @@ def review_verdict(text):
         if '结论' in line or 'Conclusion' in line:
             m = BLOCK_VERDICT.search(line.upper())
             if m:
-                return m.group(1)
+                return 'FAIL' if m.group(1) == 'FIXUP' else m.group(1)
     return ''
 
 
@@ -655,7 +658,7 @@ def load_review_versions(cap):
                 for i, t in enumerate(texts)]
     out = []
     for s in review_stamps(cap):
-        verdict = {'fail': 'FAIL', 'done': 'PASS'}.get(s['status'], '')
+        verdict = {'fail': 'FAIL', 'fixup': 'FAIL', 'done': 'PASS'}.get(s['status'], '')
         if verdict:
             out.append({'round': s['round'], 'verdict': verdict, 'text': s['text']})
     return out

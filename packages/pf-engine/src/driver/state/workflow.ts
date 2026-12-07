@@ -33,6 +33,8 @@ export interface StepSpec {
   /** set by withSkipped: skippable and named by the work item's skip set */
   skipped?: boolean;
   rewindOnly?: boolean;
+  /** runs only when the gate right before it hands off fixup */
+  fixupOnly?: boolean;
   skill?: string;
   resources?: workflow.Resources | null;
   vars?: ReadonlyMap<string, workflow.GoStr> | null;
@@ -42,6 +44,8 @@ export interface StepSpec {
   wrapAttrs?: string[] | null;
   fastCheckProof?: workflow.FastCheckProof | null;
   factsProof?: workflow.FastCheckProof | null;
+  /** the step's own record check (one result, no {repo}): needed before done, fixup and fail */
+  recordProof?: workflow.FastCheckProof | null;
   /**
    * The step's access (polyforge#286 dev.31): the lane's `access`, defaults.access layered in by the loader (pf-core
    * workflow composeAccess; its StepAccess is harness's, held assignable both ways); undefined = no layer declares a
@@ -147,6 +151,13 @@ export class Workflow {
   /** Go: skipped — whether the driver skips step id. */
   skipped(id: string): boolean {
     return this.step(id)?.skipped === true;
+  }
+
+  /** The fixup_only step right after step id (null = none): the step a fixup of gate id runs. */
+  fixupFollower(id: string): StepSpec | null {
+    const i = this.steps.findIndex((s) => s.id === id);
+    const next = i >= 0 ? this.steps[i + 1] : undefined;
+    return next !== undefined && next.fixupOnly === true ? next : null;
   }
 
   /** Go: rewindOnly — whether the lane declares step id rewind_only. */
@@ -331,6 +342,7 @@ export function workflowOf(lane: workflow.Lane): Workflow {
         protectedStop: s.protectedStop,
         skippable: s.skippable,
         rewindOnly: s.rewindOnly,
+        fixupOnly: s.fixupOnly,
         skill: s.skill,
         resources: s.resources,
         vars: s.vars,
@@ -340,6 +352,7 @@ export function workflowOf(lane: workflow.Lane): Workflow {
         wrapAttrs: s.wrapAttrs,
         fastCheckProof: s.fastCheckProof,
         factsProof: s.factsProof,
+        recordProof: s.recordProof,
       };
       if (s.onFailTarget !== '') step.onFail = { target: s.onFailTarget };
       // the composed access (the step's own keys over defaults.access; polyforge#286 dev.31): compiled at dispatch
