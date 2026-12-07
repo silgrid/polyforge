@@ -256,6 +256,7 @@ class CapsuleMetrics(unittest.TestCase):
         self.assertEqual(_row(out, 'rework rounds')[2:4], ['0: 1, 1: 1', '2'])
         # the first verification round of wi_a failed
         self.assertEqual(_row(out, 'L1 red rate')[2:4], ['1/2 (50%)', '2'])
+        self.assertEqual(_row(out, 'fix-up rate')[2:4], ['0/2 (0%)', '2'])
         # done sections only: build 20, 10, 30 · review 6, 2 · verification 7, 9
         self.assertIn('| build | 3 | 20 | 30 | 60 |', out)
         self.assertIn('| review | 2 | 4 | 6 | 8 |', out)
@@ -275,6 +276,198 @@ class CapsuleMetrics(unittest.TestCase):
         self.assertEqual(_run([self.caps, '--session-run', self.caps])[0], 2)  # --session-run needs --metrics
         self.assertEqual(_run(['--metrics', '--session-run', os.path.join(self.tmp.name, 'none')])[0], 2)
         self.assertEqual(_run([self.caps, '--metrics', '--since', '2026-12-10T12'])[0], 2)
+        self.assertEqual(_run([self.caps, '--metrics', '--notes', os.path.join(self.caps, 'cap-a', 'capsule.json')])[0], 2)
+        self.assertEqual(_run(['--metrics', '--summaries', os.path.join(self.tmp.name, 'none')])[0], 2)
+        self.assertEqual(_run([self.caps, '--hub', self.caps])[0], 2)  # --hub needs --metrics
+
+
+# ---------------------------------------------------------------- run summaries
+
+def _summary(wi, slug, cap, written, status, reason='', kind='', review=None, fixup=(0, 0), rewinds=(),
+             first_red=None, notes=None, usage=None, unknown=0, steps=()):
+    rounds = [{'round': i + 1, 'verdict': v, 'blocking': 0, 'non_blocking': 0, 'classes': {}, 'acceptance': {}}
+              for i, v in enumerate(review or [])]
+    zero = {'input': 0, 'cache_read': 0, 'cache_write': 0, 'output': 0}
+    return {
+        'schema': 'pf-run-summary/1', 'written_at': written,
+        'work_item': {'id': wi, 'slug': slug, 'project': 'p'},
+        'lane': {'source': 'public', 'name': 'develop', 'version': 4, 'hash': '', 'max_rewinds': 2},
+        'capsule': {'id': cap, 'machine': 'm-a', 'first_claim_at': '2026-12-10T01:00:00Z',
+                    'session_claimed_at': '2026-12-10T01:00:00Z', 'session_ended_at': written},
+        'outcome': {'status': status, 'reason': reason, 'reason_kind': kind},
+        'steps': [{'step': st, 'round': 1, 'dispatch': 1, 'status': 'done', 'started_at': None, 'ended_at': None,
+                   'duration_s': d, 'model': 'm', 'usage': None} for st, d in steps],
+        'infra_failures': [],
+        'rewinds': [{'gate': 'review', 'to_step': 'build', 'class': c, 'at': None, 'reason': ''} for c in rewinds],
+        'review': {'rounds': rounds, 'first_pass': (rounds[0]['verdict'] == 'merge') if rounds else None,
+                   'fixup': {'runs': fixup[0], 'done': fixup[1]}},
+        'verification': {'rounds': [], 'first_red': first_red},
+        'notes': notes,
+        'usage': {'known_dispatches': 0 if usage is None else 2, 'unknown_dispatches': unknown,
+                  'total': usage or zero, 'by_step': {}, 'by_model': {'m': usage} if usage else {}},
+    }
+
+
+def summaries_fixture(root):
+    d = os.path.join(root, 'sums')
+    u1 = {'input': 10, 'cache_read': 100, 'cache_write': 1, 'output': 5}
+    u2 = {'input': 1, 'cache_read': 2, 'cache_write': 3, 'output': 4}
+    _write(os.path.join(d, 's1-parked.json'), json.dumps(_summary(
+        'wi_s1', 'd#1', 'c1', '2026-12-10T10:00:00Z', 'parked',
+        "the lane's rewind budget is spent: 2 of max_rewinds 2", 'rework_exhausted',
+        review=['redo', 'redo'], rewinds=('charged', 'charged'))))
+    _write(os.path.join(d, 's1-done.json'), json.dumps(_summary(
+        'wi_s1', 'd#1', 'c1', '2026-12-10T12:00:00Z', 'done', review=['redo', 'redo', 'merge'],
+        rewinds=('charged', 'charged', 'landing'), first_red=False,
+        notes={'total': 3, 'by_kind': {}, 'by_state': {'pending': 1, 'agreed': 1, 'handled': 1}},
+        usage=u1, unknown=1, steps=(('build', 600), ('review', 120)))))
+    _write(os.path.join(d, 'more.jsonl'), json.dumps(_summary(
+        'wi_s2', 'd#2', 'c2', '2026-12-10T12:00:00Z', 'done', review=['merge'], first_red=True,
+        usage=u2, steps=(('build', 300),))) + '\n' + json.dumps(_summary(
+        'wi_s3', '', 'c3', '2026-12-10T12:00:00Z', 'parked', 'no usable model: every candidate failed',
+        'model_unavailable', review=['fixup'], fixup=(1, 1),
+        notes={'total': 0, 'by_kind': {}, 'by_state': {}})) + '\n')
+    _write(os.path.join(d, 'other.json'), json.dumps({'schema': 'something-else'}))
+    return d
+
+
+class SummaryMetrics(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.sums = summaries_fixture(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def metrics(self, *extra):
+        code, out, err = _run(['--metrics', '--summaries', self.sums, *extra])
+        self.assertEqual(code, 0, err)
+        return out
+
+    def test_rows_read_the_latest_summary_per_capsule_and_every_outcome(self):
+        out = self.metrics()
+        self.assertIn('== process metrics: run summaries (sums), 3 work items, 4 summaries '
+                      '(skipped 1 not pf-run-summary/1)', out)
+        self.assertEqual(_row(out, 'first-pass merge rate')[2:4], ['1/3 (33%)', '3'])
+        # charged rewinds of the latest summary: s1 2 (the landing one is not rework), s2 0, s3 0
+        self.assertEqual(_row(out, 'rework rounds')[2:4], ['0: 2, 2: 1', '3'])
+        self.assertEqual(_row(out, 'fix-up rate')[2:4], ['1/3 (33%); fixup runs 1, done 1', '3'])
+        # s1 was parked once before it finished: every summary's outcome counts
+        self.assertEqual(_row(out, 'parked rate')[2:4], ['2/3 (67%); model_unavailable 1, rework_exhausted 1', '3'])
+        self.assertEqual(_row(out, 'L1 red rate')[2:4], ['1/2 (50%)', '2'])
+        # ever pending: s1 pending 1 + agreed 1; s2 unreadable notes; s3 none
+        self.assertEqual(_row(out, 'notes pending')[2:5], ['2 over 2 tickets; per ticket 0: 1, 2: 1', '2', '1'])
+        self.assertEqual(_row(out, 'tokens per ticket')[2:5], [
+            'known sums over 3 tickets (1 partial): input 11, cache read 102, cache write 4, output 9, total 126', '3', '1'])
+        self.assertIn('| d#1 | develop@4 | 10 | 100 | 1 | 5 | 116 | partial: 1 of 3 dispatches unknown |', out)
+        self.assertIn('| wi_s3 | develop@4 | - | - | - | - | - | unknown: no stamped usage |', out)
+        self.assertIn('| build | 2 | 7.5 | 10 | 15 |', out)
+        for label in ('prep questions per ticket', 'owner answer wait', 'ready->claim wait', 'L2 red rate'):
+            self.assertTrue(_row(out, label)[2].startswith('n/a'), label)
+
+    def test_the_conformance_example_reads(self):
+        # the shape's own example: the reader and the schema agree on every field it uses
+        ex = os.path.join(os.path.dirname(TOOL), '..', 'conformance', 'tables', 'run-summary.example.json')
+        d = os.path.join(self.tmp.name, 'ex')
+        with open(ex) as f:
+            _write(os.path.join(d, 'example.json'), f.read())
+        code, out, err = _run(['--metrics', '--summaries', d])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(_row(out, 'first-pass merge rate')[2:4], ['0/1 (0%)', '1'])
+        self.assertEqual(_row(out, 'rework rounds')[2:4], ['1: 1', '1'])
+        self.assertEqual(_row(out, 'fix-up rate')[2:4], ['0/1 (0%); fixup runs 1, done 1', '1'])
+        self.assertEqual(_row(out, 'parked rate')[2:4], ['0/1 (0%)', '1'])
+        self.assertEqual(_row(out, 'L1 red rate')[2:4], ['0/1 (0%)', '1'])
+        self.assertEqual(_row(out, 'notes pending')[2:4], ['2 over 1 tickets; per ticket 2: 1', '1'])
+        self.assertIn('partial: 1 of 9 dispatches unknown', out)
+
+    def test_capsules_a_summary_covers_are_left_out(self):
+        caps, _ = capsule_fixture(self.tmp.name)
+        _write(os.path.join(self.sums, 'a.json'), json.dumps(_summary('wi_a', 'p#1', 'cap-a', '2026-12-10T12:00:00Z', 'done')))
+        code, out, err = _run([caps, '--metrics', '--summaries', self.sums])
+        self.assertEqual(code, 0, err)
+        self.assertIn('== process metrics: capsules (caps), 1 runs (1 covered by run summaries, left out)', out)
+        self.assertEqual(_row(out, 'first-pass merge rate')[2:4], ['1/1 (100%)', '1'])
+
+
+# ---------------------------------------------------------------- AIHub history
+
+def _ev(i, at, typ, payload=None):
+    return {'id': i, 'created_at': at, 'actor': 'u', 'type': typ, 'payload': payload or {}}
+
+
+def _wi(wi, events):
+    return {'id': wi, 'slug': '', 'project': 'p', 'status': 'x', 'created_at': '2026-12-10T00:00:00Z',
+            'attrs': {'events': [_ev(i + 1, '2026-12-10T' + at + ':00Z', t, p) for i, (at, t, p) in enumerate(events)]}}
+
+
+def hub_fixture(root):
+    d = os.path.join(root, 'hub')
+    sc = lambda a, b: {'from': a, 'to': b}
+    _write(os.path.join(d, 'h1.json'), json.dumps(_wi('wi_h1', [
+        ('00:00', 'work_item_filed', None), ('00:10', 'status_changed', sc('draft', 'needs_owner')),
+        ('01:10', 'status_changed', sc('needs_owner', 'draft')), ('01:20', 'status_changed', sc('draft', 'ready')),
+        ('01:50', 'session_claimed', None), ('03:50', 'session_ended', {'status': 'wrapping'}),
+        ('04:00', 'session_ended', {'status': 'done'})])))
+    _write(os.path.join(d, 'h2.json'), json.dumps(_wi('wi_h2', [
+        ('00:00', 'work_item_filed', None), ('00:05', 'status_changed', sc('draft', 'ready')),
+        ('00:15', 'session_claimed', None), ('01:15', 'session_ended', {'status': 'parked', 'note': 'no usable model: x'}),
+        ('02:15', 'wi_resumed', sc('parked', 'ready')), ('02:45', 'session_claimed', None),
+        ('03:45', 'session_ended', {'status': 'wrapping'}), ('03:45', 'session_ended', {'status': 'done'})])))
+    _write(os.path.join(d, 'h3.json'), json.dumps(_wi('wi_h3', [
+        ('00:00', 'work_item_filed', None), ('00:30', 'status_changed', sc('draft', 'needs_owner'))])))
+    notes = {'notes': [
+        {'id': 'n1', 'work_item_id': 'wi_h1', 'kind': 'decision', 'state': 'agreed', 'noted_at': '2026-12-10T02:00:00Z',
+         'marked_at': '2026-12-10T04:00:00Z', 'resolved_at': '2026-12-10T05:00:00Z'},
+        {'id': 'n2', 'work_item_id': 'wi_h1', 'kind': 'question', 'state': 'pending', 'noted_at': '2026-12-10T02:00:00Z',
+         'marked_at': '2026-12-10T04:00:00Z'},
+        {'id': 'n3', 'work_item_id': 'wi_h2', 'kind': 'notice', 'state': 'handled', 'noted_at': '2026-12-10T01:00:00Z',
+         'marked_at': '2026-12-10T03:45:00Z'},
+        {'id': 'n4', 'work_item_id': 'wi_h2', 'kind': 'risk', 'state': 'deferred', 'noted_at': '2026-12-10T01:00:00Z',
+         'marked_at': '2026-12-10T03:45:00Z', 'resolved_at': '2026-12-10T04:15:00Z'}], 'tickets': []}
+    _write(os.path.join(root, 'notes.json'), json.dumps(notes))
+    return d, os.path.join(root, 'notes.json')
+
+
+class HubMetrics(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.hub, self.notes = hub_fixture(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_event_replay_rows(self):
+        code, out, err = _run(['--metrics', '--hub', self.hub, '--notes', self.notes])
+        self.assertEqual(code, 0, err)
+        self.assertIn('== process metrics: AIHub history (hub), 3 work items', out)
+        self.assertEqual(_row(out, 'parked rate')[2:4], ['1/2 (50%); model_unavailable 1', '2'])
+        self.assertEqual(_row(out, 'prep questions per ticket')[2:4], ['2 entries over 3 tickets; per ticket 0: 1, 1: 2', '3'])
+        self.assertEqual(_row(out, 'owner answer wait')[2:5], ['median 60 min, p90 60 (1 closed); open 1', '1', '1'])
+        # ready intervals that ended in a claim: 30, 10, 30; created to first claim: 110, 15
+        self.assertEqual(_row(out, 'ready->claim wait')[2:4],
+                         ['median 30 min, p90 30 (3); created->claim median 62.5 min, p90 110 (2)', '3'])
+        self.assertIn('| draft | 3 | 20 | 30 | 55 |', out)
+        self.assertIn('| ready | 2 | 35 | 40 | 70 |', out)
+        self.assertIn('| parked | 1 | 60 | 60 | 60 |', out)
+        self.assertIn('| wrapping | 2 | 5 | 10 | 10 |', out)
+        # ever pending: n1 (agreed after 60 min), n2 (open), n4 (deferred after 30 min); n3 handled
+        self.assertEqual(_row(out, 'notes pending')[2:4], [
+            '3 over 2 tickets; resolved median 45 min, p90 60 (2); open 1, oldest marked 2026-12-10T04:00:00Z', '3'])
+        for label in ('first-pass merge rate', 'tokens per ticket', 'L1 red rate'):
+            self.assertTrue(_row(out, label)[2].startswith('n/a'), label)
+
+    def test_notes_need_their_file_and_old_history_keeps_created_to_claim(self):
+        old = os.path.join(self.tmp.name, 'old')
+        _write(os.path.join(old, 'o.json'), json.dumps(_wi('wi_o', [
+            ('00:00', 'work_item_filed', None), ('02:00', 'session_claimed', None),
+            ('03:00', 'session_ended', {'status': 'blocked', 'note': 'push failed'})])))
+        code, out, err = _run(['--metrics', '--hub', old])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(_row(out, 'ready->claim wait')[2:4],
+                         ['n/a (no status_changed events); created->claim median 120 min, p90 120 (1)', '0'])
+        self.assertEqual(_row(out, 'parked rate')[2:4], ['1/1 (100%); other 1', '1'])
+        self.assertTrue(_row(out, 'notes pending')[2].startswith('n/a (needs --notes)'))
 
 
 class ToolShape(unittest.TestCase):
