@@ -1,5 +1,4 @@
--- deploy/sql/v0.3.2/upgrade.sql — the work-item main states
--- (polyforge#346 STATE-MODEL).
+-- deploy/sql/v0.3.2/upgrade.sql — the work-item main states.
 --
 -- Applied by .polyforge/deploy.sh INSIDE the switch window, and by
 -- `pf aihub migrate` to a host's built-in AIHub, as ONE SQLite transaction

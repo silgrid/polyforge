@@ -1,4 +1,4 @@
-// The current step on the hub (polyforge#346): every step_started event the driver logs also marks the work item's
+// The current step on the hub: every step_started event the driver logs also marks the work item's
 // current_step at the hub, best effort; other events, and a failed mark, change nothing else.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

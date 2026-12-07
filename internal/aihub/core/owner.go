@@ -65,7 +65,7 @@ func (m *OwnerManager) CheckSessionCredential(wiID, username, secret string) err
 // (via "") or a child of a bundle-bound parent (via "child" — the parent
 // waits for its children to merge; an unbound parent runs nothing and
 // closes by a hand `pf wrap`, so it gains no edge). Consumers apply the
-// release predicate: only a DONE blocker releases (polyforge#161).
+// release predicate: only a DONE blocker releases.
 const waitEdgesSQL = `SELECT d.blocked_wi_id AS blocked_id, d.blocking_wi_id AS blocker_id, '' AS via
 	FROM wi_dependencies d WHERE d.kind='blocks'
 	UNION ALL
@@ -78,7 +78,7 @@ const waitEdgesSQL = `SELECT d.blocked_wi_id AS blocked_id, d.blocking_wi_id AS 
 // the queryRower surface lets the session claim recheck it inside its own
 // transaction snapshot).
 //
-// polyforge#161: only a DONE blocker releases its dependent. A failed
+// Only a DONE blocker releases its dependent. A failed
 // or canceled blocker keeps the dependent waiting — "B runs after A
 // succeeded" — until a human removes the edge (`pf file dep rm`) or, for
 // a child, detaches it from the parent.
