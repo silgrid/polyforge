@@ -18,9 +18,11 @@ collect --> repair* --> review* --> land --> full-gate --> close
 **A batch** is a work item on this bundle over one target branch — its attrs
 `integrate.branch` (none: each repo's default branch). The default branch and every
 open epic's children branch each carry their own line of batches: one unfinished batch per
-branch at a time, branches side by side. A person files one (`pf file create --bundle
-integrate`, then `pf submit`); `integrate.py count` tells whether a branch has seen enough
-landings since its last batch (three by default; one once the branch is frozen). The lane declares `acceptance: none`: the gate is the check.
+branch at a time, branches side by side. The built-in schedule `integrate-trigger` files
+them ready (`workflows/_schedules/integrate-trigger/`): a branch with no unfinished batch
+gets one once `integrate.py count` sees enough landings since its last batch (three by
+default; one once the default branch is frozen; one when no batch covered it yet). A person
+may still file one (`pf file create --bundle integrate`, then `pf submit`). The lane declares `acceptance: none`: the gate is the check.
 
 **A landing** is any first-parent commit of the branch (`pfstep/landings.py`): a lane's
 merge, a session's, a person's. It belongs to the work item a landing record names

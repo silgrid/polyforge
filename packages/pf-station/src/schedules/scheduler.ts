@@ -21,6 +21,7 @@ import {
 } from '@polyforge/pf-core/workflow';
 import { firedToday, RunLog } from './runlog.ts';
 import { RunCheckError, runOnce, type RunHub, type RunRecord } from './runner.ts';
+import type { BuiltinRun } from './landingbatches.ts';
 
 /** The built-in handlers the Bundle's schedules name (workflows/_schedules/<name>/schedule.yaml). */
 export const BuiltinPullReady = 'pull-ready';
@@ -72,7 +73,7 @@ export interface SchedulerDeps {
   workspaces(): string[];
   hub: RunHub & CatalogHub;
   /** the built-in handlers by name; a built-in schedule naming another is invalid */
-  builtins: Readonly<Record<string, () => Promise<void>>>;
+  builtins: Readonly<Record<string, (run: BuiltinRun) => Promise<void>>>;
   submit(wi: string): Promise<void>;
   env: Readonly<Record<string, string | undefined>>;
   log(line: string): void;
@@ -284,7 +285,7 @@ export class Scheduler {
     const work = (async (): Promise<RunRecord | null> => {
       try {
         if (s.builtin !== '') {
-          await this.#d.builtins[s.builtin]!();
+          await this.#d.builtins[s.builtin]!({ name: s.name, project: e.project, params: s.params, fire: at });
           return null;
         }
         const runs = await this.#log.read().catch(() => [] as RunRecord[]);

@@ -116,6 +116,18 @@ half-written.
   for the run's n-th further file). Each run is recorded on the host
   (`<data-dir>/schedules/runs.jsonl`): `fired`, `skipped`, `lock_busy`,
   `limit_reached`, `check_error` or `action_error`, with its detail.
+- A built-in schedule's handler gets its name, project and params (no
+  check, no actions, no run record). `landing-batches` (the built-in
+  `integrate-trigger`): per project, the default branch and the children
+  branch of every open epic each make a line; a line with an unfinished
+  batch on `params.lane` waits; otherwise `params.counter` (a script under
+  the Bundle's workflows dir, `count`) counts the landings after the line's
+  newest done batch over the host's bare copies of the project's repos
+  (`<data-dir>/landing-cache/<project>/`), and at `params.landings` (one
+  while an open version ticket records `frozen_at`; one when nothing
+  covered the branch yet) files the batch `ready` on the lane with attrs
+  `<params.attr>: {branch (an epic's only), trigger: {landings, frozen,
+  heads}}` under the key `<name>:<branch>:after:<previous batch | none>`.
 - The states of a definition: draft (a workspace directory) → published (a
   registry version) → installed (a project's install, confirmed on a host)
   → switched off (`pf ops schedules disable`, or uninstalled).

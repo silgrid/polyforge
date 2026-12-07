@@ -1003,6 +1003,13 @@ func newV1Daemon(t *testing.T, inst *v1Install, opts ...daemonOpt) *v1Daemon {
 	for _, o := range opts {
 		o(d)
 	}
+	// The integrate trigger fires on a clock and files batches into any
+	// project with landings: a scenario that wants it enables it (pf ops
+	// schedules enable integrate-trigger).
+	if err := os.WriteFile(filepath.Join(d.dataDir, "schedule-confirmations.json"),
+		[]byte(`{"version":1,"confirmed":[],"disabled":["integrate-trigger"]}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { d.stop() })
 	return d
 }
