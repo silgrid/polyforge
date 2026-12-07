@@ -48,9 +48,9 @@ func TestW161DependenciesEndToEnd(t *testing.T) {
 
 	// pf file create --after <slug>: B waits for A.
 	// the fixture's ticket carries its own analysis section (免分析): this
-	// scenario exercises the dependency edges, not polyforge#72's
-	// auto-scheduled analysis, whose notice would otherwise ride the
-	// create's combined output.
+	// scenario exercises the dependency edges; the create's analysis
+	// notice (a JSON line after the record) rides the combined output, so
+	// only the first JSON value is the record.
 	out := w113PfWant(t, inst, -1, jsonEnv, "file", "create", "--project", project,
 		"--goal", "w161 after the blocker", "--bundle", "w161-b", "--after", aSlug,
 		"--content", "## 分析\n\n免分析（2026-11-16，fixture）\n")
@@ -61,7 +61,7 @@ func TestW161DependenciesEndToEnd(t *testing.T) {
 			Slug, Status string
 		} `json:"waiting_for"`
 	}
-	if err := json.Unmarshal([]byte(w113JSONDocOf(out)), &b); err != nil || b.ID == "" {
+	if err := json.NewDecoder(strings.NewReader(w113JSONDocOf(out))).Decode(&b); err != nil || b.ID == "" {
 		t.Fatalf("create --after output: %v\n%s", err, out)
 	}
 	if len(b.WaitingFor) != 1 || b.WaitingFor[0].Slug != aSlug || b.WaitingFor[0].Status != "queued" {
