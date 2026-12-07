@@ -1074,6 +1074,23 @@ default branch; an epic branch's batch is never a release object. The daemon has
 batches: a batch is a work item like any other (`pf watch <batch> --once`,
 `pf ops status`).
 
+### The release rehearsal lane
+
+Some checks run only when a release does — packaging, signing, images, the
+distribution channel, a migration end to end. A repository that declares
+its release rehearsal (`.polyforge/rehearsal.json`, [Release
+rehearsal](reference/workflow-contract.md#release-rehearsal)) has it run by
+the `rehearse` lane on the newest default-branch commit, stopped before
+anything is published, on the one host holding the release environment —
+once a day when something landed, at once when a landing touched a release
+path or a fix for a rehearsal red landed, and whatever landed when that
+host's environment changed. The rehearsal records the commit it ran. A red
+one is handed over like a red integration batch: known reds of source `l3`
+on urgent fix tickets for the culprit landing's reporter (found by
+bisecting the landings with the declared re-run), one re-run alone at the
+head as the flaky standard; those known reds hold a release back until
+they are fixed or waived, and the next rehearsal settles them.
+
 ### Claim
 
 The act of taking a `ready` work item for execution (`pf submit` moves one

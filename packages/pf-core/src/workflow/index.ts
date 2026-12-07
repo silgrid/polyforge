@@ -25,6 +25,7 @@ export * from './analysis.ts';
 export * from './prep.ts';
 export * from './candidate.ts';
 export * from './releasegate.ts';
+export * from './rehearsal.ts';
 export { type GoStr } from './gofs.ts';
 export * from './schedule.ts';
 export * from './schedule-cron.ts';

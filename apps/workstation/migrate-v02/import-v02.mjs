@@ -142,6 +142,8 @@ export function claudeProjectDir(cwd) {
 
 /** The package entry kinds of the harness items (MIG-EXP increment 6). */
 const HARNESS_KINDS = new Set(['harness-memory', 'harness-rules', 'harness-skill']);
+// Every name Pi reads its instructions from in ~/.pi/agent, in its order: it reads only the first that exists.
+const PI_RULES = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD'];
 
 /**
  * Where a harness member lands, relative to this user's HOME (the harness home the host's session import and skill
@@ -153,7 +155,7 @@ function harnessTarget(workspace, path) {
   let rel;
   if (rest.startsWith('claude/memory/')) rel = `.claude/projects/${claudeProjectDir(workspace)}/memory/${rest.slice('claude/memory/'.length)}`;
   else if (rest === 'claude/AGENTS.md' || rest === 'claude/CLAUDE.md' || rest.startsWith('claude/skills/')) rel = `.claude/${rest.slice('claude/'.length)}`;
-  else if (rest === 'pi/AGENTS.md' || rest.startsWith('pi/skills/')) rel = `.pi/agent/${rest.slice('pi/'.length)}`;
+  else if (PI_RULES.includes(rest.slice('pi/'.length)) || rest.startsWith('pi/skills/')) rel = `.pi/agent/${rest.slice('pi/'.length)}`;
   return rel && safeRel(rel) ? rel : undefined;
 }
 
@@ -805,6 +807,17 @@ export function buildPlan(ctx, pkg, data) {
       plan.harness.push({ rel, entry, status });
     }
   }
+  // A host with Pi instructions of its own keeps reading them: ours all land beside as .v02, since one placed under a
+  // name Pi reads first would replace them. A file identical to one of ours is not the host's own: a resumed import
+  // placed it (on a case-insensitive disk under any spelling of its name).
+  const piRules = plan.harness.filter(item => item.entry.kind === 'harness-rules' && item.entry.path.startsWith('harness/pi/'));
+  const ours = new Set(piRules.map(item => item.entry.sha256));
+  const hostOwn = PI_RULES.some(name => {
+    const state = targetState(ctx.home, `.pi/agent/${name}`);
+    if (state.kind === 'missing' || state.kind === 'missing-parent') return false;
+    return !(state.kind === 'file' && ours.has(fileSha(state.path)));
+  });
+  if (hostOwn) for (const item of piRules) if (item.status === 'new') item.status = 'v02';
   if (!data) return plan;
   // an author as the body shows it: the v0.2 display name with the user id beside it (users records), else the id
   plan.who = id => (id && data.users?.get(id) ? `${data.users.get(id)}（${id}）` : id ?? '—');
