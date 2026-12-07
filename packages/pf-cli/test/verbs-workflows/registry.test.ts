@@ -1,4 +1,4 @@
-// registry.test.ts — `pf workflows` publish, clone, install, uninstall, delete, the listing's --public/--project and
+// registry.test.ts — `pf workflows` publish, clone, install, uninstall, delete, the listing's --public/--installs and
 // `show <name>@v<N>` against a fake station and an in-memory AIHub registry (polyforge#286 dev.31 REG-CLI; design
 // inv/dev31/workflow-design.md §5.2, §5.3; the wire contract internal/common/api/workflows.go). pf runs as a child
 // process over temp directories only (registry-fake.ts).
@@ -42,13 +42,13 @@ const posts = (b: Bench) => b.hub.filter((r) => r.method !== 'GET');
 
 test('publish: a lane that does not load, or that check finds an error in, is refused with nothing sent', T, () => withBench(async (b) => {
   const broken = writeLane(join(b.dir, 'src'), 'broken', { ...laneFiles('broken'), 'workflow.yaml': 'contract: 1\nname: broken\nsteps: nope\n' });
-  let r = await pf(b, ['workflows', 'publish', broken, '--global']);
+  let r = await pf(b, ['workflows', 'publish', broken]);
   assert.equal(r.code, 1, r.stderr);
   assert.match(r.stdout, /blocked: the lane does not load: WFC-/);
   assert.match(r.stdout, /\n  error   WFC-[0-9]+ .*workflow\.yaml/, 'each contract error is printed');
   assert.match(r.stderr, /^pf: workflows publish: refused — 1 reason\(s\) above\n$/);
   const unbudgeted = writeLane(join(b.dir, 'src'), 'nobudget', { ...laneFiles('nobudget'), 'workflow.yaml': 'contract: 1\nname: nobudget\ndescription: d\nsteps:\n  - id: work\n' });
-  r = await pf(b, ['workflows', 'publish', unbudgeted, '--global']);
+  r = await pf(b, ['workflows', 'publish', unbudgeted]);
   assert.equal(r.code, 1);
   assert.match(r.stdout, /blocked: the authoring check finds 1 error\(s\): WFL-191 /);
   assert.deepEqual(posts(b), [], 'no publish reached AIHub');
@@ -56,7 +56,7 @@ test('publish: a lane that does not load, or that check finds an error in, is re
 
 test('publish: a built-in lane name of this host is refused before the wire write', T, () => withBench(async (b) => {
   const dir = writeLane(join(b.dir, 'src'), 'basic', laneFiles('basic'));
-  const r = await pf(b, ['workflows', 'publish', dir, '--global']);
+  const r = await pf(b, ['workflows', 'publish', dir]);
   assert.equal(r.code, 1);
   assert.match(r.stdout, /blocked: basic is the name of a built-in lane this host ships/);
   assert.deepEqual(posts(b), []);
@@ -66,7 +66,7 @@ test('publish: a new workflow — base 0, the archive whose sha256 is the lane\'
   const files = laneFiles('alpha', { 'scripts/run.py': 'print("hi")\n' });
   files['steps/work.md'] += '\nRun scripts/run.py.\n';
   const dir = writeLane(join(b.dir, 'src'), 'alpha', files);
-  const r = await pf(b, ['workflows', 'publish', dir, '--global']);
+  const r = await pf(b, ['workflows', 'publish', dir]);
   assert.equal(r.code, 0, r.stderr + r.stdout);
   assert.deepEqual(sent(b), ['GET /api/v1/workflows/alpha', 'POST /api/v1/workflows/alpha/versions']);
   const body = JSON.parse(b.hub[1]!.body) as { base: number; contract: number; built_against: string; content_hash: string; policy_summary: unknown; archive: string; derived_from?: string };
@@ -80,8 +80,8 @@ test('publish: a new workflow — base 0, the archive whose sha256 is the lane\'
   assert.deepEqual(body.policy_summary, summarizeLane([{ id: 'work' }]), 'the summary of the authorization model\'s one summarizer');
   assert.equal(body.derived_from, undefined);
   assert.match(r.stdout, /^publish alpha@v1 \(a new public workflow\) from /);
-  assert.match(r.stdout, /\n  scope: global — every key sees it\n/);
-  assert.equal(JSON.parse(b.hub[1]!.body).scope, 'global');
+  assert.ok(!r.stdout.includes('scope'), r.stdout);
+  assert.ok(!('scope' in JSON.parse(b.hub[1]!.body)) && !('install' in JSON.parse(b.hub[1]!.body)));
   assert.match(r.stdout, /review list:\n  script scripts\/run.py sha256 [0-9a-f]{64} \(work definition\)\n/);
   assert.match(r.stdout, /access: no step loosens the default\n/);
   assert.match(r.stdout, /\n--- \/dev\/null\n\+\+\+ b\/workflow.yaml\n@@ -0,0 \+1,6 @@\n\+contract: 1\n/);
@@ -92,7 +92,7 @@ test('publish: a new version needs --base vN (the optimistic lock); the review i
   const v1 = laneFiles('alpha');
   b.reg.seed('alpha', archiveOf(v1));
   const dir = writeLane(join(b.dir, 'src'), 'alpha', { ...v1, 'README.md': '# alpha\n\nA custom lane, now documented.\n' });
-  let r = await pf(b, ['workflows', 'publish', dir, '--global']);
+  let r = await pf(b, ['workflows', 'publish', dir]);
   assert.equal(r.code, 1);
   assert.match(r.stdout, /blocked: alpha is already published \(newest v1\): a new version names the version it was reviewed against, --base v1/);
   assert.match(r.stdout, /diff against v1: 1 file\(s\)\n--- a\/README.md\n\+\+\+ b\/README.md\n@@ -1,3 \+1,3 @@\n # alpha\n \n-A custom lane.\n\+A custom lane, now documented.\n/);
@@ -133,10 +133,10 @@ test('publish: AIHub\'s refusals keep their code and reason with the next move (
 
 test('publish: --derived-from is shape-checked and recorded with a new workflow only; --json prints the plan and the answer', T, () => withBench(async (b) => {
   const dir = writeLane(join(b.dir, 'src'), 'gamma', laneFiles('gamma'));
-  let r = await pf(b, ['workflows', 'publish', dir, '--global', '--derived-from', 'somewhere']);
+  let r = await pf(b, ['workflows', 'publish', dir, '--derived-from', 'somewhere']);
   assert.equal(r.code, 1);
   assert.match(r.stdout, /blocked: "somewhere" is no derivation record/);
-  r = await pf(b, ['--json', 'workflows', 'publish', dir, '--global', '--derived-from', 'beta@v3']);
+  r = await pf(b, ['--json', 'workflows', 'publish', dir, '--derived-from', 'beta@v3']);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(JSON.parse(posts(b)[0]!.body).derived_from, 'beta@v3');
   const doc = JSON.parse(r.stdout) as { plan: { name: string; base: number; version: number; derived_from: string; blockers: string[]; diff: { path: string; status: string }[]; check: { ok: boolean } }; published: { version: number } };
@@ -152,7 +152,7 @@ test('publish: --derived-from is shape-checked and recorded with a new workflow 
 test('publish: a symlink in the lane is refused (an archive cannot carry one)', T, () => withBench(async (b) => {
   const dir = writeLane(join(b.dir, 'src'), 'delta', laneFiles('delta'));
   symlinkSync('/etc/hostname', join(dir, 'steps', 'link.md'));
-  const r = await pf(b, ['workflows', 'publish', dir, '--global']);
+  const r = await pf(b, ['workflows', 'publish', dir]);
   assert.equal(r.code, 1);
   assert.match(r.stdout, /WFL-193/);
   assert.deepEqual(posts(b), []);
@@ -169,10 +169,10 @@ test('clone: a built-in lane becomes a new workflow under --out, renamed, with i
   assert.deepEqual(readdirSync(out), ['mybasic'], 'the staging directory is gone');
   const hash = contentHash(join(b.root, 'basic'), Object.keys(laneFiles('basic')));
   const record = `builtin:basic@v0.3.0-test#${hash}`;
-  assert.equal(r.stdout, `cloned the built-in lane basic as mybasic into ${dir} (3 file(s)); nothing is published yet\nnext, after editing: pf workflows publish ${dir} --derived-from ${record} with its scope, --project <p> or --global\n`);
+  assert.equal(r.stdout, `cloned the built-in lane basic as mybasic into ${dir} (3 file(s)); nothing is published yet\nnext, after editing: pf workflows publish ${dir} --derived-from ${record}\n`);
   assert.deepEqual(sent(b), ['GET /api/v1/workflows/mybasic'], 'clone writes nothing to AIHub');
   // the printed publish carries the record
-  const p = await pf(b, ['workflows', 'publish', dir, '--derived-from', record, '--global']);
+  const p = await pf(b, ['workflows', 'publish', dir, '--derived-from', record]);
   assert.equal(p.code, 0, p.stderr + p.stdout);
   assert.equal(JSON.parse(posts(b)[0]!.body).derived_from, record);
 }));
@@ -191,7 +191,7 @@ test('clone: a public version (a deleted workflow\'s too), its record <name>@v<N
   assert.equal(readFileSync(join(out, 'mine', 'README.md'), 'utf8'), '# alpha\n\nA custom lane.\n');
   r = await pf(b, ['workflows', 'clone', 'alpha', '--as', 'mine2', '--out', out]);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /--derived-from alpha@v2 with its scope, --project <p> or --global\n$/);
+  assert.match(r.stdout, /--derived-from alpha@v2\n$/);
   assert.equal(readFileSync(join(out, 'mine2', 'README.md'), 'utf8'), '# alpha v2\n');
 }));
 
@@ -222,28 +222,31 @@ test('clone: refused before anything lands — a built-in or taken name, an exis
 
 test('install: the newest version by default, named explicitly on the wire; an upgrade re-pins the unclaimed work items; --no-repin keeps them', T, () => withBench(async (b) => {
   b.reg.seed('alpha', archiveOf(laneFiles('alpha')));
-  let r = await pf(b, ['workflows', 'install', 'alpha', '--project', 'proj']);
+  let r = await pf(b, ['workflows', 'install', 'alpha']);
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(r.stdout, 'install alpha@v1 in project proj\n  scope: global\n  access: no step loosens the default\ninstalled alpha@v1 in project proj\nre-pinned 0 unclaimed work item(s)\n');
+  assert.equal(r.stdout, 'install alpha@v1 for every project of this AIHub\n  access: no step loosens the default\ninstalled alpha@v1 for every project of this AIHub\nre-pinned 0 unclaimed work item(s)\n');
   const put = posts(b)[0]!;
-  assert.equal(`${put.method} ${put.path}`, 'PUT /api/v1/projects/proj/workflows/alpha');
+  assert.equal(`${put.method} ${put.path}`, 'PUT /api/v1/lane-installs/alpha');
   assert.deepEqual(JSON.parse(put.body), { version: 1, repin_unclaimed: true });
   b.reg.seed('alpha', archiveOf({ ...laneFiles('alpha'), 'README.md': '# alpha\n\nv2\n' }));
   b.reg.items.push({ id: 'wi_a', project: 'proj', name: 'alpha', version: 1, claimed: false }, { id: 'wi_b', project: 'proj', name: 'alpha', version: 1, claimed: true });
-  r = await pf(b, ['workflows', 'install', 'alpha@v2', '--project', 'proj']);
+  r = await pf(b, ['workflows', 'install', 'alpha@v2']);
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(r.stdout, 'upgrade alpha in project proj: v1 → v2\n  scope: global\n  access: no step loosens the default\n  modified README.md +1 −1\ninstalled alpha@v2 in project proj\nre-pinned 1 unclaimed work item(s): wi_a\n');
+  assert.equal(r.stdout, 'upgrade alpha for every project of this AIHub: v1 → v2\n  access: no step loosens the default\n  modified README.md +1 −1\ninstalled alpha@v2 for every project of this AIHub\nre-pinned 1 unclaimed work item(s): wi_a\n');
   assert.deepEqual(b.reg.items.map((i) => [i.id, i.version]), [['wi_a', 2], ['wi_b', 1]], 'a claimed work item keeps its pin');
-  r = await pf(b, ['workflows', 'install', 'alpha@v1', '--project', 'proj', '--no-repin']);
+  r = await pf(b, ['workflows', 'install', 'alpha@v1', '--no-repin']);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(JSON.parse(posts(b).at(-1)!.body), { version: 1 }, 'repin_unclaimed false is omitted on the wire');
-  assert.match(r.stdout, /^move alpha in project proj: v2 → v1\n/);
+  assert.match(r.stdout, /^move alpha for every project of this AIHub: v2 → v1\n/);
   assert.match(r.stdout, /unclaimed work items keep their pin \(--no-repin\)\n$/);
+  r = await pf(b, ['workflows', 'install', 'alpha', '--project', 'proj']);
+  assert.equal(r.code, 1);
+  assert.equal(r.stderr, 'pf: workflows install: alpha is a lane, installed for every project of this AIHub: drop --project\n');
 }));
 
 test('install: a deleted workflow is refused; --dry-run writes nothing; --json prints the plan and the result', T, () => withBench(async (b) => {
   b.reg.seed('alpha', archiveOf(laneFiles('alpha')));
-  let r = await pf(b, ['--json', 'workflows', 'install', 'alpha', '--project', 'proj', '--dry-run']);
+  let r = await pf(b, ['--json', 'workflows', 'install', 'alpha', '--dry-run']);
   assert.equal(r.code, 0, r.stderr);
   const doc = JSON.parse(r.stdout) as { plan: { version: number; from: unknown; repin_unclaimed: boolean; blockers: string[]; diff: unknown[] }; result: unknown };
   assert.equal(doc.plan.version, 1);
@@ -252,25 +255,25 @@ test('install: a deleted workflow is refused; --dry-run writes nothing; --json p
   assert.equal(doc.plan.diff.length, 3);
   assert.deepEqual(posts(b), []);
   b.reg.workflows.get('alpha')!.status = 'deleted';
-  r = await pf(b, ['workflows', 'install', 'alpha', '--project', 'proj']);
+  r = await pf(b, ['workflows', 'install', 'alpha']);
   assert.equal(r.code, 1);
   assert.match(r.stdout, /blocked: alpha was deleted by its publisher: it takes no new install or upgrade/);
   assert.deepEqual(posts(b), []);
 }));
 
-test('uninstall removes the project\'s install; delete needs --yes and tombstones the workflow', T, () => withBench(async (b) => {
+test('uninstall removes the lane\'s install; delete needs --yes and tombstones the workflow', T, () => withBench(async (b) => {
   b.reg.seed('alpha', archiveOf(laneFiles('alpha')));
-  b.reg.installs.set('proj/alpha', { project_id: 'prj_proj', name: 'alpha', version: 1, content_hash: b.reg.workflows.get('alpha')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't' });
-  let r = await pf(b, ['workflows', 'uninstall', 'alpha', '--project', 'proj']);
+  b.reg.laneInstalls.set('alpha', { name: 'alpha', version: 1, content_hash: b.reg.workflows.get('alpha')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't' });
+  let r = await pf(b, ['workflows', 'uninstall', 'alpha']);
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(r.stdout, 'uninstalled alpha@v1 from project proj; its pinned work items keep running it, and a new work item can no longer choose it\n');
-  r = await pf(b, ['workflows', 'uninstall', 'alpha', '--project', 'proj']);
+  assert.equal(r.stdout, 'uninstalled alpha@v1 from this AIHub; its pinned work items keep running it, and a new work item can no longer choose it\n');
+  r = await pf(b, ['workflows', 'uninstall', 'alpha']);
   assert.equal(r.code, 1);
-  assert.equal(r.stderr, 'pf: CORE-404: alpha is not installed in proj\n');
+  assert.equal(r.stderr, 'pf: CORE-404: lane alpha is not installed\n');
   r = await pf(b, ['workflows', 'delete', 'alpha']);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /^pf: workflows delete: deleting alpha takes it out of the catalog for good — .*; re-run with --yes\n$/);
-  assert.deepEqual(sent(b), ['DELETE /api/v1/projects/proj/workflows/alpha', 'DELETE /api/v1/projects/proj/workflows/alpha']);
+  assert.deepEqual(sent(b), ['DELETE /api/v1/lane-installs/alpha', 'DELETE /api/v1/lane-installs/alpha']);
   r = await pf(b, ['workflows', 'delete', 'alpha', '--yes']);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stdout, 'deleted alpha (its 1 version(s) stay readable; pinned work items still run; the name is never reused)\n');
@@ -279,28 +282,30 @@ test('uninstall removes the project\'s install; delete needs --yes and tombstone
 
 // ---- the listing and show ----------------------------------------------------------------
 
-test('the listing: --public adds the catalog, --project the installs with their newest version; without them nothing is read from AIHub', T, () => withBench(async (b) => {
+test('the listing: --public adds the catalog, --installs the lane installs with their newest version; without them nothing is read from AIHub', T, () => withBench(async (b) => {
   b.reg.seed('alpha', archiveOf(laneFiles('alpha')));
   b.reg.seed('alpha', archiveOf({ ...laneFiles('alpha'), 'README.md': 'v2\n' }));
-  b.reg.installs.set('proj/alpha', { project_id: 'prj_proj', name: 'alpha', version: 1, content_hash: b.reg.workflows.get('alpha')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't' });
+  b.reg.laneInstalls.set('alpha', { name: 'alpha', version: 1, content_hash: b.reg.workflows.get('alpha')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't' });
   let r = await pf(b, ['workflows']);
   assert.equal(r.code, 0, r.stderr);
-  let doc = JSON.parse(r.stdout) as { bundles: { name: string; source: string }[]; catalog?: { name: string; latest_version: number }[]; installed?: { project: string; installs: { name: string; version: number; latest_version: number; status: string }[] }; registry_reason?: string };
+  let doc = JSON.parse(r.stdout) as { bundles: { name: string; source: string }[]; catalog?: { name: string; latest_version: number }[]; installed?: { name: string; version: number; latest_version: number; status: string }[]; registry_reason?: string };
   assert.deepEqual(doc.bundles.map((x) => [x.name, x.source]), [['basic', 'builtin']]);
   assert.ok(!('catalog' in doc) && !('installed' in doc) && !('registry_reason' in doc));
   assert.deepEqual(b.hub, []);
-  r = await pf(b, ['workflows', '--public', '--project', 'proj']);
+  r = await pf(b, ['workflows', '--public', '--installs']);
   assert.equal(r.code, 0, r.stderr);
   doc = JSON.parse(r.stdout);
   assert.deepEqual(doc.catalog!.map((w) => [w.name, w.latest_version]), [['alpha', 2]]);
-  assert.deepEqual(doc.installed, { project: 'proj', installs: [{ project_id: 'prj_proj', name: 'alpha', version: 1, content_hash: b.reg.workflows.get('alpha')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't', status: 'active', latest_version: 2, scope: 'global' }] });
+  assert.deepEqual(doc.installed, [{ name: 'alpha', kind: 'lane', version: 1, content_hash: b.reg.workflows.get('alpha')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't', status: 'active', latest_version: 2 }]);
+  r = await pf(b, ['workflows', '--project', 'proj']);
+  assert.equal(r.code, 1, 'the listing reads no project: lanes install for every project');
 }));
 
 test('show <name>@v<N>: the public version as the loader reads it on this host, with its registry facts; paths lane-relative', T, () => withBench(async (b) => {
   b.reg.seed('alpha', archiveOf(laneFiles('alpha')), { derivedFrom: 'basic@v1' });
   const r = await pf(b, ['workflows', 'show', 'alpha@v1']);
   assert.equal(r.code, 0, r.stderr);
-  const doc = JSON.parse(r.stdout) as { name: string; dir: string; source: string; ok: boolean; steps: { id: string; definition: { file: string; from: string } }[]; files: { path: string }[]; public: { version: number; derived_from: string; status: string; scope: string } };
+  const doc = JSON.parse(r.stdout) as { name: string; dir: string; source: string; ok: boolean; steps: { id: string; definition: { file: string; from: string } }[]; files: { path: string }[]; public: { version: number; derived_from: string; status: string } };
   assert.equal(doc.name, 'alpha');
   assert.equal(doc.dir, '');
   assert.equal(doc.source, 'public');
@@ -308,7 +313,7 @@ test('show <name>@v<N>: the public version as the loader reads it on this host, 
   assert.deepEqual(doc.steps.map((s) => [s.id, s.definition.file, s.definition.from]), [['work', 'steps/work.md', 'lane']]);
   assert.deepEqual(doc.files.map((f) => f.path), ['README.md', 'steps/work.md', 'workflow.yaml']);
   assert.equal(doc.public.version, 1);
-  assert.equal(doc.public.scope, 'global');
+  assert.ok(!('scope' in doc.public));
   assert.equal(doc.public.derived_from, 'basic@v1');
   assert.deepEqual(readdirSync(join(b.dir, 'tmp')), [], 'the staged lane is removed');
   const bad = await pf(b, ['workflows', 'show', 'alpha@']);
@@ -326,10 +331,10 @@ test('an AIHub without the registry (plain-text 404, fleet/live too): one clear 
   reg.fleetLive = 404;
   await withBench(async (b) => {
     const dir = writeLane(join(b.dir, 'src'), 'alpha', laneFiles('alpha'));
-    let r = await pf(b, ['workflows', 'publish', dir, '--global']);
+    let r = await pf(b, ['workflows', 'publish', dir]);
     assert.equal(r.code, 1);
     assert.equal(r.stderr, `pf: HTTP-404: ${oldText}\n`);
-    r = await pf(b, ['--json', 'workflows', 'install', 'alpha', '--project', 'proj']);
+    r = await pf(b, ['--json', 'workflows', 'install', 'alpha']);
     assert.equal(r.code, 1);
     assert.equal(r.stderr, JSON.stringify({ code: 'HTTP-404', detail: oldText, extra: { reason: 'REGISTRY_ABSENT' } }) + '\n');
     r = await pf(b, ['workflows', 'clone', 'basic', '--as', 'x', '--out', join(b.dir, 'o')]);
@@ -345,7 +350,7 @@ test('a current AIHub whose database lacks the registry (registry 404, fleet/liv
   reg.absent = true;
   reg.fleetLive = 200;
   await withBench(async (b) => {
-    let r = await pf(b, ['--json', 'workflows', 'install', 'alpha', '--project', 'proj']);
+    let r = await pf(b, ['--json', 'workflows', 'install', 'alpha']);
     assert.equal(r.code, 1);
     assert.equal(r.stderr, JSON.stringify({ code: 'HTTP-404', detail: unmigratedText, extra: { reason: 'REGISTRY_NOT_MIGRATED' } }) + '\n');
     r = await pf(b, ['workflows', '--public']);
@@ -359,7 +364,7 @@ test('a current AIHub whose database lacks the registry (registry 404, fleet/liv
 test('a step or a task agent is refused every registry subcommand (DAEMON-403) before anything reaches the station', T, () => withBench(async (b) => {
   const dir = writeLane(join(b.dir, 'src'), 'alpha', laneFiles('alpha'));
   const step = { PF_WI_ID: 'wi_step', PF_DAEMON_ID: 'd1', PF_STEP_TOKEN: 'tok' };
-  for (const argv of [['workflows', 'publish', dir, '--global'], ['workflows', 'widen', 'alpha', '--yes'], ['workflows', 'install', 'alpha', '--project', 'p'], ['workflows', 'delete', 'alpha', '--yes'], ['workflows', 'clone', 'basic', '--as', 'x', '--out', dir]]) {
+  for (const argv of [['workflows', 'publish', dir], ['workflows', 'install', 'alpha'], ['workflows', 'delete', 'alpha', '--yes'], ['workflows', 'clone', 'basic', '--as', 'x', '--out', dir]]) {
     const r = await pf(b, argv, { env: step });
     assert.equal(r.code, 1, argv.join(' '));
     assert.match(r.stderr, /^pf: DAEMON-403: pf workflows refused inside a workflow step: step agents hold no aihub access/);
@@ -376,12 +381,12 @@ test('looser access: clone and install wait for the operator\'s confirmation', T
   await withBench(async (b) => {
     const files = { ...laneFiles('open'), 'workflow.yaml': 'contract: 1\nname: open\ndescription: d\nsteps:\n  - id: work\n    budget: { wall_minutes: 30 }\n    access: { network: open }\n' };
     b.reg.seed('open', archiveOf(files));
-    let r = await pf(b, ['workflows', 'install', 'open', '--project', 'proj']);
+    let r = await pf(b, ['workflows', 'install', 'open']);
     assert.equal(r.code, 1);
     assert.match(r.stdout, /blocked: open@v1 is looser than the default access — step work network open; confirm it \(--yes\)/);
     const record = join(b.dir, 'pfdata', 'lane-confirmations.json');
     assert.ok(!existsSync(record));
-    r = await pf(b, ['workflows', 'install', 'open', '--project', 'proj', '--yes']);
+    r = await pf(b, ['workflows', 'install', 'open', '--yes']);
     assert.equal(r.code, 0, r.stderr);
     // The confirmation is this host's (its data dir; REG-HOST's record): a claim of a work item pinned to open@v1 runs here.
     const hash = 'sha256:' + createHash('sha256').update(archiveOf(files)).digest('hex');
@@ -400,7 +405,7 @@ test('looser access: clone and install wait for the operator\'s confirmation', T
 
 test('a version that loosens nothing records no confirmation on install or clone', T, () => withBench(async (b) => {
   b.reg.seed('plain', archiveOf(laneFiles('plain')));
-  assert.equal((await pf(b, ['workflows', 'install', 'plain', '--project', 'proj'])).code, 0);
+  assert.equal((await pf(b, ['workflows', 'install', 'plain'])).code, 0);
   assert.equal((await pf(b, ['workflows', 'clone', 'plain@v1', '--as', 'mine', '--out', join(b.dir, 'out')])).code, 0);
   assert.ok(!existsSync(join(b.dir, 'pfdata', 'lane-confirmations.json')));
 }));
@@ -408,88 +413,48 @@ test('a version that loosens nothing records no confirmation on install or clone
 test('no station: the registry subcommands that judge a lane say so, naming the subcommand', T, () => withBench(async (b) => {
   const dir = writeLane(join(b.dir, 'src'), 'alpha', laneFiles('alpha'));
   const env = { PF_DAEMON_SOCKET: join(b.dir, 'nowhere', 'pf.sock') };
-  const r = await pf(b, ['workflows', 'publish', dir, '--global'], { env });
+  const r = await pf(b, ['workflows', 'publish', dir], { env });
   assert.equal(r.code, 1);
   assert.equal(r.stderr, 'pf: workflows publish: no lane set — the station does not answer or names no workflows dir; start the station (the workstation launcher runs it)\n');
-  const c = await pf(b, ['workflows', 'install', 'alpha', '--project', 'p'], { env });
+  const c = await pf(b, ['workflows', 'install', 'alpha'], { env });
   assert.match(c.stderr, /^pf: workflows install: no lane set/);
 }));
 
-// ---- scope: global, or one project's (owner 12-05) ------------------------------------------
+// ---- no scope; a first publish may install ---------------------------------------------
 
-test('scope: a new workflow names --project <p> or --global, never neither nor both; a new version needs none', T, () => withBench(async (b) => {
+test('publish --install: a new lane installed for every project with its first version; refused on a later version and on a schedule', T, () => withBench(async (b) => {
   const dir = writeLane(join(b.dir, 'src'), 'alpha', laneFiles('alpha'));
-  let r = await pf(b, ['workflows', 'publish', dir]);
-  assert.equal(r.code, 1);
-  assert.equal(r.stderr, 'pf: workflows publish: a new workflow names its scope: --project <p> (only that project\'s readers see it, and it is installed there) or --global (every key sees it)\n');
-  r = await pf(b, ['workflows', 'publish', dir, '--project', 'proj', '--global']);
-  assert.equal(r.stderr, 'pf: workflows publish: --project and --global exclude each other (a workflow is global or one project\'s)\n');
-  assert.deepEqual(b.hub, [], 'refused before anything is read');
-  r = await pf(b, ['workflows', 'publish', dir, '--project', 'proj']);
+  let r = await pf(b, ['workflows', 'publish', dir, '--install']);
   assert.equal(r.code, 0, r.stderr + r.stdout);
-  assert.deepEqual((({ scope, project }) => ({ scope, project }))(JSON.parse(posts(b)[0]!.body)), { scope: 'project', project: 'proj' });
-  assert.match(r.stdout, /\n  scope: project proj — only that project's readers see it, and AIHub installs it there with v1\n/);
-  assert.match(r.stdout, /published alpha@v1 \(sha256:[0-9a-f]{64}\)\ninstalled alpha@v1 in project proj\n$/);
-  assert.equal(b.reg.installs.get('proj/alpha')?.version, 1, 'AIHub installed v1 with the publish');
-  // a new version inherits the scope: no flag on the wire
+  assert.equal(JSON.parse(posts(b)[0]!.body).install, true);
+  assert.match(r.stdout, /\n  install: every project of this AIHub may choose it once published\n/);
+  assert.match(r.stdout, /published alpha@v1 \(sha256:[0-9a-f]{64}\)\ninstalled alpha@v1 for every project of this AIHub\n$/);
+  assert.equal(b.reg.laneInstalls.get('alpha')?.version, 1, 'AIHub installed v1 with the publish');
   writeFileSync(join(dir, 'README.md'), '# alpha\n\nv2\n');
-  r = await pf(b, ['workflows', 'publish', dir, '--base', 'v1']);
-  assert.equal(r.code, 0, r.stderr);
-  const body = JSON.parse(posts(b)[1]!.body) as Record<string, unknown>;
-  assert.ok(!('scope' in body) && !('project' in body), JSON.stringify(body));
-  assert.match(r.stdout, /\n  scope: project proj — only that project's readers see it\n/);
-  // a different scope on a new version: AIHub's 400, as it came
-  writeFileSync(join(dir, 'README.md'), '# alpha\n\nv3\n');
-  r = await pf(b, ['workflows', 'publish', dir, '--base', 'v2', '--global']);
+  r = await pf(b, ['workflows', 'publish', dir, '--base', 'v1', '--install']);
   assert.equal(r.code, 1);
-  assert.equal(r.stderr, 'pf: CORE-400: workflow alpha is project: a new version keeps its scope\n');
+  assert.equal(r.stderr, 'pf: workflows publish: --install goes with a new lane\'s first version (a later one installs through pf workflows install)\n');
+  r = await pf(b, ['workflows', 'publish', dir, '--global']);
+  assert.equal(r.code, 2, 'the scope flags are gone');
+  b.reg.forced.push({ method: 'POST', prefix: '/api/v1/workflows/beta/versions', status: 403, body: '{"code":"AUTH-403","detail":"not an installer"}' });
+  const beta = writeLane(join(b.dir, 'src'), 'beta', laneFiles('beta'));
+  r = await pf(b, ['workflows', 'publish', beta, '--install']);
+  assert.equal(r.stderr, 'pf: AUTH-403: not an installer — a new workflow takes a human user\'s unscoped key, and --install an admin or a project maintainer (publish without --install, and ask one of them to install it)\n');
 }));
 
-test('widen: needs --yes, makes a project workflow global (its publisher only); a project workflow installs in its own project only', T, () => withBench(async (b) => {
-  b.reg.seed('alpha', archiveOf(laneFiles('alpha')), { project: 'proj' });
-  let r = await pf(b, ['workflows', 'install', 'alpha', '--project', 'other']);
-  assert.equal(r.code, 1);
-  assert.match(r.stdout, /blocked: alpha belongs to project proj: a project workflow installs in its own project only — its publisher may widen it to global \(pf workflows widen alpha\)/);
-  assert.deepEqual(posts(b), []);
-  r = await pf(b, ['workflows', 'install', 'alpha', '--project', 'proj']);
+test('market: reads this AIHub\'s switch; --open or --close sets it (an admin); a refusal keeps its code with the next move', T, () => withBench(async (b) => {
+  let r = await pf(b, ['workflows', 'market']);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /\n  scope: project proj\n/);
-  r = await pf(b, ['workflows', 'widen', 'alpha']);
-  assert.equal(r.code, 1);
-  assert.match(r.stderr, /^pf: workflows widen: widening alpha to global lets every key of the AIHub see it and any project install it, and a scope never narrows again; re-run with --yes\n$/);
-  assert.equal(posts(b).length, 1);
-  b.reg.forced.push({ method: 'POST', prefix: '/api/v1/workflows/alpha/widen', status: 403, body: '{"code":"AUTH-403","detail":"not the publisher"}' });
-  r = await pf(b, ['workflows', 'widen', 'alpha', '--yes']);
-  assert.equal(r.stderr, 'pf: AUTH-403: not the publisher — only its original publisher widens a workflow, with an unscoped key\n');
-  r = await pf(b, ['--json', 'workflows', 'widen', 'alpha', '--yes']);
+  assert.equal(r.stdout, 'the workflow market is closed\n');
+  r = await pf(b, ['--json', 'workflows', 'market', '--open']);
   assert.equal(r.code, 0, r.stderr);
-  assert.equal((JSON.parse(r.stdout) as { scope: string }).scope, 'global');
-  assert.equal(sent(b).at(-1), 'POST /api/v1/workflows/alpha/widen');
-  r = await pf(b, ['workflows', 'install', 'alpha', '--project', 'other']);
-  assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /\n  scope: global\n/);
-  // AIHub's own refusal (a race: the scope seen before the install) keeps its reason with the next move
-  b.reg.seed('beta', archiveOf(laneFiles('beta')));
-  b.reg.forced.push({ method: 'PUT', prefix: '/api/v1/projects/other/workflows/beta', status: 409, body: '{"code":"CORE-409","detail":"workflow beta belongs to project proj","extra":{"reason":"WORKFLOW_PROJECT_SCOPED"}}' });
-  r = await pf(b, ['workflows', 'install', 'beta', '--project', 'other']);
-  assert.equal(r.stderr, 'pf: CORE-409: workflow beta belongs to project proj — a project workflow installs in its own project only; its publisher may widen it to global (pf workflows widen beta)\n');
-}));
-
-test('scope in the listing and show: --public lists what the caller sees with each scope; --project rows carry their scope', T, () => withBench(async (b) => {
-  b.reg.seed('alpha', archiveOf(laneFiles('alpha')));
-  b.reg.seed('mine', archiveOf(laneFiles('mine')), { project: 'proj' });
-  b.reg.seed('theirs', archiveOf(laneFiles('theirs')), { project: 'secret' });
-  b.reg.readable = new Set(['proj']);
-  b.reg.installs.set('proj/mine', { project_id: 'prj_proj', name: 'mine', version: 1, content_hash: b.reg.workflows.get('mine')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't' });
-  let r = await pf(b, ['workflows', '--public', '--project', 'proj']);
-  assert.equal(r.code, 0, r.stderr);
-  const doc = JSON.parse(r.stdout) as { catalog: { name: string; scope: string; project?: string; project_id?: string }[]; installed: { installs: { name: string; scope: string }[] } };
-  assert.deepEqual(doc.catalog.map((w) => [w.name, w.scope, w.project ?? '', w.project_id ?? '']), [['alpha', 'global', '', ''], ['mine', 'project', 'proj', 'prj_proj']], 'a project workflow the caller cannot read is not listed');
-  assert.deepEqual(doc.installed.installs.map((i) => [i.name, i.scope]), [['mine', 'project']]);
-  r = await pf(b, ['workflows', 'show', 'mine@v1']);
-  assert.equal(r.code, 0, r.stderr);
-  assert.deepEqual((({ scope, project }) => ({ scope, project }))((JSON.parse(r.stdout) as { public: { scope: string; project: string } }).public), { scope: 'project', project: 'proj' });
-  r = await pf(b, ['workflows', 'show', 'theirs@v1']);
-  assert.equal(r.code, 1);
-  assert.equal(r.stderr, 'pf: CORE-404: workflow "theirs"\n', 'a project workflow the caller cannot read answers like an unknown name');
+  assert.deepEqual(JSON.parse(r.stdout), { open: true });
+  assert.deepEqual(JSON.parse(posts(b).at(-1)!.body), { open: true });
+  assert.equal(b.reg.market, true);
+  r = await pf(b, ['workflows', 'market', '--open', '--close']);
+  assert.equal(r.stderr, 'pf: workflows market: --open and --close exclude each other\n');
+  b.reg.forced.push({ method: 'PUT', prefix: '/api/v1/market', status: 403, body: '{"code":"AUTH-403","detail":"admin role required"}' });
+  r = await pf(b, ['workflows', 'market', '--close']);
+  assert.equal(r.stderr, 'pf: AUTH-403: admin role required — an admin of this AIHub opens or closes its market\n');
+  assert.equal(b.reg.market, true);
 }));

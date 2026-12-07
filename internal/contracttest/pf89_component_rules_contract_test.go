@@ -82,16 +82,18 @@ func TestPF89ComponentRulesTextsContract(t *testing.T) {
 		}
 	}
 
-	// One value set everywhere the defaults are named: the config
-	// reference and the analysis prompt template state the same 3 / 8 / 30
-	// (the tool's behaviour values are pinned to the same numbers by the
-	// workflow's own tests).
+	// One value set where the defaults are named: the config reference
+	// states 3 / 8 / 30 (the tool's behaviour values are pinned to the same
+	// numbers by the workflow's own tests); the analysis prompt no longer
+	// reads them — its plan rule is fixed.
+	if strings.Contains(promptMD, "3 / 8 / 30") {
+		t.Errorf("packages/pf-station/src/analysis/analysis_prompt.md still names the epic-rule defaults — size calls for a reviewed plan on a fixed rule")
+	}
 	for _, doc := range []struct {
 		rel  string
 		body string
 	}{
 		{"docs/reference/config.md", configMD},
-		{"packages/pf-station/src/analysis/analysis_prompt.md", promptMD},
 	} {
 		for _, want := range []string{"3 / 8 / 30"} {
 			if !strings.Contains(doc.body, want) {

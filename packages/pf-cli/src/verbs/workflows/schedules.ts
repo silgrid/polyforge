@@ -27,10 +27,10 @@ import { goAbs, isDir, S } from './common.ts';
 import { diffFiles, type FileDiff } from './diff.ts';
 import {
   derivedFromProblem, hostLanes, hubFor, notFound, onRegistry, readPublicVersion, reasonOf, ReasonWorkflowBaseStale,
-  ReasonWorkflowNameTaken, refText, textMap, textOf, WorkflowDeleted, WorkflowScopeGlobal, WorkflowScopeProject, withHint, withStaged,
+  ReasonWorkflowNameTaken, refText, textMap, textOf, WorkflowDeleted, withHint, withStaged,
   writeFiles, type VersionRef,
 } from './registry.ts';
-import { FileDiffT, publishScopeProblem } from './publish.ts';
+import { FileDiffT } from './publish.ts';
 
 /** builtinSchedule: the host's Bundle ships a built-in schedule named name (root: the workflows dir). */
 export function builtinSchedule(root: string, name: string): boolean {
@@ -131,8 +131,6 @@ export interface SchedulePublishInput {
   dir: string;
   base?: number;
   derivedFrom?: string | null;
-  scope?: 'global' | 'project';
-  project?: string;
 }
 
 export interface SchedulePublishPlan {
@@ -143,8 +141,6 @@ export interface SchedulePublishPlan {
   version: number;
   exists: boolean;
   latest: number;
-  scope: string;
-  project: string;
   content_hash: string;
   files: number;
   derived_from: string | null;
@@ -158,8 +154,6 @@ export async function schedulePublishPlan(cli: CliContext, input: SchedulePublis
   const dir = goAbs(cli.cwd, input.dir);
   if (!isDir(dir)) throw new Error(`workflows publish: ${input.dir} is not a schedule directory`);
   const base = input.base ?? 0;
-  const scopeProblem = publishScopeProblem(base, input.scope, input.project ?? '');
-  if (scopeProblem !== null) throw new Error(`workflows publish: ${scopeProblem}`);
   const blockers: string[] = [];
   const { schedule, errors } = loadSchedule(dir);
   const name = schedule?.name || dir.split('/').pop() || '';
@@ -202,7 +196,6 @@ export async function schedulePublishPlan(cli: CliContext, input: SchedulePublis
   }
   const plan: SchedulePublishPlan = {
     kind: 'schedule', name, dir, base, version: latest + 1, exists: wf !== null, latest,
-    scope: wf ? wf.scope : input.scope ?? '', project: wf ? wf.project || wf.project_id || '' : input.project ?? '',
     content_hash: contentHash, files: files.length, derived_from: derived,
     review: schedule === null ? null : scheduleReview(schedule, files), errors, diff: diffFiles(before, textMap(files)), blockers,
   };
@@ -215,8 +208,6 @@ export async function schedulePublish(cli: CliContext, input: SchedulePublishInp
   const hub = await hubFor(cli);
   const req: api.WorkflowPublishRequest = {
     base: plan.base, kind: plan.base === 0 ? 'schedule' : undefined, contract: ScheduleContract, content_hash: plan.content_hash, archive,
-    ...(input.scope !== undefined ? { scope: input.scope } : {}),
-    ...(input.project ? { project: input.project } : {}),
     ...(plan.derived_from !== null ? { derived_from: plan.derived_from } : {}),
   } as api.WorkflowPublishRequest;
   try {
@@ -234,8 +225,6 @@ export function schedulePublishText(plan: SchedulePublishPlan, published: api.Wo
   let b = plan.exists ? `publish schedule ${refText(plan.name, plan.version)} over v${plan.base} from ${plan.dir}\n`
     : `publish schedule ${refText(plan.name, plan.version)} (a new public schedule) from ${plan.dir}\n`;
   b += `  content ${plan.content_hash || '-'} · ${plan.files} file(s) · schedule contract ${ScheduleContract}\n`;
-  if (plan.scope === WorkflowScopeProject) b += `  scope: project ${plan.project}${plan.exists ? '' : ' — installed there with v1 (each host confirms it before it runs it)'}\n`;
-  else if (plan.scope === WorkflowScopeGlobal) b += '  scope: global — every key sees it\n';
   if (plan.derived_from !== null) b += `  derived from ${plan.derived_from}\n`;
   if (plan.review !== null) b += reviewLines(plan.review);
   for (const e of plan.errors) b += `  error   ${contractErrorText(e)}\n`;
@@ -249,7 +238,7 @@ export function schedulePublishText(plan: SchedulePublishPlan, published: api.Wo
 export const SchedulePublishDocT = go.struct<{ plan: SchedulePublishPlan; published: api.WorkflowVersion | null }>('cli.schedulePublishDoc', () => [
   go.field('plan', go.struct<SchedulePublishPlan>('cli.schedulePublishPlan', () => [
     go.field('kind', S), go.field('name', S), go.field('dir', S), go.field('base', go.int), go.field('version', go.int), go.field('exists', go.bool),
-    go.field('latest', go.int), go.field('scope', S), go.field('project', S), go.field('content_hash', S), go.field('files', go.int),
+    go.field('latest', go.int), go.field('content_hash', S), go.field('files', go.int),
     go.field('derived_from', go.ptr(S)), go.field('review', go.ptr(ScheduleReviewT)), go.field('errors', go.slice(ContractErrorType)),
     go.field('diff', go.slice(FileDiffT)), go.field('blockers', go.slice(S)),
   ])),

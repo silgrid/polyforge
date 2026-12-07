@@ -271,3 +271,9 @@
 .work-create-chat-note { margin: 0; color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .work-create-chat-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .work-create-chat-choices > p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+
+/* 待人回答: the answer box spans the callout; the two actions sit on one row. */
+.work-prep-decision { display: grid; gap: 8px; }
+.work-prep-decision textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
+.work-prep-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.work-prep-approve { display: flex; align-items: center; gap: 6px; }

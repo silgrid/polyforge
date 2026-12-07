@@ -14,7 +14,7 @@
 
 import { join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { AnalysisQueue, ErrStopping, analysisPromptFor, analysisQueueFile, closedAnswer, onAnalysisTaskTerminal, walkAnalysis } from './analysis_queue.ts';
+import { AnalysisQueue, ErrStopping, analysisPromptFor, analysisQueueFile, closedAnswer, continueRound, onAnalysisTaskTerminal, walkAnalysis } from './analysis_queue.ts';
 import { analysisRedoBlocks, runningAnalysisTask } from './analysis_redo.ts';
 import type { AnalysisPorts, AnalysisTasks, TaskHooks } from './deps.ts';
 import { AnalysisRounds, analysisRoundsJournalFile } from './rounds.ts';
@@ -108,10 +108,15 @@ export class AnalysisFace {
         const round = wi === '' ? '' : this.rounds.requestID(wi);
         await onAnalysisTaskTerminal(this, t);
         // the round ends with its task, unless the task was re-queued and the round carries on with the request
-        if (round !== '' && !this.queue.has(wi)) await this.rounds.release(wi, round);
+        if (round !== '' && !this.queue.has(wi) && (await runningAnalysisTask(this, wi)) === '') await this.rounds.release(wi, round);
       },
       promptFor: (t) => analysisPromptFor(this, t),
     };
+  }
+
+  /** The round's next task (a plan review or an update analysis): spawned now or queued. */
+  continueRound(wi: string, project: string, mode: string, round: number): Promise<void> {
+    return continueRound(this, wi, project, mode, round);
   }
 
   /**

@@ -31,7 +31,7 @@ import type { IncomingMessage } from 'node:http';
 import { randomBytes, type KeyObject } from 'node:crypto';
 import { api, decode, go, GoRawJSON, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '../contract/index.ts';
 import { goDecodeUTF8, truncateRunes } from '../gostd/text.ts';
-import { PfError } from '../errors/index.ts';
+import { asPfError, PfError } from '../errors/index.ts';
 import { HEADER_MACHINE_ID, HEADER_SIGNATURE, HEADER_TIMESTAMP, sign } from '../machinesign/index.ts';
 import {
   canonicalHeaderKey,
@@ -1073,6 +1073,9 @@ export class AihubClient {
     const s = q.toString();
     return this.#raw('GET', '/api/v1/notes' + (s ? '?' + s : ''));
   }
+  note(noteID: string): Promise<api.RunNote> {
+    return this.#typed(api.RunNote, 'GET', '/api/v1/notes/' + p(noteID));
+  }
   /** A person agrees with, or defers, a note (a disagreement files its follow-up with resolves_note). */
   resolveNoteRaw(noteID: string, req: api.RunNoteResolve): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/notes/' + p(noteID) + '/resolve', new GoTypedBody(api.RunNoteResolve, req));
@@ -1169,21 +1172,25 @@ export class AihubClient {
   workflowArchive(contentHash: string): Promise<Buffer> {
     return this.#call('GET', '/api/v1/workflow-archives/' + p(contentHash.replace(/^sha256:/, '')), undefined);
   }
-  /** Publishes a version: base 0 creates the name with its scope (scope "global", or "project" with project; required), base N adds N+1 (CORE-409 WORKFLOW_BASE_STALE when N is not the newest). */
+  /** Publishes a version: base 0 creates the name (install: a new lane installed for every project at once), base N adds N+1 (CORE-409 WORKFLOW_BASE_STALE when N is not the newest). */
   publishWorkflow(name: string, req: api.WorkflowPublishRequest): Promise<api.WorkflowVersion> {
     return this.#typed(api.WorkflowVersion, 'POST', '/api/v1/workflows/' + p(name) + '/versions', new GoTypedBody(api.WorkflowPublishRequest, req));
   }
-  /** Deletes a workflow: a tombstone (the publisher or an admin; a project workflow also that project's maintainer); every version stays readable. */
+  /** Deletes a workflow: a tombstone (the publisher or an admin); every version stays readable. */
   deleteWorkflow(name: string): Promise<api.Workflow> {
     return this.#typed(api.Workflow, 'DELETE', '/api/v1/workflows/' + p(name));
   }
-  /** Widens a project workflow to global (the original publisher; a scope never narrows; a global one answers as it stands). */
-  widenWorkflow(name: string): Promise<api.Workflow> {
-    return this.#typed(api.Workflow, 'POST', '/api/v1/workflows/' + p(name) + '/widen', {});
+  /** The AIHub's lane installs by name: every project may choose each at its installed version. */
+  laneInstalls(): Promise<api.WorkflowInstallsList> {
+    return this.#typed(api.WorkflowInstallsList, 'GET', '/api/v1/lane-installs');
   }
-  /** One project's installs. */
-  projectWorkflows(project: string): Promise<api.WorkflowInstallsList> {
-    return this.#typed(api.WorkflowInstallsList, 'GET', '/api/v1/projects/' + p(project) + '/workflows');
+  /** Installs, upgrades or moves one lane for every project (version 0 = the newest); repin_unclaimed re-pins unclaimed work items. */
+  installLane(name: string, req: api.WorkflowInstallRequest): Promise<api.WorkflowInstallResult> {
+    return this.#typed(api.WorkflowInstallResult, 'PUT', '/api/v1/lane-installs/' + p(name), new GoTypedBody(api.WorkflowInstallRequest, req));
+  }
+  /** Uninstalls one lane; answers the removed install. */
+  uninstallLane(name: string): Promise<api.WorkflowInstall> {
+    return this.#typed(api.WorkflowInstall, 'DELETE', '/api/v1/lane-installs/' + p(name));
   }
   /** One project's schedule installs by name; an answer without the schedule kind's echo is refused SCHEDULES_ABSENT. */
   async projectSchedules(project: string): Promise<api.WorkflowInstallsList> {
@@ -1191,17 +1198,69 @@ export class AihubClient {
     if (list.kind !== 'schedule') throw schedulesAbsent();
     return list;
   }
-  /** Installs, upgrades or moves one workflow in a project (version 0 = the newest); repin_unclaimed re-pins its unclaimed work items. */
+  /** Installs, upgrades or moves one schedule in a project (version 0 = the newest). */
   installWorkflow(project: string, name: string, req: api.WorkflowInstallRequest): Promise<api.WorkflowInstallResult> {
     return this.#typed(api.WorkflowInstallResult, 'PUT', '/api/v1/projects/' + p(project) + '/workflows/' + p(name), new GoTypedBody(api.WorkflowInstallRequest, req));
   }
-  /** Uninstalls one workflow from a project; answers the removed install. */
+  /** Uninstalls one schedule from a project; answers the removed install. */
   uninstallWorkflow(project: string, name: string): Promise<api.WorkflowInstall> {
     return this.#typed(api.WorkflowInstall, 'DELETE', '/api/v1/projects/' + p(project) + '/workflows/' + p(name));
   }
   /** Re-pins a BLOCKED work item's public lane to another version of its workflow (`pf resume --lane-version`). */
   repinWorkItem(idOrSlug: string, req: api.LaneRepinRequest): Promise<api.WorkItem> {
     return this.#typed(api.WorkItem, 'POST', '/api/v1/work-items/' + wi(idOrSlug) + '/repin', new GoTypedBody(api.LaneRepinRequest, req));
+  }
+
+  // ---- the workflow market ---------------------------------------------------
+  //
+  // Anonymous and read-only: a client built with no key reads another
+  // AIHub's market. While its admin keeps it closed every read but the
+  // state answers CORE-404 MARKET_CLOSED (marketClosed); an AIHub without
+  // the market answers the plain-text 404 (registryAbsent).
+
+  /** Whether the market is open. */
+  marketState(): Promise<api.MarketState> {
+    return this.#typed(api.MarketState, 'GET', '/api/v1/market');
+  }
+  /** Opens or closes the market (an admin). */
+  setMarket(open: boolean): Promise<api.MarketState> {
+    return this.#typed(api.MarketState, 'PUT', '/api/v1/market', new GoTypedBody(api.MarketState, { open }));
+  }
+  /** The market's lanes by name, each with its newest version. */
+  marketCatalog(): Promise<api.MarketCatalog> {
+    return this.#typed(api.MarketCatalog, 'GET', '/api/v1/market/workflows');
+  }
+  /** One market lane with every version, ascending (no manifests). */
+  marketWorkflow(name: string): Promise<api.MarketWorkflow> {
+    return this.#typed(api.MarketWorkflow, 'GET', '/api/v1/market/workflows/' + p(name));
+  }
+  /** One market version with its manifest. */
+  marketVersion(name: string, version: number): Promise<api.WorkflowVersion> {
+    return this.#typed(api.WorkflowVersion, 'GET', '/api/v1/market/workflows/' + p(name) + '/versions/' + String(version));
+  }
+  /** A market version's archive by its content hash: the bare bytes, checked by the caller against that hash. */
+  marketArchive(contentHash: string): Promise<Buffer> {
+    return this.#call('GET', '/api/v1/market/archives/' + p(contentHash.replace(/^sha256:/, '')), undefined);
+  }
+}
+
+/**
+ * The public AIHub whose market a host lists beside its own AIHub's: the product's one default, which a host's
+ * settings replace or turn off.
+ */
+export const DEFAULT_MARKET_URL = 'https://aihub.polyforge.silgrid.ai';
+
+/** extra.reason of a market read on an AIHub whose admin keeps the market closed. */
+export const MARKET_CLOSED = 'MARKET_CLOSED';
+
+/** marketClosed: err is the typed CORE-404 of a closed market. */
+export function marketClosed(err: unknown): boolean {
+  const pe = asPfError(err);
+  if (pe?.code !== ERROR_CODES.ErrCoreNotFound || !pe.extra) return false;
+  try {
+    return (JSON.parse(pe.extra.text) as { reason?: unknown }).reason === MARKET_CLOSED;
+  } catch {
+    return false;
   }
 }
 

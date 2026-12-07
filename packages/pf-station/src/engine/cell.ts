@@ -42,6 +42,7 @@ import type { TokenRegistry } from '@polyforge/pf-engine/token';
 import { AnalysisFace, newTaskManager } from '../analysis/index.ts';
 import {
   AlertPatrol,
+  CascadePatrol,
   CellCore,
   beginAdmit,
   degradedReason,
@@ -87,7 +88,7 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { BuiltinAlertsScan, BuiltinPullReady, Scheduler } from '../schedules/index.ts';
+import { BuiltinAlertsScan, BuiltinPrepCascade, BuiltinPullReady, Scheduler } from '../schedules/index.ts';
 import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
@@ -160,6 +161,7 @@ export class CellEngine implements Cell {
   /** the Cell's schedules: the built-in pull-ready and alert patrol among them */
   readonly schedules: Scheduler;
   readonly #alerts: AlertPatrol;
+  readonly #cascade: CascadePatrol;
   /** the Cell's view of the AIHub workflow registry: the projects' installs and the pinned versions (dev.31 REG-HOST) */
   readonly publicLanes: PublicLanes;
   readonly runCtl = new AbortController();
@@ -278,6 +280,7 @@ export class CellEngine implements Cell {
       roundHub: leaseHubOf(this.hub),
     });
     this.#alerts = new AlertPatrol(this.hub, (line) => host.log(line));
+    this.#cascade = new CascadePatrol(this.hub, () => this.#planOr((pl) => pl.projects(), []), (line) => host.log(line));
     this.schedules = new Scheduler({
       dataDir: cfg.dataDir,
       workflowsDir: cfg.workflowsDir,
@@ -288,6 +291,9 @@ export class CellEngine implements Cell {
       builtins: {
         [BuiltinPullReady]: () => this.#wave(),
         [BuiltinAlertsScan]: () => this.#alerts.look(),
+        [BuiltinPrepCascade]: async () => {
+          await this.#cascade.look();
+        },
       },
       submit: async (wi) => {
         if (!(await this.q.enqueueIf({ workItemID: wi, priority: '', origin: { kind: OriginAuto } as protocol.Origin }, () => !this.modes.shuttingDown()))) {
@@ -491,7 +497,7 @@ export class CellEngine implements Cell {
         return self.cfg.workflowsDir;
       },
       plan: () => this.plan(),
-      installedLanes: (project: string) => this.publicLanes.known(project),
+      installedLanes: () => this.publicLanes.known(),
       publicLaneDir: (name: string, hash: string) => this.publicLanes.cachedDir(name, hash),
       runSignal: () => this.runCtl.signal,
       shuttingDown: () => this.modes.shuttingDown(),
@@ -893,7 +899,7 @@ export class CellEngine implements Cell {
 
   /**
    * laneBinding (dev.31 REG-HOST, workflow-design §5.3 rule 1): what a bind of project's work item to lane carries —
-   * the lane set over the project's installs read now resolves its pin and its `exclusive` declaration. No pin when
+   * the lane set over the AIHub's installs read now resolves its pin and its `exclusive` declaration. No pin when
    * this host cannot resolve the lane, the read fails, or AIHub has no registry (it refuses a re-bind naming a pin) —
    * the bind then goes on as before, and its first claim backfills one where AIHub keeps pins.
    */
@@ -902,7 +908,7 @@ export class CellEngine implements Cell {
     if (this.cfg.workflowsDir === '' || lane === '') return none;
     let installed: workflow.InstalledLane[];
     try {
-      const read = await this.publicLanes.fresh(project);
+      const read = await this.publicLanes.fresh();
       if (!read.registry) return none;
       installed = read.lanes;
     } catch {

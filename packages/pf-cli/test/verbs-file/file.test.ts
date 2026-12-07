@@ -32,7 +32,7 @@ test('file create --stdin: the advisory and the analysis notice on stderr, the s
     const stdin = '{"project":"polyforge","goal":"ship it","bundle_name":"develop","content":"acceptance: a new e2e scenario"}';
     const r = await runPf(['file', 'create', '--stdin'], { ...sc.env, PF_DAEMON_SOCKET: st.socket }, { stdin });
     assert.equal(r.code, 0, r.stderr);
-    assert.equal(r.stderr, hint + 'file create: 分析已安排：task_7（daemon 的分析任务；完成后确认，见 `pf file analysis confirm`）\n');
+    assert.equal(r.stderr, hint + 'file create: 分析已安排：task_7（daemon 的分析任务；结束后主机自动判定：就绪，或待人回答）\n');
     assert.ok(r.stdout.startsWith('\npf-42 (wi_abc)\n  status:   ready (priority normal)\n'), r.stdout);
     assert.deepEqual(st.seen.map(route), ['GET /profiles', 'GET /status', 'POST /aihub/api/v1/work-items', 'GET /status', 'POST /analysis/enqueue']);
     const create = st.seen[2]!;

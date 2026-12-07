@@ -35,8 +35,8 @@ export interface SceneHost {
    * (a public version from the lane cache or AIHub), or the lane set's; null when not carried.
    */
   resolveLane(project: string, bundle: string, pin: api.LanePin | null): Promise<ResolvedLane | null>;
-  /** The project's installs read from AIHub now (best effort), before a claim with no pin resolves its lane. */
-  refreshInstalls(project: string): Promise<void>;
+  /** The AIHub's lane installs read now (best effort), before a claim with no pin resolves its lane. */
+  refreshInstalls(): Promise<void>;
   /** The looser access keys of a public version (hash) this host has not confirmed (OD-AM15). */
   unconfirmed(lane: Lane, hash: string): Promise<string[]>;
   /** A claim's lane differs from `why` (the capsule's snapshot, or the bound content): log, event, hand-off section. Never rejects. */
