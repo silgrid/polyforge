@@ -11,7 +11,7 @@ import {
   ConfigLive,
   ConfigRestartOnly,
   ConfigSectionClass,
-  DefaultMaxConcurrentJobs,
+  defaultMaxConcurrentJobs,
   DefaultProfile,
   MemoryPolicyClass,
   MemoryPolicyLabel,
@@ -228,7 +228,7 @@ function applyLive(core: CellCore, key: string, cfg: Config): void {
       return;
     case 'max_concurrent_jobs': {
       let n = d.maxConcurrentJobs;
-      if (n <= 0) n = DefaultMaxConcurrentJobs;
+      if (n <= 0) n = defaultMaxConcurrentJobs();
       if (isDefault) core.ports.hostSlots.setMax(n); // the Host-only ceiling
       let cellN = n;
       const c = core.cellMaxConcurrentJobs;

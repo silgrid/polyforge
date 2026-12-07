@@ -21,6 +21,7 @@ import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from './inline.tsx';
 import { HostImageStatus, hostImageHelp, HostImageValue, useHostImage, useImageJob } from './SettingsHostImage.tsx';
 import { SettingsVersionPopover } from './SettingsVersionPopover.tsx';
+import { HostCapacity } from './SettingsCapacity.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, DangerZone, Empty, Help, Icon, PageHead, PageTabs, ReadState, Row, Section, StatusBadge, usePageTab, useSettingsAction } from './ui.tsx';
 import type { PageTab } from './ui.tsx';
@@ -48,7 +49,7 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
  * every section in one run.
  */
 const hostTabs = [
-  { id: 'connection', label: '连接' }, { id: 'install', label: '资源与安装', sections: ['image', 'resources'] }, { id: 'data', label: '数据' },
+  { id: 'connection', label: '连接' }, { id: 'install', label: '资源与安装', sections: ['image', 'resources', 'capacity'] }, { id: 'data', label: '数据' },
 ] as const satisfies readonly PageTab<string>[];
 type HostTab = typeof hostTabs[number]['id'];
 
@@ -146,6 +147,7 @@ function ShownHost({ props, target, navigate, hosts }: {
     </Section>}
     {shown && !shown.local && <RemoteResourcesRow row={shown} />}
     {local && workstation && <LocalResourcesRow hosts={hosts} />}
+    {workstation && <HostCapacity props={props} />}
     {shown?.install && hosts && <InstallParameters row={shown} hosts={hosts} />}
     </div>
     <div role="tabpanel" hidden={parts.hidden('data')}>
