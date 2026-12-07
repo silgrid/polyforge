@@ -10,6 +10,13 @@ import { longThread } from './turn-rail.ts';
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const jump = (page: Page) => page.getByRole('button', { name: '回到最新消息', exact: true });
 const fromEnd = (page: Page) => thread(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+/** Scrolls back to the top until the button shows: a render before the scroll event lands follows the tail again. */
+async function readBack(page: Page) {
+  await expect(async () => {
+    await thread(page).evaluate(el => el.scrollTo({ top: 0 }));
+    await expect(jump(page)).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
+}
 
 /** Signed in through the page, Pi 历史 open with a long thread (its newest answer 「第 30 答」). */
 export async function openLongSession(page: Page, request: APIRequestContext, phone: boolean) {
@@ -33,8 +40,7 @@ export async function checkJumpLatest(page: Page, request: APIRequestContext, in
   expect(await fromEnd(page)).toBeLessThan(80);
   await expect(jump(page)).toHaveCount(0);
   // Read back: the button, centred over the thread's foot, above the composer.
-  await thread(page).evaluate(el => el.scrollTo({ top: 0 }));
-  await expect(jump(page)).toBeVisible();
+  await readBack(page);
   await expect(jump(page)).not.toHaveAccessibleDescription('有新消息');
   const button = (await jump(page).boundingBox())!;
   const frame = (await thread(page).boundingBox())!;
@@ -56,8 +62,7 @@ export async function checkJumpLatest(page: Page, request: APIRequestContext, in
   await page.getByLabel('消息', { exact: true }).fill('继续');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(thread(page).locator('article[data-streaming]')).toContainText('流式');
-  await thread(page).evaluate(el => el.scrollTo({ top: 0 }));
-  await expect(jump(page)).toBeVisible();
+  await readBack(page);
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: {
     type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '（又一段）' } } } })).ok()).toBe(true);
   await expect(jump(page)).toHaveAccessibleDescription('有新消息');
