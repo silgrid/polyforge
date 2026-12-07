@@ -513,7 +513,8 @@ the heartbeat's receipt carries `telemetry_version` ≥ 1: per Cell its
 jobs — state (`claiming`, `running`, `needs_input`, `recovering`,
 `sealing`, `paused`), step and round, harness, model and effort, when the
 step's dispatch started, `throttled` (the dispatch waits out a rate-limit
-backoff), the context percent, and for `needs_input` the waiting question
+backoff; such a job names the step's candidate as its harness and model,
+`pi` alone for pi's default model), the context percent, and for `needs_input` the waiting question
 (its id, since when, a summary cut to 200 characters on the host) — its
 slots (`max`, `busy`, `pending`, `tasks_max`, `tasks_busy`) and its drain
 (`upgrade`, `connection` while an API key rotation drains it, or empty).
