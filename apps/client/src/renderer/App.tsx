@@ -37,6 +37,7 @@ import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from './side
 import { OpenInFilesContext, openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from './open-in-files.ts';
 import type { FileReveal, FilesWorkspace, OpenInFiles } from './open-in-files.ts';
 import type { SidebarSide } from './SidebarResize.tsx';
+import { NewSessionMenu, SessionPicker } from './PanePicker.tsx';
 import { SessionPanes } from './SessionPanes.tsx';
 import { initialPaneLayout, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab, webTabId } from './pane-layout.ts';
 import { usePoll } from './poll.ts';
@@ -49,12 +50,12 @@ import { topFolder, WorkspaceAdd } from './WorkspaceAdd.tsx';
 import { PortsPopover, PreviewDialog } from './PreviewDialog.tsx';
 import { OpenWebTabContext, webTabsHere } from './web-tab-context.ts';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
-import { ActivityMark, RailMenu, SessionRow } from './SessionRows.tsx';
+import { RailMenu, SessionRow } from './SessionRows.tsx';
 import { exportWorkspace } from './migration/migration-api.ts';
 import type { StartedSession } from './migration/migration-api.ts';
 import './lazy-styles.ts?of=./migration/MigrationPanel.tsx';
 import './lazy-styles.ts?of=./rebuild/RebuildPanel.tsx';
-import { activityText, sessionActivity, sessionsInView, unread } from './session-activity.ts';
+import { sessionActivity, sessionsInView, unread } from './session-activity.ts';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
 import { WorkspaceShell } from './WorkspaceShell.tsx';
@@ -139,6 +140,9 @@ const icons = {
   // Two boxes and the arrow between them: 数据迁移.
   // A window and the arrow out of it: 端口, a dev server's page in a new tab.
   preview: 'M9 2.5h4.5V7m0-4.5-6 6M12 9.5v4H2.5V4h4',
+  // A window with its left column and an arrow out of it or into it: 收起侧栏, 展开侧栏.
+  railFold: 'M2 2.5h12v11H2zM6 2.5v11M11 6 9 8l2 2',
+  railUnfold: 'M2 2.5h12v11H2zM6 2.5v11M9 6l2 2-2 2',
 };
 
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -196,6 +200,23 @@ function directoryLabel(path: string) {
 }
 
 const clamp = (min: number, value: number, max: number) => Math.round(Math.max(min, Math.min(value, max)));
+
+// The rail folded to its strip of icons is this device's choice, as a window's layout is, so it stays out of the host's
+// client state that every device shares.
+const railFoldKey = 'polyforge.rail-collapsed';
+/** The folded rail's width: the brand's icon and a 28 px button with the rail's 8 px padding either side. */
+const railFoldedWidth = 52;
+
+function storedRailFold(): boolean {
+  try { return globalThis.localStorage?.getItem(railFoldKey) === '1'; } catch { return false; }
+}
+
+function storeRailFold(folded: boolean): void {
+  try {
+    if (folded) globalThis.localStorage?.setItem(railFoldKey, '1');
+    else globalThis.localStorage?.removeItem(railFoldKey);
+  } catch { /* storage denied: this page only */ }
+}
 
 /** A workspace's Cell·project labels, as pf maps them. */
 function workspaceTags(workspace: Workspace | undefined, index: WorkspaceIndex | undefined) {
@@ -296,6 +317,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const [generalExpanded, setGeneralExpanded] = useState(true);
   // 工作空间 folds every workspace group at once, kept the way 普通对话's fold is (per connection, opened by a session in it).
   const [workspacesExpanded, setWorkspacesExpanded] = useState(true);
+  const [railFoldChosen, setRailFoldChosen] = useState(storedRailFold);
   const restoredView = useRef<string>(undefined);
   const [runningJobs, setRunningJobs] = useState<number>();
   const [jobsRevision, setJobsRevision] = useState(0);
@@ -550,9 +572,18 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const panelOpen = panel !== 'closed';
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
   const leftWidth = leftSidebarWidth === undefined ? clamp(184, viewport * .16, 224) : clamp(176, leftSidebarWidth, 340);
-  const rightMax = rightSidebarMax(viewport, leftWidth);
-  const rightWidth = shownRightSidebarWidth(viewport, leftWidth, rightSidebarWidth);
-  const shellStyle = { '--shell-rail-width': `${leftWidth}px`, '--shell-panel-width': `${rightWidth}px` } as CSSProperties;
+  // Folding is a desktop's, where the rail sits beside the page; a phone's drawer and a narrow window's are never folded.
+  const railFolded = railFoldChosen && !phone && viewport > 760;
+  const railWidth = railFolded ? railFoldedWidth : leftWidth;
+  const rightMax = rightSidebarMax(viewport, railWidth);
+  const rightWidth = shownRightSidebarWidth(viewport, railWidth, rightSidebarWidth);
+  const shellStyle = { '--shell-rail-width': `${railWidth}px`, '--shell-panel-width': `${rightWidth}px` } as CSSProperties;
+  const foldRail = (folded: boolean) => {
+    setRailFoldChosen(folded);
+    storeRailFold(folded);
+  };
+  /** A rail link's tooltip: only folded, where its name is not shown. */
+  const railTitle = (name: string) => railFolded ? name : undefined;
   const workspaceState = connection && workspaceRead?.key === connection.key ? workspaceRead : undefined;
   const workspaceIndex = workspaceState?.index;
   const registered = workspaceIndex?.workspaces ?? [];
@@ -595,9 +626,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const narrow = viewport <= 700;
   const inView = sessionsInView(panes, { page: onConversationPage, narrow: narrow || phone, selected: layout.selected });
   const activity = sessionActivity(all, connection?.list, inView);
-  // The open session as a phone's top bar names it (it has no tab bar), with its row's mark.
-  const sessionName = session ? all.find(row => row.id === session.id)?.title ?? session.title : '';
-  const sessionMark = session ? activity(session.id) : undefined;
   // Every group lists the latest message first (pi-web's order): `lastMessageAt`, which is the creation time for a session
   // without messages; a session this page created and the host has not listed yet is the newest. Ties keep the host's order.
   const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;
@@ -1399,7 +1427,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }
 
   return <div className="app-shell" data-compact={compact || undefined} data-phone={phone || undefined}
-    data-state-pending={!stateSettled || undefined} style={shellStyle}>
+    data-rail-folded={railFolded || undefined} data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <aside id="session-navigation" className={`shell-rail ${mobileNav ? 'is-open' : ''}`} aria-label="会话导航">
       {/* The brand names the host's Bundle version (the Bundle layer of the two-layer update, owner 2026-12-03), marked
           「· B ↑」 when a newer one is known (BrandVersion.tsx); a click checks and applies the online Bundle update. A
@@ -1409,20 +1437,21 @@ export function App({ transport }: { transport: BrowserTransport }) {
           loading={workstationSettings.settingsLoading} onCheck={workstationSettings.checkComponents} fromMenu
           onOpenImage={() => openSettings('workstation', { section: 'image' })} trigger={{ className: 'shell-brand-button',
             label: workstationSettings.bundleVersion ? `Bundle 版本 ${workstationSettings.bundleVersion}` : 'Bundle 版本',
+            title: railTitle(workstationSettings.bundleVersion ? `Polyforge ${workstationSettings.bundleVersion}` : 'Polyforge'),
             description: newsDescription(updateNews),
             children: <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} />
               <div className="shell-brand-text">Polyforge{workstationSettings.bundleVersion &&
                 <BrandVersion installed={workstationSettings.bundleVersion} news={updateNews} />}</div></> }} />
         : <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} /><div>Polyforge</div></>}</div>
       <div className="shell-rail-links">
-        <button className="shell-button" aria-label="工单入口" aria-current={workItemsOpen ? 'page' : undefined}
-          onClick={showWorkItems}><Icon name="jobs" />工单</button>
-        <button className="shell-button shell-memory-nav" aria-current={memoryOpen ? 'page' : undefined}
-          onClick={showMemory}><Icon name="folder" />记忆</button>
-        <button className="shell-button shell-workflows-nav" aria-current={workflowsOpen ? 'page' : undefined}
-          onClick={showWorkflows}><Icon name="flow" />工作流</button>
-        <button className="shell-button shell-aihub-nav" aria-current={aihubOpen ? 'page' : undefined}
-          onClick={showDashboard}><Icon name="grid" />AIHub</button>
+        <button className="shell-button" aria-label="工单入口" title={railTitle('工单')} aria-current={workItemsOpen ? 'page' : undefined}
+          onClick={showWorkItems}><Icon name="jobs" /><span className="shell-rail-label">工单</span></button>
+        <button className="shell-button shell-memory-nav" title={railTitle('记忆')} aria-current={memoryOpen ? 'page' : undefined}
+          onClick={showMemory}><Icon name="folder" /><span className="shell-rail-label">记忆</span></button>
+        <button className="shell-button shell-workflows-nav" title={railTitle('工作流')} aria-current={workflowsOpen ? 'page' : undefined}
+          onClick={showWorkflows}><Icon name="flow" /><span className="shell-rail-label">工作流</span></button>
+        <button className="shell-button shell-aihub-nav" title={railTitle('AIHub')} aria-current={aihubOpen ? 'page' : undefined}
+          onClick={showDashboard}><Icon name="grid" /><span className="shell-rail-label">AIHub</span></button>
       </div>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
@@ -1566,8 +1595,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
       </div>
       {connection && archivedCount > 0 && !archiveOpen && <button type="button" className="shell-button shell-archive-toggle"
         onClick={() => setShowArchived(true)}><Icon name="archive" />已归档 {archivedCount}</button>}
-      <div className="shell-rail-footer">
-        <button className="shell-button" onClick={() => openSettings()}><Icon name="settings" />设置</button>
+      {/* A desktop's foot is icons only, so it stays one line at the narrowest rail and in the folded strip. */}
+      <div className="shell-rail-footer" data-icons={!phone || undefined}>
+        {phone ? <button className="shell-button" onClick={() => openSettings()}><Icon name="settings" />设置</button>
+          : <button className="shell-button shell-icon-button" aria-label="设置" title="设置" onClick={() => openSettings()}><Icon name="settings" /></button>}
         {/* 端口 (PreviewDialog.tsx; 预览 among the page links before rc.1, polyforge#313): the dev servers listening
             inside the host, opened through its /preview/<port>/ — on a desktop a popover above, a row in a 网页 tab
             (PORTS polyforge#308); on a phone a dialog, a row in a page of its own. */}
@@ -1575,9 +1606,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onClick={showPreview}><Icon name="preview" />端口</button>
           : <PortsPopover key={connection?.key ?? 'disconnected'} disabled={!connection} sessionTitle={sessionTitle}
             onOpen={webTabs ? port => openWebTab(port) : undefined} icon={<Icon name="preview" />} />}
+        {!phone && <button type="button" className="shell-button shell-icon-button shell-rail-fold" aria-label={railFolded ? '展开侧栏' : '收起侧栏'}
+          title={railFolded ? '展开侧栏' : '收起侧栏'} aria-controls="session-navigation" onClick={() => foldRail(!railFolded)}>
+          <Icon name={railFolded ? 'railUnfold' : 'railFold'} /></button>}
       </div>
     </aside>
-    <SidebarResize side="left" width={leftWidth} min={176} max={340} onResize={width => resizeSidebar('left', width)} />
+    {!railFolded && <SidebarResize side="left" width={leftWidth} min={176} max={340} onResize={width => resizeSidebar('left', width)} />}
     <header className="shell-topbar">
       <button ref={mobileNavButton} className="shell-button shell-icon-button shell-mobile-nav" aria-label="会话导航" aria-expanded={mobileNav}
         aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" /></button>
@@ -1586,21 +1620,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
         onManage={row => openSettings('workstation', { host: row.id })} />}
-      {/* A phone has no session tab bar (polyforge#318): the session's name is here, and opens the drawer to switch — or,
-          the phone app wider than 760 px (sideways, a tablet), where the rail stays beside the page, moves the focus to
-          the session's row in it. */}
-      {phone && onConversationPage && session && <button type="button" className="shell-button shell-top-title"
-        aria-label={`切换会话：${sessionName}`} aria-description={sessionMark && activityText[sessionMark]}
-        aria-controls="session-navigation" aria-expanded={viewport <= 760 ? mobileNav : undefined}
-        onClick={() => {
-          if (viewport > 760) {
-            document.querySelector<HTMLElement>('#session-navigation .shell-session-row[aria-current]')?.focus();
-            return;
-          }
-          navFromBack.current = false;
-          setMobileNav(true);
-        }}>
-        {sessionMark && <ActivityMark activity={sessionMark} />}<span>{sessionName}</span></button>}
       {/* No breadcrumb (UI-COPY R4): every page is top-level, its own title (and the rail's current entry) names it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(phone ? phoneTools : deskTools).map(which =>
@@ -1615,7 +1634,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
           </button>)}
         {/* The theme menu (ThemeMenu.tsx): the four choices of 设置 › 界面 › 外观, picked and saved at once. */}
-        {/* A phone's theme is 设置 › 外观's (polyforge#318): its top bar keeps room for the session's name. */}
+        {/* A phone picks its theme in 设置 › 外观. */}
         {!phone && <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />}
       </div>
     </header>
@@ -1652,11 +1671,18 @@ export function App({ transport }: { transport: BrowserTransport }) {
                 <span className="shell-empty-icon"><Icon name={connection ? 'session' : 'station'} /></span>
                 <h1>{connection ? (panes.length > 1 ? '在此窗格打开会话' : '选择会话') : '连接主机'}</h1>
                 {panes.length === 1 && restoring && <p role="status">正在检查主机登录状态…</p>}
-                <Button kind="primary" size="small" className="pane-empty-choose" icon={<Icon name={connection ? 'plus' : 'settings'} />}
-                  disabled={restoring || hosts?.signingIn || (connection && panes.length === 1 && !canCreate)}
-                  onClick={() => !connection ? signIn() : panes.length > 1 ? open('choose', pane.id) : newSession(pane.id)}>
-                  {connection ? (panes.length > 1 ? '选择会话' : '新建会话') : hosts ? WORKSTATION_COPY.expiredAction : '设置主机'}
-                </Button>
+                <div className="pane-empty-actions">
+                  <Button kind="primary" size="small" className="pane-empty-choose" icon={<Icon name={connection ? 'plus' : 'settings'} />}
+                    disabled={restoring || hosts?.signingIn || (connection && panes.length === 1 && !canCreate)}
+                    onClick={() => !connection ? signIn() : panes.length > 1 ? open('choose', pane.id) : newSession(pane.id)}>
+                    {connection ? (panes.length > 1 ? '选择会话' : '新建会话') : hosts ? WORKSTATION_COPY.expiredAction : '设置主机'}
+                  </Button>
+                  {/* A split pane's own 「新建会话」: in a workspace of this host, with its default Harness, in this pane. */}
+                  {connection && panes.length > 1 && <NewSessionMenu icon={Icon} disabled={!canCreate}
+                    workspaces={workspaceIndex && registered.filter(item => !item.disabled).map(item => ({
+                      path: item.path, name: item.name, projects: workspaceTags(item, workspaceIndex) }))}
+                    onCreate={path => newSession(pane.id, path)} onAddWorkspace={() => openSettings('workspaces')} />}
+                </div>
               </main>} />
           </OpenWebTabContext.Provider>
         </div>
@@ -1874,16 +1900,15 @@ export function App({ transport }: { transport: BrowserTransport }) {
       onClose={() => setDialog(undefined)} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>
-      <div className="pane-session-picker">
-        {pickable.length ? pickable.map(row => {
+      <SessionPicker rows={pickable} icon={Icon} describe={row => `${groupLabel(row)} · ${harnessLabel(row.harness)}`}
+        status={row => {
           const owner = panes.findIndex(pane => pane.tabs.some(tab => tab.id === row.id));
-          return <button type="button" className="shell-button" key={row.id} onClick={() => {
-            openSession(row, dialogPane.current);
-            setDialog(undefined);
-          }}><Icon name="session" /><span><strong>{row.title}</strong><small>{groupLabel(row)} · {harnessLabel(row.harness)}
-            {owner >= 0 && panes[owner].id !== dialogPane.current ? ` · 已在窗格 ${owner + 1} 打开` : ''}</small></span><Icon name="arrow" /></button>;
-        }) : <p className="muted">暂无会话</p>}
-      </div>
+          return owner >= 0 && panes[owner].id !== dialogPane.current ? `已在窗格 ${owner + 1} 打开` : undefined;
+        }}
+        onOpen={row => {
+          openSession(row, dialogPane.current);
+          setDialog(undefined);
+        }} />
     </Dialog>}
     {dialog === 'preview' && connection && <PreviewDialog key={connection.key} sessionTitle={sessionTitle} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-add' && connection && <WorkspaceAdd key="workspace-add" transport={transport} connectionKey={connection.key}

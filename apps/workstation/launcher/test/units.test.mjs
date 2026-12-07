@@ -1,8 +1,8 @@
 // carries: apps/workstation/launcher/{common,tree,envelope,channel,hub,switch,transition,legacy-home,components}.mjs
 // Unit cases without servers: versions, the idle preflight, pf-tree-v1 against the CONTRACT vectors, the vendored
 // envelope against channel/envelope.mjs, the image channel.json, the hub journal repair (ported from the dev.25
-// runtime.test.mjs), the snapshot space gate, the seed decision, revertHub, transition records, switch outcomes and the
-// harness-configuration move from the former boot-station.sh.
+// runtime.test.mjs), the snapshot space gate, the seed decision, revertHub, transition records, switch outcomes, the
+// harness-configuration move from the former boot-station.sh, and the state files staying 0600 under stage 1's umask 022.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
@@ -15,7 +15,7 @@ import { createConnection, createServer, Socket } from 'node:net';
 import { once } from 'node:events';
 import * as original from '../../channel/envelope.mjs';
 import { readChannel, bundlePayload } from '../channel.mjs';
-import { newer } from '../common.mjs';
+import { newer, writeAtomic } from '../common.mjs';
 import { idleStatus, ingress, listen, stationRetryMs } from '../components.mjs';
 import * as vendored from '../envelope.mjs';
 import { hubSnapshotFits, listQuarantine, repairHub, revertHub } from '../hub.mjs';
@@ -626,4 +626,16 @@ for (const release of ['dev28', 'dev30']) test(`the vendored ${release.replace('
 // A committed release whose station failed its readiness starts it again after 1 s, doubling to 60 s at most.
 test('the station retry delay doubles from 1 s to 60 s', () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 30].map(stationRetryMs), [1000, 2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000, 60_000]);
+});
+
+test('stage 1\'s state files (selection, transition, AIHub state) are 0600 under its umask 022', { timeout: 10_000 }, async t => {
+  const dir = await directory(t);
+  const previous = process.umask(0o022);
+  try {
+    await writeAtomic(join(dir, 'state.json'), '{"enabled":true}\n');
+    await requestTransition({ root: dir, transition: join(dir, 'transition.json') }, { kind: 'upgrade',
+      from: { version: '0.3.0-dev.2', id: randomUUID() }, to: { version: '0.3.0-dev.3', id: randomUUID() } });
+  } finally { process.umask(previous); }
+  assert.equal((await stat(join(dir, 'state.json'))).mode & 0o777, 0o600);
+  assert.equal((await stat(join(dir, 'transition.json'))).mode & 0o777, 0o600);
 });

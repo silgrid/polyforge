@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsComponentsCheck, SettingsHarnessChange, SettingsHarnessDefaults,
+import type { SettingsCapacity, SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsComponentsCheck, SettingsHarnessChange, SettingsHarnessDefaults,
   SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsSnapshot, SettingsTier,
   SettingsViewProps } from './types.ts';
 import { HostError, hostJson, hostText } from '../host-login.ts';
@@ -64,6 +64,22 @@ function readPiAuthorizations(value: unknown): SettingsPiAuthorization[] | undef
   });
 }
 
+const capacityKeys = new Set<unknown>(['max_concurrent_jobs', 'max_concurrent_bars', 'bar_load_threshold']);
+const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+/** The Host capacity as the page shows it; undefined when the host sent none or an unreadable one (the section says so). */
+function readCapacity(value: unknown): SettingsCapacity | undefined {
+  const { cpus, memoryMiB, rows } = object(value) ?? {};
+  if (!positive(cpus) || !positive(memoryMiB) || !Array.isArray(rows)) return;
+  const read = rows.map((item: unknown) => {
+    const { key, value: set, default: fallback } = object(item) ?? {};
+    return capacityKeys.has(key) && (set === null || positive(set)) && positive(fallback)
+      ? { key: key as SettingsCapacity['rows'][number]['key'], value: set as number | null, default: fallback } : undefined;
+  });
+  if (read.some(row => !row) || new Set(read.map(row => row!.key)).size !== capacityKeys.size || read.length !== capacityKeys.size) return;
+  return { cpus, memoryMiB, rows: read as SettingsCapacity['rows'] };
+}
+
 async function readSettings(signal: AbortSignal): Promise<SettingsSnapshot> {
   const row = await request('/api/settings', signal);
   const lists = ['harnessDefaults', 'cells', 'tiers'] as const;
@@ -85,7 +101,9 @@ async function readSettings(signal: AbortSignal): Promise<SettingsSnapshot> {
     throw new Error('主机未返回设置数据。');
   }
   if (row.canAddCells !== undefined && typeof row.canAddCells !== 'boolean') throw new Error('主机返回了无效的添加 AIHub 权限。');
-  return { ...row as SettingsSnapshot, harnessCatalogs, piAuthorizations, failures: readFailures(row.failures) };
+  const capacity = readCapacity(row.capacity);
+  return { ...row as SettingsSnapshot, capacity, canWriteCapacity: Boolean(capacity && row.canWriteCapacity === true), harnessCatalogs,
+    piAuthorizations, failures: readFailures(row.failures) };
 }
 
 const failureAreas = new Set(['cells', 'tiers', 'version']);
@@ -344,6 +362,12 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     update(snapshot => ({ ...snapshot,
       tiers: (snapshot.tiers ?? []).map(item => item.id === input.id ? { ...item, candidates } : item) }));
   } : undefined;
+  const onSetHostCapacity: SettingsViewProps['onSetHostCapacity'] = current?.snapshot?.canWriteCapacity ? async input => {
+    const result = await request('/api/settings/config', undefined, 'POST', { kind: 'host-capacity', ...input });
+    const capacity = result.kind === 'host-capacity' ? readCapacity(result.capacity) : undefined;
+    if (!capacity || capacity.rows.find(row => row.key === input.key)?.value !== input.value) throw new Error('无法确认运行容量的写入结果。');
+    update(snapshot => ({ ...snapshot, capacity }));
+  } : undefined;
   const onSetCellLimit: SettingsViewProps['onSetCellLimit'] = current?.snapshot?.canWriteCells ? async input => {
     const result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-limit', ...input });
     const cell = result.cell as SettingsCell | undefined;
@@ -402,6 +426,7 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     settingsError: error,
     onRefreshSettings: scope ? refresh : undefined,
     onSaveTier,
+    onSetHostCapacity,
     onAddCell,
     onSetCellLimit,
     onSetCellTimeout,

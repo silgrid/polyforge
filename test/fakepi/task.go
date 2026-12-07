@@ -31,6 +31,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // taskPlanFile is the task persona's plan under FAKEPI_PLANS; its
@@ -48,7 +49,17 @@ type taskPlan struct {
 	// Report is the task's final assistant text (its report); empty
 	// answers a fixed line.
 	Report string `json:"report"`
+	// HoldUntil, when set, is a path the task waits for (polled, at most
+	// taskHoldMax) before draft number HoldBefore (0-based; 0 = before the
+	// first): a scenario keeps the analysis running while it acts on the
+	// ticket from elsewhere.
+	HoldUntil  string `json:"hold_until"`
+	HoldBefore int    `json:"hold_before"`
 }
+
+// taskHoldMax bounds a hold_until wait: a scenario that never releases the
+// hold still sees the task end.
+const taskHoldMax = 180 * time.Second
 
 // taskPf is the pf the persona runs: the binary under test beside this
 // one (the package's tests swap it for a recorder).
@@ -101,6 +112,9 @@ func taskRun(pl *taskPlan, prompt string) {
 		"task_token_set":  os.Getenv("PF_TASK_TOKEN") != "",
 	})
 	for i, draft := range pl.AnalysisWrite {
+		if pl.HoldUntil != "" && i == pl.HoldBefore {
+			taskHold(pl.HoldUntil)
+		}
 		callID := fmt.Sprintf("call_analysis_write_%d", i+1)
 		command := "pf task analysis-write --content -"
 		emitRecord(map[string]any{"type": "agent_start"})
@@ -123,6 +137,18 @@ func taskRun(pl *taskPlan, prompt string) {
 	}
 	emitAssistantTurn(nil, report, "")
 	taskJournal("task_end", map[string]any{"report": report})
+}
+
+// taskHold waits for path to exist (at most taskHoldMax).
+func taskHold(path string) {
+	deadline := time.Now().Add(taskHoldMax)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	taskJournal("task_hold_released", map[string]any{"task_id": os.Getenv("PF_TASK_ID")})
 }
 
 // taskJournal appends one record to FAKEPI_PLANS/task-journal.jsonl (best

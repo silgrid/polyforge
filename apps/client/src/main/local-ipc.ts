@@ -1,17 +1,23 @@
 // The owned local workstation page's requests: its update; its file actions (show a workspace read-only in Finder,
-// Kiri's ~/Kiri mount, and export the data volumes); and this Mac's Kiri limits (read, save, restart to apply). One
+// Kiri's ~/Kiri mount, and export the data volumes); this Mac's Kiri limits (read, save, restart to apply); and how its
+// host runs (the run mode and the login item: read, save, restart the container to apply). Step agents never reach
+// these: they are the Mac app's IPC, not a station or AIHub route. One
 // sender rule for all: only the owned page's main frame on the local entry URL, while it is shown, the host runs and
 // the app is not quitting.
 import { lstat } from 'node:fs/promises';
 import { app, clipboard, dialog, ipcMain, shell } from 'electron';
 import type { BaseWindow, IpcMainInvokeEvent, WebContents } from 'electron';
 import {
-  CHECK_APP_UPDATE, COPY_LOCAL_HOST_KEY, EXPORT_LOCAL_DATA, LOCAL_EXPORT_PROGRESS, LOCAL_HOST_KEY, LOCAL_ORIGIN, LOCAL_RESOURCES, RESTART_LOCAL,
-  REVEAL_LOCAL_EXPORT, REVEAL_LOCAL_WORKSPACE, SET_LOCAL_RESOURCES, UPDATE_LOCAL_WORKSTATION, UPGRADE_LOCAL_IMAGE,
+  CHECK_APP_UPDATE, COPY_LOCAL_HOST_KEY, EXPORT_LOCAL_DATA, LOCAL_EXPORT_PROGRESS, LOCAL_HOST_KEY, LOCAL_HOST_MODE, LOCAL_ORIGIN, LOCAL_RESOURCES,
+  RESTART_LOCAL, REVEAL_LOCAL_EXPORT, REVEAL_LOCAL_WORKSPACE, SET_LOCAL_HOST_MODE, SET_LOCAL_RESOURCES, UPDATE_LOCAL_WORKSTATION,
+  UPGRADE_LOCAL_IMAGE,
 } from '../shared/local-workstation-bridge.ts';
 import type {
-  AppUpdateCheck, LocalExportResult, LocalResources, LocalResourcesSaveResult, LocalRestartResult,
+  AppUpdateCheck, LocalExportResult, LocalHostModeChange, LocalHostModeSaveResult, LocalHostModeState, LocalResources,
+  LocalResourcesSaveResult, LocalRestartResult,
 } from '../shared/local-workstation-bridge.ts';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import { describeHostMode, hostModeIssue, readHostMode, readLoginItem, saveHostMode, writeLoginItem } from './host-mode.ts';
 import { LOCAL_EXPORT_BUSY, workspaceName } from './local-data.ts';
 import { localHostKey, ownedLocalSender, storedHostKey } from './local-host-key.ts';
 import { retryUntil } from './local-update.ts';
@@ -49,11 +55,12 @@ type OwnedPage = { contents: WebContents; window: BaseWindow };
 /**
  * `owned` returns the owned local workstation page while it is the one shown, else undefined; `update` runs the local
  * host's update for that page (index.ts); `checkApp` the menu's 「检查更新…」 (app-update.ts); `upgradeImage` Settings →
- * 主机 →「升级镜像」 on this Mac (index.ts: the channel's arm64 base, MACSPLIT).
+ * 主机 →「升级镜像」 on this Mac (index.ts: the channel's arm64 base, MACSPLIT); `restarted` hears that a restart ended
+ * (index.ts: the menu bar follows the mode the host runs with now).
  */
 export function registerLocalIpc(local: LocalWorkstation, owned: () => OwnedPage | undefined, update: () => Promise<void>,
-  checkApp: () => Promise<AppUpdateCheck> = async () => ({ status: 'unavailable' }), upgradeImage: () => Promise<void> = async () => {}):
-  { clearHostKey(): Promise<void> } {
+  checkApp: () => Promise<AppUpdateCheck> = async () => ({ status: 'unavailable' }), upgradeImage: () => Promise<void> = async () => {},
+  restarted: () => void = () => {}): { clearHostKey(): Promise<void> } {
   // The backups exported since the app started: the only files the page may select in Finder.
   const exported = new Set<string>();
   function ownedSender(event: IpcMainInvokeEvent, refusal = refused) {
@@ -128,9 +135,28 @@ export function registerLocalIpc(local: LocalWorkstation, owned: () => OwnedPage
     return local.saveResources(limits);
   });
 
-  ipcMain.handle(RESTART_LOCAL, async (event): Promise<LocalRestartResult> => {
+  ipcMain.handle(LOCAL_HOST_MODE, async (event): Promise<LocalHostModeState> => {
+    ownedSender(event);
+    return describeHostMode(await readHostMode(app.getPath('userData')), local.mode, readLoginItem(app));
+  });
+
+  ipcMain.handle(SET_LOCAL_HOST_MODE, async (event, change: unknown): Promise<LocalHostModeSaveResult> => {
+    ownedSender(event);
+    const issue = hostModeIssue(change);
+    if (issue) return { ok: false, message: issue };
+    const { mode, openAtLogin } = change as LocalHostModeChange;
+    try {
+      await saveHostMode(app.getPath('userData'), mode);
+      writeLoginItem(app, openAtLogin);
+    } catch { return { ok: false, message: WORKSTATION_COPY.hostMode.saveFailed }; }
+    return { ok: true };
+  });
+
+  // 「重启本机」 for new limits restarts the bundled engine too; 'mode' (restartForMode) only the container.
+  ipcMain.handle(RESTART_LOCAL, async (event, what: unknown): Promise<LocalRestartResult> => {
     const current = ownedSender(event);
-    const result = await local.restart();
+    const result = await local.restart({ engine: what !== 'mode' });
+    restarted();
     if (!result.ok) return result;
     const { contents } = current;
     try { await reloadSignedIn(local, contents, () => owned()?.contents !== contents || contents.isDestroyed() || !local.running); }

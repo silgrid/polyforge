@@ -294,7 +294,7 @@
 
 /* A sent message the host has not shown yet (polyforge#324, pending-send.ts): at the end of the conversation at once,
    its state under it — 正在发送… in the actions' muted type, a refusal in red with 重试 / 改后重发 beside it. */
-.session-message:is([data-pending='sending'], [data-pending='waiting']) .session-message-body {
+.session-message:is([data-pending='sending'], [data-pending='waiting'], [data-pending='queued']) .session-message-body {
   opacity: 0.72;
 }
 
@@ -1828,13 +1828,19 @@
     margin-block-end: 0;
   }
 
+  /* The row under the box (添加附件, model, Effort, 权限, the context use) is 30 px: a phone keeps the height for the
+     thread; each chip stays a finger wide (session-model-controls.css). */
+  .session-composer-bar {
+    padding-top: 2px;
+  }
+
   .session-view .session-chip {
-    min-height: 36px;
+    min-height: 30px;
   }
 
   .session-view button.session-paperclip {
     width: 40px;
-    height: 36px;
+    height: 30px;
     margin-inline-start: -8px;
   }
 

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, constants, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeSync } from 'node:fs';
-import { mkdir, open, rename, rm, statfs, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rename, rm, statfs, truncate, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -1031,6 +1031,20 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
     return { ok: true };
   }
 
+  /**
+   * The packages this host imported (an import's id is its package's sha256): the page marks them among the found ones.
+   * An undo, an import under way or a state it cannot read does not count.
+   */
+  async function importedPackages(): Promise<string[]> {
+    const dir = join(options.state, 'imports');
+    const names = await readdir(dir).catch(() => [] as string[]);
+    const done = await Promise.all(names.filter(name => /^[0-9a-f]{64}$/.test(name)).sort().map(async name => {
+      try { return JSON.parse(await readFile(join(dir, name, 'import-state.json'), 'utf8'))?.status === 'done' ? name : undefined; }
+      catch { return undefined; }
+    }));
+    return done.filter((name): name is string => name !== undefined);
+  }
+
   async function list(url: URL, verify: () => void): Promise<Data> {
     for (const key of url.searchParams.keys()) if (key !== 'workspace') throw fail(400, 'invalid', `不认识的参数：${key}`);
     const workspace = url.searchParams.get('workspace');
@@ -1038,12 +1052,13 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
     // A workspace whose directory is gone has no free space to tell: the page says so at 迁到 (`missing`, polyforge#319 e).
     const free = asked === undefined || !directoryAt(asked) ? undefined : await freeBytes(asked);
     const kit = await exportKit(options.kit);
+    const imported = await importedPackages();
     // The workspaces a package can go to: a page on another host reaches this host through /api/migrations only.
     const workspaces = (options.workspaces.registered() ?? []).filter(row => !options.workspaces.disabledAt(row.path))
       .map(({ path, name }) => ({ path, name, ...(!directoryAt(path) && { missing: true }) }));
     verify();
     return { jobs: [...jobs.values()].sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id)).map(view),
-      kit: kit ? { file: kitFile, size: kit.bytes.length, sha256: kit.sha256 } : null, workspaces, ...(free !== undefined && { free }) };
+      kit: kit ? { file: kitFile, size: kit.bytes.length, sha256: kit.sha256 } : null, workspaces, imported, ...(free !== undefined && { free }) };
   }
 
   const reads: Record<string, (job: Job, url: URL, verify: () => void) => Promise<Data>> = { containers, packages };

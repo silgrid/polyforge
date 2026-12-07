@@ -7,7 +7,7 @@ import { gzipSync } from 'node:zlib';
 
 export const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
-/** An export package in `dir`: manifest.json first, then `size` random bytes, gzipped; its .sha256 beside it. */
+/** An export package in `dir`: manifest.json first (marked as a test run's), then `size` random bytes, gzipped; its .sha256 beside it. */
 export function makePackage(dir, size, name) {
   const header = (file, length) => {
     const block = Buffer.alloc(512);
@@ -20,7 +20,7 @@ export function makePackage(dir, size, name) {
     return block;
   };
   const manifest = Buffer.from(JSON.stringify({ format: 'pf-v02-export/1', exportId: 'migx', createdAt: '2026-12-04T01:02:03Z',
-    source: { environment: 'v0.2-workstation', workspace: '/workspace/demo' }, totals: { entries: 1, bytes: size }, entries: [{ path: 'files/a', size }] }));
+    source: { environment: 'v0.2-workstation', workspace: '/workspace/demo' }, totals: { entries: 1, bytes: size }, entries: [{ path: 'files/a', size }], test: 'migx' }));
   const pad = n => Buffer.alloc((512 - n % 512) % 512);
   const bytes = gzipSync(Buffer.concat([header('manifest.json', manifest.length), manifest, pad(manifest.length),
     header('files/a', size), randomBytes(size), pad(size), Buffer.alloc(1024)]), { level: 1 });

@@ -91,6 +91,8 @@
 /* The app icon (App.tsx): it draws its own rounded square, 30 px (owner 12-05: 25 px and 20% more), centred on the name
    and version lines together by the row's align-items. */
 .shell-brand-mark { display: block; flex: none; width: 30px; height: 30px; }
+/* A desktop's is 15% larger; a phone's drawer keeps its own. */
+.app-shell:not([data-phone]) .shell-brand-mark { width: 34.5px; height: 34.5px; }
 .shell-brand small { display: block; margin-top: 1px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: 400; letter-spacing: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The name and the version line take what the brand row leaves and no more; the line is cut, never the row. */
@@ -286,6 +288,32 @@
 .shell-archive-group { margin-top: 6px; }
 /* 设置 and 端口 side by side at the rail's foot (owner 12-06, polyforge#313; 端口 was 预览 among the page links). */
 .shell-rail-footer { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+/* A desktop's foot: three icons that never wrap, the fold button at the end; the ports' count sits on the icon's top
+   right corner, ringed in the rail's colour so it stays apart from the icon's lines. */
+.shell-rail-footer[data-icons] { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; }
+.shell-rail-footer[data-icons] .shell-preview-nav { position: relative; }
+.shell-rail-footer[data-icons] .shell-preview-count { position: absolute; inset-block-start: 1px; inset-inline-start: calc(50% + 1px);
+  min-width: 15px; height: 15px; margin: 0; padding: 0 3px; border-radius: 8px; box-shadow: 0 0 0 1.5px var(--sub);
+  font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); line-height: 15px; }
+.shell-rail-fold { margin-inline-start: auto; }
+@media (max-width: 760px) { .shell-rail-fold { display: none; } }
+/* The folded rail (App.tsx railFolded, a desktop's only): a strip of the brand's icon, the four pages' icons and the foot's,
+   the workspaces and sessions out of it. A page's name stays its button's accessible name, out of sight. */
+.app-shell[data-rail-folded] { grid-template-columns: var(--shell-rail-width) 0 minmax(0, 1fr); }
+.app-shell[data-rail-folded] :is(.shell-brand-text, .shell-projects-heading, .shell-filter, .shell-session-list, .shell-archive-toggle) {
+  display: none; }
+.app-shell[data-rail-folded] .shell-brand { justify-content: center; padding-inline: 0; }
+.app-shell[data-rail-folded] .shell-rail-links .shell-button { justify-content: center; padding-inline: 0; }
+.app-shell[data-rail-folded] .shell-rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.app-shell[data-rail-folded] .shell-rail-footer { flex-direction: column; margin-top: auto; }
+.app-shell[data-rail-folded] .shell-rail-fold { margin-inline-start: 0; }
+/* The Mac app's traffic lights keep the window's top left over the narrow strip: the icon goes under their row, and the
+   toolbar's first control starts where they end. */
+:root[data-titlebar='inset'] .app-shell[data-rail-folded] .shell-brand {
+  height: auto; padding: var(--shell-lights-height) 0 6px; }
+:root[data-titlebar='inset'][data-fullscreen] .app-shell[data-rail-folded] .shell-brand { height: var(--shell-brand-height); padding: 0; }
+:root[data-titlebar='inset'] .app-shell[data-rail-folded] .shell-topbar {
+  padding-inline-start: max(10px, calc(var(--titlebar-inset) - var(--shell-rail-width))); }
 
 .shell-topbar {
   grid-column: 3;
@@ -358,7 +386,7 @@
 .shell-empty-icon .shell-icon { width: 19px; height: 19px; }
 .shell-empty h1 { font-size: calc(18px * var(--pf-ui-scale, 1)); font-weight: 650; }
 .shell-empty p { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.55; }
-.shell-empty .pane-empty-choose { margin-top: 4px; }
+.shell-empty .pane-empty-actions { margin-top: 4px; }
 
 .shell-panel-slot { position: relative; flex: 0 0 var(--shell-panel-width); min-width: 0; }
 .shell-sidepanel { width: 100%; height: 100%; background: var(--surface); border-inline-start: 1px solid var(--line); overflow: auto; }
@@ -417,9 +445,9 @@
 @media (max-width: 350px) {
   .shell-station-menu summary .shell-icon:first-child { display: none; }
 }
-/* A phone (polyforge#318): the host is its icon (its name in the menu and the button's name), the open session's name
-   takes the bar's middle — a phone has no session tab bar — and opens the drawer, where sessions are switched. */
-.shell-top-title { display: none; }
+/* A phone: the host is its icon (its name in the menu and the button's name) and its state's dot, never
+   squeezed by the tools beside it. */
+.app-shell[data-phone] .shell-station-menu { flex: none; }
 .app-shell[data-phone] .shell-station-menu summary :is(span:not(.shell-station-dot), .shell-icon:last-child) { display: none; }
 .app-shell[data-phone] .shell-station-menu summary { justify-content: center; min-width: 40px; }
 .app-shell[data-phone] .shell-station-menu summary .shell-icon:first-child { display: block; width: 18px; height: 18px; }
@@ -429,10 +457,6 @@
   border-radius: 50%; background: var(--green); }
 .app-shell[data-phone] .shell-station-dot[data-state='down'] { background: var(--amber); }
 .app-shell[data-phone] .shell-station-dot[data-state='off'] { background: var(--red); }
-.app-shell[data-phone] .shell-top-title { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; min-height: 37px;
-  padding-inline: 4px; border: 0; background: none; font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: 600; }
-.app-shell[data-phone] .shell-top-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-shell[data-phone] .shell-top-title .shell-session-status { flex: none; }
 
 /* 删除会话's confirmation: the worktrees its sub-agents kept (branch, path below it) and whether they go too. */
 .session-delete-worktrees { display: grid; gap: 6px; margin: 0; padding-inline-start: 1.2em; }
@@ -465,6 +489,8 @@
    44 px wide. */
 @media (max-width: 700px) and (pointer: coarse) {
   .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 44px; height: 37px; }
+  /* The four tools 36 px wide, room for the host and the menu button beside them. */
+  .shell-top-tools .shell-icon-button { width: 36px; }
   .shell-station-menu summary { min-height: 37px; }
   .shell-station-popover .shell-button { min-height: 44px; }
   .shell-rail .shell-button { min-height: 44px; }
@@ -473,7 +499,8 @@
   .shell-rail .shell-session-title { font-size: calc(13px * var(--pf-ui-scale, 1)); }
   .shell-rail .shell-workspace-name { font-size: calc(14px * var(--pf-ui-scale, 1)); }
   .shell-brand { margin-bottom: 3px; }
-  .shell-rail-links { gap: 1px; padding-bottom: 3px; margin-bottom: 2px; }
+  /* The page links 80% of their former 45 px apart, floored at the 44 px target: no gap. */
+  .shell-rail-links { gap: 0; padding-bottom: 2px; margin-bottom: 2px; }
   .shell-rail .shell-directory { margin-block: 0; }
   .shell-rail .shell-directory-rows { gap: 0; margin-block: 1px 2px; }
   .shell-rail :is(.shell-general-group, .shell-directory-section) { margin-top: 3px; padding-top: 0; }
