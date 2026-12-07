@@ -57,7 +57,7 @@ func TestNoteOnlyTheSessionMachineWritesWhileTheSessionRuns(t *testing.T) {
 	if err != nil || created || again.ID != n.ID {
 		t.Fatalf("the same dedup again: %v created=%v id=%s, want the stored note", err, created, again.ID)
 	}
-	noteSession(t, env, wi, api.StatusBlocked, "m1")
+	noteSession(t, env, wi, api.StatusParked, "m1")
 	if _, _, err := env.WIs.AddNote(wi, "m1", noteReq(api.NoteKindRisk, "late", "d2")); !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("session ended: %v, want CORE-409", err)
 	}
@@ -183,9 +183,9 @@ func TestNotesUnresolvedSet(t *testing.T) {
 		t.Fatalf("tickets = %+v", got.Tickets)
 	}
 	// a work item that will run again keeps its open notes for its wrap
-	noteSession(t, env, stop, api.StatusQueued, "")
+	noteSession(t, env, stop, api.StatusReady, "")
 	if got, _ = env.WIs.ListNotes(NoteFilter{State: api.NoteUnresolved}); noteIDs(got) != "run-pending" {
-		t.Fatalf("unresolved with the stopped item queued again = %s", noteIDs(got))
+		t.Fatalf("unresolved with the stopped item ready again = %s", noteIDs(got))
 	}
 	if _, err := env.WIs.ListNotes(NoteFilter{State: "nope"}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("unknown state: %v", err)

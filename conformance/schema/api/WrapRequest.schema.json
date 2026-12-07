@@ -2,9 +2,6 @@
   "$id": "https://polyforge.invalid/conformance/schema/api/WrapRequest.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
-    "fail": {
-      "type": "boolean"
-    },
     "note": {
       "type": "string"
     }

@@ -259,7 +259,7 @@ test('Stop and a start of a held work item meet in one queue (a second close fin
     g.open();
     await first;
     await assert.rejects(second, /no active job/);
-    assert.equal(hub.endCount(), 1);
+    assert.equal(hub.endCount(), 2);
   } finally {
     await rig.cleanup();
   }

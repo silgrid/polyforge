@@ -14,8 +14,8 @@ const T = { timeout: 60_000 };
 
 const queued = JSON.stringify({
   items: [
-    { id: 'wi_pub', slug: 'polyforge#7', status: 'queued', project: 'polyforge', goal: 'g', bundle_name: 'pub-lane', created_at: 't' },
-    { id: 'wi_gone', slug: 'polyforge#8', status: 'queued', project: 'polyforge', goal: 'g', bundle_name: 'ghost', created_at: 't' },
+    { id: 'wi_pub', slug: 'polyforge#7', status: 'ready', project: 'polyforge', goal: 'g', bundle_name: 'pub-lane', created_at: 't' },
+    { id: 'wi_gone', slug: 'polyforge#8', status: 'ready', project: 'polyforge', goal: 'g', bundle_name: 'ghost', created_at: 't' },
   ],
   total: 2,
 });
@@ -32,7 +32,7 @@ async function station(root: string, registry: boolean) {
       if (path === '/api/v1/lane-installs') {
         return registry ? { body: JSON.stringify({ installs: [install('pub-lane', 3), install('mine', 2)] }) } : { status: 404, body: '404 page not found\n' };
       }
-      return query.get('status') === 'queued' ? { body: queued } : { body: '{"items":[]}' };
+      return query.get('status') === 'ready' ? { body: queued } : { body: '{"items":[]}' };
     },
   });
 }

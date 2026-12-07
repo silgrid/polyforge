@@ -87,7 +87,7 @@ var Codes = map[string]string{
 	CodeName:              "`name` malformed or not the lane's directory name",
 	CodeDescription:       "`description` missing or empty",
 	CodeShadowsBuiltin:    "a user lane named like a built-in lane of its lane set (it never shadows the built-in lane)",
-	CodeLaneMissing:       "(claim) the work item's lane is not in its workspace's lane set (the built-in lanes and that workspace's user lanes); the work item stays queued",
+	CodeLaneMissing:       "(claim) the work item's lane is not in its workspace's lane set (the built-in lanes and that workspace's user lanes); the work item stays `ready`",
 	CodeStepID:            "step id malformed or duplicated",
 	CodeOnFail:            "`on_fail` on a non-gate step, or a target that is not an earlier step",
 	CodeDefinitionMissing: "a step's definition file is missing",

@@ -117,9 +117,9 @@ const (
 	// ReasonWorkflowNotInstalled: CORE-409, a public pin names a workflow
 	// version that is not the AIHub's current install of the lane.
 	ReasonWorkflowNotInstalled = "WORKFLOW_NOT_INSTALLED"
-	// ReasonWorkItemNotBlocked: CORE-409, an explicit repin on a work item
-	// that is not blocked.
-	ReasonWorkItemNotBlocked = "NOT_BLOCKED"
+	// ReasonWorkItemNotParked: CORE-409, an explicit repin on a work item
+	// that is not parked.
+	ReasonWorkItemNotParked = "NOT_PARKED"
 	// ReasonWorkflowKindMismatch: CORE-409, a lane's use of a schedule (a
 	// lane pin, a repin, re-pinning on install, a lane install), a
 	// schedule's use of a lane (a project install), or a later version of
@@ -135,7 +135,7 @@ const (
 // its lane (create, or a PATCH inside the R2 window) and, for a work item
 // created without one, once by its first claim; frozen at the first claim
 // (the bundle_name rule); afterwards changed only by the explicit repin of
-// a blocked work item. Name equals the work item's bundle_name. Version is
+// a parked work item. Name equals the work item's bundle_name. Version is
 // set for a public pin only, Hash for a public and a workspace pin.
 type LanePin struct {
 	Source  string `json:"source"`

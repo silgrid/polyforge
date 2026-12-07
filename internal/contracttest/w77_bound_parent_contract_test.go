@@ -7,7 +7,7 @@ package test
 // deleted the w140 symmetric rule (PARENT_NOT_REGISTRY at create,
 // HAS_CHILDREN_NO_BUNDLE at a PATCH bind): a bundle-bound ticket may be
 // a parent, and a ticket with children may bind a bundle. A bound parent
-// waits for every child to merge (only a wrapped child releases; the
+// waits for every child to merge (only a done child releases; the
 // claim is refused DEPENDENCY_BLOCKED, waiting_for names the child with
 // via "child"); cycle detection walks that wait (DEPENDENCY_CYCLE); a
 // child is detached by clearing parent_id (never re-parented; a running
@@ -80,7 +80,7 @@ func TestW77BoundParentContract(t *testing.T) {
 		"a ticket with children may bind a bundle",
 		"`PARENT_DEPTH`",
 		"waits for its children to merge",
-		"only a wrapped child releases",
+		"only a done child releases",
 		"`DEPENDENCY_BLOCKED`",
 		`"via": "child"`,
 		"a child added later joins the wait",
@@ -121,7 +121,7 @@ func TestW77BoundParentContract(t *testing.T) {
 	const refRel = "docs/design/polyforge-vnext/reference.md"
 	ref := w68Flat(t, refRel)
 	w77Want(t, refRel, ref, []string{
-		"a bundle-bound parent waits for its unwrapped children",
+		"a bundle-bound parent waits for its children not yet done",
 		"`parent_id` clear-only",
 		"`PARENT_BUNDLE_FROZEN`",
 		"CHILD_RUNNING",

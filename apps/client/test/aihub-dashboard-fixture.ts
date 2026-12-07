@@ -48,12 +48,12 @@ function running(): Row[] {
   return rows;
 }
 const full = (status: DashboardStatus, count: number, from: number): Row[] => Array.from({ length: count }, (_, index) => ({
-  id: `wi_${status}${from + index}`, slug: `sandbox#${from + index}`, project: 'sandbox', goal: `${status === 'paused' ? '暂停的' : '受阻的'}工单 ${from + index}`,
+  id: `wi_${status}${from + index}`, slug: `sandbox#${from + index}`, project: 'sandbox', goal: `${status === 'paused' ? '暂停的' : '搁置的'}工单 ${from + index}`,
   status, bundle: 'develop', createdAt: minutesAgo(900), updatedAt: minutesAgo(30), reporter: index === 0 ? 'usr_lin' : 'usr_wang',
   assignee: 'usr_zhou', machine: 'ci-2', startedAt: minutesAgo(120 + index),
 }));
 const queued = (): Row[] => Array.from({ length: 37 }, (_, index) => ({
-  id: `wi_q${500 + index}`, slug: `web#${500 + index}`, project: 'web', goal: `等待认领的工单 ${500 + index}`, status: 'queued',
+  id: `wi_q${500 + index}`, slug: `web#${500 + index}`, project: 'web', goal: `等待认领的工单 ${500 + index}`, status: 'ready',
   bundle: bundles[index % 3], createdAt: minutesAgo(200 + index), updatedAt: minutesAgo(10 + index * 4), reporter: index % 5 === 0 ? 'usr_lin' : 'usr_wang',
   ...(index === 0 ? { waitingFor: [{ slug: 'web#499', status: 'running' }] } : {}),
   ...(index === 1 ? { landingLock: { state: 'waiting', positions: [{ repo: 'web', branch: 'main', position: 2 }] } } : {}),
@@ -91,7 +91,7 @@ export type DashState = {
 };
 
 export function dashState(options: Partial<DashState> = {}): DashState {
-  return { admin: true, rows: { running: running(), paused: full('paused', 3, 700), blocked: full('blocked', 6, 420), queued: queued() }, ...options };
+  return { admin: true, rows: { running: running(), paused: full('paused', 3, 700), parked: full('parked', 6, 420), ready: queued() }, ...options };
 }
 
 const projectRows = (state: DashState): DashboardProject[] => [
@@ -113,7 +113,7 @@ function overview(state: DashState, url: URL): DashboardOverview {
   const project = url.searchParams.get('project');
   const readAt = new Date().toISOString();
   const answerMe = { ...me, admin: state.admin, ...(state.projectScope ? { projectScope: state.projectScope } : {}) };
-  if (state.issue) return { profile, lens, readAt, issue: state.issue, counts: { running: null, paused: null, blocked: null, queued: null, awaitingLocal: null,
+  if (state.issue) return { profile, lens, readAt, issue: state.issue, counts: { running: null, paused: null, parked: null, ready: null, awaitingLocal: null,
     awaitingElsewhere: null, throttled: null, capped: [] }, byProject: {}, attention: [], attentionTotal: 0 };
   const keep = (row: Row) => (!project || row.project === project) && (!state.projectScope || row.project === state.projectScope)
     && (lens === 'ops' || mine(row));
@@ -121,7 +121,7 @@ function overview(state: DashState, url: URL): DashboardOverview {
   const byProject: DashboardOverview['byProject'] = {};
   for (const name of projectRows(state).map(row => row.name)) {
     byProject[name] = { running: of('running').filter(row => row.project === name).length, paused: of('paused').filter(row => row.project === name).length,
-      blocked: of('blocked').filter(row => row.project === name).length, queued: of('queued').filter(row => row.project === name).length };
+      parked: of('parked').filter(row => row.project === name).length, ready: of('ready').filter(row => row.project === name).length };
   }
   const rows = state.rows.running;
   const live = state.oldHub ? [] : of('running').filter(row => row.live);
@@ -129,7 +129,7 @@ function overview(state: DashState, url: URL): DashboardOverview {
     { ...localRow, reasons: ['awaiting'] },
     { ...rows[2], goal: '团队指标周报导出', reasons: ['stale'] },
     { ...state.rows.paused[0], machine: 'mac-test', reasons: ['stale', 'paused'] },
-    { ...state.rows.blocked[0], reasons: ['blocked'] },
+    { ...state.rows.parked[0], reasons: ['parked'] },
     ...state.oldHub || rows.length < 14 ? [] : [{ ...rows[13]!, reasons: ['throttled'] }, { ...rows[5]!, reasons: ['awaitingElsewhere'] }] satisfies AttentionRow[],
     { ...state.rows.paused[1], reasons: ['paused'] },
   ] satisfies AttentionRow[]).filter(keep).map((row): AttentionRow => state.oldHub ? { ...row, live: undefined } : row);
@@ -137,11 +137,11 @@ function overview(state: DashState, url: URL): DashboardOverview {
     items: rows.filter(row => staleMachines.includes(row.machine ?? '')).map(row => row.id) } : undefined;
   return {
     profile, lens, readAt, me: answerMe, projects: projectRows(state),
-    counts: { running: of('running').length, paused: of('paused').length, blocked: of('blocked').length, queued: of('queued').length,
+    counts: { running: of('running').length, paused: of('paused').length, parked: of('parked').length, ready: of('ready').length,
       awaitingLocal: 1, awaitingElsewhere: state.oldHub ? null : live.filter(row => row.live?.question && !row.local).length,
       throttled: state.oldHub ? null : live.filter(row => row.live?.throttled).length, capped: [] },
     ...(state.oldHub ? { live: 'unsupported' as const } : state.admin && !state.projectScope ? { slots: { busy: 98, max: 126, staleJobs: 28 } } : {}),
-    ...(lens === 'ops' && of('queued').length ? { queueWait: { p50: 39 * 60, p95: 2 * 3600 + 34 * 60 } } : {}),
+    ...(lens === 'ops' && of('ready').length ? { queueWait: { p50: 39 * 60, p95: 2 * 3600 + 34 * 60 } } : {}),
     ...(stale ? { stale } : {}), byProject, attention, attentionTotal: attention.length + (lens === 'ops' ? 7 : 0),
     ...(lens === 'mine' ? { recent: of('running').slice(0, 8) } : {}), ...state.gap,
   };

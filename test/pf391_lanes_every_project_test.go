@@ -5,7 +5,7 @@ package test
 
 // pf391_lanes_every_project_test.go: a lane installed once on an AIHub is every project's. One station maps two
 // projects of the same AIHub to its workspace; a public lane is published and installed once (no project named); a
-// work item filed through the station in each project carries the installed version's pin and runs to wrapped.
+// work item filed through the station in each project carries the installed version's pin and runs to done.
 //
 // Run (targeted): GOWORK=off go test ./test/ -run '^TestPF391' -count=1 -v
 
@@ -44,6 +44,6 @@ func TestPF391OneInstallServesEveryProject(t *testing.T) {
 		t.Cleanup(func() { killOrphans(wi.ID) })
 		samePinAs(t, "filed in "+project, wiPin(t, inst, wi.ID), 1, v1.ContentHash)
 		d.pf(t, "submit", wi.ID)
-		inst.waitWIStatus(t, wi.ID, "wrapped", 120*time.Second)
+		inst.waitWIStatus(t, wi.ID, "done", 120*time.Second)
 	}
 }

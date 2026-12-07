@@ -96,7 +96,7 @@ func TestV26bPiStepProcessTornDownAtResult(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	waitUntil(t, 10*time.Second, "a step process outlived the wrap", func() bool { return len(orphanPIDs(wi)) == 0 })
 }
 
@@ -148,7 +148,7 @@ func TestV26bPiKill9MidTurnIsExitOther(t *testing.T) {
 	if body.Step != "fix" || body.Cause != "exit_other" || body.Disposition != "retry_same_model" || body.Count != 1 {
 		t.Fatalf("step_failed = %+v, want fix exit_other/retry_same_model/1 for the process killed mid-turn", body)
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if n := len(v26dKind(d.eventsOf(t, wi), "step_failed")); n != 1 {
 		t.Fatalf("%d step_failed events, want the one kill", n)
 	}

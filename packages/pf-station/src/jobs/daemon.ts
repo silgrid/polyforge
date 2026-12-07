@@ -1,21 +1,15 @@
 // daemon.ts — the *Daemon helpers the job routes share (polyforge#286 dev.29 E2). Go:
 // internal/polyforge/daemon/daemon.go (resolveWI, canonWI, terminalStatus, mapCloseErr, laneOf, tapRuntimeEvent)
-// and the api work-item statuses (internal/common/api/types.go), which the generated contract does not carry yet.
+// and the work-item statuses the routes compare (pf-core's wistatus, the hub's table).
 
-import { ERROR_CODES, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, wistatus, type api } from '@polyforge/pf-core/contract';
 import type { workflow } from '@polyforge/pf-core';
 import { LaneSet, pinnedLane } from '@polyforge/pf-core/workflow';
 import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import type { JobsCell } from './deps.ts';
 
-/** Go api.Status* (reference.md §2.1). */
-export const StatusQueued = 'queued';
-export const StatusRunning = 'running';
-export const StatusPaused = 'paused';
-export const StatusBlocked = 'blocked';
-export const StatusWrapped = 'wrapped';
-export const StatusFailed = 'failed';
-export const StatusCanceled = 'canceled';
+/** The work-item statuses the job routes compare. */
+export const { StatusReady, StatusRunning, StatusPaused, StatusParked, StatusDone, StatusFailed, StatusCanceled } = wistatus;
 
 /**
  * Go resolveWI: any work-item id form → the canonical id, the runtime's alias table first, else aihub's
@@ -43,7 +37,7 @@ export async function canonWI(cell: Pick<JobsCell, 'rt' | 'hub'>, wi: string): P
 
 /** Go terminalStatus: a status the wrap/pause arbitration answers already_terminal for. */
 export function terminalStatus(s: string): boolean {
-  return s === StatusWrapped || s === StatusFailed || s === StatusCanceled;
+  return wistatus.isTerminal(s);
 }
 
 /**

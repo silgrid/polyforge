@@ -242,6 +242,11 @@ export async function decodeAnswer(status: number, headers: Record<string, strin
 export interface CallOptions {
   /** bounds this call below the client timeout (Go: DoContext's ctx) */
   signal?: AbortSignal;
+  /**
+   * forward only: also sign the request with the machine identity (the X-PF-* headers over the body as sent) — a
+   * create whose source the station stamped; no identity loaded, no signature.
+   */
+  sign?: boolean;
 }
 
 /** An answer as forward relays it: status, Content-Type and body, unchanged. */
@@ -597,12 +602,31 @@ export class AihubClient {
     const h = this.#stamp();
     if (contentType !== '') hset(h, 'Content-Type', contentType);
     const raw = body && body.length > 0 ? Buffer.from(body) : null;
+    if (opts?.sign === true && this.machineKey && this.machineID !== '') {
+      const ts = Math.floor(this.#now() / 1000);
+      hset(h, HEADER_MACHINE_ID, this.machineID);
+      hset(h, HEADER_TIMESTAMP, String(ts));
+      let signPath: Uint8Array = Buffer.from(pathQuery.split('?')[0]!, 'utf8');
+      try {
+        signPath = pathUnescape(signPath);
+      } catch {
+        // a malformed escape is signed as written
+      }
+      hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw ?? Buffer.alloc(0), ts, this.machineID));
+    }
     const ans = await this.#roundTrip(method, pathQuery, raw, h, opts?.signal);
     return { status: ans.status, contentType: hget(ans.headers, 'content-type'), body: ans.body };
   }
 
   /** The machine face's signed request: the credential plus the three X-PF-* headers. */
   async #signed(method: string, path: string, body: unknown): Promise<Buffer> {
+    const ans = await this.#signedAnswer(method, path, body);
+    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
+    return ans.body;
+  }
+
+  /** The signed round trip's whole answer (status, headers, body), a refusal included. */
+  async #signedAnswer(method: string, path: string, body: unknown): Promise<Answer> {
     if (!this.machineKey || this.machineID === '') throw new AihubError(ERROR_CODES.ErrAuthUnauthorized, 'machine identity is not loaded');
     const raw = body !== undefined && body !== null ? Buffer.from(marshal(go.any, body)) : Buffer.alloc(0);
     const ts = Math.floor(this.#now() / 1000);
@@ -618,9 +642,15 @@ export class AihubClient {
       // a malformed escape is signed as written
     }
     hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw, ts, this.machineID));
-    const ans = await this.#roundTrip(method, path, raw, h);
-    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
-    return ans.body;
+    return this.#roundTrip(method, path, raw, h);
+  }
+
+  /**
+   * createWorkItemStamped: the work-item create with the station's source stamp, signed with the machine identity so
+   * AIHub takes the stamp (an unsigned create is filed human whatever it says).
+   */
+  createWorkItemStamped(req: CreateWorkItemRequest, source: string): Promise<Buffer | null> {
+    return this.signedDoRaw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
   }
 
   /** SignedDo with a raw out. */
@@ -676,12 +706,17 @@ export class AihubClient {
    * echo the key (it predates idempotent creates and files every time) is refused IDEMPOTENCY_ABSENT — the work item
    * it may just have filed is named in the refusal, so a caller never files twice in a loop.
    */
-  async createWorkItemIdempotent(req: CreateWorkItemRequest): Promise<{ workItem: api.WorkItem; created: boolean }> {
+  async createWorkItemIdempotent(req: CreateWorkItemRequest, source = ''): Promise<{ workItem: api.WorkItem; created: boolean }> {
     if (!req.idempotency_key) throw new Error('createWorkItemIdempotent: the request carries no idempotency_key');
-    const h = this.#stamp();
-    hset(h, 'Content-Type', 'application/json');
-    const raw = Buffer.from(marshal(CreateWorkItemRequest, req));
-    const ans = await this.#roundTrip('POST', '/api/v1/work-items', raw, h);
+    let ans;
+    if (source !== '') {
+      // the station's stamp: signed with the machine identity, which alone makes AIHub take it
+      ans = await this.#signedAnswer('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
+    } else {
+      const h = this.#stamp();
+      hset(h, 'Content-Type', 'application/json');
+      ans = await this.#roundTrip('POST', '/api/v1/work-items', Buffer.from(marshal(CreateWorkItemRequest, req)), h);
+    }
     if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
     const workItem = decodeAs(api.WorkItem, ans.body);
     const echo = hget(ans.headers, 'x-pf-idempotency');
@@ -748,13 +783,16 @@ export class AihubClient {
     return this.#raw('GET', '/api/v1/projects/' + p(project) + '/ready-queue');
   }
 
-  /** The `blocks` edge "blocking blocks blocked"; answers blocked's dependency view. */
-  addBlocksDependency(blocking: string, blocked: string): Promise<Buffer | null> {
-    return this.#raw('POST', '/api/v1/work-items/' + wi(blocked) + '/dependencies', { blocking_wi_id: blocking, kind: 'blocks' });
+  /**
+   * The edge (blocking, blocked, kind) — "blocking blocks blocked" for blocks, "blocked fixes blocking" for fixes,
+   * "blocked follows up blocking" for follows_up; answers blocked's dependency view.
+   */
+  addDependency(blocking: string, blocked: string, kind: string): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(blocked) + '/dependencies', { blocking_wi_id: blocking, kind });
   }
 
-  removeBlocksDependency(blocking: string, blocked: string): Promise<Buffer | null> {
-    return this.#raw('DELETE', '/api/v1/work-items/' + wi(blocked) + '/dependencies/' + wi(blocking) + '/blocks');
+  removeDependency(blocking: string, blocked: string, kind: string): Promise<Buffer | null> {
+    return this.#raw('DELETE', '/api/v1/work-items/' + wi(blocked) + '/dependencies/' + wi(blocking) + '/' + pathEscape(Buffer.from(kind, 'utf8')));
   }
 
   dependenciesRaw(idOrSlug: string): Promise<Buffer | null> {
@@ -918,9 +956,13 @@ export class AihubClient {
   async sessionEnd(workItem: string, req: api.SessionEndRequest): Promise<void> {
     await this.#call('POST', '/api/v1/work-items/' + wi(workItem) + '/session-end', new GoTypedBody(api.SessionEndRequest, req));
   }
-  /** `pf resume` on a workflow parked blocked (req: the door's options). */
-  resumeBlockedWorkItem(idOrSlug: string, req: api.ResumeBlockedRequest = {}): Promise<Buffer | null> {
-    return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/resume-blocked', new GoTypedBody(api.ResumeBlockedRequest, req));
+  /** A parked work item's exit (`pf resume`): to ready (another round) or to draft (a new direction). */
+  resumeParkedWorkItem(idOrSlug: string, req: api.ResumeParkedRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/resume-parked', new GoTypedBody(api.ResumeParkedRequest, req));
+  }
+  /** The preparation door: draft, needs_owner and ready move among themselves, compare-and-set on req.from. */
+  transitionWorkItem(idOrSlug: string, req: api.TransitionRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/transition', new GoTypedBody(api.TransitionRequest, req));
   }
 
   // ---- messaging -------------------------------------------------------------

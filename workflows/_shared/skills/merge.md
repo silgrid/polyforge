@@ -12,7 +12,7 @@ judges every PR before anything merges and merges each open one with
 `gh pr merge --merge --match-head-commit <verified head>`; a PR already merged is taken
 only by the landing rules (its branch side the verified head, or a merge commit on the
 default branch containing it). On a pass it also writes the landing record the work item
-is wrapped with. You never merge by hand, and you never write the landing record yourself.
+closes with. You never merge by hand, and you never write the landing record yourself.
 
 **The human-merge mode** (polyforge#36): read `runtime-state/step-modes.json` — the step
 modes the claim froze from `steps.<project>.merge.by: human`; when it names your step
@@ -75,7 +75,7 @@ whose frozen modes name no mode runs the default of this skill unchanged.
      naming, per repo, the commit set the change landed as, each with its merge flag:
      every landing is a merge commit). Register it for the
      wrap, exactly this line: `pf step hub wrap-attrs integration @artifacts/merge/landing.json`
-     — the work item is wrapped with it as its `integration` attr, awaiting the integration
+     — the work item closes with it as its `integration` attr, awaiting the integration
      lane's full gate; without it the work item never reaches that lane, so the step
      declares `wrap_attrs: [integration]` and `pf step handoff --status done` is refused
      until the line was accepted. Then, as the lane's

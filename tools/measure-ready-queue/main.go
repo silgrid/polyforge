@@ -1,7 +1,7 @@
 // Command measure-ready-queue measures what a fleet's auto-pull costs the
 // AIHub (polyforge#295 QUEUE-LOAD): every host polls every project's ready
 // queue every few seconds, and the answer's size and the server's work
-// grow with the tickets queued, running and paused. It seeds a throwaway
+// grow with the tickets ready, running and paused. It seeds a throwaway
 // AIHub database in a temporary directory with the given scale (the ticket
 // bodies random words, about as compressible as prose), serves it with the
 // real server in this process, and for each view — the default
@@ -18,10 +18,10 @@
 // lend go a placeholder page through -overlay (as the gates do):
 //
 //	GOWORK=off go run ./tools/measure-ready-queue                      # ARCH scale
-//	GOWORK=off go run ./tools/measure-ready-queue -queued 12 -running 0 -paused 0
+//	GOWORK=off go run ./tools/measure-ready-queue -ready 12 -running 0 -paused 0
 //
 // Defaults are the ARCH scale of dev.31's measurement: 10 hosts × 3
-// projects polled every 5 s (6 requests/s), each project 50 queued,
+// projects polled every 5 s (6 requests/s), each project 50 ready,
 // 100 running and 10 paused tickets of 18 KB.
 package main
 
@@ -48,7 +48,7 @@ func main() {
 	hosts := flag.Int("hosts", 10, "hosts polling")
 	projects := flag.Int("projects", 3, "projects, each polled by every host")
 	every := flag.Duration("every", 5*time.Second, "one host's poll interval per project")
-	queued := flag.Int("queued", 50, "executable queued tickets per project")
+	ready := flag.Int("ready", 50, "executable ready tickets per project")
 	running := flag.Int("running", 100, "running tickets per project")
 	paused := flag.Int("paused", 10, "paused tickets per project")
 	body := flag.Int("body", 18*1024, "ticket body bytes")
@@ -84,16 +84,15 @@ func main() {
 		if _, err := admin.CreateProject(core.CreateProjectRequest{Name: name}, u.ID); err != nil {
 			log.Fatal(err)
 		}
-		for i, st := range statuses(*queued, *running, *paused) {
+		for i, st := range statuses(*ready, *running, *paused) {
 			content := ticket(rng, words, *body)
 			wi, err := wis.Create(core.CreateRequest{Project: name, Goal: fmt.Sprintf("%s ticket %d", st, i), Content: &content, Reporter: u.ID, BundleName: &bundle})
 			if err != nil {
 				log.Fatal(err)
 			}
-			if st != "queued" { // the queue reads the status column alone
-				if _, err := db.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, st, wi.ID); err != nil {
-					log.Fatal(err)
-				}
+			// a create files draft; the queue reads the status column alone
+			if _, err := db.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, st, wi.ID); err != nil {
+				log.Fatal(err)
 			}
 		}
 	}
@@ -105,8 +104,8 @@ func main() {
 	defer ts.Close()
 	rate := float64(*hosts**projects) / every.Seconds()
 
-	fmt.Printf("scale: %d hosts × %d projects every %s = %.1f requests/s; per project %d queued / %d running / %d paused, %d B bodies (seeded in %s)\n",
-		*hosts, *projects, *every, rate, *queued, *running, *paused, *body, time.Since(seedStart).Round(time.Millisecond))
+	fmt.Printf("scale: %d hosts × %d projects every %s = %.1f requests/s; per project %d ready / %d running / %d paused, %d B bodies (seeded in %s)\n",
+		*hosts, *projects, *every, rate, *ready, *running, *paused, *body, time.Since(seedStart).Round(time.Millisecond))
 	fmt.Printf("load average at start: %s\n\n", loadavg())
 	fmt.Println("| view | answer raw | gzip | latency p50 / p95 | CPU per request | egress at rate | CPU at rate |")
 	fmt.Println("|---|---|---|---|---|---|---|")
@@ -176,7 +175,7 @@ func get(url, key string) int {
 func statuses(q, r, p int) []string {
 	var out []string
 	for i := 0; i < q; i++ {
-		out = append(out, "queued")
+		out = append(out, "ready")
 	}
 	for i := 0; i < r; i++ {
 		out = append(out, "running")

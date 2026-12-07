@@ -5,7 +5,7 @@
 // project its reference names before the first Cell-scoped request and asks
 // for the OpContext where Go first asks for a client.
 
-import { api, cli as clic, decode, go } from '@polyforge/pf-core/contract';
+import { api, cli as clic, decode, go, wistatus } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -23,19 +23,19 @@ import { DepsView, renderComment, renderDeps, renderEvents, renderWIDetail } fro
 
 /** `pf help file` (Go cmdFile.Usage, byte for byte). */
 export const fileUsage =
-  'pf file create --project P --goal G [--repo NAME]... [--after ID]... [flags] | --stdin\n' +
+  'pf file create --project P --goal G [--repo NAME]... [--after ID]... [--relation KIND:ID]... [flags] | --stdin\n' +
   'pf file edit <id> [flags] | --stdin\n' +
   'pf file comment <id> --body TEXT [--reply-to COMMENT]\n' +
   'pf file show <id> [--events]\n' +
-  'pf file dep add <blocking> <blocked>\n' +
-  'pf file dep rm <blocking> <blocked>\n' +
+  'pf file dep add <blocking> <blocked> [--kind KIND]\n' +
+  'pf file dep rm <blocking> <blocked> [--kind KIND]\n' +
   'pf file dep list <id>\n' +
   'pf file analysis confirm <id>\n' +
   'pf file analysis redo <id>\n' +
   'pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]\n' +
   'pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R]\n' +
   followupUsage + '\n\n' +
-  '`pf file analysis redo <id>` re-schedules a queued or blocked\n' +
+  '`pf file analysis redo <id>` re-schedules a draft, needs_owner, ready or parked\n' +
   "execution ticket's pre-submit analysis for an analysis in the old format,\n" +
   'written against a stale base, or after a materially changed scope. The\n' +
   "old analysis (旧分析) is kept verbatim in the ticket's `## 历次分析` section; the\n" +
@@ -48,11 +48,13 @@ export const fileUsage =
   'naming that machine and round. A round whose machine stops renewing it\n' +
   'lapses after 5 minutes, and its late writes are refused with the ticket\n' +
   'unchanged. Upgrade the AIHub before the machines.\n\n' +
-  'Dependencies are `blocks` edges inside one project: the blocked work\n' +
-  'item is not claimed until every blocker is WRAPPED. A blocker must be\n' +
-  'an execution ticket (bundle bound). A failed or canceled blocker keeps\n' +
-  'it waiting — remove the edge to proceed. --after is atomic: a bad\n' +
-  'blocker creates nothing.\n\n' +
+  'Dependencies are edges inside one project, `blocks` by default: the\n' +
+  'blocked work item is not claimed until every blocker is DONE. A blocker\n' +
+  'must be an execution ticket (bundle bound). A failed or canceled\n' +
+  'blocker keeps it waiting — remove the edge to proceed. --kind names the\n' +
+  'other kinds, which hold nothing back: fixes ("B fixes the red A\n' +
+  'brought in"), follows_up ("B follows up A"), supersedes, related.\n' +
+  '--after and --relation are atomic: a bad entry creates nothing.\n\n' +
   'Comments are append-only: each carries author, server time, body and an\n' +
   'optional reply_to on the SAME work item. There is no edit and no delete.\n\n' +
   'Run notes are what steps recorded while they ran — a choice, a doubt,\n' +
@@ -92,7 +94,7 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
     case 'confirm': {
       const raw = await fileAnalysisConfirm(await cli.opContext(), { ref });
       finishAs(cli, raw, clic.WIView, (v) => {
-        cli.stdout.write(`已确认分析（标记已去除；自动领取放行）：${displayName(v.slug, v.id)}\n`);
+        cli.stdout.write(`已确认分析（标记已去除；工单就绪，自动领取放行）：${displayName(v.slug, v.id)}\n`);
       });
       return;
     }
@@ -107,11 +109,13 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
   }
 }
 
-/** `pf file dep add|rm <blocking> <blocked>`, `pf file dep list <id>`: `blocks` edges, "A blocks B" = `dep add A B`. */
+/** `pf file dep add|rm <blocking> <blocked> [--kind K]`, `pf file dep list <id>`: "A blocks B" = `dep add A B`. */
 async function runDep(cli: CliContext, args: string[]): Promise<void> {
   if (args.length === 0) throw new Error('file dep: expected add|rm|list (see `pf help file`)');
   const sub = args[0]!;
-  const rest = parseCommandArgs(subFlags(cli, 'file dep ' + sub), args.slice(1));
+  const fs = subFlags(cli, 'file dep ' + sub);
+  const kind = sub === 'list' ? null : fs.string('kind', 'blocks', 'the edge kind: blocks (the default, the only one that holds the second side back), fixes, follows_up, supersedes or related');
+  const rest = parseCommandArgs(fs, args.slice(1));
   let raw: RawJSON;
   let self: string;
   switch (sub) {
@@ -123,7 +127,8 @@ async function runDep(cli: CliContext, args: string[]): Promise<void> {
       cli.bindRef(blocked);
       const ctx = await cli.opContext();
       try {
-        raw = await (sub === 'add' ? fileDepAdd : fileDepRm)(ctx, { blocking, blocked });
+        if (!(wistatus.DependencyKinds as readonly string[]).includes(kind!.value)) throw new Error(`file dep ${sub}: --kind ${goQuote(kind!.value)} is not one of ${wistatus.DependencyKinds.join(', ')}`);
+        raw = await (sub === 'add' ? fileDepAdd : fileDepRm)(ctx, { blocking, blocked, kind: kind!.value });
       } catch (err) {
         throw cli.json ? err : reasonErr(err);
       }

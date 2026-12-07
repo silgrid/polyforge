@@ -57,7 +57,7 @@ func TestW286HostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 	engineReloadOK(t, d.sock, "")
 
 	w113WaitCompleted(t, capDir, 180*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 	// the retry and review recompose from the reloaded chain
 	w33WantModels(t, capDir, []string{"w286-default-a", "w286-default-b", "w286-default-b"})
 }

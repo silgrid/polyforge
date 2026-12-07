@@ -62,7 +62,7 @@ func TestV1S06HangRecovery(t *testing.T) {
 		t.Fatalf("step_failed = %+v, want fix/exit_other/retry_same_model/1/resume", body)
 	}
 
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	spawns := waitSpawnCount(t, d, wi, 3, 60*time.Second)
 	if len(spawns) != 3 || spawns[1]["resume"] != true {
 		t.Fatalf("the retry was not an in-place resume: %+v", spawns)

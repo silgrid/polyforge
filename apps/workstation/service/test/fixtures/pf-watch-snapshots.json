@@ -4,7 +4,7 @@
   "work_item": "wi_fixture1",
   "slug": "polyforge#286",
   "known": false,
-  "hub_status": "queued",
+  "hub_status": "ready",
   "landing_lock": {
    "state": "none",
    "observed_at": "2026-12-02T04:26:18Z",
@@ -17,7 +17,7 @@
   "work_item": "wi_fixture1",
   "slug": "polyforge#286",
   "known": false,
-  "hub_status": "queued",
+  "hub_status": "ready",
   "landing_lock": {
    "state": "none",
    "observed_at": "2026-12-02T04:26:18Z",
@@ -30,7 +30,7 @@
   "work_item": "wi_fixture1",
   "slug": "polyforge#286",
   "known": false,
-  "hub_status": "wrapped",
+  "hub_status": "done",
   "landing_lock": {
    "state": "none",
    "observed_at": "2026-12-02T04:26:18Z",
@@ -126,7 +126,7 @@
     "max_uncounted_rewinds": 2
    }
   },
-  "hub_status": "wrapped",
+  "hub_status": "done",
   "landing_lock": {
    "state": "none",
    "observed_at": "2026-12-02T04:26:18Z",
@@ -168,7 +168,7 @@
   "work_item": "wi_fixture1",
   "slug": "polyforge#286",
   "known": false,
-  "hub_status": "wrapped",
+  "hub_status": "done",
   "landing_lock": {
    "state": "none",
    "observed_at": "2026-12-02T04:26:18Z",

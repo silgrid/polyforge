@@ -1,0 +1,17 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ResumeParkedRequest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "accept_lost_work": {
+      "type": "boolean"
+    },
+    "to": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "to"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ResumeParkedRequest",
+  "type": "object"
+}

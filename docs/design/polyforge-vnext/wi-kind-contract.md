@@ -42,7 +42,8 @@
 
 ## 2. R2 window semantics (frozen at first claim) <!-- §2 -->
 
-- **The window**: `status='queued'` and **never claimed** (no active session
+- **The window**: a preparation status (`draft`, `needs_owner` or
+  `ready`) and **never claimed** (no active session
   row and no `session_claimed` event; after a force-end the session row is
   emptied but the claim event remains, so the freeze holds). Inside the window
   all three PATCH directions are accepted: NULL→X (attach), X→Y (rename),
@@ -50,13 +51,13 @@
   exactly as `bundle_name` (one gate); the first claim may still write the
   pin of a ticket that has none (the claim body's `lane_pin`, inside the
   claim's transaction), and after the first claim only the explicit repin of
-  a blocked ticket (`POST /work-items/{id}/repin`) moves it.
+  a parked ticket (`POST /work-items/{id}/repin`) moves it.
 - A non-empty `waiting_on` does **not** by itself refuse an in-window PATCH
   (whether the ticket shows in the ready queue is a queue-filter question,
   not an immutability question).
 - **Outside the window it is refused and nothing is written**:
-  - claimed / not queued → `CORE-400`, `reason=IMMUTABLE`
-  - terminal (wrapped / failed / canceled) → `CORE-410`,
+  - claimed / not in preparation → `CORE-400`, `reason=IMMUTABLE`
+  - terminal (done / failed / canceled) → `CORE-410`,
     `reason=TERMINAL_STATE`
 - **Parent/child and bundle (polyforge#77 deleted the w140 symmetric
   rule)**: a bundle-bound ticket may be a parent (create naming it as
@@ -65,9 +66,9 @@
   level: a parent that is itself a child → `CORE-400`, `reason=PARENT_DEPTH`.
   An unbound parent (a registry ticket with children) behaves as before (§3).
 - **A bundle-bound parent waits for its children to merge**: every child
-  that is not wrapped is an implicit blocker of its bound parent, read by
+  that is not done is an implicit blocker of its bound parent, read by
   the same "runs after" relation as the `blocks` edges (the claim gate, the
-  ready queue, `waiting_for` and cycle detection share it); only a wrapped
+  ready queue, `waiting_for` and cycle detection share it); only a done
   child releases: a failed or canceled child keeps the parent waiting until
   it is detached; a child added later joins the wait. The claim is refused
   `CORE-409`, `reason=DEPENDENCY_BLOCKED`; the parent appears in no
@@ -112,14 +113,16 @@
     single-writer transaction orders them, and the bound parent then waits
     for the child.
 - **Claiming a no-bundle ticket** stays refused: `CORE-409`,
-  `reason=NOT_CLAIMABLE` (the current path unchanged).
+  `reason=NOT_CLAIMABLE` (the current path unchanged) — even when it is
+  `ready` (a planning ticket the preparation door moved there): `ready`
+  without a bundle is not claimable and appears in no ready-queue segment.
 
 ## 3. ready queue and parent tickets (response shape) <!-- §3 -->
 
 - `GET /api/v1/projects/{p}/ready-queue` answers `project` / `items` /
   `running` / `paused`. Registry tickets without a bundle (unbound parents
   included) appear in no segment; a bundle-bound parent appears in the
-  executable segment only once every child is wrapped (§2).
+  executable segment only once every child is done (§2).
   With `?view=items` (polyforge#295) it answers `project` / `view` /
   `items` only — the same executable segment, each row without `content`
   and `attrs` but with `content_facts` (reference.md §2.2).
@@ -133,7 +136,7 @@
   closed by its daemon like any execution ticket.
 - Rows that already had a bundle and children before polyforge#77 are not
   migrated; on the new aihub they are ordinary bound parents and start
-  waiting for their unwrapped children.
+  waiting for their children not yet done.
 
 ## 4. Deploy and rollback <!-- §4 -->
 
@@ -148,7 +151,7 @@
   aihub cannot detach (`parent_id` is not updatable there, `CORE-400`).
   Before deploying, query the target aihub once, read-only, for rows that
   already have a bundle and children: on the new aihub each starts waiting
-  for its unwrapped children.
+  for its children not yet done.
 - **Rollback**: neither ticket carries a schema change, a migration or a
   new table or column, so rollback is still swapping the aihub binary, and
   `wi_detached` events stay as ordinary event rows. Since polyforge#77 it has
@@ -157,7 +160,7 @@
   queue) before its children merge — and the old rules refuse new writes
   on that data (a child created under a bound parent, a bundle bound to a
   ticket with children, a detach). Before rolling back, list the bound
-  parents with unwrapped children; to keep one waiting on the old aihub,
+  parents with children not yet done; to keep one waiting on the old aihub,
   add an explicit edge from each bundle-bound child to it
   (`pf file dep add <child> <parent>`), which both aihubs honor.
 - **Pre-deploy verification (a local throwaway aihub)**: `go test ./...` all

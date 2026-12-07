@@ -59,7 +59,7 @@ func w30FrozenEnv(t *testing.T) (*srvEnv, string, string, string) {
 		t.Fatalf("comment history wi: %d %s", code, body)
 	}
 	code, body = e.do(t, "POST", "/api/v1/work-items/"+wrapped+"/session-end", e.key,
-		map[string]string{"session_id": sess, "status": "wrapped"}, nil)
+		map[string]string{"session_id": sess, "status": "done"}, nil)
 	if code != http.StatusOK {
 		t.Fatalf("end history wi: %d %s", code, body)
 	}
@@ -137,11 +137,11 @@ func TestW30DeactivatedReadOnlyMatrix(t *testing.T) {
 		{"comment", "POST", "/api/v1/work-items/" + wrapped + "/comments", map[string]string{"body": "nope"}},
 		{"claim", "POST", "/api/v1/work-items/" + queued + "/claim", map[string]string{"session_id": sess}},
 		{"attach", "POST", "/api/v1/work-items/" + queued + "/session-attach", map[string]string{"session_id": sess}},
-		{"session-end", "POST", "/api/v1/work-items/" + queued + "/session-end", map[string]string{"session_id": sess, "status": "wrapped"}},
+		{"session-end", "POST", "/api/v1/work-items/" + queued + "/session-end", map[string]string{"session_id": sess, "status": "done"}},
 		{"cancel", "POST", "/api/v1/work-items/" + queued + "/cancel", nil},
 		{"wrap", "POST", "/api/v1/work-items/" + queued + "/wrap", nil},
 		{"force-end", "POST", "/api/v1/work-items/" + queued + "/force-end-session", map[string]string{"reason": "nope"}},
-		{"resume-blocked", "POST", "/api/v1/work-items/" + queued + "/resume-blocked", nil},
+		{"resume-parked", "POST", "/api/v1/work-items/" + queued + "/resume-parked", nil},
 		{"add dep", "POST", "/api/v1/work-items/" + queued + "/dependencies", map[string]string{"blocking_wi_id": wrapped, "kind": "related"}},
 		{"del dep", "DELETE", "/api/v1/work-items/" + queued + "/dependencies/" + wrapped + "/related", nil},
 		{"create memory", "POST", "/api/v1/memories", map[string]any{"project": "frozen", "type": "fact.note", "title": "nope", "content": "nope", "visibility": "project"}},
@@ -162,7 +162,7 @@ func TestW30DeactivatedReadOnlyMatrix(t *testing.T) {
 	var view struct {
 		Status string `json:"status"`
 	}
-	if code, body := e.do(t, "GET", "/api/v1/work-items/"+queued, e.key, nil, &view); code != http.StatusOK || view.Status != api.StatusQueued {
+	if code, body := e.do(t, "GET", "/api/v1/work-items/"+queued, e.key, nil, &view); code != http.StatusOK || view.Status != api.StatusDraft {
 		t.Fatalf("the refused doors changed the work item: %d %s (%q)", code, body, view.Status)
 	}
 

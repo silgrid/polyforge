@@ -88,7 +88,7 @@ func TestV1S21F15ProgressSemantics(t *testing.T) {
 	assertQuietWhileParked(t, d, wiA, 1)
 	replyOwner(t, d, wiA, "Shape A done.")
 	waitWorkflowStatus(t, d, wiA, "completed", 120*time.Second)
-	inst.waitWIStatus(t, wiA, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wiA, "done", 60*time.Second)
 	killOrphans(wiA)
 
 	// ------------------------------------------------------------------

@@ -205,7 +205,7 @@ test('TestMaybeRemoteLocalAnswerKeepsLocalSnapshot', T, async () => {
 });
 
 test('TestMaybeRemoteQueuedTerminalNeverRelays', T, async () => {
-  for (const st of ['wrapped', 'failed', 'canceled', 'queued', 'paused']) {
+  for (const st of ['done', 'failed', 'canceled', 'ready', 'paused']) {
     const r = rig({ face: true });
     setHub(r, 'wi_closed', st);
     const item = await r.cell.hub.getWorkItem('wi_closed');
@@ -236,12 +236,12 @@ test('TestArtifactRouteLocalHitDoesNotNeedAihub', T, async (t) => {
 
 test('TestArtifactRouteQueuedTerminalAnswersPointerOnly', T, async () => {
   const r = rig({ face: true });
-  setHub(r, 'wi_done', 'wrapped', '', 'proj#2');
+  setHub(r, 'wi_done', 'done', '', 'proj#2');
   const res = await station(r.cell).get('/jobs/wi_done/artifact?path=' + encodeURIComponent('spec.md'));
   assert.equal(res.status, 200, `queued/terminal pointer: ${dec(res.body ?? new Uint8Array())}`);
   const ans = artifactOf(res);
   assert.ok(ans.pointer === true && text(ans.content).length === 0, `queued/terminal must answer the pointer only: ${JSON.stringify(json(res))}`);
-  assert.deepEqual(json(res), { work_item: 'wi_done', slug: 'proj#2', status: 'wrapped', pointer: true, path: 'spec.md' });
+  assert.deepEqual(json(res), { work_item: 'wi_done', slug: 'proj#2', status: 'done', pointer: true, path: 'spec.md' });
   assert.equal(r.face.calls, 0, 'a queued/terminal artifact went through the relay');
 });
 
@@ -297,10 +297,10 @@ test('TestRemoteSnapshotCacheTTLAndKey', T, async () => {
   advance(1);
   await poll(st, 'wi_ttl');
   assert.equal(r.face.calls, 2, 'a poll at the TTL served the cache');
-  setHub(r, 'wi_ttl', 'blocked', 't1');
+  setHub(r, 'wi_ttl', 'parked', 't1');
   await poll(st, 'wi_ttl');
   assert.equal(r.face.calls, 3, 'a status change inside the TTL served the cache');
-  setHub(r, 'wi_ttl', 'blocked', 't2');
+  setHub(r, 'wi_ttl', 'parked', 't2');
   await poll(st, 'wi_ttl');
   assert.equal(r.face.calls, 4, 'a new updated_at inside the TTL served the cache');
   await poll(st, 'wi_ttl');
@@ -310,7 +310,7 @@ test('TestRemoteSnapshotCacheTTLAndKey', T, async () => {
 // A3: a WI the local side knows is not remote — paused, queued or terminal at aihub, or now a local job — never reads
 // the cache: it answers the local snapshot without a relay, and its entry is gone, so a later remote poll relays afresh.
 test('TestRemoteSnapshotCacheBypassedForLocalOrClosedWI', T, async (t) => {
-  for (const status of ['paused', 'queued', 'wrapped', 'failed', 'canceled']) {
+  for (const status of ['paused', 'ready', 'done', 'failed', 'canceled']) {
     const { r, st } = remoteCacheStation('wi_closed');
     setHub(r, 'wi_closed', 'running', 't1');
     await poll(st, 'wi_closed'); // primes the cache

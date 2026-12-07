@@ -304,6 +304,9 @@ func upgradeStatements(block string) []string {
 // sqlVer030 rebuilds conversations for the group kind (polyforge#288).
 // sqlVer031 adds the workflow registry's tables and work_items.lane_pin
 // (polyforge#286 dev.31).
+// sqlVer032 rebuilds work_items and wi_dependencies for the work-item
+// main states, the source column and the fixes / follows_up kinds
+// (polyforge#346).
 // sqlVer033 adds the alert records and settings.
 // sqlVer034 adds the run notes.
 // sqlVer035 adds schedules' kind rows and the idempotent create's keys.
@@ -322,6 +325,7 @@ const (
 	sqlVer024  = "v0.2.4"
 	sqlVer030  = "v0.3.0"
 	sqlVer031  = "v0.3.1"
+	sqlVer032  = "v0.3.2"
 	sqlVer033  = "v0.3.3"
 	sqlVer034  = "v0.3.4"
 	sqlVer035  = "v0.3.5"
@@ -331,7 +335,7 @@ const (
 
 // sqlVers lists every deploy/sql version in ascending order: a pre-#149
 // database needs all of them before the current code runs on it.
-var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311}
+var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311}
 
 // loadSQLFile reads one file of deploy/sql/v2.4.0/.
 func loadSQLFile(t *testing.T, name string) string { return loadSQLFileOf(t, sqlVer, name) }
@@ -571,8 +575,10 @@ func docSQLVers() []string {
 
 // TestDocsQuoteTheWindowSQL: for every version docSQLVers names, one
 // upgrade block of docs/upgrade.md is equal to deploy/sql/<ver>/upgrade.sql
-// modulo comments/whitespace, in version order — the file is the source
-// of truth, the doc must not drift from it.
+// modulo comments/whitespace — the file is the source of truth, the doc
+// must not drift from it. The released file quotes them in version order;
+// the waiting fragments compose by work item, whose order the versions
+// need not follow, so a fragment's block is matched by its content.
 func TestDocsQuoteTheWindowSQL(t *testing.T) {
 	norm := func(s string) string { return strings.Join(upgradeStatements(s), "\n") }
 	var mandatory []string
@@ -585,11 +591,40 @@ func TestDocsQuoteTheWindowSQL(t *testing.T) {
 	if len(mandatory) != len(vers) {
 		t.Fatalf("docs/upgrade.md carries %d mandatory upgrade blocks, want one per version %v", len(mandatory), vers)
 	}
+	released := docRelease(t)
 	for i, v := range vers {
-		if mandatory[i] != norm(loadSQLFileOf(t, v, "upgrade.sql")) {
-			t.Fatalf("docs/upgrade.md's upgrade block %d differs from deploy/sql/%s/upgrade.sql", i+1, v)
+		want := norm(loadSQLFileOf(t, v, "upgrade.sql"))
+		if i < released {
+			if mandatory[i] != want {
+				t.Fatalf("docs/upgrade.md's upgrade block %d differs from deploy/sql/%s/upgrade.sql", i+1, v)
+			}
+			continue
+		}
+		found := false
+		for _, blk := range mandatory[released:] {
+			found = found || blk == want
+		}
+		if !found {
+			t.Fatalf("no waiting fragment of docs/upgrade.md quotes deploy/sql/%s/upgrade.sql", v)
 		}
 	}
+}
+
+// docRelease answers how many mandatory upgrade blocks the released
+// docs/upgrade.md itself carries (the rest are the waiting fragments').
+func docRelease(t *testing.T) int {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "upgrade.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, blk := range upgradeSQLBlocks(string(raw)) {
+		if isMandatoryBlock(strings.ToUpper(blk)) {
+			n++
+		}
+	}
+	return n
 }
 
 // upgradeRun builds a real old database, applies the window upgrade SQL

@@ -41,7 +41,7 @@ func TestW495SendBackRoutesAnswer404(t *testing.T) {
 	var wi struct {
 		Status string `json:"status"`
 	}
-	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id, e.key, nil, &wi); code != 200 || wi.Status != api.StatusBlocked {
+	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id, e.key, nil, &wi); code != 200 || wi.Status != api.StatusParked {
 		t.Errorf("after the requests: %d %s, want the work item still blocked", code, raw)
 	}
 }

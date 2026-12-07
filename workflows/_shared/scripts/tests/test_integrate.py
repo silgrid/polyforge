@@ -53,7 +53,7 @@ def _at(attrs: Dict[str, Any], path: str) -> Any:
     return v
 
 
-def wi(wid: str, seq: int, status: str = "wrapped", attrs: Optional[Dict[str, Any]] = None, bundle: str = "",
+def wi(wid: str, seq: int, status: str = "done", attrs: Optional[Dict[str, Any]] = None, bundle: str = "",
        reporter: str = "usr_r") -> Dict[str, Any]:
     return {"id": wid, "slug": "p#%d" % seq, "seq": seq, "status": status, "attrs": attrs or {},
             "bundle_name": bundle or None, "reporter": reporter}
@@ -123,12 +123,12 @@ class CollectTest(World):
         h4 = self.direct("app", "d", "a hand commit")
         hub = FakeHub([
             wi("wi_b", 10, "running", {"integrate": {"branch": "main"}}, bundle="integrate"),
-            wi("wi_prev", 9, "wrapped", {"integration_batch": {"result": "green", "branch": "main", "main": {"app": start},
+            wi("wi_prev", 9, "done", {"integration_batch": {"result": "green", "branch": "main", "main": {"app": start},
                                                                "flaky": [{"repo": "app", "command": "c", "unit": "TestF"}]}},
                bundle="integrate"),
-            wi("wi_2", 2, "wrapped", {"integration": {"state": "landed", "merge_commits": {"app": [{"sha": m2, "merge": True}]}}},
+            wi("wi_2", 2, "done", {"integration": {"state": "landed", "merge_commits": {"app": [{"sha": m2, "merge": True}]}}},
                reporter="usr_two"),
-            wi("wi_3", 3, "wrapped", reporter="usr_three"),
+            wi("wi_3", 3, "done", reporter="usr_three"),
             wi("wi_k", 7, "running", {"known_red": {"source": "l2", "branch": "main", "state": "open", "category": "attributed",
                                                     "tests": [{"repo": "app", "command": "c", "unit": "TestK"}]}}),
         ])
@@ -163,7 +163,7 @@ class CollectTest(World):
         e1 = self.merge("app", "e1", "p#21: a child", branch="epic/7")
         self.merge("app", "m1", "p#22: on main")
         hub = FakeHub([wi("wi_b", 10, "running", {"integrate": {"branch": "epic/7"}}, bundle="integrate"),
-                       wi("wi_main", 9, "wrapped", {"integration_batch": {"result": "green", "branch": "main", "main": {"app": "x"}}},
+                       wi("wi_main", 9, "done", {"integration_batch": {"result": "green", "branch": "main", "main": {"app": "x"}}},
                           bundle="integrate")])
         res = self.call("collect", hub)
         d = res["details"]
@@ -174,7 +174,7 @@ class CollectTest(World):
     def test_nothing_new_is_empty(self) -> None:
         head = self.repo("app")
         hub = FakeHub([wi("wi_b", 10, "running", {}, bundle="integrate"),
-                       wi("wi_prev", 9, "wrapped", {"integration_batch": {"result": "green", "main": {"app": head}}}, bundle="integrate")])
+                       wi("wi_prev", 9, "done", {"integration_batch": {"result": "green", "main": {"app": head}}}, bundle="integrate")])
         d = self.call("collect", hub)["details"]
         self.assertIn("nothing new to gate", d["empty"])
         self.assertIsNone(d["gated"])
@@ -251,7 +251,7 @@ class HandoffTest(GitCase):
         attrs = [o for o in ops if o["verb"] == "attrs" and o["target"] == "key:" + culprit["key"]]
         self.assertEqual({o["name"] for o in attrs}, {"known_red", "claim_for"})
         claim = [o for o in attrs if o["name"] == "claim_for"][0]
-        self.assertEqual(claim["value"], "usr_two", "the fix goes to the culprit's reporter")
+        self.assertEqual(claim["value"], {"user": "usr_two", "reason": "fixes:wi_2"}, "the fix goes to the culprit's reporter")
         kr = [o for o in attrs if o["name"] == "known_red"][0]["value"]
         self.assertEqual((kr["state"], kr["category"], [t["unit"] for t in kr["tests"]]), ("open", "attributed", ["TestA", "TestB"]))
         other = [f for f in files if tk[f["key"]]["category"] != "attributed"][0]
@@ -286,7 +286,7 @@ class HandoffTest(GitCase):
         self.assertEqual([o for o in ops if o["verb"] == "file"][0]["priority"], "urgent")
         self.assertEqual(d["tickets"][0]["relations"], [{"kind": "fixes", "from": "wi_2"}, {"kind": "follows_up", "from": "wi_k"}])
         claim = [o for o in ops if o["verb"] == "attrs" and o["name"] == "claim_for"][0]
-        self.assertEqual(claim["value"], "usr_two", "back to the same person")
+        self.assertEqual(claim["value"], {"user": "usr_two", "reason": "fixes:wi_2"}, "back to the same person")
 
     def test_an_unjudged_repo_settles_nothing(self) -> None:
         ops, d = integrate.settle_outcome(batch_doc(self.LANDS, [known("wi_k", "p#8", "TestK")]),

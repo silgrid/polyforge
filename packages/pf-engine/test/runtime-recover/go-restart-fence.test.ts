@@ -41,7 +41,7 @@ test('TestRestartNeverActsOnAMismatchedSession', { timeout: 120_000 }, async (t)
   const hubs: Array<{ name: string; set: (h: FakeHub, wi: string) => void }> = [
     { name: 'ended', set: (h, wi) => h.forceEnd(wi) },
     { name: 'taken-over', set: (h, wi) => h.hold(wi, fakeSession('another-daemon:' + wi), 'running') },
-    { name: 'wrapped', set: (h, wi) => h.hold(wi, '', 'wrapped') },
+    { name: 'wrapped', set: (h, wi) => h.hold(wi, '', 'done') },
   ];
   for (const rc of recordShapes) {
     for (const hc of hubs) {

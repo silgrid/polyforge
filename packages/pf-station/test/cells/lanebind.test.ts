@@ -81,8 +81,8 @@ test("a step's keyed filing carries the pin the Cell resolves for its lane (none
   };
   const pins = async (project: string, lane: string) => (project === 'p' && lane === 'pub-lane' ? pub : null);
   const sink = stepHubSink(hub.client, pins);
-  await sink.file(null, { verb: stepcall.HubFile, lane: 'pub-lane', key: 'k1', project: 'p', goal: 'fix it', content: 'c' });
-  await sink.file(null, { verb: stepcall.HubFile, lane: 'other', key: 'k2', project: 'p', goal: 'fix it', content: 'c' });
+  await sink.file(null, { verb: stepcall.HubFile, lane: 'pub-lane', key: 'k1', project: 'p', goal: 'fix it', content: 'c' }, 'collect');
+  await sink.file(null, { verb: stepcall.HubFile, lane: 'other', key: 'k2', project: 'p', goal: 'fix it', content: 'c' }, 'collect');
   assert.deepEqual(created[0]!['lane_pin'], pub);
   assert.equal(Object.hasOwn(created[1]!, 'lane_pin'), false);
 });

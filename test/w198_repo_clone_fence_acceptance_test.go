@@ -153,7 +153,7 @@ func TestW198UnpushedLocalCommitWarns(t *testing.T) {
 func TestW198CoveredCloneNoWarning(t *testing.T) {
 	inst := w198Install(t)
 	wi := inst.newWI(t, "w198 covered", nil, nil)
-	if st := inst.wiStatus(t, wi); st != "queued" {
+	if st := inst.wiStatus(t, wi); st != "ready" {
 		t.Fatalf("fixture: work item %s is %q, want queued (no daemon runs here)", wi, st)
 	}
 	ws := t.TempDir()

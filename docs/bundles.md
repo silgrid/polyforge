@@ -73,7 +73,7 @@ light for every ticket; the lane's one waivable gate) → `publish`, which opens
 PR → `merge` (`merge.py` merges it into the default branch under the
 server landing lease the lane's `landing_lock` interval holds across sync →
 merge, `pf step lock-check` before each real merge; a project may skip it, `steps.<project>.merge.skip:
-true`, and its work items then end after `publish`, wrapped `published`
+true`, and its work items then end after `publish`, done with `published`
 with the PRs awaiting a human review; a project may also declare the
 merge done by a person, `steps.<project>.merge.by: human`, and its work
 items wait at the merge step for the person's GitHub merge — the lane
@@ -174,7 +174,7 @@ and YAML path, before a claim ever meets it. The keys:
   project (no shipped lane declares it): the daemon forwards a
   create on the lane to aihub exclusive, and aihub refuses it `CORE-409`
   `OPEN_ON_BUNDLE`, naming the open work item, while another of the project
-  on the lane is not wrapped, failed or canceled. Default `false`; a user
+  on the lane is not done, failed or canceled. Default `false`; a user
   lane may declare it too.
 - `acceptance:` — whether a work item on the lane must list an acceptance
   criterion (`## Acceptance` or `## 验收`) before it runs. `required` is the
@@ -187,8 +187,8 @@ and YAML path, before a claim ever meets it. The keys:
   `--allow-no-analysis`), the auto claim skips it, and `pf queue` marks it
   需要交互：未分析; `pf file create` of such an item asks the daemon to
   schedule its analysis task, and the auto claim also skips an item whose
-  analysis still awaits the owner's `pf file analysis confirm`. A queued or
-  blocked item's analysis is re-scheduled with `pf file analysis redo <id>`
+  analysis still awaits the owner's `pf file analysis confirm` (the item
+  waits `needs_owner`). An item in preparation or parked has its analysis re-scheduled with `pf file analysis redo <id>`
   when it was written before the current format or against a stale base: the
   old section moves verbatim to `## 历次分析` and the new draft awaits the
   same confirm. `none` is a lane with no criterion to list: none of

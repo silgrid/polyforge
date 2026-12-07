@@ -547,8 +547,8 @@ test('a public version reads its files and its diff to the newest; deleting need
 });
 
 test('installing reviews the version judged here, installs exactly it, upgrades with the re-pin and uninstalls', async t => {
-  const queued = (id: string, bundle: string) => ({ id, slug: `app#${id}`, project: 'app', status: 'queued', goal: id, bundle_name: bundle, created_at: '2026-12-01T00:00:00Z' });
-  const f = await fixture(t, { queue: { 'cell-a/app/queued': [queued('wi_1', 'shared-x'), queued('wi_2', 'develop'), queued('wi_3', 'shared-x')] } });
+  const queued = (id: string, bundle: string) => ({ id, slug: `app#${id}`, project: 'app', status: 'ready', goal: id, bundle_name: bundle, created_at: '2026-12-01T00:00:00Z' });
+  const f = await fixture(t, { queue: { 'cell-a/app/ready': [queued('wi_1', 'shared-x'), queued('wi_2', 'develop'), queued('wi_3', 'shared-x')] } });
   f.registry.seed('shared-x', notesFiles, 'usr_other');
   f.registry.seed('shared-x', { ...notesFiles, 'README.md': '# v2\n' }, 'usr_other');
   const plan = (version: number) => f.served.raw(`/api/workflow-installs/plan?profile=cell-a&name=shared-x&version=${version}&workspace=${encodeURIComponent(f.ws)}`);
@@ -616,11 +616,11 @@ test('a step looser than the default access (OD-AM15): a clone and an install ar
   assert.deepEqual(await confirmed(), [[hash, 'net-x', 1, ['work.network=open']]]);
 });
 
-test('确认并继续: a blocked work item\'s pinned public version names the looser keys this host has not confirmed; confirming records them here', async t => {
+test('确认并继续: a parked work item\'s pinned public version names the looser keys this host has not confirmed; confirming records them here', async t => {
   const f = await fixture(t);
   const open = { 'workflow.yaml': yaml('net-x', '    access: { network: open }\n'), 'steps/work.md': definition('work', 'Fetch.') };
   const hash = f.registry.seed('net-x', open, 'usr_other').content_hash;
-  const item = (wi: string, pin: unknown) => ({ id: wi, slug: `app#${wi.slice(-1)}`, seq: 1, project: 'app', goal: 'g', status: 'blocked', priority: 'normal',
+  const item = (wi: string, pin: unknown) => ({ id: wi, slug: `app#${wi.slice(-1)}`, seq: 1, project: 'app', goal: 'g', status: 'parked', priority: 'normal',
     reporter: 'usr_owner', bundle_name: 'net-x', created_at: '2026-12-05T00:00:00Z', updated_at: '2026-12-05T00:00:00Z', lane_pin: pin });
   f.station.hub('GET', '/api/v1/work-items/{wi}', req => {
     const wi = req.path.split('/')[4];
@@ -639,13 +639,13 @@ test('确认并继续: a blocked work item\'s pinned public version names the lo
   assert.equal((await confirm({}, {})).status, 403);
   assert.equal((await confirm({ hash: 'sha256:' + '0'.repeat(64) })).body.code, 'stale-preview');
   assert.equal((await confirm({ keys: ['other.network=open'] })).body.code, 'stale-preview');
-  f.station.hub('POST', '/api/v1/work-items/{wi}/resume-blocked', ok({ id: 'wi_pub1' }));
+  f.station.hub('POST', '/api/v1/work-items/{wi}/resume-parked', ok({ id: 'wi_pub1' }));
   f.station.route('POST', '/jobs/{wi}/claim', ok({ claimed: true }));
   const done = await confirm({});
   assert.equal(done.status, 200, JSON.stringify(done.body));
   assert.deepEqual([done.body.confirmed, done.body.resumed], [['work.network=open'], true]);
-  // Then pf resume's blocked door: AIHub's resume-blocked, and this station's claim.
-  assert.ok(f.station.seen.some(line => line === 'cell-a|POST /aihub/api/v1/work-items/wi_pub1/resume-blocked {}'), f.station.seen.join('\n'));
+  // Then pf resume's blocked door: AIHub's resume-parked, and this station's claim.
+  assert.ok(f.station.seen.some(line => line === 'cell-a|POST /aihub/api/v1/work-items/wi_pub1/resume-parked {"to":"ready"}'), f.station.seen.join('\n'));
   assert.ok(f.station.seen.some(line => line.startsWith('cell-a|POST /jobs/wi_pub1/claim ') && line.includes('"resume":true')), f.station.seen.join('\n'));
   // Recorded on this host (the Host data dir), never in AIHub: nothing is left to confirm.
   const record = JSON.parse(await readFile(join(f.station.env.POLYFORGE_DATA_DIR, 'lane-confirmations.json'), 'utf8'));

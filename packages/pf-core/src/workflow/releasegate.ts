@@ -12,6 +12,7 @@
 
 import { acceptanceCriteria } from './acceptance.ts';
 import { trimSpace } from '../gostd/text.ts';
+import * as wistatus from '../contract/wistatus.ts';
 
 /** The shipped release lane: the one bundle a version ticket is bound to, at the maintainer's confirmation only. */
 export const ReleaseBundle = 'release';
@@ -25,9 +26,8 @@ export const ReleaseGateHeading = '## 发版门禁';
 export const BatchAttr = 'integration_batch';
 export const KnownRedAttr = 'known_red';
 
-// TODO(state-model): import the terminal set from the status table once it exists in pf-core.
-export const TerminalStatuses: readonly string[] = ['done', 'canceled', 'failed'];
-export const DoneStatus = 'done';
+export const TerminalStatuses: readonly string[] = wistatus.TerminalStatuses;
+export const DoneStatus = wistatus.StatusDone;
 
 export const RefuseNoGreenBatch = 'PF-RELEASE-NO_GREEN_BATCH';
 export const RefuseBatchRunning = 'PF-RELEASE-BATCH_RUNNING';

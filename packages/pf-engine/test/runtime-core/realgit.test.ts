@@ -71,7 +71,7 @@ test('real git: a wrapped close commits the capsule and its seal push lands on t
       const wi = 'wi_real_wrap';
       const { bare } = await realCapsule(rig, wi, 'bare');
       await stop(rig.r, null, wi, FinishWrapped);
-      assert.equal(rig.hub.lastEnd()?.status, FinishWrapped);
+      assert.equal(rig.hub.lastEnd()?.status, 'done');
       assert.equal(git('--git-dir', bare, 'log', '-1', '--format=%s', 'main').trim(), 'seal: wrapped');
       assert.ok(git('--git-dir', bare, 'ls-tree', '--name-only', 'main').split('\n').includes('work.txt'));
       assert.equal(jobOf(rig.r, wi), null);
@@ -92,7 +92,7 @@ test('real git: a seal push that cannot land degrades the wrap to blocked, carry
       await realCapsule(rig, wi, 'missing');
       await stop(rig.r, null, wi, FinishWrapped);
       const j = rig.hub.lastEnd()!;
-      assert.equal(j.status, FinishBlocked);
+      assert.equal(j.status, 'parked');
       const local = git('--git-dir', join(rig.r.cfg.dataDir ?? '', 'git', wi + '.git'), 'rev-parse', 'HEAD').trim();
       assert.equal(j.head_sha, local, 'the blocked close carries the committed local head');
       assert.equal(rig.events.filter((e) => e.kind === 'push_failed').length, 1);

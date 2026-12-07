@@ -240,7 +240,7 @@ func TestFollowupRecurrenceAfterTheClaimFinishedReopens(t *testing.T) {
 	}
 	fix := createExecWIOverHTTP(t, e, "fu fix")
 	e.do(t, "POST", "/api/v1/followups/"+out.Followup.ID+"/claim", e.key, api.FollowupClaim{WorkItem: fix}, nil)
-	setStatus(t, e, fix, api.StatusWrapped)
+	setStatus(t, e, fix, api.StatusDone)
 	again := createExecWIOverHTTP(t, e, "fu again")
 	if code, raw := e.do(t, "POST", "/api/v1/followups", e.key, api.FollowupAdd{WorkItem: again, Title: "Flaky e2e on slow hosts."}, &out); code != http.StatusOK {
 		t.Fatalf("recurrence: %d %s", code, raw)

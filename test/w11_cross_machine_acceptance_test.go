@@ -386,7 +386,7 @@ func TestW11RemoteProgressQueryRelaysSnapshot(t *testing.T) {
 	holder.start()
 	waitUntil(t, 120*time.Second, "WI held running/blocked by the holder", func() bool {
 		st := inst.wiStatus(t, wi)
-		return st == "running" || st == "blocked"
+		return st == "running" || st == "parked"
 	})
 	waitUntil(t, 60*time.Second, "holder capsule snapshot known", func() bool {
 		return watchSoft(holder, wi) != nil

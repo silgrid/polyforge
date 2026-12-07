@@ -10,6 +10,7 @@
 // one remediation sentence, and a unit whose cover cannot be read is a skip
 // note — never a faked green. Warn-only; never writes, never fetches.
 
+import { wistatus } from '@polyforge/pf-core/contract';
 import { join } from 'node:path';
 import { isRepoClone } from '@polyforge/pf-core/layout';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
@@ -114,8 +115,8 @@ async function probeRepoUnit(env: Env, u: RepoUnit): Promise<void> {
   u.unpushed = contained.trim() === '';
 }
 
-/** The WI states that cover a delivery-branch unit (queued, running, paused, blocked). */
-const inFlightWI = ['queued', 'running', 'paused', 'blocked'];
+/** The WI states that cover a delivery-branch unit: every unfinished one. */
+const inFlightWI: readonly string[] = wistatus.Statuses.filter((s) => !wistatus.isTerminal(s));
 
 /** One unit's verdict: "" none, "warn" an uncoverage with its remediation, "skip" a cover that went unread. */
 interface CloneEntry {

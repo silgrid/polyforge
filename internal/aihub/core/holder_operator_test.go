@@ -93,7 +93,7 @@ func blockedHeld(t *testing.T, env *testEnv, m *SessionManager, goal, head strin
 	id := mustCreateExecWI(t, env, goal, nil, "")
 	secret := strings.Repeat("c3", 16)
 	mustSessionClaim(t, m, env, id, secret)
-	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusBlocked,
+	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusParked,
 		Note: "stop", HeadSHA: head}, env.UserID); err != nil {
 		t.Fatalf("blocked close: %v", err)
 	}
@@ -111,30 +111,30 @@ func payloadOf(t *testing.T, ev Event) map[string]any {
 
 func TestHolderBasisRidesOnlyTheSoleBasisEvents(t *testing.T) {
 	env, m := sessionEnv(t)
-	holder := api.ResumeBlockedRequest{Basis: api.BasisHolderOperator, MachineID: "m1"}
+	holder := api.ResumeParkedRequest{To: api.StatusReady, Basis: api.BasisHolderOperator, MachineID: "m1"}
 
 	// Sole-basis resume: basis + machine_id beside from/to; the seal's
 	// abandoned event keeps exactly its head and machine.
 	sealed := blockedHeld(t, env, m, "sole basis resume", "abc123")
 	opts := holder
 	opts.AcceptLostWork = true
-	if _, err := env.WIs.ResumeBlockedWith(sealed, env.UserIDB, opts); err != nil {
+	if _, err := env.WIs.ResumeParked(sealed, env.UserIDB, opts); err != nil {
 		t.Fatalf("sole-basis resume: %v", err)
 	}
 	ev := lastEventOf(t, env, sealed, "wi_resumed")
 	p := payloadOf(t, ev)
 	if len(p) != 4 || p["basis"] != api.BasisHolderOperator || p["machine_id"] != "m1" ||
-		p["from"] != api.StatusBlocked || p["to"] != api.StatusQueued || ev.Actor != env.UserIDB {
+		p["from"] != api.StatusParked || p["to"] != api.StatusReady || ev.Actor != env.UserIDB {
 		t.Fatalf("sole-basis wi_resumed: actor %q payload %v", ev.Actor, p)
 	}
-	ab := payloadOf(t, lastEventOf(t, env, sealed, "blocked_seal_abandoned"))
+	ab := payloadOf(t, lastEventOf(t, env, sealed, "parked_seal_abandoned"))
 	if len(ab) != 2 || ab["head_sha"] != "abc123" || ab["machine_id"] != "m1" {
-		t.Fatalf("blocked_seal_abandoned must keep its shape: %v", ab)
+		t.Fatalf("parked_seal_abandoned must keep its shape: %v", ab)
 	}
 
 	// An unset basis (an existing basis admitted the caller): today's shape.
 	plain := blockedHeld(t, env, m, "existing basis resume", "")
-	if _, err := env.WIs.ResumeBlockedWith(plain, env.UserID, api.ResumeBlockedRequest{}); err != nil {
+	if _, err := env.WIs.ResumeParked(plain, env.UserID, api.ResumeParkedRequest{To: api.StatusReady}); err != nil {
 		t.Fatalf("plain resume: %v", err)
 	}
 	if p := payloadOf(t, lastEventOf(t, env, plain, "wi_resumed")); len(p) != 2 {
@@ -177,14 +177,14 @@ func TestHolderBasisRidesOnlyTheSoleBasisEvents(t *testing.T) {
 func TestHolderBasisCancelRefusesAnUnblockedWorkItem(t *testing.T) {
 	env, m := sessionEnv(t)
 	id := blockedHeld(t, env, m, "resumed under the holder's cancel", "")
-	if _, err := env.WIs.ResumeBlocked(id, env.UserID); err != nil {
+	if _, err := env.WIs.ResumeParked(id, env.UserID, api.ResumeParkedRequest{To: api.StatusReady}); err != nil {
 		t.Fatalf("concurrent resume: %v", err)
 	}
 	_, err := env.WIs.Cancel(id, env.UserIDB, api.CancelRequest{Basis: api.BasisHolderOperator, MachineID: "m1"})
 	if !IsCode(err, api.ErrCoreConflict) || !strings.Contains(err.Error(), "state changed concurrently") {
 		t.Fatalf("holder-basis cancel of a queued WI: want CORE-409 state changed concurrently, got %v", err)
 	}
-	if v, err := env.WIs.Get(id, GetOptions{}); err != nil || v.Status != api.StatusQueued {
+	if v, err := env.WIs.Get(id, GetOptions{}); err != nil || v.Status != api.StatusReady {
 		t.Fatalf("status after the refused cancel: %v %v, want queued", v, err)
 	}
 	if n := countEvents(t, env, id, "work_item_canceled"); n != 0 {

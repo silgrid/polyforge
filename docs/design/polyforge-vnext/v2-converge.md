@@ -11,6 +11,14 @@
 > being judged by their process tree, the decision feed and the summarize lane are removed, and the pi startup check is the
 > Pi extension self-check (the startup compatibility gate below). The live references are [docs/reference/](../../reference/commands.md)
 > and the dev.29 section of [upgrade.md](../../upgrade.md).
+>
+> **rc.2 (polyforge#346, 2026-12-07)**: the work item's hub statuses this record names were renamed: `queued` became
+> `draft` / `needs_owner` / `ready` (only `ready` is claimable), the hub's `blocked` became `parked` (its door
+> `resume-blocked` became `resume-parked`, with a second exit back to `draft`), `wrapped` became `done` (reached through
+> the new `wrapping`), the seal key `blocked_seal` became `parked_seal`, `force-end-session` returns the work item to
+> `ready`, and `pf wrap --fail` is gone (`failed` is the run's own verdict). A workflow's own `blocked` (the capsule's
+> `workflow_status`, a step's `blocked` hand-off) keeps its name. The live table is
+> `conformance/tables/wi-status.json`; the text below keeps the words of its time.
 
 ---
 

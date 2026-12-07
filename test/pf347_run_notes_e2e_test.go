@@ -124,7 +124,7 @@ func TestPF347RunNotesEndToEnd(t *testing.T) {
 	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
 		t.Fatalf("submit answer: %q", out)
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	notes := runNotesOf(t, inst, wi)
 	assertMarked(t, notes, wi, d.machineID)
 
@@ -168,15 +168,15 @@ func TestPF347RunNotesKill9BetweenMarksAndSessionEnd(t *testing.T) {
 	runNotesDump(t, d, wi)
 	d.pfAnyExit("submit", wi)
 	d.waitCrashed(120 * time.Second)
-	if st := inst.wiStatus(t, wi); st != "running" {
-		t.Fatalf("work item %s at the crash, want running (the session-end not yet sent)", st)
+	if st := inst.wiStatus(t, wi); st != "wrapping" {
+		t.Fatalf("work item %s at the crash, want wrapping (the marks are made in wrapping, done not yet sent)", st)
 	}
 	first := runNotesOf(t, inst, wi)
 	assertMarked(t, first, wi, d.machineID)
 
 	d2 := d.restarted()
 	d2.start()
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	again := runNotesOf(t, inst, wi)
 	assertMarked(t, again, wi, d.machineID)
 	for i := range again {

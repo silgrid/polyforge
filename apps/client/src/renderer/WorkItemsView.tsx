@@ -1,3 +1,4 @@
+import { terminalWorkItemStatuses, unfinishedWorkItemStatuses, workItemStatuses } from '@polyforge/shared';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { errorText } from '../shared/contract.ts';
@@ -66,22 +67,17 @@ const awaitingStatuses = ['needs_input', 'awaiting_owner'];
  * (work-items.ts) the host reads for it. 等待答复 is no AIHub status: a job on this host waiting for the owner's answer,
  * listed among the running, paused and blocked work items.
  */
-const statusChoices = [
-  { label: '运行中', reads: ['running'] },
-  { label: '等待答复', reads: ['running', 'paused', 'blocked'] },
-  { label: '排队中', reads: ['queued'] },
-  { label: '已暂停', reads: ['paused'] },
-  { label: '已阻塞', reads: ['blocked'] },
-  { label: '已完成', reads: ['wrapped'] },
-  { label: '失败', reads: ['failed'] },
-  { label: '已取消', reads: ['canceled'] },
-] as const;
+const statusChoices: readonly { label: string; reads: readonly string[] }[] = [
+  ...workItemStatuses.filter(s => unfinishedWorkItemStatuses.includes(s.value)).map(s => ({ label: s.label, reads: [s.value] })),
+  { label: '等待答复', reads: ['running', 'paused', 'parked'] },
+  ...workItemStatuses.filter(s => terminalWorkItemStatuses.includes(s.value)).map(s => ({ label: s.label, reads: [s.value] })),
+];
 /** The AIHub's work-item statuses in the host's order: the unfinished ones first. */
-const aihubStatuses = ['queued', 'running', 'paused', 'blocked', 'wrapped', 'failed', 'canceled'];
-const unfinishedStatuses = aihubStatuses.slice(0, 4);
+const aihubStatuses = workItemStatuses.map(s => s.value as string);
+const unfinishedStatuses = unfinishedWorkItemStatuses;
 const statusLabels = statusChoices.map(choice => choice.label);
-/** 进行中: the unfinished work items, as the host's active view lists them. */
-const activeLabels = statusLabels.slice(0, 5);
+/** 进行中: the unfinished work items, as the host's active view lists them (等待答复 among them). */
+const activeLabels = statusLabels.slice(0, unfinishedStatuses.length + 1);
 const statusPresets = [{ label: '全部', values: statusLabels }, { label: '进行中', values: activeLabels }];
 /**
  * A work item's type. The AIHub stores no kind (v2-converge §12, ruling 1): a work item with children, or on the epic
@@ -400,7 +396,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         </dd></>}
       </dl>
       {report && <p className="work-callout work-prose">{report}</p>}
-      {!task && item.status === 'blocked' && item.bundle && watchable && read?.value &&
+      {!task && item.status === 'parked' && item.bundle && watchable && read?.value &&
         <LaneConfirm wi={item.id} profile={profile} workspace={workspace} onResumed={() => { retry(); execution.retry(); }} />}
       {!read ? <Note kind="loading">正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
         ? <Note kind="error" retry={retry}>{read.error}</Note> : task && !report ? <p className="work-callout">

@@ -103,7 +103,44 @@ func mustCreateExecWI(t *testing.T, env *testEnv, goal string, attrs map[string]
 	if err != nil {
 		t.Fatalf("create exec wi: %v", err)
 	}
+	mustReady(t, env, wi.ID)
 	return wi.ID
+}
+
+// mustReady moves a draft work item to ready through the preparation
+// door, as filing on a lane does.
+func mustReady(t *testing.T, env *testEnv, id string) {
+	t.Helper()
+	if _, err := env.WIs.Transition(id, env.UserID, api.TransitionRequest{From: api.StatusDraft, To: api.StatusReady}); err != nil {
+		t.Fatalf("ready %s: %v", id, err)
+	}
+}
+
+// fileWI creates a work item the way filing on a lane does: draft, and
+// ready once a lane is bound.
+func fileWI(env *testEnv, req CreateRequest) (*WIView, error) {
+	wi, err := env.WIs.Create(req)
+	if err != nil || wi.BundleName == nil {
+		return wi, err
+	}
+	return env.WIs.Transition(wi.ID, req.Reporter, api.TransitionRequest{From: api.StatusDraft, To: api.StatusReady})
+}
+
+// endDone closes a session done the way the engine does: wrapping, then
+// done.
+func endDone(m *SessionManager, id string, req api.SessionEndRequest, actor string) error {
+	if err := m.End(id, api.SessionEndRequest{SessionID: req.SessionID, Status: api.StatusWrapping}, actor); err != nil {
+		return err
+	}
+	return m.End(id, req, actor)
+}
+
+// endAs is m.End, through wrapping first when the verdict is done.
+func endAs(m *SessionManager, id string, req api.SessionEndRequest, actor string) error {
+	if req.Status == api.StatusDone {
+		return endDone(m, id, req, actor)
+	}
+	return m.End(id, req, actor)
 }
 
 func strPtrTest(s string) *string { return &s }
@@ -117,8 +154,8 @@ func TestWorkItemCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if wi.Status != api.StatusQueued {
-		t.Fatalf("new WI status = %q, want queued", wi.Status)
+	if wi.Status != api.StatusDraft || wi.Source != api.SourceHuman {
+		t.Fatalf("new WI status %q source %q, want draft from human", wi.Status, wi.Source)
 	}
 	if wi.Slug == "" || wi.Slug == "alpha#0" {
 		t.Fatalf("slug not assigned: %q", wi.Slug)
@@ -152,25 +189,31 @@ func TestWorkItemCRUD(t *testing.T) {
 		t.Fatalf("patch did not apply: %+v", updated)
 	}
 	// List filter.
-	items, _, err := env.WIs.List(ListFilters{Project: "alpha", Status: api.StatusQueued})
+	items, _, err := env.WIs.List(ListFilters{Project: "alpha", Status: api.StatusDraft})
 	if err != nil || len(items) != 1 {
 		t.Fatalf("list: %v %d", err, len(items))
 	}
-	// blocked_seal is Core-written (the blocked close): a create cannot
-	// plant one.
+	// parked_seal is Core-written (the parked close) and current_step the
+	// holding daemon's: a create can plant neither.
+	if _, err := env.WIs.Create(CreateRequest{
+		Project: "alpha", Goal: "fake step", Reporter: env.UserID,
+		Attrs: map[string]any{api.CurrentStepKey: map[string]any{"step": "build"}},
+	}); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "EXECUTION_STATE_REJECTED" {
+		t.Fatalf("a planted current_step not rejected: %v", err)
+	}
 	if _, err := env.WIs.Create(CreateRequest{
 		Project: "alpha", Goal: "fake seal", Reporter: env.UserID,
-		Attrs: map[string]any{"blocked_seal": map[string]any{"head": "abc123", "machine": "m9"}},
+		Attrs: map[string]any{"parked_seal": map[string]any{"head": "abc123", "machine": "m9"}},
 	}); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "EXECUTION_STATE_REJECTED" {
-		t.Fatalf("a planted blocked_seal not rejected: %v", err)
+		t.Fatalf("a planted parked_seal not rejected: %v", err)
 	}
 	// Only the top-level reserved key is refused: other attrs, and a
-	// nested blocked_seal (never read as a seal), are business data.
+	// nested parked_seal (never read as a seal), are business data.
 	if _, err := env.WIs.Create(CreateRequest{
 		Project: "alpha", Goal: "free attrs", Reporter: env.UserID,
-		Attrs: map[string]any{"current_step": "x", "custom": map[string]any{"blocked_seal": "y"}},
+		Attrs: map[string]any{"step": "x", "custom": map[string]any{"parked_seal": "y"}},
 	}); err != nil {
-		t.Fatalf("attrs without a top-level blocked_seal refused: %v", err)
+		t.Fatalf("attrs without a top-level parked_seal refused: %v", err)
 	}
 	// Execution ticket: bundle_name pins the workflow reference (the name
 	// is the reference — the digest chain is deleted, polyforge#149). The
@@ -214,18 +257,18 @@ func TestTerminalTransitions(t *testing.T) {
 	if _, err := m.Claim(id, api.SessionClaimRequest{SessionID: secret}, env.UserID); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusWrapped, Note: "done"}, env.UserID); err != nil {
+	if err := endDone(m, id, api.SessionEndRequest{SessionID: secret, Status: api.StatusDone, Note: "done"}, env.UserID); err != nil {
 		t.Fatalf("wrap: %v", err)
 	}
 	wi, err := env.WIs.Get(id, GetOptions{})
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	if wi.Status != api.StatusWrapped || wi.ClosedAt == nil {
+	if wi.Status != api.StatusDone || wi.ClosedAt == nil {
 		t.Fatalf("wrap did not terminalize: %+v", wi)
 	}
 	status, hash, _, _, _, _ := rowSession(t, env, id)
-	if status != api.StatusWrapped || hash != nil {
+	if status != api.StatusDone || hash != nil {
 		t.Fatalf("wrap did not clear the session row: status=%s hash=%v", status, hash)
 	}
 	// Terminal is read-only.
@@ -252,11 +295,11 @@ func TestTerminalTransitions(t *testing.T) {
 	if _, err := m.Attach(id2, api.SessionAttachRequest{SessionID: secret2}, env.UserID); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
-	if err := m.End(id2, api.SessionEndRequest{SessionID: secret2, Status: api.StatusBlocked, Note: "gate failed"}, env.UserID); err != nil {
+	if err := m.End(id2, api.SessionEndRequest{SessionID: secret2, Status: api.StatusParked, Note: "gate failed"}, env.UserID); err != nil {
 		t.Fatalf("block: %v", err)
 	}
 	wi2, _ = env.WIs.Get(id2, GetOptions{})
-	if wi2.Status != api.StatusBlocked || wi2.WaitingOn == nil || *wi2.WaitingOn != "owner" {
+	if wi2.Status != api.StatusParked || wi2.WaitingOn == nil || *wi2.WaitingOn != "owner" {
 		t.Fatalf("block mapping wrong: %+v", wi2)
 	}
 	canceled, err := env.WIs.Cancel(id2, env.UserID, api.CancelRequest{})
@@ -435,7 +478,7 @@ func TestSessionClaimCarriesProjectRepos(t *testing.T) {
 	}, env.UserID); err != nil {
 		t.Fatalf("project: %v", err)
 	}
-	wi, err := env.WIs.Create(CreateRequest{
+	wi, err := fileWI(env, CreateRequest{
 		Project:    "bravo",
 		Goal:       "repos ride the claim",
 		Reporter:   env.UserID,

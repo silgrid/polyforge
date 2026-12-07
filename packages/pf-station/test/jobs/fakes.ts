@@ -179,7 +179,7 @@ export class FakeHub {
   gets: string[] = [];
 
   put(item: Partial<api.WorkItem> & { id: string }): api.WorkItem {
-    const w = { project: '', status: 'queued', bundle_name: null, attrs: null, ...item } as api.WorkItem;
+    const w = { project: '', status: 'ready', bundle_name: null, attrs: null, ...item } as api.WorkItem;
     this.items.set(w.id, w);
     return w;
   }
@@ -510,7 +510,7 @@ export function landOverrides(rt: FakeRuntime, now: () => Date): void {
     const cur: Record<string, capsule.StepOverride | null> = Object.fromEntries(rt.pending.get(wi) ?? []);
     const res = applyAspectAt(cur, ch, true, sealed, now);
     if (res.changed) rt.pending.set(wi, new Map(Object.entries(cur).filter((kv): kv is [string, capsule.StepOverride] => kv[1] !== null)));
-    return { posture: 'blocked', changed: res.changed, published: false, note: res.changed ? blockedNote : '', entry: res.entry };
+    return { posture: 'parked', changed: res.changed, published: false, note: res.changed ? blockedNote : '', entry: res.entry };
   };
 }
 
