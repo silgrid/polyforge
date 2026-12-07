@@ -532,6 +532,8 @@ export interface SceneFake {
   pushGates: Map<string, Gate>;
   /** wi → an error materialize rejects with */
   materializeErr: Map<string, Error>;
+  /** wi → an error prepareCapsule rejects with (a failed capsule clone) */
+  prepareErr: Map<string, Error>;
   head: string;
 }
 
@@ -548,12 +550,15 @@ export function installSceneFake(): SceneFake & { restore: () => void } {
     pushErr: new Map(),
     pushGates: new Map(),
     materializeErr: new Map(),
+    prepareErr: new Map(),
     head: '0123456789abcdef0123456789abcdef01234567',
   };
   coreSeams.prepareCapsule = async (_r, signal, j) => {
     const g = f.cloneGates.get(j.wi);
     if (g) await g.pass(signal);
     if (signal?.aborted) throw new Error('context canceled');
+    const pe = f.prepareErr.get(j.wi);
+    if (pe) throw pe;
     await mkdir(j.capsuleDir, { recursive: true });
     f.prepared.push(j.wi);
   };
