@@ -133,6 +133,20 @@ test('readManifest: both package formats (pf-v02-export/1 and /2) are packages; 
   }
 });
 
+test('readManifest: a test package\'s label is in the summary; a label of another shape is not', { timeout: 10_000 }, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-manifest-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = (test: unknown, name: string) => {
+    const read = readManifest(writePackage(join(dir, name), { size: 1024, test }).bytes, true);
+    assert.ok(typeof read === 'object', name);
+    return read.summary;
+  };
+  assert.equal(summary('migrate-e2e', 'marked').test, 'migrate-e2e');
+  assert.equal(summary(undefined, 'plain').test, undefined);
+  assert.equal('test' in summary(undefined, 'plain2'), false);
+  for (const [i, odd] of [true, 'Has Space', '-x', 'a'.repeat(33), 7].entries()) assert.equal(summary(odd, `odd${i}`).test, undefined, String(odd));
+});
+
 test('packages: candidates under HOME with size, .sha256 and the manifest summary; a manual path; a stopped container', async t => {
   const b = await setup(t);
   const pkg = writePackage(join(b.home, 'scratch', 'raw', 'batch'));
@@ -469,6 +483,24 @@ test('the kit into a running container (POST <id>/kit): both skills directories,
   b.flag('docker-denied');
   const denied = await b.ready();
   assert.equal((await b.call('POST', `/api/migrations/${denied.id}/kit`, { container: 'old' })).body.code, 'docker-denied');
+});
+
+test('the list names the packages this host imported: an import that finished, not one undone, under way or unreadable', async t => {
+  const b = await setup(t);
+  assert.deepEqual((await b.ok('GET', '/api/migrations')).imported, []);
+  const digest = (n: number) => String(n).repeat(64);
+  const put = (dir: string, body: string) => {
+    mkdirSync(join(b.state, 'imports', dir), { recursive: true });
+    writeFileSync(join(b.state, 'imports', dir, 'import-state.json'), body);
+  };
+  put(digest(1), JSON.stringify({ importId: digest(1), status: 'done' }));
+  put(digest(2), JSON.stringify({ importId: digest(2), status: 'undone' }));
+  put(digest(3), JSON.stringify({ importId: digest(3), status: 'applying' }));
+  put(digest(4), '{not json');
+  put('not-a-digest', JSON.stringify({ status: 'done' }));
+  mkdirSync(join(b.state, 'imports', digest(5)), { recursive: true });
+  put(digest(6), JSON.stringify({ importId: digest(6), status: 'done' }));
+  assert.deepEqual((await b.ok('GET', '/api/migrations')).imported, [digest(1), digest(6)]);
 });
 
 test('the list names the workspaces a package can go to: the page on another host reads them only through this route', async t => {
