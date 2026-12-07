@@ -142,6 +142,10 @@ class SessionRunMetrics(unittest.TestCase):
         for label in ('parked rate', 'owner answer wait', 'ready->claim wait', 'notes pending'):
             self.assertTrue(_row(out, label)[2].startswith('n/a'), label)
 
+    def test_a_pending_owner_file_without_questions(self):
+        _write(os.path.join(self.run_dir, 'pending-owner.md'), '# 待 owner 回答\n\n| # | 问题 | 背景 | 状态 |\n|---|---|---|---|\n')
+        self.assertEqual(_row(self.metrics(), 'prep questions per ticket')[2:4], ['0', '0'])
+
     def test_gate_red_rates_and_reds_found_in_the_freeze(self):
         out = self.metrics()
         # L1: Q 0/1; L2: G1 green, G2 red (the reused G3 and the summary-less G2 run apart); freeze: the release-mode G8

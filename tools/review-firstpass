@@ -2767,7 +2767,8 @@ def session_metrics(run, transcripts, since, until, freeze_at, out):
             per[t] = per.get(t, 0) + 1
         names = sorted(per, key=lambda t: (t == '(no ticket)', ticket_key(t)))
         q_row = ('prep questions per ticket',
-                 f"{len(qs)} (answered {sum(1 for _, a in qs if a)}); " + ', '.join(f'{t} {per[t]}' for t in names),
+                 (f"{len(qs)} (answered {sum(1 for _, a in qs if a)}); " + ', '.join(f'{t} {per[t]}' for t in names))
+                 if qs else '0',
                  len(qs), '', 'no')
     gates = gate_runs(run, since, until)
 
