@@ -12,26 +12,113 @@ func TestSignVerifyWindowAndReplay(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	now := time.Unix(1_700_000_000, 0)
 	body := []byte(`{"x":1}`)
-	sig := Sign(priv, "POST", "/api/v1/x", body, now.Unix(), "m1")
+	sig := Sign(priv, "POST", "/api/v1/x", body, now.Unix(), "m1", "")
 	cache := NewReplayCache()
-	if !Verify(pub, now, "POST", "/api/v1/x", body, now.Unix(), "m1", sig, cache) {
+	if !Verify(pub, now, "POST", "/api/v1/x", body, now.Unix(), "m1", "", sig, cache) {
 		t.Fatal("valid signature refused")
 	}
-	if Verify(pub, now, "POST", "/api/v1/x", body, now.Unix(), "m1", sig, cache) {
+	if Verify(pub, now, "POST", "/api/v1/x", body, now.Unix(), "m1", "", sig, cache) {
 		t.Fatal("replay accepted")
 	}
-	if Verify(pub, now, "POST", "/api/v1/x", body, now.Unix()-Window-1, "m1", sig, nil) {
+	if Verify(pub, now, "POST", "/api/v1/x", body, now.Unix()-Window-1, "m1", "", sig, nil) {
 		t.Fatal("stale timestamp accepted")
 	}
-	if Verify(pub, now, "POST", "/api/v1/x", body, now.Unix()+Window+1, "m1", sig, nil) {
+	if Verify(pub, now, "POST", "/api/v1/x", body, now.Unix()+Window+1, "m1", "", sig, nil) {
 		t.Fatal("future timestamp accepted")
 	}
 	otherPub, _, _ := ed25519.GenerateKey(rand.Reader)
-	if Verify(otherPub, now, "POST", "/api/v1/x", body, now.Unix(), "m1", sig, nil) {
+	if Verify(otherPub, now, "POST", "/api/v1/x", body, now.Unix(), "m1", "", sig, nil) {
 		t.Fatal("wrong key accepted")
 	}
-	if Verify(pub, now, "GET", "/api/v1/x", body, now.Unix(), "m1", sig, nil) {
+	if Verify(pub, now, "GET", "/api/v1/x", body, now.Unix(), "m1", "", sig, nil) {
 		t.Fatal("method mismatch accepted")
+	}
+}
+
+// Two byte-identical requests in one second: with their own nonces they
+// sign different bytes and both verify; the same nonce again is a replay
+// whatever it is signed over, and the five-line form keeps its
+// signature-keyed check, so its same-second repeat is still refused.
+func TestNonceSeparatesSameSecondRequests(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	now := time.Unix(1_700_000_000, 0)
+	ts := now.Unix()
+	body := []byte(`{"goal":"same"}`)
+	cache := NewReplayCache()
+	n1, n2 := NewNonce(), NewNonce()
+	if n1 == n2 || !ValidNonce(n1) || !ValidNonce(n2) {
+		t.Fatalf("NewNonce answered %q and %q", n1, n2)
+	}
+	s1 := Sign(priv, "POST", "/api/v1/work-items", body, ts, "m1", n1)
+	s2 := Sign(priv, "POST", "/api/v1/work-items", body, ts, "m1", n2)
+	if s1 == s2 {
+		t.Fatal("two nonces signed the same bytes")
+	}
+	if !Verify(pub, now, "POST", "/api/v1/work-items", body, ts, "m1", n1, s1, cache) {
+		t.Fatal("the first same-second request was refused")
+	}
+	if !Verify(pub, now, "POST", "/api/v1/work-items", body, ts, "m1", n2, s2, cache) {
+		t.Fatal("the second same-second request with its own nonce was refused")
+	}
+	if Verify(pub, now, "POST", "/api/v1/work-items", body, ts, "m1", n1, s1, cache) {
+		t.Fatal("a verbatim replay of a nonce request was accepted")
+	}
+	// the same nonce over other bytes (a later second, another body) is
+	// still the nonce seen before
+	s1b := Sign(priv, "POST", "/api/v1/work-items", []byte(`{"goal":"other"}`), ts+1, "m1", n1)
+	if Verify(pub, now, "POST", "/api/v1/work-items", []byte(`{"goal":"other"}`), ts+1, "m1", n1, s1b, cache) {
+		t.Fatal("a reused nonce over other bytes was accepted")
+	}
+	// the nonce is signed: the same signature under another nonce fails
+	if Verify(pub, now, "POST", "/api/v1/work-items", body, ts, "m1", NewNonce(), s1, nil) {
+		t.Fatal("a signature verified under a nonce it was not signed over")
+	}
+	// and dropping the nonce header does not turn it into the five-line form
+	if Verify(pub, now, "POST", "/api/v1/work-items", body, ts, "m1", "", s1, nil) {
+		t.Fatal("a nonce signature verified as the five-line form")
+	}
+
+	// the five-line form: accepted, and its same-second repeat is a replay
+	l1 := Sign(priv, "POST", "/api/v1/work-items", body, ts, "m1", "")
+	if l2 := Sign(priv, "POST", "/api/v1/work-items", body, ts, "m1", ""); l1 != l2 {
+		t.Fatal("the five-line form is not deterministic")
+	}
+	if !Verify(pub, now, "POST", "/api/v1/work-items", body, ts, "m1", "", l1, cache) {
+		t.Fatal("a five-line signature was refused")
+	}
+	if Verify(pub, now, "POST", "/api/v1/work-items", body, ts, "m1", "", l1, cache) {
+		t.Fatal("a same-second five-line repeat was accepted")
+	}
+}
+
+func TestNonceSpelling(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	now := time.Unix(1_700_000_000, 0)
+	good := "0123456789abcdef0123456789abcdef"
+	for _, n := range []string{
+		"0123456789ABCDEF0123456789ABCDEF", // one spelling per value
+		good[:31], good + "0", "0123456789abcdef0123456789abcdeg", " " + good[1:], "\n" + good[1:],
+	} {
+		if ValidNonce(n) {
+			t.Errorf("ValidNonce(%q) = true", n)
+		}
+		sig := Sign(priv, "GET", "/p", nil, now.Unix(), "m1", n)
+		if Verify(pub, now, "GET", "/p", nil, now.Unix(), "m1", n, sig, nil) {
+			t.Errorf("a signature over the malformed nonce %q verified", n)
+		}
+	}
+	if !ValidNonce(good) {
+		t.Fatalf("ValidNonce(%q) = false", good)
+	}
+	if got, want := Canonical("GET", "/p", nil, 7, "m1", good),
+		"GET\n/p\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n7\nm1\n"+good; got != want {
+		t.Fatalf("Canonical = %q, want %q", got, want)
+	}
+	if got, want := ReplayKey("ab", good), "nonce:"+good; got != want {
+		t.Fatalf("ReplayKey with a nonce = %q, want %q", got, want)
+	}
+	if got, want := ReplayKey("ab", ""), "sig:ab"; got != want {
+		t.Fatalf("ReplayKey without a nonce = %q, want %q", got, want)
 	}
 }
 

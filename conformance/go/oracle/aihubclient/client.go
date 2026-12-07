@@ -748,8 +748,8 @@ func (c *Client) SetMachineIdentity(machineID string, key ed25519.PrivateKey) {
 	c.MachineKey = key
 }
 
-// SignedDo performs one machine-face request: the Bearer key PLUS the three
-// X-PF-* headers over METHOD\nPATH\nsha256hex(body)\nTIMESTAMP\nMACHINE_ID.
+// SignedDo performs one machine-face request: the Bearer key PLUS the four
+// X-PF-* headers over METHOD\nPATH\nsha256hex(body)\nTIMESTAMP\nMACHINE_ID\nNONCE.
 func (c *Client) SignedDo(method, path string, body, out any) error {
 	data, err := c.signedSend(method, path, body)
 	if err != nil || out == nil || len(data) == 0 {
@@ -781,6 +781,8 @@ func (c *Client) signedSend(method, path string, body any) ([]byte, error) {
 	}
 	req.Header.Set(machinesign.HeaderMachineID, c.MachineID)
 	req.Header.Set(machinesign.HeaderTimestamp, strconv.FormatInt(ts, 10))
+	nonce := machinesign.NewNonce()
+	req.Header.Set(machinesign.HeaderNonce, nonce)
 	// The server verifies the decoded request path (r.URL.Path): a work
 	// item's slug escapes its '#' on the wire, so the signature covers the
 	// unescaped path.
@@ -791,7 +793,7 @@ func (c *Client) signedSend(method, path string, body any) ([]byte, error) {
 	if p, err := url.PathUnescape(signPath); err == nil {
 		signPath = p
 	}
-	req.Header.Set(machinesign.HeaderSignature, machinesign.Sign(c.MachineKey, method, signPath, raw, ts, c.MachineID))
+	req.Header.Set(machinesign.HeaderSignature, machinesign.Sign(c.MachineKey, method, signPath, raw, ts, c.MachineID, nonce))
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return nil, err
