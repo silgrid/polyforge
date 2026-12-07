@@ -44,7 +44,8 @@ const root = await mkdtemp(join(tmpdir(), 'pf-conn-host-'));
 const web = join(root, 'web');
 const workspace = join(root, 'workspace');
 await mkdir(workspace);
-await build({ configFile: 'vite.web.config.ts', logLevel: 'warn', build: { outDir: web, emptyOutDir: true } });
+// CONN_NOMINIFY=1: readable stacks for the lab (test/mobile-net).
+await build({ configFile: 'vite.web.config.ts', logLevel: 'warn', build: { outDir: web, emptyOutDir: true, ...(process.env.CONN_NOMINIFY === '1' && { minify: false }) } });
 
 const held = new Map();
 const pace = { start: 0 };

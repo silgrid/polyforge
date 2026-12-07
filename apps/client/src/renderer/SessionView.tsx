@@ -484,6 +484,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     let leased = false;
     // A history read met the outage: it goes again once the connection is back (the connection bar says why meanwhile).
     let historyStale = false;
+    // What streamed before an outage is out of date, but stays on screen until something replaces it in the same render:
+    // the reply's live snapshot, or a history read once the turn has ended (it then holds the whole reply). Clearing
+    // first left the thread without the reply until the read came back.
+    let staleStream = false;
     const outbox = sendQueue();
     const piFollowUps = session.harness === 'pi';
     const address = { key, id };
@@ -572,6 +576,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         // The rows it shows already keep their objects, so they do not render again (history-reuse.ts).
         historyView = reuseHistory(historyView, loaded);
         setHistory(historyView);
+        if (staleStream && !current.running) {
+          staleStream = false;
+          setBlocks({});
+        }
         // The live calls of earlier turns the read no longer holds go, as a refreshed page would not show them.
         dispatchTools({ type: 'history', keys: new Set(historyView.tools.map(tool => tool.key)) });
         // After a gap the durable snapshot can contain messages that never appeared in SSE.
@@ -742,7 +750,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
             return true;
           }
         }
-        const [lease, loaded] = await Promise.all([sync(false, true), readHistory(true)]);
+        // A new watch has already replaced what was streaming (its `connected`), and may have streamed since.
+        if (!fresh) staleStream = true;
+        // The lease first: the history read then knows whether the turn ended and the stale reply can go with it.
+        const lease = await sync(false, true);
+        const loaded = Boolean(lease) && await readHistory(true);
         if (closed) return false;
         if (!lease || !loaded) {
           outageFailures++;
@@ -750,8 +762,6 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         }
         outageFailures = 0;
         setError('');
-        // A new watch has already cleared what was streaming (its `connected`), and may have streamed since.
-        if (!fresh) setBlocks({});
         if (!lease.running) {
           streamFailed = false;
           retryIndex = 0;
@@ -801,7 +811,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         }
         if (finished && !recovering) {
           modelHeard();
-          setBlocks({});
+          staleStream = true;
           void readHistory();
         }
         if ((value.running || value.awaiting) && attach && !watcher && !streamFailed && !suspended) void watch().catch(() => undefined);
@@ -845,7 +855,13 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           }
           if (gap) {
             dispatchTools({ type: 'stream-gap' });
-            setBlocks({});
+            staleStream = true;
+            // The turn ended while the view was away: the read that holds the whole reply replaces the stale one.
+            if (!event.running) {
+              ++serial;
+              report({ ...current, running: false });
+              void readHistory();
+            }
           }
           if (event.running) {
             dispatchTools({ type: 'stream-running' });
@@ -897,6 +913,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           void readHistory();
           break;
         case 'snapshot':
+          staleStream = false;
           // Pi starts its reply as the request goes out, before the model wrote anything: only words end the wait.
           if (Object.values(event.blocks).some(Boolean) || Object.values(event.thinking ?? {}).some(Boolean)) modelHeard();
           setBlocks(event.blocks, event.reply, event.thinking);
@@ -918,6 +935,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         case 'message':
           if (event.message.role === 'assistant') {
             modelHeard();
+            staleStream = false;
             setBlocks({});
           }
           // A read that ran ahead of the stream holds it already: it shows there, once.

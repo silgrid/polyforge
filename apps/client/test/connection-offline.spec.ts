@@ -181,6 +181,42 @@ test('a reply streaming through a 20 s outage keeps what it showed, catches up f
   await expect(pane.getByText('甲乙丙丁戊', { exact: true })).toHaveCount(1);
 });
 
+test('a reply that ends during a 20 s outage stays on screen, then shows whole and once: never blank, never twice', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { id } = await control(page, 'session', { name: '断网中结束' }) as { id: string };
+  await signIn(page);
+  const pane = await open(page, '断网中结束');
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 断网中结束');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(pane.getByText('hold 断网中结束', { exact: true })).toBeVisible();
+  await control(page, 'emit', { id, text: '甲乙' });
+  await expect(pane.locator('[data-streaming]')).toContainText('甲乙');
+  // Every 50 ms: how many replies hold its words, and how much of it shows.
+  await page.evaluate(() => {
+    const seen = window as Window & { __pfWrong?: string[]; __pfMost?: number };
+    seen.__pfWrong = [];
+    seen.__pfMost = 0;
+    setInterval(() => {
+      const replies = [...document.querySelectorAll('.conversation-pane[data-selected="true"] article[data-role="assistant"]')]
+        .map(node => node.textContent ?? '').filter(text => text.includes('甲'));
+      const parts = Math.max(0, ...replies.map(text => (text.match(/[甲乙丙丁]/g) ?? []).length));
+      if (replies.length > 1) seen.__pfWrong!.push(`shown ${replies.length} times`);
+      if (parts < seen.__pfMost!) seen.__pfWrong!.push(`${parts} of ${seen.__pfMost} parts`);
+      seen.__pfMost = Math.max(seen.__pfMost!, parts);
+    }, 50);
+  });
+  await control(page, 'blackhole', { on: true });
+  await page.waitForTimeout(8_000);
+  await control(page, 'emit', { id, text: '丙丁' });
+  await control(page, 'settle', { id });
+  await page.waitForTimeout(12_000);
+  await control(page, 'blackhole', { on: false });
+  await expect(pane.getByText('甲乙丙丁', { exact: true })).toHaveCount(1, { timeout: 40_000 });
+  await expect(pane.locator('[data-streaming]')).toHaveCount(0);
+  await page.waitForTimeout(2_000);
+  expect(await page.evaluate(() => [...new Set((window as Window & { __pfWrong?: string[] }).__pfWrong)]), 'what showed wrong meanwhile').toEqual([]);
+});
+
 // A lost connection is said once, by the connection bar at the top of the page: never again above the composer or in the
 // sidebar, whatever request met it (no answer, its time running out). A refusal the host answered stays where it happened.
 const networkWords = /主机请求超时或已取消|主机无响应|无法连接主机|主机服务暂时连不上|主机已断开/;
