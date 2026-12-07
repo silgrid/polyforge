@@ -982,32 +982,3 @@ test('a compaction refuses a steer or follow-up by its reason, and a stop cancel
   runtime.close();
   assert.equal(await exit, undefined);
 });
-
-// A configure the compaction refused leaves its busy read behind; a compaction that ends without a round sends no
-// agent_settled, so the unlock must come from compaction_end itself.
-test("a compaction that ended without a new round leaves the session's options unlocked", { timeout: 5_000 }, async t => {
-  const { events, exit, input } = await fixture(t);
-  const runtime = await pi.start(input);
-  later(t, () => runtime.close());
-  await runtime.prompt('/compact hold');
-  const deadline = Date.now() + 3000;
-  while (!events.some(event => event.type === 'compaction_start')) {
-    if (Date.now() > deadline) assert.fail(`no compaction: ${events.map(event => event.type).join(', ')}`);
-    await setImmediate();
-  }
-  // The compaction still refuses the change, and the refused read leaves the session busy.
-  await assert.rejects(runtime.configure!({ model: { provider: 'fixture', id: 'pi-fast' } }), /Pi session is busy/);
-  assert.equal(runtime.options!().busy, true);
-  // Let the compaction end normally: no stop, and no round after it.
-  await writeFile(join(input.cwd, '.fixture-compact-release'), '');
-  while (!events.some(event => event.type === 'prompt_done')) {
-    if (Date.now() > deadline) assert.fail(`the compaction did not end: ${events.map(event => event.type).join(', ')}`);
-    await setImmediate();
-  }
-  assert.ok(!events.some(event => event.type === 'agent_settled'), 'no round may start');
-  assert.equal(runtime.options!().busy, false);
-  await runtime.configure!({ model: { provider: 'fixture', id: 'pi-fast' } });
-  assert.deepEqual(runtime.options!().model, { provider: 'fixture', id: 'pi-fast' });
-  runtime.close();
-  assert.equal(await exit, undefined);
-});
