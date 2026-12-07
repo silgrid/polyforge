@@ -135,24 +135,48 @@ type microBoundsDetails struct {
 
 // collectDetails is `integrate.py collect`'s details (batch.json).
 type collectDetails struct {
-	Batch    string                 `json:"batch"`
-	Heads    map[string]string      `json:"heads"`
-	Repos    map[string]*pinnedHead `json:"repos"`
-	Gated    []string               `json:"gated"`
-	Items    []collectItem          `json:"items"`
-	Skipped  []skippedItem          `json:"skipped"`
-	Holds    []holdDetail           `json:"holds"`
-	RedHeads map[string]string      `json:"red_heads"`
-	Refused  string                 `json:"refused,omitempty"`
-	Empty    string                 `json:"empty,omitempty"`
-	TakenAt  string                 `json:"taken_at"`
+	Batch        string                 `json:"batch"`
+	Branch       string                 `json:"branch"`
+	Heads        map[string]string      `json:"heads"`
+	From         map[string]string      `json:"from"`
+	Repos        map[string]*pinnedHead `json:"repos"`
+	Gated        []string               `json:"gated"`
+	Landings     []collectLanding       `json:"landings"`
+	LandingCount int                    `json:"landing_count"`
+	Items        map[string]struct {
+		ID       string `json:"id"`
+		Reporter string `json:"reporter"`
+	} `json:"items"`
+	KnownReds []map[string]any `json:"known_reds"`
+	FlakySeen []map[string]any `json:"flaky_seen"`
+	Previous  string           `json:"previous"`
+	Refused   string           `json:"refused,omitempty"`
+	Empty     string           `json:"empty,omitempty"`
+	TakenAt   string           `json:"taken_at"`
 }
 
 type pinnedHead struct {
 	Branch string `json:"branch"`
 	Head   string `json:"head"`
-	Green  string `json:"green,omitempty"`
+	From   string `json:"from,omitempty"`
+	Start  string `json:"start,omitempty"`
 	Skip   string `json:"skip,omitempty"`
+}
+
+// collectLanding is one landing of the batch (pfstep/landings.py's
+// record, with its key).
+type collectLanding struct {
+	Repo       string   `json:"repo"`
+	SHA        string   `json:"sha"`
+	Subject    string   `json:"subject"`
+	How        string   `json:"how"`
+	Tickets    []string `json:"tickets,omitempty"`
+	Unticketed bool     `json:"unticketed,omitempty"`
+	Author     struct {
+		Name  string `json:"name"`
+		Email string `json:"email"`
+	} `json:"author"`
+	Key string `json:"key"`
 }
 
 // landingRecord is the landing record merge.py --landing-out writes (the
@@ -187,43 +211,7 @@ type landingWaiver struct {
 	Ruling string `json:"ruling"`
 }
 
-type collectItem struct {
-	ID           string              `json:"id"`
-	Slug         string              `json:"slug,omitempty"`
-	Repos        []landingRepo       `json:"repos"`
-	MergeCommits map[string][]string `json:"merge_commits"`
-	Waived       bool                `json:"waived,omitempty"`
-	RedRounds    int                 `json:"red_rounds,omitempty"`
-	FixTickets   []string            `json:"fix_tickets,omitempty"`
-}
-
-type skippedItem struct {
-	WI   string `json:"wi"`
-	Name string `json:"name,omitempty"`
-	Why  string `json:"why"`
-}
-
-type holdDetail struct {
-	WI           string              `json:"wi"`
-	Name         string              `json:"name,omitempty"`
-	Stuck        bool                `json:"stuck"`
-	Reason       string              `json:"reason"`
-	RedRounds    int                 `json:"red_rounds"`
-	FixTickets   []string            `json:"fix_tickets"`
-	PRs          []string            `json:"prs,omitempty"`
-	MergeCommits map[string][]string `json:"merge_commits,omitempty"`
-	LandedFixes  []struct {
-		Ref          string              `json:"ref"`
-		MergeCommits map[string][]string `json:"merge_commits"`
-	} `json:"landed_fixes,omitempty"`
-}
-
 // closeDetails is `integrate.py close`'s details.
 type closeDetails struct {
-	Moves []struct {
-		WI   string         `json:"wi"`
-		Name string         `json:"name,omitempty"`
-		Set  map[string]any `json:"set"`
-	} `json:"moves"`
 	IntegrationBatch map[string]any `json:"integration_batch"`
 }

@@ -73,7 +73,7 @@ var pf88Wants = map[string][]string{
 	},
 	"docs/bundles.md": {
 		"The fixed branch is the sub-ticket's steps' base: their sync",
-		"registers is `state: landed_on_target` (never in the integrate pool's `landed` records)",
+		"registers is `state: landed_on_target` (the epic branch's own batch line counts its landings)",
 	},
 	"docs/reference/commands.md": {
 		"only `origin/<target>` is fetched and merged",

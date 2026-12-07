@@ -18,6 +18,8 @@ import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
 import { toast } from './ui/index.ts';
 import './code-highlight.css';
 import './file-view.css';
+import { connectionLost } from './host-login.ts';
+import { useAfterOutage } from './after-outage.ts';
 
 /** The host's text preview cap (workstation/service/files.ts). */
 const previewCap = '256 KB';
@@ -209,6 +211,8 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
 }) {
   const kind = fileKind(path);
   const [loaded, setLoaded] = useState<Loaded>();
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const outage = useAfterOutage();
   // A target line shows in the source, where the file's lines are: Markdown, JSON and SVG render otherwise.
   const [mode, setMode] = useState<Mode>(target ? 'source' : 'preview');
   useEffect(() => { if (target) setMode('source'); }, [target?.serial]);
@@ -231,10 +235,14 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
         else if (!isDirty(fileEdits.get(sessionId, path))) fileEdits.discard(sessionId, path);
         setLoaded(value);
       },
-      error => { if (!controller.signal.aborted) setLoaded({ kind: 'error', message: errorText(error) }); },
+      error => {
+        if (controller.signal.aborted) return;
+        if (connectionLost(error)) outage.lost();
+        else setLoaded({ kind: 'error', message: errorText(error) });
+      },
     );
     return () => controller.abort();
-  }, [sessionId, path, kind, revision, reloads]);
+  }, [sessionId, path, kind, revision, reloads, outage.again]);
 
   const readOnly = !edit && loaded?.kind === 'text' ? (editBase(loaded) as { readOnly?: string | null }).readOnly : undefined;
   const switchable = (kind === 'markdown' || kind === 'json' || kind === 'svg') &&
