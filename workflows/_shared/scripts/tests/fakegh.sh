@@ -1,5 +1,5 @@
 #!/bin/sh
-# fake gh for the step scripts' tests (merge.py, revert.py): PRs kept as
+# fake gh for the step scripts' tests (merge.py, land.py): PRs kept as
 # files under $FAKE_GH_STATE/<repo>/prs/<n>/ (head, base, state, url,
 # merge); `pr create` registers one, `pr list --head` answers a branch's,
 # `pr view` answers one, and `pr merge --merge --match-head-commit <sha>`

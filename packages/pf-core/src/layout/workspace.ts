@@ -14,7 +14,8 @@
 //	  .repo/<repo>/     clones for humans and interactive agents
 //	  capsules/<wi>/    work item workspaces (daemon-managed)
 //	  .polyforge/       polyforge-generated files only (no documents) —
-//	                    and workflows/<lane>/, the workspace's user lanes
+//	                    and workflows/<lane>/, the workspace's user lanes,
+//	                    and schedules/<name>/, its own schedules
 //	  scratch/          disposable output in fixed categories (polyforge#121):
 //	                    raw/ (raw data, 3 days), tasks/ (background
 //	                    tasks, 14 days), sessions/ (sessions, 14 days);
@@ -97,9 +98,10 @@ const rootAllowed: ReadonlySet<string> = new Set([
 
 /**
  * generatedAllowed are the entries tolerated under .polyforge/: the user
- * lanes (workflows/) and legacy v1 artifacts nothing generates any more.
+ * lanes (workflows/), the workspace's schedules (schedules/) and legacy v1
+ * artifacts nothing generates any more.
  */
-const generatedAllowed: ReadonlySet<string> = new Set(['workflows', 'repo-map', 'watchers']);
+const generatedAllowed: ReadonlySet<string> = new Set(['workflows', 'schedules', 'repo-map', 'watchers']);
 
 /** Stray is one entry outside the convention and where it should go (Go's Stray{Path, Dest}). */
 export interface Stray {
@@ -194,11 +196,12 @@ const LAYOUT_BLOCK = [
   '  writes and how long it keeps:',
   '  - `scratch/raw/` — raw data (batch JSON, logs, downloaded',
   '    archives, history exports), whoever writes it; a run\'s directory',
-  '    is `<UTC time>-<source id>-<unique suffix>`; kept 3 days;',
+  '    is `<yyyy-mm-dd-hhmmss>-<source id>-<unique suffix>` (UTC);',
+  '    kept 3 days;',
   '  - `scratch/tasks/` — a background task\'s other disposable',
   '    output, one directory per task (`<task id>`); kept 14 days;',
   '  - `scratch/sessions/` — a session\'s other intermediate',
-  '    output, one directory per run (`<UTC time>-<id>`), its',
+  '    output, one directory per run (`<yyyy-mm-dd-hhmmss>-<id>`, UTC), its',
   '    sub-agents under `agents/<id>/` inside it; kept 14 days.',
   '  `pf doctor` reports every entry outside the categories and',
   '  every batch past its retention; `pf doctor --prune-scratch`',

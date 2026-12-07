@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { errorText, harnessLabel } from '../../shared/contract.ts';
 import type { Harness } from '../../shared/contract.ts';
 import { object } from '../../shared/wire.ts';
-import { HostError, hostJson } from '../host-login.ts';
+import { connectionLost, HostError, hostJson } from '../host-login.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { Button, Help, ReadState, Section } from './ui.tsx';
 import './settings-harness-env.css';
+import { useReadAgain } from '../after-outage.ts';
 
 /*
  * 设置 › Harness › Pi / Claude Code › AGENTS.md: the Harness's global instructions file, from the host's
@@ -51,16 +52,19 @@ export function HarnessInstructions({ harness, active, disabled }: { harness: Ha
   const [saveError, setSaveError] = useState('');
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
+  const lost = useReadAgain(() => setRevision(value => value + 1));
   useEffect(() => {
     if (!active || phone) return;
     const controller = new AbortController();
     hostJson(path, { signal: controller.signal }).then(data => setLoad({ snapshot: readSnapshot(data) }), error => {
       if (controller.signal.aborted) return;
+      if (connectionLost(error)) return lost();
       setLoad(previous => error instanceof HostError && error.status === 404 ? { unsupported: true }
         : { snapshot: previous?.snapshot, error: errorText(error) });
     });
     return () => controller.abort();
-  }, [active, phone, revision]);
+  }, [active, phone, revision, lost]);
   useEffect(() => { setSaveError(''); setSaved(false); }, [harness, active]);
   const label = harnessLabel(harness);
   if (phone) return <Section id="instructions" title="AGENTS.md" scope="host"><Help>AGENTS.md 请在电脑上编辑。</Help></Section>;

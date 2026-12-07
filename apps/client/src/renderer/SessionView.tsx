@@ -10,16 +10,19 @@ import { connectionLink } from '../shared/connection-status.ts';
 import type { ConnectionLink } from '../shared/connection-status.ts';
 import { randomUuid } from '../shared/wire.ts';
 import { usePullRefresh, usePullUpRefresh } from './pull-refresh.ts';
+import { connectionLost } from './host-login.ts';
 import { checkAttachmentLimits, pastedFiles, prepareAttachments, SessionAttachments } from './SessionAttachments.tsx';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import { FileLinkProvider, useFileLinks } from './FileLinks.tsx';
 import { ContextMeter } from './SessionContextMeter.tsx';
 import { DialogCard } from './SessionDialog.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
-import { MessageLocks, MessageRow, StreamRate, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
+import { MessageLocks, MessageRow, ShowThinking, StreamRate, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
-import { TurnActivity } from './TurnActivity.tsx';
+import { TurnActivity, WorkingLine } from './TurnActivity.tsx';
 import { reuseHistory } from './history-reuse.ts';
+import { cachedHistory, keepHistory } from './history-cache.ts';
+import { HistoryFailure, HistorySkeleton } from './HistorySkeleton.tsx';
 import { SessionPermissionPicker, useSessionPermissions } from './SessionPermissions.tsx';
 import { AgentDetailContext, SessionTools } from './SessionTools.tsx';
 import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
@@ -60,6 +63,9 @@ const retryDelays = [300, 900, 1_800];
 // Container startup can outlast the short budget for an isolated SSE failure.
 const outageDelays = [1_000, 2_000, 4_000, 8_000, ...Array<number>(9).fill(10_000)];
 const stableStreamMs = 15_000;
+// The first read of a session shown from nothing holds fewer rows, so it shows sooner; the earlier ones follow as the
+// thread scrolls up, and later reads hold the host's default.
+const firstPage = 20;
 /** Away this long (a phone asleep, the app in the background), a watch that looks connected is watched again on return. */
 const wakeAfterMs = 20_000;
 const messageKey = (message: Message, index: number) => message.entryId !== undefined ? `entry-${message.entryId}` : `index-${index}`;
@@ -216,6 +222,8 @@ export type SessionPanelProps = {
   onForgetFork?: () => void;
   /** 'modifier' sends with Ctrl/⌘+Enter and leaves Enter for new lines. */
   sendKey?: 'enter' | 'modifier';
+  /** 显示思考过程: a reply's thinking summary above its text. */
+  showThinking?: boolean;
   location?: SessionLocation;
   /** Offered in the composer until the session has its first message. */
   harnessChoice?: HarnessChoice;
@@ -262,12 +270,16 @@ function OwnComposer(props: Omit<PanelProps, 'composer' | 'updateComposer'>) {
 }
 
 function SessionBody({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
-  sendKey = 'enter', location, harnessChoice, onManageConnections, onNewSession, readOnly, landmark = 'region', label = '当前会话',
-  showLocation = true }: PanelProps) {
+  sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, landmark = 'region',
+  label = '当前会话', showLocation = true }: PanelProps) {
   const { id } = session;
   const { key } = connection;
   const unavailable = runtimeCapability(session.harness, connection.claude);
-  const [history, setHistory] = useState<History>(empty);
+  // What this page showed of the session last time it was open: shown at once while the first read brings it up to date.
+  const [cached] = useState(() => cachedHistory(`${key}:${id}`));
+  const [history, setHistory] = useState<History>(cached ?? empty);
+  // The first read failed with nothing shown: why ('' when the connection is down), until a read succeeds.
+  const [readFailure, setReadFailure] = useState<string>();
   const [live, setLive] = useState<Message[]>([]);
   // The order live messages and calls reached this page: the turn in progress shows them interleaved as they happened.
   const arrival = useRef(0);
@@ -275,6 +287,16 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const [reply] = useState(() => new StreamedReply());
   const [activity] = useState(() => new TurnActivity());
   const [streaming, setStreaming] = useState(false);
+  // A prompt this page sent that the host took, the model silent since: when it was taken. The at-work line counts from
+  // it (TurnActivity.tsx). `heardModel`: the model has answered the latest prompt with a frame of its own (or the turn
+  // ended), so a late answer from the host starts no wait.
+  const [waitingSince, setWaitingSince] = useState<number>();
+  const heardModel = useRef(true);
+  // Thinking alone shows the streamed row only while 显示思考过程 is on.
+  useLayoutEffect(() => {
+    reply.showThinking = showThinking;
+    setStreaming(reply.shows);
+  }, [reply, showThinking]);
   const [tools, dispatchTools] = useReducer(reduceToolRuns, emptyToolRuns);
   const [status, setStatus] = useState<Lease>({ running: connection.list.running.includes(id), awaiting: connection.list.awaiting.includes(id) });
   const [leaseKnown, setLeaseKnown] = useState(false);
@@ -389,7 +411,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     if (anchor) {
       el.scrollTop = anchor.top + el.scrollHeight - anchor.height;
       beforePrepend.current = null;
-    } else if (saved && !loading) {
+    } else if (saved && (!loading || cached)) {
       // Return to the message that was at the top when this tab was last shown.
       restoring.current = undefined;
       const target = saved.anchor && [...el.querySelectorAll<HTMLElement>('[data-message-key]')]
@@ -429,8 +451,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     let current = idle;
     let serial = 0;
     let historyRead = 0;
-    let historyView = empty;
-    let paged = false;
+    let historyView = cached ?? empty;
+    // A remembered history may hold earlier pages, which a read of the latest rows keeps.
+    let paged = Boolean(cached);
+    let historyShown = Boolean(cached);
     let pagePending = false;
     let lastSync = 0;
     let streamFailed = false;
@@ -458,11 +482,14 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     let lastNotice = '';
     // A status read or a watch reported whether the session runs: until then a message queued for a turn's end waits.
     let leased = false;
+    // A history read met the outage: it goes again once the connection is back (the connection bar says why meanwhile).
+    let historyStale = false;
     const outbox = sendQueue();
     const piFollowUps = session.harness === 'pi';
     const address = { key, id };
-    const showError = (failure: unknown) => { if (!closed) setError(errorText(failure)); };
-    const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp) => setStreaming(reply.update(next, stamp));
+    const showError = (failure: unknown) => { if (!closed && !connectionLost(failure)) setError(errorText(failure)); };
+    const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts?: Blocks) =>
+      setStreaming(reply.update(next, stamp, thoughts));
 
     /** The host showed the message: it leaves the end of the conversation, and the send queue if it waited there. */
     function shown(requestId: string) {
@@ -535,8 +562,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     async function readHistory(recovering = false) {
       const revision = ++historyRead;
       try {
-        const value = await call(transport, 'history', address);
+        const value = await call(transport, 'history', historyShown ? address : { ...address, tail: firstPage });
         if (closed || historyRead !== revision) return false;
+        historyStale = false;
+        historyShown = true;
+        setReadFailure(undefined);
         const loaded = paged ? keepLoadedHistory(historyView, value) : value;
         if (loaded === value) paged = false;
         // The rows it shows already keep their objects, so they do not render again (history-reuse.ts).
@@ -550,14 +580,21 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         void flush();
         return true;
       } catch (failure) {
-        if (historyRead === revision) outageOrError(failure, recovering);
+        if (historyRead !== revision) return false;
+        if (!recovering && connectionLost(failure)) historyStale = true;
+        // With nothing shown the failure takes the thread's place, with its retry; the connection's is the bar's to say.
+        if (!historyShown) {
+          if (!closed) setReadFailure(connectionLost(failure) ? '' : errorText(failure));
+          if (recovering) outageOrError(failure, recovering);
+        } else outageOrError(failure, recovering);
         return false;
       } finally { if (!closed && historyRead === revision) setLoading(false); }
     }
 
     /**
      * A read made to recover a lost connection fails with the outage: its cause goes to the session link (streamError,
-     * the connection bar's), not to the session's own notices (CONN-BAR interface §5). Any other read shows its error.
+     * the connection bar's), not to the session's own notices (CONN-BAR interface §5). Any other read shows its error,
+     * unless it got no answer at all: that is the connection bar's too (showError).
      */
     function outageOrError(failure: unknown, recovering: boolean) {
       if (!recovering) showError(failure);
@@ -763,6 +800,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           void readHistory();
         }
         if (finished && !recovering) {
+          modelHeard();
           setBlocks({});
           void readHistory();
         }
@@ -832,6 +870,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           break;
         }
         case 'dialog':
+          modelHeard();
           setDialogs(items => [...items.filter(item => item.dialog.id !== event.dialog.id), { dialog: event.dialog, watch: token, attempted: event.attempted }]);
           void sync(false);
           break;
@@ -846,6 +885,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           void sync(false);
           break;
         case 'started':
+          waitForModel();
           lastStopped = false;
           setTurnFailed(false);
           activity.clear();
@@ -856,15 +896,30 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           // A turn that background work woke starts with its notice row (store.ts), which no live event carries.
           void readHistory();
           break;
-        case 'snapshot': setBlocks(event.blocks, event.reply); break;
+        case 'snapshot':
+          // Pi starts its reply as the request goes out, before the model wrote anything: only words end the wait.
+          if (Object.values(event.blocks).some(Boolean) || Object.values(event.thinking ?? {}).some(Boolean)) modelHeard();
+          setBlocks(event.blocks, event.reply, event.thinking);
+          break;
+        case 'thinking-delta':
+          modelHeard();
+          setStreaming(reply.think(event.index, event.text));
+          break;
         case 'delta':
+          modelHeard();
           setBlocks(parts => ({ ...parts, [event.index]: (parts[event.index] ?? '') + event.text }));
           break;
         case 'text-end': setBlocks(parts => ({ ...parts, [event.index]: event.text })); break;
-        case 'activity': activity.set(event); break;
+        case 'activity':
+          modelHeard();
+          activity.set(event);
+          break;
         case 'activity-end': activity.end(event.index); break;
         case 'message':
-          if (event.message.role === 'assistant') setBlocks({});
+          if (event.message.role === 'assistant') {
+            modelHeard();
+            setBlocks({});
+          }
           // A read that ran ahead of the stream holds it already: it shows there, once.
           if (event.message.entryId === undefined || !historyView.entryIds.includes(event.message.entryId)) {
             arrivals.current.set(event.message, ++arrival.current);
@@ -873,6 +928,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           if (event.message.role === 'user') heard(undefined, event.message);
           break;
         case 'tool': {
+          modelHeard();
           const seq = ++arrival.current;
           if (event.phase === 'start') activity.endCall(event.toolCallId);
           dispatchTools(event.phase === 'start' ? { ...event, seenAt: Date.now(), seq } : { ...event, seq });
@@ -887,6 +943,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           break;
         case 'usage': setUsage(event.usage); break;
         case 'settled':
+          modelHeard();
           lastStopped = Boolean(event.aborted);
           if (settledBeforeEcho()) {
             settledAborted = Boolean(event.aborted);
@@ -980,13 +1037,26 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
     /** The host took the prompt: it stays at the end of the conversation without a state until its echo. */
     function took(requestId: string) {
+      waitForModel();
       if (echoed.has(requestId)) return;
       mark(requestId, { phase: 'sent' });
       if (settledFor === requestId) void readHistory();
     }
 
+    /** The host took a prompt of this page's, or its turn started: the model is waited for, unless it answered already. */
+    function waitForModel() {
+      if (!heardModel.current) setWaitingSince(since => since ?? Date.now());
+    }
+
+    /** The model's own first frame of the turn (or the turn's end): nothing is waited for any more. */
+    function modelHeard() {
+      heardModel.current = true;
+      setWaitingSince(undefined);
+    }
+
     async function send(text: string, images: ImageAttachment[], delivery?: DeliveryMode, editOf?: string, request?: { id: string; retry?: true }) {
       lastNotice = '';
+      if (!delivery) heardModel.current = false;
       // A watch that cannot connect has taken the session's link down (failed()): the message waits for the connection.
       try { await watch(); } catch (failure) { throw new HostUnavailable(errorText(failure), { cause: failure }); }
       if (closed || !watcher) throw new Error('会话已切换或断开。');
@@ -1024,7 +1094,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     window.addEventListener('blur', away);
     window.addEventListener('focus', onFocus);
     window.addEventListener('online', onOnline);
-    const unsubscribeQueue = subscribeConnection(() => { if (!connectionSnapshot().down) void flush(); });
+    const unsubscribeQueue = subscribeConnection(() => {
+      if (connectionSnapshot().down) return;
+      if (historyStale && !streamFailed && !retryInFlight) void readHistory();
+      void flush();
+    });
     void readHistory().then(() => sync());
     // The status while the page is visible; a hidden page reads nothing (poll.ts).
     const timer = setInterval(() => {
@@ -1389,6 +1463,12 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   }
   const historyPull = usePullRefresh(canRefresh && !phone, refreshHistory);
   const historyPullUp = usePullUpRefresh(canRefresh && phone, refreshHistory);
+  function retryHistory() {
+    setReadFailure(undefined);
+    setLoading(true);
+    void refresh();
+  }
+  useEffect(() => { if (history !== empty) keepHistory(`${key}:${id}`, history); }, [history, key, id]);
   // A lost live connection (streamError, set while the pane's own retries run and after they ran out) is the page's
   // connection bar's to say (ConnectionBar.tsx), not this pane's: the pane reports it as its `session` link, and the bar's
   // 「立即重试」 runs the pane's refresh — also between its own tries — unless the history is busy otherwise.
@@ -1482,7 +1562,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   // A tailnet host by its first label; the full name and the working directory in the title (owner 2026-12-03).
   const place = sessionPlace(location, session.cwd, harness);
   // Before the first message the Harness can still change: the conversation then starts in a session of the other one.
-  const unstarted = !loading && !history.hasMore && !messages.length && !streamed && !status.running && !status.awaiting && !pending;
+  const unstarted = !loading && readFailure === undefined && !history.hasMore && !messages.length && !streamed && !status.running && !status.awaiting && !pending;
   // While the chip moves this tab to another Harness, a send would start the session being left (and deleted).
   const switching = unstarted && Boolean(harnessChoice?.busy);
   const actions = <div className="session-send-group">
@@ -1627,7 +1707,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
   const Root = landmark === 'main' ? 'main' : 'section';
   const Title = landmark === 'main' ? 'h1' : 'h2';
-  return <Root className="session-view" aria-label={label} data-rail={turns.length > 0 || undefined}>
+  return <ShowThinking.Provider value={showThinking}><Root className="session-view" aria-label={label} data-rail={turns.length > 0 || undefined}>
     <Title className="session-sr-only">{session.title}</Title>
     <div className="session-transcript-frame">
       <section ref={thread} className="session-thread" aria-label="会话历史" {...(phone ? historyPullUp.handlers : historyPull.handlers)} onScroll={event => {
@@ -1656,7 +1736,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
             ? <button ref={setOlderSentinel} className="session-plain session-older" type="button" disabled={paging}
               onClick={() => void api.current?.older()}>{paging ? '正在读取更早记录…' : '加载更早记录'}</button>
             : <p className="history-note">仅显示最近历史，更早记录暂不可见。</p>)}
-          {loading ? <p className="history-note" role="status">正在读取历史…</p>
+          {readFailure !== undefined ? <HistoryFailure reason={readFailure} onRetry={retryHistory} />
+            : loading && !cached ? <HistorySkeleton />
+            : loading ? null
             : !messages.length && !streamed && (history.tools.length || history.hasMore
               ? <p className="history-note">暂无文本消息</p>
               : <p className="session-empty-note">开启一段新对话。</p>)}
@@ -1668,11 +1750,13 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
             streamed={streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
               : undefined}
-            runtimeModel={runtimeModel} working={working} activity={activity}
+            // A prompt the Harness has not echoed yet stands after the transcript: the at-work line goes under it.
+            runtimeModel={runtimeModel} working={working && !pending} activity={pending ? undefined : activity} waitingSince={waitingSince}
             running={status.running || Boolean(streamed)} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
-            background={backgroundAgents} />
+            background={backgroundAgents} onLocate={key => setReveal({ key })} />
           {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} sessionId={id} onError={setError}
             pending={{ phase: pending.phase, images: pending.images, status: pendingLine(pending) }} />}
+          {pending?.phase === 'sent' && <WorkingLine activity={activity} working waitingSince={waitingSince} />}
           </HistoryImageSession.Provider>
           </FileLinkProvider>
           </MessageLocks.Provider>
@@ -1787,7 +1871,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       {noModels && <p className="session-composer-hint" role="status">暂无可用模型。
         {onManageConnections && <button type="button" className="session-link" onClick={onManageConnections}>管理连接</button>}</p>}
     </div></div>
-  </Root>;
+  </Root></ShowThinking.Provider>;
 }
 
 function readPosition(el: HTMLElement, follow: boolean): ReadingPosition {

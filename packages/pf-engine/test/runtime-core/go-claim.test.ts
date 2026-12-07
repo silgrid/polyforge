@@ -232,6 +232,31 @@ test('TestClaimEndRetryRefusesStart', { timeout: 20_000 }, async () => {
   }
 });
 
+// A capsule clone that fails at claim (DAEMON-516, e.g. its credential delivery broke) never leaves the work item
+// running here: the claim is given back blocked, no job and no journal entry stay, and a later start claims afresh.
+test('TestClaimCloneFailureEndsBlockedNotRunning', { timeout: 20_000 }, async () => {
+  const hub = new FakeHub();
+  const rig = await newTestRuntime({}, hub);
+  const wi = 'wi_cl_clone516';
+  try {
+    rig.scene.prepareErr.set(wi, new PfError(ERROR_CODES.ErrDaemonCapsuleClone, 'capsule clone failed: askpass helper vanished (scripted)'));
+    const err = await settled(start(rig.r, null, wi, {}));
+    assert.equal(asPfError(err)?.code, ERROR_CODES.ErrDaemonCapsuleClone, `the start answers the clone refusal: ${err}`);
+    const last = hub.lastEnd();
+    assert.equal(last?.status, 'blocked', 'the claim is given back blocked');
+    assert.equal(last?.session_id, hub.claims[0]!.session_id);
+    assert.equal(jobOf(rig.r, wi), null, 'no job stays behind');
+    assert.equal(await journaled(rig, wi), null, 'no claiming journal entry stays behind');
+    assert.equal(((await loadState(rig.r.statePath)).jobs ?? []).length, 0, 'no running record is persisted');
+    rig.scene.prepareErr.delete(wi);
+    hub.forceEnd(wi);
+    await start(rig.r, null, wi, {});
+    assert.equal(jobInfo(rig.r, wi)?.state, StateRunning, 'a later start claims afresh');
+  } finally {
+    await rig.cleanup();
+  }
+});
+
 test('TestStartLocalRefusalMakesNoHubCall', { timeout: 20_000 }, async () => {
   const rig = await newTestRuntime();
   try {

@@ -36,10 +36,10 @@ every script needs the same way:
   bounded keep-alive and the sweep of expired ones (the docker CLI);
 - ``command``: one script invocation — its usage errors, its result file
   written to ``--out`` and printed with ``--json``;
-- ``gitmerge``: the merge mechanics of sync.py, merge.py and revert.py —
+- ``gitmerge``: the merge mechanics of sync.py, merge.py and land.py —
   git and gh as the lane's own identity, a repository's integrate.conf,
   merging the default branch in place with its mechanical conflicts
-  resolved, the landing rules, reverts that keep the log and its pins, and
+  resolved, the landing rules, and
   the projection a projected pin is computed under (with ``posixre``, POSIX
   leftmost-longest regexes).
 - ``invoke``: one run of a script that writes a result file — its parse,

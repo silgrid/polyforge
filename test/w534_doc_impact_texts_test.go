@@ -5,7 +5,7 @@ package test
 // mechanical test. Whitespace-flattened, so a rewrap keeps them pinned.
 //
 //  1. TestW534ReviewChecksTheDocImpact — the shared review's one
-//     **Stale docs.** item carries the doc-impact check: its condition, the
+//     **Stale docs** item carries the doc-impact check: its condition, the
 //     documents, the blocking rule and its classes, and the record in
 //     artifacts/review.md; the review skill lists that record; the
 //     concepts page no longer calls such a document non-blocking.
@@ -23,29 +23,29 @@ func TestW534ReviewChecksTheDocImpact(t *testing.T) {
 	step := w68Flat(t, "workflows/_shared/steps/review.md")
 	for _, want := range []string{
 		"The doc-impact check: when the change alters user-visible behaviour, a configuration key, a command or a step definition, the documents that describe it change in the same diff",
-		"the repository's README, its reference documentation, its upgrade notes (appended to, never rewritten, where the repository keeps them append-only) and its skill documents",
+		"the README, the reference, the upgrade notes (appended or written as the repository's convention says, never rewritten), the skill documents",
 		"blocks, naming the document and what it misses",
-		"(`project_rule` for a coupled document `AGENTS.md` names, `guarantee` for any other document the doc-impact check covers)",
-		"Record in `artifacts/review.md` every document you compared.",
+		"(`project_rule` for a coupled document `AGENTS.md` names, `bug` for any other document the change makes wrong)",
+		"List every document you compared in the record's `documents` (rendered into `artifacts/review.md`).",
 	} {
 		if !strings.Contains(step, want) {
 			t.Errorf("the review checklist must state %q", want)
 		}
 	}
-	if n := strings.Count(step, "**Stale docs.**"); n != 1 {
-		t.Errorf("the doc-impact check must live in the one **Stale docs.** item, found %d", n)
+	if n := strings.Count(step, "**Stale docs**"); n != 1 {
+		t.Errorf("the doc-impact check must live in the one **Stale docs** item, found %d", n)
 	}
 	if old := "`guarantee` for user-visible wording that contradicts the behaviour) Docs not updated with the code they describe."; strings.Contains(step, old) {
 		t.Errorf("the old Stale docs wording must be gone (one fact, one place): %q", old)
 	}
 
 	skill := w68Flat(t, "workflows/_shared/skills/review.md")
-	if want := "the documents the doc-impact check compared (the step's **Stale docs.** item)"; !strings.Contains(skill, want) {
+	if want := "each document the doc-impact check compared"; !strings.Contains(skill, want) {
 		t.Errorf("the review skill's review.md contents must list %q", want)
 	}
 
 	concepts := w68Flat(t, "docs/concepts.md")
-	if want := "A document a user-visible change leaves out of sync does block (the checklist's doc-impact check: `project_rule` for a coupling `AGENTS.md` names, `guarantee` for any other)"; !strings.Contains(concepts, want) {
+	if want := "A document a user-visible change leaves out of sync does block (the checklist's doc-impact check: `project_rule` for a coupling `AGENTS.md` names, `bug` for any other)"; !strings.Contains(concepts, want) {
 		t.Errorf("the concepts page must state %q", want)
 	}
 	if old := "stale docs outside the couplings `AGENTS.md` names do not block"; strings.Contains(concepts, old) {
@@ -63,8 +63,8 @@ func TestW534ReleaseChecksTheDocsSinceTheLastTag(t *testing.T) {
 		"with no earlier release tag, read the documents against the tree as it stands",
 		"the repository's README, its install instructions and its upgrade notes agree with those changes and name no command or configuration key the range removed",
 		"Edit no document.",
-		"`pf step ask` the owner once",
-		"calling the release off (`cancel`, citing the reply",
+		"A mismatch the work item's `## 已定` section already rules on — an entry marked 【照发】 that names the document and the line — is released as is",
+		"Any other mismatch stops the release before the claim: hand off `blocked`",
 		"the docs check's `<prev>`, its range and the documents you read",
 	} {
 		if !strings.Contains(rel, want) {

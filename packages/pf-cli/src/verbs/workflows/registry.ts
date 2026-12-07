@@ -302,8 +302,8 @@ export async function readPublicVersion(hub: AihubClient, ref: VersionRef, read?
   } catch (e) {
     throw new Error(`the archive of ${refText(ref.name, want)} is unreadable: ${errorText(e)}`, { cause: e });
   }
-  const bad = checkWorkflowFiles(files);
-  if (bad !== null) throw new Error(`the archive of ${refText(ref.name, want)} is no workflow: ${bad}`);
+  const bad = checkWorkflowFiles(files, workflow.kind === 'schedule' ? 'schedule' : 'lane');
+  if (bad !== null) throw new Error(`the archive of ${refText(ref.name, want)} is no ${workflow.kind === 'schedule' ? 'schedule' : 'workflow'}: ${bad}`);
   return { workflow, version, files };
 }
 

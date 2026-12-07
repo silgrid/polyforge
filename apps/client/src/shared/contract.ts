@@ -99,11 +99,12 @@ export type HistoryImage = { sha256: string; mimeType: 'image/png' | 'image/jpeg
 /** `images`: a message's pictures the host kept (its text then holds no 「[图片]」 for them). */
 /**
  * `entryId`: the history row the host recorded the message under, on a live message as on a read one. `requestId`: on a
- * user message, the request ID of the page's send it echoes.
+ * user message, the request ID of the page's send it echoes. `thinking`: a reply's thinking summary (its blocks joined),
+ * and `thinkingMs` how long the model thought, when it said.
  */
 export type Message = {
   role: 'user' | 'assistant'; text: string; images?: HistoryImage[]; entryId?: string; requestId?: string; timestamp?: number;
-  model?: string; provider?: string;
+  model?: string; provider?: string; thinking?: string; thinkingMs?: number;
 };
 /**
  * A history row that is neither prompt nor reply: background work (`background_task`) or a background sub-agent
@@ -171,6 +172,19 @@ export type TaskRow = {
  * included), `detail` what 「复制详情」 copies after it (each failed pf call, its exit and the end of its output, masked).
  */
 export type ListFailure = { reason: string; detail?: string };
+/** A run note's kind, as the step recorded it. */
+export type NoteKind = 'decision' | 'question' | 'notice' | 'out_of_scope' | 'risk';
+/** One run note waiting for the owner (the 「待确认」 tab), of the AIHub `profile`; `wi`/`slug`/`goal` its work item. */
+export type NoteRow = {
+  profile: string; id: string; wi: string; slug: string; goal: string; ticketStatus: string; kind: NoteKind; title: string; body: string;
+  evidence: string; step: string; round: number; notedAt: string; state: string;
+};
+/** The owner's conclusion of a note: agree; disagree, saying why (a follow-up work item is filed); defer to one target. */
+export type NoteDecision = { decision: 'agree'; reason?: string } | { decision: 'disagree'; reason: string }
+  | { decision: 'defer'; reason?: string; deferMilestone?: string; deferWi?: string };
+/** `refused`: nothing was recorded; `unknown`: whether it was cannot be told (read the list again before retrying). */
+export type NoteResolveResult = { kind: 'done'; state: string; followupWi?: string } | { kind: 'refused'; message: string }
+  | { kind: 'unknown'; message: string };
 export type JobQuestion = { id: string; question: string; step?: string; askedAt?: string };
 type JobEvent = { at: string; kind: string; step?: string };
 export type JobReplyReceipt = { step: string; askedAt: string; recordedAt: string; deliveredAt?: string };
@@ -237,9 +251,11 @@ export type Event =
   // Each report replaces the task's last one; a watch that joins later gets the running ones first.
   | { type: 'background'; task: BackgroundTask }
   // A reply's start (and a live snapshot of it): `reply` is its stamp, when its message carries a time.
-  | { type: 'snapshot'; blocks: Record<number, string>; reply?: ReplyStamp }
+  | { type: 'snapshot'; blocks: Record<number, string>; thinking?: Record<number, string>; reply?: ReplyStamp }
   | { type: 'message'; message: Message }
   | { type: 'delta' | 'text-end'; index: number; text: string }
+  // A piece of the reply's thinking summary at its content index.
+  | { type: 'thinking-delta'; index: number; text: string }
   // What the reply is at while it shows no text (workstation/service/adapters/call-progress.ts): a thinking block, or a
   // call whose arguments are being written, `bytes` of them so far; `activity-end` when that part of the reply is done.
   | { type: 'activity'; index: number; kind: 'thinking' }
@@ -264,6 +280,11 @@ type Operations = {
    * `reason` is the sentence the pane shows; `failure` the host's own reason under it, when it reported one.
    */
   jobs: [{ key: string }, { jobs: JobRow[] | null; reason?: string; failure?: ListFailure; unconfigured?: true }];
+  /** The run notes waiting for the signed-in owner across the workspaces' AIHubs (the 「待确认」 tab). */
+  notes: [{ key: string }, { notes: NoteRow[] | null; reason?: string; failure?: ListFailure; unconfigured?: true }];
+  /** How many notes wait for the owner; null when the host cannot tell. */
+  pendingNotes: [{ key: string }, number | null];
+  noteResolve: [{ key: string; profile: string; note: string; change: NoteDecision }, NoteResolveResult];
   /** How many of the jobs `jobs` lists are running or waiting for an answer; null when the workstation cannot tell. */
   runningJobs: [{ key: string }, number | null];
   /** Every task of the workspaces the host has registered; null with a reason when none could be read. */
@@ -272,7 +293,8 @@ type Operations = {
   jobAnswer: [{ key: string; wi: string; profile: string; expected: JobQuestion; text: string }, JobAnswerResult];
   jobDispatch: [{ key: string; wi: string; profile: string }, JobDispatchView];
   jobOverride: [{ key: string; wi: string; profile: string; step: string; change: JobDispatchChange }, JobDispatchResult];
-  history: [{ key: string; id: string; before?: string }, History];
+  /** `tail`: how many rows the page holds (the host's default without it). */
+  history: [{ key: string; id: string; before?: string; tail?: number }, History];
   create: [{ key: string; harness: Harness; cwd: string }, Session];
   /**
    * The workflow draft's workflow-author session (POST /api/sessions {kind: 'workflow-author', draftId}): the host's one
@@ -367,7 +389,7 @@ export type Output<A extends Action> = Operations[A][1];
 /**
  * `outcome`: `refused` — the workstation refused the write and wrote nothing (`afterTurn`: until the running turn ends,
  * TurnRefused); `unknown` — it may have taken effect (`answerLost`: because its answer never came, AnswerLost);
- * `unavailable`: the request never got the host service's answer (HostUnavailable).
+ * `unavailable`: the request never got the host service's answer (HostUnavailable, or its own time ran out).
  */
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcome?: 'unknown' | 'refused'; answerLost?: true; afterTurn?: true; unavailable?: true };
 export class CommandOutcomeUnknown extends Error {}

@@ -13,6 +13,8 @@ import { phoneHosts } from './app-hosts.ts';
 // The lazily loaded views' stylesheets where their imports were (scripts/vite-lazy-styles.mjs); the views are below Icon.
 import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
 import { call } from './transport.ts';
+import { useAfterOutage } from './after-outage.ts';
+import { connectionLost, placeError } from './host-login.ts';
 import './lazy-styles.ts?of=./FileExplorer.tsx';
 import { JobsPane } from './JobsPane.tsx';
 import { HostMemoryNotice } from './HostMemoryNotice.tsx';
@@ -88,8 +90,11 @@ const workspaceRetryMs = [1_000, 2_000, 4_000];
 
 type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub' | 'migration' | 'rebuild';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
-/** The workspace index of one connection; `index` stays while a reread runs or fails. */
-type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; loading: boolean };
+/**
+ * The workspace index of one connection; `index` stays while a reread runs or fails. `lost`: the last read got no answer
+ * (the connection bar says so); it goes again once the connection is back.
+ */
+type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; lost?: true; loading: boolean };
 /** A sidebar group: `w:<path>` a workspace, `d:<cwd>` an uninitialized directory. */
 const workspaceKey = (path: string) => `w:${path}`;
 /** A group of 已删除的工作空间: the sessions of one deleted workspace, by its name. */
@@ -304,11 +309,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const [settings, setSettings] = useState<SettingsPlace>();
   const phone = usePhone();
   const [clientState, clientStore] = useClientState();
-  const { theme, chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact } = clientState;
+  const { theme, chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact, chatShowThinking } = clientState;
   const highDpi = useHighDpi();
   const shownTheme = useDocumentTheme(theme);
   const preferences = {
-    chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact, ...terminalPreferences(clientState),
+    chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact, chatShowThinking,
+    ...terminalPreferences(clientState),
   };
   // A workstation page stays hidden until its saved state is known, instead of showing the default theme first.
   const [stateSettled, setStateSettled] = useState(false);
@@ -322,6 +328,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const [railFoldChosen, setRailFoldChosen] = useState(storedRailFold);
   const restoredView = useRef<string>(undefined);
   const [runningJobs, setRunningJobs] = useState<number>();
+  const [pendingNotes, setPendingNotes] = useState<number>();
+  const [notesRevision, setNotesRevision] = useState(0);
   const [jobsRevision, setJobsRevision] = useState(0);
   const [keptFiles, setKeptFiles] = useState<string>();
   // 「在文件浏览器里打开」's last request for the files panel (open-in-files.ts), until the panel applied it.
@@ -391,6 +399,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setWorkspaceRead(undefined);
     restoredView.current = undefined;
     setRunningJobs(undefined);
+    setPendingNotes(undefined);
     setListError('');
     setRefreshing(false);
     setShowArchived(false);
@@ -489,7 +498,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
           if (workspaceRequest.current !== revision) return;
           continue;
         }
-        setWorkspaceRead(current => ({ key, index: keep(current), error: errorText(error), loading: false }));
+        const lost = connectionLost(error);
+        setWorkspaceRead(current => ({ key, index: keep(current), ...(lost ? { lost: true as const } : { error: errorText(error) }), loading: false }));
         takeWorkspaces(key, undefined, workspaceChanged.current);
         return;
       }
@@ -499,6 +509,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
   useEffect(() => {
     if (connected?.key) void loadWorkspaces(connected.key);
   }, [connected?.key, loadWorkspaces]);
+  const workspacesLost = workspaceRead?.lost ? workspaceRead.key : undefined;
+  const workspaceOutage = useAfterOutage();
+  useEffect(() => { if (workspacesLost) workspaceOutage.lost(); }, [workspacesLost, workspaceOutage.lost]);
+  useEffect(() => {
+    if (workspacesLost && workspacesLost === connected?.key) void loadWorkspaces(workspacesLost);
+  }, [workspaceOutage.again]);
 
   useEffect(() => {
     let current = true;
@@ -544,6 +560,15 @@ export function App({ transport }: { transport: BrowserTransport }) {
     const count = await call(transport, 'runningJobs', { key }).catch(() => undefined);
     if (!signal.aborted) setRunningJobs(count ?? undefined);
   }, connection?.key ? 60_000 : undefined, [connection?.key, transport, jobsRevision]);
+
+  // The run notes waiting for the owner mark the same button, read on the same cadence: a mark while any wait, no
+  // record of which were seen.
+  usePoll(async signal => {
+    const key = connection?.key;
+    if (!key) return;
+    const count = await call(transport, 'pendingNotes', { key }).catch(() => undefined);
+    if (!signal.aborted) setPendingNotes(count ?? undefined);
+  }, connection?.key ? 60_000 : undefined, [connection?.key, transport, jobsRevision, notesRevision]);
 
   useEffect(() => {
     if (viewport > 760) setMobileNav(false);
@@ -726,7 +751,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The data pages and panels (工单, 记忆, 团队消息) need a signed-in host.
   const dataBlocked = !connection ? connectPolyforgeHint : undefined;
   const teamUnreadLabel = !dataBlocked && teamUnread ? `${teamUnread} 条未读` : undefined;
-  const runningJobsLabel = runningJobs ? `${runningJobs} 个工单进行中` : undefined;
+  const runningJobsLabel = [runningJobs ? `${runningJobs} 个工单进行中` : '', pendingNotes ? `${pendingNotes} 条待确认` : '']
+    .filter(Boolean).join('，') || undefined;
   const filesVisible = panelOpen && panel === 'files';
   const filesWorkspace = session && fileWorkspace?.sessionId === session.id ? fileWorkspace : undefined;
   // What the files panel reads: the session's directory, or that workspace's folder by its place id.
@@ -1170,7 +1196,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       const result = await call(transport, 'list', { key });
       if (request.current !== revision) return;
       takeList(key, result);
-    } catch (error) { if (request.current === revision) setListError(errorText(error)); }
+    } catch (error) { if (request.current === revision) setListError(placeError(error)); }
     finally { if (request.current === revision) setRefreshing(false); }
   }
 
@@ -1654,6 +1680,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {teamUnread > 99 ? '99+' : teamUnread}</span>}
             {which === 'jobs' && runningJobs ? <span className="shell-tool-count" title={runningJobsLabel} aria-hidden="true">
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
+            {which === 'jobs' && pendingNotes ? <span className="shell-tool-attention" title={`${pendingNotes} 条待确认`} aria-hidden="true" /> : null}
           </button>)}
         {/* The theme menu (ThemeMenu.tsx): the four choices of 设置 › 界面 › 外观, picked and saved at once. */}
         {/* A phone picks its theme in 设置 › 外观. */}
@@ -1675,7 +1702,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               session={placed(row).deletedWorkspace ? { ...row, archived: true } : row}
               readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!,
                 onContinue: canCreate ? draft => continueSession(pane.id, draft) : undefined } : undefined}
-              connection={connection} sendKey={preferences.chatSendKey} onSettled={() => void refresh(connection.key)}
+              connection={connection} sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} onSettled={() => void refresh(connection.key)}
               onActivity={() => void readList(connection.key)}
               onFork={entryId => forkFrom(row, pane.id, entryId)} fork={forkAttempts.get(row.id)}
               onForgetFork={() => recordFork(row.id)}
@@ -1744,7 +1771,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               session={{ ...session, title: `编辑工作流 ${lane}`, workspace }}
               composer={composers?.sessions.get(session.id) ?? emptyComposer}
               updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
-              sendKey={preferences.chatSendKey} onManageConnections={() => openSettings('models', { section: 'auth' })}
+              sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} onManageConnections={() => openSettings('models', { section: 'auth' })}
               onToolEnd={tool => { if (tool.toolName.startsWith('wf_')) onChange(); }} onSettled={onChange} />}</AuthorChat> : undefined} />
         </div>}
         {aihubOpen && <div className="shell-center-page">
@@ -1771,6 +1798,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel}
           workspaceRevision={workspaceRevision}
           modelScope={settingsScope} onOpenAIHubSettings={() => openSettings('cells')}
+          onNotesResolved={() => setNotesRevision(value => value + 1)}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} icon={<Icon name="jobs" />} closeIcon={<Icon name="close" />} />
         {(filesVisible || keptFiles === filesKey) && <FileExplorer key={filesKey} hidden={!filesVisible}
           session={!connection || !session ? undefined : filesWorkspace

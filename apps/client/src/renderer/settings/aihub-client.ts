@@ -5,10 +5,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AihubAction, AihubQuarantine, AihubSnapshot, HostAihub } from '@polyforge/shared';
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
-import { HostError, hostJson } from '../host-login.ts';
+import { connectionLost, HostError, hostJson } from '../host-login.ts';
 import type { HostJsonInit } from '../host-login.ts';
 import { usePoll } from '../poll.ts';
 import { object } from '../../shared/wire.ts';
+import { useReadAgain } from '../after-outage.ts';
 
 const hostAihubPath = '/api/host/aihub';
 const states = new Set(['running', 'starting', 'stopped', 'failed', 'disabled', 'unknown']);
@@ -113,11 +114,14 @@ export function useHostAihub(connected: boolean, onChanged?: () => void): HostAi
   const changed = useRef(onChanged);
   changed.current = onChanged;
 
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const lost = useReadAgain(() => void refresh());
   const refresh = useCallback(async () => {
     abort.current?.abort();
     const controller = new AbortController();
     abort.current = controller;
     setLoading(true);
+    let waiting = false;
     try {
       const next = await readHostAihub(controller.signal);
       if (controller.signal.aborted) return;
@@ -125,12 +129,17 @@ export function useHostAihub(connected: boolean, onChanged?: () => void): HostAi
       setError(undefined);
     } catch (failure) {
       if (controller.signal.aborted) return;
+      if (connectionLost(failure)) {
+        waiting = true;
+        lost();
+        return;
+      }
       setData(undefined);
       setError(failure instanceof Error ? failure.message : '无法读取内置 AIHub 状态。');
     } finally {
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted && !waiting) setLoading(false);
     }
-  }, []);
+  }, [lost]);
 
   useEffect(() => {
     if (connected) void refresh();

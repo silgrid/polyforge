@@ -10,10 +10,14 @@
         "array",
         "null"
       ]
+    },
+    "kind": {
+      "type": "string"
     }
   },
   "required": [
-    "installs"
+    "installs",
+    "kind"
   ],
   "title": "github.com/silgrid/polyforge/internal/common/api.WorkflowInstallsList",
   "type": "object"

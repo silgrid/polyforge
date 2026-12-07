@@ -67,6 +67,7 @@ type triageUnitDetail struct {
 	File      string `json:"file,omitempty"`
 	Class     string `json:"class"`
 	Item      string `json:"item,omitempty"`
+	Commit    string `json:"commit,omitempty"`
 	Root      string `json:"root,omitempty"`
 	Why       string `json:"why,omitempty"`
 	Base      string `json:"base,omitempty"`
@@ -86,6 +87,7 @@ type triageDetails struct {
 	Units     []triageUnitDetail `json:"units"`
 	Classes   map[string]int     `json:"classes"`
 	AllFlaky  bool               `json:"all_flaky"`
+	NewRed    bool               `json:"new_red"`
 	Regate    *gateDetails       `json:"regate,omitempty"`
 	LogDir    string             `json:"log_dir,omitempty"`
 	GateRun   string             `json:"gate_run"`
@@ -120,19 +122,16 @@ func (f *batchFixture) gate(extra ...string) (int, *Result, string) {
 }
 
 // triageArgs are `gate.py --triage`'s arguments over the fixture's batch
-// and gate (pool "" = the pool read through the step's hub).
-func (f *batchFixture) triageArgs(pool string, extra ...string) []string {
+// and gate.
+func (f *batchFixture) triageArgs(extra ...string) []string {
 	args := []string{"--triage", "--capsule", f.dir, "--pins", f.art("batch.json"), "--gate", f.art("gate.json"), "--batch", f.art("batch.json")}
-	if pool != "" {
-		args = append(args, "--pool", pool)
-	}
 	return append(append(args, "--json", "--out", f.art("triage.json")), extra...)
 }
 
-// triage runs `gate.py --triage` over the fixture's batch, gate and pool.
-func (f *batchFixture) triage(pool string, extra ...string) (int, *Result, string) {
+// triage runs `gate.py --triage` over the fixture's batch and gate.
+func (f *batchFixture) triage(extra ...string) (int, *Result, string) {
 	f.t.Helper()
-	exit, _, errb := invoke(f.t, NameGate, f.triageArgs(pool, extra...), batchEnv(), newFakeRuntime(f.t))
+	exit, _, errb := invoke(f.t, NameGate, f.triageArgs(extra...), batchEnv(), newFakeRuntime(f.t))
 	if _, err := os.Stat(f.art("triage.json")); err != nil {
 		return exit, nil, errb
 	}
@@ -141,16 +140,15 @@ func (f *batchFixture) triage(pool string, extra ...string) (int, *Result, strin
 
 // TestGateTriageAttributesTheRedToItsMerge: two items landed after the
 // green tag, the second breaking TestBroken; the gate is red, the triage
-// re-runs the unit red at the head, green at the baseline (the green
-// tag), and — the scope engine selecting everything for this stack=none
-// tree, so both changes are candidates — bisects the default branch to
-// the second item's merge: attributed to it.
+// re-runs the unit red at the head, green at the baseline (the batch's
+// start, the green tag), and — the scope engine selecting everything for
+// this stack=none tree, so both landings are candidates — bisects the
+// branch to the second landing: attributed to it.
 func TestGateTriageAttributesTheRedToItsMerge(t *testing.T) {
 	f := newBatchFixture(t)
 	f.land("wi_a", "p#1", map[string]string{"pkg/a.go": "package pkg\n"})
 	mB := f.land("wi_b", "p#2", map[string]string{"broken": "x\n"})
-	pool := f.pool(nil)
-	if exit, _, errb := f.collect(pool); exit != 0 {
+	if exit, _, errb := f.collect(f.pool()); exit != 0 {
 		t.Fatalf("collect: %d\n%s", exit, errb)
 	}
 	head := f.originHead()
@@ -163,18 +161,18 @@ func TestGateTriageAttributesTheRedToItsMerge(t *testing.T) {
 	if strings.Join(gd.Failed, ",") != "app" || gd.Repos["app"].Result.Passed || gd.Repos["app"].Result.Commit != head || !strings.Contains(res.Summary, "the gate failed in app: 1 of 1 commands failed") || len(res.Logs) != 1 {
 		t.Fatalf("gate details: %+v summary %q logs %v", gd, res.Summary, res.Logs)
 	}
-	exit, res, errb = f.triage(pool)
+	exit, res, errb = f.triage()
 	if exit != 1 || res == nil || res.Verdict != VerdictFail {
 		t.Fatalf("the triage: exit %d %+v\n%s", exit, res, errb)
 	}
 	var td triageDetails
 	detailsOf(t, res, &td)
-	if strings.Join(td.Repos, ",") != "app" || td.Baselines["app"] != "green/20261101-1" || td.AllFlaky || td.Regate != nil || td.Classes["attributed"] != 1 || len(td.Units) != 1 {
+	if strings.Join(td.Repos, ",") != "app" || !strings.Contains(td.Baselines["app"], "the batch's start") || td.AllFlaky || !td.NewRed || td.Regate != nil || td.Classes["attributed"] != 1 || len(td.Units) != 1 {
 		t.Fatalf("triage details: %+v", td)
 	}
 	u := td.Units[0]
-	if u.Repo != "app" || u.Unit != "TestBroken" || u.File != "pkg/broken_test.go" || u.Rerun != "sh tests/check.sh TestBroken" || u.Class != "attributed" || u.Item != "wi_b" || u.Root != "wi_b" ||
-		!strings.Contains(u.Why, "bisection: first red at the merge "+mB[:12]+" of p#2") || !strings.Contains(u.Base, "green/20261101-1") || u.Log == "" || !strings.Contains(u.Excerpt, "the tree carries broken") {
+	if u.Repo != "app" || u.Unit != "TestBroken" || u.File != "pkg/broken_test.go" || u.Rerun != "sh tests/check.sh TestBroken" || u.Class != "attributed" || u.Item != "items:p#2" || u.Commit != mB ||
+		!strings.Contains(u.Why, "bisection: first red at the merge "+mB[:12]+" of p#2") || !strings.Contains(u.Base, "the batch's start") || u.Log == "" || !strings.Contains(u.Excerpt, "the tree carries broken") {
 		t.Fatalf("unit: %+v", u)
 	}
 	if res.Heads["app"] != head || !strings.Contains(res.Summary, "the red stands: 1 unit(s) in app (1 attributed)") {
@@ -187,20 +185,20 @@ func TestGateTriageAttributesTheRedToItsMerge(t *testing.T) {
 }
 
 // TestGateTriageFlakyRunsTheGateAgain: the one failure re-runs green at
-// the same head (flaky), so the triage runs the full gate once more and,
-// with --mark-green, tags the pass.
+// the same head three times and its whole command passes again (flaky),
+// so the triage runs the full gate once more and, with --mark-green, tags
+// the pass.
 func TestGateTriageFlakyRunsTheGateAgain(t *testing.T) {
 	f := newBatchFixture(t)
 	f.land("wi_f", "p#5", map[string]string{"flaky": "x\n"})
-	pool := f.pool(nil)
-	if exit, _, errb := f.collect(pool); exit != 0 {
+	if exit, _, errb := f.collect(f.pool()); exit != 0 {
 		t.Fatalf("collect: %d\n%s", exit, errb)
 	}
 	head := f.originHead()
 	if exit, res, errb := f.gate(); exit != 1 || res == nil {
 		t.Fatalf("the gate: exit %d\n%s", exit, errb)
 	}
-	exit, res, errb := f.triage(pool, "--mark-green", "--summary", "batch wi_batch")
+	exit, res, errb := f.triage("--mark-green", "--summary", "batch wi_batch")
 	if exit != 0 || res == nil || res.Verdict != VerdictPass {
 		t.Fatalf("the triage: exit %d %+v\n%s", exit, res, errb)
 	}
@@ -271,10 +269,10 @@ func TestGateRefusesUnusableInvocations(t *testing.T) {
 	f := newBatchFixture(t)
 	writeFile(t, f.dir, "pins.json", `{"heads": {"app": "x"}, "gated": ["lib"]}`)
 	writeFile(t, f.dir, "nogated.json", `{"heads": {"app": "x"}}`)
-	// a result file's pins are its own heads (what revert.py reads of
+	// a result file's pins are its own heads (what land.py reads of
 	// collect's result) and its details' gated: heads under details alone
 	// name nothing
-	writeFile(t, f.dir, "detailheads.json", `{"schema": "pf-step-result/1", "command": "revert.py", "heads": {}, "details": {"heads": {"app": "x"}, "gated": ["app"]}}`)
+	writeFile(t, f.dir, "detailheads.json", `{"schema": "pf-step-result/1", "command": "land.py", "heads": {}, "details": {"heads": {"app": "x"}, "gated": ["app"]}}`)
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -311,17 +309,16 @@ func TestGateRefusesUnusableInvocations(t *testing.T) {
 	}
 	// a triage of a gate result that judges another head than the pins
 	f.land("wi_a", "p#1", map[string]string{"pkg/a.go": "package pkg\n"})
-	pool := f.pool(nil)
-	if exit, _, errb := f.collect(pool); exit != 0 {
+	if exit, _, errb := f.collect(f.pool()); exit != 0 {
 		t.Fatalf("collect: %d\n%s", exit, errb)
 	}
 	f.writeGate("0000000000000000000000000000000000000000", false, "")
-	if exit, _, errb := f.triage(pool); exit != 2 || !strings.Contains(errb, "triage the gate of the pinned heads") {
+	if exit, _, errb := f.triage(); exit != 2 || !strings.Contains(errb, "triage the gate of the pinned heads") {
 		t.Fatalf("a stale gate result: exit %d %q", exit, errb)
 	}
 	// a triage of a gate that is not red has nothing to do
 	f.writeGate(f.originHead(), true, "green/20261110-1")
-	if exit, res, _ := f.triage(pool); exit != 2 || res == nil || !strings.Contains(res.Summary, "nothing to triage") {
+	if exit, res, _ := f.triage(); exit != 2 || res == nil || !strings.Contains(res.Summary, "nothing to triage") {
 		t.Fatalf("a green gate: exit %d %+v", exit, res)
 	}
 }
@@ -348,32 +345,33 @@ func TestGateCapsuleWithoutTheDockerfileIsNotJudged(t *testing.T) {
 	}
 }
 
-// TestIntegrateReadsTheGateScriptsResultsAndTags (the
-// acceptance: integrate.py reads gate.py's result files and green tags):
-// on real gate.py output — a red gate whose one failure is flaky, its
-// triage with --mark-green running the gate once more and tagging the
-// head — integrate.py close takes the triage's regate as the gate's
-// result (it names this gate run: gate_run, round and heads) and closes
-// green with the tag gate.py wrote, the landed item moving to merged under
-// it; the next collect reads that tag as the repo's newest green tag and
-// finds nothing new to gate.
+// TestIntegrateReadsTheGateScriptsResultsAndTags (the acceptance:
+// integrate.py reads gate.py's result files and green tags): on real
+// gate.py output — a red gate whose one failure is flaky, its triage with
+// --mark-green running the gate once more and tagging the head —
+// integrate.py handoff and close take the triage's regate as the gate's
+// result (it names this gate run) and close green with the tag gate.py
+// wrote, the flaky test on the record; the next collect, starting where
+// this batch ended, finds nothing new to gate.
 func TestIntegrateReadsTheGateScriptsResultsAndTags(t *testing.T) {
 	f := newBatchFixture(t)
 	f.land("wi_f", "p#5", map[string]string{"flaky": "x\n"})
-	pool := f.pool(nil)
-	if exit, _, errb := f.collect(pool); exit != 0 {
+	if exit, _, errb := f.collect(f.pool()); exit != 0 {
 		t.Fatalf("collect: %d\n%s", exit, errb)
 	}
+	f.landPins()
 	head := f.originHead()
-	if exit, res, errb := f.gate(); exit != 1 || res == nil || res.Command != NameGate {
-		t.Fatalf("the gate: exit %d %+v\n%s", exit, res, errb)
+	if exit, _, errb := invoke(t, NameGate, []string{"--capsule", f.dir, "--pins", f.art("land.json"), "--json", "--out", f.art("gate.json")}, batchEnv(), newFakeRuntime(t)); exit != 1 {
+		t.Fatalf("the gate: exit %d\n%s", exit, errb)
 	}
-	exit, tres, errb := f.triage(pool, "--mark-green", "--summary", "batch wi_batch")
-	if exit != 0 || tres == nil || tres.Command != NameGate {
+	triage := []string{"--triage", "--capsule", f.dir, "--pins", f.art("land.json"), "--gate", f.art("gate.json"), "--batch", f.art("batch.json"),
+		"--mark-green", "--summary", "batch wi_batch", "--json", "--out", f.art("triage.json")}
+	exit, tres, errb := invoke(t, NameGate, triage, batchEnv(), newFakeRuntime(t))
+	if exit != 0 {
 		t.Fatalf("the triage: exit %d %+v\n%s", exit, tres, errb)
 	}
 	var td triageDetails
-	detailsOf(t, tres, &td)
+	detailsOf(t, readResult(t, f.art("triage.json")), &td)
 	tag := ""
 	if td.Regate != nil {
 		tag = td.Regate.Tags["app"]
@@ -381,35 +379,33 @@ func TestIntegrateReadsTheGateScriptsResultsAndTags(t *testing.T) {
 	if !strings.HasPrefix(tag, "green/") {
 		t.Fatalf("the regate tagged nothing: %+v", td.Regate)
 	}
-	// the record gate.py wrote names gate.py as its runner
 	gitT(t, f.seed, "fetch", "-q", "origin", "refs/tags/"+tag+":refs/tags/"+tag)
 	if msg := gitT(t, f.seed, "for-each-ref", "--format=%(contents)", "refs/tags/"+tag); !strings.Contains(msg, `"runner":"gate.py"`) || !strings.Contains(msg, `"commit":"`+head+`"`) {
 		t.Fatalf("the green tag's record: %s", msg)
 	}
-	args := []string{"close", "--pool", pool, "--batch", f.art("batch.json"), "--gate", f.art("gate.json"), "--triage", f.art("triage.json"),
-		"--capsule", f.dir, "--json", "--out", f.art("close.json")}
-	exit, _, errb = invoke(t, NameIntegrate, args, batchEnv(), newFakeRuntime(t))
-	res := readResult(t, f.art("close.json"))
-	if exit != 0 || res.Verdict != VerdictPass {
+	if exit, _, errb := f.handoff(); exit != 0 {
+		t.Fatalf("handoff: exit %d\n%s", exit, errb)
+	}
+	exit, res, errb := f.close()
+	if exit != 0 || res == nil || res.Verdict != VerdictPass {
 		t.Fatalf("close: exit %d %+v\n%s", exit, res, errb)
 	}
 	var cd closeDetails
 	detailsOf(t, res, &cd)
 	ib := cd.IntegrationBatch
-	if ib["result"] != "green" || fmt.Sprint(ib["tags"]) != "map[app:"+tag+"]" || fmt.Sprint(ib["main"]) != "map[app:"+head+"]" {
+	if ib["result"] != "green" || fmt.Sprint(ib["tags"]) != "map[app:"+tag+"]" || fmt.Sprint(ib["main"]) != "map[app:"+head+"]" ||
+		fmt.Sprint(ib["flaky"]) != "[map[command:full-1 repo:app unit:TestFlaky]]" {
 		t.Fatalf("the record: %v", ib)
 	}
-	if len(cd.Moves) != 1 || cd.Moves[0].WI != "wi_f" || cd.Moves[0].Set["state"] != "merged" || cd.Moves[0].Set["green_tag"] != tag {
-		t.Fatalf("moves: %+v", cd.Moves)
-	}
-	// the next batch: the repo stands at the tag gate.py wrote
-	exit, cres, errb := f.collect(pool)
+	// the next batch starts where this one ended: nothing new
+	prev := map[string]any{"id": "wi_prev", "slug": "p#99", "seq": 99, "status": "wrapped", "bundle_name": "integrate", "attrs": map[string]any{"integration_batch": ib}}
+	exit, cres, errb := f.collect(f.pool(prev))
 	if exit != 0 || cres == nil {
 		t.Fatalf("the next collect: exit %d\n%s", exit, errb)
 	}
 	var d collectDetails
 	detailsOf(t, cres, &d)
-	if len(d.Gated) != 0 || d.Repos["app"].Green != tag || !strings.Contains(d.Repos["app"].Skip, "at its newest green tag "+tag) {
-		t.Fatalf("the next collect does not read gate.py's tag: %+v %q", d.Repos["app"], d.Empty)
+	if len(d.Gated) != 0 || d.From["app"] != head || len(d.FlakySeen) != 1 {
+		t.Fatalf("the next collect: %+v %q", d, d.Empty)
 	}
 }

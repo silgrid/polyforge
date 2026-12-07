@@ -1,4 +1,4 @@
-# carries: workflows/_shared/skills/build.md, workflows/_shared/skills/merge.md, workflows/_shared/skills/review.md, workflows/_shared/skills/sync.md, workflows/_shared/skills/verify.md, workflows/develop/steps/build.md, workflows/integrate/skills/close.md, workflows/integrate/skills/collect.md, workflows/integrate/skills/full-gate.md, workflows/integrate/skills/revert.md, workflows/micro/skills/evidence.md, workflows/micro/skills/micro-bounds.md, workflows/_shared/principles.md
+# carries: workflows/_shared/skills/build.md, workflows/_shared/skills/merge.md, workflows/_shared/skills/review.md, workflows/_shared/skills/sync.md, workflows/_shared/skills/verify.md, workflows/develop/steps/build.md, workflows/integrate/skills/close.md, workflows/integrate/skills/collect.md, workflows/integrate/skills/full-gate.md, workflows/integrate/skills/land.md, workflows/micro/skills/evidence.md, workflows/micro/skills/micro-bounds.md, workflows/_shared/principles.md
 """The not-judged retry the skills prescribe agrees with the waiting
 principle every step carries (principles.md 6: waiting is never a call of
 its own, and a loop whose only exit is its deadline is a violation; the
@@ -48,7 +48,7 @@ class RetryWordingTest(unittest.TestCase):
             "_shared/skills/build.md", "_shared/skills/merge.md", "_shared/skills/review.md",
             "_shared/skills/sync.md", "_shared/skills/verify.md", "develop/steps/build.md",
             "integrate/skills/close.md", "integrate/skills/collect.md", "integrate/skills/full-gate.md",
-            "integrate/skills/revert.md", "micro/skills/evidence.md", "micro/skills/micro-bounds.md",
+            "integrate/skills/land.md", "micro/skills/evidence.md", "micro/skills/micro-bounds.md",
         )
         for rel in sites:
             with self.subTest(rel):

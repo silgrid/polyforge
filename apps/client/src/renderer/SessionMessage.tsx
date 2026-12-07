@@ -1,9 +1,9 @@
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { ImageAttachment, Message, ReplyStamp } from '../shared/contract.ts';
 import type { PendingPhase } from './pending-send.ts';
-import { dateMinute } from './format.ts';
+import { dateMinute, formatDuration } from './format.ts';
 import { CopyButton } from './CopyButton.tsx';
 import { BackIcon } from './ui/icons.tsx';
 import { HistoryImages } from './HistoryImages.tsx';
@@ -26,7 +26,12 @@ export type Blocks = Record<number, string>;
  */
 export class StreamedReply {
   private current: Blocks = {};
+  private thoughts: Blocks = {};
   text = '';
+  /** Its thinking summary so far, its blocks joined. */
+  thinking = '';
+  /** 显示思考过程: whether thinking alone makes the reply show. */
+  showThinking = true;
   /** The reply's stamp from its start (wire.ts), which keys its rate; none for a reply this view joined without one. */
   stamp?: ReplyStamp;
   /** Counts the replies: each whole new set of blocks — a reply's start, or the end of one — is another. */
@@ -35,17 +40,37 @@ export class StreamedReply {
 
   get blocks(): Readonly<Blocks> { return this.current; }
 
-  /** Returns whether any text is streamed now. Whole blocks (not a change of the current ones) start another reply. */
-  update(next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp): boolean {
+  /**
+   * Returns whether the reply shows now (`shows`). Whole blocks (not a change of the current ones) start another reply,
+   * with the thinking it had so far (`thoughts`).
+   */
+  update(next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts: Blocks = {}): boolean {
     if (typeof next === 'function') this.current = next(this.current);
     else {
       this.current = next;
+      this.thoughts = thoughts;
       this.stamp = stamp;
       this.generation++;
     }
+    return this.changed();
+  }
+
+  /** A piece of its thinking at content index `index`; returns whether the reply shows now. */
+  think(index: number, text: string): boolean {
+    this.thoughts = { ...this.thoughts, [index]: (this.thoughts[index] ?? '') + text };
+    return this.changed();
+  }
+
+  /** There is text, or thinking to show. */
+  get shows(): boolean {
+    return this.text !== '' || (this.showThinking && this.thinking !== '');
+  }
+
+  private changed(): boolean {
     this.text = Object.values(this.current).join('\n');
+    this.thinking = Object.values(this.thoughts).join('\n\n');
     for (const listener of this.listeners) listener(this.text);
-    return this.text !== '';
+    return this.shows;
   }
 
   subscribe(listener: (text: string) => void) {
@@ -110,12 +135,17 @@ export function StreamingMessage({ reply, sessionId, onError, onGrow }: {
   reply: StreamedReply; sessionId: string; onError: (message: string) => void; onGrow: () => void;
 }) {
   const [text, setText] = useState(reply.text);
+  const [thinking, setThinking] = useState(reply.thinking);
   useLayoutEffect(() => {
     setText(reply.text);
-    return onReplyFrame(reply, () => setText(reply.text));
+    setThinking(reply.thinking);
+    return onReplyFrame(reply, () => {
+      setText(reply.text);
+      setThinking(reply.thinking);
+    });
   }, [reply]);
-  useLayoutEffect(() => { onGrow(); }, [text, onGrow]);
-  const value = useMemo<Message>(() => ({ role: 'assistant', text }), [text]);
+  useLayoutEffect(() => { onGrow(); }, [text, thinking, onGrow]);
+  const value = useMemo<Message>(() => ({ role: 'assistant', text, ...(thinking ? { thinking } : {}) }), [text, thinking]);
   return <MessageRow value={value} sessionId={sessionId} streaming onError={onError} />;
 }
 
@@ -195,6 +225,44 @@ function ForkButton({ entryId, actions, busy }: { entryId: string; actions: Mess
     <SessionIcon name="flow" />{busy ? '创建中…' : '新会话'}</button>;
 }
 
+/** 显示思考过程 (设置 › 使用偏好): off, a reply shows no thinking and one of thinking alone shows nothing. */
+export const ShowThinking = createContext(true);
+
+// A long summary as pieces at its paragraphs: a streamed piece lays out only the last one again (pi-web ThinkingText).
+const thinkingPiece = 2_000;
+function thinkingPieces(text: string): string[] {
+  const pieces: string[] = [];
+  let rest = text;
+  while (rest.length > thinkingPiece) {
+    const at = rest.lastIndexOf('\n', thinkingPiece);
+    const cut = at > 0 ? at + 1 : thinkingPiece;
+    pieces.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  pieces.push(rest);
+  return pieces;
+}
+
+/**
+ * A reply's thinking summary above its text (pi-web ThinkingBlock): open while the model thinks and no text has come
+ * (`live`), then one line 「思考过程 · 已思考 N 秒」; a press opens or closes it, which it keeps while the row lasts.
+ */
+function ThinkingFold({ text, durationMs, live }: { text: string; durationMs?: number; live: boolean }) {
+  const [chosen, setChosen] = useState<boolean>();
+  const open = chosen ?? live;
+  const bodyId = useId();
+  const pieces = useMemo(() => open ? thinkingPieces(text) : [], [open, text]);
+  return <div className="session-thinking" data-open={open || undefined} data-live={live || undefined}>
+    <button type="button" className="session-thinking-toggle" aria-expanded={open} aria-controls={open ? bodyId : undefined}
+      onClick={() => setChosen(!open)}>
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
+        aria-hidden="true"><polyline points="4 2.5 7.5 6 4 9.5" /></svg>
+      <span>思考过程{!live && durationMs ? ` · 已思考 ${formatDuration(durationMs)}` : ''}</span>
+    </button>
+    {open && <div id={bodyId} className="session-thinking-body">{pieces.map((piece, index) => <div key={index}>{piece}</div>)}</div>}
+  </div>;
+}
+
 /** Memoized: a finished row renders again only when its own props change, not for each streamed chunk or call update. */
 export const MessageRow = memo(function MessageRow({ value, switchedName, switchedTitle, targetId, selected, onError, streaming = false,
   messageKey, sessionId, final = false, quietTime = false, actions, edit, fork, pending }: {
@@ -208,7 +276,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   sessionId: string;
   /**
    * A reply that answers its ended turn keeps its actions row under it, with its time (pi-web: the time on the last reply
-   * of a turn); the replies before it, and those of a turn still running, float 复制 at their top right instead.
+   * of a turn); the replies before it, and those of a turn still running, keep 复制 alone in the row under their text.
    */
   final?: boolean;
   /** A phone's message close to the one before it (session-time.ts quietTimes): its time shows only while tapped. */
@@ -225,6 +293,8 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   pending?: { phase: PendingPhase; images: readonly ImageAttachment[]; status?: ReactNode };
 }) {
   const assistant = value.role === 'assistant';
+  const showThinking = useContext(ShowThinking);
+  const thinking = assistant && showThinking ? value.thinking : undefined;
   const sent = assistant ? undefined : sentAttachments(value.text);
   // pi-web's message actions: 复制 · 从此处编辑 · 新会话 · time under a prompt; 复制 · time under a turn's answer.
   const timed = value.timestamp !== undefined && (!assistant || final) && !streaming;
@@ -251,6 +321,8 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
     if (event.target instanceof Element && event.target.closest(pressable)) return;
     setShown(on => !on);
   };
+  // A reply of thinking alone, its thinking not shown: nothing of it shows.
+  if (assistant && !value.text && !value.images && !thinking) return null;
   return <article ref={row} className="session-message" data-role={value.role} data-streaming={streaming || undefined} id={targetId}
     data-message-key={messageKey} data-selected={selected || undefined} data-editing={edit === 'editing' || undefined}
     data-intermediate={assistant && !final || undefined} data-actions-shown={shown || undefined} tabIndex={targetId ? -1 : undefined}
@@ -258,7 +330,8 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
     {(assistant || sent?.text) && <div className="session-message-body">
       {!assistant && <h2 className="session-sr-only">你</h2>}
       {switchedName !== undefined && <p className="session-model-switch" title={switchedTitle}>改用 <span className="session-model-name">{switchedName}</span></p>}
-      {assistant ? <SafeSessionMarkdown text={value.text} streaming={streaming} sessionId={sessionId} />
+      {thinking && <ThinkingFold text={thinking} durationMs={value.thinkingMs} live={streaming && !value.text} />}
+      {assistant ? value.text && <SafeSessionMarkdown text={value.text} streaming={streaming} sessionId={sessionId} />
         : <p className="session-message-text">{sent?.text}</p>}
     </div>}
     {/* The pictures the host kept with the message (history-images.ts): they stand for its 「[图片]」. */}

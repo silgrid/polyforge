@@ -100,6 +100,13 @@ and context; files carry data.
 - `pf step hub <verb> …` — the aihub reads and writes your skill names, and only those
   (the step's `hub` list allows no other). A write is recorded pending: it is made only
   when you hand off `done`, and dropped by any other status.
+- `pf step note --kind <decision|question|notice|out-of-scope|risk> --title "<one line>"
+  [--evidence "<command → exit code, or file:line>"]... '<why>'` — a note on your work
+  item: a revocable choice you made, a doubt you went past on the safest default,
+  something to watch, a finding outside your scope, a risk. It is stored at once and kept
+  whatever status you hand off with; the daemon stamps who and when, and the work item's
+  wrap marks each note for the owner. `pf step note list` shows them; `pf step note mark
+  <id> --as handled --reason '<why>'` records that the run settled one.
 - `pf step handoff …` — the end of the dispatch (below).
 
 The owner may write to you while you work; the message arrives in this conversation.

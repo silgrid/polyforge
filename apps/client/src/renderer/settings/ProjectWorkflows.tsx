@@ -5,6 +5,8 @@ import { readInstalls, uninstallWorkflow } from '../workflow-client.ts';
 import type { InstallRow } from '../workflow-client.ts';
 import { InstallDialog } from '../workflow-install.tsx';
 import { Button, Empty, Help, ReadState, Section } from './ui.tsx';
+import { connectionLost } from '../host-login.ts';
+import { useReadAgain } from '../after-outage.ts';
 
 type Read = { loading: boolean; registry?: 'ok' | 'absent' | 'unavailable'; issue?: string; installs?: InstallRow[]; error?: string };
 
@@ -23,14 +25,20 @@ export function ProjectWorkflows({ profile, project, hub, canWrite, read: detail
   const [upgrading, setUpgrading] = useState<InstallRow>();
   const removing = useConfirmAction<InstallRow>();
   const reading = useRef<AbortController>(undefined);
+  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
+  const lost = useReadAgain(() => load());
   const load = useCallback(() => {
     reading.current?.abort();
     const controller = new AbortController();
     reading.current = controller;
     setRead(previous => ({ ...previous, loading: true }));
     readInstalls(profile, project, controller.signal).then(value => { if (!controller.signal.aborted) setRead({ loading: false, ...value }); },
-      error => { if (!controller.signal.aborted) setRead({ loading: false, error: errorText(error) }); });
-  }, [profile, project]);
+      error => {
+        if (controller.signal.aborted) return;
+        if (connectionLost(error)) lost();
+        else setRead({ loading: false, error: errorText(error) });
+      });
+  }, [profile, project, lost]);
   useEffect(() => {
     load();
     return () => reading.current?.abort();

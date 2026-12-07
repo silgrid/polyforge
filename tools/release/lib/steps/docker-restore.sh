@@ -4,16 +4,21 @@
 # left (names other concurrent work added are reported only); every container running at the
 # baseline must still run with the same start time (not restarted). This run's test
 # images (repository PFX*) and its buildx builder go first; the other images are only reported (W/images-added.txt).
+# A rehearsal also removes its host images (host_tag): a release keeps them as the next run's smoke start, a rehearsal's
+# are test images nobody starts from.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_context
 
-note "清理：名字以 $PFX 开头的容器、卷、网络，仓库名以 $PFX 开头的镜像（冒烟的测试镜像），本次的 builder $(builder_name)"
+note "清理：名字以 $PFX 开头的容器、卷、网络，仓库名以 $PFX 开头的镜像（冒烟的测试镜像），本次的 builder $(builder_name)$( [[ $REHEARSAL != 1 ]] || printf '；演练的主机镜像 %s' "$(host_tag '{arm64,amd64}')")"
 note "docker_inventory → W/final-*.txt；与 W/baseline-*.txt 比：容器名、卷、网络必须相同；基线时运行的容器 StartedAt 不变"
 if dry; then exit 0; fi
 cleanup_prefix "$PFX"
 docker buildx rm "$(builder_name)" > /dev/null 2>&1 || true
+if [[ $REHEARSAL == 1 ]]; then
+  for arch in "${ARCHES[@]}"; do docker image rm "$(host_tag "$arch")" > /dev/null 2>&1 || true; done
+fi
 while read -r ref; do
   if [[ $ref == "$PFX"* ]]; then docker image rm "$ref" > /dev/null; fi
 done < <(docker image ls --format '{{.Repository}}:{{.Tag}}')

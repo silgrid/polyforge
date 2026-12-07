@@ -230,10 +230,9 @@ class MergeTargetTest(unittest.TestCase):
         with open(landing, encoding="utf-8") as f:
             rec = json.load(f)
         self.assertEqual((rec["state"], rec["target"]), ("landed_on_target", "epic/1"), rec)
-        # the integrate pool's filter (integrate.py's LANDED_FILTER, the
-        # same integration.state=landed Pi Web matches) takes landed
-        # records only: this state never answers it
-        self.assertNotEqual(rec["state"], integrate.LANDED_FILTER.split("=", 1)[1])
+        # the landed records the integrate lane reads (integration.state=
+        # landed, the same Pi Web matches): this state never answers them
+        self.assertNotEqual(rec["state"], integrate.rules.LANDED)
         self.assertEqual(rec["repos"][0]["head"], head)
         self.assertEqual(rec["merge_commits"]["app"][0]["merge"], True)
         # the landing is on the target branch, not the default branch
