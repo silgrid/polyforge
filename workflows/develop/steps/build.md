@@ -1,12 +1,12 @@
 ---
 name: build
-description: The develop lane's one build session - plan against the work item's acceptance criteria (a fresh-context analysis sub-agent reproduces a reported defect and writes the plan), then per unit (a unit-level test or an e2e scenario) a test committed red before the implementation that turns it green, each unit's run recorded in artifacts/build/units.json (implementer sub-agents build a big plan's units), fast checks over the whole change, and a self-review against review's five blocking classes. It asks the owner only on a surprise, right after the plan, never at the end of its work.
+description: The develop lane's one build session - plan against the work item's acceptance criteria (a fresh-context analysis sub-agent reproduces a reported defect and writes the plan), then per unit (a unit-level test or an e2e scenario) a test committed red before the implementation that turns it green, each unit's run recorded in artifacts/build/units.json (implementer sub-agents build a big plan's units), fast checks over the whole change, and a self-review against review's five blocking classes. It asks no one - it notes its choices and doubts, and parks the work item only on a decision a person must take.
 ---
 
 # build
 
 One session builds the whole change (3a plan, 3b units test-first, 3c close, 3d self-review); `review`
-reads it next, fresh. Your skill is what you read before you start, how you ask the owner, how a round a
+reads it next, fresh. Your skill is what you read before you start, what you note or park on, how a round a
 FAIL opened must change the tree, how each unit's run is recorded in `artifacts/build/units.json`, and
 what your hand-off carries. On a later round (a 回退 in `artifacts/handoff.md` named this step) keep the
 plan, answer every point raised, and keep `units.json` and the plan's `## Coverage` cumulative.
@@ -23,8 +23,8 @@ plan, answer every point raised, and keep `units.json` and the plan's `## Covera
 
 Item 2 below, and reproducing and locating a reported defect, are the analysis sub-agent's
 (`## Sub-agents`): its instruction is that item in the capsule's `workflows/_rendered/build.md`,
-and folding an owner's answer into the plan is its too. You read the work item (1), ask the
-owner only in the cases item 3 names, and judge the plan; without sub-agents, do it all.
+and folding an owner's answer into the plan is its too. You read the work item (1), note or park
+on what item 3 names, and judge the plan; without sub-agents, do it all.
 
 1. Read the work item (`runtime-state/work-item.json`). It was settled before it was filed: its
    background carries the decisions, and its acceptance section (`## Acceptance` or `## 验收`) is the
@@ -57,10 +57,10 @@ owner only in the cases item 3 names, and judge the plan; without sub-agents, do
    same `facts.py plan-conformance` line: an unmapped ruling is red, named with its number
    and text.
 
-3. **When to ask the owner**: only in the four cases your skill names — (a) a dead end or a
-   contradiction, (b) a deviation, (c) `confirm_plan: true`, (d) a missing or incomplete acceptance list
-   — right after the plan, never at the end of your work, with `pf step ask`. Its question carries
-   {{batch_questions}}
+3. **What you note, what parks**: the four cases your skill names — (a) a dead end or a
+   contradiction, (b) a deviation, (c) `confirm_plan: true` with no approved plan, (d) a missing or
+   incomplete acceptance list — a choice that keeps the ticket's rulings is a `pf step note`, the rest
+   parks the work item right after the plan (`blocked --park question`), never at the end of your work.
 {{test_quality}}
 
 ## 3b. Units, test first
@@ -126,7 +126,7 @@ per touched repo — the same fast check with `--phase fast`, the final write of
 the HEAD the hand-off gate compares against (the tree is unchanged since the whole-change run, so every green command is reused): `"$PF_PYTHON"
 "$PF_SHARED_DIR/scripts/fast_checks.py" --repo <repo> --phase fast --json --out artifacts/build/fast-checks/<repo>.json` A red the change did not cause the run itself triages on the change's
 baseline (the same judgment verification runs): one the base carries the same way is `pre_existing` — not this change's, the check passes; what is
-left is the owner's (`pf step ask`, and on the release hand off `done` with `--per-owner <the reply's at>`; the stamp records it). Then the build
+left needs a person's release (`blocked --park approval`, and on the release hand off `done` with `--per-owner <its at>`; the stamp records it). Then the build
 close's scoped selection — the same light-tier selection verification plans, one shared implementation, over the final tree, group by group (each
 group's own commands in plan order: a command's group is the group its report bound it to else its report's root, the groups side by side at most
 `--parallel N` at once, default 2, one group or `--parallel 1` the serial plan) — run in the repository's declared verification image when its HEAD
@@ -144,7 +144,7 @@ container the close cannot build, start or keep is the run's error (exit 2, neve
 result (the engine answered full, or a selected command cannot run) never hands off `done` without the owner's ruling — with one exception — a
 `pass`-verdict result whose selection status is `pre_existing` (every entry of its `reds[]` pre-existing on the `details.baseline` the run names): not
 this change's, handed off `done` citing the result file, the shared validator's green-equivalent evidence. Any other red or `incomplete`: fix the
-change and re-run it — a real environment blocker is `blocked`, a full-tier fallback is the owner's to settle (`pf step ask`; a `stack=none` pin is no fallback — the conf's own commands are its whole selection, run and judged like a light one), a residual keeping its
+change and re-run it — a real environment blocker is `blocked`, a full-tier fallback runs the full selection, the safe default, noted as a `question` (a `stack=none` pin is no fallback — the conf's own commands are its whole selection, run and judged like a light one), a residual keeping its
 record in the result file, cited in the hand-off. Merge each touched repo's `details.selected` of its green or pre-existing result into the change
 analysis's `selected` (below), keyed by the repo, verbatim. Once the close's scoped selection has run, a step that changes no code does not re-run it
 — the reuse key is the command text, the root's subtree tree hash and the declared prerequisites, so changing artifacts alone is not a code change; a
@@ -222,8 +222,8 @@ judge (exit 2) is recorded in `details.not_judged` and is no hit, except `carrie
 ## If you cannot finish
 
 Never hand off `done` on a build that is not green: a real blocker — the machine, not a choice — is
-`blocked` with the reason, the evidence and what a person must do in your hand-off; a choice that is
-the owner's is a `pf step ask` (your skill).
+`blocked` with the reason, the evidence and what a person must do in your hand-off; a decision only a
+person can take is `blocked --park question` (your skill).
 
 {{owner_review}}
 

@@ -43,8 +43,8 @@ call, and a pass is the command's, not yours.
    run again when `artifacts/build/units.json` is unchanged too (its sha256 equals the
    `units.json sha256:` line of `artifacts/verify/report.md`) and the change analysis is
    unchanged (its `change-analysis sha256:` line of that report) — nothing changed, so it
-   would fail the same way: `pf step ask` the owner with that round's red checks (run again /
-   accept the red / cancel), then end your turn.
+   would fail the same way: hand off `blocked --park question` with that round's red checks
+   and the ways on (run again / accept the red / cancel).
 2. **Run this line as written** — no argument added or removed, no Bash timeout:
    `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/verify.py" --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --json --out artifacts/verify/result.json`
    (a repo carrying `.polyforge/Dockerfile.verify` runs its bar in its verification
@@ -78,17 +78,17 @@ call, and a pass is the command's, not yours.
      crashed (`Target crashed` / `Page crashed`), most often the container's memory OOM
      — or `assertion`: never place a `browser_crash` on the change from its
      log; still red, it is a red you cannot place. A unit with `not_rerun` is neither a
-     proven red nor flaky (its re-run never started): `pf step ask` the owner with those
-     units by check (usually: run again). A red you can place on the change — a unit of the plan (a
+     proven red nor flaky (its re-run never started): run 2 again once — the safe default —
+     and note it (`pf step note --kind question`); still `not_rerun`: hand off
+     `blocked --park env` with those units by check. A red you can place on the change — a unit of the plan (a
      failing `<repo>:unit-run:<id>` check is that unit's own run), a listed test of the
      change analysis (a failing `<repo>:analysis:<id>` check is a test the analysis listed
      as already pinning this change: the change's, on build's own word), a file the change
      touched (`git -C repos/<name> diff --stat origin/<base>...HEAD`), a suite whose
      check names what the change touched — is the change's: hand off `fail` (the lane goes
-     back to `build`). A red you cannot place: `pf step ask` the owner with the red checks,
-     the log tails and your reading, then end your turn; on the reply — run again: 2; the
-     owner wants it fixed: `fail --per-owner <the reply's at>`; the owner accepts the red:
-     `waive --per-owner <the reply's at>`.
+     back to `build`). A red you cannot place: hand off `blocked --park approval` with the
+     red checks, the log tails and your reading; on the message that wakes you — run again:
+     2; fix it: `fail --per-owner <its at>`; accept the red: `waive --per-owner <its at>`.
    - **2** — not judged (the environment, the scope engine, a container) — unless the result's `summary`
      carries `pf-verify-image-missing`: the image the step's `image` parameter names is not present
      on this machine and is never pulled — hand off `blocked` at once, no retry (a person prepares
@@ -105,7 +105,8 @@ call, and a pass is the command's, not yours.
 - **Status.** `done` on exit 0; `fail` on a red you placed, or the owner's fix request on
   one you could not (`--per-owner`); `waive` when the owner accepted the red
   (`--per-owner`: publish checks the words the daemon quotes in your header); `blocked` on
-  exit 2 after the retries.
+  exit 2 after the retries (`--park env`), on a red you could not place (`--park approval`)
+  or on the same tree failing again (`--park question`).
 - **回应上一轮** (a later round): each red check of the earlier round — green now, or still
   red.
 - **结论**: the verdict, the number of checks, the red ones (or none).
@@ -121,6 +122,6 @@ call, and a pass is the command's, not yours.
 
 Write or edit `artifacts/verify/result.json` or `runtime-state/asks.jsonl`; run any other
 build, lint or test command, or re-run one check by hand; hand off `done` on a red you
-could not place; end a turn that needs the owner without `pf step ask`; pass a Bash
+could not place; wait on a question (nobody answers it: park); pass a Bash
 timeout; run a command in the background and poll it, or give it a timeout or deadline of
 your own.

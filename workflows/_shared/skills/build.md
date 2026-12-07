@@ -1,6 +1,6 @@
 ---
 name: build
-description: Build the change test first and record each unit's red-then-green run in artifacts/build/units.json - the run review replays red at the test commit and verification runs green again - asking the owner only in the four cases, right after the plan.
+description: Build the change test first and record each unit's red-then-green run in artifacts/build/units.json - the run review replays red at the test commit and verification runs green again - asking no one - a choice or a doubt goes to the run notes, a decision only a person can take parks the work item.
 commands: [fast_checks.py, facts.py]
 ---
 # build
@@ -9,8 +9,8 @@ No daemon records your runs: the record is `artifacts/build/units.json`, and the
 you check it — `review` replays each unit's run on the tree of its test commit
 (`facts.py build --replay`: it must be red there) and `verification` runs it again on the
 final tree (`verify.py --unit-runs`: it must be green). Your job: read the ticket and what
-came back to you, ask only when a case below holds, build each unit red then green, and
-record exactly what ran.
+came back to you, note what the work raises (the four cases below), build each unit red then
+green, and record exactly what ran.
 
 ## 开工前读什么、核对什么 — before you start: what you read and check
 
@@ -26,6 +26,13 @@ record exactly what ran.
    `artifacts/verify/report.md`; publish's quoted owner words) — and every owner message
    quoted in those headers. Keep the plan, `units.json` and the plan's `## Coverage`
    cumulative; every point raised gets an answer in your 回应上一轮.
+   **The second rework of this step** (the daemon refuses your `done` otherwise, naming the
+   commands): before you change anything, write down what the failed rounds both relied on
+   and check each premise with `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/premises.py" run --id
+   <ID> --premise "<one line>" -- <command>` (the script runs and records the check), retire one
+   no longer relied on with `premises.py drop --id <ID> --why "<one line>"`, then `premises.py
+   record --json --out artifacts/rework/premises.json`. A broken premise with no safe way
+   around it is case 4 below.
 3. **Your own earlier work.** `artifacts/plan.md`, `artifacts/build/units.json`,
    `artifacts/build/change-analysis.json` and
    `artifacts/self-review.md` as your earlier round left them; `artifacts/grill-qa.md` when
@@ -39,24 +46,25 @@ record exactly what ran.
    rewriting that unit in `artifacts/build/units.json` is the change. When you find nothing
    to change — a red you cannot reproduce, a finding you believe wrong — you may hand off
    on the same tree only with, per point, the evidence for that reading in 回应上一轮:
-   `review` reads the commits the daemon stamps on your section and judges the reason. When
-   the point is the owner's to settle, `pf step ask` instead.
-2. **Ask only in these cases** — run `pf step ask "<question>"`, then end your turn; the
-   answer is your next turn. Never at the end of your work; without one of these you do
-   not ask:
+   `review` reads the commits the daemon stamps on your section and judges the reason. A
+   point only a person can settle is case 4 of the step header (`blocked --park question`).
+2. **Nobody answers a question: note it, or park.** The step header's four cases, read here:
    (a) the code reveals something the ticket did not decide — a dead end, a ticket that
-   contradicts the code or itself (a defect you cannot reproduce: the evidence tried and
-   the options — a clue, a separate diagnosis, or cancel);
-   (b) the plan diverges from the ticket — what diverges and why;
-   (c) the ticket says `confirm_plan: true` — right after `artifacts/plan.md` is written and
-   before the first test, with the acceptance list and the units;
-   (d) no acceptance section, or an incomplete one — once, right after the plan, the list
-   you propose in the question.
-   Each question names its case and your recommended answer. The owner replies in free
-   text ("按你的建议来", "ok but drop AC3", a list): that reply is the decision, whatever its
-   words. Act on it and fold what it changes into the plan's `## Acceptance` /
-   `## Non-goals`. A plan the owner replied to is the judged list — never judge against a
-   list only you wrote. A reply that calls the work off: hand off `cancel` citing it.
+   contradicts the code or itself: a reading that keeps the ticket's rulings and acceptance
+   is a choice you note (`pf step note --kind decision`); none is case 4 (a defect you cannot
+   reproduce: the evidence tried and the options — a clue, a separate diagnosis, or cancel);
+   (b) the plan diverges from the ticket: a detail of how is a `decision`; a change of
+   behaviour, an interface or a stored format the ticket does not ask for is case 4;
+   (c) the ticket says `confirm_plan: true` and carries no approved plan (`## 已定`, or a
+   confirmed analysis): case 4, right after `artifacts/plan.md`, before the first test, with
+   the acceptance list and the units;
+   (d) no acceptance section, or an incomplete one: case 4 (the acceptance is unclear), once,
+   right after the plan, with the list you propose.
+   Case 4 is `pf step handoff --status blocked --park question`, the case, your recommended
+   answer and the evidence in the body. The person's answer is the message that wakes you
+   (free text — "按你的建议来", "ok but drop AC3", a list): it is the decision, whatever its words.
+   Fold what it changes into the plan's `## Acceptance` / `## Non-goals`; never judge against
+   a list only you wrote. A message that calls the work off: hand off `cancel` citing it.
 3. **Each unit red, then green, then recorded.** Commit the unit's test files alone
    (`test_commit`) and run its targeted command on that clean commit yourself: it fails on
    an assertion. The targeted command runs only that unit's test, filtered by the test
@@ -169,9 +177,9 @@ record exactly what ran.
    result — a red the baseline proves pre-existing (the same failure there, its signature and
    the baseline commit in the result file) is no red of this change's, and the check passes.
    What is left — a this-change red, one the baseline could not settle, the default branch
-   already red, an `error`/`partial` result, or a lane that planned no check — is the owner's:
-   `pf step ask`, and on the release hand off `done` with `--per-owner <the reply's at>`; the
-   stamp records it. The step's close (3c) runs the build close's scoped selection once
+   already red, an `error`/`partial` result, or a lane that planned no check — needs a person's
+   release: hand off `blocked --park approval` naming the result file, and on the release (the
+   message that wakes you) hand off `done` with `--per-owner <its at>`; the stamp records it. The step's close (3c) runs the build close's scoped selection once
    per touched repo — every work item's verification runs the light tier — `"$PF_PYTHON"
    "$PF_SHARED_DIR/scripts/fast_checks.py" --repo <name> --close-scoped --unit-runs
    artifacts/build/units.json --reuse
@@ -243,16 +251,16 @@ declares, the summary `review` recomputes, over the final tree:
   the close analysis check green,
   the self-review written; a fast check that turned green through a flaky re-run has its
   flaky units (with their first-red logs) listed in Status. A real blocker — the machine, not a choice — is
-  `blocked` with `--reason`. A choice that is the owner's is a `pf step ask`, not a
-  hand-off. `cancel` only on the owner's word (`--per-owner`).
+  `blocked` with `--reason` (`--park env`); a decision only a person can take is `blocked
+  --park question`. `cancel` only on the owner's word (`--per-owner`).
 - **回应上一轮** (a later round): each point of the FAIL or the owner's words, numbered as
   there — the commit or the units.json entry that answers it, or the evidence for leaving
   it as it was.
 - **做了什么**: the plan's units, each with its `test_commit`, `impl_commit` and who built
   it (`main` or `subagent`, and why a big plan's unit is `main`); the fast checks run.
-- **关键决定和理由**: every decision you asked the owner for — the message's `at`, the
-  owner's words verbatim and how you read them (`review` checks your reading against the
-  words the daemon quotes in your header); every change to a unit's test after its
+- **关键决定和理由**: every choice you noted (`pf step note`) and why; every owner message
+  you acted on — its `at`, the words verbatim and how you read them (`review` checks your
+  reading against the words the daemon quotes in your header); every change to a unit's test after its
   `test_commit`, with the finding that required it (`r<n>#<k>`); the memories you used.
 - **验证**: each unit's red and green run (exit codes), the fast checks, `artifacts/self-review.md`.
 - **给下游与未决**: an `owner-review:` line when one is declared; what `review` should look
@@ -269,7 +277,7 @@ declares, the summary `review` recomputes, over the final tree:
 Report a run you did not make, or a unit whose `run` is not the command that ran red and
 green; edit a unit's test after its `test_commit` to make it pass (when a finding shows the
 test itself is wrong, change it in a commit whose message cites the finding, `r<n>#<k>`, and
-say so in your hand-off); end a turn that needs the owner without `pf step ask`; hand off a
+say so in your hand-off); wait on a question (nobody answers it: note it or park); hand off a
 round a FAIL opened on an unchanged tree with an unchanged units.json and no reason per
 point; run a unit's command in the background and poll it — each run is a foreground call
 that ends with its exit code.
