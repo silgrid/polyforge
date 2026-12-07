@@ -1166,10 +1166,12 @@ export const RekeyRequest: GoType<RekeyRequest> = go.struct("api.RekeyRequest", 
 export interface ResumeParkedRequest {
   to: string; // To string
   accept_lost_work?: boolean; // AcceptLostWork bool
+  note?: string; // Note string
 }
 export const ResumeParkedRequest: GoType<ResumeParkedRequest> = go.struct("api.ResumeParkedRequest", () => [
   go.field("to", go.string),
   go.field("accept_lost_work", go.bool, 'omitempty'),
+  go.field("note", go.string, 'omitempty'),
 ]);
 
 /** api.RunNote (conformance/schema/api/RunNote.schema.json) */

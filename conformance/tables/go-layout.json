@@ -2298,6 +2298,12 @@
           "go": "AcceptLostWork",
           "type": "bool",
           "omitempty": true
+        },
+        {
+          "name": "note",
+          "go": "Note",
+          "type": "string",
+          "omitempty": true
         }
       ]
     },

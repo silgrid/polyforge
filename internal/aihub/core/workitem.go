@@ -1517,6 +1517,9 @@ func (m *WIManager) ResumeParked(idOrSlug string, actor string, opts api.ResumeP
 	if opts.To != api.StatusReady && opts.To != api.StatusDraft {
 		return nil, Fail(api.ErrCoreBadInput, "", "to must be ready or draft (got %q)", opts.To)
 	}
+	if utf8.RuneCountInString(opts.Note) > api.ResumeNoteMaxRunes {
+		return nil, Fail(api.ErrCoreBadInput, "", "note is over %d characters", api.ResumeNoteMaxRunes)
+	}
 	tx, err := m.db.Begin()
 	if err != nil {
 		return nil, err
@@ -1556,6 +1559,9 @@ func (m *WIManager) ResumeParked(idOrSlug string, actor string, opts api.ResumeP
 		return nil, Fail(api.ErrCoreConflict, "", "state changed concurrently")
 	}
 	payload := map[string]any{"from": api.StatusParked, "to": opts.To}
+	if opts.Note != "" {
+		payload["note"] = opts.Note
+	}
 	head, machine := parkedSealTx(tx, id)
 	switch {
 	case head != "" && opts.To == api.StatusDraft:

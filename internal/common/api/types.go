@@ -551,9 +551,14 @@ type ResumeParkedRequest struct {
 	// draft (a new direction: its plan is rewritten).
 	To             string `json:"to"`
 	AcceptLostWork bool   `json:"accept_lost_work,omitempty"`
-	Basis          string `json:"-"`
-	MachineID      string `json:"-"`
+	// Note rides the wi_resumed event (at most ResumeNoteMaxRunes).
+	Note      string `json:"note,omitempty"`
+	Basis     string `json:"-"`
+	MachineID string `json:"-"`
 }
+
+// ResumeNoteMaxRunes bounds a resume-parked note.
+const ResumeNoteMaxRunes = 500
 
 // TransitionRequest is the body of POST /work-items/{id}/transition and
 // of a PATCH's transition field: a preparation move between draft,
