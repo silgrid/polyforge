@@ -1096,7 +1096,7 @@ test('Settings → 主机 on this Mac: a Kiri the user started is said and refus
   await expect(row.getByRole('button', { name: '打开主机' })).toHaveCount(0);
 });
 
-// HOST-BACKGROUND (polyforge#331): how this Mac's host runs, saved for its next start; a new mode applies after a restart
+// How this Mac's host runs, saved for its next start; a new mode applies after a restart
 // of the container, asked first (red), and opening at login is offered with the background mode only.
 test('此主机 on this Mac: 运行方式 前台 by default; 后台持续运行 is saved, says 尚未生效 and asks before 立即重启 (red); open at login with it only', async ({ page }, info) => {
   const modeCopy = WORKSTATION_COPY.hostMode;

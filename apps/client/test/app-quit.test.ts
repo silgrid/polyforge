@@ -251,7 +251,7 @@ test('a cleanup that never ends does not keep 强制退出 from exiting: it exit
   assert.equal(h.state.ended, true);
 });
 
-// HOST-BACKGROUND (polyforge#331): in the background mode the red button and ⌘W only close the window — the app stays in
+// The background mode: the red button and ⌘W only close the window — the app stays in
 // the menu bar, this Mac's host runs on — and ⌘Q quits the app without stopping the host. The menu bar's 「停止本机并退出」
 // is the foreground's quit: 「正在保存本机现场…」 until the host has stopped.
 test('background mode: closing the window only hides the app, the host runs on; ⌘Q quits without stopping it', { timeout: 10_000 }, async () => {

@@ -1,4 +1,4 @@
-// How this Mac's host runs (main/host-mode.ts, HOST-BACKGROUND polyforge#331): 前台 (the default) or 后台持续运行, saved in
+// How this Mac's host runs (main/host-mode.ts): 前台 (the default) or 后台持续运行, saved in
 // userData; whether Polyforge opens at login, which only the background mode offers; and what the settings page reads.
 import assert from 'node:assert/strict';
 import { chmod, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';

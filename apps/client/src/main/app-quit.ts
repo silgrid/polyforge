@@ -1,7 +1,6 @@
-// Closing and quitting the Mac app (CLOSE-QUIT polyforge#332, HOST-BACKGROUND polyforge#331). In the foreground mode
-// (the default) the red button and ⌘W (the window's 'close') and ⌘Q (before-quit) are one quit: this Mac's host stops —
-// kept, not removed (local-workstation.ts close()) — while the window shows 「正在保存本机现场…」 (the launcher's quit
-// view), then the app quits. In the background mode the red button and ⌘W only close the window (the app stays in the
+// Closing and quitting the Mac app. In the foreground mode (the default) the red button and ⌘W (the window's 'close')
+// and ⌘Q (before-quit) are one quit: this Mac's host stops — kept, not removed (local-workstation.ts close()) — while
+// the window shows 「正在保存本机现场…」 (the launcher's quit view), then the app quits. In the background mode the red button and ⌘W only close the window (the app stays in the
 // menu bar, the host runs on) and ⌘Q quits the app without stopping the host; the menu bar's 「停止本机并退出」
 // (stopAndQuit) is the foreground's quit. A remote host's page only closes: the host is never stopped. A stop past
 // QUIT_PATIENCE_MS, or one that fails, offers 「强制退出」 with the reason. An image upgrade's question

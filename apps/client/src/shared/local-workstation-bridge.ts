@@ -183,14 +183,14 @@ export type LocalWorkstationBridge = LocalUpdateEvents & {
    * polyforgeClient.workstations.open('local') starts it again.
    */
   restartLocal(): Promise<LocalRestartResult>;
-  /** How this Mac's host runs: the saved mode, the running host's, and the login item. Absent before rc.2. */
+  /** How this Mac's host runs: the saved mode, the running host's, and the login item. Absent in an older Mac app. */
   hostMode(): Promise<LocalHostModeState>;
-  /** Saves the mode for the next start (nothing restarts) and the login item (at once). Absent before rc.2. */
+  /** Saves the mode for the next start (nothing restarts) and the login item (at once). Absent in an older Mac app. */
   setHostMode(change: LocalHostModeChange): Promise<LocalHostModeSaveResult>;
   /**
    * Restarts this Mac's host container so the saved mode applies: stop, then start (the Kiri engine is left as it is).
    * Ask first: running sessions and terminals stop. Like restartLocal, a restart that works reloads this page.
-   * Absent before rc.2.
+   * Absent in an older Mac app.
    */
   restartForMode(): Promise<LocalRestartResult>;
   /**

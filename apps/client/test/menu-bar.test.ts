@@ -1,4 +1,4 @@
-// The menu bar's item in the background mode (main/menu-bar.ts, HOST-BACKGROUND polyforge#331): a status line for this
+// The menu bar's item in the background mode (main/menu-bar.ts): a status line for this
 // Mac's host, 「打开 Polyforge」, 「停止本机并退出」 and 「退出 Polyforge（本机继续运行）」; it shows while the host runs in
 // the background mode, checks every 30 s (and on wake) that the container still runs, and only reads.
 import assert from 'node:assert/strict';
