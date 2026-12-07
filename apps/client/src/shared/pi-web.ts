@@ -501,10 +501,11 @@ export class PiWeb {
   }
 
 
-  async history(id: string, before?: string): Promise<History> {
+  /** `tail`: the rows a page holds, 1–200 as the host takes them. */
+  async history(id: string, before?: string, tail = 50): Promise<History> {
     const response = before
-      ? await this.json(`/api/sessions/${id}/context?tail=50&before=${encodeURIComponent(before)}`)
-      : await this.json(`/api/sessions/${id}?tail=50`);
+      ? await this.json(`/api/sessions/${id}/context?tail=${tail}&before=${encodeURIComponent(before)}`)
+      : await this.json(`/api/sessions/${id}?tail=${tail}`);
     const context = record(response.context);
     if ((before ? response.before !== before : response.sessionId !== id) || !Array.isArray(context.messages)) {
       throw new Error('主机未返回此会话的历史。');
