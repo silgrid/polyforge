@@ -502,7 +502,7 @@ function LaneConfirm({ wi, profile, workspace, onResumed }: { wi: string; profil
   }
   return <div className="work-callout work-lane-confirm" role="note">
     <strong>钉住的公共工作流 {pin.name}@v{pin.version} 有本机未确认的放宽项</strong>
-    <p>它的步骤权限比默认宽松：{value.unconfirmed.map(key => <code key={key}>{key}</code>)}。在本机确认之前，这台主机认领它就停在阻塞，什么都不运行。确认只记在本机，不进 AIHub。</p>
+    <p>它的步骤权限比默认宽松：{value.unconfirmed.map(key => <code key={key}>{key}</code>)}。在本机确认之前，这台主机认领它就停在搁置，什么都不运行。确认只记在本机，不进 AIHub。</p>
     <Button kind="primary" size="small" disabled={Boolean(state.sending)} onClick={() => void confirm()}>{state.sending ? '正在确认…' : '确认并继续'}</Button>
     {state.error && <ErrorDetail detail={state.detail}>{state.error}</ErrorDetail>}
   </div>;

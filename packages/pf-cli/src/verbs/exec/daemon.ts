@@ -70,6 +70,21 @@ export function claim(engine: EngineTransport, wi: string, priority: string, mod
   return callEngine(engine, 'POST', job(wi, 'claim'), { body: withOrigin(body, user) });
 }
 
+/** `pf submit --session`: this host takes wi to running for a session that works it by hand (no lane runs it). */
+export function sessionClaim(engine: EngineTransport, wi: string, user: string, approve: boolean): Promise<RawJSON> {
+  return callEngine(engine, 'POST', job(wi, 'session-claim'), { body: withOrigin(approve ? { approve: true } : {}, user) });
+}
+
+/** `pf step note --wi`: a run note of a work item a session claim of this host holds. */
+export function sessionNote(engine: EngineTransport, wi: string, note: { kind: string; title: string; body: string; evidence: string }): Promise<RawJSON> {
+  return callEngine(engine, 'POST', job(wi, 'session-note'), { body: { ...note } });
+}
+
+/** `pf step note list --wi`: the run notes of a work item a session claim of this host holds. */
+export function sessionNotes(engine: EngineTransport, wi: string): Promise<RawJSON> {
+  return callEngine(engine, 'GET', job(wi, 'session-notes'));
+}
+
 /** Go AdoptCapsule: stages the exported capsule chain (an absolute path the station reads) for wi's next claim. */
 export function adoptCapsule(engine: EngineTransport, wi: string, bundle: string): Promise<RawJSON> {
   return callEngine(engine, 'POST', job(wi, 'adopt'), { body: { bundle } });

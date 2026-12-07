@@ -9,10 +9,10 @@ import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { capsule } from '@polyforge/pf-core';
-import { ERROR_CODES, cli, decode, go, marshal, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, api, cli, decode, go, marshal, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { normalizeModels } from '@polyforge/pf-core/config';
-import { asPfError, errorText } from '@polyforge/pf-core/errors';
-import { ErrClaimClosed, FinishPaused, FinishWrapped } from '@polyforge/pf-engine/runtime/core';
+import { asPfError, errorText, PfError } from '@polyforge/pf-core/errors';
+import { ErrClaimClosed, FinishFailed, FinishPaused, FinishWrapped } from '@polyforge/pf-engine/runtime/core';
 import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
 import { AdoptNotInPreparation, adoptRefusal } from '@polyforge/pf-engine/runtime/scene';
 import { StatePaused } from '@polyforge/pf-engine/runtime/state';
@@ -24,6 +24,7 @@ import { StatusParked, canonWI, isError, mapCloseErr, resolveWI, terminalStatus 
 import { ctxOf, type JobsCtx, type JobsDeps, type SubmitWait } from './deps.ts';
 import { ReqOrigin, originOf } from './identity.ts';
 import { placementFor, type SubmitPlacement } from './placement.ts';
+import type { SessionClaims } from './sessionclaim.ts';
 
 /** Go reasonPaused: the pause close reason (protocol.FinishPaused). */
 export const reasonPaused = FinishPaused;
@@ -233,6 +234,81 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
   };
 }
 
+/** The session claim routes' answer: the claim without its secret. */
+export interface SessionClaimAnswer {
+  work_item_id: string;
+  slug: string;
+  project: string;
+  state: string;
+  claimed_at: string;
+  machine_id: string;
+}
+const SessionClaimAnswer: GoType<SessionClaimAnswer> = go.struct('daemon.sessionClaimAnswer', () => [
+  go.field('work_item_id', go.string),
+  go.field('slug', go.string),
+  go.field('project', go.string),
+  go.field('state', go.string),
+  go.field('claimed_at', go.string),
+  go.field('machine_id', go.string),
+]);
+const SessionClaimBody: GoType<{ origin?: ReqOrigin | null; approve?: boolean }> = go.struct('', () => [
+  go.field('origin', go.ptr(ReqOrigin), 'omitempty'),
+  go.field('approve', go.bool, 'omitempty'),
+]);
+const SessionNoteBody: GoType<{ kind?: string; title?: string; body?: string; evidence?: string }> = go.struct('', () => [
+  go.field('kind', go.string),
+  go.field('title', go.string),
+  go.field('body', go.string),
+  go.field('evidence', go.string),
+]);
+
+function sessionsOf(cell: JobsCtx['cell']): SessionClaims {
+  if (cell.sessions === undefined) throw new PfError(ERROR_CODES.ErrDaemonInternal, 'this Cell keeps no session claims');
+  return cell.sessions;
+}
+
+/**
+ * POST /jobs/{wi}/session-claim: `pf submit --session` — the work item taken to running for a session that works it
+ * by hand; this host holds the claim and runs no lane for it.
+ */
+export function sessionClaimRoute(deps: JobsDeps): RouteHandler {
+  return async (req) => {
+    const { cell } = ctxOf(deps, req);
+    const body = decodeBody(SessionClaimBody, req.body);
+    if (cell.shuttingDown()) return admissionRefusal();
+    const drain = cell.drainRefusal();
+    if (drain !== null) return answerErrorOf(drain);
+    const disabled = cell.execDisabledRefusal();
+    if (disabled !== null) return answerErrorOf(disabled);
+    const canonical = await canonWI(cell, req.params['wi']!);
+    if (cell.rt.info(canonical) !== null || cell.queue.isPending(canonical)) {
+      return answerError(ERROR_CODES.ErrDaemonConflict, `${canonical} is already a lane run on this daemon (running or queued): a session claim takes a work item no lane runs`);
+    }
+    const c = await sessionsOf(cell).claim(canonical, body.approve === true);
+    return answerTyped(200, SessionClaimAnswer, { work_item_id: c.work_item_id, slug: c.slug, project: c.project, state: c.state, claimed_at: c.claimed_at, machine_id: cell.machineID });
+  };
+}
+
+/** POST /jobs/{wi}/session-note: `pf step note --wi` — a run note of a work item a session claim of this host holds. */
+export function sessionNoteRoute(deps: JobsDeps): RouteHandler {
+  return async (req) => {
+    const { cell } = ctxOf(deps, req);
+    const b = decodeBody(SessionNoteBody, req.body);
+    const canonical = await canonWI(cell, req.params['wi']!);
+    const n = await sessionsOf(cell).note(canonical, { kind: b.kind ?? '', title: b.title ?? '', body: b.body ?? '', evidence: b.evidence ?? '' });
+    return answerJSON(200, marshal(api.RunNote, n));
+  };
+}
+
+/** GET /jobs/{wi}/session-notes: the run notes of a work item a session claim of this host holds. */
+export function sessionNotesRoute(deps: JobsDeps): RouteHandler {
+  return async (req) => {
+    const { cell } = ctxOf(deps, req);
+    const canonical = await canonWI(cell, req.params['wi']!);
+    return answerJSON(200, marshal(api.RunNotesList, await sessionsOf(cell).notes(canonical)));
+  };
+}
+
 /** POST /jobs/{wi}/adopt: stage an exported capsule chain for a queued registration ticket's next claim. */
 export function adoptRoute(deps: JobsDeps): RouteHandler {
   return async (req) => {
@@ -291,6 +367,10 @@ export function resumePausedRoute(deps: JobsDeps): RouteHandler {
     if (disabled !== null) return answerErrorOf(disabled);
     const canonical = await canonWI(cell, wi);
     cell.rt.noteAlias(wi, canonical);
+    if (cell.rt.info(canonical) === null && cell.sessions?.holds(canonical)) {
+      await cell.sessions.resume(canonical);
+      return answerTyped(200, cli.ResumePausedResponse, { resumed: true, work_item_id: canonical, outcome: OutcomeSessionAttached });
+    }
     // the Cell's run signal, never the request's: the recovery continuation must survive the CLI hanging up
     const outcome = await cell.rt.resumePaused(cell.runSignal(), canonical);
     return answerTyped(200, cli.ResumePausedResponse, { resumed: outcome === ResumeAttached, work_item_id: canonical, outcome });
@@ -334,11 +414,36 @@ async function noJobClose(ctx: JobsCtx, wi: string): Promise<EngineResponse> {
   }
 }
 
+/** The outcomes of a close or a resume of a session claim. */
+export const OutcomeSessionClosed = 'session_closed';
+export const OutcomeSessionPaused = 'session_paused';
+export const OutcomeSessionAttached = 'session_attached';
+
+/**
+ * sessionClose: a close of a session claim — wrap is wrapping then done, pause keeps the session; a fail is refused,
+ * as failed is the engine's verdict on a run and a session runs none.
+ */
+async function sessionClose(sessions: SessionClaims, wi: string, reason: string): Promise<EngineResponse> {
+  if (reason === FinishFailed) {
+    return answerError(
+      ERROR_CODES.ErrDaemonConflict,
+      `${wi} is a session claim: no run failed, so there is no failed verdict to give — pf wrap ${wi} closes it done, or pf pause ${wi} then pf cancel ${wi} abandons it`,
+    );
+  }
+  if (reason === reasonPaused) {
+    const c = await sessions.pause(wi);
+    return answerTyped(200, CloseResponse, { work_item_id: wi, slug: c.slug, outcome: OutcomeSessionPaused, status: wistatus.StatusPaused, reason });
+  }
+  const c = await sessions.wrap(wi);
+  return answerTyped(200, CloseResponse, { work_item_id: wi, slug: c.slug, outcome: OutcomeSessionClosed, status: wistatus.StatusDone, reason });
+}
+
 /** Go closeJob: one CLI-side close through the runtime's stop. */
 async function closeJob(ctx: JobsCtx, signal: AbortSignal, spelled: string, reason: string): Promise<EngineResponse> {
   const { rt } = ctx.cell;
   const wi = await canonWI(ctx.cell, spelled); // a slug spelling closes the canonical job (F2)
   const ji = rt.info(wi);
+  if (ji === null && !rt.busy(wi) && ctx.cell.sessions?.holds(wi)) return sessionClose(ctx.cell.sessions, wi, reason);
   if (ji === null && !rt.busy(wi)) return noJobClose(ctx, wi);
   // a repeat pause of a RETAINED paused job is the graceful idempotency answer; one whose pause has not settled
   // (its SessionEnd(paused) never landed) goes through the runtime's stop first, which settles it (S3)

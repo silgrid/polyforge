@@ -5,8 +5,9 @@ The one authority for Polyforge's two configuration files: `cli.toml`
 per-step settings) — plus the per-repository verification bar,
 `.polyforge/verify-scope.conf`, its dependency-audit exemption ledger,
 `.polyforge/audit-exemptions.conf`, its environment declaration,
-`.polyforge/environment.json`, and its landing-subject patterns,
-`.polyforge/landings.conf`. Every key that exists is documented here; a
+`.polyforge/environment.json`, its landing-subject patterns,
+`.polyforge/landings.conf`, and its ticket-branch sweep,
+`.polyforge/branch-sweep.conf`. Every key that exists is documented here; a
 key not on this page does not exist. The load behavior (precedence, validation,
 refusals) is stated once per file; the [commands page](commands.md) owns
 the command surface, and [extending](../extending.md) indexes the
@@ -1577,6 +1578,23 @@ pattern without exactly one group fails the read, so a typo never turns
 every landing unticketed. A count is one per distinct set of work items
 (one ticket landing in several repositories counts once) plus one per
 unticketed landing.
+
+## `.polyforge/branch-sweep.conf` — deleting landed and canceled ticket branches
+
+Read by the built-in `branch-sweep` schedule from the default branch's
+tree of each project repository ([commands.md](commands.md), `pf ops
+schedules`). Without the file the sweep only lists the ticket branches it
+would delete.
+
+| Key | Value |
+|---|---|
+| `delete=` | `true`: delete the ticket branches of landed work items and of work items canceled `canceled_days` ago; `false` (the default): list them only |
+| `canceled_days=` | days after a cancel before its branch goes (default `7`); `0` keeps canceled work items' branches |
+
+`#` lines and blank lines are ignored; any other line fails the read for
+that repository (nothing of it is swept, the error is in the result).
+Being on the default branch, the setting changes the way any change
+there does, by a landing a maintainer lets through.
 
 ## `.polyforge/environment.json` — the environment declaration
 

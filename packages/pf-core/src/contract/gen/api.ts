@@ -1455,11 +1455,13 @@ export interface TransitionRequest {
   from: string; // From string
   to: string; // To string
   note?: string; // Note string
+  approve?: boolean; // Approve bool
 }
 export const TransitionRequest: GoType<TransitionRequest> = go.struct("api.TransitionRequest", () => [
   go.field("from", go.string),
   go.field("to", go.string),
   go.field("note", go.string, 'omitempty'),
+  go.field("approve", go.bool, 'omitempty'),
 ]);
 
 /** api.User (conformance/schema/api/User.schema.json) */
