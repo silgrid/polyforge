@@ -298,3 +298,10 @@
 .work-prep-decision textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
 .work-prep-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .work-prep-approve { display: flex; align-items: center; gap: 6px; }
+.work-prep-lane { display: flex; align-items: center; gap: 8px; }
+.work-prep-lane select { min-width: 12em; }
+/* 问人清单: each question with the trigger it names. */
+.work-prep-asks { margin: 0; padding-left: 1.4em; display: grid; gap: 4px; }
+.work-prep-trigger { margin-right: 6px; color: var(--amber); }
+.work-flag { color: var(--amber); background: var(--amber-bg); }
+.work-blocker-parked strong { margin-right: 6px; }

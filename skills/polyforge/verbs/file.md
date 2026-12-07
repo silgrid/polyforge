@@ -43,19 +43,22 @@ any `--project` is sent and AIHub decides),
 `--content` (markdown background; `-` reads stdin, `@file` reads a file),
 `--label` (repeatable), `--priority low|normal|high|urgent`, `--milestone`,
 `--bundle NAME` (non-empty makes an execution ticket; omit it for a
-registry ticket), `--parent ID`, `--attr <path>=json-value` (repeatable;
+registry ticket), `--suggest-lane` (no lane yet: the pre-submit analysis
+suggests one and a person confirms it; not with `--bundle`), `--parent ID`, `--attr <path>=json-value` (repeatable;
 a dotted path nests: `split.origin=X` stores `{"split":{"origin":"X"}}` —
 the same dot path `pf queue --attr` filters on; colliding paths or an
 empty segment refuse the whole create),
 `--repo NAME` (repeatable), `--after ID` (repeatable; see Dependencies),
 `--relation KIND:ID` (repeatable; see Dependencies), `--stdin`.
 
-A new work item starts `draft`. Filing it with `--bundle` (or binding a
-lane later with `pf file edit --bundle`) also hands it over: the CLI moves
-it to `ready` in the same step, so binding a lane is still enough to
-submit. An analysis the daemon writes with its unconfirmed marker moves it
-to `needs_owner` until `pf file analysis confirm` moves it back to
-`ready`. A work item filed here is stamped `source: human`; one a workflow
+A new work item starts `draft`. Filed on a lane that needs no acceptance
+(or a lane bound later with `pf file edit --bundle`), the CLI moves it to
+`ready` in the same step; on any other lane the station decides its
+analysis: `ready`, or `needs_owner` (waiting on a person) until
+`pf file analysis confirm` (or `answer`) moves it on. Filed with
+`--suggest-lane`, it waits on a person once analyzed: the analysis names a
+lane in its item 9 and `pf file analysis confirm <id>` binds it
+(`--bundle <lane>` binds another) in the same write that makes it `ready`. A work item filed here is stamped `source: human`; one a workflow
 step files is `ai` (`pf queue --source`).
 
 `--repo NAME` declares the repos this work item works in: a name of one
@@ -147,7 +150,12 @@ after the session clone sync: SKILL.md session rule 8.
 **Down-lane check.** With `develop` the default, the check routes between
 `develop` and `micro`. Judge the ticket on two axes
 before you settle the lane,
-and name the result in the `Lane + reason` slot above:
+and name the result in the `Lane + reason` slot above
+(when the project carries lanes of its own, or the two lanes below do not
+settle it, file with `--suggest-lane` instead of stopping to ask: the
+analysis checks each lane's declared `fits` against the paths it expects
+and suggests one, and the owner confirms it with one click or
+`pf file analysis confirm`):
 `expected diff size` (how much a competent implementation touches — one file
 or a handful of lines in one module, versus many files across modules) and
 `lane risk surface` (what the change can break or newly expose — a new
@@ -229,7 +237,7 @@ machine's round holds is refused (the redo) or not scheduled (the create's
 the round to lapse after 5 minutes when its machine is gone, then retry.
 An answer that the AIHub must be upgraded first means exactly that: upgrade
 the AIHub before the machines. `pf file analysis confirm` confirms
-the TICKET TEXT only and sets no override. The flow, the 8-item report
+the TICKET TEXT only and sets no override. The flow, the 9-item report
 format, the boundary against grilling and the pre-submit confirmation rule
 are defined once in `verbs/submit.md` (the analysis check) — this fragment
 adds nothing to them.
@@ -261,6 +269,12 @@ claimed (`PARENT_BUNDLE_FROZEN`). A refused edit names aihub's reason
 beside the code (`CORE-409 CHILD_RUNNING: …`).
 There is no `--attr` on `edit`: business attrs are set at create only (aihub
 does not accept `attrs` in a PATCH).
+Binding a lane to a draft starts its preparation as a create does (an
+analysis, or ready at once on a lane that needs none). Changing a running
+work item's goal or acceptance sends it back to draft at its next step
+boundary (the edit says so on stderr): it is prepared again and its next
+run starts the lane over on the kept branch — tell the owner before such
+an edit; priority, labels and milestone take effect at once.
 
 A work item's design lives in its content (`pf file edit <wi> --content
 @design.md`) while the work item is open — never as a file in the

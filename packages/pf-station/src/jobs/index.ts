@@ -13,7 +13,7 @@ import type { Route, Router } from '../routes/index.ts';
 import { answerRoute } from './answer.ts';
 import type { JobsDeps } from './deps.ts';
 import { overrideViewRoute, overrideWriteRoute } from './overrides.ts';
-import { adoptRoute, claimRoute, pauseRoute, resumePausedRoute, wrapRoute } from './routes.ts';
+import { adoptRoute, claimRoute, pauseRoute, resumePausedRoute, sessionClaimRoute, sessionNoteRoute, sessionNotesRoute, wrapRoute } from './routes.ts';
 
 export {
   engineFunctions,
@@ -41,6 +41,7 @@ export {
   terminalStatus,
   mapCloseErr,
   laneOf,
+  lanesOf,
   tapRuntimeEvent,
   isError,
 } from './daemon.ts';
@@ -92,7 +93,7 @@ export {
   wrapRoute,
 } from './routes.ts';
 
-/** The job routes' eight Cell rows (Go daemon.go routes() registrations). */
+/** The job routes' Cell rows. */
 export const JOBS_ROUTES: readonly Route<JobsDeps>[] = Object.freeze([
   { scope: 'cell', method: 'POST', path: '/jobs/{wi}/answer', handler: answerRoute },
   { scope: 'cell', method: 'POST', path: '/jobs/{wi}/claim', handler: claimRoute },
@@ -100,11 +101,14 @@ export const JOBS_ROUTES: readonly Route<JobsDeps>[] = Object.freeze([
   { scope: 'cell', method: 'POST', path: '/jobs/{wi}/resume-paused', handler: resumePausedRoute },
   { scope: 'cell', method: 'POST', path: '/jobs/{wi}/pause', handler: pauseRoute },
   { scope: 'cell', method: 'POST', path: '/jobs/{wi}/wrap', handler: wrapRoute },
+  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/session-claim', handler: sessionClaimRoute },
+  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/session-note', handler: sessionNoteRoute },
+  { scope: 'cell', method: 'GET', path: '/jobs/{wi}/session-notes', handler: sessionNotesRoute },
   { scope: 'cell', method: 'GET', path: '/jobs/{wi}/overrides', handler: overrideViewRoute },
   { scope: 'cell', method: 'POST', path: '/jobs/{wi}/overrides', handler: overrideWriteRoute },
 ]);
 
-/** Attaches the eight job rows (JOBS_ROUTES). */
+/** Attaches the job rows (JOBS_ROUTES). */
 export function registerJobs(router: Pick<Router, 'registerRoute'>, deps: JobsDeps): void {
   for (const r of JOBS_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(deps));
 }

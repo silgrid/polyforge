@@ -101,6 +101,11 @@ const simulation = (name: string) => ({ ok: false, contract: 1, lane: name, dir:
       { seq: 1, kind: 'step_start', step: 'build', round: 1, resume: false }, { seq: 2, kind: 'handoff', step: 'build', status: 'done' },
       { seq: 3, kind: 'step_start', step: 'review', round: 1, resume: false },
       { seq: 4, kind: 'ask', step: 'review', who: 'owner', why: '用哪种版式？' }, { seq: 5, kind: 'stop', step: 'review', status: 'awaiting_owner' }] },
+  // A run the engine ends blocked: the AIHub parks the work item, so the page says 搁置.
+  { name: 'stuck', file: '/d/tests/stuck.yaml', auto: '', ok: true, error: '', final: 'blocked', steps: ['build'], asks: 0, rewinds: 0,
+    expect: { final: 'blocked' }, mismatches: [], timeline: [
+      { seq: 1, kind: 'step_start', step: 'build', round: 1, resume: false }, { seq: 2, kind: 'handoff', step: 'build', status: 'blocked' },
+      { seq: 3, kind: 'wrap', step: '', status: 'blocked' }] },
 ] });
 
 type Options = {
@@ -737,7 +742,7 @@ test('the editor: AI patches move the draft rev by rev, the DAG, diff and checks
   await expect(editor(page).getByText('rev 3 尚未运行模拟。')).toBeVisible();
   await editor(page).getByRole('button', { name: '运行模拟' }).click();
   const scenarios = editor(page).getByRole('list', { name: '场景' }).getByRole('button');
-  await expect(scenarios).toHaveText([/自动：全部通过.*完成/, /自动：门禁 review 失败一次.*完成/, /happy.*等待负责人/]);
+  await expect(scenarios).toHaveText([/自动：全部通过.*完成/, /自动：门禁 review 失败一次.*完成/, /happy.*等待负责人/, /stuck.*搁置/]);
   await scenarios.nth(1).click();
   const timeline = editor(page).getByRole('region', { name: '模拟时间线 自动：门禁 review 失败一次' });
   await expect(timeline.locator('.wf-timeline-summary')).toHaveText('结果：完成 · 5 次派发 · 回退 1 次 · 人工点 0 个');
@@ -749,6 +754,8 @@ test('the editor: AI patches move the draft rev by rev, the DAG, diff and checks
   await scenarios.nth(2).click();
   await expect(editor(page).getByRole('list', { name: '与预期不符' })).toContainText('final: want completed, got awaiting_owner');
   await expect(graph.locator('[data-asked]')).toHaveCount(1);
+  await scenarios.nth(3).click();
+  await expect(editor(page).getByRole('region', { name: '模拟时间线 stuck' }).locator('.wf-timeline-summary')).toContainText('结果：搁置');
   await scenarios.nth(1).click();
   await page.screenshot({ path: info.outputPath('wfc-editor-1440.png') });
 
@@ -762,7 +769,8 @@ test('the editor: AI patches move the draft rev by rev, the DAG, diff and checks
   await expect(review.getByRole('combobox', { name: '发布到' })).toHaveCount(0);
   await expect(review.getByLabel('脚本 scripts/lint.py 全文')).toHaveText(lintPy.replace(/\n$/, ''));
   await expect(review.locator('.wf-review-items li[data-kind="script"]')).toHaveCSS('border-top-color', 'rgb(156, 51, 65)');
-  await expect(review.getByRole('region', { name: '模拟摘要' })).toContainText('2/3 通过');
+  await expect(review.getByRole('region', { name: '模拟摘要' })).toContainText('3/4 通过');
+  await expect(review.getByRole('region', { name: '模拟摘要' })).toContainText('stuck搁置');
   await expect(review.getByRole('region', { name: '发布改动' }).locator('summary code')).toHaveText(['README.md', 'scripts/lint.py', 'skills/lint.md', 'workflow.yaml']);
   await expect(publish).toBeDisabled();
   await page.screenshot({ path: info.outputPath('wfc-publish-review-1440.png') });

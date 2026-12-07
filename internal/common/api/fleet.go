@@ -27,6 +27,10 @@ type MachineLive struct {
 	// "connection" or "remote".
 	Drain string           `json:"drain"`
 	Jobs  []MachineLiveJob `json:"jobs"`
+	// Capabilities are the capability ids this station's checks found
+	// (the repositories' .polyforge/capabilities.json): what a preparation
+	// reads to tell whether any host can run a work item needing them.
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // MachineLiveSlots is a station's concurrency: work-item slots (max, busy,
@@ -116,7 +120,7 @@ type FleetLive struct {
 // FleetLiveMachine is one machine of the fleet's live view.
 type FleetLiveMachine struct {
 	MachineID string `json:"machine_id"`
-	// OperatorID, Slots and Drain are the admin view's only.
+	// OperatorID, Slots, Drain and Capabilities are the admin view's only.
 	OperatorID string `json:"operator_id,omitempty"`
 	// ReceivedAt is AIHub's clock at the heartbeat that brought the
 	// summary, AsOf the station's own stamp on it, AgeSeconds AIHub's age
@@ -127,7 +131,10 @@ type FleetLiveMachine struct {
 	Stale      bool              `json:"stale"`
 	Slots      *MachineLiveSlots `json:"slots,omitempty"`
 	Drain      string            `json:"drain,omitempty"`
-	Jobs       []FleetLiveJob    `json:"jobs"`
+	// Capabilities are the admin view's too: what the machine's checks
+	// found (MachineLive.Capabilities).
+	Capabilities []string       `json:"capabilities,omitempty"`
+	Jobs         []FleetLiveJob `json:"jobs"`
 }
 
 // FleetLiveJob is one job of the live view: the station's own job row plus

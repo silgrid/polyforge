@@ -28,11 +28,11 @@
 // reaches AIHub only through the station.
 
 import type { IncomingMessage } from 'node:http';
-import { randomBytes, type KeyObject } from 'node:crypto';
+import type { KeyObject } from 'node:crypto';
 import { api, decode, go, GoRawJSON, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '../contract/index.ts';
 import { goDecodeUTF8, truncateRunes } from '../gostd/text.ts';
 import { asPfError, PfError } from '../errors/index.ts';
-import { HEADER_MACHINE_ID, HEADER_SIGNATURE, HEADER_TIMESTAMP, sign } from '../machinesign/index.ts';
+import { HEADER_MACHINE_ID, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP, newNonce, sign } from '../machinesign/index.ts';
 import {
   canonicalHeaderKey,
   GoValues,
@@ -90,7 +90,7 @@ export interface ClientOptions {
   timeoutMs?: number;
   /** the signing clock, unix milliseconds (tests pin it) */
   now?: () => number;
-  /** the lease nonce source (tests pin it); default 16 random bytes in hex */
+  /** the nonce source of the lease bodies and the machine signature (tests pin it); default machinesign's newNonce */
   nonce?: () => string;
   /**
    * the exchange's carrier (Go: http.Client.Transport); default: TCP/TLS by
@@ -142,9 +142,21 @@ export interface HubTransport {
  * for it, cut at MAX_ANSWER_BYTES). The modules are imported on the first
  * exchange, so a process that plugs its own transport never loads them.
  */
+// One keep-alive agent per scheme: node's global agent's settings (keep-alive, lifo, a 5 s idle timeout) but one idle
+// connection a host. A station holds one call open at all times (the inbox long-poll), so a burst of concurrent calls
+// (the schedules beside the heartbeat) leaves it at two connections, the bound the leak probe holds it to.
+export const MaxIdleConnsPerHost = 1;
+const agents = new Map<string, unknown>();
+
 export const httpTransport: HubTransport = {
   async send(x: HubExchange): Promise<HubAnswer> {
-    const { request } = x.scheme === 'https' ? await import('node:https') : await import('node:http');
+    const mod = x.scheme === 'https' ? await import('node:https') : await import('node:http');
+    const { request } = mod;
+    let agent = agents.get(x.scheme) as InstanceType<typeof mod.Agent> | undefined;
+    if (agent === undefined) {
+      agent = new mod.Agent({ keepAlive: true, scheduling: 'lifo', timeout: 5000, maxFreeSockets: MaxIdleConnsPerHost });
+      agents.set(x.scheme, agent);
+    }
     const createGunzip = x.gzip ? (await import('node:zlib')).createGunzip : null;
     const req = request({
       protocol: x.scheme + ':',
@@ -154,6 +166,7 @@ export const httpTransport: HubTransport = {
       path: x.requestURI,
       headers: x.headers as unknown as Record<string, string>,
       signal: x.signal,
+      agent,
     });
     return new Promise<HubAnswer>((resolve, reject) => {
       req.on('error', reject);
@@ -389,11 +402,15 @@ const WorkItems = go.struct<{ items?: api.WorkItem[] | null }>('aihubclient.item
  * content; `view` echoes the view applied (absent from an AIHub that does
  * not know the parameter — it answers the three-segment queue, full rows).
  */
-const ReadyRow = go.struct<api.WorkItem & { content_facts?: api.ContentFacts }>('aihubclient.readyRow', () => [
+type ReadyRowWire = api.WorkItem & { content_facts?: api.ContentFacts; waited_by?: number; required_capabilities?: string[] | null; claim_for?: string };
+const ReadyRow = go.struct<ReadyRowWire>('aihubclient.readyRow', () => [
   ...api.WorkItem.fields!(),
   go.field('content_facts', api.ContentFacts),
+  go.field('waited_by', go.int),
+  go.field('required_capabilities', go.slice(go.string)),
+  go.field('claim_for', go.string, 'omitempty'),
 ]);
-const ReadyRows = go.struct<{ view?: string; items?: (api.WorkItem & { content_facts?: api.ContentFacts })[] | null }>('aihubclient.readyRows', () => [
+const ReadyRows = go.struct<{ view?: string; items?: ReadyRowWire[] | null }>('aihubclient.readyRows', () => [
   go.field('view', go.string),
   go.field('items', go.slice(ReadyRow)),
 ]);
@@ -402,6 +419,8 @@ const ReadyRows = go.struct<{ view?: string; items?: (api.WorkItem & { content_f
 export interface ReadyItem {
   item: api.WorkItem;
   facts: api.ContentFacts;
+  /** the claim facts: how many wait on it, the capabilities a claiming host must declare, whose host claims first ('' = its reporter's) */
+  claim: { waitedBy: number; capabilities: string[]; claimFor: string };
 }
 
 const Events = go.struct<{ attrs?: { events?: WorkItemEvent[] | null } }>('aihubclient.events', () => [
@@ -432,7 +451,7 @@ export class AihubClient {
     this.#timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.#transport = opts.transport ?? httpTransport;
     this.#now = opts.now ?? Date.now;
-    this.#nonce = opts.nonce ?? (() => randomBytes(16).toString('hex'));
+    this.#nonce = opts.nonce ?? newNonce;
   }
 
   /** The credential every later request carries (a same-identity key rotation). */
@@ -607,19 +626,21 @@ export class AihubClient {
       const ts = Math.floor(this.#now() / 1000);
       hset(h, HEADER_MACHINE_ID, this.machineID);
       hset(h, HEADER_TIMESTAMP, String(ts));
+      const nonce = this.#nonce();
+      hset(h, HEADER_NONCE, nonce);
       let signPath: Uint8Array = Buffer.from(pathQuery.split('?')[0]!, 'utf8');
       try {
         signPath = pathUnescape(signPath);
       } catch {
         // a malformed escape is signed as written
       }
-      hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw ?? Buffer.alloc(0), ts, this.machineID));
+      hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw ?? Buffer.alloc(0), ts, this.machineID, nonce));
     }
     const ans = await this.#roundTrip(method, pathQuery, raw, h, opts?.signal);
     return { status: ans.status, contentType: hget(ans.headers, 'content-type'), body: ans.body };
   }
 
-  /** The machine face's signed request: the credential plus the three X-PF-* headers. */
+  /** The machine face's signed request: the credential plus the four X-PF-* headers. */
   async #signed(method: string, path: string, body: unknown): Promise<Buffer> {
     const ans = await this.#signedAnswer(method, path, body);
     if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
@@ -635,6 +656,8 @@ export class AihubClient {
     if (body !== undefined && body !== null) hset(h, 'Content-Type', 'application/json');
     hset(h, HEADER_MACHINE_ID, this.machineID);
     hset(h, HEADER_TIMESTAMP, String(ts));
+    const nonce = this.#nonce();
+    hset(h, HEADER_NONCE, nonce);
     // the server verifies the decoded request path: a slug escapes its '#' on the wire
     let signPath: Uint8Array = Buffer.from(path.split('?')[0]!, 'utf8');
     try {
@@ -642,7 +665,7 @@ export class AihubClient {
     } catch {
       // a malformed escape is signed as written
     }
-    hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw, ts, this.machineID));
+    hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw, ts, this.machineID, nonce));
     return this.#roundTrip(method, path, raw, h);
   }
 
@@ -692,9 +715,10 @@ export class AihubClient {
   async readyItems(project: string): Promise<ReadyItem[]> {
     const a = await this.#typed(ReadyRows, 'GET', '/api/v1/projects/' + p(project) + '/ready-queue?view=items');
     const slim = a.view === 'items';
-    return (a.items ?? []).map(({ content_facts, ...item }) => ({
+    return (a.items ?? []).map(({ content_facts, waited_by, required_capabilities, claim_for, ...item }) => ({
       item,
       facts: slim ? (content_facts ?? { acceptance: false, analysis: false, analysis_unconfirmed: false }) : contentFactsOf(item.content ?? ''),
+      claim: { waitedBy: Number(waited_by ?? 0), capabilities: required_capabilities ?? [], claimFor: claim_for ?? '' },
     }));
   }
 

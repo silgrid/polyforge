@@ -26,6 +26,7 @@ import type { BuiltinRun } from './landingbatches.ts';
 /** The built-in handlers the Bundle's schedules name (workflows/_schedules/<name>/schedule.yaml). */
 export const BuiltinPullReady = 'pull-ready';
 export const BuiltinAlertsScan = 'alerts-scan';
+export const BuiltinBranchSweep = 'branch-sweep';
 export const BuiltinPrepCascade = 'prep-cascade';
 
 export const SourceBuiltin = 'builtin';
@@ -129,6 +130,11 @@ export class Scheduler {
 
   entries(): readonly ScheduleEntry[] {
     return this.#entries;
+  }
+
+  /** builtinParam: a built-in schedule's parameter as the Bundle declares it ('' when absent). */
+  builtinParam(name: string, key: string): string {
+    return this.#entries.find((e) => e.source === SourceBuiltin && e.name === name)?.schedule?.params[key] ?? '';
   }
 
   lastRun(key: string): RunRecord | null {

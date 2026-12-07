@@ -50,7 +50,8 @@ it" of an existing work item → `verbs/submit.md`.
      the content line `confirm_plan: true` (build stops for the owner after its
      plan; the driver refuses the build's completion until that answer is
      recorded). A project may carry its own
-     bundles — ask when unsure.
+     bundles — when unsure which fits, file with `--suggest-lane` (no
+     `--bundle`): the analysis suggests the lane and the owner confirms it.
    - **Acceptance carrier** — every acceptance criterion is written
      `<criterion> — carried by <step id>`, its proof — the command that
      shows it holds and the directory that command runs in — riding before
@@ -85,8 +86,9 @@ it" of an existing work item → `verbs/submit.md`.
    the acceptance. A pure registry / design / tracking
    ticket (no bundle) is a **light ticket** and is exempt.
 3. `pf file create --project P --bundle <lane> --goal "<one line>"` — the
-   bundle is REQUIRED: a registration ticket (no bundle) is not claimable
-   (CORE-409). Background goes in `--content`, the clone scope in `--repo`,
+   bundle is REQUIRED (or `--suggest-lane`, which binds the lane at
+   `pf file analysis confirm`): a registration ticket (no bundle) is not
+   claimable (CORE-409). Background goes in `--content`, the clone scope in `--repo`,
    dependencies in `--after` (full shape: `verbs/file.md`); the deepening
    results from step 2 land in `--content`.
 4. `pf submit <id>` (`verbs/submit.md`) — run its placement precheck first:
@@ -103,7 +105,7 @@ it" of an existing work item → `verbs/submit.md`.
    `pf file analysis confirm <id>` / `pf file analysis answer <id>`); when the create said 未安排分析, a
    read-only errand in the session's own sub-agent whose report the session writes in; or
    the owner's dated 「免分析」 — and the acceptance and analysis checks of
-   `verbs/submit.md` (the analysis check there owns the 8-item report
+   `verbs/submit.md` (the analysis check there owns the 9-item report
    format, the boundary against grilling and the pre-submit confirmation
    rule). Then watch and answer needs_input (`verbs/answer.md`); the publish
    step's owner-review park is human-only (`verbs/ship.md`), and so are a
@@ -123,7 +125,14 @@ tests, commit, push, PR — with no ticket until after the PR; the daemon had
 correctly refused the bundle-less ticket, and nothing loaded told the
 session not to).
 
-The exceptions are delivery mechanics, not execution: merging a
+The one way the hands-on work happens in the session is the owner's own
+choice: when the owner says to work a ticket in the session, it is claimed
+first with `pf submit <id> --session` (`verbs/submit.md`), the work is done in
+the session's own working copy (never under `.repo/`), the landing commit
+names the ticket and `pf wrap <id>` closes it. Without that claim the rule
+above stands.
+
+The other exceptions are delivery mechanics, not execution: merging a
 ship-produced PR and resolving its conflicts in the workspace clone stays on
 session rule 6's named-WI path (ruling 2, 2026-10-10); execution work never
 takes that path.

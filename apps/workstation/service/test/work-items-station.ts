@@ -46,6 +46,9 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     const ref = decodeURIComponent(req.path.slice('/api/v1/work-items/'.length));
     return answer(req, 'file show', ref, ['file', 'show', ref]);
   });
+  // the release gate's reads (a version ticket's confirm): one list reply per filter, and the milestone's notes
+  s.hub('GET', '/api/v1/work-items', req => answer(req, 'list', req.query.get('milestone') ?? req.query.get('attr') ?? '', ['list']));
+  s.hub('GET', '/api/v1/notes', req => answer(req, 'notes', '', ['notes']));
   s.hub('GET', '/api/v1/work-items/{ref}/notes', req => {
     const ref = decodeURIComponent(req.path.split('/')[4]!);
     return answer(req, 'file note list', ref, ['file', 'note', 'list', ref]);
@@ -74,7 +77,7 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     const body = req.json();
     stdins.push(body.content);
     return answer(req, 'file create', '', ['file', 'create', `--project=${body.project}`, `--goal=${body.goal}`,
-      ...(body.bundle_name ? [`--bundle=${body.bundle_name}`] : []), '--content=-']);
+      ...(body.bundle_name ? [`--bundle=${body.bundle_name}`] : []), ...(body.attrs?.prep_lane === 'suggest' ? ['--suggest-lane'] : []), '--content=-']);
   });
   s.route('GET', '/status', req => answer(req, 'ops status', '', ['ops', 'status']), 'cell');
   s.route('GET', '/task/list', req => answer(req, 'task list', '', ['task', 'list']));

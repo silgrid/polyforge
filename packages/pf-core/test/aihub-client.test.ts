@@ -2,7 +2,7 @@
 // frozen Go client, see conformance/go/aihubcall) replayed through the TS
 // client against the same raw-TCP capture server: the same calls put the
 // same requests on the wire (method, request URI, headers, body bytes,
-// machine signature — the vector's own clock and lease nonce are replayed)
+// machine signature — the vector's own clock and nonces are replayed)
 // and make the same results of the same canned answers. Also: the lease
 // journal, and the transport behaviors a vector cannot carry (the 32 MiB
 // bound, the timeout, a refused connection). (Its url, values and durations
@@ -18,7 +18,8 @@ import { gzipSync } from 'node:zlib';
 import { repoRoot } from '../scripts/gen-contract.ts';
 import { decode, go, GoRawJSON, marshal } from '../src/contract/index.ts';
 import { AihubClient, AihubTransportError, LeaseJournal, LeaseJournalEntry } from '../src/aihub/index.ts';
-import { privateKeyFromSeed } from '../src/machinesign/index.ts';
+import { canonical, privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
+import { createPublicKey, verify as edVerify } from 'node:crypto';
 import { invoke, notCarried, type Call } from './aihub-invoke.ts';
 
 const vectorText = readFileSync(join(repoRoot, 'conformance', 'tables', 'aihubclient-vectors.json'), 'utf8');
@@ -138,13 +139,17 @@ interface ClientCfg {
 function client(cfg: ClientCfg, origin: string, recorded: Recorded[]): AihubClient {
   const header: Record<string, string[]> = {};
   for (const [k, v] of cfg.header ?? []) (header[k] ??= []).push(v);
-  // the vector's own signing clock and lease nonce
+  // the vector's own signing clock and nonces, in the order the client draws them: a request's body nonce (the lease
+  // verbs) before its signing nonce
   const ts = recorded.flatMap((r) => r.headers).find(([k]) => k === 'x-pf-timestamp')?.[1];
-  const nonce = recorded.map((r) => /"nonce":"([0-9a-f]{32})"/.exec(r.body.text ?? '')?.[1]).find(Boolean);
+  const nonces = recorded.flatMap((r) => [
+    /"nonce":"([0-9a-f]{32})"/.exec(r.body.text ?? '')?.[1],
+    r.headers.find(([k]) => k === 'x-pf-nonce')?.[1],
+  ]).filter((x): x is string => x !== undefined);
   const c = new AihubClient(origin + (cfg.base_path ?? ''), cfg.api_key, {
     header,
     now: ts ? () => Number(ts) * 1000 + 250 : undefined,
-    nonce: nonce ? () => nonce : undefined,
+    nonce: nonces.length > 0 ? () => nonces.shift() ?? 'f'.repeat(32) : undefined,
   });
   if (cfg.seed_hex) c.setMachineIdentity(cfg.machine_id ?? '', privateKeyFromSeed(Buffer.from(cfg.seed_hex, 'hex')));
   else if (cfg.machine_id) c.machineID = cfg.machine_id;
@@ -301,4 +306,34 @@ test('aihub client: a caller’s abort ends the call', async () => {
   } finally {
     await srv.close();
   }
+});
+
+test('aihub client: two identical signed requests in one second carry their own nonce and signature', { timeout: 10_000 }, async () => {
+  const sent: { headers: Map<string, string>; body: Buffer | null; uri: string; method: string }[] = [];
+  const transport = {
+    async send(x: { method: string; requestURI: string; headers: string[]; body: Buffer | null }) {
+      const headers = new Map<string, string>();
+      for (let i = 0; i < x.headers.length; i += 2) headers.set(x.headers[i]!.toLowerCase(), x.headers[i + 1]!);
+      sent.push({ headers, body: x.body, uri: x.requestURI, method: x.method });
+      return { status: 200, headers: { 'content-type': ['application/json'] }, body: Buffer.from('{}') };
+    },
+  };
+  const key = privateKeyFromSeed(Buffer.alloc(32, 7));
+  const c = new AihubClient('http://hub.invalid', 'k', { transport, now: () => 1_764_800_000_250 });
+  c.setMachineIdentity('m1', key);
+  await c.signedDoRaw('POST', '/api/v1/work-items', { goal: 'same' });
+  await c.signedDoRaw('POST', '/api/v1/work-items', { goal: 'same' });
+  await c.forward('POST', '/api/v1/work-items?x=1', Buffer.from('{"goal":"same"}'), 'application/json', { sign: true });
+  await c.forward('POST', '/api/v1/work-items?x=1', Buffer.from('{"goal":"same"}'), 'application/json', { sign: true });
+  assert.equal(sent.length, 4);
+  const pub = createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), publicKeyRaw(key)]), format: 'der', type: 'spki' });
+  for (const r of sent) {
+    assert.equal(r.headers.get('x-pf-timestamp'), '1764800000');
+    const nonce = r.headers.get('x-pf-nonce') ?? '';
+    assert.match(nonce, /^[0-9a-f]{32}$/);
+    const msg = canonical(r.method, '/api/v1/work-items', r.body, 1_764_800_000n, 'm1', nonce);
+    assert.ok(edVerify(null, msg, pub, Buffer.from(r.headers.get('x-pf-signature') ?? '', 'hex')), 'the signature covers the nonce');
+  }
+  assert.equal(new Set(sent.map((r) => r.headers.get('x-pf-nonce'))).size, 4, 'every request draws its own nonce');
+  assert.equal(new Set(sent.map((r) => r.headers.get('x-pf-signature'))).size, 4, 'same second, same bytes, different signatures');
 });

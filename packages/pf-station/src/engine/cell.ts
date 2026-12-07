@@ -60,7 +60,8 @@ import {
   type CellHub,
   type CellPorts,
 } from '../cells/index.ts';
-import { announceRestart, claimRepoNames, engineFunctions, laneOf, recordSubmitRejected, warnMissingClones, type JobsCell } from '../jobs/index.ts';
+import { announceRestart, claimRepoNames, engineFunctions, laneOf, lanesOf, recordSubmitRejected, warnMissingClones, type JobsCell } from '../jobs/index.ts';
+import { SessionClaims } from '../jobs/sessionclaim.ts';
 import {
   HeavyLeases,
   HostSlots,
@@ -88,8 +89,9 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { BuiltinAlertsScan, BuiltinLandingBatches, BuiltinPrepCascade, BuiltinPullReady, Scheduler, landingBatches } from '../schedules/index.ts';
+import { BuiltinAlertsScan, BuiltinBranchSweep, BuiltinLandingBatches, BuiltinPrepCascade, BuiltinPullReady, HostCapabilities, Scheduler, landingBatches } from '../schedules/index.ts';
 import { BuiltinReleaseGate, BuiltinReleaseTicket, ReleasePatrol } from '../release/patrol.ts';
+import { BranchSweep } from '../schedules/branchsweep.ts';
 import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
@@ -104,6 +106,9 @@ const JobNeedsInput = 'needs_input';
 export const wipLimitMs = 30_000;
 /** Go obsDrainLimit: the shutdown's wait for the observe lane. */
 export const obsDrainLimitMs = 10_000;
+/** How long another host leaves a ready work item to its claimant's host when the Bundle's pull-ready names no head start. */
+export const DefaultReporterGraceMinutes = 10;
+
 /** Go Config.fill: the dispatcher tick, the auto-pull wave period, the observe poll. */
 export const dispatchTickMs = 200;
 export const drainIntervalMs = 5_000;
@@ -161,10 +166,20 @@ export class CellEngine implements Cell {
   readonly analysis: AnalysisFace;
   /** the Cell's schedules: the built-in pull-ready and alert patrol among them */
   readonly schedules: Scheduler;
+  /** the capabilities this host has, per mapped workspace (the pull's judgement and the heartbeat's) */
+  readonly capabilities: HostCapabilities;
+  /** when this Cell first saw each ready work item (the claimant's head start runs from it) */
+  readonly #firstSeen = new Map<string, number>();
+  readonly #claimHeld = new Map<string, string>();
+  /** the operators of the hosts that are up, read at most once a minute (null: unknown) */
+  #operatorsUp: { at: number; set: Set<string> | null } = { at: -Infinity, set: null };
   readonly #alerts: AlertPatrol;
+  readonly #branchSweep: BranchSweep;
   readonly #cascade: CascadePatrol;
   /** the Cell's view of the AIHub workflow registry: the projects' installs and the pinned versions (dev.31 REG-HOST) */
   readonly publicLanes: PublicLanes;
+  /** the work items sessions on this host hold by hand (no lane runs them) */
+  readonly sessions: SessionClaims;
   readonly runCtl = new AbortController();
   /** the run's end: Run returned (Go e.stopped) */
   readonly stopped: Promise<void>;
@@ -223,6 +238,7 @@ export class CellEngine implements Cell {
       keep: () => host.pinnedHashes(),
       log: (line) => host.log(line),
     });
+    this.sessions = new SessionClaims({ dataDir: cfg.dataDir, hub: this.hub, machineID: () => this.cfg.machineID, log: (line) => host.log(line) });
     this.jobsCell = this.#makeJobsCell();
     this.rtCfg = {
       machineID: cfg.machineID,
@@ -274,6 +290,7 @@ export class CellEngine implements Cell {
       drainRefusal: () => drainRefusal(this.core),
       workspaceFor: (project) => this.plan().workspaceFor(project),
       laneOf: (project, bundle, pin) => laneOf(this.jobsCell, project, bundle, pin ?? null),
+      lanesOf: (project) => lanesOf(this.jobsCell, project),
       claimRepoNames: (wi, project) => claimRepoNamesOf(this.hub, wi, project),
       jobHeld: (wi) => this.q.isRunning(wi) || this.q.isPending(wi),
       log: (line) => host.log(line),
@@ -281,6 +298,11 @@ export class CellEngine implements Cell {
       roundHub: leaseHubOf(this.hub),
     });
     this.#alerts = new AlertPatrol(this.hub, (line) => host.log(line));
+    this.capabilities = new HostCapabilities(host.env, (line) => host.log(line), () => host.now().getTime());
+    this.#branchSweep = new BranchSweep({
+      dataDir: cfg.dataDir, hub: this.hub, log: (line) => host.log(line), now: () => host.now(),
+      projects: () => this.#planOr((pl) => pl.projects(), []),
+    });
     this.#cascade = new CascadePatrol(this.hub, () => this.#planOr((pl) => pl.projects(), []), (line) => host.log(line));
     const release = new ReleasePatrol({
       hub: this.hub,
@@ -299,6 +321,7 @@ export class CellEngine implements Cell {
       builtins: {
         [BuiltinPullReady]: () => this.#wave(),
         [BuiltinAlertsScan]: () => this.#alerts.look(),
+        [BuiltinBranchSweep]: () => this.#branchSweep.run(),
         [BuiltinPrepCascade]: async () => {
           await this.#cascade.look();
         },
@@ -412,6 +435,10 @@ export class CellEngine implements Cell {
       liveLimits: () => d.liveLimits(),
       sessionRevalidateEveryMs: revalidateEveryMs,
       now: () => host.now(),
+      // a run sent back to draft (its goal or acceptance moved) is analyzed again on this station
+      finished: (wi, reason) => {
+        if (reason === wistatus.StatusDraft) void d.analysis.replan(wi).catch((err: unknown) => host.log(`daemon: replan analysis of ${wi}: ${(err as Error).message}`));
+      },
     });
     // the persisted auto switch; an explicit --auto overrides it (Run persists the override under the lock)
     await loadDaemonState({ dataDir: cfg.dataDir, modes: d.modes });
@@ -522,6 +549,7 @@ export class CellEngine implements Cell {
       beginAdmit: () => beginAdmit(this.core),
       execDisabledRefusal: () => this.execDisabledRefusal(),
       queue: jobsQueueOf(this.q, this.waits, () => this.dispatch()),
+      sessions: this.sessions,
       get obs() {
         return self.obs;
       },
@@ -594,6 +622,7 @@ export class CellEngine implements Cell {
       laneBinding: (project, bundle) => this.laneBinding(project, bundle),
       liveJobs: () => this.liveJobs(),
       liveSlots: () => this.liveSlots(),
+      liveCapabilities: () => this.capabilities.all(),
       startQueries: () => {
         if (this.#queryLoop === null && !this.runCtl.signal.aborted) this.#queryLoop = queryLoop(this.jobsCell, this.runCtl.signal).catch(() => {});
       },
@@ -634,6 +663,8 @@ export class CellEngine implements Cell {
       spawner: inp.spawner ?? null,
       compose: inp.compose ?? null,
       epicChildren: inp.epicChildren ?? null,
+      ticketSpec: inp.ticketSpec ?? null,
+      replanned: inp.replanned ?? false,
       enterWrapping: inp.enterWrapping ?? null,
       params: inp.params ?? null,
       interrupted: interruptedFromCause(inp.interruptedCause ?? ''),
@@ -705,6 +736,9 @@ export class CellEngine implements Cell {
       this.#stoppedResolve();
       throw new NeedsOperatorError(`restart reconciliation failed: ${(err as Error).message}`, { cause: err });
     }
+    await this.sessions.load();
+    // off the start's path: an unreachable AIHub keeps the claims and checks them at the next start
+    void this.sessions.reconcile();
     await replaySubmitQueue(this.#modesCell());
     await announceRestart(this.jobsCell);
     await this.tasks.recover().catch((err) => log(`daemon: task recovery: ${(err as Error).message}`));
@@ -880,7 +914,44 @@ export class CellEngine implements Cell {
       badBundles = await this.facade.refusedBundles(pairs);
     }
     for (const key of [...this.#bundleRefused.keys()]) if (!badBundles.has(key)) this.#bundleRefused.delete(key);
-    for (const { item: it, facts } of items) {
+    const now = this.host.now().getTime();
+    const present = new Set(items.map((x) => x.item.id));
+    for (const id of [...this.#firstSeen.keys()]) if (!present.has(id)) this.#firstSeen.delete(id);
+    for (const id of [...this.#claimHeld.keys()]) if (!present.has(id)) this.#claimHeld.delete(id);
+    const graceText = this.schedules.builtinParam(BuiltinPullReady, 'reporter_grace_minutes');
+    const graceMin = graceText === '' ? NaN : Number(graceText);
+    const graceMs = (Number.isFinite(graceMin) && graceMin >= 0 ? graceMin : DefaultReporterGraceMinutes) * 60_000;
+    if (now - this.#operatorsUp.at >= 60_000) {
+      let set: Set<string> | null = null;
+      try {
+        set = new Set(((await this.hub.listMachines()).machines ?? []).filter((m) => !m.stale && (m.operator_id ?? '') !== '').map((m) => m.operator_id!));
+      } catch {
+        set = null;
+      }
+      this.#operatorsUp = { at: now, set };
+    }
+    const ordered = workflow.readyOrder(items, (x) => ({ waitedBy: x.claim.waitedBy, priority: x.item.priority, createdAt: x.item.created_at }));
+    for (const { item: it, facts, claim } of ordered) {
+      if (!this.#firstSeen.has(it.id)) this.#firstSeen.set(it.id, now);
+      let ws = '';
+      try {
+        ws = this.plan().workspaceFor(it.project);
+      } catch {
+        ws = '';
+      }
+      const caps = this.capabilities.facts(ws);
+      const j = workflow.claimJudgement({
+        operator: this.core.hb.operator, reporter: it.reporter ?? '', claimFor: claim.claimFor, firstSeenMs: this.#firstSeen.get(it.id)!, nowMs: now,
+        graceMs, operatorsUp: this.#operatorsUp.set, required: claim.capabilities, declared: caps.declared, have: caps.have,
+      });
+      if (!j.claim) {
+        // a capability reason is said once per work item; the head start passes by itself
+        if (claim.capabilities.length > 0 && this.#claimHeld.get(it.id) !== j.reason && !j.reason.startsWith('left to')) {
+          this.#claimHeld.set(it.id, j.reason);
+          log(`daemon: auto-pull leaves ${it.slug || it.id} to another host: ${j.reason}`);
+        }
+        continue;
+      }
       if (budget === 0) break;
       const bundle = it.bundle_name;
       if (!bundle) continue; // registration tickets never execute
@@ -895,7 +966,7 @@ export class CellEngine implements Cell {
         }
         continue;
       }
-      if (this.q.isRunning(it.id) || this.q.isPending(it.id)) continue;
+      if (this.q.isRunning(it.id) || this.q.isPending(it.id) || this.sessions.taking(it.id)) continue;
       // the drain check, the redo guard and the reservation are one synchronous step (Go: under drainGate); the plane
       // is re-read here too: an unbind may have closed it while the wave awaited the hub (polyforge#305 B8)
       if (drainRefusal(this.core) !== null || this.executionDisabled() !== '') return;

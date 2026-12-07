@@ -8,6 +8,13 @@ automatically.
 Before wrapping a work item whose close restates a repo's state, sync that clone first:
 SKILL.md session rule 8.
 
+**A session claim** (`pf submit <id> --session`, `verbs/submit.md`: the
+work was done by hand in this session, no lane ran) closes the same way:
+`pf wrap <id>` moves it through `wrapping` — where its open run notes get
+their marks — to `done`, and answers `wrapped <slug>: the session claim
+closed …`. It has no capsule to seal. A paused one is refused until `pf
+resume <id>` (`DAEMON-409`), and it takes no `--fail`.
+
 **A work item with no bundle** (a design, decision or tracking ticket
 that never runs a workflow) has no daemon job. When the daemon is not
 running or has no local job for it, the CLI reads it at AIHub; if it has no bundle and is

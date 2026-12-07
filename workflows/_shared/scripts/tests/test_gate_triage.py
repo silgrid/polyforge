@@ -11,9 +11,10 @@ w404_rules_test.go."""
 import os
 import tempfile
 import unittest
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Sequence
 
 import gate
+from pfstep import knownred
 from pfstep.engine import EngineReport
 from pfstep.gotext import short
 from pfstep.preexisting import ABSENT, PRESENT, UNKNOWN
@@ -248,6 +249,9 @@ class NoRerunSession:
     def probe(self, u: gate.GateUnit) -> gate.UnitProbe:
         raise gate.TriageError("no targeted re-run")
 
+    def control(self, u: gate.GateUnit) -> bool:
+        raise gate.TriageError("no control run")
+
     def select(self, base: str) -> EngineReport:
         raise gate.TriageError("no engine")
 
@@ -324,15 +328,15 @@ class TriageRulesTest(unittest.TestCase):
                     self.assertIn("the only commit", u.why)
                 self.assertEqual(git_t(d, "rev-parse", "HEAD"), merge, "the clone is left at the red head")
 
-    def run_triage(self, td: str, runs: Dict[str, List[bool]], control: Dict[str, bool], known: List[str] = (),
-                   seen: List[str] = ()) -> "tuple[List[gate.TriagedUnit], ScriptedSession]":
+    def run_triage(self, td: str, runs: Dict[str, List[bool]], control: Dict[str, bool], known: Sequence[str] = (),
+                   seen: Sequence[str] = ()) -> "tuple[List[gate.TriagedUnit], ScriptedSession]":
         d, merge = one_commit_repo(td)
         us = [gate.GateUnit(command="full-1", kind="go", name=n, rerun="go test -run " + n, cmd="go test ./...") for n in sorted(runs)]
         sess = ScriptedSession(us, runs, control)
         units, _ = gate.triage(gate.Git(), sess, gate.RedRepo(
             repo="app", dir=d, head=merge, result=gate.GateResult(), landings=[landing(d, merge, ["p#1"])],
-            known=[gate.knownred.test_id("app", "full-1", n) for n in known],
-            flaky_seen=[gate.knownred.test_id("app", "full-1", n) for n in seen]))
+            known=[knownred.test_id("app", "full-1", n) for n in known],
+            flaky_seen=[knownred.test_id("app", "full-1", n) for n in seen]))
         return units, sess
 
     def test_flaky_needs_three_isolated_passes_and_the_parallel_control(self) -> None:

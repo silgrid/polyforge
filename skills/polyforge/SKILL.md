@@ -365,7 +365,11 @@ Nine standing rules, binding on every polyforge session:
    write operations happen only inside the daemon's claimed work-item capsule. Before
    any branch / commit / push / PR, ask which execution ticket this change hangs on; no
    answer → file one first and route the work through it. Hand-executing bypasses every
-   gate — no root-cause, no verification, no review, no delivery record.
+   gate — no root-cause, no verification, no review, no delivery record. The one
+   exception is the owner's explicit 「在会话里做这张票」 ("work this ticket in the
+   session"): the ticket is claimed for the session first (`pf submit <id> --session`,
+   `verbs/submit.md`), the work happens in the session's own working copy (never
+   `.repo/`), the landing commit names `<project>#<seq>`, and `pf wrap <id>` closes it.
    Filing does not grill: a ticket may be filed as a bare idea. Before `pf submit`, run
    the acceptance check of `verbs/submit.md` — and, beside it, its analysis check: no
    criterion under `## Acceptance` / `## 验收` means stop and grill the acceptance in

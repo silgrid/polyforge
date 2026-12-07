@@ -83,7 +83,8 @@ func TestPF295ItemsOnlyIsTheFullQueuesItems(t *testing.T) {
 		if len(only.Running) != 0 || len(only.Paused) != 0 {
 			t.Fatalf("%s: items-only read running %d / paused %d rows", p, len(only.Running), len(only.Paused))
 		}
-		if p == "alpha" && (len(full.Running) != 1 || len(full.Paused) != 1 || len(full.Items) != 4 || full.Items[0].ID != u) {
+		if p == "alpha" && (len(full.Running) != 1 || len(full.Paused) != 1 || len(full.Items) != 4 || full.Items[0].ID != bq || full.Items[1].ID != u) {
+			// the ready order: the waited-on blocker first, then the urgent one
 			t.Fatalf("alpha full queue: %d items (first %s %s), %d running, %d paused", len(full.Items), full.Items[0].Goal, full.Items[0].Priority, len(full.Running), len(full.Paused))
 		}
 		if p == "bravo" {
@@ -122,7 +123,7 @@ func TestPF295ItemsOnlyIsTheFullQueuesItems(t *testing.T) {
 				t.Fatalf("the analysed ticket's facts = %+v", marked)
 			}
 			// slimming copies the rows: its input keeps the bodies
-			if only.Items[0].ID != u || only.Items[0].Content == nil {
+			if only.Items[1].ID != u || only.Items[1].Content == nil {
 				t.Fatalf("SlimReadyItems cleared its input's content")
 			}
 		}

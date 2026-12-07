@@ -82,7 +82,7 @@ content — unless `--allow-no-analysis` is passed; the daemon's auto-pull
 skips such a ticket too, and `pf queue` marks it 需要交互：未分析 (both
 marks when both are missing). When `pf file create` files such a ticket
 without the section, the daemon schedules an analysis task that writes its
-8-item report into the ticket's `## 分析` section itself
+9-item report into the ticket's `## 分析` section itself
 (`pf task analysis-write`, the one write a task may make); when it finishes
 the daemon decides the ticket — ready, an independent plan review first, or
 waiting on the owner (auto-pull skips it, `pf queue` marks it

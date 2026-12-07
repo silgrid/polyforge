@@ -1359,3 +1359,85 @@ test('a list request that ends while its pf reads wait for a slot runs none of t
   // The slots are all free again: the next request is answered at once.
   assert.equal((await f.raw(`${prefix}/work-items?project=polyforge`)).status, 200);
 });
+
+test('a work item filed for the analysis to suggest its lane: no lane, the attrs say so, the analysis is asked; its detail names the suggestion and confirm binds a lane', async t => {
+  const f = await fixture(t);
+  const pair = { workspace: f.a, profile: 'fixture-cell', project: 'polyforge' };
+  const make = (body: Record<string, unknown>) => f.raw(`${prefix}/work-items`, { method: 'POST', body });
+  assert.equal((await make({ goal: '修一个按钮', content: '按钮点了没反应。', suggest: true, ...pair })).status, 200);
+  assert.deepEqual(await f.calls(), [['file', 'create', '--project=polyforge', '--goal=修一个按钮', '--suggest-lane', '--content=-']]);
+  assert.ok(f.station.seen.some(line => line.startsWith('fixture-cell|POST /analysis/enqueue') && line.includes('"work_item_id":"wi_created1"')),
+    'the analysis is asked for the new work item');
+  for (const invalid of [{ suggest: true, bundle: 'develop' }, { suggest: 'yes' }]) {
+    assert.equal((await make({ goal: 'g', content: 'c', ...pair, ...invalid })).status, 400, JSON.stringify(invalid));
+  }
+
+  const waiting = { ...row, status: 'needs_owner', bundle_name: null, attrs: { prep_lane: 'suggest' }, updated_at: at,
+    content: '## 验收\n\n- AC1 x\n\n## 分析\n\n### 9. 建议车道\n\n建议车道：micro\n\n只改文档\n' };
+  await f.replies({ 'file show': { json: waiting }, door: { json: { ...waiting, status: 'ready', bundle_name: 'develop' } } });
+  const detail = await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
+  assert.equal(detail.status, 200);
+  assert.equal(detail.body.item.suggestLane, true);
+  assert.equal(detail.body.item.suggestedLane, 'micro');
+  f.station.reset();
+  const confirmed = await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm', bundle: 'develop' } });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  const patch = f.station.seen.find(line => line.includes(`PATCH /aihub/api/v1/work-items/${wi}`));
+  assert.ok(patch, 'one PATCH');
+  const body = JSON.parse(patch.slice(patch.indexOf(' {') + 1));
+  assert.equal(body.bundle_name, 'develop');
+  assert.deepEqual(body.transition, { from: 'needs_owner', to: 'ready' });
+  assert.equal((await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm', bundle: '--help' } })).status, 400);
+});
+
+test('a row names its parked dependency blockers (前置被搁置), and a work item waiting on a person carries the analysis\'s questions', async t => {
+  const f = await fixture(t);
+  await f.replies({ queue: { json: { items: [{ ...row, status: 'ready', waiting_for: [{ slug: 'polyforge#9', status: 'parked' },
+    { slug: 'polyforge#8', status: 'parked', via: 'child' }, { slug: 'polyforge#7', status: 'running' }] }], total: 1, next_cursor: '' } } });
+  const listed = await f.raw(`${prefix}/work-items?status=ready`);
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.body.items[0].blockerParked, ['polyforge#9']);
+
+  const content = '## 验收\n\n- AC1 x\n\n## 分析\n\n### 8. 问人清单\n\n- [改变产品行为] 默认开还是关？推荐：关\n- 不带触发的一行\n';
+  await f.replies({ 'file show': { json: { ...row, status: 'needs_owner', content } } });
+  const detail = await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
+  assert.deepEqual(detail.body.item.prepAsks, [{ trigger: '改变产品行为', text: '默认开还是关？推荐：关' }]);
+  await f.replies({ 'file show': { json: { ...row, status: 'ready', content } } });
+  assert.equal((await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body.item.prepAsks, undefined, 'only while it waits on a person');
+});
+
+test('confirming a version ticket is the release confirmation: the gate judged again, then the release lane bound and ready in one PATCH; a failing gate writes nothing', async t => {
+  const f = await fixture(t);
+  const version = { ...row, status: 'needs_owner', bundle_name: null, milestone: 'v2', attrs: { release: { milestone: 'v2' } }, updated_at: at, content: '## 已定\n' };
+  const done = { ...row, id: 'wi_done1', slug: 'polyforge#2', status: 'done', milestone: 'v2', content: '' };
+  const running = { ...done, status: 'running' };
+  const batch = { ...row, id: 'wi_batch1', slug: 'polyforge#3', status: 'done', attrs: { integration_batch: { branch: 'main', result: 'green',
+    closed_at: '2026-12-07T10:00:00Z', main: { app: 'a'.repeat(40) }, landings: [] } } };
+  const replies = (milestone: unknown[]) => ({
+    'file show': { json: version },
+    'list/v2': { json: { items: [version, ...milestone], next_cursor: '' } },
+    'list/integration_batch.branch:main': { json: { items: [batch], next_cursor: '' } },
+    'list/known_red.branch:main': { json: { items: [], next_cursor: '' } },
+    notes: { json: { notes: [], tickets: [] } },
+    door: { json: { ...version, status: 'ready', bundle_name: 'release' } },
+  });
+  // a milestone ticket still running: refused, nothing written
+  await f.replies(replies([running]));
+  f.station.reset();
+  const held = await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm' } });
+  assert.equal(held.status, 409, JSON.stringify(held.body));
+  assert.match(JSON.stringify(held.body), /发版门禁/);
+  assert.equal(f.station.seen.filter(line => line.includes('PATCH ')).length, 0, 'a failing gate writes nothing');
+  // the milestone finished: one PATCH binding the release lane with needs_owner → ready
+  await f.replies(replies([done]));
+  f.station.reset();
+  const confirmed = await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm' } });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  const patches = f.station.seen.filter(line => line.includes(`PATCH /aihub/api/v1/work-items/${wi}`));
+  assert.equal(patches.length, 1);
+  const body = JSON.parse(patches[0]!.slice(patches[0]!.indexOf(' {') + 1));
+  assert.deepEqual(body, { bundle_name: 'release', transition: { from: 'needs_owner', to: 'ready', note: '维护者确认发版' } });
+  // its detail names the version
+  const detail = await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
+  assert.equal(detail.body.item.version, 'v2');
+});
