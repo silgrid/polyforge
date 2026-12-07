@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { gzipSync, zstdCompressSync } from 'node:zlib';
-import { ociFixup } from './oci-fixup.mjs';
+import { containerdName, ociFixup } from './oci-fixup.mjs';
 
 const TOOL = join(dirname(fileURLToPath(import.meta.url)), 'oci-fixup.mjs');
 const T = { timeout: 30_000 };
@@ -125,7 +125,7 @@ test('Kiri-shaped save: adds an OCI manifest blob, index.json and oci-layout', T
   assert.equal(idx.manifests.length, 1);
   const d = idx.manifests[0]!;
   assert.deepEqual(d.platform, { architecture: 'amd64', os: 'linux' });
-  assert.deepEqual(d.annotations, { 'io.containerd.image.name': 'busybox:1.36.1', 'org.opencontainers.image.ref.name': '1.36.1' });
+  assert.deepEqual(d.annotations, { 'io.containerd.image.name': 'docker.io/library/busybox:1.36.1', 'org.opencontainers.image.ref.name': '1.36.1' });
   const mbytes = member(out, `blobs/sha256/${d.digest.slice(7)}`);
   assert.equal(sha(mbytes), d.digest.slice(7));
   assert.equal(mbytes.length, d.size);
@@ -136,7 +136,7 @@ test('Kiri-shaped save: adds an OCI manifest blob, index.json and oci-layout', T
     { mediaType: 'application/vnd.oci.image.layer.v1.tar+gzip', digest: `sha256:${sha(gzLayer)}`, size: gzLayer.length },
     { mediaType: 'application/vnd.oci.image.layer.v1.tar', digest: `sha256:${sha(plainLayer)}`, size: plainLayer.length },
   ]);
-  assert.deepEqual(result.manifests, [{ digest: d.digest, platform: 'linux/amd64', name: 'busybox:1.36.1' }]);
+  assert.deepEqual(result.manifests, [{ digest: d.digest, platform: 'linux/amd64', name: 'docker.io/library/busybox:1.36.1' }]);
   assert.equal(members.size, untar(input).members.size + 3);
 });
 
@@ -208,7 +208,7 @@ test('GNU tar can list the output, and a system-tar (pax) Kiri-shaped archive wi
     for (const n of ['blobs/', 'manifest.json', 'index.json', 'oci-layout', `blobs/sha256/${sha(cfg)}`]) assert.ok(names.includes(n), n);
     const idx = JSON.parse(spawnSync('tar', ['-xOf', join(dir, 'out.tar'), 'index.json']).stdout.toString());
     assert.equal(idx.manifests.length, 1);
-    assert.equal(idx.manifests[0].annotations['io.containerd.image.name'], 'a:1');
+    assert.equal(idx.manifests[0].annotations['io.containerd.image.name'], 'docker.io/library/a:1');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -285,7 +285,7 @@ test('no tag: RepoTags empty or absent → one index entry without name annotati
 test('several tags → one index entry, named by the first tag', T, async () => {
   const idx = index((await fixup(kiriSave({ repoTags: ['img:1', 'img:latest', 'other/img:2'] }))).out);
   assert.equal(idx.manifests.length, 1);
-  assert.deepEqual(idx.manifests[0]!.annotations, { 'io.containerd.image.name': 'img:1', 'org.opencontainers.image.ref.name': '1' });
+  assert.deepEqual(idx.manifests[0]!.annotations, { 'io.containerd.image.name': 'docker.io/library/img:1', 'org.opencontainers.image.ref.name': '1' });
 });
 
 test('a digest reference in RepoTags is not a tag: no annotation from it (Kiri records caddy@sha256:…)', T, async () => {
@@ -293,7 +293,7 @@ test('a digest reference in RepoTags is not a tag: no annotation from it (Kiri r
   assert.equal(index((await fixup(kiriSave({ repoTags: [ref] }))).out).manifests[0]!.annotations, undefined);
   const mixed = index((await fixup(kiriSave({ repoTags: [ref, `caddy:2.10.2-alpine@sha256:${'4c'.repeat(32)}`, 'caddy:2'] }))).out);
   assert.equal(mixed.manifests.length, 1);
-  assert.deepEqual(mixed.manifests[0]!.annotations, { 'io.containerd.image.name': 'caddy:2', 'org.opencontainers.image.ref.name': '2' });
+  assert.deepEqual(mixed.manifests[0]!.annotations, { 'io.containerd.image.name': 'docker.io/library/caddy:2', 'org.opencontainers.image.ref.name': '2' });
 });
 
 test('ref.name: a registry port is not a tag (latest); the tag after the last path segment\'s colon', T, async () => {
@@ -316,6 +316,23 @@ test('zstd layers get the zstd media type; the same image listed twice gives one
   assert.equal(m.layers[0].mediaType, 'application/vnd.oci.image.layer.v1.tar+zstd');
 });
 
+// Docker 29's containerd image store looks an image up by its normalized name: an index entry named `busybox:1.37` loads
+// and is listed, but `docker run busybox:1.37` asks for docker.io/library/busybox:1.37, finds nothing and pulls.
+test('the image name is the normalized reference, as Docker\'s own save writes it', T, () => {
+  const cases: [string, string][] = [
+    ['busybox:1.37', 'docker.io/library/busybox:1.37'],
+    ['user/app:2', 'docker.io/user/app:2'],
+    ['docker.io/busybox:1', 'docker.io/library/busybox:1'],
+    ['index.docker.io/library/busybox:1', 'docker.io/library/busybox:1'],
+    ['ghcr.io/silgrid/polyforge-aihub:v0.3.0-rc.1', 'ghcr.io/silgrid/polyforge-aihub:v0.3.0-rc.1'],
+    ['localhost:5000/a:1', 'localhost:5000/a:1'],
+    ['localhost/a:1', 'localhost/a:1'],
+    ['registry:5000/a', 'registry:5000/a:latest'],
+    ['busybox', 'docker.io/library/busybox:latest'],
+  ];
+  for (const [tag, name] of cases) assert.equal(containerdName(tag), name, tag);
+});
+
 test('two different images → two index entries, one manifest blob each', T, async () => {
   const a = config('amd64');
   const b = config('arm64', { variant: 'v8' });
@@ -325,7 +342,7 @@ test('two different images → two index entries, one manifest blob each', T, as
       { Config: `blobs/sha256/${sha(b)}`, RepoTags: ['x:arm'], Layers: [`blobs/sha256/${sha(gzLayer)}`] }]))]]);
   const { out } = await fixup(input);
   const idx = index(out);
-  assert.deepEqual(idx.manifests.map(d => d.annotations?.['io.containerd.image.name']), ['x:amd', 'x:arm']);
+  assert.deepEqual(idx.manifests.map(d => d.annotations?.['io.containerd.image.name']), ['docker.io/library/x:amd', 'docker.io/library/x:arm']);
   for (const d of idx.manifests) assert.ok(untar(out).members.has(`blobs/sha256/${d.digest.slice(7)}`));
 });
 
