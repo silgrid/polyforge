@@ -267,3 +267,7 @@
 .work-workspace[data-phone] .work-detail-title { justify-content: start; }
 .work-workspace[data-phone] .work-detail-title h2 { flex: 1 1 auto; min-width: 0; }
 .work-workspace[data-phone] .work-detail-title .work-detail-back { flex: none; width: 40px; min-height: 40px; margin-inline-start: -8px; }
+/* 在会话里建: why no session opened (no workspace maps the project), or the workspaces to pick from. */
+.work-create-chat-note { margin: 0; color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+.work-create-chat-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.work-create-chat-choices > p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
