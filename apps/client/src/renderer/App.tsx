@@ -49,12 +49,12 @@ import { topFolder, WorkspaceAdd } from './WorkspaceAdd.tsx';
 import { PortsPopover, PreviewDialog } from './PreviewDialog.tsx';
 import { OpenWebTabContext, webTabsHere } from './web-tab-context.ts';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
-import { ActivityMark, RailMenu, SessionRow } from './SessionRows.tsx';
+import { RailMenu, SessionRow } from './SessionRows.tsx';
 import { exportWorkspace } from './migration/migration-api.ts';
 import type { StartedSession } from './migration/migration-api.ts';
 import './lazy-styles.ts?of=./migration/MigrationPanel.tsx';
 import './lazy-styles.ts?of=./rebuild/RebuildPanel.tsx';
-import { activityText, sessionActivity, sessionsInView, unread } from './session-activity.ts';
+import { sessionActivity, sessionsInView, unread } from './session-activity.ts';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
 import { WorkspaceShell } from './WorkspaceShell.tsx';
@@ -595,9 +595,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const narrow = viewport <= 700;
   const inView = sessionsInView(panes, { page: onConversationPage, narrow: narrow || phone, selected: layout.selected });
   const activity = sessionActivity(all, connection?.list, inView);
-  // The open session as a phone's top bar names it (it has no tab bar), with its row's mark.
-  const sessionName = session ? all.find(row => row.id === session.id)?.title ?? session.title : '';
-  const sessionMark = session ? activity(session.id) : undefined;
   // Every group lists the latest message first (pi-web's order): `lastMessageAt`, which is the creation time for a session
   // without messages; a session this page created and the host has not listed yet is the newest. Ties keep the host's order.
   const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;
@@ -1586,21 +1583,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
         onManage={row => openSettings('workstation', { host: row.id })} />}
-      {/* A phone has no session tab bar (polyforge#318): the session's name is here, and opens the drawer to switch — or,
-          the phone app wider than 760 px (sideways, a tablet), where the rail stays beside the page, moves the focus to
-          the session's row in it. */}
-      {phone && onConversationPage && session && <button type="button" className="shell-button shell-top-title"
-        aria-label={`切换会话：${sessionName}`} aria-description={sessionMark && activityText[sessionMark]}
-        aria-controls="session-navigation" aria-expanded={viewport <= 760 ? mobileNav : undefined}
-        onClick={() => {
-          if (viewport > 760) {
-            document.querySelector<HTMLElement>('#session-navigation .shell-session-row[aria-current]')?.focus();
-            return;
-          }
-          navFromBack.current = false;
-          setMobileNav(true);
-        }}>
-        {sessionMark && <ActivityMark activity={sessionMark} />}<span>{sessionName}</span></button>}
       {/* No breadcrumb (UI-COPY R4): every page is top-level, its own title (and the rail's current entry) names it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(phone ? phoneTools : deskTools).map(which =>
@@ -1615,7 +1597,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
           </button>)}
         {/* The theme menu (ThemeMenu.tsx): the four choices of 设置 › 界面 › 外观, picked and saved at once. */}
-        {/* A phone's theme is 设置 › 外观's (polyforge#318): its top bar keeps room for the session's name. */}
+        {/* A phone's theme is 设置 › 外观's (polyforge#318). */}
         {!phone && <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />}
       </div>
     </header>
