@@ -468,10 +468,11 @@ try {
   assert.equal(otherWindowCalls[0], 'dark');
   assert.match(otherWindowCalls[1], /此页面无权管理主机/);
   assert.equal(await themeSource(), 'light');
-  // The page bridge: the theme hook, the hosts, the SSH install, the menu's host update, 设置 and the data migration; client
-  // updates live in the app menu.
+  // The page bridge: the theme hook, the hosts, the SSH install, the menu's host update, 设置, the app's newer release
+  // (polyforge#313: the rail's mark reads it; installing stays the app menu's 「检查更新…」) and the data migration.
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)),
-    ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest', 'onSettingsRequest', 'migration']);
+    ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest', 'onSettingsRequest', 'appUpdate', 'migration']);
+  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.appUpdate).sort()), ['check', 'onChange', 'state']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.migration).sort()), ['cancelLocal', 'connectSaved',
     'installKit', 'localContainers', 'localEngines', 'localPackages', 'pumpLocal', 'relay', 'removeKey', 'saveKit']);
   // The migration relay answers through the main process: a host not saved is not found, a route outside

@@ -692,7 +692,9 @@ try {
   await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
   assert.deepEqual((await runtimeEvents()).slice(-3).map(event => event.file), ['/usr/bin/codesign', '/usr/bin/codesign', engine]);
   assert.equal((await runtimeEvents()).at(-1).previous, 'running');
-  assert.ok((await calls()).every(call => call.args[1] !== 'create'));
+  // The context is there: never made again. (Each start here makes a new host container, the fixture Docker reporting
+  // none, and a new container's `volume create` of the state volume, a no-op when it is there, stays: polyforge#321.)
+  assert.ok((await calls()).every(call => call.args.slice(0, 2).join(' ') !== 'context create'));
   await stopLocal();
   await expect(localButton(launcher)).toBeEnabled();
 
@@ -792,7 +794,7 @@ try {
   assert.equal((await runtimeEvents()).at(-1).previous, 'stopped');
   assert.equal(await readFile(engineState, 'utf8'), 'running');
   assert.ok((await calls()).some(call => call.args[0] === 'run' && call.args[1] === '--detach'));
-  assert.ok((await calls()).every(call => call.args[1] !== 'create'));
+  assert.ok((await calls()).every(call => call.args.slice(0, 2).join(' ') !== 'context create'));
   launcher = await app.firstWindow();
   await expect(launcher.getByLabel('主机地址')).toBeHidden();
   // The previous release's saved address is not migrated; the local host keeps running behind the list.
