@@ -345,8 +345,8 @@ function usePanelHeight(root: { current: HTMLElement | null }) {
 /**
  * The detail panel of a session's background work and sub-agents, opened from the running list or a sub-agent's card
  * (pi-web's subagent and task panels): it floats over the foot of the transcript, right above the running list and the
- * composer, one at a time. Its head is one line: kind or profile, name, state, time, 「跳到启动处」 (its card), a task's
- * 「停止」 (asked twice) and 「关闭」. A task's body is its log; a sub-agent's its task, process and result, with the 插话 box
+ * composer, one at a time. Its head: kind or profile, name, the status line — state, time, a task's 「停止」 (asked twice)
+ * and 「定位」 (its card) at its right — and 「关闭」. A press outside it or a Tab out of it closes it. A task's body is its log; a sub-agent's its task, process and result, with the 插话 box
  * at its foot (disabled, with why, when the host cannot steer it). It re-reads while the
  * work runs and follows its reports, so work that ends while it is open stays shown with how it ended. Its top edge
  * drags its height (the arrow keys move it too; kept on this device). Non-modal: Esc or 「关闭」 closes it, and focus
@@ -389,11 +389,32 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     setEndedAt(undefined);
   }, [running]);
 
-  // Focus moves into the drawer when it opens and back to the opener when it closes.
+  // Focus moves into the drawer when it opens and back to the opener when it closes — unless a press or the focus went
+  // elsewhere, which keeps the focus where the reader put it.
+  const keepFocus = useRef(false);
   useLayoutEffect(() => {
     const opener = document.activeElement;
     root.current?.focus({ preventScroll: true });
-    return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true }); };
+    return () => {
+      if (!keepFocus.current && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+  const latest = useRef({ onClose, confirming });
+  useLayoutEffect(() => { latest.current = { onClose, confirming }; });
+  const dismiss = () => {
+    keepFocus.current = true;
+    latest.current.onClose();
+  };
+  // A press anywhere else closes it; the running list switches it instead, and a stop waiting for its confirmation keeps it.
+  useEffect(() => {
+    const press = (event: globalThis.PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element) || root.current?.contains(target) || latest.current.confirming) return;
+      if (target.closest('.session-running')) return;
+      dismiss();
+    };
+    document.addEventListener('pointerdown', press, true);
+    return () => document.removeEventListener('pointerdown', press, true);
   }, []);
 
   async function confirmStop() {
@@ -414,10 +435,15 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   const steerReason = !running ? '本次运行已结束，不能再发送消息。'
     : task.steerable ? undefined : harness === 'claude' ? '暂不能从这里给 Claude 的子 Agent 发消息。' : '主机不能给这个子 Agent 发消息。';
   const jump = task.toolKey && onOpenCard ? task.toolKey : undefined;
-  // pi-web's panel head, one line: the kind (a sub-agent's profile), the name, the state (pulsing while it runs), the
-  // time, then 跳到启动处, a task's stop and 关闭.
+  // pi-web's panel head: the kind (a sub-agent's profile), the name, the status line — the state (pulsing while it runs),
+  // the time, a task's 停止 and 定位 — and 关闭. A sub-agent's is one line; a task's status line goes under its command.
   return <section ref={root} className="session-running-detail" role="dialog" aria-label={agent ? '子 Agent 详情' : '后台任务详情'}
-    data-kind={task.kind} data-status={task.status} tabIndex={-1} style={panel.style} onKeyDown={(event: KeyboardEvent) => {
+    data-kind={task.kind} data-status={task.status} tabIndex={-1} style={panel.style} onBlur={event => {
+      // The focus left for another control (Tab out of it, the running list's next item too: a click there opens that
+      // one): it closes. A press without a control to focus is the pointer's to judge.
+      const next = event.relatedTarget;
+      if (next instanceof Element && !event.currentTarget.contains(next) && !confirming) dismiss();
+    }} onKeyDown={(event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
       event.preventDefault();
       if (confirming) setConfirming(false);
@@ -430,11 +456,17 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
       {agent && kindProfile ? <code className="session-running-detail-kind" title="Profile">{kindProfile}</code>
         : <span className="session-running-detail-kind"><SessionIcon name={agent ? 'spark' : 'terminal'} />{agent ? '子 Agent' : '任务'}</span>}
       <h2 className={agent ? undefined : 'session-running-detail-command'} title={task.label}>{task.label || task.taskId}</h2>
-      <span className="session-running-detail-status" data-status={task.status}>{agentLabel[task.status]}</span>
-      <span className="session-running-detail-time">{elapsed(task.startedAt, endedAt ?? now)}</span>
-      {jump && <button type="button" className="session-running-detail-jump" onClick={() => onOpenCard?.(jump)}>跳到启动处</button>}
-      {running && !agent && <button type="button" className="session-running-detail-icon" aria-label="停止" title="停止任务"
-        disabled={stop !== 'idle' || confirming} onClick={() => { setStopError(''); setConfirming(true); }}><SessionIcon name="stop" /></button>}
+      {/* The status line: state and time, its actions at its right. */}
+      <div className="session-running-detail-state">
+        <span className="session-running-detail-status" data-status={task.status}>{agentLabel[task.status]}</span>
+        <span className="session-running-detail-time">{elapsed(task.startedAt, endedAt ?? now)}</span>
+        {(jump || running && !agent) && <span className="session-running-detail-actions">
+          {running && !agent && <button type="button" className="session-running-detail-action" title="停止任务"
+            disabled={stop !== 'idle' || confirming} onClick={() => { setStopError(''); setConfirming(true); }}>
+            <SessionIcon name="stop" />停止</button>}
+          {jump && <button type="button" className="session-running-detail-action" title="定位到卡片" onClick={() => onOpenCard?.(jump)}>定位</button>}
+        </span>}
+      </div>
       <button type="button" className="session-running-detail-icon" aria-label="关闭详情" title="关闭详情" onClick={onClose}>
         <SessionIcon name="close" />
       </button>
