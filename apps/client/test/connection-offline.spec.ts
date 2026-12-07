@@ -244,3 +244,30 @@ test('a refusal the host answered is still shown in place, and the connection ba
   await page.waitForTimeout(3_500);
   await expect(page.locator('.connection-bar')).toHaveCount(0);
 });
+
+// A mobile link stalls for a few seconds and comes back: the short requests that waited go on late, the event stream
+// carries on, and the bar stays away while only short requests were down for less than 10 s.
+test('a 12 s stall that only short requests meet shows no connection bar, and the pane opened meanwhile loads once it passes', async ({ page }) => {
+  test.setTimeout(90_000);
+  await control(page, 'session', { name: '短暂停顿甲' });
+  await control(page, 'session', { name: '短暂停顿乙' });
+  await page.addInitScript(() => {
+    const seen = window as Window & { __pfBarSeen?: number };
+    new MutationObserver(() => {
+      if (seen.__pfBarSeen === undefined && document.querySelector('.connection-bar[data-phase="down"]')) seen.__pfBarSeen = performance.now();
+    }).observe(document, { subtree: true, childList: true, attributes: true });
+  });
+  await signIn(page);
+  await open(page, '短暂停顿甲');
+  await control(page, 'stall', { on: true });
+  const pane = await open(page, '短暂停顿乙');
+  // The permissions read gives up after 8 s; the stall ends at 12 s.
+  await page.waitForTimeout(12_000);
+  await control(page, 'stall', { on: false });
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('停顿之后');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(pane.getByText('回复：停顿之后', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(8_000);
+  expect(await page.evaluate(() => (window as Window & { __pfBarSeen?: number }).__pfBarSeen ?? null), 'the bar never showed').toBeNull();
+  await expect(networkNotices(page)).toHaveCount(0);
+});
