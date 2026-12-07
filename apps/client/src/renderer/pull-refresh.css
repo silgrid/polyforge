@@ -7,3 +7,5 @@
 .shell-pull[data-refreshing] .shell-pull-bar { transform: none; animation: shell-pull-run 1.1s ease-in-out infinite; }
 @keyframes shell-pull-run { 0%, 100% { opacity: .25; } 50% { opacity: .9; } }
 @media (prefers-reduced-motion: reduce) { .shell-pull[data-refreshing] .shell-pull-bar { animation: none; } }
+/* A phone's session history refreshes from its bottom (usePullUpRefresh): the note and line rise over the thread's foot. */
+.shell-pull[data-edge='bottom'] { position: absolute; inset: auto 0 0; z-index: 1; align-content: end; background: var(--surface); }
