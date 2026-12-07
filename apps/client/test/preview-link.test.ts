@@ -64,7 +64,7 @@ test('the remark plugin links preview paths in text, never inside a link or code
   assert.deepEqual(tree.children[1], { type: 'code', value: '/preview/9000/' });
 });
 
-test('the port list names the host\'s preview origin (MAC-WEBTAB): an http(s) origin, or null; anything else is unreadable', T, () => {
+test('the port list names the host\'s preview origin: an http(s) origin, or null; anything else is unreadable', T, () => {
   assert.deepEqual(previewList({ ports: [], origin: 'http://127.0.0.1:30144' }), { ports: [], origin: 'http://127.0.0.1:30144' });
   assert.deepEqual(previewList({ ports: [], origin: null }), { ports: [], origin: null });
   assert.deepEqual(previewList({ ports: [] }), { ports: [], origin: null });

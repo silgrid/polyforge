@@ -1,4 +1,4 @@
-// 网页 tab (端口, PORTS polyforge#308; MAC-WEBTAB): a dev server's page inside the host page, on a desktop — a browser or
+// 网页 tab (端口): a dev server's page inside the host page, on a desktop — a browser or
 // the Mac app — whose host names a preview origin (web-tab-context.ts): the iframe loads the frame page there
 // (/frame/?to=/preview/<port><path>, workstation/service/preview-frame.ts), which holds the dev page in a frame of its
 // own. The preview origin is another origin than this page, so the dev page reaches neither this page's window (the

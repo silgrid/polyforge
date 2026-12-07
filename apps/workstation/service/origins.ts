@@ -6,7 +6,7 @@ import type { IncomingMessage } from 'node:http';
 // otherwise. A request's Host names its origin exactly (`match`), and every later Origin check compares with that
 // one, so a page of one origin never writes to the other.
 //
-// Each host origin may have a preview origin (MAC-WEBTAB): its scheme and host name on another port, where the station
+// Each host origin may have a preview origin: its scheme and host name on another port, where the station
 // serves dev servers' pages (/preview/) and the 网页 tab's frame page only (station.ts). A dev page there is of another
 // origin than the host page, so it reaches neither the page's window (the Mac app's bridges) nor a same-origin login to
 // /api. The primary's is PF_STATION_PREVIEW_ORIGIN; the remote one's is the tailnet name on remotePreviewPort, which

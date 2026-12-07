@@ -823,7 +823,7 @@ export function createFixture({ tls, assets } = {}) {
   // previewPorts is the host's 404 page, as nothing listens there.
   let previewDown;
   let previewDenied;
-  // The host's preview origin the port list names (`previewOrigin`, MAC-WEBTAB), where a 网页 tab loads; null by default.
+  // The host's preview origin the port list names (`previewOrigin`), where a 网页 tab loads; null by default.
   let previewOrigin;
   // The history's pictures (workstation/service/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
   // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).

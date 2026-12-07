@@ -1833,7 +1833,7 @@ ok 'verify-mac.py --static：缺一个标记、多一个已删的标记 → 失�
 # PORTS (polyforge#308 B3): where else it may go is previewExit's — the host's own page to its window (showHost), a new
 # window for another site to the system browser at most once a second. verify-mac lets that one window be a
 # BrowserWindow, locked so, and no other; and a subframe of a host page goes only to the 网页 tab's pages on the host's
-# preview origin (MAC-WEBTAB: another origin than the page, whose window holds the app's bridges).
+# preview origin (another origin than the page, whose window holds the app's bridges).
 VMP=$T/vmp
 cp -a "$VMS" "$VMP"
 # VMS's build with the marker the case above took out back in and the one it added gone: it passes as it is.

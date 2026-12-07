@@ -64,7 +64,7 @@ def client_build_checks(out_dir, package_json):
          main.count('overrideBrowserWindowOptions') <= 1 and len(in_preview) <= 1 and len(created) == len(in_preview),
          "main names BrowserWindow only in the image window's overrideBrowserWindowOptions and the preview window (openPreview)")
     # The host page's window carries the app's bridges (preload): a subframe of it goes only to the 网页 tab's pages on
-    # the host's preview origin (MAC-WEBTAB: the same scheme and name on another port), another origin than the page, so
+    # the host's preview origin (the same scheme and name on another port), another origin than the page, so
     # a dev server's page never reaches them through `parent`; never the page's own origin, and a redirect no further.
     need('contents.on("will-frame-navigate", (event) => {\n    if (!(event.isMainFrame ? allowsAppNavigation(origin, event.url) : isWebTabFrame(origin, event.url))) event.preventDefault();\n  });' in main,
          'host page: a subframe goes only to the preview origin (will-frame-navigate)')

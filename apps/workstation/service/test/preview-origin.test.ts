@@ -1,5 +1,5 @@
 // carries: apps/workstation/service/preview.ts apps/workstation/service/preview-frame.ts apps/workstation/service/station.ts apps/workstation/service/origins.ts apps/workstation/service/auth.ts apps/workstation/service/config.ts
-// The preview origin (MAC-WEBTAB): the host's own name on a port of its own (PF_STATION_PREVIEW_ORIGIN; the tailnet
+// The preview origin: the host's own name on a port of its own (PF_STATION_PREVIEW_ORIGIN; the tailnet
 // name's :8443 while 对外访问 is connected), reached through the same ingress and told apart by its Host. It answers
 // /preview/ and the 网页 tab's frame page and nothing else, behind the login of the host origin it belongs to, so a dev
 // server's page there is of another origin than the host page: no parent's bridge, no same-origin login to /api.

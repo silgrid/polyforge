@@ -126,7 +126,7 @@ test('a page blob is a blob: URL its host\'s own page made: same scheme, host an
 test('a preview the Mac app opens in a window of its own: the host name\'s /preview/<port>/ pages only, its preview origin\'s too', { timeout: 10_000 }, () => {
   const origin = 'https://office.example.com:8443';
   for (const address of [`${origin}/preview/5173/`, `${origin}/preview/5173/src/main.ts?t=1#x`, 'http://127.0.0.1:30141/preview/65535/',
-    // The preview origin (MAC-WEBTAB): the same scheme and name on another port.
+    // The preview origin: the same scheme and name on another port.
     'https://office.example.com:8444/preview/5173/', 'https://office.example.com/preview/5173/', 'http://127.0.0.1:30144/preview/5173/']) {
     assert.equal(isPreviewPage(address.startsWith('http://') ? 'http://127.0.0.1:30141' : origin, address), true, address);
   }
@@ -138,7 +138,7 @@ test('a preview the Mac app opens in a window of its own: the host name\'s /prev
   }
 });
 
-test('a host page\'s subframe goes only to its preview origin\'s frame page and previews: another origin than the page (MAC-WEBTAB)', { timeout: 10_000 }, () => {
+test('a host page\'s subframe goes only to its preview origin\'s frame page and previews: another origin than the page', { timeout: 10_000 }, () => {
   const origin = 'http://127.0.0.1:30143';
   for (const address of ['http://127.0.0.1:30144/frame/?to=%2Fpreview%2F5173%2F', 'http://127.0.0.1:30144/preview/5173/',
     'http://127.0.0.1:30144/preview/5173/a?b#c']) {

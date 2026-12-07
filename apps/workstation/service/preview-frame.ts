@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { HttpError } from './http.ts';
 
-// The 网页 tab's frame page (MAC-WEBTAB): /frame/?to=/preview/<port><path> on a preview origin (origins.ts), the iframe
+// The 网页 tab's frame page: /frame/?to=/preview/<port><path> on a preview origin (origins.ts), the iframe
 // the host page shows (renderer WebTab.tsx). It holds the dev page in a frame of its own origin, so it can read what the
 // host page, of another origin, cannot — the dev page's address, its title, the host's own error page (its
 // pf-preview-error marker) — and tells the host page by postMessage; it moves the dev page back, forward, to a

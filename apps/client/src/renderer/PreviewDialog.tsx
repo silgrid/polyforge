@@ -2,7 +2,7 @@
 // inside the host (workstation/service/preview.ts, GET /api/preview/ports), each with its command, folder and who
 // started it. On a desktop the rail's 「端口 N」 at its foot, beside 「设置」 (polyforge#313), opens a small popover above
 // it: a row opens the port in a 网页 tab of the selected pane (WebTab.tsx), 新窗口 in a page of its own, 复制地址 copies
-// the address — the host's preview origin's (MAC-WEBTAB) when it names one; without one a row opens a page of its own.
+// the address — the host's preview origin's when it names one; without one a row opens a page of its own.
 // On a phone (the drawer's 「端口」) the same list is a dialog and a row opens a page of its own, as before.
 // The list is read again every 5 s while it is open; the button's count every 30 s while the page is shown.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';

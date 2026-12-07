@@ -193,7 +193,7 @@ test('the parsers: launcher status, tailscale status, serve status, concatenated
   assert.equal(tailscaleStatusFrom({ BackendState: 'Running', Self: { DNSName: 'box.' } })?.dns, undefined);
   assert.equal(tailscaleStatusFrom({ BackendState: 'Running', Self: { DNSName: '100.64.0.1' } })?.dns, undefined);
   assert.equal(tailscaleStatusFrom({ Self: {} }), undefined);
-  // Both the host origin's 443 and its preview origin's 8443 (MAC-WEBTAB), each to the ingress.
+  // Both the host origin's 443 and its preview origin's 8443, each to the ingress.
   const web = (dns: string, port: number, proxy = primary) => ({ [`${dns}:${port}`]: { Handlers: { '/': { Proxy: proxy } } } });
   const config = { TCP: { 443: { HTTPS: true }, 8443: { HTTPS: true } }, Web: { ...web('box.tail1.ts.net', 443), ...web('box.tail1.ts.net', 8443) } };
   assert.ok(serveReady(config, 'box.tail1.ts.net'));

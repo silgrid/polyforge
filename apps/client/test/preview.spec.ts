@@ -1,6 +1,5 @@
 // carries: apps/client/src/renderer/PreviewDialog.tsx, apps/client/src/renderer/preview-dialog.css, apps/client/src/renderer/preview-link.ts, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/WebTab.tsx, apps/client/src/renderer/web-tab.css, apps/client/src/renderer/web-tab-context.ts, apps/client/src/renderer/SessionPanes.tsx, apps/client/src/renderer/index.html, apps/workstation/service/preview-frame.ts
-// 端口 (polyforge#286 dev.31 PREVIEW; PORTS polyforge#308; MAC-WEBTAB polyforge#333): the rail's 「端口 N」 lists the
-// ports a dev server listens on inside the host — command, folder and who started it — in a popover above it; a row
+// 端口: the rail's 「端口 N」 lists the ports a dev server listens on inside the host — command, folder and who started it — in a popover above it; a row
 // opens the port in a 网页 tab of the selected pane, 新窗口 in a new tab. The tab's iframe is the host's preview origin
 // (its name on another port): the frame page there (workstation/service/preview-frame.ts, served here as the host serves
 // it) holds the dev page, so the dev page is of another origin than the host page and reaches neither its window (the

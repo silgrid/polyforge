@@ -1610,8 +1610,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
-          {/* A reply's /preview/<port>/ link opens a 网页 tab on a desktop whose host names a preview origin (PORTS,
-              MAC-WEBTAB); a phone keeps a page of its own. */}
+          {/* A reply's /preview/<port>/ link opens a 网页 tab on a desktop whose host names a preview origin; a phone keeps
+              a page of its own. */}
           <PreviewOriginContext.Provider value={phone ? undefined : previewOrigin}>
           <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}>
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow || phone} phone={phone}

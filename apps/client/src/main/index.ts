@@ -95,8 +95,8 @@ function lockImageWindow(window: Electron.BrowserWindow, url: string) {
 }
 
 /**
- * A host's preview (dev.31 PREVIEW: renderer preview-link.ts, PreviewDialog.tsx; a port's 新窗口 or a ⌘-click beside its
- * 网页 tab) in a window of its own: the host page's session, so its login reaches /preview/<port>/, and no preload, so
+ * A host's preview (renderer preview-link.ts, PreviewDialog.tsx: a port's 新窗口 or a ⌘-click beside its 网页 tab) in
+ * a window of its own: the host page's session, so its login reaches /preview/<port>/, and no preload, so
  * the dev server's page gets no bridge. It stays on that host name's /preview/ pages (its own origin's or its preview
  * origin's); a new window it asks for opens the same way. Where else it may go is previewExit's (B3): the host's own page
  * brings that host's app window to the front (`showHost`), a new window for another site opens in the system browser —

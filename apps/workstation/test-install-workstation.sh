@@ -2360,7 +2360,7 @@ assert_line 'Preview origin (网页 tab): https://office.example.com:9470' "$wor
 assert_line "      PF_STATION_PREVIEW_ORIGIN: 'https://office.example.com:9470'" "$voverride"
 [[ $(grep -A2 '^    ports:$' "$voverride" | tail -n2 | tr '\n' ' ') == '      - "0.0.0.0:9460:443"       - "0.0.0.0:9470:8443" ' ]] ||
   fail "HTTPS ports: $(grep -A2 '^    ports:$' "$voverride")"
-# An older installer's --upgrade (rc.1's pattern) reads the host's port from the first published line.
+# An older installer's --upgrade (its pattern, below) reads the host's port from the first published line.
 [[ $(grep -m1 -E '^      - "([0-9.]+|\[[0-9a-f:]+\]):[0-9]+:(30141|443)"$' -- "$voverride") == '      - "0.0.0.0:9460:443"' ]] ||
   fail 'an older installer reads another port first'
 # --upgrade keeps the earlier preview port.
