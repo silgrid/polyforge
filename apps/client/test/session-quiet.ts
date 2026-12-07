@@ -482,3 +482,34 @@ export async function contextColors(page: Page, request: APIRequestContext, shot
   await expect(meter).not.toHaveAttribute('data-level');
   await expect(meter.locator('strong')).toHaveCSS('color', await colour('--muted'));
 }
+
+/**
+ * An idle session whose background sub-agent still runs, opened again after another session was shown: its running list
+ * is back at once — the host's lease says background work runs, so the page watches the idle session and the watch
+ * replays that work — not only once a new turn starts.
+ */
+export async function backgroundAfterSwitch(page: Page, request: APIRequestContext) {
+  await emit(request, 'seed-claude', { type: 'agent_start' });
+  await open(page, /^Claude 历史/);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
+  const task = { taskId: 'lane-x', kind: 'agent', label: 'R2 lane X', status: 'running', startedAt: Date.now() - 5_000 };
+  expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  const items = page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('listitem');
+  await expect(items).toHaveText([/R2 lane X/]);
+  const show = async (name: RegExp, answer: string) => {
+    if ((page.viewportSize()?.width ?? 1280) < 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name }).click();
+    await expect(thread(page).getByText(answer, { exact: true })).toBeVisible();
+  };
+  await show(/^Pi 历史/, 'Pi 历史回答');
+  await show(/^Claude 历史/, '流式回答完成');
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(items).toHaveText([/R2 lane X/]);
+  // A reload opens it idle the same way.
+  await page.reload();
+  await show(/^Claude 历史/, '流式回答完成');
+  await expect(items).toHaveText([/R2 lane X/]);
+}

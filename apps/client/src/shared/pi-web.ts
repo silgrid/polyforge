@@ -656,7 +656,10 @@ export class PiWeb {
     if (response.success !== true || typeof response.running !== 'boolean') throw new Error('主机未返回会话运行状态。');
     // The lease keeps the statistics next to the usage (`usageStats`); the client reads them as one report.
     const usage = contextUsage({ ...record(response.contextUsage), stats: response.usageStats });
-    return { running: response.running, awaiting: response.awaitingInput === true, ...(usage ? { contextUsage: usage } : {}) };
+    const background = typeof response.background === 'number' && Number.isSafeInteger(response.background) && response.background > 0
+      ? response.background : undefined;
+    return { running: response.running, awaiting: response.awaitingInput === true, ...(usage ? { contextUsage: usage } : {}),
+      ...(background ? { background } : {}) };
   }
 
   /** Pi background work by the host's task id (`BackgroundTask.detail`): `/api/sessions/<id>/background/<taskId>/…`. */

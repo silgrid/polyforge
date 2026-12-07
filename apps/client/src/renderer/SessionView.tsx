@@ -58,6 +58,8 @@ import './pull-refresh.css';
 import './session-view.css';
 
 const idle: Lease = { running: false, awaiting: false };
+/** A session the view watches: one at work, or with background work (the running list above the composer shows it). */
+const watched = (lease: Lease) => lease.running || lease.awaiting || Boolean(lease.background);
 const empty: History = { messages: [], tools: [], entryIds: [], hasMore: false };
 const retryDelays = [300, 900, 1_800];
 // Container startup can outlast the short budget for an isolated SSE failure.
@@ -421,20 +423,21 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     } else if (follow.current) el.scrollTop = el.scrollHeight;
     // `status`: the line that a running turn is at work comes and goes with it.
   }, [history, live, streaming, tools, loading, status]);
-  // The streaming row follows its own chunks (the view does not render for them): the thread keeps its tail in view.
-  const followReply = useCallback(() => {
-    const el = thread.current;
-    if (el && follow.current && !beforePrepend.current && !restoring.current) el.scrollTop = el.scrollHeight;
-    else if (el && !follow.current) setUnseen(true);
-  }, []);
+  // The streaming row grows on its own chunks (the view does not render for them): a reader scrolled up hears of it.
+  // Following them is the transcript's size observer's, after the frame's layout: a read of scrollHeight here, in a
+  // layout effect, would lay the whole transcript out once more for every chunk.
+  const followReply = useCallback(() => { if (thread.current && !follow.current) setUnseen(true); }, []);
   useEffect(() => () => cancelAnimationFrame(savePosition.current), []);
   useLayoutEffect(() => {
     const el = thread.current;
     if (!el) return;
+    // The thread's own box and its content's: after a layout, a following thread takes its new tail into view.
     const observer = new ResizeObserver(() => {
-      if (follow.current) el.scrollTop = el.scrollHeight;
+      if (follow.current && !beforePrepend.current && !restoring.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(el);
+    const content = el.querySelector(':scope > .session-transcript');
+    if (content) observer.observe(content);
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
@@ -761,6 +764,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           streamFailed = false;
           retryIndex = 0;
           setStreamError('');
+          if (watched(lease)) void watch().catch(() => undefined);
         } else if (document.visibilityState === 'visible') {
           // Clear the pre-gap partial before the server publishes its live snapshot.
           retryIndex++;
@@ -809,7 +813,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           setBlocks({});
           void readHistory();
         }
-        if ((value.running || value.awaiting) && attach && !opening && !watcher && !streamFailed && !suspended) void watch().catch(() => undefined);
+        if (watched(value) && attach && !opening && !watcher && !streamFailed && !suspended) void watch().catch(() => undefined);
         if (!recovering) void flush();
         return value;
       } catch (failure) {
@@ -1108,7 +1112,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     void readHistory().then(async () => {
       const value = await opened;
       if (closed || opening) return;
-      if (value && (value.running || value.awaiting) && !watcher && !streamFailed && !suspended) void watch().catch(() => undefined);
+      if (value && watched(value) && !watcher && !streamFailed && !suspended) void watch().catch(() => undefined);
       void flush();
     });
     // The status while the page is visible; a hidden page reads nothing (poll.ts).

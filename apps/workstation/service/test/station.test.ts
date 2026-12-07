@@ -1934,6 +1934,30 @@ test('a background sub-agent known only after its call\'s receipt is saved with 
   await live.close();
 });
 
+test('the lease of an idle session says how much background work runs, so a page opening it watches for that work', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const { adapter, calls } = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('claude', workspace);
+  const live = await watch(api, id);
+  assert.equal((await live.next()).type, 'connected');
+  await api.command(id, { type: 'prompt', message: 'hold' });
+  await eventually(() => api.status(id), lease => lease.running);
+  const emit = calls.starts.at(-1)!.onEvent;
+  const task = { type: 'background_task', taskId: 'lane-x', kind: 'agent', label: 'R2 lane X', status: 'running' };
+  emit(task);
+  emit({ type: 'agent_settled' });
+  await eventually(() => api.status(id), lease => !lease.running);
+  const lease = async () => (await raw(`/api/agent/${id}/lease`, { method: 'POST', headers: { cookie } })).json() as { background?: number };
+  assert.equal((await lease()).background, 1);
+  assert.deepEqual(await api.status(id), { running: false, awaiting: false, background: 1 });
+  emit({ ...task, status: 'completed' });
+  await eventually(lease, value => value.background === undefined);
+  await live.close();
+});
+
 test('a steer the runtime refuses before writing is a typed 409 the page reads as a refusal with its reason', { timeout: 10_000 }, async t => {
   const { config, workspace } = await setup(t);
   const { adapter, calls } = fakeAdapter();

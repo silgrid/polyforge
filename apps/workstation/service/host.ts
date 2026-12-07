@@ -129,10 +129,11 @@ export class SessionHost {
   status() {
     const running = this.turn !== undefined;
     const awaitingInput = [...this.dialogs.values()].some(dialog => this.dialogActive(dialog));
-    // The lease carries the last usage, since an idle client does not open the event stream.
+    // The lease carries the last usage, since an idle client does not open the event stream; and how much background work
+    // runs, so a page opening the idle session watches it for that work (its watch replays it, subscribe).
     const { contextUsage, usageStats } = this.session;
     return { running, awaitingInput, interrupted: !running && this.session.inFlight, ...(contextUsage ? { contextUsage } : {}),
-      ...(usageStats ? { usageStats } : {}) };
+      ...(usageStats ? { usageStats } : {}), ...(this.background.size ? { background: this.background.size } : {}) };
   }
 
   /** A turn, an input request, a starting or retiring runtime, a fork or an options change holds the session. */
