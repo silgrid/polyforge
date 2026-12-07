@@ -1,8 +1,7 @@
-"""pfstep.gitmerge: the merge mechanics sync.py, merge.py and revert.py run
+"""pfstep.gitmerge: the merge mechanics sync.py, merge.py and land.py run
 — merging the default branch in place with the conflicts the conf makes
 mechanical resolved, the holder rules hunk by hunk, the projected pin
-computed in-process, reverts that keep the log, the list and their pins,
-the lane's own identity, the merge attribute override and its restore, and
+computed in-process, the lane's own identity, the merge attribute override and its restore, and
 the landing rules. Every repository here is hermetic: no git configuration
 and no identity anywhere (the release gate's container has none), so a
 path relying on the host's identity fails here as it does there."""
@@ -19,7 +18,6 @@ from pfstep.gitmerge import conf as gconf
 from pfstep.gitmerge import humanmerge
 from pfstep.gitmerge import landing, project, resolve
 from pfstep.gitmerge import merge as gm
-from pfstep.gitmerge import revert as gr
 from pfstep.gitmerge.conf import CONF_REL, Conf, ListDecl, parse_conf
 from pfstep.gitmerge.ctx import Ctx, GoError
 from pfstep.gitmerge.git import IDENTITY, LANE_ATTRIBUTES, Git, PR
@@ -280,106 +278,13 @@ class ProjectedPinTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_GIT, "git not installed")
-class RecordingGit(Git):
-    """A Git that records the revert commands it runs (the mainline flag
-    is the assertion's: a plain commit carries none)."""
-
-    def __init__(self, ctx: Ctx, environ: Optional[Dict[str, str]] = None) -> None:
-        super().__init__(ctx, environ)
-        self.revert_calls: List[Tuple[str, ...]] = []
-
-    def git(self, cwd: str, *args: str) -> str:
-        if args and args[0] == "revert":
-            self.revert_calls.append(args)
-        return super().git(cwd, *args)
-
-    def reverts_of(self, rev: str) -> Tuple[Tuple[str, ...], ...]:
-        return tuple(call for call in self.revert_calls if rev in call)
-
-
-class RevertTest(unittest.TestCase):
-    def test_revert_keeps_the_log_and_its_pin(self) -> None:
-        w = World(self)
-        ma = w.land(w.branch("a", "a-section", "package x\n\nfunc F() int { return 2 }\n"))
-        w.land(w.branch("b", "b-section"))
-        work, g, c = w.work(), lane(), read_conf(w.seed)
-        main = git(work, "rev-parse", "origin/main")
-        log_before = git(work, "show", "origin/main:docs/upgrade.md")
-        g.checkout(work, main)
-        gr.revert_merge(g, work, c, main, ma)
-        log = read(work, "docs/upgrade.md")
-        self.assertIn("return 1", read(work, "code.go"))
-        self.assertEqual(log.strip(), log_before)
-        self.assertIn(sha(log), read(work, "pin_test.go"))
-        self.assertTrue(gr.reverted(g, work, ma, "HEAD"))
-        self.assertFalse(gr.reverted(g, work, ma, main))
-
-    def test_revert_merge_of_a_plain_commit(self) -> None:
-        """A plain landed commit — a human squash or rebase landing
-        (polyforge#36) — reverts without the mainline flag: ``-m 1`` is
-        the merge commit's, asked of the commit itself (its second
-        parent), never of the record that named it. A merge commit keeps
-        it (the existing revert tests pin that behavior)."""
-        w = World(self)
-        git(w.seed, "fetch", "-q", "origin")
-        git(w.seed, "checkout", "-q", "-B", "main", "origin/main")
-        write(w.seed, "code.go", "package x\n\nfunc F() int { return 2 }\n")
-        sq = w.commit_push("a squash landing", "main")
-        mb = w.land(w.branch("m", "m-section"))
-        work, c = w.work(), read_conf(w.seed)
-        rec = RecordingGit(Ctx(), env())
-        main = git(work, "rev-parse", "origin/main")
-        rec.checkout(work, main)
-        gr.revert_merge(rec, work, c, main, sq)
-        self.assertIn("return 1", read(work, "code.go"))
-        self.assertTrue(gr.reverted(rec, work, sq, "HEAD"))
-        if any("-m" in call for call in rec.reverts_of(sq)):
-            self.fail("a plain commit reverts with no mainline flag: %s" % (rec.reverts_of(sq),))
-        rec2 = RecordingGit(Ctx(), env())
-        rec2.checkout(work, main)
-        gr.revert_merge(rec2, work, c, main, mb)
-        if not any("-m" in call for call in rec2.reverts_of(mb)):
-            self.fail("a merge commit keeps the mainline flag: %s" % (rec2.reverts_of(mb),))
-
-    def test_revert_keeps_the_list(self) -> None:
-        w = World(self)
-        write(w.seed, CONF_REL, "append_only=docs/upgrade.md\npin=docs/upgrade.md h.go\nlist=h.go // sections:begin sections:end\n")
-
-        def holder(lst: str) -> Callable[[str], str]:
-            return lambda s: "package x\n\n// sections:begin\n// - v1\n" + lst + '// sections:end\n\nconst pin = "' + s + '"\n'
-
-        write(w.seed, "h.go", holder("")(sha(read(w.seed, "docs/upgrade.md"))))
-        w.commit_push("a list", "main")
-        ma = w.land(w.branch_files("a", "a", holder("// - a\n"), {"code.go": "package x\n\nfunc F() int { return 2 }\n"}))
-        w.land(w.branch_files("b", "b", holder("// - a\n// - b\n")))
-        work, g, c = w.work(), lane(), read_conf(w.seed)
-        main = git(work, "rev-parse", "origin/main")
-        g.checkout(work, main)
-        gr.revert_merge(g, work, c, main, ma)
-        self.assertEqual(read(work, "h.go"), holder("// - a\n// - b\n")(sha(read(work, "docs/upgrade.md"))))
-        self.assertIn("return 1", read(work, "code.go"))
-
-    def test_newest_first_and_the_revert_branch(self) -> None:
-        w = World(self)
-        m1 = w.land(w.branch("a", "a-section"))
-        m2 = w.land(w.branch("b", "b-section"))
-        m3 = w.land(w.branch("c", "c-section"))
-        work, g = w.work(), lane()
-        g.fetch(work, "main")
-        self.assertEqual(gr.newest_first(g, work, "main", [m1, m3, m2]), [m3, m2, m1])
-        self.assertEqual(gr.newest_first(g, work, "main", []), [])
-        self.assertEqual(gr.revert_branch("p#12"), "integrate/revert-p-12")
-        self.assertEqual(gr.revert_branch("wi_x"), "integrate/revert-wi_x")
-
-
-@unittest.skipUnless(HAVE_GIT, "git not installed")
 class IdentityAndAttributesTest(unittest.TestCase):
     def test_the_lane_commits_as_its_own_identity(self) -> None:
         self.assertEqual(IDENTITY, "polyforge daemon <daemon@polyforge.invalid>")
         w = World(self)
         a = w.branch("a", "a-section", "package x\n\nfunc F() int { return 2 }\n")
         w.branch("b", "b-section")
-        ma = w.land(a)
+        w.land(a)
         work, c = w.work(), read_conf(w.seed)
         for host in (False, True):
             extra = {}
@@ -391,10 +296,6 @@ class IdentityAndAttributesTest(unittest.TestCase):
             self.assertNotEqual(p.updated, "")
             who = "%an <%ae>|%cn <%ce>"
             self.assertEqual(git(work, "log", "-1", "--format=" + who, p.updated), IDENTITY + "|" + IDENTITY)
-            main = git(work, "rev-parse", "origin/main")
-            g.checkout(work, main)
-            gr.revert_merge(g, work, c, main, ma)
-            self.assertEqual(git(work, "log", "-1", "--format=" + who, "HEAD"), IDENTITY + "|" + IDENTITY)
 
     def test_branch_attributes_never_resolve_a_conflict(self) -> None:
         for attrs in ["*.go merge=union\n", "* merge=union\n", "*.go merge=union\n* -merge\n*.go merge=union\n"]:
@@ -405,22 +306,11 @@ class IdentityAndAttributesTest(unittest.TestCase):
                 write(w.seed, ".gitattributes", attrs)
                 write(w.seed, "code.go", "package x\n\nfunc F() int { return 3 }\n")
                 w.commit_push("u", "u")
-                ma = w.land(a)
+                w.land(a)
                 work, g, c = w.work(), lane(), read_conf(w.seed)
                 p = sync_branch(g, work, "u", c)
                 self.assertEqual(p.conflicts, ["code.go"])
                 gm.abort(g, work)
-                git(w.seed, "fetch", "-q", "origin")
-                git(w.seed, "checkout", "-q", "-B", "m", "origin/main")
-                write(w.seed, ".gitattributes", attrs)
-                write(w.seed, "code.go", "package x\n\nfunc F() int { return 4 }\n")
-                w.commit_push("attributes and a later change", "main")
-                git(work, "fetch", "-q", "origin")
-                main = git(work, "rev-parse", "origin/main")
-                g.checkout(work, main)
-                with self.assertRaises(GoError) as cm:
-                    gr.revert_merge(g, work, c, main, ma)
-                self.assertIn("conflicts in code: code.go", str(cm.exception))
 
     def test_keep_attributes_leaves_them_as_found(self) -> None:
         w = World(self)
@@ -544,17 +434,16 @@ class HumanLandingTest(unittest.TestCase):
         self.assertEqual(landed, [])
         self.assertIn("not the verified head", refused)
 
-    def test_human_landing_rebase(self) -> None:
+    def test_a_rebase_landing_is_refused(self) -> None:
         w = World(self)
         w.branch("feat", "a-section")
         head = self.commit_file(w, "code.go", "package x\n\nfunc G() int { return 3 }\n", "second", "feat")
         merge = self.land_human(w, "rebase", "feat")
         landed, refused = self.judged(w, head, merge)
-        self.assertEqual(refused, "")
-        # the two replayed commits, oldest first, none a merge commit
-        self.assertEqual([l.sha for l in landed],
-                         [git(w.seed, "rev-parse", merge + "^"), merge])
-        self.assertEqual([l.merge for l in landed], [False, False])
+        # the change is recognised, and refused: only a merge commit lands one
+        self.assertEqual(landed, [])
+        self.assertIn("rebase landing", refused)
+        self.assertIn("only a merge commit", refused)
 
     def test_human_landing_rebase_mismatch(self) -> None:
         w = World(self)
@@ -565,14 +454,15 @@ class HumanLandingTest(unittest.TestCase):
         self.assertEqual(landed, [])
         self.assertIn("does not match the verified change", refused)
 
-    def test_human_landing_squash(self) -> None:
+    def test_a_squash_landing_is_refused(self) -> None:
         w = World(self)
         w.branch("feat", "a-section")
         head = self.commit_file(w, "code.go", "package x\n\nfunc G() int { return 3 }\n", "second", "feat")
         merge = self.land_human(w, "squash", "feat")
         landed, refused = self.judged(w, head, merge)
-        self.assertEqual(refused, "")
-        self.assertEqual(landed, [humanmerge.Landed(merge, False)])
+        self.assertEqual(landed, [])
+        self.assertIn("squash landing", refused)
+        self.assertIn("only a merge commit", refused)
 
     def test_human_landing_squash_mismatch(self) -> None:
         w = World(self)

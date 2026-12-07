@@ -86,7 +86,7 @@
    }
   },
   {
-   "name": "a known_red batch passes here and leaves the verdict to the known reds",
+   "name": "a red batch with no new red passes here and leaves the verdict to the known reds",
    "branch": "main",
    "items": [
     {
@@ -95,12 +95,13 @@
      "status": "done",
      "attrs": {
       "integration_batch": {
-       "result": "known_red",
+       "result": "red",
        "closed_at": "2026-12-07T11:00:00Z",
        "branch": "main",
        "main": {
         "app": "3333333333333333333333333333333333333333"
-       }
+       },
+       "new_red": false
       }
      }
     }
@@ -108,7 +109,7 @@
    "want": {
     "ok": true,
     "batch": "wi_b1",
-    "result": "known_red",
+    "result": "red",
     "main": {
      "app": "3333333333333333333333333333333333333333"
     }

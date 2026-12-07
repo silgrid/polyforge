@@ -241,11 +241,15 @@ test('says why an install, a login or a logout failed; a logout GitHub could not
   await expect(region(page).getByRole('alert').filter({ hasText: '退出登录失败' })).toHaveCount(0);
 });
 
-test('a host that cannot be reached reads in Chinese, never in the browser\'s own words', async ({ page }) => {
+test('a read the host never answers is the connection bar\'s to say, never the page\'s or the browser\'s own words', async ({ page }) => {
   await page.route('**/api/settings/github', route => route.abort('connectionrefused'));
   await openGitHub(page);
-  await expect(region(page).getByText('无法连接主机，请稍后重试。', { exact: true })).toBeVisible();
+  await expect(region(page).getByText('正在读取GitHub 状态…')).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await expect(region(page)).not.toContainText('无法连接主机');
   await expect(region(page)).not.toContainText('Failed to fetch');
+  await page.unroute('**/api/settings/github');
+  await expect(region(page).getByText('正在读取GitHub 状态…')).toHaveCount(0, { timeout: 20_000 });
 });
 
 test('「无法读取进度，正在重试。」 shows only while the page retries: cancelling the login clears it', async ({ page }) => {

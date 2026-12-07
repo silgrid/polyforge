@@ -239,10 +239,7 @@ defaults. The report of a diff and the commands to run:
 
 **The light tier (develop).** The develop lane's
 verification runs `verify.py --tier auto` — the light tier over every
-ticket but an integration batch's fix (its attrs carry the
-`integration_fix` marker the batch's full-gate writes; such a ticket runs
-the full bar, the engine planning `--full`, everything the light tier runs
-and the rest):
+ticket, an integration batch's fix ticket too:
 `workflows/_shared/scripts/verify-scope --light` in each touched repo and in every nested engine root the diff
 reaches (a subdirectory with its own tracked `.polyforge/verify-scope.conf`;
 its commands run behind `cd <root> &&`), so the bar is
@@ -270,8 +267,8 @@ command declares one), and a unit still red runs once on the baseline — the
 default branch's commit the tested tree carries, `merge-base HEAD
 origin/<default>` (the develop lane's `sync` merged the default branch
 before it). The forced-full paths
-stay the full gate's: the integration lane runs the full bar over the work
-items that merged.
+stay the full gate's: the integration lane runs the full bar over what
+landed.
 
 - **Report.** stdout carries exactly one `mode: full|scoped` line, then one
   `path: <repo-relative path>` line per affected path (sorted, unique), then
@@ -359,7 +356,11 @@ items that merged.
   removed that matches the declaration's glob adds the command to the scoped
   tier after the analyzer's own — once per declaration, file order, the light
   tier included; `--full`, `--micro` and no-analyzer reports never carry it,
-  and a malformed value fails closed like the carries keys'),
+  and a malformed value fails closed like the carries keys'), the release
+  checks `release_check=<name>|<globs>|<command>` (a check otherwise run
+  only for a release: selected the same way when a change touches its
+  paths, run by verification on the host and never skipped, echoed whole as
+  the release seal's list; a malformed value fails closed),
   the light-tier threshold `e2e_start_threshold=` (not a
   carries key: a bad value is diagnosed and ignored, never fail-closed), which
   applies only with `e2e_runner=` in `--light`, and only when the selected
@@ -370,7 +371,9 @@ items that merged.
   the epic-upgrade analysis's keys (`component=`, `epic_components=`,
   `epic_units=`, `epic_files=` — the components.py tool's, read by no
   other conf reader, so the engine accepts their lines without the
-  unknown-key diagnostic). Any
+  unknown-key diagnostic), and the environment keys `env_umask=` /
+  `env_tool=` (`workflows/_shared/scripts/env-fingerprint`'s: the umask every
+  check runs under and the tools a result's environment fingerprint names). Any
   fast-phase line replaces the analyzer's default fast gates and any
   full-phase line its default full tail; a phase's lines keep file order. The
   parser never sources or evaluates the file and has no hook-style keys

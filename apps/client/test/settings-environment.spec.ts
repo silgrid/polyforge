@@ -364,10 +364,16 @@ test('× closes a finished job\'s panel in every window until the next job; a ru
   await expect(progress(page).getByRole('status')).toHaveText(/^已安装 Go 1\.27。/);
 });
 
-test('a host that cannot be reached reads in Chinese', async ({ page }) => {
+test('a read the host never answers is the connection bar\'s to say; the page keeps reading and shows once it answers', async ({ page }) => {
   start();
   await page.route('**/api/host/env', route => route.abort('connectionrefused'));
   await openEnvironment(page);
-  await expect(region(page).getByText('无法连接主机，请稍后重试。', { exact: true })).toBeVisible();
+  await expect(region(page).getByText('正在读取开发环境…')).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await expect(region(page).getByRole('alert')).toHaveCount(0);
+  await expect(region(page)).not.toContainText('无法连接主机');
   await expect(region(page)).not.toContainText('Failed to fetch');
+  // The host answers again: the page asks it by itself and reads the environment.
+  await page.unroute('**/api/host/env');
+  await expect(badge(page, 'Node.js')).toBeVisible({ timeout: 20_000 });
 });

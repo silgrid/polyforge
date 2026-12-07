@@ -38,14 +38,8 @@ func TestW181PlanMapsTheAnalysis(t *testing.T) {
 			// (2) no analysis: the section says none
 			"a ticket without `## 分析` writes `none` there",
 		},
-		"workflows/_shared/skills/build.md": {
-			// the shared skill's condition: a round that wrote the plan adds the section
+		buildStepSkill: {
 			"A round that wrote the plan adds its `## 分析对照` section beside `## Units`",
-			"each item the analysis lists — each old test and document obligation, each risk, each decided point (`已定`) — mapped to the unit that carries it, or the stated reason it is not taken",
-			"a decided point takes precedence over the analysis's recommendation",
-			"re-checked against the current base before the work starts",
-			"a ticket without `## 分析` writes `none` there",
-			// an inherited plan adds nothing (the fix build that never re-plans)
 			"A round that keeps an inherited plan adds nothing to it",
 		},
 		"workflows/develop/README.md": {

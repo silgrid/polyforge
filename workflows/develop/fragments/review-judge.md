@@ -27,4 +27,6 @@
    analysis test that does not exist — are recomputed by your facts lines; a hit there is
    non-blocking ("the hand-off gate should have refused this"), unless the gate's own result
    at the judged HEAD did not carry it: then the gate was bypassed or its result forged,
-   blocking `project_rule`, naming the item.
+   blocking `project_rule`, naming the item. Each relaxed gate the gate's result lists
+   (`artifacts/build/handoff-facts/<repo>.json`, `details.relaxations`) gets its own line in
+   your record: whether its reason holds — the sign-off it cites is the maintainer's, never yours.

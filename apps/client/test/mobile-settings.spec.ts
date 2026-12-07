@@ -172,12 +172,12 @@ test.describe('in the page, a phone browser', () => {
     expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   });
 
-  test('外观\'s 紧凑列表 says what it does on a phone: the drawer\'s session rows down to the 44 px floor', async ({ page }) => {
+  test('外观\'s 紧凑列表 says what it does on a phone: the drawer\'s workspace and session rows 36 px', async ({ page }) => {
     await signIn(page);
     await open(page);
     await go(page, '外观');
     const row = settings(page).locator('.pf-settings-row', { has: page.getByRole('switch', { name: '紧凑列表' }) });
-    await expect(row).toContainText('抽屉里的会话行缩到 44 px（触控下限），一屏显示更多。');
+    await expect(row).toContainText('抽屉里的工作空间行和会话行缩到 36 px，一屏显示更多。');
   });
 
   test('every page fits the phone\'s width, and every button, field, drop-down and fold on it is 44px', async ({ page }) => {

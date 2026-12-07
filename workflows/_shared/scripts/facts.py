@@ -200,17 +200,42 @@ one `pf-step-result/1` summarising the existing kinds in-process (the one
 implementation, never a second copy) — `build --replay` (D1: a unit's
 commits, its red-state replay), `plan-conformance` (D2: an undeclared
 write, an unchanged coupled obligation, an unmapped decided ruling),
-`carries` (D3) and `analysis` (D4) — plus the two deterministic
-`test_weakened` markers (D5: "adds a skip" and "changes the `carries:`
-header", with no `cite` finding) and the plan's write set against the
-existing test files the diff changed (D6). Details:
+`carries` (D3) and `analysis` (D4) — plus the deterministic
+`test_weakened` marker (D5: "changes the `carries:` header" of an e2e
+suite, with no `cite` finding), the plan's write set against the
+existing test files the diff changed (D6), and the close's own records
+and the change's added lines (pfstep/reconcile.py, pfstep/handoffgate.py):
+  D7  artifacts/build/reconcile.json's acceptance table: every criterion
+      of the judged list (the work item's, else the plan's) once, with
+      its check and a pass (or manual, with its reason) result;
+  D8  a behavior-changing criterion names units the replay saw red;
+  D9  its behavior-change table (or a stated none), every changed
+      `golden_path=` file named;
+  D10 the plan's `## Pinned tests` (or a stated none), each one listed in
+      the change analysis so verification runs it;
+  D11 every unit's test-quality lines (Observes, Expected from, Catches,
+      Stays green on);
+  D12 a fixed wait added to an e2e suite; D13 an added test line that is
+      not hermetic (a host path or port, the real home, /etc, the
+      locale); D14 an added swallowed error or skipped prerequisite;
+  D15 a relaxed gate (a skip, a raised timeout or budget, a lint
+      suppression or downgrade, a loosened selection rule, an added line
+      of a `relax_path=` file) — and every `pf-relax:` exception, which
+      must cite an approval: a decided ruling of the work item or a run
+      note a maintainer agreed to;
+  D16 the feature branch on origin at HEAD, every unit's implementation
+      commit inside a recorded push (artifacts/build/pushes.jsonl);
+  D17 each `handoff_check=` the repository declares.
+Rules and conf keys: pfstep/handoffgate.py; the conf is read at the
+change's base. Details:
   {checks: {<kind>: <exit>}, hits: [{item, repo, unit, path, reason}],
-   not_judged: [{item, reason}], test_weakened: [<the build kind's hunks>]}
-Exit 0: no hit (a sub-item that could not be judged is recorded in
-not_judged and is no hit). Exit 1: a hit — every deterministic item listed
-in `hits`, the summary naming each one (clipped) — and also a `carries`
-exit 2, which stays not-pass and refuses the hand-off (owner Q3 ruling).
-A sub-item's exit 2 is never a pass for it: it is recorded and named.
+   relaxations: [{repo, path, line, family, rule, text, reason, until, by,
+   approval, problem}], test_weakened: [<the build kind's hunks>],
+   conf_problems?: [<a malformed gate key line>]}
+Exit 0: no hit. Exit 1: a hit — every item listed in `hits`, the summary
+naming each one (clipped). A sub-item that cannot be judged (its exit 2,
+an unreadable diff or record) is a hit too: going on past a missing
+prerequisite proves nothing.
 """
 
 import os
@@ -220,6 +245,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import argparse  # noqa: E402
+import datetime  # noqa: E402
 import io  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
@@ -230,7 +256,7 @@ from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Seq
 
 from pfstep import container, deadline, duration, git, goglob, gotext, layout, runner, secretpat  # noqa: E402
 from pfstep import brief as briefdoc  # noqa: E402
-from pfstep import targetbranch  # noqa: E402
+from pfstep import handoffgate, reconcile, targetbranch  # noqa: E402
 from pfstep.analysis import read_analysis, selected_problem, static_problem  # noqa: E402
 from pfstep import godecode as gd  # noqa: E402
 from pfstep.gotext import clip_list, clip_runes, clip_text, fields, quote, short, trim_space  # noqa: E402
@@ -2966,12 +2992,10 @@ def _handoff_line(h: Mapping[str, Any]) -> str:
 
 def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
             runtime: Optional[container.ContainerRuntime]) -> int:
-    """The mechanical facts a build's done gate reads (polyforge#241):
-    the existing kinds judged in-process — one implementation, never a
-    second copy — plus the deterministic test_weakened markers. A hit
-    exits 1; a sub-item that could not be judged is recorded in
-    not_judged and is no hit, except carries, whose exit 2 stays
-    not-pass and refuses the hand-off."""
+    """The mechanical facts a build's done gate reads: the existing
+    kinds judged in-process — one implementation, never a second copy —
+    plus the close's records and the change's added lines (D7–D17). A
+    hit exits 1, and a sub-item that could not be judged is a hit."""
     p = _parser(HANDOFF)
     p.add_argument("--plan", default="", help="build's plan (default: the capsule's " + DEFAULT_PLAN + ")")
     p.add_argument("--units", default="", help="build's units.json (default: the capsule's " + DEFAULT_UNITS + ")")
@@ -3016,7 +3040,6 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
 
     checks: Dict[str, int] = {}
     hits: List[Dict[str, Any]] = []
-    not_judged: List[Dict[str, Any]] = []
 
     def build_child() -> Tuple[int, Invocation]:
         child = _handoff_child(BUILD, environ)
@@ -3044,7 +3067,7 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
     checks[BUILD] = b_code
     bd = b_inv.details if isinstance(b_inv.details, dict) else {}
     if b_code == 2:
-        not_judged.append({"item": "D1", "reason": b_inv.summary})
+        hits.append(_handoff_hit("D1", "not judged (exit 2): " + b_inv.summary))
     else:
         units = bd.get("units") or []
         d1_before = len(hits)
@@ -3083,7 +3106,7 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
     checks[PLAN_CONFORMANCE] = p_code
     pd = p_inv.details if isinstance(p_inv.details, dict) else {}
     if p_code == 2:
-        not_judged.append({"item": "D2", "reason": p_inv.summary})
+        hits.append(_handoff_hit("D2", "not judged (exit 2): " + p_inv.summary))
     else:
         for path in pd.get("undeclared") or []:
             hits.append(_handoff_hit("D2", "changed but no unit declares it (plan-conformance undeclared)", path=str(path)))
@@ -3107,7 +3130,7 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
     checks[ANALYSIS] = a_code
     ad = a_inv.details if isinstance(a_inv.details, dict) else {}
     if a_code == 2:
-        not_judged.append({"item": "D4", "reason": a_inv.summary})
+        hits.append(_handoff_hit("D4", "not judged (exit 2): " + a_inv.summary))
     else:
         for ent in ad.get("entries") or []:
             if ent.get("status") == "fail":
@@ -3126,18 +3149,94 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
     d6_hits, d6_why = existing_test_hits(c.dir, c.repos, raw_plan, changed, changed_why)
     hits.extend(d6_hits)
     if d6_why:
-        not_judged.append({"item": "D6", "reason": d6_why})
+        hits.append(_handoff_hit("D6", "not judged: " + d6_why))
 
-    # D5: the two deterministic test_weakened markers, no cite finding.
+    # D5: a cited-less change of an e2e suite's `carries:` header (an added
+    # skip is a relaxed gate: D15).
     for hunk in weakened:
         if hunk.get("cite"):
             continue
         reason = str(hunk.get("reason", ""))
-        if "adds a skip" in reason or "changes the `carries:` header" in reason:
-            hits.append(_handoff_hit("D5", reason, repo=str(hunk.get("repo", "")),
+        if "changes the `carries:` header" in reason:
+            hits.append(_handoff_hit("D5", "changes the `carries:` header", repo=str(hunk.get("repo", "")),
                                      unit=str(hunk.get("unit", "")), path=str(hunk.get("path", ""))))
 
-    d: Dict[str, Any] = {"checks": checks, "hits": hits, "not_judged": not_judged, "test_weakened": weakened}
+    content, _wi_state, wi_why = work_item_content(c.dir)
+    if wi_why:
+        hits.append(_handoff_hit("D7", "not judged: the work item is unreadable: " + wi_why))
+    red_units = set()
+    for u in bd.get("units") or []:
+        rr = u.get("replay") or {}
+        if rr.get("red") is True and rr.get("not_runnable") is None:
+            red_units.add(str(u.get("id", "")))
+    unit_ids = [str(u.get("id", "")) for u in bd.get("units") or [] if u.get("id")]
+    recon, recon_why = reconcile.read_json(os.path.join(c.dir, reconcile.RECONCILE))
+    if recon_why:
+        hits.append(_handoff_hit("D7", "%s %s: the close writes the acceptance and behavior-change tables there"
+                                 % (reconcile.RECONCILE, "is absent" if recon_why == "absent" else "is unreadable: " + recon_why)))
+    analysis_doc, _ = reconcile.read_json(c.path(ns.analysis, DEFAULT_ANALYSIS))
+    ids, source = reconcile.judged_ids(content, raw_plan)
+
+    confs: Dict[str, handoffgate.Conf] = {}
+    bases: Dict[str, str] = {}
+    for name in sorted(changed or {}):
+        rdir = os.path.join(c.repos_dir, name)
+        base, why = change_base(rdir)
+        if why:
+            hits.append(_handoff_hit("D12", "not judged: " + why, repo=name))
+            continue
+        bases[name] = base
+        conf_text, conf_err = run_git(rdir, "show", base + ":" + VERIFY_SCOPE_CONF)
+        confs[name] = handoffgate.read_conf("" if conf_err is not None else conf_text)
+    if changed is None:
+        hits.append(_handoff_hit("D12", "not judged: " + (changed_why or "the change cannot be read")))
+
+    # D7–D9: the close's reconcile file; D10, D11: the plan's own records.
+    if recon is not None:
+        hits.extend(reconcile.check_acceptance(recon, ids, source))
+        if b_code != 2:  # with no replay D8 has nothing to read; D1 already refuses
+            hits.extend(reconcile.check_can_fail(recon, red_units))
+        goldens = reconcile.golden_changes(changed or {}, {n: cf.golden_paths for n, cf in confs.items()})
+        hits.extend(reconcile.check_behavior(recon, goldens))
+    hits.extend(reconcile.check_pinned(raw_plan, analysis_doc))
+    hits.extend(reconcile.check_quality(raw_plan, unit_ids))
+
+    # D12–D15: the added-line lints and the relaxed gates; D16: the
+    # per-unit push; D17: the repository's declared hand-off checks.
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    approvals = handoffgate.Approvals(len(decided_items(content)), lambda: handoffgate.run_notes(environ))
+    relaxations: List[Dict[str, Any]] = []
+    conf_problems: List[str] = []
+    suite_cache: Dict[str, Callable[[str], bool]] = {}
+    units_by_repo: Dict[str, List[Tuple[str, str]]] = {}
+    for u in bd.get("units") or []:
+        units_by_repo.setdefault(str(u.get("repo", "")), []).append((str(u.get("id", "")), str(u.get("impl_commit", ""))))
+    for name, base in sorted(bases.items()):
+        rdir = os.path.join(c.repos_dir, name)
+        conf = confs[name]
+        conf_problems.extend("repos/%s: %s" % (name, p) for p in conf.problems)
+        ch = handoffgate.Change(name, rdir, base, run_git)
+        if ch.error:
+            hits.append(_handoff_hit("D12", "not judged: " + ch.error, repo=name))
+            continue
+        rules = TestPathRules.at(rdir)
+
+        def is_suite(path: str, _name: str = name) -> bool:
+            return _carries_suite(c.repos_dir, _name, suite_cache, path)
+
+        found = handoffgate.lint(ch, conf, rules.is_test, is_suite)
+        h, rel = handoffgate.findings_hits(name, found, today, approvals)
+        hits.extend(h)
+        relaxations.extend(rel)
+        hits.extend(handoffgate.check_pushes(c.dir, name, rdir, units_by_repo.get(name, []), run_git,
+                                             max(10.0, min(120.0, deadline_at - time.time()))))
+        if conf.checks:
+            hits.extend(handoffgate.run_checks(rdir, name, base, conf.checks, environ,
+                                               max(10.0, min(600.0, deadline_at - time.time()))))
+
+    d: Dict[str, Any] = {"checks": checks, "hits": hits, "relaxations": relaxations, "test_weakened": weakened}
+    if conf_problems:
+        d["conf_problems"] = conf_problems
     inv.details = d
     named = len(hits)
     if hits:
@@ -3147,11 +3246,8 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
             tail = " — and %d more (the whole list in the result file)" % (named - len(shown))
         inv.summary = "%d hand-off gate hit(s): %s%s" % (named, "; ".join(shown), tail)
         return 1
-    if not_judged:
-        inv.summary = "every mechanical fact passes; %d sub-item(s) not judged: %s" % (
-            len(not_judged), "; ".join("%s: %s" % (n.get("item"), clip_runes(str(n.get("reason", "")), 200)) for n in not_judged))
-        return 0
-    inv.summary = "every mechanical fact passes (D1–D6; %d test_weakened hunk(s) left for review)" % len(weakened)
+    inv.summary = "every mechanical fact passes (D1–D17; %d relaxation(s) approved, %d test_weakened hunk(s) left for review)" % (
+        len(relaxations), len(weakened))
     return 0
 
 def brief(inv: Invocation, args: List[str]) -> int:

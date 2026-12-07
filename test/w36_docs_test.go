@@ -32,11 +32,13 @@ func TestW36DocsTeachTheThreeMergeRoutes(t *testing.T) {
 		"landed", "published",
 		"Rebase and merge", "Squash and merge", "Create a merge commit",
 		"human_mergeable",
+		// every landing is a merge commit: a rebase or squash is refused
+		"only a merge commit lands a change",
 	)
 	// AC8: each route says whether it enters the integration lane
 	readme := w254Read(t, "workflows/develop/README.md")
 	for _, route := range []struct{ heading, enters string }{
-		{"Merging by a person", "lands on the merge rules and enters the integration lane's pool"},
+		{"Merging by a person", "lands on the merge rules and enters the next integration batch"},
 		{"Skipping merge", "never enters an integration batch"},
 	} {
 		sec := w521Section(readme, route.heading)
@@ -72,9 +74,11 @@ func TestW36DocsTeachTheThreeMergeRoutes(t *testing.T) {
 	need("docs/reference/config.md (by section, the routes' reach)", bySec,
 		"landed", "integration", "published",
 		"Create a merge commit", "Rebase and merge", "Squash and merge",
+		"only a merge commit lands a change",
 	)
 	need("docs/concepts.md", w254Read(t, "docs/concepts.md"),
 		"enter the batch like the lane's own merges do",
+		"only a merge commit lands a change",
 	)
 
 	// the concepts page: the person's merge among the lane's ends

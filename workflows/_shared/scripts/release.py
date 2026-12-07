@@ -28,9 +28,9 @@ one of:
   clone), never a refusal.
 
 The batch and known-red rules are the release gate's too: both replay
-conformance/tables/release-gate.json. A batch whose result is
-``known_red`` (only reds already known failed) is releasable exactly when
-every known red of the branch is fixed or validly waived.
+conformance/tables/release-gate.json. A red batch whose record says
+``new_red: false`` (only reds already known failed) is releasable exactly
+when every known red of the branch is fixed or validly waived.
 
 On a pass it writes the pins file (``--pins-out``), the procedure's whole
 input: ``{"batch": "<batch id>", "repos": {"<repo>": "<sha>", ...}}``. A
@@ -93,7 +93,7 @@ RELEASE_TAG_RE = re.compile(r"^v[0-9]")
 # The hub's runner: one `pf --json step hub <args>` call answered as stdout.
 HubRunner = Callable[[List[str]], bytes]
 
-GREEN, KNOWN_RED, EMPTY = "green", "known_red", "empty"
+GREEN, RED, EMPTY = "green", "red", "empty"
 
 
 class Refusal(Exception):
@@ -175,8 +175,8 @@ def _nonempty(v: Any) -> bool:
 def latest_batch(items: Sequence[Mapping[str, Any]], branch: str) -> Dict[str, Any]:
     """The branch's latest finished integrate batch, judged: refused while
     a batch of the branch is unfinished, when none ever finished, or when
-    the latest is red; ``known_red`` passes here and leaves the verdict to
-    the known reds. Batches without a branch predate branch lines and count
+    the latest is red with a new red; a red batch with ``new_red: false``
+    passes here and leaves the verdict to the known reds. Batches without a branch predate branch lines and count
     for none. NotJudged when a finished batch's closed_at is unreadable (a
     record that cannot be ordered cannot pick the latest)."""
     none: Dict[str, Any] = {"batch": "", "result": "", "main": {}, "closed_at": ""}
@@ -211,7 +211,7 @@ def latest_batch(items: Sequence[Mapping[str, Any]], branch: str) -> Dict[str, A
     main = {str(k): v for k, v in raw_main.items() if isinstance(v, str)}
     closed = rec.get("closed_at")
     got: Dict[str, Any] = {"batch": it.get("id"), "result": result, "main": main, "closed_at": closed}
-    if result not in (GREEN, KNOWN_RED):
+    if not (result == GREEN or (result == RED and rec.get("new_red") is False)):
         return dict(got, ok=False, code="PF-RELEASE-LATEST_NOT_GREEN",
                     reason="the latest batch on %s, %s (closed %s), is %s" % (branch, label(it), closed, result or "unjudged"))
     if not main:

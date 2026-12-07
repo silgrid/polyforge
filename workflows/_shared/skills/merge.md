@@ -73,8 +73,7 @@ whose frozen modes name no mode runs the default of this skill unchanged.
      (`artifacts/merge/landing.json`: `{state: landed, repos: [{repo, pr, head,
      light_verified_head, merge_commit, accepted?}], merge_commits}` — `merge_commits`
      naming, per repo, the commit set the change landed as, each with its merge flag:
-     the lane's own merges are merge commits, a person's rebase lands plain replayed
-     commits and a squash one plain commit). Register it for the
+     every landing is a merge commit). Register it for the
      wrap, exactly this line: `pf step hub wrap-attrs integration @artifacts/merge/landing.json`
      — the work item is wrapped with it as its `integration` attr, awaiting the integration
      lane's full gate; without it the work item never reaches that lane, so the step
@@ -83,9 +82,10 @@ whose frozen modes name no mode runs the default of this skill unchanged.
      last step, write the wrap summary (the step header's Memory section), then hand off
      `done`.
    - **3** (the human-merge mode only) — a PR is not landed and the owner is asked: it is
-     closed without merging, merged with content that does not match the verified change
-     (the person added a commit to the branch or changed the content on the way), or still
-     open. `pf step ask` the result's `summary` verbatim, then end your turn; the reply
+     closed without merging, merged by rebase or squash (refused by name: only a merge
+     commit lands a change — the summary says to revert it and merge again with a merge
+     commit), merged with content that does not match the verified change (the person
+     added a commit to the branch or changed the content on the way), or still open. `pf step ask` the result's `summary` verbatim, then end your turn; the reply
      routes as 1 does (a revision request is the owner rewind to build, a word that the
      PRs are merged continues at 2). Never hand off `fail` over an exit 3: 不记 `landed`,
      the lane stays on this step, and the summary is never the `uncounted_rewinds`

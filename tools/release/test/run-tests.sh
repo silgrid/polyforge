@@ -376,12 +376,25 @@ entry_env_clean() {   # entry_env_clean SCRIPT ARGS...: the script's first comma
 }
 ok 'dev-release.sh：NODE_ENV=production 进不了它的第一个命令' entry_env_clean "$KIT/dev-release.sh"
 ok 'precheck.sh：NODE_ENV=production 进不了它的第一个命令' entry_env_clean "$KIT/precheck.sh" --help
-# rc.1: the kit inherited the host shell's umask 077, so verify's fixtures (test-unit, service-test, site-test), the Mac ZIP
-# and the AIHub image came out 0700/0600 where the gates (run-g.sh, umask 022) and dev.31 had 0755/0644.
+# A kit that inherited the host shell's umask 077 made verify's fixtures (test-unit, service-test, site-test), the Mac
+# ZIP and the AIHub image 0700/0600 where the gates (umask 022) had 0755/0644. The umask is the repository's
+# declaration (env_umask, lib/env-settings.sh), applied before common.sh is read (the readlink that finds common.sh is
+# the last one the stub records).
 for e in dev-release.sh precheck.sh; do
-  ok "$e：调用者 umask 077，它的第一个命令起就是 umask 022" bash -c '
+  ok "$e：调用者 umask 077，读入 common.sh 起就是仓库声明的 umask 022" bash -c '
     rm -f "$2/entry-umask"; umask 077; PATH=$2/envbin:$PATH bash "$1" --help > /dev/null 2>&1; [[ $(cat "$2/entry-umask") == 0022 ]]' _ "$KIT/$e" "$T"
 done
+eq 'env-settings.sh 的 umask 就是 verify-scope.conf 的 env_umask（门禁与发布共用这一份）' \
+  "$(printf '%04o' "$((8#$(bash "$REPO/workflows/_shared/scripts/env-fingerprint" --setting umask "$REPO")))")" \
+  bash -c 'umask 077; . "$1"; umask' _ "$LIB/env-settings.sh"
+ok 'dev-release.sh、precheck.sh 不再自己写死 umask（只从 env-settings.sh 取）' bash -c '! grep -nE "^[[:space:]]*umask [0-7]" "$1" "$2"' _ "$KIT/dev-release.sh" "$KIT/precheck.sh"
+ES=$T/es
+mkdir -p "$ES/tools/release/lib" "$ES/workflows/_shared/scripts" "$ES/.polyforge"
+cp "$LIB/env-settings.sh" "$ES/tools/release/lib/" && cp "$REPO/workflows/_shared/scripts/env-fingerprint" "$ES/workflows/_shared/scripts/"
+echo 'stack=none' > "$ES/.polyforge/verify-scope.conf"
+no 'env-settings.sh：仓库没有声明 env_umask → 停下（不按调用者的 umask 跑）' bash -c '. "$1"' _ "$ES/tools/release/lib/env-settings.sh"
+echo 'env_umask=99' > "$ES/.polyforge/verify-scope.conf"
+no 'env-settings.sh：声明写错 → 停下' bash -c '. "$1"' _ "$ES/tools/release/lib/env-settings.sh"
 for m in bundle app image full; do
   SD=$(DRY=1 MODE=$m DIST_CHANNEL=dev DIST_KEY_NAME=dev DIST_PUBKEY=$T/test-public.pem DIST_KEY=$T/test-private.pem W=/w L=/l \
     VERSION=0.3.0-dev.27 TAG=dev27 PFX=x SECURITY=false bash "$LIB/steps/stage.sh" 2>&1)
@@ -842,7 +855,8 @@ no '清理前缀不带横线：拒绝' cleanup_prefix pf286-dev23
 no '清理前缀不带横线：拒绝（rc）' cleanup_prefix pf286-rc1
 no '清理前缀 pf286-beta1-：拒绝' cleanup_prefix pf286-beta1-
 ok 'cleanup_prefix 的守卫认 pf286-rcN-（rc 版本的运行前缀）' bash -c '[[ pf286-rc1- =~ $1 ]] && [[ pf286-dev23- =~ $1 ]] && ! [[ pf286-beta1- =~ $1 ]]' _ "$(sed -n 's/^  \[\[ \$prefix =~ \(.*\) \]\] || die "拒绝清理前缀.*/\1/p' "$LIB/common.sh")"
-ok '被拒的清理前缀一次 docker 也没调' test ! -e "$T/docker-calls"
+# (the environment fingerprint asks the engine its version: a read, never a container operation)
+ok '被拒的清理前缀一次 docker 也没调' bash -c '! grep -v "^docker version " "$1" 2> /dev/null' _ "$T/docker-calls"
 eq '运行上下文缺失：need_context 失败' '' bash -c '. "$1"; need_context' _ "$LIB/common.sh"
 no '运行上下文缺失：need_context 退出码非 0' bash -c 'unset MODE; . "$1"; need_context' _ "$LIB/common.sh"
 
@@ -1717,7 +1731,9 @@ FK=$T/fk
 FKR=$FK/repo
 FKK=$FKR/tools/release
 mkdir -p "$FKK/lib/steps" "$FK/rc" "$FK/sleep" "$FKR/apps"
-cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$FKK/lib/"
+cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/env-settings.sh" "$FKK/lib/"
+mkdir -p "$FKR/workflows/_shared/scripts" "$FKR/.polyforge" && cp "$REPO/workflows/_shared/scripts/env-fingerprint" "$FKR/workflows/_shared/scripts/"
+echo 'env_umask=022' > "$FKR/.polyforge/verify-scope.conf"
 sed -i 's/^step_limits() {$/step_limits() {\n  [[ -z ${FK_LIMITS:-} || $1 != "${FK_LIMITS%% *}" ]] || { echo "${FK_LIMITS#* }"; return 0; }/' "$FKK/lib/common.sh"
 for s in $(plan_for bundle) handoff; do   # one stub per script
   read -r script _ <<< "$(step_script "$s")"
@@ -2208,6 +2224,8 @@ printf '#!/bin/sh\nexit 0\n' > "$FR/apps/workstation/channel/test/run-tests.sh"
 printf '#!/bin/sh\nexit 0\n' > "$FR/apps/site/test/install-mac.test.sh"
 chmod +x "$FR/apps/workstation/channel/test/run-tests.sh" "$FR/apps/site/test/install-mac.test.sh"
 echo 'name: release' > "$FR/workflows/release/workflow.yaml"
+mkdir -p "$FR/workflows/_shared/scripts" "$FR/.polyforge" && cp "$REPO/workflows/_shared/scripts/env-fingerprint" "$FR/workflows/_shared/scripts/"
+printf 'env_umask=022\nenv_tool=bash\n' > "$FR/.polyforge/verify-scope.conf"
 ln -s ../client/src/a.ts "$FR/apps/workstation/link.ts"
 fr_git() { git -C "$FR" -c user.name=t -c user.email=t@example.invalid "$@"; }
 fr_git init -q -b main && fr_git add -A && fr_git commit -qm 'first'
@@ -2330,7 +2348,7 @@ cut -f1,2 "$FW/l/verify/exit-codes.tsv" | sort > "$T/codes-parallel"
 VRF_OUT=$(vrf VERIFY_PARALLEL=0 2>&1)
 ok 'verify：VERIFY_PARALLEL=0 → 串行，各项与退出码同两路并行时一样' bash -c '
   [[ $1 == *"核心验证串行"* ]] && cmp -s "$2" <(cut -f1,2 "$3/exit-codes.tsv" | sort)' _ "$VRF_OUT" "$T/codes-parallel" "$FW/l/verify"
-eq 'verify：本次的门禁指纹（提交、锁文件、Node、npm、Go、Playwright）' "commit lock node npm go playwright" bash -c 'cut -f1 "$1" | tr "\n" " " | sed "s/ $//"' _ "$FW/l/verify/fingerprint.txt"
+eq 'verify：本次的门禁指纹（提交、锁文件、Node、npm、Go、Playwright、环境）' "commit lock node npm go playwright env.umask env.user env.home env.engine env.tool.bash" bash -c 'cut -f1 "$1" | tr "\n" " " | sed "s/ $//"' _ "$FW/l/verify/fingerprint.txt"
 echo test:browser > "$VS/fail"
 VRF_OUT=$(vrf 2>&1)
 VRF_RC=$?
@@ -2346,13 +2364,17 @@ no 'verify --only 未知子项 → 拒绝' vrf VERIFY_ONLY=nope
 cp "$FW/l/verify/snapshot.txt" "$T/snapshot.keep"; echo other > "$FW/l/verify/snapshot.txt"
 no 'verify --only：快照与上次结果不同 → 拒绝（去掉 --only 全量跑）' vrf VERIFY_ONLY=test-browser
 cp "$T/snapshot.keep" "$FW/l/verify/snapshot.txt"
+vrf_um() { umask "$1"; shift; vrf "$@"; }   # vrf_um MASK [VAR=value...]: vrf under another umask
+VO_OTHER=0022; [[ $(umask) != 0022 ]] || VO_OTHER=0077
+no 'verify --only：umask 与本次运行那时不同（环境变了）→ 拒绝（去掉 --only 全量跑）' vrf_um "$VO_OTHER" VERIFY_ONLY=test-browser
+ok 'verify --only：拒绝时说出哪一行环境不同' bash -c '[[ $1 == *"工具链或环境与那次不同（env.umask"* ]]' _ "$(vrf_um "$VO_OTHER" VERIFY_ONLY=test-browser 2>&1)"
 # the gate record: written by precheck.sh --gates (below) or by hand here from a passing run's codes
 vrf > /dev/null 2>&1
 REC=$RELEASE_GATE_RECORDS/$FR_C2.txt
 grep -v '^build-web	' "$FW/l/verify/exit-codes.tsv" > "$T/codes14"
 gate_record_write "$REC" "$FW/l/verify/fingerprint.txt" "$T/codes14" /gate-work
 ok 'gate_record_write：每项一行，带来源（run）' bash -c '[[ $(grep -c "^item	.*	run$" "$1") == 14 ]]' _ "$REC"
-eq 'toolchain-fingerprint.sh：锁文件、Node、npm、Go、Playwright（gate_fingerprint 在提交之后接它）' "lock node npm go playwright" \
+eq 'toolchain-fingerprint.sh：锁文件、Node、npm、Go、Playwright，再接环境（gate_fingerprint 在提交之后接它）' "lock node npm go playwright env.umask env.user env.home env.engine env.tool.bash" \
   bash -c 'bash "$1" "$2" | cut -f1 | tr "\n" " " | sed "s/ $//"' _ "$LIB/toolchain-fingerprint.sh" "$FW/w/source"
 # Per-check reuse (owner 12-05): what a changed path is an input of (lib/verify-items.sh)
 vh() { bash -c '. "$1"; . "$2"; verify_hits "$3"' _ "$LIB/common.sh" "$LIB/verify-items.sh" "$1"; }
@@ -2520,6 +2542,16 @@ FR_LOCALTEST=$(fr_commit apps/client/test/local-workstation-smoke.mjs '// change
 FR_SRC=$(fr_commit apps/client/src/b.ts 'export const b = 1;')
 FR_ODD=$(fr_commit somewhere/new.txt 'what is this')
 ok 'verify_plan：同一提交、同一工具链、14 项全 0 → 14 项复用' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 14 ]]' _ "$(vp "$FR_C2")"
+# The environment is part of the fingerprint: a record made under another umask (gates under 022, a kit under 077:
+# reuse would call the kit's reds green), or one from before the environment was recorded, is reused for nothing.
+VP_OTHER=0022; [[ $(umask) != 0022 ]] || VP_OTHER=0077
+ok 'verify_plan：同一提交、同一工具链，但现在的 umask 与记录不同 → 14 项全跑，原因写明 env.umask' bash -c '
+  [[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]] && grep -q "的环境不同：env.umask $3 ≠ $4" "$2"' _ "$(umask "$VP_OTHER"; vp "$FR_C2")" "$T/vp.tsv" "$(umask)" "$VP_OTHER"
+cp "$REC" "$T/rec-env.keep"
+grep -v '^env\.' "$T/rec-env.keep" > "$REC"
+ok 'verify_plan：记录没有环境行（加环境指纹之前写的）→ 14 项全跑，不复用' bash -c '
+  [[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]] && grep -q "的环境不同：env.umask （没有）" "$2"' _ "$(vp "$FR_C2")" "$T/vp.tsv"
+cp "$T/rec-env.keep" "$REC"
 ok 'verify_plan：只改 docs/ → site-test 跑，其余 13 项复用自 C2 的记录' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 13 && " $1 " == *" site-test:run "* ]] &&
   [[ $(grep -v "^site-test" "$2" | cut -f4 | sort -u) == "$3" ]]' _ "$(vp "$FR_DOC")" "$T/vp.tsv" "$FR_C2"
 eq 'verify_plan：只改 test-local 的测试 → 13 项复用、只跑 test-local' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_LOCALTEST")"
@@ -2552,6 +2584,33 @@ ok 'item-hits.sh：改了归不了类的文件 → 14 项都跑，原因说出�
   _ "$FRK/lib/item-hits.sh" "$FR" "$FR_C2" "$FR_ODD"
 ok 'item-hits.sh：读不了 diff（没有这个提交）→ 14 项都跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]]' _ "$(ih "$FR_C2" 0000000000000000000000000000000000000000)"
 no 'item-hits.sh：参数不对 → 退出码非 0' env -u PF_RELEASE_CONFIG bash "$FRK/lib/item-hits.sh" "$FR" "$FR_C2"
+# The repository's release_check= lines (a work item's light verification runs one when its paths change): each names one
+# of verify's checks run by lib/run-check.sh, every path it lists is an input of that check (what L1 ran for a path is what
+# the release reuses or reruns for it), or it is the kit's own self-test.
+rc_drift() {   # rc_drift CONF: the release_check lines of CONF that drift from verify's checks (nothing: none)
+  bash -c '. "$1"; . "$2"
+    while IFS="|" read -r name globs cmd; do
+      name=${name#release_check=}
+      if [[ $name == release-selftest ]]; then [[ $cmd == "bash tools/release/test/run-tests.sh" ]] || echo "$name: $cmd"; continue; fi
+      [[ " ${VERIFY_ITEMS[*]} " == *" $name "* ]] || { echo "$name: not a check of verify"; continue; }
+      [[ $cmd == "bash tools/release/lib/run-check.sh $name" ]] || echo "$name: $cmd"
+      IFS=, read -r -a gs <<< "$globs"
+      for g in "${gs[@]}"; do [[ " $(verify_hits "${g//\*/x}") " == *" $name "* ]] || echo "$name: $g is not one of its inputs"; done
+    done < <(grep "^release_check=" "$3")' _ "$LIB/common.sh" "$LIB/verify-items.sh" "$1"
+}
+eq 'release_check：仓库的每一条都对得上 verify 的一项（名字、命令、路径都是它的输入）或发布工具自测' '' rc_drift "$REPO/.polyforge/verify-scope.conf"
+eq 'release_check：仓库声明了桌面冒烟、本机主机冒烟、发布工具自测' 'test-desktop test-local release-selftest' \
+  bash -c 'sed -n "s/^release_check=\([^|]*\)|.*/\1/p" "$1" | tr "\n" " " | sed "s/ $//"' _ "$REPO/.polyforge/verify-scope.conf"
+printf 'release_check=test-local|apps/site/src/*|bash tools/release/lib/run-check.sh test-local\nrelease_check=nope|a/*|bash tools/release/lib/run-check.sh nope\n' > "$T/rc-drift.conf"
+ok 'release_check：路径不是那一项的输入、名字不是 verify 的项 → 都报出来' bash -c '
+  [[ $1 == *"test-local: apps/site/src/* is not one of its inputs"* && $1 == *"nope: not a check of verify"* ]]' _ "$(rc_drift "$T/rc-drift.conf")"
+: > "$VS/calls"; : > "$VS/fail"
+ok 'run-check.sh test-unit：在 checkout 上跑 verify 的同一条命令（npm run test:unit），退出码是它的' env PATH="$VS/bin:$PATH" VS="$VS" bash "$FRK/lib/run-check.sh" test-unit
+ok 'run-check.sh：只跑了那一项' bash -c '[[ $(cat "$1") == "npm run test:unit @ $2/apps/client" ]]' _ "$VS/calls" "$FR"
+echo test:unit > "$VS/fail"
+eq 'run-check.sh：那一项红 → 退出码 1' 1 bash -c 'env PATH="$1/bin:$PATH" VS="$1" bash "$2" test-unit > /dev/null 2>&1; echo $?' _ "$VS" "$FRK/lib/run-check.sh"
+: > "$VS/fail"
+eq 'run-check.sh：未知的子项 → 退出码 2' 2 bash -c 'bash "$1" nope > /dev/null 2>&1; echo $?' _ "$FRK/lib/run-check.sh"
 # a judgement that fails runs every check, never keeps one: item-hits.sh beside a verify-items.sh with a fault appended
 FRB=$T/kit-broken
 mkdir -p "$FRB/lib" && cp "$FRK/lib/item-hits.sh" "$FRB/lib/"

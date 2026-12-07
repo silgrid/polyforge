@@ -268,9 +268,10 @@ export class Workstation {
       return stream.command(terminal as string, terminalCommand(input));
     }
     if (action === 'openTerminal') {
-      // Without `id` the terminal starts in the workspace root; with one, in that session's directory.
+      // Without `id` the terminal starts in the workspace root; with one, in that session's directory, or its folder `path`.
       const session = input.id === undefined ? undefined : validId(input.id) ? state.sessions.get(input.id) : undefined;
       if (input.id !== undefined && !session) throw new Error('会话不在当前主机的列表中。');
+      if (input.path !== undefined && (typeof input.path !== 'string' || !session)) throw new Error('终端的目录无效。');
       return this.openTerminal(state, session, input);
     }
     const claude = effectiveClaude('unknown', state.harnesses);
@@ -751,7 +752,7 @@ export class Workstation {
     const publish = (event: Event) => { if (current()) this.emit({ watch: terminal, event }); };
     state.terminals.set(terminal, stream);
     const request = attach ? { type: 'attach', terminal: attach.terminal, since: attach.since }
-      : { type: 'open', ...(session && { session: session.id }), cols, rows };
+      : { type: 'open', ...(session && { session: session.id, ...(typeof input.path === 'string' && { path: input.path }) }), cols, rows };
     try {
       await stream.open('shell', terminal, request, {
         event: value => publish(terminalEvent(value)),

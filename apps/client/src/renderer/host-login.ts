@@ -301,6 +301,17 @@ export const outcomeUnknown = (error: unknown): error is Error =>
 export const connectionLost = (error: unknown): boolean =>
   error instanceof HostUnavailable || error instanceof TimedOut || (error instanceof HostError && error.unreachable);
 
+/**
+ * A page's own request outside hostJson that got no answer from the host service (no connection, a proxy's bare
+ * 502/503/504): the connection bar hears it, and the read fails as connectionLost.
+ */
+export function unanswered(cause: unknown, detail = errorText(cause)): HostError {
+  pageRequests.down(detail);
+  return new HostError(hostText.offline, { cause, unreachable: true });
+}
+/** The host service answered such a request. */
+export const answered = () => pageRequests.up();
+
 /** A failure's sentence for the place that met it: none when it is the connection bar's (connectionLost). */
 export const placeError = (error: unknown): string => connectionLost(error) ? '' : errorText(error);
 

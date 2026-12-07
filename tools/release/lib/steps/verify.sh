@@ -5,10 +5,12 @@
 # L/verify/exit-codes.tsv: name, rc, began, ended, log, from (run, or the gate record reused); a name's last line counts.
 # Which checks run:
 #  - VERIFY_ONLY=a,b (dev-release.sh --resume verify --only a,b): only those again; every other check (build-web too)
-#    keeps this run's last result on the same snapshot (L/verify/snapshot.txt); the step passes when all are 0;
+#    keeps this run's last result on the same snapshot (L/verify/snapshot.txt) under the same toolchain and environment
+#    (L/verify/fingerprint.txt; another umask, user, HOME, engine or tool path refuses --only); the step passes when
+#    all are 0;
 #  - else each check whose earlier result still holds is taken from a gate record (GATE_RECORDS/*.txt: precheck.sh
-#    --gates, owner 12-05): same toolchain (lib/toolchain-fingerprint.sh), exit code 0 there, and no file changed since
-#    that record's commit is one of the check's inputs (lib/verify-items.sh verify_plan; L/verify/plan.tsv, its
+#    --gates): same toolchain and environment (lib/toolchain-fingerprint.sh), exit code 0 there, and no file changed
+#    since that record's commit is one of the check's inputs (lib/verify-items.sh verify_plan; L/verify/plan.tsv, its
 #    「复用自 <提交>」 lines; L/verify/reused-from.txt "name commit record" per reused check, the handoff names them);
 #    the others run (lib/verify-items.sh verify_items_run: test-browser in a lane of its own beside the rest unless the
 #    machine is loaded). A failed check, a changed input, another toolchain or a change that cannot be judged: it runs.
@@ -28,7 +30,7 @@ last_rc() { awk -F '\t' -v s="$1" '$1 == s { rc = $2 } END { print rc }' "$codes
 
 if dry; then
   note "--resume verify --only a,b（VERIFY_ONLY）：只重跑列出的子项，其余沿用本次运行同一快照的上次结果"
-  note "否则按项复用门禁记录 $GATE_RECORDS/*.txt：工具链指纹相同、该项在那次是 0、那次提交以来改动的文件都不是该项的输入（lib/verify-items.sh）；其余照跑"
+  note "否则按项复用门禁记录 $GATE_RECORDS/*.txt：工具链与环境指纹相同、该项在那次是 0、那次提交以来改动的文件都不是该项的输入（lib/verify-items.sh）；其余照跑"
   plan_commit=${WANT_COMMIT:-$(release_head 2> /dev/null)}
   if [[ -n $plan_commit ]]; then
     # dry run: the plan for the commit this run would freeze, the toolchain read from this checkout's install
@@ -55,6 +57,9 @@ if [[ -n ${VERIFY_ONLY:-} ]]; then
   for name in "${only[@]}"; do [[ " ${all[*]} " == *" $name "* ]] || die "未知的子项 $name（可选：${all[*]}）"; done
   [[ -f $codes && $(cat "$VERIFY_OUT/snapshot.txt" 2> /dev/null) == "$snapshot" ]] ||
     die "--only 沿用本次运行同一快照的上次结果，但 $VERIFY_OUT 里没有（或快照已变）：去掉 --only 全量跑"
+  now_fp=$(gate_fingerprint "$commit" "$W/source")
+  [[ $now_fp == "$(cat "$VERIFY_OUT/fingerprint.txt" 2> /dev/null)" ]] ||
+    die "--only 沿用本次运行的上次结果，但工具链或环境与那次不同（$(env_differs "$(cat "$VERIFY_OUT/fingerprint.txt" 2> /dev/null)" "$now_fp")）：去掉 --only 全量跑"
   for name in "${all[@]}"; do
     [[ " ${only[*]} " == *" $name "* || -n $(last_rc "$name") ]] || die "$name 在本次运行里还没有结果，不能沿用：把它也写进 --only"
   done

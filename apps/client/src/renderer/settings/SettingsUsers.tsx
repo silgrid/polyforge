@@ -8,6 +8,8 @@ import type { AihubUser, IssuedKey, UserKind, UserRole, UsersCell } from './user
 import type { SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, Empty, failureDetail, Help, Icon, PageHead, ReadState, Section, useSettingsAction } from './ui.tsx';
 import './settings-aihub.css';
+import { connectionLost } from '../host-login.ts';
+import { useReadAgain } from '../after-outage.ts';
 
 // 设置 › AIHub › 用户 (owner W:859): an AIHub admin lists the AIHub's users, adds one and issues a user an AIHub key, shown
 // once. The navigation lists the page only while the host's key is an admin on some AIHub (useUsersAccess); each such
@@ -56,6 +58,8 @@ function UserList({ cell }: { cell: UsersCell }) {
   const [read, setRead] = useState<Read>({ loading: true });
   const [added, setAdded] = useState<string>();
   const abort = useRef<AbortController>(undefined);
+  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
+  const lost = useReadAgain(() => void load());
   const load = useCallback(async () => {
     abort.current?.abort();
     const controller = new AbortController();
@@ -65,9 +69,11 @@ function UserList({ cell }: { cell: UsersCell }) {
       const users = await readUsers(cell.profile, controller.signal);
       if (!controller.signal.aborted) setRead({ loading: false, users });
     } catch (failure) {
-      if (!controller.signal.aborted) setRead(previous => ({ ...previous, loading: false, error: errorText(failure), detail: failureDetail(failure) }));
+      if (controller.signal.aborted) return;
+      if (connectionLost(failure)) lost();
+      else setRead(previous => ({ ...previous, loading: false, error: errorText(failure), detail: failureDetail(failure) }));
     }
-  }, [cell.profile]);
+  }, [cell.profile, lost]);
   useEffect(() => {
     void load();
     return () => abort.current?.abort();

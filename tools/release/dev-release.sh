@@ -52,12 +52,11 @@ set -uo pipefail
 # test servers run in another mode. Dropped before this script runs its first command (lib/common.sh, which every step
 # sources, drops it too).
 unset NODE_ENV
-# Files the kit writes get the modes the gates and the released packages assume (dev.31's machine ran under 022): umask
-# 022 whatever the caller's. A host shell's 077 made test fixtures, packages and build contexts 0700/0600 (verify's
-# test-unit, service-test and site-test failed; the Mac ZIP, the AIHub image). What must stay private is made so
-# explicitly, not by the umask: W and L 0700 (below), the release state and the secret scan's cache 0700
-# (handoff.sh, seed-state.sh, gates.sh).
-umask 022
+# Files the kit writes get the modes the gates and the released packages assume: the umask the repository declares
+# (lib/env-settings.sh), whatever the caller's. What must stay private is made so explicitly, not by the umask: W and
+# L 0700 (below), the release state and the secret scan's cache 0700 (handoff.sh, seed-state.sh, gates.sh).
+# shellcheck source=lib/env-settings.sh
+. "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/env-settings.sh"
 # shellcheck source=lib/common.sh
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/common.sh"
 
