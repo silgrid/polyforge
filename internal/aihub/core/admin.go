@@ -1425,6 +1425,8 @@ func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*ap
 		`DELETE FROM memories WHERE project_id=?1`,
 		`DELETE FROM wi_events WHERE work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
 		`DELETE FROM wi_comments WHERE work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
+		// a note's follow-up and deferral targets are in its own project
+		`DELETE FROM wi_notes WHERE work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
 		`DELETE FROM wi_dependencies WHERE blocking_wi_id IN (SELECT id FROM work_items WHERE project_id=?1)
 			OR blocked_wi_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
 		`DELETE FROM work_items WHERE project_id=?1`,
