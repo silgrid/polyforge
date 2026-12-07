@@ -538,7 +538,8 @@ expect:
 ```
 
 `script` lists, per step, the outcome of each of its dispatches in order:
-`done` (or `{done: <summary>}`), `{fail: <reason>}` (a gate's),
+`done` (or `{done: <summary>}`), `{fixup: <reason>}` (a gate's pass that
+runs the `fixup_only` step after it), `{fail: <reason>}` (a gate's),
 `{blocked: <reason>}` or `{ask: <question>, answer: <reply>}`; past the
 list a step hands off done. A fail on a spent rewind budget asks the owner
 first; `owner: waive`, `rewind` or `cancel` beside it is the owner's word,

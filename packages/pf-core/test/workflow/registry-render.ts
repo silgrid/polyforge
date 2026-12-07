@@ -9,7 +9,7 @@ import { Codes, ContractVersion } from '../../src/workflow/contract.ts';
 import { sortedGo } from '../../src/gostd/text.ts';
 import {
   accessKeys, budgetKeys, defaultsKeys, defKeys, fastCheckProofKeys, hubKeys, laneKeys, object, onFailKeys, Properties,
-  removedKeys, resourcesKeys, skillKeys, stepKeys, type JSONSchema, type KeySpec,
+  recordProofKeys, removedKeys, resourcesKeys, skillKeys, stepKeys, type JSONSchema, type KeySpec,
 } from '../../src/workflow/registry.ts';
 
 /** The shared tree's directory name (workflow.go SharedDir). */
@@ -27,6 +27,7 @@ export function keySets(): KeySet[] {
     { name: 'lane', keys: laneKeys }, { name: 'defaults', keys: defaultsKeys }, { name: 'step', keys: stepKeys },
     { name: 'fast_check_proof', keys: fastCheckProofKeys },
     { name: 'facts_proof', keys: fastCheckProofKeys },
+    { name: 'record_proof', keys: recordProofKeys },
     { name: 'on_fail', keys: onFailKeys }, { name: 'resources', keys: resourcesKeys }, { name: 'hub', keys: hubKeys },
     { name: 'access', keys: accessKeys }, { name: 'budget', keys: budgetKeys }, { name: 'definition', keys: defKeys }, { name: 'skill', keys: skillKeys },
   ];
