@@ -135,7 +135,7 @@ func w52Stale(t *testing.T, rel string, stale []string) {
 func TestW52TheReferencesStateTheTierAndTheUnion(t *testing.T) {
 	w52Wants(t, "docs/concepts.md", []string{
 		// the develop lane's verification entry (the Shipped lanes list)
-		"`verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --json --out artifacts/verify/result.json`",
+		"`verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --reuse artifacts/build/scoped-close --json --out artifacts/verify/result.json`",
 		"then runs `verify.py`'s light tier for every ticket over the tree as it stands",
 		"the change analysis's listed tests run beside the plan, add-only",
 		// the build close's scoped selection (polyforge#164), scoped to the
@@ -157,7 +157,7 @@ func TestW52TheReferencesStateTheTierAndTheUnion(t *testing.T) {
 	})
 	w52Stale(t, "docs/bundles.md", []string{"there is no per-work-item tier", "`verify.py`, the light tier"})
 	w52Wants(t, "docs/reference/commands.md", []string{
-		"`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/verify.py\" --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --json --out artifacts/verify/result.json`",
+		"`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/verify.py\" --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --reuse artifacts/build/scoped-close --json --out artifacts/verify/result.json`",
 		"runs the light tier for every ticket, an integration batch's fix ticket too",
 		"the change analysis's listed tests run beside the plan, add-only, under the analysis's supplement cap",
 		// the build close's scoped selection (polyforge#164): the same
@@ -181,7 +181,7 @@ func TestW52TheReferencesStateTheTierAndTheUnion(t *testing.T) {
 	w52Wants(t, "workflows/_shared/scripts/verify.py", []string{
 		"verify.py — the mechanical verification of a capsule's task repos as the sync step left them (develop's verification step)",
 		"\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/verify.py\" --tier auto|light|full \\\\",
-		"[--unit-runs FILE] [--analysis FILE] [--capsule DIR]",
+		"[--unit-runs FILE] [--analysis FILE] [--reuse DIR] [--capsule DIR]",
 		"The tier: ``--tier auto`` (the lane's line) runs the **light** tier for every ticket",
 		"Each task repo's tree is verified at its HEAD: no fetch, no merge (a merge in progress makes the run not judged); the base",
 	})

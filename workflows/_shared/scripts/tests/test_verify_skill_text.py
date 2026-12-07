@@ -30,13 +30,14 @@ class VerifySkillTextTest(unittest.TestCase):
         self.assertIn("never place a `browser_crash` on the change from its log", exit1)
         self.assertIn("still red, it is a red you cannot place", exit1)
         self.assertIn("`not_rerun` is neither a proven red nor flaky", exit1)
-        self.assertIn("`pf step ask` the owner with those units by check", exit1)
+        self.assertIn("run 2 again once — the safe default", exit1)
+        self.assertNotIn("pf step ask", skill)
         # the hand-off names a flaky browser crash for what it is
         handoff = skill[skill.index("## 交接要写什么"):skill.index("## Never")]
         self.assertIn("a flaky `browser_crash` is a browser crash, never a flaky test of the change", handoff)
         # the sentences TestW371TextContract pins stay
-        self.assertIn("A red you cannot place: `pf step ask` the owner with the red checks, the log tails and your"
-                      " reading, then end your turn", exit1)
+        self.assertIn("A red you cannot place: hand off `blocked --park approval` with the red checks, the log tails"
+                      " and your reading", exit1)
         self.assertIn("run any other build, lint or test command, or re-run one check by hand; hand off `done` on a"
                       " red you could not place", skill)
 
@@ -49,7 +50,7 @@ class VerifySkillTextTest(unittest.TestCase):
         skill = folded(VERIFY_SKILL)
         for want in (
             "`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/verify.py\" --tier auto --unit-runs"
-            " artifacts/build/units.json --analysis artifacts/build/change-analysis.json"
+            " artifacts/build/units.json --analysis artifacts/build/change-analysis.json --reuse artifacts/build/scoped-close"
             " --json --out artifacts/verify/result.json`",
             "`--tier auto` runs the light tier for every ticket — an integration batch's fix ticket too,"
             " whose red tests ride the change analysis's listed tests",

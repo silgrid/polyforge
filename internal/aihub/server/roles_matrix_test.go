@@ -81,20 +81,20 @@ func rolesErrVerdict(err error) string {
 	return err.Error()
 }
 
-// The transition doors are judged on the grant itself: the door's route
-// comes with the work-item state model.
-// TODO(STATE-MODEL): run these rows over POST /work-items/{id}/transition too.
+// The transition doors are judged on the grant itself, and the answer and
+// prep rows also over POST /work-items/{id}/transition (rolesTransitionRows);
+// an approval has no move of its own on the route yet.
 var rolesGateDoors = map[string]struct {
 	from    string
 	approve bool
 }{
-	"transition_answer":  {statusNeedsOwner, false},
-	"transition_approve": {statusNeedsOwner, true},
+	"transition_answer":  {api.StatusNeedsOwner, false},
+	"transition_approve": {api.StatusNeedsOwner, true},
 	"transition_prep":    {"draft", false},
 }
 
 func rolesGrant(caller string) *wiGrant {
-	g := &wiGrant{id: "wi_roles", ref: "wi_roles", projectID: "prj_roles", status: statusNeedsOwner, caller: "usr_" + caller}
+	g := &wiGrant{id: "wi_roles", ref: "wi_roles", projectID: "prj_roles", status: api.StatusNeedsOwner, caller: "usr_" + caller}
 	switch caller {
 	case "admin":
 		g.admin = true
@@ -166,6 +166,22 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 	fix := map[string]cellFix{}
 	for i, d := range tab.Doors {
 		if _, gate := rolesGateDoors[d.Door]; gate {
+			// the answer and prep rows also run over the route: an answer
+			// leaves needs_owner, a prep move leaves draft
+			for _, c := range tab.Callers {
+				name := fmt.Sprintf("roles %s %s", d.Door, c)
+				switch d.Door {
+				case "transition_answer":
+					wi := create(creatorOf(c), name, true)
+					if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi+"/transition", e.key,
+						api.TransitionRequest{From: api.StatusReady, To: api.StatusNeedsOwner}, nil); code != 200 {
+						t.Fatalf("to needs_owner %s: %d %s", name, code, raw)
+					}
+					fix[d.Door+"/"+c] = cellFix{wi: wi}
+				case "transition_prep":
+					fix[d.Door+"/"+c] = cellFix{wi: create(creatorOf(c), name, false)}
+				}
+			}
 			continue
 		}
 		for _, c := range tab.Callers {
@@ -179,8 +195,7 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 				f.wi = create(creatorOf(c), name, false)
 			case "resume_parked":
 				f.wi = create(creatorOf(c), name, true)
-				// TODO(STATE-MODEL): the parked status word.
-				if _, err := e.db.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, api.StatusBlocked, f.wi); err != nil {
+				if _, err := e.db.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, api.StatusParked, f.wi); err != nil {
 					t.Fatal(err)
 				}
 			case "force_end":
@@ -192,13 +207,23 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 			case "note_resolve":
 				f.wi = create(creatorOf(c), name, true)
 				f.note = rolesPendingNote(t, e.srvEnv, f.wi)
-			case "workflow_install", "workflow_uninstall":
+			case "lane_install", "lane_uninstall":
 				f.workflow = fmt.Sprintf("roles-%d-%s", i, strings.ReplaceAll(c, "_", "-"))
-				if code, raw, _ := e.publish(t, e.alice, f.workflow, projectBody(regLane(f.workflow), "alpha")); code != 201 {
+				if code, raw, _ := e.publish(t, e.alice, f.workflow, regPublishBody(regLane(f.workflow), 0)); code != 201 {
 					t.Fatalf("publish %s: %d %s", f.workflow, code, raw)
 				}
-				if d.Door == "workflow_uninstall" {
-					if code, raw := e.do(t, "PUT", "/api/v1/projects/alpha/workflows/"+f.workflow, e.key, api.WorkflowInstallRequest{}, nil); code != 200 {
+				if d.Door == "lane_uninstall" {
+					if code, raw, _ := e.install(t, e.key, f.workflow, api.WorkflowInstallRequest{}); code != 200 {
+						t.Fatalf("install %s: %d %s", f.workflow, code, raw)
+					}
+				}
+			case "schedule_install", "schedule_uninstall":
+				f.workflow = fmt.Sprintf("roles-%d-%s", i, strings.ReplaceAll(c, "_", "-"))
+				if code, raw, _ := e.publish(t, e.alice, f.workflow, schedBody(regSchedule(f.workflow), 0)); code != 201 {
+					t.Fatalf("publish %s: %d %s", f.workflow, code, raw)
+				}
+				if d.Door == "schedule_uninstall" {
+					if code, raw, _ := e.installSchedule(t, e.key, f.workflow, api.WorkflowInstallRequest{}); code != 200 {
 						t.Fatalf("install %s: %d %s", f.workflow, code, raw)
 					}
 				}
@@ -220,6 +245,16 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 				if got := rolesErrVerdict(err); got != want {
 					t.Errorf("%s / %s: %s (%v), want %s", d.Door, c, got, err, want)
 				}
+				if f, routed := fix[d.Door+"/"+c]; routed {
+					move := api.TransitionRequest{From: api.StatusNeedsOwner, To: api.StatusReady}
+					if d.Door == "transition_prep" {
+						move = api.TransitionRequest{From: api.StatusDraft, To: api.StatusNeedsOwner}
+					}
+					code, raw := e.do(t, "POST", "/api/v1/work-items/"+f.wi+"/transition", keys[c], move, nil)
+					if got := rolesVerdict(code); got != want {
+						t.Errorf("%s / %s over the route: %s %s, want %s", d.Door, c, got, raw, want)
+					}
+				}
 				continue
 			}
 			f := fix[d.Door+"/"+c]
@@ -237,15 +272,18 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 			case "wrap":
 				method, path = "POST", "/api/v1/work-items/"+f.wi+"/wrap"
 			case "resume_parked":
-				// TODO(STATE-MODEL): the resume-parked route.
-				method, path = "POST", "/api/v1/work-items/"+f.wi+"/resume-blocked"
+				method, path, body = "POST", "/api/v1/work-items/"+f.wi+"/resume-parked", map[string]any{"to": api.StatusReady}
 			case "force_end":
 				method, path, body = "POST", "/api/v1/work-items/"+f.wi+"/force-end-session", map[string]any{"reason": "roles matrix"}
 			case "note_resolve":
 				method, path, body = "POST", "/api/v1/notes/"+f.note+"/resolve", map[string]any{"decision": "agree"}
-			case "workflow_install":
+			case "lane_install":
+				method, path, body = "PUT", "/api/v1/lane-installs/"+f.workflow, api.WorkflowInstallRequest{}
+			case "lane_uninstall":
+				method, path, body = "DELETE", "/api/v1/lane-installs/"+f.workflow, nil
+			case "schedule_install":
 				method, path, body = "PUT", "/api/v1/projects/alpha/workflows/"+f.workflow, api.WorkflowInstallRequest{}
-			case "workflow_uninstall":
+			case "schedule_uninstall":
 				method, path, body = "DELETE", "/api/v1/projects/alpha/workflows/"+f.workflow, nil
 			}
 			code, raw := e.do(t, method, path, keys[c], body, nil)
@@ -264,11 +302,11 @@ func TestTransitionGateRecordsTheBasis(t *testing.T) {
 		approve      bool
 		basis        string
 	}{
-		{"admin", statusNeedsOwner, true, api.BasisAdmin},
-		{"maintainer", statusNeedsOwner, true, api.BasisMaintainer},
-		{"maintainer", statusNeedsOwner, false, api.BasisMaintainer},
-		{"reporter", statusNeedsOwner, false, api.BasisReporter},
-		{"ex_reporter", statusNeedsOwner, false, api.BasisReporter},
+		{"admin", api.StatusNeedsOwner, true, api.BasisAdmin},
+		{"maintainer", api.StatusNeedsOwner, true, api.BasisMaintainer},
+		{"maintainer", api.StatusNeedsOwner, false, api.BasisMaintainer},
+		{"reporter", api.StatusNeedsOwner, false, api.BasisReporter},
+		{"ex_reporter", api.StatusNeedsOwner, false, api.BasisReporter},
 		{"writer", "draft", false, api.BasisWriter},
 		{"reporter", "draft", false, api.BasisWriter},
 	} {
@@ -293,8 +331,7 @@ func rolesPendingNote(t *testing.T, e *srvEnv, wi string) string {
 	if _, err := e.srv.WIs.MarkNote(wi, n.ID, "m_roles", api.RunNoteMark{State: api.NotePending}); err != nil {
 		t.Fatal(err)
 	}
-	// TODO(state-model): the done status word.
-	if _, err := e.db.Exec(`UPDATE work_items SET status=?1, session_machine=NULL WHERE id=?2`, api.StatusWrapped, wi); err != nil {
+	if _, err := e.db.Exec(`UPDATE work_items SET status=?1, session_machine=NULL WHERE id=?2`, api.StatusDone, wi); err != nil {
 		t.Fatal(err)
 	}
 	return n.ID

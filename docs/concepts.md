@@ -47,6 +47,18 @@ run ends (a delivery lane's `merge` step lands it) or by a human's
 an execution ticket (it can be claimed and run); one without is a plain
 tracking ticket that never runs.
 
+Its status says where it stands, one of ten: in preparation — `draft`
+(being written), `needs_owner` (waits for the maintainer: an unconfirmed
+analysis, a gate), `ready` (claimable); held by a session — `running`,
+`paused`, `wrapping` (the run finished, its close still holds the
+session); `parked` (the run stopped and waits for a person, who resumes
+it for another round, sends it back to `draft` for a new direction, or
+cancels it); terminal — `done`, `canceled`, `failed`. One table
+(`conformance/tables/wi-status.json`) holds every legal move and the door
+that makes it; AIHub refuses any other. A work item also records where it
+came from (`source`: `human`, `ai` or `schedule:<name>`), and its
+relations name `fixes` and `follows_up` beside `blocks`.
+
 Big work splits on the owner's confirmation: the original ticket moves
 onto the epic lane (its goal and acceptance kept), and one sub-ticket
 per decomposition unit is filed `--parent` at it — each sub-ticket lands
@@ -123,38 +135,44 @@ checks: develop's `build` and `sync` do (`fast_check_proof`), so their
 `done` is refused until every task repo the round moved has a `pass` result
 at its HEAD — the daemon reads the result file the lane's declaration names
 and never runs the check itself. develop's `build` does (`facts_proof`), so its `done` is refused while the mechanical facts summary
-it writes lists a deterministic hit — a unit's commits or red-state replay,
+it writes lists a hit — a unit's commits or red-state replay,
 an existing test changed outside the plan's write set, an e2e suite without
-`carries:`, a listed test that does not exist — and the refusal returns
-each hit. A red the change did not cause the check
+`carries:`, a listed test that does not exist; a criterion without its check
+and passing result or a behavior change without its row in the close's
+reconcile file; a pinned test the change analysis omits or a unit without its
+test-quality lines; an added fixed wait, non-hermetic test line or swallowed
+error; a relaxed gate whose `pf-relax:` exception cites no sign-off (a decided
+ruling, or a run note a maintainer agreed to — without one the build hands off
+`blocked` and the work item parks); the branch not pushed at HEAD after each
+verified unit; a failing `handoff_check=`; or a sub-item it cannot judge — and
+the refusal returns each hit. A red the change did not cause the check
 itself triages first: every unit still red after its one re-run is replayed
 on the change's baseline (the same judgment verification runs), and one
 the baseline carries the same way is recorded `pre_existing` — not the
 change's red, the check passes. What is left — a this-change or unsettled
 red, the default branch already red, an `error`/`partial` result, or a
-lane that planned no check — is the owner's: the step asks, and on the
-release hands off `done` with `--per-owner` naming the reply, the stamp
-recording it.
+lane that planned no check — is the owner's: the step parks the work item
+(`blocked --park approval`), and on the release hands off `done` with
+`--per-owner` naming the owner's message, the stamp recording it.
 
-A step agent that needs the owner asks with `pf step ask` and ends its
-turn; the owner's words — `pf answer <wi> --text "<words>"` or the job
-card, at any time — are recorded in the capsule and relayed verbatim into
-that agent's conversation, never read by the daemon. An owner message to a
-parked work item wakes the step concerned. What the owner wants beyond the
+A step agent asks no one while it runs. The step header gives it four
+cases: a choice it can undo is a run note (`pf step note --kind decision`),
+a doubt it can take the safe way is one too (`--kind question`), a finding
+outside its work or a risk is noted and left alone, and only a decision a
+person must take — against a ruling, unasked behaviour, data loss, outside
+writes, credentials, an interface or a stored format, an unclear acceptance,
+with no safe default — parks the work item (`pf step handoff --status blocked
+--park question`, the question in the body). The owner's words — `pf answer
+<wi> --text "<words>"` or the job card, at any time — are recorded in the
+capsule and relayed verbatim into that agent's conversation, never read by
+the daemon. An owner message to a parked work item wakes the step concerned. What the owner wants beyond the
 step's own work (cancel the work item, waive a FAIL, send the work back)
 the agent hands off with that status and `--per-owner`, citing the
 message.
 
-A low-star card (every row ★ or ★★) is the owner's standing
-authorization: with no reply before the Cell's `ask_auto_reply_timeout`
-(default 30m) the daemon answers it under the reserved
-`daemon:auto-recommendation` author with each row's recommended option.
-A protected stop — every
-gate step (review, owner-review, merge, a gate FAIL), every step declaring
-`protected_stop`, every step of a lane this build cannot verify, and every
-step of a `confirm_plan: true` ticket — and any row at ★★★ or above keep
-waiting for the owner; the automatic reply is never a `--per-owner`
-authorization.
+The daemon never answers a question for the owner: a lane that still
+declares `owner_asks: true` waits for the owner's own reply (no shipped
+lane does).
 
 What a step chose, doubted or noticed without needing the owner it records
 as a **run note** of its own work item (`pf step note`): a revocable choice,
@@ -195,7 +213,8 @@ prep questions, decides it when it is parked, concludes its pending
 run notes, cancels it and closes a ticket with no lane; a maintainer does all of that on any work item of
 the project, and alone approves (an AI-filed work item allowed to start,
 a release confirmed), ends a held session and installs the project's
-lanes and schedules. A writer files work items and edits them, and a
+schedules — and a maintainer of any project, like an admin, installs the
+AIHub's lanes, which every project then may choose. A writer files work items and edits them, and a
 host acts with its operator's writer key (claims, session ends, the
 prep moves of analysis). A reporter who leaves the project keeps the
 decisions on its own tickets. With one person in a project, that person
@@ -339,11 +358,11 @@ execution-plane. One answer is reserved at every open question: `cancel`
 (the whole answer, any case). The driver states it in every question; the
 daemon first has the hub's cancel gate (reporter, maintainer or admin —
 the `pf cancel` rule for a running work item) authorize it, then the
-workflow parks blocked with a durable cancel intent, the session ends
-blocked, and the hub's existing blocked→canceled door ends the work item
-`canceled` — no new status, no running→canceled transition, no memory
-wrap. The holder basis widens only the blocked doors:
-once a work item is blocked, the current operator of the machine that
+workflow parks with a durable cancel intent, the session ends
+`parked`, and the hub's parked→canceled door ends the work item
+`canceled` — no running→canceled transition, no memory
+wrap. The holder basis widens only the parked doors:
+once a work item is parked, the current operator of the machine that
 last held it may also `pf resume` or `pf cancel` it as a project writer
 or maintainer; the probe of a running work item stays outside that
 widened set.
@@ -360,8 +379,8 @@ step with no file of its own falls back to the shared
 — user lanes, `<workspace>/.polyforge/workflows/<name>/` — which the work
 items of its projects resolve beside the installed ones (never in place of
 one: [workflow contract](reference/workflow-contract.md#user-lanes)).
-A team shares a bundle as a public workflow: published to its AIHub, a
-version installed per project; a work item on it carries a pin to that
+A team shares a bundle as a public workflow: published to its AIHub, one
+version installed for every project of it; a work item on it carries a pin to that
 version (written when it is bound to the lane, frozen by its first claim),
 and whichever machine claims it fetches the pinned version by its content
 hash into its own lane cache — a machine installs nothing itself
@@ -371,21 +390,25 @@ Authoring a custom bundle is
 
 A bundle can also be shared through AIHub's workflow registry: the name
 and its versions live in AIHub (a published workflow — its name unique
-across the AIHub, its scope one project's or global, its versions
-immutable, only its original publisher adds one), the choice
-lives in the project (an install of one version), the pin lives on the
+across the AIHub and seen by every member, its versions immutable, only
+its original publisher adds one), the choice lives there too (one install
+of one version, every project's), the pin lives on the
 work item (the version it binds, frozen at its first claim), and the run
 happens on whichever host claims it, which fetches the pinned version by
 its content hash. The built-in lanes stay in the host Bundle: a host runs
 its own ([bundles: publishing and installing](bundles.md#publishing-and-installing-a-workflow)).
+An AIHub's admin may open its **workflow market**: anyone who reaches the
+AIHub then reads its active lanes without a key, and another AIHub's
+host copies one into its own AIHub as a new workflow (its source
+recorded) after reviewing it — the host page's 工作流市场.
 
 The registry also keeps **schedules**: a timed job a host runs on its own
 clock — a deterministic check, and on a fire the data plane's actions
 (file, submit, comment, message), never a model. A schedule is defined
 like a lane (`<name>/schedule.yaml`: a workspace's own under
 `.polyforge/schedules/`, the built-in ones in the Bundle's
-`workflows/_schedules/`), published, cloned and installed with the same
-`pf workflows` subcommands, and runs on a host only once that host's
+`workflows/_schedules/`), published, cloned and installed (per project)
+with the same `pf workflows` subcommands, and runs on a host only once that host's
 operator confirmed its exact content ([schedule
 contract](reference/schedule-contract.md)).
 
@@ -429,8 +452,8 @@ A gate FAIL sending the run back to an earlier step to redo the work:
 review FAIL rewinds to the build step (fix/code) of its lane, running
 before verification so a quality failure never costs a full machine
 bar; verification FAIL rewinds to the build step too — `build` in
-develop (every develop gate rewinds there, within 3 rewinds in total);
-micro's gates rewind to its `fix` (merge's to `sync`), within 3 in total.
+develop (every develop gate rewinds there, within 2 rewinds in total);
+micro's gates rewind to its `fix` (merge's to `sync`), within 2 in total.
 The target is the gate's own `on_fail` declaration — never a later step.
 Rewinds are bounded per lane by `max_rewinds`: one total budget across
 every gate→target edge ([workflow
@@ -441,17 +464,13 @@ toward nothing; and a lane may declare one class of FAILs uncounted
 (`uncounted_rewinds`, a reason substring with its own cap): develop
 declares merge's default-branch-moved FAIL — another lane's landing, not
 this change's defect — so it spends no `max_rewinds` and counts on its
-own, with `pf watch` showing the count apart and the cap asking the
-owner exactly like a spent budget once reached. With the budget spent, a gate cannot hand off a plain FAIL
-(the call is refused): it asks the owner first (`pf step ask`) and hands
-off what the owner decided, citing the reply — one more round (`fail
---per-owner`, uncharged), `waive` (a gate the lane declares `waivable:
-true`: the gate counts as passed and the run goes on; the daemon writes the
-waiver, the owner's words verbatim, into the work item's `attrs.waivers`
-at the wrap; a waived verification leaves no verified head, so publish
-pushes the current HEAD and the integration lane's full gate is the
-change's first verification) or `cancel`. No work item parks on a spent
-budget.
+own, with `pf watch` showing the count apart and its cap spent exactly
+like the budget. With the budget spent, a gate still hands off its FAIL:
+the work goes back to the gate's target and the work item parks in the same
+step — its slot freed, the reason `rework exhausted: …` naming what was
+spent and which FAIL — until a person resumes it (one more round from the
+target, the owner's message carried to it), sends it back to planning, or
+cancels it.
 
 A rewind appends a rewind event to `handoff.md` naming the steps to redo
 and keeps everything: commits, result files and the earlier sections,
@@ -464,10 +483,9 @@ step answers the previous round's FAIL point by point in its body
 the commits stamped on each section whether a re-run build really changed
 the code.
 
-Every "cancel and re-file" in a lane is reached through the owner's word:
-the step's `pf step ask` and the owner's reply, on which the agent hands
-off `cancel --per-owner` (micro's fix out of bounds); the work item ends
-canceled, then the owner files anew.
+No lane cancels or re-files a work item on its own: a step that finds the
+work is not its lane's parks it (micro's fix out of bounds), and the owner
+sends it back to planning or cancels it (`pf cancel`).
 
 `plan` is never a rewind target. A lane with a `plan` step (no shipped lane
 has one; develop's build writes its own
@@ -491,14 +509,14 @@ fix that needs a file outside the declared set cites the review finding
 for it instead of re-planning. The plan also maps every deliverable it
 demands from a later step (a report, a proof, an owner presentation) to
 the step that carries it; one no step carries is excluded with a stated
-reason, or raised to the owner (`pf step ask`), never promised. An owner
+reason, or parked for the owner (`blocked --park question`), never promised. An owner
 presentation (a screenshot matrix, a proof set, a demo) is carried by
 publish's owner-review gate: the plan, or a build step's hand-off,
 declares it with one `owner-review: <path(s)> — <description>` line, and
-publish shows it to the owner in a question (`pf step ask`) once the PRs
-are open, and completes — so the `merge` step can merge — only after the
-answer 「过目通过」 (「不通过: …」 rewinds to the build step). A work item
-that declares none is asked nothing.
+publish parks the work item for it (`blocked --park human-gate`) once the
+PRs are open, and completes — so the `merge` step can merge — only on the
+owner's 「过目通过」 in the message that resumes it (「不通过: …」 rewinds to
+the build step). A work item that declares none parks on nothing.
 
 A review pass covers the tree it judged: the review's hand-off section
 carries each task repo's end commit, and the automatic merge needs a
@@ -785,7 +803,8 @@ rewind — and reads no content, and no agent merges by hand:
   tests the resolved tree right after, publish's PR body lists the files verbatim for
   the owner ("conflict resolved in sync: <files>"), and an agent that is not
   confident — or finds the default branch changed a premise the change
-  relies on — asks the owner (`pf step ask`) and acts on the reply (resolves
+  relies on — parks the work item (`blocked --park question`) and acts on the
+  owner's message that resumes it (resolves
   as told, or runs `sync.py --abort` — the merge in progress aborted, the
   record dropped — and then hands off `rewind --to build --per-owner`). The
   command's record (`syncing.json` beside the result, tied to the step round
@@ -803,8 +822,14 @@ rewind — and reads no content, and no agent merges by hand:
   never silently merged.
 - **verification** (gate, `waivable: true`; `verify.py --tier auto
   --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json
+  --reuse artifacts/build/scoped-close
   --json --out artifacts/verify/result.json`, under the heavy-run admission; each unit
-  build recorded runs again as written beside the plan)
+  build recorded runs again as written beside the plan; a command the build close ran
+  green over the same head and working tree — the sync merged nothing — in an equal
+  environment (`scripts/env-fingerprint`: umask, user, HOME, container engine, the
+  repository's declared tools; the same isolation and image) is reused, not run again;
+  a check the repository registers with `release_check=` runs on the host when the
+  change touches its paths, and is red, never skipped, where its prerequisite is missing)
   verifies first that the sync's result lists no conflict and that each
   repo's HEAD is its `after`, then runs `verify.py`'s light tier for every
   ticket over the tree as it stands — and beside the plan the change analysis's
@@ -813,10 +838,10 @@ rewind — and reads no content, and no agent merges by hand:
   already merged in by `sync`; a conflicting
   default branch never reaches it. The result file's `verdict` is the exit
   code's alone and its `heads` name the tree it ran over; a red the agent can
-  place on the change FAILs to `build`, a red it cannot place is asked
-  (`pf step ask`) and waived only by the owner's words (`waive
-  --per-owner`; the daemon records the waiver), never passed by the agent;
-  an unchanged tree that already failed is asked about, not run again.
+  place on the change FAILs to `build`, a red it cannot place parks the work
+  item (`blocked --park approval`) and is waived only by the owner's words
+  (`waive --per-owner`; the daemon records the waiver), never passed by the
+  agent; an unchanged tree that already failed parks, not run again.
 - **publish** verifies first the result file — `heads` at HEAD, and `pass`
   or verification's `waive` section in `handoff.md` whose quoted owner
   words really waive the red — and review's `done` (a check that does not
@@ -859,19 +884,20 @@ A project may also declare the develop merge done by a person,
 `runtime-state/step-modes.json`; a claim of a lane that does not declare
 the step `human_mergeable` is refused naming it). The merge step then
 never asks the forge to merge and never judges the default branch's
-freshness: it asks the owner over the PR links and the verified heads and
-waits (the ask's release, so the waiting holds no step process), and on
-the owner's answer it takes the person's landing by the human landing
-rules — GitHub's three merge methods all count when they land the
-verified change as it stands: **Create a merge commit** (its branch side
-the verified head), **Rebase and merge** (every commit of the branch
-replayed, matched by the patch-id fingerprint) and **Squash and merge**
-(the branch's whole diff); a landing that does not match the verified
-change — a commit added to the branch before the person merged, a content
-changed on the way — is not taken: the step asks the owner again (exit 3,
-never a FAIL back to `sync`). The landing record names the landed commit
-set with each commit's merge flag, which the integration lane reads to name
-the work item a landing commit belongs to.
+freshness: while the PRs are not landed it parks the work item over the PR
+links and the verified heads (`blocked --park human-gate`, its slot freed),
+and on the resume it takes the person's landing by the human landing
+rules — only a merge commit lands a change: GitHub's **Create a merge
+commit** with the verified head as its branch side is taken; **Rebase and
+merge** (every commit of the branch replayed, matched by the patch-id
+fingerprint) and **Squash and merge** (the branch's whole diff in one
+commit) are recognised and refused by name, and so is a landing that does
+not match the verified change — a commit added to the branch before the
+person merged, a content changed on the way: the step parks again with the
+refusal (exit 3, never a FAIL back to `sync`; a rebase or squash is
+reverted on the default branch and the PR merged again with a merge
+commit). The landing record names the landed merge commit with its merge flag, which
+the integration lane reads to name the work item a landing commit belongs to.
 
 The merge's pass ends the workflow: before handing off `done` the agent
 registers the landing record `merge.py --landing-out` wrote — `{state:
@@ -879,14 +905,13 @@ landed, repos: [{repo, pr, head, light_verified_head, merge_commit,
 accepted?}], merge_commits}` — as a wrap attr (`pf step hub wrap-attrs
 integration @artifacts/merge/landing.json`; the step declares
 `wrap_attrs: [integration]`, so its `done` is refused until it did), and the
-daemon's wrapped close merges it into the work item's attrs: one `repos`
+daemon's done close merges it into the work item's attrs: one `repos`
 entry per merge; `merge_commits` maps each repo to the commit set the
 change landed as, oldest first, each entry `{sha, merge}` naming the commit
 and whether it is a merge commit (`{repo: [{sha, merge}, …]}` — the lane's
-own merges are merge commits; a person's squash lands one plain commit and a
-rebase the replayed ones). The owner's waivers ride beside it in
+own and a person's merges alike are merge commits). The owner's waivers ride beside it in
 `attrs.waivers`, written by the daemon, never by the agent (aihub merges a
-wrapped session-end's `attrs`; no new work-item status).
+closing session-end's `attrs`; no new work-item status).
 An owner waiver
 of verification's FAIL lands with the heads its red run tested: publish's
 PR body says the change's light verification was red and waived (the
@@ -912,7 +937,7 @@ landed, repos, merge_commits, waived}`; a session or a person may land
 too. This lane gates the branch over everything that landed since its last
 batch and marks it green; it never blocks a landing. (A project that
 switches develop's `merge` off, `steps.<project>.merge.skip: true`, has its
-work items end after `publish`, wrapped `integration: {state: published,
+work items end after `publish`, done with `integration: {state: published,
 …}` with the PRs awaiting a human review: nothing landed until a person
 merges. A project that declares the merge done by a person,
 `steps.<project>.merge.by: human`, has its work items land through the
@@ -1039,13 +1064,14 @@ batches: a batch is a work item like any other (`pf watch <batch> --once`,
 
 ### Claim
 
-The act of taking a queued work item for execution: `pf submit <id>`
+The act of taking a `ready` work item for execution (`pf submit` moves one
+still in preparation to `ready` first): `pf submit <id>`
 asks the local daemon to claim it, which clones the capsule from
 aihub's revision chain, restores progress, and starts (or resumes) the
 driver. The claim runs the lane the work item's pin names (a public
 workflow's pinned version, fetched by hash if this machine lacks it);
 a machine that cannot carry it refuses the claim and the work item stays
-queued. One live session holds a work item at a time; a dead or stuck
+`ready`. One live session holds a work item at a time; a dead or stuck
 holder is fenced by ending its session, after which any machine claims
 the work item again with a plain submit.
 
@@ -1104,25 +1130,25 @@ setting:
 - The **develop** lane merges unattended: its `publish` step pushes the
   branch at the head the verification ran over and opens the PR, and its
   `merge` step merges it into the default branch with `merge.py` (above, "Landed,
-  awaiting the full gate") — when none of its human stops fires: `build` does not grill the
+  awaiting the full gate") — when none of its parks fires: `build` does not grill the
   ticket (the requirement was grilled in the session that filed it, and
-  `pf submit` refuses an execution ticket without an acceptance section);
-  it asks the owner (`pf step ask`) only on a surprise, right after the plan and
-  never at completion — the code reveals something the ticket did not
-  decide (a dead end, a contradiction), the plan diverges from the
-  ticket, the ticket carries `confirm_plan: true` (one stop right after
-  the plan, before the first test), or the ticket has no acceptance list or
-  an incomplete one (never self-written: `build` proposes it and asks
-  once with the plan). The owner answers in free text,
-  which `build` reads: its hand-off states each decision, the owner's words
-  and its reading, and review checks the reading against the words; a defect it
-  cannot reproduce goes to the owner; once the lane's 3 rewinds
-  (`max_rewinds: 3`) are spent, `pf step handoff` refuses a gate's `fail`
-  that cites no owner message, so the gate's agent asks the owner first (the
+  `pf submit` refuses an execution ticket without an acceptance section)
+  and asks no one: a choice that keeps the ticket's rulings is a run note,
+  and it parks the work item only right after the plan, never at completion
+  — the code reveals something the ticket did not decide and no ruling
+  settles (a dead end, a contradiction), the plan diverges from the
+  ticket in behaviour, the ticket carries `confirm_plan: true` with no
+  approved plan (one park right after the plan, before the first test), or
+  the ticket has no acceptance list or an incomplete one (never
+  self-written: `build` proposes it in the park). The owner's message that
+  resumes it is free text, which `build` reads: its hand-off states each
+  choice and each owner message with its reading, and review checks the
+  reading against the words; a defect it cannot reproduce parks; once the lane's 2 rewinds
+  (`max_rewinds: 2`) are spent, the next gate FAIL parks the work item (the
   declared uncounted class has its own cap: a FAIL whose reason falls in
   it spends that, not `max_rewinds`); sync blocks on
   the environment (not a question; `pf resume` once fixed) when it cannot
-  merge the default branch three times in a row; publish asks the owner (`pf step ask`) when an `owner-review:` artifact
+  merge the default branch three times in a row; publish parks for the owner's look when an `owner-review:` artifact
   is declared; and merge blocks on the forge (not a question) for a PR it cannot take. Its review
   blocks, from its first round, only on five classes — `bug` (correctness, data,
   concurrency, user-visible wording the behaviour contradicts; security only as below),
@@ -1158,9 +1184,9 @@ setting:
   replay are bounded by (the default is 10m, and a run its limit kills is an evidence
   problem, never a pass); the
   daemon checks only that the file parses), and the steps after it verify
-  it. Its close runs the same facts first — `plan-conformance`, `build`
-  with the replay (each unit's run red at its test commit) and `carries` — and hands off
-  only on green. Before them its close runs the scoped selection
+  it. Its close runs the same facts first, in one line — `facts.py handoff` judges
+  `plan-conformance`, `build` with the replay (each unit's run red at its test commit)
+  and `carries` in-process, beside the gate's own items — and hands off only on green. Before them its close runs the scoped selection
   verification plans — `fast_checks.py --close-scoped`, one shared
   implementation (every work item's verification runs the light tier),
   in the repository's declared verification image when its HEAD
@@ -1205,32 +1231,34 @@ setting:
   **Same-tree rules** (the skills', replacing the daemon's dispatch-time
   guard, which stays until it is deleted and compares the trees alone): a
   round a FAIL opened must change the tree — or, for a FAIL naming a
-  unit's record, units.json — or `build` asks; review never judges again
-  the heads and units.json its last round judged, and verification never
-  re-runs a tree and units.json an earlier round failed — each asks
-  instead.
+  unit's record, units.json — or `build` answers each point with its
+  evidence; review never judges again the heads and units.json its last
+  round judged (it redoes the findings that stand, naming the unchanged
+  build), and verification never re-runs a tree and units.json an earlier
+  round failed (it parks the work item).
 - The **micro** lane merges unattended too — `fix` → `review` → `sync` →
   `evidence` → `publish` → `merge`, its merge step running `merge.py` as on
-  develop — and has no declared checkpoint, but any step may still ask a
-  human when it needs one (`pf step ask`): sync when it is not confident a
+  develop — and has no declared checkpoint, but a step may still park the
+  work item when a person must decide: sync when it is not confident a
   conflict resolution keeps the ticket's intent, evidence on a red the
-  change cannot have caused, and publish once (exactly one human check
-  before the merge) when the work item declared an `owner-review:`
-  artifact. It has no verification step, so its merge credential is
+  change cannot have caused (after one more run), and publish once (exactly
+  one human check before the merge) when the work item declared an
+  `owner-review:` artifact. It has no verification step, so its merge credential is
   narrower by the owner's ruling, and only for paths a repository declared
   text-only: the review pass plus the `evidence` step's green run, in the
   verification container, of the repository's fast-phase commands and
   declared micro checks on the synced HEAD — the head publish pushes and
   the merge step merges. A diff outside a repository's base declaration (or
   touching a repository that declares none, or one that cannot be read) is
-  not micro's: `fix`'s own `facts.py micro-bounds` run finds it, `fix` asks
-  the owner to re-file the work on the `develop` lane and, on the owner's
-  word, cancels the work item — nothing is pushed or merged; `review`
+  not micro's: `fix`'s own `facts.py micro-bounds` run finds it, `fix`
+  narrows the change when every criterion still holds, else parks the work
+  item for the owner to re-plan it on `develop` — nothing is pushed or
+  merged; `review`
   runs the same judgment again and FAILs a change out of bounds.
 
 Unattended merging is the default behavior of every delivery lane, and
-nothing a user configures changes it — only a human stop that fires (a
-question asked) keeps a human in the loop. Not every unattended lane has a
+nothing a user configures changes it — only a park that fires (a decision
+only a person can take) keeps a human in the loop. Not every unattended lane has a
 verification step: micro's fast-evidence credential replaces it.
 
 ### The "never unattended" list — settled, docs-only policy
@@ -1252,9 +1280,9 @@ is asked and the gates pass (the filing guidance never
 proposes micro for them); nothing in the lanes, the
 driver or the merge rule checks the list. The way to avoid an unattended
 merge is on the filer: file the work item on **develop** with the content
-line `confirm_plan: true`, so its build stops for the owner after the plan
-(build asks with `pf step ask` before its first test, and review blocks a build
-whose first test commit is older than the owner's reply), for any work item
+line `confirm_plan: true`, so its build parks for the owner after the plan
+unless the ticket carries an approved plan (the park comes before its first
+test, and review blocks a build that took the plan without one), for any work item
 in these categories.
 
 ## Where to find what

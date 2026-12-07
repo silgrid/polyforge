@@ -212,7 +212,7 @@ async function seedBlocked(t: { after(fn: () => Promise<void> | void): void }, w
   const ws = await tempDir(t);
   const cell = benchCell();
   cell.state.ws.set('proj', ws);
-  cell.hub.put({ id: wi, slug: '', project: 'proj', status: 'blocked' });
+  cell.hub.put({ id: wi, slug: '', project: 'proj', status: 'parked' });
   const dir = join(ws, 'capsules', wi);
   await writeCapsule(dir, {
     bundle: 'demo-bundle',
@@ -228,7 +228,7 @@ test('TestAnswerParkedNamesItsParkAndWritesNothing: no wake → parked / blocked
   const b = bench(cell, engine);
   const r = await b.call('POST', '/jobs/wi_wake_q/answer', { answer_text: 'try again with more time', answered_by: 'alice' });
   assert.equal(r.status, 200);
-  assert.deepEqual(json(r), { status: 'parked', at: '', kind: '', step: 's', spawn_n: 2, delivered: false, park: 'blocked', wake: 'step' });
+  assert.deepEqual(json(r), { status: 'parked', at: '', kind: '', step: 's', spawn_n: 2, delivered: false, park: 'parked', wake: 'step' });
   assert.deepEqual(await asks(dir), []);
   assert.equal(cell.rt.called('start').length, 0);
 });
@@ -238,7 +238,7 @@ test('TestAnswerCannotStartStaysParked: a cannot-start park and a hub-only block
   const engine = fakeEngine();
   engine.wakes.set(dir, { kind: 'cannot_start', step: 's', spawn: 2, why: 'no usable model' });
   const b = bench(cell, engine);
-  for (const wake of ['', 'blocked']) {
+  for (const wake of ['', 'parked']) {
     const r = await b.call('POST', '/jobs/wi_wake_nomodel/answer', { answer_text: 'go', answered_by: 'alice', wake });
     assert.equal(r.status, 409);
     assert.deepEqual(json(r), {
@@ -249,12 +249,12 @@ test('TestAnswerCannotStartStaysParked: a cannot-start park and a hub-only block
   }
   assert.deepEqual(await asks(dir), []);
   // blocked at aihub with no capsule here: its agent never started
-  cell.hub.put({ id: 'wi_wake_hubonly', project: 'proj', status: 'blocked' });
+  cell.hub.put({ id: 'wi_wake_hubonly', project: 'proj', status: 'parked' });
   const hub = await b.call('POST', '/jobs/wi_wake_hubonly/answer', { answer_text: 'go', answered_by: 'alice' });
   assert.equal(json(hub).extra.reason, 'WAKE_CANNOT_START');
   assert.equal(
     json(hub).detail,
-    'wi_wake_hubonly cannot start: it was parked blocked before its workflow ran here (this daemon holds no execution record of it) — pf resume wi_wake_hubonly or pf cancel wi_wake_hubonly',
+    'wi_wake_hubonly cannot start: it was parked before its workflow ran here (this daemon holds no execution record of it) — pf resume wi_wake_hubonly or pf cancel wi_wake_hubonly',
   );
   // a contract park's refusal is typed WAKE_CANNOT_START_CONTRACT (driver.ContractBlocked)
   engine.wakes.set(dir, { kind: 'cannot_start', step: 's', spawn: 2, why: 'contract: the snapshot targets contract 0' });
@@ -284,7 +284,7 @@ test('TestPfAnswerWakesABlockedWorkItemThroughTheDoor (station half): wake=block
   const r = await b.call('POST', '/jobs/wi_wake_door/answer', {
     answer_text: 'the flaky test is fixed upstream, run it again',
     answered_by: 'alice',
-    wake: 'blocked',
+    wake: 'parked',
     origin: { owner: 'u_alice' },
   });
   assert.equal(r.status, 200);
@@ -296,7 +296,7 @@ test('TestPfAnswerWakesABlockedWorkItemThroughTheDoor (station half): wake=block
     spawn_n: 2,
     delivered: false,
     disposition: 'wake',
-    park: 'blocked',
+    park: 'parked',
     wake: 'step',
   });
   const [, wi, opts] = cell.rt.called('start')[0]! as [AbortSignal, string, runtime.StartOpts];
@@ -306,7 +306,7 @@ test('TestPfAnswerWakesABlockedWorkItemThroughTheDoor (station half): wake=block
   // the claimed scene gets the line (StartOpts.ownerMessage): the sealed scene is not written
   assert.deepEqual(await asks(dir), []);
   assert.deepEqual(cell.obs.appended.map((e) => [e.wi, e.kind, (e.body as Record<string, unknown>)['park'], (e.body as Record<string, unknown>)['wake']]), [
-    ['wi_wake_door', 'owner_message', 'blocked', 'step'],
+    ['wi_wake_door', 'owner_message', 'parked', 'step'],
   ]);
 });
 
@@ -316,7 +316,7 @@ test('a wake whose claim does not start is refused 409, nothing recorded; a chan
   cell.rt.startImpl = async () => {
     throw new PfError('DAEMON-503', 'aihub unreachable');
   };
-  const r = await b.call('POST', '/jobs/wi_wake_fail/answer', { answer_text: 'go', wake: 'blocked' });
+  const r = await b.call('POST', '/jobs/wi_wake_fail/answer', { answer_text: 'go', wake: 'parked' });
   assert.deepEqual(json(r), {
     code: 'DAEMON-409',
     detail:
@@ -325,7 +325,7 @@ test('a wake whose claim does not start is refused 409, nothing recorded; a chan
   const changed = await b.call('POST', '/jobs/wi_wake_fail/answer', { answer_text: 'go', wake: 'paused' });
   assert.deepEqual(json(changed), {
     code: 'DAEMON-409',
-    detail: 'wi_wake_fail is blocked now, not paused: nothing was recorded — run pf answer again',
+    detail: 'wi_wake_fail is parked now, not paused: nothing was recorded — run pf answer again',
     extra: { reason: 'WAKE_PARK_CHANGED' },
   });
   assert.deepEqual(await asks(dir), []);

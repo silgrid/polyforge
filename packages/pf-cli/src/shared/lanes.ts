@@ -12,7 +12,7 @@
 
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import { dataDir, userHomeDir, type Plan } from '@polyforge/pf-core/config';
-import { decode, go, type api, type cli as wire, type GoType } from '@polyforge/pf-core/contract';
+import { decode, go, type api, type cli as wire, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import {
   CodeLaneMissing, LaneCache, LaneSet, SourcePublic, installedLanes, laneCacheRoot, pinnedLane, type InstalledLane, type Lane,
 } from '@polyforge/pf-core/workflow';
@@ -79,10 +79,10 @@ export function projectLaneSets(root: string, m: Plan, installed: ReadonlyMap<st
   };
 }
 
-/** The installs a project reads (AihubClient.projectWorkflows through the station's /aihub proxy). */
-export type InstallsHub = Pick<AihubClient, 'projectWorkflows' | 'workflowArchive'>;
+/** The lane installs (AihubClient.laneInstalls through the station's /aihub proxy). */
+export type InstallsHub = Pick<AihubClient, 'laneInstalls' | 'workflowArchive'>;
 
-/** A reader of a project's installed public workflows. */
+/** A reader of the installed public workflows a project may choose (the AIHub's, the same for every project). */
 export type InstallsOf = (project: string) => Promise<InstalledLane[]>;
 
 /** hostLaneCache: this host's lane cache as the CLI environment names it (<data-dir>/lanes; the station fills it). */
@@ -105,28 +105,24 @@ export async function fillCache(hub: () => Promise<InstallsHub>, cacheRoot: stri
 }
 
 /**
- * installsReader: a project's installed public workflows, read once per project and reader; none on an AIHub
- * without the registry (registryAbsent) or after any failed read — the lane then reads as missing, as before. With
- * fetch, each installed version a read needs the content of is filled into this host's lane cache (fillCache).
+ * installsReader: the AIHub's installed public workflows, read once per reader whatever the project asks; none on an
+ * AIHub without the registry (registryAbsent) or after any failed read — the lane then reads as missing, as before.
+ * With fetch, each installed version is filled into this host's lane cache (fillCache).
  */
 export function installsReader(hub: () => Promise<InstallsHub>, cacheRoot: string, opts: { fetch?: boolean } = {}): InstallsOf {
-  const seen = new Map<string, Promise<InstalledLane[]>>();
-  return (project) => {
-    let p = seen.get(project);
-    if (p === undefined) {
-      p = (async () => {
-        let lanes: InstalledLane[];
-        try {
-          lanes = installedLanes((await (await hub()).projectWorkflows(project)).installs, cacheRoot);
-        } catch {
-          return [];
-        }
-        if (opts.fetch) for (const l of lanes) await fillCache(hub, cacheRoot, l.name, l.hash);
-        return lanes;
-      })();
-      seen.set(project, p);
-    }
-    return p;
+  let read: Promise<InstalledLane[]> | undefined;
+  return () => {
+    read ??= (async () => {
+      let lanes: InstalledLane[];
+      try {
+        lanes = installedLanes((await (await hub()).laneInstalls()).installs, cacheRoot);
+      } catch {
+        return [];
+      }
+      if (opts.fetch) for (const l of lanes) await fillCache(hub, cacheRoot, l.name, l.hash);
+      return lanes;
+    })();
+    return read;
   };
 }
 
@@ -196,14 +192,14 @@ export const LaneMissing: GoType<LaneMissing> = go.struct<LaneMissing>('cli.lane
 ]);
 
 /**
- * missingLanes: the queued items bound to a lane their project's set (setOf) does not carry — nor, when installs is
+ * missingLanes: the items in preparation (draft, needs_owner, ready) bound to a lane their project's set (setOf) does not carry — nor, when installs is
  * given, the project's installed public workflows (read only for such an item) — in id order; null when none.
  */
 export async function missingLanes(setOf: (project: string) => LaneSet, items: readonly Partial<wire.WIView>[], installs: InstallsOf | null = null): Promise<LaneMissing[] | null> {
   const out: LaneMissing[] = [];
   for (const it of items) {
     const bundle = it.bundle_name;
-    if (it.status !== 'queued' || bundle === null || bundle === undefined || bundle === '') continue;
+    if (!wistatus.PrepStatuses.includes(it.status ?? '') || bundle === null || bundle === undefined || bundle === '') continue;
     const set = await withInstalls(setOf(it.project ?? ''), bundle, installs, it.project ?? '');
     if (!set.resolve(bundle).ok) out.push({ id: it.id ?? '', slug: it.slug ?? '', bundle, code: CodeLaneMissing });
   }

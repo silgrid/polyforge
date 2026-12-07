@@ -12,7 +12,7 @@
 // not answer. missingLanes, missingLanesText and projectLaneSets are
 // src/shared/lanes.ts.
 
-import { cli, decode, go, type GoType } from '@polyforge/pf-core/contract';
+import { cli, decode, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { ContractVersion, contractErrorText, LaneSet, SourcePublic, type SetLane } from '@polyforge/pf-core/workflow';
 import { hostLaneCache, installsReader, missingLanes, missingLanesText, projectLaneSets, type InstallsOf } from '../../shared/lanes.ts';
 import { proxyClient, type DoctorRun } from './ladder.ts';
@@ -76,16 +76,18 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
   const shadowed = await shadowedUserLanes(r, root, installs);
   if (shadowed.length > 0) {
     warns.push(
-      `${shadowed.length} user lane(s) shadowed by a public workflow their project installs: ${shadowed.join('; ')} — the installed version runs and the user lane never does; rename the user lane (its directory and name) or uninstall the public workflow (pf workflows uninstall <name> --project <p>)`,
+      `${shadowed.length} user lane(s) shadowed by a public workflow their AIHub installs: ${shadowed.join('; ')} — the installed version runs and the user lane never does; rename the user lane (its directory and name) or uninstall the public workflow (pf workflows uninstall <name>)`,
     );
   }
   const items: cli.WIView[] = [];
   const unread: string[] = [];
   for (const p of r.cfg.mapping.projects()) {
     try {
-      const raw = await client.listWorkItemsRaw(p, 'queued', 0);
-      const l = decode(WIList, (raw ?? Buffer.from('null')).toString('utf8'));
-      items.push(...(l?.items ?? []));
+      for (const st of wistatus.PrepStatuses) {
+        const raw = await client.listWorkItemsRaw(p, st, 0);
+        const l = decode(WIList, (raw ?? Buffer.from('null')).toString('utf8'));
+        items.push(...(l?.items ?? []));
+      }
     } catch (err) {
       unread.push(`${p} (${errorText(err)})`);
     }
@@ -93,14 +95,14 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
   const rows = await missingLanes(projectLaneSets(root, r.cfg.mapping), items, installs);
   if (rows !== null) warns.push(missingLanesText(rows));
   if (warns.length > 0) return ['warn', ok + '; ' + warns.join('; ')];
-  if (unread.length > 0) return ['pass', ok + '; no queued work item on a missing lane among the projects read — not read: ' + unread.join(', ')];
-  return ['pass', ok + '; no queued work item is bound to a missing lane'];
+  if (unread.length > 0) return ['pass', ok + '; no work item in preparation on a missing lane among the projects read — not read: ' + unread.join(', ')];
+  return ['pass', ok + '; no work item in preparation is bound to a missing lane'];
 }
 
 /**
- * shadowedUserLanes: each mapped workspace's user lane a project mapped to that workspace installs a public workflow
- * of the same name (and no built-in lane carries the name): "<dir> (project <p> installs <name>@v<N>)". The installs
- * are read only for a workspace that has user lanes.
+ * shadowedUserLanes: each mapped workspace's user lane whose name a public workflow its projects' AIHub installs
+ * carries (and no built-in lane does): "<dir> (its AIHub installs <name>@v<N>)", once per lane. The installs are read
+ * only for a workspace that has user lanes.
  */
 async function shadowedUserLanes(r: DoctorRun, root: string, installs: InstallsOf): Promise<string[]> {
   const out: string[] = [];
@@ -125,7 +127,8 @@ async function shadowedUserLanes(r: DoctorRun, root: string, installs: InstallsO
       for (const l of LaneSet.forWorkspace(root, ws, inst).userLanes()) {
         if (l.shadowedBy !== SourcePublic) continue;
         const i = inst.find((x) => x.name === l.name)!;
-        out.push(`${l.dir} (project ${p} installs ${i.name}@v${i.version})`);
+        const line = `${l.dir} (its AIHub installs ${i.name}@v${i.version})`;
+        if (!out.includes(line)) out.push(line);
       }
     }
   }

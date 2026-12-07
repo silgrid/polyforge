@@ -3,8 +3,9 @@ package core
 // workflows.go — the AIHub workflow registry (polyforge#286 dev.31
 // REG-HUB): public workflows (global names, an original publisher, a
 // tombstone status), their immutable versions (an archive and its
-// manifest), the per-project installs, and the validation of a work
-// item's lane_pin. The wire contract is internal/common/api/workflows.go.
+// manifest), the lane installs (one per AIHub), the schedule installs (per
+// project), the validation of a work item's lane_pin and the anonymous
+// market's reads. The wire contract is internal/common/api/workflows.go.
 //
 // AIHub never parses a lane. A publish is checked for the name rule, the
 // archive's shape (the authoring layout, workflow.yaml present, the
@@ -21,18 +22,11 @@ package core
 // is the TS codec of the same format.
 //
 // Identity checks that need no row (a human user, a key not scoped to a
-// project, the write right on a project a publish names) are the
-// server's (server/workflows.go); the ones that need the row (the
-// original publisher, the admin's or the project maintainer's delete, the
-// scope's visibility) are here.
-//
-// Scope (owner 12-05): a workflow is global (project_id NULL) or belongs
-// to one project. A project workflow is visible only to a caller who
-// reads that project (the caller's Viewer); to anyone else every read and
-// write here answers exactly what an unknown name answers. A scope only
-// widens (Widen). The name stays unique across the AIHub, so a base-0
-// publish of a name an invisible workflow holds still answers
-// WORKFLOW_NAME_TAKEN.
+// project, the lane install's right) are the server's
+// (server/workflows.go); the ones that need the row (the original
+// publisher, the admin's delete) are here. Every workflow is visible to
+// every key of the AIHub: a lane installed once is choosable in every
+// project, so hiding its name from some of them would only hide what runs.
 
 import (
 	"bytes"
@@ -48,32 +42,51 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// Viewer is the caller's view of project workflows, read by the server
-// before any registry call: the store has one connection, so nothing is
-// looked up while a registry transaction holds it.
+// Viewer is the caller's roles, read by the server before any registry
+// call: the store has one connection, so nothing is looked up while a
+// registry transaction holds it.
 type Viewer struct {
-	// Admin: a global admin reads every project.
+	// Admin: a global admin.
 	Admin bool
-	// Scope is the api key's project scope ("" = unscoped): a key scoped to
-	// another project sees none of its workflows.
+	// Scope is the api key's project scope ("" = unscoped).
 	Scope string
 	// Roles maps each project the user is a member of to its role.
 	Roles map[string]string
 }
 
-// Sees answers whether the viewer reads projectID's project workflows
-// (the project read rule: a member of any role, or a global admin).
-func (v Viewer) Sees(projectID string) bool {
-	if v.Scope != "" && v.Scope != projectID {
+// InstallsLanes answers whether the viewer may install, upgrade or
+// uninstall a lane for the whole AIHub: an admin, or the maintainer of any
+// project, with a key not scoped to one project (what runs on every
+// member's host is installed by a maintainer).
+func (v Viewer) InstallsLanes() bool {
+	if v.Scope != "" {
 		return false
 	}
-	return v.Admin || v.Roles[projectID] != ""
+	if v.Admin {
+		return true
+	}
+	for _, role := range v.Roles {
+		if role == "maintainer" {
+			return true
+		}
+	}
+	return false
 }
 
-// Maintains answers whether the viewer maintains projectID (a project
-// workflow's delete right).
-func (v Viewer) Maintains(projectID string) bool {
-	return (v.Scope == "" || v.Scope == projectID) && v.Roles[projectID] == "maintainer"
+// repinProjects answers the projects whose unclaimed work items an install
+// by the viewer re-pins: nil for every project (an admin), else the ones
+// it maintains — a maintainer moves no other project's work items.
+func (v Viewer) repinProjects() []string {
+	if v.Admin {
+		return nil
+	}
+	out := []string{}
+	for project, role := range v.Roles {
+		if role == "maintainer" {
+			out = append(out, project)
+		}
+	}
+	return out
 }
 
 // RegistryManager is the workflow registry's persistence.
@@ -223,36 +236,25 @@ func scanVersion(scan func(dest ...any) error) (api.WorkflowVersion, error) {
 	return v, nil
 }
 
-// workflowCols reads a workflow row with its publisher's display name,
-// its scope's project (id and name) and its newest version number.
+// workflowCols reads a workflow row with its publisher's display name and
+// its newest version number.
 const workflowCols = `w.name, COALESCE(k.kind,'lane'), w.publisher_user_id, COALESCE(u.display_name,''), w.derived_from, w.status,
-	w.project_id, COALESCE(p.name,''), w.created_at,
-	w.deleted_at, w.deleted_by, COALESCE((SELECT MAX(version) FROM workflow_versions v WHERE v.name=w.name), 0)`
+	w.created_at, w.deleted_at, w.deleted_by, COALESCE((SELECT MAX(version) FROM workflow_versions v WHERE v.name=w.name), 0)`
 
 const workflowFrom = ` FROM workflows w LEFT JOIN workflow_kinds k ON k.name = w.name
-	LEFT JOIN users u ON u.id = w.publisher_user_id LEFT JOIN projects p ON p.id = w.project_id`
+	LEFT JOIN users u ON u.id = w.publisher_user_id`
 
 func scanWorkflow(scan func(dest ...any) error) (api.Workflow, error) {
 	var w api.Workflow
-	var derived, project, deletedAt, deletedBy sql.NullString
-	var projectName string
-	if err := scan(&w.Name, &w.Kind, &w.PublisherUserID, &w.PublisherName, &derived, &w.Status, &project, &projectName,
+	var derived, deletedAt, deletedBy sql.NullString
+	if err := scan(&w.Name, &w.Kind, &w.PublisherUserID, &w.PublisherName, &derived, &w.Status,
 		&w.CreatedAt, &deletedAt, &deletedBy, &w.LatestVersion); err != nil {
 		return w, err
 	}
 	w.DerivedFrom = nullStringPtr(derived)
 	w.DeletedAt = nullStringPtr(deletedAt)
 	w.DeletedBy = nullStringPtr(deletedBy)
-	w.Scope = api.WorkflowScopeGlobal
-	if project.Valid {
-		w.Scope, w.ProjectID, w.ProjectName = api.WorkflowScopeProject, project.String, projectName
-	}
 	return w, nil
-}
-
-// visible answers whether v sees w (a global workflow: always).
-func visible(w *api.Workflow, v Viewer) bool {
-	return w.ProjectID == "" || v.Sees(w.ProjectID)
 }
 
 // latestOf answers the newest version of name (no files); nil when none.
@@ -267,9 +269,9 @@ func latestOf(q queryRower, name string, latest int64) (*api.WorkflowVersion, er
 	return &v, nil
 }
 
-// Catalog answers the active workflows of kind see sees by name, each
-// with its newest version; includeDeleted adds the tombstones.
-func (m *RegistryManager) Catalog(kind string, includeDeleted bool, see Viewer) (*api.WorkflowCatalog, error) {
+// Catalog answers the active workflows of kind by name, each with its
+// newest version; includeDeleted adds the tombstones.
+func (m *RegistryManager) Catalog(kind string, includeDeleted bool) (*api.WorkflowCatalog, error) {
 	kind, err := kindOf(kind)
 	if err != nil {
 		return nil, err
@@ -282,24 +284,18 @@ func (m *RegistryManager) Catalog(kind string, includeDeleted bool, see Viewer) 
 	if err != nil {
 		return nil, err
 	}
-	var all []api.Workflow
+	var out []api.Workflow
 	for rows.Next() {
 		w, err := scanWorkflow(rows.Scan)
 		if err != nil {
 			rows.Close()
 			return nil, err
 		}
-		all = append(all, w)
+		out = append(out, w)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-	var out []api.Workflow
-	for i := range all {
-		if visible(&all[i], see) {
-			out = append(out, all[i])
-		}
 	}
 	for i := range out {
 		if out[i].Latest, err = latestOf(m.db, out[i].Name, out[i].LatestVersion); err != nil {
@@ -324,23 +320,10 @@ func loadWorkflow(q queryRower, name string) (*api.Workflow, error) {
 	return &w, nil
 }
 
-// loadVisible answers one workflow row see sees: an invisible one is the
-// same CORE-404 as an unknown name.
-func loadVisible(q queryRower, name string, see Viewer) (*api.Workflow, error) {
-	w, err := loadWorkflow(q, name)
-	if err != nil {
-		return nil, err
-	}
-	if !visible(w, see) {
-		return nil, Fail(api.ErrCoreNotFound, "", "workflow %q", name)
-	}
-	return w, nil
-}
-
-// Workflow answers one workflow see sees (a tombstone included) with every
-// version ascending and its newest one.
-func (m *RegistryManager) Workflow(name string, see Viewer) (*api.Workflow, error) {
-	w, err := loadVisible(m.db, name, see)
+// Workflow answers one workflow (a tombstone included) with every version
+// ascending and its newest one.
+func (m *RegistryManager) Workflow(name string) (*api.Workflow, error) {
+	w, err := loadWorkflow(m.db, name)
 	if err != nil {
 		return nil, err
 	}
@@ -366,10 +349,10 @@ func (m *RegistryManager) Workflow(name string, see Viewer) (*api.Workflow, erro
 	return w, nil
 }
 
-// Version answers one version of a workflow see sees, with its manifest;
-// an unknown or invisible workflow answers as a missing version does.
-func (m *RegistryManager) Version(name string, version int64, see Viewer) (*api.WorkflowVersion, error) {
-	if _, err := loadVisible(m.db, name, see); err != nil {
+// Version answers one version of a workflow, with its manifest; an
+// unknown workflow answers as a missing version does.
+func (m *RegistryManager) Version(name string, version int64) (*api.WorkflowVersion, error) {
+	if _, err := loadWorkflow(m.db, name); err != nil {
 		if isNotFound(err) {
 			return nil, Fail(api.ErrCoreNotFound, "", "workflow %s@v%d", name, version)
 		}
@@ -399,49 +382,24 @@ func versionWithFiles(q queryRower, name string, version int64) (*api.WorkflowVe
 	return &v, nil
 }
 
-// Archive answers the archive whose content hash is contentHash, read
-// from a version of any workflow see sees (an equal hash is an equal
-// archive); a tombstone's versions included. Seen by none: the unknown
-// hash's CORE-404.
-func (m *RegistryManager) Archive(contentHash string, see Viewer) ([]byte, error) {
-	rows, err := m.db.Query(`SELECT v.archive, w.project_id FROM workflow_versions v JOIN workflows w ON w.name = v.name
-		WHERE v.content_hash=?1 ORDER BY w.project_id IS NOT NULL, v.name`, contentHash)
-	if err != nil {
-		return nil, err
+// Archive answers the archive whose content hash is contentHash (an
+// equal hash is an equal archive); a tombstone's versions included.
+func (m *RegistryManager) Archive(contentHash string) ([]byte, error) {
+	var archive []byte
+	err := m.db.QueryRow(`SELECT archive FROM workflow_versions WHERE content_hash=?1 ORDER BY name LIMIT 1`, contentHash).Scan(&archive)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, Fail(api.ErrCoreNotFound, "", "workflow archive %s", contentHash)
 	}
-	type cand struct {
-		archive []byte
-		project sql.NullString
-	}
-	var cands []cand
-	for rows.Next() {
-		var c cand
-		if err := rows.Scan(&c.archive, &c.project); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		cands = append(cands, c)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	for _, c := range cands {
-		if !c.project.Valid || see.Sees(c.project.String) {
-			return c.archive, nil
-		}
-	}
-	return nil, Fail(api.ErrCoreNotFound, "", "workflow archive %s", contentHash)
+	return archive, err
 }
 
 // Publish stores one new version of name, published by publisher (the
-// server already required a human user with an unscoped key): base 0
-// creates the name with its scope — global, or the project projectID the
-// server resolved and found the publisher may write, the new workflow
-// installed there in the same transaction — and base N adds N+1 to a
-// workflow see sees when N is the newest and publisher is the original
-// publisher (the scope inherited).
-func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, publisher, projectID string, see Viewer) (*api.WorkflowVersion, error) {
+// server already required a human user with an unscoped key, and the lane
+// install's right when req.Install): base 0 creates the name — a lane with
+// Install installed for the whole AIHub in the same transaction — and
+// base N adds N+1 when N is the newest and publisher is the original
+// publisher.
+func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, publisher string) (*api.WorkflowVersion, error) {
 	if !api.WorkflowNameRe.MatchString(name) {
 		return nil, Fail(api.ErrCoreBadInput, "", "workflow name %q: want ^[a-z][a-z0-9-]{0,39}$", name)
 	}
@@ -460,21 +418,11 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 	if req.DerivedFrom != nil && req.Base > 0 {
 		return nil, Fail(api.ErrCoreBadInput, "", "derived_from is recorded with the name: only a base-0 publish carries it")
 	}
-	if req.Base == 0 {
-		switch req.Scope {
-		case api.WorkflowScopeGlobal:
-			if req.Project != "" {
-				return nil, Fail(api.ErrCoreBadInput, "", "a global workflow names no project (drop project, or publish with scope project)")
-			}
-		case api.WorkflowScopeProject:
-			if req.Project == "" || projectID == "" {
-				return nil, Fail(api.ErrCoreBadInput, "", "scope project needs project: the project the workflow belongs to")
-			}
-		case "":
-			return nil, Fail(api.ErrCoreBadInput, "", "scope is required with base 0: global, or project with project (there is no implicit global)")
-		default:
-			return nil, Fail(api.ErrCoreBadInput, "", "scope %q: want global or project", req.Scope)
-		}
+	if req.Install && req.Base > 0 {
+		return nil, Fail(api.ErrCoreBadInput, "", "install rides a new lane's first publish only: install a later version through PUT /api/v1/lane-installs/%s", name)
+	}
+	if k, _ := kindOf(req.Kind); req.Install && k != api.WorkflowKindLane {
+		return nil, Fail(api.ErrCoreBadInput, "", "install installs a lane for the whole AIHub: a %s installs per project", k)
 	}
 	var policy any
 	if p := bytes.TrimSpace(req.PolicySummary); len(p) > 0 && string(p) != "null" {
@@ -519,12 +467,6 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 	defer tx.Rollback()
 	now := Now()
 	w, err := loadWorkflow(tx, name)
-	if err == nil && req.Base != 0 {
-		// a later version: the workflow must be one the publisher sees
-		if w, err = loadVisible(tx, name, see); err != nil && isNotFound(err) {
-			return nil, Fail(api.ErrCoreNotFound, "", "workflow %q (base %d names a version of a workflow that does not exist)", name, req.Base)
-		}
-	}
 	var version int64
 	switch {
 	case err != nil && !isNotFound(err):
@@ -533,12 +475,8 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 		if req.Base != 0 {
 			return nil, Fail(api.ErrCoreNotFound, "", "workflow %q (base %d names a version of a workflow that does not exist)", name, req.Base)
 		}
-		var project any // NULL: a global workflow
-		if projectID != "" {
-			project = projectID
-		}
-		if _, err := tx.Exec(`INSERT INTO workflows(name, publisher_user_id, derived_from, status, project_id, created_at)
-			VALUES (?1,?2,?3,'active',?4,?5)`, name, publisher, nullableString(req.DerivedFrom), project, now); err != nil {
+		if _, err := tx.Exec(`INSERT INTO workflows(name, publisher_user_id, derived_from, status, created_at)
+			VALUES (?1,?2,?3,'active',?4)`, name, publisher, nullableString(req.DerivedFrom), now); err != nil {
 			return nil, err
 		}
 		if kind == api.WorkflowKindSchedule {
@@ -551,16 +489,6 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 		if req.Base == 0 {
 			return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowNameTaken,
 				"workflow %q exists (a name is never reused): publish a new version with its newest version as base, or clone it under a new name", name)
-		}
-		if (req.Scope != "" && req.Scope != w.Scope) ||
-			(req.Project != "" && (w.ProjectID == "" || (req.Project != w.ProjectID && req.Project != w.ProjectName))) {
-			scope := w.Scope
-			if w.ProjectID != "" {
-				scope += " " + w.ProjectName
-			}
-			return nil, Fail(api.ErrCoreBadInput, "",
-				"the scope belongs to workflow %q (%s), not to a version: omit scope and project (a scope only widens: POST /api/v1/workflows/%s/widen)",
-				name, scope, name)
 		}
 		if w.PublisherUserID != publisher {
 			return nil, Fail(api.ErrAuthForbidden, "",
@@ -589,10 +517,9 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 		name, version, req.ContentHash, req.Contract, req.BuiltAgainst, string(manifest), req.Archive, size, policy, now); err != nil {
 		return nil, err
 	}
-	if version == 1 && projectID != "" {
-		// a project workflow: installed in its project at once
-		if _, err := tx.Exec(`INSERT INTO workflow_installs(project_id, name, version, installed_by, installed_at)
-			VALUES (?1,?2,1,?3,?4)`, projectID, name, publisher, now); err != nil {
+	if req.Install {
+		if _, err := tx.Exec(`INSERT INTO lane_installs(name, version, installed_by, installed_at) VALUES (?1,1,?2,?3)`,
+			name, publisher, now); err != nil {
 			return nil, err
 		}
 	}
@@ -612,24 +539,19 @@ func isNotFound(err error) bool {
 	return errors.As(err, &ae) && ae.Code == api.ErrCoreNotFound
 }
 
-// Delete tombstones name, a workflow see sees: a global one by its
-// original publisher or a global admin; a project one also by that
-// project's maintainer. A tombstone deleted again answers as it stands.
-func (m *RegistryManager) Delete(name, actor string, see Viewer) (*api.Workflow, error) {
+// Delete tombstones name, by its original publisher or a global admin. A
+// tombstone deleted again answers as it stands.
+func (m *RegistryManager) Delete(name, actor string, admin bool) (*api.Workflow, error) {
 	tx, err := m.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	w, err := loadVisible(tx, name, see)
+	w, err := loadWorkflow(tx, name)
 	if err != nil {
 		return nil, err
 	}
-	allowed := w.PublisherUserID == actor || see.Admin || (w.ProjectID != "" && see.Maintains(w.ProjectID))
-	if !allowed {
-		if w.ProjectID != "" {
-			return nil, Fail(api.ErrAuthForbidden, "", "only workflow %q's original publisher, an admin or project %s's maintainer deletes it", name, w.ProjectName)
-		}
+	if w.PublisherUserID != actor && !admin {
 		return nil, Fail(api.ErrAuthForbidden, "", "only workflow %q's original publisher or an admin deletes it", name)
 	}
 	if w.Status != api.WorkflowDeleted {
@@ -647,41 +569,8 @@ func (m *RegistryManager) Delete(name, actor string, see Viewer) (*api.Workflow,
 	return w, nil
 }
 
-// Widen makes a project workflow see sees global: its original publisher
-// only (a scope never narrows; a global one answers as it stands; a
-// tombstone takes no change).
-func (m *RegistryManager) Widen(name, actor string, see Viewer) (*api.Workflow, error) {
-	tx, err := m.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	w, err := loadVisible(tx, name, see)
-	if err != nil {
-		return nil, err
-	}
-	if w.PublisherUserID != actor {
-		return nil, Fail(api.ErrAuthForbidden, "", "only workflow %q's original publisher widens its scope", name)
-	}
-	if w.Status == api.WorkflowDeleted {
-		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowDeleted, "workflow %q is deleted: its scope no longer changes", name)
-	}
-	if w.ProjectID != "" {
-		if _, err := tx.Exec(`UPDATE workflows SET project_id=NULL WHERE name=?1`, name); err != nil {
-			return nil, err
-		}
-		if w, err = loadWorkflow(tx, name); err != nil {
-			return nil, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return w, nil
-}
-
-// installCols reads an install row with its workflow's status, newest
-// version and the installed version's content hash.
+// installCols reads a schedule install row with its workflow's status,
+// newest version and the installed version's content hash.
 const installCols = `i.project_id, i.name, COALESCE(k.kind,'lane'), i.version, v.content_hash, i.installed_by, i.installed_at, w.status,
 	(SELECT MAX(version) FROM workflow_versions x WHERE x.name=i.name)`
 
@@ -695,7 +584,7 @@ func scanInstall(scan func(dest ...any) error) (api.WorkflowInstall, error) {
 }
 
 func loadInstall(q queryRower, projectID, name string) (*api.WorkflowInstall, error) {
-	in, err := scanInstall(q.QueryRow(`SELECT `+installCols+installFrom+` WHERE i.project_id=?1 AND i.name=?2`, projectID, name).Scan)
+	in, err := scanInstall(q.QueryRow(`SELECT `+installCols+installFrom+` WHERE i.project_id=?1 AND i.name=?2 AND k.kind IS NOT NULL`, projectID, name).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "workflow %q is not installed in the project", name)
 	}
@@ -705,13 +594,33 @@ func loadInstall(q queryRower, projectID, name string) (*api.WorkflowInstall, er
 	return &in, nil
 }
 
-// Installs answers one project's installs of kind by name.
-func (m *RegistryManager) Installs(projectID, kind string) (*api.WorkflowInstallsList, error) {
-	kind, err := kindOf(kind)
+// laneInstallCols reads a lane install row the way scanInstall reads a
+// schedule's, with an empty project.
+const laneInstallCols = `'', i.name, 'lane', i.version, v.content_hash, i.installed_by, i.installed_at, w.status,
+	(SELECT MAX(version) FROM workflow_versions x WHERE x.name=i.name)`
+
+const laneInstallFrom = ` FROM lane_installs i JOIN workflows w ON w.name=i.name
+	JOIN workflow_versions v ON v.name=i.name AND v.version=i.version`
+
+func loadLaneInstall(q queryRower, name string) (*api.WorkflowInstall, error) {
+	in, err := scanInstall(q.QueryRow(`SELECT `+laneInstallCols+laneInstallFrom+` WHERE i.name=?1`, name).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, Fail(api.ErrCoreNotFound, "", "lane %q is not installed", name)
+	}
 	if err != nil {
 		return nil, err
 	}
-	rows, err := m.db.Query(`SELECT `+installCols+installFrom+` WHERE i.project_id=?1 AND COALESCE(k.kind,'lane')=?2 ORDER BY i.name`, projectID, kind)
+	return &in, nil
+}
+
+// Installs answers one project's schedule installs by name. A lane is not
+// installed per project: asking for lanes is CORE-400 naming the route
+// that answers them.
+func (m *RegistryManager) Installs(projectID, kind string) (*api.WorkflowInstallsList, error) {
+	if kind != api.WorkflowKindSchedule {
+		return nil, Fail(api.ErrCoreBadInput, "", "a project installs schedules only (?kind=schedule): lanes install for the whole AIHub, GET /api/v1/lane-installs")
+	}
+	rows, err := m.db.Query(`SELECT `+installCols+installFrom+` WHERE i.project_id=?1 AND k.kind=?2 ORDER BY i.name`, projectID, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -727,61 +636,140 @@ func (m *RegistryManager) Installs(projectID, kind string) (*api.WorkflowInstall
 	return &api.WorkflowInstallsList{Kind: kind, Installs: out}, rows.Err()
 }
 
-// Install installs, upgrades or moves name in projectID to req.Version
-// (0 = the newest); the workflow must be one see sees (else the unknown
-// name's CORE-404) and, a project workflow, projectID's own; a tombstone
-// takes no install. With RepinUnclaimed the
-// same transaction re-pins every work item of the project pinned to the
-// workflow and still inside the R2 window (queued, never claimed, no
-// claimed child of a bound parent) to the installed version, each with a
-// lane_repinned event.
-func (m *RegistryManager) Install(projectID, name string, req api.WorkflowInstallRequest, actor string, see Viewer) (*api.WorkflowInstallResult, error) {
-	if req.Version < 0 {
-		return nil, Fail(api.ErrCoreBadInput, "", "version must be a published version (0 = the newest)")
+// installTarget reads the workflow and the version an install names
+// (version 0 = the newest), refusing a tombstone.
+func installTarget(tx *sql.Tx, name string, version int64) (*api.Workflow, *api.WorkflowVersion, error) {
+	if version < 0 {
+		return nil, nil, Fail(api.ErrCoreBadInput, "", "version must be a published version (0 = the newest)")
 	}
-	tx, err := m.db.Begin()
+	w, err := loadWorkflow(tx, name)
 	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	w, err := loadVisible(tx, name, see)
-	if err != nil {
-		return nil, err
-	}
-	if w.ProjectID != "" && w.ProjectID != projectID {
-		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowProjectScoped,
-			"workflow %q belongs to project %s and installs there only (its publisher may widen it to global)", name, w.ProjectName)
+		return nil, nil, err
 	}
 	if w.Status == api.WorkflowDeleted {
-		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowDeleted, "workflow %q is deleted: it takes no new install", name)
+		return nil, nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowDeleted, "workflow %q is deleted: it takes no new install", name)
 	}
-	if req.RepinUnclaimed && w.Kind != api.WorkflowKindLane {
-		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowKindMismatch,
-			"workflow %q is a %s: no work item is pinned to it, so there is nothing to re-pin", name, w.Kind)
-	}
-	version := req.Version
 	if version == 0 {
 		version = w.LatestVersion
 	}
 	v, err := versionWithFiles(tx, name, version)
 	if err != nil {
+		return nil, nil, err
+	}
+	return w, v, nil
+}
+
+// Install installs, upgrades or moves the schedule name in projectID to
+// req.Version (0 = the newest); a lane installs for the whole AIHub
+// (InstallLane) and a schedule re-pins nothing.
+func (m *RegistryManager) Install(projectID, name string, req api.WorkflowInstallRequest, actor string) (*api.WorkflowInstallResult, error) {
+	tx, err := m.db.Begin()
+	if err != nil {
 		return nil, err
 	}
-	now := Now()
+	defer tx.Rollback()
+	w, v, err := installTarget(tx, name, req.Version)
+	if err != nil {
+		return nil, err
+	}
+	if w.Kind == api.WorkflowKindLane {
+		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowKindMismatch,
+			"workflow %q is a lane: lanes install for the whole AIHub (PUT /api/v1/lane-installs/%s)", name, name)
+	}
+	if req.RepinUnclaimed {
+		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowKindMismatch,
+			"workflow %q is a %s: no work item is pinned to it, so there is nothing to re-pin", name, w.Kind)
+	}
 	if _, err := tx.Exec(`INSERT INTO workflow_installs(project_id, name, version, installed_by, installed_at)
 		VALUES (?1,?2,?3,?4,?5)
 		ON CONFLICT(project_id, name) DO UPDATE SET version=excluded.version, installed_by=excluded.installed_by,
-		installed_at=excluded.installed_at`, projectID, name, version, actor, now); err != nil {
+		installed_at=excluded.installed_at`, projectID, name, v.Version, actor, Now()); err != nil {
+		return nil, err
+	}
+	in, err := loadInstall(tx, projectID, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &api.WorkflowInstallResult{Install: *in, Repinned: []string{}}, nil
+}
+
+// Uninstall removes the schedule name's install from projectID and answers
+// the removed row (CORE-404 when it is not installed).
+func (m *RegistryManager) Uninstall(projectID, name string) (*api.WorkflowInstall, error) {
+	tx, err := m.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	in, err := loadInstall(tx, projectID, name)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`DELETE FROM workflow_installs WHERE project_id=?1 AND name=?2`, projectID, name); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return in, nil
+}
+
+// LaneInstalls answers the AIHub's lane installs by name.
+func (m *RegistryManager) LaneInstalls() (*api.WorkflowInstallsList, error) {
+	rows, err := m.db.Query(`SELECT ` + laneInstallCols + laneInstallFrom + ` ORDER BY i.name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []api.WorkflowInstall{}
+	for rows.Next() {
+		in, err := scanInstall(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, in)
+	}
+	return &api.WorkflowInstallsList{Kind: api.WorkflowKindLane, Installs: out}, rows.Err()
+}
+
+// InstallLane installs, upgrades or moves the lane name to req.Version
+// (0 = the newest) for every project of the AIHub; the server already
+// required the lane install's right. With RepinUnclaimed the same
+// transaction re-pins the work items pinned to the lane and still inside
+// the R2 window (queued, never claimed, no claimed child of a bound
+// parent) to the installed version, each with a lane_repinned event — in
+// every project for an admin, in the ones see maintains otherwise.
+func (m *RegistryManager) InstallLane(name string, req api.WorkflowInstallRequest, actor string, see Viewer) (*api.WorkflowInstallResult, error) {
+	tx, err := m.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	w, v, err := installTarget(tx, name, req.Version)
+	if err != nil {
+		return nil, err
+	}
+	if w.Kind != api.WorkflowKindLane {
+		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowKindMismatch,
+			"workflow %q is a %s: it installs per project (PUT /api/v1/projects/{id}/workflows/%s)", name, w.Kind, name)
+	}
+	now := Now()
+	if _, err := tx.Exec(`INSERT INTO lane_installs(name, version, installed_by, installed_at) VALUES (?1,?2,?3,?4)
+		ON CONFLICT(name) DO UPDATE SET version=excluded.version, installed_by=excluded.installed_by,
+		installed_at=excluded.installed_at`, name, v.Version, actor, now); err != nil {
 		return nil, err
 	}
 	repinned := []string{}
 	if req.RepinUnclaimed {
-		to := api.LanePin{Source: api.LaneSourcePublic, Name: name, Version: version, Hash: v.ContentHash}
-		if repinned, err = repinUnclaimedTx(tx, projectID, to, actor, now); err != nil {
+		to := api.LanePin{Source: api.LaneSourcePublic, Name: name, Version: v.Version, Hash: v.ContentHash}
+		if repinned, err = repinUnclaimedTx(tx, see.repinProjects(), to, actor, now); err != nil {
 			return nil, err
 		}
 	}
-	in, err := loadInstall(tx, projectID, name)
+	in, err := loadLaneInstall(tx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -791,19 +779,50 @@ func (m *RegistryManager) Install(projectID, name string, req api.WorkflowInstal
 	return &api.WorkflowInstallResult{Install: *in, Repinned: repinned}, nil
 }
 
-// repinUnclaimedTx re-pins the project's work items pinned to to.Name at
-// another version that are still inside the R2 window.
-func repinUnclaimedTx(tx *sql.Tx, projectID string, to api.LanePin, actor, now string) ([]string, error) {
-	rows, err := tx.Query(`SELECT w.id, w.lane_pin FROM work_items w
-		WHERE w.project_id=?1 AND w.status='queued' AND w.session_hash IS NULL
-		  AND json_extract(w.lane_pin, '$.source')='public' AND json_extract(w.lane_pin, '$.name')=?2
-		  AND json_extract(w.lane_pin, '$.version')<>?3
+// UninstallLane removes the lane name's install and answers the removed
+// row (CORE-404 when it is not installed). Work items pinned to it keep
+// their pin; a new one can no longer choose it.
+func (m *RegistryManager) UninstallLane(name string) (*api.WorkflowInstall, error) {
+	tx, err := m.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	in, err := loadLaneInstall(tx, name)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`DELETE FROM lane_installs WHERE name=?1`, name); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return in, nil
+}
+
+// repinUnclaimedTx re-pins the work items pinned to to.Name at another
+// version that are still inside the R2 window, in projects (nil = every
+// project).
+func repinUnclaimedTx(tx *sql.Tx, projects []string, to api.LanePin, actor, now string) ([]string, error) {
+	if projects != nil && len(projects) == 0 {
+		return []string{}, nil
+	}
+	q := `SELECT w.id, w.lane_pin, w.project_id FROM work_items w
+		WHERE w.status IN ('draft','needs_owner','ready') AND w.session_hash IS NULL
+		  AND json_extract(w.lane_pin, '$.source')='public' AND json_extract(w.lane_pin, '$.name')=?1
+		  AND json_extract(w.lane_pin, '$.version')<>?2
 		  AND NOT EXISTS (SELECT 1 FROM wi_events e WHERE e.work_item_id=w.id AND e.event_type='session_claimed')
 		  AND NOT EXISTS (SELECT 1 FROM work_items c JOIN wi_events e ON e.work_item_id=c.id AND e.event_type='session_claimed'
 		                  WHERE c.parent_id=w.id)
-		ORDER BY w.seq`, projectID, to.Name, to.Version)
+		ORDER BY w.project_id, w.seq`
+	rows, err := tx.Query(q, to.Name, to.Version)
 	if err != nil {
 		return nil, err
+	}
+	in := map[string]bool{}
+	for _, p := range projects {
+		in[p] = true
 	}
 	type hit struct {
 		id   string
@@ -812,10 +831,13 @@ func repinUnclaimedTx(tx *sql.Tx, projectID string, to api.LanePin, actor, now s
 	var hits []hit
 	for rows.Next() {
 		var h hit
-		var raw string
-		if err := rows.Scan(&h.id, &raw); err != nil {
+		var raw, project string
+		if err := rows.Scan(&h.id, &raw, &project); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if projects != nil && !in[project] {
+			continue
 		}
 		_ = json.Unmarshal([]byte(raw), &h.from)
 		hits = append(hits, h)
@@ -838,33 +860,12 @@ func repinUnclaimedTx(tx *sql.Tx, projectID string, to api.LanePin, actor, now s
 	return out, nil
 }
 
-// Uninstall removes name's install from projectID and answers the removed
-// row (CORE-404 when it is not installed).
-func (m *RegistryManager) Uninstall(projectID, name string) (*api.WorkflowInstall, error) {
-	tx, err := m.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	in, err := loadInstall(tx, projectID, name)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(`DELETE FROM workflow_installs WHERE project_id=?1 AND name=?2`, projectID, name); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return in, nil
-}
-
-// checkLanePinTx validates a work item's lane pin against its project and
-// bundle name: the shape per source, the name equal to bundle, and a
-// public pin naming an active workflow's version — with its hash — that
-// is the project's current install (an unknown workflow: CORE-409
+// checkLanePinTx validates a work item's lane pin against its bundle name:
+// the shape per source, the name equal to bundle, and a public pin naming
+// an active workflow's version — with its hash — that is the AIHub's
+// current install of the lane (an unknown workflow: CORE-409
 // WORKFLOW_NOT_INSTALLED, a tombstone WORKFLOW_DELETED).
-func checkLanePinTx(q queryRower, projectID string, bundle any, pin *api.LanePin) error {
+func checkLanePinTx(q queryRower, bundle any, pin *api.LanePin) error {
 	name, _ := bundle.(string)
 	if name == "" {
 		return Fail(api.ErrCoreBadInput, "", "lane_pin needs a bundle_name: it pins the work item's lane")
@@ -910,8 +911,8 @@ func checkLanePinTx(q queryRower, projectID string, bundle any, pin *api.LanePin
 	}
 	var hash string
 	var installed sql.NullInt64
-	err = q.QueryRow(`SELECT v.content_hash, (SELECT i.version FROM workflow_installs i WHERE i.project_id=?3 AND i.name=?1)
-		FROM workflow_versions v WHERE v.name=?1 AND v.version=?2`, pin.Name, pin.Version, projectID).Scan(&hash, &installed)
+	err = q.QueryRow(`SELECT v.content_hash, (SELECT i.version FROM lane_installs i WHERE i.name=?1)
+		FROM workflow_versions v WHERE v.name=?1 AND v.version=?2`, pin.Name, pin.Version).Scan(&hash, &installed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Fail(api.ErrCoreConflict, "", "lane_pin names %s@v%d, a version that does not exist", pin.Name, pin.Version)
 	}
@@ -923,7 +924,7 @@ func checkLanePinTx(q queryRower, projectID string, bundle any, pin *api.LanePin
 	}
 	if !installed.Valid || installed.Int64 != pin.Version {
 		return Fail(api.ErrCoreConflict, api.ReasonWorkflowNotInstalled,
-			"%s@v%d is not the project's install of %q: install it first (pf workflows install)", pin.Name, pin.Version, pin.Name)
+			"%s@v%d is not this AIHub's install of %q: install it first (pf workflows install)", pin.Name, pin.Version, pin.Name)
 	}
 	return nil
 }
@@ -955,18 +956,17 @@ func parseLanePin(raw sql.NullString) *api.LanePin {
 // none (filed without one — not through a station); otherwise it writes
 // nothing. The pin is checked as a create's.
 func backfillLanePinTx(tx *sql.Tx, wiID string, pin *api.LanePin, now string) error {
-	var projectID string
 	var bundle, current sql.NullString
 	var claims int
-	if err := tx.QueryRow(`SELECT project_id, bundle_name, lane_pin,
+	if err := tx.QueryRow(`SELECT bundle_name, lane_pin,
 		(SELECT COUNT(*) FROM wi_events e WHERE e.work_item_id=w.id AND e.event_type='session_claimed')
-		FROM work_items w WHERE id=?1`, wiID).Scan(&projectID, &bundle, &current, &claims); err != nil {
+		FROM work_items w WHERE id=?1`, wiID).Scan(&bundle, &current, &claims); err != nil {
 		return err
 	}
 	if claims > 0 || current.Valid {
 		return nil
 	}
-	if err := checkLanePinTx(tx, projectID, bundle.String, pin); err != nil {
+	if err := checkLanePinTx(tx, bundle.String, pin); err != nil {
 		return err
 	}
 	return writeLanePinTx(tx, wiID, pin, now)
@@ -997,9 +997,9 @@ func (m *WIManager) Repin(idOrSlug, actor string, req api.LaneRepinRequest) (*WI
 		}
 		return nil, err
 	}
-	if status != api.StatusBlocked {
-		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkItemNotBlocked,
-			"only a blocked work item is re-pinned (this one is %s): a queued one takes a new pin through PATCH before its first claim", status)
+	if status != api.StatusParked {
+		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkItemNotParked,
+			"only a parked work item is re-pinned (this one is %s): one in preparation takes a new pin through PATCH before its first claim", status)
 	}
 	from := parseLanePin(raw)
 	if from == nil || from.Source != api.LaneSourcePublic {
@@ -1028,4 +1028,119 @@ func (m *WIManager) Repin(idOrSlug, actor string, req api.LaneRepinRequest) (*WI
 		return nil, err
 	}
 	return m.load(id)
+}
+
+// MarketOpen answers whether an admin opened the market (no row: closed).
+func (m *RegistryManager) MarketOpen() (bool, error) {
+	var open int
+	err := m.db.QueryRow(`SELECT open FROM workflow_market WHERE id=1`).Scan(&open)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return open == 1, err
+}
+
+// SetMarket opens or closes the market (the server already required an
+// admin) and answers the new state.
+func (m *RegistryManager) SetMarket(open bool, actor string) (*api.MarketState, error) {
+	v := 0
+	if open {
+		v = 1
+	}
+	if _, err := m.db.Exec(`INSERT INTO workflow_market(id, open, changed_by, changed_at) VALUES (1,?1,?2,?3)
+		ON CONFLICT(id) DO UPDATE SET open=excluded.open, changed_by=excluded.changed_by, changed_at=excluded.changed_at`,
+		v, actor, Now()); err != nil {
+		return nil, err
+	}
+	return &api.MarketState{Open: open}, nil
+}
+
+// marketGate refuses every market read while the market is closed.
+func (m *RegistryManager) marketGate() error {
+	open, err := m.MarketOpen()
+	if err != nil {
+		return err
+	}
+	if !open {
+		return Fail(api.ErrCoreNotFound, api.ReasonMarketClosed, "this AIHub's workflow market is closed (its admin opens it: pf workflows market --open)")
+	}
+	return nil
+}
+
+// marketLane answers name as the market shows it: an active lane, else
+// the unknown name's CORE-404 (a schedule and a tombstone are not listed).
+func marketLane(q queryRower, name string) (*api.MarketWorkflow, error) {
+	w, err := loadWorkflow(q, name)
+	if err != nil {
+		return nil, err
+	}
+	if w.Kind != api.WorkflowKindLane || w.Status != api.WorkflowActive {
+		return nil, Fail(api.ErrCoreNotFound, "", "workflow %q", name)
+	}
+	return &api.MarketWorkflow{Name: w.Name, PublisherName: w.PublisherName, CreatedAt: w.CreatedAt, LatestVersion: w.LatestVersion}, nil
+}
+
+// MarketCatalog answers the active lanes by name, each with its newest
+// version.
+func (m *RegistryManager) MarketCatalog() (*api.MarketCatalog, error) {
+	if err := m.marketGate(); err != nil {
+		return nil, err
+	}
+	cat, err := m.Catalog(api.WorkflowKindLane, false)
+	if err != nil {
+		return nil, err
+	}
+	out := []api.MarketWorkflow{}
+	for _, w := range cat.Workflows {
+		out = append(out, api.MarketWorkflow{Name: w.Name, PublisherName: w.PublisherName, CreatedAt: w.CreatedAt,
+			LatestVersion: w.LatestVersion, Latest: w.Latest})
+	}
+	return &api.MarketCatalog{Workflows: out}, nil
+}
+
+// MarketWorkflow answers one active lane with every version ascending.
+func (m *RegistryManager) MarketWorkflow(name string) (*api.MarketWorkflow, error) {
+	if err := m.marketGate(); err != nil {
+		return nil, err
+	}
+	mw, err := marketLane(m.db, name)
+	if err != nil {
+		return nil, err
+	}
+	w, err := m.Workflow(name)
+	if err != nil {
+		return nil, err
+	}
+	mw.Versions, mw.Latest = w.Versions, w.Latest
+	return mw, nil
+}
+
+// MarketVersion answers one version of an active lane with its manifest.
+func (m *RegistryManager) MarketVersion(name string, version int64) (*api.WorkflowVersion, error) {
+	if err := m.marketGate(); err != nil {
+		return nil, err
+	}
+	if _, err := marketLane(m.db, name); err != nil {
+		if isNotFound(err) {
+			return nil, Fail(api.ErrCoreNotFound, "", "workflow %s@v%d", name, version)
+		}
+		return nil, err
+	}
+	return versionWithFiles(m.db, name, version)
+}
+
+// MarketArchive answers the archive of a version of an active lane whose
+// content hash is contentHash.
+func (m *RegistryManager) MarketArchive(contentHash string) ([]byte, error) {
+	if err := m.marketGate(); err != nil {
+		return nil, err
+	}
+	var archive []byte
+	err := m.db.QueryRow(`SELECT v.archive FROM workflow_versions v JOIN workflows w ON w.name=v.name
+		LEFT JOIN workflow_kinds k ON k.name=v.name
+		WHERE v.content_hash=?1 AND w.status='active' AND k.kind IS NULL ORDER BY v.name LIMIT 1`, contentHash).Scan(&archive)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, Fail(api.ErrCoreNotFound, "", "workflow archive %s", contentHash)
+	}
+	return archive, err
 }

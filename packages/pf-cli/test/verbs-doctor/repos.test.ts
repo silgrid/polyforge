@@ -210,7 +210,7 @@ test('TestRepoClonesCoveredInFlightSilent', T, async () => {
   const ws = t.dir();
   reposDirty(reposClone(t, ws, 'cl-covered', 'polyforge/e2e-9'));
   reposDirty(reposClone(t, ws, 'cl-anchor', 'release/v0.0.27'));
-  const detail = reposRow((await reposDoctor(reposHub({ items: { 'e2e#9': 'queued' } }), ws)).doc, 'warn');
+  const detail = reposRow((await reposDoctor(reposHub({ items: { 'e2e#9': 'ready' } }), ws)).doc, 'warn');
   assert.ok(!detail.includes('cl-covered'), detail);
   assert.ok(detail.includes('cl-anchor'), detail);
 });
@@ -301,6 +301,6 @@ test('TestRepoClonesDelivery404Warns', T, async () => {
 test('TestRepoClonesWiReadFailSkip', T, async () => {
   const ws = t.dir();
   reposDirty(reposClone(t, ws, 'cl-dial', 'polyforge/e2e-9'));
-  const detail = reposRow((await reposDoctor(reposHub({ items: { 'e2e#9': 'queued' }, slugged: new Set(['e2e#9']) }), ws)).doc, 'skip');
+  const detail = reposRow((await reposDoctor(reposHub({ items: { 'e2e#9': 'ready' }, slugged: new Set(['e2e#9']) }), ws)).doc, 'skip');
   assert.ok(detail.includes('cl-dial'), detail);
 });

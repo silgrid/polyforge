@@ -270,7 +270,7 @@ func TestW53StepProcessRefusedAtDaemonFace(t *testing.T) {
 	}
 	w53AssertAllRefused(t, "step process", w53ProbeLines(out))
 	// the step itself is undisturbed: the work item runs to its end
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 }
 
 // TestW53TaskProcessWriteVerbsRefusedByCLI is the CLI half: the real pf

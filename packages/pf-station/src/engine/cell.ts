@@ -12,7 +12,7 @@
 import { dirname, join } from 'node:path';
 import { AihubClient, type ReadyItem } from '@polyforge/pf-core/aihub';
 import { DefaultProfile, LiveState, Plan, type Config as FileConfig } from '@polyforge/pf-core/config';
-import { protocol, type api, type cli } from '@polyforge/pf-core/contract';
+import { protocol, wistatus, type api, type cli } from '@polyforge/pf-core/contract';
 import type { capsule } from '@polyforge/pf-core';
 import { PfError } from '@polyforge/pf-core/errors';
 import { workflow } from '@polyforge/pf-core';
@@ -41,7 +41,6 @@ import { ExecRunner, Store, type Manager, type Slots } from '@polyforge/pf-engin
 import type { TokenRegistry } from '@polyforge/pf-engine/token';
 import { AnalysisFace, newTaskManager } from '../analysis/index.ts';
 import {
-  AlertLookEveryMs,
   AlertPatrol,
   CellCore,
   beginAdmit,
@@ -88,11 +87,13 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
+import { BuiltinAlertsScan, BuiltinPullReady, Scheduler } from '../schedules/index.ts';
+import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
 import { execDisabledNoWorkspace } from './cellconfig.ts';
 import { liveJob, type LiveRow } from './live.ts';
+import { stepMarkLog } from './stepmark.ts';
 
 /** protocol.JobNeedsInput: the presentation status of a running job holding a pending question. */
 const JobNeedsInput = 'needs_input';
@@ -156,6 +157,9 @@ export class CellEngine implements Cell {
   readonly verifyQ: VerifyQueue;
   readonly core: CellCore;
   readonly analysis: AnalysisFace;
+  /** the Cell's schedules: the built-in pull-ready and alert patrol among them */
+  readonly schedules: Scheduler;
+  readonly #alerts: AlertPatrol;
   /** the Cell's view of the AIHub workflow registry: the projects' installs and the pinned versions (dev.31 REG-HOST) */
   readonly publicLanes: PublicLanes;
   readonly runCtl = new AbortController();
@@ -181,8 +185,6 @@ export class CellEngine implements Cell {
   readonly #yamlRefused = new Map<string, string>();
   readonly #bundleRefused = new Map<string, string>();
   readonly #userLaneRefused = new Map<string, string>();
-  /** Go shippedLaneVerifier's set */
-  #shippedLanes = new Set<string>();
   #python = '';
   #ready = false;
 
@@ -200,8 +202,6 @@ export class CellEngine implements Cell {
     live.setModelErrorPatterns(f.daemon.modelErrorPatterns);
     live.setSlowModelMedianLatency(f.daemon.slowModelMedianLatency);
     live.setSlowModelP90Latency(f.daemon.slowModelP90Latency);
-    live.setAskAutoReplyEnabled(f.daemon.askAutoReplyEnabled);
-    live.setAskAutoReplyTimeout(f.daemon.askAutoReplyTimeout);
     if (cfg.profile !== DefaultProfile) live.setAgentLanguageFallback(() => host.defaultLive()?.getAgentLanguage() ?? '');
     live.setMemoryPolicy(f.memoryPolicy);
     live.setStepTiers(f.stepTiers);
@@ -277,6 +277,37 @@ export class CellEngine implements Cell {
       now: () => host.now(),
       roundHub: leaseHubOf(this.hub),
     });
+    this.#alerts = new AlertPatrol(this.hub, (line) => host.log(line));
+    this.schedules = new Scheduler({
+      dataDir: cfg.dataDir,
+      workflowsDir: cfg.workflowsDir,
+      projects: () => this.#planOr((pl) => pl.projects(), []),
+      workspaceFor: (project) => this.plan().workspaceFor(project),
+      workspaces: () => this.#planOr((pl) => pl.workspaces(), []),
+      hub: this.hub,
+      builtins: {
+        [BuiltinPullReady]: () => this.#wave(),
+        [BuiltinAlertsScan]: () => this.#alerts.look(),
+      },
+      submit: async (wi) => {
+        if (!(await this.q.enqueueIf({ workItemID: wi, priority: '', origin: { kind: OriginAuto } as protocol.Origin }, () => !this.modes.shuttingDown()))) {
+          throw new Error(`submit ${wi}: this Cell is shutting down`);
+        }
+      },
+      env: host.env,
+      log: (line) => host.log(line),
+      now: () => host.now().getTime(),
+      admit: () => this.#ready && !this.modes.shuttingDown(),
+    });
+  }
+
+  /** #planOr: f over the live mapping, or fallback while the Cell has none. */
+  #planOr<T>(f: (pl: Plan) => T, fallback: T): T {
+    try {
+      return f(this.plan());
+    } catch {
+      return fallback;
+    }
   }
 
   /**
@@ -292,7 +323,6 @@ export class CellEngine implements Cell {
     // the machine face's start state: the persisted role choice (E5's order: identity first, then the face)
     const d = new CellEngine(cfg, host, await readChosenRole(cfg.dataDir));
     d.#python = python;
-    d.#shippedLanes = await shippedLanes(cfg.workflowsDir);
     const rtCfg = d.rtCfg;
     fill(rtCfg);
     await syncStepAgentDir(rtCfg);
@@ -391,8 +421,6 @@ export class CellEngine implements Cell {
       driverStallMs: ms(this.live.getStallWindow()),
       modelErrorGraceMs: s.modelErrorGraceMs,
       askWarmWindowMs: s.askWarmWindowMs,
-      askAutoReplyEnabled: this.live.getAskAutoReplyEnabled(),
-      askAutoReplyTimeoutMs: ms(this.live.getAskAutoReplyTimeout()),
       slowModelMedianLatencyMs: ms(h.getSlowModelMedianLatency()),
       slowModelP90LatencyMs: ms(h.getSlowModelP90Latency()),
     };
@@ -463,7 +491,7 @@ export class CellEngine implements Cell {
         return self.cfg.workflowsDir;
       },
       plan: () => this.plan(),
-      installedLanes: (project: string) => this.publicLanes.known(project),
+      installedLanes: () => this.publicLanes.known(),
       publicLaneDir: (name: string, hash: string) => this.publicLanes.cachedDir(name, hash),
       runSignal: () => this.runCtl.signal,
       shuttingDown: () => this.modes.shuttingDown(),
@@ -590,18 +618,18 @@ export class CellEngine implements Cell {
       // hand-off header's reading, so a completed dispatch's two numbers are one
       dispatchUsage: (step, n) => handoffUsage(this.stepCell.locateTranscript, capsuleDir, step, n),
       claudeConfigDir: claudeConfigDir(),
-      log: this.obs.events(),
+      log: stepMarkLog(this.obs.events(), this.hub, () => this.cfg.machineID, (line) => this.host.log(line)),
       link: this.sup.link(wi),
       limits: this.#limits(),
       limitsFunc: () => this.liveLimits(),
       textRulesFunc: () => this.#textRules(),
       admission: cellAdmission(this.verifyQ),
-      hubWrites: stepHubSink(this.hub, async (project, lane) => (await this.laneBinding(project, lane)).pin),
+      hubWrites: stepHubSink(this.hub, async (project, lane) => (await this.laneBinding(project, lane)).pin,
+        async (step) => stepFileSource(this.hub, wi, ((await capsuleLaneGraph(capsuleDir))?.hubAttrs(step) ?? []).includes(wistatus.ClaimForKey))),
       forge: cellForge({ commandEnv: () => this.commandEnvLines(), leases: intervalLeasesOf(this.leases), wi, capsuleDir }),
       intervalLeases: intervalLeasesOf(this.leases),
       ownerWait: inp.ownerWait ?? null,
       language: () => this.live.getAgentLanguage(),
-      laneVerifiable: (lane) => this.#shippedLanes.has(lane),
     };
     return startDriver(signal, sc);
   }
@@ -659,12 +687,8 @@ export class CellEngine implements Cell {
     if (this.modes.shuttingDown()) return; // a shutdown arrived during the reconciliation: nothing to drive
     this.#ready = true;
     this.#timers.push(setInterval(() => this.#tick(), dispatchTickMs));
-    this.#timers.push(setInterval(() => void this.#wave(), drainIntervalMs));
     void heartbeatLoop(this.core, signal).catch((err) => log(`daemon: heartbeat loop: ${(err as Error).message}`));
-    const alerts = new AlertPatrol(this.hub, log);
-    this.#timers.push(setInterval(() => {
-      if (!this.modes.shuttingDown()) void alerts.look();
-    }, AlertLookEveryMs));
+    this.schedules.start();
   }
 
   /** The Cell reached its serving point. */
@@ -864,7 +888,7 @@ export class CellEngine implements Cell {
 
   /**
    * laneBinding (dev.31 REG-HOST, workflow-design §5.3 rule 1): what a bind of project's work item to lane carries —
-   * the lane set over the project's installs read now resolves its pin and its `exclusive` declaration. No pin when
+   * the lane set over the AIHub's installs read now resolves its pin and its `exclusive` declaration. No pin when
    * this host cannot resolve the lane, the read fails, or AIHub has no registry (it refuses a re-bind naming a pin) —
    * the bind then goes on as before, and its first claim backfills one where AIHub keeps pins.
    */
@@ -873,7 +897,7 @@ export class CellEngine implements Cell {
     if (this.cfg.workflowsDir === '' || lane === '') return none;
     let installed: workflow.InstalledLane[];
     try {
-      const read = await this.publicLanes.fresh(project);
+      const read = await this.publicLanes.fresh();
       if (!read.registry) return none;
       installed = read.lanes;
     } catch {
@@ -961,6 +985,7 @@ export class CellEngine implements Cell {
     this.modes.setShuttingDown();
     for (const t of this.#timers) clearInterval(t);
     this.#timers = [];
+    await this.schedules.stop();
     // W72 2-3: the analysis queue stops and the task manager's in-flight work ends (OnTerminal writes included)
     await this.analysis.close();
     // the runtime's entry closes; the loops and every driver (their signal is the run signal) stop
@@ -1120,22 +1145,6 @@ export async function checkInstalledLanes(dir: string): Promise<void> {
   if (bad.length > 0) {
     throw new Error(`daemon: the installed lanes do not load under workflow contract ${workflow.ContractVersion} — a release defect; the daemon does not start (\`pf workflows validate\` prints the same report):\n${bad.join('\n')}`);
   }
-}
-
-/** Go shippedLaneVerifier's set: every lane name under workflowsDir that loads. */
-async function shippedLanes(workflowsDir: string): Promise<Set<string>> {
-  const out = new Set<string>();
-  let dirs: string[];
-  try {
-    dirs = workflow.laneDirs(workflowsDir);
-  } catch {
-    return out;
-  }
-  for (const dir of dirs) {
-    const { lane, errors } = workflow.load(dir);
-    if (errors.length === 0 && lane !== null) out.add(lane.name);
-  }
-  return out;
 }
 
 /** E2 claimRepoNames over a bare hub (the analysis face's port). */

@@ -6,7 +6,7 @@ package test
 // documented where the owner finds it — the CLI reference, the filing and
 // submit skill fragments, the route table and the mechanism pages — with its
 // use cases (old format, stale base, changed scope), its eligible states
-// (queued or blocked), where the old analysis goes (`## 历次分析`), the
+// (in preparation or parked), where the old analysis goes (`## 历次分析`), the
 // unconfirmed/confirm flow and the one-round-per-ticket guarantee across the
 // machines sharing one AIHub.
 
@@ -20,7 +20,7 @@ func TestPF233AnalysisRedoDocumentation(t *testing.T) {
 	docs := map[string][]string{
 		filepath.Join("docs", "reference", "commands.md"): {
 			"pf file analysis redo <id>",
-			"queued or blocked",
+			"in preparation or parked",
 			"## 历次分析",
 			"unconfirmed",
 			"at most one analysis round",
@@ -53,7 +53,7 @@ func TestPF233AnalysisRedoDocumentation(t *testing.T) {
 		},
 		filepath.Join("skills", "polyforge", "verbs", "file.md"): {
 			"pf file analysis redo",
-			"queued or blocked",
+			"in preparation or parked",
 			"## 历次分析",
 			"unconfirmed",
 			"old format",

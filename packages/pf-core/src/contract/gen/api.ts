@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 103 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 103;
+/** The 107 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 107;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -559,6 +559,7 @@ export interface LeaseAcquire {
   key?: string; // Key string
   request_id: string; // RequestID string
   work_item: string; // WorkItem string
+  project?: string; // Project string
   nonce?: string; // Nonce string
 }
 export const LeaseAcquire: GoType<LeaseAcquire> = go.struct("api.LeaseAcquire", () => [
@@ -567,6 +568,7 @@ export const LeaseAcquire: GoType<LeaseAcquire> = go.struct("api.LeaseAcquire", 
   go.field("key", go.string, 'omitempty'),
   go.field("request_id", go.string),
   go.field("work_item", go.string),
+  go.field("project", go.string, 'omitempty'),
   go.field("nonce", go.string, 'omitempty'),
 ]);
 
@@ -629,6 +631,7 @@ export interface LeaseRelease {
   key: string; // Key string
   request_id: string; // RequestID string
   work_item: string; // WorkItem string
+  project?: string; // Project string
   token?: string; // Token string
   nonce?: string; // Nonce string
 }
@@ -636,6 +639,7 @@ export const LeaseRelease: GoType<LeaseRelease> = go.struct("api.LeaseRelease", 
   go.field("key", go.string),
   go.field("request_id", go.string),
   go.field("work_item", go.string),
+  go.field("project", go.string, 'omitempty'),
   go.field("token", go.string, 'omitempty'),
   go.field("nonce", go.string, 'omitempty'),
 ]);
@@ -645,6 +649,7 @@ export interface LeaseRenew {
   key: string; // Key string
   request_id: string; // RequestID string
   work_item: string; // WorkItem string
+  project?: string; // Project string
   token: string; // Token string
   nonce?: string; // Nonce string
 }
@@ -652,6 +657,7 @@ export const LeaseRenew: GoType<LeaseRenew> = go.struct("api.LeaseRenew", () => 
   go.field("key", go.string),
   go.field("request_id", go.string),
   go.field("work_item", go.string),
+  go.field("project", go.string, 'omitempty'),
   go.field("token", go.string),
   go.field("nonce", go.string, 'omitempty'),
 ]);
@@ -842,6 +848,40 @@ export const MachinesList: GoType<MachinesList> = go.struct("api.MachinesList", 
   go.field("count", go.int),
   go.field("machines", go.slice(MachineStatus)),
   go.field("stale_after_seconds", go.int),
+]);
+
+/** api.MarketCatalog (conformance/schema/api/MarketCatalog.schema.json) */
+export interface MarketCatalog {
+  workflows: MarketWorkflow[] | null; // Workflows []api.MarketWorkflow
+}
+export const MarketCatalog: GoType<MarketCatalog> = go.struct("api.MarketCatalog", () => [
+  go.field("workflows", go.slice(MarketWorkflow)),
+]);
+
+/** api.MarketState (conformance/schema/api/MarketState.schema.json) */
+export interface MarketState {
+  open: boolean; // Open bool
+}
+export const MarketState: GoType<MarketState> = go.struct("api.MarketState", () => [
+  go.field("open", go.bool),
+]);
+
+/** api.MarketWorkflow (conformance/schema/api/MarketWorkflow.schema.json) */
+export interface MarketWorkflow {
+  name: string; // Name string
+  publisher_name?: string; // PublisherName string
+  created_at: string; // CreatedAt string
+  latest_version: number; // LatestVersion int64
+  latest?: WorkflowVersion | null; // Latest *api.WorkflowVersion
+  versions?: WorkflowVersion[] | null; // Versions []api.WorkflowVersion
+}
+export const MarketWorkflow: GoType<MarketWorkflow> = go.struct("api.MarketWorkflow", () => [
+  go.field("name", go.string),
+  go.field("publisher_name", go.string, 'omitempty'),
+  go.field("created_at", go.string),
+  go.field("latest_version", go.int),
+  go.field("latest", go.ptr(WorkflowVersion), 'omitempty'),
+  go.field("versions", go.slice(WorkflowVersion), 'omitempty'),
 ]);
 
 /** api.Me (conformance/schema/api/Me.schema.json) */
@@ -1100,11 +1140,13 @@ export const RekeyRequest: GoType<RekeyRequest> = go.struct("api.RekeyRequest", 
   go.field("public_key", go.string),
 ]);
 
-/** api.ResumeBlockedRequest (conformance/schema/api/ResumeBlockedRequest.schema.json) */
-export interface ResumeBlockedRequest {
+/** api.ResumeParkedRequest (conformance/schema/api/ResumeParkedRequest.schema.json) */
+export interface ResumeParkedRequest {
+  to: string; // To string
   accept_lost_work?: boolean; // AcceptLostWork bool
 }
-export const ResumeBlockedRequest: GoType<ResumeBlockedRequest> = go.struct("api.ResumeBlockedRequest", () => [
+export const ResumeParkedRequest: GoType<ResumeParkedRequest> = go.struct("api.ResumeParkedRequest", () => [
+  go.field("to", go.string),
   go.field("accept_lost_work", go.bool, 'omitempty'),
 ]);
 
@@ -1366,6 +1408,18 @@ export const SessionVerifyResponse: GoType<SessionVerifyResponse> = go.struct("a
   go.field("clean_pause", go.bool),
 ]);
 
+/** api.TransitionRequest (conformance/schema/api/TransitionRequest.schema.json) */
+export interface TransitionRequest {
+  from: string; // From string
+  to: string; // To string
+  note?: string; // Note string
+}
+export const TransitionRequest: GoType<TransitionRequest> = go.struct("api.TransitionRequest", () => [
+  go.field("from", go.string),
+  go.field("to", go.string),
+  go.field("note", go.string, 'omitempty'),
+]);
+
 /** api.User (conformance/schema/api/User.schema.json) */
 export interface User {
   id: string; // ID string
@@ -1453,6 +1507,7 @@ export interface WorkItem {
   assignee: string | null; // Assignee *string
   waiting_on: string | null; // WaitingOn *string
   bundle_name: string | null; // BundleName *string
+  source: string; // Source string
   created_at: string; // CreatedAt string
   updated_at: string; // UpdatedAt string
   closed_at: string | null; // ClosedAt *string
@@ -1477,6 +1532,7 @@ export const WorkItem: GoType<WorkItem> = go.struct("api.WorkItem", () => [
   go.field("assignee", go.ptr(go.string)),
   go.field("waiting_on", go.ptr(go.string)),
   go.field("bundle_name", go.ptr(go.string)),
+  go.field("source", go.string),
   go.field("created_at", go.string),
   go.field("updated_at", go.string),
   go.field("closed_at", go.ptr(go.string)),
@@ -1497,6 +1553,7 @@ export interface WorkItemSummary {
   reporter: string; // Reporter string
   assignee: string | null; // Assignee *string
   bundle_name: string | null; // BundleName *string
+  source: string; // Source string
   created_at: string; // CreatedAt string
   updated_at: string; // UpdatedAt string
   closed_at: string | null; // ClosedAt *string
@@ -1520,6 +1577,7 @@ export const WorkItemSummary: GoType<WorkItemSummary> = go.struct("api.WorkItemS
   go.field("reporter", go.string),
   go.field("assignee", go.ptr(go.string)),
   go.field("bundle_name", go.ptr(go.string)),
+  go.field("source", go.string),
   go.field("created_at", go.string),
   go.field("updated_at", go.string),
   go.field("closed_at", go.ptr(go.string)),
@@ -1540,9 +1598,6 @@ export interface Workflow {
   publisher_name?: string; // PublisherName string
   derived_from: string | null; // DerivedFrom *string
   status: string; // Status string
-  scope: string; // Scope string
-  project_id?: string; // ProjectID string
-  project?: string; // ProjectName string
   created_at: string; // CreatedAt string
   deleted_at?: string | null; // DeletedAt *string
   deleted_by?: string | null; // DeletedBy *string
@@ -1557,9 +1612,6 @@ export const Workflow: GoType<Workflow> = go.struct("api.Workflow", () => [
   go.field("publisher_name", go.string, 'omitempty'),
   go.field("derived_from", go.ptr(go.string)),
   go.field("status", go.string),
-  go.field("scope", go.string),
-  go.field("project_id", go.string, 'omitempty'),
-  go.field("project", go.string, 'omitempty'),
   go.field("created_at", go.string),
   go.field("deleted_at", go.ptr(go.string), 'omitempty'),
   go.field("deleted_by", go.ptr(go.string), 'omitempty'),
@@ -1592,7 +1644,7 @@ export const WorkflowFile: GoType<WorkflowFile> = go.struct("api.WorkflowFile", 
 
 /** api.WorkflowInstall (conformance/schema/api/WorkflowInstall.schema.json) */
 export interface WorkflowInstall {
-  project_id: string; // ProjectID string
+  project_id?: string; // ProjectID string
   name: string; // Name string
   kind: string; // Kind string
   version: number; // Version int64
@@ -1603,7 +1655,7 @@ export interface WorkflowInstall {
   latest_version: number; // LatestVersion int64
 }
 export const WorkflowInstall: GoType<WorkflowInstall> = go.struct("api.WorkflowInstall", () => [
-  go.field("project_id", go.string),
+  go.field("project_id", go.string, 'omitempty'),
   go.field("name", go.string),
   go.field("kind", go.string),
   go.field("version", go.int),
@@ -1648,9 +1700,8 @@ export const WorkflowInstallsList: GoType<WorkflowInstallsList> = go.struct("api
 export interface WorkflowPublishRequest {
   base: number; // Base int64
   kind?: string; // Kind string
-  scope?: string; // Scope string
-  project?: string; // Project string
   derived_from?: string | null; // DerivedFrom *string
+  install?: boolean; // Install bool
   contract: number; // Contract int64
   built_against?: string; // BuiltAgainst string
   content_hash: string; // ContentHash string
@@ -1660,9 +1711,8 @@ export interface WorkflowPublishRequest {
 export const WorkflowPublishRequest: GoType<WorkflowPublishRequest> = go.struct("api.WorkflowPublishRequest", () => [
   go.field("base", go.int),
   go.field("kind", go.string, 'omitempty'),
-  go.field("scope", go.string, 'omitempty'),
-  go.field("project", go.string, 'omitempty'),
   go.field("derived_from", go.ptr(go.string), 'omitempty'),
+  go.field("install", go.bool, 'omitempty'),
   go.field("contract", go.int),
   go.field("built_against", go.string, 'omitempty'),
   go.field("content_hash", go.string),
@@ -1696,10 +1746,8 @@ export const WorkflowVersion: GoType<WorkflowVersion> = go.struct("api.WorkflowV
 
 /** api.WrapRequest (conformance/schema/api/WrapRequest.schema.json) */
 export interface WrapRequest {
-  fail?: boolean; // Fail bool
   note?: string; // Note string
 }
 export const WrapRequest: GoType<WrapRequest> = go.struct("api.WrapRequest", () => [
-  go.field("fail", go.bool, 'omitempty'),
   go.field("note", go.string, 'omitempty'),
 ]);

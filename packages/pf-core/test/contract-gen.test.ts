@@ -41,7 +41,7 @@ test('one api interface and descriptor per schema file, fields in go-layout.json
       `api/${f}`,
     );
   }
-  assert.equal(files.length, 103);
+  assert.equal(files.length, 107);
 });
 
 test('the hand-maintained cli and protocol: every exported interface has its struct descriptor of the same Go name', () => {
@@ -122,16 +122,17 @@ test('error codes: the 41 of error-codes.json, DAEMON-* included', () => {
   assert.ok(ERROR_CODE_TABLE.filter((c) => c.family === 'DAEMON').length >= 12);
 });
 
-test('crash points: the 31 the Go pf named, 21 the TS rewrite keeps (plan-test §1.3), and the TS-only ones since', () => {
+test('crash points: the 31 the Go pf named, 21 the TS rewrite kept (plan-test §1.3, less the retired automatic reply), and the TS-only ones since', () => {
   assert.equal(CRASH_ENV, 'PF_CRASH_AT');
-  assert.equal(CRASHPOINTS.length, 33);
-  assert.equal(new Set(CRASHPOINTS.map((p) => p.point)).size, 33, 'no point twice');
-  // dev.31 REG-HOST: lanes.cache.staged (packages/pf-core/src/workflow/lanecache.ts); the run notes' seal.notes-marked
-  assert.deepEqual(CRASHPOINTS.filter((p) => p.package.startsWith('packages/')).map((p) => p.point), ['lanes.cache.staged', 'seal.notes-marked']);
+  assert.equal(CRASHPOINTS.length, 34);
+  assert.equal(new Set(CRASHPOINTS.map((p) => p.point)).size, 34, 'no point twice');
+  // the TS-only points: seal.wrapping (the done close's two session ends), lanes.cache.staged (lanecache.ts), the run
+  // notes' seal.notes-marked, schedule.filed (pf-station schedules/runner.ts)
+  assert.deepEqual(CRASHPOINTS.filter((p) => p.package.startsWith('packages/')).map((p) => p.point), ['seal.wrapping', 'lanes.cache.staged', 'seal.notes-marked', 'schedule.filed']);
   const ts = CRASHPOINTS.filter((p) => p.ts && !p.package.startsWith('packages/'));
-  assert.equal(ts.length, 21);
+  assert.equal(ts.length, 20);
   const by = (pre: string) => ts.filter((p) => p.package.endsWith(pre)).length;
-  assert.deepEqual([by('/driver'), by('/runtime'), by('/daemon'), by('/cli'), by('/cellcfg')], [5, 11, 1, 2, 2]);
+  assert.deepEqual([by('/driver'), by('/runtime'), by('/daemon'), by('/cli'), by('/cellcfg')], [4, 11, 1, 2, 2]);
 });
 
 test('PF_* names: each once, as constants, with their dev.28 Go file:line sites', () => {

@@ -75,7 +75,7 @@ test('TestB8HungCloneLeavesOtherWorkItemsResponsive', { timeout: 30_000 }, async
     await within(stop(r, null, slow, FinishWrapped), promptly, 'wrap of the CLAIMING work item');
     assert.ok(isClaimClosed(await slowP), 'the hung Start answers ErrClaimClosed');
     const ends = endsOf(hub, slow, sess);
-    assert.deepEqual(ends.map((e) => e.status), ['wrapped']);
+    assert.deepEqual(ends.map((e) => e.status), ['wrapping', 'done']);
     assert.equal(jobOf(r, slow), null);
     assert.equal(await journaled(rig, slow), null);
   } finally {
@@ -94,7 +94,7 @@ test('TestB8PauseDuringClaimingEndsBlocked', { timeout: 30_000 }, async () => {
     const sess = (await journaled(rig, wi))!.session_id;
     await within(stop(r, null, wi, FinishPaused), promptly, 'pause of the CLAIMING work item');
     assert.ok(isClaimClosed(await startP));
-    assert.deepEqual(endsOf(hub, wi, sess).map((e) => e.status), ['blocked']);
+    assert.deepEqual(endsOf(hub, wi, sess).map((e) => e.status), ['parked']);
     assert.equal(hub.held.get(wi), '', 'the paused claim left no session held');
     assert.equal(jobOf(r, wi), null);
     assert.equal(await journaled(rig, wi), null);

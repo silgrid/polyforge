@@ -31,9 +31,9 @@ package test
 // simulator's timeline. The parts the simulator leaves out are played the
 // way a real step does them: a step whose round must register a wrap attr
 // (`wrap_attrs`, moved to the last running step when the tail is skipped)
-// registers it before its done; a gate whose budget is spent tries its fail,
-// is refused by `pf step handoff`, and asks the owner (fakepi's
-// ask_on_refusal) — nobody answers; a step a person does asks the person
+// registers it before its done; a gate whose budget is spent hands off its
+// fail and the work item parks; a rewind target reworked twice checks its
+// premises before its done; a step a person does asks the person
 // first and the test answers through `pf answer`; skip and by-human are the
 // project's own switches, written with `pf config set` into the workspace
 // yaml the claim freezes. The simulator's step goes idle the moment it asks
@@ -43,7 +43,7 @@ package test
 // landing lock it held is given back.
 //
 // The lanes are the shipped tree as it is (inst.keepDeliver: no step
-// stripped). The project has one local task repository (the landing lock
+// stripped), save `owner_asks: true` for the person's ask. The project has one local task repository (the landing lock
 // guards its default branch); no step changes it, so no done needs a proof.
 //
 // Known differences: none today. A difference the simulator should not
@@ -253,10 +253,35 @@ func pf286Plan(t *testing.T, lane *workflow.Lane, sc *pf286Scenario) map[string]
 		for i := 0; i < lane.MaxRewinds; i++ {
 			list = append(list, fail(sc.step, text))
 		}
-		// the fail past the budget: refused by pf step handoff, the gate asks
-		last := fail(sc.step, text)
-		last["ask_on_refusal"] = "the rewind budget is spent: one more round, accepting the FAIL, or cancelling the work item?"
-		byStep[sc.step] = append(list, last)
+		// the fail past the budget: accepted, it parks the work item
+		byStep[sc.step] = append(list, fail(sc.step, text))
+		// the rewind target's rounds after its second charged rework check
+		// their premises first (the simulator leaves the check out)
+		target := ""
+		for _, s := range lane.Steps {
+			if s.ID == sc.step {
+				target = s.OnFailTarget
+			}
+		}
+		rewindOnly := false
+		for _, s := range lane.Steps {
+			if s.ID == target {
+				rewindOnly = s.RewindOnly
+			}
+		}
+		if target != "" && lane.MaxRewinds >= 2 {
+			// a rewind_only target is first dispatched by the first rework
+			reworked := []map[string]any{done(target), done(target)}
+			if rewindOnly {
+				reworked = reworked[:1]
+			}
+			for k := 2; k <= lane.MaxRewinds; k++ {
+				d := done(target)
+				d["run"] = premisesRun()
+				reworked = append(reworked, d)
+			}
+			byStep[target] = reworked
+		}
 	case "human":
 		ask := map[string]any{"id": sc.step, "end_turn": true,
 			"run":        []string{"pf step ask " + shellQuote("this step's work is done by a person (by: human): reply once it is done")},
@@ -420,6 +445,9 @@ func (p *pf286Live) observe(t *testing.T, inst *v1Install) {
 			}
 		}
 	}
+	if got.Final == "blocked" && held {
+		return // the park's driver run has not given the landing lock back yet
+	}
 	if got.Final != "" {
 		if got.Final == "completed" {
 			p.d.settleClose(p.wi)
@@ -492,6 +520,7 @@ func pf286File(t *testing.T, inst *v1Install, lane string, sc *pf286Scenario) st
 	if err != nil {
 		t.Fatalf("create the %s work item of %s: %v", lane, sc.sim.Name, err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -566,6 +595,9 @@ func pf286Parity(t *testing.T, laneName string) {
 	remote := newTaskRemote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "demo", URL: remote.url}})
 	inst.keepDeliver = true
+	// the simulator's person asks (its model of a by-human step): the
+	// lane copy takes the question the shipped lane would refuse
+	inst.ownerAsks = []string{laneName}
 	laneDir := filepath.Join(inst.workflowsPath(), laneName)
 	lane, errs := workflow.Load(laneDir)
 	if len(errs) > 0 || lane == nil {
@@ -592,6 +624,12 @@ func pf286Parity(t *testing.T, laneName string) {
 	for _, sc := range scenarios {
 		if sc.project != "" {
 			continue
+		}
+		if lane.Exclusive && len(runs) > 0 && runs[len(runs)-1].got.Final == "blocked" {
+			// the parked one holds the exclusive slot: cancelled before the next is filed
+			prev := runs[len(runs)-1].wi
+			main.pf(t, "cancel", prev)
+			waitUntil(t, 120*time.Second, "the parked exclusive work item "+prev+" canceled", func() bool { return inst.wiStatus(t, prev) == "canceled" })
 		}
 		if lane.Exclusive && len(runs) > 0 && runs[len(runs)-1].got.Final == "awaiting_owner" {
 			// the parked one is still running: paused (its session ends), then cancelled, before the next is filed
@@ -646,25 +684,14 @@ func pf286Parity(t *testing.T, laneName string) {
 		bad = append(bad, fmt.Sprintf("%s (work item %s):\n  %s", key, r.wi, strings.Join(diffs, "\n  ")))
 	}
 	// the real half of the spent budget: the gate's fail past the budget was
-	// refused by pf step handoff, and its question followed
+	// accepted and parked the work item on the rework-exhausted reason
 	for _, r := range runs {
-		if r.sc.kind != "rewinds-exhausted" || r.got.Final != "awaiting_owner" {
+		if r.sc.kind != "rewinds-exhausted" || r.got.Final != "blocked" {
 			continue
 		}
-		refused, asked := false, false
-		for _, e := range fakeJournal(t, r.capDir) {
-			out, _ := e["output"].(string)
-			code, _ := e["exit_code"].(float64)
-			switch e["type"] {
-			case "step_handoff":
-				refused = refused || (code != 0 && strings.Contains(out, "can rewind no more"))
-			case "step_ask_on_refusal":
-				asked = asked || (refused && code == 0)
-			}
-		}
-		if !refused || !asked {
-			bad = append(bad, fmt.Sprintf("%s %s (work item %s): the fail past the budget must be refused by pf step handoff and the question asked after it (refused %v, asked %v)",
-				laneName, r.sc.sim.Name, r.wi, refused, asked))
+		if x := readExecution(t, r.capDir); !strings.HasPrefix(x.BlockedReason, "rework exhausted: ") {
+			bad = append(bad, fmt.Sprintf("%s %s (work item %s): the fail past the budget must park the work item as rework exhausted, got %q",
+				laneName, r.sc.sim.Name, r.wi, x.BlockedReason))
 		}
 	}
 	if blob, err := json.MarshalIndent(report, "", "  "); err == nil {

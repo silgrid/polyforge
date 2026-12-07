@@ -1,0 +1,242 @@
+{
+  "comment": "The work-item main statuses and every legal transition (polyforge#346 STATE-MODEL). The one source the Go hub (internal/aihub/core/wistatus.go, internal/common/api) and the TS contract (packages/pf-core/src/contract/wistatus.ts, packages/shared/src/wi-status.ts) are tested against. from \"\" is a create. A pair not listed is refused CORE-409 ILLEGAL_TRANSITION.",
+  "statuses": [
+    {
+      "value": "draft",
+      "label": "草稿",
+      "held": false,
+      "terminal": false
+    },
+    {
+      "value": "needs_owner",
+      "label": "待人回答",
+      "held": false,
+      "terminal": false
+    },
+    {
+      "value": "ready",
+      "label": "就绪",
+      "held": false,
+      "terminal": false
+    },
+    {
+      "value": "running",
+      "label": "运行中",
+      "held": true,
+      "terminal": false
+    },
+    {
+      "value": "paused",
+      "label": "已暂停",
+      "held": true,
+      "terminal": false
+    },
+    {
+      "value": "parked",
+      "label": "搁置",
+      "held": false,
+      "terminal": false
+    },
+    {
+      "value": "wrapping",
+      "label": "收尾中",
+      "held": true,
+      "terminal": false
+    },
+    {
+      "value": "done",
+      "label": "已完成",
+      "held": false,
+      "terminal": true
+    },
+    {
+      "value": "canceled",
+      "label": "已取消",
+      "held": false,
+      "terminal": true
+    },
+    {
+      "value": "failed",
+      "label": "失败",
+      "held": false,
+      "terminal": true
+    }
+  ],
+  "transitions": [
+    {
+      "from": "",
+      "to": "draft",
+      "door": "create"
+    },
+    {
+      "from": "",
+      "to": "ready",
+      "door": "create"
+    },
+    {
+      "from": "draft",
+      "to": "needs_owner",
+      "door": "transition"
+    },
+    {
+      "from": "needs_owner",
+      "to": "draft",
+      "door": "transition"
+    },
+    {
+      "from": "draft",
+      "to": "ready",
+      "door": "transition"
+    },
+    {
+      "from": "needs_owner",
+      "to": "ready",
+      "door": "transition"
+    },
+    {
+      "from": "ready",
+      "to": "draft",
+      "door": "transition"
+    },
+    {
+      "from": "ready",
+      "to": "needs_owner",
+      "door": "transition"
+    },
+    {
+      "from": "ready",
+      "to": "running",
+      "door": "claim"
+    },
+    {
+      "from": "running",
+      "to": "paused",
+      "door": "session-end"
+    },
+    {
+      "from": "running",
+      "to": "wrapping",
+      "door": "session-end"
+    },
+    {
+      "from": "paused",
+      "to": "wrapping",
+      "door": "session-end"
+    },
+    {
+      "from": "wrapping",
+      "to": "done",
+      "door": "session-end"
+    },
+    {
+      "from": "running",
+      "to": "parked",
+      "door": "session-end"
+    },
+    {
+      "from": "paused",
+      "to": "parked",
+      "door": "session-end"
+    },
+    {
+      "from": "wrapping",
+      "to": "parked",
+      "door": "session-end"
+    },
+    {
+      "from": "running",
+      "to": "failed",
+      "door": "session-end"
+    },
+    {
+      "from": "paused",
+      "to": "failed",
+      "door": "session-end"
+    },
+    {
+      "from": "wrapping",
+      "to": "failed",
+      "door": "session-end"
+    },
+    {
+      "from": "running",
+      "to": "draft",
+      "door": "session-end"
+    },
+    {
+      "from": "paused",
+      "to": "running",
+      "door": "session-attach"
+    },
+    {
+      "from": "running",
+      "to": "ready",
+      "door": "force-end-session"
+    },
+    {
+      "from": "paused",
+      "to": "ready",
+      "door": "force-end-session"
+    },
+    {
+      "from": "wrapping",
+      "to": "ready",
+      "door": "force-end-session"
+    },
+    {
+      "from": "parked",
+      "to": "ready",
+      "door": "resume-parked"
+    },
+    {
+      "from": "parked",
+      "to": "draft",
+      "door": "resume-parked"
+    },
+    {
+      "from": "draft",
+      "to": "canceled",
+      "door": "cancel"
+    },
+    {
+      "from": "needs_owner",
+      "to": "canceled",
+      "door": "cancel"
+    },
+    {
+      "from": "ready",
+      "to": "canceled",
+      "door": "cancel"
+    },
+    {
+      "from": "paused",
+      "to": "canceled",
+      "door": "cancel"
+    },
+    {
+      "from": "parked",
+      "to": "canceled",
+      "door": "cancel"
+    },
+    {
+      "from": "draft",
+      "to": "done",
+      "door": "wrap"
+    },
+    {
+      "from": "needs_owner",
+      "to": "done",
+      "door": "wrap"
+    },
+    {
+      "from": "ready",
+      "to": "done",
+      "door": "wrap"
+    },
+    {
+      "from": "parked",
+      "to": "done",
+      "door": "wrap"
+    }
+  ]
+}

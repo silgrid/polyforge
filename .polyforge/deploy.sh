@@ -280,6 +280,27 @@
 #   DRAIN_SECS=15 (stop_grace_period; > aihub's own 10s drain)   MAX_DOWNTIME_SECS=20 (warn; > DRAIN_SECS)   UP_WAIT_SECS=120 (fail;
 #   covers aihub's one-time memory content migration at its first start)
 #   LOCK_WAIT_SECS=20
+#   AIHUB_DOMAIN= (none: no HTTPS front)   AIHUB_PLAIN_PORT=open (read only with a domain; see below)
+#
+# Domain and HTTPS (optional, the command line deploy only): with
+# AIHUB_DOMAIN=<host name> the deploy keeps an HTTPS front before the AIHub -
+# the compose service aihub-https, a Caddy (the host installer's pinned
+# image, shipped like the AIHub's: the server never pulls) on 80, 443 and
+# 443/udp that gets and renews the domain's Let's Encrypt certificate and
+# proxies to the AIHub service; its Caddyfile, its data and config dirs (the
+# certificates) and a deploy-probe dir sit beside the compose file and
+# persist across deploys and rollbacks. Step 0 (the dry-run too) checks from
+# THIS machine that the domain resolves to the server and that 80 and 443
+# reach it: a one-time token the server holds is fetched through the
+# domain - through a throwaway listener the server runs for at most 30 s
+# while no front runs yet, through the running front over HTTPS (its
+# certificate checked) afterwards - and refuses with the cause (no DNS
+# answer, a port not reachable, another machine answering, an invalid
+# certificate). The plain :8080 stays published (AIHUB_PLAIN_PORT=open,
+# the plan says so) until AIHUB_PLAIN_PORT=local binds it to 127.0.0.1
+# (this script's own HTTP polls still reach it); local is refused while no
+# front answers for the domain. A front serving another domain is changed
+# by hand. Unset, none of this runs and nothing is printed for it.
 #
 # --preflight: a READ-ONLY check of
 # this machine and the deploy target, run BEFORE a release is published (the
@@ -754,6 +775,23 @@ case "${BACKUP_KEEP:-3}" in
   all) ;;
   ''|*[!0-9]*|0*) echo "deploy: BACKUP_KEEP must be all or a whole number of 1 or more (got \"${BACKUP_KEEP:-}\"${KEEP_FILE:+ from $KEEP_FILE, the server mode .deploy.keep}). Nothing was touched." >&2; exit 2 ;;
 esac
+# AIHUB_DOMAIN (see "Domain and HTTPS"): its shape, before any work
+AIHUB_DOMAIN="${AIHUB_DOMAIN:-}"
+if [ -n "$AIHUB_DOMAIN" ]; then
+  if [ -n "$PKG" ]; then
+    echo "deploy: AIHUB_DOMAIN is set, but server mode (--on-server) does not manage the HTTPS front - deploy from the command line. Nothing was touched." >&2
+    exit 2
+  fi
+  if ! printf '%s\n' "$AIHUB_DOMAIN" | grep -Eqx '([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]'; then
+    echo "deploy: AIHUB_DOMAIN must be a lower-case host name such as aihub.example.com - no scheme, port or path (got \"$AIHUB_DOMAIN\"). Nothing was touched." >&2
+    exit 2
+  fi
+  AIHUB_PLAIN_PORT="${AIHUB_PLAIN_PORT:-open}"
+  case "$AIHUB_PLAIN_PORT" in
+    open|local) ;;
+    *) echo "deploy: AIHUB_PLAIN_PORT must be open or local (got \"$AIHUB_PLAIN_PORT\"). Nothing was touched." >&2; exit 2 ;;
+  esac
+fi
 # the Cell's target gate (polyforge#75): after the variables are known,
 # before any network work below (step 0 included) - the same check the
 # preflight reports; a mismatch REFUSES with both sides named
@@ -770,6 +808,15 @@ LOCK_WAIT_SECS="${LOCK_WAIT_SECS:-20}"
 AIHUB_SERVICE="${AIHUB_SERVICE:-aihub}"
 IMAGE_REPO="${IMAGE_REPO:-polyforge/aihub}"
 GHCR_IMAGE="${GHCR_IMAGE:-ghcr.io/silgrid/polyforge-aihub}"
+# The HTTPS front (see "Domain and HTTPS"): the host installer's Caddy pin,
+# the local tag compose names it by on the server (a loaded image keeps no
+# registry digest, so the pinned reference itself would make compose pull),
+# and where its files sit beside the compose file.
+HTTPS_SERVICE=aihub-https
+CADDY_IMAGE=docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+CADDY_LOCAL=polyforge/aihub-https:caddy-2.10.2-alpine
+HTTPS_DIR="$(dirname "$COMPOSE_FILE")"
+PROBE_PATH=/.well-known/polyforge-deploy-probe
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRV_ROOT="$(dirname "$AIHUB_DATA")"   # where the server-side backups/binaries live
 # Remote commands carry these paths through ssh's re-joined command line:
@@ -1818,6 +1865,296 @@ swap_up() {
 
 compose_edit() { printf '%s\n' "$PYCOMPOSE" | rssh python3 - "$COMPOSE_FILE" "$AIHUB_SERVICE" "$NEWIMG" "$DRAIN_SECS" "$1"; }
 
+# ------------------------------------------------- Domain and HTTPS (optional)
+# Every function here runs only with AIHUB_DOMAIN set (see the header).
+
+# PYLISTEN: the server's throwaway listener of the first preflight - plain
+# HTTP on 80 and 443 answering GET <PROBE_PATH>/<token> from the probe dir,
+# until <dir>/.stop appears or <seconds> pass. Prints LISTENING, or BUSY
+# <port> when a port is taken. The marker line names it for the tests.
+PYLISTEN='# polyforge-deploy-probe-listener
+import http.server, os, socketserver, sys, threading, time
+root, limit = sys.argv[1], float(sys.argv[2])
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        name = self.path.rsplit("/", 1)[-1]
+        path = os.path.join(root, name)
+        ok = self.path.startswith("/.well-known/polyforge-deploy-probe/") and name and not name.startswith(".") and os.path.isfile(path)
+        body = open(path, "rb").read() if ok else b""
+        self.send_response(200 if ok else 404)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a):
+        pass
+socketserver.TCPServer.allow_reuse_address = True
+servers = []
+for port in (80, 443):
+    try:
+        servers.append(socketserver.ThreadingTCPServer(("", port), H))
+    except OSError:
+        print("BUSY %d" % port, flush=True)
+        sys.exit(3)
+for srv in servers:
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+print("LISTENING", flush=True)
+end = time.time() + limit
+while time.time() < end and not os.path.exists(os.path.join(root, ".stop")):
+    time.sleep(0.2)
+'
+
+# https_probe_url <url> <token> <body|any>: fetch the url from this machine;
+# body: the answer must be the token (this server answered), any: any HTTP
+# answer (port 80 of a running front redirects). Sets PROBE_FAIL on failure.
+https_probe_url() {
+  PROBE_FAIL=""
+  _pu_rc=0
+  _pu_out="$(curl -sS --max-time 10 -w '\n%{http_code} %{remote_ip}' "$1" 2>"$WORK/probe.err")" || _pu_rc=$?
+  _pu_last="$(printf '%s\n' "$_pu_out" | tail -n 1)"
+  _pu_body="$(printf '%s\n' "$_pu_out" | sed '$d')"
+  _pu_code="${_pu_last%% *}"; _pu_ip="${_pu_last#* }"
+  case "$_pu_rc" in
+    0)
+      [ "$_pu_body" = "$2" ] && return 0
+      if [ "$3" = any ]; then case "$_pu_code" in [1-5][0-9][0-9]) return 0 ;; esac; fi
+      PROBE_FAIL="$1 did not answer with this server's token: $AIHUB_DOMAIN resolves to another machine (it answered from ${_pu_ip:-an unknown address}, HTTP $_pu_code) - point its A record at this server's public address" ;;
+    6) PROBE_FAIL="$AIHUB_DOMAIN does not resolve - add its A record, pointing at this server's public address" ;;
+    7|28) PROBE_FAIL="$1 cannot be reached from this machine (refused or timed out) - open the port to the internet and check that $AIHUB_DOMAIN points at this server" ;;
+    35|51|58|59|60|77|83|90|91) PROBE_FAIL="$1: the certificate is not valid ($(head -n 1 "$WORK/probe.err"))" ;;
+    *) PROBE_FAIL="$1: curl exit $_pu_rc ($(head -n 1 "$WORK/probe.err"))" ;;
+  esac
+  return 1
+}
+
+# https_preflight (step 0, the dry-run too): the domain reaches this server
+# on 80 and 443 from this machine, or REFUSED - through a throwaway listener
+# while no front runs, through the running front otherwise - then pulls the
+# pinned Caddy image on this machine (CADDY_ID).
+CADDY_ID=""
+https_preflight() {
+  _hp_dir="$HTTPS_DIR/deploy-probe"
+  _hp_tok="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  _hp_run="$(dk inspect -f '{{.State.Running}}' "$HTTPS_SERVICE" 2>/dev/null || true)"
+  rssh "mkdir -p '$_hp_dir' && printf '%s' '$_hp_tok' > '$_hp_dir/$_hp_tok'" || die "cannot write the HTTPS preflight's token under $_hp_dir on $AIHUB_HOST"
+  if [ "$_hp_run" = true ]; then
+    _hp_dom="$(rssh "sed -n 's/^\\([a-z0-9.-]*\\) {\$/\\1/p' '$HTTPS_DIR/Caddyfile'" 2>/dev/null | head -n 1 || true)"
+    if [ "$_hp_dom" != "$AIHUB_DOMAIN" ]; then
+      rssh "rm -f '$_hp_dir/$_hp_tok'" || true
+      die "REFUSED: $HTTPS_SERVICE is running for ${_hp_dom:-a domain its Caddyfile does not name}, not $AIHUB_DOMAIN - a domain changes by hand: ${ON}docker compose -f $COMPOSE_FILE -p $COMPOSE_PROJECT stop $HTTPS_SERVICE, then deploy again (nothing was changed)"
+    fi
+    https_probe_url "https://$AIHUB_DOMAIN$PROBE_PATH/$_hp_tok" "$_hp_tok" body \
+      && https_probe_url "http://$AIHUB_DOMAIN$PROBE_PATH/$_hp_tok" "$_hp_tok" any || true
+    rssh "rm -f '$_hp_dir/$_hp_tok'" || true
+    [ -z "$PROBE_FAIL" ] || die "REFUSED (HTTPS preflight): $PROBE_FAIL (nothing was changed)"
+    note "HTTPS preflight: https://$AIHUB_DOMAIN/ answers through the running front (certificate valid), port 80 answers"
+  else
+    if [ "$AIHUB_PLAIN_PORT" = local ]; then
+      rssh "rm -f '$_hp_dir/$_hp_tok'" || true
+      die "REFUSED: AIHUB_PLAIN_PORT=local closes the plain :8080 to the outside, and no $HTTPS_SERVICE serves $AIHUB_DOMAIN yet - deploy once with AIHUB_PLAIN_PORT=open, check https://$AIHUB_DOMAIN/, then set local (nothing was changed)"
+    fi
+    printf '%s\n' "$PYLISTEN" | rssh python3 - "$_hp_dir" 30 >"$WORK/listener.out" 2>&1 &
+    _hp_pid=$!
+    _hp_i=0
+    while ! grep -Eq '^(LISTENING|BUSY)' "$WORK/listener.out" 2>/dev/null && kill -0 "$_hp_pid" 2>/dev/null && [ "$_hp_i" -lt 50 ]; do
+      sleep 0.2; _hp_i=$((_hp_i + 1))
+    done
+    _hp_busy="$(sed -n 's/^BUSY //p' "$WORK/listener.out" | head -n 1)"
+    PROBE_FAIL=""
+    if [ -n "$_hp_busy" ]; then
+      PROBE_FAIL="port $_hp_busy on the server is in use by another program - the HTTPS front needs 80 and 443"
+    elif ! grep -q '^LISTENING' "$WORK/listener.out"; then
+      PROBE_FAIL="the throwaway listener did not start on $AIHUB_HOST: $(head -n 3 "$WORK/listener.out" | tr '\n' ' ')"
+    else
+      https_probe_url "http://$AIHUB_DOMAIN$PROBE_PATH/$_hp_tok" "$_hp_tok" body \
+        && https_probe_url "http://$AIHUB_DOMAIN:443$PROBE_PATH/$_hp_tok" "$_hp_tok" body || true
+    fi
+    rssh "touch '$_hp_dir/.stop'" || true
+    wait "$_hp_pid" 2>/dev/null || true
+    rssh "rm -f '$_hp_dir/.stop' '$_hp_dir/$_hp_tok'" || true
+    [ -z "$PROBE_FAIL" ] || die "REFUSED (HTTPS preflight): $PROBE_FAIL (nothing was changed)"
+    note "HTTPS preflight: $AIHUB_DOMAIN reaches this server on 80 and 443 (a throwaway listener: no HTTPS front runs yet)"
+  fi
+  docker pull "$CADDY_IMAGE" >"$WORK/caddy-pull.log" 2>&1 || die "docker pull $CADDY_IMAGE failed on this machine: $(tail -n 2 "$WORK/caddy-pull.log")"
+  CADDY_ID="$(docker image inspect -f '{{.Id}}' "$CADDY_IMAGE" 2>/dev/null || true)"
+  [ -n "$CADDY_ID" ] || die "cannot read the image ID of $CADDY_IMAGE on this machine"
+  note "HTTPS front image: $CADDY_IMAGE pulled on this machine (ID $CADDY_ID)"
+}
+
+# https_caddyfile: the front's Caddyfile (stdout).
+https_caddyfile() {
+  printf '# Written by .polyforge/deploy.sh from AIHUB_DOMAIN; a deploy rewrites it.\n'
+  printf '%s {\n' "$AIHUB_DOMAIN"
+  printf '\thandle %s/* {\n\t\troot * /srv\n\t\tfile_server\n\t}\n' "$PROBE_PATH"
+  printf '\treverse_proxy %s:8080\n}\n' "$AIHUB_SERVICE"
+}
+
+# PYHTTPS: the compose edit of the front (python3 stdlib, line-based): the
+# aihub-https service block, rewritten whole at the end of services:, and
+# the AIHub's published port by AIHUB_PLAIN_PORT (local: 127.0.0.1 only;
+# open: published again when a local binding is there; otherwise untouched).
+# mode diff = print a unified diff only; mode apply = write the file.
+PYHTTPS='
+import difflib, os, re, sys
+path, svc, front, image, plain, mode = sys.argv[1:7]
+src = open(path).read()
+lines = src.split("\n")
+def block(name):
+    start = None
+    for i, l in enumerate(lines):
+        if re.match(r"^  " + re.escape(name) + r":\s*$", l):
+            start = i
+            break
+    if start is None:
+        return None, None
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        l = lines[j]
+        if l.strip() and not l.lstrip().startswith("#") and (len(l) - len(l.lstrip())) <= 2:
+            end = j
+            break
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1
+    return start, end
+s, e = block(front)
+if s is not None:
+    del lines[s:e]
+s, e = block(svc)
+if s is None:
+    sys.exit("service block \"  %s:\" not found (block-style yaml expected)" % svc)
+body = lines[s + 1:e]
+has_local = any("127.0.0.1:8080:8080" in b for b in body)
+want = "    ports: [\"127.0.0.1:8080:8080\"]" if plain == "local" else ("    ports: [\"8080:8080\"]" if has_local else None)
+if want is not None:
+    out, skip, placed = [], False, False
+    for b in body:
+        ind = len(b) - len(b.lstrip())
+        if skip and (not b.strip() or ind > 4 or b.lstrip().startswith("- ")):
+            continue
+        skip = False
+        if re.match(r"^    ports:", b):
+            skip = True
+            if not placed:
+                out.append(want)
+                placed = True
+            continue
+        out.append(b)
+    if not placed:
+        out.append(want)
+    lines[s + 1:e] = out
+top = None
+for i, l in enumerate(lines):
+    if re.match(r"^services:\s*$", l):
+        top = i
+        break
+if top is None:
+    sys.exit("no top-level services: key")
+end = len(lines)
+for j in range(top + 1, len(lines)):
+    l = lines[j]
+    if l.strip() and not l.startswith(" ") and not l.startswith("#"):
+        end = j
+        break
+while end > top + 1 and not lines[end - 1].strip():
+    end -= 1
+fb = [
+    "  " + front + ":",
+    "    # the HTTPS front of AIHUB_DOMAIN, written by .polyforge/deploy.sh (a deploy rewrites this block)",
+    "    image: " + image,
+    "    container_name: " + front,
+    "    restart: unless-stopped",
+    "    ports: [\"80:80\", \"443:443\", \"443:443/udp\"]",
+    "    volumes:",
+    "      - ./Caddyfile:/etc/caddy/Caddyfile:ro",
+    "      - ./" + front + "/data:/data",
+    "      - ./" + front + "/config:/config",
+    "      - ./deploy-probe:/srv/.well-known/polyforge-deploy-probe:ro",
+]
+lines[end:end] = fb
+text = "\n".join(lines)
+if mode == "diff":
+    d = "".join(difflib.unified_diff(src.splitlines(True), text.splitlines(True), path, path + " (new)"))
+    sys.stdout.write(d if d else "(no change)\n")
+else:
+    open(path + ".tmp", "w").write(text)
+    os.replace(path + ".tmp", path)
+'
+https_edit() { printf '%s\n' "$PYHTTPS" | rssh python3 - "$COMPOSE_FILE" "$AIHUB_SERVICE" "$HTTPS_SERVICE" "$CADDY_LOCAL" "$AIHUB_PLAIN_PORT" "$1"; }
+
+# https_plan (the plan, after the AIHub's compose diff): the front's compose
+# diff, its Caddyfile, the image and the plain port.
+https_plan() {
+  echo
+  echo "planned HTTPS front (AIHUB_DOMAIN=$AIHUB_DOMAIN; step 6, with the compose edit above, validated together):"
+  if https_edit diff >"$WORK/https.diff" 2>&1; then
+    sed 's/^/   | /' "$WORK/https.diff"
+  else
+    sed 's/^/   | /' "$WORK/https.diff" >&2
+    die "cannot compute the HTTPS front's compose edit of $COMPOSE_FILE: the real deploy would fail the same way. Nothing was changed."
+  fi
+  echo "   $HTTPS_DIR/Caddyfile:"
+  https_caddyfile | sed 's/^/   | /'
+  echo "   image: $CADDY_IMAGE shipped to the server as $CADDY_LOCAL (docker save | docker load, when its ID is not there yet)"
+  echo "   after step 7: docker compose up -d --no-deps --force-recreate $HTTPS_SERVICE, then https://$AIHUB_DOMAIN/ is fetched once more"
+  echo "   certificates: $HTTPS_DIR/$HTTPS_SERVICE/data (kept across deploys and rollbacks)"
+  if [ "$AIHUB_PLAIN_PORT" = open ]; then
+    echo "   NOTE: the plain :8080 stays open to the outside (AIHUB_PLAIN_PORT=open) - once https://$AIHUB_DOMAIN/ works, set AIHUB_PLAIN_PORT=local in the deploy configuration and deploy again"
+  else
+    echo "   the plain :8080 answers on 127.0.0.1 only (AIHUB_PLAIN_PORT=local)"
+  fi
+}
+
+# https_apply (step 6, after the AIHub's compose edit, before config -q):
+# the front's compose block and port, its Caddyfile and dirs. Any failure
+# restores the compose backup and stops before the window.
+https_apply() {
+  https_edit diff >"$WORK/https.diff" 2>&1 || { rssh "cp -p '$COMPOSE_BAK' '$COMPOSE_FILE'" || true; die "cannot compute the HTTPS front's compose edit (backup restored): $(cat "$WORK/https.diff")"; }
+  sed 's/^/   | /' "$WORK/https.diff"
+  https_edit apply >"$WORK/https.log" 2>&1 || { rssh "cp -p '$COMPOSE_BAK' '$COMPOSE_FILE'" || true; die "the HTTPS front's compose edit failed (backup restored): $(cat "$WORK/https.log")"; }
+  https_caddyfile >"$WORK/Caddyfile"
+  { rssh "mkdir -p '$HTTPS_DIR/$HTTPS_SERVICE/data' '$HTTPS_DIR/$HTTPS_SERVICE/config' '$HTTPS_DIR/deploy-probe'" \
+      && srv_put "$WORK/Caddyfile" "$HTTPS_DIR/Caddyfile"; } \
+    || { rssh "cp -p '$COMPOSE_BAK' '$COMPOSE_FILE'" || true; die "cannot write the HTTPS front's Caddyfile and dirs under $HTTPS_DIR (backup restored)"; }
+  note "HTTPS front: compose block $HTTPS_SERVICE and $HTTPS_DIR/Caddyfile written (AIHUB_PLAIN_PORT=$AIHUB_PLAIN_PORT)"
+}
+
+# https_ship (step 6, before the window): the pinned Caddy image onto the
+# server as CADDY_LOCAL, unless that tag already is CADDY_ID there.
+https_ship() {
+  _hs_got="$(dk image inspect -f '{{.Id}}' "$CADDY_LOCAL" 2>/dev/null || true)"
+  if [ "$_hs_got" = "$CADDY_ID" ]; then note "HTTPS front image: $CADDY_LOCAL already on the server"; return 0; fi
+  docker save -o "$WORK/caddy.tar" "$CADDY_IMAGE" || die "docker save $CADDY_IMAGE failed (service untouched)"
+  rssh docker load <"$WORK/caddy.tar" >"$WORK/caddy-load.log" 2>&1 || die "docker load of $CADDY_IMAGE on $AIHUB_HOST failed (service untouched): $(tail -n 3 "$WORK/caddy-load.log")"
+  rm -f "$WORK/caddy.tar"
+  dk tag "$CADDY_ID" "$CADDY_LOCAL" || die "docker tag $CADDY_ID $CADDY_LOCAL failed on the server (service untouched)"
+  note "HTTPS front image: $CADDY_IMAGE shipped as $CADDY_LOCAL (ID $CADDY_ID)"
+}
+
+# https_up (after step 7's checks): (re)create the front and fetch the
+# domain once more. A failure here warns - the AIHub itself is verified and
+# stays; with AIHUB_PLAIN_PORT=open the plain port still serves.
+HTTPS_RESULT=""
+https_up() {
+  if ! rssh docker compose -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" up -d --no-deps --force-recreate "$HTTPS_SERVICE" >"$WORK/https-up.log" 2>&1; then
+    HTTPS_RESULT="WARNING: docker compose up of $HTTPS_SERVICE failed: $(head -n 3 "$WORK/https-up.log" | tr '\n' ' ')"
+    note "$HTTPS_RESULT"; return 0
+  fi
+  _hu_tok="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  rssh "printf '%s' '$_hu_tok' > '$HTTPS_DIR/deploy-probe/$_hu_tok'" || true
+  # a first certificate takes Caddy a little while: up to 6 tries, 5 s apart
+  _hu_i=0
+  until https_probe_url "https://$AIHUB_DOMAIN$PROBE_PATH/$_hu_tok" "$_hu_tok" body; do
+    _hu_i=$((_hu_i + 1)); [ "$_hu_i" -lt 6 ] || break
+    sleep 5
+  done
+  rssh "rm -f '$HTTPS_DIR/deploy-probe/$_hu_tok'" || true
+  if [ -z "$PROBE_FAIL" ]; then
+    HTTPS_RESULT="https://$AIHUB_DOMAIN/ answers (certificate valid)"
+  else
+    HTTPS_RESULT="WARNING: https://$AIHUB_DOMAIN/ does not answer yet: $PROBE_FAIL - see ${ON}docker logs $HTTPS_SERVICE"
+  fi
+  note "HTTPS front: $HTTPS_RESULT"
+}
+
 # ---------------------------------------------------------------- step 0
 step 0 "preflight"
 note "target: $TAG on $AIHUB_HOST (container $AIHUB_CONTAINER, data $AIHUB_DATA)"
@@ -2043,6 +2380,7 @@ fi
 rssh "test -f '$COMPOSE_FILE'" || die "compose file $COMPOSE_FILE not found on $AIHUB_HOST"
 rssh docker compose -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" config -q >"$WORK/cfg0.log" 2>&1 || die "docker compose config -q fails on the CURRENT $COMPOSE_FILE: $(head -3 "$WORK/cfg0.log")"
 note "compose: $COMPOSE_FILE (project $COMPOSE_PROJECT, service $AIHUB_SERVICE) validates"
+[ -z "$AIHUB_DOMAIN" ] || https_preflight
 note "images: $(rssh "docker images '$IMAGE_REPO' --format '{{.Repository}}:{{.Tag}}'" | tr '\n' ' ')"
 DATA_KB="$(rssh "du -sk '$AIHUB_DATA'" | awk '{print $1}')"
 FREE_KB="$(rssh "df -Pk '$SRV_ROOT'" | awk 'NR==2{print $4}')"
@@ -2230,6 +2568,7 @@ else
   sed 's/^/   | /' "$WORK/plan.diff" >&2
   die "cannot compute the compose edit of $COMPOSE_FILE (service $AIHUB_SERVICE): the real deploy would fail the same way. Nothing was changed."
 fi
+[ -z "$AIHUB_DOMAIN" ] || https_plan
 echo
 echo "   hosts: nothing to run - a host's own AIHub and pf change only through its Bundle upgrade"
 echo
@@ -2515,11 +2854,13 @@ note "compose backup: $COMPOSE_BAK"
 compose_edit diff >"$WORK/compose.diff" || die "cannot compute the compose edit: $(cat "$WORK/compose.diff")"
 sed 's/^/   | /' "$WORK/compose.diff"
 compose_edit apply >"$WORK/compose.log" 2>&1 || { rssh "cp -p '$COMPOSE_BAK' '$COMPOSE_FILE'" || true; die "compose edit failed (backup restored): $(cat "$WORK/compose.log")"; }
+[ -z "$AIHUB_DOMAIN" ] || https_apply
 if ! rssh docker compose -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" config -q >"$WORK/cfg.log" 2>&1; then
   rssh "cp -p '$COMPOSE_BAK' '$COMPOSE_FILE'" || echo "deploy: COULD NOT restore $COMPOSE_BAK -> $COMPOSE_FILE, do it by hand" >&2
   die "docker compose config -q rejected the edited file (backup restored, service untouched): $(head -5 "$WORK/cfg.log")"
 fi
 note "compose file edited and validated (docker compose config -q ok)"
+[ -z "$AIHUB_DOMAIN" ] || https_ship
 # (c) the switch window - the ONLY service interruption: the old container
 # stops (graceful drain), the upgrade SQL runs (if any), the new container
 # starts; the downtime clock starts at the stop.
@@ -2643,6 +2984,8 @@ if [ -z "$PKG" ] && command -v pf >/dev/null 2>&1; then
   fi
 fi
 
+[ -z "$AIHUB_DOMAIN" ] || https_up
+
 # ---------------------------------------------------------------- step 8
 step 8 "rollback + summary"
 sql_unstage
@@ -2660,6 +3003,7 @@ fi
 echo "  old binary:     $AIHUB_HOST:$BIN_SAVED"
 echo "  server backup:  $AIHUB_HOST:$SRV_BACKUP"
 echo "  local backup:   ${LOCAL_BACKUP:-none (--on-server: the backup stays on this server)}"
+[ -z "$AIHUB_DOMAIN" ] || echo "  https front:    $HTTPS_RESULT (AIHUB_PLAIN_PORT=$AIHUB_PLAIN_PORT)"
 echo "  baseline counts (snapshot; files: memory/ $MEM_FILES, git/ $GIT_FILES at step 1):"
 show_counts "$WORK/frozen.counts"
 echo

@@ -88,8 +88,8 @@ test('TestParkedCloseOwnsTheJobAgainstReconcile', { timeout: 20_000 }, async () 
 
     k.old.finish();
     await waitRT(k, FinishWrapped);
-    assert.equal(k.hub.endCount(), 1, 'the parked close must finish exactly once: SessionEnd count');
-    assert.equal(k.hub.lastEnd()?.status, FinishWrapped, 'the parked close must finish wrapped');
+    assert.equal(k.hub.endCount(), 2, 'the parked close must finish exactly once: SessionEnd count (wrapping, done)');
+    assert.equal(k.hub.lastEnd()?.status, 'done', 'the parked close must finish wrapped');
   } finally {
     await closeParkCleanup(k);
   }

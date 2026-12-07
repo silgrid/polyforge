@@ -51,7 +51,7 @@ func (m *OwnerManager) CheckSessionCredential(wiID, username, secret string) err
 		return Fail(api.ErrGitUnauthorized, "BAD_CREDENTIAL",
 			"credential rejected: the work item is held by session %s", fp.String)
 	}
-	if status != api.StatusRunning {
+	if status != api.StatusRunning && status != api.StatusWrapping {
 		return Fail(api.ErrGitForbidden, "PAUSED",
 			"pushes are refused while the work item is %s (session holder %s)", status, fp.String)
 	}
@@ -65,7 +65,7 @@ func (m *OwnerManager) CheckSessionCredential(wiID, username, secret string) err
 // (via "") or a child of a bundle-bound parent (via "child" — the parent
 // waits for its children to merge; an unbound parent runs nothing and
 // closes by a hand `pf wrap`, so it gains no edge). Consumers apply the
-// release predicate: only a WRAPPED blocker releases (polyforge#161).
+// release predicate: only a DONE blocker releases.
 const waitEdgesSQL = `SELECT d.blocked_wi_id AS blocked_id, d.blocking_wi_id AS blocker_id, '' AS via
 	FROM wi_dependencies d WHERE d.kind='blocks'
 	UNION ALL
@@ -78,7 +78,7 @@ const waitEdgesSQL = `SELECT d.blocked_wi_id AS blocked_id, d.blocking_wi_id AS 
 // the queryRower surface lets the session claim recheck it inside its own
 // transaction snapshot).
 //
-// polyforge#161: only a WRAPPED blocker releases its dependent. A failed
+// Only a DONE blocker releases its dependent. A failed
 // or canceled blocker keeps the dependent waiting — "B runs after A
 // succeeded" — until a human removes the edge (`pf file dep rm`) or, for
 // a child, detaches it from the parent.
@@ -86,7 +86,7 @@ func unfinishedBlockers(q queryRower, wiID string) (bool, error) {
 	var n int
 	err := q.QueryRow(`SELECT COUNT(*) FROM (`+waitEdgesSQL+`) e
 		JOIN work_items b ON b.id = e.blocker_id
-		WHERE e.blocked_id=?1 AND b.status <> 'wrapped'`, wiID).Scan(&n)
+		WHERE e.blocked_id=?1 AND b.status <> 'done'`, wiID).Scan(&n)
 	return n > 0, err
 }
 

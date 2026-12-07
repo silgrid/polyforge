@@ -23,7 +23,7 @@ this gate unless it breaks the epic's total acceptance or a seam.
 2. **The children snapshot and their PR bodies.**
    `runtime-state/children.json`: every child's id, slug, status and its
    landing record (`state: landed_on_target`, the epic branch, the merge
-   commits); a child not wrapped, or a record without landing commits, is a
+   commits); a child not done, or a record without landing commits, is a
    blocking `ac_gap` finding (the verify-children step passed it — read
    its section too). Read each child's PR body with
    `gh pr view <url> --json title,body` (the PR links are the landing
@@ -67,13 +67,14 @@ this gate unless it breaks the epic's total acceptance or a seam.
 5. **A defect the fix build can carry**: hand off `fail`, every finding
    numbered with its file and line (the lane goes back to the fix build).
    **A big problem** — a child's change wrong at its root, a criterion no
-   fix build should carry — `pf step ask` the owner proposing a separate fix sub-ticket (a new work item under the epic, on the children
+   fix build should carry — hand off `blocked --park question` proposing a separate fix sub-ticket (a new work item under the epic, on the children
    branch; its own lane's contract tests and driver tests red before its
-   fix), then end your turn; the owner's answer decides.
+   fix; its draft in the body — a step files no ticket); the owner's
+   message that resumes the epic decides.
 
 ## Never
 
-Never end a turn that needs the owner without `pf step ask`; never
+Never wait on a question (nobody answers it: park); never
 run a command in the background and poll it, or give it a timeout or
 deadline of your own.
 

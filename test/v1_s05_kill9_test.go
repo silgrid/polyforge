@@ -71,7 +71,7 @@ func TestV1S05AgentKill9(t *testing.T) {
 	}
 
 	// The re-dispatched workflow finished, and the terminal wiring wrapped.
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 
 	// The kill never reached the recovery engine: no needs_recovery for
 	// the whole run (the completion wrap is no death), nothing re-derived.
@@ -114,7 +114,7 @@ func TestV1S05AgentKill9(t *testing.T) {
 	}
 	// The whole run stayed inside ONE hub session — and the wrap cleared
 	// it (T1's terminal half).
-	if item, err := inst.client.GetWorkItem(wi); err != nil || item.Status != "wrapped" {
+	if item, err := inst.client.GetWorkItem(wi); err != nil || item.Status != "done" {
 		t.Fatalf("final state: %+v %v", item, err)
 	}
 	if sess := inst.sessionOf(t, wi); sess.Fingerprint != "" {

@@ -13,7 +13,7 @@ user's request, decide which of the 18 routing verbs it is, and run the
 `pf` CLI verb that carries it.
 Nothing else. The split between the target faces is fixed (the architecture's routing table):
 
-- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg send`/`list`/`members`/`group`/`ack`/`show`/`contacts`, `workflow` — the workflow registry's `pf workflows` publish/clone/install/uninstall/widen/delete, `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only, and `pf fleet alerts`, its alert records and settings): pure
+- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg send`/`list`/`members`/`group`/`ack`/`show`/`contacts`, `workflow` — the workflow registry's `pf workflows` publish/clone/install/uninstall/delete/market, `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only, and `pf fleet alerts`, its alert records and settings): pure
   Core data reads/writes that do not touch any execution scene. The `pf` CLI
   sends them to the local daemon, which forwards each one through the
   resolved Cell's configured AIHub connection (`ANY /aihub/…`, the Cell's
@@ -41,7 +41,7 @@ HTTP client, and daemon
 mediation does not loosen Core-side validation. If no intent fits or the
 intent is ambiguous, **ask rather than guess**.
 
-When filing a second ticket in the same area, 同一区域（同一组文件或同一概念）, first check queued and running tickets. 约定：加先后依赖（`--after`），或合并成一张票；不要让同一语义面上的票并行执行。
+When filing a second ticket in the same area, 同一区域（同一组文件或同一概念）, first check the tickets in preparation and running. 约定：加先后依赖（`--after`），或合并成一张票；不要让同一语义面上的票并行执行。
 
 ## Install surface
 
@@ -103,7 +103,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | answer the question / reply to needs_input / 回答问题 / 它在问我 / 答一下 | `verbs/answer.md` | daemon |
 | pause it / stop for now / hold on / 暂停 / 先停一下 / 挂起 | `verbs/pause.md` | daemon |
 | change this step's model / give this step a different model / skip the merge step of this ticket / give the parked one another model before waking it / 改这一步的模型 / 换个模型跑这一步 / 跳过这张票的某步 / 停住的票换个模型再继续 | `verbs/override.md` (view/set/clear the per-step model chain; skip/unskip only a lane-declared skippable step) | daemon |
-| resume it / continue the paused or blocked one / 恢复执行 / 接着跑（已暂停或已阻塞的）/ 继续 | `verbs/resume.md` | daemon |
+| resume it / continue the paused or parked one / 恢复执行 / 接着跑（已暂停或已搁置的）/ 继续 | `verbs/resume.md` | daemon |
 | send it back to <step> with my reason / redo it from <step> / 打回重做 / 带说明打回到 <step> / 退回到某一步重来 | `verbs/answer.md` (tell the step in the human's own words, verbatim: its agent hands off `rewind --to <step>` citing the message; a parked work item is woken by it) | daemon |
 | let it through / waive the gate / accept the fail and continue / 放行 / 豁免这道闸 / 这个红是已知的，继续 | `verbs/answer.md` (tell the gate's step in the human's own words, verbatim: its agent hands off `waive` citing the message, a waivable gate only) | daemon |
 | wrap it up / we're done / mark it done / close this ticket / mark it failed / 收尾 / 完事了 / 判完成 / 关掉这张票 / 标记完成 / 判失败 | `verbs/wrap.md` (a running work item, or a ticket with no bundle — design, decision, tracking; "don't want it" stays `cancel`) | daemon; AIHub for a ticket with no bundle |
@@ -116,8 +116,8 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/doctor.md` (`pf workflows validate`) | CLI (the daemon's own loader) |
 | write a workflow / edit a custom lane / design a new bundle / 写工作流 / 改工作流 / 新建自定义工作流 | the host page's workflow editor (its Workflows view: an AI session drafts the lane, the checks gate every patch, a person reviews and publishes); a CLI user reads [docs/bundles.md](../../docs/bundles.md) and judges the draft with `pf workflows check` / `simulate` (`verbs/doctor.md`) | host page; CLI |
-| publish this workflow / publish a new version / clone that workflow / make my own copy of a lane / install it in the project / upgrade the installed workflow / uninstall it / make it global / delete my workflow / 发布工作流 / 发个新版本 / 克隆工作流 / 装到项目里 / 升级工作流 / 卸载工作流 / 放宽为全局 / 删掉我发布的工作流 | `verbs/workflow.md` (a data-plane write: only when the owner explicitly asks for that act — never choose the scope, or confirm looser access, a widen or a delete, for them) | AIHub (clone: local files) |
-| what workflows are there / what's installed in this project / is there a newer version / 有哪些工作流 / 这个项目装了哪些工作流 / 有没有新版本 | `verbs/workflow.md` (`pf workflows --public`, `pf workflows --project <p>`, `pf workflows show <name>@v<N>`) | AIHub |
+| publish this workflow / publish a new version / clone that workflow / make my own copy of a lane / install it / upgrade the installed workflow / uninstall it / delete my workflow / 发布工作流 / 发个新版本 / 克隆工作流 / 安装工作流 / 升级工作流 / 卸载工作流 / 删掉我发布的工作流 | `verbs/workflow.md` (a data-plane write: only when the owner explicitly asks for that act — never confirm looser access, an install or a delete for them) | AIHub (clone: local files) |
+| what workflows are there / what's installed / is there a newer version / 有哪些工作流 / 装了哪些工作流 / 有没有新版本 | `verbs/workflow.md` (`pf workflows --public`, `pf workflows --installs`, `pf workflows show <name>@v<N>`) | AIHub |
 | init / install / upgrade / machine setup / 装机 / 升级 | `verbs/init.md` (machine pointer) | CLI |
 | init this workspace / initialize the workspace / write the workspace yaml / 初始化工作区 / 生成工作区配置 | `verbs/init.md` (workspace init) | CLI |
 | help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |
@@ -133,18 +133,19 @@ the host page.
 Disambiguation: "continue / go on" **mid-run** routes to `watch` (`pf watch <wi> --once`), not
 `resume` — `resume` is "continue": it reactivates a **paused** WI (a hub
 PATCH only — the kept session is re-attached by its holder daemon) or a
-**blocked** one (the daemon re-claims it and resumes from the checkpoint). A blocked WI is woken by the
+**parked** one (the daemon re-claims it and resumes from the checkpoint; `--replan` sends it back to
+draft for a new direction instead). A parked WI is woken by the
 human's message (`answer`: its step reads the words — go on, go back to an earlier step, accept a waivable
 gate's FAIL — and hands off accordingly); `resume` (continue as it stands) and `cancel` (abandon) are for a park
-no agent can start (all are allowed to the task's reporter, a project maintainer, an admin, or the current operator of the machine that last held it as a project writer or maintainer; that holder basis applies to a blocked WI only).
+no agent can start (all are allowed to the task's reporter, a project maintainer, an admin, or the current operator of the machine that last held it as a project writer or maintainer; that holder basis applies to a parked WI only).
 A WI whose capsule directory went missing, or whose project lost its
-`[workspace]` mapping, across a daemon restart is simply set `blocked` (the
+`[workspace]` mapping, across a daemon restart is simply set `parked` (the
 reason note names the cause): fix the cause if any, then `resume`, or `cancel`.
 "Stop" of a running work item routes to `pause` (reversible) or
-`wrap --fail` (the owner's failed verdict), never to `cancel` (which only
-applies to WIs with no active execution — queued, paused or blocked). "Ship / deliver / push it / open the PR" has no
+`wrap` (done), never to `cancel` (which only
+applies to WIs with no active execution — draft, needs_owner, ready, paused or parked). "Ship / deliver / push it / open the PR" has no
 verb: delivery is the workflow's own final `publish` and `merge` steps (`verbs/ship.md`) — never route it to
-`submit` (which starts execution), and never answer the publish step's owner-review question (its `pf step ask`) yourself: it is human-only, as are a develop build's stops (its `pf step ask` after the plan: the owner answers in free text that the build reads). A project that declares its develop merges done by a person (`steps.<project>.merge.by: human`) hands the PRs to the project's reviewer: the same is human-only — never merge its PRs in the session, and never answer the merge step's question (its `pf step ask` listing the PRs and the verified heads); the person merges on GitHub and answers the lane, which takes the landing itself.
+`submit` (which starts execution), and never resolve the publish step's owner-review park yourself: it is human-only, as are a develop build's parks (after the plan: the owner resumes it in free text that the build reads). A project that declares its develop merges done by a person (`steps.<project>.merge.by: human`) hands the PRs to the project's reviewer: the same is human-only — never merge its PRs in the session, and never resume the merge step's park (it lists the PRs and the verified heads); the person merges on GitHub and resumes the work item, which takes the landing itself.
 
 "Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — the bundle is required, a registration ticket runs nothing (CORE-409) — and submit it; never hand-execute the work in the session. "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release-bundle route (`file create --bundle release`).
 
@@ -205,10 +206,10 @@ where the result will appear.
      background-task capability (pi's `bg_run` and Claude Code's background
      shell task are examples only) to poll `pf task show <id>`, `pf queue`
      or `pf watch <wi> --once`, and exit when the work finishes or gets stuck
-     — a terminal such as failed, blocked, `needs_input` or candidates
+     — a terminal such as failed, parked, `needs_input` or candidates
      exhausted — which wakes the session. It may also perform a
      mechanical action the owner has already approved for that exact case
-     (e.g. `pf submit` the next ticket once its blocker is wrapped) only
+     (e.g. `pf submit` the next ticket once its blocker is done) only
      when the trigger is mechanically decidable and the action adds no new
      judgment; otherwise it only notifies.
    - **Point at the work item view** when it cannot: a one-shot sub-agent
@@ -284,7 +285,7 @@ Nine standing rules, binding on every polyforge session:
    next dispatch of a running work item; an unreadable one blocks it and
    `pf resume` continues) and before every claim; an invalid
    file refuses the claim (DAEMON-414) WITHOUT claiming — the work item
-   stays queued for other machines. A step's `skip: true` switches the step
+   stays `ready` for other machines. A step's `skip: true` switches the step
    off for the project only where its lane declares it `skippable` (develop's
    `merge`: the work item then ends after `publish`, its PRs awaiting a human
    review); it is fixed when a work item is first claimed, so it reaches the

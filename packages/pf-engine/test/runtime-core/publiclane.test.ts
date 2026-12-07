@@ -61,13 +61,12 @@ class FakeRegistry {
     this.archives.set(h, a);
     return h;
   }
-  install(project: string, name: string, version: number, hash: string): void {
-    const rows = (this.installs.get(project) ?? []).filter((r) => r.name !== name);
-    rows.push({ project_id: project, name, kind: 'lane', version, content_hash: hash, installed_by: 'u', installed_at: '', status: 'active', latest_version: version });
-    this.installs.set(project, rows);
+  /** project names the work items' project only: a lane installs for every project of the AIHub */
+  install(_project: string, name: string, version: number, hash: string): void {
+    this.installs.set(name, [{ name, kind: 'lane', version, content_hash: hash, installed_by: 'u', installed_at: '', status: 'active', latest_version: version }]);
   }
-  async projectWorkflows(project: string): Promise<api.WorkflowInstallsList> {
-    return { kind: 'lane', installs: this.installs.get(project) ?? null };
+  async laneInstalls(): Promise<api.WorkflowInstallsList> {
+    return { kind: 'lane', installs: [...this.installs.values()].flat() };
   }
   async workflowArchive(hash: string): Promise<Uint8Array> {
     this.fetched.push(hash);
@@ -226,7 +225,7 @@ test('looser access keys: the claim ends blocked naming them before any capsule 
     assert.match(e.message, /public:pub-lane@v5 loosens access keys this host has not confirmed: fix\.network=open/);
     assert.match(e.message, /pf resume wi_loose/);
     assert.equal(pr.hub.claimCount(), 1, 'claimed');
-    assert.equal(pr.hub.lastEnd()?.status, 'blocked', 'then ended blocked');
+    assert.equal(pr.hub.lastEnd()?.status, 'parked', 'then ended blocked');
     assert.match(pr.hub.lastEnd()?.note ?? '', /fix\.network=open/);
     assert.equal(fs.existsSync(join(pr.rig.ws, 'capsules', wi)), false, 'no capsule was made');
     assert.equal(jobOf(pr.rig.r, wi), null);
@@ -285,7 +284,7 @@ test('a pinned version this credential cannot read (AIHub 404): no pre-claim ref
     const e = await rejection(start(pr.rig.r, null, wi, {}));
     assert.match(e.message, /the public workflow pub-lane@v2 \(sha256:(ef){32}\) is not readable with this machine's AIHub credential/);
     assert.equal(pr.hub.claimCount(), 1, 'claimed');
-    assert.equal(pr.hub.lastEnd()?.status, 'blocked', 'then ended blocked');
+    assert.equal(pr.hub.lastEnd()?.status, 'parked', 'then ended blocked');
     assert.match(pr.hub.lastEnd()?.note ?? '', /not readable .*CORE-404.*nothing ran and the work item is blocked/);
     assert.equal(fs.existsSync(join(pr.rig.ws, 'capsules', wi)), false, 'no capsule was made');
   } finally {
@@ -340,18 +339,18 @@ test('the installs a synchronous reader sees are read at most once per TTL, a fa
     const dir = fs.mkdtempSync(join(tmpdir(), 'reghost-ttl-'));
     try {
       const pl = new PublicLanes({
-        hub: { projectWorkflows: async () => { reads++; throw fail; }, workflowArchive: async () => Buffer.alloc(0) },
+        hub: { laneInstalls: async () => { reads++; throw fail; }, workflowArchive: async () => Buffer.alloc(0) },
         cache: new LaneCache(join(dir, 'lanes')),
         dataDir: dir,
         now: () => now,
       });
       for (let i = 0; i < 20; i++) {
-        assert.deepEqual(pl.known('proj'), []);
+        assert.deepEqual(pl.known(), []);
         await new Promise((r) => setImmediate(r));
       }
       assert.equal(reads, 1, `${fail.message}: one read within the TTL`);
       now += 61_000;
-      pl.known('proj');
+      pl.known();
       await new Promise((r) => setImmediate(r));
       assert.equal(reads, 2, `${fail.message}: read again after the TTL`);
     } finally {

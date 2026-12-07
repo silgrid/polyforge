@@ -1,6 +1,6 @@
 // 执行 (design v2 §5; dev.31: 只看我的 lists queued too, a step past 60 minutes is marked, running comes from the live view):
 // one status at a time and a work item's read-only detail beside the list (on a phone, instead of it). Paused, blocked
-// and queued: 25 work items a page from the host (its cursor passed back as is), filtered by project (the top bar) and
+// and ready: 25 work items a page from the host (its cursor passed back as is), filtered by project (the top bar) and
 // workflow at the AIHub, grouped within the page. Running: every running work item at once with its host's live
 // summary — step, harness and model, a waiting question, a rate-limit backoff — filtered by step, harness, model and
 // machine and grouped over all of them here, 25 a page shown. 已运行 turns amber with 「本步已超过 60 分钟」 once the
@@ -87,7 +87,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
     return here.length ? [{ ...group, rows: here, all: group.rows.length }] : [];
   }) : ordered.map(group => ({ ...group, all: undefined }));
   const pageRows = page ? page.length : rows.length;
-  const queued = view.status === 'queued';
+  const queued = view.status === 'ready';
   const total = running ? countText(shown.length, answer?.capped === true) : view.bundle ? undefined : count(view.status);
   const staleRow = (row: Row) => Boolean((row.machine && stale?.machines.includes(row.machine)) || stale?.items.includes(row.id));
   const overdueText = `本步已超过 ${stepOverdueMinutes} 分钟`;
@@ -105,7 +105,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
     : answer.issue ? <ReadError error={new DashboardReadError(answer.issue.error, undefined, answer.issue.detail)} retry={read.refresh} />
       : !answer.items ? <p className="dash-empty">没有读到这一页。</p>
         : !shown.length ? <p className="dash-empty">{view.tag || Object.values(view.filter).some(Boolean) ? `${running ? '' : '本页'}没有符合筛选的工单。`
-          : `没有${{ running: '运行中', paused: '暂停', blocked: '受阻', queued: '等待认领' }[view.status]}的工单。`}</p>
+          : `没有${{ running: '运行中', paused: '暂停', parked: '搁置', ready: '等待认领' }[view.status]}的工单。`}</p>
           : phone ? <ul className="dash-phone-list" aria-label="执行列表">{(page ? page.map(entry => entry.row) : shown).map(row => {
             const step = row.live && stepText(row.live, stepLabel);
             const since = queued ? sinceText(row.updatedAt, now) : sinceText(row.startedAt, now);

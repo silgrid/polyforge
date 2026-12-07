@@ -84,5 +84,5 @@ func TestListFiltersParent(t *testing.T) {
 	if len(seen) != 0 {
 		t.Fatalf("the plain list lost %v", seen)
 	}
-	_ = api.StatusWrapped
+	_ = api.StatusDone
 }

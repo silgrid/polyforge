@@ -20,16 +20,15 @@ import (
 )
 
 // noteSessionStatuses are the statuses in which the work item's session
-// holder may write and mark notes.
-// TODO(state-model): add the wrapping status once it exists — the wrap's
-// marking runs in it.
-var noteSessionStatuses = []string{api.StatusRunning, api.StatusPaused}
+// holder may write and mark notes: wrapping keeps the session, and the
+// wrap's marking runs in it.
+var noteSessionStatuses = []string{api.StatusRunning, api.StatusPaused, api.StatusWrapping}
 
 // noteSettledStatuses are the statuses whose open notes count as
 // unresolved: the work item stopped where no wrap will mark them. A work
-// item that will run again (queued, or one a session holds) is not in it.
-// TODO(state-model): parked and done replace blocked and wrapped.
-var noteSettledStatuses = []string{api.StatusBlocked, api.StatusWrapped, api.StatusFailed, api.StatusCanceled}
+// item that will run again (in preparation, or one a session holds) is
+// not in it.
+var noteSettledStatuses = []string{api.StatusParked, api.StatusDone, api.StatusFailed, api.StatusCanceled}
 
 // noteListMax bounds one list answer (a page; next_cursor names the next).
 var noteListMax = 500
@@ -219,8 +218,21 @@ func (m *WIManager) MarkNote(wiID, noteID, machine string, req api.RunNoteMark) 
 // NoteWorkItem answers the work item a note belongs to (CORE-404 for no
 // such note): the server authorizes a conclusion against it.
 func (m *WIManager) NoteWorkItem(noteID string) (string, error) {
+	return noteWorkItemTx(m.db, noteID)
+}
+
+// Note reads one note.
+func (m *WIManager) Note(noteID string) (*api.RunNote, error) {
+	n, err := noteByID(m.db, noteID)
+	if err != nil {
+		return nil, err
+	}
+	return &n, nil
+}
+
+func noteWorkItemTx(q queryRower, noteID string) (string, error) {
 	var wi string
-	err := m.db.QueryRow(`SELECT work_item_id FROM wi_notes WHERE id=?1`, noteID).Scan(&wi)
+	err := q.QueryRow(`SELECT work_item_id FROM wi_notes WHERE id=?1`, noteID).Scan(&wi)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", Fail(api.ErrCoreNotFound, "", "run note %s", noteID)
 	}
@@ -338,8 +350,6 @@ func (m *WIManager) ResolveNote(noteID, actor, basis string, req api.RunNoteReso
 // person's disagreement with a note: followup is the work item being
 // created. A note already disagreed with answers CORE-409 naming its
 // follow-up, so a retried create files nothing twice.
-// TODO(state-model): the create path calls it for resolves_note once the
-// follows_up relation exists; the relation must name the note's work item.
 func disagreeNote(tx *sql.Tx, req api.RunNoteDisagree, followup, actor, basis string) error {
 	if err := noteBasis(basis); err != nil {
 		return err

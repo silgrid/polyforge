@@ -7,7 +7,8 @@ chain and a skip switch that outrank every other candidate source at
 dispatch time, and param values that outrank the
 project's and the lane's (polyforge#78). It changes no lane snapshot, travels with the capsule
 chain, and is written only through the daemon (a step agent's process
-tree is refused `DAEMON-403`). A **queued** work item takes its param
+tree is refused `DAEMON-403`). A work item **in preparation** (`draft`,
+`needs_owner` or `ready`) takes its param
 changes the same way (polyforge#79): they ride the reserved `step_params`
 attrs key until its claim, so the owner can configure a ticket's params
 before it is submitted or claimed. There is no capability tier: a step
@@ -76,7 +77,7 @@ accepted on a step that already ran (done) or is running right now
 
 ## Who may be written
 
-- A **queued** work item (polyforge#79): the params only — `--param` and
+- A work item **in preparation** (polyforge#79; posture `preparation`): the params only — `--param` and
   `--clear-param` write the reserved `step_params` attrs key through the
   daemon's machine-signed route, whole-key read-merge-write, judged
   against this machine's lane set before anything is written (a step or
@@ -111,12 +112,12 @@ accepted on a step that already ran (done) or is running right now
   again; the
   change stays in the kept scene, not published, until the resume here
   publishes the chain.
-- A **blocked** ticket (this machine's capsule): the change lands in the
+- A **parked** ticket (this machine's capsule; posture `parked`): the change lands in the
   daemon's local pending record and enters the fresh capsule of the next
   `pf resume` here, published at once — the sealed scene is never written.
 - A parked change holds on **this machine only** (`published: false` in
   the answer and the event); a resume elsewhere does not see it.
-- A **terminal** ticket (wrapped, canceled, failed): refused `DAEMON-409`.
+- A **terminal** ticket (done, canceled, failed): refused `DAEMON-409`.
 
 ## Skip rules
 
@@ -164,7 +165,7 @@ which values changed.
   `param <name>="<value>" (by <user>)`. The composed final value and the
   layer each param comes from — the per-ticket layer, the project's
   `steps.<project>.<step-id>.params.<name>`, or the lane default — read
-  back with `pf params <id>` (a queued work item included: its per-ticket
+  back with `pf params <id>` (a work item in preparation included: its per-ticket
   layer is the `step_params` attrs key, labelled `step override` like the
   overlay's). The project's own value is written with `pf config set
   steps.<project>.<step-id>.params.<name> <value>` (docs/reference/config.md).
@@ -193,14 +194,14 @@ operator).
 | `DAEMON-409` | the step will not be dispatched again (no rewind left, effectively skipped, a completed lane), a skip/param on a live or done step, the step is not declared skippable, or is skipped at the project level (`--unskip` refused naming it) | A models overlay on a done or running step is accepted while the lane can still dispatch it; otherwise set it on a step that will run, or while the ticket is parked; for a gate that must pass, use the waive; a project-level skip is the project's switch, not this ticket's. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | `override <id>` or `params <id>` in a shared directory (one directory several Cells map, each with its own projects) with a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was changed. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 | `DAEMON-403` | a step or task agent's process tree called | The overlay is the owner's move; call it from a human session. |
-| `DAEMON-404` | this daemon holds neither a job nor a capsule of the ticket, and the ticket is not queued (an id aihub does not know, one running on another machine, a terminal one with no scene here) | Set the overlay on the machine that runs (or last ran) the ticket; a queued work item answers here — its params ride the `step_params` attrs key. |
-| `DAEMON-409` | a queued work item's lane does not load on this daemon (its params are written against its lane), or its chain/skip write reached the queued posture | Write the params on a machine whose lane set has the bundle; the chain and the skip switch wait until the ticket runs. |
+| `DAEMON-404` | this daemon holds neither a job nor a capsule of the ticket, and the ticket is not in preparation (an id aihub does not know, one running on another machine, a terminal one with no scene here) | Set the overlay on the machine that runs (or last ran) the ticket; a work item in preparation answers here — its params ride the `step_params` attrs key. |
+| `DAEMON-409` | a work item in preparation whose lane does not load on this daemon (its params are written against its lane), or its chain/skip write reached the `preparation` posture | Write the params on a machine whose lane set has the bundle; the chain and the skip switch wait until the ticket runs. |
 
 The host page's Work items view and panel reach the same face through this
 verb's routes: a step's dispatch settings offer the single-candidate form
 (harness, model, effort) on a step whose view row says
 `can_override_models` (with the next-dispatch line and its source string;
-polyforge#270) and the skip toggle of a skippable unstarted step; a queued
-work item's settings wait until it runs, and a param has no editor
+polyforge#270) and the skip toggle of a skippable unstarted step; a work item
+in preparation has its settings wait until it runs, and a param has no editor
 there — set it with this verb and `pf params`.
 `pf params <id>` is the composed read.

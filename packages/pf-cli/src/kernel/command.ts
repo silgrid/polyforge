@@ -121,8 +121,8 @@ export const commands: readonly Command[] = [
   row('submit', GroupExec, 'exec', 'Submit a WI for execution on this machine (claim)'),
   row('answer', GroupExec, 'exec', "Speak to a WI's current step agent (reply to its question, interject, or wake a parked WI)"),
   row('pause', GroupExec, 'exec', 'Pause a running WI at the next safe boundary (operator pause: clean_pause on the hub)'),
-  row('resume', GroupExec, 'exec', "Continue a paused WI (clean_pause=false) or a blocked one (reporter, maintainer, admin, or the holding machine's operator as a writer); abandon with pf cancel"),
-  row('wrap', GroupExec, 'exec', "Wrap a running WI, or a WI with no bundle, as terminal success (--fail = the owner's failed verdict; to abandon a blocked WI use pf cancel)"),
+  row('resume', GroupExec, 'exec', "Continue a paused WI (clean_pause=false) or a parked one — another round, or --replan back to draft (reporter, maintainer, admin, or the holding machine's operator as a writer); abandon with pf cancel"),
+  row('wrap', GroupExec, 'exec', "Wrap a running WI, or a WI with no bundle, as done (to abandon a parked WI use pf cancel)"),
   row('override', GroupExec, 'exec', "View or change a work item's per-step overlay: the model chain, the skip switch and the params of one step — a queued work item's params included (they ride its attrs until the claim); a models overlay is accepted on a step that already ran or is running too and takes effect on that step's next dispatch"),
   row('params', GroupExec, 'exec', "View one work item's step params: every declared param's final value and the layer it comes from"),
   row('ops', GroupExec, 'exec', 'Daemon ops: local job status, auto-pull switch, max concurrent jobs; end-session recovery'),
@@ -141,7 +141,7 @@ export const commands: readonly Command[] = [
   own('version', GroupDiag, 'Print the build version of this pf binary', true, async () => (await import('./version.ts')).versionVerb),
   row('init', GroupDiag, 'config', "Give a workspace its local layout: scratch/, the layout section of AGENTS.md (else CLAUDE.md), the default memory_policy block in the routed Cell's config file", true),
   row('config', GroupMgmt, 'config', 'Read and write the Host and Cell config files (the one supported writer) and reload the daemon', true),
-  row('workflows', GroupMgmt, 'workflows', 'List the installed workflow lanes (read-only JSON), show one, validate, lint or simulate lanes; publish, clone, install, uninstall, widen or delete published workflows (AIHub)', true),
+  row('workflows', GroupMgmt, 'workflows', 'List the installed workflow lanes (read-only JSON), show one, validate, lint or simulate lanes; publish, clone, install, uninstall or delete published workflows (AIHub)', true),
   own('aihub', GroupProcess, 'Run the aihub server on the service host (main.go intercepts `pf aihub` before CLI dispatch; this verb serves `pf help aihub` only)', false, async () => (await import('./aihub.ts')).aihubVerb),
 ];
 

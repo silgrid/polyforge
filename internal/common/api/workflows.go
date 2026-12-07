@@ -2,21 +2,18 @@ package api
 
 // workflows.go: the wire contract of the AIHub workflow registry
 // (polyforge#286 dev.31 REG-HUB). AIHub stores the workflows users
-// publish — names unique across the AIHub, a scope (global, or one
-// project: owner 12-05), immutable versions, per-project installs — and a
-// work item's pinned lane (lane_pin). A project workflow is visible only
-// to that project's readers (members, viewers included, and a global
-// admin); to anyone else every route answers what an unknown name gets
-// (CORE-404). A scope only widens: project → global, by the original
-// publisher. The built-in lanes
+// publish — names unique across the AIHub, every one visible to every key
+// of the AIHub, immutable versions — the lane installs (one version per
+// lane for every project of the AIHub), the schedule installs (per
+// project) and a work item's pinned lane (lane_pin). The built-in lanes
 // never enter AIHub: they ship with the host Bundle. AIHub never parses a
 // lane: it checks the content hash, the size and path limits, the name
 // rule, the publisher's right, version monotonicity and the optimistic
 // lock (base), nothing else.
 //
-// Routes (every one authenticated; none reachable by a step agent — a step
-// process holds no AIHub key and the station's /aihub proxy refuses a step
-// or task agent, DAEMON-403):
+// Routes (authenticated ones first; none reachable by a step agent through
+// the station — a step process holds no AIHub key and the station's /aihub
+// proxy refuses a step or task agent, DAEMON-403):
 //
 //	GET    /api/v1/workflows[?include_deleted=1][&kind=]  WorkflowCatalog
 //	GET    /api/v1/workflows/{name}                      Workflow (+ versions)
@@ -24,11 +21,25 @@ package api
 //	GET    /api/v1/workflow-archives/{sha256 hex}        the archive bytes
 //	POST   /api/v1/workflows/{name}/versions             WorkflowPublishRequest → WorkflowVersion
 //	DELETE /api/v1/workflows/{name}                      Workflow (tombstoned)
-//	POST   /api/v1/workflows/{name}/widen                Workflow (scope now global)
-//	GET    /api/v1/projects/{id}/workflows[?kind=]       WorkflowInstallsList
-//	PUT    /api/v1/projects/{id}/workflows/{name}        WorkflowInstallRequest → WorkflowInstallResult
+//	GET    /api/v1/lane-installs                         WorkflowInstallsList (kind lane)
+//	PUT    /api/v1/lane-installs/{name}                  WorkflowInstallRequest → WorkflowInstallResult
+//	DELETE /api/v1/lane-installs/{name}                  WorkflowInstall (the removed row)
+//	GET    /api/v1/projects/{id}/workflows?kind=schedule WorkflowInstallsList
+//	PUT    /api/v1/projects/{id}/workflows/{name}        WorkflowInstallRequest → WorkflowInstallResult (a schedule)
 //	DELETE /api/v1/projects/{id}/workflows/{name}        WorkflowInstall (the removed row)
 //	POST   /api/v1/work-items/{id}/repin                 LaneRepinRequest → WorkItem
+//	PUT    /api/v1/market                                MarketState → MarketState (an admin)
+//
+// and the market, anonymous and read-only: it answers only while an admin
+// keeps it open (else CORE-404 MARKET_CLOSED), and only the active lanes.
+// Anyone who reaches the AIHub over the network reads it, a step agent
+// included, which gains nothing a published lane does not already show:
+//
+//	GET    /api/v1/market                                MarketState
+//	GET    /api/v1/market/workflows                      MarketCatalog
+//	GET    /api/v1/market/workflows/{name}               MarketWorkflow (+ versions)
+//	GET    /api/v1/market/workflows/{name}/versions/{n}  WorkflowVersion (+ files)
+//	GET    /api/v1/market/archives/{sha256 hex}          the archive bytes
 //
 // plus lane_pin on the work-item create and PATCH bodies, on the claim
 // body (the first claim's backfill) and on WorkItem.
@@ -48,15 +59,6 @@ const (
 	LaneSourceBuiltin   = "builtin"
 	LaneSourceWorkspace = "workspace"
 	LaneSourcePublic    = "public"
-)
-
-// Workflow scopes: a global workflow is visible to every key; a project
-// workflow belongs to exactly one project (Workflow.ProjectID), is visible
-// to that project's readers only and installs there only. The scope
-// belongs to the workflow, not to a version.
-const (
-	WorkflowScopeGlobal  = "global"
-	WorkflowScopeProject = "project"
 )
 
 // Workflow kinds: a lane (workflow.yaml, what a work item runs) or a
@@ -113,25 +115,27 @@ const (
 	// the declared content_hash.
 	ReasonWorkflowHashMismatch = "WORKFLOW_HASH_MISMATCH"
 	// ReasonWorkflowNotInstalled: CORE-409, a public pin names a workflow
-	// version that is not the project's current install.
+	// version that is not the AIHub's current install of the lane.
 	ReasonWorkflowNotInstalled = "WORKFLOW_NOT_INSTALLED"
-	// ReasonWorkItemNotBlocked: CORE-409, an explicit repin on a work item
-	// that is not blocked.
-	ReasonWorkItemNotBlocked = "NOT_BLOCKED"
-	// ReasonWorkflowProjectScoped: CORE-409, an install of a project
-	// workflow into another project (it installs in its own project only).
-	ReasonWorkflowProjectScoped = "WORKFLOW_PROJECT_SCOPED"
+	// ReasonWorkItemNotParked: CORE-409, an explicit repin on a work item
+	// that is not parked.
+	ReasonWorkItemNotParked = "NOT_PARKED"
 	// ReasonWorkflowKindMismatch: CORE-409, a lane's use of a schedule (a
-	// lane pin, a repin, re-pinning on install) or a later version of
+	// lane pin, a repin, re-pinning on install, a lane install), a
+	// schedule's use of a lane (a project install), or a later version of
 	// another kind than the workflow's.
 	ReasonWorkflowKindMismatch = "WORKFLOW_KIND_MISMATCH"
+	// ReasonMarketClosed: CORE-404, a market read on an AIHub whose admin
+	// has not opened the market (an AIHub without the market answers the
+	// router's plain-text 404 instead).
+	ReasonMarketClosed = "MARKET_CLOSED"
 )
 
 // LanePin is a work item's pinned lane: written when the work item binds
 // its lane (create, or a PATCH inside the R2 window) and, for a work item
 // created without one, once by its first claim; frozen at the first claim
 // (the bundle_name rule); afterwards changed only by the explicit repin of
-// a blocked work item. Name equals the work item's bundle_name. Version is
+// a parked work item. Name equals the work item's bundle_name. Version is
 // set for a public pin only, Hash for a public and a workspace pin.
 type LanePin struct {
 	Source  string `json:"source"`
@@ -169,8 +173,7 @@ type WorkflowVersion struct {
 
 // Workflow is one published workflow: its AIHub-unique name, its kind, original
 // publisher (user id and display name), the derivation record of a clone,
-// its status, its scope (global, or project with the project's id and
-// name) and its newest version. Latest (no files) rides the catalog and
+// its status and its newest version. Latest (no files) rides the catalog and
 // the detail read; Versions (ascending, no files) rides the detail read
 // only.
 type Workflow struct {
@@ -180,9 +183,6 @@ type Workflow struct {
 	PublisherName   string            `json:"publisher_name,omitempty"`
 	DerivedFrom     *string           `json:"derived_from"`
 	Status          string            `json:"status"`
-	Scope           string            `json:"scope"`
-	ProjectID       string            `json:"project_id,omitempty"`
-	ProjectName     string            `json:"project,omitempty"`
 	CreatedAt       string            `json:"created_at"`
 	DeletedAt       *string           `json:"deleted_at,omitempty"`
 	DeletedBy       *string           `json:"deleted_by,omitempty"`
@@ -192,9 +192,8 @@ type Workflow struct {
 }
 
 // WorkflowCatalog is GET /api/v1/workflows[?kind=lane|schedule]: the
-// active workflows of the kind (lane when unasked) the caller can see by
-// name — every global one and the project workflows of
-// the projects it reads (the tombstones too with ?include_deleted=1).
+// active workflows of the kind (lane when unasked) by name (the tombstones
+// too with ?include_deleted=1).
 type WorkflowCatalog struct {
 	Kind      string     `json:"kind"`
 	Workflows []Workflow `json:"workflows"`
@@ -207,21 +206,17 @@ type WorkflowCatalog struct {
 // is the newest version the publisher read: 0 creates the name (it must
 // not exist), N adds version N+1 (N must be the newest — else CORE-409
 // WORKFLOW_BASE_STALE). DerivedFrom (a clone's source,
-// "builtin:<name>@<release>#<hash>" or "<name>@v<N>") is recorded with
-// the name and refused on a later version. Scope is required with base 0
-// — "global", or "project" with Project naming the project (name or id);
-// a missing or unknown scope is CORE-400, there is no implicit global — and
-// a project publish installs the new workflow in that project in the same
-// transaction; a later version inherits the workflow's scope (Scope and
-// Project omitted, or equal to it — else CORE-400). Archive is the
-// version's archive (base64 on the wire); ContentHash its declared hash,
-// checked.
+// "builtin:<name>@<release>#<hash>", "<name>@v<N>" or a market copy's
+// "market:<origin>/<name>@v<N>#<hash>") is recorded with the name and
+// refused on a later version. Install (a new lane only, base 0) installs
+// v1 for every project in the same transaction, under the lane install's
+// right (CORE-403 without it, nothing written). Archive is the version's
+// archive (base64 on the wire); ContentHash its declared hash, checked.
 type WorkflowPublishRequest struct {
 	Base          int64           `json:"base"`
 	Kind          string          `json:"kind,omitempty"`
-	Scope         string          `json:"scope,omitempty"`
-	Project       string          `json:"project,omitempty"`
 	DerivedFrom   *string         `json:"derived_from,omitempty"`
+	Install       bool            `json:"install,omitempty"`
 	Contract      int64           `json:"contract"`
 	BuiltAgainst  string          `json:"built_against,omitempty"`
 	ContentHash   string          `json:"content_hash"`
@@ -229,12 +224,13 @@ type WorkflowPublishRequest struct {
 	Archive       []byte          `json:"archive"`
 }
 
-// WorkflowInstall is one project install: the project may choose the
-// workflow at exactly this version for a new work item. Status and
-// LatestVersion are the workflow's (LatestVersion > Version: a newer
-// version exists; Status deleted: the author deleted it — no new pin).
+// WorkflowInstall is one install: a lane's (ProjectID empty — every
+// project of the AIHub may choose it) or a schedule's in one project, at
+// exactly this version. Status and LatestVersion are the workflow's
+// (LatestVersion > Version: a newer version exists; Status deleted: the
+// author deleted it — no new pin).
 type WorkflowInstall struct {
-	ProjectID     string `json:"project_id"`
+	ProjectID     string `json:"project_id,omitempty"`
 	Name          string `json:"name"`
 	Kind          string `json:"kind"`
 	Version       int64  `json:"version"`
@@ -245,19 +241,21 @@ type WorkflowInstall struct {
 	LatestVersion int64  `json:"latest_version"`
 }
 
-// WorkflowInstallsList is GET /api/v1/projects/{id}/workflows
-// [?kind=lane|schedule]: the project's installs of the kind (lane when
-// unasked), by name.
+// WorkflowInstallsList is GET /api/v1/lane-installs (kind lane, the
+// AIHub's) or GET /api/v1/projects/{id}/workflows?kind=schedule (the
+// project's schedules), by name.
 type WorkflowInstallsList struct {
 	Kind     string            `json:"kind"`
 	Installs []WorkflowInstall `json:"installs"`
 }
 
-// WorkflowInstallRequest is PUT /api/v1/projects/{id}/workflows/{name}:
-// install, upgrade or move to Version (0 = the newest). RepinUnclaimed
-// also re-pins, in the same transaction, every work item of the project
-// pinned to this workflow that is still inside the R2 window (queued,
-// never claimed), each with a lane_repinned event.
+// WorkflowInstallRequest is PUT /api/v1/lane-installs/{name} or PUT
+// /api/v1/projects/{id}/workflows/{name} (a schedule): install, upgrade or
+// move to Version (0 = the newest). RepinUnclaimed (a lane only) also
+// re-pins, in the same transaction, every work item pinned to the lane
+// that is still inside the R2 window (queued, never claimed) — in every
+// project for an admin, in the projects the caller maintains otherwise —
+// each with a lane_repinned event.
 type WorkflowInstallRequest struct {
 	Version        int64 `json:"version,omitempty"`
 	RepinUnclaimed bool  `json:"repin_unclaimed,omitempty"`
@@ -276,4 +274,28 @@ type WorkflowInstallResult struct {
 // lane_repinned event.
 type LaneRepinRequest struct {
 	Version int64 `json:"version"`
+}
+
+// MarketState is GET|PUT /api/v1/market: whether the market serves this
+// AIHub's active lanes to anyone (closed until an admin opens it).
+type MarketState struct {
+	Open bool `json:"open"`
+}
+
+// MarketWorkflow is one lane as the market shows it to anyone: its name,
+// its publisher's display name (never a user id), when it was created and
+// its newest version. Latest (no files) rides the catalog and the detail
+// read; Versions (ascending, no files) the detail read only.
+type MarketWorkflow struct {
+	Name          string            `json:"name"`
+	PublisherName string            `json:"publisher_name,omitempty"`
+	CreatedAt     string            `json:"created_at"`
+	LatestVersion int64             `json:"latest_version"`
+	Latest        *WorkflowVersion  `json:"latest,omitempty"`
+	Versions      []WorkflowVersion `json:"versions,omitempty"`
+}
+
+// MarketCatalog is GET /api/v1/market/workflows: the active lanes by name.
+type MarketCatalog struct {
+	Workflows []MarketWorkflow `json:"workflows"`
 }

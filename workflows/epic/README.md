@@ -16,7 +16,7 @@ verify-children --> sync --> build --> review --> verification --> publish --> m
 
 - **verify-children** (skill `verify-children`) — the first preparation step: the
   claim's children snapshot (`runtime-state/children.json`) against the task
-  repos — every child wrapped and its landing record's merge commits actual
+  repos — every child done and its landing record's merge commits actual
   ancestors of the epic branch. An anomaly is a `blocked` hand-off to the
   owner, never a rewind; the preparation steps carry no `on_fail`.
 - **sync** (skill `sync`) — the closing-phase sync: the epic branch's own
@@ -39,9 +39,9 @@ verify-children --> sync --> build --> review --> verification --> publish --> m
   (`gh pr view`), the seams between the children's work and the final diff
   against the default branch. It never re-audits a child's internals — a
   defect inside one child's own work is a follow-up, unless it breaks the
-  epic's total acceptance or a seam. A big problem is `pf step ask` to the
-  owner proposing a separate fix sub-ticket (its own lane's contract tests
-  and driver tests red before its fix).
+  epic's total acceptance or a seam. A big problem parks the epic
+  (`blocked --park question`) proposing a separate fix sub-ticket (its own
+  lane's contract tests and driver tests red before its fix).
 - **verification** (gate → build, waivable, skill `verify`) — the explicit
   FULL bar over the whole epic diff; the light tier never runs. A red the
   owner accepts is the gate's `waive`.
@@ -49,7 +49,7 @@ verify-children --> sync --> build --> review --> verification --> publish --> m
   epic branch, its PR against the default branch, the delivery note carrying
   the total acceptance, the children's PR links and the seam resolutions.
 - **merge** (gate → sync, skill `merge`) — the PRs merged at the verified
-  heads, each real merge preceded by `pf step lock-check`, and the LANDING RECORD the epic is wrapped with: `state: landed`
+  heads, each real merge preceded by `pf step lock-check`, and the LANDING RECORD the epic closes with: `state: landed`
   (the epic lands on the default branch as ONE record), its
   `merge_commits` the actual default-branch landing, its `children` the
   snapshot's landing records — the children keep their own
@@ -57,8 +57,8 @@ verify-children --> sync --> build --> review --> verification --> publish --> m
   moved, or the default branch that gained commits after verification,
   FAILs back to sync: the sync merges the new default branch in and the
   lane re-runs from there — the review and the full verification included
-  (the moved-base class is uncounted; past its own cap of 2 the merge gate
-  asks the owner).
+  (the moved-base class is uncounted; past its own cap of 2 the next such
+  FAIL parks the epic).
 
 ## The landing interval
 
@@ -67,7 +67,7 @@ lane declares `landing_lock: {enter: sync, exit: merge}`, so the daemon
 takes the server landing lease of every task repo at the default branch
 before the closing `sync` first dispatches and holds it across sync →
 verification → publish → merge, releasing it when merge is done or the
-workflow leaves the interval (an ask of a non-gate step or a lost lease
+workflow leaves the interval (a park of a non-gate step or a lost lease
 re-enters at `sync`, charged to no rewind budget). The lease is the same
 AIHub key develop's tickets hold for that repository and branch: while the
 epic's full verification runs, the develop tickets of the same repository
@@ -103,10 +103,10 @@ epic. The steps before `sync` (verify-children) run outside the interval.
   owner's; nothing rewinds into them but the merge gate's moved-base FAIL,
   which returns to sync to re-sync and re-run.
 
-- **The rewind budget** — 3 rewinds in total (`max_rewinds: 3`, one
-  budget across every gate after the fix build): once it is spent, a gate
-  that would FAIL asks the owner first. The moved-base class spends none
-  of it and counts on its own toward 2.
+- **The rewind budget** — 2 rewinds in total (`max_rewinds: 2`, one
+  budget across every gate after the fix build): a gate FAIL once it is
+  spent still sends the work back and parks the work item there. The
+  moved-base class spends none of it and counts on its own toward 2.
 
 The lane is project-neutral: no text names a project, a repository or a
 forge beyond the generic (`gh`, the origin). Its steps are the shared

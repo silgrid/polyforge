@@ -59,7 +59,7 @@ func TestPF286UnknownLaneKeySnapshotParksContract(t *testing.T) {
 
 	d2 := d.restarted()
 	d2.start()
-	inst.waitWIStatus(t, wi, "blocked", 120*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 120*time.Second)
 	reason := blockedReasonOf(t, capDir)
 	for _, want := range []string{"contract: ", "steps[0](fix).newer_key", "WFC-111", "upgrade pf", "cancel the work item"} {
 		if !strings.Contains(reason, want) {
@@ -84,7 +84,7 @@ func TestPF286UnknownLaneKeySnapshotParksContract(t *testing.T) {
 	notes := strings.Count(wiRawWithEvents(t, inst, wi), "steps[0](fix).newer_key")
 	d2.pfAnyExit("resume", wi)
 	waitUntil(t, 120*time.Second, "the resumed work item never parked again", func() bool {
-		return inst.wiStatus(t, wi) == "blocked" && strings.Count(wiRawWithEvents(t, inst, wi), "steps[0](fix).newer_key") > notes
+		return inst.wiStatus(t, wi) == "parked" && strings.Count(wiRawWithEvents(t, inst, wi), "steps[0](fix).newer_key") > notes
 	})
 	capDir2 := d2.capsuleDir(wi)
 	if got, _ := os.ReadFile(filepath.Join(capDir2, "workflows", vehicleLane, "workflow.yaml")); string(got) != newer {

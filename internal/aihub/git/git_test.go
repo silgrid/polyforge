@@ -96,6 +96,9 @@ func (e *gitEnv) claimWI(t *testing.T) (wiID, secret string) {
 	if err != nil {
 		t.Fatalf("create wi: %v", err)
 	}
+	if _, err := e.wis.Transition(wi.ID, e.userID, api.TransitionRequest{From: api.StatusDraft, To: api.StatusReady}); err != nil {
+		t.Fatalf("ready: %v", err)
+	}
 	secret = "git-session-secret-" + wi.ID
 	if _, err := e.sessions.Claim(wi.ID, api.SessionClaimRequest{
 		SessionID: secret, MachineID: "m1",
@@ -168,6 +171,9 @@ func (e *gitEnv) claimSessionWI(t *testing.T, secret string) (wiID, fingerprint 
 	})
 	if err != nil {
 		t.Fatalf("create wi: %v", err)
+	}
+	if _, err := e.wis.Transition(wi.ID, e.userID, api.TransitionRequest{From: api.StatusDraft, To: api.StatusReady}); err != nil {
+		t.Fatalf("ready: %v", err)
 	}
 	claim, err := e.sessions.Claim(wi.ID, api.SessionClaimRequest{
 		SessionID: secret, MachineID: "m1",
@@ -438,6 +444,9 @@ func TestSlugClaimedTicketPushesToCanonicalBareRepo(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("create wi: %v", err)
+	}
+	if _, err := e.wis.Transition(wi.ID, e.userID, api.TransitionRequest{From: api.StatusDraft, To: api.StatusReady}); err != nil {
+		t.Fatalf("ready: %v", err)
 	}
 	if wi.Slug == "" || !strings.Contains(wi.Slug, "#") {
 		t.Fatalf("expected a # slug, got %q", wi.Slug)

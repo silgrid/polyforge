@@ -125,7 +125,7 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 		"/api/v1/work-items/{id}/wrap", "/api/v1/work-items/{id}/claim",
 		"/api/v1/work-items/{id}/session-verify", "/api/v1/work-items/{id}/session-attach",
 		"/api/v1/work-items/{id}/session-end", "/api/v1/work-items/{id}/force-end-session",
-		"/api/v1/work-items/{id}/resume-blocked", "/api/v1/work-items/{id}/dependencies",
+		"/api/v1/work-items/{id}/resume-parked", "/api/v1/work-items/{id}/dependencies",
 		"/api/v1/work-items/{id}/dependencies/{blocking}/{kind}",
 		"/api/v1/work-items/{id}/progress-query", "/api/v1/work-items/{id}/artifact-query",
 	} {
@@ -220,7 +220,7 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 	var wi struct {
 		Status string `json:"status"`
 	}
-	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+created.ID, e.key, nil, &wi); code != 200 || wi.Status != api.StatusQueued {
+	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+created.ID, e.key, nil, &wi); code != 200 || wi.Status != api.StatusReady {
 		t.Fatalf("coverage probes changed the work item: %d %s %+v", code, raw, wi)
 	}
 }

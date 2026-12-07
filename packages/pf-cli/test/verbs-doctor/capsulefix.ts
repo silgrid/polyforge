@@ -42,7 +42,7 @@ export function touch(p: string, at = OLD) {
 /** Go newGitDirsFixture. */
 export async function fixture(t: Temps, daemonUp: boolean) {
   const states: Record<string, string> = {
-    wi_done: 'wrapped', wi_fresh: 'failed', wi_active: 'running', wi_job: 'canceled', wi_queued: 'queued', wi_blocked: 'blocked', wi_paused: 'paused', wi_gone: 'canceled',
+    wi_done: 'done', wi_fresh: 'failed', wi_active: 'running', wi_job: 'canceled', wi_queued: 'ready', wi_blocked: 'parked', wi_paused: 'paused', wi_gone: 'canceled',
   };
   const unlisted = new Set<string>();
   let socket = deadSocket(t);

@@ -72,7 +72,7 @@ func TestPF295AutoPullAsksForTheItemsView(t *testing.T) {
 	wi := inst.newWI(t, "pf295: auto-pull through the items view", envelopeMicro(), nil)
 	d := newV1Daemon(t, inst, optAuto(), optServerURL("http://"+ln.Addr().String()))
 	d.start()
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 
 	mu.Lock()
 	defer mu.Unlock()

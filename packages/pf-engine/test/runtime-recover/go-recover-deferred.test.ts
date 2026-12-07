@@ -113,7 +113,7 @@ test('TestBoundedFailParksOnLiveRunThenBlocks', { timeout: 20_000 }, async () =>
     await waitRT(rig, FinishBlocked);
     await waitFor(() => jobOf(rig.r, j.wi) === null, 5_000, 'the parked verdict to settle');
     assert.equal(hub.endCount(), 1, 'the resumed verdict must end the session once');
-    assert.equal(hub.lastEnd()?.status, 'blocked', 'the resumed verdict must end the session as blocked');
+    assert.equal(hub.lastEnd()?.status, 'parked', 'the resumed verdict must end the session as blocked');
     assert.deepEqual(rig.scene.commits.map((c) => c.wi), [j.wi], 'the resumed verdict commits the dirty capsule');
     const head = rig.scene.head;
     assert.ok(head !== '' && hub.lastEnd()?.head_sha === head, `the blocked verdict must carry the committed head ${head}, got ${hub.lastEnd()?.head_sha}`);

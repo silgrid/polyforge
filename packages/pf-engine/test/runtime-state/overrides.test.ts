@@ -15,7 +15,7 @@ import { asPfError } from '@polyforge/pf-core/errors';
 import type { api } from '@polyforge/pf-core/contract';
 import type { CommitPushResult } from '@polyforge/pf-engine/gitops';
 import {
-  OverridePostureBlocked, OverridePosturePaused, OverridePostureRunning, StatePaused, StateRunning, StepParamsKey,
+  OverridePostureParked, OverridePosturePaused, OverridePostureRunning, StatePaused, StateRunning, StepParamsKey,
   applyAspect, applyAspectAt, applyStepOverrideTurn, clearPendingOverrides, jobFromRecord, mergePendingAspects, mergedStepOverrides,
   newRuntimeCore, overrideSeams, pendingOverridesPath, pendingStepOverrides, readPendingOverrides, savePendingOverrides,
   writeClaimedStepParams, writePendingStepOverrides,
@@ -203,7 +203,7 @@ test('TestW78MergePendingParams', T, async () => {
   // the claim half: a blocked param write lands in the fresh capsule
   const r = core();
   const out = await applyStepOverrideTurn(r, 'wi_w78pm', { step: 'fix', operator: 'usr_1', param: { name: 'image', value: 'reg/img:9' } }, null, noPush);
-  assert.ok(out.changed && out.posture === OverridePostureBlocked);
+  assert.ok(out.changed && out.posture === OverridePostureParked);
   const j = sceneJob('wi_w78pm', StateRunning);
   await writePendingStepOverrides(r, j, null, pushOK);
   const e = steps(await readStepOverrides(j.capsuleDir))['fix'];
@@ -244,7 +244,7 @@ test('TestPendingOverrideConcurrentWritersKeepEveryEntry', T, async () => {
       return applyStepOverrideTurn(r, wi, { step: 'fix', operator: 'usr_1', models: ['pi:ov/' + wi] }, null, noPush);
     }),
   );
-  for (const o of outs) assert.ok(o.changed && o.posture === OverridePostureBlocked);
+  for (const o of outs) assert.ok(o.changed && o.posture === OverridePostureParked);
   const pend = await readPendingOverrides(r);
   let lost = 0;
   for (let i = 0; i < n; i++) {
@@ -286,7 +286,7 @@ test('TestPendingOverrideClearTombstoneDropsCapsuleChain', T, async () => {
   await writeStepOverrides(sealed.capsuleDir, { steps: { review: { models: ['pi:ov/review-chain'], models_by: 'usr_0' }, fix: { models: ['pi:ov/fix-chain'], models_by: 'usr_0' } } });
   const clear: OverrideChange = { step: 'review', operator: 'usr_1', clearModels: true, sealedDir: sealed.capsuleDir };
   const out = await applyStepOverrideTurn(r, wi, clear, null, noPush);
-  assert.ok(out.changed && out.posture === OverridePostureBlocked);
+  assert.ok(out.changed && out.posture === OverridePostureParked);
   const p = (await pendingStepOverrides(r, wi))!.get('review')!;
   assert.ok(p.models_cleared && (p.models === undefined || p.models === null));
   assert.ok(!(await applyStepOverrideTurn(r, wi, clear, null, noPush)).changed);
@@ -388,7 +388,7 @@ test('TestPendingOverrideMergeKeepsNewerCapsuleAspect', T, async () => {
   const r = core();
   const wi = 'wi_ov19k';
   for (const ch of [{ step: 'release', operator: 'usr_1', models: ['pi:ov/stale'] }, { step: 'fix', operator: 'usr_1', models: ['pi:ov/fix-pending'] }]) {
-    assert.equal((await applyStepOverrideTurn(r, wi, ch, null, noPush)).posture, OverridePostureBlocked);
+    assert.equal((await applyStepOverrideTurn(r, wi, ch, null, noPush)).posture, OverridePostureParked);
   }
   const j = sceneJob(wi, StateRunning);
   r.jobs.set(wi, j);

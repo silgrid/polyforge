@@ -9,7 +9,8 @@ package server
 // repin of unclaimed work items, the work item's lane_pin (create, PATCH
 // in the R2 window, frozen at the first claim, the first claim's
 // backfill, the explicit repin of a blocked work item), and the routes'
-// absence on a store without deploy/sql/v0.3.1.
+// absence on a store without deploy/sql/v0.3.1. The AIHub-wide lane
+// installs' own rules are in workflows_lanes_test.go.
 
 import (
 	"bytes"
@@ -50,16 +51,11 @@ func regLane(tag string) map[string]string {
 	}
 }
 
-// regPublishBody is a publish of files on base; base 0 names the global
-// scope (scopedBody names a project).
+// regPublishBody is a publish of files on base.
 func regPublishBody(files map[string]string, base int64) api.WorkflowPublishRequest {
 	archive, hash := regArchive(files)
-	req := api.WorkflowPublishRequest{Base: base, Contract: 1, BuiltAgainst: "v0.3.0-dev.31", ContentHash: hash,
+	return api.WorkflowPublishRequest{Base: base, Contract: 1, BuiltAgainst: "v0.3.0-dev.31", ContentHash: hash,
 		PolicySummary: json.RawMessage(`{"steps":{"build":{"network":"default"}}}`), Archive: archive}
-	if base == 0 {
-		req.Scope = api.WorkflowScopeGlobal
-	}
-	return req
 }
 
 // regEnv is the server env plus the registry's actors: alice and bob
@@ -68,7 +64,7 @@ func regPublishBody(files map[string]string, base int64) api.WorkflowPublishRequ
 type regEnv struct {
 	*srvEnv
 	alice, bob, aliceScoped, machine, carol string
-	// maint maintains alpha: the installer of its workflows.
+	// maint maintains alpha: an installer of lanes.
 	maint, maintID string
 	aliceID, bobID string
 }
@@ -142,7 +138,16 @@ func (r *regEnv) mustPublish(t *testing.T, key, name string, files map[string]st
 	return v
 }
 
+// install installs the lane name for the whole AIHub.
 func (r *regEnv) install(t *testing.T, key, name string, req api.WorkflowInstallRequest) (int, []byte, api.WorkflowInstallResult) {
+	t.Helper()
+	var res api.WorkflowInstallResult
+	code, body := r.do(t, "PUT", "/api/v1/lane-installs/"+name, key, req, &res)
+	return code, body, res
+}
+
+// installSchedule installs the schedule name in alpha.
+func (r *regEnv) installSchedule(t *testing.T, key, name string, req api.WorkflowInstallRequest) (int, []byte, api.WorkflowInstallResult) {
 	t.Helper()
 	var res api.WorkflowInstallResult
 	code, body := r.do(t, "PUT", "/api/v1/projects/alpha/workflows/"+name, key, req, &res)
@@ -399,7 +404,7 @@ func TestRegistryTombstone(t *testing.T) {
 		t.Fatalf("the pinned work item after the delete: %+v", got.LanePin)
 	}
 	var list api.WorkflowInstallsList
-	r.do(t, "GET", "/api/v1/projects/alpha/workflows", r.carol, nil, &list)
+	r.do(t, "GET", "/api/v1/lane-installs", r.carol, nil, &list)
 	if len(list.Installs) != 1 || list.Installs[0].Status != api.WorkflowDeleted {
 		t.Fatalf("the install of a tombstone: %+v", list)
 	}
@@ -429,8 +434,17 @@ func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 	code, body, _ = r.install(t, r.maint, "nosuch", api.WorkflowInstallRequest{})
 	r.wantErr(t, "an unknown workflow", code, body, api.ErrCoreNotFound, "", http.StatusNotFound)
 
-	// three work items on v1: one unclaimed, one claimed, one on a builtin lane
+	// work items on v1: unclaimed ones in each preparation status (ready,
+	// draft, needs_owner), one claimed, one on a builtin lane
 	_, _, queued := r.createPinned(t, r.alice, "demo", publicPin(v1))
+	_, _, drafted := r.createPinned(t, r.alice, "demo", publicPin(v1))
+	_, _, asking := r.createPinned(t, r.alice, "demo", publicPin(v1))
+	for wi, to := range map[string]string{drafted.ID: api.StatusDraft, asking.ID: api.StatusNeedsOwner} {
+		if code, body := r.do(t, "POST", "/api/v1/work-items/"+wi+"/transition", r.key,
+			api.TransitionRequest{From: api.StatusReady, To: to}, nil); code != http.StatusOK {
+			t.Fatalf("to %s: %d %s", to, code, body)
+		}
+	}
 	_, _, claimed := r.createPinned(t, r.alice, "demo", publicPin(v1))
 	_, _, builtin := r.createPinned(t, r.alice, "develop", &api.LanePin{Source: api.LaneSourceBuiltin, Name: "develop"})
 	if code, body := r.do(t, "POST", "/api/v1/work-items/"+claimed.ID+"/claim", r.key,
@@ -439,13 +453,17 @@ func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 	}
 	v2 := r.mustPublish(t, r.alice, "demo", regLane("v2"), 1)
 	var list api.WorkflowInstallsList
-	r.do(t, "GET", "/api/v1/projects/alpha/workflows", r.carol, nil, &list)
+	r.do(t, "GET", "/api/v1/lane-installs", r.carol, nil, &list)
 	if len(list.Installs) != 1 || list.Installs[0].Version != 1 || list.Installs[0].LatestVersion != 2 {
 		t.Fatalf("a newer version shows: %+v", list)
 	}
 	code, body, res = r.install(t, r.maint, "demo", api.WorkflowInstallRequest{RepinUnclaimed: true})
-	if code != http.StatusOK || res.Install.Version != 2 || len(res.Repinned) != 1 || res.Repinned[0] != queued.ID {
-		t.Fatalf("upgrade with repin: %d %+v %s", code, res, body)
+	repinned := map[string]bool{}
+	for _, id := range res.Repinned {
+		repinned[id] = true
+	}
+	if code != http.StatusOK || res.Install.Version != 2 || len(res.Repinned) != 3 || !repinned[queued.ID] || !repinned[drafted.ID] || !repinned[asking.ID] {
+		t.Fatalf("upgrade with repin (every never-claimed work item in preparation): %d %+v %s", code, res, body)
 	}
 	if got := r.getWI(t, queued.ID); got.LanePin == nil || *got.LanePin != *publicPin(v2) {
 		t.Fatalf("the unclaimed work item's pin: %+v", got.LanePin)
@@ -480,14 +498,14 @@ func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 	r.wantErr(t, "a pin that is not the install", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
 
 	var removed api.WorkflowInstall
-	if code, body := r.do(t, "DELETE", "/api/v1/projects/alpha/workflows/demo", r.maint, nil, &removed); code != http.StatusOK || removed.Version != 1 {
+	if code, body := r.do(t, "DELETE", "/api/v1/lane-installs/demo", r.maint, nil, &removed); code != http.StatusOK || removed.Version != 1 {
 		t.Fatalf("uninstall: %d %s", code, body)
 	}
-	code, body = r.do(t, "DELETE", "/api/v1/projects/alpha/workflows/demo", r.maint, nil, nil)
+	code, body = r.do(t, "DELETE", "/api/v1/lane-installs/demo", r.maint, nil, nil)
 	r.wantErr(t, "uninstall again", code, body, api.ErrCoreNotFound, "", http.StatusNotFound)
 	code, body, _ = r.createPinned(t, r.alice, "demo", publicPin(v1))
 	r.wantErr(t, "pin an uninstalled workflow", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
-	code, body = r.do(t, "GET", "/api/v1/projects/nosuch/workflows", r.bob, nil, nil)
+	code, body = r.do(t, "GET", "/api/v1/projects/nosuch/workflows?kind=schedule", r.bob, nil, nil)
 	r.wantErr(t, "an unknown project", code, body, api.ErrCoreNotFound, "", http.StatusNotFound)
 }
 
@@ -572,7 +590,7 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 	_, _, typo := r.createPinned(t, r.alice, "typo", nil)
 	code, body = claim(typo.ID, "s-typo", &api.LanePin{Source: "public", Name: "typo", Version: 1, Hash: hash})
 	r.wantErr(t, "a first claim pinning an unknown workflow", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
-	if got := r.getWI(t, bare.ID); got.Status != api.StatusQueued || got.LanePin != nil {
+	if got := r.getWI(t, bare.ID); got.Status != api.StatusReady || got.LanePin != nil {
 		t.Fatalf("a refused claim wrote: %+v", got)
 	}
 	if code, body := claim(bare.ID, "s-bare", publicPin(v1)); code != http.StatusOK {
@@ -616,15 +634,15 @@ func TestRepinOnlyABlockedPublicPin(t *testing.T) {
 		return code, body, out
 	}
 	code, body, _ := repin(wi.ID, 2)
-	r.wantErr(t, "repin a queued work item", code, body, api.ErrCoreConflict, api.ReasonWorkItemNotBlocked, http.StatusConflict)
+	r.wantErr(t, "repin a queued work item", code, body, api.ErrCoreConflict, api.ReasonWorkItemNotParked, http.StatusConflict)
 	if code, body := r.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/claim", r.key,
 		map[string]string{"session_id": "s-repin", "machine_id": "m1"}, nil); code != http.StatusOK {
 		t.Fatalf("claim: %d %s", code, body)
 	}
 	code, body, _ = repin(wi.ID, 2)
-	r.wantErr(t, "repin a running work item", code, body, api.ErrCoreConflict, api.ReasonWorkItemNotBlocked, http.StatusConflict)
+	r.wantErr(t, "repin a running work item", code, body, api.ErrCoreConflict, api.ReasonWorkItemNotParked, http.StatusConflict)
 	if code, body := r.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/session-end", r.key,
-		map[string]string{"session_id": "s-repin", "status": "blocked"}, nil); code != http.StatusOK {
+		map[string]string{"session_id": "s-repin", "status": "parked"}, nil); code != http.StatusOK {
 		t.Fatalf("session-end blocked: %d %s", code, body)
 	}
 	code, body, _ = repin(wi.ID, 9)
@@ -634,33 +652,35 @@ func TestRepinOnlyABlockedPublicPin(t *testing.T) {
 	code, body = r.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/repin", r.carol, api.LaneRepinRequest{Version: 2}, nil)
 	r.wantErr(t, "a viewer repins", code, body, api.ErrAuthForbidden, "", http.StatusForbidden)
 	code, body, got := repin(wi.ID, 2)
-	if code != http.StatusOK || got.LanePin == nil || got.LanePin.Version != 2 || got.Status != api.StatusBlocked {
+	if code != http.StatusOK || got.LanePin == nil || got.LanePin.Version != 2 || got.Status != api.StatusParked {
 		t.Fatalf("repin a blocked work item: %d %s", code, body)
 	}
 	var withEvents struct {
 		Attrs struct {
 			Events []struct {
-				Type    string `json:"type"`
-				Actor   string `json:"actor"`
-				Payload struct {
-					From api.LanePin `json:"from"`
-					To   api.LanePin `json:"to"`
-					By   string      `json:"by"`
-				} `json:"payload"`
+				Type    string          `json:"type"`
+				Actor   string          `json:"actor"`
+				Payload json.RawMessage `json:"payload"`
 			} `json:"events"`
 		} `json:"attrs"`
 	}
 	r.do(t, "GET", "/api/v1/work-items/"+wi.ID+"?include=events", r.key, nil, &withEvents)
 	evs := withEvents.Attrs.Events
 	last := evs[len(evs)-1]
-	if last.Type != "lane_repinned" || last.Actor != r.aliceID || last.Payload.By != "repin" ||
-		last.Payload.From != *publicPin(v1) || last.Payload.To != *got.LanePin {
-		t.Fatalf("the repin event: %+v", last)
+	var lp struct {
+		From api.LanePin `json:"from"`
+		To   api.LanePin `json:"to"`
+		By   string      `json:"by"`
+	}
+	_ = json.Unmarshal(last.Payload, &lp)
+	if last.Type != "lane_repinned" || last.Actor != r.aliceID || lp.By != "repin" ||
+		lp.From != *publicPin(v1) || lp.To != *got.LanePin {
+		t.Fatalf("the repin event: %+v %s", last, last.Payload)
 	}
 	// a builtin pin is never re-pinned
 	_, _, b := r.createPinned(t, r.alice, "develop", &api.LanePin{Source: "builtin", Name: "develop"})
 	r.do(t, "POST", "/api/v1/work-items/"+b.ID+"/claim", r.key, map[string]string{"session_id": "s-b", "machine_id": "m1"}, nil)
-	r.do(t, "POST", "/api/v1/work-items/"+b.ID+"/session-end", r.key, map[string]string{"session_id": "s-b", "status": "blocked"}, nil)
+	r.do(t, "POST", "/api/v1/work-items/"+b.ID+"/session-end", r.key, map[string]string{"session_id": "s-b", "status": "parked"}, nil)
 	code, body, _ = repin(b.ID, 2)
 	r.wantErr(t, "repin a builtin pin", code, body, api.ErrCoreConflict, "", http.StatusConflict)
 }
@@ -718,9 +738,12 @@ func TestRegistryAbsentWithoutTheSchema(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/v1/workflows"}, {"GET", "/api/v1/workflows/demo"}, {"GET", "/api/v1/workflows/demo/versions/1"},
 		{"GET", "/api/v1/workflow-archives/" + strings.Repeat("a", 64)}, {"POST", "/api/v1/workflows/demo/versions"},
-		{"DELETE", "/api/v1/workflows/demo"}, {"POST", "/api/v1/workflows/demo/widen"}, {"GET", "/api/v1/projects/alpha/workflows"},
+		{"DELETE", "/api/v1/workflows/demo"}, {"GET", "/api/v1/projects/alpha/workflows"},
 		{"PUT", "/api/v1/projects/alpha/workflows/demo"}, {"DELETE", "/api/v1/projects/alpha/workflows/demo"},
+		{"GET", "/api/v1/lane-installs"}, {"PUT", "/api/v1/lane-installs/demo"}, {"DELETE", "/api/v1/lane-installs/demo"},
 		{"POST", "/api/v1/work-items/" + created.ID + "/repin"},
+		{"GET", "/api/v1/market"}, {"PUT", "/api/v1/market"}, {"GET", "/api/v1/market/workflows"}, {"GET", "/api/v1/market/workflows/demo"},
+		{"GET", "/api/v1/market/workflows/demo/versions/1"}, {"GET", "/api/v1/market/archives/" + strings.Repeat("a", 64)},
 	} {
 		code, typ, b := raw(c.method, c.path, map[string]any{})
 		if code != wantCode || typ != wantType || b != wantBody {
@@ -744,16 +767,26 @@ func TestRegistryAbsentWithoutTheSchema(t *testing.T) {
 }
 
 // TestProjectDeleteTakesItsInstalls: a project hard delete removes the
-// project's installs (the foreign key would refuse it otherwise); the
-// public workflow itself is global and stays.
+// project's schedule installs (the foreign key would refuse it
+// otherwise); the workflows and the AIHub's lane installs stay.
 func TestProjectDeleteTakesItsInstalls(t *testing.T) {
 	r := newRegEnv(t)
 	r.mustPublish(t, r.alice, "demo", regLane("v1"), 0)
+	if code, body, _ := r.publish(t, r.alice, "sweep", schedBody(regSchedule("v1"), 0)); code != http.StatusCreated {
+		t.Fatalf("publish the schedule: %d %s", code, body)
+	}
 	if _, err := r.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, r.adminID); err != nil {
 		t.Fatal(err)
 	}
-	if code, body := r.do(t, "PUT", "/api/v1/projects/beta/workflows/demo", r.key, api.WorkflowInstallRequest{}, nil); code != http.StatusOK {
-		t.Fatalf("install in beta: %d %s", code, body)
+	if code, body := r.do(t, "PUT", "/api/v1/projects/beta/workflows/sweep", r.key, api.WorkflowInstallRequest{}, nil); code != http.StatusOK {
+		t.Fatalf("install the schedule in beta: %d %s", code, body)
+	}
+	if code, body, _ := r.install(t, r.key, "demo", api.WorkflowInstallRequest{}); code != http.StatusOK {
+		t.Fatalf("install the lane: %d %s", code, body)
+	}
+	// the scope an older store left on a workflow is released, not deleted
+	if _, err := r.db.Exec(`UPDATE workflows SET project_id=(SELECT id FROM projects WHERE name='beta') WHERE name='demo'`); err != nil {
+		t.Fatal(err)
 	}
 	if code, body := r.do(t, "DELETE", "/api/v1/projects/beta", r.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("delete beta: %d %s", code, body)
@@ -762,7 +795,13 @@ func TestProjectDeleteTakesItsInstalls(t *testing.T) {
 	if err := r.db.QueryRow(`SELECT COUNT(*) FROM workflow_installs`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("installs left after the project delete: %d %v", n, err)
 	}
+	if err := r.db.QueryRow(`SELECT COUNT(*) FROM lane_installs`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the lane install after the project delete: %d %v", n, err)
+	}
 	if code, _ := r.do(t, "GET", "/api/v1/workflows/demo", r.bob, nil, nil); code != http.StatusOK {
 		t.Fatalf("the workflow after the project delete: %d", code)
+	}
+	if err := r.db.QueryRow(`SELECT COUNT(*) FROM workflows WHERE project_id IS NOT NULL`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("a workflow still names the deleted project: %d %v", n, err)
 	}
 }

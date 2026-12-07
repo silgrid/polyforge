@@ -273,7 +273,7 @@ test('TestTranscriptRoute', T, async (t) => {
   const wi = 'wi_trdone';
   const slug = 'proj#9';
   const { held, ws, cell } = await routeCell(t, [
-    workItem({ id: wi, slug, status: 'wrapped' }),
+    workItem({ id: wi, slug, status: 'done' }),
     workItem({ id: 'wi_elsewhere', slug: 'proj#10', status: 'running' }),
   ]);
   const s = station(cell);

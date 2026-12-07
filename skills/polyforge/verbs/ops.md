@@ -1,4 +1,4 @@
-# ops — daemon operations: status, auto-pull, max jobs, the upgrade drain; end-session recovery
+# ops — daemon operations: status, auto-pull, max jobs, the upgrade drain, schedules; end-session recovery
 
 Execution-plane verb: routed to the local daemon (status / ops-config /
 drain routes) — the station's engine, which the workstation launcher keeps
@@ -34,6 +34,9 @@ action: the workstation launcher runs it.
 - EN (recovery): take over a stuck work item / its daemon is dead / the
   machine holding it is gone / force-end the session
 - 中文 (恢复): 接管卡住的 WI / 持有它的机器挂了 / 强制结束会话
+- EN (schedules): which schedules run here / enable this schedule / run the
+  schedule now / why did the schedule not fire
+- 中文 (定时任务): 本机有哪些定时任务 / 启用这个定时任务 / 现在跑一次定时任务 / 定时任务为什么没触发
 
 ## Command
 
@@ -43,7 +46,15 @@ pf ops auto [on|off]                                 # bare: show; on: pull the 
 pf ops max [N]                                       # bare: show; N >= 1: the cap until the station restarts or a pf config set changes [daemon] max_concurrent_jobs (last action wins)
 pf ops drain --upgrade [--force]                      # the Host-level upgrade drain (polyforge#160): from here on new submits, automatic claims and one-off tasks are refused (DAEMON-409) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses (409, the drain stays set) until --force; the refusal ends with the station restart
 pf ops end-session <wi> --reason <text>              # force-end a stuck holder's session (aihub-direct)
+pf ops schedules [list]                              # this host's schedules: built-in, the workspace's own, the projects' installed ones; state and last run
+pf ops schedules enable|disable <name>               # confirm a schedule's exact content on this host (only then it runs) / take it back
+pf ops schedules run <name> [--project <p>]          # run an active schedule now; prints fired / skipped / lock_busy / limit_reached / check_error
 ```
+
+A schedule that is not built in runs its check command on this host:
+enable one only when the owner asked for it, after showing them what it
+runs (`pf workflows install` prints that review). `pull-ready` is switched
+with `pf ops auto`, not enable/disable.
 
 The daemon is the station's engine: the workstation launcher starts the
 station, restarts it when it exits and stops it — no `pf` verb and no
@@ -67,8 +78,7 @@ config set <key> <value>` (the one supported writer). The running daemon applies
 keys (`step_timeout`, `stall_window`, `max_concurrent_jobs`,
 `max_concurrent_tasks`, `cell_max_concurrent_jobs`, `max_concurrent_bars`,
 `agent_language`, `transient_error_patterns`, `model_error_patterns`,
-`slow_model_median_latency`, `slow_model_p90_latency`,
-`ask_auto_reply_enabled`, `ask_auto_reply_timeout`) without a restart,
+`slow_model_median_latency`, `slow_model_p90_latency`) without a restart,
 takes the `[workspace]`
 mapping at the next claim, and reports the restart-only keys (`harness_root`, `operator_agent_dir`, and the flat
 `server`/`api_key`/`daemon_socket`) as pending until the station restarts
@@ -97,7 +107,7 @@ pull claims only ready execution tickets whose content lists an acceptance
 criterion (under `## Acceptance` or `## 验收`) and carries a pre-submit
 analysis section with content (under `## 分析` or `## Analysis` — 「免分析」
 with its date counts; the checks `pf submit` applies, polyforge#27); a lane
-declaring `acceptance: none` is pulled without either. Others stay queued,
+declaring `acceptance: none` is pulled without either. Others stay unclaimed,
 and `pf queue` marks them
 需要交互：缺验收 (settle the acceptance with the owner and write it in:
 `pf file edit <id> --content @file`) or
@@ -114,8 +124,8 @@ To see what is ready before turning auto on (or to submit by hand), use
 
 `end-session` is the one `ops` action that does not touch the local daemon:
 it calls aihub with the CALLER's own key (admin or project maintainer,
-checked server-side), ends the running/paused session without the holder's
-secret, and returns the work item to `queued`; the old holder is fenced (its
+checked server-side), ends the running, paused or wrapping session without the holder's
+secret, and returns the work item to `ready`; the old holder is fenced (its
 secret no longer matches). Then any daemon claims it with a plain
 `pf submit <wi>` — progress is restored from the aihub capsule revision chain
 and the driver continues from the recorded current step; the pre-submit
@@ -154,10 +164,10 @@ end), `CORE-410` (terminal).
   light, not a rule to apply.
   A work item whose capsule directory is missing at restart
   (`capsule_missing`) or whose project is no longer mapped
-  (`project_unmapped`) is not listed here: the daemon sets it `blocked` at
+  (`project_unmapped`) is not listed here: the daemon sets it `parked` at
   the hub (reason note names the cause; the event shows in `pf watch`).
   The owner's moves: fix the cause if any and `pf resume <id>`, or give up
-  with `pf cancel <id>` (`pf wrap` / `--fail` are refused on a blocked WI).
+  with `pf cancel <id>` (`pf wrap` is refused on a parked WI).
 - `auto` / `max` bare: `auto: on|off` / `max: N`; a change answers with
   the effective `{"auto":..,"max":..}`.
 

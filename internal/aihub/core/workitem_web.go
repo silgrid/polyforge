@@ -149,14 +149,7 @@ func (m *WIManager) ListWeb(f WebListFilters) ([]WebWorkItem, string, error) {
 
 // webValidStatus answers whether s is one of the api's work-item
 // statuses (the console exposes the api vocabulary, nothing wider).
-func webValidStatus(s string) bool {
-	switch s {
-	case api.StatusQueued, api.StatusRunning, api.StatusPaused, api.StatusBlocked,
-		api.StatusWrapped, api.StatusFailed, api.StatusCanceled:
-		return true
-	}
-	return false
-}
+func webValidStatus(s string) bool { return api.ValidStatus(s) }
 
 // encodeWebCursor answers the opaque cursor of one page's last row:
 // base64url of "<version>|<created_at>|<seq>", unpadded.

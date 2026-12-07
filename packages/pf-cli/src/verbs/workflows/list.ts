@@ -85,21 +85,11 @@ export interface WorkflowsDoc {
   bundle_errors: WorkflowBundleError[];
   /** --public: the AIHub's public workflows by name, each with its newest version (absent without --public) */
   catalog?: api.Workflow[] | null;
-  /** --project: that project's installs, each with its workflow's status, newest version and scope (absent without --project) */
-  installed?: { project: string; installs: InstalledRow[] } | null;
-  /** why --public or --project read nothing (an AIHub without the registry, an unreachable station); "" otherwise */
+  /** --installs: the AIHub's lane installs, each with its workflow's status and newest version (absent without --installs) */
+  installed?: api.WorkflowInstall[] | null;
+  /** why --public or --installs read nothing (an AIHub without the registry, an unreachable station); "" otherwise */
   registry_reason?: string;
 }
-
-/** One install of the listing's --project group: AIHub's install row and its workflow's scope (global|project). */
-export interface InstalledRow extends api.WorkflowInstall {
-  scope: string;
-}
-
-const InstalledRowT: GoType<InstalledRow> = go.struct<InstalledRow>('cli.workflowInstalledRow', () => [
-  go.field('project_id', S), go.field('name', S), go.field('version', go.int), go.field('content_hash', S), go.field('installed_by', S),
-  go.field('installed_at', S), go.field('status', S), go.field('latest_version', go.int), go.field('scope', S),
-]);
 
 export const EffectiveChainT: GoType<EffectiveChain> = go.struct<EffectiveChain>('cli.effectiveChain', () => [go.field('models', strs), go.field('from', S)]);
 export const StepParamT: GoType<StepParam> = go.struct<StepParam>('cli.stepParam', () => [go.field('value', S), go.field('from', S)]);
@@ -121,7 +111,7 @@ export const WorkflowsDocT: GoType<WorkflowsDoc> = go.struct<WorkflowsDoc>('cli.
   ]))),
   go.field('bundle_errors', go.slice(go.struct('cli.workflowBundleError', () => [go.field('bundle', S), go.field('reason', S)]))),
   go.field('catalog', go.slice(api.Workflow), 'omitempty'),
-  go.field('installed', go.ptr(go.struct('cli.workflowInstalled', () => [go.field('project', S), go.field('installs', go.slice(InstalledRowT))])), 'omitempty'),
+  go.field('installed', go.slice(api.WorkflowInstall), 'omitempty'),
   go.field('registry_reason', S, 'omitempty'),
 ]);
 
@@ -138,33 +128,26 @@ export function bareStep(id: string): WorkflowStep {
   return { id, gate: false, on_fail: '', rewind_only: false, model_candidates: null, effective: null, skippable: false, skip: null, human_mergeable: false, by: null, params: null };
 }
 
-/** runWorkflows: the listing (args: the positionals; none allowed); --public and --project add the AIHub groups. */
-export async function runWorkflows(cli: CliContext, opts: { cwd: string; project: string; public: boolean }, args: string[]): Promise<void> {
+/** runWorkflows: the listing (args: the positionals; none allowed); --public and --installs add the AIHub groups. */
+export async function runWorkflows(cli: CliContext, opts: { cwd: string; installs: boolean; public: boolean }, args: string[]): Promise<void> {
   if (args.length !== 0) {
-    throw new Error(`workflows: unexpected arguments ${goList(args)} (the listing takes only --cwd <dir>, --project <p> and --public; the subcommands are \`validate\`, \`show\`, \`check\`, \`simulate\`, \`publish\`, \`clone\`, \`install\`, \`uninstall\`, \`widen\` or \`delete\`)`);
+    throw new Error(`workflows: unexpected arguments ${goList(args)} (the listing takes only --cwd <dir>, --installs and --public; the subcommands are \`validate\`, \`show\`, \`check\`, \`simulate\`, \`publish\`, \`clone\`, \`install\`, \`uninstall\`, \`delete\` or \`market\`)`);
   }
   const doc = await workflowsList(cli, opts.cwd);
-  if (opts.public || opts.project !== '') await fillRegistry(cli, doc, opts);
+  if (opts.public || opts.installs) await fillRegistry(cli, doc, opts);
   emitJSON(cli, WorkflowsDocT, doc);
 }
 
 /**
- * fillRegistry: the listing's AIHub groups — the catalog of the workflows the caller can see (--public: the global
- * ones and the project workflows of the projects it reads, each with its scope) and one project's installs
- * (--project), each install carrying its workflow's scope, whether a newer version exists (latest_version > version)
- * and whether its author deleted it.
- * A failure is the registry_reason field, as every degradation of the listing is.
+ * fillRegistry: the listing's AIHub groups — the catalog of the AIHub's workflows (--public) and its lane installs
+ * (--installs), each install carrying whether a newer version exists (latest_version > version) and whether its
+ * author deleted it. A failure is the registry_reason field, as every degradation of the listing is.
  */
-export async function fillRegistry(cli: CliContext, doc: WorkflowsDoc, opts: { project: string; public: boolean }): Promise<void> {
+export async function fillRegistry(cli: CliContext, doc: WorkflowsDoc, opts: { installs: boolean; public: boolean }): Promise<void> {
   try {
     registryCli(cli);
     if (opts.public) doc.catalog = (await workflowsCatalog(cli)).workflows ?? [];
-    if (opts.project !== '') {
-      const installs = (await workflowsInstalls(cli, { project: opts.project })).installs ?? [];
-      // the scope is the workflow's: one catalog read (tombstones too: an author-deleted install still lists)
-      const scopes = new Map(((await workflowsCatalog(cli, { includeDeleted: true })).workflows ?? []).map((w) => [w.name, w.scope]));
-      doc.installed = { project: opts.project, installs: installs.map((i) => ({ ...i, scope: scopes.get(i.name) ?? '' })) };
-    }
+    if (opts.installs) doc.installed = (await workflowsInstalls(cli)).installs ?? [];
   } catch (e) {
     doc.registry_reason = errorText(e);
   }

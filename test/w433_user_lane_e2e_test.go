@@ -108,7 +108,7 @@ func TestW433UserLaneFromTheReferenceRunsToTheEnd(t *testing.T) {
 	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
 		t.Fatalf("submit answer: %q", out)
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 
 	capDir := d.capsuleDir(wi)
 	if x := readExecution(t, capDir); x.WorkflowStatus != "completed" {

@@ -26,7 +26,7 @@ export const verbs: Record<string, Verb> = {
   task: taskVerb,
 };
 
-export { answer, answerCheck, opsStatus, ownerMessageLine, ParkError, resume, type AnswerInput, type AnswerResult, type ResumeBlockedResult } from './verbs_daemon.ts';
+export { answer, answerCheck, opsStatus, ownerMessageLine, ParkError, resume, type AnswerInput, type AnswerResult, type ResumeParkedResult } from './verbs_daemon.ts';
 export { override, overrideRequest, renderOverrideView, renderOverrideWrite, type OverrideInput, type OverrideResult } from './verbs_override.ts';
 export { renderParamsView } from './verbs_params.ts';
 export { taskList, taskShow } from './verbs_task.ts';

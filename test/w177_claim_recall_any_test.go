@@ -45,6 +45,7 @@ func TestW177ClaimRecallHitsRelevantMemory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create work item: %v", err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var item struct {
 		ID string `json:"id"`
 	}
@@ -88,5 +89,5 @@ func TestW177ClaimRecallHitsRelevantMemory(t *testing.T) {
 		t.Fatalf("populated recall carries a notice: %q", snap.Notice)
 	}
 
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 }

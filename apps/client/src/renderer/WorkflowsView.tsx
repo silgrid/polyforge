@@ -7,11 +7,12 @@ import { addWorkspaceElsewhere, usePhone } from './mobile-shell.ts';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { connectionLost, HostError, writeRefused } from './host-login.ts';
 import { createDraft, hubName, listWorkflows, migrateLane, migrationPreviewOf, readMigration, stalePreview } from './workflow-client.ts';
-import type { DraftRow, DraftSource, HubView, InstallRow, Looser, MigrationPreview, PublicRow, WorkflowList, WorkflowRow } from './workflow-client.ts';
+import type { DraftRow, DraftSource, HubView, InstallRow, Looser, MigrationPreview, WorkflowList, WorkflowRow } from './workflow-client.ts';
 import { PublicWorkflowDetail, WorkflowDetail } from './workflow-detail.tsx';
 import { WorkflowEditor } from './workflow-editor.tsx';
 import type { RenderChat } from './workflow-editor.tsx';
 import { InstallDialog, looserText } from './workflow-install.tsx';
+import { WorkflowMarket } from './workflow-market.tsx';
 import { reviewChecklist } from './workflow-model.ts';
 import { DiffView } from './workflow-parts.tsx';
 import './list-filters.css';
@@ -29,12 +30,6 @@ const searchIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" s
 const plusIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round"
   aria-hidden="true"><path d="M8 3.4v9.2M3.4 8h9.2" /></svg>;
 
-/** The workspace's projects on `hub` a public workflow may be installed into: a project workflow only into its own project. */
-export function installable(hub: HubView, name: string): string[] {
-  const row = [...hub.catalog, ...hub.deleted].find(item => item.name === name);
-  return hub.projects.map(project => project.project).filter(project => !row?.project || row.project === project);
-}
-
 /** Why nothing can be published from a workspace: no AIHub mapped, or none that supports public workflows. */
 export function publishBlockedBy(hubs: readonly HubView[]): string | undefined {
   if (!hubs.length) return '这个工作空间没有映射 AIHub，无法发布。';
@@ -43,13 +38,14 @@ export function publishBlockedBy(hubs: readonly HubView[]): string | undefined {
 
 /**
  * 工作流 (dev.28 WF design §2; since dev.31 the AIHub workflow registry, inv/dev31/workflow-design.md §5.8): the lanes a
- * workspace's work items can run, in four groups — 内置 (the host Bundle's, read-only), 本项目已安装 (each mapped project's
- * installs: the version, a newer one, its author's delete), 公共目录 (each mapped AIHub's public workflows; its deleted
- * ones folded at the foot) and 本地 (the workspace's `.polyforge/workflows/<lane>/`, kept by hand, runnable only on a host
- * that maps it) — and the drafts the host keeps. A draft opens the editor: the AI conversation beside its live DAG,
- * checks, tests and 「发布到 AIHub」. A public workflow is cloned, installed into a project or (by its publisher or an
- * admin) deleted from its detail. A phone (the phone apps, or a browser at the phone layout; owner 12-04 Q4) only reads:
- * no new workflow, clone, install, delete or migration, and a draft opens read-only.
+ * workspace's work items can run, in two lists — 内置 (the host Bundle's, read-only) and 已安装 (each mapped AIHub's lane
+ * installs, every project's: the version, a newer one, its author's delete; and the workspace's local lanes,
+ * `.polyforge/workflows/<lane>/`, marked 本地: kept by hand, runnable only on a host that maps it) — and below them the
+ * drafts the host keeps. 工作流市场 lists every lane of the mapped AIHubs and of the public AIHub's market, to view and
+ * install. A draft opens the editor: the AI conversation beside its live DAG, checks, tests and 「发布到 AIHub」. A
+ * public workflow is cloned, installed or (by its publisher or an admin) deleted from its detail. A phone (the phone
+ * apps, or a browser at the phone layout) only reads: no new workflow, clone, install, delete or
+ * migration, and a draft opens read-only.
  */
 export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, workspaces, initialWorkspace, renderChat }: {
   blocked?: string; connectionAction?: ConnectionAction;
@@ -72,6 +68,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
   const [creating, setCreating] = useState<{ name: string; from: DraftSource }>();
   const [installing, setInstalling] = useState<{ hub: HubView; name: string; version: number }>();
   const [migrating, setMigrating] = useState<string>();
+  const [marketOpen, setMarketOpen] = useState(false);
   const phone = usePhone();
   const label = useId();
   const page = useRef<HTMLElement>(null);
@@ -130,6 +127,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
       onClick={() => setSelection({ kind: 'lane', source: row.source, name: row.name })}>
       <span className="wf-row-text"><strong>{row.name}</strong><small>{row.description || (row.source === 'builtin' ? '内置工作流' : '本地工作流')}</small></span>
       <span className="wf-row-meta">
+        {row.source === 'workspace' && <small className="wf-badge" data-tone="blue" title="只在映射这个工作空间的主机上运行">本地</small>}
         {row.steps !== null && <small>{row.steps} 步</small>}
         {row.shadowed ? <small className="wf-badge" data-tone="red">被内置遮蔽</small>
           : row.ok === false ? <small className="wf-badge" data-tone="red">校验失败 {row.errors}</small>
@@ -137,18 +135,8 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
       </span>
     </button>
   </li>;
-  const publicButton = (hub: HubView, row: PublicRow) => <li key={`${hub.profile}:${row.name}`}>
-    <button type="button" className="wf-row" data-public={row.name} data-profile={hub.profile} aria-pressed={selected('public', `${hub.profile}\0${row.name}`)}
-      onClick={() => setSelection({ kind: 'public', profile: hub.profile, name: row.name })}>
-      <span className="wf-row-text"><strong>{row.name}</strong><small>{row.status === 'deleted' ? `作者已删除 · 最后是 v${row.latest}` : `v${row.latest} · ${row.publisher || row.publisherId}`}</small></span>
-      <span className="wf-row-meta">
-        {row.mine && <small className="wf-badge" data-tone="blue">我发布的</small>}
-        {row.drafts.some(id => !list?.drafts.find(draft => draft.id === id)?.matchesPublished) && <small className="wf-badge" data-tone="amber">有未发布草稿</small>}
-      </span>
-    </button>
-  </li>;
-  const installButton = (hub: HubView, project: string, row: InstallRow) => <li key={`${hub.profile}:${project}:${row.name}`}>
-    <button type="button" className="wf-row" data-installed={row.name} data-project={project} aria-pressed={selected('public', `${hub.profile}\0${row.name}`)}
+  const installButton = (hub: HubView, row: InstallRow) => <li key={`${hub.profile}:${row.name}`}>
+    <button type="button" className="wf-row" data-installed={row.name} data-profile={hub.profile} aria-pressed={selected('public', `${hub.profile}\0${row.name}`)}
       onClick={() => setSelection({ kind: 'public', profile: hub.profile, name: row.name })}>
       <span className="wf-row-text"><strong>{row.name}</strong><small>已安装 v{row.version}</small></span>
       <span className="wf-row-meta">
@@ -168,14 +156,13 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
       </span>
     </button>
   </li>;
-  const installed = hubs.flatMap(hub => hub.registry !== 'ok' ? [] : hub.projects.map(project => ({ hub, ...project,
-    rows: project.installs.filter(row => matches(row.name)) })));
-  const deletedCount = hubs.reduce((n, hub) => n + hub.deleted.filter(row => matches(row.name)).length, 0);
+  const installed = hubs.flatMap(hub => hub.registry !== 'ok' ? [] : [{ hub, rows: hub.installs.filter(row => matches(row.name)) }]);
+  const installedCount = installed.reduce((n, group) => n + group.rows.length, 0) + local.length;
 
   const editing = selection?.kind === 'draft';
   // A phone reads only (owner 12-04 Q4) and shows what there is (polyforge#318 F-B1): no page description, no section
   // without a workflow, no drafts.
-  const installedShown = installed.some(group => group.rows.length);
+  const installedShown = installedCount > 0;
   return <main ref={page} className="work-workspace wf-page" aria-labelledby={label} tabIndex={-1} data-editing={editing || undefined}
     data-phone={phone || undefined}>
     <div className="work-content wf-content">
@@ -199,15 +186,18 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                 <header className="work-page-head">
                   <div>
                     <h1>工作流</h1>
-                    {/* the list's sections name the three sources (内置 · 只读, 公共目录, 本地 · 仅本主机): not said again here */}
+                    {/* the list's sections name the sources (内置, 已安装): not said again here */}
                     {!phone && <p>工单按工作流执行。</p>}
                   </div>
-                  {!phone && list && <Button kind="primary" className="work-create-open" icon={plusIcon}
-                    onClick={() => setCreating({ name: '', from: { source: 'blank' } })}>新建工作流</Button>}
+                  <div className="wf-head-actions">
+                    {list && <Button className="wf-market-open" onClick={() => setMarketOpen(true)}>工作流市场</Button>}
+                    {!phone && list && <Button kind="primary" className="work-create-open" icon={plusIcon}
+                      onClick={() => setCreating({ name: '', from: { source: 'blank' } })}>新建工作流</Button>}
+                  </div>
                 </header>
                 {list?.issue && <div className="work-notice"><p role="note">{list.issue}</p></div>}
                 {!phone && offered.length > 0 && <div className="work-notice wf-migration" role="note">
-                  <p>这些本地工作流由旧版编辑器发布过，可以一次性发布到 AIHub 并安装到项目（不会自动搬，本地的不动）：</p>
+                  <p>这些本地工作流由旧版编辑器发布过，可以一次性发布到 AIHub 并安装给所有项目（不会自动搬，本地的不动）：</p>
                   <ul>{offered.map(row => <li key={row.lane}><code>{row.lane}</code>
                     <Button size="small" onClick={() => setMigrating(row.lane)}>发布到 AIHub 并安装…</Button></li>)}</ul>
                 </div>}
@@ -223,33 +213,18 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                     {current?.error ? <EmptyState tone="alert" actions={<Button onClick={refresh}>重试</Button>}>无法读取工作流：{current.error}</EmptyState>
                       : !list ? <p className="wf-muted" role="status">正在读取工作流…</p>
                         : <nav className="work-card wf-list" aria-label="工作流列表">
-                          <section aria-label="内置工作流"><h2>内置 · 只读</h2>
+                          <section aria-label="内置工作流"><h2>内置</h2>
                             {builtin.length ? <ul>{builtin.map(rowButton)}</ul> : <p className="wf-muted">{term ? '没有匹配的内置工作流' : '主机没有列出内置工作流'}</p>}</section>
-                          {(!phone || installedShown) && <section aria-label="本项目已安装"><h2>本项目已安装</h2>
-                            {installed.some(group => group.rows.length) ? installed.filter(group => group.rows.length).map(group =>
-                              <div key={`${group.hub.profile}:${group.project}`} className="wf-group">
-                                <h3>{severalHubs ? `${hubName(group.hub)} · ` : ''}项目 {group.project}</h3>
-                                <ul>{group.rows.map(row => installButton(group.hub, group.project, row))}</ul>
-                              </div>)
-                              : <p className="wf-muted">{term ? '没有匹配的已安装工作流' : installed.length ? '这个工作空间的项目还没有安装公共工作流' : '没有可读取的项目安装'}</p>}
-                            {installed.flatMap(group => group.issue ? [<p key={group.project} className="wf-muted">{group.issue}</p>] : [])}</section>}
-                          {hubs.filter(hub => !phone || (hub.registry === 'ok' && hub.catalog.some(row => matches(row.name)))).map(hub => <section key={hub.profile} aria-label={`公共目录 ${hubName(hub)}`}>
-                            <h2>公共目录{severalHubs || hub.builtin ? ` · ${hubName(hub)}` : ''}</h2>
-                            {hub.registry !== 'ok' ? <p className="wf-muted" role="note">{hub.issue}</p>
-                              : hub.catalog.filter(row => matches(row.name)).length ? scopeGroups(hub, hub.catalog.filter(row => matches(row.name))).map(group =>
-                                <div key={group.key} className="wf-group" data-scope={group.key}><h3>{group.label}</h3>
-                                  <ul>{group.rows.map(row => publicButton(hub, row))}</ul></div>)
-                                : <p className="wf-muted">{term ? '没有匹配的公共工作流' : '这个 AIHub 还没有公共工作流'}</p>}
-                          </section>)}
-                          {(!phone || local.length > 0) && <section aria-label="本地工作流"><h2>本地 · 仅本主机</h2>
-                            {local.length ? <ul>{local.map(rowButton)}</ul> : <p className="wf-muted">{term ? '没有匹配的本地工作流' : '这个工作空间没有本地工作流'}</p>}</section>}
+                          {(!phone || installedShown) && <section aria-label="已安装"><h2>已安装</h2>
+                            {installedShown ? <>
+                              {installed.filter(group => group.rows.length).map(group => severalHubs
+                                ? <div key={group.hub.profile} className="wf-group"><h3>{hubName(group.hub)}</h3><ul>{group.rows.map(row => installButton(group.hub, row))}</ul></div>
+                                : <ul key={group.hub.profile}>{group.rows.map(row => installButton(group.hub, row))}</ul>)}
+                              {local.length > 0 && <ul>{local.map(rowButton)}</ul>}
+                            </> : <p className="wf-muted">{term ? '没有匹配的已安装工作流' : '还没有安装工作流：在工作流市场里安装'}</p>}
+                            {hubs.flatMap(hub => hub.registry !== 'ok' && hub.issue ? [<p key={hub.profile} className="wf-muted" role="note">{hub.issue}</p>] : [])}</section>}
                           {!phone && (drafts.length > 0 || !term) && <section aria-label="草稿"><h2>草稿</h2>
                             {drafts.length ? <ul>{drafts.map(draftButton)}</ul> : <p className="wf-muted">没有草稿</p>}</section>}
-                          {/* Deleted public workflows: every version still readable and clonable; folded, open while a search finds one. */}
-                          {deletedCount > 0 && <section aria-label="已删除"><details className="wf-deleted" open={term ? true : undefined}>
-                            <summary><h2>已删除（{deletedCount}）</h2></summary>
-                            <ul>{hubs.flatMap(hub => hub.deleted.filter(row => matches(row.name)).map(row => publicButton(hub, row)))}</ul>
-                          </details></section>}
                         </nav>}
                   </div>
                   <div className="work-detail wf-detail-pane">
@@ -280,27 +255,20 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
         refresh();
       }} />}
     {installing && workspace && <InstallDialog profile={installing.hub.profile} hub={hubName(installing.hub)} name={installing.name}
-      version={installing.version} projects={installable(installing.hub, installing.name)} workspace={workspace}
+      version={installing.version} workspace={workspace}
       onClose={() => setInstalling(undefined)} onDone={() => { setInstalling(undefined); refresh(); }} />}
+    {marketOpen && workspace && list && <WorkflowMarket workspace={workspace} readOnly={phone} onClose={() => setMarketOpen(false)}
+      onView={(profile, name) => { setMarketOpen(false); setSelection({ kind: 'public', profile, name }); }}
+      onInstall={(profile, name, version) => {
+        const hub = hubs.find(row => row.profile === profile);
+        setMarketOpen(false);
+        if (hub) setInstalling({ hub, name, version });
+      }}
+      onChanged={refresh} />}
     {migrating && workspace && list && <MigrateLane workspace={workspace} lane={migrating}
       hubs={hubs.filter(hub => hub.registry === 'ok' && !list.migration.find(row => row.lane === migrating)?.published.includes(hub.profile))}
       onClose={() => setMigrating(undefined)} onDone={() => { setMigrating(undefined); refresh(); }} />}
   </main>;
-}
-
-/**
- * A catalog by scope: the global workflows, then each project's (the workspace's own projects first, 「本项目」); an AIHub
- * lists only the project workflows the page's key may read.
- */
-function scopeGroups(hub: HubView, rows: readonly PublicRow[]) {
-  const mapped = hub.projects.map(project => project.project);
-  const projects = [...new Set(rows.flatMap(row => row.project ? [row.project] : []))]
-    .sort((a, b) => Number(mapped.includes(b)) - Number(mapped.includes(a)) || a.localeCompare(b));
-  return [
-    ...rows.some(row => row.scope === 'global') ? [{ key: 'global', label: '全局', rows: rows.filter(row => row.scope === 'global') }] : [],
-    ...projects.map(project => ({ key: `project:${project}`, label: `${mapped.includes(project) ? '本项目' : '项目'} · ${project}`,
-      rows: rows.filter(row => row.project === project) })),
-  ];
 }
 
 type Origin = string;
@@ -383,7 +351,7 @@ function CreateWorkflow({ workspace, list, initial, onClose, onCreated }: {
 
 /**
  * 发布到 AIHub 并安装 (the one-time migration, inv/dev31/workflow-design.md §5.9): a local lane the old editor published,
- * reviewed as a publish to the chosen AIHub (a new public workflow, v1) and installed into the chosen mapped projects.
+ * reviewed as a publish to the chosen AIHub (a new public workflow, v1) and installed for every project of it.
  * The local lane is left as it is. Transition: goes when the host's migration routes go (dev.30 rollback window closed).
  */
 function MigrateLane({ workspace, lane, hubs, onClose, onDone }: {
@@ -391,10 +359,7 @@ function MigrateLane({ workspace, lane, hubs, onClose, onDone }: {
 }) {
   const closed = useClosed();
   const [profile, setProfile] = useState(hubs[0]?.profile ?? '');
-  // Its scope, as for a publish: a project of the workspace's by default (installed there with v1), global only when chosen.
-  const [scope, setScope] = useState<{ scope: 'global' | 'project'; project?: string }>();
   const [preview, setPreview] = useState<{ key: string; value?: MigrationPreview; error?: string }>();
-  const [projects, setProjects] = useState<ReadonlySet<string>>(new Set());
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
   const [reviewed, setReviewed] = useState(false);
   const [state, setState] = useState<{ sending?: true; error?: string; detail?: string; stale?: true }>({});
@@ -404,10 +369,9 @@ function MigrateLane({ workspace, lane, hubs, onClose, onDone }: {
     if (!profile) return;
     const controller = new AbortController();
     setPreview({ key: profile });
-    readMigration(workspace, lane, profile, scope ?? {}, controller.signal).then(value => {
+    readMigration(workspace, lane, profile, controller.signal).then(value => {
       if (controller.signal.aborted) return;
       setPreview({ key: profile, value });
-      setProjects(new Set(value.project ? [value.project] : value.projects));
       setConfirmed(new Set());
       setReviewed(false);
     }, error => {
@@ -416,7 +380,7 @@ function MigrateLane({ workspace, lane, hubs, onClose, onDone }: {
       else setPreview({ key: profile, error: errorText(error) });
     });
     return () => controller.abort();
-  }, [workspace, lane, profile, scope?.scope, scope?.project, outage.again]);
+  }, [workspace, lane, profile, outage.again]);
   const current = preview?.key === profile ? preview.value : undefined;
   const items = current ? reviewChecklist(current.review) : [];
   const ready = Boolean(current?.ok) && reviewed && items.every(item => confirmed.has(item.id)) && !state.sending;
@@ -424,10 +388,9 @@ function MigrateLane({ workspace, lane, hubs, onClose, onDone }: {
     if (!current) return;
     setState({ sending: true });
     try {
-      const done = await migrateLane({ workspace, lane, profile, projects: current.project ? [current.project] : [...projects], contentHash: current.contentHash,
-        reviewHash: current.reviewHash, confirmRelaxations: current.looser.length > 0, scope: current.scope, ...current.project ? { project: current.project } : {} });
-      toast(`已发布 ${lane} v${done.version}${done.installed.length ? `，安装到 ${done.installed.join('、')}` : ''}` +
-        `${done.failed.length ? `；没装上：${done.failed.map(item => `${item.project}（${item.reason}）`).join('、')}` : ''}`, done.failed.length ? { tone: 'error' } : undefined);
+      const done = await migrateLane({ workspace, lane, profile, contentHash: current.contentHash, reviewHash: current.reviewHash,
+        confirmRelaxations: current.looser.length > 0 });
+      toast(`已发布 ${lane} v${done.version}，所有项目都可以选它`);
       if (!closed.current) onDone();
     } catch (error) {
       const fresh = stalePreview(error);
@@ -443,33 +406,17 @@ function MigrateLane({ workspace, lane, hubs, onClose, onDone }: {
       else setState({ error: words });
     }
   }
-  const hub = hubs.find(row => row.profile === profile);
   return <Dialog title={`发布 ${lane} 到 AIHub 并安装`} size="large" className="wf-publish" onClose={onClose} footer={<>
     <Button onClick={onClose}>取消</Button>
     <Button kind="primary" disabled={!ready} onClick={() => void migrate()}>{state.sending ? '正在发布…' : '发布并安装'}</Button>
   </>}>
-    <p className="wf-muted">本地工作流 <code>{lane}</code> 由旧版编辑器发布过。这里把它发布为 AIHub 上的工作流 v1，并安装到项目；工作空间里的本地工作流不动。</p>
+    <p className="wf-muted">本地工作流 <code>{lane}</code> 由旧版编辑器发布过。这里把它发布为 AIHub 上的工作流 v1，并安装给所有项目；工作空间里的本地工作流不动。</p>
     {hubs.length > 1 && <Field label="发布到"><select aria-label="发布到" value={profile} disabled={Boolean(state.sending)}
       onChange={event => setProfile(event.target.value)}>{hubs.map(row => <option key={row.profile} value={row.profile}>{hubName(row)}</option>)}</select></Field>}
     {preview?.key === profile && preview.error ? <ErrorDetail>{`无法生成预览：${preview.error}`}</ErrorDetail>
       : !current ? <p className="wf-muted" role="status">正在校验 {lane}…</p> : <>
         {state.stale && <p className="wf-error" role="alert">本地工作流或 AIHub 在审阅期间变了，下面是新的预览，请重新审阅。</p>}
         {current.blockers.map(item => <p key={item} className="wf-error" role="alert">不能发布：{item}</p>)}
-        <fieldset className="wf-publish-section wf-scope"><legend>范围</legend>
-          {current.projects.map(project => <label key={project} className="wf-review-all"><input type="radio" name="wf-migrate-scope"
-            checked={current.project === project} disabled={Boolean(state.sending)} onChange={() => setScope({ scope: 'project', project })} />
-            项目 {project}：只有项目成员看得到，发布即安装到这个项目</label>)}
-          <label className="wf-review-all"><input type="radio" name="wf-migrate-scope" checked={current.scope === 'global'} disabled={Boolean(state.sending)}
-            onChange={() => setScope({ scope: 'global' })} />全局：{hub ? hubName(hub) : profile} 上所有人看得到</label>
-        </fieldset>
-        {current.scope === 'global' && <fieldset className="wf-publish-section"><legend>安装到项目（{hub ? hubName(hub) : profile}）</legend>
-          {current.projects.map(project => <label key={project} className="wf-review-all"><input type="checkbox" checked={projects.has(project)}
-            disabled={Boolean(state.sending)} onChange={event => setProjects(previous => {
-              const next = new Set(previous);
-              if (event.target.checked) next.add(project); else next.delete(project);
-              return next;
-            })} />{project}</label>)}
-        </fieldset>}
         {current.looser.length > 0 && <section className="wf-publish-section" aria-label="放宽项">
           <p className="wf-error">它有比默认宽松的步骤权限，发布并安装即确认：</p>
           <ul>{current.looser.map(item => <li key={`${item.step}:${item.key}`}>{looserText(item)}</li>)}</ul>

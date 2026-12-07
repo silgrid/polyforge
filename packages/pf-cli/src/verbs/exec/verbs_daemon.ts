@@ -16,7 +16,7 @@
 import { resolve } from 'node:path';
 import { registryAbsent, type AihubClient } from '@polyforge/pf-core/aihub';
 import { normalizeModels } from '@polyforge/pf-core/config';
-import { api, cli as cliT, decode, ERROR_CODES, go, GoRawJSON, marshal, protocol, type GoType } from '@polyforge/pf-core/contract';
+import { api, cli as cliT, decode, ERROR_CODES, go, GoRawJSON, marshal, protocol, wistatus, type GoType } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
 import { hasAcceptance, hasAnalysis, pinText, requiresAcceptance } from '@polyforge/pf-core/workflow';
 import type { Verb } from '../../kernel/command.ts';
@@ -27,6 +27,7 @@ import type { EngineTransport, Op, OpContext, RawJSON } from '../../kernel/op.ts
 import { stepModeNote } from '../../kernel/stepctx.ts';
 import { finish, finishAs, finishLine, finishOrRaw, printJSON } from '../../render/index.ts';
 import * as d from './daemon.ts';
+import { opsSchedules, schedulesUsage } from './schedules.ts';
 import { onOff, renderStatus } from './render.ts';
 import { laneOf } from '../../shared/lanes.ts';
 import { displayName, waitingSplit, waitingText } from '../../shared/wi.ts';
@@ -71,6 +72,7 @@ export const submitVerb: Verb = {
     const { name, wi } = await submitPrecheck(ctx.hub, id);
     if (wi !== null && !flagOn(fs, 'allow-no-acceptance')) await submitAcceptanceCheck(cli, wi, name);
     if (wi !== null && !flagOn(fs, 'allow-no-analysis')) await submitAnalysisCheck(cli, ctx.hub, wi, name);
+    await submitReady(ctx.hub, id, name);
     let raw: RawJSON;
     try {
       raw = await d.claim(ctx.engine, id, str(fs, 'priority'), models, ctx.identity.user);
@@ -153,6 +155,7 @@ async function submitAdopt(cli: CliContext, id: string, bundle: string, priority
     await ctx.hub.patchWorkItem(id, { bundle_name: ad.lane });
     out.lane_bound = true;
   }
+  await submitReady(ctx.hub, id, name);
   let sraw: RawJSON;
   try {
     sraw = await d.claim(ctx.engine, id, priority, models, ctx.identity.user);
@@ -188,6 +191,26 @@ function adoptLine(name: string, ad: Partial<cliT.AdoptResponse>): string {
 }
 
 /**
+ * submitReady: a submit is the owner's explicit go, so a draft or needs_owner work item is moved to ready (the claim
+ * takes ready only) once the submit's own checks passed; a ready one is left as it is. Read with the caller's key.
+ */
+export async function submitReady(hub: AihubClient, id: string, name: string): Promise<void> {
+  let wi: api.WorkItem | null;
+  try {
+    wi = await hub.getWorkItem(id);
+  } catch {
+    return; // the claim answers for an unreadable work item
+  }
+  const from = wi?.status ?? '';
+  if (from !== wistatus.StatusDraft && from !== wistatus.StatusNeedsOwner) return;
+  try {
+    await hub.transitionWorkItem(id, { from, to: wistatus.StatusReady, note: 'pf submit' });
+  } catch (e) {
+    throw new WrappedError(`submit: ${name} is ${from} and moving it to ready failed, so it was not submitted: `, e);
+  }
+}
+
+/**
  * Go submitPrecheck: the caller's own read of the work item before the
  * station is involved — CORE-404 and a terminal status refuse; any other
  * read failure defers to the claim. Answers the display name and the work
@@ -203,7 +226,7 @@ export async function submitPrecheck(hub: AihubClient, wiID: string): Promise<{ 
   }
   wi ??= {} as api.WorkItem;
   const name = displayName(wi.slug, wiID);
-  if (wi.status === 'wrapped' || wi.status === 'failed' || wi.status === 'canceled') {
+  if (wistatus.isTerminal(wi.status ?? '')) {
     throw new Error(`submit: ${name} is terminal (${wi.status}); no claim or resume can start`);
   }
   return { name, wi };
@@ -333,7 +356,7 @@ export class ParkError extends Error {
   readonly stage: 'door' | 'wake';
   constructor(wi: string, park: string, stage: 'door' | 'wake', cause: unknown) {
     super(stage === 'door'
-      ? `answer: ${wi} is parked ${park}; opening its door was refused, so nothing was recorded:`
+      ? `answer: ${wi} is ${park}; opening its door was refused, so nothing was recorded:`
       : `answer: ${wi}'s ${park} door is open, but the wake did not complete:`, { cause });
     this.name = 'ParkError';
     this.wi = wi;
@@ -377,10 +400,10 @@ export const answer: Op<AnswerInput, AnswerResult> = async (ctx, input) => {
   return { raw, ack };
 };
 
-/** Go openParkDoor: the door `pf resume` opens, with the caller's key — resume-blocked at aihub, or clean_pause cleared. */
+/** Go openParkDoor: the door `pf resume` opens, with the caller's key — resume-parked to ready at aihub, or clean_pause cleared. */
 async function openParkDoor(hub: AihubClient, wi: string, park: string): Promise<void> {
-  if (park === 'blocked') {
-    await hub.resumeBlockedWorkItem(wi, {});
+  if (park === wistatus.StatusParked) {
+    await hub.resumeParkedWorkItem(wi, { to: wistatus.StatusReady });
     return;
   }
   if (park === 'paused') {
@@ -463,10 +486,11 @@ async function patchCleanPause(hub: AihubClient, wi: string, value: boolean): Pr
 }
 
 // ---------------------------------------------------------------------------
-// resume — one verb, two doors (polyforge#116): a BLOCKED work item gets the
-// §6.4 owner move (the hub's resume-blocked door with the human's key, then
-// the station's claim); any other status clears clean_pause at the hub and
-// tells the station, whose live holder continues in place.
+// resume — one verb, two doors: a PARKED work item gets the
+// §6.4 owner move (the hub's resume-parked door with the human's key — to
+// ready, then the station's claim; or with --replan to draft, nothing
+// claimed); any other status clears clean_pause at the hub and tells the
+// station, whose live holder continues in place.
 // ---------------------------------------------------------------------------
 
 /** Go daemonExecutionDisabled: the routed Cell's execution_disabled reason ("" = open, or the status is unreadable). */
@@ -479,10 +503,11 @@ async function daemonExecutionDisabled(engine: EngineTransport): Promise<string>
 }
 
 export const resumeVerb: Verb = {
-  usage: 'pf resume <id> [--accept-lost-work] [--lane-version vN]',
+  usage: 'pf resume <id> [--accept-lost-work] [--lane-version vN] [--replan]',
   setup(fs) {
-    fs.bool('accept-lost-work', false, "blocked WI only: accept losing the work the sealing machine never pushed, so any machine continues from aihub's chain (clears the blocked seal; recorded as a blocked_seal_abandoned event)");
-    fs.string('lane-version', '', 'blocked WI on a public workflow only: re-pin its lane to version vN of that workflow first (recorded as a lane_repinned event, old version to new), then resume');
+    fs.bool('accept-lost-work', false, "parked WI only: accept losing the work the sealing machine never pushed, so any machine continues from aihub's chain (clears the parked seal; recorded as a parked_seal_abandoned event)");
+    fs.string('lane-version', '', 'parked WI on a public workflow only: re-pin its lane to version vN of that workflow first (recorded as a lane_repinned event, old version to new), then resume');
+    fs.bool('replan', false, 'parked WI only: a new direction — back to draft for its plan to be rewritten (the parked seal is cleared, the branch stays); nothing is claimed');
   },
   async run(cli, fs, args) {
     if (args.length !== 1) throw new Error('resume: expected exactly one work item id');
@@ -493,16 +518,25 @@ export const resumeVerb: Verb = {
     const wi = (await ctx.hub.getWorkItem(id)) ?? ({} as api.WorkItem);
     const name = displayName(wi.slug, id);
     const acceptLostWork = flagOn(fs, 'accept-lost-work');
-    if (acceptLostWork && wi.status !== 'blocked') throw new Error(`resume: --accept-lost-work applies only to a blocked work item; ${name} is ${wi.status ?? ''}`);
+    const replan = flagOn(fs, 'replan');
+    const parked = wi.status === wistatus.StatusParked;
+    if (acceptLostWork && !parked) throw new Error(`resume: --accept-lost-work applies only to a parked work item; ${name} is ${wi.status ?? ''}`);
+    if (replan && !parked) throw new Error(`resume: --replan applies only to a parked work item; ${name} is ${wi.status ?? ''}`);
+    if (replan && acceptLostWork) throw new Error('resume: --replan clears the parked seal itself; --accept-lost-work goes with another round only');
     const laneVersion = str(fs, 'lane-version');
     if (laneVersion !== '') {
       const v = parseLaneVersion(laneVersion);
-      if (wi.status !== 'blocked') throw new Error(`resume: --lane-version applies only to a blocked work item; ${name} is ${wi.status ?? ''}, its pin unchanged`);
+      if (!parked) throw new Error(`resume: --lane-version applies only to a parked work item; ${name} is ${wi.status ?? ''}, its pin unchanged`);
       await repinLane(cli, ctx.hub, id, name, wi, v);
     }
-    if (wi.status === 'blocked') {
-      const r = await resumeBlockedWorkItem(ctx, id, name, wi, acceptLostWork, (line) => cli.stderr.write(line));
-      finish(cli, r.raw, () => cli.stdout.write(resumedBlockedLine(name, r.deferred)));
+    if (parked && replan) {
+      const door = await ctx.hub.resumeParkedWorkItem(id, { to: wistatus.StatusDraft });
+      finishAs(cli, door, api.WorkItem, () => cli.stdout.write(`replanned ${name}: back to draft for a new plan (the parked seal is cleared; its branch stays as the next round's input); nothing was claimed\n`));
+      return;
+    }
+    if (parked) {
+      const r = await resumeParkedWorkItem(ctx, id, name, wi, acceptLostWork, (line) => cli.stderr.write(line));
+      finish(cli, r.raw, () => cli.stdout.write(resumedParkedLine(name, r.deferred)));
       return;
     }
     // an execution-disabled Cell refuses before the hub flag is touched
@@ -554,8 +588,8 @@ export function parseLaneVersion(v: string): number {
 }
 
 /**
- * repinLane (dev.31 REG-HOST, OD-WD5): a blocked work item's public lane pin moved to version v of its workflow with
- * the caller's own key, before the resume — AIHub refuses a work item that is not blocked, a pin that is not
+ * repinLane (dev.31 REG-HOST, OD-WD5): a parked work item's public lane pin moved to version v of its workflow with
+ * the caller's own key, before the resume — AIHub refuses a work item that is not parked, a pin that is not
  * public or a version that does not exist, and records lane_repinned (old → new); a pin already at v is left as it
  * is (a rerun: idempotent). Reach: a step agent never gets here — the repin goes through the station's /aihub
  * proxy, which refuses a step or task token (DAEMON-403).
@@ -580,80 +614,79 @@ export async function repinLane(cli: CliContext, hub: AihubClient, id: string, n
   cli.stderr.write(`re-pinned ${name}: ${pinText(wi.lane_pin)} → ${pinText(after.lane_pin)}\n`);
 }
 
-/** The station's answer to a blocked work item's resume: its raw document, and whether the claim waits for the hub. */
-export interface ResumeBlockedResult {
+/** The station's answer to a parked work item's resume: its raw document, and whether the claim waits for the hub. */
+export interface ResumeParkedResult {
   name: string;
   raw: RawJSON;
   deferred: boolean;
 }
 
-/** The line pf resume prints for a blocked work item's resume. */
-function resumedBlockedLine(name: string, deferred: boolean): string {
+/** The line pf resume prints for a parked work item's resume. */
+function resumedParkedLine(name: string, deferred: boolean): string {
   if (deferred) {
     return `resumed ${name}: the hub is unreachable right now; the claim is queued in the daemon and will run when the hub is reachable (retried with backoff; watch it with \`pf watch <id> --once\`)\n`;
   }
-  return `resumed ${name}: the workflow was parked blocked (incomplete result) — the §6.4 owner move re-established execution over the parked capsule\n` +
+  return `resumed ${name}: the work item was parked — the §6.4 owner move re-established execution over the parked capsule\n` +
     '(the frozen current step re-dispatches in place as a fresh derivation; watch it with `pf watch <id> --once`)\n';
 }
 
 /**
- * resume: the §6.4 owner move on a BLOCKED work item without argv — the hub's resume-blocked door with the caller's
- * own key, then the station's claim (the host service's 确认并继续 after it recorded this host's confirmation of a
- * pinned version's looser access; pf resume's blocked door is the same function). A work item that is not blocked is
- * refused (a local check): resuming a paused one stays pf resume's. Reach: the operator's pf and the host service; a
- * step agent is refused like every management verb (stepctx).
+ * resume: the §6.4 owner move on a PARKED work item without argv — the hub's resume-parked door (to ready) with the
+ * caller's own key, then the station's claim (the host service's 确认并继续 after it recorded this host's confirmation
+ * of a pinned version's looser access; pf resume's parked door is the same function). A work item that is not parked
+ * is refused (a local check): resuming a paused one stays pf resume's. Reach: the operator's pf and the host service;
+ * a step agent is refused like every management verb (stepctx).
  */
-export async function resume(ctx: OpContext, input: { id: string; acceptLostWork?: boolean }): Promise<ResumeBlockedResult> {
+export async function resume(ctx: OpContext, input: { id: string; acceptLostWork?: boolean }): Promise<ResumeParkedResult> {
   await submitPrecheck(ctx.hub, input.id);
   const wi = (await ctx.hub.getWorkItem(input.id)) ?? ({} as api.WorkItem);
   const name = displayName(wi.slug, input.id);
-  if (wi.status !== 'blocked') throw new Error(`resume: ${name} is ${wi.status ?? ''}, not blocked: nothing was changed`);
-  return resumeBlockedWorkItem(ctx, input.id, name, wi, input.acceptLostWork === true, () => {});
+  if (wi.status !== wistatus.StatusParked) throw new Error(`resume: ${name} is ${wi.status ?? ''}, not parked: nothing was changed`);
+  return resumeParkedWorkItem(ctx, input.id, name, wi, input.acceptLostWork === true, () => {});
 }
 
 /**
- * Go resumeBlockedWorkItem: the hub's resume-blocked door with the human's
- * own key (reporter / maintainer / admin is checked against the caller),
- * then the station's claim. --accept-lost-work is judged by the hub's
- * answer: a seal still standing is an error; `notice` takes the line about
- * the seal it cleared.
+ * resumeParkedWorkItem: the hub's resume-parked door (to ready) with the
+ * human's own key (reporter / maintainer / admin is checked against the
+ * caller), then the station's claim. --accept-lost-work is judged by the
+ * hub's answer: a seal still standing is an error; `notice` takes the line
+ * about the seal it cleared.
  */
-async function resumeBlockedWorkItem(ctx: OpContext, id: string, name: string, wi: api.WorkItem, acceptLostWork: boolean,
-  notice: (line: string) => void): Promise<ResumeBlockedResult> {
-  const door = await ctx.hub.resumeBlockedWorkItem(id, acceptLostWork ? { accept_lost_work: true } : {});
+async function resumeParkedWorkItem(ctx: OpContext, id: string, name: string, wi: api.WorkItem, acceptLostWork: boolean,
+  notice: (line: string) => void): Promise<ResumeParkedResult> {
+  const door = await ctx.hub.resumeParkedWorkItem(id, acceptLostWork ? { to: wistatus.StatusReady, accept_lost_work: true } : { to: wistatus.StatusReady });
   if (acceptLostWork) {
     const attrs = objectOf(door)?.attrs;
-    if (attrs !== null && typeof attrs === 'object' && !Array.isArray(attrs) && Object.hasOwn(attrs, 'blocked_seal')) {
-      throw new Error(`resume: aihub did not clear the blocked seal of ${name} (the hub is too old for --accept-lost-work); the work item is queued again but a continue on another machine is still refused (DAEMON-518) — upgrade aihub, or continue on the sealing machine`);
+    if (attrs !== null && typeof attrs === 'object' && !Array.isArray(attrs) && Object.hasOwn(attrs, 'parked_seal')) {
+      throw new Error(`resume: aihub did not clear the parked seal of ${name}; the work item is ready again but a continue on another machine is still refused (DAEMON-518) — continue on the sealing machine`);
     }
-    const seal = wi.attrs?.blocked_seal;
+    const seal = wi.attrs?.parked_seal;
     if (seal !== null && typeof seal === 'object' && !Array.isArray(seal)) {
       const s = seal as Record<string, unknown>;
       if (typeof s.head === 'string' && s.head !== '') {
-        notice(`accepted lost work on ${name}: the blocked seal (capsule head ${s.head} on machine ${goV(s.machine)}) is cleared; the work it never pushed is abandoned\n`);
+        notice(`accepted lost work on ${name}: the parked seal (capsule head ${s.head} on machine ${goV(s.machine)}) is cleared; the work it never pushed is abandoned\n`);
       }
     }
   }
-  const raw = await d.resumeBlocked(ctx.engine, id, ctx.identity.user);
+  const raw = await d.resumeParked(ctx.engine, id, ctx.identity.user);
   return { name, raw, deferred: objectOf(raw)?.deferred === true };
 }
 
 // ---------------------------------------------------------------------------
-// wrap — wrap (or fail) a running WI via the station; a WI with no bundle
-// is closed at aihub instead.
+// wrap — wrap a running WI via the station; a WI with no bundle is closed
+// at aihub instead.
 // ---------------------------------------------------------------------------
 
 export const wrapVerb: Verb = {
-  usage: 'pf wrap <id> [--fail] [--note TEXT]',
+  usage: 'pf wrap <id> [--note TEXT]',
   setup(fs) {
-    fs.bool('fail', false, "end the session with reason=fail instead of wrap (the owner's failed verdict; to abandon a blocked WI use pf cancel)");
     fs.string('note', '', 'why it is done; recorded by aihub when it wraps a work item with no bundle');
   },
   async run(cli, fs, args) {
     if (args.length !== 1) throw new Error('wrap: expected exactly one work item id');
     const id = args[0]!;
     cli.bindRef(id);
-    const reason = flagOn(fs, 'fail') ? 'fail' : 'wrap';
+    const reason = 'wrap';
     const note = str(fs, 'note');
     let raw: RawJSON;
     try {
@@ -662,14 +695,11 @@ export const wrapVerb: Verb = {
       const ae = asPfError(err);
       // no station here, or no local job: the work item may be a ticket with no bundle
       if (ae === null || ae.code === ERROR_CODES.ErrDaemonNotFound) {
-        const r = await hubWrapNoBundle(cli, id, reason === 'fail', note);
+        const r = await hubWrapNoBundle(cli, id, note);
         if (r.done) {
           if (r.err !== undefined) throw r.err;
           return;
         }
-      }
-      if (reason === 'fail' && ae?.code === ERROR_CODES.ErrDaemonNotFound && !cli.json) {
-        cli.stderr.write(`${id} has no running job on this daemon; if it is parked blocked, continue it with \`pf resume ${id}\` or abandon it with \`pf cancel ${id}\`\n`);
       }
       throw err;
     }
@@ -684,7 +714,7 @@ export const wrapVerb: Verb = {
  * standing (an execution ticket, a failed read, a step — step agents hold no
  * aihub access).
  */
-async function hubWrapNoBundle(cli: CliContext, id: string, fail: boolean, note: string): Promise<{ done: boolean; err?: unknown }> {
+async function hubWrapNoBundle(cli: CliContext, id: string, note: string): Promise<{ done: boolean; err?: unknown }> {
   if (cli.step !== '') return { done: false };
   const hub = await cli.aihub();
   let wi: api.WorkItem;
@@ -694,10 +724,10 @@ async function hubWrapNoBundle(cli: CliContext, id: string, fail: boolean, note:
     return { done: false };
   }
   if (wi.bundle_name !== null && wi.bundle_name !== undefined && wi.bundle_name !== '') return { done: false };
-  if (wi.status !== 'queued' && wi.status !== 'paused' && wi.status !== 'blocked') return { done: false };
+  if (!wistatus.PrepStatuses.includes(wi.status ?? '') && wi.status !== wistatus.StatusParked) return { done: false };
   let raw: Buffer | null;
   try {
-    raw = await hub.wrapWorkItem(id, { fail, note });
+    raw = await hub.wrapWorkItem(id, { note });
   } catch (e) {
     const ae = asPfError(e);
     if (ae?.code === 'HTTP-404') {
@@ -721,10 +751,11 @@ export const opsVerb: Verb = {
     'pf ops auto [on|off]    # off = only explicit pf submit; on = the daemon also pulls the ready queue itself (bare = show)\n' +
     'pf ops max [N]          # max concurrent jobs on this machine, N >= 1; lasts until the daemon restarts, and a `pf config set` that changes [daemon] max_concurrent_jobs overrides it (last action wins); bare = show\n' +
     'pf ops drain --upgrade [--force]  # the Host-level upgrade drain (polyforge#160): from here on new submits, automatic claims and task spawns are refused (DAEMON-409) while running work goes on; an idle Host answers and it is safe to upgrade, a busy one refuses until --force (in-flight sessions are interrupted and resume after the restart); the refusal ends with the daemon restart — Host-level, takes no --profile\n' +
-    'pf ops end-session <wi> --reason <text>  # admin/maintainer: force-end a stuck holder\'s session (WI -> queued; then `pf submit <wi>` anywhere)',
+    'pf ops end-session <wi> --reason <text>  # admin/maintainer: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)\n' +
+    schedulesUsage,
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('ops: expected status|auto|max|drain|end-session');
+    if (args.length === 0) throw new Error('ops: expected status|auto|max|drain|end-session|schedules');
     if (args[0] === 'end-session') return opsEndSession(cli, args.slice(1));
     // Host-scoped: status/max/auto/drain address the Host aggregate unless --profile names a Cell
     if (args[0] === 'drain' && cli.flagProfile !== '') {
@@ -747,6 +778,8 @@ export const opsVerb: Verb = {
         return opsMax(cli, ctx.engine, args.slice(1));
       case 'drain':
         return opsDrain(cli, ctx.engine, args.slice(1));
+      case 'schedules':
+        return opsSchedules(cli, ctx.engine, args.slice(1));
       default:
         throw new Error(`ops: unknown action ${goQuote(args[0]!)}`);
     }
@@ -805,7 +838,7 @@ async function opsDrain(cli: CliContext, engine: EngineTransport, args: string[]
 /**
  * Go opsEndSession: `pf ops end-session <wi> --reason <text>` — the
  * recovery door for a dead or stuck holder, at aihub with the caller's key
- * (admin or project maintainer); the WI is queued again.
+ * (admin or project maintainer); the WI is ready again.
  */
 async function opsEndSession(cli: CliContext, args: string[]): Promise<void> {
   const f = new FlagSet('pf ops end-session', cli.stderr);
@@ -818,9 +851,9 @@ async function opsEndSession(cli: CliContext, args: string[]): Promise<void> {
   const hub = await cli.aihub();
   const name = await wiDisplayName(hub, id);
   await hub.forceEndSession(id, trimSpace(reason.value));
-  const raw = Buffer.from(marshal(go.map(go.string), { work_item_id: id, status: 'queued' }), 'utf8');
+  const raw = Buffer.from(marshal(go.map(go.string), { work_item_id: id, status: wistatus.StatusReady }), 'utf8');
   finish(cli, raw, () => {
-    cli.stdout.write(`ended the session of ${name}; it is queued again — claim it on any daemon with \`pf submit ${id}\`\n` +
+    cli.stdout.write(`ended the session of ${name}; it is ready again — claim it on any daemon with \`pf submit ${id}\`\n` +
       '  the previous holder is fenced (its secret no longer matches)\n');
   });
 }

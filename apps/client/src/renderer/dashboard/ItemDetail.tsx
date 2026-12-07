@@ -67,7 +67,7 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
   const item = read.value?.item;
   const shown: Row & { content?: string } = item ?? row;
   const local = Boolean(shown.local);
-  const relayed = !local && Boolean(shown.machine) && (shown.status === 'running' || shown.status === 'blocked');
+  const relayed = !local && Boolean(shown.machine) && (shown.status === 'running' || shown.status === 'parked');
   const progress = usePolledRead(local ? dashboardPaths.progress(profile, row.id) : undefined, readProgress, refreshMs.progress);
   // Another machine's steps: one read per press, never again by itself (the relay's quota is shared with `pf watch`).
   const [once, setOnce] = useState<{ at: number; value?: Progress; error?: DashboardReadError; reading?: true }>();
@@ -103,7 +103,7 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
       {phone && <button type="button" className="shell-button shell-icon-button dash-detail-back" data-back-action aria-label="返回列表"
         title="返回列表" onClick={onBack}><BackIcon /></button>}
       <h3>{itemNumber(shown)} {itemTitle(shown)}</h3>
-      <Tag tone={shown.status === 'running' ? 'blue' : shown.status === 'blocked' ? 'red' : 'neutral'}>{statusLabel(shown.status)}</Tag>
+      <Tag tone={shown.status === 'running' ? 'blue' : shown.status === 'parked' ? 'red' : 'neutral'}>{statusLabel(shown.status)}</Tag>
     </header>
     {read.error && <ReadError error={read.error} retry={read.refresh} what="无法读取工单详情" />}
     {!item && !read.error && <Loading what="工单详情" />}
@@ -119,7 +119,7 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
         <Button size="small" disabled={once?.reading} onClick={() => void readOnce()}>读取一次进度</Button>
         {once?.value && <><Steps progress={once.value} /><small>读取于 {timeText(once.at)} · 只读这一次，不会自动刷新</small></>}
         {once?.error && <ReadError error={once.error} />}
-      </div> : <p className="dash-empty">{shown.status === 'queued' ? '还没有机器认领，没有步骤可读。' : '此工单当前不在执行，没有可读的步骤。'}</p>}
+      </div> : <p className="dash-empty">{shown.status === 'ready' ? '还没有机器认领，没有步骤可读。' : '此工单当前不在执行，没有可读的步骤。'}</p>}
     <div className="dash-detail-jumps">
       {shown.local?.awaiting && <button type="button" className="dash-link" onClick={() => onAnswer(shown.id)}>去答复 ›</button>}
       {bound && onOpenWorkItem && <button type="button" className="dash-link" onClick={() => onOpenWorkItem(shown.id)}>在「工单」中打开 ›</button>}

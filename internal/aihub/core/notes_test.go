@@ -57,7 +57,7 @@ func TestNoteOnlyTheSessionMachineWritesWhileTheSessionRuns(t *testing.T) {
 	if err != nil || created || again.ID != n.ID {
 		t.Fatalf("the same dedup again: %v created=%v id=%s, want the stored note", err, created, again.ID)
 	}
-	noteSession(t, env, wi, api.StatusBlocked, "m1")
+	noteSession(t, env, wi, api.StatusParked, "m1")
 	if _, _, err := env.WIs.AddNote(wi, "m1", noteReq(api.NoteKindRisk, "late", "d2")); !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("session ended: %v, want CORE-409", err)
 	}
@@ -183,9 +183,9 @@ func TestNotesUnresolvedSet(t *testing.T) {
 		t.Fatalf("tickets = %+v", got.Tickets)
 	}
 	// a work item that will run again keeps its open notes for its wrap
-	noteSession(t, env, stop, api.StatusQueued, "")
+	noteSession(t, env, stop, api.StatusReady, "")
 	if got, _ = env.WIs.ListNotes(NoteFilter{State: api.NoteUnresolved}); noteIDs(got) != "run-pending" {
-		t.Fatalf("unresolved with the stopped item queued again = %s", noteIDs(got))
+		t.Fatalf("unresolved with the stopped item ready again = %s", noteIDs(got))
 	}
 	if _, err := env.WIs.ListNotes(NoteFilter{State: "nope"}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("unknown state: %v", err)
@@ -343,5 +343,58 @@ func TestNotesListPages(t *testing.T) {
 	}
 	if second.Notes[0].NotedAt == "" || second.Notes[0].CreatedAt == "" {
 		t.Fatalf("a listed note carries its stamps: %+v", second.Notes[0])
+	}
+}
+
+func TestNoteDisagreeFilesTheFollowUpInOneCreate(t *testing.T) {
+	env := newEnv(t)
+	wi := mustCreateWI(t, env, "notes", nil, "")
+	other := mustCreateWI(t, env, "other", nil, "")
+	noteSession(t, env, wi, api.StatusRunning, "m1")
+	n := mustNote(t, env, wi, "m1", noteReq(api.NoteKindDecision, "a", "a"))
+	if _, err := env.WIs.MarkNote(wi, n.ID, "m1", api.RunNoteMark{State: api.NotePending}); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		var c int
+		if err := env.DB.QueryRow(`SELECT COUNT(*) FROM work_items`).Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	before := count()
+	req := func(from string) CreateRequest {
+		return CreateRequest{Project: "alpha", Goal: "follow-up", Reporter: env.UserID, ResolvesNoteBasis: api.BasisReporter,
+			Relations:    []Relation{{Kind: api.KindFollowsUp, From: from}},
+			ResolvesNote: &api.RunNoteDisagree{ID: n.ID, Reason: "B is right"}}
+	}
+	if _, err := env.WIs.Create(req(other)); !IsCode(err, api.ErrCoreBadInput) || !strings.Contains(err.Error(), "follows_up") {
+		t.Fatalf("a follows_up of another work item: %v, want CORE-400", err)
+	}
+	bad := req(wi)
+	bad.ResolvesNote = &api.RunNoteDisagree{ID: n.ID, Reason: " "}
+	if _, err := env.WIs.Create(bad); !IsCode(err, api.ErrCoreBadInput) {
+		t.Fatalf("no reason: %v, want CORE-400", err)
+	}
+	if count() != before {
+		t.Fatal("a refused create filed a work item")
+	}
+	f, err := env.WIs.Create(req(wi))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := noteByID(env.DB, n.ID)
+	if got.State != api.NoteDisagreed || got.FollowupWI != f.ID || got.ResolvedBasis != api.BasisReporter || got.ResolvedBy != env.UserID {
+		t.Fatalf("the note after the follow-up's create: %+v", got)
+	}
+	var kind string
+	if err := env.DB.QueryRow(`SELECT kind FROM wi_dependencies WHERE blocking_wi_id=?1 AND blocked_wi_id=?2`, wi, f.ID).Scan(&kind); err != nil || kind != api.KindFollowsUp {
+		t.Fatalf("the relation: %q %v", kind, err)
+	}
+	if _, err := env.WIs.Create(req(wi)); !IsCode(err, api.ErrCoreConflict) || !strings.Contains(err.Error(), f.ID) {
+		t.Fatalf("a second follow-up: %v, want CORE-409 naming %s", err, f.ID)
+	}
+	if count() != before+1 {
+		t.Fatal("the retried create filed a second follow-up")
 	}
 }

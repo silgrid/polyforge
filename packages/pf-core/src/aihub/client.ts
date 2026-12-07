@@ -31,7 +31,7 @@ import type { IncomingMessage } from 'node:http';
 import { randomBytes, type KeyObject } from 'node:crypto';
 import { api, decode, go, GoRawJSON, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '../contract/index.ts';
 import { goDecodeUTF8, truncateRunes } from '../gostd/text.ts';
-import { PfError } from '../errors/index.ts';
+import { asPfError, PfError } from '../errors/index.ts';
 import { HEADER_MACHINE_ID, HEADER_SIGNATURE, HEADER_TIMESTAMP, sign } from '../machinesign/index.ts';
 import {
   canonicalHeaderKey,
@@ -242,6 +242,11 @@ export async function decodeAnswer(status: number, headers: Record<string, strin
 export interface CallOptions {
   /** bounds this call below the client timeout (Go: DoContext's ctx) */
   signal?: AbortSignal;
+  /**
+   * forward only: also sign the request with the machine identity (the X-PF-* headers over the body as sent) — a
+   * create whose source the station stamped; no identity loaded, no signature.
+   */
+  sign?: boolean;
 }
 
 /** An answer as forward relays it: status, Content-Type and body, unchanged. */
@@ -353,6 +358,7 @@ function filterPath(base: string, f: WorkItemFilter): string {
     ['parent', f.parent],
     ['after', f.after],
     ['mine', f.mine],
+    ['source', f.source],
   ] as const) {
     if (v) q.set(k, v);
   }
@@ -596,12 +602,31 @@ export class AihubClient {
     const h = this.#stamp();
     if (contentType !== '') hset(h, 'Content-Type', contentType);
     const raw = body && body.length > 0 ? Buffer.from(body) : null;
+    if (opts?.sign === true && this.machineKey && this.machineID !== '') {
+      const ts = Math.floor(this.#now() / 1000);
+      hset(h, HEADER_MACHINE_ID, this.machineID);
+      hset(h, HEADER_TIMESTAMP, String(ts));
+      let signPath: Uint8Array = Buffer.from(pathQuery.split('?')[0]!, 'utf8');
+      try {
+        signPath = pathUnescape(signPath);
+      } catch {
+        // a malformed escape is signed as written
+      }
+      hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw ?? Buffer.alloc(0), ts, this.machineID));
+    }
     const ans = await this.#roundTrip(method, pathQuery, raw, h, opts?.signal);
     return { status: ans.status, contentType: hget(ans.headers, 'content-type'), body: ans.body };
   }
 
   /** The machine face's signed request: the credential plus the three X-PF-* headers. */
   async #signed(method: string, path: string, body: unknown): Promise<Buffer> {
+    const ans = await this.#signedAnswer(method, path, body);
+    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
+    return ans.body;
+  }
+
+  /** The signed round trip's whole answer (status, headers, body), a refusal included. */
+  async #signedAnswer(method: string, path: string, body: unknown): Promise<Answer> {
     if (!this.machineKey || this.machineID === '') throw new AihubError(ERROR_CODES.ErrAuthUnauthorized, 'machine identity is not loaded');
     const raw = body !== undefined && body !== null ? Buffer.from(marshal(go.any, body)) : Buffer.alloc(0);
     const ts = Math.floor(this.#now() / 1000);
@@ -617,9 +642,15 @@ export class AihubClient {
       // a malformed escape is signed as written
     }
     hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw, ts, this.machineID));
-    const ans = await this.#roundTrip(method, path, raw, h);
-    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
-    return ans.body;
+    return this.#roundTrip(method, path, raw, h);
+  }
+
+  /**
+   * createWorkItemStamped: the work-item create with the station's source stamp, signed with the machine identity so
+   * AIHub takes the stamp (an unsigned create is filed human whatever it says).
+   */
+  createWorkItemStamped(req: CreateWorkItemRequest, source: string): Promise<Buffer | null> {
+    return this.signedDoRaw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
   }
 
   /** SignedDo with a raw out. */
@@ -668,6 +699,32 @@ export class AihubClient {
 
   createWorkItem(req: CreateWorkItemRequest): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, req));
+  }
+
+  /**
+   * An idempotent create (req.idempotency_key set): the work item and whether it was filed now. An AIHub that does not
+   * echo the key (it predates idempotent creates and files every time) is refused IDEMPOTENCY_ABSENT — the work item
+   * it may just have filed is named in the refusal, so a caller never files twice in a loop.
+   */
+  async createWorkItemIdempotent(req: CreateWorkItemRequest, source = ''): Promise<{ workItem: api.WorkItem; created: boolean }> {
+    if (!req.idempotency_key) throw new Error('createWorkItemIdempotent: the request carries no idempotency_key');
+    let ans;
+    if (source !== '') {
+      // the station's stamp: signed with the machine identity, which alone makes AIHub take it
+      ans = await this.#signedAnswer('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
+    } else {
+      const h = this.#stamp();
+      hset(h, 'Content-Type', 'application/json');
+      ans = await this.#roundTrip('POST', '/api/v1/work-items', Buffer.from(marshal(CreateWorkItemRequest, req)), h);
+    }
+    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
+    const workItem = decodeAs(api.WorkItem, ans.body);
+    const echo = hget(ans.headers, 'x-pf-idempotency');
+    if (echo !== 'created' && echo !== 'replayed') {
+      throw new PfError(ERROR_CODES.ErrCoreConflict, `this AIHub keeps no idempotency keys (it filed ${workItem.slug || workItem.id} anyway): upgrade it`,
+        new GoRawJSON(JSON.stringify({ reason: IDEMPOTENCY_ABSENT, work_item: workItem.id })));
+    }
+    return { workItem, created: echo === 'created' };
   }
 
   getWorkItemRaw(idOrSlug: string, events = false): Promise<Buffer | null> {
@@ -726,13 +783,16 @@ export class AihubClient {
     return this.#raw('GET', '/api/v1/projects/' + p(project) + '/ready-queue');
   }
 
-  /** The `blocks` edge "blocking blocks blocked"; answers blocked's dependency view. */
-  addBlocksDependency(blocking: string, blocked: string): Promise<Buffer | null> {
-    return this.#raw('POST', '/api/v1/work-items/' + wi(blocked) + '/dependencies', { blocking_wi_id: blocking, kind: 'blocks' });
+  /**
+   * The edge (blocking, blocked, kind) — "blocking blocks blocked" for blocks, "blocked fixes blocking" for fixes,
+   * "blocked follows up blocking" for follows_up; answers blocked's dependency view.
+   */
+  addDependency(blocking: string, blocked: string, kind: string): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(blocked) + '/dependencies', { blocking_wi_id: blocking, kind });
   }
 
-  removeBlocksDependency(blocking: string, blocked: string): Promise<Buffer | null> {
-    return this.#raw('DELETE', '/api/v1/work-items/' + wi(blocked) + '/dependencies/' + wi(blocking) + '/blocks');
+  removeDependency(blocking: string, blocked: string, kind: string): Promise<Buffer | null> {
+    return this.#raw('DELETE', '/api/v1/work-items/' + wi(blocked) + '/dependencies/' + wi(blocking) + '/' + pathEscape(Buffer.from(kind, 'utf8')));
   }
 
   dependenciesRaw(idOrSlug: string): Promise<Buffer | null> {
@@ -896,9 +956,13 @@ export class AihubClient {
   async sessionEnd(workItem: string, req: api.SessionEndRequest): Promise<void> {
     await this.#call('POST', '/api/v1/work-items/' + wi(workItem) + '/session-end', new GoTypedBody(api.SessionEndRequest, req));
   }
-  /** `pf resume` on a workflow parked blocked (req: the door's options). */
-  resumeBlockedWorkItem(idOrSlug: string, req: api.ResumeBlockedRequest = {}): Promise<Buffer | null> {
-    return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/resume-blocked', new GoTypedBody(api.ResumeBlockedRequest, req));
+  /** A parked work item's exit (`pf resume`): to ready (another round) or to draft (a new direction). */
+  resumeParkedWorkItem(idOrSlug: string, req: api.ResumeParkedRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/resume-parked', new GoTypedBody(api.ResumeParkedRequest, req));
+  }
+  /** The preparation door: draft, needs_owner and ready move among themselves, compare-and-set on req.from. */
+  transitionWorkItem(idOrSlug: string, req: api.TransitionRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/transition', new GoTypedBody(api.TransitionRequest, req));
   }
 
   // ---- messaging -------------------------------------------------------------
@@ -1009,6 +1073,9 @@ export class AihubClient {
     const s = q.toString();
     return this.#raw('GET', '/api/v1/notes' + (s ? '?' + s : ''));
   }
+  note(noteID: string): Promise<api.RunNote> {
+    return this.#typed(api.RunNote, 'GET', '/api/v1/notes/' + p(noteID));
+  }
   /** A person agrees with, or defers, a note (a disagreement files its follow-up with resolves_note). */
   resolveNoteRaw(noteID: string, req: api.RunNoteResolve): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/notes/' + p(noteID) + '/resolve', new GoTypedBody(api.RunNoteResolve, req));
@@ -1105,21 +1172,25 @@ export class AihubClient {
   workflowArchive(contentHash: string): Promise<Buffer> {
     return this.#call('GET', '/api/v1/workflow-archives/' + p(contentHash.replace(/^sha256:/, '')), undefined);
   }
-  /** Publishes a version: base 0 creates the name with its scope (scope "global", or "project" with project; required), base N adds N+1 (CORE-409 WORKFLOW_BASE_STALE when N is not the newest). */
+  /** Publishes a version: base 0 creates the name (install: a new lane installed for every project at once), base N adds N+1 (CORE-409 WORKFLOW_BASE_STALE when N is not the newest). */
   publishWorkflow(name: string, req: api.WorkflowPublishRequest): Promise<api.WorkflowVersion> {
     return this.#typed(api.WorkflowVersion, 'POST', '/api/v1/workflows/' + p(name) + '/versions', new GoTypedBody(api.WorkflowPublishRequest, req));
   }
-  /** Deletes a workflow: a tombstone (the publisher or an admin; a project workflow also that project's maintainer); every version stays readable. */
+  /** Deletes a workflow: a tombstone (the publisher or an admin); every version stays readable. */
   deleteWorkflow(name: string): Promise<api.Workflow> {
     return this.#typed(api.Workflow, 'DELETE', '/api/v1/workflows/' + p(name));
   }
-  /** Widens a project workflow to global (the original publisher; a scope never narrows; a global one answers as it stands). */
-  widenWorkflow(name: string): Promise<api.Workflow> {
-    return this.#typed(api.Workflow, 'POST', '/api/v1/workflows/' + p(name) + '/widen', {});
+  /** The AIHub's lane installs by name: every project may choose each at its installed version. */
+  laneInstalls(): Promise<api.WorkflowInstallsList> {
+    return this.#typed(api.WorkflowInstallsList, 'GET', '/api/v1/lane-installs');
   }
-  /** One project's installs. */
-  projectWorkflows(project: string): Promise<api.WorkflowInstallsList> {
-    return this.#typed(api.WorkflowInstallsList, 'GET', '/api/v1/projects/' + p(project) + '/workflows');
+  /** Installs, upgrades or moves one lane for every project (version 0 = the newest); repin_unclaimed re-pins unclaimed work items. */
+  installLane(name: string, req: api.WorkflowInstallRequest): Promise<api.WorkflowInstallResult> {
+    return this.#typed(api.WorkflowInstallResult, 'PUT', '/api/v1/lane-installs/' + p(name), new GoTypedBody(api.WorkflowInstallRequest, req));
+  }
+  /** Uninstalls one lane; answers the removed install. */
+  uninstallLane(name: string): Promise<api.WorkflowInstall> {
+    return this.#typed(api.WorkflowInstall, 'DELETE', '/api/v1/lane-installs/' + p(name));
   }
   /** One project's schedule installs by name; an answer without the schedule kind's echo is refused SCHEDULES_ABSENT. */
   async projectSchedules(project: string): Promise<api.WorkflowInstallsList> {
@@ -1127,11 +1198,11 @@ export class AihubClient {
     if (list.kind !== 'schedule') throw schedulesAbsent();
     return list;
   }
-  /** Installs, upgrades or moves one workflow in a project (version 0 = the newest); repin_unclaimed re-pins its unclaimed work items. */
+  /** Installs, upgrades or moves one schedule in a project (version 0 = the newest). */
   installWorkflow(project: string, name: string, req: api.WorkflowInstallRequest): Promise<api.WorkflowInstallResult> {
     return this.#typed(api.WorkflowInstallResult, 'PUT', '/api/v1/projects/' + p(project) + '/workflows/' + p(name), new GoTypedBody(api.WorkflowInstallRequest, req));
   }
-  /** Uninstalls one workflow from a project; answers the removed install. */
+  /** Uninstalls one schedule from a project; answers the removed install. */
   uninstallWorkflow(project: string, name: string): Promise<api.WorkflowInstall> {
     return this.#typed(api.WorkflowInstall, 'DELETE', '/api/v1/projects/' + p(project) + '/workflows/' + p(name));
   }
@@ -1139,7 +1210,62 @@ export class AihubClient {
   repinWorkItem(idOrSlug: string, req: api.LaneRepinRequest): Promise<api.WorkItem> {
     return this.#typed(api.WorkItem, 'POST', '/api/v1/work-items/' + wi(idOrSlug) + '/repin', new GoTypedBody(api.LaneRepinRequest, req));
   }
+
+  // ---- the workflow market ---------------------------------------------------
+  //
+  // Anonymous and read-only: a client built with no key reads another
+  // AIHub's market. While its admin keeps it closed every read but the
+  // state answers CORE-404 MARKET_CLOSED (marketClosed); an AIHub without
+  // the market answers the plain-text 404 (registryAbsent).
+
+  /** Whether the market is open. */
+  marketState(): Promise<api.MarketState> {
+    return this.#typed(api.MarketState, 'GET', '/api/v1/market');
+  }
+  /** Opens or closes the market (an admin). */
+  setMarket(open: boolean): Promise<api.MarketState> {
+    return this.#typed(api.MarketState, 'PUT', '/api/v1/market', new GoTypedBody(api.MarketState, { open }));
+  }
+  /** The market's lanes by name, each with its newest version. */
+  marketCatalog(): Promise<api.MarketCatalog> {
+    return this.#typed(api.MarketCatalog, 'GET', '/api/v1/market/workflows');
+  }
+  /** One market lane with every version, ascending (no manifests). */
+  marketWorkflow(name: string): Promise<api.MarketWorkflow> {
+    return this.#typed(api.MarketWorkflow, 'GET', '/api/v1/market/workflows/' + p(name));
+  }
+  /** One market version with its manifest. */
+  marketVersion(name: string, version: number): Promise<api.WorkflowVersion> {
+    return this.#typed(api.WorkflowVersion, 'GET', '/api/v1/market/workflows/' + p(name) + '/versions/' + String(version));
+  }
+  /** A market version's archive by its content hash: the bare bytes, checked by the caller against that hash. */
+  marketArchive(contentHash: string): Promise<Buffer> {
+    return this.#call('GET', '/api/v1/market/archives/' + p(contentHash.replace(/^sha256:/, '')), undefined);
+  }
 }
+
+/**
+ * The public AIHub whose market a host lists beside its own AIHub's: the product's one default, which a host's
+ * settings replace or turn off.
+ */
+export const DEFAULT_MARKET_URL = 'https://aihub.polyforge.silgrid.ai';
+
+/** extra.reason of a market read on an AIHub whose admin keeps the market closed. */
+export const MARKET_CLOSED = 'MARKET_CLOSED';
+
+/** marketClosed: err is the typed CORE-404 of a closed market. */
+export function marketClosed(err: unknown): boolean {
+  const pe = asPfError(err);
+  if (pe?.code !== ERROR_CODES.ErrCoreNotFound || !pe.extra) return false;
+  try {
+    return (JSON.parse(pe.extra.text) as { reason?: unknown }).reason === MARKET_CLOSED;
+  } catch {
+    return false;
+  }
+}
+
+/** extra.reason of the refusal an AIHub that ignores a create's idempotency key earns. */
+export const IDEMPOTENCY_ABSENT = 'IDEMPOTENCY_ABSENT';
 
 /** extra.reason of the refusal an AIHub that keeps no schedules earns (its registry answers lanes only). */
 export const SCHEDULES_ABSENT = 'SCHEDULES_ABSENT';

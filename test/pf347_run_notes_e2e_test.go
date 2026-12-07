@@ -38,6 +38,7 @@ type runNoteRow struct {
 	State         string `json:"state"`
 	MarkedAt      string `json:"marked_at"`
 	ResolvedBasis string `json:"resolved_basis"`
+	FollowupWI    string `json:"followup_wi"`
 }
 
 // runNotesWI files a micro-lane work item whose fix step records the two
@@ -124,7 +125,7 @@ func TestPF347RunNotesEndToEnd(t *testing.T) {
 	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
 		t.Fatalf("submit answer: %q", out)
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	notes := runNotesOf(t, inst, wi)
 	assertMarked(t, notes, wi, d.machineID)
 
@@ -148,14 +149,34 @@ func TestPF347RunNotesEndToEnd(t *testing.T) {
 	if !strings.Contains(out, notes[0].ID) || strings.Contains(out, notes[1].ID) {
 		t.Fatalf("unresolved list = %q, want the decision %s only", out, notes[0].ID)
 	}
-	if out := pfHuman("file", "note", "resolve", notes[0].ID, "--agree", "--reason", "fine"); out != notes[0].ID+" agreed (as admin)\n" {
+	out = pfHuman("file", "note", "resolve", notes[0].ID, "--disagree", "the new cache is fine")
+	prefix := notes[0].ID + " disagreed (as admin): follow-up "
+	if !strings.HasPrefix(out, prefix) {
 		t.Fatalf("resolve answer = %q", out)
 	}
+	followup := strings.TrimSpace(strings.TrimPrefix(out, prefix))
 	if out := pfHuman("file", "note", "list", "--project", v1Project, "--unresolved"); out != "no notes\n" {
-		t.Fatalf("unresolved list after the agreement = %q", out)
+		t.Fatalf("unresolved list after the disagreement = %q", out)
 	}
-	if got := runNotesOf(t, inst, wi)[0]; got.State != "agreed" || got.ResolvedBasis != "admin" {
-		t.Fatalf("the agreed note = %+v", got)
+	if got := runNotesOf(t, inst, wi)[0]; got.State != "disagreed" || got.ResolvedBasis != "admin" || got.FollowupWI != followup {
+		t.Fatalf("the disagreed note = %+v, want its follow-up %s", got, followup)
+	}
+	var f struct {
+		Status string `json:"status"`
+		Goal   string `json:"goal"`
+	}
+	if err := inst.client.Do("GET", "/api/v1/work-items/"+followup, nil, &f); err != nil || f.Status != "draft" || !strings.Contains(f.Goal, "kept the old cache") {
+		t.Fatalf("the follow-up: %+v %v", f, err)
+	}
+	var deps struct {
+		BlockedBy []struct {
+			WI   string `json:"wi_id"`
+			Kind string `json:"kind"`
+		} `json:"blocked_by"`
+	}
+	if err := inst.client.Do("GET", "/api/v1/work-items/"+followup+"/dependencies", nil, &deps); err != nil ||
+		len(deps.BlockedBy) != 1 || deps.BlockedBy[0].WI != wi || deps.BlockedBy[0].Kind != "follows_up" {
+		t.Fatalf("the follow-up's relation: %+v %v", deps, err)
 	}
 }
 
@@ -168,15 +189,15 @@ func TestPF347RunNotesKill9BetweenMarksAndSessionEnd(t *testing.T) {
 	runNotesDump(t, d, wi)
 	d.pfAnyExit("submit", wi)
 	d.waitCrashed(120 * time.Second)
-	if st := inst.wiStatus(t, wi); st != "running" {
-		t.Fatalf("work item %s at the crash, want running (the session-end not yet sent)", st)
+	if st := inst.wiStatus(t, wi); st != "wrapping" {
+		t.Fatalf("work item %s at the crash, want wrapping (the marks are made in wrapping, done not yet sent)", st)
 	}
 	first := runNotesOf(t, inst, wi)
 	assertMarked(t, first, wi, d.machineID)
 
 	d2 := d.restarted()
 	d2.start()
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	again := runNotesOf(t, inst, wi)
 	assertMarked(t, again, wi, d.machineID)
 	for i := range again {

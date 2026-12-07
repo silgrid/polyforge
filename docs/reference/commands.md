@@ -144,6 +144,27 @@ on its `pf ops status --json` row) does not keep the Host busy
 (polyforge#286); a pause whose `session-end(paused)` failed settles when
 `pf pause` is run again or at the next station restart, else drain with `--force`.
 
+**`pf ops schedules`.** `pf ops schedules [list]` lists the routed Cell's
+schedules ([schedule contract](schedule-contract.md)) — the Bundle's
+built-in ones (`pull-ready`, whose switch stays `pf ops auto`, and
+`alerts-scan`), each mapped workspace's own (`.polyforge/schedules/`) and
+the schedules installed in its projects — each with its state (`active`,
+`unconfirmed`: not built in and not yet confirmed on this host at its
+current content, `disabled`, `invalid`), its project (`global` for a
+global one), trigger and lock, and this host's last run.
+`enable <name>` confirms a schedule's exact content on this host (only
+then it runs; a changed file asks again) or switches a built-in one back
+on; `disable <name>` takes the confirmation back or switches a built-in
+one off; `run <name> [--project <p>]` runs an active one now and prints
+the run's result: `fired` (with the work items it filed, and those an
+earlier run had filed for the same idempotency key), `skipped` (the check
+exited 1), `lock_busy` (another host holds the schedule's lock),
+`limit_reached`, `check_error` or `action_error`. Every run is recorded on
+this host (`<data-dir>/schedules/runs.jsonl`, the newest 2000 kept). The
+schedule routes are the station's `GET /ops/schedules` and `POST
+/ops/schedules/{enable,disable,run}` ([routes](uds-routes.md)); a step or
+task agent reaches none of them.
+
 ## The verb index
 
 One row per group, exactly as `pf help` prints it:
@@ -151,9 +172,9 @@ One row per group, exactly as `pf help` prints it:
 | `pf help` group | Verbs |
 | --- | --- |
 | Data-plane verbs (via the daemon to the Cell's aihub) | `file` (`note list`, `note resolve` — the run notes, below), `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet` (`live` — the fleet as AIHub sees it; `alerts`, `alerts config` — its alert records and settings, below), `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `contacts`) |
-| Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `--artifact`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source (there is no capability tier, polyforge#316), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts model chains too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its model chain riding this daemon's local pending override record; polyforge#270: a models overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `auto`, `max`, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits and automatic claims are refused `DAEMON-409` (an analysis request waits queued) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the station's restart —, and `end-session` — aihub-direct, admin/maintainer), `task` (`list`, `show`, `cancel` — the one-shot analysis tasks; `analysis-write`, a running analysis task's own write), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes; `note`, a run note of its own work item — below) |
-| Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `config` (the one `cli.toml` writer; the station applies each write at once — Cells themselves are added and removed in the host page's Settings › AIHub), `cell` (`list` only: the Host's Cell registry, read-only — below), `workflows` (the workflow face and, with `publish`/`clone`/`install`/`uninstall`/`widen`/`delete`, the AIHub workflow registry — below) |
-| Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a wrapped work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs, staged adopt chains (`pf submit --adopt-capsule`'s copy, left when no claim took it) and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (wrapped, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` a row may carry `items`, its parts one by one (`[{subject?, name, status, detail?, hint?}]`; the `host prerequisites` row one per probed declaration, the `daemon command path` row one per tool), absent when it has none, and the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it)), `version` (the verb form of `pf --version`), `init` (a workspace's local layout; without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
+| Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `--artifact`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source (there is no capability tier, polyforge#316), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts model chains too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a work item in preparation has its params included, riding the reserved `step_params` attrs key until its claim, and its model chain riding this daemon's local pending override record; polyforge#270: a models overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a work item in preparation has its per-ticket layer is its `step_params` attrs key), `ops` (`status`, `auto`, `max`, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits and automatic claims are refused `DAEMON-409` (an analysis request waits queued) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the station's restart —, and `end-session` — aihub-direct, admin/maintainer), `task` (`list`, `show`, `cancel` — the one-shot analysis tasks; `analysis-write`, a running analysis task's own write), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes; `note`, a run note of its own work item — below) |
+| Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `config` (the one `cli.toml` writer; the station applies each write at once — Cells themselves are added and removed in the host page's Settings › AIHub), `cell` (`list` only: the Host's Cell registry, read-only — below), `workflows` (the workflow face and, with `publish`/`clone`/`install`/`uninstall`/`delete`/`market`, the AIHub workflow registry — below) |
+| Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a done work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs, staged adopt chains (`pf submit --adopt-capsule`'s copy, left when no claim took it) and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (done, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` a row may carry `items`, its parts one by one (`[{subject?, name, status, detail?, hint?}]`; the `host prerequisites` row one per probed declaration, the `daemon command path` row one per tool), absent when it has none, and the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it)), `version` (the verb form of `pf --version`), `init` (a workspace's local layout; without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
 | Process | `aihub` (run the aihub server, and its local store subcommands — `pf aihub init` the initialization entry, `pf aihub migrate` the embedded schema migrations, `pf aihub snapshot` and `pf aihub restore`, `pf aihub check` the quick integrity check, below; `pf aihub …` is handed whole to the Go AIHub binary beside `pf` in the Bundle, `station/aihub/aihub`, before any CLI dispatch — this verb serves `pf help aihub` only) |
 
 ## `pf submit` — the prechecks; `pf queue` — the interaction marks
@@ -177,12 +198,12 @@ refusing with exit 1 and nothing claimed:
   plain `pf submit`, which the check no longer blocks (polyforge#47).
 
 The daemon's auto-pull skips a ticket either check would refuse: it stays
-queued, and `pf queue` marks it in the STATUS cell —
-`queued (需要交互：缺验收)` (no acceptance criterion),
-`queued (需要交互：未分析)` (no analysis section), and both marks when both
+unclaimed, and `pf queue` marks it in the STATUS cell —
+`ready (需要交互：缺验收)` (no acceptance criterion),
+`ready (需要交互：未分析)` (no analysis section), and both marks when both
 are missing. It also skips a ticket whose analysis the daemon's analysis
 task wrote and the owner has not yet confirmed (the section still carries
-the unconfirmed marker): `queued (需要交互：分析待确认)`. The merged `--json`
+the unconfirmed marker): `needs_owner (需要交互：分析待确认)`. The merged `--json`
 document (`pf queue` without `--project`) carries
 `"acceptance_missing": true`, `"analysis_missing": true` and
 `"analysis_unconfirmed": true` on such items (absent on every other); the
@@ -232,7 +253,7 @@ proceeds, the template's default thresholds applying without the
 division.
 
 **Re-scheduling a stale analysis (polyforge#233).** `pf file analysis redo <id>`
-re-schedules the pre-submit analysis of a queued or blocked execution ticket
+re-schedules the pre-submit analysis of an execution ticket in preparation or parked
 on an acceptance lane — for an analysis in the old format, written against a
 stale base, or after a materially changed scope. The daemon first copies the
 active `## 分析` section verbatim (its heading included) into the ticket's
@@ -274,10 +295,10 @@ previous release registers no round and its writes carry no fence, so the
 guarantee holds once every machine runs this release.
 
 A third mark is lane-independent (polyforge#77): a bundle-bound parent waits
-for each child that is not wrapped (aihub's `waiting_for` entries with
+for each child that is not done (aihub's `waiting_for` entries with
 `via: "child"`, shown in WAITING-FOR as `<slug> (child, <status>)`), and a
-queued parent waiting for a failed or canceled child — which never releases
-it — has `queued (需要交互：子票失败)` beside any other mark; the merged
+parent waiting for a failed or canceled child — which never releases
+it — has `<status> (需要交互：子票失败)` beside any other mark; the merged
 `--json` document carries `"child_failed": true` on it. The way out is
 detaching the child, `pf file edit <child> --parent ""` (a running child is
 refused `CHILD_RUNNING`); a refused `pf submit` of such a parent names the
@@ -289,7 +310,7 @@ same command beside `pf file dep rm` for an edge.
 continues an exported capsule chain — a `git bundle create --all` of a work
 item's hub repo (`refs/heads/main`, `refs/pf-task/*`, `refs/pf-wip/*`), which
 the v0.2 workstation export writes for an unfinished, paused work item — as the
-queued registration ticket `<id>` (filed with `pf file create` and no
+registration ticket `<id>` in preparation (filed with `pf file create` and no
 `--bundle`, never claimed). The acceptance and analysis checks above do not
 apply: the chain carries the run they guard. In order:
 
@@ -301,7 +322,7 @@ apply: the chain carries the run they guard. In order:
    absolute): it verifies and imports it into the daemon's data dir and
    judges this daemon's lane against it. Refusals stage nothing:
    `DAEMON-400` (not an importable capsule chain), `DAEMON-409` with
-   `extra.reason` `ADOPT_NOT_QUEUED` (the ticket is not queued, or this daemon
+   `extra.reason` `ADOPT_NOT_IN_PREPARATION` (the ticket is not in preparation, or this daemon
    holds it), `ADOPT_LANE_MISMATCH` (the ticket is bound to another lane than
    the chain's), `ADOPT_LANE_UNFIT` (the lane cannot continue the chain: not
    installed or not loading, a recorded step it lacks — `extra.missing_steps`
@@ -323,16 +344,16 @@ carrier push run under the claim's own context with the chain and carrier
 lanes' per-call bounds. A claim cut anywhere in the graft redoes or finishes it
 the next time. A claim whose lane is no longer the chain's (the ticket re-bound
 since the staging) is refused `DAEMON-409` `ADOPT_LANE_MISMATCH` and the ticket
-ends blocked, nothing published. When the claim waits on the queue (the answer
-is `state: queued`: no free slot), the ticket sits at aihub queued and already
+ends parked, nothing published. When the claim waits on the queue (the answer
+is `state: queued`: no free slot), the ticket sits at aihub `ready` and already
 bound to the lane: on a shared AIHub another machine's auto-pull may take it
 there and start it from step 1, after which this machine's claim refuses
 `ADOPT_CHAIN_NOT_EMPTY`. A staged chain no claim took — the ticket canceled first — is
 removed by `pf doctor --prune-capsules` once the work item is terminal past the
 retention (the `capsule retention` row). A hub chain that already holds other history is refused
-`DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` and the ticket ends blocked (never
+`DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` and the ticket ends parked (never
 overwritten; cancel it and adopt into a new registration ticket); a failed
-publish or carrier push leaves it blocked too, and `pf resume <id>` retries.
+publish or carrier push leaves it parked too, and `pf resume <id>` retries.
 The adoption is recorded as the `capsule_adopted` event.
 
 The human output adds one line before the submit answer, exactly
@@ -345,7 +366,7 @@ and `--json` adds an `adopt` object to the submit answer:
 (whether this command bound the lane). Exit 0 once submitted, 1 on a refusal,
 2 on a 5xx-class error. The ticket's project must list every repo the chain's
 `capsule.json` records, or the claim refuses `DAEMON-507` and the ticket ends
-blocked.
+parked.
 
 ### The landing-lock projection (`pf queue` / `pf watch`)
 
@@ -476,8 +497,8 @@ carries it) — beside `--status`, `--bundle`, `--attr`, `--limit`,
 key's user: `reported` — they filed it (`reporter`); `assigned` — it is
 assigned to them (`assignee`; a claim assigns the claiming machine's
 operator); `ran` — its current session is on a machine they operate (a
-session's machine is cleared when it ends, so only running or paused work
-items); `any` — one of the three. The condition holds together with the
+session's machine is cleared when it ends, so only running, paused or
+wrapping work items); `any` — one of the three. The condition holds together with the
 read gate and the other filters. The answer echoes the value it applied,
 `{items, total, next_cursor, mine}` (`--json` shows it as is). An AIHub
 before dev.31 ignores the unknown parameter and answers every work item
@@ -491,6 +512,51 @@ sent (`queue: --mine must be any, reported, assigned or ran (got "x")`,
 value is a flag error (exit 2). Inside a workflow step or a task agent it
 is refused `DAEMON-403` like every data-plane verb. The host page's AIHub
 dashboard reads 只看我的 this way (`--mine any`).
+
+## Work-item statuses and the verbs that move them
+
+A work item is in one of ten statuses (polyforge#346): `draft` (being
+written, not handed over), `needs_owner` (waits for the maintainer: an
+unconfirmed analysis, a gate; waits on `owner`), `ready` (claimable),
+`running`, `paused`, `parked` (the run stopped and waits for a person;
+waits on `owner`), `wrapping` (finished, the wrap-up still holds the
+session), then the terminal `done`, `canceled` and `failed`. AIHub judges
+every move against one table (`conformance/tables/wi-status.json`) and
+refuses any other with `CORE-409` reason `ILLEGAL_TRANSITION`. The old
+words `queued`, `blocked` and `wrapped` are refused (`CORE-400`) wherever
+a status is named (`pf queue --status`, the list filter).
+
+- `pf file create` files `draft`; with `--bundle` (or `pf file edit
+  --bundle` on a draft) the CLI also moves it to `ready` through the
+  preparation door (`POST /api/v1/work-items/{id}/transition` `{from, to,
+  note}`, compare-and-set on `from`; `CORE-409 STATUS_CHANGED` when the
+  status moved first). An analysis written with the unconfirmed marker
+  moves it to `needs_owner`; `pf file analysis confirm` moves it back to
+  `ready`. `pf submit` moves a ticket in preparation that passes its checks
+  to `ready` and claims it; AIHub claims `ready` only.
+- `pf file create --relation KIND:ID` (repeatable) writes an edge from ID
+  to the new work item in the create's transaction (KIND `blocks`,
+  `fixes`, `follows_up`, `supersedes` or `related`; a bad entry creates
+  nothing); `pf file dep add|rm <a> <b> --kind KIND` (default `blocks`)
+  names the same kinds. Only `blocks` holds the second side back.
+- `pf queue --source human|ai|schedule|schedule:<name>` filters by who
+  filed the work item (`?source=`; list mode only, refused with
+  `--ready`). The station stamps `source`: a person's create is `human`,
+  a workflow step's `ai`, a step whose `hub.attrs` lists `claim_for` keeps
+  its scheduled work item's `schedule:<name>`; AIHub trusts a body's `source` only on a
+  machine-signed create, and only a `schedule:<name>` create with a lane
+  may be filed `ready`.
+- A run's end moves to `wrapping` (the session kept) and then `done`;
+  `pf ops end-session` takes a `running`, `paused` or `wrapping` work item
+  back to `ready`.
+- `pf resume <id>` on a `parked` work item opens `POST
+  /api/v1/work-items/{id}/resume-parked` `{to: ready}` and claims it;
+  `pf resume <id> --replan` sends `{to: draft}` instead (the parked seal
+  cleared, the branch kept, nothing claimed; not with
+  `--accept-lost-work`). `CORE-409 NOT_PARKED` when it is no longer parked.
+- `pf cancel` takes `draft`, `needs_owner`, `ready`, `paused` and `parked`;
+  `pf wrap` closes a work item with no bundle that is in preparation or
+  parked as `done`; it takes no failed verdict (`failed` is a run's own).
 
 Every `/api/v1/` answer of at least 1 KiB is gzip-compressed for a client
 whose `Accept-Encoding` takes gzip (`Vary: Accept-Encoding` on each); pf's
@@ -506,6 +572,7 @@ web console are never compressed.
 pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]
 pf file note resolve <note> --agree [--reason R]
 pf file note resolve <note> --defer (--milestone M | --wi W) [--reason R]
+pf file note resolve <note> --disagree "<one sentence>"
 ```
 
 A run note is what a step recorded while it ran (`pf step note`, above in
@@ -532,7 +599,13 @@ milestone and a work item of the same project. It is the work item's
 reporter's, a project maintainer's or an admin's (else `AUTH-403`); aihub
 records who and in which role (`resolved_basis`: `admin`, else
 `maintainer`, else `reporter`), and repeating a conclusion answers the
-note unchanged. A note still open on a work item that will run again, a
+note unchanged. `--disagree` files the follow-up work item — draft, in the
+note's project, its goal `<slug> 不同意：<title>`, its body the sentence and
+the note quoted, a `follows_up` of the note's work item — and concludes the
+note `disagreed` in that same create (`resolves_note` on `POST
+/work-items`): both exist or neither; a retry finds the note concluded
+(`CORE-409 NOTE_RESOLVED` naming the follow-up) and prints that follow-up
+instead of filing a second. A note still open on a work item that will run again, a
 note marked handled, follow-up or dropped, or one already agreed or
 disagreed with is `CORE-409`. Inside a workflow step or a task agent the
 verb is refused `DAEMON-403` like every data-plane verb, and the station's
@@ -824,11 +897,11 @@ copy one off the server to keep it longer.
 
 `pf projects delete <id-or-name> [--yes]` (`DELETE /api/v1/projects/{id}`,
 admin only) hard-deletes a project and everything it owns — work items, events,
-comments, dependency edges, memories, memberships, its workflow installs and
-project workflows (with every version; a workflow widened to global stays),
+comments, dependency edges, memories, memberships, its schedule installs
+(the workflows themselves and the AIHub's lane installs stay),
 revoked project-scoped api keys and the per-WI bare git repos on the server —
 in one transaction. It is refused
-(CORE-409) while any work item is not terminal (wrapped|failed|canceled) or any
+(CORE-409) while any work item is not terminal (done|failed|canceled) or any
 unrevoked api key is scoped to the project; an admin key scoped to another
 project is refused (AUTH-403), an unknown project answers CORE-404. The
 delete is irreversible and takes no automatic backup: run `pf backup` first
@@ -849,7 +922,7 @@ included — resume execution, dependency writes and memory writes answer
 permissions) and every default list hides it. Neither door deletes anything;
 only `pf projects delete` below removes data. Deactivation is refused
 (`CORE-409 NON_TERMINAL_WORK_ITEMS`, every blocker listed) while the project
-still has queued, running, paused or blocked work items — settle the work
+still has work items that are not terminal (in preparation, running, paused, parked or wrapping) — settle the work
 first. Both doors need a project maintainer or an admin; the console's
 project picker restores in place from the marked row, and the CLI is
 `pf projects restore <id-or-name>` (the host page's Settings › AIHub ›
@@ -949,21 +1022,22 @@ has no fallback. Like every management verb, these are refused inside a
 workflow step and the daemon's proxy refuses a step or task agent.
 
 
-Human moves: continue = `pf resume <id>` (a paused or blocked
-work item), abandon = `pf cancel <id>` (queued, paused or blocked); to send
+Human moves: continue = `pf resume <id>` (a paused or parked
+work item; `--replan` sends a parked one back to draft), abandon = `pf cancel <id>`
+(draft, needs_owner, ready, paused or parked); to send
 the work back to an earlier step or waive a gate's FAIL, tell the step's
 agent (`pf answer`, below), which hands off `rewind` or `waive` citing your
 words (there are no owner rewind or waive verbs),
-owner's failed verdict on a live run = `pf wrap <id> --fail` (refused on
-a blocked work item), done for a work item with no bundle (design,
-decision, tracking) = `pf wrap <id> [--fail] [--note …]` (aihub records
-it; no daemon needed). These run with the human's own api key: aihub's
+done on a live run = `pf wrap <id>` (refused on a parked work item; there is
+no owner's failed verdict — `failed` is a run's own), done for a work item
+with no bundle (design, decision, tracking) = `pf wrap <id> [--note …]`
+(aihub records it; no daemon needed). These run with the human's own api key: aihub's
 door checks the work item's reporter, a project maintainer or an admin;
-on a **blocked** work item, `pf resume` and `pf cancel` also admit the
+on a **parked** work item, `pf resume` and `pf cancel` also admit the
 current operator of the machine that last held it, as a project writer or
 maintainer (paused resume and `wrap` are not widened). "Resume is a human verb" is a code
 convention — only `pf resume` and the wake of `pf answer` (below) call
-the blocked door, both with the caller's own key; the daemon never does —
+the parked door, both with the caller's own key; the daemon never does —
 with no hub-side check. On a Cell whose execution is disabled,
 `pf resume` of a paused work item and every `pf answer` are refused
 `DAEMON-409` with the Cell's reason (held work cannot
@@ -977,12 +1051,12 @@ restart keeps the operator-paused record paused (no attach, no run) until
 `pf pause` and work already running (or recovering from a crash mid-run)
 are unaffected.
 `pf resume <id> --lane-version vN` (polyforge#286 dev.31) first moves a
-**blocked** work item's public-workflow lane pin to version `vN` of that
+**parked** work item's public-workflow lane pin to version `vN` of that
 workflow — AIHub's `POST /api/v1/work-items/<id>/repin` with the caller's
-own key, the same people as the blocked door; it records a
+own key, the same people as the parked door; it records a
 `lane_repinned` event (old version → new) — and then resumes it as above,
 so the re-claim runs `vN`. Refused before anything is sent for a work item
-that is not blocked (its pin unchanged); AIHub refuses a pin that is not
+that is not parked (its pin unchanged); AIHub refuses a pin that is not
 public (`CORE-409`), a version that does not exist (`CORE-404`) or equals
 the current one (`CORE-409`); an AIHub without the workflow registry is
 refused with the registry verbs' sentence for it (its program predates
@@ -1151,7 +1225,7 @@ text output is unchanged — `context` is a `--json` field. It is not
 lane's verification step runs from its lane snapshot as the verify skill
 writes it, `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/verify.py" --tier auto
 --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json
---json --out
+--reuse artifacts/build/scoped-close --json --out
 artifacts/verify/result.json` (docs/reference/workflow-contract.md,
 "Scripts"; `--help` is its full reference) — runs the light tier for every
 ticket, an integration batch's fix ticket too — over the
@@ -1188,7 +1262,21 @@ except that a sync's merge commits between its head and the verified HEAD
 leave it valid, the change's own tree being what it was computed at — and
 a record whose selection is not green or whose selected commands carry no
 green evidence fails its `<repo>:selected` check; the records are never
-subject to the supplement cap. (The
+subject to the supplement cap. `--reuse artifacts/build/scoped-close`
+names the build close's result files: a plan command the close itself ran
+green (not one it reused, confirmed whole, skipped or saw a unit fail in)
+is recorded passing with the close's log (`reused_from`) instead of running
+again, when the close was green, its `reuse_basis` names this HEAD and
+this working tree (the sync merged nothing and nothing was written since)
+and its environment equals the bar's — `scripts/env-fingerprint`'s lines
+(umask, user, HOME, container engine, the tools the repository declares
+with `env_tool=`) probed where the bar runs, the same isolation and image;
+each repo's `reuse` record in `result.json` names what was reused or why
+nothing was. A command the engine selected from a `release_check=`
+declaration runs on the host whatever the repo's isolation; a declared
+prerequisite missing there makes it red with the fixed mark
+`pf-release-check-unmet`, never a skip, and its red is not judged on the
+baseline. (The
 daemon's `verify` action, which ran the same bar in-process after fetching
 and merging the default branch itself, left with the daemon actions.)
 For each touched repo it asks the
@@ -1432,6 +1520,7 @@ tag's `runner` is `gate.py`, its `runner_version` `2`.
 ```
 pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file
                 [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"]
+                [--park question|human-gate|approval|env]
 pf step ask "<question>" | pf step ask - (stdin)
 pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
 pf step memory show <id>
@@ -1601,7 +1690,7 @@ answer <wi> --text "<words>"`, or the job card's input box — reaches the
 same session through the owner-message relay (below). A process that
 exits with **neither** a hand-off **nor** an open ask is resumed in the
 same session and reminded to end with `pf step handoff`; the third time in
-a row parks the work item blocked.
+a row parks the work item (hub status `parked`).
 
 ## `pf watch <wi> --transcript` — a step agent's conversation
 
@@ -1715,11 +1804,10 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   you wrote. The `owner_message` event (`at`, `step`, `spawn_n`, `kind`,
   `ask_at`, `by`, `text` — the words verbatim) follows the line. `--by`
   defaults to the configured user. `--by daemon:auto-recommendation` is
-  refused DAEMON-400 and nothing is recorded: that author is the daemon's
-  own automatic reply to a low-star question card (every row ★/★★, after
-  the Cell's `ask_auto_reply_timeout`), and no `pf answer` may impersonate
-  it. The automatic line is delivered like a reply but is never an owner
-  authorization (`--per-owner`, waive/rewind/force-fail, attrs reject it).
+  refused DAEMON-400 and nothing is recorded: that author is reserved for
+  the automatic replies older capsules may carry (the daemon no longer
+  writes any), which are delivered like a reply but are never an owner
+  authorization (`--per-owner`, waive/rewind/force-fail, attrs reject them).
 - **Delivered next.** The step process is alive — idle after its ask
   (inside the warm window), or mid-turn: the message goes into that
   process through its harness's own channel (claude: a stream-json user
@@ -1766,7 +1854,7 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   an interjection. The command waits at most 3 s for the delivery proof.
   `--json` answers the daemon's ack: `{status, at, kind, ask_at?, step,
   spawn_n, delivered, disposition?, note?}`.
-- **Wakes a parked work item.** A work item parked blocked or paused is
+- **Wakes a parked work item.** A work item parked or paused is
   no longer refused: the message wakes the step concerned — the step's own
   session when it handed off `blocked`; the step that failed after two
   timeouts or three exits without a hand-off; after a failed pending
@@ -1778,8 +1866,8 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   open ask re-enters with the answer; after a pause, the current step. The daemon never reads the words to decide. The
   wake is the owner's door: the command first asks the daemon, which names
   the park (`{status: parked, park, wake}`) and records nothing; then it
-  opens, with your own key, the door `pf resume` opens (a blocked work
-  item's resume-blocked route at aihub, a paused one's `clean_pause`
+  opens, with your own key, the door `pf resume` opens (a parked work
+  item's resume-parked route at aihub, with `to: ready`; a paused one's `clean_pause`
   cleared) — a refused door is printed verbatim and nothing is recorded;
   then the daemon records the message like any other and claims the work
   item, and the step's next dispatch carries it. It prints `… recorded
@@ -1798,7 +1886,7 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   (`DAEMON-409`).
 - **The question stays the agent's.** The daemon never judges whether
   your words answered it: the agent reads them in its next turn and goes
-  on, asks again (`pf step ask`), or hands off what you asked for — a
+  on, parks again, or hands off what you asked for — a
   cancel, a waiver or a send-back, citing your message (`--per-owner`).
   `pf watch <wi> --once` lists
   `owner_message` and `delivered` among the events.
@@ -1840,7 +1928,7 @@ killed step left ends by itself and is removed by the next script's start.
 ## Step scripts — `sync.py`, `merge.py`, `land.py`, `run.py`
 
 The workflow's own scripts sync, merge, land and run, and
-`published.py`
+`published.py` and `branch_push.py`
 (`workflows/_shared/scripts/<name>.py`; the conventions are
 the [workflow contract's Scripts section](workflow-contract.md#scripts)): a
 skill runs each as `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/<name>.py" --flag
@@ -1934,12 +2022,14 @@ the lane's own identity.
   modes, `runtime-state/step-modes.json`, name this step `human` — the
   project declared `steps.<project>.merge.by: human`) the script asks the
   forge for nothing and never judges the default branch's freshness: a
-  MERGED PR is taken by the human landing rules (the patch-id
-  fingerprint: a merge commit carrying the verified head as its branch
-  side, a rebase's replayed commits, a squash's whole diff) as `how:
-  merged_by_human`, the landed commit set; a PR closed without merging,
-  merged with content that does not match the verified change, or still
-  open is exit 3 — the step asks the owner, never a FAIL back to `sync`,
+  MERGED PR is taken by the human landing rules — only a merge commit
+  carrying the verified head as its branch side lands it, as `how:
+  merged_by_human`; a PR merged by rebase or squash (recognised by the
+  patch-id fingerprint: every commit of the branch replayed, or its whole
+  diff in one commit) is refused by name — only a merge commit lands a
+  change, the summary saying to revert it and merge again with a merge
+  commit — and it, a PR closed without merging, one merged with content
+  that does not match the verified change, or one still open is exit 3 — the step parks the work item, never a FAIL back to `sync`,
   and the landed set is not taken. Exit 0: every PR landed; 1 (never in
   the human mode): a PR moved, is closed or
   retargeted, was merged elsewhere off the verified head, the default
@@ -1955,10 +2045,9 @@ the lane's own identity.
   filter takes: the verified head as the head and the light-verified
   one; a `merged_elsewhere` repo's head its branch side, `accepted:
   true`) — `merge_commits` naming, per repo, the commit set the change
-  landed as, oldest first, each `{sha, merge}` (the lane's own merges are
-  merge commits; a person's rebase lands plain replayed commits and a
-  squash one plain commit; the integration lane reads it to name the work
-  item a landing commit belongs to) — which the merge skill registers with `pf step hub wrap-attrs
+  landed as, oldest first, each `{sha, merge}` (every landing it takes is
+  a merge commit; the integration lane reads it to name the work item a
+  landing commit belongs to) — which the merge skill registers with `pf step hub wrap-attrs
   integration`; on any other exit a stale one is removed.
 - `published.py --publish <publish.json> --verified <result.json>
   [--record-out <file>]` records the published PRs of a work item whose
@@ -1977,6 +2066,17 @@ the lane's own identity.
   `pf step hub wrap-attrs integration`; on any other exit a stale one is
   removed. A published work item has landed nothing, so no batch counts it
   until a person merges.
+- `branch_push.py [--unit <id>]` pushes the work item's feature branch
+  (`polyforge/<capsule directory name>`, the one publish opens its PR from)
+  at HEAD for every task repo carrying a commit no origin ref holds —
+  develop's build runs it after each verified unit and at its close. Origin
+  lacking the branch or holding an ancestor of HEAD: pushed; at HEAD already:
+  no push; anything else: nothing pushed, never forced. Each repo pushed or at
+  HEAD appends `{repo, branch, sha, unit, at}` to
+  `artifacts/build/pushes.jsonl`, the record `facts.py handoff` reads.
+  Details: `branch, unit, repos[{name, head, state, remote?, why?}]`. Exit 0:
+  every such repo on origin at HEAD; 1: an origin branch diverged; 2: not
+  judged (origin unreadable, a push failed).
 - `land.py --batch <batch.json> [--repair <repair-plan.json>]` lands an
   integration batch's repair branches: the batch is the collect step's
   result file (its `heads` the pins, its `details.gated` the gated repos,
@@ -2058,8 +2158,36 @@ hold no credential.
   supplement cap — while a touched repo carrying none is the build step's own rule to demand
   and review's to judge) and `micro-bounds
   --plan <evidence.json>` (every changed path inside the repo's
-  `micro_path=` at the change's base; the credential plan). Exit 0: the
-  facts hold; 1: a difference to class; 2: not judged.
+  `micro_path=` at the change's base; the credential plan), and `handoff`
+  (the mechanical facts develop's build `done` gate reads, `facts_proof`:
+  `build --replay`, `plan-conformance`, `carries` and `analysis` judged
+  in-process, then the close's own records and the change's added lines —
+  `artifacts/build/reconcile.json`'s acceptance table (every criterion of the
+  judged list once, with its check and a `pass`, or `manual` with a reason,
+  result; a behavior-changing one naming units the replay saw red) and its
+  behavior-change table (or `{"none": "<why>"}`, every changed `golden_path=`
+  file named); the plan's `## Pinned tests` (or a stated none), each one in the
+  change analysis; every unit's test-quality lines (`Observes:`, `Expected
+  from:`, `Catches:`, `Stays green on:`); a fixed wait added to an e2e suite; an
+  added test line that is not hermetic (a host home path, the real home
+  directory, a fixed port, a write under `/etc`, the default locale); an added
+  swallowed error or skipped prerequisite (`|| true`, `|| exit 0`, `set +e`, a
+  pipe in a shell file without `pipefail`, `command -v x || …`, an empty catch);
+  a relaxed gate — an added skip or xfail, a raised timeout or budget, a lint
+  suppression or downgrade, a removed check or loosened selection key of
+  `.polyforge/verify-scope.conf` (a removed `release_check`, `env_umask` or
+  `env_tool` line among them), an added line of a `relax_path=` file — or a
+  lint exception, each standing only on a `pf-relax: <reason>; until=<date>;
+  by=<approver>; approval=decided:<n>|note:<id>` line whose approval is a
+  decided ruling of the work item or a run note in state `agreed` (`pf step
+  note list`), every one listed in `details.relaxations`; the feature branch on
+  origin at HEAD with every unit's implementation commit inside a push
+  `branch_push.py` recorded; and each `handoff_check=` the repository declares,
+  run in the repo with `PF_CHANGE_BASE` set; a `handoff_exempt=` file takes no
+  added-line rule. A sub-item it cannot judge is a
+  hit; the rules and their conf keys are read at the change's base,
+  [config](config.md#polyforgeverify-scopeconf--the-verification-bar)). Exit 0: the
+  facts hold; 1: a difference to class (`handoff`: a hit); 2: not judged.
 - `integrate.py collect [--pool <file>]` pins each task repo's target
   branch (the batch's attrs `integrate.branch`, else each repo's default
   branch) and takes the range from the end of the branch's newest finished
@@ -2260,7 +2388,12 @@ full reference.
   container's own record in `details.container` when one ran), the
   per-unit `--repo` run always on the host; a container the close cannot
   build, start or keep is the run's error (exit 2, never a red of the
-  change's, never a host stand-in);
+  change's, never a host stand-in); a command a `release_check=`
+  declaration selected is never run by fast_checks.py in either mode
+  (verification runs it on the host; the close names what it left in
+  `details.release_checks_left`), and the close records
+  `details.reuse_basis` — the head and working tree its commands ran over
+  and the environment they ran in, the input of verification's `--reuse`;
   the close's order is fixed: the scoped selection green, then the facts,
   then the self-review, then the hand-off, and once the scoped selection
   has run a step that changes no code does not re-run it (the reuse key is
@@ -2421,7 +2554,6 @@ edit, say) is refused `DAEMON-409` and applies nothing:
 
 The running station applies live keys on the write (`max_concurrent_jobs`,
 `cell_max_concurrent_jobs`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`,
-`ask_auto_reply_enabled`, `ask_auto_reply_timeout`,
 the host default chain — reported `applied` as one `[step_tiers]`
 outcome; the Host's reload swaps the live snapshot every dispatch's
 composition reads, so the next dispatch takes it, polyforge#286), takes the
@@ -2471,7 +2603,7 @@ action is refused before anything is read or sent:
 
 ## `pf workflows` — the installed lanes, read-only; `validate`
 
-`pf workflows [--cwd <dir>] [--project <p>] [--public]` prints one JSON document (with or without
+`pf workflows [--cwd <dir>] [--installs] [--public]` prints one JSON document (with or without
 `--json`) read fresh from the installed bundle files on every call: the
 station-reported `workflows_dir`, `daemon_reachable`, `reason`, and per
 bundle (sorted; `_shared` is no bundle) its `source` (`builtin`; with
@@ -2516,15 +2648,13 @@ field and the verb exits 0: an unreachable station answers
 `reason`. Without `--profile` over a directory several Cells map,
 `projects` is the union of every such Cell's projects there and
 `project_cells` maps each project to its Cell. With `--public` it adds
-`catalog` — the AIHub workflows the caller can see, by name: every global
-one and the project workflows of the projects it reads (another project's
-is not listed), each with its `scope` (`global` or `project`, with
-`project` and `project_id`), its `latest` version, `publisher_user_id`,
-`derived_from` and `status` — and with `--project <p>` it adds `installed`
-(`{project, installs}`: each install's `name`, `version`, `content_hash`,
-`status`, its workflow's `scope` and the workflow's `latest_version`; a
-`latest_version` above `version` is a newer version, a `status` of
-`deleted` an author-deleted workflow). Only these two flags
+`catalog` — the AIHub's workflows by name, each with its `latest`
+version, `publisher_user_id`, `derived_from` and `status` — and with
+`--installs` it adds `installed` (the AIHub's lane installs: each
+install's `name`, `kind`, `version`, `content_hash`, `status` and the
+workflow's `latest_version`; a `latest_version` above `version` is a
+newer version, a `status` of `deleted` an author-deleted workflow).
+Only these two flags
 make the listing read AIHub; without them it is unchanged. A registry
 read that fails (an AIHub without the registry, an unreachable station)
 is the `registry_reason` field and the verb still exits 0. The step-key grammar is the [config page](config.md)'s. It is a
@@ -2560,7 +2690,7 @@ refusal here: the directory's one lane set is judged and the report adds
 `cells` (every Cell mapping it). It
 reads files and the daemon's `GET /status` only; it adds no daemon route. `pf
 doctor`'s `workflow lanes` row runs the same judgement over every mapped
-workspace and lists the queued work items bound to a lane their
+workspace and lists the work items in preparation bound to a lane their
 workspace's lane set does not carry (`WFC-123`). A lane directory's
 judgement reads its path's shape alone: the host page's Workflows view keeps
 each revision of a custom lane's draft in a mirror of a workspace
@@ -2684,15 +2814,14 @@ lane that does not load exits 1 with no document) and prints one JSON
 document (with or without `--json`). `--scenario` names a scenario file
 or a directory of them (`*.yaml`, by name); `--auto` adds the generated
 scenarios — all green, each gate failing once, each gate with `on_fail`
-failing until the rewind budget is spent (the owner is asked and does not
-answer), each skippable step skipped, each human-mergeable step done by a
+failing until the rewind budget is spent (the fail parks the work item), each skippable step skipped, each human-mergeable step done by a
 person (`by: human`); at least one of the two is required. Each scenario
 runs through the real execution driver over in-process stub steps in a
 temporary capsule removed afterwards: no daemon starts, no aihub is
 reached, no repository is touched, and no lane script, proof or command
 runs — a step's result is the scenario's word, done when it says nothing.
 The `pf step handoff` rules the daemon applies are kept: a fail is a
-gate's, a fail on a spent rewind budget asks the owner first, a waive is a
+gate's, a fail on a spent rewind budget parks the run (`blocked`), a waive is a
 waivable gate's. The document is `{ok, contract, lane, dir, source,
 scenarios: [{name, file, auto, ok, error, final, steps, asks, rewinds,
 timeline, expect, mismatches}]}`: `final` is `completed`, `failed_gate`,
@@ -2701,47 +2830,47 @@ without a stop); `timeline` is the run's record — `step_start`, `handoff`,
 `rewind`, `ask`, `protected_stop`, `landing_lock`, `skipped`, `wrap`,
 `stop`. A person answers after the step went idle, so an ask inside the
 landing-lock interval releases the lock: a gate resumes in place, any
-other step re-enters the interval at its enter step. A scenario is
-invalid when it names a step the lane lacks, a fail on a non-gate, an
-owner's waive on a non-waivable gate, a skip, `by` or param the step does
-not declare, or an unknown key. A scenario that is invalid, hits a bound
+other step re-enters the interval at its enter step. A fail on a spent
+rewind budget rewinds once more and stops the run `blocked`. A scenario is
+invalid when it names a step the lane lacks, a fail on a non-gate, a skip,
+`by` or param the step does not declare, or an unknown key. A scenario that is invalid, hits a bound
 or whose `expect` does not hold fails, and the verb exits 1 with the
 document printed. The scenario format is the [bundle-authoring
 chapter](../bundles.md#checking-and-simulating-a-custom-lane)'s. It adds
 no daemon or aihub route; a step agent is refused it like every management
 verb.
 
-### `pf workflows publish|clone|install|uninstall|widen|delete` — the AIHub workflow registry
+### `pf workflows publish|clone|install|uninstall|delete|market` — the AIHub workflow registry
 
 AIHub keeps the workflows users publish: a name unique across the AIHub
-(the lane name rule, `^[a-z][a-z0-9-]{0,39}$`), a scope — `global` (every
-key sees it) or `project` (it belongs to one project: only that project's
-readers see it, it installs there only, and to anyone else every
-registry route answers what an unknown name gets, `CORE-404`) — versions
-that never change once published, and per-project installs. A scope only
-widens (`widen`), never narrows. The built-in lanes are not in it —
-they ship with the host Bundle. The name and its versions live in AIHub,
-the choice lives in the project (its install), the pin lives on the work
-item (`lane_pin`, written when it binds its lane, frozen at its first
-claim) and the run happens on the claiming host, which fetches the pinned
-version by its content hash ([concepts](../concepts.md), [bundles](../bundles.md#publishing-and-installing-a-workflow)).
+(the lane name rule, `^[a-z][a-z0-9-]{0,39}$`) that every key of the
+AIHub sees, versions that never change once published, and one install
+per lane for the whole AIHub — every project of it may choose an
+installed lane. The built-in lanes are not in it — they ship with the
+host Bundle. The name, its versions and the install live in AIHub, the
+pin lives on the work item (`lane_pin`, written when it binds its lane,
+frozen at its first claim) and the run happens on the claiming host,
+which fetches the pinned version by its content hash
+([concepts](../concepts.md), [bundles](../bundles.md#publishing-and-installing-a-workflow)).
 Each subcommand reads the Host's `cli.toml` and goes through the routed
 Cell's AIHub (the station's `/aihub` proxy); `--json`, before the verb,
 prints the document named below.
 
 | Subcommand | Flags | What it does |
 |---|---|---|
-| `publish <lane-dir>` | a new workflow: `--project <p>` or `--global` (exactly one), `--derived-from <record>`; a new version: `--base v<N>`; `--dry-run` | Judges the directory the way a claiming host will — the one lane loader over this host's built-in shared tree, then `pf workflows check` — holds its files to the registry's layout (`workflow.yaml`, `README.md`, `steps/`, `skills/`, `fragments/<file>.md`, `tests/<file>.yaml`, `scripts/<file>.py`, no symlink) and limits (≤ 200 files, ≤ 256 KiB each, ≤ 1 MiB together), encodes the version archive (its sha256 is the lane's content hash) and uploads it with the per-step access summary (`policy_summary`, AIHub stores it and never parses it) and `built_against` (the station's version). The name is the lane's name. A new workflow names its scope — `--project <p>` (AIHub installs v1 in that project in the same transaction) or `--global`; neither or both is refused before anything is read — and takes no `--base`; a new version names the newest version it was reviewed against (`--base v<N>`, the optimistic lock) and keeps the workflow's scope (a scope flag that differs is AIHub's `CORE-400`). It prints the review — the whole diff against the newest version (every file for a new workflow), check's review list (every script, every high-risk key), the looser access keys — and refuses (exit 1, nothing sent) a lane that does not load, an error-level check finding, a built-in lane's name on this host, a name already published without `--base`, a stale base, a deleted workflow, content equal to an existing version, a malformed `--derived-from` or one with `--base`. `--dry-run` prints the review and sends nothing. `--json`: `{plan, published}` — the plan's `name`, `base`, `version`, `exists`, `status`, `publisher`, `latest`, `scope`, `project`, `content_hash`, `files`, `derived_from`, `policy_summary`, `validate`, `check`, `diff` (`path`, `status`, `patch`, `added`, `removed`) and `blockers`; `published` the version AIHub answered (null when nothing was sent). |
-| `clone <name>[@v<N>]` | `--as <new-name>`, `--out <dir>` (both required), `--yes` | Writes a built-in lane of this host (`<name>` naming one, no version) or a public version (`<name>@v<N>`, else the newest; a deleted workflow's versions too) as `<dir>/<new-name>/`, workflow.yaml's `name` changed — a new workflow of the cloner's; nothing is written to AIHub. It prints the next command: the `publish` carrying the derivation record (`builtin:<name>@<release>#sha256:<hex>` or `<name>@v<N>`); the new workflow's scope is the cloner's to add. A project workflow is cloned only by who can see it. Refused before anything lands: a bad `--as`, a built-in lane's name, a name AIHub already has (a deleted one's too), an existing target, a version that does not exist, an archive whose hash is not its content hash, a lane this host's loader cannot read (its access cannot be judged here), and access looser than the default without `--yes`. A public version's looser keys confirmed with `--yes` are recorded on this host (`<data-dir>/lane-confirmations.json`, never AIHub), as an install's are. The lane is staged under `<dir>/_pf-clone-<random>/` and renamed into place. `--json`: `{name, dir, source, derived_from, files, looser, publish}`. |
-| `install <name>[@v<N>]` | `--project <p>` (required), `--no-repin`, `--yes`, `--dry-run` | Makes the version (the newest when none is named) choosable by the project's new work items; the same command upgrades or moves an install. The version is fetched and judged here first (this host's loader; its access summary recomputed, never trusted from AIHub); the install names the judged version, so one published meanwhile is never installed unjudged. By default the project's work items pinned to another version of it and never claimed are re-pinned in the same AIHub transaction (`--no-repin` keeps them); a claimed one keeps its pin. Refused (exit 1, nothing written): a project workflow of another project (it installs in its own project only; AIHub's own refusal is `CORE-409 WORKFLOW_PROJECT_SCOPED`), a deleted workflow, a version this host cannot load, access looser than the default without `--yes`. Looser keys confirmed with `--yes` are recorded on this host (`<data-dir>/lane-confirmations.json`, never AIHub): a work item pinned to that version then runs here instead of stopping blocked. It prints the change (`install`, `upgrade` or `move`, with the files an upgrade changes) and the re-pinned work items. `--json`: `{plan, result}` — the plan's `workflow_scope`, `workflow_project`, `from` (the install it replaces), `looser`, `review`, `diff`, `repin_unclaimed`, `blockers`; `result` `{install, repinned}`. No automatic upgrade exists. |
-| `uninstall <name>` | `--project <p>` (required) | Removes the project's install: a new work item can no longer choose it; its pinned work items keep running it. `--json`: the removed install. |
-| `widen <name>` | `--yes` (required) | Makes a project workflow global (its original publisher, with an unscoped key): every key sees it and any project may install it; a scope never narrows again. An already global workflow answers as it is. `--json`: the workflow. |
-| `delete <name>` | `--yes` (required) | Tombstones the workflow (its publisher or an admin — a project workflow also its project's maintainer — with an unscoped key): out of the catalog, no new install, no new pin, its name never reused; every version stays readable and pinned work items still run. `--json`: the workflow. |
+| `publish <lane-dir>` | a new workflow: `--install`, `--derived-from <record>`; a new version: `--base v<N>`; `--dry-run` | Judges the directory the way a claiming host will — the one lane loader over this host's built-in shared tree, then `pf workflows check` — holds its files to the registry's layout (`workflow.yaml`, `README.md`, `steps/`, `skills/`, `fragments/<file>.md`, `tests/<file>.yaml`, `scripts/<file>.py`, no symlink) and limits (≤ 200 files, ≤ 256 KiB each, ≤ 1 MiB together), encodes the version archive (its sha256 is the lane's content hash) and uploads it with the per-step access summary (`policy_summary`, AIHub stores it and never parses it) and `built_against` (the station's version). The name is the lane's name. A new workflow takes no `--base`; with `--install` AIHub installs its v1 for every project in the same transaction (the lane install's right: an admin or a project maintainer; without it `AUTH-403` and nothing is written). A new version names the newest version it was reviewed against (`--base v<N>`, the optimistic lock; `--install` with it is refused). It prints the review — the whole diff against the newest version (every file for a new workflow), check's review list (every script, every high-risk key), the looser access keys — and refuses (exit 1, nothing sent) a lane that does not load, an error-level check finding, a built-in lane's name on this host, a name already published without `--base`, a stale base, a deleted workflow, content equal to an existing version, a malformed `--derived-from` or one with `--base`. `--dry-run` prints the review and sends nothing. `--json`: `{plan, published}` — the plan's `name`, `base`, `version`, `exists`, `status`, `publisher`, `latest`, `install`, `content_hash`, `files`, `derived_from`, `policy_summary`, `validate`, `check`, `diff` (`path`, `status`, `patch`, `added`, `removed`) and `blockers`; `published` the version AIHub answered (null when nothing was sent). |
+| `clone <name>[@v<N>]` | `--as <new-name>`, `--out <dir>` (both required), `--yes` | Writes a built-in lane of this host (`<name>` naming one, no version) or a public version (`<name>@v<N>`, else the newest; a deleted workflow's versions too) as `<dir>/<new-name>/`, workflow.yaml's `name` changed — a new workflow of the cloner's; nothing is written to AIHub. It prints the next command: the `publish` carrying the derivation record (`builtin:<name>@<release>#sha256:<hex>` or `<name>@v<N>`; a copy from another AIHub's market records `market:<origin>/<name>@v<N>#sha256:<hex>`). Refused before anything lands: a bad `--as`, a built-in lane's name, a name AIHub already has (a deleted one's too), an existing target, a version that does not exist, an archive whose hash is not its content hash, a lane this host's loader cannot read (its access cannot be judged here), and access looser than the default without `--yes`. A public version's looser keys confirmed with `--yes` are recorded on this host (`<data-dir>/lane-confirmations.json`, never AIHub), as an install's are. The lane is staged under `<dir>/_pf-clone-<random>/` and renamed into place. `--json`: `{name, dir, source, derived_from, files, looser, publish}`. |
+| `install <name>[@v<N>]` | `--no-repin`, `--yes`, `--dry-run` (a schedule: `--project <p>`, below) | Makes a lane's version (the newest when none is named) choosable by every project's new work items; the same command upgrades or moves the install. The version is fetched and judged here first (this host's loader; its access summary recomputed, never trusted from AIHub); the install names the judged version, so one published meanwhile is never installed unjudged. By default the work items pinned to another version of it and never claimed are re-pinned in the same AIHub transaction (`--no-repin` keeps them) — in every project for an admin, in the projects a maintainer maintains otherwise; a claimed one keeps its pin. Refused (exit 1, nothing written): `--project` on a lane, a deleted workflow, a version this host cannot load, access looser than the default without `--yes`. Looser keys confirmed with `--yes` are recorded on this host (`<data-dir>/lane-confirmations.json`, never AIHub): a work item pinned to that version then runs here instead of stopping parked. It prints the change (`install`, `upgrade` or `move`, with the files an upgrade changes) and the re-pinned work items. `--json`: `{plan, result}` — the plan's `from` (the install it replaces), `looser`, `review`, `diff`, `repin_unclaimed`, `blockers`; `result` `{install, repinned}`. No automatic upgrade exists. |
+| `uninstall <name>` | (a schedule: `--project <p>`) | Removes the lane's install: a new work item can no longer choose it; its pinned work items keep running it. `--json`: the removed install. |
+| `delete <name>` | `--yes` (required) | Tombstones the workflow (its publisher or an admin, with an unscoped key): out of the catalog, no new install, no new pin, its name never reused; every version stays readable and pinned work items still run. `--json`: the workflow. |
+| `market` | `--open` or `--close` (an admin); neither reads | This AIHub's workflow market switch (`GET`/`PUT /api/v1/market`). Open, anyone who reaches the AIHub reads its active lanes without a key (`GET /api/v1/market/workflows[/{name}[/versions/{n}]]`, `/api/v1/market/archives/{hash}`; a schedule or a tombstone is never listed); closed (the default) those reads answer `CORE-404` with `extra.reason` `MARKET_CLOSED`. The host page's 工作流市场 lists another AIHub's open market and copies a lane of it into this AIHub after its review. `--json`: `{open}`. |
 
 **Schedules.** The registry keeps schedules ([schedule
 contract](schedule-contract.md)) beside the lanes: one name space, the
 same subcommands, the kind read from the directory (`schedule.yaml`) or
-from the registry (the workflow's `kind`). `publish <dir>` judges a
+from the registry (the workflow's `kind`); a schedule installs per project
+(`install` and `uninstall` take `--project <p>`, required).
+`publish <dir>` judges a
 schedule with the schedule loader, holds its files to its layout
 (`schedule.yaml`, `README.md`, `scripts/<file>.py|.sh`), refuses a built-in
 schedule's name of this host, and its review prints the trigger, the lock,
@@ -2764,23 +2893,22 @@ refuses it `CORE-404` with `extra.reason` `SCHEDULES_ABSENT` before
 anything is sent. A lane's install of a schedule's name (the host page's)
 is refused naming the kind.
 
-Who may: reading (the catalog, a workflow, a version, an archive) needs
-any key for a global workflow and read access to its project for a
-project one; publishing needs a human user's key not scoped to a project
-(a project scope also write access to that project), and a new version
-its original publisher (an admin cannot publish for another); widening
-the original publisher; deleting the publisher or a global admin (a
-project workflow also its project's maintainer); installing and
-uninstalling the project's maintainer or an admin (a writer gets
-`AUTH-403`: what every member's host runs is a maintainer's choice). Errors keep
-AIHub's code with the next move added: `CORE-404` (no such workflow,
-version or install — or a project workflow the caller cannot see),
-`CORE-409` with `extra.reason` `WORKFLOW_BASE_STALE`,
-`WORKFLOW_NAME_TAKEN`, `WORKFLOW_DELETED`, `WORKFLOW_SAME_CONTENT` or
-`WORKFLOW_PROJECT_SCOPED`, `CORE-400` (`WORKFLOW_HASH_MISMATCH`, a bad
-name, a scope missing from a new workflow or changed on a new version), `CORE-413` (over a limit), `AUTH-403`, `CORE-403
-PROJECT_DEACTIVATED`, `CORE-409 WORKFLOW_KIND_MISMATCH` (a later version of
-another kind than the workflow's). An AIHub without the registry (an older one, or one
+Who may: reading (the catalog, a workflow, a version, an archive, the
+lane installs) needs any key; publishing needs a human user's key not
+scoped to a project, and a new version its original publisher (an admin
+cannot publish for another); deleting the publisher or a global admin;
+installing and uninstalling a lane an admin or the maintainer of any
+project, with a key not scoped to one project (a writer gets
+`AUTH-403`: what every member's host runs is a maintainer's choice), a
+schedule the project's maintainer or an admin. Errors keep AIHub's code
+with the next move added: `CORE-404` (no such workflow, version or
+install), `CORE-409` with `extra.reason` `WORKFLOW_BASE_STALE`,
+`WORKFLOW_NAME_TAKEN`, `WORKFLOW_DELETED` or `WORKFLOW_SAME_CONTENT`,
+`CORE-400` (`WORKFLOW_HASH_MISMATCH`, a bad name, a body naming a field
+the registry does not take — a `scope` or `project` among them), `CORE-413` (over a limit), `AUTH-403`, `CORE-403
+PROJECT_DEACTIVATED`, `CORE-409 WORKFLOW_KIND_MISMATCH` (a lane installed
+into one project, a schedule installed for the whole AIHub, or a later
+version of another kind than the workflow's). An AIHub without the registry (an older one, or one
 whose store lacks the v0.3.1 schema) answers each registry route the
 router's plain-text 404, and pf then probes `GET /api/v1/fleet/live`
 (registered whatever the store, shipped with the registry) once per

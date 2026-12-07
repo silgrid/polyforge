@@ -157,8 +157,8 @@ test('TestBoundedFailSessionEndFailureKeepsRecordAndRetries', { timeout: 20_000 
     assert.notEqual(jobOf(rig.r, j.wi), null, 'record dropped while the hub is still unreachable');
     hub.end.delete(j.wi);
     await waitFor(() => jobOf(rig.r, j.wi) === null, 5_000, 'the retry to land the blocked close');
-    assert.equal(hub.lastEnd()?.status, 'blocked', 'retry must send the recorded verdict');
-    assert.equal(hub.lastEnd()?.note, 'boom', 'retry must send the recorded verdict');
+    assert.equal(hub.lastEnd()?.status, 'parked', 'retry must send the recorded verdict');
+    assert.equal(hub.lastEnd()?.note, 'parked:engine: boom', 'retry must send the recorded verdict, its park kind first');
     const deadline = Date.now() + 5_000;
     while ((await records(rig.r)).length !== 0) {
       if (Date.now() > deadline) assert.fail('state.json to drop the record: not reached within 5000ms');
@@ -186,7 +186,7 @@ test('TestRestartRetriesEndPendingRecord', { timeout: 30_000 }, async () => {
     await waitFor(() => hub.endCount() > 0, 5_000, 'the end_pending close to be replayed');
     await waitRetryIdle(rig2.r);
     assert.equal(hub.endCount(), 1, 'restart must replay the blocked close');
-    assert.equal(hub.lastEnd()?.status, 'blocked', 'restart must replay the blocked close');
+    assert.equal(hub.lastEnd()?.status, 'parked', 'restart must replay the blocked close');
     assert.equal(jobOf(rig2.r, j.wi), null, 'the settled end_pending record must be dropped');
     assert.equal((await records(rig2.r)).length, 0, 'the settled end_pending record must be dropped');
   } finally {
@@ -201,7 +201,7 @@ test('TestEndPendingSettlesWhenSessionNoLongerHoldsWI', { timeout: 20_000 }, asy
   try {
     hub.end.set(j.wi, new Error('answer lost (scripted)'));
     hub.held.set(j.wi, ''); // the close landed server-side
-    hub.status.set(j.wi, 'blocked');
+    hub.status.set(j.wi, 'parked');
     await underLock(rig.r, j.wi, () => boundedFail(rig.r, null, j, 'boom'));
     assert.equal(jobOf(rig.r, j.wi), null, 'a session that no longer holds the WI settles the close');
   } finally {
@@ -233,7 +233,7 @@ test('TestAbandonClaimRetriesSessionEnd', { timeout: 20_000 }, async () => {
     hub.end.delete(j.wi);
     await waitFor(() => jobOf(rig.r, j.wi) === null, 5_000, 'the end_pending job to settle');
     assert.equal((await loadClaiming(rig.r)).has(j.wi), false, 'the journal entry outlived the compensation');
-    assert.equal(hub.lastEnd()?.status, 'blocked', 'expected the blocked close');
+    assert.equal(hub.lastEnd()?.status, 'parked', 'expected the blocked close');
   } finally {
     await rig.cleanup();
   }
@@ -351,8 +351,8 @@ test('TestEndPendingWithGoneCapsuleStillRetries', { timeout: 30_000 }, async () 
     await waitFor(() => hub.endCount() > 0, 5_000, 'the end_pending close to be replayed');
     await waitRetryIdle(rig2.r);
     assert.ok(hub.endCount() >= 1, 'the blocked close must still be retried');
-    assert.equal(hub.lastEnd()?.status, 'blocked', 'the blocked close must still be retried');
-    assert.equal(hub.lastEnd()?.note, 'boom', 'the blocked close must still be retried');
+    assert.equal(hub.lastEnd()?.status, 'parked', 'the blocked close must still be retried');
+    assert.equal(hub.lastEnd()?.note, 'parked:engine: boom', 'the blocked close must still be retried');
   } finally {
     if (rig2 !== null) await rig2.cleanup();
     await rig.cleanup();
@@ -376,7 +376,7 @@ test('TestDegradedSealCarriesHeadAndGuardsOtherMachine', { timeout: 30_000 }, as
     const head = await coreSeams.head(j!.git);
     assert.notEqual(head, '');
     const end = hub.lastEnd();
-    assert.deepEqual([end?.status, end?.head_sha], ['blocked', head], 'the degraded close must be blocked carrying the local head');
+    assert.deepEqual([end?.status, end?.head_sha], ['parked', head], 'the degraded close must be parked carrying the local head');
 
     b = await newTestRuntime({ machineID: 'm-other' }, hub);
     coreSeams.head = async () => 'ffffffffffffffffffffffffffffffffffffffff'; // b's clone: the hub's stale head
@@ -410,7 +410,7 @@ test('TestLostAnswerEndPendingSettleCancels', { timeout: 20_000 }, async () => {
     const intent: CancelIntent = { question_id: 'q1', answer: 'cancel', answered_by: 'owner' };
     await writeExecution(j.capsuleDir, { workflow_status: 'blocked', cancel_requested: intent });
     j.state = StateEndPending;
-    hub.hold(j.wi, '', 'blocked'); // the close landed server-side
+    hub.hold(j.wi, '', 'parked'); // the close landed server-side
     await underLock(rig.r, j.wi, () => reconcileRecord(rig.r, j, CauseOperatorAttach));
     assert.equal(jobOf(rig.r, j.wi), null, 'the lost-answer close settles the end_pending record');
     assert.equal(calls.length, 1, `the settled lost-answer close must call the cancel door once, got ${JSON.stringify(calls)}`);

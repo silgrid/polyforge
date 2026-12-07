@@ -35,8 +35,8 @@ suite + verification is enough). Quick test: ask "after this merges, what
 difference would users/callers perceive that the existing scenarios can't
 detect?" — if you can answer, new scenarios are required. Edge case: a
 ticket discovered mid-flight to touch a behavior face its acceptance does not
-name (develop's deviation stop: the plan diverges from the ticket, asked with
-`pf step ask`) declares it in that question, and the owner decides between adding
+name (develop's deviation park: the plan diverges from the ticket, `blocked --park
+question`) declares it in that park, and the owner decides between adding
 the criterion and its e2e scenario to the ticket's acceptance and telling the
 build to cancel (it hands off `cancel` citing the owner's words) to file it anew.
 
@@ -55,8 +55,8 @@ window before the next cutover-grade release.** Any merge touching
 `workflows/*/workflow.yaml` (or a lane's `fragments/`) requires a real-WI observation window and gate
 readings before the next cutover-grade release: a clean rig, ≥10 real
 tickets of mixed bundle types (including ≥1 exercising the changed
-surface), owner-answered `pf step ask` questions, and the readings (revision
-chain, recovery/blocked counts, orphan counts, the number of
+surface), owner-resolved parks and run notes, and the readings (revision
+chain, recovery/parked counts, orphan counts, the number of
 verification runs that re-ran a bar the change had already made moot
 ("wasted verification runs"), and the distribution of review rounds per
 ticket) compared against the
@@ -73,7 +73,7 @@ driver reads both headings the same), and the session grills the acceptance in
 before submitting; `--allow-no-acceptance` submits it anyway, on the owner's
 explicit say-so. The daemon's auto-pull (the daemon: the station's
 execution engine on a host) skips such a ticket too: it stays
-queued and `pf queue` marks it 需要交互：缺验收 until its acceptance is
+unclaimed and `pf queue` marks it 需要交互：缺验收 until its acceptance is
 written in or it is submitted by hand. On the same lanes a pre-submit
 analysis rides (polyforge#27): `pf submit` also refuses an execution ticket
 whose content carries no `## 分析` (or `## Analysis`) section with content —
@@ -85,8 +85,8 @@ without the section, the daemon schedules an analysis task that writes its
 7-item report into the ticket's `## 分析` section itself
 (`pf task analysis-write`, the one write a task may make); the draft stays
 unconfirmed — auto-pull skips it, `pf queue` marks it 需要交互：分析待确认 —
-until the owner runs `pf file analysis confirm <id>`. A queued or blocked
-execution ticket whose analysis was written before the current format, or
+until the owner runs `pf file analysis confirm <id>` (the ticket waits
+`needs_owner` meanwhile). An execution ticket in preparation or parked whose analysis was written before the current format, or
 against a stale base, is re-scheduled with `pf file analysis redo <id>`: the
 old `## 分析` section is archived verbatim in `## 历次分析` and the new draft
 awaits the same confirm. The routing skill's
@@ -95,16 +95,17 @@ writes then maps that analysis — each old test and document obligation,
 each risk, each decided point it lists goes to the unit that carries it or
 a stated reason it is not taken (`## 分析对照` in `artifacts/plan.md`; a
 decided point first, an analysis written against an older base having its
-file:line references re-checked against the current one). `build` does not grill the ticket; it asks the owner only on a
-surprise, right after the plan and never at completion, with `pf step ask`. Human stops: a dead end or a
-contradiction the code reveals (a defect `build` cannot reproduce included); the plan
-diverging from the ticket; `confirm_plan` (one stop right after the plan, before the
-first test, when the ticket says `confirm_plan: true`); the acceptance list when the
-ticket has none or an incomplete one (never self-written; proposed and asked once with
-the plan); rewind exhaustion (3 in total); and publish's owner-review. The
-owner answers in free text that `build` reads — its summary states each
-decision, the owner's words and its reading, which review checks against the
-words. No daemon check settles `build`: it runs each unit red
+file:line references re-checked against the current one). `build` does not grill the ticket and asks no one: a choice that keeps the
+ticket's rulings is a run note (`pf step note`), and it parks the work item only on a
+person's decision, right after the plan and never at completion. Parks: a dead end or a
+contradiction the code reveals that no ruling settles (a defect `build` cannot reproduce
+included); the plan diverging from the ticket in behaviour; `confirm_plan` with no approved
+plan (one park right after the plan, before the first test); the acceptance list when the
+ticket has none or an incomplete one (never self-written; proposed in the park with the
+plan); rewind exhaustion (2 in total); and publish's owner-review. The
+owner's message that resumes the work item is free text `build` reads — its summary
+states each choice and each owner message with its reading, which review checks against
+the words. No daemon check settles `build`: it runs each unit red
 then green itself and records the unit in `artifacts/build/units.json` — `[{id,
 pre_existing_red?, timeout?, test_commit?, impl_commit, run{repo, cwd, argv}, marker}]`, the run
 exactly as it ran (a unit whose reproduction test already exists and is red before
@@ -356,7 +357,11 @@ landed.
   removed that matches the declaration's glob adds the command to the scoped
   tier after the analyzer's own — once per declaration, file order, the light
   tier included; `--full`, `--micro` and no-analyzer reports never carry it,
-  and a malformed value fails closed like the carries keys'),
+  and a malformed value fails closed like the carries keys'), the release
+  checks `release_check=<name>|<globs>|<command>` (a check otherwise run
+  only for a release: selected the same way when a change touches its
+  paths, run by verification on the host and never skipped, echoed whole as
+  the release seal's list; a malformed value fails closed),
   the light-tier threshold `e2e_start_threshold=` (not a
   carries key: a bad value is diagnosed and ignored, never fail-closed), which
   applies only with `e2e_runner=` in `--light`, and only when the selected
@@ -367,7 +372,9 @@ landed.
   the epic-upgrade analysis's keys (`component=`, `epic_components=`,
   `epic_units=`, `epic_files=` — the components.py tool's, read by no
   other conf reader, so the engine accepts their lines without the
-  unknown-key diagnostic). Any
+  unknown-key diagnostic), and the environment keys `env_umask=` /
+  `env_tool=` (`workflows/_shared/scripts/env-fingerprint`'s: the umask every
+  check runs under and the tools a result's environment fingerprint names). Any
   fast-phase line replaces the analyzer's default fast gates and any
   full-phase line its default full tail; a phase's lines keep file order. The
   parser never sources or evaluates the file and has no hook-style keys

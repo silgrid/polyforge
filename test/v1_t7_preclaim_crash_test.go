@@ -243,7 +243,7 @@ func TestV1T7PreClaimCrashJournalReplay(t *testing.T) {
 
 	// The adopted derivation finished the work item — no blocked
 	// compensation, no second session.
-	inst.waitWIStatus(t, wi, "wrapped", 180*time.Second)
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
 	// One derivation per workflow step — the adopted start's own
 	// dispatches, no re-derivations — and the wrap cleared the session

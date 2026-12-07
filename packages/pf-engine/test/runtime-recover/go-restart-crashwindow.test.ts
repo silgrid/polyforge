@@ -105,10 +105,10 @@ test('TestEndPendingPushesTheChainBeforeTheClose', { timeout: 20_000 }, async ()
     await waitFor(() => jobInfo(rig.r, wi) === null, 5_000, 'the end_pending close to settle');
     await waitRetryIdle(rig.r);
     const pushedAt = hub.log.indexOf('push ok ' + wi);
-    const endAt = hub.log.indexOf('end ' + wi + ' blocked');
+    const endAt = hub.log.indexOf('end ' + wi + ' parked');
     assert.ok(pushedAt >= 0 && endAt > pushedAt, `the chain must land before the close: ${hub.log.join(' | ')}`);
     assert.equal(hub.endCount(), 1);
-    assert.equal(hub.lastEnd()?.status, 'blocked', 'the blocked close must land once');
+    assert.equal(hub.lastEnd()?.status, 'parked', 'the blocked close must land once');
   } finally {
     await rig.cleanup();
   }

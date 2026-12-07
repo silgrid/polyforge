@@ -144,7 +144,7 @@ func TestV1S01DefaultInstallSmoke(t *testing.T) {
 	// when the driver exits with a completed workflow (the recovery
 	// cause is the completion signal) — the CLI's close on the already
 	// sealed work item is the graceful already-terminal answer.
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	// T1 session trail, second half: the wrap CLEARED the session row —
 	// a terminal work item names no holder (m4).
 	if sess2 := inst.sessionOf(t, wi); sess2.Fingerprint != "" {

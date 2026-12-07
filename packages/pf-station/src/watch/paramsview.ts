@@ -16,7 +16,7 @@
 import { capsule, type config } from '@polyforge/pf-core';
 import { stepParamSources } from '@polyforge/pf-core/config';
 import { marshal, protocol, type api } from '@polyforge/pf-core/contract';
-import { OverridePostureQueued, mergedStepOverrides } from '@polyforge/pf-engine/runtime/state';
+import { OverridePosturePreparation, mergedStepOverrides } from '@polyforge/pf-engine/runtime/state';
 import { answerJSON, type RouteHandler } from '../routes/index.ts';
 import { overrideSource, type OverrideScene } from '../jobs/index.ts';
 import { contextOf, type WatchCtx, type WatchDeps } from './deps.ts';
@@ -37,7 +37,7 @@ export function paramsViewRoute(deps: WatchDeps): RouteHandler {
 export async function paramsView(ctx: WatchCtx, wi: string, item: api.WorkItem | null): Promise<protocol.ParamsView> {
   const { cell, fns } = ctx;
   const scene = await fns.resolveOverrideScene(cell, wi, item, fns);
-  if (scene.posture === OverridePostureQueued) return queuedParamsView(ctx, wi, item!, scene);
+  if (scene.posture === OverridePosturePreparation) return queuedParamsView(ctx, wi, item!, scene);
   const wf = await fns.laneGraph(scene);
   // the layers below the per-ticket one, then the overlay record merged with the pending record of a parked work
   // item — the values the next claim here runs with

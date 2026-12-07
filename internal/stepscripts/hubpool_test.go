@@ -32,7 +32,7 @@ func TestIntegrateCollectReadsThePoolThroughTheHub(t *testing.T) {
 	f := newBatchFixture(t)
 	mA := f.land("wi_a", "p#1", map[string]string{"pkg/a.go": "package pkg\n"})
 	f.land("wi_b", "p#2", map[string]string{"pkg/b.go": "package pkg\n"})
-	prev := map[string]any{"id": "wi_prev", "slug": "p#99", "seq": 99, "status": "wrapped", "bundle_name": "integrate",
+	prev := map[string]any{"id": "wi_prev", "slug": "p#99", "seq": 99, "status": "done", "bundle_name": "integrate",
 		"attrs": map[string]any{"integration_batch": map[string]any{"result": "green", "branch": "main", "main": map[string]any{"app": mA}}}}
 	pool := f.pool(prev)
 	if exit, _, errb := f.collect(pool); exit != 0 {
@@ -61,7 +61,7 @@ func TestIntegrateCollectReadsThePoolThroughTheHub(t *testing.T) {
 	if dh.Previous != "p#99" || dh.LandingCount != 1 {
 		t.Fatalf("the hub's items carried the previous batch: %s", gh)
 	}
-	if got := strings.Join(h.calls, " | "); !strings.HasPrefix(got, "get wi_batch | list --bundle integrate --limit 200 | list --status wrapped --attr integration.state=landed --limit 1000 | list --attr known_red.branch=main --limit 500 | get p#2") {
+	if got := strings.Join(h.calls, " | "); !strings.HasPrefix(got, "get wi_batch | list --bundle integrate --limit 200 | list --status done --attr integration.state=landed --limit 1000 | list --attr known_red.branch=main --limit 500 | get p#2") {
 		t.Fatalf("the hub's reads: %s", got)
 	}
 	// the capsule names no lane: nothing can be read

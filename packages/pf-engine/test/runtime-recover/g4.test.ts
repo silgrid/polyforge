@@ -141,7 +141,7 @@ test('G4 end_pending: a Go-written END_PENDING record lands its blocked close un
     });
     assert.equal(recs[0]?.state, 'end_pending');
     assert.equal((await station(sc, 'restart', [])).code, 0);
-    await assertExactlyOnce(sc, { [wi]: 'blocked' });
+    await assertExactlyOnce(sc, { [wi]: 'parked' });
   } finally {
     await teardown(sc);
   }

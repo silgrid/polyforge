@@ -185,7 +185,9 @@ class FixTicket:
             f["relations"] = self.relations()
         out = [f, write("key:" + self.key, self.record)]
         if self.claim_for:
-            out.append({"verb": "attrs", "target": "key:" + self.key, "name": CLAIM_FOR, "value": self.claim_for})
+            # AIHub's reserved shape: whose host claims it, and the culprit it fixes
+            claim = {"user": self.claim_for, "reason": "fixes:" + (self.fixes or self.key)}
+            out.append({"verb": "attrs", "target": "key:" + self.key, "name": CLAIM_FOR, "value": claim})
         return out
 
 

@@ -31,8 +31,8 @@ const team = (mappedProject = 'teamproj') => ws => ({
   workItems: [
     wi('wi_aaaaaaaaaaaa', 'teamproj#7', 'paused', 'usr_me', 'fp1'),
     wi('wi_bbbbbbbbbbbb', 'teamproj#8', 'paused', 'usr_other', 'fp2'),
-    wi('wi_cccccccccccc', 'teamproj#9', 'queued', null, null),
-    wi('wi_dddddddddddd', 'teamproj#10', 'blocked', 'usr_me', 'fp3'),
+    wi('wi_cccccccccccc', 'teamproj#9', 'ready', null, null),
+    wi('wi_dddddddddddd', 'teamproj#10', 'parked', 'usr_me', 'fp3'),
     wi('wi_eeeeeeeeeeee', 'teamproj#11', 'paused', 'usr_me', null),
   ],
 });

@@ -2,13 +2,9 @@ package core
 
 // Work items: CRUD, WI state machine, dependencies and events.
 //
-// v1.5 state machine (statuses in common/api): queued → running (the
-// session CAS claim), running → paused/blocked (session-end), paused →
-// running (session-attach, M3), running/paused → queued (force-end
-// by an admin/maintainer: the recovery door), running → wrapped/failed (session-end), queued/paused/
-// blocked → canceled (cancel); the blocked exits are resume-blocked
-// (continue) and cancel (abandon).
-// Terminal states are read-only (CORE-410).
+// The state machine is wistatus.go's table (conformance/tables/
+// wi-status.json): each door here asks legalTransition and writes with a
+// guarded UPDATE. Terminal states are read-only (CORE-410).
 
 import (
 	"database/sql"
@@ -70,7 +66,7 @@ type CreateRequest struct {
 	After []string `json:"after"`
 	// Exclusive refuses the create CORE-409
 	// OPEN_ON_BUNDLE while another work item of the same project on the
-	// same bundle is not wrapped, failed or canceled. It needs a
+	// same bundle is not done, failed or canceled. It needs a
 	// bundle_name. The check runs inside the create transaction on the
 	// single writer connection, so two racing creators never both commit:
 	// a lane's `exclusive: true`, stated by the caller because only the
@@ -78,16 +74,58 @@ type CreateRequest struct {
 	Exclusive bool `json:"exclusive"`
 	// LanePin (polyforge#286 dev.31, the workflow registry) pins the
 	// work item's lane at create: it names bundle_name, and a public pin
-	// is the project's current install (checkLanePinTx). Ignored on a
+	// is the AIHub's current install (checkLanePinTx). Ignored on a
 	// store without the registry's schema (RegistryPresent), as an older
 	// AIHub ignores the unknown key.
 	LanePin *api.LanePin `json:"lane_pin"`
+	// Status is the status a create files: "" or draft, or ready — only
+	// for a schedule's create (Source schedule:*) with a bundle_name.
+	Status string `json:"status"`
+	// Source is who files it (api.Source*). The server sets it: from a
+	// machine-signed create's body, else human whatever the body said.
+	Source string `json:"source"`
+	// Relations names the work items this one relates to: one edge per
+	// entry, the new work item on the blocked_wi_id side, written in the
+	// create transaction under AddDependency's rules for its kind
+	// (blocks entries also join After's checks). Any bad entry refuses
+	// the whole create.
+	Relations []Relation `json:"relations"`
 	// ClaimsFollowups names follow-ups of the project the new work item
 	// claims in the create transaction: one that is not unclaimed refuses
 	// the whole create, so a work item filed for them never exists
 	// without its claims.
 	ClaimsFollowups []string `json:"claims_followups"`
+	// IdempotencyKey makes the create idempotent within the project: the
+	// first create carrying a key files the work item and records the key
+	// in the same transaction; any later one answers that work item and
+	// writes nothing (a schedule's runs on several hosts, a retry after a
+	// crash).
+	IdempotencyKey string `json:"idempotency_key"`
+	// OpenMax bounds a schedule's open work items: a create that files
+	// (no replay of its idempotency key) is refused CORE-409 OPEN_LIMIT
+	// while the project holds this many unfinished work items of the
+	// create's own source. The count runs after the replay check and in
+	// the create's transaction, so a rerun always finds its work item and
+	// two hosts never file past the bound. Only a schedule's create takes it.
+	OpenMax int `json:"open_max,omitempty"`
+	// ResolvesNote makes the new work item the follow-up of a person's
+	// disagreement with a run note: the note is concluded disagreed in the
+	// create transaction, and the create must carry a follows_up relation
+	// to the note's work item. ResolvesNoteBasis is the role the server
+	// authorized the caller in, never read from the body.
+	ResolvesNote      *api.RunNoteDisagree `json:"resolves_note"`
+	ResolvesNoteBasis string               `json:"-"`
 }
+
+// Relation is one create-time edge: kind and the other work item (id or
+// slug) it points at.
+type Relation struct {
+	Kind string `json:"kind"`
+	From string `json:"from"`
+}
+
+// MaxIdempotencyKeyBytes bounds a create's idempotency key.
+const MaxIdempotencyKeyBytes = 256
 
 // checkExclusiveTx refuses an exclusive create while another work item of
 // the project on bundle is unfinished, naming it and its
@@ -97,7 +135,7 @@ func checkExclusiveTx(tx *sql.Tx, projectID, bundle string) error {
 	var seq sql.NullInt64
 	err := tx.QueryRow(`SELECT w.id, p.name, w.seq, w.status FROM work_items w JOIN projects p ON p.id = w.project_id
 		WHERE w.project_id=?1 AND w.bundle_name=?2 AND w.status NOT IN (?3, ?4, ?5)
-		ORDER BY w.seq LIMIT 1`, projectID, bundle, api.StatusWrapped, api.StatusFailed, api.StatusCanceled).
+		ORDER BY w.seq LIMIT 1`, projectID, bundle, api.StatusDone, api.StatusFailed, api.StatusCanceled).
 		Scan(&id, &name, &seq, &status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -116,13 +154,10 @@ func checkExclusiveTx(tx *sql.Tx, projectID, bundle string) error {
 // maxAfter caps the create-time blockers of one work item.
 const maxAfter = 20
 
-// terminal statuses (common/api vocabulary, single-l "canceled").
-func isTerminal(status string) bool {
-	switch status {
-	case api.StatusWrapped, api.StatusFailed, api.StatusCanceled:
-		return true
-	}
-	return false
+// isPrepStatus answers whether status is a preparation one: draft,
+// needs_owner or ready.
+func isPrepStatus(status string) bool {
+	return status == api.StatusDraft || status == api.StatusNeedsOwner || status == api.StatusReady
 }
 
 func validPriority(p string) bool {
@@ -133,15 +168,20 @@ func validPriority(p string) bool {
 	return false
 }
 
-// checkAttrs refuses a top-level blocked_seal: Core itself writes it on
-// a blocked close (setBlockedSealTx, a direct UPDATE that never passes
-// through checkAttrs) and reads it only at the top level, so a create
-// must not plant a fake seal that the next cross-machine claim would
-// check a clone against.
+// reservedAttrs are the top-level attrs keys no create, PATCH or session
+// end may set: the hub writes parked_seal (End(parked)) and reads it at
+// the top level only; current_step is the holding daemon's own and
+// claim_for a step's whose lane declares it (both through WriteAttr, each
+// checked there), cleared by the hub.
+var reservedAttrs = []string{parkedSealKey, api.CurrentStepKey, api.ClaimForKey}
+
+// checkAttrs refuses a reserved key (reservedAttrs).
 func checkAttrs(attrs map[string]any) error {
-	if _, ok := attrs[blockedSealKey]; ok {
-		return Fail(api.ErrCoreBadInput, "EXECUTION_STATE_REJECTED",
-			"attrs key %s is written by Core; a create cannot set it", blockedSealKey)
+	for _, k := range reservedAttrs {
+		if _, ok := attrs[k]; ok {
+			return Fail(api.ErrCoreBadInput, "EXECUTION_STATE_REJECTED",
+				"attrs key %s is reserved: written by Core or the holding daemon only", k)
+		}
 	}
 	return nil
 }
@@ -186,47 +226,95 @@ func checkCreateAttrs(attrs map[string]any) error {
 	return nil
 }
 
-// Create inserts a new queued work item and returns it.
+// Create inserts a new work item (draft, or ready for a schedule's) and
+// returns it.
 func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
+	wi, _, err := m.CreateIdempotent(req)
+	return wi, err
+}
+
+// CreateIdempotent is Create that also answers whether the work item was
+// filed now (false: the request's idempotency key named an earlier one,
+// which it answers unchanged).
+func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 	req.Goal = strings.TrimSpace(req.Goal)
 	if req.Goal == "" {
-		return nil, Fail(api.ErrCoreBadInput, "", "goal required")
+		return nil, false, Fail(api.ErrCoreBadInput, "", "goal required")
 	}
 	if utf8.RuneCountInString(req.Goal) > api.MaxGoalRunes {
-		return nil, Fail(api.ErrCoreBadInput, "", "goal exceeds %d characters", api.MaxGoalRunes)
+		return nil, false, Fail(api.ErrCoreBadInput, "", "goal exceeds %d characters", api.MaxGoalRunes)
 	}
 	if req.Priority == "" {
 		req.Priority = api.PriorityNormal
 	}
 	if !validPriority(req.Priority) {
-		return nil, Fail(api.ErrCoreBadInput, "", "bad priority %q", req.Priority)
+		return nil, false, Fail(api.ErrCoreBadInput, "", "bad priority %q", req.Priority)
 	}
 	if req.Attrs == nil {
 		req.Attrs = map[string]any{}
 	}
 	if err := checkCreateAttrs(req.Attrs); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if req.Labels == nil {
 		req.Labels = []string{}
 	}
 	if len(req.Labels) > 20 {
-		return nil, Fail(api.ErrCoreBadInput, "", "too many labels (max 20)")
+		return nil, false, Fail(api.ErrCoreBadInput, "", "too many labels (max 20)")
+	}
+	if req.Source == "" {
+		req.Source = api.SourceHuman
+	}
+	if !api.ValidSource(req.Source) {
+		return nil, false, Fail(api.ErrCoreBadInput, "", "bad source %q: human, ai or schedule:<name>", req.Source)
+	}
+	if req.Status == "" {
+		req.Status = api.StatusDraft
+	}
+	if err := legalTransition(doorCreate, "", req.Status); err != nil {
+		return nil, false, err
+	}
+	if req.Status == api.StatusReady {
+		if !strings.HasPrefix(req.Source, api.SourceSchedulePrefix) {
+			return nil, false, Fail(api.ErrCoreBadInput, "READY_NEEDS_SCHEDULE",
+				"only a schedule files a work item ready (source %s): file it draft", req.Source)
+		}
+		if bundleRef(req.BundleName) == nil {
+			return nil, false, Fail(api.ErrCoreBadInput, "READY_NEEDS_BUNDLE", "a work item filed ready needs a bundle_name")
+		}
+	}
+	var after []string
+	after = append(after, req.After...)
+	type relEdge struct{ kind, ref string }
+	var relations []relEdge
+	for _, r := range req.Relations {
+		switch r.Kind {
+		case api.KindBlocks, "":
+			after = append(after, r.From)
+		case api.KindSupersedes, api.KindRelated, api.KindFixes, api.KindFollowsUp:
+			relations = append(relations, relEdge{r.Kind, r.From})
+		default:
+			return nil, false, Fail(api.ErrCoreBadInput, "", "bad relation kind %q", r.Kind)
+		}
+	}
+	req.After = after
+	if len(relations) > maxAfter {
+		return nil, false, Fail(api.ErrCoreBadInput, "", "too many relations (max %d)", maxAfter)
 	}
 
 	tx, err := m.db.Begin()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer tx.Rollback()
 
 	var projectID, projectStatus string
 	err = tx.QueryRow(`SELECT id, status FROM projects WHERE name=?1 OR id=?1`, req.Project).Scan(&projectID, &projectStatus)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, Fail(api.ErrCoreNotFound, "", "project %q", req.Project)
+		return nil, false, Fail(api.ErrCoreNotFound, "", "project %q", req.Project)
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// polyforge#30 (review r1#3): the deactivation gate holds INSIDE the
 	// create transaction — a deactivation committing between the server
@@ -235,19 +323,48 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	// (the same in-transaction discipline OPEN_ON_BUNDLE keeps). The typed
 	// answer is the server face's own.
 	if projectStatus == api.ProjectStatusDeactivated {
-		return nil, Fail(api.ErrCoreForbidden, "PROJECT_DEACTIVATED",
+		return nil, false, Fail(api.ErrCoreForbidden, "PROJECT_DEACTIVATED",
 			"project %s is deactivated: it is read-only, restore it first (pf projects restore %s)",
 			req.Project, req.Project)
 	}
 	if req.Reporter == "" {
-		return nil, Fail(api.ErrCoreBadInput, "", "reporter required")
+		return nil, false, Fail(api.ErrCoreBadInput, "", "reporter required")
+	}
+	if req.IdempotencyKey != "" {
+		if len(req.IdempotencyKey) > MaxIdempotencyKeyBytes || strings.ContainsAny(req.IdempotencyKey, "\x00\n\r") {
+			return nil, false, Fail(api.ErrCoreBadInput, "", "idempotency_key: one line of at most %d bytes", MaxIdempotencyKeyBytes)
+		}
+		var earlier string
+		err := tx.QueryRow(`SELECT work_item_id FROM wi_idempotency WHERE project_id=?1 AND key=?2`, projectID, req.IdempotencyKey).Scan(&earlier)
+		if err == nil {
+			tx.Rollback()
+			wi, err := m.Get(earlier, GetOptions{})
+			return wi, false, err
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, false, err
+		}
+	}
+	if req.OpenMax > 0 {
+		if !strings.HasPrefix(req.Source, api.SourceSchedulePrefix) {
+			return nil, false, Fail(api.ErrCoreBadInput, "", "open_max goes with a schedule's create (source %s)", req.Source)
+		}
+		var open int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM work_items WHERE project_id=?1 AND source=?2 AND status NOT IN (?3,?4,?5)`,
+			projectID, req.Source, api.StatusDone, api.StatusFailed, api.StatusCanceled).Scan(&open); err != nil {
+			return nil, false, err
+		}
+		if open >= req.OpenMax {
+			return nil, false, FailExtra(api.ErrCoreConflict, "OPEN_LIMIT", map[string]string{"open": strconv.Itoa(open), "max": strconv.Itoa(req.OpenMax)},
+				"%d work item(s) of %s are still open: its bound is %d", open, req.Source, req.OpenMax)
+		}
 	}
 	var one int
 	if err := tx.QueryRow(`SELECT 1 FROM users WHERE id=?1`, req.Reporter).Scan(&one); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, Fail(api.ErrCoreBadInput, "", "reporter %q is not a user", req.Reporter)
+			return nil, false, Fail(api.ErrCoreBadInput, "", "reporter %q is not a user", req.Reporter)
 		}
-		return nil, err
+		return nil, false, err
 	}
 	parentID := ""
 	if req.ParentID != nil && *req.ParentID != "" {
@@ -255,13 +372,13 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 		err = tx.QueryRow(`SELECT project_id, parent_id FROM work_items WHERE id=?1`, *req.ParentID).
 			Scan(&parentProject, &grandParent)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, Fail(api.ErrCoreBadInput, "PARENT_NOT_FOUND", "parent %q", *req.ParentID)
+			return nil, false, Fail(api.ErrCoreBadInput, "PARENT_NOT_FOUND", "parent %q", *req.ParentID)
 		}
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if parentProject.String != projectID {
-			return nil, Fail(api.ErrCoreBadInput, "PARENT_PROJECT_MISMATCH", "parent belongs to another project")
+			return nil, false, Fail(api.ErrCoreBadInput, "PARENT_PROJECT_MISMATCH", "parent belongs to another project")
 		}
 		// polyforge#77 deleted PARENT_NOT_REGISTRY: a bundle-bound ticket may
 		// be a parent (it executes its own workflow and, once bound, waits
@@ -271,7 +388,7 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 		// a parent. parent_id is immutable after create (PATCH clears it only),
 		// so this create check is the whole rule.
 		if grandParent.Valid && grandParent.String != "" {
-			return nil, Fail(api.ErrCoreBadInput, "PARENT_DEPTH", "parent %q is itself a child; work items nest one level only", *req.ParentID)
+			return nil, false, Fail(api.ErrCoreBadInput, "PARENT_DEPTH", "parent %q is itself a child; work items nest one level only", *req.ParentID)
 		}
 		parentID = *req.ParentID
 	} else {
@@ -281,17 +398,17 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	// Create-time blockers (polyforge#161): resolved and validated before
 	// anything is written.
 	if len(req.After) > maxAfter {
-		return nil, Fail(api.ErrCoreBadInput, "", "too many after entries (max %d)", maxAfter)
+		return nil, false, Fail(api.ErrCoreBadInput, "", "too many after entries (max %d)", maxAfter)
 	}
 	var blockers []string
 	seenBlocker := map[string]bool{}
 	for _, ref := range req.After {
 		bid, err := resolveWith(tx, strings.TrimSpace(ref))
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if err := checkBlockerTx(tx, bid, ref, projectID); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		// polyforge#77: the new work item gains an outgoing wait toward a
 		// bundle-bound parent (waitEdgesSQL), so a blocker its parent
@@ -299,10 +416,10 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 		if parentID != "" {
 			reaches, err := reachesTx(tx, parentID, bid, "blocks")
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			if reaches {
-				return nil, Fail(api.ErrCoreConflict, "DEPENDENCY_CYCLE",
+				return nil, false, Fail(api.ErrCoreConflict, "DEPENDENCY_CYCLE",
 					"after %s would close a dependency cycle: the parent waits for this child", ref)
 			}
 		}
@@ -312,19 +429,54 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 		}
 	}
 
+	type relTarget struct{ kind, id string }
+	var relTargets []relTarget
+	seenRel := map[relTarget]bool{}
+	for _, r := range relations {
+		oid, err := resolveWith(tx, strings.TrimSpace(r.ref))
+		if err != nil {
+			return nil, false, err
+		}
+		var proj string
+		if err := tx.QueryRow(`SELECT project_id FROM work_items WHERE id=?1`, oid).Scan(&proj); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, false, Fail(api.ErrCoreNotFound, "", "work item %s", r.ref)
+			}
+			return nil, false, err
+		}
+		if proj != projectID {
+			return nil, false, Fail(api.ErrCoreBadInput, "", "dependency edges cannot cross projects")
+		}
+		if rt := (relTarget{r.kind, oid}); !seenRel[rt] {
+			seenRel[rt] = true
+			relTargets = append(relTargets, rt)
+		}
+	}
+
+	if req.ResolvesNote != nil {
+		noteWI, err := noteWorkItemTx(tx, req.ResolvesNote.ID)
+		if err != nil {
+			return nil, false, err
+		}
+		if !seenRel[relTarget{api.KindFollowsUp, noteWI}] {
+			return nil, false, Fail(api.ErrCoreBadInput, "NOTE_FOLLOWUP_RELATION",
+				"resolves_note needs a follows_up relation from the note's work item %s", noteWI)
+		}
+	}
+
 	// Repo inventory (reference.md §2.1): resolved INSIDE the create transaction
 	// against the project's repos, so a refused create persists nothing.
 	projectRepos, err := projectReposTx(tx, projectID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	inv, err := resolveRepoInventory(req.RepoInventory, projectRepos)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	invJSON, err := repoInventoryJSON(inv)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	// Display seq: PER-PROJECT monotonic (<project>#<seq>). The legacy
@@ -334,7 +486,7 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	// project, not the whole table.
 	var maxSeq sql.NullInt64
 	if err := tx.QueryRow(`SELECT MAX(seq) FROM work_items WHERE project_id=?1`, projectID).Scan(&maxSeq); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	seq := maxSeq.Int64 + 1
 
@@ -347,10 +499,10 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	bundleName := bundleRef(req.BundleName)
 	if req.Exclusive {
 		if bundleName == nil {
-			return nil, Fail(api.ErrCoreBadInput, "", "exclusive needs a bundle_name")
+			return nil, false, Fail(api.ErrCoreBadInput, "", "exclusive needs a bundle_name")
 		}
 		if err := checkExclusiveTx(tx, projectID, *req.BundleName); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 
@@ -359,37 +511,37 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 		pin = nil
 	}
 	if pin != nil {
-		if err := checkLanePinTx(tx, projectID, bundleName, pin); err != nil {
-			return nil, err
+		if err := checkLanePinTx(tx, bundleName, pin); err != nil {
+			return nil, false, err
 		}
 	}
 
 	id, err := NewID("wi_")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	now := Now()
 	labels, _ := json.Marshal(req.Labels)
 	attrs, _ := json.Marshal(req.Attrs)
 	if _, err := tx.Exec(`INSERT INTO work_items(id, seq, project_id, goal, content, parent_id,
-		status, priority, milestone, labels, attrs, reporter, bundle_name, repo_inventory, created_at, updated_at)
-		VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15)`,
+		status, priority, milestone, labels, attrs, reporter, bundle_name, repo_inventory, created_at, updated_at, source)
+		VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16)`,
 		id, seq, projectID, req.Goal, nullableString(req.Content), nullableString(req.ParentID),
-		api.StatusQueued, req.Priority, nullableString(req.Milestone), string(labels), string(attrs), req.Reporter,
-		bundleName, invJSON, now); err != nil {
-		return nil, err
+		req.Status, req.Priority, nullableString(req.Milestone), string(labels), string(attrs), req.Reporter,
+		bundleName, invJSON, now, req.Source); err != nil {
+		return nil, false, err
 	}
 	if pin != nil {
 		if err := writeLanePinTx(tx, id, pin, now); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	if err := appendEventTx(tx, id, now, req.Reporter, "work_item_filed", nil); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if len(req.ClaimsFollowups) > 0 {
 		if err := claimFollowupsTx(tx, req.ClaimsFollowups, projectID, id, req.Reporter, now); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	// Cycle-checked above: the new work item's only outgoing wait is the
@@ -397,13 +549,31 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	for _, bid := range blockers {
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO wi_dependencies(blocking_wi_id, blocked_wi_id, kind, created_at)
 			VALUES (?1,?2,'blocks',?3)`, bid, id, now); err != nil {
-			return nil, err
+			return nil, false, err
+		}
+	}
+	if req.IdempotencyKey != "" {
+		if _, err := tx.Exec(`INSERT INTO wi_idempotency(project_id, key, work_item_id, created_at) VALUES (?1,?2,?3,?4)`,
+			projectID, req.IdempotencyKey, id, now); err != nil {
+			return nil, false, err
+		}
+	}
+	for _, rt := range relTargets {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO wi_dependencies(blocking_wi_id, blocked_wi_id, kind, created_at)
+			VALUES (?1,?2,?3,?4)`, rt.id, id, rt.kind, now); err != nil {
+			return nil, false, err
+		}
+	}
+	if req.ResolvesNote != nil {
+		if err := disagreeNote(tx, *req.ResolvesNote, id, req.Reporter, req.ResolvesNoteBasis); err != nil {
+			return nil, false, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return m.Get(id, GetOptions{})
+	wi, err := m.Get(id, GetOptions{})
+	return wi, true, err
 }
 
 // checkBlockerTx enforces the blocker-side rules of a `blocks` edge
@@ -524,7 +694,7 @@ func (m *WIManager) Get(idOrSlug string, opts GetOptions) (*WIView, error) {
 const wiSelectCols = `SELECT w.id, w.seq, w.project_id, p.name, w.goal, w.content, w.parent_id,
 	w.status, w.priority, w.milestone, w.labels, w.attrs, w.reporter, w.assignee, w.waiting_on,
 	w.bundle_name, w.created_at, w.updated_at, w.closed_at,
-	w.session_fingerprint, w.session_machine, w.session_started_at, w.clean_pause, w.repo_inventory`
+	w.session_fingerprint, w.session_machine, w.session_started_at, w.clean_pause, w.source, w.repo_inventory`
 
 // wiSelect is wiSelectCols with the lane pin: NULL on a store without the
 // registry's schema (transition code, deleted with RegistryPresent).
@@ -546,7 +716,7 @@ func scanWorkItem(scan func(dest ...any) error, extra ...any) (*WIView, error) {
 	dest := append([]any{&wi.ID, &wi.Seq, &wi.ProjectID, &wi.ProjectName, &wi.Goal, &content, &parent,
 		&wi.Status, &wi.Priority, &milestone, &labels, &attrs, &wi.Reporter, &assignee, &waitingOn,
 		&bundle, &wi.CreatedAt, &wi.UpdatedAt, &closed,
-		&fp, &machine, &started, &v.CleanPause, &inv, &pin}, extra...)
+		&fp, &machine, &started, &v.CleanPause, &wi.Source, &inv, &pin}, extra...)
 	if err := scan(dest...); err != nil {
 		return nil, err
 	}
@@ -667,7 +837,7 @@ func bundleRef(name *string) (bundleName any) {
 // operator resume face.
 //
 // bundle_name rides the R2 window (w140): it is patchable exactly
-// while the WI is queued and never claimed — the window gate below
+// while the WI is in preparation and never claimed — the window gate below
 // refuses it everywhere else. lane_pin (polyforge#286 dev.31) rides the
 // same window through the same gate; on a store without the registry's
 // schema it is not patchable at all, as on an older AIHub.
@@ -675,6 +845,9 @@ var patchableFields = map[string]bool{
 	"goal": true, "content": true, "labels": true, "priority": true,
 	"milestone": true, "waiting_on": true, "clean_pause": true,
 	"bundle_name": true, "parent_id": true, "lane_pin": true,
+	// transition is not a column: the preparation move transitionTx makes
+	// in the PATCH's own transaction (an analysis write and its status).
+	"transition": true,
 }
 
 // parseDetachPatch reads a PATCH parent_id field (polyforge#77): absent →
@@ -728,7 +901,8 @@ func parseBundlePatch(fields map[string]json.RawMessage) (*bundlePatch, error) {
 }
 
 // diagnoseR2Window is the R2 bundle-PATCH gate's error face (w140). The
-// window is status==queued AND never claimed; "never claimed" uses the
+// window is a preparation status (draft, needs_owner, ready) AND never
+// claimed; "never claimed" uses the
 // claim judgment (spec Assumption 4): no live session row AND no
 // session_claimed event — a force-end clears the session row but the
 // claim event remains, and the freeze stays. waiting_on is deliberately
@@ -753,9 +927,9 @@ func diagnoseR2Window(q queryRower, wiID string) error {
 		return Fail(api.ErrCoreBadInput, "IMMUTABLE",
 			"the lane (bundle_name, lane_pin) froze at first claim (session %s holds the work item)", fp.String)
 	}
-	if status != api.StatusQueued {
+	if !isPrepStatus(status) {
 		return Fail(api.ErrCoreBadInput, "IMMUTABLE",
-			"the lane (bundle_name, lane_pin) is only patchable while queued and never claimed (R2 window); the work item is %s", status)
+			"the lane (bundle_name, lane_pin) is only patchable while draft, needs_owner or ready and never claimed (R2 window); the work item is %s", status)
 	}
 	var claims int
 	if err := q.QueryRow(`SELECT COUNT(*) FROM wi_events
@@ -893,6 +1067,13 @@ func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, ac
 			return nil, Fail(api.ErrCoreBadInput, "IMMUTABLE", "field %q is not patchable", k)
 		}
 	}
+	var move *api.TransitionRequest
+	if raw, ok := fields["transition"]; ok {
+		delete(fields, "transition")
+		if json.Unmarshal(raw, &move) != nil || move == nil {
+			return nil, Fail(api.ErrCoreBadInput, "", "transition must be {from, to, note?}")
+		}
+	}
 	rawPin, pinPatched := fields["lane_pin"]
 	var pin *api.LanePin
 	if pinPatched && json.Unmarshal(rawPin, &pin) != nil {
@@ -927,7 +1108,7 @@ func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, ac
 		return nil, Fail(api.ErrCoreConflict, "CONTENT_STALE",
 			"work item %s changed since it was read (updated_at is now %s): re-read and write again", id, updatedAt)
 	}
-	if detach && status == api.StatusRunning {
+	if detach && (status == api.StatusRunning || status == api.StatusWrapping) {
 		return nil, Fail(api.ErrCoreConflict, "CHILD_RUNNING",
 			"cannot detach a running work item from its parent: end its session first")
 	}
@@ -1039,12 +1220,17 @@ func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, ac
 		if pin == nil {
 			sets = append(sets, "lane_pin=NULL")
 		} else {
-			if err := checkLanePinTx(tx, projectID, bundle, pin); err != nil {
+			if err := checkLanePinTx(tx, bundle, pin); err != nil {
 				return nil, err
 			}
 			raw, _ := json.Marshal(pin)
 			sets = append(sets, "lane_pin=?")
 			args = append(args, string(raw))
+		}
+	}
+	if move != nil {
+		if err := transitionTx(tx, id, *move, actor, Now()); err != nil {
+			return nil, err
 		}
 	}
 	args = append(args, id)
@@ -1097,10 +1283,11 @@ func validWaitingOn(wo string) bool {
 	return false
 }
 
-// Cancel terminates a non-active WI (queued/paused/blocked); a running WI
-// must first end its session. A non-empty req.Reason / req.QuestionID
-// rides the work_item_canceled event body verbatim (the owner's words and
-// message stamp a daemon carrying out an `intent: cancel` sends).
+// Cancel terminates an unheld work item or a paused one (wistatus.go's
+// cancel door); a running or wrapping work item is first force-ended or
+// paused. A non-empty req.Reason / req.QuestionID rides the
+// work_item_canceled event body verbatim (the owner's words and message
+// stamp a daemon carrying out an `intent: cancel` sends).
 func (m *WIManager) Cancel(idOrSlug string, actor string, req api.CancelRequest) (*WIView, error) {
 	id, err := m.Resolve(idOrSlug)
 	if err != nil {
@@ -1121,19 +1308,22 @@ func (m *WIManager) Cancel(idOrSlug string, actor string, req api.CancelRequest)
 	if isTerminal(status) {
 		return nil, Fail(api.ErrCoreGone, "TERMINAL_STATE", "work item is already terminal (%s)", status)
 	}
-	if status == api.StatusRunning {
-		return nil, Fail(api.ErrCoreConflict, "", "running work item: end its session (pause/block/force-end) before cancelling")
+	if status == api.StatusRunning || status == api.StatusWrapping {
+		return nil, Fail(api.ErrCoreConflict, "", "%s work item: end its session (pause or force-end) before cancelling", status)
 	}
-	// The holder operator's right is blocked-only: the server admitted it on
-	// a status read outside this transaction, so a WI that left blocked
-	// since (a concurrent resume) is refused here, and the guarded UPDATE
-	// below accepts only blocked for that basis.
-	cancelable := []any{api.StatusQueued, api.StatusPaused, api.StatusBlocked}
+	if err := legalTransition(doorCancel, status, api.StatusCanceled); err != nil {
+		return nil, err
+	}
+	// The holder operator's right is parked-only: the server admitted it on
+	// a status read outside this transaction, so a work item that left
+	// parked since (a concurrent resume) is refused here, and the guarded
+	// UPDATE below accepts only parked for that basis.
+	cancelable := fromStatuses(doorCancel, api.StatusCanceled)
 	if req.Basis == api.BasisHolderOperator {
-		if status != api.StatusBlocked {
+		if status != api.StatusParked {
 			return nil, Fail(api.ErrCoreConflict, "", "state changed concurrently")
 		}
-		cancelable = []any{api.StatusBlocked, api.StatusBlocked, api.StatusBlocked}
+		cancelable = []any{api.StatusParked}
 	}
 	now := Now()
 	// Guarded: only a cancelable row flips; 0 rows = concurrent transition.
@@ -1142,13 +1332,16 @@ func (m *WIManager) Cancel(idOrSlug string, actor string, req api.CancelRequest)
 	res, err := tx.Exec(`UPDATE work_items SET status=?, closed_at=?, updated_at=?,
 		waiting_on=NULL, session_hash=NULL, session_fingerprint=NULL, session_machine=NULL,
 		session_started_at=NULL, clean_pause=0
-		WHERE id=? AND status IN (?,?,?)`,
+		WHERE id=? AND status IN (`+placeholders(len(cancelable))+`)`,
 		append([]any{api.StatusCanceled, now, now, id}, cancelable...)...)
 	if err != nil {
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, Fail(api.ErrCoreConflict, "", "state changed concurrently")
+	}
+	if err := clearHeldAttrsTx(tx, id, true); err != nil {
+		return nil, err
 	}
 	var body map[string]any
 	if req.Reason != "" || req.QuestionID != "" {
@@ -1164,11 +1357,16 @@ func (m *WIManager) Cancel(idOrSlug string, actor string, req api.CancelRequest)
 	return m.load(id)
 }
 
+// placeholders answers n comma-separated `?`.
+func placeholders(n int) string {
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
 // Wrap is the terminal verdict on a work item with no bundle: a
 // registration ticket (design, decision, tracking) never runs a workflow,
 // so no daemon ever holds it and no session end can close it.
-// queued/paused/blocked -> wrapped (failed with opts.Fail), closed_at set,
-// event work_item_closed {status, note?} — one transaction. Refused: a
+// draft/needs_owner/ready/parked -> done (wistatus.go's wrap door),
+// closed_at set, event work_item_closed {status, note?} — one transaction. Refused: a
 // terminal WI (CORE-410 TERMINAL_STATE), a WI a session holds (CORE-409),
 // a WI with a bundle (CORE-409: an execution ticket is wrapped by its
 // daemon), an epic whose children are not all terminal (CORE-409
@@ -1196,7 +1394,7 @@ func (m *WIManager) Wrap(idOrSlug, actor string, opts api.WrapRequest) (*WIView,
 	if isTerminal(status) {
 		return nil, Fail(api.ErrCoreGone, "TERMINAL_STATE", "work item is already terminal (%s)", status)
 	}
-	if status == api.StatusRunning || session.Valid {
+	if isHeldStatus(status) || session.Valid {
 		return nil, Fail(api.ErrCoreConflict, "", "a session holds this work item (%s): its daemon wraps it", status)
 	}
 	if bundle.Valid && bundle.String != "" {
@@ -1205,30 +1403,34 @@ func (m *WIManager) Wrap(idOrSlug, actor string, opts api.WrapRequest) (*WIView,
 	}
 	var open int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM work_items WHERE parent_id=?1 AND status NOT IN (?2,?3,?4)`,
-		id, api.StatusWrapped, api.StatusFailed, api.StatusCanceled).Scan(&open); err != nil {
+		id, api.StatusDone, api.StatusFailed, api.StatusCanceled).Scan(&open); err != nil {
 		return nil, err
 	}
 	if open > 0 {
 		return nil, Fail(api.ErrCoreConflict, "OPEN_CHILDREN",
-			"work item has %d child ticket(s) that are not terminal: wrap it after they are wrapped, failed or canceled", open)
+			"work item has %d child ticket(s) that are not terminal: wrap it after they are done, failed or canceled", open)
 	}
-	to := api.StatusWrapped
-	if opts.Fail {
-		to = api.StatusFailed
+	to := api.StatusDone
+	if err := legalTransition(doorWrap, status, to); err != nil {
+		return nil, err
 	}
+	wrappable := fromStatuses(doorWrap, to)
 	now := Now()
 	// Guarded: only a no-bundle, unheld, open row flips; 0 rows = a
 	// concurrent transition.
 	res, err := tx.Exec(`UPDATE work_items SET status=?, closed_at=?, updated_at=?,
 		waiting_on=NULL, clean_pause=0
-		WHERE id=? AND status IN (?,?,?) AND session_hash IS NULL
+		WHERE id=? AND status IN (`+placeholders(len(wrappable))+`) AND session_hash IS NULL
 		AND (bundle_name IS NULL OR bundle_name='')`,
-		to, now, now, id, api.StatusQueued, api.StatusPaused, api.StatusBlocked)
+		append([]any{to, now, now, id}, wrappable...)...)
 	if err != nil {
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, Fail(api.ErrCoreConflict, "", "state changed concurrently")
+	}
+	if err := clearHeldAttrsTx(tx, id, true); err != nil {
+		return nil, err
 	}
 	payload := map[string]any{"status": to}
 	if opts.Note != "" {
@@ -1288,37 +1490,29 @@ func withHolderBasis(body map[string]any, basis, machineID string) map[string]an
 	return body
 }
 
-// ResumeBlocked is the §6.4 owner resume verdict's hub door (polyforge#116):
-// the door the owner's `pf resume` exercises on a workflow parked blocked on
-// an honest incomplete result. It is NOT a pool return for a
-// generic re-claim: it marks the WI re-claimable for the owner's own
-// immediate re-establishment of execution (the daemon claims it back and the
-// claim/start path resumes the parked capsule in place). Gate:
-// status==blocked AND the session row is EMPTY — the M2 invariant
-// (a blocked WI still carrying a session would orphan a
-// holder). Effect: status→queued, waiting_on=NULL, event wi_resumed; the
-// claim gate (unchanged: queued only) then admits the WI like any queued
-// ticket. Authorization (server layer, v2-converge §7): the
-// WI's reporter, a project maintainer, an admin, or — only while the WI is
-// blocked — the holder operator (the current operator of the machine on the
-// latest claim/attach, a project writer or maintainer); the same gate as
-// cancel. This is the plain door: ResumeBlockedWith takes the door's options.
-func (m *WIManager) ResumeBlocked(idOrSlug string, actor string) (*WIView, error) {
-	return m.ResumeBlockedWith(idOrSlug, actor, api.ResumeBlockedRequest{})
-}
-
-// ResumeBlockedWith is ResumeBlocked with the door's options.
-// AcceptLostWork is the owner's override of the blocked seal: in the same
-// transaction the seal is cleared and a blocked_seal_abandoned event
-// records the abandoned head and machine (the event's actor and time say
-// who and when), so the claim that follows carries no seal and a
-// different machine continues from the chain aihub holds. Without it the
-// seal stands and a different machine's continue still refuses
-// (DAEMON-518).
-func (m *WIManager) ResumeBlockedWith(idOrSlug string, actor string, opts api.ResumeBlockedRequest) (*WIView, error) {
+// ResumeParked is the parked work item's hub door (wistatus.go's
+// resume-parked): to ready (another round — the daemon claims it back and
+// the claim/start path resumes the parked capsule in place) or to draft
+// (a new direction — the plan is rewritten; the parked seal is cleared and
+// the branch stays for the next claim to take as input). Gate: status
+// parked AND the session row EMPTY (a parked work item still carrying a
+// session would orphan a holder). Authorization (server layer): the
+// work item's reporter, a project maintainer, an admin, or the holder
+// operator (the current operator of the machine on the latest
+// claim/attach, a project writer or maintainer); the same gate as cancel.
+// AcceptLostWork is the owner's override of the parked seal on the way
+// to ready: in the same transaction the seal is cleared and a
+// parked_seal_abandoned event records the abandoned head and machine, so
+// the claim that follows carries no seal and a different machine
+// continues from the chain aihub holds. Without it the seal stands and a
+// different machine's continue still refuses (DAEMON-518).
+func (m *WIManager) ResumeParked(idOrSlug string, actor string, opts api.ResumeParkedRequest) (*WIView, error) {
 	id, err := m.Resolve(idOrSlug)
 	if err != nil {
 		return nil, err
+	}
+	if opts.To != api.StatusReady && opts.To != api.StatusDraft {
+		return nil, Fail(api.ErrCoreBadInput, "", "to must be ready or draft (got %q)", opts.To)
 	}
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -1337,40 +1531,45 @@ func (m *WIManager) ResumeBlockedWith(idOrSlug string, actor string, opts api.Re
 	if isTerminal(status) {
 		return nil, Fail(api.ErrCoreGone, "TERMINAL_STATE", "work item is in terminal state %s", status)
 	}
-	if status != api.StatusBlocked {
-		return nil, Fail(api.ErrCoreConflict, "NOT_BLOCKED",
-			"resume requires a blocked work item (got %s)", status)
+	if status != api.StatusParked {
+		return nil, Fail(api.ErrCoreConflict, "NOT_PARKED",
+			"resume-parked requires a parked work item (got %s)", status)
+	}
+	if err := legalTransition(doorResumeParked, status, opts.To); err != nil {
+		return nil, err
 	}
 	if session.Valid && session.String != "" {
-		// M2's invariant, asserted in the gate: blocked = blocked status
-		// PLUS a cleared session. A session that survived the verdict is
-		// a half-settled close — refuse rather than orphan a live holder.
 		return nil, Fail(api.ErrCoreConflict, "SESSION_HELD",
-			"a blocked work item must carry no session (M2 cleared it); refuse rather than orphan the holder")
+			"a parked work item must carry no session; refuse rather than orphan the holder")
 	}
 	now := Now()
-	// Guarded: only a blocked row flips; 0 rows = concurrent transition.
+	// Guarded: only a parked row flips; 0 rows = concurrent transition.
 	res, err := tx.Exec(`UPDATE work_items SET status=?, waiting_on=NULL, updated_at=?
-		WHERE id=? AND status=?`, api.StatusQueued, now, id, api.StatusBlocked)
+		WHERE id=? AND status=?`, opts.To, now, id, api.StatusParked)
 	if err != nil {
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, Fail(api.ErrCoreConflict, "", "state changed concurrently")
 	}
-	if opts.AcceptLostWork {
-		if head, machine := blockedSealTx(tx, id); head != "" {
-			if err := setBlockedSealTx(tx, id, "", "", true); err != nil {
-				return nil, err
-			}
-			if err := appendEventTx(tx, id, now, actor, "blocked_seal_abandoned",
-				map[string]any{"head_sha": head, "machine_id": machine}); err != nil {
-				return nil, err
-			}
+	payload := map[string]any{"from": api.StatusParked, "to": opts.To}
+	head, machine := parkedSealTx(tx, id)
+	switch {
+	case head != "" && opts.To == api.StatusDraft:
+		if err := setParkedSealTx(tx, id, "", "", true); err != nil {
+			return nil, err
+		}
+		payload["seal_cleared"] = true
+	case head != "" && opts.AcceptLostWork:
+		if err := setParkedSealTx(tx, id, "", "", true); err != nil {
+			return nil, err
+		}
+		if err := appendEventTx(tx, id, now, actor, "parked_seal_abandoned",
+			map[string]any{"head_sha": head, "machine_id": machine}); err != nil {
+			return nil, err
 		}
 	}
-	if err := appendEventTx(tx, id, now, actor, "wi_resumed", withHolderBasis(
-		map[string]any{"from": api.StatusBlocked, "to": api.StatusQueued}, opts.Basis, opts.MachineID)); err != nil {
+	if err := appendEventTx(tx, id, now, actor, "wi_resumed", withHolderBasis(payload, opts.Basis, opts.MachineID)); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1379,10 +1578,74 @@ func (m *WIManager) ResumeBlockedWith(idOrSlug string, actor string, opts api.Re
 	return m.load(id)
 }
 
+// Transition is the preparation door (POST /work-items/{id}/transition):
+// draft, needs_owner and ready move among themselves on a work item no
+// session holds, compare-and-set on req.From (transitionTx).
+func (m *WIManager) Transition(idOrSlug, actor string, req api.TransitionRequest) (*WIView, error) {
+	id, err := m.Resolve(idOrSlug)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := m.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err := transitionTx(tx, id, req, actor, Now()); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return m.load(id)
+}
+
+// transitionTx applies one preparation move inside tx: the pair must be
+// the transition door's, the row must be at req.From with no session
+// (CORE-409 STATUS_CHANGED naming the status it is at, else), and
+// waiting_on follows the status (owner on needs_owner; an owner wait is
+// cleared on leaving it, any other wait stays). Event status_changed.
+func transitionTx(tx *sql.Tx, id string, req api.TransitionRequest, actor, now string) error {
+	if !api.ValidStatus(req.From) || !api.ValidStatus(req.To) {
+		return Fail(api.ErrCoreBadInput, "", "transition from %q to %q: unknown status", req.From, req.To)
+	}
+	if err := legalTransition(doorTransition, req.From, req.To); err != nil {
+		return err
+	}
+	var status string
+	err := tx.QueryRow(`SELECT status FROM work_items WHERE id=?1`, id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Fail(api.ErrCoreNotFound, "", "work item %s", id)
+	}
+	if err != nil {
+		return err
+	}
+	if status != req.From {
+		return Fail(api.ErrCoreConflict, "STATUS_CHANGED", "work item %s is %s, not %s", id, status, req.From)
+	}
+	res, err := tx.Exec(`UPDATE work_items SET status=?1, updated_at=?2,
+		waiting_on = CASE WHEN ?1='needs_owner' THEN 'owner' WHEN waiting_on='owner' THEN NULL ELSE waiting_on END
+		WHERE id=?3 AND status=?4 AND session_hash IS NULL`, req.To, now, id, req.From)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Fail(api.ErrCoreConflict, "STATUS_CHANGED", "work item %s changed concurrently", id)
+	}
+	payload := map[string]any{"from": req.From, "to": req.To}
+	if req.Note != "" {
+		payload["note"] = req.Note
+	}
+	return appendEventTx(tx, id, now, actor, "status_changed", payload)
+}
+
 // ListFilters is the list query.
 type ListFilters struct {
-	Project   string // project name or id; "" = all visible
-	Status    string
+	Project string // project name or id; "" = all visible
+	Status  string
+	// Source narrows to human, ai, schedule (any schedule) or one
+	// schedule:<name>.
+	Source    string
 	Assignee  string
 	Priority  string
 	Milestone string
@@ -1472,8 +1735,22 @@ func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
 		args = append(args, f.Project, f.Project)
 	}
 	if f.Status != "" {
+		if !api.ValidStatus(f.Status) {
+			return nil, "", Fail(api.ErrCoreBadInput, "", "unknown status %q (one of %s)", f.Status, strings.Join(api.Statuses, ", "))
+		}
 		q += ` AND w.status=?`
 		args = append(args, f.Status)
+	}
+	if f.Source != "" {
+		switch {
+		case f.Source == "schedule":
+			q += ` AND w.source GLOB 'schedule:*'`
+		case api.ValidSource(f.Source):
+			q += ` AND w.source=?`
+			args = append(args, f.Source)
+		default:
+			return nil, "", Fail(api.ErrCoreBadInput, "", "unknown source %q (human, ai, schedule or schedule:<name>)", f.Source)
+		}
 	}
 	if f.Assignee != "" {
 		q += ` AND w.assignee=?`
@@ -1693,7 +1970,7 @@ func SummaryOf(v WIView, children int) api.WorkItemSummary {
 	return api.WorkItemSummary{
 		ID: v.ID, Slug: v.Slug, Seq: v.Seq, ProjectName: v.ProjectName, Goal: v.Goal,
 		Status: v.Status, Priority: v.Priority, ParentID: v.ParentID,
-		Reporter: v.Reporter, Assignee: v.Assignee, BundleName: v.BundleName,
+		Reporter: v.Reporter, Assignee: v.Assignee, BundleName: v.BundleName, Source: v.Source,
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, ClosedAt: v.ClosedAt,
 		SessionFingerprint: v.SessionFingerprint, SessionMachine: v.SessionMachine,
 		SessionStartedAt: v.SessionStartedAt, LeaseProjection: v.LeaseProjection,
@@ -1751,7 +2028,8 @@ func (m *WIManager) Dependencies(wiID string) (*Deps, error) {
 
 // AddDependency creates a dependency edge with the v0 write-path rules:
 // same-project hard boundary, no self edge, cycle detection for
-// blocks/supersedes (a `blocks` cycle may run through a child's implicit
+// blocks/supersedes (related, fixes and follows_up are records: no cycle
+// check, the other side may be of any status) (a `blocks` cycle may run through a child's implicit
 // wait on its bundle-bound parent, polyforge#77 — reachesTx); a `blocks`
 // blocker must be an execution ticket (polyforge#161). Adding an
 // existing edge is idempotent.
@@ -1760,7 +2038,7 @@ func (m *WIManager) AddDependency(blocking, blocked, kind string) error {
 		kind = "blocks"
 	}
 	switch kind {
-	case "blocks", "supersedes", "related":
+	case api.KindBlocks, api.KindSupersedes, api.KindRelated, api.KindFixes, api.KindFollowsUp:
 	default:
 		return Fail(api.ErrCoreBadInput, "", "bad kind %q", kind)
 	}
@@ -1795,7 +2073,7 @@ func (m *WIManager) AddDependency(blocking, blocked, kind string) error {
 			return err
 		}
 	}
-	if kind != "related" {
+	if kind == api.KindBlocks || kind == api.KindSupersedes {
 		reaches, err := reachesTx(tx, blocked, blocking, kind)
 		if err != nil {
 			return err
@@ -1829,14 +2107,14 @@ func (m *WIManager) RemoveDependency(blocking, blocked, kind string) error {
 // reachesTx reports whether src can reach dst over kind edges, walking
 // from blocker to blocked. For `blocks` the walk follows waitEdgesSQL
 // (polyforge#77): explicit edges in any status, plus the implicit wait of
-// an unwrapped child on its bundle-bound parent (a wrapped child no
+// an unfinished child on its bundle-bound parent (a done child no
 // longer holds its parent, so it can close no deadlock).
 func reachesTx(tx *sql.Tx, src, dst, kind string) (bool, error) {
 	next, extra := `SELECT blocked_wi_id FROM wi_dependencies WHERE blocking_wi_id=?1 AND kind=?2`, []any{kind}
 	if kind == "blocks" {
 		next, extra = `SELECT e.blocked_id FROM (`+waitEdgesSQL+`) e
 			JOIN work_items b ON b.id = e.blocker_id
-			WHERE e.blocker_id=?1 AND (e.via='' OR b.status <> 'wrapped')`, nil
+			WHERE e.blocker_id=?1 AND (e.via='' OR b.status <> 'done')`, nil
 	}
 	seen := map[string]bool{}
 	queue := []string{src}
