@@ -55,7 +55,7 @@ export const usePhone = () => useSyncExternalStore(watchPhone, () => onPhone(), 
 /*
  * A phone keeps the main things (polyforge#318, owner 12-06: 「移动端把主要的功能应用上就可以了」): sessions, the work
  * items and answering, team messages, hosts, memory, the terminal; files, 工作流 and AIHub (只看我的) read only. What
- * only a desktop has is not rendered on a phone at all — the drawer's workspace management, the session tab bar, a
+ * only a desktop has is not rendered on a phone at all — the drawer's workspace management, the panes' split, a
  * file's editor, 「下次派发设置」, AIHub's ops view and its management, and 设置's desktop pages (settings/nav.tsx
  * desktopOnly) and rows. A link that still lands on one says this instead.
  */
