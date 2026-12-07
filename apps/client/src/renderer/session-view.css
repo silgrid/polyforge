@@ -1713,6 +1713,16 @@
   color: var(--blue);
 }
 
+/* The context use's band (context-level.ts) colours the ring, its percent and the detail's bar: under 70% green, 70%–90%
+   yellow, over 90% red; unknown keeps the neutral colours. */
+:is(.session-context-meter, .session-context-bar)[data-level='low'] { --context-color: var(--green); }
+:is(.session-context-meter, .session-context-bar)[data-level='mid'] { --context-color: var(--amber); }
+:is(.session-context-meter, .session-context-bar)[data-level='high'] { --context-color: var(--red); }
+
+.session-context-meter[data-level] strong {
+  color: var(--context-color);
+}
+
 /* The context use: a small ring and its percent; the tokens are in the title and the detail. */
 .session-context-meter {
   flex: none;
@@ -1736,7 +1746,7 @@
   height: 13px;
   flex: none;
   border-radius: 50%;
-  background: conic-gradient(var(--blue) var(--context-used, 0%), var(--line) 0);
+  background: conic-gradient(var(--context-color, var(--blue)) var(--context-used, 0%), var(--line) 0);
   mask-image: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
 }
 
@@ -1806,7 +1816,7 @@
   height: 6px;
   margin-top: 6px;
   border-radius: 3px;
-  background: linear-gradient(to right, var(--blue) var(--context-used, 0%), var(--line) 0);
+  background: linear-gradient(to right, var(--context-color, var(--blue)) var(--context-used, 0%), var(--line) 0);
 }
 
 .session-context-bar i {
