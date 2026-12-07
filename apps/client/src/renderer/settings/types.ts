@@ -67,6 +67,8 @@ export type SettingsPreferences = {
   /** Whole px in 10 px steps (../shell-preferences.ts rangePreferences), kept as its digits as the presets were. */
   paneMinWidth?: `${number}`;
   compact?: boolean;
+  /** 显示思考过程: a reply's thinking summary above its text; off, only 「思考中」 while the model thinks. */
+  chatShowThinking?: boolean;
   /** The Shell panel's terminals (../shell-preferences.ts): lines each keeps, its cursor, its font and its colours. */
   terminalScrollback?: number;
   terminalCursorStyle?: 'block' | 'bar' | 'underline';
@@ -177,7 +179,14 @@ export type SettingsTier = { id: string; name: string; candidates?: readonly str
  * image).
  */
 /** `engine`: the host's sentence while its pf engine does not run (its reason, and that it restarts once the configuration is fixed). */
-export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'version' | 'models' | 'claudeModels' | 'skill' | 'station' | 'engine', string>>;
+/** A Host capacity key 设置 › 此主机 › 运行容量 edits. */
+export type SettingsCapacityKey = 'max_concurrent_jobs' | 'max_concurrent_bars' | 'bar_load_threshold';
+/** The Host's capacity: the CPUs and memory its defaults come from, and each key's file value (null: unset) and default. */
+export type SettingsCapacity = {
+  cpus: number; memoryMiB: number;
+  rows: readonly { key: SettingsCapacityKey; value: number | null; default: number }[];
+};
+export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'capacity' | 'version' | 'models' | 'claudeModels' | 'skill' | 'station' | 'engine', string>>;
 /** A settings area pf did not answer: pf's cause on one line and what 「复制详情」 copies, as a list read's failure. */
 export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', ListFailure>>;
 type SettingsComponentVersions = { current: string; latest: string; previous?: string | null };
@@ -190,12 +199,13 @@ export type SettingsComponentsCheck = SettingsComponentVersions & {
    */
   blocked?: string; requiredBase?: number; blockedMessage?: string;
 };
-export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers' |
+export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers' | 'capacity' |
   'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'failures'> & {
   version?: string;
   bundleVersion?: string;
   bundlePreviousVersion?: string | null;
   canWriteTiers?: boolean;
+  canWriteCapacity?: boolean;
   canWriteCells?: boolean;
   issues?: SettingsIssues;
 };
@@ -250,6 +260,7 @@ export type SettingsViewProps = {
   cells?: readonly SettingsCell[];
   canAddCells?: boolean;
   tiers?: readonly SettingsTier[];
+  capacity?: SettingsCapacity;
   issues?: SettingsIssues;
   failures?: SettingsFailures;
   /** Read state of /api/settings, independent of model connections and session defaults. */
@@ -296,6 +307,8 @@ export type SettingsViewProps = {
   onWorkspaceDeletePlan?: (path: string, signal: AbortSignal) => Promise<WorkspaceDeletePlan>;
   /** Deletes a workspace for good (its name typed to confirm); its sessions stay as read-only history. */
   onDeleteWorkspace?: (input: { path: string; confirmName: string; expect: Record<string, string> }) => Promise<WorkspaceDeleted>;
+  /** Writes one Host capacity key against the value read (`expected`, null for unset); null unsets it (the default applies). */
+  onSetHostCapacity?: SettingsAction<{ key: SettingsCapacityKey; value: number | null; expected: number | null }>;
   /** Writes the host default chain (`id` 'default') against the list read (`expected`, null for no row); an empty list removes the row. */
   onSaveTier?: SettingsAction<{ id: string; candidates: readonly string[]; expected: readonly string[] | null }>;
 };

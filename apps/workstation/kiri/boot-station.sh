@@ -4,11 +4,14 @@
 # as pf (the /usr/local/bin/pf link) it runs the selected release's pf through `bundle.mjs run-pf`. Node is called by
 # its absolute path, never through PATH.
 set -euo pipefail
+# What this script makes (components/, the lock, HOME) stays private; what it execs gets 022, so files the host's
+# processes make are readable by other users and containers, as on any machine (private files set their own modes).
 umask 077
 
 node=/opt/polyforge/node/bin/node
 bootstrap=/opt/polyforge/bootstrap/bundle.mjs
 if [[ ${0##*/} == pf ]]; then
+  umask 022
   exec "$node" --disable-warning=ExperimentalWarning "$bootstrap" run-pf "$@"
 fi
 
@@ -23,4 +26,5 @@ flock --nonblock 9
 # HOME (image ENV and passwd entry) is on the state volume. Volumes created before it moved there do not have it yet.
 install -d -m 0700 "$HOME"
 
+umask 022
 exec "$node" --disable-warning=ExperimentalWarning "$bootstrap" boot

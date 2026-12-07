@@ -4,9 +4,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bridgeError, MigrationError, relayAnswer, settleBridge } from '../src/renderer/migration/migration-api.ts';
-import type { MigrationJob } from '../src/renderer/migration/migration-api.ts';
+import type { MigrationJob, MigrationPackage } from '../src/renderer/migration/migration-api.ts';
 import {
-  duration, failureText, kitFailureText, madeJob, mergeHistory, moving, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
+  duration, failureText, kitFailureText, madeJob, mergeHistory, moving, packageRows, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
 } from '../src/renderer/migration/migration-model.ts';
 import { MIGRATION_COPY as copy } from '../src/shared/migration-copy.ts';
 
@@ -172,4 +172,35 @@ test('the Mac app\'s answers read as the host\'s refusals or in the page\'s word
   // A write from a page that is not the shown one is refused by rejecting: it reads as that.
   assert.deepEqual(await settleBridge(() => Promise.reject(new Error('REFUSED'))), { ok: false, code: 'refused' });
   assert.equal(bridgeError({ ok: false, code: 'refused' }, 'gpu-01').message, copy.failure.refused);
+});
+
+test('the package list as the owner saw it: one row per sha256 with every place, its source, the imported one marked, test packages apart', { timeout: 10_000 }, () => {
+  const sha = (c: string) => c.repeat(64);
+  const real = { exportId: '1111222233334444', createdAt: '2026-12-06T07:22:00Z', environment: 'v0.2-workstation', workspace: '/workspace/osp-ws', entries: 9, bytes: 9 };
+  const found: MigrationPackage[] = [
+    { path: '/root/a/pf-v02-export-1.tar.gz', size: 10, mtime: Date.parse('2026-12-06T07:30:00Z'), sha256: sha('a'), manifest: real },
+    { path: '/root/release/w/migrate-e2e/local/pf-v02-export-2.tar.gz', size: 20, mtime: Date.parse('2026-12-07T01:00:00Z'), sha256: sha('b'),
+      manifest: { ...real, workspace: '/workspace', test: 'migrate-e2e' } },
+    { path: '/home/u/copy/pf-v02-export-1.tar.gz', size: 10, mtime: Date.parse('2026-12-06T08:00:00Z'), sha256: sha('a'), manifest: real },
+    { path: '/root/old/pf-v02-export-3.tar.gz', size: 30, mtime: '2026-12-05T00:00:00.000Z' },
+    { path: '/root/v3/pf-v02-export-4.tar.gz', size: 40, mtime: Date.parse('2026-12-07T02:00:00Z'), sha256: sha('c'),
+      manifest: { createdAt: '2026-12-07T02:00:00Z', environment: 'v0.3-host', workspace: '/workspace/team/' } },
+    { path: '/root/v3/again/pf-v02-export-3.tar.gz', size: 30, mtime: Date.parse('2026-12-05T00:00:00Z') },
+  ];
+  const { rows, tests } = packageRows(found, [sha('a')]);
+  assert.deepEqual(rows.map(row => [row.path, row.paths, row.workspace, row.environment, row.imported]), [
+    ['/root/v3/pf-v02-export-4.tar.gz', ['/root/v3/pf-v02-export-4.tar.gz'], 'team', copy.source.environments['v0.3-host'], false],
+    ['/root/a/pf-v02-export-1.tar.gz', ['/root/a/pf-v02-export-1.tar.gz', '/home/u/copy/pf-v02-export-1.tar.gz'], 'osp-ws', copy.source.environments['v0.2-workstation'], true],
+    // No .sha256: nothing to tell two copies apart by, each its own row; no manifest summary: its source is unknown.
+    ['/root/old/pf-v02-export-3.tar.gz', ['/root/old/pf-v02-export-3.tar.gz'], undefined, undefined, false],
+    ['/root/v3/again/pf-v02-export-3.tar.gz', ['/root/v3/again/pf-v02-export-3.tar.gz'], undefined, undefined, false],
+  ]);
+  assert.equal(rows[1].createdAt, Date.parse('2026-12-06T07:22:00Z'));
+  assert.equal(rows[2].createdAt, undefined);
+  assert.equal(rows[2].mtime, Date.parse('2026-12-05T00:00:00Z'));
+  assert.deepEqual(tests.map(row => [row.path, row.test, row.workspace]), [['/root/release/w/migrate-e2e/local/pf-v02-export-2.tar.gz', 'migrate-e2e', 'workspace']]);
+  // An environment this page does not know is shown as the package names it; bare metal has its own word.
+  assert.equal(packageRows([{ path: '/x', size: 1, mtime: 0, manifest: { environment: 'bare-metal' } }], []).rows[0].environment, copy.source.environments['bare-metal']);
+  assert.equal(packageRows([{ path: '/x', size: 1, mtime: 0, manifest: { environment: 'v0.9-future' } }], []).rows[0].environment, 'v0.9-future');
+  assert.deepEqual(packageRows([], []), { rows: [], tests: [] });
 });

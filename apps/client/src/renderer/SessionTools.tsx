@@ -2,7 +2,9 @@ import { createContext, Fragment, memo, useContext, useId, useLayoutEffect, useS
 import type { ReactNode } from 'react';
 import type { ModelRef, ToolArgs } from '@polyforge/shared';
 import type { History, HistoryNotice, Message } from '../shared/contract.ts';
+import { CopyButton } from './CopyButton.tsx';
 import { HistoryImages } from './HistoryImages.tsx';
+import { noticeState, noticeTime, parseNotice } from './notice-card.ts';
 import { isRecord } from '../shared/wire.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import { WorkingLine } from './TurnActivity.tsx';
@@ -220,7 +222,7 @@ function EditCard({ run }: { run: ToolRun }) {
   </details>;
 }
 
-const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: ToolRun; inline: boolean; settled: boolean; open: boolean }) {
+export const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: ToolRun; inline: boolean; settled: boolean; open: boolean }) {
   const own = useContext(ToolCardContext)?.(run);
   if (own) return own;
   const plan = planItems(run);
@@ -293,7 +295,7 @@ function ProcessFold({ id, label, defaultOpen, reveal, children, after }: {
 /** A row of the transcript: a message (rendered once its turn says whether it shows its model), a call, or a node. */
 type Row = {
   node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; role?: Message['role'] | 'notice'; key?: string;
-  active?: boolean; timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean;
+  timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean; silent?: boolean;
 };
 
 /**
@@ -304,15 +306,54 @@ export type MessageLook = { switched: boolean; final: boolean };
 
 const noticeSource = { background_task: '后台任务', subagent: '子 Agent', compaction: '上下文', wake: '' };
 
+/** The card that started background work `id`: the one whose sub-agent has that id, or whose result names it. */
+export type NoticeTarget = (id: string) => ToolRun | undefined;
+
 /**
- * Background work that ended and woke the agent: a line in the turn it continues, where the wake-up came. A compaction
- * of the context reads the same way, and starts a round as a wake does (session-turns.ts).
+ * Background work that ended and woke the agent: a one-line card in the turn it continues, where the wake-up came, in
+ * the tool cards' look — what it was (its call's description, else the command's start), how it ended and how long it
+ * took, 「定位」 to the card that started it; open, the whole command and where its output is. Words notice-card.ts
+ * cannot read show as they are, on one line until opened. A compaction of the context reads the same way, and starts a
+ * round as a wake does (session-turns.ts).
  */
-function NoticeRow({ notice }: { notice: HistoryNotice }) {
-  return <p className="session-notice-row" data-source={notice.source}>
-    <SessionIcon name={notice.source === 'subagent' ? 'spark' : notice.source === 'compaction' ? 'flow' : 'terminal'} />
-    <span><span className="session-sr-only">{noticeSource[notice.source]}：</span>{notice.text}</span>
-  </p>;
+function NoticeRow({ notice, target, onLocate }: { notice: HistoryNotice; target?: NoticeTarget; onLocate?: (key: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const parsed = parseNotice(notice.text);
+  const work = parsed && parsed.kind !== 'compaction' ? parsed : undefined;
+  const card = work && work.id.length >= 4 ? target?.(work.id) : undefined;
+  const described = argText(card?.args, 'description');
+  const title = parsed?.kind === 'compaction' ? '上下文已压缩'
+    : work ? described ?? work.label ?? (work.command ? oneLine(work.command, 120) : work.id) : notice.text.split('\n', 1)[0];
+  const raw = !parsed && notice.text.includes('\n');
+  const body = work ? Boolean(work.command || work.output || work.more || work.reason || work.signal) : raw;
+  const state = work?.status;
+  return <div className="session-notice-row" data-source={notice.source}>
+    <div className="session-notice-card" data-state={state} data-open={open || undefined}>
+      <div className="session-notice-head">
+        <button type="button" className="session-notice-toggle" aria-expanded={body ? open : undefined} disabled={!body}
+          title={notice.text.length > 200 ? `${notice.text.slice(0, 200)}…` : notice.text} onClick={() => setOpen(!open)}>
+          <SessionIcon name={notice.source === 'subagent' ? 'spark' : notice.source === 'compaction' ? 'flow' : 'terminal'} />
+          <span className="session-notice-title"><span className="session-sr-only">{noticeSource[notice.source]}：</span>{title}</span>
+          {work && <span className="session-notice-state">{noticeState(work)}</span>}
+          {work && noticeTime(work) && <span className="session-notice-time">{noticeTime(work)}</span>}
+          {body && <SessionIcon name="down" />}
+        </button>
+        {card && onLocate && <button type="button" className="session-notice-locate" title="定位到启动它的卡片"
+          onClick={() => onLocate(card.key)}>定位</button>}
+      </div>
+      {open && body && <div className="session-notice-body">
+        {work?.reason && <p>{work.reason}</p>}
+        {work?.command && <div className="session-notice-command">
+          <pre tabIndex={0} aria-label="命令">{work.command}</pre>
+          <CopyButton className="session-plain" title="复制命令" text={work.command} />
+        </div>}
+        {work?.signal && <p>信号 <code>{work.signal}</code></p>}
+        {work?.output && <p>{work.kind === 'agent' ? '记录' : '输出'} <code>{work.output}</code></p>}
+        {work?.more && <pre className="session-notice-more" tabIndex={0}>{work.more}</pre>}
+        {raw && <pre className="session-notice-more" tabIndex={0}>{notice.text}</pre>}
+      </div>}
+    </div>
+  </div>;
 }
 
 // A live call's card made with its saved row, the same object while neither changed (nor the sub-agent it shows): a
@@ -327,7 +368,7 @@ function overlay(run: ToolRun, saved: ToolRun | undefined, agent: ToolRun['agent
 }
 
 export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, runtimeModel, working = false, activity,
-  running = false, interrupted = false, foldKey = '', reveal, background }: {
+  waitingSince, running = false, interrupted = false, foldKey = '', reveal, background, onLocate }: {
   runs: ToolRuns;
   history: History;
   live: Message[];
@@ -344,6 +385,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   working?: boolean;
   /** What the turn's reply is at while it shows no text (thinking, a call's arguments): the at-work line names it. */
   activity?: TurnActivity;
+  /** When the host took the prompt the model has not answered yet: the at-work line says it is waited for. */
+  waitingSince?: number;
   /** The last turn is in progress: it stays unfolded. */
   running?: boolean;
   /** The last turn was stopped or failed in this connection: its process stays open. */
@@ -354,6 +397,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   reveal?: string;
   /** The cards of background sub-agents still running as the runtime reports them: they report on after their turn. */
   background?: ReadonlySet<string>;
+  /** Shows a tool card (by its key): a notice's 「定位」 to the card that started its work. */
+  onLocate?: (key: string) => void;
 }) {
   const cards = new Map<string, ToolRun>();
   const positions = new Map(history.entryIds.map((id, index) => [id, index]));
@@ -381,10 +426,18 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
 
   // The workstation reports sub-agents for calls of the turn in progress, and background ones while their runtime reports
   // them running. Any other sub-agent saved as running cannot report its end.
+  // Background work's id is in the result of the call that started it (Claude's 「…with ID: <id>」, Pi's 「Started … <id>」)
+  // or is its sub-agent's own; the first such card is the one that started it, a later read of its output names it too.
+  const noticeTarget: NoticeTarget = id => {
+    for (const run of cards.values()) {
+      if (run.agent?.agentId === id || run.worktree?.agentId === id || (run.result ?? run.partial ?? '').includes(id)) return run;
+    }
+  };
   const reporting = new Set([...runs.live ? Array.from(runs.current.values(), run => run.key) : [], ...background ?? []]);
-  const toolRow = (run: ToolRun): Row => ({ run, tool: true, active: run.agent?.status === 'running' && reporting.has(run.key) });
+  const toolRow = (run: ToolRun): Row => ({ run, tool: true });
   const messageRow = (message: Message, index: number): Row => ({
     message: { value: message, index }, role: message.role, timestamp: message.timestamp, key: message.entryId ?? `index-${index}`,
+    ...(message.role === 'assistant' && !message.text.trim() && !message.images?.length ? { silent: true } : {}),
     ...(message.model ? { model: { id: message.model, ...(message.provider ? { provider: message.provider } : {}) } } : {}),
   });
 
@@ -396,7 +449,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
       const at = positions.get(notice.entryId);
       return at === undefined ? [] : [{ at, row: {
         // A `wake` mark only starts a round (session-turns.ts): nothing of it shows.
-        node: notice.source === 'wake' ? null : <NoticeRow key={`notice:${notice.entryId}`} notice={notice} />,
+        node: notice.source === 'wake' ? null : <NoticeRow key={`notice:${notice.entryId}`} notice={notice} target={noticeTarget}
+          onLocate={onLocate} />,
         role: 'notice' as const, key: notice.entryId, timestamp: notice.timestamp,
         ...(notice.source === 'compaction' ? { compaction: true } : {}),
       } }];
@@ -441,7 +495,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
           {group.map(item => card(item, false))}
         </section>);
       } else {
-        const inline = !richCard(run) && firstToolEntry.has(run.key) && list[index - 1]?.role === 'assistant' && !list[index + 1]?.run;
+        const inline = !richCard(run) && firstToolEntry.has(run.key) && list[index - 1]?.role === 'assistant' && !list[index - 1]?.silent &&
+          !list[index + 1]?.run;
         nodes.push(card(run, inline));
       }
     }
@@ -471,7 +526,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
         // over its reply (owner 2026-12-03).
         // Folded, the last reply of each earlier round shows after the head (#328), then the round in progress or the
         // answer; each shows its model when that is not the one shown before it.
-        after={open => [...renderRows(turn.outside), head,
+        after={open => [head,
           ...(open ? [] : renderRows(shown, { switched: turn.switchedFolded })),
           ...renderRows(current, { switched: open ? turn.switched : turn.switchedFolded }),
           ...(final ? renderRows([final], { final, switched: open ? turn.switched : turn.switchedFolded }) : [])]}>
@@ -482,6 +537,6 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   return <section className="session-tools" aria-label="工具活动">
     {nodes}
     {/* The at-work line continues the turn under its head, or stands for the reply to come. */}
-    <WorkingLine activity={activity} working={working} />
+    <WorkingLine activity={activity} working={working} waitingSince={waitingSince} />
   </section>;
 }

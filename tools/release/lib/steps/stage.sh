@@ -17,7 +17,8 @@
 #       mac-app    W/delivery/Polyforge-<v>-arm64.zip (arch arm64, minMacOS 14.0, signing adhoc, baseLevel, stage0,
 #                  security, image {version, imageId} of the arm64 base the app pairs with, mac.sh's W/mac-base.json) and its DMG
 #                  W/delivery/Polyforge-<v>-arm64.dmg (stage.mjs: payload dmg {file, size, sha256}; owner 2026-12-03)
-#       key        keys/public.pem as dl/keys/dev.pem (already published: the same bytes are skipped)
+#       key        keys/public.pem as dl/keys/dev.pem (already published: the same bytes are skipped); none on the test
+#                  channel: pf-channel serves the dev and stable keys only
 #     android-apk  app/full only, when ARTIFACTS/android/<v>/android.json exists (android_item, lib/common.sh): that APK
 #                  under the record's file name, channel version = the release's, payload versionCode, versionName
 #                  (the APK's own), minSdk, abi, signing, certSha256
@@ -198,7 +199,7 @@ if (( release_run )) && ! dry; then
     items+=("$(jq -cn --arg f "$W/caddy/$(jq -r .file "$W/caddy/caddy.json")" '{kind: "deps", file: $f}')")
     items+=("$(jq -cn --arg f "$W/installer/$(jq -r .file "$manifest")" --slurpfile m "$manifest" --argjson s0 "$STAGE0" --argjson sec "$security" \
       '{kind: "installer", file: $f, payload: {base: ($m[0].base + {stage0: $s0}), caddy: $m[0].caddy, security: $sec}}')")
-    items+=("$(jq -cn --arg f "$PUBKEY" --arg n "$DIST_CHANNEL.pem" '{kind: "key", file: $f, name: $n}')")
+    [[ $DIST_CHANNEL == test ]] || items+=("$(jq -cn --arg f "$PUBKEY" --arg n "$DIST_CHANNEL.pem" '{kind: "key", file: $f, name: $n}')")
   fi
   if stages_kind "$MODE" mac; then
     # The arm64 base the app pairs with (mac.sh: this run's export, or the channel's live base/arm64 in an app run).

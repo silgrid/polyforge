@@ -101,6 +101,19 @@ export interface WorkItemFilter {
 }
 
 /**
+ * A GET /api/v1/notes query: empty fields are left off. state is '' (every
+ * note), 'unresolved' or one note state; related keeps the notes the caller
+ * may conclude; after is a previous page's next_cursor.
+ */
+export interface NoteFilter {
+  project?: string;
+  milestone?: string;
+  state?: string;
+  related?: boolean;
+  after?: string;
+}
+
+/**
  * A GET /api/v1/fleet/live query (polyforge#286 dev.31): empty fields are
  * left off. project narrows the jobs to one project (name or id), mine to
  * the caller's own (as WorkItemFilter.mine, echoed alike), machine to one

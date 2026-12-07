@@ -45,6 +45,8 @@ type Server struct {
 	// Registry is the workflow registry (polyforge#286 dev.31,
 	// workflows.go): its routes exist only on a store with its schema.
 	Registry *core.RegistryManager
+	// Alerts keeps the alert records and settings (alerts.go).
+	Alerts *core.AlertManager
 
 	// StaleAfter is the machines liveness threshold used by the machines
 	// read face: a machine whose last_heartbeat_at is older than this is
@@ -87,11 +89,13 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		Leases:   core.NewLeaseManager(db),
 		Repos:    core.NewRepoIdentities(db),
 		Registry: core.NewRegistryManager(db),
+		Alerts:   core.NewAlertManager(db),
 		pending:  newQueryRegistry(),
 		relay:    newRelayBudget(relayHolderQuota, relayMemberQuota, relayWindow),
 		replay:   machinesign.NewReplayCache(),
 		live:     newLiveTable(),
 	}
+	s.WIs.SetLeases(s.Leases)
 	// The embedded console tree resolves once, here: an unbuilt dist (a
 	// clean checkout before webui-build) leaves it nil and the /web/
 	// routes answer the static 404, as before.
@@ -170,9 +174,19 @@ func (s *Server) routes() {
 	// daemon proxy, as a pending `pf step hub attrs` write the daemon makes
 	// when the step round hands off done.
 	m.HandleFunc("PATCH /api/v1/work-items/{id}/attrs", s.signedMachine(laneAttrs, s.hWriteAttrs))
+	// Run notes (notes.go): the session holder's signed writes, reached by
+	// a step only through its station; the reads and a person's
+	// conclusion take a member key, which no step holds.
+	m.HandleFunc("POST /api/v1/work-items/{id}/notes", s.signedMachine(laneNotes, s.hAddNote))
+	m.HandleFunc("POST /api/v1/work-items/{id}/notes/{nid}/mark", s.signedMachine(laneNotes, s.hMarkNote))
+	m.HandleFunc("GET /api/v1/work-items/{id}/notes", s.auth(s.hWorkItemNotes))
+	m.HandleFunc("GET /api/v1/notes", s.auth(s.hListNotes))
+	m.HandleFunc("POST /api/v1/notes/{nid}/resolve", s.auth(s.hResolveNote))
 	// The generic lease base (polyforge#245). Signed machine routes only:
-	// the machine's operator must write the ticket's project and the
-	// machine must hold the ticket's current session (server/landinglock.go).
+	// the machine's operator must write the ticket's project, and a kind
+	// that requires it (landing) the machine must hold the ticket's
+	// current session; the analysis kind serves an unclaimed ticket
+	// (server/landinglock.go).
 	m.HandleFunc("POST /api/v1/leases/{kind}/acquire", s.signedMachineScoped(laneLeasePoll, leaseBodyScope, s.hLeaseAcquire))
 	m.HandleFunc("POST /api/v1/leases/{kind}/renew", s.signedMachineScoped(laneLeaseManage, leaseBodyScope, s.hLeaseRenew))
 	m.HandleFunc("POST /api/v1/leases/{kind}/release", s.signedMachineScoped(laneLeaseManage, leaseBodyScope, s.hLeaseRelease))
@@ -192,6 +206,15 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/conversations/{id}/messages", s.auth(s.hListMessages))
 	m.HandleFunc("POST /api/v1/conversations/{id}/members", s.auth(s.hAddGroupMembers))
 	m.HandleFunc("POST /api/v1/conversations/{id}/leave", s.auth(s.hLeaveGroup))
+	// Alert records and settings (alerts.go): reads for any key, writes
+	// for an admin. Reachability: a step agent cannot reach them — a step
+	// process holds no aihub key and the station's /aihub proxy refuses a
+	// step or task agent.
+	m.HandleFunc("GET /api/v1/alerts", s.auth(s.hListAlerts))
+	m.HandleFunc("POST /api/v1/alerts", s.authAdmin(s.hOpenAlert))
+	m.HandleFunc("POST /api/v1/alerts/{id}/clear", s.authAdmin(s.hClearAlert))
+	m.HandleFunc("GET /api/v1/alerts/settings", s.auth(s.hAlertSettings))
+	m.HandleFunc("PUT /api/v1/alerts/settings", s.authAdmin(s.hPutAlertSettings))
 
 	// Memory face.
 	m.HandleFunc("POST /api/v1/memories", s.auth(s.hCreateMemory))
@@ -921,6 +944,12 @@ func (s *Server) hPatchWI(w http.ResponseWriter, r *http.Request, idn *identity)
 	if err := decodeBody(r, &fields); err != nil {
 		return err
 	}
+	// a content write that moves the status passes the transition door's gate too
+	if _, moves := fields["transition"]; moves {
+		if _, err := g.transitionGate(g.status, false); err != nil {
+			return err
+		}
+	}
 	wi, err := s.WIs.Patch(g.id, fields, idn.UserID)
 	if err != nil {
 		return err
@@ -1239,7 +1268,9 @@ func (s *Server) hTransitionWI(w http.ResponseWriter, r *http.Request, idn *iden
 	if err != nil {
 		return err
 	}
-	if err := g.requireWrite(); err != nil {
+	// judged on the status the row is at: the compare-and-set on from
+	// refuses a stale one inside the write
+	if _, err := g.transitionGate(g.status, false); err != nil {
 		return err
 	}
 	if err := s.refuseDeactivated(g.projectID); err != nil {

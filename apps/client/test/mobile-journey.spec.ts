@@ -4,7 +4,7 @@
 // mobile-*.spec.ts beside this one check a feature each. The bridge is the app's own document-start shim (Android's
 // from ShellPolicy.kt, iPhone's from Bridge.swift) over a fake native side that keeps the app's saved hosts and its
 // clipboard: the host menu → 设置 and its pages → files (tree, a file read only) → the terminal's key bar and 粘贴
-// through the app → the composer's 「/」 and 「@」, the session's name in the top bar, a turn marker's jump → 工作流,
+// through the app → the composer's 「/」 and 「@」, the tabs' width, a turn marker's jump → 工作流,
 // read-only → the AIHub page's 「⋯ → 管理 AIHub 连接」 (polyforge#318: a phone keeps the main things).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -12,7 +12,7 @@ import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
 import { androidShim } from './android-shim.ts';
 import { editableHost } from './file-edit-fixture.ts';
 import { iosShim } from './ios-shim.ts';
-import { longTitles, tabSessions } from './session-tabs.ts';
+import { checkTabs, longTitles, tabSessions } from './session-tabs.ts';
 import { longThread, rail as turnRail } from './turn-rail.ts';
 
 type Shell = 'android' | 'ios';
@@ -249,7 +249,7 @@ async function journey(page: Page, shell: Shell) {
   expect(await back(page)).toBe(true);
   await expect(settings(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  // ── Two sessions opened one after the other: no tab bar, the top bar names the one shown.
+  // ── Two sessions open as tabs: a long title is cut at 140 px, the short one keeps its width.
   if (await drawer(page).isVisible()) expect(await back(page)).toBe(true);
   for (const title of [longTitles[0], 'Pi 历史']) {
     await navButton(page).tap();
@@ -257,8 +257,8 @@ async function journey(page: Page, shell: Shell) {
     await expect(drawer(page)).toBeHidden();
   }
   const pane = page.locator('.conversation-pane');
-  await expect(pane.getByRole('tab')).toHaveCount(0);
-  await expect(page.getByRole('banner').getByRole('button', { name: '切换会话：Pi 历史', exact: true })).toBeVisible();
+  await expect(pane.getByRole('tab')).toHaveCount(2);
+  await checkTabs(pane, [longTitles[0], 'Pi 历史'], 140, `${shell} tabs`);
   await expect(page.getByRole('region', { name: '会话历史' }).getByText('第 30 答')).toBeVisible();
   await fitsWidth(page, 'the session');
 
@@ -373,7 +373,7 @@ async function journey(page: Page, shell: Shell) {
   await navButton(page).tap();
   await drawer(page).getByTitle('Pi 历史', { exact: true }).tap();
   await expect(composer(page)).toBeVisible();
-  await expect(page.getByRole('banner').getByRole('button', { name: '切换会话：Pi 历史', exact: true })).toBeVisible();
+  await expect(page.locator('.conversation-pane').getByRole('tab', { name: 'Pi 历史', exact: true })).toHaveAttribute('aria-selected', 'true');
   expect(errors).toEqual([]);
 }
 

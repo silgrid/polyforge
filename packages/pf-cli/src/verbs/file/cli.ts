@@ -17,14 +17,14 @@ import { runCreate } from './create.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { displayName } from '../../shared/wi.ts';
 import { fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
-import { DepsView, renderComment, renderDeps, renderWIDetail } from './render.ts';
+import { DepsView, renderComment, renderDeps, renderEvents, renderWIDetail } from './render.ts';
 
 /** `pf help file` (Go cmdFile.Usage, byte for byte). */
 export const fileUsage =
   'pf file create --project P --goal G [--repo NAME]... [--after ID]... [--relation KIND:ID]... [flags] | --stdin\n' +
   'pf file edit <id> [flags] | --stdin\n' +
   'pf file comment <id> --body TEXT [--reply-to COMMENT]\n' +
-  'pf file show <id>\n' +
+  'pf file show <id> [--events]\n' +
   'pf file dep add <blocking> <blocked> [--kind KIND]\n' +
   'pf file dep rm <blocking> <blocked> [--kind KIND]\n' +
   'pf file dep list <id>\n' +
@@ -36,9 +36,13 @@ export const fileUsage =
   "old analysis (旧分析) is kept verbatim in the ticket's `## 历次分析` section; the\n" +
   'new draft stays unconfirmed until `pf file analysis confirm <id>`. A\n' +
   'claimed, running or terminal ticket, or one with a local execution job,\n' +
-  'a running analysis task or a pending analysis request, is refused. The\n' +
-  "strong guarantee covers this machine's daemon only; another machine\n" +
-  'relies on the unconfirmed marker.\n\n' +
+  'a running analysis task or a pending analysis request, is refused.\n' +
+  'Across the machines sharing one AIHub a ticket has at most one analysis\n' +
+  'round: a redo or a create-time analysis registers it before anything is\n' +
+  "queued or written, and a ticket another machine's round holds is refused\n" +
+  'naming that machine and round. A round whose machine stops renewing it\n' +
+  'lapses after 5 minutes, and its late writes are refused with the ticket\n' +
+  'unchanged. Upgrade the AIHub before the machines.\n\n' +
   'Dependencies are edges inside one project, `blocks` by default: the\n' +
   'blocked work item is not claimed until every blocker is DONE. A blocker\n' +
   'must be an execution ticket (bundle bound). A failed or canceled\n' +
@@ -206,13 +210,18 @@ async function runComment(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-/** `pf file show <id>`: the detail record; the human face appends the dependency block, --json stays the verbatim body. */
+/**
+ * `pf file show <id> [--events]`: the detail record; the human face appends the dependency block (and the event list),
+ * --json stays the verbatim body. A step agent cannot run it: `pf file` is a data verb the step token is refused.
+ */
 async function runShow(cli: CliContext, args: string[]): Promise<void> {
-  const rest = parseCommandArgs(subFlags(cli, 'file show'), args);
+  const f = subFlags(cli, 'file show');
+  const events = f.bool('events', false, "also read AIHub's event history of the work item (attrs.events)");
+  const rest = parseCommandArgs(f, args);
   if (rest.length !== 1) throw new Error('file show: expected exactly one work item id');
   const ref = rest[0]!;
   cli.bindRef(ref);
-  const r = await fileShow(await cli.opContext(), { ref, deps: !cli.json });
+  const r = await fileShow(await cli.opContext(), { ref, deps: !cli.json, events: events.value });
   let deps: DepsView | null = null;
   if (r.deps !== null) {
     try {
@@ -225,6 +234,7 @@ async function runShow(cli: CliContext, args: string[]): Promise<void> {
     cli.stdout.write('\n');
     renderWIDetail(cli.stdout, wi);
     renderDeps(cli.stdout, deps);
+    if (events.value) renderEvents(cli.stdout, wi.attrs?.['events']);
   });
 }
 

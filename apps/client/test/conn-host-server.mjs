@@ -13,6 +13,8 @@
 //   POST /__conn/lose {path}          the next POST to `path` runs on the host, and its answer is dropped
 //   POST /__conn/emit {id, text}      the held turn of session `id` streams `text`
 //   POST /__conn/settle {id}          the held turn ends with the reply it streamed
+//   POST /__conn/update {id, event}   the held turn of session `id` sends `event` (a thinking or call frame, say)
+//   POST /__conn/pace {start}         each runtime takes `start` ms to start, as a cold Harness does (0 by default)
 //   POST /__conn/ask {id}             the held turn of session `id` asks the owner a yes/no question (until it settles)
 //   GET  /__conn/log                  the /api/ requests that reached the host: {method, url, replayed}
 //   GET  /__conn/sent?id=             the user messages in the session's history
@@ -38,10 +40,12 @@ await mkdir(workspace);
 await build({ configFile: 'vite.web.config.ts', logLevel: 'warn', build: { outDir: web, emptyOutDir: true } });
 
 const held = new Map();
+const pace = { start: 0 };
 const assistant = text => ({ role: 'assistant', content: [{ type: 'text', text }], stopReason: 'stop', timestamp: Date.now() });
 const adapter = {
   available: async () => true,
   async start(input) {
+    if (pace.start) await new Promise(resolve => setTimeout(resolve, pace.start));
     return {
       async prompt(text) {
         input.onEvent({ type: 'agent_start' });
@@ -130,6 +134,13 @@ async function control(req, res, url) {
       turn.emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: input.text } });
       return answer(res, 200, { ok: true });
     }
+    case '/__conn/update': {
+      (await heldTurn(input.id)).emit(input.event);
+      return answer(res, 200, { ok: true });
+    }
+    case '/__conn/pace':
+      pace.start = Number(input.start) || 0;
+      return answer(res, 200, { ok: true });
     case '/__conn/ask': {
       const turn = await heldTurn(input.id);
       turn.emit({ type: 'extension_ui_request', id: `ask-${input.id}`, method: 'confirm', title: '继续吗？', message: '确认后继续。' });

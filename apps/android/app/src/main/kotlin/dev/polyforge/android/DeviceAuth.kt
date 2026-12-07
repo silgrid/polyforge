@@ -50,6 +50,9 @@ class DeviceAuth(
     private class Held(val hostId: String, val until: Long)
     /** By the place a cookie takes in the WebView (places): another host's login there replaces it. In memory only. */
     private val held = java.util.concurrent.ConcurrentHashMap<String, Held>()
+    /** The latest login's cookie per host (name=value) and until when: the shell's own reads send it. In memory only. */
+    private class Latest(val cookie: String, val until: Long)
+    private val latest = java.util.concurrent.ConcurrentHashMap<String, Latest>()
 
     sealed class Outcome {
         data class Ok(val host: Host) : Outcome()
@@ -78,6 +81,17 @@ class DeviceAuth(
         }
     }
 
+    /**
+     * A Cookie header for the shell's own read of `hostId` (alert notifications): the latest login's while more than
+     * HOLD_MARGIN_MS is left, else — or with `fresh`, after the host answered 401 — a new login, which the WebView gets
+     * too, so the page and the shell never log each other out. null when no login is possible (revoked, offline).
+     */
+    suspend fun cookie(hostId: String, fresh: Boolean = false): String? = lock.withLock {
+        val l = latest[hostId]
+        if (!fresh && l != null && l.until - now() > HOLD_MARGIN_MS) return@withLock l.cookie
+        if (loginLocked(hostId) is Outcome.Ok) latest[hostId]?.cookie else null
+    }
+
     /** The login's cookie under every name of its origin (same value and attributes), then held. */
     private suspend fun keep(host: Host, setCookie: String) {
         for (name in HostApi.cookieNames(host.origin)) {
@@ -99,6 +113,7 @@ class DeviceAuth(
      */
     private suspend fun clearCookies(host: Host) {
         forget(host.id)
+        latest.remove(host.id)
         cookies.clear(host.origin)
         for (p in places(host.origin)) held.remove(p)
     }
@@ -123,6 +138,7 @@ class DeviceAuth(
     /** Records the login `setCookie` (its Max-Age) as `host`'s in every place it took; none without a Max-Age. */
     internal fun loggedIn(host: Host, setCookie: String) {
         val age = Regex(""";\s*max-age=(\d+)""", RegexOption.IGNORE_CASE).find(setCookie)?.groupValues?.get(1)?.toLongOrNull()
+        if (age == null) latest.remove(host.id) else latest[host.id] = Latest(setCookie.substringBefore(';').trim(), now() + age * 1000)
         for (p in places(host.origin)) if (age == null) held.remove(p) else held[p] = Held(host.id, now() + age * 1000)
     }
 

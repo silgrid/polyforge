@@ -280,6 +280,7 @@ const web = createServer(async (req, res) => {
     log({ path: req.url, action, host: req.headers.host, origin: req.headers.origin, signedIn });
     if (!signedIn) return json(res, 401, { error: 'login' });
     if (req.headers.origin !== origin.origin) return json(res, 403, { error: 'origin required' });
+    if (action === 'enter' && mode().maintenanceBusy) return json(res, 409, { error: 'Workstation is busy.', busy: mode().maintenanceBusy });
     return json(res, 200, { maintenance: action === 'enter' });
   }
   json(res, 404, { error: 'not found' });
@@ -318,8 +319,9 @@ const engine = createServer(async (req, res) => {
   res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(reply));
 });
 const { stationDelay = 0, stationTermDelay = 0 } = mode();
-// What the station started with: its argv, PATH's first entry, mise's variables, PF_STATION_LAUNCHER, stage 0's.
+// What the station started with: its argv, PATH's first entry, mise's variables, PF_STATION_LAUNCHER, stage 0's, its umask.
 writeFileSync(join(dataDir, 'station-launch.json'), JSON.stringify({ argv, cwd: process.cwd(), path: process.env.PATH,
+  umask: /^Umask:\s*(\d+)$/m.exec(readFileSync('/proc/self/status', 'utf8'))[1],
   launcher: process.env.PF_STATION_LAUNCHER ?? null,
   boot: Object.keys(process.env).filter(key => key.startsWith('PF_BOOT_')), socket, password: !!process.env.PF_STATION_PASSWORD }));
 // One stop per SIGTERM; a second SIGTERM kills (the engine's one-shot handler restores the default disposition).

@@ -5,6 +5,12 @@ import type { IncomingMessage } from 'node:http';
 // `tailscale serve` publishes the ingress under; the 对外访问 module sets it while that is connected and clears it
 // otherwise. A request's Host names its origin exactly (`match`), and every later Origin check compares with that
 // one, so a page of one origin never writes to the other.
+//
+// Each host origin may have a preview origin: its scheme and host name on another port, where the station
+// serves dev servers' pages (/preview/) and the 网页 tab's frame page only (station.ts). A dev page there is of another
+// origin than the host page, so it reaches neither the page's window (the Mac app's bridges) nor a same-origin login to
+// /api. The primary's is PF_STATION_PREVIEW_ORIGIN; the remote one's is the tailnet name on remotePreviewPort, which
+// the 对外访问 module serves beside 443 (host-remote.ts).
 
 /** The remote origin while 对外访问 is connected. */
 export type RemoteOrigin = {
@@ -16,8 +22,14 @@ export type RemoteOrigin = {
   allowAllMembers?: boolean;
 };
 
-/** The origin one request's Host named; `remote` is the remote origin as it was at that moment. */
-export type MatchedOrigin = { origin: URL; remote?: RemoteOrigin };
+/**
+ * The origin one request's Host named; `remote` is the remote origin as it was at that moment. `previewOf`: the Host
+ * named a preview origin, and this is the host origin it belongs to (its login, its page).
+ */
+export type MatchedOrigin = { origin: URL; remote?: RemoteOrigin; previewOf?: URL };
+
+/** The tailnet name's preview port: `tailscale serve` takes HTTPS on 443, 8443 and 10000 only; 8080 for the http e2e. */
+export const remotePreviewPort = (remoteHttp: boolean) => remoteHttp ? 8080 : 8443;
 
 export type Origins = ReturnType<typeof createOrigins>;
 
@@ -37,9 +49,11 @@ export const remoteRefused = '对外访问只放行此主机登录的 Tailscale 
  * Both throw a TypeError on a value outside these rules: an FQDN (no short name, no IP), no port, path or credentials,
  * not the primary's host, a login of 1–512 printable characters.
  */
-export function createOrigins(primary: URL, { remoteHttp = false }: { remoteHttp?: boolean } = {}) {
+export function createOrigins(primary: URL, { remoteHttp = false, preview }: { remoteHttp?: boolean; preview?: URL } = {}) {
   const scheme = remoteHttp ? 'http:' : 'https:';
   let remote: RemoteOrigin | undefined;
+  /** The remote origin's preview origin, made with it. */
+  let remotePreview: URL | undefined;
 
   function checked(origin: URL): URL {
     if (!(origin instanceof URL) || origin.protocol !== scheme || origin.port || origin.username || origin.password ||
@@ -64,6 +78,7 @@ export function createOrigins(primary: URL, { remoteHttp = false }: { remoteHttp
     setRemote(value: RemoteOrigin | undefined): void {
       if (value === undefined) {
         remote = undefined;
+        remotePreview = undefined;
         return;
       }
       const { origin, login, allowAllMembers } = value;
@@ -72,6 +87,13 @@ export function createOrigins(primary: URL, { remoteHttp = false }: { remoteHttp
       }
       if (allowAllMembers !== undefined && typeof allowAllMembers !== 'boolean') throw new TypeError('allowAllMembers must be a boolean.');
       remote = Object.freeze({ origin: checked(origin), ...(login !== undefined && { login }), ...(allowAllMembers && { allowAllMembers }) });
+      remotePreview = new URL(`${remote.origin.protocol}//${remote.origin.hostname}:${remotePreviewPort(remoteHttp)}`);
+    },
+
+    /** The preview origin of host origin `home` (the primary or the current remote one); undefined when it has none. */
+    previewOf(home: URL): URL | undefined {
+      if (home.origin === primary.origin) return preview;
+      if (remote && home.origin === remote.origin.origin) return remotePreview;
     },
 
     /** The origin whose host the request's one Host header names exactly; undefined for any other (403). */
@@ -81,8 +103,11 @@ export function createOrigins(primary: URL, { remoteHttp = false }: { remoteHttp
       if (hosts?.length !== 1) return;
       const host = hosts[0].toLowerCase();
       if (host === primary.host) return { origin: primary };
+      if (preview && host === preview.host) return { origin: preview, previewOf: primary };
       const current = remote;
+      const currentPreview = remotePreview;
       if (current && host === current.origin.host) return { origin: current.origin, remote: current };
+      if (current && currentPreview && host === currentPreview.host) return { origin: currentPreview, remote: current, previewOf: current.origin };
     },
   };
 }

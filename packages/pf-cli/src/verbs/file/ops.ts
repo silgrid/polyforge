@@ -119,10 +119,11 @@ export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req }) => 
   }
 };
 
-/** fileShow's input: deps = also read the dependency view (the human face shows it; --json does not). */
+/** fileShow's input: deps = also read the dependency view (the human face shows it; --json does not); events = AIHub's event history in attrs.events. */
 export interface FileShowInput {
   ref: string;
   deps: boolean;
+  events?: boolean;
 }
 /** The work item's body, and its dependency view when asked (null otherwise). */
 export interface FileShowResult {
@@ -131,8 +132,8 @@ export interface FileShowResult {
 }
 
 /** Reads one work item by id or slug (its waiting_for included), then its dependency view when asked. */
-export const fileShow: Op<FileShowInput, FileShowResult> = async (ctx, { ref, deps }) => {
-  const wi = raw(await ctx.hub.getWorkItemRaw(ref));
+export const fileShow: Op<FileShowInput, FileShowResult> = async (ctx, { ref, deps, events }) => {
+  const wi = raw(await ctx.hub.getWorkItemRaw(ref, events === true));
   return { wi, deps: deps ? raw(await ctx.hub.dependenciesRaw(ref)) : null };
 };
 

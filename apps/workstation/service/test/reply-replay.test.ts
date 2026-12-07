@@ -102,7 +102,7 @@ test('a watch that joins while a reply streams gets its start as it was, with th
   const late = watch(host);
   const replayed = late.events.filter(event => event.type === 'message_start');
   assert.deepEqual(replayed, [{ type: 'message_start', message: { ...start.message, content: [
-    { type: 'thinking', thinking: '' }, { type: 'text', text: '前半段，改过。' }, { type: 'thinking', thinking: '' }, { type: 'text', text: '第二块' },
+    { type: 'thinking', thinking: '想' }, { type: 'text', text: '前半段，改过。' }, { type: 'thinking', thinking: '' }, { type: 'text', text: '第二块' },
   ] } }]);
   delta(3, '接着流。');
   // Both pages read the reply alike: the whole text so far, under the start's stamp, which keys its rate.
@@ -238,8 +238,9 @@ async function harnessTurn(t: TestContext, harness: 'claude' | 'pi', adapter: Ad
 
   const late = watch(host);
   const replayed = late.events.filter(event => event.type === 'message_start');
+  // Its thinking so far comes with it: Pi's fixture streams a summary, Claude's a thinking block with none.
   assert.deepEqual(replayed, [{ type: 'message_start', message: { ...original.message as Event,
-    content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: '前半段，' }] } }]);
+    content: [{ type: 'thinking', thinking: harness === 'pi' ? '想一想' : '' }, { type: 'text', text: '前半段，' }] } }]);
   await writeFile(join(workspace, '.fixture-release'), '');
   await until(() => first.events.some(event => event.type === 'tool_execution_start'), 'the tool call');
   // The reply's end came to both; until it did, each page had the same text under the same stamp.

@@ -48,7 +48,7 @@ S0 启动时（任何子命令）必须先检查：`base.json` 可解析且 `lev
 
 `<c>` 以外（`<state>/aihub/`、`tailscale/`、`polyforge-config/`、`polyforge-data/`、`home/`）全部归 S1，S0 不得读写。`<state>/aihub/upgrade.json` 的格式由 S1 保持与 dev.25 相同，老镜像接手时能修复。
 
-S0 创建的目录权限 0700，文件 0600，进程 umask 077。
+S0 创建的目录权限 0700，文件 0600（显式给出，不依赖 umask），进程 umask 022（附录 G）。
 
 ### I1.3 公共约定
 
@@ -182,7 +182,7 @@ payload 里的其他字段（`published`、组件 `sha256`/`size`/`expanded`、`
 | fd | 常驻：0 = `/dev/null`，1/2 = 继承 S0 的（容器日志），3 = 双向 UNIX socketpair（Node `stdio[3] = 'pipe'`）。settle：0 = `/dev/null`，1/2 继承，无 fd 3。CLI 转发：0/1/2 原样（execve） |
 | 进程组 | 常驻与 settle：`detached: true`（新会话、新进程组，pgid = 子进程 pid）。S0 的信号只发给 `-pgid`。用 `setsid` 主动脱离的后代不受影响（有意为之，例如主机更新 CLI） |
 | 用户 | 与 S0 相同（S0 已是 station 用户，§I1.18） |
-| umask | 077 |
+| umask | 022（附录 G） |
 
 **环境变量**：继承 S0 的环境，先删除所有以 `PF_BOOT_` 开头的继承变量，再设：
 
@@ -378,7 +378,7 @@ B10 条件全部满足时提供种子：没有 transition；`newer(seed.version,
 
 ### I1.18 stage 0 子命令
 
-所有子命令（包括转发）开始时：若进程是 root 且 `PF_STATION_USER` 为非 0 的 `UID:GID`，先 `execve /usr/bin/setpriv --reuid UID --regid GID --clear-groups -- <node> <bundle.mjs> <原 argv>`（同 `runtime.mjs:1801-1806`）；然后 umask 077、镜像检查（§I1.1）。
+所有子命令（包括转发）开始时：若进程是 root 且 `PF_STATION_USER` 为非 0 的 `UID:GID`，先 `execve /usr/bin/setpriv --reuid UID --regid GID --clear-groups -- <node> <bundle.mjs> <原 argv>`（同 `runtime.mjs:1801-1806`）；然后 umask 022（附录 G）、镜像检查（§I1.1）。
 
 | 子命令 | 锁 | 输出 / 行为 |
 |---|---|---|
@@ -773,3 +773,10 @@ station 判断能力时只能用 `PF_STATION_LAUNCHER` 与 stage 1 的 CLI（I4�
 - **F4（新旧组合）**：本附录之前的镜像遇到 `PF_STATION_USER=0:0` 的行为与本附录相同；本附录的镜像遇到 dev.31 的 override（没有 `HOME` 与 `/root` 绑定）时，`HOME` 是镜像的字面值，照常运行。退回 dev.31 的安装器或应用时容器按它们的参数重建，家目录里的文件都在 `<state>/home`，旧路径照样可见。失败的升级自动退回上一个镜像时（Linux 安装器的 `roll_back`，Mac 的 `reverted`、`held`），启动参数不带 `HOME=/root` 和 `/root` 绑定，`PF_STATION_USER=0:0`、`IS_SANDBOX=1` 照带：上一个镜像可能是 dev.31 的，它的 station 启动前提只认状态目录里的 `HOME`。
 - **F5（同一个目录，两个前缀）**：`/root` 与 `<state>/home` 是两个挂载点上的同一个目录，二者之间 `rename` 报 `EXDEV`；同一次操作只用一种前缀。station 的启动前提（`service/station-preflight.ts`）与 stage 1 的旧 Harness 配置搬迁（`launcher/legacy-home.mjs`）按设备号加 inode 认出这个 `HOME`。
 - 测试：`kiri/enter-station.test.mjs`（root 才接受、其他值拒绝且什么都不输出到 stdout）、`launcher/test/two-stage.test.mjs`「run as root, bundle.mjs stays root and runs pf as root」（`PF_STATION_USER` 未设、`0:0`、`1001:1002`、`node` 时 stage 0 与 `run-pf` 都是 root）、`kiri/start.test.mjs`「HOME: …」与退回用例（`reverted`、`held` 不带两项）、`test-install-workstation.sh`（override 的 `HOME` 与 `/root` 绑定，老主机 `--upgrade` 后加上，退回上一个镜像时去掉）、`service/test/station-preflight.test.ts`（绑定别名不报镜像过旧）、`launcher/test/units.test.mjs`（绑定别名下的搬迁不跨挂载点）。
+
+## 附录 G：主机进程的 umask 是 022（rc.2，polyforge#340）
+
+- **G1**：S0（`boot-station.sh` exec 之前、`bundle.mjs` 的每个子命令）和 S1 的三个入口（`supervise.mjs`、`cli.mjs`、`settle.mjs`）都把 umask 设为 022，主机里由它们启动的进程（station、pf daemon、会话、工单步骤、浏览器终端、内置 AIHub、tailscaled）随之继承：新建文件 0644、目录 0755，别的用户和容器读得到。此前是 077。
+- **G2**：私有的东西不依赖 umask：S0 与 S1 自己写的状态文件 0600、目录 0700（显式 mode），`boot-station.sh` 自己建的 `components/`、监督锁与 `HOME` 仍在 umask 077 下创建；状态根 `<state>` 是 0700。附录 F2 里「umask 077」一句由本附录取代。
+- **G3（新旧组合）**：S1 自己设 umask，不依赖 S0 给的值：本附录的 S1 在旧镜像上也是 022（只是旧镜像的 `pf` 转发仍是 077）；旧 S1 在本附录的镜像上自己设回 077。已有文件的权限不变。
+- 测试：`kiri/boot-station.test.mjs`（调用方 077 时 boot 与 `pf` 两条路径都是 0022、锁 0600）、`boot/bootloader.test.mjs`（常驻、转发、settle、run-pf 都是 0022）、`launcher/test/supervise.test.mjs`。

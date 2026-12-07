@@ -388,6 +388,36 @@ test('single items refuse a project outside the scope before emitting bodies', a
   assert.equal(result.body.item.content, 'x'.repeat(262_143));
 });
 
+test('a detail carries its comments as the AIHub stores them, in time order, a reply naming the one it answers', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const thread = [
+    { id: 'c_2', author: 'zhou', body: '同意，补一张截图。', reply_to: 'c_1', created_at: '2026-11-29T16:31:00Z' },
+    { id: 'c_1', author: 'owner', body: '## 验收\n- 表格可读', created_at: '2026-11-29T16:30:00Z' },
+    // Not a comment the page can show: no id, a body with a control character, no time.
+    { author: 'x', body: 'no id', created_at: '2026-11-29T16:32:00Z' },
+    { id: 'c_bad', author: 'x', body: 'nul\0', created_at: '2026-11-29T16:33:00Z' },
+    { id: 'c_untimed', author: 'x', body: 'no time' },
+  ];
+  await f.replies({ 'file show': { json: { ...row, content: '正文', comments: thread } } });
+  assert.deepEqual((await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body, { item: { ...projectedWork, content: '正文', comments: [
+    { id: 'c_1', author: 'owner', body: '## 验收\n- 表格可读', createdAt: '2026-11-29T16:30:00Z' },
+    { id: 'c_2', author: 'zhou', body: '同意，补一张截图。', replyTo: 'c_1', createdAt: '2026-11-29T16:31:00Z' },
+  ] } });
+  // None, an empty thread or a malformed one: no comments key.
+  for (const comments of [undefined, [], 'x', null]) {
+    await f.replies({ 'file show': { json: { ...row, content: '正文', comments } } });
+    assert.deepEqual((await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body, { item: { ...projectedWork, content: '正文' } });
+  }
+  // A long thread keeps its latest comments, each body capped.
+  const many = Array.from({ length: 205 }, (_, i) => ({ id: `c_${i}`, author: 'a', body: i === 204 ? `${'x'.repeat(65_535)}🛠` : `第 ${i} 条`,
+    created_at: new Date(Date.parse('2026-11-29T00:00:00Z') + i * 1000).toISOString() }));
+  await f.replies({ 'file show': { json: { ...row, comments: many } } });
+  const shown = (await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body.item.comments;
+  assert.equal(shown.length, 200);
+  assert.equal(shown[0].id, 'c_5');
+  assert.equal(shown.at(-1).body, 'x'.repeat(65_535));
+});
+
 test('answer preserves literal text and distinguishes accepted, refused and unknown writes', async t => {
   const f = await fixture(t);
   const text = '  --by=someone; $(ignored)\n@file\t确认  ';

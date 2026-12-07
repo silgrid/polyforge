@@ -172,6 +172,14 @@ test.describe('in the page, a phone browser', () => {
     expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   });
 
+  test('外观\'s 紧凑列表 says what it does on a phone: the drawer\'s session rows down to the 44 px floor', async ({ page }) => {
+    await signIn(page);
+    await open(page);
+    await go(page, '外观');
+    const row = settings(page).locator('.pf-settings-row', { has: page.getByRole('switch', { name: '紧凑列表' }) });
+    await expect(row).toContainText('抽屉里的会话行缩到 44 px（触控下限），一屏显示更多。');
+  });
+
   test('every page fits the phone\'s width, and every button, field, drop-down and fold on it is 44px', async ({ page }) => {
     test.setTimeout(120_000);
     // Pi and Claude Code installed, an AIHub whose admin this host is (a computer lists 用户, a phone not), the fixture's
@@ -257,6 +265,29 @@ test.describe('in the page, a phone browser', () => {
     await expect(env).toContainText('环境变量请在电脑上编辑。');
     await expect(env.getByRole('button')).toHaveCount(0);
     await expect(env.locator('[data-env]')).toHaveCount(0);
+    expect(reads).toEqual([]);
+    await fitsWidth(page);
+  });
+
+  test('Harness › Claude Code on a phone: AGENTS.md only says to edit it on a computer, and reads nothing (polyforge#334)', async ({ page }) => {
+    test.setTimeout(90_000);
+    const reads: string[] = [];
+    await page.route('**/api/settings/harness-instructions', route => {
+      reads.push(route.request().method());
+      const side = { file: '~/.claude/CLAUDE.md', exists: true, content: 'synthetic rules', version: 'v1' };
+      return route.fulfill({ json: { claude: side, pi: { ...side, file: '~/.pi/agent/AGENTS.md' } } });
+    });
+    await signIn(page);
+    await open(page);
+    await go(page, 'Harness');
+    await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Claude Code', exact: true }).click();
+    await level(page, 'Claude Code', '设置 › Harness', '返回 Harness');
+    const tab = settings(page).getByRole('region', { name: 'AGENTS.md', exact: true });
+    await tab.scrollIntoViewIfNeeded();
+    await expect(tab).toContainText('AGENTS.md 请在电脑上编辑。');
+    await expect(tab.getByRole('button')).toHaveCount(0);
+    await expect(tab.getByRole('textbox')).toHaveCount(0);
+    await expect(tab).not.toContainText('synthetic rules');
     expect(reads).toEqual([]);
     await fitsWidth(page);
   });

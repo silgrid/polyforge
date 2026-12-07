@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HostResources } from '@polyforge/shared';
 import { savedRegistry } from './harnesses.ts';
@@ -22,7 +23,9 @@ import { messageOf, networkReason, reapRecorded, redactedTail, runLong, seconds,
 // channel) are asked once, a HEAD each: any HTTP answer counts as reachable; the state volume's disk is read (the disk of
 // host-resources.ts readHostResources that holds the state directory: doctor's disk row sees only the workspaces, and a
 // Linux --data-dir may sit on another disk); and while the container
-// engine runs, the container network is tried once (container-network.ts). The page adds the other settings pages' own
+// engine runs, the container network is tried once (container-network.ts); and the station's umask is read, which
+// terminals, sessions and steps inherit (stage 1 sets 022; a host that gives 077 makes files other users cannot read).
+// The page adds the other settings pages' own
 // states from their own routes (settings/SettingsHealth.tsx); nothing here judges again what doctor or those routes judge.
 // 清理 is a check with one of doctor's own prunes (`--prune-scratch|capsules|rebuildables`, `{action:'prune', target}`):
 // what it removes is exactly what that flag removes, and its report lists each path; the page confirms first.
@@ -56,6 +59,8 @@ export type HealthRunView = {
   /** 清理: the doctor prune this check ran. */
   prune?: PruneTarget;
   doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk; containerNetwork?: ContainerNetworkView;
+  /** The station process's umask, four octal digits ("0022"). */
+  umask?: string;
   error?: string; detail?: string;
 };
 
@@ -138,8 +143,14 @@ export type HostHealthOptions = {
   containerNetwork?: (signal: AbortSignal) => Promise<ContainerNetworkView | undefined>;
   /** The host's resources (host-resources.ts, the one reader); tests give a fixture. */
   resources?: () => Promise<HostResources>;
+  umask?: () => string | undefined;
   timeouts?: Partial<HealthTimeouts>;
 };
+
+/** This process's umask from /proc/self/status (process.umask() without an argument is deprecated); undefined when unread. */
+export function processUmask(): string | undefined {
+  try { return /^Umask:\s*([0-7]{4})$/m.exec(readFileSync('/proc/self/status', 'utf8'))?.[1]; } catch { return undefined; }
+}
 
 /** The disk holding `path` among a resources read's disks (its mount point or another one of the same device, the longest). */
 export function diskHolding(disks: HostResources['disks'], path: string): HealthDisk | undefined {
@@ -156,7 +167,7 @@ export function diskHolding(disks: HostResources['disks'], path: string): Health
 }
 
 export function createHostHealth({ state, pf, env, miseFrom = process.env, request = fetch, origins = () => hostOrigins(state),
-  containerNetwork, resources = () => readHostResources(), timeouts: overrides = {} }: HostHealthOptions) {
+  containerNetwork, resources = () => readHostResources(), umask = processUmask, timeouts: overrides = {} }: HostHealthOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const doctorEnv: NodeJS.ProcessEnv = { ...env, ...miseEnv(miseFrom, miseFrom.HOME || env.HOME) };
   const pidFile = join(state, pidFileName);
@@ -172,6 +183,7 @@ export function createHostHealth({ state, pf, env, miseFrom = process.env, reque
       elapsedMs: Math.round((current.ended ?? now()) - current.started), ...(current.prune ? { prune: current.prune } : {}),
       ...(current.doctor ? { doctor: current.doctor } : {}), ...(current.origins ? { origins: current.origins } : {}),
       ...(current.disk ? { disk: current.disk } : {}), ...(current.containerNetwork ? { containerNetwork: current.containerNetwork } : {}),
+      ...(current.umask ? { umask: current.umask } : {}),
       ...(current.error ? { error: current.error } : {}), ...(current.detail ? { detail: current.detail } : {}) };
   }
 
@@ -208,8 +220,9 @@ export function createHostHealth({ state, pf, env, miseFrom = process.env, reque
   }
 
   function launch(prune?: PruneTarget): Run {
+    const mask = umask();
     const current: Run = { id: randomUUID(), state: 'running', startedAt: new Date().toISOString(), started: now(),
-      ...(prune ? { prune } : {}), abort: new AbortController(), done: Promise.resolve() };
+      ...(prune ? { prune } : {}), ...(mask ? { umask: mask } : {}), abort: new AbortController(), done: Promise.resolve() };
     run = current;
     const signal = AbortSignal.any([current.abort.signal, closing.signal]);
     const probes = (async () => {

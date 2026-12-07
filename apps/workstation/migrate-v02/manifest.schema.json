@@ -367,6 +367,11 @@
           "count": { "type": ["integer", "null"], "minimum": 0 }
         }
       }
+    },
+    "test": {
+      "description": "Present only on a package a test run made (build --test-mark <label>); the new host's 数据迁移 page lists such packages apart. Importers ignore it.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
     }
   },
   "$defs": {
