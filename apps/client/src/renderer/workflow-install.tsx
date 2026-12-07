@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
-import { writeRefused } from './host-login.ts';
+import { connectionLost, writeRefused } from './host-login.ts';
 import { Button, Dialog, ErrorDetail, toast, useClosed } from './ui/index.ts';
 import { installWorkflow, readInstallPlan } from './workflow-client.ts';
 import type { InstallPlan, Looser } from './workflow-client.ts';
 import { DiffView } from './workflow-parts.tsx';
+import { useAfterOutage } from './after-outage.ts';
 
 /** A looser key as one line (OD-AM15): which step, which key, what value. */
 export const looserText = (item: Looser) => `步骤 ${item.step}：${item.key} = ${item.value}`;
@@ -27,14 +28,20 @@ export function InstallDialog({ profile, hub, name, version, workspace, onClose,
   const [repin, setRepin] = useState(true);
   const [state, setState] = useState<{ sending?: true; error?: string; detail?: string }>({});
   const key = String(version);
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => {
     const controller = new AbortController();
     setPlan({ key });
     setConfirmed(false);
     readInstallPlan({ profile, name, version, workspace }, controller.signal).then(value => { if (!controller.signal.aborted) setPlan({ key, value }); },
-      error => { if (!controller.signal.aborted) setPlan({ key, error: errorText(error) }); });
+      error => {
+        if (controller.signal.aborted) return;
+        if (connectionLost(error)) outage.lost();
+        else setPlan({ key, error: errorText(error) });
+      });
     return () => controller.abort();
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, outage.again]); // eslint-disable-line react-hooks/exhaustive-deps
   const current = plan?.key === key ? plan.value : undefined;
   const from = current?.from ?? null;
   const same = from !== null && from.version === current?.version;

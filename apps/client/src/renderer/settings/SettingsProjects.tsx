@@ -6,13 +6,14 @@ import type {
 } from '@polyforge/shared';
 import { errorText } from '../../shared/contract.ts';
 import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../ui/index.ts';
-import { HostError } from '../host-login.ts';
+import { connectionLost, HostError } from '../host-login.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from './inline.tsx';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
 import type { HostAihubRead } from './aihub-client.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, Empty, failureDetail, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, useDetailLevel, useSettingsAction } from './ui.tsx';
 import './settings-projects.css';
+import { useReadAgain } from '../after-outage.ts';
 
 // 设置 › AIHub › 项目: each AIHub's projects I can see on the left, one project's members and repos on
 // the right (lanes are installed for every project, on the 工作流 page). AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock)
@@ -57,6 +58,8 @@ export type ProjectList = { list: Read<ProjectsList>; loadList: (quiet?: boolean
 export function useProjectList(connected: boolean, aihub?: HostAihubRead): ProjectList {
   const [list, setList] = useState<Read<ProjectsList>>({ loading: connected });
   const listAbort = useRef<AbortController>(undefined);
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const listLost = useReadAgain(() => void loadList());
   const loadList = useCallback(async (quiet = false) => {
     listAbort.current?.abort();
     const controller = new AbortController();
@@ -66,9 +69,11 @@ export function useProjectList(connected: boolean, aihub?: HostAihubRead): Proje
       const data = await readProjects(controller.signal);
       if (!controller.signal.aborted) setList({ loading: false, data });
     } catch (failure) {
-      if (!aborted(failure) && !controller.signal.aborted) setList(previous => ({ ...previous, loading: false, error: failureOf(failure) }));
+      if (aborted(failure) || controller.signal.aborted) return;
+      if (connectionLost(failure)) listLost();
+      else setList(previous => ({ ...previous, loading: false, error: failureOf(failure) }));
     }
-  }, []);
+  }, [listLost]);
   useEffect(() => {
     if (connected) void loadList();
     return () => listAbort.current?.abort();
@@ -115,8 +120,11 @@ export function ProjectsView({ props, aihub, target = {}, navigate, projects, pa
   const selection = pane ? pane.project ? { profile: pane.profile, name: pane.project } : undefined : picked;
   const [detail, setDetail] = useState<Read<ProjectDetail>>({ loading: false });
   const detailAbort = useRef<AbortController>(undefined);
+  const shownDetail = useRef<Selection>(undefined);
+  const detailLost = useReadAgain(() => { if (shownDetail.current) void loadDetail(shownDetail.current); });
 
   const loadDetail = useCallback(async (target: Selection) => {
+    shownDetail.current = target;
     detailAbort.current?.abort();
     const controller = new AbortController();
     detailAbort.current = controller;
@@ -125,9 +133,11 @@ export function ProjectsView({ props, aihub, target = {}, navigate, projects, pa
       const data = await readProject(target.profile, target.name, controller.signal);
       if (!controller.signal.aborted) setDetail({ loading: false, data });
     } catch (failure) {
-      if (!aborted(failure) && !controller.signal.aborted) setDetail({ loading: false, error: failureOf(failure) });
+      if (aborted(failure) || controller.signal.aborted) return;
+      if (connectionLost(failure)) detailLost();
+      else setDetail({ loading: false, error: failureOf(failure) });
     }
-  }, []);
+  }, [detailLost]);
 
   useEffect(() => () => detailAbort.current?.abort(), []);
 

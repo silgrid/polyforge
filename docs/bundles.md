@@ -68,9 +68,8 @@ reference](reference/workflow-contract.md#user-lanes)'s.
 The shipped bundles: `develop` (the default delivery lane: `build` →
 `review` (merge, fixup or redo) → `fixup` (only after a fixup verdict: a
 one-round targeted fix, test first, inside the scope review declared) → `sync` (`sync.py` merges the default branch into the branch; the
-sync agent resolves a real conflict in place) → `verification` (`verify.py`,
-the tier the work item's attrs decide: the light tier, or the full bar on an
-integration batch's fix ticket; the lane's one waivable gate) → `publish`, which opens the
+sync agent resolves a real conflict in place) → `verification` (`verify.py --tier auto`,
+light for every ticket; the lane's one waivable gate) → `publish`, which opens the
 PR → `merge` (`merge.py` merges it into the default branch under the
 server landing lease the lane's `landing_lock` interval holds across sync →
 merge, `pf step lock-check` before each real merge; a project may skip it, `steps.<project>.merge.skip:
@@ -82,13 +81,14 @@ takes the landing and wraps them `landed`, into the integration batch)
 — the four mechanical steps agent steps on shared
 skills;
 [concepts](concepts.md#landed-awaiting-the-full-gate)), `integrate` (the integration
-lane: one work item per batch — `collect` → `repair` → `review` →
-`revert` → `full-gate` → `close`, six agent steps (the middle two
-`rewind_only`: the batch's own repair of a red fixable by tests or
-documentation alone, and its review — they run only after the gate's
-FAIL hands the batch back), gating what landed, filed
-by a person with `pf file create --bundle integrate` and `pf submit`, one
-unfinished batch per project (`exclusive: true`);
+lane: one work item per batch over one target branch — `collect` → `repair`
+→ `review` → `land` → `full-gate` → `close`, six agent steps, none of which
+asks anyone (the middle two `rewind_only`: the batch's own repair of a red
+fixable by tests or documentation alone, and its review — they run only
+after the gate's FAIL hands the batch back), gating every landing since the
+branch's last batch and handing a red it does not repair over as urgent fix
+tickets with known reds; filed by a person with `pf file create --bundle
+integrate` and `pf submit`, one unfinished batch per branch;
 [concepts](concepts.md#the-integration-lane)),
 `micro` and `release` (the project-agnostic release flow). The four delivery
 lanes `develop` superseded were removed
@@ -112,13 +112,12 @@ to re-file the work on `develop` and cancels the work item on the owner's
 word.
 Their own `README.md` files carry each lane's narrative. Every step of
 every lane is an agent step (the daemon runs no step
-itself); develop's verification runs `verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json` through its skill (the build's recorded unit runs ride along; the tier is the work item's own — an integration batch's fix ticket runs the full bar, every other ticket the light one). The change analysis's listed tests run beside the plan, add-only, under its supplement cap. develop's `build` and `review`
+itself); develop's verification runs `verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json` through its skill (the build's recorded unit runs ride along; every ticket runs the light tier, an integration batch's fix ticket too). The change analysis's listed tests run beside the plan, add-only, under its supplement cap. develop's `build` and `review`
 follow skills too: build records each unit's red-then-green run in
-`artifacts/build/units.json` (its close running the `build` replay,
-`plan-conformance` and `carries` facts first, the scoped selection
-`fast_checks.py --close-scoped` before them for a work item whose
-verification runs the light tier (an integration batch's fix ticket closes
-without one) — in the repository's declared verification image when its
+`artifacts/build/units.json` and pushes its branch after each verified unit
+(its close running the `build` replay, `plan-conformance` and `carries` facts
+first, in the hand-off gate's one `facts.py handoff` line, the scoped selection
+`fast_checks.py --close-scoped` before them — in the repository's declared verification image when its
 HEAD carries `.polyforge/Dockerfile.verify`, the host close otherwise,
 the result recording which isolation ran — a green record the change
 analysis's `selected`; a
@@ -172,7 +171,7 @@ and YAML path, before a claim ever meets it. The keys:
   first exactly like a spent `max_rewinds`. Allowed only when a step
   declares `on_fail`.
 - `exclusive:` — `true` holds the lane to one unfinished work item per
-  project (the shipped `integrate` declares it): the daemon forwards a
+  project (no shipped lane declares it): the daemon forwards a
   create on the lane to aihub exclusive, and aihub refuses it `CORE-409`
   `OPEN_ON_BUNDLE`, naming the open work item, while another of the project
   on the lane is not wrapped, failed or canceled. Default `false`; a user
@@ -211,8 +210,8 @@ and YAML path, before a claim ever meets it. The keys:
   facts, the change analysis, the verification and the scope engine's
   default base all measure the change from `merge-base HEAD
   origin/<target>`, the PRs target the branch, and the landing its merge
-  registers is `state: landed_on_target` (never in the integrate pool's
-  `landed` records). The shipped epic lane declares it (its own work
+  registers is `state: landed_on_target` (the epic branch's own batch line
+  counts its landings). The shipped epic lane declares it (its own work
   items check the branch of their own seq out and merge into the default
   branch) — and that lane is where an owner-confirmed split lands a
   ticket: its first sub-ticket filed `--parent` holds the original out
@@ -356,7 +355,9 @@ earlier step's section (a daemon-stamped header over the body the step
 handed off) and the daemon's rewind events. It ends with exactly one `pf
 step handoff`, whose body follows the shared seven-section template
 (`_shared/handoff.md`). The daemon renders the same step header into every
-prompt (`_shared/step-header.md`), so a step definition never repeats it.
+prompt (`_shared/step-header.md`), so a step definition never repeats it —
+`pf step note` included, the run notes any step records on its own work
+item without a `hub:` declaration.
 
 ## steps/&lt;id&gt;.md — the step definition
 

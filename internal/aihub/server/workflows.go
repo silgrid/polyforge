@@ -227,9 +227,22 @@ func (s *Server) hProjectWorkflows(w http.ResponseWriter, r *http.Request, idn *
 	return reply(w, http.StatusOK, list)
 }
 
-// projectMaintainGate is the project write gate narrowed to the project's
-// maintainers and the admins, on an active project: what runs on every
-// member's host (a schedule) is installed by a maintainer.
+// projectWriteGate is the project write gate: a project writer (the
+// work-item create gate) on an active project.
+func (s *Server) projectWriteGate(idn *identity, ref string) (string, error) {
+	projectID, err := s.projectIDOf(ref)
+	if err != nil {
+		return "", err
+	}
+	if err := s.mustWrite(idn, projectID); err != nil {
+		return "", err
+	}
+	return projectID, s.refuseDeactivated(projectID)
+}
+
+// projectMaintainGate is projectWriteGate narrowed to the project's
+// maintainers and the admins: what runs on every member's host (a
+// schedule) is installed by a maintainer.
 func (s *Server) projectMaintainGate(idn *identity, ref, what string) (string, error) {
 	projectID, err := s.projectIDOf(ref)
 	if err != nil {

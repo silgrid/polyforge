@@ -87,7 +87,16 @@ type CreateRequest struct {
 	// the whole create, so a work item filed for them never exists
 	// without its claims.
 	ClaimsFollowups []string `json:"claims_followups"`
+	// IdempotencyKey makes the create idempotent within the project: the
+	// first create carrying a key files the work item and records the key
+	// in the same transaction; any later one answers that work item and
+	// writes nothing (a schedule's runs on several hosts, a retry after a
+	// crash).
+	IdempotencyKey string `json:"idempotency_key"`
 }
+
+// MaxIdempotencyKeyBytes bounds a create's idempotency key.
+const MaxIdempotencyKeyBytes = 256
 
 // checkExclusiveTx refuses an exclusive create while another work item of
 // the project on bundle is unfinished, naming it and its
@@ -188,45 +197,53 @@ func checkCreateAttrs(attrs map[string]any) error {
 
 // Create inserts a new queued work item and returns it.
 func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
+	wi, _, err := m.CreateIdempotent(req)
+	return wi, err
+}
+
+// CreateIdempotent is Create that also answers whether the work item was
+// filed now (false: the request's idempotency key named an earlier one,
+// which it answers unchanged).
+func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 	req.Goal = strings.TrimSpace(req.Goal)
 	if req.Goal == "" {
-		return nil, Fail(api.ErrCoreBadInput, "", "goal required")
+		return nil, false, Fail(api.ErrCoreBadInput, "", "goal required")
 	}
 	if utf8.RuneCountInString(req.Goal) > api.MaxGoalRunes {
-		return nil, Fail(api.ErrCoreBadInput, "", "goal exceeds %d characters", api.MaxGoalRunes)
+		return nil, false, Fail(api.ErrCoreBadInput, "", "goal exceeds %d characters", api.MaxGoalRunes)
 	}
 	if req.Priority == "" {
 		req.Priority = api.PriorityNormal
 	}
 	if !validPriority(req.Priority) {
-		return nil, Fail(api.ErrCoreBadInput, "", "bad priority %q", req.Priority)
+		return nil, false, Fail(api.ErrCoreBadInput, "", "bad priority %q", req.Priority)
 	}
 	if req.Attrs == nil {
 		req.Attrs = map[string]any{}
 	}
 	if err := checkCreateAttrs(req.Attrs); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if req.Labels == nil {
 		req.Labels = []string{}
 	}
 	if len(req.Labels) > 20 {
-		return nil, Fail(api.ErrCoreBadInput, "", "too many labels (max 20)")
+		return nil, false, Fail(api.ErrCoreBadInput, "", "too many labels (max 20)")
 	}
 
 	tx, err := m.db.Begin()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer tx.Rollback()
 
 	var projectID, projectStatus string
 	err = tx.QueryRow(`SELECT id, status FROM projects WHERE name=?1 OR id=?1`, req.Project).Scan(&projectID, &projectStatus)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, Fail(api.ErrCoreNotFound, "", "project %q", req.Project)
+		return nil, false, Fail(api.ErrCoreNotFound, "", "project %q", req.Project)
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// polyforge#30 (review r1#3): the deactivation gate holds INSIDE the
 	// create transaction — a deactivation committing between the server
@@ -235,19 +252,34 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	// (the same in-transaction discipline OPEN_ON_BUNDLE keeps). The typed
 	// answer is the server face's own.
 	if projectStatus == api.ProjectStatusDeactivated {
-		return nil, Fail(api.ErrCoreForbidden, "PROJECT_DEACTIVATED",
+		return nil, false, Fail(api.ErrCoreForbidden, "PROJECT_DEACTIVATED",
 			"project %s is deactivated: it is read-only, restore it first (pf projects restore %s)",
 			req.Project, req.Project)
 	}
 	if req.Reporter == "" {
-		return nil, Fail(api.ErrCoreBadInput, "", "reporter required")
+		return nil, false, Fail(api.ErrCoreBadInput, "", "reporter required")
+	}
+	if req.IdempotencyKey != "" {
+		if len(req.IdempotencyKey) > MaxIdempotencyKeyBytes || strings.ContainsAny(req.IdempotencyKey, "\x00\n\r") {
+			return nil, false, Fail(api.ErrCoreBadInput, "", "idempotency_key: one line of at most %d bytes", MaxIdempotencyKeyBytes)
+		}
+		var earlier string
+		err := tx.QueryRow(`SELECT work_item_id FROM wi_idempotency WHERE project_id=?1 AND key=?2`, projectID, req.IdempotencyKey).Scan(&earlier)
+		if err == nil {
+			tx.Rollback()
+			wi, err := m.Get(earlier, GetOptions{})
+			return wi, false, err
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, false, err
+		}
 	}
 	var one int
 	if err := tx.QueryRow(`SELECT 1 FROM users WHERE id=?1`, req.Reporter).Scan(&one); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, Fail(api.ErrCoreBadInput, "", "reporter %q is not a user", req.Reporter)
+			return nil, false, Fail(api.ErrCoreBadInput, "", "reporter %q is not a user", req.Reporter)
 		}
-		return nil, err
+		return nil, false, err
 	}
 	parentID := ""
 	if req.ParentID != nil && *req.ParentID != "" {
@@ -255,13 +287,13 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 		err = tx.QueryRow(`SELECT project_id, parent_id FROM work_items WHERE id=?1`, *req.ParentID).
 			Scan(&parentProject, &grandParent)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, Fail(api.ErrCoreBadInput, "PARENT_NOT_FOUND", "parent %q", *req.ParentID)
+			return nil, false, Fail(api.ErrCoreBadInput, "PARENT_NOT_FOUND", "parent %q", *req.ParentID)
 		}
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if parentProject.String != projectID {
-			return nil, Fail(api.ErrCoreBadInput, "PARENT_PROJECT_MISMATCH", "parent belongs to another project")
+			return nil, false, Fail(api.ErrCoreBadInput, "PARENT_PROJECT_MISMATCH", "parent belongs to another project")
 		}
 		// polyforge#77 deleted PARENT_NOT_REGISTRY: a bundle-bound ticket may
 		// be a parent (it executes its own workflow and, once bound, waits
@@ -271,7 +303,7 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 		// a parent. parent_id is immutable after create (PATCH clears it only),
 		// so this create check is the whole rule.
 		if grandParent.Valid && grandParent.String != "" {
-			return nil, Fail(api.ErrCoreBadInput, "PARENT_DEPTH", "parent %q is itself a child; work items nest one level only", *req.ParentID)
+			return nil, false, Fail(api.ErrCoreBadInput, "PARENT_DEPTH", "parent %q is itself a child; work items nest one level only", *req.ParentID)
 		}
 		parentID = *req.ParentID
 	} else {
@@ -281,17 +313,17 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	// Create-time blockers (polyforge#161): resolved and validated before
 	// anything is written.
 	if len(req.After) > maxAfter {
-		return nil, Fail(api.ErrCoreBadInput, "", "too many after entries (max %d)", maxAfter)
+		return nil, false, Fail(api.ErrCoreBadInput, "", "too many after entries (max %d)", maxAfter)
 	}
 	var blockers []string
 	seenBlocker := map[string]bool{}
 	for _, ref := range req.After {
 		bid, err := resolveWith(tx, strings.TrimSpace(ref))
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if err := checkBlockerTx(tx, bid, ref, projectID); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		// polyforge#77: the new work item gains an outgoing wait toward a
 		// bundle-bound parent (waitEdgesSQL), so a blocker its parent
@@ -299,10 +331,10 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 		if parentID != "" {
 			reaches, err := reachesTx(tx, parentID, bid, "blocks")
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			if reaches {
-				return nil, Fail(api.ErrCoreConflict, "DEPENDENCY_CYCLE",
+				return nil, false, Fail(api.ErrCoreConflict, "DEPENDENCY_CYCLE",
 					"after %s would close a dependency cycle: the parent waits for this child", ref)
 			}
 		}
@@ -316,15 +348,15 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	// against the project's repos, so a refused create persists nothing.
 	projectRepos, err := projectReposTx(tx, projectID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	inv, err := resolveRepoInventory(req.RepoInventory, projectRepos)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	invJSON, err := repoInventoryJSON(inv)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	// Display seq: PER-PROJECT monotonic (<project>#<seq>). The legacy
@@ -334,7 +366,7 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	// project, not the whole table.
 	var maxSeq sql.NullInt64
 	if err := tx.QueryRow(`SELECT MAX(seq) FROM work_items WHERE project_id=?1`, projectID).Scan(&maxSeq); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	seq := maxSeq.Int64 + 1
 
@@ -347,10 +379,10 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	bundleName := bundleRef(req.BundleName)
 	if req.Exclusive {
 		if bundleName == nil {
-			return nil, Fail(api.ErrCoreBadInput, "", "exclusive needs a bundle_name")
+			return nil, false, Fail(api.ErrCoreBadInput, "", "exclusive needs a bundle_name")
 		}
 		if err := checkExclusiveTx(tx, projectID, *req.BundleName); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 
@@ -360,13 +392,13 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	}
 	if pin != nil {
 		if err := checkLanePinTx(tx, bundleName, pin); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 
 	id, err := NewID("wi_")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	now := Now()
 	labels, _ := json.Marshal(req.Labels)
@@ -377,19 +409,19 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 		id, seq, projectID, req.Goal, nullableString(req.Content), nullableString(req.ParentID),
 		api.StatusQueued, req.Priority, nullableString(req.Milestone), string(labels), string(attrs), req.Reporter,
 		bundleName, invJSON, now); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if pin != nil {
 		if err := writeLanePinTx(tx, id, pin, now); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	if err := appendEventTx(tx, id, now, req.Reporter, "work_item_filed", nil); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if len(req.ClaimsFollowups) > 0 {
 		if err := claimFollowupsTx(tx, req.ClaimsFollowups, projectID, id, req.Reporter, now); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	// Cycle-checked above: the new work item's only outgoing wait is the
@@ -397,13 +429,20 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	for _, bid := range blockers {
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO wi_dependencies(blocking_wi_id, blocked_wi_id, kind, created_at)
 			VALUES (?1,?2,'blocks',?3)`, bid, id, now); err != nil {
-			return nil, err
+			return nil, false, err
+		}
+	}
+	if req.IdempotencyKey != "" {
+		if _, err := tx.Exec(`INSERT INTO wi_idempotency(project_id, key, work_item_id, created_at) VALUES (?1,?2,?3,?4)`,
+			projectID, req.IdempotencyKey, id, now); err != nil {
+			return nil, false, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return m.Get(id, GetOptions{})
+	wi, err := m.Get(id, GetOptions{})
+	return wi, true, err
 }
 
 // checkBlockerTx enforces the blocker-side rules of a `blocks` edge

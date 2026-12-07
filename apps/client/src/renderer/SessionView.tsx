@@ -1285,6 +1285,28 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     void api.current.flush();
   }
 
+  /**
+   * 转话 from a Claude sub-agent's panel (pi-web relayToClaudeSubagent): `text` goes as the main session's own message — a
+   * steer into the turn running, else its next prompt — the composer's draft left as it is. Answers why it did not go.
+   */
+  function relay(text: string): string | undefined {
+    const delivery: DeliveryMode | undefined = status.running ? 'steer' : undefined;
+    if (!api.current || !(delivery ? canDeliver : canSend && !noModels && !switching)) return '主会话现在不能发送消息。';
+    const requestId = randomUuid();
+    const restore: PendingDraft = { draft: text, attachments: [], references: [] };
+    follow.current = true;
+    setError('');
+    if (!delivery && free && !offline && canSubmit) {
+      const message: PendingSend = { requestId, text, images: [], phase: 'sending', restore };
+      updateComposer(current => ({ ...current, pending: message }));
+      void go(message);
+      return;
+    }
+    drafts.set(requestId, restore);
+    outbox.add({ session: id, requestId, text, images: [], kind: delivery ?? 'prompt', state: 'held' });
+    void api.current.flush();
+  }
+
   /** Sends `message`, the prompt at the end of the conversation; offline, or refused into a turn, it joins the queue. */
   async function go(message: PendingSend) {
     if (!api.current) return;
@@ -1791,7 +1813,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         })}</ol>
       </nav>}
       {shownDetail && <SessionRunningDetail key={shownDetail.taskId} transport={transport} connectionKey={key} sessionId={id}
-        harness={session.harness} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result} onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
+        harness={session.harness} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result}
+        // A foreground agent's call holds the turn until it ends: Claude takes a SendMessage to it only from the background.
+        relay={session.harness === 'claude' ? { send: relay, ...(shownDetail.status === 'running' && detailCard?.agent && detailCard.agent.background !== true
+          ? { blocked: '前台运行的子 Agent 要等它结束后才能转话。' } : {}) } : undefined} onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
     </div>
     <div className="session-dock"><div className="session-dock-column">
       <div className="session-notices">

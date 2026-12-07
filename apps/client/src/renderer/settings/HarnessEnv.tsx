@@ -3,12 +3,13 @@ import { secretLikeName } from '@polyforge/shared';
 import { errorText, harnessLabel } from '../../shared/contract.ts';
 import type { Harness } from '../../shared/contract.ts';
 import { object } from '../../shared/wire.ts';
-import { HostError, hostJson } from '../host-login.ts';
+import { connectionLost, HostError, hostJson } from '../host-login.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { ConfirmDialog } from '../ui/index.ts';
 import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from './inline.tsx';
 import { Button, Help, LearnMore, ReadState, Section, StatusBadge } from './ui.tsx';
 import './settings-harness-env.css';
+import { useReadAgain } from '../after-outage.ts';
 
 /*
  * 设置 › Harness › Pi / Claude Code › 环境变量 (polyforge#326): the variables every process of that harness the host starts
@@ -87,16 +88,19 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
   const [removing, setRemoving] = useState<string>();
   const [removeError, setRemoveError] = useState('');
   const [busy, setBusy] = useState(false);
+  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
+  const lost = useReadAgain(() => setRevision(value => value + 1));
   useEffect(() => {
     if (!active || phone) return;
     const controller = new AbortController();
     hostJson(path, { signal: controller.signal }).then(data => setLoad({ snapshot: readHarnessEnv(data) }), error => {
       if (controller.signal.aborted) return;
+      if (connectionLost(error)) return lost();
       setLoad(previous => error instanceof HostError && error.status === 404 ? { unsupported: true }
         : { snapshot: previous?.snapshot, error: errorText(error) });
     });
     return () => controller.abort();
-  }, [active, phone, revision]);
+  }, [active, phone, revision, lost]);
   // Another Harness's list shows, or the tab is left: what was revealed hides again and leaves the page.
   useEffect(() => { setShown({}); setRevealError(''); }, [harness, active]);
   const label = harnessLabel(harness);

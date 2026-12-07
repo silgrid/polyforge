@@ -193,8 +193,10 @@ The conf is declarative: it is never evaluated at parse time and it has no
 hook-style keys (pre/post/exec); an unknown key is diagnosed and contributes
 nothing — except the keys another tool owns (``not_runnable_rule=``, the
 replay judge's, and ``component=`` / ``epic_components=`` / ``epic_units=`` /
-``epic_files=``, the component tool's, polyforge#89): the engine reads none
-of them, so it accepts their lines without the diagnostic. A command value
+``epic_files=``, the component tool's, polyforge#89; ``handoff_rule=``,
+``handoff_rule_off=``, ``relax_path=``, ``golden_path=``,
+``handoff_check=`` and ``handoff_exempt=``, the hand-off gate's): the engine reads none of them,
+so it accepts their lines without the diagnostic. A command value
 is an opaque string: it is reported as a
 ``command:`` line and, only with --run, executed by ``bash -c`` (command
 values are bash), with the same trust as the repository's own Makefile. A
@@ -1066,6 +1068,11 @@ class Engine:
                 # facts.py's replay key: the engine reads none of it, so it
                 # accepts the line without the unknown-key diagnostic — no
                 # conf reader diagnoses a key another tool owns.
+                continue
+            elif key in ("handoff_rule", "handoff_rule_off", "relax_path", "golden_path", "handoff_check",
+                         "handoff_exempt"):
+                # facts.py's hand-off gate keys: read there, at the change's
+                # base, never here.
                 continue
             elif key in ("component", "epic_components", "epic_units", "epic_files"):
                 # components.py's keys (polyforge#89): the component

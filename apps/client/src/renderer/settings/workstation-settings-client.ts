@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SettingsCapacity, SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsComponentsCheck, SettingsHarnessChange, SettingsHarnessDefaults,
   SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsSnapshot, SettingsTier,
   SettingsViewProps } from './types.ts';
-import { HostError, hostJson, hostText } from '../host-login.ts';
+import { connectionLost, HostError, hostJson, hostText } from '../host-login.ts';
+import { useReadAgain } from '../after-outage.ts';
 import type { Method } from '../../shared/pi-web.ts';
 import type { PermissionChoice, PermissionPreset } from '../../shared/contract.ts';
 import { object } from '../../shared/wire.ts';
@@ -291,6 +292,8 @@ function useScopedRead<T, F>(scope: string | undefined, active: boolean, read: (
   const [load, setLoad] = useState<ScopedLoad<T, F>>();
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
+  // No answer leaves the read running as far as the page shows (the connection bar says why); it goes again once back.
+  const lost = useReadAgain(refresh);
   useEffect(() => {
     if (!generation) { setLoad(undefined); return; }
     if (!active) return;
@@ -302,10 +305,10 @@ function useScopedRead<T, F>(scope: string | undefined, active: boolean, read: (
       else commit();
     }
     read(controller.signal).then(data => finish(() => setLoad({ scope: generation, revision, data })),
-      error => finish(() => setLoad(previous => ({ scope: generation, revision,
+      error => finish(() => connectionLost(error) ? lost() : setLoad(previous => ({ scope: generation, revision,
         data: previous?.scope === generation ? previous.data : undefined, failure: failed(error) }))));
     return () => controller.abort();
-  }, [generation, active, revision, refresh, read, failed]);
+  }, [generation, active, revision, refresh, read, failed, lost]);
   const current = generation && load?.scope === generation ? load : undefined;
   const loading = Boolean(active && generation && current?.revision !== revision);
   function wrote(project?: (data: T) => T) {

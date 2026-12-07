@@ -37,6 +37,10 @@ export interface Aihub {
    * the reserved step_params key once the merge's publish succeeded (polyforge#79).
    */
   writeAttrs(id: string, req: api.AttrsWriteRequest): Promise<api.WorkItem>;
+  /** The work item's run notes; the seal of a wrapped run gives the ones still open their default mark. */
+  workItemNotes(id: string): Promise<api.RunNotesList>;
+  /** The wrap's mark on one run note, on the station's machine key (only_open leaves a marked note as it is). */
+  markNote(id: string, noteID: string, req: api.RunNoteMark): Promise<api.RunNote>;
 }
 
 /** AgentStartInput carries the fields the execution engine's starter needs (the bridge cannot see the runtime's job). */

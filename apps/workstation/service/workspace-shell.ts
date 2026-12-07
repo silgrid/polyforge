@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { authorizedCwd } from './config.ts';
+import { relativeNames } from './files.ts';
 import { HttpError } from './http.ts';
 import type { Data } from './http.ts';
 import { nodeCompileCacheEnv } from './compile-cache.ts';
@@ -232,6 +233,27 @@ function pinCwd(workspace: string, path: string): number {
 }
 
 /**
+ * A descriptor of the folder `folder` (relative, already checked) below the held directory `fd`, which it takes over:
+ * each level is opened by its held parent with O_NOFOLLOW, as the file routes walk, so no symlink is followed.
+ */
+function pinBelow(fd: number, folder: string): number {
+  let current = fd;
+  try {
+    for (const name of folder.split('/')) {
+      const next = openSync(`/proc/self/fd/${current}/${name}`, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      closeSync(current);
+      current = next;
+    }
+    return current;
+  } catch (error) {
+    closeSync(current);
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EACCES' || code === 'EPERM') throw new HttpError(403, 'Cannot open the terminal in this folder.');
+    throw new HttpError(404, 'Terminal folder not found.');
+  }
+}
+
+/**
  * A terminal's newest output, at most `limit` bytes, and `total`, every byte it ever wrote: byte offsets count from the
  * terminal's start, so a page that knows how many bytes it has gets exactly what follows them.
  */
@@ -435,12 +457,15 @@ export class WorkspaceShell {
   }
 
   /**
-   * Starts a terminal in the workspace root, or in `sessionCwd` (a stored session's directory) when given; its events go
-   * to `sink`. Returns the terminal's id. A root that is gone (or replaced) refuses it with 503, and the page's 「重新启动」
+   * Starts a terminal in the workspace root, or in `sessionCwd` (a stored session's directory) when given, or in its
+   * folder `folder` (relative to it) when that is given too; its events go to `sink`. Returns the terminal's id. A root that is gone (or replaced) refuses it with 503, and the page's 「重新启动」
    * tries again; HOME stays the service's own either way.
    */
-  open(sink: ShellSink, token: string, sessionCwd: string | undefined, dimensions: ReturnType<typeof shellSize>): string {
+  open(sink: ShellSink, token: string, sessionCwd: string | undefined, dimensions: ReturnType<typeof shellSize>, folder?: string): string {
     this.authorize(token);
+    if (folder !== undefined && (sessionCwd === undefined || !relativeNames(folder))) {
+      throw new HttpError(400, 'Expected a folder relative to the session directory.');
+    }
     this.revokeInactive();
     if (process.platform !== 'linux' || !existsSync(python) || !existsSync(bash)) {
       throw new HttpError(503, 'Linux terminal support is unavailable.');
@@ -452,8 +477,9 @@ export class WorkspaceShell {
     }
     const home = homedir();
     if (!isAbsolute(home)) throw new HttpError(503, 'The workstation HOME is unavailable.');
-    const cwd = sessionCwd === undefined ? pin(this.workspace, new HttpError(503, '工作空间根目录不可用，终端未启动。'))
+    const pinned = sessionCwd === undefined ? pin(this.workspace, new HttpError(503, '工作空间根目录不可用，终端未启动。'))
       : pinCwd(this.workspace, sessionCwd);
+    const cwd = folder === undefined ? pinned : pinBelow(pinned, folder);
     const id = randomUUID();
     let child: Shell['child'];
     try {
@@ -479,7 +505,7 @@ export class WorkspaceShell {
     let force: ReturnType<typeof setTimeout> | undefined;
     let resolveDone!: () => void;
     const shell: Shell = {
-      token, child, sink, stopping: false, cwd: sessionCwd, output: new OutputBuffer(this.replayBytes),
+      token, child, sink, stopping: false, cwd: sessionCwd && folder ? join(sessionCwd, folder) : sessionCwd, output: new OutputBuffer(this.replayBytes),
       done: new Promise<void>(resolve => { resolveDone = resolve; }),
       stop: (reason, code = null) => {
         if (shell.stopping) return;

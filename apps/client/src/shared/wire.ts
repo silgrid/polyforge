@@ -1,5 +1,5 @@
-import { backgroundId, contextUsage, subagentWorktree } from '@polyforge/shared';
-import type { BackgroundTask, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff } from '@polyforge/shared';
+import { backgroundId, contextUsage, subagentWorktree, waitingTaskLimit } from '@polyforge/shared';
+import type { BackgroundTask, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, WaitingTask } from '@polyforge/shared';
 import type { Dialog, Event, HistoryImage, HistoryNotice, HistoryTool, Message, ToolDetail } from './contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, TranscriptRow } from './contract.ts';
 import type { SubagentWorktreeState, WorktreeChanges } from './contract.ts';
@@ -208,7 +208,19 @@ export function backgroundTask(value: unknown): BackgroundTask | undefined {
     ...(event.detail === 'output' || event.detail === 'transcript' ? { detail: event.detail } : {}),
     ...(event.steerable === true && event.kind === 'agent' && event.status === 'running' ? { steerable: true as const } : {}),
     ...withWorktree(event.kind === 'agent' ? subagentWorktree(event.worktree) : undefined),
+    ...(event.kind === 'agent' && event.status === 'running' ? waitingOf(event.waiting) : {}),
   };
+}
+
+/** A waiting sub-agent's commands as the host reports them (BackgroundTask.waiting), bounded. */
+function waitingOf(value: unknown): { waiting?: BackgroundTask['waiting'] } {
+  const { since, tasks } = record(value);
+  if (!epochMs(since) || !Array.isArray(tasks)) return {};
+  return { waiting: { since, tasks: tasks.slice(0, waitingTaskLimit).flatMap((item): WaitingTask[] => {
+    const { taskId, label, startedAt, status } = record(item);
+    if (!backgroundId(taskId) || typeof label !== 'string' || !taskStates.has(status as string)) return [];
+    return [{ taskId, label: label.slice(0, 500), status: status as WaitingTask['status'], ...(epochMs(startedAt) ? { startedAt } : {}) }];
+  }) } };
 }
 
 /**

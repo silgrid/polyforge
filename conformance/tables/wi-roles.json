@@ -72,6 +72,11 @@
       "door": "schedule_uninstall",
       "what": "uninstall a schedule from the project",
       "expect": {"admin": "allow", "maintainer": "allow", "reporter": "deny", "writer": "deny", "viewer": "deny", "nonmember": "deny", "ex_reporter": "deny"}
+    },
+    {
+      "door": "note_resolve",
+      "what": "agree with or defer a run note of the work item (the note records the role the decision rests on)",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "deny", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "allow"}
     }
   ]
 }

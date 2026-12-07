@@ -365,6 +365,32 @@ test('TestAskpassScriptShapeAndCleanup', { timeout: 60_000 }, async (t) => {
   assert.ok(!fs.existsSync(script), 'cleanup must remove the script');
 });
 
+// TestAskpassConcurrentWorkItemsKeepEachOthersHelpers: two work items share
+// <gitRoot>/askpass. One's cleanup must never take the directory (or the
+// other's helper) away while the other is writing or using its own: every
+// delivery started beside a cleanup succeeds, and its helper still answers
+// after the other's cleanup.
+test('TestAskpassConcurrentWorkItemsKeepEachOthersHelpers', { timeout: 60_000 }, async (t) => {
+  const { o: a } = testOpts(t, 'wi_ask_a');
+  const b: typeof a = { ...a, workItemID: 'wi_ask_b', gitDir: path.join(path.dirname(a.gitDir), 'wi_ask_b.git'), username: 'wi_ask_b' };
+  a.remoteURL = 'http://127.0.0.1:1/wi_ask_a.git';
+  b.remoteURL = 'http://127.0.0.1:1/wi_ask_b.git';
+  const failures: string[] = [];
+  for (let i = 0; i < 200; i++) {
+    const held = await credentialEnv(b);
+    const [got] = await Promise.allSettled([credentialEnv(a), held.cleanup()]);
+    if (got.status === 'rejected') {
+      failures.push(`round ${i}: ${String(got.reason)}`);
+      continue;
+    }
+    const script = got.value.additions.find((kv) => kv.startsWith('GIT_ASKPASS='))!.slice('GIT_ASKPASS='.length);
+    const r = run(script, "Password for 'http://x': ");
+    if (!r.ok || r.out.trim() !== a.secret) failures.push(`round ${i}: the helper no longer answers after the other's cleanup: ${r.out}`);
+    await got.value.cleanup();
+  }
+  assert.deepEqual(failures.slice(0, 3), [], `${failures.length}/200 deliveries broke beside a concurrent cleanup`);
+});
+
 test('TestCredentialEnvSkipsNonHTTPRemotes', { timeout: 60_000 }, async (t) => {
   const { o, bare: barePath } = testOpts(t, 'wi_local');
   o.remoteURL = barePath; // local path: no credential consulted

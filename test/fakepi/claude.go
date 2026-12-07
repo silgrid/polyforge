@@ -71,20 +71,7 @@ func claudeHasFlag(name string) bool {
 }
 
 func claudeJournal(kind string, body map[string]any) {
-	body = withKind(body, kind)
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(claudeJournalPath), 0o755); err != nil {
-		return
-	}
-	f, err := os.OpenFile(claudeJournalPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	_, _ = f.Write(append(raw, '\n'))
+	appendJournalLine(claudeJournalPath, withKind(body, kind))
 }
 
 // claudeConfigRoot answers the config dir the fake resolves the way real
@@ -471,9 +458,10 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 	// mirrors how a real Claude Code step hands off: a Bash call of
 	// 'pf step handoff', with the body on stdin (--body -).
 	claudeToolUse("toolu_handoff", "Bash", map[string]any{"command": "pf step handoff --body -"})
+	// journaled before the hand-off: the daemon may end this process as soon as it records it
+	claudeJournal("envelope", map[string]any{"step": act.ID, "outcome": act.Outcome, "spawn_n": d.spawnN})
 	d.writeEnvelope(act)
 	claudeToolResult("toolu_handoff")
-	claudeJournal("envelope", map[string]any{"step": act.ID, "outcome": act.Outcome, "spawn_n": d.spawnN})
 	if act.Crash == "after" {
 		os.Exit(101)
 	}

@@ -45,7 +45,7 @@ func TestEpicLaneDocsContract(t *testing.T) {
 		"`runtime-state/epic-resume.json`",
 		"one owner-class rewind to the step the lane's `resume_reset` names",
 		"a `children` key carrying the claim's snapshot verbatim",
-		"the ONE record the integrate pool takes",
+		"the ONE record that names the epic's default-branch landing",
 	} {
 		if !strings.Contains(ref, want) {
 			t.Errorf("docs/reference/workflow-contract.md must state %q", want)

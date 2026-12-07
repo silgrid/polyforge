@@ -3,6 +3,7 @@ import type { ConnectionLink } from './connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, TurnRefused, WriteRefused } from './contract.ts';
 import type { Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobAnswerResult, JobDetail, Session, TerminalCommand } from './contract.ts';
 import { jobDispatchChange, jobQuestion, validOwnerText, validProfile, validStep, validWorkItem } from './jobs-wire.ts';
+import { noteDecision, validNote } from './notes-wire.ts';
 import { noteWorkstation } from './page-debug.ts';
 import type { WorkstationDebug } from './page-debug.ts';
 import { PageStream, terminalEvent } from './page-stream.ts';
@@ -197,6 +198,18 @@ export class Workstation {
       throw new Error('主机连接已切换。');
     }
     if (action === 'jobAnswer') return this.answerJob(state, input);
+    if (action === 'notes' || action === 'pendingNotes') {
+      const result = action === 'notes' ? await state.api.notes() : await state.api.pendingNotes();
+      if (this.active !== state) throw new Error('主机连接已切换。');
+      return result;
+    }
+    if (action === 'noteResolve') {
+      const { profile, note } = input;
+      if (!validProfile(profile) || !validNote(note)) throw new Error('AIHub 或待确认条目标识无效。');
+      const result = await state.api.noteResolve(profile, note, noteDecision(input.change));
+      if (this.active !== state) throw new Error('主机连接已切换。');
+      return result;
+    }
     if (action === 'jobs' || action === 'runningJobs' || action === 'tasks') {
       const result = action === 'jobs' ? await state.api.jobs() : action === 'tasks' ? await state.api.tasks() : await state.api.runningJobs();
       if (this.active !== state) throw new Error('主机连接已切换。');
@@ -255,9 +268,10 @@ export class Workstation {
       return stream.command(terminal as string, terminalCommand(input));
     }
     if (action === 'openTerminal') {
-      // Without `id` the terminal starts in the workspace root; with one, in that session's directory.
+      // Without `id` the terminal starts in the workspace root; with one, in that session's directory, or its folder `path`.
       const session = input.id === undefined ? undefined : validId(input.id) ? state.sessions.get(input.id) : undefined;
       if (input.id !== undefined && !session) throw new Error('会话不在当前主机的列表中。');
+      if (input.path !== undefined && (typeof input.path !== 'string' || !session)) throw new Error('终端的目录无效。');
       return this.openTerminal(state, session, input);
     }
     const claude = effectiveClaude('unknown', state.harnesses);
@@ -738,7 +752,7 @@ export class Workstation {
     const publish = (event: Event) => { if (current()) this.emit({ watch: terminal, event }); };
     state.terminals.set(terminal, stream);
     const request = attach ? { type: 'attach', terminal: attach.terminal, since: attach.since }
-      : { type: 'open', ...(session && { session: session.id }), cols, rows };
+      : { type: 'open', ...(session && { session: session.id, ...(typeof input.path === 'string' && { path: input.path }) }), cols, rows };
     try {
       await stream.open('shell', terminal, request, {
         event: value => publish(terminalEvent(value)),

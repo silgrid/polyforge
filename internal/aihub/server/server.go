@@ -764,9 +764,18 @@ func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity
 			return err
 		}
 	}
-	wi, err := s.WIs.Create(req)
+	wi, created, err := s.WIs.CreateIdempotent(req)
 	if err != nil {
 		return err
+	}
+	if req.IdempotencyKey != "" {
+		// the echo tells a caller this AIHub kept the key (an older one
+		// ignores it and files every time)
+		if !created {
+			w.Header().Set(api.HeaderIdempotency, api.IdempotencyReplayed)
+			return reply(w, http.StatusOK, wi)
+		}
+		w.Header().Set(api.HeaderIdempotency, api.IdempotencyCreated)
 	}
 	return reply(w, http.StatusCreated, wi)
 }

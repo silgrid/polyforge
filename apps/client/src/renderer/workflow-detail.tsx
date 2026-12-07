@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { usePhone } from './mobile-shell.ts';
 import { BackIcon } from './ui/icons.tsx';
 import { errorText } from '../shared/contract.ts';
-import { writeRefused } from './host-login.ts';
+import { connectionLost, writeRefused } from './host-login.ts';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { deletePublicWorkflow, hubName, readPublicWorkflow, readWorkflow } from './workflow-client.ts';
 import type { HubView, PublicDetail, WorkflowDetail as Detail, WorkflowRow } from './workflow-client.ts';
@@ -11,6 +11,7 @@ import { WorkflowDag } from './workflow-dag.tsx';
 import { WorkflowHistory } from './workflow-history.tsx';
 import { Findings, LaneBadges, LaneDocs, sharedDefinition, StepTable } from './workflow-parts.tsx';
 import type { Lane } from './workflow-client.ts';
+import { useAfterOutage } from './after-outage.ts';
 
 type Read<T> = { key: string; value?: T; error?: string };
 
@@ -65,14 +66,20 @@ export function WorkflowDetail({ row, workspace, onBack, onCopy }: {
   const [read, setRead] = useState<Read<Detail>>({ key });
   const [revision, setRevision] = useState(0);
   const current = read.key === key ? read : { key } as Read<Detail>;
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => {
     const controller = new AbortController();
     setRead(previous => previous.key === key ? previous : { key });
     readWorkflow(row.name, workspace, controller.signal).then(
       value => { if (!controller.signal.aborted) setRead({ key, value }); },
-      error => { if (!controller.signal.aborted) setRead({ key, error: errorText(error) }); });
+      error => {
+        if (controller.signal.aborted) return;
+        if (connectionLost(error)) outage.lost();
+        else setRead({ key, error: errorText(error) });
+      });
     return () => controller.abort();
-  }, [key, revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, revision, outage.again]); // eslint-disable-line react-hooks/exhaustive-deps
   const lane = current.value?.lane;
   const local = row.source === 'workspace';
   return <section className="wf-detail" aria-label="工作流详情">
@@ -115,14 +122,20 @@ export function PublicWorkflowDetail({ hub, name, workspace, onBack, onClone, on
   const [revision, setRevision] = useState(0);
   const [deleting, setDeleting] = useState(false);
   const current = read.key === key ? read : { key } as Read<PublicDetail>;
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => {
     const controller = new AbortController();
     setRead(previous => previous.key === key ? previous : { key });
     readPublicWorkflow(hub.profile, name, { version, workspace, signal: controller.signal }).then(
       value => { if (!controller.signal.aborted) setRead({ key, value }); },
-      error => { if (!controller.signal.aborted) setRead({ key, error: errorText(error) }); });
+      error => {
+        if (controller.signal.aborted) return;
+        if (connectionLost(error)) outage.lost();
+        else setRead({ key, error: errorText(error) });
+      });
     return () => controller.abort();
-  }, [key, revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, revision, outage.again]); // eslint-disable-line react-hooks/exhaustive-deps
   const detail = current.value;
   const workflow = detail?.workflow;
   const deleted = workflow?.status === 'deleted';
