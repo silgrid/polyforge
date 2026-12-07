@@ -28,11 +28,11 @@
 // reaches AIHub only through the station.
 
 import type { IncomingMessage } from 'node:http';
-import { randomBytes, type KeyObject } from 'node:crypto';
+import type { KeyObject } from 'node:crypto';
 import { api, decode, go, GoRawJSON, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '../contract/index.ts';
 import { goDecodeUTF8, truncateRunes } from '../gostd/text.ts';
 import { asPfError, PfError } from '../errors/index.ts';
-import { HEADER_MACHINE_ID, HEADER_SIGNATURE, HEADER_TIMESTAMP, sign } from '../machinesign/index.ts';
+import { HEADER_MACHINE_ID, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP, newNonce, sign } from '../machinesign/index.ts';
 import {
   canonicalHeaderKey,
   GoValues,
@@ -90,7 +90,7 @@ export interface ClientOptions {
   timeoutMs?: number;
   /** the signing clock, unix milliseconds (tests pin it) */
   now?: () => number;
-  /** the lease nonce source (tests pin it); default 16 random bytes in hex */
+  /** the nonce source of the lease bodies and the machine signature (tests pin it); default machinesign's newNonce */
   nonce?: () => string;
   /**
    * the exchange's carrier (Go: http.Client.Transport); default: TCP/TLS by
@@ -359,6 +359,7 @@ function filterPath(base: string, f: WorkItemFilter): string {
     ['after', f.after],
     ['mine', f.mine],
     ['source', f.source],
+    ['milestone', f.milestone],
   ] as const) {
     if (v) q.set(k, v);
   }
@@ -431,7 +432,7 @@ export class AihubClient {
     this.#timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.#transport = opts.transport ?? httpTransport;
     this.#now = opts.now ?? Date.now;
-    this.#nonce = opts.nonce ?? (() => randomBytes(16).toString('hex'));
+    this.#nonce = opts.nonce ?? newNonce;
   }
 
   /** The credential every later request carries (a same-identity key rotation). */
@@ -606,19 +607,21 @@ export class AihubClient {
       const ts = Math.floor(this.#now() / 1000);
       hset(h, HEADER_MACHINE_ID, this.machineID);
       hset(h, HEADER_TIMESTAMP, String(ts));
+      const nonce = this.#nonce();
+      hset(h, HEADER_NONCE, nonce);
       let signPath: Uint8Array = Buffer.from(pathQuery.split('?')[0]!, 'utf8');
       try {
         signPath = pathUnescape(signPath);
       } catch {
         // a malformed escape is signed as written
       }
-      hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw ?? Buffer.alloc(0), ts, this.machineID));
+      hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw ?? Buffer.alloc(0), ts, this.machineID, nonce));
     }
     const ans = await this.#roundTrip(method, pathQuery, raw, h, opts?.signal);
     return { status: ans.status, contentType: hget(ans.headers, 'content-type'), body: ans.body };
   }
 
-  /** The machine face's signed request: the credential plus the three X-PF-* headers. */
+  /** The machine face's signed request: the credential plus the four X-PF-* headers. */
   async #signed(method: string, path: string, body: unknown): Promise<Buffer> {
     const ans = await this.#signedAnswer(method, path, body);
     if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
@@ -634,6 +637,8 @@ export class AihubClient {
     if (body !== undefined && body !== null) hset(h, 'Content-Type', 'application/json');
     hset(h, HEADER_MACHINE_ID, this.machineID);
     hset(h, HEADER_TIMESTAMP, String(ts));
+    const nonce = this.#nonce();
+    hset(h, HEADER_NONCE, nonce);
     // the server verifies the decoded request path: a slug escapes its '#' on the wire
     let signPath: Uint8Array = Buffer.from(path.split('?')[0]!, 'utf8');
     try {
@@ -641,7 +646,7 @@ export class AihubClient {
     } catch {
       // a malformed escape is signed as written
     }
-    hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw, ts, this.machineID));
+    hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw, ts, this.machineID, nonce));
     return this.#roundTrip(method, path, raw, h);
   }
 
@@ -961,6 +966,11 @@ export class AihubClient {
     return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/resume-parked', new GoTypedBody(api.ResumeParkedRequest, req));
   }
   /** The preparation door: draft, needs_owner and ready move among themselves, compare-and-set on req.from. */
+  /** A maintainer waives the known red the fix ticket carries, for a release, until an end. */
+  waiveKnownRed(idOrSlug: string, req: api.KnownRedWaive): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/known-red/waive', new GoTypedBody(api.KnownRedWaive, req));
+  }
+
   transitionWorkItem(idOrSlug: string, req: api.TransitionRequest): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/transition', new GoTypedBody(api.TransitionRequest, req));
   }

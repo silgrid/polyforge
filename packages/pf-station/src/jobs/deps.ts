@@ -26,6 +26,7 @@ import {
 import { contractBlocked } from '@polyforge/pf-engine/driver/prompt';
 import { isClaimDeferred, pathName } from '@polyforge/pf-engine/runtime/core';
 import type { Cell, RouteRequest } from '../routes/index.ts';
+import type { SessionClaims } from './sessionclaim.ts';
 
 /** The AIHub calls the job routes make on the Cell's machine key (pf-core AihubClient satisfies it). */
 export type JobsHub = Pick<AihubClient, 'getWorkItem' | 'writeAttrs' | 'doRaw'>;
@@ -112,6 +113,8 @@ export interface JobsCell {
   /** Go d.execDisabledRefusal: DAEMON-409 while the Cell's execution plane is closed, null when open */
   execDisabledRefusal(): Error | null;
   queue: JobsQueue;
+  /** the work items sessions on this host hold by hand (absent = none) */
+  sessions?: SessionClaims;
   /** Go d.obs (null = no observe lane) */
   obs: JobsObserve | null;
 }

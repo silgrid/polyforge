@@ -17,7 +17,7 @@ import { resolve } from 'node:path';
 import { registryAbsent, type AihubClient } from '@polyforge/pf-core/aihub';
 import { normalizeModels } from '@polyforge/pf-core/config';
 import { api, cli as cliT, decode, ERROR_CODES, go, GoRawJSON, marshal, protocol, wistatus, type GoType } from '@polyforge/pf-core/contract';
-import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { asPfError, errorText, PfError, WrappedError } from '@polyforge/pf-core/errors';
 import { hasAcceptance, hasAnalysis, pinText, requiresAcceptance } from '@polyforge/pf-core/workflow';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -32,6 +32,7 @@ import { onOff, renderStatus } from './render.ts';
 import { laneOf } from '../../shared/lanes.ts';
 import { displayName, waitingSplit, waitingText } from '../../shared/wi.ts';
 import { closeName, decodeLoose, goV, objectOf, stringField, text } from './shared.ts';
+import { callEngine } from '../../transport/index.ts';
 
 const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string();
 const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.string() === 'true';
@@ -41,8 +42,9 @@ const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.st
 // ---------------------------------------------------------------------------
 
 export const submitVerb: Verb = {
-  usage: 'pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--approve] [--adopt-capsule <chain.bundle>]',
+  usage: 'pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--approve] [--adopt-capsule <chain.bundle>] [--session]',
   setup(fs) {
+    fs.bool('session', false, 'take the work item to running for this session to work by hand: this host holds the claim and runs no lane; close it with pf wrap <id>, write its run notes with pf step note --wi <id>');
     fs.string('adopt-capsule', '', "continue the exported capsule chain <chain.bundle> (a git bundle create --all of a work item's hub repo) as this queued registration ticket: the local daemon stages it, the ticket is bound to the chain's lane when it has none, and the claim grafts the chain in and resumes where it stopped (the acceptance and analysis checks do not apply)");
     fs.bool('allow-no-acceptance', false, 'submit an execution ticket whose content lists no acceptance criterion (under `## Acceptance` or `## 验收`) on a lane that requires acceptance; without it such a ticket is refused');
     fs.bool('approve', false, "record a maintainer's approval of an AI-started ticket (source ai) on its move to ready — only when the owner has said so");
@@ -68,6 +70,10 @@ export const submitVerb: Verb = {
       }
     }
     const bundle = str(fs, 'adopt-capsule');
+    if (flagOn(fs, 'session')) {
+      if (bundle !== '' || models !== null) throw new Error('submit: --session takes no --adopt-capsule or --models: no lane runs a session claim');
+      return submitSession(cli, id, flagOn(fs, 'allow-no-acceptance'), flagOn(fs, 'allow-no-analysis'), flagOn(fs, 'approve'));
+    }
     if (bundle !== '') return submitAdopt(cli, id, bundle, str(fs, 'priority'), models);
     const ctx = await cli.opContext();
     const { name, wi } = await submitPrecheck(ctx.hub, id);
@@ -83,6 +89,41 @@ export const submitVerb: Verb = {
     finishOrRaw(cli, raw, cliT.SubmitResponse, (sr) => printSubmitted(cli, name, sr));
   },
 };
+
+/** The session claim routes' answer. */
+const SessionClaimAnswer: GoType<{ work_item_id?: string; slug?: string; state?: string; machine_id?: string }> = go.struct('cli.sessionClaimAnswer', () => [
+  go.field('work_item_id', go.string),
+  go.field('slug', go.string),
+  go.field('state', go.string),
+  go.field('machine_id', go.string),
+]);
+
+/**
+ * `pf submit <id> --session`: the owner's session works the work item by hand. The same checks as a submit, then
+ * the station moves it to ready when it is still in preparation and claims it; nothing runs a lane for it.
+ */
+async function submitSession(cli: CliContext, id: string, noAcceptance: boolean, noAnalysis: boolean, approve: boolean): Promise<void> {
+  if (cli.step !== '') {
+    throw new PfError(ERROR_CODES.ErrDaemonForbidden, `pf submit --session refused inside a workflow step: a session claim is the owner's move (${stepModeNote(cli.env)})`);
+  }
+  const ctx = await cli.opContext();
+  const { name, wi } = await submitPrecheck(ctx.hub, id);
+  if (wi !== null && !noAcceptance) await submitAcceptanceCheck(cli, wi, name);
+  if (wi !== null && !noAnalysis) await submitAnalysisCheck(cli, ctx.hub, wi, name);
+  let raw: RawJSON;
+  try {
+    raw = await d.sessionClaim(ctx.engine, id, ctx.identity.user, approve);
+  } catch (e) {
+    throw await submitRefusal(ctx.hub, name, e);
+  }
+  finishAs(cli, raw, SessionClaimAnswer, (a) => {
+    const n = displayName(a.slug ?? '', name);
+    cli.stdout.write(
+      `claimed ${n} for this session: it is running, held by machine ${a.machine_id ?? ''}, and no lane runs it\n` +
+        `work it here; record run notes with pf step note --wi ${n}; name ${n} in the landing commit's message; close it with pf wrap ${n}\n`,
+    );
+  });
+}
 
 /**
  * Go printSubmitted: the acceptance line, the placement when the station
@@ -535,6 +576,12 @@ export const resumeVerb: Verb = {
     if (parked && replan) {
       const door = await ctx.hub.resumeParkedWorkItem(id, { to: wistatus.StatusDraft });
       finishAs(cli, door, api.WorkItem, () => cli.stdout.write(`replanned ${name}: back to draft for a new plan (the parked seal is cleared; its branch stays as the next round's input); nothing was claimed\n`));
+      // the new plan is the preparation's: this machine's station analyzes the work item again (warn only)
+      try {
+        await callEngine(ctx.engine, 'POST', '/analysis/redo', { body: { work_item_id: wi.id ?? id, project: wi.project ?? '', mode: 'replan' } });
+      } catch (err) {
+        cli.stderr.write(`resume: ${name} is back in draft, but its new analysis was not scheduled (run \`pf file analysis redo ${name}\`): ${errorText(err)}\n`);
+      }
       return;
     }
     if (parked) {
@@ -572,6 +619,8 @@ export const resumeVerb: Verb = {
       } else if (res.outcome === 'parked') {
         cli.stdout.write(`resumed ${name}: clean_pause cleared; the holder daemon re-attached the paused session, but its recovery is parked — the previous driver Run did not stop within its teardown bound, so nothing continues next to it yet; it continues by itself once that Run exits\n` +
           `(\`pf watch ${id} --once\` shows recovery_parked or close_parked; a daemon restart also continues it)\n`);
+      } else if (res.outcome === 'session_attached') {
+        cli.stdout.write(`resumed ${name}: clean_pause cleared; the session claim holds it running again — go on in your session\n`);
       } else if (res.outcome === 'closed') {
         cli.stdout.write(`resumed ${name}: clean_pause cleared; the holder daemon re-attached the paused session, but its recovery closed the work item (terminal verdict or exhausted relaunch) — it does not continue in place\n` +
           `(see \`pf watch ${id} --once\` for the close)\n`);
@@ -706,7 +755,11 @@ export const wrapVerb: Verb = {
       }
       throw err;
     }
-    finishLine(cli, raw, `${reason} requested for ${closeName(raw, id)}\n`);
+    if (stringField(objectOf(raw), 'outcome') === 'session_closed') {
+      finishLine(cli, raw, `wrapped ${closeName(raw, id)}: the session claim closed — wrapping, its open run notes marked, done\n`);
+    } else {
+      finishLine(cli, raw, `${reason} requested for ${closeName(raw, id)}\n`);
+    }
     if (note !== '') cli.stderr.write('note not recorded: --note is kept only when aihub wraps a work item with no bundle; this wrap went through the daemon\n');
   },
 };

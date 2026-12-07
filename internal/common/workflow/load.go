@@ -92,6 +92,9 @@ type Lane struct {
 	// OwnerAsks is the lane's `owner_asks`: a step of the lane may ask
 	// the owner at run time (false when undeclared).
 	OwnerAsks bool
+	// Fits is the lane's `fits`: the machine-checkable part of what the
+	// lane fits (nil when undeclared).
+	Fits *LaneFits
 	// LeaseInterval is the lane's `landing_lock`: the closed step interval
 	// (enter..exit, inclusive) in which the daemon holds the server
 	// landing lease of the ticket's repositories at its target branch
@@ -507,6 +510,9 @@ func (l *loader) load() *Lane {
 	if n, ok := keys["owner_asks"]; ok {
 		lane.OwnerAsks, _ = l.boolValue(file, off, n, "owner_asks")
 	}
+	if n, ok := keys["fits"]; ok {
+		lane.Fits = l.fits(file, off, n)
+	}
 	if n, ok := keys["epic"]; ok {
 		lane.Epic, _ = l.boolValue(file, off, n, "epic")
 	}
@@ -829,6 +835,49 @@ func (l *loader) defaults(file string, off int, n *yaml.Node) *Defaults {
 		d.Access = l.access(file, off, a, "defaults.access")
 	}
 	return d
+}
+
+// LaneFits is a lane's `fits` (its absent keys are zero: no conf key, no
+// globs, no file bound).
+type LaneFits struct {
+	ConfPaths string
+	Paths     []string
+	MaxFiles  int
+}
+
+var confKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
+// fits decodes and judges a lane's `fits`.
+func (l *loader) fits(file string, off int, n *yaml.Node) *LaneFits {
+	keys := l.mapping(file, off, n, "fits", fitsKeys, removedKeys["fits"])
+	f := &LaneFits{}
+	if cn, ok := keys["conf_paths"]; ok {
+		if s, good := l.stringValue(file, off, cn, "fits.conf_paths"); good {
+			if !confKeyPattern.MatchString(s) {
+				l.at(CodeInvalidValue, file, off, cn, "fits.conf_paths", "%q is not a conf key (^[a-z][a-z0-9_]{0,63}$)", s)
+			} else {
+				f.ConfPaths = s
+			}
+		}
+	}
+	if pn, ok := keys["paths"]; ok {
+		f.Paths = l.nameList(file, off, pn, "fits.paths", "path glob", func(s string) string {
+			if strings.TrimSpace(s) == "" || strings.HasPrefix(s, "/") || contains(strings.Split(s, "/"), "..") {
+				return fmt.Sprintf("%q is not a repository-relative glob (non-empty, not absolute, no .. segment)", s)
+			}
+			return ""
+		})
+	}
+	if mn, ok := keys["max_files"]; ok {
+		if v, good := l.intValue(file, off, mn, "fits.max_files"); good {
+			if v < 1 {
+				l.at(CodeInvalidValue, file, off, mn, "fits.max_files", "%d is not a file count (want 1 or more)", v)
+			} else {
+				f.MaxFiles = v
+			}
+		}
+	}
+	return f
 }
 
 // uncountedRewinds decodes the lane's `uncounted_rewinds` (the

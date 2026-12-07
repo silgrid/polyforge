@@ -25,6 +25,7 @@ import { setStep, stepOf, type DriverCore } from './core.ts';
 import { parseOutput, rewindActivated, rewindTargetCause, stamp, verdictFor, wakeLoopLocked, capsuleIDFor } from './driver.ts';
 import { pendingAdvance } from './candidates.ts';
 import { applyEpicResumeLocked } from './epicguard.ts';
+import { applyReplanLocked } from './specguard.ts';
 import { reworkExhaustedReason, stepBlockedReason } from './handoff.ts';
 import { applyGateFailIntentLocked, applyIntentLocked } from './intent.ts';
 import { leaseInterval } from './landing.ts';
@@ -80,7 +81,8 @@ export type TransitionKind =
   | 'step_skipped'
   | 'lease_reentry'
   | 'lease_mark'
-  | 'epic_resume';
+  | 'epic_resume'
+  | 'replan';
 export const TransStepStart: TransitionKind = 'step_start';
 export const TransStepResult: TransitionKind = 'step_result';
 export const TransTerminal: TransitionKind = 'terminal';
@@ -104,6 +106,8 @@ export const TransLeaseReentry: TransitionKind = 'lease_reentry';
 export const TransLeaseMark: TransitionKind = 'lease_mark';
 /** epicguard.go:44 — the plan pass's landing of the epic's resume marker */
 export const TransEpicResume: TransitionKind = 'epic_resume';
+/** sends the workflow back to its first step and blocks it there for a new plan (the work item goes to draft) */
+export const TransReplan: TransitionKind = 'replan';
 
 /**
  * TransitionRequest is one submitted execution.json mutation (transition.go:143). spawnN is the fencing key: the
@@ -257,6 +261,8 @@ export function applyLocked(d: DriverCore, req: TransitionRequest, info: Applied
       return applyStepSkippedLocked(d, req);
     case TransEpicResume:
       return applyEpicResumeLocked(d, req, info);
+    case TransReplan:
+      return applyReplanLocked(d, req, info);
     case TransLeaseReentry:
       return applyLeaseReentryLocked(d, req, info);
     case TransLeaseMark:
@@ -832,6 +838,14 @@ export async function emitLocked(d: DriverCore, req: TransitionRequest, info: Ap
       kind = 'interrupted';
       body['step'] = d.exec.current_step ?? '';
       body['detail'] = req.reason ?? '';
+      break;
+    case TransReplan:
+      for (const x of info.extra) await emit(d, x.kind, x.body);
+      info.extra.length = 0;
+      kind = 'blocked';
+      body['step'] = d.exec.current_step ?? '';
+      body['reason'] = req.reason ?? '';
+      body['report'] = false;
       break;
     case TransBlocked:
       kind = 'blocked';

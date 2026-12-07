@@ -1585,12 +1585,12 @@ export function createFixture({ tls, assets } = {}) {
           }
           if (pathname === '/api/polyforge/tasks') return json(response, { tasks: [], pairs });
           if (pathname === '/api/memory') return json(response, { items: pairs.map(memory) });
-          // The host's paged summary list (work-items.ts, polyforge#286): one queued work item per pair, newest first, in
-          // the views that hold a queued one (all, the page's default; active; a comma-separated status list with queued);
+          // The host's paged summary list (work-items.ts): one draft work item per pair (no lane), newest
+          // first, in the views that hold a draft (all, the page's default; active; a comma-separated status list with draft);
           // `cursor` continues after a page's `nextCursor`, `workItemPage` rows a page.
           const view = searchParams.get('status') ?? 'active';
-          const listed = ['active', 'all'].includes(view) || view.split(',').includes('queued') ? pairs.map(({ profile, project }, at) => ({ id: `wi_fixture${at + 10}`,
-            slug: `${project}#${at + 10}`, project, profile, goal: `检查 ${project} 的发布说明`, status: 'queued',
+          const listed = ['active', 'all'].includes(view) || view.split(',').includes('draft') ? pairs.map(({ profile, project }, at) => ({ id: `wi_fixture${at + 10}`,
+            slug: `${project}#${at + 10}`, project, profile, goal: `检查 ${project} 的发布说明`, status: 'draft',
             createdAt: new Date(Date.parse('2026-11-29T12:00:00Z') - at * 60_000).toISOString() })) : [];
           const size = workItemPage;
           const from = Number(searchParams.get('cursor')?.slice(1) ?? 0);

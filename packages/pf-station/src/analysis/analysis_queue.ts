@@ -27,14 +27,14 @@ import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode, formatTime, go, marshal, marshalIndent, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
-import { analysisItemCount, analysisUnconfirmed, hasAnalysis, requiresAcceptance } from '@polyforge/pf-core/workflow';
+import { analysisItemCount, analysisUnconfirmed, hasAnalysis, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
 import { ErrClosed, ErrLimit, ErrorCancelled, ErrorTransientCapped, StateCapped, StateCompleted, StateFailed, StateInterrupted, type Task } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { shuttingDownText } from '../resources/index.ts';
 import { answerError, answerJSON, type RouteRequest } from '../routes/index.ts';
 import { analysisComponentsSection } from './analysis_components.ts';
 import { AnalysisPrompt, PlanReviewPrompt } from './analysis_prompt.ts';
-import { ModePlanReview, ModeUpdate, StatusDraft, applyDecision, decideTicket, onAnalysisCompleted } from './prep.ts';
+import { ModePlanReview, ModeReplan, ModeUpdate, StatusDraft, applyDecision, decideTicket, onAnalysisCompleted, preparedByAnalysis, suggestsLane } from './prep.ts';
 import { redoEntryNeeds, runningAnalysisTask } from './analysis_redo.ts';
 import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
@@ -296,12 +296,10 @@ export function contentOf(item: api.WorkItem): string {
  * polyforge#115) also when the section is the unconfirmed draft an interrupted analysis left behind.
  */
 export function analysisNeeds(face: AnalysisFace, item: api.WorkItem, retries: number): boolean {
-  const bundle = item.bundle_name ?? '';
-  if (gostd.trimSpace(bundle) === '') return false;
   if (wistatus.isTerminal(item.status)) return false;
   const content = contentOf(item);
   const needs = !hasAnalysis(content) || (retries > 0 && analysisUnconfirmed(content));
-  return needs && requiresAcceptance(face.ports.laneOf(item.project, bundle, item.lane_pin ?? null));
+  return needs && preparedByAnalysis(face, item);
 }
 
 /**
@@ -314,10 +312,39 @@ export async function analysisPrompt(face: AnalysisFace, item: api.WorkItem, mod
   if (mode === ModePlanReview) return taskProhibitedActions(dir) + '\n' + conciseRule() + '\n' + PlanReviewPrompt + '\n\n---\n\n# 工单\n\n' + contentOf(item);
   let p = taskProhibitedActions(dir) + '\n' + conciseRule() + '\n' + AnalysisPrompt;
   if (mode === ModeUpdate) p += '\n\n---\n\n' + updateRoundNote;
+  if (mode === ModeReplan) p += '\n\n---\n\n' + replanRoundNote;
   const components = await analysisComponentsSection(face, item, dir);
   if (components !== '') p += '\n\n---\n\n' + components;
+  const lanes = lanesSection(face, item.project);
+  if (lanes !== '') p += '\n\n---\n\n' + lanes;
   return p + '\n\n---\n\n# 工单\n\n' + contentOf(item);
 }
+
+/** The lanes section of an analysis prompt: each lane a work item of project may be bound to, its description and fits. */
+export function lanesSection(face: AnalysisFace, project: string): string {
+  let lanes: Lane[];
+  try {
+    lanes = face.ports.lanesOf?.(project) ?? [];
+  } catch {
+    lanes = [];
+  }
+  lanes = lanes.filter((l) => l.requiresAcceptance());
+  if (lanes.length === 0) return '';
+  const rows = lanes.map((l) => {
+    const f = l.fits;
+    const fits = f === null ? '无（适用条件只看描述）'
+      : [f.confPaths !== '' ? `改动只落在各仓库用 ${f.confPaths} 声明的路径里` : '', (f.paths?.length ?? 0) > 0 ? `改动路径匹配 ${f.paths!.join('、')}` : '',
+        f.maxFiles > 0 ? `最多 ${f.maxFiles} 个文件` : ''].filter((x) => x !== '').join('；');
+    return `- \`${l.name}\`：${l.description}\n  适用条件（fits）：${fits}`;
+  });
+  return '# 可用车道\n\n第 9 项的「建议车道」从这里挑一条：\n\n' + rows.join('\n') + '\n';
+}
+
+/** What a replan round is told beside the template. */
+export const replanRoundNote =
+  '# 本轮：重新规划\n\n这张票运行中改了目标或验收（或者人让搁置的票换个方向），已回到草稿。上一轮的分析归档在 `## 历次分析`；' +
+  '上一轮运行留下的票分支和改动保留在仓库里，是这一轮的输入：先看它已经做了什么，再按新的目标和验收重写计划，' +
+  '能沿用的写进第 7 项，要推翻的说明理由。\n';
 
 /** What an update round is told beside the template. */
 export const updateRoundNote =
@@ -419,7 +446,7 @@ export async function walkAnalysis(face: AnalysisFace): Promise<void> {
       return;
     }
     if (face.stopping()) return;
-    if ((head.mode ?? '') !== '') {
+    if ((head.mode ?? '') !== '' && redoID === '') {
       // a round's later task: it stands while this station holds the round and the ticket still prepares
       if (!face.rounds.has(head.work_item_id) || !roundEntryNeeds(item)) {
         await q.drop(head, 'the round ended or the ticket moved on');
@@ -514,7 +541,7 @@ async function entryRound(face: AnalysisFace, head: AnalysisEntry): Promise<'ok'
 
 /** Whether a round's later task still has a ticket to serve: an execution ticket still in draft. */
 function roundEntryNeeds(item: api.WorkItem): boolean {
-  return gostd.trimSpace(item.bundle_name ?? '') !== '' && item.status === wistatus.StatusDraft;
+  return (gostd.trimSpace(item.bundle_name ?? '') !== '' || suggestsLane(item)) && item.status === wistatus.StatusDraft;
 }
 
 /**
@@ -681,10 +708,9 @@ export async function analysisEnqueueRoute(face: AnalysisFace, req: RouteRequest
 
 /** A draft whose analysis a person or a session wrote itself (no analysis marker): decided as it is. */
 function analyzedByHand(face: AnalysisFace, item: api.WorkItem): boolean {
-  const bundle = item.bundle_name ?? '';
-  if (item.status !== StatusDraft || gostd.trimSpace(bundle) === '') return false;
+  if (item.status !== StatusDraft) return false;
   const content = contentOf(item);
-  return hasAnalysis(content) && !analysisUnconfirmed(content) && requiresAcceptance(face.ports.laneOf(item.project, bundle, item.lane_pin ?? null));
+  return hasAnalysis(content) && !analysisUnconfirmed(content) && preparedByAnalysis(face, item);
 }
 
 /**

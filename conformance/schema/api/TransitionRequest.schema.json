@@ -2,6 +2,9 @@
   "$id": "https://polyforge.invalid/conformance/schema/api/TransitionRequest.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "approve": {
+      "type": "boolean"
+    },
     "from": {
       "type": "string"
     },

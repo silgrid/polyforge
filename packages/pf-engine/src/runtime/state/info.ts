@@ -15,6 +15,8 @@ type JobInfo = seams.JobInfo;
 const FinishWrapped = 'wrapped';
 const FinishFailed = 'failed';
 const FinishBlocked = 'blocked';
+/** the close of a work item whose goal or acceptance moved: back to draft (an older runtime finishes it blocked) */
+const FinishDraft = 'draft';
 
 /**
  * isTerminalStopReason (restart.go:628): a persisted stop_reason is a
@@ -23,7 +25,7 @@ const FinishBlocked = 'blocked';
  * because info needs it; D1e's restart imports it from this module.
  */
 export function isTerminalStopReason(reason: string): boolean {
-  return reason === FinishWrapped || reason === FinishFailed || reason === FinishBlocked;
+  return reason === FinishWrapped || reason === FinishFailed || reason === FinishBlocked || reason === FinishDraft;
 }
 
 /** job.info: the job's seams.JobInfo snapshot. */

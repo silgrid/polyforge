@@ -1035,6 +1035,21 @@
         }
       ]
     },
+    "api/KnownRedWaive.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.KnownRedWaive",
+      "fields": [
+        {
+          "name": "reason",
+          "go": "Reason",
+          "type": "string"
+        },
+        {
+          "name": "until",
+          "go": "Until",
+          "type": "string"
+        }
+      ]
+    },
     "api/LanePin.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.LanePin",
       "fields": [
@@ -2862,6 +2877,12 @@
           "name": "note",
           "go": "Note",
           "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "approve",
+          "go": "Approve",
+          "type": "bool",
           "omitempty": true
         }
       ]

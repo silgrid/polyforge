@@ -4,7 +4,7 @@
 // show face, the landing-lock and waiting-for cells are src/shared.
 
 import { api, cli, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
-import { contentFactsOf, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
+import { contentFactsOf, parkedPredecessors, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
 import type { Writer } from '../../kernel/flag.ts';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 import { MemorySearchHit, nullable, orDash, printTable, renderMemories, truncate } from '../../render/index.ts';
@@ -24,13 +24,14 @@ const acceptanceMissingLabel = '需要交互：缺验收';
 const analysisMissingLabel = '需要交互：未分析';
 const analysisUnconfirmedLabel = '需要交互：分析待确认';
 const childFailedLabel = '需要交互：子票失败';
+const blockerParkedLabel = '前置被搁置';
 
 const waitingViaChild = 'child';
 
 /**
  * markNeedsInteraction: on each execution ticket in preparation whose lane requires
  * acceptance (a lane that cannot be read does), the acceptance, analysis
- * and unconfirmed-analysis marks; child_failed off the waiting_for list.
+ * and unconfirmed-analysis marks; child_failed and blocker_parked off the waiting_for list.
  */
 export function markNeedsInteraction(items: WIView[], laneOf: (project: string, bundle: string) => Lane | null): void {
   for (const it of items) {
@@ -45,6 +46,7 @@ export function markNeedsInteraction(items: WIView[], laneOf: (project: string, 
     for (const b of it.waiting_for ?? []) {
       if (b.via === waitingViaChild && (b.status === 'failed' || b.status === 'canceled')) it.child_failed = true;
     }
+    it.blocker_parked = parkedPredecessors((it.waiting_for ?? []).map((b) => ({ slug: b.slug ?? '', status: b.status ?? '', via: b.via ?? '' }))).length > 0;
   }
 }
 
@@ -57,6 +59,7 @@ function wiRow(it: WIView): string[] {
   if (it.analysis_missing) status += ' (' + analysisMissingLabel + ')';
   if (it.analysis_unconfirmed) status += ' (' + analysisUnconfirmedLabel + ')';
   if (it.child_failed) status += ' (' + childFailedLabel + ')';
+  if (it.blocker_parked) status += ' (' + blockerParkedLabel + ')';
   return [slug, orDash(it.project ?? ''), status, sess, it.priority ?? '', nullable(it.bundle_name), truncate(it.goal ?? '', 60)];
 }
 
@@ -87,6 +90,7 @@ export type QueueSummaryRow = api.WorkItemSummary & {
   analysis_missing?: boolean;
   analysis_unconfirmed?: boolean;
   child_failed?: boolean;
+  blocker_parked?: boolean;
   cell?: string;
 };
 export const QueueSummaryRow: GoType<QueueSummaryRow> = go.struct<QueueSummaryRow>('cli.queueSummaryRow', () => [
@@ -95,6 +99,7 @@ export const QueueSummaryRow: GoType<QueueSummaryRow> = go.struct<QueueSummaryRo
   go.field('analysis_missing', go.bool, 'omitempty'),
   go.field('analysis_unconfirmed', go.bool, 'omitempty'),
   go.field('child_failed', go.bool, 'omitempty'),
+  go.field('blocker_parked', go.bool, 'omitempty'),
   go.field('cell', go.string, 'omitempty'),
 ]);
 
@@ -107,7 +112,7 @@ export function summaryRow(it: WIView): QueueSummaryRow {
     session_fingerprint: it.session_fingerprint ?? '', session_machine: it.session_machine ?? '',
     session_started_at: it.session_started_at ?? '', landing_lock: it.landing_lock ?? null, waiting_for: it.waiting_for ?? null, content_facts: contentFacts(it), child_count: it.child_count ?? 0,
     acceptance_missing: it.acceptance_missing ?? false, analysis_missing: it.analysis_missing ?? false,
-    analysis_unconfirmed: it.analysis_unconfirmed ?? false, child_failed: it.child_failed ?? false, cell: it.cell ?? '',
+    analysis_unconfirmed: it.analysis_unconfirmed ?? false, child_failed: it.child_failed ?? false, blocker_parked: it.blocker_parked ?? false, cell: it.cell ?? '',
   };
 }
 

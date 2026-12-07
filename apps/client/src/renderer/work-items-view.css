@@ -194,6 +194,27 @@
 .work-comment-reply { margin: 0; padding: 4px 10px; border-inline-start: 2px solid var(--line); color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .work-comment-reply strong { font-weight: var(--pf-ui-medium, 500); }
+/* Run notes: one card above the comments, each note's kind, title and state, where and when, its text and evidence, then
+   the wrap's mark and a person's conclusion. */
+.work-run-notes > header { display: flex; align-items: baseline; gap: 8px; min-height: 42px; padding: 9px 11px; border-bottom: 1px solid var(--line);
+  background: var(--sub); border-radius: 4px 4px 0 0; }
+.work-run-notes > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+.work-run-notes > header small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.work-run-notes ol { display: grid; margin: 0; padding: 0; list-style: none; }
+.work-run-note { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; }
+.work-run-note + .work-run-note { border-top: 1px solid var(--line); }
+.work-run-note-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.work-run-note-head strong { flex: 1 1 12em; min-width: 0; font-weight: var(--pf-ui-medium, 500); overflow-wrap: anywhere; }
+.work-run-note-kind { flex: none; padding: 0 6px; border-radius: 6px; color: var(--amber); background: var(--amber-bg);
+  font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 18px; }
+.work-run-note-kind:is([data-kind='notice'], [data-kind='out_of_scope']) { color: var(--muted); background: var(--hover); }
+.work-run-note-state { flex: none; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.work-run-note-state[data-state='pending'] { color: var(--amber); }
+.work-run-note-meta, .work-run-note-outcome { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+.work-run-note-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.work-run-note-evidence { margin: 0; max-height: 12em; overflow: auto; padding: 6px 8px; border-radius: 6px; background: var(--hover);
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.work-run-notes .work-note { padding: 12px 14px; }
 
 /* Two columns: the page head, the filter row and the search stay put; the list and the detail each scroll on their own
    (owner 2026-12-01). The list card is only as tall as its rows, up to the column's height. One column (below) keeps the
@@ -277,3 +298,10 @@
 .work-prep-decision textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
 .work-prep-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .work-prep-approve { display: flex; align-items: center; gap: 6px; }
+.work-prep-lane { display: flex; align-items: center; gap: 8px; }
+.work-prep-lane select { min-width: 12em; }
+/* 问人清单: each question with the trigger it names. */
+.work-prep-asks { margin: 0; padding-left: 1.4em; display: grid; gap: 4px; }
+.work-prep-trigger { margin-right: 6px; color: var(--amber); }
+.work-flag { color: var(--amber); background: var(--amber-bg); }
+.work-blocker-parked strong { margin-right: 6px; }

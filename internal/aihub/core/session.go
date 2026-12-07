@@ -684,10 +684,16 @@ func mergeAttrsTx(tx txExecer, wiID string, set map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if err := checkKnownRedWaiver(set, attrs); err != nil {
+		return err
+	}
 	for k, v := range set {
 		if v == nil {
 			delete(attrs, k)
 			continue
+		}
+		if k == knownRedKey {
+			v = keepKnownRedWaiver(attrs, v)
 		}
 		attrs[k] = v
 	}

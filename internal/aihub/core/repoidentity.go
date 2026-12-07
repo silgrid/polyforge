@@ -33,7 +33,7 @@ func (r RepoIdentity) Key() string {
 }
 
 // NormalizeRepoURL normalizes one repository URL or SCP-style remote to
-// its identity. Schemes (ssh, git, http, https), user info, ports, a
+// its identity. Schemes (ssh, git, http, https, file), user info, ports, a
 // trailing `/` and a trailing `.git` are dropped; host and path are
 // lowercased. A value that names no repository is CORE-400.
 func NormalizeRepoURL(raw string) (RepoIdentity, error) {
@@ -115,7 +115,7 @@ func (r *RepoIdentities) Key(rawURL string) (string, error) {
 }
 
 // parseRepoURL splits one remote into its forge host and repository path.
-// It accepts the URL forms (ssh/git/http/https) and the SCP-style
+// It accepts the URL forms (ssh/git/http/https/file) and the SCP-style
 // `[user@]host:path` remote git writes.
 func parseRepoURL(raw string) (host, path string, err error) {
 	s := strings.TrimSpace(raw)
@@ -124,6 +124,16 @@ func parseRepoURL(raw string) (host, path string, err error) {
 	}
 	if strings.Contains(s, "://") {
 		u, err := url.Parse(s)
+		if err == nil && strings.EqualFold(u.Scheme, "file") {
+			// A repository on this machine's disk has no forge host: "file"
+			// stands in, so two machines' same path share one lock, which only
+			// serializes more. A file URL naming another host is refused.
+			if h := u.Hostname(); h != "" && !strings.EqualFold(h, "localhost") {
+				return "", "", Fail(api.ErrCoreBadInput, "LEASE_REPO_INVALID",
+					"repository %q is a file URL naming host %q", raw, h)
+			}
+			return "file", u.Path, nil
+		}
 		if err != nil || u.Hostname() == "" {
 			return "", "", Fail(api.ErrCoreBadInput, "LEASE_REPO_INVALID",
 				"repository %q is not a URL with a host", raw)

@@ -201,6 +201,11 @@ and the questions, then running `pf file analysis confirm`
 (`pf file analysis confirm <id>`: every recommendation accepted) or
 `pf file analysis answer <id> --content <answers>`.
 
+A row whose dependency blocker (a `waiting_for` entry without `via`) is
+parked for a person has the STATUS cell `<status> (前置被搁置)` and, in the
+merged `--json` document, `"blocker_parked": true`: it waits until someone
+resumes the blocker; tell the owner which one, nothing to do on the row.
+
 A parent that waits for a child (a `via: "child"` entry) which
 failed or was canceled has the STATUS cell `<status> (需要交互：子票失败)`:
 only a `done` child releases, so it would wait forever. The mark is read

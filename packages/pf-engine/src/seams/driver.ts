@@ -67,6 +67,11 @@ export interface Config {
    */
   epicChildren?: (() => Promise<capsule.EpicChild[] | null>) | null;
   /**
+   * Answers the work item's goal and content as the hub holds them now (null = no re-check): the driver calls it at
+   * every step boundary and sends the work item back to draft when the goal or acceptance moved since the claim.
+   */
+  ticketSpec?: (() => Promise<{ goal: string; content: string }>) | null;
+  /**
    * Answers the per-step candidate lists (polyforge#33): the driver calls it at EVERY dispatch (outside its
    * serialized section), so a yaml, bundle or Host [step_tiers] edit governs the next dispatch. A failure blocks
    * the workflow (the owner fixes the config and resumes). null means no list: the harness default model runs

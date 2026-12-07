@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { noteDecision, noteList, noteResolveBody, noteResolved } from '../src/shared/notes-wire.ts';
 
-const row = { profile: 'public', id: 'win_a', wi: 'wi_A1', slug: 'p#1', goal: 'g', ticketStatus: 'wrapped', kind: 'decision', title: 't',
+const row = { profile: 'public', id: 'win_a', wi: 'wi_A1', slug: 'p#1', goal: 'g', ticketStatus: 'done', kind: 'decision', title: 't',
   body: '', evidence: '', step: 'build', round: 1, notedAt: '2026-12-07T09:00:00Z', state: 'pending' };
 
 test('noteList keeps the rows that read and names a failed host', () => {

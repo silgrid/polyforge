@@ -230,7 +230,7 @@ def known(wi_id: str, name: str, unit: str, state: str = "open") -> Dict[str, An
 
 
 class HandoffTest(GitCase):
-    LANDS = [{"repo": "app", "sha": "m2", "tickets": ["p#2"], "how": "record", "key": "items:p#2"},
+    LANDS: List[Dict[str, Any]] = [{"repo": "app", "sha": "m2", "tickets": ["p#2"], "how": "record", "key": "items:p#2"},
              {"repo": "app", "sha": "m3", "unticketed": True, "how": "none", "author": {"name": "h", "email": "hand@x"},
               "key": "commit:app:m3"}]
 

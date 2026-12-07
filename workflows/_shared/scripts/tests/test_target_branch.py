@@ -213,7 +213,7 @@ class MergeTargetTest(unittest.TestCase):
     pool (its state is landed_on_target, not landed)."""
 
     def test_merge_lands_on_the_target_and_registers_landed_on_target(self) -> None:
-        import integrate
+        from pfstep import integration
         w = World(self, "app")
         fix_target(w)
         target_branch_on(w, "app")
@@ -232,7 +232,7 @@ class MergeTargetTest(unittest.TestCase):
         self.assertEqual((rec["state"], rec["target"]), ("landed_on_target", "epic/1"), rec)
         # the landed records the integrate lane reads (integration.state=
         # landed, the same Pi Web matches): this state never answers them
-        self.assertNotEqual(rec["state"], integrate.rules.LANDED)
+        self.assertNotEqual(rec["state"], integration.LANDED)
         self.assertEqual(rec["repos"][0]["head"], head)
         self.assertEqual(rec["merge_commits"]["app"][0]["merge"], True)
         # the landing is on the target branch, not the default branch

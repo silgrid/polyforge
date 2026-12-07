@@ -9,7 +9,7 @@ import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import {
-  STEP_ENV_PF_NAMES, isStepEnvPfName, joinPath, stepEnv, stepEnvAdditions, stepEnvVars, stepPath, stepTMPDir,
+  STEP_ENV_PF_NAMES, isStepEnvPfName, joinPath, stepEnv, stepEnvAdditions, stepEnvVars, stepPath, stepTMPLink,
   stepToolWindowMs, type StepEnv,
 } from '../../src/runtime/proc/stepenv.ts';
 
@@ -149,7 +149,7 @@ test('TestStepEnvInjectedOnBothHarnesses', { timeout: 10_000 }, async () => {
     PATH: '/srv/pf:/opt/pf/bin:/usr/bin', PF_ROUND: '3', PF_PYTHON: '/usr/bin/python3.12', PF_CAPSULE: '/c',
     PF_LANE_DIR: '/c/workflows/develop', PF_SHARED_DIR: '/c/workflows/_shared', PF_CELL: 'public',
     PF_CELL_SERVER: 'http://srv.example:8080', PF_DEPLOY_ENV: '/cfg/deploy-public.env',
-    TMPDIR: '/c/artifacts/downloads/tmp',
+    TMPDIR: stepTMPLink('/c'),
   };
   for (const bin of ['pi', 'claude']) {
     const env = await derive(base, cfg, { capsuleDir: '/c', laneDir: '/c/workflows/develop', spawnN: 1, round: 3 }, bin);
@@ -174,7 +174,7 @@ test('stepEnvAdditions: dispatch identity and params (stepenv.go:336-341)', { ti
     capsuleDir: '/c', stepID: 'build', spawnN: 4, params: { zeta: '1', image: 'golang:1.24', pi_subagents: 'on' },
   }, 'pi', '');
   assert.deepEqual(Object.entries(add), [
-    ['TMPDIR', stepTMPDir('/c')], ['PF_CAPSULE', '/c'], ['PF_STEP', 'build'], ['PF_SPAWN', '4'],
+    ['TMPDIR', stepTMPLink('/c')], ['PF_CAPSULE', '/c'], ['PF_STEP', 'build'], ['PF_SPAWN', '4'],
     ['PF_PARAM_IMAGE', 'golang:1.24'], ['PF_PARAM_PI_SUBAGENTS', 'on'], ['PF_PARAM_ZETA', '1'],
   ]);
   // a named step without a spawn ordinal states neither

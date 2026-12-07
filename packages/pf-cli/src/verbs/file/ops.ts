@@ -12,7 +12,8 @@
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
-import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided } from '@polyforge/pf-core/workflow';
+import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '@polyforge/pf-core/workflow';
+import { milestoneAfterCutoff } from '@polyforge/pf-core/release';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { callEngine } from '../../transport/index.ts';
@@ -97,10 +98,25 @@ export async function openOnBundleRefusal(hub: AihubClient, req: CreateWorkItemR
 /** fileCreate's input: the create body as the CLI built it (flags or --stdin, project placed, attrs built). */
 export interface FileCreateInput {
   req: CreateWorkItemRequest;
+  /** keep the milestone past its version's cutoff (the caller has judged the cutoff itself, or overrides it) */
+  afterCutoff?: boolean;
+}
+
+/**
+ * The milestone a create or an edit files a work item into, past the version's cutoff: the version's next milestone
+ * (null: none). A version ticket itself is never moved.
+ */
+export async function cutoffMilestone(ctx: { hub: AihubClient }, project: string, milestone: string, attrs: Record<string, unknown> | null | undefined, afterCutoff: boolean): Promise<{ milestone: string | null; redirected: boolean; cutoff_at: string }> {
+  if (releasePlanOf(attrs ?? null).plan !== null) return { milestone, redirected: false, cutoff_at: '' };
+  return milestoneAfterCutoff(ctx.hub, project, milestone, Date.now(), afterCutoff);
 }
 
 /** Files one work item (POST /work-items); an exclusive lane's OPEN_ON_BUNDLE refusal names the open work item. */
-export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req }) => {
+export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req, afterCutoff }) => {
+  if (req.milestone && req.project) {
+    const d = await cutoffMilestone(ctx, req.project, req.milestone, req.attrs, afterCutoff ?? false);
+    if (d.redirected) req = { ...req, milestone: d.milestone };
+  }
   let created: Buffer | null;
   try {
     created = await ctx.hub.createWorkItem(req);
@@ -142,13 +158,24 @@ export const fileShow: Op<FileShowInput, FileShowResult> = async (ctx, { ref, de
 export interface FileEditInput {
   ref: string;
   body: Record<string, unknown>;
+  /** keep a milestone moved into past its version's cutoff (see FileCreateInput) */
+  afterCutoff?: boolean;
 }
 
 /**
  * PATCHes one work item's whitelisted fields; the refusal is AIHub's as it is (the CLI's human face adds the reason).
  * A lane bound to a draft is prepared like a fresh one: the CLI asks for its analysis or its move to ready after.
  */
-export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body }) => raw(await ctx.hub.patchWorkItem(ref, body));
+export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body, afterCutoff }) => {
+  if (typeof body.milestone === 'string' && body.milestone !== '' && !afterCutoff) {
+    const wi = await ctx.hub.getWorkItem(ref);
+    if (wi.milestone !== body.milestone) {
+      const d = await cutoffMilestone(ctx, wi.project, body.milestone, wi.attrs, false);
+      if (d.redirected) body = { ...body, milestone: d.milestone };
+    }
+  }
+  return raw(await ctx.hub.patchWorkItem(ref, body));
+};
 
 /** fileComment's input. */
 export interface FileCommentInput {
@@ -180,6 +207,9 @@ interface PrepFields {
   id: string;
   slug: string;
   project: string;
+  bundle: string;
+  /** the ticket was filed for the analysis to suggest its lane */
+  suggest: boolean;
   status: string;
   content: string;
   updated_at: string;
@@ -188,13 +218,31 @@ interface PrepFields {
 
 async function prepFields(hub: AihubClient, ref: string): Promise<PrepFields> {
   const wi = await hub.getWorkItem(ref);
-  return { id: wi.id ?? '', slug: wi.slug ?? '', project: wi.project ?? '', status: wi.status ?? '', content: wi.content ?? '', updated_at: wi.updated_at ?? '', source: wi.source ?? '' };
+  return { id: wi.id ?? '', slug: wi.slug ?? '', project: wi.project ?? '', bundle: wi.bundle_name ?? '', suggest: (wi.attrs as Record<string, unknown> | null | undefined)?.[SuggestLaneAttr] === SuggestLaneValue, status: wi.status ?? '', content: wi.content ?? '', updated_at: wi.updated_at ?? '', source: wi.source ?? '' };
 }
 
 /** The refusal of a person's decision on an AI-started ticket without the maintainer's approval flag. */
 function approvalRefusal(verb: string, wi: PrepFields): Error {
   return new Error(`file analysis ${verb} ${displayName(wi.slug, wi.id)}: this ticket was started by an AI (source ai) and needs a maintainer's approval — ` +
     `add --approve only when the owner has said so, or approve it on the work item page`);
+}
+
+/**
+ * A person's decision the AIHub refused, in words the person acts on: only the reporter, a maintainer or an admin
+ * moves a ticket on from waiting on a person (CORE-403), and a ticket another write moved first (STATUS_CHANGED) is
+ * read again. The code stays; any other error as it is.
+ */
+function decisionRefusal(verb: string, wi: PrepFields, err: unknown): unknown {
+  const ae = asPfError(err);
+  if (ae === null) return err;
+  const name = displayName(wi.slug, wi.id);
+  if (ae.code === ERROR_CODES.ErrCoreForbidden) {
+    return new PfError(ae.code, `file analysis ${verb} ${name}: only its reporter, a project maintainer or an admin may decide a ticket waiting on a person — nothing was written (${ae.detail})`, ae.extra);
+  }
+  if (ae.code === ERROR_CODES.ErrCoreConflict && errorReason(ae) === 'STATUS_CHANGED') {
+    return new PfError(ae.code, `file analysis ${verb} ${name}: the ticket moved on meanwhile — nothing was written; read it again (pf file show ${name}): ${ae.detail}`, ae.extra);
+  }
+  return err;
 }
 
 /** The person a decided line names: the caller's user id, else "owner". */
@@ -207,10 +255,17 @@ function who(ctx: { identity: { user: string } }): string {
  * unconfirmed marker goes, each question's recommendation is written into `## 已定`,
  * and a ticket waiting on its answers moves needs_owner → ready in the same write
  * (fenced by the content CAS). An AI-started ticket needs approve (a maintainer's).
- * No marker is a local refusal; nothing is written.
+ * A draft is refused: its analysis is still being written, or no decision has
+ * followed it yet, and a half-written analysis must not be accepted. No marker is
+ * a local refusal; nothing is written either way.
  */
-export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean }, RawJSON> = async (ctx, { ref, approve }) => {
+export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean; bundle?: string }, RawJSON> = async (ctx, { ref, approve, bundle }) => {
   const wi = await prepFields(ctx.hub, ref);
+  if (wi.status === wistatus.StatusDraft) {
+    const name = displayName(wi.slug, wi.id);
+    throw new Error(`file analysis confirm ${name}: the ticket is draft — its analysis is still running or not decided yet, so there is nothing finished to confirm; ` +
+      `confirm once it waits on you (needs_owner). An analysis that stopped says why in a comment; run \`pf file analysis redo ${name}\` for a new one`);
+  }
   const { content: stripped, changed } = confirmAnalysisSection(wi.content);
   // a ticket waiting on a person is confirmed whatever wrote its analysis (a session's report, a waiver, the cascade)
   if (!changed && wi.status !== wistatus.StatusNeedsOwner) {
@@ -219,8 +274,16 @@ export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean }, RawJSON
   if (wi.source === 'ai' && approve !== true) throw approvalRefusal('confirm', wi);
   const decided = recommendationsAsDecided(parsePrepReport(wi.content), ctx.now().toISOString().slice(0, 10), who(ctx));
   const body: Record<string, unknown> = { content: appendDecided(stripped, decided), expected_updated_at: wi.updated_at };
+  // the lane: the one named, else (a ticket filed without one) the analysis's suggestion — bound in the same write
+  const lane = bundle !== undefined && bundle !== '' ? bundle : wi.bundle === '' && wi.suggest ? parsePrepReport(wi.content).lane : '';
+  if (wi.bundle === '' && wi.suggest && lane === '') throw new Error(`file analysis confirm ${displayName(wi.slug, wi.id)}: the ticket has no lane and its analysis suggests none — name one with --bundle`);
+  if (lane !== '' && lane !== wi.bundle) body['bundle_name'] = lane;
   if (wi.status === wistatus.StatusNeedsOwner) body['transition'] = { from: wistatus.StatusNeedsOwner, to: wistatus.StatusReady, ...(approve === true ? { approve: true } : {}) };
-  return raw(await ctx.hub.patchWorkItem(wi.id, body));
+  try {
+    return raw(await ctx.hub.patchWorkItem(wi.id, body));
+  } catch (err) {
+    throw decisionRefusal('confirm', wi, err);
+  }
 };
 
 /** What an answer came to: the update round's state at the station (scheduled, queued) and its task. */
@@ -236,7 +299,7 @@ export interface FileAnalysisAnswerResult {
  * an update round over the analysis (POST /analysis/redo, mode update). A ticket not
  * waiting on answers is refused before anything is written.
  */
-export const fileAnalysisAnswer: Op<{ ref: string; answer: string; approve?: boolean }, FileAnalysisAnswerResult> = async (ctx, { ref, answer, approve }) => {
+export const fileAnalysisAnswer: Op<{ ref: string; answer: string; approve?: boolean; bundle?: string }, FileAnalysisAnswerResult> = async (ctx, { ref, answer, approve, bundle }) => {
   const wi = await prepFields(ctx.hub, ref);
   const display = displayName(wi.slug, wi.id);
   if (trimSpace(answer) === '') throw new Error(`file analysis answer ${display}: --content is required (text, @file or -)`);
@@ -244,11 +307,16 @@ export const fileAnalysisAnswer: Op<{ ref: string; answer: string; approve?: boo
   const stamp = ctx.now().toISOString().slice(0, 10);
   const lines = trimSpace(answer).split('\n').map((l) => (l.startsWith('- ') ? l : '- ' + l));
   lines[0] = lines[0]!.replace(/^- /, `- 回答（${stamp}，${who(ctx)}）：`);
-  await ctx.hub.patchWorkItem(wi.id, {
-    content: appendDecided(wi.content, lines.join('\n')),
-    expected_updated_at: wi.updated_at,
-    transition: { from: wistatus.StatusNeedsOwner, to: wistatus.StatusDraft, ...(approve === true ? { approve: true } : {}) },
-  });
+  try {
+    await ctx.hub.patchWorkItem(wi.id, {
+      content: appendDecided(wi.content, lines.join('\n')),
+      expected_updated_at: wi.updated_at,
+      ...(bundle !== undefined && bundle !== '' && bundle !== wi.bundle ? { bundle_name: bundle } : {}),
+      transition: { from: wistatus.StatusNeedsOwner, to: wistatus.StatusDraft, ...(approve === true ? { approve: true } : {}) },
+    });
+  } catch (err) {
+    throw decisionRefusal('answer', wi, err);
+  }
   let out: Buffer;
   try {
     out = await callEngine(ctx.engine, 'POST', '/analysis/redo', { body: { work_item_id: wi.id, project: wi.project, mode: 'update' } });
