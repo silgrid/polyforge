@@ -7,7 +7,7 @@
 
 import { StepInProgress, WorkflowStatusRunning } from '@polyforge/pf-core/capsule';
 import { parseRFC3339Nano, trimSpace } from '@polyforge/pf-core/gostd';
-import { decode, go, GoRawJSON, type protocol } from '@polyforge/pf-core/contract';
+import { decode, go, GoRawJSON, type api, type protocol } from '@polyforge/pf-core/contract';
 import { leaseKeysText, leaseProjectionLine } from '../../shared/wi.ts';
 import { safeID, statusClass } from './decision.ts';
 
@@ -107,6 +107,23 @@ export function formatOnce(s: protocol.WatchSnapshot, now: Date, maxEvents: numb
     b += 'events:\n';
     for (const e of evs) b += `  #${e.seq ?? 0} ${clean(e.at ?? '')} ${clean(e.kind ?? '')}${overrideEventSuffix(e)}\n`;
   }
+  return b;
+}
+
+/**
+ * formatNotes: the run notes block that ends `pf watch <wi> --once` — each note's id, kind, state and title, oldest
+ * first; nothing when the work item has none; why when its AIHub could not answer (the snapshot above still stands).
+ */
+export function formatNotes(list: api.RunNotesList | undefined, failure: string): string {
+  if (failure !== '') {
+    const reason = [...cleanMultiline(failure).replaceAll('\n', ' ')];
+    return `notes:      unavailable (${reason.length > 160 ? reason.slice(0, 160).join('') + '…' : reason.join('')})\n`;
+  }
+  const notes = list?.notes ?? [];
+  if (notes.length === 0) return '';
+  const pending = notes.filter((n) => n.state === 'pending').length;
+  let b = `notes:      ${notes.length}${pending > 0 ? ` (${pending} pending)` : ''}\n`;
+  for (const n of notes) b += `  ${safeID(n.id ?? '')} ${clean(n.kind ?? '')} ${clean(n.state ?? '')}: ${clean(n.title ?? '')}\n`;
   return b;
 }
 

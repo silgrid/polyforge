@@ -117,6 +117,9 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 	if err != nil {
 		return nil, err
 	}
+	if err := checkKnownRedWaiver(map[string]any{req.Key: value}, attrs); err != nil {
+		return nil, err
+	}
 	paths := make([]string, 0, len(conds))
 	for p := range conds {
 		paths = append(paths, p)
@@ -131,6 +134,8 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 	}
 	if value == nil {
 		delete(attrs, req.Key)
+	} else if req.Key == knownRedKey {
+		attrs[req.Key] = keepKnownRedWaiver(attrs, value)
 	} else {
 		attrs[req.Key] = value
 	}

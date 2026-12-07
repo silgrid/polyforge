@@ -414,6 +414,20 @@ AIHub then reads its active lanes without a key, and another AIHub's
 host copies one into its own AIHub as a new workflow (its source
 recorded) after reviewing it — the host page's 工作流市场.
 
+A lane's **analysis** (the host page's 分析 on a lane) reads the run
+summaries every host wrote to the AIHub when its work items left their
+capsules, counts them per ticket and per version (first-pass rate,
+rework rounds, parks and failures, the failing steps, durations, tokens)
+and numbers what recurs as findings, each with its tickets. Only when
+there are findings does the station of the workspace's AIHub ask a model
+(one task on the project's task models) for suggestions; a suggestion
+that names no finding is dropped, and the evidence shown is always the
+finding's. **改进** opens the editor with the chosen suggestions in the
+conversation's composer: the owner's own lane continues as its next
+version, anything else (a built-in lane, someone else's) as a copy, a
+local lane as a draft of it; publishing then offers the install that
+makes new work items use it, and 回到上一版 installs the version before.
+
 The registry also keeps **schedules**: a timed job a host runs on its own
 clock — a deterministic check, and on a fire the data plane's actions
 (file, submit, comment, message), never a model. A schedule is defined
@@ -1076,10 +1090,26 @@ with its own credentials (a step agent holds none) once the step hands off
 
 A fix ticket's develop verification runs the light tier like any ticket's:
 the red tests it fixes ride its change analysis, and the full bar is the
-next batch's. The release lane ships the newest `green` batch of the
-default branch; an epic branch's batch is never a release object. The daemon has no face of its own for the
+next batch's. The release lane ships the latest finished batch of the
+default branch, when it is `green` or red with only known reds every one of
+which a maintainer waived; an epic branch's batch is never a release object. The daemon has no face of its own for the
 batches: a batch is a work item like any other (`pf watch <batch> --once`,
 `pf ops status`).
+
+A milestone is a version, and its **version ticket** releases it: an
+unbound work item carrying the version's scope, its plan (mainline branch,
+cutoff, next milestone) and its rulings. The host files it, then judges it
+— the **release gate** — while it is in preparation: the milestone's work
+items all finished, the latest batch releasable, no unresolved run note,
+every ruling reconciled, every manual check concluded. When all of it holds
+the ticket waits on a maintainer, whose confirmation alone binds it to the
+release lane; the lane then asks nobody, parks the ticket when it stops
+before the version is claimed, and fails it only after. From the moment the
+gate first finds the milestone finished the mainline is **frozen**: every
+landing starts a batch, and each must come through a lane — its handoff
+gate and independent review — or the gate holds the release. Past the
+cutoff, new work filed into the milestone goes to the next one
+(`pf file release`, docs/reference/commands.md).
 
 ### The release rehearsal lane
 

@@ -251,3 +251,14 @@ test('a version\'s rows are those of the tickets counted under it', { timeout: 1
   assert.deepEqual(laneStats(rows).by_version.v2!.tickets, 2);
   assert.deepEqual(versionRows(rows, 'v9'), []);
 });
+
+test('a parked or failed finding names its reason in words a person reads; its key stays the schema\'s kind', { timeout: 10_000 }, () => {
+  const findings = laneFindings(laneStats(lane()).overall);
+  assert.deepEqual(findings.slice(0, 2).map(f => [f.key, f.text]), [
+    ['rework_exhausted', '1 张票搁置，原因：返工次数用完'],
+    ['model_unavailable', '1 张票失败，原因：没有可用的模型'],
+  ]);
+  const other = summary(9, { status: 'parked', kind: 'other', reason: 'the step asked a question' });
+  const unknown = laneFindings(laneStats([summary(1), summary(2), other]).overall);
+  assert.deepEqual(unknown.map(f => [f.key, f.text]), [['other', '1 张票搁置，原因：其他']]);
+});

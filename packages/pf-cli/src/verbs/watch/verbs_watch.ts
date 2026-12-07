@@ -2,7 +2,7 @@
 // internal/polyforge/cli/verbs_watch.go and the watch routes of
 // cli/daemon.go):
 //
-//	pf watch <wi> --once [--json]          one snapshot of a work item
+//	pf watch <wi> --once [--json]          one snapshot of a work item, then its run notes (not under --json)
 //	pf watch <wi> --transcript [--json]    a step agent's conversation
 //
 // The decision feed (`watch decisions` / `watch dismiss`, --all) and the
@@ -25,7 +25,8 @@ import type { FlagSet } from '../../kernel/flag.ts';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { out } from '../../render/index.ts';
 import { callEngine } from '../../transport/index.ts';
-import { formatOnce } from './render.ts';
+import { fileNoteList } from '../file/note.ts';
+import { formatNotes, formatOnce } from './render.ts';
 
 /** protocol.TranscriptDefaultLimit … TranscriptMaxMaxChars (internal/common/protocol/transcript.go). */
 export const TranscriptDefaultLimit = 200;
@@ -91,7 +92,7 @@ export const watch: Verb = {
     '       pf watch <wi> --transcript [--step <id>] [--round N] [--spawn N] [--after N] [--limit N] [--max-chars N] [--json]\n' +
     "                                                      (a step agent's conversation, from the capsule on this machine)",
   setup(fs) {
-    fs.bool('once', false, 'print one snapshot of <wi> and exit (status, step, ages, pending question, latest events)');
+    fs.bool('once', false, 'print one snapshot of <wi> and exit (status, step, ages, pending question, latest events, run notes)');
     fs.bool('json', false, 'machine-readable output for --once / --transcript');
     fs.int64('after', 0, '--once: only events with seq above this cursor; --transcript: only entries with seq above this cursor');
     fs.int('events', 8, '--once: how many latest events to show');
@@ -145,6 +146,15 @@ async function watchOnceVerb(cli: CliContext, fs: FlagSet, wi: string): Promise<
     return;
   }
   cli.stdout.write(formatOnce(snap, cli.now(), Number(intFlag(fs, 'events'))));
+  // The notes live on the work item's AIHub, not in the station's snapshot: a failure to read them is a line, not an error.
+  let notes: api.RunNotesList | undefined;
+  let failure = '';
+  try {
+    notes = await fileNoteList(await cli.opContext(), { ref: wi });
+  } catch (e) {
+    failure = e instanceof Error ? e.message : String(e);
+  }
+  cli.stdout.write(formatNotes(notes, failure));
 }
 
 /** The flags that select or page a transcript. */

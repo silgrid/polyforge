@@ -16,7 +16,7 @@ with the owner's own words.
 
 NOT this fragment: machine setup or upgrading polyforge itself →
 `verbs/init.md`; cutting a release / deploying a version → the
-release-bundle route (`verbs/file.md`, `--bundle release`); "run it / submit
+release route (`verbs/file.md`, `file release`); "run it / submit
 it" of an existing work item → `verbs/submit.md`.
 
 ## The routing action

@@ -13,11 +13,14 @@ name.
 The platform ships with zero release-specific code in its engine: a
 release is a work item filed against the project-agnostic `release`
 workflow bundle (`workflows/release/`), and the delivery lanes
-(`develop`, `micro`) never release or deploy. Trigger it by filing a release work item (`pf file --bundle
-release ...`, or ask the routing skill: "release" / "deploy" /
-"发版" files that work item). If the goal names a bump (`major`, `minor`,
-`patch`) it is passed verbatim to the repo's procedure; otherwise the
-repo default applies.
+(`develop`, `micro`) never release or deploy. A release is its
+milestone's version ticket (`pf file release`, docs/reference/commands.md):
+the host files it and judges its gate, and a project maintainer's `pf file
+release confirm <id>` binds it to the release bundle and makes it ready —
+nothing else binds that bundle (or ask the routing skill: "release" /
+"deploy" / "发版"). If the goal names a bump (`major`, `minor`, `patch`) it
+is passed verbatim to the repo's procedure; otherwise the repo default
+applies.
 
 The bundle runs three gate steps — `release` (the latest finished
 integrate batch of the default branch, resolved by the lane's own command

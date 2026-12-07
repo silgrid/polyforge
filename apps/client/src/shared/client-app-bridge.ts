@@ -1,5 +1,6 @@
 // The Electron client exposes this bridge to the workstation page it shows; a browser tab has none.
 // The app checks and installs its own updates from its menu, so the page never reads or drives them.
+import type { ManifestSummary } from '@polyforge/shared';
 import type { AihubCheck, AihubUpgradeInput, AihubUpgradeJob } from './aihub-upgrade.ts';
 
 export const releasesUrl = 'https://github.com/silgrid/polyforge/releases';
@@ -742,8 +743,11 @@ export type LocalSourceKind = LocalEngineId | 'mac';
 export type LocalEngine = { id: LocalEngineId; socket: string; version: string };
 /** `id`: the full 64-hex container id; `candidate`: looks like the old environment (compose service workstation*, or an image naming polyforge/workstation). */
 export type LocalContainer = { id: string; name: string; image: string; state: string; candidate: boolean };
-/** `mtime` in ms; `sha256` from the `.sha256` file beside it (a mac-local job needs it). */
-export type LocalPackage = { path: string; size: number; mtime: number; sha256?: string };
+/**
+ * `mtime` in ms; `sha256` from the `.sha256` file beside it (a mac-local job needs it); `manifest`: what the package
+ * says of itself, absent when its manifest runs past the head the app reads.
+ */
+export type LocalPackage = { path: string; size: number; mtime: number; sha256?: string; manifest?: ManifestSummary };
 
 /** window.polyforgeClient.migration in a Mac app of dev.29 or later. */
 export type ClientMigration = {
