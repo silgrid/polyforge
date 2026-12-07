@@ -24,7 +24,7 @@ import { KIT_LIMIT, Migrations, registerMigration } from '../src/main/migration.
 import { INSTALL_KIT_SCRIPT } from '@polyforge/shared';
 import type { MigrationHost, MigrationRegistration } from '../src/main/migration.ts';
 import {
-  holdsManifest, LocalMigration, parseContainers, parsePackages, PS_FORMAT, pumpJob, tarFile,
+  LocalMigration, parseContainers, parsePackages, PS_FORMAT, pumpJob, readSummary, tarFile,
 } from '../src/main/migration-pump.ts';
 import type { LocalMigrationDeps, PumpJobs } from '../src/main/migration-pump.ts';
 import { REFUSED } from '../src/main/remote-install.ts';
@@ -103,9 +103,18 @@ test('parsing docker ps, the find script\'s lines, a job of B and the head of a 
     { ...job, partPath: `/w/it's/v02-import/.part-${id}` }, { ...job, progress: { received: -1 } }, { ...job, package: { size: 1.5 } },
   ]) assert.equal(pumpJob(bad, id), undefined, JSON.stringify(bad));
   const pkg = makePackage(1000);
-  assert.equal(holdsManifest(pkg.subarray(0, 4096)), true);
-  assert.equal(holdsManifest(gzipSync(Buffer.concat([ustar('other.json', 2), Buffer.from('{}'), pad(2)]))), false);
-  assert.equal(holdsManifest(Buffer.from('not gzip at all')), false);
+  assert.deepEqual(readSummary(pkg.subarray(0, 4096), false), { summary: {} });
+  assert.equal(readSummary(pkg.subarray(0, 30), false), 'more');
+  assert.equal(readSummary(pkg.subarray(0, 30), true), 'not-package');
+  assert.equal(readSummary(gzipSync(Buffer.concat([ustar('other.json', 2), Buffer.from('{}'), pad(2)])), true), 'not-package');
+  const other = Buffer.from('{"format":"pf-v02-export/3"}');
+  assert.equal(readSummary(gzipSync(Buffer.concat([ustar('manifest.json', other.length), other, pad(other.length)])), true), 'not-package');
+  assert.equal(readSummary(Buffer.from('not gzip at all'), false), 'not-package');
+  // A PAX record before the manifest's header (a long name or size) is passed over.
+  const pax = Buffer.from('11 path=x\n');
+  const doc = Buffer.from('{"format":"pf-v02-export/2","exportId":"e2"}');
+  const withPax = gzipSync(Buffer.concat([ustar('PaxHeader', pax.length, undefined, 'x'), pax, pad(pax.length), ustar('manifest.json', doc.length), doc, pad(doc.length)]));
+  assert.deepEqual(readSummary(withPax, true), { summary: { exportId: 'e2' } });
 });
 
 test('the first file of a tar stream, from an offset, across chunk boundaries and with a PAX size', async () => {
@@ -764,8 +773,8 @@ test('engines: each socket that answers once, never Kiri\'s own; containers and 
   const listed = await world.local.packages({ engine: 'docker-desktop', container: CID });
   assert.equal(listed.ok, true);
   const found = listed.ok ? listed.packages.sort((a, b) => a.path.localeCompare(b.path)) : [];
+  // A file of the package's name that holds no manifest is no package: not listed (the host's own search drops it too).
   assert.deepEqual(found.map(({ path, size, sha256 }) => ({ path, size, sha256 })), [
-    { path: '/root/pf-v02-export-2.tar.gz', size: 13, sha256: undefined },
     { path: PKG_PATH, size: pkg.length, sha256: digest },
   ]);
   const one = await world.local.packages({ engine: 'docker-desktop', container: CID, path: PKG_PATH });
@@ -777,13 +786,55 @@ test('engines: each socket that answers once, never Kiri\'s own; containers and 
   writeFileSync(join(world.fake, 'desktop', 'c', CID, 'stopped'), '');
   assert.deepEqual(await world.local.packages({ engine: 'docker-desktop', container: CID }), { ok: false, code: 'container-stopped' });
   const copied = await world.local.packages({ engine: 'docker-desktop', container: CID, path: PKG_PATH });
-  assert.deepEqual(copied.ok && copied.packages, [{ path: PKG_PATH, size: pkg.length, mtime: 1_764_800_000_000, sha256: digest }]);
+  assert.deepEqual(copied.ok && copied.packages.map(({ manifest: _, ...rest }) => rest), [{ path: PKG_PATH, size: pkg.length, mtime: 1_764_800_000_000, sha256: digest }]);
   // This Mac's files: a typed path only.
   const file = join(world.fake, 'pf-v02-export-mac.tar.gz');
   writeFileSync(file, pkg);
   const mac = await world.local.packages({ engine: 'mac', path: file });
   assert.deepEqual(mac.ok && mac.packages.map(({ path, size }) => ({ path, size })), [{ path: file, size: pkg.length }]);
   await assert.rejects(world.local.packages({ engine: 'mac' }), { message: REFUSED });
+});
+
+/** A package whose manifest says where and when it was exported; `filler` incompressible characters push its end out. */
+function exportPackage(fields: Record<string, unknown>, filler = 0) {
+  const doc = { format: 'pf-v02-export/2', exportId: 'e-mac', createdAt: '2026-12-04T01:02:03Z', source: { environment: 'docker', workspace: '/workspace/demo-ws' },
+    totals: { entries: 1, bytes: 10 }, ...fields, entries: [{ path: 'files/a', size: 10, pad: randomBytes(filler / 2).toString('hex') }] };
+  const manifest = Buffer.from(`${JSON.stringify(doc)}\n`);
+  const body = randomBytes(10);
+  return gzipSync(Buffer.concat([ustar('manifest.json', manifest.length), manifest, pad(manifest.length),
+    ustar('files/a', body.length), body, pad(body.length), Buffer.alloc(1024)]), { level: 1 });
+}
+
+test('packages carry what their manifest says: a running container\'s search and a typed path, a stopped container, this Mac\'s files', { timeout: 60_000 }, async () => {
+  const world = pumpWorld();
+  world.engine('desktop');
+  writeFileSync(join(world.sock, 'desktop.sock'), '');
+  const summary = { exportId: 'e-mac', createdAt: '2026-12-04T01:02:03Z', environment: 'docker', workspace: '/workspace/demo-ws', entries: 1, bytes: 10 };
+  const plain = exportPackage({});
+  const marked = exportPackage({ test: 'migx', exportId: 'e-test' });
+  // A manifest past the first read (256 KiB of compressed head) is read on a longer head.
+  const long = exportPackage({ exportId: 'e-long' }, 600_000);
+  assert.ok(long.length > 300 * 1024, String(long.length));
+  world.container('desktop', CID, {
+    '/workspace/a/pf-v02-export-plain.tar.gz': plain, '/root/pf-v02-export-test.tar.gz': marked,
+    '/home/u/pf-v02-export-long.tar.gz': long, '/root/pf-v02-export-junk.tar.gz': Buffer.from('not a package'),
+  });
+  const listed = await world.local.packages({ engine: 'docker-desktop', container: CID });
+  assert.equal(listed.ok, true);
+  const byPath = new Map((listed.ok ? listed.packages : []).map(row => [row.path, row.manifest]));
+  assert.deepEqual([...byPath.keys()].sort(), ['/home/u/pf-v02-export-long.tar.gz', '/root/pf-v02-export-test.tar.gz', '/workspace/a/pf-v02-export-plain.tar.gz']);
+  assert.deepEqual(byPath.get('/workspace/a/pf-v02-export-plain.tar.gz'), summary);
+  assert.deepEqual(byPath.get('/root/pf-v02-export-test.tar.gz'), { ...summary, exportId: 'e-test', test: 'migx' });
+  assert.deepEqual(byPath.get('/home/u/pf-v02-export-long.tar.gz'), { ...summary, exportId: 'e-long' });
+  const typed = await world.local.packages({ engine: 'docker-desktop', container: CID, path: '/workspace/a/pf-v02-export-plain.tar.gz' });
+  assert.deepEqual(typed.ok && typed.packages.map(row => row.manifest), [summary]);
+  writeFileSync(join(world.fake, 'desktop', 'c', CID, 'stopped'), '');
+  const stopped = await world.local.packages({ engine: 'docker-desktop', container: CID, path: '/root/pf-v02-export-test.tar.gz' });
+  assert.deepEqual(stopped.ok && stopped.packages.map(row => row.manifest), [{ ...summary, exportId: 'e-test', test: 'migx' }]);
+  const file = join(world.fake, 'pf-v02-export-mac.tar.gz');
+  writeFileSync(file, long);
+  const mac = await world.local.packages({ engine: 'mac', path: file });
+  assert.deepEqual(mac.ok && mac.packages.map(row => row.manifest), [{ ...summary, exportId: 'e-long' }]);
 });
 
 test('installKit: this Mac\'s host\'s kit into a running container of this Mac\'s Docker, both skills directories; its refusals', { timeout: 60_000 }, async () => {

@@ -282,6 +282,9 @@ export interface Finding {
   text: string;
 }
 
+/** A reason kind as a person reads it; the kinds are the schema's x-reason-prefixes plus other. */
+const reasonWords: Partial<Record<ReasonKind, string>> = { rework_exhausted: '返工次数用完', model_unavailable: '没有可用的模型', other: '其他' };
+
 /**
  * The tickets a kind needs before it is a finding: a parked or failed ticket stopped and is worth one; the
  * repeatable kinds need two tickets, since one ticket's trouble is not yet a pattern of the lane.
@@ -298,7 +301,7 @@ export function laneFindings(stats: LaneStatsBlock): Finding[] {
   };
   for (const status of ['parked', 'failed'] as const) {
     const verb = status === 'parked' ? '搁置' : '失败';
-    for (const k of stats[status].by_kind) push(status, k.kind, k.count, k.tickets, 'park_rate', `${k.count} 张票${verb}，原因类别 ${k.kind}`);
+    for (const k of stats[status].by_kind) push(status, k.kind, k.count, k.tickets, 'park_rate', `${k.count} 张票${verb}，原因：${reasonWords[k.kind as ReasonKind] ?? k.kind}`);
   }
   if (stats.first_pass.no) {
     push('first_pass', 'review', stats.first_pass.no, stats.first_pass.failed_tickets, 'first_pass_rate',

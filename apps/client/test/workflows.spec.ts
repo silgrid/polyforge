@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/WorkflowsView.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/workflow-client.ts, apps/client/src/renderer/workflow-dag.tsx, apps/client/src/renderer/workflow-detail.tsx, apps/client/src/renderer/workflow-editor.tsx, apps/client/src/renderer/workflow-parts.tsx, apps/client/src/renderer/workflow-publish.tsx, apps/client/src/renderer/workflow-model.ts, apps/client/src/renderer/workflow-view.css, apps/client/src/renderer/workflow-history.tsx, apps/client/src/renderer/workflow-install.tsx, apps/client/src/renderer/workflow-patch.tsx, apps/client/src/renderer/workflow-market.tsx, apps/client/src/renderer/SessionTools.tsx
+// carries: apps/client/src/renderer/WorkflowsView.tsx, apps/client/src/renderer/workflow-analysis.tsx, apps/client/src/renderer/lane-analysis-client.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/workflow-client.ts, apps/client/src/renderer/workflow-dag.tsx, apps/client/src/renderer/workflow-detail.tsx, apps/client/src/renderer/workflow-editor.tsx, apps/client/src/renderer/workflow-parts.tsx, apps/client/src/renderer/workflow-publish.tsx, apps/client/src/renderer/workflow-model.ts, apps/client/src/renderer/workflow-view.css, apps/client/src/renderer/workflow-history.tsx, apps/client/src/renderer/workflow-install.tsx, apps/client/src/renderer/workflow-patch.tsx, apps/client/src/renderer/workflow-market.tsx, apps/client/src/renderer/SessionTools.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { join } from 'node:path';
@@ -104,6 +104,12 @@ const simulation = (name: string) => ({ ok: false, contract: 1, lane: name, dir:
 ] });
 
 type Options = {
+  /** Installed versions besides team-review v1 (name → version). */
+  installed?: Record<string, number>;
+  /** The lane analyses the host answers: each start (POST) answers the next of `starts`, a read of it answers `then` (or itself). */
+  analyses?: { starts: Json[]; then?: Json; existing?: Json[] };
+  /** The workspace whose AIHub is `public` (default the fixture's polyforge). */
+  hubWorkspace?: string;
   /** The first publish answers stale-preview (a script changed after the preview was read). */
   staleOnce?: boolean;
   /** The next AI turn is refused (an epic key, WFL-190). */
@@ -171,7 +177,8 @@ async function fakeHost(page: Page, options: Options = {}) {
     ['lab-check', { name: 'lab-check', publisher: 'Owner', publisherId: 'usr_owner', status: 'active', derivedFrom: null,
       versions: [{ version: 1, files: { 'workflow.yaml': 'name: lab-check\nsteps:\n  - id: check\n' }, publishedAt: '2026-12-04T09:00:00Z' }] }],
   ]);
-  const installs = new Map<string, number>([['team-review', 1]]);
+  const installs = new Map<string, number>([['team-review', 1], ...Object.entries(options.installed ?? {})]);
+  const analyses: Json[] = [...options.analyses?.existing ?? []];
   const repinned: string[][] = [];
   let migrated = !options.migration;
   const me = { id: 'usr_owner', admin: options.admin === true };
@@ -182,7 +189,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     drafts: [...drafts.values()].filter(draft => draft.lane === item.name).map(draft => draft.id) });
   const installRow = (name: string, version: number) => ({ name, version, latest: latestOf(publics.get(name)!).version,
     status: publics.get(name)!.status, contentHash: `h-${name}-${version}`, installedBy: 'usr_owner', installedAt: '2026-12-03T09:00:00Z' });
-  const hubOf = (workspace: string) => workspace !== home ? [] : [{ profile: 'public', builtin: false,
+  const hubOf = (workspace: string) => workspace !== (options.hubWorkspace ?? home) ? [] : [{ profile: 'public', builtin: false,
     registry: options.oldHub ? 'absent' : 'ok', ...(options.oldHub ? { issue: options.hubIssue ?? absentText } : {}), me: options.oldHub ? null : me,
     catalog: options.oldHub ? [] : [...publics.values()].filter(item => item.status === 'active').map(publicRow).sort((a, b) => a.name.localeCompare(b.name)),
     deleted: options.oldHub ? [] : [...publics.values()].filter(item => item.status === 'deleted').map(publicRow),
@@ -295,7 +302,7 @@ async function fakeHost(page: Page, options: Options = {}) {
       await gate;
       return route.request().failure() !== null;
     };
-    if (options.onlyWorkflows && !/^\/api\/(workflows|workflow-drafts|public-workflows|workflow-installs|workflow-migrations|workflow-market)(\/|$)/.test(pathname)) {
+    if (options.onlyWorkflows && !/^\/api\/(workflows|workflow-drafts|public-workflows|workflow-installs|workflow-migrations|workflow-market|workflow-analyses)(\/|$)/.test(pathname)) {
       if (pathname !== '/api/sessions' || method !== 'POST') return route.fallback();
       const body = request.postDataJSON() as Json;
       bodies.push({ path: pathname, method, body });
@@ -355,6 +362,23 @@ async function fakeHost(page: Page, options: Options = {}) {
         definitions: Object.fromEntries(steps.map(entry => [entry.id, { from: 'lane', text: at.files[`steps/${entry.id}.md`] ?? null }])), skills: {},
         workflow: { ...publicRow(item), versions: [...item.versions].reverse().map(entry => ({ version: entry.version, contentHash: `h-${entry.version}`,
           publishedAt: entry.publishedAt, builtAgainst: 'dev', size: 1, contract: 1 })) } });
+    }
+    if (pathname === '/api/workflow-analyses' && method === 'POST') {
+      const next = options.analyses?.starts.shift();
+      if (!next) return send({ error: '没有完成车道分析：DAEMON-503: this AIHub keeps no run summaries', code: 'DAEMON-503' }, 503);
+      const started = { ...next, lane: body.lane, project: body.project };
+      analyses.unshift(started);
+      return send(started);
+    }
+    if (pathname === '/api/workflow-analyses' && method === 'GET') {
+      return send({ analyses: analyses.filter(item => item.lane === searchParams.get('lane')).map(item => ({ id: item.id, state: item.state })) });
+    }
+    const analysisMatch = pathname.match(/^\/api\/workflow-analyses\/(la_[0-9a-f]+)$/);
+    if (analysisMatch && method === 'GET') {
+      const at = analyses.findIndex(item => item.id === analysisMatch[1]);
+      if (at < 0) return send({ error: '分析不存在。', code: 'not-found' }, 404);
+      if (analyses[at].state === 'running' && options.analyses?.then) analyses[at] = { ...analyses[at], ...options.analyses.then };
+      return send(analyses[at]);
     }
     if (pathname === '/api/workflow-installs/plan' && method === 'GET') return send(plan(String(searchParams.get('name')), Number(searchParams.get('version'))));
     if (pathname === '/api/workflow-installs') {
@@ -510,7 +534,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     target.rejected = null;
     return true;
   }
-  return { requests, bodies, drafts, publics, installs, repinned, aiTurn };
+  return { requests, bodies, drafts, publics, installs, repinned, aiTurn, analyses };
 }
 
 let vite: Awaited<ReturnType<typeof viteHarness>>;
@@ -1434,6 +1458,147 @@ test('without a signed-in host or a workspace the page says what is needed', asy
   await expect(page.getByRole('button', { name: '添加工作空间' })).toBeVisible();
 });
 
+
+// A lane analysis record as the station answers it (pf-station lane_analysis.ts), counted by hand: five tickets, three
+// reworked by review, one parked when its rework ran out.
+const block = (tickets: number, firstPass: number | null) => ({ tickets, final: { done: tickets - 1, parked: 1, failed: 0 },
+  parked: { tickets: 1, by_kind: [{ kind: 'rework_exhausted', count: 1, tickets: ['polyforge#4'] }] }, failed: { tickets: 0, by_kind: [] },
+  first_pass: { yes: 2, no: 3, unknown: 0, rate: firstPass }, rework: { '0': 2, '1': 1, '2': 2, '3+': 0, exhausted: 1 },
+  step_failures: [{ step: 'build', count: 2, tickets: ['polyforge#3', 'polyforge#5'] }],
+  durations: [{ step: 'build', n: 8, median_s: 1500, p90_s: 2700 }, { step: 'review', n: 8, median_s: 240, p90_s: 400 }],
+  tokens: { tickets_known: tickets, total: { input: 10, cache_read: 0, cache_write: 0, output: 52000 } } });
+const findingsOf = [
+  { id: 'F1', kind: 'parked', key: 'rework_exhausted', count: 1, tickets: ['polyforge#4'], metric: 'park_rate', text: '1 张票搁置，原因：返工次数用完' },
+  { id: 'F2', kind: 'rewind', key: 'review→build', count: 5, tickets: ['polyforge#2', 'polyforge#3', 'polyforge#4'], metric: 'rework_rounds',
+    text: 'review 退回 build 5 次，涉及 3 张票' },
+];
+const suggestionsOf = [
+  { finding: 'F2', problem: 'review 反复退回 build', change: '在 build 的说明里加一份交付前自查清单', metric: 'rework_rounds', expected: '返工轮数下降',
+    evidence: { kind: 'rewind', key: 'review→build', count: 5, tickets: ['polyforge#2', 'polyforge#3', 'polyforge#4'] } },
+  { finding: 'F1', problem: '返工次数用完后搁置', change: '把 max_rewinds 从 2 调到 3', metric: 'park_rate', expected: '',
+    evidence: { kind: 'parked', key: 'rework_exhausted', count: 1, tickets: ['polyforge#4'] } },
+];
+const analysisOf = (over: Json = {}) => ({ id: 'la_00000000000000a1', project: 'polyforge', lane: 'team-review', version: null, all_projects: false,
+  since: '2026-09-08T00:00:00Z', until: '2026-12-07T00:00:00Z', created_at: '2026-12-07T00:00:00Z', state: 'done', verdict: 'ask', rows: 9, skipped: 0,
+  truncated: false, stats: { tickets: 5, versions: ['v1', 'v2'], overall: block(5, 0.4), by_version: { v1: block(3, 0), v2: block(2, 1) } },
+  findings: findingsOf, task_id: 'task_1', suggestions: suggestionsOf, dropped: 1, error: '', ...over });
+const analysisDialog = (page: Page, lane: string) => page.getByRole('dialog', { name: `分析 ${lane}` });
+
+test('分析 an installed lane someone else published: its statistics, versions, findings and the suggestions that stand on them; 改进 copies it for the project with the chosen ones', async ({ page }, info) => {
+  const { bodies } = await fakeHost(page, { analyses: { starts: [analysisOf({ state: 'running', suggestions: [], dropped: 0 })], then: { state: 'done', suggestions: suggestionsOf, dropped: 1 } } });
+  await page.goto(url);
+  await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+  await detail(page).getByRole('button', { name: '分析' }).click();
+  const dialog = analysisDialog(page, 'team-review');
+  await expect(dialog.getByText('这条工作流还没有分析过。')).toBeVisible();
+  await dialog.getByRole('button', { name: '开始分析' }).click();
+  expect(bodies.filter(item => item.path === '/api/workflow-analyses').map(item => ({ ...item.body, since: typeof item.body.since }))).toEqual([
+    { workspace: home, profile: 'public', project: 'polyforge', lane: 'team-review', since: 'string' }]);
+  // Running, then read again until its task ended.
+  await expect(dialog.getByText('改进意见（2）')).toBeVisible();
+  await expect(dialog.getByRole('region', { name: '运行统计' })).toContainText('首轮审查通过率40%');
+  await expect(dialog.getByRole('region', { name: '版本对比' }).locator('tbody tr')).toHaveText([/v1.*3.*0%/, /v2.*2.*100%/]);
+  await expect(dialog.locator('[data-finding="F2"]')).toContainText('review 退回 build 5 次，涉及 3 张票工单：polyforge#2、polyforge#3、polyforge#4');
+  await expect(dialog.locator('[data-suggestion="F2"]')).toContainText('证据：polyforge#2、polyforge#3、polyforge#4，共 5 次（F2）');
+  await expect(dialog.getByText('另有 1 条意见没有对应的发现，已略去。')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('analysis-1440.png') });
+  // One of the two chosen; 改进 makes a copy (林 publishes team-review) for the project.
+  await dialog.locator('[data-suggestion="F1"]').getByRole('checkbox').uncheck();
+  await dialog.getByRole('button', { name: '改进（1 条）' }).click();
+  const create = page.getByRole('dialog', { name: '改进工作流' });
+  await expect(create.getByRole('textbox', { name: '名称' })).toHaveValue('team-review-polyforge');
+  await expect(create.getByRole('combobox', { name: '起点' })).toHaveValue('public:public:team-review');
+  await expect(create.getByRole('note')).toContainText('只有原发布者能加版本：改进做成副本，原作者以后的更新不会自动带过来');
+  await create.getByRole('button', { name: '新建草稿' }).click();
+  // The editor opens with its conversation, the suggestion waiting in the composer.
+  const composer = page.getByRole('textbox', { name: '对话输入框' });
+  await expect(composer).toHaveValue(/^请按下面 1 条改进意见修改工作流 team-review。/);
+  await expect(composer).toHaveValue(/证据：polyforge#2、polyforge#3、polyforge#4，共 5 次（发现 F2）\n   建议改动：在 build 的说明里加一份交付前自查清单/);
+  await expect(composer).not.toHaveValue(/max_rewinds/);
+});
+
+test('分析 says when there is nothing to improve, and too few tickets', async ({ page }) => {
+  await fakeHost(page, { analyses: { starts: [analysisOf({ lane: 'develop', verdict: 'none', findings: [], suggestions: [], task_id: null, dropped: 0 }),
+    analysisOf({ id: 'la_00000000000000a2', verdict: 'insufficient', findings: [], suggestions: [], task_id: null, dropped: 0,
+      stats: { tickets: 2, versions: ['builtin'], overall: block(2, null), by_version: { builtin: block(2, null) } } })] } });
+  await page.goto(url);
+  await group(page, '内置工作流').getByRole('button', { name: /^develop/ }).click();
+  await detail(page).getByRole('button', { name: '分析' }).click();
+  const dialog = analysisDialog(page, 'develop');
+  await dialog.getByRole('button', { name: '开始分析' }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: '没有改进意见' })).toHaveText('没有改进意见：这段时间里没有发现反复出现的问题。');
+  await expect(dialog.getByRole('button', { name: /^改进/ })).toHaveCount(0);
+  await dialog.getByRole('button', { name: '重新分析' }).click();
+  await expect(dialog.getByText('样本不足（2 张工单），没有改进意见。')).toBeVisible();
+});
+
+test.describe('on a phone, a lane\'s analysis', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
+
+  test('reads the latest one, with nothing to start or improve', async ({ page }) => {
+    await fakeHost(page, { analyses: { starts: [], existing: [analysisOf()] } });
+    await page.goto(url);
+    await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+    await detail(page).getByRole('button', { name: '分析' }).click();
+    const dialog = analysisDialog(page, 'team-review');
+    await expect(dialog.getByText('改进意见（2）')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /^(开始分析|重新分析)$/ })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: /^改进/ })).toHaveCount(0);
+    await expect(dialog.getByRole('checkbox', { name: /返工/ })).toHaveCount(0);
+  });
+});
+
+test('改进 a built-in lane copies it under <lane>-<project> and says its upgrades will not reach the copy; a station that cannot read run summaries says why', async ({ page }) => {
+  await fakeHost(page, { analyses: { starts: [analysisOf({ lane: 'develop' })] } });
+  await page.goto(url);
+  await group(page, '内置工作流').getByRole('button', { name: /^develop/ }).click();
+  await detail(page).getByRole('button', { name: '分析' }).click();
+  const dialog = analysisDialog(page, 'develop');
+  await dialog.getByRole('button', { name: '开始分析' }).click();
+  await dialog.getByRole('button', { name: '改进（2 条）' }).click();
+  const create = page.getByRole('dialog', { name: '改进工作流' });
+  await expect(create.getByRole('textbox', { name: '名称' })).toHaveValue('develop-polyforge');
+  await expect(create.getByRole('combobox', { name: '起点' })).toHaveValue('builtin:develop');
+  await expect(create.getByRole('note')).toContainText('以后内置工作流 develop 升级不会自动带到这个副本；发布后，新工单要选新名字才会用它。');
+  await create.getByRole('button', { name: '取消' }).click();
+  // The next start finds an AIHub that keeps no run summaries.
+  await detail(page).getByRole('button', { name: '分析' }).click();
+  await dialog.getByRole('button', { name: '重新分析' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('没有开始分析：没有完成车道分析：DAEMON-503');
+});
+
+test('改进 an installed lane of the owner\'s continues it; its published version is offered for install at once, and 回到上一版 goes back to the one before', async ({ page }) => {
+  const { bodies, installs } = await fakeHost(page, { installed: { 'lab-check': 1 }, analyses: { starts: [analysisOf({ lane: 'lab-check' })] } });
+  await page.goto(url);
+  await group(page, '已安装').getByRole('button', { name: /^lab-check/ }).click();
+  await detail(page).getByRole('button', { name: '分析' }).click();
+  await analysisDialog(page, 'lab-check').getByRole('button', { name: '开始分析' }).click();
+  await analysisDialog(page, 'lab-check').getByRole('button', { name: '改进（2 条）' }).click();
+  const create = page.getByRole('dialog', { name: '改进工作流' });
+  await expect(create.getByRole('textbox', { name: '名称' })).toHaveValue('lab-check');
+  await expect(create.getByRole('note')).toHaveCount(0);
+  await create.getByRole('button', { name: '新建草稿' }).click();
+  await editor(page).getByRole('button', { name: '发布到 AIHub…' }).click();
+  const review = page.getByRole('dialog', { name: '发布到 AIHub：lab-check' });
+  await review.getByText('我已审阅以上全部改动', { exact: false }).click();
+  await review.getByRole('button', { name: '发布为 v2' }).click();
+  // Published, it is used only once installed: the install of v2 opens, re-pinning unclaimed work items.
+  const upgrade = page.getByRole('dialog', { name: '升级 lab-check：v1 → v2' });
+  await expect(upgrade.getByRole('checkbox', { name: /同时改钉尚未认领的工单/ })).toBeChecked();
+  await upgrade.getByRole('button', { name: '升级', exact: true }).click();
+  await expect(upgrade).toBeHidden();
+  expect(installs.get('lab-check')).toBe(2);
+  // 回到上一版: the same install, of v1.
+  await detail(page).getByRole('button', { name: '回到上一版 v1…' }).click();
+  const back = page.getByRole('dialog', { name: '回到 lab-check v1（当前 v2）' });
+  await expect(back.getByRole('checkbox', { name: /同时改钉尚未认领的工单/ })).toBeChecked();
+  await back.getByRole('button', { name: '回到这一版' }).click();
+  await expect(page.locator('.desktop-toast')).toContainText('已换回 lab-check v1');
+  expect(installs.get('lab-check')).toBe(1);
+  expect(bodies.filter(item => item.path === '/api/workflow-installs').map(item => [item.body.name, item.body.version, item.body.repinUnclaimed])).toEqual([
+    ['lab-check', 2, true], ['lab-check', 1, true]]);
+});
+
 test.describe('in the whole page', () => {
   const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
   test.beforeEach(async ({ page, request }) => {
@@ -1581,5 +1746,26 @@ test.describe('in the whole page', () => {
     await nav.click();
     await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
     await expect(message).toHaveValue('把 review 的预算改成 45 分钟');
+  });
+
+  test('改进 opens the editor\'s conversation with the chosen suggestions in its composer, once', async ({ page }) => {
+    await fakeHost(page, { onlyWorkflows: true, hubWorkspace: '/fixture/work', analyses: { starts: [analysisOf({ lane: 'develop' })] } });
+    await page.getByRole('button', { name: '设置主机', exact: true }).click();
+    await page.getByLabel('主机密码').fill('fixture-secret');
+    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+    await rail(page).getByRole('button', { name: '工作流', exact: true }).click();
+    await group(page, '内置工作流').getByRole('button', { name: /^develop/ }).click();
+    await detail(page).getByRole('button', { name: '分析' }).click();
+    await analysisDialog(page, 'develop').getByRole('button', { name: '开始分析' }).click();
+    await analysisDialog(page, 'develop').getByRole('button', { name: '改进（2 条）' }).click();
+    await page.getByRole('dialog', { name: '改进工作流' }).getByRole('button', { name: '新建草稿' }).click();
+    const message = page.getByRole('region', { name: '工作流编辑对话' }).getByRole('textbox', { name: '消息', exact: true });
+    await expect(message).toHaveValue(/^请按下面 2 条改进意见修改工作流 develop。/);
+    // Cleared by the owner, it stays cleared when the draft opens again.
+    await message.fill('');
+    await editor(page).getByRole('button', { name: '返回列表' }).click();
+    await group(page, '草稿').getByRole('button', { name: /^develop-polyforge/ }).click();
+    await expect(message).toHaveValue('');
   });
 });

@@ -49,7 +49,7 @@ export const FORMATS = Object.freeze(['pf-v02-export/1', 'pf-v02-export/2']);
 /** The JSON record formats it reads (manifest `records.format`; MIG-EXP increment 3). */
 export const RECORD_FORMATS = Object.freeze(['pf-v02-records/1']);
 /** The record files a package may carry, by the name the manifest's `records.files` gives them. */
-const RECORD_TABLES = Object.freeze(['projects', 'users', 'workItems', 'dependencies', 'comments', 'events', 'memories', 'conversations', 'messages']);
+const RECORD_TABLES = Object.freeze(['projects', 'users', 'workItems', 'dependencies', 'comments', 'events', 'notes', 'memories', 'conversations', 'messages']);
 /** The import.json formats it reads (MIG-UP §2). */
 const IMPORT_FORMATS = Object.freeze(['pf-v02-import/1']);
 /**
@@ -692,6 +692,7 @@ export function readRecords(pkg) {
     deps: readJsonl(pkg, 'dependencies', [['blocking_wi_id', str], ['blocked_wi_id', str], ['kind', str]]),
     comments: readJsonl(pkg, 'comments', [['id', str], ['work_item_id', str], ['body', v => typeof v === 'string'], ['author', str]]),
     events: readJsonl(pkg, 'events', [['work_item_id', str], ['event_type', str]]).map(e => ({ ...e, payload: typeof e.payload === 'string' ? e.payload : JSON.stringify(e.payload ?? {}) })),
+    notes: readJsonl(pkg, 'notes', [['id', str], ['work_item_id', str], ['kind', str], ['title', str], ['state', str], ['noted_at', str]]),
     memories: memories.map(m => ({ ...m, project_id: m.project, content: m.content ?? m.body ?? '', tags: m.tags ?? [], related: m.related ?? [] })),
     conversations,
     members: conversations.flatMap(c => (Array.isArray(c.members) ? c.members : []).map(user => ({ conversation_id: c.id, user_id: user }))),
@@ -785,7 +786,7 @@ export function buildPlan(ctx, pkg, data) {
   const manifest = pkg.manifest;
   const plan = { files: [], scratch: [], harness: [], sessions: manifest.sessions, repos: manifest.repos, workItems: [], closed: [], allWorkItems: [], repoUrls: {},
     comments: [], memories: [], otherMemories: [], conversations: [], capsules: [], deps: [], cycles: [],
-    commentsByWi: new Map(), eventsByWi: new Map(), depsByWi: new Map(), projectName: new Map(), sourceProject: manifest.source.project, who: id => id ?? '—' };
+    commentsByWi: new Map(), eventsByWi: new Map(), notesByWi: new Map(), depsByWi: new Map(), projectName: new Map(), sourceProject: manifest.source.project, who: id => id ?? '—' };
   for (const entry of manifest.entries.values()) {
     if (entry.kind === 'file' && entry.path.startsWith('files/')) {
       const rel = entry.path.slice('files/'.length);
@@ -841,6 +842,8 @@ export function buildPlan(ctx, pkg, data) {
   plan.comments = data.comments.filter(c => openIds.has(c.work_item_id));
   plan.commentsByWi = groupBy(data.comments, c => c.work_item_id);
   plan.eventsByWi = groupBy(data.events, e => e.work_item_id);
+  plan.notesByWi = groupBy(data.notes, n => n.work_item_id);
+  plan.notes = data.notes.filter(n => openIds.has(n.work_item_id));
   plan.depsByWi = groupBy(data.deps, d => d.blocked_wi_id);
   const memories = data.memories.map(m => ({ ...m, tags: parseList(m.tags).filter(t => typeof t === 'string'), related: parseList(m.related).filter(r => typeof r === 'string') }));
   const mine = memories.filter(m => sourceIds.has(m.project_id));
@@ -1201,6 +1204,7 @@ export async function inspect(ctx, decisionsPath) {
       workItemsOpen: data ? plan.workItems.length : resume.length,
       workItemsReference: plan.closed.length,
       comments: plan.comments.length,
+      notes: plan.notes?.length ?? 0,
       memories: plan.memories.length,
       memoriesReference: plan.otherMemories.length,
       conversations: plan.conversations.length,
@@ -1345,9 +1349,54 @@ function memoryContent(plan, memory, idmap, notes) {
 
 const cell = value => String(value ?? '—').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 
+const NOTE_KINDS = { decision: '自行决定', question: '待确认', notice: '注意点', out_of_scope: '范围外', risk: '风险' };
+const NOTE_STATES = { open: '未整理', handled: '已处理', pending: '待确认', follow_up: '尾巴', dropped: '不处理', agreed: '已同意',
+  disagreed: '已不同意', deferred: '已延后' };
+const NOT_IN_TAB = '导入的运行记录不会写进这台主机 AIHub 的运行记录，「待确认」页签里看不到它们；要处理的请在这里按评论处理。';
+
+/** A fenced block for TEXT: a fence longer than any backtick run inside it. */
+function fenced(text) {
+  const longest = Math.max(0, ...[...String(text).matchAll(/`+/g)].map(m => m[0].length));
+  const fence = '`'.repeat(Math.max(3, longest + 1));
+  return [`${fence}text`, text, fence];
+}
+
+/**
+ * One run note as Markdown: kind, title and state, where and when it was noted, its text and evidence, then the wrap's
+ * mark and a person's conclusion. `ref` names a work item (a mapped one by its new slug); `rewrite` maps the old ids in
+ * the text (identity for the reference material, which keeps the source's words).
+ */
+function noteMarkdown(plan, note, ref, rewrite = text => text) {
+  const where = [note.step && `步骤 ${note.step}`, note.round > 0 && `第 ${note.round} 轮`, `记录于 ${note.noted_at}`].filter(Boolean).join('，');
+  const out = [`### ${NOTE_KINDS[note.kind] ?? note.kind}：${note.title}（${NOTE_STATES[note.state] ?? note.state}）`, '', `${where}。`, ''];
+  if (note.body) out.push(rewrite(note.body), '');
+  if (note.evidence) out.push('证据：', '', ...fenced(note.evidence), '');
+  const outcome = [note.mark_reason && `收尾理由：${note.mark_reason}`,
+    note.resolution_reason && `结论：${note.resolution_reason}${note.resolved_by ? `（${plan.who(note.resolved_by)}${note.resolved_at ? `，${note.resolved_at}` : ''}）` : ''}`,
+    note.followup_wi_id && `后续工单 ${ref(note.followup_wi_id)}`, note.defer_milestone && `延后到里程碑 ${note.defer_milestone}`,
+    note.defer_wi_id && `延后到工单 ${ref(note.defer_wi_id)}`].filter(Boolean);
+  if (outcome.length) out.push(rewrite(outcome.join('；')), '');
+  return out;
+}
+
+/**
+ * The comment that carries an imported work item's run notes: the notes cannot be written back as notes (only the
+ * machine running a step may add one), so they travel as one comment, marked for a retry to find. Past MAX_MEMORY it
+ * lists the titles and points at the reference material.
+ */
+function notesComment(ctx, plan, wi, notes, idmap) {
+  const ref = id => { const old = plan.byId.get(id); return idmap.slugs.get(old?.slug) ?? old?.slug ?? id; };
+  const head = [`> v0.2 导入 [v02-notes:${wi.id}]：原工单 ${wi.slug} 的运行记录 ${notes.length} 条，原样抄录。${NOT_IN_TAB}`, ''];
+  const full = [...head, ...notes.flatMap(n => noteMarkdown(plan, n, ref, text => idmap.rewrite(text)))].join('\n');
+  if (Buffer.byteLength(full) <= MAX_MEMORY) return full;
+  return [...head, `全文太长，见 ${ctx.outRel}/work-items/${slugSafe(wi.slug)}.md。`, '',
+    ...notes.map(n => `- ${NOTE_KINDS[n.kind] ?? n.kind}：${n.title}（${NOTE_STATES[n.state] ?? n.state}）`)].join('\n');
+}
+
 function referenceWi(ctx, plan, wi, idmap) {
   const comments = plan.commentsByWi.get(wi.id) ?? [];
   const events = plan.eventsByWi.get(wi.id) ?? [];
+  const notes = plan.notesByWi.get(wi.id) ?? [];
   const deps = plan.depsByWi.get(wi.id) ?? [];
   const now = idmap.slugs.get(wi.slug);
   const parent = wi.parent_id ? plan.byId.get(wi.parent_id)?.slug ?? wi.parent_id : null;
@@ -1370,6 +1419,10 @@ function referenceWi(ctx, plan, wi, idmap) {
   if (comments.length) {
     out.push('## 评论', '');
     for (const c of comments) out.push(`### ${c.id} — ${plan.who(c.author)}，${c.created_at}${c.reply_to ? `（回复 ${c.reply_to}）` : ''}`, '', c.body, '');
+  }
+  if (notes.length) {
+    out.push('## 运行记录', '', `> ${NOT_IN_TAB}`, '');
+    for (const n of notes) out.push(...noteMarkdown(plan, n, id => plan.byId.get(id)?.slug ?? id));
   }
   if (events.length) {
     out.push('## 历史', '', '| 时间 | 操作者 | 事件 | 内容 |', '|---|---|---|---|');
@@ -1835,7 +1888,7 @@ export async function apply(ctx, decisionsPath) {
   } else journal.saveState({ target, whoami: me?.id ?? null });
   const applyN = journal.state.applyN;
   const report = { files: { written: 0, same: 0, kept: 0, v02: 0, overwritten: 0, skipped: [] }, repos: { cloned: 0, fetched: 0, reference: 0, failed: [], notes: [] },
-    scratch: 0, harness: { written: 0, same: 0, v02: 0, blocked: [] }, sessions: { imported: 0, existing: 0, unusable: [] }, workItems: 0, comments: 0, memories: 0, memoriesTooLarge: [], capsules: 0, references: 0 };
+    scratch: 0, harness: { written: 0, same: 0, v02: 0, blocked: [] }, sessions: { imported: 0, existing: 0, unusable: [] }, workItems: 0, comments: 0, noteComments: 0, memories: 0, memoriesTooLarge: [], capsules: 0, references: 0 };
 
   // 0. the output directory, journaled so undo knows this import made what is in it
   await journal.act('dir', 'dir:out', () => { mkdirSync(ctx.out, { recursive: true, mode: 0o755 }); return { target: ctx.outRel }; });
@@ -1988,6 +2041,20 @@ export async function apply(ctx, decisionsPath) {
       });
       idmap.set(comment.id, done.newId);
       report.comments++;
+    }
+    // run notes: one comment per imported work item, after its comments (the notes' follow-ups may name any of them)
+    for (const wi of plan.workItems) {
+      const notes = plan.notesByWi.get(wi.id) ?? [];
+      if (!notes.length) continue;
+      const wiNew = idmap.ids.get(wi.id);
+      await journal.act('notes-comment', `notes:${wi.id}`, () => {
+        const made = pfOk(pf(['file', 'comment', wiNew, '--body', '-'], notesComment(ctx, plan, wi, notes, idmap)), `pf file comment (run notes of ${wi.slug})`);
+        return { newId: made.id };
+      }, () => {
+        const hit = (pf(['file', 'show', wiNew]).json?.comments ?? []).find(c => String(c.body ?? '').includes(`[v02-notes:${wi.id}]`));
+        return hit && { newId: hit.id };
+      });
+      report.noteComments++;
     }
     // memories, related ones first; a cycle's closing edge and a link outside the import are written into the body
     const cycleEdges = new Set(plan.cycles.map(([a, b]) => `${a}>${b}`));
@@ -2314,7 +2381,7 @@ export async function undo(ctx) {
       case 'wi': outcome = undoWorkItem(ctx, item, profile); break;
       case 'memory': outcome = undoMemory(ctx, item, me, profile); break;
       case 'dir': outcome = undoOut(ctx); break;
-      default: outcome = { state: 'undone' }; // comments and body fixes go with their work item; scratch and capsules with v02-import/<pkg8>/
+      default: outcome = { state: 'undone' }; // comments, the run notes' comment and body fixes go with their work item; scratch and capsules with v02-import/<pkg8>/
     }
     journal.record(item.key, outcome);
     counts[item.kind] ??= { undone: 0, kept: 0 };

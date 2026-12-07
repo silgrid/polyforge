@@ -37,8 +37,12 @@ has not registered yet), the current step with its status and — only while
 the step runs in a running workflow — how long it has run (`build
 (in_progress, running 4m12s)`; a done step or one a blocked workflow parks
 shows its status alone: `merge (done)`), the age of
-the last work signal when known, the pending question's id and text, and the
-latest events. `--json` is the daemon's raw watch snapshot. The state comes
+the last work signal when known, the pending question's id and text, the
+latest events, and last the run notes its steps recorded (`notes:` — how many,
+how many pending, one line each: id, kind, state, title; nothing when there
+are none; `notes: unavailable (<reason>)` when its AIHub cannot answer, exit
+still 0). `--json` is the daemon's raw watch snapshot, without the notes
+(`pf file note list <wi> --json` reads them). The state comes
 from the capsule's `execution.json` (the authority), so it also answers for a
 work item that finished while nobody was watching.
 

@@ -13,7 +13,7 @@ import '../src/renderer/app-shell.css';
 const query = new URLSearchParams(location.search);
 const workspaces = [{ path: '/workspace/polyforge', name: 'polyforge' }, { path: '/workspace/web', name: 'web' }];
 
-function FixtureChat({ draftId, lane, onChange }: { draftId: string; lane: string; onChange: () => void }) {
+function FixtureChat({ draftId, lane, onChange, opening }: { draftId: string; lane: string; onChange: () => void; opening?: string }) {
   const [sessionId, setSessionId] = useState<string>();
   useEffect(() => {
     void fetch('/api/sessions', { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -22,6 +22,7 @@ function FixtureChat({ draftId, lane, onChange }: { draftId: string; lane: strin
   return <section className="fixture-chat" aria-label="工作流编辑对话" style={{ display: 'grid', alignContent: 'start', gap: 8, padding: 12 }}>
     {sessionId && <>
       <p>会话 {sessionId} · {lane}</p>
+      {opening && <textarea aria-label="对话输入框" readOnly value={opening} rows={6} />}
       <button type="button" onClick={() => void fetch('/__fixture/ai-turn', { method: 'POST' }).then(onChange)}>假 AI 回合</button>
     </>}
   </section>;
@@ -34,7 +35,7 @@ function Fixture() {
     <div className="shell-main"><div className="shell-center"><div className="shell-center-page">
       <WorkflowsView workspaces={query.get('empty') ? [] : workspaces} initialWorkspace="/workspace/polyforge"
         blocked={query.get('blocked') ?? undefined} onAddWorkspace={() => undefined}
-        renderChat={({ draftId, lane, onChange }) => <FixtureChat key={draftId} draftId={draftId} lane={lane} onChange={onChange} />} />
+        renderChat={({ draftId, lane, onChange, opening }) => <FixtureChat key={draftId} draftId={draftId} lane={lane} onChange={onChange} opening={opening} />} />
     </div></div></div>
     <ToastHost />
   </div>;

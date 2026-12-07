@@ -26,7 +26,7 @@ import { finishAs } from '../../render/index.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { hostLaneCache, installsReader, readHostFacts } from '../../shared/lanes.ts';
 import { checkPlacementProject, unboundProjectRequired } from '../../shared/placement.ts';
-import { analysisEnqueue, fileCreate, fileToReady } from './ops.ts';
+import { analysisEnqueue, cutoffMilestone, fileCreate, fileToReady } from './ops.ts';
 import { renderWIDetail } from './render.ts';
 
 /** The #113 required-flag error (the default Cell's shape: the Host file). */
@@ -319,6 +319,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   const after = new StringList();
   const relations = new StringList();
   const useStdin = f.bool('stdin', false, 'read the full create-body JSON from stdin');
+  const afterCutoff = f.bool('after-cutoff', false, "file it into --milestone even past the milestone version's cutoff (else it goes to the next version)");
   f.var(repos, 'repo', 'project repo this work item works in (repeatable; only these are cloned at claim)');
   f.var(after, 'after', 'execution ticket (id or slug) that must be DONE before this one is claimed (repeatable; a blocks edge, written atomically with the create)');
   f.var(relations, 'relation', 'KIND:ID — an edge from work item ID (id or slug) to the new one, written atomically with the create (repeatable; KIND fixes, follows_up, supersedes, related or blocks)');
@@ -382,7 +383,14 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
     if (advisory !== '') cli.stderr.write(advisory);
   }
   const ctx = await cli.opContext();
-  const raw = await fileCreate(ctx, { req });
+  if (req.milestone && !afterCutoff.value) {
+    const d = await cutoffMilestone(ctx, req.project, req.milestone, req.attrs, false);
+    if (d.redirected) {
+      cli.stderr.write(`milestone ${req.milestone} closed for new work at ${d.cutoff_at}: filed ${d.milestone ? `into ${d.milestone}` : 'without a milestone'} (--after-cutoff keeps ${req.milestone})\n`);
+      req.milestone = d.milestone;
+    }
+  }
+  const raw = await fileCreate(ctx, { req, afterCutoff: true });
   finishAs(cli, raw, clic.WIView, (wi) => {
     cli.stdout.write('\n');
     renderWIDetail(cli.stdout, wi);
