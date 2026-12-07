@@ -157,8 +157,10 @@ A step runs its commands itself — the workflow scripts its skill names
 write result files, whose paths ride the hand-off as
 evidence and which the next step checks (downstream verifies upstream) —
 and reaches aihub only through the daemon (`pf step hub`, a write made only
-when the step hands off `done`). A step running heavy commands declares
-`resources: { admission: heavy }` and its own `budget.tool_minutes`.
+when the step hands off `done`). A step whose whole dispatch is heavy declares
+`resources: { admission: heavy }` and its own `budget.tool_minutes`; a step that runs only
+some heavy commands wraps each in `pf step heavy --` instead (the same queue, one command
+at a time).
 
 ### Project
 
@@ -356,21 +358,24 @@ A step that can FAIL the whole run: the delivery lanes' gates rewind it
 to an earlier step, the release lane's gates end it (published
 releases are immutable — no `on_fail`, no rewind into a re-release).
 Which steps are gates is the lane's own choice — micro gates review,
-evidence, publish and merge (its `sync` is no gate), each rewinding to its build step `fix` — merge's to `sync`; develop gates review, verification, publish and merge (its `sync` is no gate: a real conflict is the sync agent's to resolve in place), each rewinding to its one
+evidence, publish and merge (its `sync` is no gate), each rewinding to its build step `fix` — merge's to `sync`; develop gates review, fixup, verification, publish and merge (its `sync` is no gate: a real conflict is the sync agent's to resolve in place), each rewinding to its one
 build step `build` — merge's to `sync`; the release lane's release, verify and deploy steps are all gates. A
 gate's FAIL verdict is the input of the rewind (or the ending) it
 triggers.
 
 The shared review gate — every lane's review except
-micro's own — blocks only on five classes: `bug`, `ac_gap`,
-`project_rule`, `test_weakened` and `guarantee` (defined once in
+micro's own — blocks, from its first round, only on five classes: `bug`,
+`ac_gap`, `regression`, `ruling` and `project_rule` (defined once in
 `workflows/_shared/steps/review.md`): an unrequested concept, a guess
 stated as fact, a recalled pitfall repeated without a defect and I/O under
 a lock the repo's `AGENTS.md` does not forbid (and that cannot stall) do
 not block — they are recorded non-blocking and reach the owner in the PR
 body. A document a user-visible change leaves out of sync does block (the
 checklist's doc-impact check: `project_rule` for a coupling `AGENTS.md`
-names, `guarantee` for any other).
+names, `bug` for any other). It ends in one of three verdicts, each the
+one hand-off status its record check allows: merge (`done`), fixup (the
+gate passes and the lane's `fixup_only` step after it fixes the named
+findings in place first) or redo (`fail`, back to the build step).
 
 ### Rewind
 
@@ -678,6 +683,15 @@ A queued dispatch writes its wait into the work item's event log (the
 events `pf watch <wi>` lists): a `verify_queued` line
 (`since`, `position`, `reason`) and, once admitted, a `verify_admitted`
 line (`queued_ms`).
+
+A running step's single heavy command — a review's replay, a test run — asks the same
+queue through `pf step heavy -- <command>`: the same slots, load gate and order, and the
+same position in `pf watch` and `pf ops status`. Unlike a queued dispatch its agent stays
+resident and keeps its job slot; the supervisor judges nothing while it waits, and the
+command waits at most half the step's shell-call bound (exit 75 past it, its place kept for
+90 s: the same line run again). A dispatch that already holds a slot — its step declares the
+admission, or an outer `pf step heavy` holds one — runs the command at once. The slot ends
+with the command, 90 s after the last renewal of a killed one, or with the dispatch.
 
 ### Landed, awaiting the full gate
 
@@ -1146,23 +1160,18 @@ setting:
   the environment (not a question; `pf resume` once fixed) when it cannot
   merge the default branch three times in a row; publish asks the owner (`pf step ask`) when an `owner-review:` artifact
   is declared; and merge blocks on the forge (not a question) for a PR it cannot take. Its review
-  blocks only on five classes — `bug` (correctness, data, concurrency;
-  security only as below), `ac_gap` (an acceptance criterion without a real test, or
-  unmet), `project_rule` (the repo's `AGENTS.md`), `test_weakened` (a test
-  relaxed, skipped or written weak) and `guarantee` (a removed or weakened
-  guarantee without an owner ruling, a manual-gate bypass, a spec-forced
-  invention, user-visible wording that contradicts the behaviour); an owner
-  reply the change ignores is `ac_gap`, a deviation or a self-written
-  acceptance list without an owner reply, or a reading of the owner's
-  reply its words do not support, is `guarantee`, and an e2e scenario timed by a
-  fixed delay, measuring before its state settles or carrying a wrong
-  `carries:` is `test_weakened`, and so are a unit without its test-quality
-  record (`workflows/_shared/test_quality.md`: the behaviour its test observes, how its
-  expected values are derived independently of the implementation, the change it
-  catches), a test that only asserts
-  source text exists, a replayed red that contradicts the recorded reason, and an
-  asynchronously settling state asserted on one read right after the action instead
-  of a bounded poll (the bar's settle duty);
+  blocks, from its first round, only on five classes — `bug` (correctness, data,
+  concurrency, user-visible wording the behaviour contradicts; security only as below),
+  `ac_gap` (an acceptance criterion unmet, failed or undetermined), `regression` (behaviour,
+  a feature or a guarantee broken, removed or weakened without a ruling, a test relaxed so it
+  no longer catches it), `ruling` (a departure from a decided ruling, the approved plan or an
+  owner's reply, or a decision taken for the owner) and `project_rule` (the repo's
+  `AGENTS.md`); the test-quality bar (`workflows/_shared/test_quality.md`) is the build's and
+  its hand-off gate's. Every acceptance criterion is run to `pass`, `fail`, `undetermined`
+  or `unreachable` (its missing prerequisite named, left for a person), and every blocking
+  finding carries its command, the recorded output and the expected outcome, kept only when
+  it failed alike twice; the review's verdict is merge, fixup (the `fixup` step fixes the
+  named findings in place, test first, inside their declared scope) or redo;
   every other finding is non-blocking and
   reaches the owner in the PR body. Every review (micro's too) does no
   security probing — no offensive probing, injection reproduction or
@@ -1198,37 +1207,36 @@ setting:
   record into the change analysis's `selected`; a `pre_existing` record — every red its baseline triage
   proved pre-existing — hands off `done` citing its result file and merges
   the same `selected`, the shared validator taking it as green-equivalent
-  evidence. Review runs four pre-written lines of the workflow's script
-  `facts.py` as written — `plan-conformance` (the plan's two-way
+  evidence. Review runs its pre-written lines of the workflow's script
+  `facts.py` as written — `brief` (the work item's acceptance criteria, decided rulings and
+  approved plan), `plan-conformance` (the plan's two-way
   conformance with the diff — a plan path relative to a nested project
   root, a directory carrying its own tracked `.polyforge/verify-scope.conf`,
   names that root's file when exactly one root holds it; a repository-root
   path wins and an ambiguous relative path stays undeclared — and its
   `## 已定对照` mapping of the ticket's
-  decided rulings — an unmapped one red and named), `build --replay --isolation host` (each
-  unit's test commit a one-parent
-  ancestor of its implementation commit holding test paths only, every
-  change to a unit's test after its red commit as a `test_weakened` fact,
-  and each unit's run replayed on the tree of its test commit, under the
-  heavy-run admission, on the host under the step's command `PATH`: a
-  run that passes there is a test the old code already passed,
-  `test_weakened`; one that could not run there — a build, setup,
-  compile or import error, a missing module or test runner dependency preflight (`node_modules/` or Playwright Chromium missing), `not_runnable` — is not red
-  either: its red evidence is missing, in the hand-off gate's subset) and `carries` (an e2e suite
+  decided rulings — an unmapped one red and named), `carries` (an e2e suite
   the build added, or whose run a unit records, whose `carries:` matches
   none of the paths it touched; an edited suite owes a well-formed
-  `carries:`) and `analysis` (the change analysis's own close check — the same
-  shared validator `verify.py --analysis` calls: every listed entry judged statically,
-  and each taken one's run executed once at HEAD and judged by its marker; a red entry is
-  in the same subset, naming it) — and judges the coverage (every criterion of the judged
-  list exactly once), the hand-off's decisions against the owner's own
-  words and, on a `confirm_plan` ticket, a reply older than the first test
-  commit. The deterministic items the build's `facts_proof` gate already judges — a
-  unit's commits or red-state replay, `carries`, an analysis entry, an undeclared write,
-  an existing test changed outside the plan's write set — are recomputed fresh but recorded
-  non-blocking on their own; a hit the gate's result did not carry is blocking
-  `guarantee` (the gate was bypassed or its result forged). A blocking finding names its class in `artifacts/review.md`;
-  every FAIL resumes `build` as an ordinary charged round. Verification runs each unit's recorded run again on the
+  `carries:`) and, each under `pf step heavy`, `build --replay --isolation host` (each
+  unit's test commit a one-parent ancestor of its implementation commit holding test paths
+  only, every change to a unit's test after its red commit as a `test_weakened` fact, and
+  each unit's run replayed on the tree of its test commit, on the host under the step's
+  command `PATH`: a run that passes there is a test the old code already passed; one that
+  could not run there — a build, setup, compile or import error, a missing module or test
+  runner dependency preflight (`node_modules/` or Playwright Chromium missing),
+  `not_runnable` — is not red either: its red evidence is missing) and `analysis` (the
+  change analysis's own close check — the same shared validator `verify.py --analysis`
+  calls: every listed entry judged statically, and each taken one's run executed once at HEAD
+  and judged by its marker) — then runs every acceptance criterion through `review.py run`
+  and judges the brief's rulings against the diff and the owner's own words. The
+  deterministic items the build's `facts_proof` gate already judges — a unit's commits or
+  red-state replay, `carries`, an analysis entry, an undeclared write, an existing test
+  changed outside the plan's write set — are recomputed fresh but recorded non-blocking on
+  their own; a hit the gate's result did not carry is blocking `project_rule` (the gate was
+  bypassed or its result forged). The record `artifacts/review.json` passes `review.py
+  record` (the step's `record_proof`), which renders `artifacts/review.md`; a redo or a fixup
+  that cannot fix in place resumes `build` as an ordinary charged round, and every such FAIL is charged. Verification runs each unit's recorded run again on the
   final tree (`verify.py --unit-runs`). No sweep follows a review PASS:
   its text-only findings reach the owner in the PR body like any other.
   **Same-tree rules** (the skills', replacing the daemon's dispatch-time

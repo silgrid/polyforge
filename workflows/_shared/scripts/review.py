@@ -273,7 +273,11 @@ def judge(root: str, rec: Dict[str, Any], crit: List[Dict[str, str]], fixup_max:
 
 def render(rec: Dict[str, Any], units_sha: str, hits: List[Dict[str, str]]) -> str:
     v = str(rec.get("verdict", ""))
-    lines = ["# Review", "", "Verdict: %s" % v, "Round: %s" % rec.get("round", ""), "units.json sha256: %s" % units_sha, ""]
+    blocking = [f for f in rec.get("findings") or [] if isinstance(f, dict) and f.get("severity") == "blocking"]
+    word = {"merge": "PASS", "fixup": "FIXUP", "redo": "FAIL"}.get(v, v)
+    lines = ["# Review — round %s" % rec.get("round", ""), "",
+             "Conclusion: %s (%s), %d blocking" % (word, v, len(blocking)),
+             "units.json sha256: %s" % units_sha, ""]
     lines += ["## Acceptance", ""]
     for a in rec.get("acceptance") or []:
         if isinstance(a, dict):
