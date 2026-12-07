@@ -95,6 +95,8 @@ test.beforeAll(async ({}, info) => {
     const files = /^\/api\/sessions\/seed-pi\/(files|file-preview|file-image|file-download)$/.exec(url.pathname);
     try {
       if (files) {
+        // As station.ts: no-store on every answer (a cached one-byte read would skip the host).
+        res.setHeader('cache-control', 'no-store');
         const verify = () => { if (!(req.headers.cookie ?? '').includes(cookie)) throw new HttpError(401, '主机登录已失效，请重新登录。', { accepted: false }); };
         verify();
         if (files[1] === 'file-download') {

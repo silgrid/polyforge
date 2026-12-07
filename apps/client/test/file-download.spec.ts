@@ -3,21 +3,22 @@
 // download button and the open file's 「下载」 hand the file to the browser's downloads (its bytes checked by sha256),
 // a refusal reads in words, and a phone (390) taps the same button without hovering. With a phone app that saves files
 // (dev.30 M-BRIDGE) the same button hands the app the host route instead, its failure in the panel's words. Screenshots go to
-// PF_DLFILE_SHOTS when it is set (lanes/D26-dist/DLFILE/shots).
+// PF_DLFILE_SHOTS when it is set (lanes/D26-dist/DLFILE/shots). The package was written an hour ago, as a host's files
+// usually were, and each 「下载」 still asks the host, its one-byte read included: the fixture answers no-store as
+// station.ts answers every request. Without it a browser keeps the read's answer fresh for a tenth of the file's age
+// (heuristic freshness from last-modified) and a refusal after a first download would go unsaid.
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import react from '@vitejs/plugin-react';
-import { build } from 'vite';
 import { readSessionFiles, sessionFileDownload } from '../../workstation/service/files.ts';
 import { HttpError } from '../../workstation/service/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture } from './fixture.mjs';
+import { createFixture, fixtureAssets } from './fixture.mjs';
 
 const shots = process.env.PF_DLFILE_SHOTS;
 const cookie = 'pi_web_session=fixture.token';
@@ -66,12 +67,10 @@ async function downloaded(page: Page, click: () => Promise<void>) {
 }
 
 test.use({ viewport: { width: 1440, height: 980 } });
-test.beforeAll(async ({}, info) => {
-  test.setTimeout(180_000);
-  const assets = join(info.project.outputDir, 'file-download-fixture', 'assets');
-  await build({ configFile: false, root: resolve('src/renderer'), base: './', plugins: [react()],
-    build: { outDir: assets, emptyOutDir: true }, logLevel: 'warn' });
-  server = createFixture({ assets });
+test.beforeAll(async () => {
+  // The renderer the runner's web server built (fixtureAssets): no build of its own, which parallel runs of this file
+  // (--repeat-each) would empty under each other.
+  server = createFixture({ assets: fixtureAssets() });
   const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
   server.removeListener('request', fallback);
   server.on('request', async (req: IncomingMessage, res: ServerResponse) => {
@@ -79,7 +78,8 @@ test.beforeAll(async ({}, info) => {
     const files = /^\/api\/sessions\/seed-pi\/(files|file-preview|file-image|file-download)$/.exec(url.pathname);
     try {
       if (files) {
-        // As station.ts: behind the host login; the sessions' directory is `work`.
+        // As station.ts: no-store on every answer, behind the host login; the sessions' directory is `work`.
+        res.setHeader('cache-control', 'no-store');
         const verify = () => { if (!(req.headers.cookie ?? '').includes(cookie)) throw new HttpError(401, '主机登录已失效，请重新登录。', { accepted: false }); };
         verify();
         if (files[1] === 'file-download') {
@@ -118,6 +118,8 @@ test.beforeEach(async ({ page }) => {
   mkdirSync(join(work, '迁移'), { recursive: true });
   packageBytes = randomBytes(6 * 1024 * 1024 + 123);
   writeFileSync(join(work, '迁移', packageName), packageBytes);
+  const anHourAgo = new Date(Date.now() - 3_600_000);
+  utimesSync(join(work, '迁移', packageName), anHourAgo, anHourAgo);
   writeFileSync(join(work, 'README.md'), '# 说明\n\n迁移包在 迁移/ 目录。\n');
   writeFileSync(join(work, 'notes.txt'), 'notes');
   downloads.length = 0;
@@ -160,7 +162,25 @@ test('a file row and the open file download the file as it is on the host; a ref
   expect(started).toBe(false);
   await alert.getByRole('button', { name: '关闭提示', exact: true }).click();
   await expect(alert).toHaveCount(0);
+  // Each 「下载」 asked the host twice, its one-byte read and the download itself, none answered by the browser's cache.
   expect(downloads).toEqual([`迁移/${packageName}`, `迁移/${packageName}`, `迁移/${packageName}`, `迁移/${packageName}`, 'notes.txt']);
+});
+
+test('a file gone from the host after it was downloaded once: the next 「下载」 says why, as the first would have', async ({ page }) => {
+  await signIn(page);
+  await row(page, '迁移').click();
+  await row(page, packageName).hover();
+  const fromRow = await downloaded(page, () => downloadButton(page, packageName).click());
+  expect(fromRow).toEqual({ name: packageName, sha: sha(packageBytes), failure: null });
+  await row(page, packageName).click();
+  const view = explorer(page).locator('.file-view');
+  await expect(view).toContainText('二进制文件');
+  rmSync(join(work, '迁移', packageName));
+  let started = false;
+  page.on('download', () => { started = true; });
+  await view.getByRole('button', { name: '下载', exact: true }).click();
+  await expect(explorer(page).getByRole('alert')).toContainText(`无法下载 ${packageName}：文件不存在或已被移走，请刷新文件栏后重试。`);
+  expect(started).toBe(false);
 });
 
 test('with a phone app that saves files the row hands the app the host route; its failure reads in the panel', async ({ page }) => {
