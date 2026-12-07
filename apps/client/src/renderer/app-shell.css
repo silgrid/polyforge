@@ -409,7 +409,7 @@
   .shell-station-menu summary .shell-icon { width: 13px; height: 13px; }
   .shell-station-menu summary span { max-width: 116px; }
   .shell-station-popover .shell-button, .shell-rail .shell-button { min-height: 40px; }
-  .shell-rail { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .shell-rail { padding-bottom: max(8px, var(--pf-safe-bottom)); }
   .shell-panel-slot { width: 100%; }
   .shell-sidepanel { border-inline: 0; }
   .shell-sidepanel > header .shell-icon-button { width: 32px; min-height: 28px; }
@@ -437,14 +437,25 @@
 .session-delete-worktrees small { color: var(--muted); }
 .session-delete-worktrees-choice { display: flex; align-items: center; gap: 6px; }
 /* ---- Phones and the phone apps (plan-android §2.4, plan-ios §3; mobile-shell.ts marks <html data-shell="android|ios">) ---- */
-/* Safe areas (index.html viewport-fit=cover): zero on a desktop and where the app pads its WebView itself (Android); the
-   iPhone app lays its WKWebView under the status bar and the home indicator and leaves them to these. The bottom also
-   keeps the composer above a soft keyboard that covers the page (--pf-keyboard-inset, mobile-shell.ts): zero where the
-   app or the browser shrinks the page for it instead. */
+/* Safe areas (index.html viewport-fit=cover): zero on a desktop. The iPhone app lays its WKWebView under the status bar
+   and the home indicator, the Android app under the navigation bar (--pf-safe-bottom, style.css), and leave them to
+   these. The bottom also keeps the composer above a soft keyboard that covers the page (--pf-keyboard-inset,
+   mobile-shell.ts): zero where the app or the browser shrinks the page for it instead. */
 .app-shell {
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
-    max(env(safe-area-inset-bottom, 0px), var(--pf-keyboard-inset, 0px)) env(safe-area-inset-left, 0px);
+    max(var(--pf-safe-bottom), var(--pf-keyboard-inset, 0px)) env(safe-area-inset-left, 0px);
 }
+/* That bottom strip in the colour of what ends above it, so the page reaches the screen's edge: the composer's or a
+   side panel's surface (data-foot), else the canvas the data pages stand on. */
+.app-shell::after {
+  position: fixed;
+  inset: auto 0 0;
+  height: max(var(--pf-safe-bottom), var(--pf-keyboard-inset, 0px));
+  background: var(--canvas);
+  content: '';
+  pointer-events: none;
+}
+.app-shell[data-foot='surface']::after { background: var(--surface); }
 @media (max-width: 760px) {
   /* The drawer and its scrim lie over the whole window, safe areas included. */
   .shell-rail { padding-top: env(safe-area-inset-top, 0px); padding-inline-start: max(8px, env(safe-area-inset-left, 0px)); }
