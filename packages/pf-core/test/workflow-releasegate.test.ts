@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoRoot } from '../scripts/gen-contract.ts';
 import {
-  cutoffDecision, evaluateReleaseGate, frozenSince, knownRedVerdict, latestBatch, manualChecksOf, releasePlanOf,
-  releaseTicketDraft, renderGateSection, replaceGateSection, rulingsProblems, stampOf,
+  cutoffDecision, evaluateReleaseGate, frozenLandings, frozenSince, knownRedVerdict, latestBatch, manualChecksOf, releasePlanOf,
+  releaseTicketDraft, renderGateSection, replaceGateSection, rulingsProblems, stampOf, unbatchedLandings,
   type GateInputs, type GateNote, type GateWorkItem,
 } from '../src/workflow/releasegate.ts';
 
@@ -187,4 +187,59 @@ test('release gate: the section reads as a report and replaces itself in place',
   const twice = replaceGateSection(once, 'new');
   assert.equal(twice, '## 范围\n\nx\n\n## 已定\n\n- a【照发】\n\n## 发版门禁\n\nnew\n');
   assert.equal(replaceGateSection('## 发版门禁\n\nold\n\n## 后记\n\ny\n', 'new'), '## 发版门禁\n\nnew\n\n## 后记\n\ny\n');
+});
+
+test('release gate 2c: a landed ticket of the milestone must be in a finished batch of the branch', { timeout: 10_000 }, () => {
+  const landed = (slug: string): GateWorkItem => ({ id: 'wi_' + slug, slug, status: 'done', milestone: 'v2', attrs: { integration: { state: 'landed' } } });
+  const batch = (id: string, branch: string, status: string, landings: unknown): GateWorkItem =>
+    ({ id, status, attrs: { integration_batch: { branch, result: 'green', closed_at: '2026-12-07T10:00:00Z', main: { app: 'a'.repeat(40) }, ...(landings === undefined ? {} : { landings }) } } });
+  const items = [landed('p#2'), landed('p#3'), { id: 'wi_4', slug: 'p#4', status: 'done', milestone: 'v2' }, { ...landed('p#5'), status: 'canceled' }];
+  const batches = [
+    batch('wi_b1', 'main', 'done', [{ sha: 'a1', ticket: 'p#2', tickets: ['p#2'], how: 'record', at: '' }]),
+    batch('wi_e1', 'epic/7', 'done', [{ sha: 'e1', ticket: 'p#3', tickets: ['p#3'], how: 'record', at: '' }]),
+    batch('wi_b2', 'main', 'running', [{ sha: 'a2', ticket: 'p#3', tickets: ['p#3'], how: 'record', at: '' }]),
+  ];
+  assert.deepEqual(unbatchedLandings(items, batches, 'main'), ['p#3：落地了，但 main 上还没有一批包含它']);
+  // a landing of several tickets counts for each of them
+  assert.deepEqual(unbatchedLandings(items, [...batches, batch('wi_b3', 'main', 'done', [{ sha: 'a3', ticket: 'p#9', tickets: ['p#9', 'p#3'], how: 'message', at: '' }])], 'main'), []);
+  // a batch whose record keeps no landings: not judged
+  const old = unbatchedLandings(items, [batch('wi_b0', 'main', 'done', undefined), ...batches], 'main');
+  assert.equal(old.length, 1);
+  assert.match(old[0]!, /^p#3：落地是否进了批次判不了（1 个批次/);
+});
+
+test('release gate 2d: after the freeze every landing came through a lane', { timeout: 10_000 }, () => {
+  const frozen = Date.UTC(2026, 11, 7, 10);
+  const batch = (id: string, closed: string, landings: unknown): GateWorkItem =>
+    ({ id, status: 'done', attrs: { integration_batch: { branch: 'main', result: 'green', closed_at: closed, main: { app: 'a'.repeat(40) }, ...(landings === undefined ? {} : { landings }) } } });
+  const l = (sha: string, how: string, at: string, tickets: string[] = ['p#2']) => ({ sha, ticket: tickets[0] ?? '', tickets, how, at });
+  // the landing's own time decides
+  assert.deepEqual(frozenLandings([batch('wi_b', '2026-12-07T12:00:00Z', [
+    l('aaaaaaaa1', 'message', '2026-12-07T09:00:00Z'),
+    l('bbbbbbbb1', 'record', '2026-12-07T11:00:00Z'),
+    l('cccccccc1', 'message', '2026-12-07T11:00:00Z'),
+    l('dddddddd1', 'none', '2026-12-07T11:30:00Z', []),
+  ])], 'main', frozen), [
+    'wi_b cccccccc：封版后的落地没有经车道（message，p#2）',
+    'wi_b dddddddd：封版后的落地没有经车道（none，无票）',
+  ]);
+  // no time: the batch's close decides (conservative), before the freeze it is not judged
+  assert.deepEqual(frozenLandings([batch('wi_b', '2026-12-07T12:00:00Z', [l('aaaaaaaa1', 'message', '')]), batch('wi_a', '2026-12-07T09:00:00Z', [l('eeeeeeee1', 'message', '')])], 'main', frozen),
+    ['wi_b aaaaaaaa：封版后的落地没有经车道（message，p#2）']);
+  // an unreadable time, and a batch after the freeze without landings: not judged
+  assert.deepEqual(frozenLandings([batch('wi_b', '2026-12-07T12:00:00Z', [l('ffffffff1', 'record', 'noon')]), batch('wi_c', '2026-12-07T12:00:00Z', undefined)], 'main', frozen), [
+    'wi_b ffffffff：落地时间 noon 读不出来',
+    'wi_c：封版后的批次没有落地清单，判不了',
+  ]);
+});
+
+test('release gate: items 2c and 2d fail item 2', { timeout: 10_000 }, () => {
+  const base = world();
+  const late: GateWorkItem = { id: 'wi_5', slug: 'p#5', status: 'done', milestone: 'v2', attrs: { integration: { state: 'landed' } } };
+  const fails = (inp: GateInputs) => evaluateReleaseGate(inp).items.filter((i) => !i.ok).map((i) => i.id);
+  assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, late] })), ['2']);
+  const withLanding = [{ ...base.batches[0]!, attrs: { integration_batch: { ...(base.batches[0]!.attrs!.integration_batch as object), landings: [{ sha: 'a', ticket: 'p#5', tickets: ['p#5'], how: 'message', at: '2026-12-07T09:30:00Z' }] } } }];
+  assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, late], batches: withLanding })), []);
+  const frozenRelease = { ...base.release, attrs: { release: { milestone: 'v2', frozen_at: '2026-12-07T09:00:00Z' } } };
+  assert.deepEqual(fails(world({ release: frozenRelease, milestoneItems: [frozenRelease, ...base.milestoneItems.slice(1), late], batches: withLanding })), ['2']);
 });

@@ -57,6 +57,7 @@ var c5IntegratAllowed = map[string][]c5Allowed{
 	},
 	"packages/pf-core/src/workflow/releasegate.ts": {
 		{`export const BatchAttr = 'integration_batch'`, "the hub attrs key a batch's record lives under: the release gate reads the record by its data-format name (written by the batch lane's close), never by the lane"},
+		{`export const LandingRecordAttr = 'integration'`, "the hub attrs key a ticket's landing record lives under (written by the merge step's wrap-attrs): the release gate reads it by its data-format name to know the ticket landed"},
 	},
 	"packages/pf-engine/src/runtime/scene/epicchildren.ts": {
 		{`const childWrapAttr = 'integration'`, "the hub attrs key a wrapped child's landing record lives under: the snapshot copies the record verbatim, so the key is the record's data-format name (written by the merge step's wrap-attrs), never the lane's"},

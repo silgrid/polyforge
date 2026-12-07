@@ -25,6 +25,7 @@ export const ReleaseGateHeading = '## 发版门禁';
 /** A batch's record and a fix ticket's known red: data-format names, read whatever lane wrote them. */
 export const BatchAttr = 'integration_batch';
 export const KnownRedAttr = 'known_red';
+export const LandingRecordAttr = 'integration';
 
 export const TerminalStatuses: readonly string[] = wistatus.TerminalStatuses;
 export const DoneStatus = wistatus.StatusDone;
@@ -256,6 +257,91 @@ export function knownRedVerdict(items: readonly GateWorkItem[], branch: string, 
   return { ok: blocking.length === 0, blocking: blocking.sort(byWi), waived: waived.sort(byWi) };
 }
 
+// ---------------------------------------------------------------- the batches' landings
+
+interface BatchLanding {
+  sha: string;
+  tickets: string[];
+  how: string;
+  at: string;
+}
+
+/** The finished batches of branch with their landings; landings null when the record keeps none. */
+function finishedBatches(items: readonly GateWorkItem[], branch: string): { it: GateWorkItem; closedAt: number | null; landings: BatchLanding[] | null }[] {
+  const out: { it: GateWorkItem; closedAt: number | null; landings: BatchLanding[] | null }[] = [];
+  for (const it of items) {
+    const rec = objectAt(it.attrs, BatchAttr);
+    if (rec === null || rec.branch !== branch || it.status !== DoneStatus) continue;
+    let landings: BatchLanding[] | null = null;
+    if (Array.isArray(rec.landings)) {
+      landings = [];
+      for (const raw of rec.landings) {
+        if (raw === null || typeof raw !== 'object') continue;
+        const l = raw as Record<string, unknown>;
+        const tickets = new Set<string>();
+        if (typeof l.ticket === 'string' && l.ticket !== '') tickets.add(l.ticket);
+        if (Array.isArray(l.tickets)) for (const t of l.tickets) if (typeof t === 'string' && t !== '') tickets.add(t);
+        landings.push({ sha: typeof l.sha === 'string' ? l.sha : '', tickets: [...tickets], how: typeof l.how === 'string' ? l.how : '', at: typeof l.at === 'string' ? l.at : '' });
+      }
+    }
+    out.push({ it, closedAt: stampOf(rec.closed_at), landings });
+  }
+  return out;
+}
+
+/**
+ * The milestone's done tickets that landed (they carry a landing record) but
+ * that no finished batch of the branch took in: the release would not carry them.
+ */
+export function unbatchedLandings(milestoneItems: readonly GateWorkItem[], batches: readonly GateWorkItem[], branch: string): string[] {
+  const fin = finishedBatches(batches, branch);
+  const taken = new Set<string>();
+  let unknown = 0;
+  for (const b of fin) {
+    if (b.landings === null) unknown++;
+    else for (const l of b.landings) for (const t of l.tickets) taken.add(t);
+  }
+  const out: string[] = [];
+  for (const it of milestoneItems) {
+    if (it.status !== DoneStatus || objectAt(it.attrs, LandingRecordAttr) === null) continue;
+    const name = it.slug ?? '';
+    if (name !== '' && taken.has(name)) continue;
+    out.push(unknown > 0
+      ? `${label(it)}：落地是否进了批次判不了（${unknown} 个批次的记录没有落地清单）`
+      : `${label(it)}：落地了，但 ${branch} 上还没有一批包含它`);
+  }
+  return out.sort();
+}
+
+/**
+ * The landings on branch after frozenAt that did not come through a lane (how
+ * is not record). A landing's own time decides; a landing without one is
+ * judged by its batch's close, the conservative side.
+ */
+export function frozenLandings(batches: readonly GateWorkItem[], branch: string, frozenAt: number): string[] {
+  const out: string[] = [];
+  for (const b of finishedBatches(batches, branch)) {
+    if (b.landings === null) {
+      if (b.closedAt === null || b.closedAt > frozenAt) out.push(`${label(b.it)}：封版后的批次没有落地清单，判不了`);
+      continue;
+    }
+    for (const l of b.landings) {
+      let after: boolean;
+      if (l.at === '') after = b.closedAt === null || b.closedAt > frozenAt;
+      else {
+        const at = stampOf(l.at);
+        if (at === null) {
+          out.push(`${label(b.it)} ${l.sha.slice(0, 8)}：落地时间 ${l.at} 读不出来`);
+          continue;
+        }
+        after = at > frozenAt;
+      }
+      if (after && l.how !== 'record') out.push(`${label(b.it)} ${l.sha.slice(0, 8)}：封版后的落地没有经车道（${l.how || '无'}${l.tickets.length > 0 ? '，' + l.tickets.join(' ') : '，无票'}）`);
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- rulings
 
 const rulingsHeadingRe = /^##[\t\n\f\r ]+已定/;
@@ -409,6 +495,8 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
   if (!batch.ok) d2.push(`${batch.code}：${batch.reason}`);
   const kr = knownRedVerdict(inp.knownReds, inp.branch, inp.now);
   for (const b of kr.blocking) d2.push(`${RefuseKnownRed}：${b.wi}（${b.why}）`);
+  d2.push(...unbatchedLandings(inp.milestoneItems, inp.batches, inp.branch));
+  if (plan?.frozen_at !== undefined) d2.push(...frozenLandings(inp.batches, inp.branch, stampOf(plan.frozen_at)!));
   items.push({ id: '2', ok: d2.length === 0, title: `${inp.branch} 最新一批是绿的，已知红为空或豁免有效`, details: d2 });
 
   // 3 and 5 — the run notes
