@@ -357,7 +357,11 @@ landed.
   removed that matches the declaration's glob adds the command to the scoped
   tier after the analyzer's own — once per declaration, file order, the light
   tier included; `--full`, `--micro` and no-analyzer reports never carry it,
-  and a malformed value fails closed like the carries keys'),
+  and a malformed value fails closed like the carries keys'), the release
+  checks `release_check=<name>|<globs>|<command>` (a check otherwise run
+  only for a release: selected the same way when a change touches its
+  paths, run by verification on the host and never skipped, echoed whole as
+  the release seal's list; a malformed value fails closed),
   the light-tier threshold `e2e_start_threshold=` (not a
   carries key: a bad value is diagnosed and ignored, never fail-closed), which
   applies only with `e2e_runner=` in `--light`, and only when the selected
@@ -368,7 +372,9 @@ landed.
   the epic-upgrade analysis's keys (`component=`, `epic_components=`,
   `epic_units=`, `epic_files=` — the components.py tool's, read by no
   other conf reader, so the engine accepts their lines without the
-  unknown-key diagnostic). Any
+  unknown-key diagnostic), and the environment keys `env_umask=` /
+  `env_tool=` (`workflows/_shared/scripts/env-fingerprint`'s: the umask every
+  check runs under and the tools a result's environment fingerprint names). Any
   fast-phase line replaces the analyzer's default fast gates and any
   full-phase line its default full tail; a phase's lines keep file order. The
   parser never sources or evaluates the file and has no hook-style keys

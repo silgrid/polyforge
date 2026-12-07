@@ -82,9 +82,11 @@ the source and what did not hold (the lane goes back to the step that makes the 
    (`runtime-state/step-modes.json`) name the `merge` step `human` (the
    step that runs after you; your own step is never in that file), the
    human-merge lines
-   「此 PR 等待人工审查并由人合并，合并后请回复车道」 and
+   「此 PR 等待人工审查并由人合并，合并后请回复车道」,
+   「只允许 Create a merge commit（合并提交）合并；Rebase and merge、Squash and merge 合并的会被车道拒收」 and
    「请启用分支保护里的 Require branches to be up to date before merging（合并前分支必须最新）」
-   (the person merges; the branch protection keeps the merge on the verified change) —
+   (the person merges, with a merge commit; the branch protection keeps the merge on the
+   verified change) —
    or, when the step order of your dispatch
    header notes you as the last step (step 5), the line "This lane does not merge this PR — it awaits a human
    review."

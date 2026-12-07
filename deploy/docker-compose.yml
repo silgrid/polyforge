@@ -1,6 +1,10 @@
 # Production shape for aihub.
 # The volume carries SQLite + per-WI bare repos + the memory tree TOGETHER:
 # backup and restore are always whole-volume operations.
+# With AIHUB_DOMAIN in the deploy configuration, .polyforge/deploy.sh adds
+# and maintains an aihub-https service (a Caddy HTTPS front with automatic
+# certificates) at the end of the services; see docs/reference/release.md,
+# "Domain and HTTPS".
 services:
   aihub:
     # Images are built by .polyforge/release.sh (pushed to

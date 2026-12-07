@@ -118,6 +118,8 @@ print("Loaded image: " + tags[0])' "$S/load.in" "$S/img"; exit $?
     # docker inspect <container> without -f: the whole JSON (the --on-server
     # path reads its compose labels, /data mount and published port there)
     if [ "$2" != -f ]; then [ -f "$S/inspect.json" ] || exit 1; cat "$S/inspect.json"; exit 0; fi
+    # the HTTPS front (aihub-https): running while $S/https-running exists
+    if [ "$4" = aihub-https ]; then [ -f "$S/https-running" ] || exit 1; echo true; exit 0; fi
     c="$S/container"; [ -f "$c" ] || exit 1
     bad=false; [ -n "$FAKE_BAD_IMG" ] && [ "$(cat "$c")" = "$FAKE_BAD_IMG" ] && bad=true
     case "$3" in
@@ -167,6 +169,8 @@ print("Loaded image: " + tags[0])' "$S/load.in" "$S/img"; exit $?
       printf '%s\n' "$(sed -n 's/^    image: //p' "$f" | head -1)" > "$S/stopped-from"
       exit 0
     fi
+    for last; do :; done
+    if [ "$last" = aihub-https ]; then : > "$S/https-running"; exit 0; fi
     img=$(sed -n 's/^    image: //p' "$f" | head -1)
     [ -n "$FAKE_FAIL_UP_IMG" ] && [ "$img" = "$FAKE_FAIL_UP_IMG" ] && { echo "fake: compose up failed" >&2; exit 1; }
     # FAKE_AFTER_UP_SQL: python source run against the fixture db after the
@@ -215,14 +219,26 @@ if [ -n "$FAKE_SSH_DROP_AFTER" ]; then
     echo "Connection to fakehost closed by remote host." >&2; exit 255 ;;
   esac
 fi
-# FAKE_SQLITE_VERSION: fake the server python3's linked sqlite3 library
-# version (the deploy's >= 3.35 preflight gate). Only the gate's program is
-# intercepted; every other python3 program runs for real (the SQL really
-# executes against the local sqlite fixture).
-if [ -n "$FAKE_SQLITE_VERSION" ] && [ "$1" = python3 ] && [ "$2" = - ]; then
+# The HTTPS preflight's throwaway listener (deploy.sh's PYLISTEN, marked
+# polyforge-deploy-probe-listener) binds 80 and 443, which a test cannot:
+# it is answered here - LISTENING, or BUSY <port> with FAKE_PORT_BUSY - and
+# fakeCurl serves the probe from the dir it would have served.
+if [ "$1" = python3 ] && [ "$2" = - ]; then
   prog="$(cat)"
-  case "$prog" in *sqlite3.sqlite_version*) echo "$FAKE_SQLITE_VERSION"; exit 0 ;; esac
-  printf '%s\n' "$prog" | exec python3 - "$3" "$4"
+  case "$prog" in *polyforge-deploy-probe-listener*)
+    echo "probe listener $3" >> "$FAKE_W/log-listener"
+    if [ -n "$FAKE_PORT_BUSY" ]; then echo "BUSY $FAKE_PORT_BUSY"; exit 3; fi
+    echo LISTENING; exit 0 ;;
+  esac
+  # FAKE_SQLITE_VERSION: fake the server python3's linked sqlite3 library
+  # version (the deploy's >= 3.35 preflight gate). Only the gate's program is
+  # intercepted; every other python3 program runs for real (the SQL really
+  # executes against the local sqlite fixture).
+  if [ -n "$FAKE_SQLITE_VERSION" ]; then
+    case "$prog" in *sqlite3.sqlite_version*) echo "$FAKE_SQLITE_VERSION"; exit 0 ;; esac
+  fi
+  printf '%s\n' "$prog" | sh -c "$*"
+  exit $?
 fi
 if [ -n "$FAKE_MISSING_TOOL" ]; then
   exec sh -c "command() { [ \"\$2\" = $FAKE_MISSING_TOOL ] && return 1; type \"\$2\" >/dev/null 2>&1; }; $*"
@@ -257,7 +273,27 @@ esac
 echo "fake gh: unhandled: $*" >&2; exit 99
 `
 
-const fakeCurl = "#!/bin/sh\necho 200\n"
+// fakeCurl answers 200 to every call, except the HTTPS preflight's probes
+// (a URL under /.well-known/polyforge-deploy-probe/): those answer as
+// FAKE_PROBE says - ok (the nonce the server's probe dir holds, from
+// 203.0.113.7), noresolve (exit 6), refused80 / refused443 (exit 7 for that
+// port), other (another machine's page, from 198.51.100.77) or tls (exit 60
+// over https).
+const fakeCurl = `#!/bin/sh
+for url; do :; done
+case "$url" in */.well-known/polyforge-deploy-probe/*) ;; *) echo 200; exit 0 ;; esac
+echo "curl $url" >> "$FAKE_W/log-probe"
+case "$FAKE_PROBE:$url" in
+  noresolve:*) echo "curl: (6) Could not resolve host" >&2; exit 6 ;;
+  refused80:http://*/.well-known/*) case "$url" in http://*:443/*) ;; *) echo "curl: (7) Failed to connect" >&2; exit 7 ;; esac ;;
+  refused443:https://*|refused443:http://*:443/*) echo "curl: (7) Failed to connect" >&2; exit 7 ;;
+  tls:https://*) echo "curl: (60) SSL certificate problem: unable to get local issuer certificate" >&2; exit 60 ;;
+  other:*) printf '<html>another site</html>\n200 198.51.100.77'; exit 0 ;;
+esac
+n="${url##*/}"
+f="$FAKE_W/srv/compose/deploy-probe/$n"
+if [ -f "$f" ]; then cat "$f"; printf '\n200 203.0.113.7'; else printf '\n404 203.0.113.7'; fi
+`
 
 // fakePF stands for the deployer machine's pf (step 7's `pf queue --limit 1`
 // post-deploy check), so a pf installed on the machine running the tests is

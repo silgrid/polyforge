@@ -1172,7 +1172,7 @@ text output is unchanged — `context` is a `--json` field. It is not
 lane's verification step runs from its lane snapshot as the verify skill
 writes it, `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/verify.py" --tier auto
 --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json
---json --out
+--reuse artifacts/build/scoped-close --json --out
 artifacts/verify/result.json` (docs/reference/workflow-contract.md,
 "Scripts"; `--help` is its full reference) — runs the light tier for every
 ticket, an integration batch's fix ticket too — over the
@@ -1209,7 +1209,21 @@ except that a sync's merge commits between its head and the verified HEAD
 leave it valid, the change's own tree being what it was computed at — and
 a record whose selection is not green or whose selected commands carry no
 green evidence fails its `<repo>:selected` check; the records are never
-subject to the supplement cap. (The
+subject to the supplement cap. `--reuse artifacts/build/scoped-close`
+names the build close's result files: a plan command the close itself ran
+green (not one it reused, confirmed whole, skipped or saw a unit fail in)
+is recorded passing with the close's log (`reused_from`) instead of running
+again, when the close was green, its `reuse_basis` names this HEAD and
+this working tree (the sync merged nothing and nothing was written since)
+and its environment equals the bar's — `scripts/env-fingerprint`'s lines
+(umask, user, HOME, container engine, the tools the repository declares
+with `env_tool=`) probed where the bar runs, the same isolation and image;
+each repo's `reuse` record in `result.json` names what was reused or why
+nothing was. A command the engine selected from a `release_check=`
+declaration runs on the host whatever the repo's isolation; a declared
+prerequisite missing there makes it red with the fixed mark
+`pf-release-check-unmet`, never a skip, and its red is not judged on the
+baseline. (The
 daemon's `verify` action, which ran the same bar in-process after fetching
 and merging the default branch itself, left with the daemon actions.)
 For each touched repo it asks the
@@ -1955,12 +1969,14 @@ the lane's own identity.
   modes, `runtime-state/step-modes.json`, name this step `human` — the
   project declared `steps.<project>.merge.by: human`) the script asks the
   forge for nothing and never judges the default branch's freshness: a
-  MERGED PR is taken by the human landing rules (the patch-id
-  fingerprint: a merge commit carrying the verified head as its branch
-  side, a rebase's replayed commits, a squash's whole diff) as `how:
-  merged_by_human`, the landed commit set; a PR closed without merging,
-  merged with content that does not match the verified change, or still
-  open is exit 3 — the step parks the work item, never a FAIL back to `sync`,
+  MERGED PR is taken by the human landing rules — only a merge commit
+  carrying the verified head as its branch side lands it, as `how:
+  merged_by_human`; a PR merged by rebase or squash (recognised by the
+  patch-id fingerprint: every commit of the branch replayed, or its whole
+  diff in one commit) is refused by name — only a merge commit lands a
+  change, the summary saying to revert it and merge again with a merge
+  commit — and it, a PR closed without merging, one merged with content
+  that does not match the verified change, or one still open is exit 3 — the step parks the work item, never a FAIL back to `sync`,
   and the landed set is not taken. Exit 0: every PR landed; 1 (never in
   the human mode): a PR moved, is closed or
   retargeted, was merged elsewhere off the verified head, the default
@@ -1976,10 +1992,9 @@ the lane's own identity.
   filter takes: the verified head as the head and the light-verified
   one; a `merged_elsewhere` repo's head its branch side, `accepted:
   true`) — `merge_commits` naming, per repo, the commit set the change
-  landed as, oldest first, each `{sha, merge}` (the lane's own merges are
-  merge commits; a person's rebase lands plain replayed commits and a
-  squash one plain commit; the integration lane reads it to name the work
-  item a landing commit belongs to) — which the merge skill registers with `pf step hub wrap-attrs
+  landed as, oldest first, each `{sha, merge}` (every landing it takes is
+  a merge commit; the integration lane reads it to name the work item a
+  landing commit belongs to) — which the merge skill registers with `pf step hub wrap-attrs
   integration`; on any other exit a stale one is removed.
 - `published.py --publish <publish.json> --verified <result.json>
   [--record-out <file>]` records the published PRs of a work item whose
@@ -2107,7 +2122,8 @@ hold no credential.
   pipe in a shell file without `pipefail`, `command -v x || …`, an empty catch);
   a relaxed gate — an added skip or xfail, a raised timeout or budget, a lint
   suppression or downgrade, a removed check or loosened selection key of
-  `.polyforge/verify-scope.conf`, an added line of a `relax_path=` file — or a
+  `.polyforge/verify-scope.conf` (a removed `release_check`, `env_umask` or
+  `env_tool` line among them), an added line of a `relax_path=` file — or a
   lint exception, each standing only on a `pf-relax: <reason>; until=<date>;
   by=<approver>; approval=decided:<n>|note:<id>` line whose approval is a
   decided ruling of the work item or a run note in state `agreed` (`pf step
@@ -2319,7 +2335,12 @@ full reference.
   container's own record in `details.container` when one ran), the
   per-unit `--repo` run always on the host; a container the close cannot
   build, start or keep is the run's error (exit 2, never a red of the
-  change's, never a host stand-in);
+  change's, never a host stand-in); a command a `release_check=`
+  declaration selected is never run by fast_checks.py in either mode
+  (verification runs it on the host; the close names what it left in
+  `details.release_checks_left`), and the close records
+  `details.reuse_basis` — the head and working tree its commands ran over
+  and the environment they ran in, the input of verification's `--reuse`;
   the close's order is fixed: the scoped selection green, then the facts,
   then the self-review, then the hand-off, and once the scoped selection
   has run a step that changes no code does not re-run it (the reuse key is
@@ -2742,8 +2763,7 @@ lane that does not load exits 1 with no document) and prints one JSON
 document (with or without `--json`). `--scenario` names a scenario file
 or a directory of them (`*.yaml`, by name); `--auto` adds the generated
 scenarios — all green, each gate failing once, each gate with `on_fail`
-failing until the rewind budget is spent (the owner is asked and does not
-answer), each skippable step skipped, each human-mergeable step done by a
+failing until the rewind budget is spent (the fail parks the work item), each skippable step skipped, each human-mergeable step done by a
 person (`by: human`); at least one of the two is required. Each scenario
 runs through the real execution driver over in-process stub steps in a
 temporary capsule removed afterwards: no daemon starts, no aihub is
