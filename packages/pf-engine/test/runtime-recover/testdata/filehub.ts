@@ -142,4 +142,10 @@ export class FileHub implements seams.Aihub {
   async writeAttrs(id: string): Promise<api.WorkItem> {
     return this.workItem(id, this.item(readHub(this.dir), id).status);
   }
+  async workItemNotes(): Promise<api.RunNotesList> {
+    return { notes: [], tickets: [] };
+  }
+  async markNote(): Promise<api.RunNote> {
+    throw new Error('file hub: no run notes');
+  }
 }

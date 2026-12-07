@@ -64,7 +64,9 @@ const (
 
 // RunNote is one stored note. NotedAt is the host's stamp of the agent's
 // call; CreatedAt the AIHub's. Mark* is the wrap's mark, Resolution* /
-// Resolved* a person's conclusion of a pending note.
+// Resolved* a person's conclusion of a pending note, ResolvedBasis the role
+// it was made in (BasisAdmin, else BasisMaintainer, else BasisReporter: the
+// strongest that holds; a sign-off only a maintainer may give reads it).
 type RunNote struct {
 	ID               string `json:"id"`
 	WorkItemID       string `json:"work_item_id"`
@@ -85,6 +87,7 @@ type RunNote struct {
 	ResolutionReason string `json:"resolution_reason,omitempty"`
 	ResolvedBy       string `json:"resolved_by,omitempty"`
 	ResolvedAt       string `json:"resolved_at,omitempty"`
+	ResolvedBasis    string `json:"resolved_basis,omitempty"`
 	FollowupWI       string `json:"followup_wi,omitempty"`
 	DeferMilestone   string `json:"defer_milestone,omitempty"`
 	DeferWI          string `json:"defer_wi,omitempty"`

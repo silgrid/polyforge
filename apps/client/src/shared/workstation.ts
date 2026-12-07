@@ -3,6 +3,7 @@ import type { ConnectionLink } from './connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, TurnRefused, WriteRefused } from './contract.ts';
 import type { Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobAnswerResult, JobDetail, Session, TerminalCommand } from './contract.ts';
 import { jobDispatchChange, jobQuestion, validOwnerText, validProfile, validStep, validWorkItem } from './jobs-wire.ts';
+import { noteDecision, validNote } from './notes-wire.ts';
 import { noteWorkstation } from './page-debug.ts';
 import type { WorkstationDebug } from './page-debug.ts';
 import { PageStream, terminalEvent } from './page-stream.ts';
@@ -197,6 +198,18 @@ export class Workstation {
       throw new Error('主机连接已切换。');
     }
     if (action === 'jobAnswer') return this.answerJob(state, input);
+    if (action === 'notes' || action === 'pendingNotes') {
+      const result = action === 'notes' ? await state.api.notes() : await state.api.pendingNotes();
+      if (this.active !== state) throw new Error('主机连接已切换。');
+      return result;
+    }
+    if (action === 'noteResolve') {
+      const { profile, note } = input;
+      if (!validProfile(profile) || !validNote(note)) throw new Error('AIHub 或待确认条目标识无效。');
+      const result = await state.api.noteResolve(profile, note, noteDecision(input.change));
+      if (this.active !== state) throw new Error('主机连接已切换。');
+      return result;
+    }
     if (action === 'jobs' || action === 'runningJobs' || action === 'tasks') {
       const result = action === 'jobs' ? await state.api.jobs() : action === 'tasks' ? await state.api.tasks() : await state.api.runningJobs();
       if (this.active !== state) throw new Error('主机连接已切换。');
