@@ -657,7 +657,7 @@ export class PiWeb {
   }
 
   /** Pi background work by the host's task id (`BackgroundTask.detail`): `/api/sessions/<id>/background/<taskId>/…`. */
-  private backgroundPath(id: string, taskId: string, part: 'output' | 'stop' | 'steer' | 'transcript' | 'worktree') {
+  private backgroundPath(id: string, taskId: string, part: 'output' | 'stop' | 'detach' | 'steer' | 'transcript' | 'worktree') {
     return `/api/sessions/${id}/background/${encodeURIComponent(taskId)}/${part}`;
   }
 
@@ -678,6 +678,18 @@ export class PiWeb {
       throw writeFailure(error, '停止结果未知，请稍后查看任务状态。');
     }
     if (response.ok !== true) throw new CommandOutcomeUnknown('主机未确认停止请求，请稍后查看任务状态。');
+  }
+
+  /** Claude answers whether it moved the sub-agent; a host without the route answers a Claude session's detach 404. */
+  async detachAgent(id: string, taskId: string): Promise<void> {
+    let response: Record<string, unknown>;
+    try {
+      response = await this.json(this.backgroundPath(id, taskId, 'detach'), 'POST', undefined, 15_000);
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) throw new WriteRefused('此主机版本不能转话前台运行的子 Agent，请先升级主机。');
+      throw writeFailure(error, '转到后台的结果未知，没有转话。');
+    }
+    if (response.ok !== true) throw new CommandOutcomeUnknown('主机未确认转到后台，没有转话。');
   }
 
   /** The host hands the steer to the sub-agent's Pi and answers once it is queued (at most ~5 s). */

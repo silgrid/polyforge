@@ -887,6 +887,62 @@ test('a Claude sub-agent\'s box hands its text to the main session, which passes
   expect(prompt.streamingBehavior).toBeUndefined();
 });
 
+test('a Claude sub-agent running in the foreground goes to the background first, then its text is relayed; a refusal keeps the text', async ({ page, request }) => {
+  await openRunning(page, false, 'Claude 历史 Claude Code');
+  const agentId = 'af0e1d2c3b4a59687';
+  const identity = { toolCallId: 'toolu_fg', toolName: 'Agent', toolKey: key(30) };
+  const emitClaude = (event: object) => request.post('/__fixture/emit', { data: { id: 'seed-claude', event } });
+  const agent = (more = {}) => ({ type: 'subagent_update', ...identity, agent: { status: 'running', toolCount: 0, tools: [], agentId, startedAt: Date.now() - 5_000, ...more } });
+  expect((await emitClaude({ type: 'tool_execution_start', ...identity, args: { description: '长任务', prompt: 'Read every file.' } })).ok()).toBe(true);
+  expect((await emitClaude(agent())).ok()).toBe(true);
+  const agentCard = thread(page).locator(`[data-tool-key="${key(30)}"]`);
+  await agentCard.locator('summary').click();
+  await agentCard.getByRole('button', { name: '查看详情' }).click();
+  const box = agentDrawer(page).getByRole('form', { name: '插话' });
+  const input = box.getByLabel('插话内容');
+  await expect(input).toBeEnabled();
+  await expect(box.getByRole('button', { name: '发送', exact: true }))
+    .toHaveAttribute('title', '先把它转到后台（转到后台后主会话不再等它的结果），再交给主会话用 SendMessage 转给它');
+  const relays: unknown[] = [];
+  page.on('request', item => { if (item.method() === 'POST' && JSON.stringify(item.postDataJSON() ?? {}).includes('SendMessage')) relays.push(item.postDataJSON()); });
+  const detached = () => page.waitForRequest(item => item.method() === 'POST' && item.url().endsWith(`/background/${agentId}/detach`));
+  const sent = box.getByRole('list', { name: '已发送的插话' }).getByRole('listitem');
+
+  // A host without the move (rc.1) says so; nothing goes to the main session, the text stays to send again.
+  let detach = detached();
+  await input.fill('先读 a.md');
+  await input.press('Enter');
+  await detach;
+  await expect(sent.getByRole('alert')).toHaveText('插话未送达：此主机版本不能转话前台运行的子 Agent，请先升级主机。');
+  // Claude did not move it: its reason, still nothing relayed.
+  expect((await request.post('/__fixture/detach', { data: { id: 'seed-claude', agentId, refuse: 'Claude 没有把它转到后台，没有转话。' } })).ok()).toBe(true);
+  detach = detached();
+  await sent.getByRole('button', { name: '重试' }).click();
+  await detach;
+  await expect(sent.getByRole('alert')).toHaveText('插话未送达：Claude 没有把它转到后台，没有转话。');
+  expect(relays).toEqual([]);
+
+  // Moved: the text goes to the main session's running turn as a steer.
+  expect((await request.post('/__fixture/detach', { data: { id: 'seed-claude', agentId, events: [agent({ background: true }),
+    { type: 'background_task', taskId: agentId, kind: 'agent', label: '长任务', status: 'running', toolKey: key(30), detail: 'transcript' }] } })).ok()).toBe(true);
+  detach = detached();
+  const relayed = page.waitForRequest(item => item.method() === 'POST' && JSON.stringify(item.postDataJSON() ?? {}).includes('SendMessage'));
+  await sent.getByRole('button', { name: '重试' }).click();
+  await detach;
+  expect((await relayed).postDataJSON()).toMatchObject({ type: 'prompt', streamingBehavior: 'steer',
+    message: `请用 SendMessage 把下面这段话原样转给 subagent ${agentId}（长任务），不要做别的：\n先读 a.md` });
+  await expect(sent.getByRole('status')).toHaveText('已排队');
+  // In the background now: the next text is relayed with no move.
+  await expect(box.getByRole('button', { name: '发送', exact: true })).toHaveAttribute('title', '交给主会话，由它用 SendMessage 转给这个子 Agent');
+  let moves = 0;
+  page.on('request', item => { if (item.url().endsWith('/detach')) moves++; });
+  const next = page.waitForRequest(item => item.method() === 'POST' && JSON.stringify(item.postDataJSON() ?? {}).includes('再读 b.md'));
+  await input.fill('再读 b.md');
+  await input.press('Enter');
+  await next;
+  expect(moves).toBe(0);
+});
+
 test('a Claude background command opens its output tail; a stop asks first and the panel stays with its end', async ({ page, request }) => {
   await openRunning(page, false, 'Claude 历史 Claude Code');
   const task: Task = { taskId: 'bshell01', kind: 'bash', label: 'npm run serve', status: 'running', startedAt: Date.now() - 3_000, detail: 'output' };
