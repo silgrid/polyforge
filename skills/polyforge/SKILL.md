@@ -251,11 +251,11 @@ Nine standing rules, binding on every polyforge session:
    fixed categories (polyforge#121), no loose file at its top level:
    `scratch/raw/` for raw data (batch JSON, logs, downloaded archives,
    history exports), whoever writes it — one directory per run, named
-   `<UTC time>-<source id>-<unique suffix>`, kept 3 days;
+   `<yyyy-mm-dd-hhmmss>-<source id>-<unique suffix>` (UTC), kept 3 days;
    `scratch/tasks/` for a background task's other disposable output —
    one directory per task, kept 14 days; and `scratch/sessions/` for a
    session's other intermediate output — one directory per run, named
-   `<UTC time>-<id>`, its sub-agents under `agents/<id>/` inside it,
+   `<yyyy-mm-dd-hhmmss>-<id>` (UTC), its sub-agents under `agents/<id>/` inside it,
    kept 14 days. `pf doctor` reports every entry outside the categories
    and every batch past its retention; `--prune-scratch` removes only
    stale batches inside the categories. A dispatched background task is

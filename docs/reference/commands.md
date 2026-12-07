@@ -1042,8 +1042,8 @@ text output is unchanged — `context` is a `--json` field. It is not
   spawned with `PF_TASK_ID`, `PF_DAEMON_ID`, its own token `PF_TASK_TOKEN`
   (`pftk_…`, `pf` sends it as `Authorization: Bearer`), `PF_SCRATCH_DIR` and
   `PF_SCRATCH_RAW_DIR`: the station creates `scratch/tasks/<task id>/` and
-  the task's own raw batch `scratch/raw/<UTC time>-<task id>-<unique
-  suffix>/` before the dispatch. By the token the station refuses it
+  the task's own raw batch `scratch/raw/<yyyy-mm-dd-hhmmss>-<task id>-<unique
+  suffix>/` (UTC) before the dispatch. By the token the station refuses it
   `DAEMON-403` on EVERY mutating request to its socket (cancelling a task,
   `/step/call`, job lifecycle included) and
   `pf` refuses it every write verb locally before any config read or network
