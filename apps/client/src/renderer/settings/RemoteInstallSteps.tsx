@@ -22,14 +22,16 @@ const { dialog: dialogCopy, settings: settingsCopy, ssh: sshCopy, wizard, check:
   installer: installerCopy, resources: resourcesCopy, aihub: aihubCopy } = WORKSTATION_COPY;
 
 export const WIZARD_STEPS = ['form', 'login', 'precheck', 'run', 'done'] as const;
-export type WizardStep = (typeof WIZARD_STEPS)[number];
+/** 连接已有主机 › 通过 SSH: ① 填信息 ② 登录 ③ 选择主机 ④ 完成. */
+export const ATTACH_STEPS = ['form', 'login', 'hosts', 'done'] as const;
+export type WizardStep = (typeof WIZARD_STEPS)[number] | (typeof ATTACH_STEPS)[number];
 const stepMarks = ['①', '②', '③', '④', '⑤'] as const;
 
-/** ① 填信息 … ⑤ 完成, the current one marked. */
-export function StepBar({ step }: { step: WizardStep }) {
-  const at = WIZARD_STEPS.indexOf(step);
-  return <ol className="workstation-dialog-steps" aria-label={wizard.steps}>
-    {WIZARD_STEPS.map((name, index) => <li key={name} data-state={index < at ? 'done' : index === at ? 'current' : undefined}
+/** ① 填信息 … ⑤ 完成 (or the attach's four), the current one marked. */
+export function StepBar({ step, steps = WIZARD_STEPS, label = wizard.steps }: { step: WizardStep; steps?: readonly WizardStep[]; label?: string }) {
+  const at = steps.indexOf(step);
+  return <ol className="workstation-dialog-steps" aria-label={label}>
+    {steps.map((name, index) => <li key={name} data-state={index < at ? 'done' : index === at ? 'current' : undefined}
       aria-current={index === at ? 'step' : undefined}><span aria-hidden="true">{stepMarks[index]}</span>{wizard.step[name]}</li>)}
   </ol>;
 }
@@ -216,11 +218,14 @@ export function existingActions(host: ExistingHost): ExistingAction[] {
   return actions;
 }
 
-/** The Polyforge hosts precheck found on the server, each with what it offers; `savedNames`: this Mac's names by host id. */
-export function ExistingHosts({ hosts, appVersion, pending, error, busy, savedNames, onAction }: {
+/**
+ * The Polyforge hosts precheck found on the server, each with what it offers; `savedNames`: this Mac's names by host id.
+ * `connectOnly` (连接已有主机 › 通过 SSH): 直接连接 and 启动并连接 only, without the notes about reinstalling.
+ */
+export function ExistingHosts({ hosts, appVersion, pending, error, busy, savedNames, connectOnly, onAction }: {
   hosts: readonly ExistingHost[]; appVersion: string; pending?: { container: string; action: ExistingAction };
   error?: { container: string; failure: WorkstationFailure | SshFailure }; busy: boolean;
-  savedNames?: ReadonlyMap<string, string>;
+  savedNames?: ReadonlyMap<string, string>; connectOnly?: boolean;
   onAction(host: ExistingHost, action: ExistingAction): void;
 }) {
   const ids = useId();
@@ -247,9 +252,9 @@ export function ExistingHosts({ hosts, appVersion, pending, error, busy, savedNa
           <dt>{dialogCopy.dataDir}</dt><dd><code>{host.dataDir}</code></dd>
           <dt>{dialogCopy.workspaceDir}</dt><dd>{host.workspaceDir ? <code>{host.workspaceDir}</code> : existingCopy.volumes}</dd>
         </dl>
-        {host.compare === 'newer' && <p className="workstation-dialog-warning">{existingCopy.newer(host.version ?? '', appVersion)}</p>}
-        {host.compare === 'unknown' && <p className="workstation-dialog-warning">{existingCopy.unknownVersion}</p>}
-        <div className="workstation-dialog-actions">{existingActions(host).map(action => <Button key={action} size="small"
+        {!connectOnly && host.compare === 'newer' && <p className="workstation-dialog-warning">{existingCopy.newer(host.version ?? '', appVersion)}</p>}
+        {!connectOnly && host.compare === 'unknown' && <p className="workstation-dialog-warning">{existingCopy.unknownVersion}</p>}
+        <div className="workstation-dialog-actions">{existingActions(host).filter(action => !connectOnly || action !== 'upgrade').map(action => <Button key={action} size="small"
           kind={action === 'upgrade' ? 'secondary' : 'primary'} disabled={busy} onClick={() => onAction(host, action)}>{label(host, action)}</Button>)}</div>
         {error?.container === host.container && <Outcome failure={error.failure} />}
       </li>;

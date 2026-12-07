@@ -358,12 +358,27 @@ export const WORKSTATION_COPY = {
   /** The add dialog's SSH install steps (page only). */
   wizard: {
     steps: '安装步骤',
-    step: { form: '填信息', login: '登录', precheck: '预检结果', run: '安装日志', done: '完成' },
+    step: { form: '填信息', login: '登录', precheck: '预检结果', run: '安装日志', hosts: '选择主机', done: '完成' },
     target: (user: string, host: string, port: number) => `${user}@${host}:${port}`,
     hostChanged: (host: string, port: number) => `${host}:${port} 的指纹和上次不同`,
     checking: '正在检查…',
     log: '安装日志',
     copied: '已复制。',
+  },
+  /** 连接已有主机 › 通过 SSH: log in to the server, pick one of its hosts, and the app reads its address and key. */
+  attach: {
+    via: '连接方法',
+    key: '地址 + 密钥',
+    ssh: '通过 SSH',
+    intro: `用 SSH 登录服务器，从上面已有的${TERM.host}里选一台连接，不用手填地址和密钥。`,
+    steps: '连接步骤',
+    hostHint: '服务器的域名或 IP。',
+    connect: `登录并查找${TERM.host}`,
+    finding: `正在查找${TERM.host}…`,
+    none: `这台机器上没有${TERM.host}，可改用新建 Docker ${TERM.host}。`,
+    toInstall: `改用新建 Docker ${TERM.host}`,
+    refind: '重新查找',
+    opening: `正在打开${TERM.host}…`,
   },
   /** Precheck lines, by HostCheckId; deb / rpm fixes follow /etc/os-release's ID and ID_LIKE. */
   check: {
