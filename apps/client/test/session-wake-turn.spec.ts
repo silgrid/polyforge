@@ -54,8 +54,12 @@ async function reopen(page: Page, name: RegExp) {
 
 const emit = async (request: APIRequestContext, id: string, event: object) =>
   expect((await request.post('/__fixture/emit', { data: { id, event } })).ok()).toBe(true);
-const release = async (request: APIRequestContext, id: string, last: object) =>
-  expect((await request.post('/__fixture/release', { data: { id, reply: last } })).ok()).toBe(true);
+/** The turn's last message, naming the row the routed history holds it under (`entryId`), as the host's live ones do. */
+const release = async (request: APIRequestContext, id: string, last: object, entryId: string) =>
+  expect((await request.post('/__fixture/release', { data: { id, reply: { ...last, entryId } } })).ok()).toBe(true);
+/** The rows the next prompts' echoes take in the routed history. */
+const promptRows = async (request: APIRequestContext, id: string, rows: string[]) =>
+  expect((await request.post('/__fixture/prompt-rows', { data: { id, rows } })).ok()).toBe(true);
 
 async function runCall(request: APIRequestContext, id: string, n: number, toolName: string, args: Record<string, unknown>) {
   const identity = { toolCallId: `call-${n}`, toolName, toolKey: key(n) };
@@ -106,13 +110,14 @@ test('Pi live: a background-task wake continues the turn — the notice in place
   await routeHistory(page, 'seed-pi', () => rows);
   await open(page, /^Pi 历史/);
   await expect(thread(page).getByText('Pi 历史回答')).toBeVisible();
+  await promptRows(request, 'seed-pi', ['u1']);
   await page.getByLabel('消息', { exact: true }).fill(prompt);
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await runCall(request, 'seed-pi', 1, 'bg_run', bgRun);
   const started = reply(startedText, 'glm-5.3', 'zai', 4);
   rows = [...rows, ['u1', user(prompt, 0)], ['t1', call(1, 'bg_run', bgRun)], ['a1', started]];
-  await release(request, 'seed-pi', started);
+  await release(request, 'seed-pi', started, 'a1');
   await expect(page.locator('.session-state')).toHaveText('空闲');
   // The first round ends as a turn of its own, folded under its answer.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', 'head:pi/glm-5.3', 'say:后台任务已经启动']);
@@ -136,7 +141,7 @@ test('Pi live: a background-task wake continues the turn — the notice in place
 
   const done = reply(doneText, 'glm-5.3', 'zai', 36);
   rows = [...rows, ['t2', call(2, 'bg_output', { id: 'c8ac0b73' })], ['a2', done]];
-  await release(request, 'seed-pi', done);
+  await release(request, 'seed-pi', done, 'a2');
   await expect(page.locator('.session-state')).toHaveText('空闲');
   // Ended: the turn folds as one — from the prompt to the wake's answer — and the answer stays visible.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(folded);
@@ -178,13 +183,14 @@ test('a wake by another model shows 「改用」 where it changed — folded on 
   let rows: Row[] = [];
   await routeHistory(page, 'seed-pi', () => rows);
   await open(page, /^Pi 历史/);
+  await promptRows(request, 'seed-pi', ['u1']);
   await page.getByLabel('消息', { exact: true }).fill(prompt);
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await runCall(request, 'seed-pi', 1, 'bg_run', bgRun);
   const started = reply(startedText, 'glm-5.3', 'zai', 4);
   rows = [['u1', user(prompt, 0)], ['t1', call(1, 'bg_run', bgRun)], ['a1', started]];
-  await release(request, 'seed-pi', started);
+  await release(request, 'seed-pi', started, 'a1');
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', 'head:pi/glm-5.3', 'say:后台任务已经启动']);
 
@@ -192,14 +198,14 @@ test('a wake by another model shows 「改用」 where it changed — folded on 
   await emit(request, 'seed-pi', { type: 'agent_start' });
   await expect(page.locator('.session-state')).toHaveText('运行中');
   const woke = reply('后台任务跑完了，再读一下输出。', 'kimi-k2', 'moonshot', 34);
-  await emit(request, 'seed-pi', { type: 'message_end', message: woke });
+  await emit(request, 'seed-pi', { type: 'message_end', message: { ...woke, entryId: 'a2' } });
   // Live: no head of its own; the wake's first reply names the model that took over.
   await expect(marker(page, '后台任务跑完了')).toHaveText('改用 kimi-k2');
   await expect(heads(page)).toHaveText(['pi/glm-5.3']);
   await runCall(request, 'seed-pi', 2, 'bg_output', { id: 'c8ac0b73' });
   const done = reply('输出是：done', 'kimi-k2', 'moonshot', 36);
   rows = [...rows, ['a2', woke], ['t2', call(2, 'bg_output', { id: 'c8ac0b73' })], ['a3', done]];
-  await release(request, 'seed-pi', done);
+  await release(request, 'seed-pi', done, 'a3');
   await expect(page.locator('.session-state')).toHaveText('空闲');
 
   for (const pass of ['live', 'reload']) {
@@ -225,16 +231,17 @@ test('a wake after a turn that had already folded keeps its round folded while i
   let rows: Row[] = [];
   await routeHistory(page, 'seed-pi', () => rows);
   await open(page, /^Pi 历史/);
+  await promptRows(request, 'seed-pi', ['u1']);
   await page.getByLabel('消息', { exact: true }).fill(prompt);
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
   const look = reply('先读日志。', 'glm-5.3', 'zai', 1);
-  await emit(request, 'seed-pi', { type: 'message_end', message: look });
+  await emit(request, 'seed-pi', { type: 'message_end', message: { ...look, entryId: 'a0' } });
   await runCall(request, 'seed-pi', 9, 'read', { path: 'run.log' });
   await runCall(request, 'seed-pi', 1, 'bg_run', bgRun);
   const started = reply(startedText, 'glm-5.3', 'zai', 4);
   rows = [['u1', user(prompt, 0)], ['a0', look], ['t0', call(9, 'read', { path: 'run.log' })], ['t1', call(1, 'bg_run', bgRun)], ['a1', started]];
-  await release(request, 'seed-pi', started);
+  await release(request, 'seed-pi', started, 'a1');
   await expect(page.locator('.session-state')).toHaveText('空闲');
   // The turn ended and folded under its answer.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(first);
@@ -254,7 +261,7 @@ test('a wake after a turn that had already folded keeps its round folded while i
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
   const done = reply(doneText, 'glm-5.3', 'zai', 36);
   rows = [...rows, ['a2', done]];
-  await release(request, 'seed-pi', done);
+  await release(request, 'seed-pi', done, 'a2');
   await expect(page.locator('.session-state')).toHaveText('空闲');
   // Ended: one fold again, under the new answer, folded although the turn was open by hand before.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(folded);
@@ -277,13 +284,14 @@ test('Claude: a turn Claude starts by itself after background work continues the
   await routeHistory(page, 'seed-claude', () => rows);
   await open(page, /^Claude 历史/);
   await expect(thread(page).getByText('Claude 历史回答')).toBeVisible();
+  await promptRows(request, 'seed-claude', ['c2']);
   await page.getByLabel('消息', { exact: true }).fill(prompt);
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await runCall(request, 'seed-claude', 11, 'Bash', { command: 'sleep 30 && echo done', run_in_background: true });
   const started = opus(startedText, 4);
   rows = [...rows, ['c2', user(prompt, 0)], ['c3', call(11, 'Bash', { command: 'sleep 30 && echo done', run_in_background: true })], ['c4', started]];
-  await release(request, 'seed-claude', started);
+  await release(request, 'seed-claude', started, 'c4');
   await expect(page.locator('.session-state')).toHaveText('空闲');
   const head = 'head:Claude Code/Opus 5.5';
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', head, 'say:后台任务已经启动']);
@@ -293,21 +301,21 @@ test('Claude: a turn Claude starts by itself after background work continues the
   await emit(request, 'seed-claude', { type: 'agent_start' });
   await expect(page.locator('.session-state')).toHaveText('运行中');
   const look = opus('再读一下输出。', 34);
-  await emit(request, 'seed-claude', { type: 'message_end', message: look });
+  await emit(request, 'seed-claude', { type: 'message_end', message: { ...look, entryId: 'c6' } });
   await runCall(request, 'seed-claude', 12, 'Read', { file_path: '/tmp/b7x2k9.output' });
   // Running: the round before folds, its answer shown; the notice and the new round continue the turn under its one head.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', head,
     'say:后台任务已经启动', 'notice:Background task', 'say:再读一下输出', 'tool:读取 /tmp/b7x2k9.output', 'working']);
   await expect(heads(page)).toHaveCount(2);
-  // A steer into a turn Claude started by itself is refused in one line, not 「结果未知」, its text kept under the reason
-  // (polyforge#324) and back in the composer by 改后重发; Claude takes no 后续消息 (Pi's alone): the button is there,
-  // disabled, and says why.
+  // A steer into a turn Claude started by itself is refused, not 「结果未知」: its text waits under 「这一轮结束后自动发送」
+  // (session-self-turn.spec.ts) and 取消发送 puts it back in the composer; Claude takes no 后续消息 (Pi's alone): the
+  // button is there, disabled, and says why.
   const composer = page.getByLabel('消息', { exact: true });
   await composer.fill('顺便看下日志');
   await page.getByRole('button', { name: '引导', exact: true }).click();
   const steer = thread(page).locator('article[data-pending]').filter({ hasText: '顺便看下日志' });
-  await expect(steer.getByRole('alert')).toContainText('未送达：这一轮由 Claude 自行发起，暂不能插话；请等它结束后再发。');
-  await steer.getByRole('button', { name: '改后重发', exact: true }).click();
+  await expect(steer.getByRole('status')).toHaveText(/这一轮结束后自动发送/);
+  await steer.getByRole('button', { name: '取消发送', exact: true }).click();
   await expect(steer).toHaveCount(0);
   await expect(composer).toHaveValue('顺便看下日志');
   await expect(page.getByRole('button', { name: '后续消息', exact: true })).toBeDisabled();
@@ -315,7 +323,7 @@ test('Claude: a turn Claude starts by itself after background work continues the
   await expect(page.locator('.session-state')).toHaveText('运行中');
   const done = opus(doneText, 36);
   rows = [...rows, ['c6', look], ['c7', call(12, 'Read', { file_path: '/tmp/b7x2k9.output' })], ['c8', done]];
-  await release(request, 'seed-claude', done);
+  await release(request, 'seed-claude', done, 'c8');
   await expect(page.locator('.session-state')).toHaveText('空闲');
   for (const pass of ['live', 'reload']) {
     if (pass === 'reload') await reopen(page, /^Claude 历史/);

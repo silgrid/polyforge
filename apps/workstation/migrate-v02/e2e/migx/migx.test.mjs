@@ -463,6 +463,13 @@ test('one machine (Docker in Docker): the direct write owned by B, 导入, kill 
     }
     execFileSync('bash', ['-o', 'pipefail', '-c', 'docker save "$1" | docker exec -i "$2" docker load', '_', SSHD, M], { stdio: 'ignore' });
     const mx = (...args) => docker(['exec', M, ...args]);
+    // Named again by the loaded image's ID: Docker's containerd store finds an image by its normalized name only, and an
+    // archive from a host whose docker wrapper wrote the short name (before oci-fixup.mjs normalized it) loads unfindable.
+    const familiar = SSHD.includes(':') ? SSHD : `${SSHD}:latest`;
+    const loaded = mx('docker', 'images', '--no-trunc', '--format', '{{.ID}} {{.Repository}}:{{.Tag}}').split('\n')
+      .find(line => line.split(' ')[1] === familiar)?.split(' ')[0];
+    assert.ok(loaded, `${SSHD} is not among the machine's images after docker load`);
+    mx('docker', 'tag', loaded, SSHD);
     docker(['cp', `${stagePayload(join(work, 'b'))}/.`, `${M}:/srv/b`]);
     mx('sh', '-c', 'mkdir -p /srv/ws/w1/v02-import && chown -R 1000:1000 /srv/ws');
     const name = 'pf-v02-export-20261204T020304Z-5e6f7a8b.tar.gz';

@@ -1,5 +1,6 @@
 // Work-item references in Markdown prose (`#N`, `project#N`): on the work page they open that work item
-// (SafeSessionMarkdown.tsx's WorkRefs). A bare `#N` names the project of the text it stands in.
+// (SafeSessionMarkdown.tsx's WorkRefs). A bare `#N` names the project of the text it stands in; where no project is
+// known (a session's reply) only `project#N` is one.
 import type { Parent, PhrasingContent, Root, RootContent } from 'mdast';
 
 /** A project name as the host takes one (data-scope.ts projectName). */
@@ -10,7 +11,7 @@ const inProse = new RegExp(`(?<![\\w#/&@:.-])(${project})?#([1-9][0-9]{0,8})(?![
 export type WorkRefPiece = { text: string; ref?: never } | { text: string; ref: string };
 
 /** `text` cut into plain pieces and references, in order; `ref` is the `project#seq` a reference names. */
-export function splitWorkRefs(text: string, home: string): WorkRefPiece[] {
+export function splitWorkRefs(text: string, home?: string): WorkRefPiece[] {
   const pieces: WorkRefPiece[] = [];
   let at = 0;
   for (const match of text.matchAll(inProse)) {
@@ -21,6 +22,7 @@ export function splitWorkRefs(text: string, home: string): WorkRefPiece[] {
       start += named.length;
       named = undefined;
     }
+    if (named === undefined && home === undefined) continue;
     if (start > at) pieces.push({ text: text.slice(at, start) });
     const shown = text.slice(start, match.index + match[0].length);
     pieces.push({ text: shown, ref: `${named ?? home}#${match[2]}` });
@@ -34,11 +36,11 @@ export function splitWorkRefs(text: string, home: string): WorkRefPiece[] {
  * A remark plugin: the references in the text become `<span data-work-ref="project#seq">` (no raw HTML can make one,
  * as ReactMarkdown escapes it); a link's text and code are left alone.
  */
-export function remarkWorkRefs(options: { project: string }) {
+export function remarkWorkRefs(options: { project?: string }) {
   return (tree: Root) => visit(tree, options.project);
 }
 
-function visit(node: Parent, home: string): void {
+function visit(node: Parent, home: string | undefined): void {
   const children: RootContent[] = [];
   for (const child of node.children) {
     if (child.type === 'text') {
