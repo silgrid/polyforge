@@ -182,7 +182,9 @@ export class Workstation {
     } catch (error) {
       return { ok: false as const, error: errorText(error), ...(error instanceof CommandOutcomeUnknown ? { outcome: 'unknown' as const } : {}),
         ...(error instanceof AnswerLost ? { answerLost: true as const } : {}),
-        ...(error instanceof WriteRefused ? { outcome: 'refused' as const } : {}), ...(error instanceof HostUnavailable ? { unavailable: true as const } : {}) };
+        ...(error instanceof WriteRefused ? { outcome: 'refused' as const } : {}),
+        // A read whose own time ran out got no answer either: the page tells both apart from the host's refusals.
+        ...(error instanceof HostUnavailable || error instanceof TimedOut ? { unavailable: true as const } : {}) };
     }
   }
 

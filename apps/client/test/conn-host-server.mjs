@@ -11,6 +11,9 @@
 //   POST /__conn/network {offline}    offline: every connection drops and every /api/ request is cut (the page shell still loads)
 //   POST /__conn/cut                  drops every connection once (the page's event stream with it)
 //   POST /__conn/lose {path}          the next POST to `path` runs on the host, and its answer is dropped
+//   POST /__conn/stall {on}           on: every new /api/ request is held unanswered (the page's own timeout ends it); off:
+//                                     the held ones are dropped and requests flow again
+//   POST /__conn/refuse {path, status, error}  the next /api/ request to `path` gets the host's JSON refusal `error`
 //   POST /__conn/emit {id, text}      the held turn of session `id` streams `text`
 //   POST /__conn/settle {id}          the held turn ends with the reply it streamed
 //   POST /__conn/ask {id}             the held turn of session `id` asks the owner a yes/no question (until it settles)
@@ -93,6 +96,9 @@ const sockets = new Set();
 const log = [];
 let offline = false;
 let lose;
+let stalled = false;
+const stalls = new Set();
+let refusal;
 // The page's send reaches the runtime a moment after the page shows it.
 async function heldTurn(id) {
   for (let i = 0; i < 200 && !held.has(id); i++) await new Promise(resolve => setTimeout(resolve, 25));
@@ -123,6 +129,14 @@ async function control(req, res, url) {
       return answer(res, 200, { ok: true });
     case '/__conn/lose':
       lose = input.path;
+      return answer(res, 200, { ok: true });
+    case '/__conn/stall':
+      stalled = input.on === true;
+      if (!stalled) for (const socket of stalls) socket.destroy();
+      stalls.clear();
+      return answer(res, 200, { ok: true });
+    case '/__conn/refuse':
+      refusal = { path: input.path, status: input.status, error: input.error };
       return answer(res, 200, { ok: true });
     case '/__conn/emit': {
       const turn = await heldTurn(input.id);
@@ -176,6 +190,12 @@ const proxy = (req, res) => {
   }
   const api = url.pathname.startsWith('/api/');
   if (offline && api) { req.socket.destroy(); return; }
+  if (stalled && api) { stalls.add(req.socket); return; }
+  if (api && refusal?.path === url.pathname) {
+    const { status, error } = refusal;
+    refusal = undefined;
+    return answer(res, status, { error });
+  }
   const dropAnswer = api && req.method === 'POST' && lose === url.pathname;
   if (dropAnswer) lose = undefined;
   let answered;

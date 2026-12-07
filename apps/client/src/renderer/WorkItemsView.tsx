@@ -20,7 +20,8 @@ import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
-import { HostError, hostJson, writeRefused } from './host-login.ts';
+import { connectionLost, HostError, hostJson, writeRefused } from './host-login.ts';
+import { useAfterOutage } from './after-outage.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { confirmLane, listWorkflows, readLaneConfirmation } from './workflow-client.ts';
 import type { LaneConfirmation, WorkflowList } from './workflow-client.ts';
@@ -227,6 +228,8 @@ function useRead<T>(path: string | undefined, load: (path: string, signal: Abort
   const [version, setVersion] = useState(0);
   const versionRef = useRef(0);
   const [result, setResult] = useState<{ path: string; version: number; startedAt: number; read: Read<T> }>();
+  // No answer leaves the read as it was (the connection bar says why) and reads again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
@@ -234,9 +237,12 @@ function useRead<T>(path: string | undefined, load: (path: string, signal: Abort
     const finish = (read: Read<T>) => {
       if (!controller.signal.aborted) setResult({ path, version, startedAt, read });
     };
-    void load(path, controller.signal).then(value => finish({ value }), error => finish({ error: errorText(error) }));
+    void load(path, controller.signal).then(value => finish({ value }), error => {
+      if (connectionLost(error)) { if (!controller.signal.aborted) outage.lost(); }
+      else finish({ error: errorText(error) });
+    });
     return () => controller.abort();
-  }, [load, path, version, basis]);
+  }, [load, path, version, basis, outage.again]);
   const current = result && result.path === path && result.version === version ? result : undefined;
   return {
     read: current?.read,

@@ -10,6 +10,7 @@ import { connectionLink } from '../shared/connection-status.ts';
 import type { ConnectionLink } from '../shared/connection-status.ts';
 import { randomUuid } from '../shared/wire.ts';
 import { usePullRefresh } from './pull-refresh.ts';
+import { connectionLost } from './host-login.ts';
 import { checkAttachmentLimits, pastedFiles, prepareAttachments, SessionAttachments } from './SessionAttachments.tsx';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import { FileLinkProvider, useFileLinks } from './FileLinks.tsx';
@@ -454,9 +455,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     let lastNotice = '';
     // The view's first history read answered: a queued message shown before it takes that read as what it held.
     let historyLoaded = false;
+    // A history read met the outage: it goes again once the connection is back (the connection bar says why meanwhile).
+    let historyStale = false;
     const outbox = sendQueue();
     const address = { key, id };
-    const showError = (failure: unknown) => { if (!closed) setError(errorText(failure)); };
+    const showError = (failure: unknown) => { if (!closed && !connectionLost(failure)) setError(errorText(failure)); };
     const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp) => setStreaming(reply.update(next, stamp));
 
     /** The host showed the message: it leaves the end of the conversation, and the send queue if it waited there. */
@@ -541,6 +544,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       try {
         const value = await call(transport, 'history', address);
         if (closed || historyRead !== revision) return false;
+        historyStale = false;
         const loaded = paged ? keepLoadedHistory(historyView, value) : value;
         if (loaded === value) paged = false;
         // The rows it shows already keep their objects, so they do not render again (history-reuse.ts).
@@ -556,14 +560,18 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         adopt();
         return true;
       } catch (failure) {
-        if (historyRead === revision) outageOrError(failure, recovering);
+        if (historyRead === revision) {
+          if (!recovering && connectionLost(failure)) historyStale = true;
+          outageOrError(failure, recovering);
+        }
         return false;
       } finally { if (!closed && historyRead === revision) setLoading(false); }
     }
 
     /**
      * A read made to recover a lost connection fails with the outage: its cause goes to the session link (streamError,
-     * the connection bar's), not to the session's own notices (CONN-BAR interface §5). Any other read shows its error.
+     * the connection bar's), not to the session's own notices (CONN-BAR interface §5). Any other read shows its error,
+     * unless it got no answer at all: that is the connection bar's too (showError).
      */
     function outageOrError(failure: unknown, recovering: boolean) {
       if (!recovering) showError(failure);
@@ -948,7 +956,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
     const unsubscribe = transport.onEvent(receive);
     document.addEventListener('visibilitychange', onVisibility);
-    const unsubscribeQueue = subscribeConnection(() => { if (!connectionSnapshot().down) void flush(); });
+    const unsubscribeQueue = subscribeConnection(() => {
+      if (connectionSnapshot().down) return;
+      if (historyStale && !streamFailed && !retryInFlight) void readHistory();
+      void flush();
+    });
     adopt();
     void readHistory().then(() => sync());
     // The status while the page is visible; a hidden page reads nothing (poll.ts).
