@@ -11,7 +11,9 @@ import { aihubRows, expectSettingsPage, goToSettings, settingsEntry, settingsLis
 import type { SettingsHarnessDefaults } from '../src/renderer/settings/types.ts';
 import { HttpError, readJson } from '../../workstation/service/http.ts';
 import { createHostImage } from '../../workstation/service/host-image.ts';
-import { HostSet, withEnv } from '@polyforge/pf-core/config';
+import {
+  defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, HostSet, hostResources, withEnv,
+} from '@polyforge/pf-core/config';
 import { createSettingsService } from '../../workstation/service/settings-service.ts';
 import { settingsStation } from '../../workstation/service/test/settings-station.ts';
 import type { SettingsStation } from '../../workstation/service/test/settings-station.ts';
@@ -974,6 +976,55 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   await page.screenshot({ path: info.outputPath('client-settings-workstation.png') });
   await row('版本', 'Harness').getByRole('button', { name: '前往 Harness', exact: true }).click();
   await expectSettingsPage(page, 'Harness');
+});
+
+test('此主机 › 运行容量 shows the resource defaults, saves a value to the Host file and a blank one back to the default', async ({ page }, info) => {
+  const writes: Record<string, unknown>[] = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url() === `${origin}/api/settings/config`) writes.push(request.postDataJSON());
+  });
+  const resources = hostResources();
+  const jobsDefault = defaultMaxConcurrentJobs(resources);
+  await signIn(page);
+  await openWorkstationPage(page);
+  const capacity = settings(page).getByRole('region', { name: '运行容量', exact: true });
+  await expect(capacity.locator('.pf-settings-row-label').first()).toHaveText('默认值依据');
+  await expect(capacity).toContainText(`本机 ${resources.cpus} 核`);
+  const jobs = capacity.getByRole('textbox', { name: '同时运行的工单', exact: true });
+  const bars = capacity.getByRole('textbox', { name: '同时运行的重任务', exact: true });
+  const gate = capacity.getByRole('textbox', { name: '重任务负载闸门', exact: true });
+  for (const [field, value] of [[jobs, jobsDefault], [bars, defaultMaxConcurrentBars(resources)], [gate, defaultBarLoadThreshold(resources)]] as const) {
+    await expect(field).toHaveValue('');
+    await expect(field).toHaveAttribute('placeholder', `默认 ${value}`);
+  }
+  await expect(capacity.getByText(`留空用默认值 ${jobsDefault}。`)).toBeVisible();
+  // An invalid value is not written: its reason shows under it.
+  await bars.fill('1.5');
+  await bars.press('Enter');
+  await expect(capacity.getByRole('alert')).toHaveText('须为正整数。');
+  await capacity.getByRole('button', { name: '撤销「同时运行的重任务」的修改' }).click();
+  await gate.fill('40.5');
+  await gate.press('Enter');
+  await expect(savedAt(gate)).toBeVisible();
+  await expect(gate).toHaveValue('40.5');
+  await jobs.fill('20');
+  await jobs.press('Enter');
+  await expect(savedAt(jobs)).toBeVisible();
+  const hostFile = () => readFileSync(join(process.env.XDG_CONFIG_HOME!, 'polyforge', 'cli.toml'), 'utf8');
+  expect(hostFile()).toMatch(/^max_concurrent_jobs = 20$/m);
+  expect(hostFile()).toMatch(/^bar_load_threshold = 40\.5$/m);
+  await page.screenshot({ path: info.outputPath('client-settings-capacity.png') });
+  // Emptied, the key is unset and the default applies again.
+  await jobs.fill('');
+  await jobs.press('Enter');
+  await expect(savedAt(jobs)).toBeVisible();
+  await expect(jobs).toHaveValue('');
+  expect(hostFile()).not.toMatch(/^max_concurrent_jobs = /m);
+  expect(writes).toEqual([
+    { kind: 'host-capacity', key: 'bar_load_threshold', value: 40.5, expected: null },
+    { kind: 'host-capacity', key: 'max_concurrent_jobs', value: 20, expected: null },
+    { kind: 'host-capacity', key: 'max_concurrent_jobs', value: null, expected: 20 },
+  ]);
 });
 
 test('refreshes the Claude catalog after CLI login and retries when the runtime has no catalog', async ({ page }) => {

@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
+import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/pf-core/config';
 import { createSettingsService } from '../settings-service.ts';
 import { offlinePf, pfConcurrency } from '../station-pf.ts';
 import { settingsStation } from './settings-station.ts';
@@ -231,6 +232,48 @@ test('saves with pf CAS and projects the applied receipt, then rejects stale edi
   assert.deepEqual(tiered.tier.candidates, ['claude:sonnet:medium']);
   await assert.rejects(service.write(tier, verify), /已变化/);
   assert.equal(reloads(trace()).length, 3);
+});
+
+test('reads the Host capacity with its resource defaults, writes a key with pf CAS, and unsets it back to the default', async context => {
+  const { service, trace, hostFile } = await setup(context);
+  const resources = hostResources();
+  const defaults = { max_concurrent_jobs: defaultMaxConcurrentJobs(resources), max_concurrent_bars: defaultMaxConcurrentBars(resources),
+    bar_load_threshold: defaultBarLoadThreshold(resources) };
+  const read = await service.read(verify);
+  assert.equal(read.canWriteCapacity, true);
+  assert.deepEqual(read.capacity, { cpus: resources.cpus, memoryMiB: resources.memoryMiB, rows: [
+    { key: 'max_concurrent_jobs', value: null, default: defaults.max_concurrent_jobs },
+    { key: 'max_concurrent_bars', value: null, default: defaults.max_concurrent_bars },
+    { key: 'bar_load_threshold', value: null, default: defaults.bar_load_threshold },
+  ] });
+  const jobs = await service.write({ kind: 'host-capacity', key: 'max_concurrent_jobs', value: 20, expected: null }, verify);
+  assert.ok(jobs.kind === 'host-capacity');
+  assert.equal(jobs.capacity.rows[0]!.value, 20);
+  assert.match(await hostFile(), /^max_concurrent_jobs = 20$/m);
+  const gate = await service.write({ kind: 'host-capacity', key: 'bar_load_threshold', value: 40.5, expected: null }, verify);
+  assert.ok(gate.kind === 'host-capacity');
+  assert.deepEqual(gate.capacity.rows.map(row => row.value), [20, null, 40.5]);
+  await assert.rejects(service.write({ kind: 'host-capacity', key: 'max_concurrent_jobs', value: 8, expected: null }, verify), /已变化/);
+  const unset = await service.write({ kind: 'host-capacity', key: 'max_concurrent_jobs', value: null, expected: 20 }, verify);
+  assert.ok(unset.kind === 'host-capacity');
+  assert.deepEqual(unset.capacity.rows[0], { key: 'max_concurrent_jobs', value: null, default: defaults.max_concurrent_jobs });
+  assert.doesNotMatch(await hostFile(), /^max_concurrent_jobs = /m);
+  assert.equal(reloads(trace()).length, 3);
+});
+
+test('refuses a capacity that is not a positive integer (the load gate: a positive number), an unknown key or no change before pf runs', async context => {
+  const { service, trace } = await setup(context);
+  for (const input of [
+    { key: 'max_concurrent_jobs', value: 0, expected: null },
+    { key: 'max_concurrent_bars', value: 1.5, expected: null },
+    { key: 'bar_load_threshold', value: -1, expected: null },
+    { key: 'max_concurrent_tasks', value: 2, expected: null },
+    { key: 'max_concurrent_jobs', value: 4, expected: 4 },
+    { key: 'max_concurrent_jobs', value: '4', expected: null },
+  ]) {
+    await assert.rejects(service.write({ kind: 'host-capacity', ...input }, verify), /运行容量须为正整数|负载闸门须为正数/, JSON.stringify(input));
+  }
+  assert.deepEqual(reloads(trace()), []);
 });
 
 test('a write waits for a daemon reload slower than a read\'s time limit and confirms it', async context => {
