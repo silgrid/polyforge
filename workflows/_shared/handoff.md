@@ -44,7 +44,7 @@ What is wrong or at risk — in the change, upstream (a hand-off that did not ho
 the machine. `none` when there is none.
 
 ### For downstream, and what is open
-What a later step must know or check, and what stays open (a follow-up, a question for
+What a later step must know or check, and what stays open (a follow-up, a run note for
 the owner). `none` when there is none.
 ```
 
@@ -74,5 +74,5 @@ Simplified Chinese (the same sections, in the same order):
 哪里有错或有风险——在改动里、在上游（一份不成立的交接）或在机器上。没有就写 `none`。
 
 ### 给下游与未决
-后续步骤必须知道或核对的事，以及仍未决的事（后续工作、给 owner 的问题）。没有就写 `none`。
+后续步骤必须知道或核对的事，以及仍未决的事（后续工作、留给 owner 的运行记录）。没有就写 `none`。
 ```

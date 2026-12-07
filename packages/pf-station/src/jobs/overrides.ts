@@ -79,7 +79,7 @@ export async function resolveOverrideScene(
     if (ji.state === StatePaused) return { posture: OverridePosturePaused, capsuleDir: ji.capsuleDir, bundle: ji.bundleName, live: true };
     throw conflict(`${wi} is ${ji.state} on this daemon right now; try again in a moment`);
   }
-  // polyforge#79: a work item in preparation takes the attrs face — never a local scene, not even one an earlier claim left
+  // a work item in preparation takes the attrs face — never a local scene, not even one an earlier claim left
   if (item !== null && wistatus.PrepStatuses.includes(item.status)) {
     return { posture: OverridePosturePreparation, capsuleDir: '', bundle: item.bundle_name ?? '', live: false };
   }

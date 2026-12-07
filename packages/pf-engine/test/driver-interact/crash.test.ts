@@ -1,10 +1,9 @@
-// Gate G3 for the interaction lane (polyforge#286 dev.29 D2d, TS-SPLIT plan §4): each of the four crash-point
-// families of handoff.go, autoanswer.go and relay.go kills a child driver once (PF_CRASH_AT, SIGKILL); the restart
+// Gate G3 for the interaction lane: each of the three crash-point
+// families of handoff.go and relay.go kills a child driver once (PF_CRASH_AT, SIGKILL); the restart
 // then makes every write exactly once and answers exactly once.
 //
 //   driver.writes:<step>             after the round's pending hub writes, before the step_result transition
 //   driver.settled:<step>            after the transition, before the hand-off's event sections
-//   driver.autoanswer.reply:<step>   after the automatic reply's append, before its auto_answered event
 //   driver.owner_message:<step>      after the owner message's record line and event, before the delivery
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,8 +13,8 @@ import { join } from 'node:path';
 import { capsule } from '@polyforge/pf-core';
 import { EnvVar } from '@polyforge/pf-core/crashpoint';
 import { append, read as readLedger } from '../../src/stepcall/index.ts';
-import { EvAutoAnswered, EvDelivered, EvOwnerMessage } from '../../src/driver/interact/index.ts';
-import { asks, autoReplies, mustInit, mustStart, needs, readExec, seedAutoAnswerCapsule, spec, tempDir, testEnv } from './helpers.ts';
+import { EvDelivered, EvOwnerMessage } from '../../src/driver/interact/index.ts';
+import { asks, mustInit, mustStart, needs, readExec, seedAskCapsule, spec, tempDir, testEnv } from './helpers.ts';
 
 const child = new URL('./crash-child.ts', import.meta.url).pathname;
 
@@ -58,26 +57,9 @@ async function hubWrites(dir: string): Promise<number> {
   }
 }
 
-test('G3 driver.autoanswer.reply: the reply is appended once and its event emitted once across the kill', { timeout: 60_000 }, async (t) => {
-  const dir = await tempDir(t);
-  const ask = await seedAutoAnswerCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z', true);
-
-  const killed = await life('autoanswer', dir, 'driver.autoanswer.reply:fix');
-  assert.equal(killed.signal, 'SIGKILL', `the child died at the crash point (code ${killed.code}): ${killed.stderr}`);
-  assert.equal(autoReplies(await asks(dir), ask.at!).length, 1, 'the reply is on the record');
-  assert.equal((await events(dir)).filter((e) => e.kind === EvAutoAnswered).length, 0, 'the kill came before the event');
-
-  const restart = await life('autoanswer', dir);
-  assert.equal(restart.code, 0, restart.stderr);
-  assert.equal(autoReplies(await asks(dir), ask.at!).length, 1, 'the restart appended no second reply');
-  const answered = (await events(dir)).filter((e) => e.kind === EvAutoAnswered);
-  assert.equal(answered.length, 1, 'the restart rebuilt the event once (the audit replay)');
-  assert.deepEqual([answered[0]!.body.ask_at, answered[0]!.body.elapsed], [ask.at, '31m0s']);
-});
-
 test('G3 driver.owner_message: the message is recorded once and delivered once across the kill', { timeout: 60_000 }, async (t) => {
   const dir = await tempDir(t);
-  const ask = await seedAutoAnswerCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z', true);
+  const ask = await seedAskCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z');
 
   const killed = await life('owner', dir, 'driver.owner_message:fix');
   assert.equal(killed.signal, 'SIGKILL', `the child died at the crash point (code ${killed.code}): ${killed.stderr}`);

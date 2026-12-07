@@ -132,6 +132,8 @@ export interface FixtureOptions {
   driver?: Partial<DriverReadings>;
   /** skip the lane, the repo and the execution record (a bare live job) */
   bare?: boolean;
+  /** the lane's workflow.yaml after its header (default c4Lane) */
+  lane?: string;
 }
 
 /** A live work item and the station's step face over it (Go newC4Fixture). */
@@ -183,7 +185,7 @@ export class Fixture {
     };
     this.handler = stepCallHandler(this.deps);
     if (opts.bare) return;
-    writeLane(join(this.capDir, capsule.DirWorkflows), 'develop', c4Lane);
+    writeLane(join(this.capDir, capsule.DirWorkflows), 'develop', opts.lane ?? c4Lane);
     const repo = join(this.capDir, capsule.DirRepos, 'app');
     mkdirSync(repo, { recursive: true });
     git(repo, 'init', '-q');

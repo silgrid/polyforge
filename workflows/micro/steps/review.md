@@ -48,10 +48,11 @@ violation otherwise, naming the path and why:
 
 - the change is in bounds and the plan carries every command its repos owe (item 2 above);
 - the diff is confined to the text change the ticket asks for — nothing it did not ask
-  for, nothing it asked for missing, except what the owner narrowed: an owner reply quoted
-  in fix's section header that approved a narrower change than the ticket's (to stay
-  inside the declaration) makes that narrower change the one to judge — what it drops is
-  not missing;
+  for, nothing it asked for missing, except a narrowing: fix's noted choice of a narrower
+  change than the ticket's (to stay inside the declaration, every acceptance criterion
+  still met), or an owner message quoted in fix's section header naming one, makes that
+  narrower change the one to judge — what it drops is not missing, unless a criterion
+  needs it;
 - no product runtime behavior, code, configuration, generated file or test changed — a
   runtime branch, a config value or an assertion is never text, even inside a declared
   path;

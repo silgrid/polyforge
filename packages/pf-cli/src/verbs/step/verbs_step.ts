@@ -4,7 +4,7 @@
 // memory.ts). Every subcommand is one POST /step/call:
 //
 //	pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file
-//	                [--evidence <path>]… [--to <step>] [--per-owner <at>] [--reason "<one line>"]
+//	                [--evidence <path>]… [--to <step>] [--per-owner <at>] [--reason "<one line>"] [--park <kind>]
 //	pf step ask "<question>"
 //	pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
 //	pf step memory show <id>
@@ -58,7 +58,7 @@ async function call(cli: CliContext, verb: string, args: unknown): Promise<RawJS
 
 export const step: Verb = {
   usage:
-    'pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"]\n' +
+    'pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"] [--park question|human-gate|approval|env]\n' +
     '       pf step ask "<question>" | pf step ask - (stdin)\n' +
     '       pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>\n' +
     '       pf step memory show <id> [--max-bytes N]\n' +
@@ -125,6 +125,7 @@ async function stepHandoff(cli: CliContext, args: string[]): Promise<void> {
   const to = f.string('to', '', 'rewind: the step to run again');
   const perOwner = f.string('per-owner', '', 'the stamp (at) of the owner message the status carries out');
   const reason = f.string('reason', '', 'one line: why');
+  const park = f.string('park', '', 'blocked: why the work item parks — question | human-gate | approval | env (default env)');
   const rest = parseCommandArgs(f, args);
   if (rest.length > 0) throw new Error(`step handoff: unexpected argument ${gostd.goQuote(rest[0]!)} (the body is --body @file)`);
   const text = readAtArg(cli, 'step handoff --body', body.value, false);
@@ -133,7 +134,7 @@ async function stepHandoff(cli: CliContext, args: string[]): Promise<void> {
     if (p !== '' && !isAbsolute(p)) p = gostd.join(cli.cwd, p);
     (paths ??= []).push(p);
   }
-  const raw = await call(cli, 'handoff', { status: status.value, body: text, evidence: paths, to: to.value, per_owner: perOwner.value, reason: reason.value });
+  const raw = await call(cli, 'handoff', { status: status.value, body: text, evidence: paths, to: to.value, per_owner: perOwner.value, reason: reason.value, ...(park.value !== '' ? { park: park.value } : {}) });
   finishAs(cli, raw, HandoffAnswer, (r) => {
     cli.stdout.write(`handed off ${r.status ?? ''} (step ${r.step ?? ''}, round ${r.round ?? 0}, spawn ${r.spawn ?? 0}): the section is appended to ${r.path ?? ''} — now end your turn\n`);
   });

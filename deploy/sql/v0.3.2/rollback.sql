@@ -1,5 +1,5 @@
 -- deploy/sql/v0.3.2/rollback.sql — the reverse of upgrade.sql (the
--- work-item main states, polyforge#346).
+-- work-item main states).
 --
 -- deploy.sh runs it automatically for the version applied in the same
 -- run; it is also the manual rollback before deploying an older AIHub

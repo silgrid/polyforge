@@ -40,16 +40,15 @@ func TestW58GrillAttentionContract(t *testing.T) {
 		starScale = "★~★★★★★"
 		topStar   = "★★★★★"
 	)
-	// the grill-family step texts (develop's build, which asks at its
-	// build-grill stop; the retired lanes' grill steps went with)
-	templates := []string{
-		"develop/build",
-	}
-	rendered := map[string]string{
-		"develop/build": w58Step(t, "develop", "build"),
+	// no lane step asks a question at run time any more (develop's build
+	// notes or parks): the card is the session's and the owner's surfaces'
+	templates := []string{}
+	rendered := map[string]string{}
+	if strings.Contains(w58Step(t, "develop", "build"), header) {
+		t.Errorf("develop/build still teaches the question card: a step asks no one")
 	}
 	surfaces := append(append([]string{}, templates...),
-		"skills/output-format/SKILL.md", "docs/user-guide.md")
+		"skills/output-format/SKILL.md")
 	read := func(rel string) string {
 		if s, ok := rendered[rel]; ok {
 			return s

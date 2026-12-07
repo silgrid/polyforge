@@ -1,6 +1,6 @@
 ---
 name: sync
-description: Merge origin's default branch into every task repo with one pre-written command; resolve a real conflict in place and continue the same command; ask the owner when a resolution is not yours to make.
+description: Merge origin's default branch into every task repo with one pre-written command; resolve a real conflict in place and continue the same command; park the work item when a resolution is not yours to make.
 commands: [sync.py, fast_checks.py]
 ---
 # sync
@@ -37,15 +37,16 @@ the merge commit's HEAD (the tree is unchanged, so every green command is reused
 non-fast-forward merge the script already committed with no conflict is checked once after
 the start line. A red check that the resolution caused is fixed in the `conflicts[]` files
 only; a red on a merge you cannot edit — no `conflicts[]`, or a real break outside them — is
-**not yours to resolve**: `pf step ask` the owner. A red that is not this
+**not yours to resolve** (below). A red that is not this
 merge's at all the check itself triages first: one the baseline — after
 the merge, the default branch's tip — reproduces the same way is recorded
 `pre_existing` and the check passes. What is left — one the baseline could
 not settle, the result `error`/`partial`, or the engine planned no check —
-is the owner's the same way: ask, and on the explicit release hand off
-`done` with `--per-owner <the reply's at>`; the daemon accepts it and the
-section's header records the cited message. Without that word the gate
-still refuses `done`.
+needs a person's release: hand off `blocked --park approval` naming the
+result file, and on the release (the message that wakes you) hand off
+`done` with `--per-owner <its at>`; the daemon accepts it and the section's
+header records the cited message. Without that word the gate still
+refuses `done`.
 
 ## 开工前读什么、核对什么 — before you start: what you read and check
 
@@ -56,11 +57,12 @@ still refuses `done`.
 2. **Or your own earlier merge.** When a 回退 section sent the lane back here from `merge`,
    read merge's section (why it refused) and your own earlier `artifacts/sync/result.json`:
    HEAD equal to that repo's `after` there passes too.
-3. A HEAD that is none of these is a commit made outside the lane: `pf step ask` the owner —
-   which repo, the shas, what probably moved it and what you suggest — then end your turn,
-   and act on the reply: continue; or run this step again from the start (`rewind --to`
-   this step); or send the work back to the step that makes the change (`rewind`); or
-   `cancel` — a `rewind` to that step or a `cancel` only after `--abort` (below).
+3. A HEAD that is none of these is a commit made outside the lane: nothing makes it safe to
+   take, so hand off `blocked --park question` — which repo, the shas, what probably moved
+   it and what you suggest — and act on the message that wakes you: continue; or run this
+   step again from the start (`rewind --to` this step); or send the work back to the step
+   that makes the change (`rewind`); or `cancel` — a `rewind` to that step or a `cancel`
+   only after `--abort` (below).
 
 ## Procedure
 
@@ -96,13 +98,14 @@ residual marker, an unstaged or unmerged path, a mechanically resolved file chan
 resolved text file that drops a line both parents (`HEAD` and `MERGE_HEAD`) carry (fix the
 tree, run it again), commits each merge and rewrites the same result file. Refused for
 dropped lines: put back the lines its note names; when dropping them is the resolution, that
-is **Not yours to resolve** (below) — ask the owner.
+is **Not yours to resolve** (below).
 
 **Not yours to resolve** — the default branch removed or rewrote what this change builds on,
 so resolving the hunks would leave the acceptance unmet or the change pointless; or you are
-not confident the resolution keeps the ticket's intent: `pf step ask` the owner with the
-files, the hunks, the incoming commit and your reading, then end your turn. On the reply:
-resolve as the owner says and continue, or hand the work item back.
+not confident the resolution keeps the ticket's intent: leave the merge in progress and hand
+off `blocked --park question` with the files, the hunks, the incoming commit and your
+reading. On the message that wakes you: resolve as it says and continue, or hand the work
+item back.
 
 **Handing it back — `rewind` or `cancel`.** Before either, run the abort line (the table
 above). It aborts the merge in progress
@@ -115,8 +118,8 @@ off `--status rewind --to <build on develop, fix on micro> --per-owner <the repl
 ## 交接要写什么 — what your hand-off carries
 
 - **Status.** `done` on exit 0 (after a resolution: after the continue line exits 0);
-  `blocked` on exit 2 after the retry; `rewind` or `cancel` only on the owner's word, after
-  the abort line.
+  `blocked` on exit 2 after the retry (`--park env`), or on a resolution not yours to make
+  (`--park question`); `rewind` or `cancel` only on the owner's word, after the abort line.
 - **回应上一轮** (after merge's FAIL): what the forge refused, and what this merge of the
   default branch changed about it.
 - **做了什么**: per repo — `before` → `after`, the default branch's commit merged in
@@ -139,6 +142,6 @@ the result lists under
 empty; hand off `rewind` to the step that makes the change, or `cancel`, without running
 the abort line first; hand off `done` after a merge that moved a repo without the
 fast-check line's `pass` at HEAD unless the owner released it with `--per-owner`;
-pass a Bash timeout; end a turn that needs the owner without
-`pf step ask`; run a command in the background and poll it, or give it a timeout or
+pass a Bash timeout; wait on a question (nobody answers it: park); run a command in the
+background and poll it, or give it a timeout or
 deadline of your own.

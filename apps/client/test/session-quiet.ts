@@ -353,3 +353,54 @@ export async function subagentWaiting(page: Page, request: APIRequestContext) {
   await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' })).toHaveCount(0);
   await expect(thread(page).locator('.session-notice-row')).toHaveCount(0);
 }
+
+/**
+ * The context use coloured by its share of the window: green under 70%, yellow from 70% to 90%, red over 90%, the
+ * neutral colour when unknown — the ring, its percent and the detail's bar alike, in the light and the dark theme. Each
+ * band's meter is shot to `shot(name)`.
+ */
+export async function contextColors(page: Page, request: APIRequestContext, shot: (name: string) => string) {
+  const colour = (name: string) => page.locator('.session-view').first().evaluate((node, token) => {
+    const probe = document.createElement('span');
+    probe.style.color = `var(${token})`;
+    node.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  }, name);
+  const bands = [
+    { usage: { usedTokens: 68_600, contextWindow: 272_000 }, level: 'low', token: '--green', name: 'green' },
+    { usage: { usedTokens: 190_400, contextWindow: 272_000 }, level: 'mid', token: '--amber', name: 'yellow' },
+    { usage: { usedTokens: 260_000, contextWindow: 272_000 }, level: 'high', token: '--red', name: 'red' },
+  ];
+  // Signed in once; then the page is read again, with the session's lease reporting the next band's use.
+  const show = async (name: RegExp, first: boolean) => {
+    if (first) return open(page, name);
+    await page.reload();
+    if ((page.viewportSize()?.width ?? 1280) < 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name }).click();
+  };
+  for (const [index, band] of bands.entries()) {
+    // The last band in the dark theme, as the page's saved state sets it.
+    expect((await request.post('/__fixture/reset', { data: { usage: band.usage, ...(index === 2 ? { clientState: { theme: 'dark' } } : {}) } })).ok()).toBe(true);
+    await show(/^Pi 历史/, index === 0);
+    if (index === 2) await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const meter = page.locator('.session-context-meter');
+    await expect(meter).toHaveAttribute('data-level', band.level);
+    const expected = await colour(band.token);
+    await expect(meter.locator('strong')).toHaveCSS('color', expected);
+    await meter.screenshot({ path: shot(`context-${band.name}${index === 2 ? '-dark' : ''}`) });
+    await meter.click();
+    const bar = page.getByRole('dialog', { name: '上下文用量' }).getByRole('meter');
+    await expect(bar).toHaveAttribute('data-level', band.level);
+    expect(await bar.evaluate(node => getComputedStyle(node).backgroundImage)).toContain(expected);
+    await page.keyboard.press('Escape');
+  }
+  // Unknown: the neutral colours, no band.
+  expect((await request.post('/__fixture/reset', { data: { clientState: { theme: 'dark' } } })).ok()).toBe(true);
+  await show(/^Claude 历史/, false);
+  const meter = page.locator('.session-context-meter');
+  await expect(meter.locator('strong')).toHaveText('—');
+  await expect(meter).not.toHaveAttribute('data-level');
+  await expect(meter.locator('strong')).toHaveCSS('color', await colour('--muted'));
+}

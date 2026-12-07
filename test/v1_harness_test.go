@@ -259,7 +259,11 @@ type v1Install struct {
 	// keepDeliver keeps the delivery bundles' `deliver` step in the
 	// daemons' workflows copy (stripped by default: see workflowsPath).
 	keepDeliver bool
-	strippedWF  string
+	// ownerAsks names the lanes whose workflows copy declares
+	// `owner_asks: true`: the shipped lanes take no question at run time,
+	// so a scenario about `pf step ask` itself opts its lane back in.
+	ownerAsks  []string
+	strippedWF string
 	// withoutLane makes the next workflows copy the shipped tree with this
 	// one lane left out (the scenario: a daemon whose release
 	// no longer installs a work item's bundle). Reset strippedWF when
@@ -2068,24 +2072,31 @@ func replyOwner(t *testing.T, d *v1Daemon, wi, text string) string {
 	return out
 }
 
-// exhaustThenPark waits for a spent rewind budget to end in a park
-// (workflow contract 4, design #483 §5.1): the gate's fail that cites no
-// owner message is refused at the call (`pf step handoff`, nothing
-// recorded), the gate's resumed session hands off blocked (the scripted
-// stand-in for asking the owner), and the owner cancels it through the
-// real CLI; it waits for the canceled close.
+// premisesRun is the envelope commands a step's round runs when charged
+// rewinds have sent the work back to it twice: one premise checked by
+// premises.py, then the round's record its done is held to.
+func premisesRun() []string {
+	return []string{
+		`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/premises.py" run --id P1 --premise 'the scripted rounds rest on the same fixture' -- true`,
+		`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/premises.py" record --json --out artifacts/rework/premises.json`,
+	}
+}
+
+// exhaustThenPark waits for a spent rewind budget to end in a park: the
+// gate's fail is accepted, the same write parks the work item with a
+// `rework exhausted:` reason naming the gate, and the owner cancels it
+// through the real CLI; it waits for the canceled close.
 func exhaustThenPark(t *testing.T, d *v1Daemon, wi, gate string, bound time.Duration) {
 	t.Helper()
 	waitWorkflowStatus(t, d, wi, "blocked", bound)
-	refused := false
-	for _, l := range ledgerLines(t, d.capsuleDir(wi)) {
-		if l.Kind == stepcall.KindResult && l.Verb == stepcall.VerbHandoff && l.Step == gate && l.Outcome == stepcall.OutcomeRefused &&
-			strings.Contains(l.Error, "rewind budget is spent") {
-			refused = true
-		}
+	x := readExecution(t, d.capsuleDir(wi))
+	if !strings.HasPrefix(x.BlockedReason, "rework exhausted: ") || !strings.Contains(x.BlockedReason, gate) {
+		t.Fatalf("a spent rewind budget must park the work item on %s's accepted fail, got the reason %q", gate, x.BlockedReason)
 	}
-	if !refused {
-		t.Fatalf("a spent rewind budget must refuse %s's fail at the call (no refused hand-off naming the budget on the ledger)", gate)
+	for _, l := range ledgerLines(t, d.capsuleDir(wi)) {
+		if l.Kind == stepcall.KindResult && l.Verb == stepcall.VerbHandoff && l.Step == gate && l.Outcome == stepcall.OutcomeRefused {
+			t.Fatalf("%s's hand-off was refused (%s): a fail on a spent budget is accepted", gate, l.Error)
+		}
 	}
 	inst := d.inst
 	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
@@ -2094,6 +2105,29 @@ func exhaustThenPark(t *testing.T, d *v1Daemon, wi, gate string, bound time.Dura
 		t.Fatalf("pf cancel: %q", out)
 	}
 	inst.waitWIStatus(t, wi, "canceled", 60*time.Second)
+}
+
+// wakeParked waits for wi's park to settle — parked at the hub and its
+// claim gone from the engine (an answer before that finds no live driver)
+// — then wakes it with the owner's text through the real CLI.
+func wakeParked(t *testing.T, d *v1Daemon, wi, text string) {
+	t.Helper()
+	d.inst.waitWIStatus(t, wi, "parked", 60*time.Second)
+	waitUntil(t, 30*time.Second, "the parked claim of "+wi+" to leave the engine", func() bool {
+		st, _, err := engineStatus(d.sock)
+		if err != nil {
+			return false
+		}
+		for _, j := range st.Jobs {
+			if j.WorkItemID == wi {
+				return false
+			}
+		}
+		return true
+	})
+	if out := d.pf(t, "answer", wi, "--text", text, "--by", "usr_root"); !strings.Contains(out, "woken") {
+		t.Fatalf("pf answer: %s", out)
+	}
 }
 
 // ledgerLines reads the capsule's call ledger
