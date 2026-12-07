@@ -238,6 +238,19 @@ export class FakeHub implements seams.Aihub {
     }
     this.status.set(id, req.status);
   }
+  /** run notes per work item id; the seal's marks are logged as 'mark <wi> <note> <state>' */
+  notes = new Map<string, api.RunNote[]>();
+  async workItemNotes(idOrSlug: string): Promise<api.RunNotesList> {
+    return { notes: (this.notes.get(this.canonicalID(idOrSlug)) ?? []).map((n) => ({ ...n })), tickets: [] };
+  }
+  async markNote(idOrSlug: string, noteID: string, req: api.RunNoteMark): Promise<api.RunNote> {
+    await this.park('mark', idOrSlug);
+    const n = (this.notes.get(this.canonicalID(idOrSlug)) ?? []).find((x) => x.id === noteID);
+    if (!n) throw new PfError('CORE-404', `run note ${noteID}`);
+    this.log.push('mark ' + this.canonicalID(idOrSlug) + ' ' + noteID + ' ' + req.state);
+    if (!req.only_open || n.state === 'open') n.state = req.state;
+    return { ...n };
+  }
   async writeAttrs(idOrSlug: string, req: api.AttrsWriteRequest): Promise<api.WorkItem> {
     const id = this.canonicalID(idOrSlug);
     const it = this.items.get(id) ?? workItem(id);
@@ -532,6 +545,8 @@ export interface SceneFake {
   pushGates: Map<string, Gate>;
   /** wi → an error materialize rejects with */
   materializeErr: Map<string, Error>;
+  /** wi → an error prepareCapsule rejects with (a failed capsule clone) */
+  prepareErr: Map<string, Error>;
   head: string;
 }
 
@@ -548,12 +563,15 @@ export function installSceneFake(): SceneFake & { restore: () => void } {
     pushErr: new Map(),
     pushGates: new Map(),
     materializeErr: new Map(),
+    prepareErr: new Map(),
     head: '0123456789abcdef0123456789abcdef01234567',
   };
   coreSeams.prepareCapsule = async (_r, signal, j) => {
     const g = f.cloneGates.get(j.wi);
     if (g) await g.pass(signal);
     if (signal?.aborted) throw new Error('context canceled');
+    const pe = f.prepareErr.get(j.wi);
+    if (pe) throw pe;
     await mkdir(j.capsuleDir, { recursive: true });
     f.prepared.push(j.wi);
   };

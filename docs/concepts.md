@@ -156,6 +156,19 @@ step of a `confirm_plan: true` ticket — and any row at ★★★ or above keep
 waiting for the owner; the automatic reply is never a `--per-owner`
 authorization.
 
+What a step chose, doubted or noticed without needing the owner it records
+as a **run note** of its own work item (`pf step note`): a revocable choice,
+a doubt it went past on the safest default, something to watch, a finding
+outside the work item, a risk. A note is stored at once and stays whatever
+status the dispatch hands off with; the daemon stamps who wrote it and when.
+When the lane wraps, every note still open gets its kind's default mark —
+choices, doubts and risks wait as **pending** for the owner, the rest become
+follow-ups — and the work item's reporter, a project maintainer or an admin
+agrees with a pending note, disagrees (which files a follow-up work item) or
+defers it to a milestone or a work item (`pf file note`, the host page's
+「待确认」 tab). A note no wrap marked, on a work item that stopped, waits the
+same way; a release reads the unresolved ones of its milestone.
+
 A step runs its commands itself — the workflow scripts its skill names
 write result files, whose paths ride the hand-off as
 evidence and which the next step checks (downstream verifies upstream) —
@@ -178,8 +191,8 @@ last maintainer can be neither removed nor demoted.
 
 On a work item the roles read as two: its **reporter** (the member who
 filed it) and the project's **maintainers**. The reporter answers its
-prep questions, decides it when it is parked, cancels it and closes a
-ticket with no lane; a maintainer does all of that on any work item of
+prep questions, decides it when it is parked, concludes its pending
+run notes, cancels it and closes a ticket with no lane; a maintainer does all of that on any work item of
 the project, and alone approves (an AI-filed work item allowed to start,
 a release confirmed), ends a held session and installs the project's
 lanes and schedules. A writer files work items and edits them, and a
@@ -187,9 +200,9 @@ host acts with its operator's writer key (claims, session ends, the
 prep moves of analysis). A reporter who leaves the project keeps the
 decisions on its own tickets. With one person in a project, that person
 is its maintainer and every door is open to them. AIHub judges each
-door and records on the decision's event what the right rested on
-(`admin`, `maintainer`, `reporter`, `writer`), so no reader re-derives a
-role. The full matrix, caller by door, is
+door and records on the decision's event — on a concluded run note, in
+its `resolved_basis` — what the right rested on (`admin`, `maintainer`,
+`reporter`, `writer`), so no reader re-derives a role. The full matrix, caller by door, is
 `conformance/tables/wi-roles.json`; the hub is tested against it cell by
 cell.
 
