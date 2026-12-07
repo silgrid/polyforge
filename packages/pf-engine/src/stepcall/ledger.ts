@@ -72,6 +72,10 @@ export interface Handoff {
   started_at?: string;
   /** a blocked hand-off's park kind (absent: the default, env) */
   park?: string;
+  /** the capsule-relative result files whose reds the owner message released */
+  accepts?: string[] | null;
+  /** the step whose release this hand-off cites, when the owner message was another step's */
+  accepted_from?: string;
 }
 export const Handoff: GoType<Handoff> = go.struct('stepcall.Handoff', () => [
   go.field('status', go.string),
@@ -83,6 +87,8 @@ export const Handoff: GoType<Handoff> = go.struct('stepcall.Handoff', () => [
   go.field('candidate', go.string, 'omitempty'),
   go.field('started_at', go.string, 'omitempty'),
   go.field('park', go.string, 'omitempty'),
+  go.field('accepts', go.slice(go.string), 'omitempty'),
+  go.field('accepted_from', go.string, 'omitempty'),
 ]);
 
 /** One line of the ledger. */
