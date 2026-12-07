@@ -5,7 +5,7 @@
 //
 // Reach: no route of its own — the task manager's terminal hook runs it on the Cell's own client.
 
-import { ERROR_CODES, wistatus } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, wistatus, type api } from '@polyforge/pf-core/contract';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
   TriggerApproval,
@@ -14,15 +14,27 @@ import {
   TriggerPredecessor,
   TriggerReport,
   acceptanceProblems,
+  confDeclared,
+  laneFitProblems,
+  TriggerConfirmLane,
+  TriggerLaneConflict,
+  type Lane,
+  type PrepReport,
   analysisWaived,
   confirmAnalysisSection,
   confirmPlanAsked,
   deadPredecessors,
   parsePrepReport,
+  requiresAcceptance,
+  SuggestLaneAttr,
+  SuggestLaneValue,
   planRequired,
   planReviewOf,
   type WaitingEntry,
 } from '@polyforge/pf-core/workflow';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { repoCloneDir } from '@polyforge/pf-core/layout';
 import type { Task } from '@polyforge/pf-engine/task';
 import type { AnalysisFace } from './face.ts';
 import { roundLost } from './rounds.ts';
@@ -33,6 +45,21 @@ export const { StatusDraft, StatusNeedsOwner, StatusReady } = wistatus;
 export const ModeUpdate = 'update';
 export const ModeReplan = 'replan';
 export const ModePlanReview = 'plan_review';
+
+/** Whether the work item was filed for the analysis to suggest its lane (no lane yet; attrs prep_lane suggest). */
+export function suggestsLane(item: Pick<api.WorkItem, 'bundle_name' | 'attrs'>): boolean {
+  return (item.bundle_name ?? '').trim() === '' && (item.attrs as Record<string, unknown> | null | undefined)?.[SuggestLaneAttr] === SuggestLaneValue;
+}
+
+/**
+ * Whether a work item is prepared through an analysis: one on a lane that requires acceptance, or one filed for the
+ * analysis to suggest its lane.
+ */
+export function preparedByAnalysis(face: AnalysisFace, item: api.WorkItem): boolean {
+  const bundle = (item.bundle_name ?? '').trim();
+  if (bundle === '') return suggestsLane(item);
+  return requiresAcceptance(face.ports.laneOf(item.project, bundle, item.lane_pin ?? null));
+}
 
 /** A plan review that has not passed by this round sends the ticket to a person. */
 export const PlanReviewRounds = 2;
@@ -49,6 +76,7 @@ export interface PrepTicket {
   bundle_name: string;
   source: string;
   waiting_for: WaitingEntry[];
+  attrs: Record<string, unknown> | null;
 }
 
 /** Reads wi as the decision needs it (a raw read: the typed work item drops waiting_for and source). */
@@ -67,6 +95,7 @@ export async function readPrepTicket(face: AnalysisFace, wi: string): Promise<Pr
     bundle_name: s('bundle_name'),
     source: s('source') || 'human',
     waiting_for: Array.isArray(v['waiting_for']) ? (v['waiting_for'] as WaitingEntry[]) : [],
+    attrs: v['attrs'] !== null && typeof v['attrs'] === 'object' ? (v['attrs'] as Record<string, unknown>) : null,
   };
 }
 
@@ -105,6 +134,7 @@ export async function decideTicket(face: AnalysisFace, t: PrepTicket): Promise<P
   for (const w of deadPredecessors(t.waiting_for)) asks.push(`[${TriggerPredecessor}] 前置票 ${w.slug} 是 ${w.status}，不会再完成：解除依赖继续、一起取消，还是改方案？`);
   if (confirmPlanAsked(t.content)) asks.push(`[${TriggerConfirmPlan}] 票里写了 confirm_plan: true：请过目分析和方案后放行`);
   if (t.source === 'ai' && !(await approvedByPerson(face, t.id))) asks.push(`[${TriggerApproval}] 这张票由 AI 发起，需要维护者同意立项`);
+  asks.push(...laneAsks(face, t, r, waived));
   if (asks.length > 0) return { kind: 'needs_owner', asks };
   if (!waived && planRequired(r)) {
     const rev = planReviewOf(t.content);
@@ -113,6 +143,55 @@ export async function decideTicket(face: AnalysisFace, t: PrepTicket): Promise<P
     return { kind: 'plan_review', round: rev.round + 1 };
   }
   return { kind: 'ready' };
+}
+
+/**
+ * The lane questions: a bound lane the expected change does not fit, and for a work item filed for the analysis to
+ * suggest its lane, the suggestion (always confirmed by a person) and whether it fits.
+ */
+export function laneAsks(face: AnalysisFace, t: PrepTicket, r: PrepReport, waived: boolean): string[] {
+  const suggest = suggestsLane({ bundle_name: t.bundle_name, attrs: t.attrs });
+  if (waived) return suggest ? [`[${TriggerConfirmLane}] 分析已豁免，没有建议车道：请选一条车道`] : [];
+  if (r.problems.length > 0) return [];
+  let lanes: Lane[];
+  try {
+    lanes = face.ports.lanesOf?.(t.project) ?? [];
+  } catch {
+    lanes = [];
+  }
+  const named = new Map(lanes.map((l) => [l.name, l]));
+  const conf = (repo: string, key: string): string[] | null => confPathsOf(face, t.project, repo, key);
+  const out: string[] = [];
+  if (lanes.length > 0 && !named.has(r.lane)) out.push(`[${TriggerReport}] 第 9 项建议的车道 ${r.lane} 不在本项目可用的车道里（${[...named.keys()].join('、')}）`);
+  if (!suggest) {
+    const bound = t.bundle_name !== '' ? face.ports.laneOf(t.project, t.bundle_name, null) : null;
+    const probs = laneFitProblems(bound?.fits ?? null, r, conf);
+    if (probs.length > 0) out.push(`[${TriggerLaneConflict}] 绑定的车道 ${t.bundle_name} 不适用：${probs.join('；')}；建议改绑 ${r.lane}`);
+    return out;
+  }
+  const probs = laneFitProblems(named.get(r.lane)?.fits ?? null, r, conf);
+  if (probs.length > 0) out.push(`[${TriggerLaneConflict}] 建议的车道 ${r.lane} 不适用：${probs.join('；')}`);
+  out.push(`[${TriggerConfirmLane}] 建议车道 ${r.lane}${r.laneReason !== '' ? '：' + r.laneReason : ''}`);
+  return out;
+}
+
+/**
+ * The paths a repository of project declares under a verify-scope conf key: its clone's .polyforge/verify-scope.conf
+ * in the project's workspace ([] when the conf declares none or is absent; null when the clone is not here).
+ */
+export function confPathsOf(face: AnalysisFace, project: string, repo: string, key: string): string[] | null {
+  let dir: string;
+  try {
+    dir = repoCloneDir(face.ports.workspaceFor(project), repo);
+  } catch {
+    return null;
+  }
+  if (!existsSync(dir)) return null;
+  try {
+    return confDeclared(readFileSync(join(dir, '.polyforge', 'verify-scope.conf'), 'utf8'), key);
+  } catch {
+    return [];
+  }
 }
 
 /** After a plan review task: pass → the ticket's decision again; otherwise another analysis round or a person. */

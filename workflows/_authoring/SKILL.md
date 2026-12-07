@@ -111,6 +111,7 @@ when none) over the commands the step runs and the routes on each exit.
 | `acceptance` | `required` (default) or `none`: whether a work item must list acceptance criteria before it runs |
 | `exclusive` | one unfinished work item per project on the lane |
 | `owner_asks` | `true` lets a step ask the owner at run time (`pf step ask`); absent, every such call is refused |
+| `fits` | the machine-checkable part of what the lane fits: `conf_paths` (a verify-scope conf key each touched repository declares its fitting paths under), `paths` (repository-relative globs), `max_files`; the preparation checks the analysis's expected paths against it |
 | `landing_lock` | `{enter, exit}`: the step range run under the landing lease of the work item's repositories |
 | `defaults` | `{model_candidates, access}`: the fallback models (below the workspace yaml and the host default chain) and the `access` every step takes for a key it does not declare |
 | `epic` | an epic lane (children branches); not allowed in a custom lane |

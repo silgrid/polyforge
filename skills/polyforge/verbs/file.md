@@ -229,7 +229,7 @@ machine's round holds is refused (the redo) or not scheduled (the create's
 the round to lapse after 5 minutes when its machine is gone, then retry.
 An answer that the AIHub must be upgraded first means exactly that: upgrade
 the AIHub before the machines. `pf file analysis confirm` confirms
-the TICKET TEXT only and sets no override. The flow, the 8-item report
+the TICKET TEXT only and sets no override. The flow, the 9-item report
 format, the boundary against grilling and the pre-submit confirmation rule
 are defined once in `verbs/submit.md` (the analysis check) — this fragment
 adds nothing to them.

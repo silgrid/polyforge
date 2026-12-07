@@ -42,6 +42,7 @@ var laneKeys = map[string]keySpec{
 	"resume_reset":      {Type: "string: the step id an owner-resumed epic's changed-children marker resets the lane to — required when the lane declares epic, refused without it, and it must name a step of this lane (WFC-112 otherwise)", Schema: pattern(idPattern.String())},
 	"landing_lock":      {Type: "map {enter, exit} (default none): the lane-declared landing-lock interval — the closed step range in which the daemon holds the server landing lease of the ticket's repositories at its target branch, acquired before the enter step first dispatches and released when the exit step is done or the workflow leaves the interval; enter is the re-entry point after a release", Schema: object(landingLockKeys)},
 	"owner_asks":        {Type: "bool (default false): whether a step of the lane may put a question to the owner at run time (`pf step ask`); a lane that does not declare it takes none — the daemon refuses the call, and the step records what it decided or doubts (`pf step note`) and goes on, or hands off blocked to park the work item", Schema: jsonSchema{"type": "boolean"}},
+	"fits":              {Type: "map {conf_paths, paths, max_files} (default none): the machine-checkable part of what the lane fits — the pre-submit analysis's expected paths must lie inside the paths each touched repository declares under the conf key conf_paths (its .polyforge/verify-scope.conf), inside the lane's own paths globs, and number at most max_files; a lane that breaks its own fits is a question for a person, and the analysis suggests another lane", Schema: object(fitsKeys)},
 	"exclusive":         {Type: "bool (default false): one unfinished work item per project on the lane — a create on it reaches aihub exclusive, refused while another is not done, failed or canceled", Schema: jsonSchema{"type": "boolean"}},
 	"defaults":          {Type: "map {model_candidates, tiers, access}", Schema: object(defaultsKeys)},
 	"steps":             {Type: "[]step, required, non-empty", Required: true, Schema: jsonSchema{"type": "array", "minItems": 1, "items": object(stepKeys)}},
@@ -51,6 +52,13 @@ var laneKeys = map[string]keySpec{
 var uncountedRewindsKeys = map[string]keySpec{
 	"reason_contains": {Type: "string, required, non-empty: the substring a gate FAIL's one-line hand-off reason carries when its rewind falls in the class (the stable prefix of the failing step's script summary; the rest of the line varies)", Required: true, Schema: pattern(`\S`)},
 	"max":             {Type: "int >= 0 (the default 2 when the lane declares none): the class's own rewind budget, spent exactly like max_rewinds", Schema: jsonSchema{"type": "integer", "minimum": 0}},
+}
+
+// fitsKeys is the closed key set of a lane's `fits`.
+var fitsKeys = map[string]keySpec{
+	"conf_paths": {Type: "string ^[a-z][a-z0-9_]{0,63}$: a .polyforge/verify-scope.conf key each touched repository declares its fitting paths under (one path or prefix per line); a repository that declares none fits nothing", Schema: pattern(`^[a-z][a-z0-9_]{0,63}$`)},
+	"paths":      {Type: "[]glob, each repository-relative, non-empty, not absolute, no .. segment: every expected path matches one", Schema: jsonSchema{"type": "array", "items": jsonSchema{"type": "string", "minLength": 1}, "uniqueItems": true}},
+	"max_files":  {Type: "int >= 1: the most files (new plus modified, every repository) a fitting change touches", Schema: jsonSchema{"type": "integer", "minimum": 1}},
 }
 
 // landingLockKeys is the closed key set of `landing_lock`.
@@ -255,6 +263,7 @@ var Properties = map[string]string{
 	"epic":            "the lane's own work items are epics: the lane must also declare children_branch and resume_reset (the loader refuses the key without them, WFC-112); a first claim fixes the children branch substituted with the work item's own seq into runtime-state/target-branch.json as the record's checkout key — no target key, so every reader keeps its default-branch logic and the epic merges into the origin's default branch — and snapshots the item's children into runtime-state/children.json, which the driver re-checks against aihub before every dispatch; a sub-ticket's claim reads the parent's lane exactly as before",
 	"resume_reset":    "the step id an owner-resumed epic's changed-children marker (runtime-state/epic-resume.json) resets the lane to — required when the lane declares epic and refused without it (WFC-112), and it must name a step of this lane: the runtime writes it into the marker and the driver lands it as one owner-class rewind, charged to no budget; the Go code names no step id (workflow contract ⑥)",
 	"owner_asks":      "whether a step of the lane may ask the owner at run time: the daemon's `pf step ask` reads it from the capsule's lane snapshot and refuses the call on a lane that does not declare it true; nothing else reads it",
+	"fits":            "the machine-checkable part of what the lane fits: the station's preparation checks the analysis's expected paths and file count against it (the conf key's declared paths of each touched repository, the lane's globs, max_files) and makes a work item bound to a lane it does not fit a question for a person; the analysis prompt lists it beside each lane's description when it suggests a lane; nothing else reads it",
 	"exclusive":       "one unfinished work item per project on the lane: the daemon's data-plane proxy reads it in the project's lane set (the built-in lanes, the project's installed public workflows, the workspace's user lanes) and forwards a work-item create on the lane (`pf file create --bundle <lane>`) to aihub exclusive, refused CORE-409 OPEN_ON_BUNDLE while another work item of the project on the lane is not done, failed or canceled; nothing else reads it",
 }
 

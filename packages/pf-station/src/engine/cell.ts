@@ -60,7 +60,7 @@ import {
   type CellHub,
   type CellPorts,
 } from '../cells/index.ts';
-import { announceRestart, claimRepoNames, engineFunctions, laneOf, recordSubmitRejected, warnMissingClones, type JobsCell } from '../jobs/index.ts';
+import { announceRestart, claimRepoNames, engineFunctions, laneOf, lanesOf, recordSubmitRejected, warnMissingClones, type JobsCell } from '../jobs/index.ts';
 import {
   HeavyLeases,
   HostSlots,
@@ -273,6 +273,7 @@ export class CellEngine implements Cell {
       drainRefusal: () => drainRefusal(this.core),
       workspaceFor: (project) => this.plan().workspaceFor(project),
       laneOf: (project, bundle, pin) => laneOf(this.jobsCell, project, bundle, pin ?? null),
+      lanesOf: (project) => lanesOf(this.jobsCell, project),
       claimRepoNames: (wi, project) => claimRepoNamesOf(this.hub, wi, project),
       jobHeld: (wi) => this.q.isRunning(wi) || this.q.isPending(wi),
       log: (line) => host.log(line),

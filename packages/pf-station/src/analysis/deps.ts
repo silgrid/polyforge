@@ -45,6 +45,8 @@ export interface AnalysisPorts {
   /** Go d.laneOf: the lane bundle of project's lane set; null when there is no workflows dir or it does not load */
   /** the lane of project's work item on bundle — by its pin when it has one (dev.31 REG-HOST) */
   laneOf(project: string, bundle: string, pin?: api.LanePin | null): workflow.Lane | null;
+  /** the lanes a work item of project may be bound to (the analysis suggests one of them); absent = none listed */
+  lanesOf?(project: string): workflow.Lane[];
   /** Go d.claimRepoNames: the repo names a claim of wi clones (its repo_inventory, else the project's); null = unread */
   claimRepoNames(wi: string, project: string): Promise<string[] | null>;
   /** Go d.q.IsRunning(wi) || d.q.IsPending(wi): a local execution job holds wi */

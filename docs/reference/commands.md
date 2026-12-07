@@ -238,7 +238,7 @@ either way. Only `pf file create` asks: a ticket a workflow step files
 (`pf step hub file`) gets no automatic analysis. A content that already carries its
 `## 分析` (a session's report, or a dated 「免分析」 waiver) is decided at create
 instead (`POST /analysis/enqueue` answers `{"state":"decided","outcome":…}`; the create
-says 票里已有分析，主机判定：…). The analysis task follows the 8-item report format and writes
+says 票里已有分析，主机判定：…). The analysis task follows the 9-item report format and writes
 its draft with `pf task analysis-write`
 (`pf task analysis-write --content <text|@file|->`), which replaces only
 the analyzed ticket's `## 分析` section (a compare-and-swap on the ticket's

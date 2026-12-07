@@ -30,7 +30,7 @@ import { answerError, answerErrorOf, type RouteRequest } from '../routes/index.t
 import { answerState, contentOf } from './analysis_queue.ts';
 import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
-import { ModeReplan, ModeUpdate, StatusDraft } from './prep.ts';
+import { ModeReplan, ModeUpdate, StatusDraft, preparedByAnalysis, suggestsLane } from './prep.ts';
 import { newAnalysisRoundID } from './rounds.ts';
 
 /** The statuses an analysis redo takes: an unclaimed execution ticket in preparation, or a parked one. */
@@ -64,7 +64,7 @@ export async function runningAnalysisTask(face: AnalysisFace, wi: string): Promi
  * over the marker or a terminal status abandons the round (owner ruling Q6=A).
  */
 export function redoEntryNeeds(item: api.WorkItem, requestID: string): boolean {
-  if (gostd.trimSpace(item.bundle_name ?? '') === '') return false;
+  if (gostd.trimSpace(item.bundle_name ?? '') === '' && !suggestsLane(item)) return false;
   if (!redoStatuses.includes(item.status)) return false;
   const content = contentOf(item);
   const { id, found } = analysisRedoRequestID(content);
@@ -79,13 +79,13 @@ export function analysisRedoRefusal(face: AnalysisFace, item: api.WorkItem, runn
   const name = displayName(item.slug, item.id);
   const conflict = ERROR_CODES.ErrDaemonConflict;
   const bundle = item.bundle_name ?? '';
-  if (gostd.trimSpace(bundle) === '') {
-    return [conflict, 'analysis redo: ' + name + ' is not an execution ticket (it carries no bundle) — only an execution ticket in preparation or parked can have its analysis redone'];
+  if (gostd.trimSpace(bundle) === '' && !suggestsLane(item)) {
+    return [conflict, 'analysis redo: ' + name + ' is not an execution ticket (it carries no bundle, and its lane is not left to the analysis) — only an execution ticket in preparation or parked can have its analysis redone'];
   }
   if (!redoStatuses.includes(item.status)) {
     return [conflict, 'analysis redo: ' + name + ' is ' + item.status + ' — only a ticket in preparation (draft, needs_owner, ready) or parked can have its analysis redone; a running, paused, wrapping or terminal ticket is refused'];
   }
-  if (!requiresAcceptance(face.ports.laneOf(item.project, bundle, item.lane_pin ?? null))) {
+  if (!preparedByAnalysis(face, item)) {
     return [conflict, 'analysis redo: ' + name + "'s lane does not require a pre-submit analysis — there is nothing to redo"];
   }
   if (face.ports.jobHeld(item.id)) {
@@ -217,7 +217,7 @@ export async function analysisUpdateRoute(face: AnalysisFace, wi: string): Promi
   const conflict = ERROR_CODES.ErrDaemonConflict;
   // an answered ticket is back in draft; the update round serves no other
   if (item.status !== StatusDraft) return answerError(conflict, 'analysis update: ' + name + ' is ' + item.status + ' — only a ticket back in draft after its answers is updated');
-  if (gostd.trimSpace(item.bundle_name ?? '') === '' || !requiresAcceptance(face.ports.laneOf(item.project, item.bundle_name ?? '', item.lane_pin ?? null))) {
+  if (!preparedByAnalysis(face, item)) {
     return answerError(conflict, 'analysis update: ' + name + ' is no execution ticket on a lane that requires an analysis');
   }
   if (!analysisUnconfirmed(contentOf(item))) return answerError(conflict, 'analysis update: ' + name + "'s analysis carries no analysis marker — redo it instead (pf file analysis redo)");
