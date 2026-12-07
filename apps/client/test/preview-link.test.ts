@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Root } from 'mdast';
-import { previewHref, previewPorts, previewTarget, remarkPreviewLinks, splitPreviewText } from '../src/renderer/preview-link.ts';
+import { atPreviewOrigin, previewHref, previewList, previewTarget, remarkPreviewLinks, splitPreviewText } from '../src/renderer/preview-link.ts';
 
 const T = { timeout: 10_000 };
 
@@ -63,6 +63,19 @@ test('the remark plugin links preview paths in text, never inside a link or code
   ] });
   assert.deepEqual(tree.children[1], { type: 'code', value: '/preview/9000/' });
 });
+
+test('the port list names the host\'s preview origin: an http(s) origin, or null; anything else is unreadable', T, () => {
+  assert.deepEqual(previewList({ ports: [], origin: 'http://127.0.0.1:30144' }), { ports: [], origin: 'http://127.0.0.1:30144' });
+  assert.deepEqual(previewList({ ports: [], origin: null }), { ports: [], origin: null });
+  assert.deepEqual(previewList({ ports: [] }), { ports: [], origin: null });
+  for (const origin of ['http://127.0.0.1:30144/', 'http://127.0.0.1:30144/preview/', 'javascript:alert(1)', 'ftp://h:1', 'not a url', 7, ''] as unknown[]) {
+    assert.equal(previewList({ ports: [], origin }), undefined, String(origin));
+  }
+  assert.equal(atPreviewOrigin('/preview/5173/a', 'https://box.example:8443'), 'https://box.example:8443/preview/5173/a');
+  assert.equal(atPreviewOrigin('/preview/5173/a', null), '/preview/5173/a');
+});
+
+const previewPorts = (value: Record<string, unknown>) => previewList(value)?.ports;
 
 test('the port list: rows of a port with an optional command and folder; anything else is unreadable', T, () => {
   // A dev.31 host names no owner: unknown (null), as an owner of a kind this page does not know.

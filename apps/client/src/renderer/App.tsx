@@ -48,7 +48,7 @@ import { filterSessions } from './session-filter.ts';
 import { usePullRefresh } from './pull-refresh.ts';
 import { topFolder, WorkspaceAdd } from './WorkspaceAdd.tsx';
 import { PortsPopover, PreviewDialog } from './PreviewDialog.tsx';
-import { OpenWebTabContext, webTabsHere } from './web-tab-context.ts';
+import { OpenWebTabContext, PreviewOriginContext } from './web-tab-context.ts';
 import { WorkRefs } from './SafeSessionMarkdown.tsx';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
 import { RailMenu, SessionRow } from './SessionRows.tsx';
@@ -1012,8 +1012,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setDialog('preview');
   }
 
-  /** 网页 tabs only in a desktop browser: never beside the Mac app's bridges, never on a phone (web-tab-context.ts). */
-  const webTabs = !phone && webTabsHere();
+  /**
+   * The host's preview origin, as the rail's 端口 reads it with the port list (PreviewDialog.tsx): 网页 tabs load a dev
+   * page there, another origin than this page, so they open on a desktop — a browser or the Mac app, whose bridges sit
+   * on this page's window — when the host names one, never on a phone (web-tab-context.ts).
+   */
+  const [previewOrigin, setPreviewOrigin] = useState<string | null>();
+  const webTabs = !phone && !!previewOrigin;
 
   /**
    * 端口 (PORTS, polyforge#308; desktop only): a dev server's page in a 网页 tab (WebTab.tsx) — the port's open tab, else
@@ -1614,7 +1619,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {phone ? <button className="shell-button shell-preview-nav" aria-haspopup="dialog" disabled={!connection}
           onClick={showPreview}><Icon name="preview" />端口</button>
           : <PortsPopover key={connection?.key ?? 'disconnected'} disabled={!connection} sessionTitle={sessionTitle}
-            onOpen={webTabs ? port => openWebTab(port) : undefined} icon={<Icon name="preview" />} />}
+            onOpen={webTabs ? port => openWebTab(port) : undefined} onOrigin={setPreviewOrigin} icon={<Icon name="preview" />} />}
         {!phone && <button type="button" className="shell-button shell-icon-button shell-rail-fold" aria-label={railFolded ? '展开侧栏' : '收起侧栏'}
           title={railFolded ? '展开侧栏' : '收起侧栏'} aria-controls="session-navigation" onClick={() => foldRail(!railFolded)}>
           <Icon name={railFolded ? 'railUnfold' : 'railFold'} /></button>}
@@ -1650,8 +1655,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
-          {/* A reply's /preview/<port>/ link opens a 网页 tab in a desktop browser (PORTS); the Mac app and a phone keep a
-              page of its own (webTabsHere). */}
+          {/* A reply's /preview/<port>/ link opens a 网页 tab on a desktop whose host names a preview origin; a phone keeps
+              a page of its own. */}
+          <PreviewOriginContext.Provider value={phone ? undefined : previewOrigin}>
           <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}><WorkRefs.Provider value={sessionRefs}>
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow || phone} phone={phone}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
@@ -1694,6 +1700,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
                 </div>
               </main>} />
           </WorkRefs.Provider></OpenWebTabContext.Provider>
+          </PreviewOriginContext.Provider>
         </div>
         {memoryOpen && <MemoryView key={connection?.key} icon={Icon} blocked={dataBlocked}
           connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} target={referenceTarget?.title} scope={dataScope}

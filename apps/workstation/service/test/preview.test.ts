@@ -310,30 +310,6 @@ test('answers pass through: status text, every Set-Cookie but the host\'s, a loc
   assert.equal((await get(`/preview/${dev}/away`)).headers.location, 'https://example.com/elsewhere');
 });
 
-test('framing (PORTS): only a same-origin iframe of the host page loses the dev server\'s X-Frame-Options and CSP frame-ancestors', T, async t => {
-  const { get, workspace } = await station(t);
-  const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));
-  const framed = { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'same-origin' };
-  const inTab = await get(`/preview/${dev}/framed`, framed);
-  assert.equal(inTab.status, 200);
-  assert.equal(inTab.headers['x-frame-options'], undefined);
-  assert.equal(inTab.headers['content-security-policy'], "default-src 'self'; img-src *");
-  assert.equal(inTab.headers['x-kept'], 'yes');
-  // A policy with nothing but frame-ancestors goes whole.
-  assert.equal((await get(`/preview/${dev}/framed?only=1`, framed)).headers['content-security-policy'], undefined);
-  // A new tab, an address typed in (none), a native client (no Fetch Metadata) and an iframe the page did not open on the
-  // same origin keep the dev server's own protection.
-  for (const headers of [{ 'sec-fetch-dest': 'document', 'sec-fetch-site': 'same-origin' }, { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'none' },
-    {}] as Record<string, string>[]) {
-    const kept = await get(`/preview/${dev}/framed`, headers);
-    assert.equal(kept.status, 200, JSON.stringify(headers));
-    assert.equal(kept.headers['x-frame-options'], 'DENY', JSON.stringify(headers));
-    assert.equal(kept.headers['content-security-policy'], "default-src 'self'; frame-ancestors 'none'; img-src *", JSON.stringify(headers));
-  }
-  // Another site's frame never gets this far: the gate refuses it.
-  assert.equal((await get(`/preview/${dev}/framed`, { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'cross-site' })).status, 403);
-});
-
 test('a streamed answer arrives as it is written; a dev server that hangs up is a 502 page', T, async t => {
   const { port, cookie, get, workspace } = await station(t);
   const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));

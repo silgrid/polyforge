@@ -12,8 +12,8 @@ import { sessionFileDownloadUrl } from './file-download.ts';
 import { ImageZoom } from './ImageZoom.tsx';
 import { markdownImage } from './image-zoom.ts';
 import { MarkdownDiagram } from './MarkdownDiagram.tsx';
-import { previewHref, previewTarget, remarkPreviewLinks } from './preview-link.ts';
-import { OpenWebTabContext } from './web-tab-context.ts';
+import { atPreviewOrigin, previewHref, previewTarget, remarkPreviewLinks } from './preview-link.ts';
+import { OpenWebTabContext, PreviewOriginContext } from './web-tab-context.ts';
 import { remarkWorkRefs } from './work-ref.ts';
 import './code-highlight.css';
 import './session-markdown.css';
@@ -102,14 +102,16 @@ function MarkdownLink({ href, title, children }: { href?: string; title?: string
 }
 
 /**
- * A preview address (preview-link.ts): the host's /preview/<port>/ through the address the page uses. On a desktop a
- * plain click opens it in a 网页 tab (WebTab.tsx, PORTS polyforge#308); with ⌘, Ctrl or Shift, a middle click, and on a
- * phone, in a page of its own.
+ * A preview address (preview-link.ts): the host's /preview/<port>/ — at its preview origin on a desktop whose host names
+ * one, else through the address the page uses. On a desktop a plain click opens it in a 网页 tab (WebTab.tsx); with
+ * ⌘, Ctrl or Shift, a middle click, and on a phone, in a page of its own.
  */
 function PreviewLink({ href, title, children }: { href: string; title?: string; children?: ReactNode }) {
   const openWebTab = useContext(OpenWebTabContext);
+  const origin = useContext(PreviewOriginContext);
   const target = previewTarget(href);
-  return <a href={previewHref(href)} title={title ?? (openWebTab ? '在网页标签打开预览' : '经主机打开预览')} target="_blank" rel="noopener noreferrer"
+  const address = previewHref(href);
+  return <a href={address && atPreviewOrigin(address, origin)} title={title ?? (openWebTab ? '在网页标签打开预览' : '经主机打开预览')} target="_blank" rel="noopener noreferrer"
     className="session-preview-link" onClick={event => {
       if (!openWebTab || !target || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();

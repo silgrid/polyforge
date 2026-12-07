@@ -70,6 +70,10 @@ class HostApi(
          */
         class Reconnecting(val retryAfterSec: Int?, hostSays: String) : Failure(hostSays.ifBlank { "主机正在重新连接，请稍后重试。" })
         class Invalid(what: String) : Failure("主机的应答无法识别（$what）。")
+        /** 401 on a read with the shell's own login: it ended; the caller logs in again. */
+        class LoggedOut : Failure("主机登录已失效。")
+        /** GET /api/alerts: 404, a host before alerts. */
+        class NoAlerts : Failure("主机版本过旧，不支持告警通知。")
     }
 
     sealed class Result<out T> {
@@ -139,6 +143,18 @@ class HostApi(
         val sc = r.setCookie ?: return null
         if (sc.substringBefore(';').substringAfter('=').isBlank()) return null
         return Session(sc, r.body?.optLong("expiresAt") ?: 0)
+    }
+
+    /** GET /api/alerts with the shell's own login (AlertWatch): every serving Cell's open alert records. */
+    fun alerts(cookie: String): Result<List<AlertWatch.Cell>> = guard {
+        val r = call("GET", "/api/alerts", cookie = cookie)
+        when {
+            r.status == 401 -> Result.Err(Failure.LoggedOut())
+            r.status == 404 -> Result.Err(Failure.NoAlerts())
+            else -> common(r)?.let { Result.Err(it) }
+                ?: if (r.status != 200) Result.Err(Failure.Server(r.status, hostSays(r)))
+                else AlertWatch.parse(r.body!!)?.let { Result.Ok(it) } ?: Result.Err(Failure.Invalid("alerts"))
+        }
     }
 
     /** GET /api/web-auth without credentials (plan §2.2: the status probe, 5 s). */

@@ -17,6 +17,14 @@
 	reverse_proxy station:30141
 }
 
+# The host's preview origin (the page's 网页 tab: dev servers' pages as an origin of their own), which the installer
+# publishes on --preview-port: the same name, the same station, which tells it by its Host. WORKSTATION_PREVIEW_SITE
+# is WORKSTATION_HTTPS_HOST with :8443, an IPv6 address in brackets there (a bare one would take the port as a group).
+{$WORKSTATION_PREVIEW_SITE} {
+	tls internal
+	reverse_proxy station:30141
+}
+
 # The internal CA's root certificate for the station (PF_STATION_HTTPS_CA_URL in
 # compose.linux.yaml): phones pin it when they pair (the QR code carries its
 # SHA-256; service/host-ca.ts). Inside the compose network only: the installer

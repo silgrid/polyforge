@@ -148,6 +148,9 @@ class UiModel {
     var keepAlive by mutableStateOf(false)
     var keepAliveRunning by mutableStateOf(false)
     var notificationsDenied by mutableStateOf(false)
+    /** 设置 → 告警通知. */
+    var alertsOn by mutableStateOf(true)
+    var alertsMuteUntil by mutableStateOf(0L)
     /** Debug previews (screenshots): the scanner's frame over an empty camera area. */
     var previewViewfinder by mutableStateOf(false)
     /** Debug previews: "denied", "denied-forever", "nocamera", "failed" instead of the real camera state. */
@@ -184,6 +187,12 @@ interface Actions {
     fun setControl(url: String)
     fun setKeepAlive(on: Boolean)
     fun setBgMinutes(minutes: Int)
+    /** 设置 → 告警通知: on or off. */
+    fun setAlerts(on: Boolean)
+    /** 静音 `minutes` from now; 0 ends the mute. */
+    fun muteAlerts(minutes: Int)
+    /** The notification permission (Android 13+), asked from the alerts row. */
+    fun allowNotifications()
     fun copyDiagnostics()
     fun licenses()
     /** M-BRIDGE: 「打开」 on the saved hint (ACTION_VIEW of the file). */
@@ -559,6 +568,9 @@ fun SettingsScreen(m: UiModel, a: Actions, settings: AppSettings, webViewVersion
                 BackgroundCard(m, a)
             }
 
+            SectionLabel("告警通知")
+            AlertsCard(m, a)
+
             val pinned = m.hosts.filter { it.ca != null }
             if (pinned.isNotEmpty()) {
                 SectionLabel("主机证书")
@@ -594,6 +606,47 @@ fun SettingsScreen(m: UiModel, a: Actions, settings: AppSettings, webViewVersion
             }
         }
     }
+}
+
+/**
+ * 设置 → 告警通知: the paired hosts' alerts (主机失联, 模型限流) as notifications on this phone, muted for a while or off.
+ * The app reads them while it runs; in the background only with 「后台保持连接」.
+ */
+@Composable
+fun AlertsCard(m: UiModel, a: Actions) {
+    val p = LocalPf.current
+    val now = System.currentTimeMillis()
+    val muted = m.alertsOn && m.alertsMuteUntil > now
+    PfCard(padding = PaddingValues(0.dp)) {
+        SettingRow("告警通知", if (!m.alertsOn) "已关闭。" else if (muted) "已静音到 " + muteUntilText(m.alertsMuteUntil) + "，之后仍未解除的告警会再通知。"
+            else "主机失联、模型限流时通知。App 在后台时，要开启「后台保持连接」才能收到。", icon = Symbols.Notifications,
+            onClick = { a.setAlerts(!m.alertsOn) }) {
+            Switch(checked = m.alertsOn, onCheckedChange = { a.setAlerts(it) }, modifier = Modifier.semantics { contentDescription = "alerts-switch" },
+                colors = SwitchDefaults.colors(checkedTrackColor = p.blue, checkedThumbColor = p.onBlue, uncheckedTrackColor = p.hover,
+                    uncheckedBorderColor = p.line, uncheckedThumbColor = p.muted))
+        }
+        if (m.alertsOn && m.notificationsDenied) {
+            Notice("没有通知权限，收不到告警。", Tone.Amber, Symbols.Warning, modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp))
+            PfLink("允许通知", { a.allowNotifications() }, modifier = Modifier.padding(start = PfSpace.page, bottom = 8.dp))
+        }
+        if (m.alertsOn) {
+            RowDivider(52.dp)
+            Row(Modifier.fillMaxWidth().padding(start = PfSpace.page, end = 8.dp, top = 6.dp, bottom = 6.dp)
+                .semantics { contentDescription = "alerts-mute" }, verticalAlignment = Alignment.CenterVertically) {
+                Text("静音", style = MaterialTheme.typography.bodyLarge, color = p.text, modifier = Modifier.weight(1f))
+                if (muted) PfLink("取消静音", { a.muteAlerts(0) })
+                else { PfLink("1 小时", { a.muteAlerts(60) }); PfLink("8 小时", { a.muteAlerts(480) }) }
+            }
+        }
+    }
+}
+
+/** 「HH:mm」 today, 「明天 HH:mm」 otherwise (the phone's time zone). */
+fun muteUntilText(until: Long): String {
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = until }
+    val today = java.util.Calendar.getInstance()
+    val hm = "%02d:%02d".format(c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
+    return if (c.get(java.util.Calendar.DAY_OF_YEAR) == today.get(java.util.Calendar.DAY_OF_YEAR) && c.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR)) hm else "明天 $hm"
 }
 
 /** 设置 → 后台 (AND4): 「后台保持连接」 and the close delay. */

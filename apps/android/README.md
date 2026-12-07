@@ -73,6 +73,17 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   http(s) links go to a Custom Tab, a host with its own CA is verified as the host page is, back goes back and then closes
   it; the render process the app's WebViews share going away closes it (the host page recovers as before). Before, a
   preview went to a Custom Tab, which had no login (and, through the embedded node, no way to the host).
+- **告警通知 (rc.2, `AlertWatch.kt` pure with JVM tests, `AlertPoller.kt`)**: while the app runs — in the foreground, or in
+  the background while 「后台保持连接」 keeps the process — it reads every paired host's `GET /api/alerts` once a minute (the
+  first read 5 s after the start) with the shell's own login (`DeviceAuth.cookie`: the latest device login's cookie while
+  more than 5 min is left, else a new login, which the WebView gets too, so the page and the shell never log each other
+  out; a 401 logs in once more). Each open record not in the shade is posted on channel 「告警」 (heads-up, tag
+  `alert:<host>:<cell>:<record>`), each shown one a read Cell no longer lists is cancelled and replaced by a quiet
+  「已恢复 · …」 on channel 「告警已恢复」 (gone after an hour). The shade is the only memory: a restart neither loses nor
+  repeats a notification. A host away, a Cell that could not say (an AIHub before alerts, a failed read) or a host before
+  `/api/alerts` changes nothing. 设置 → 告警通知: on (default) or off, 静音 1 小时 / 8 小时 / 取消静音 (per phone; once the
+  mute ends, what is still open is posted); the notification permission is asked once at the first start with alerts on,
+  then from the row. No push service: a phone whose process is gone hears nothing until the app runs again.
 - **设置**: 「Tailscale 连接方式」, account / tailnet / node name / key expiry, 退出登录, node name before the first login,
   高级 → custom control server (Headscale tests), 开源许可 (generated, `Licenses.kt`), 复制诊断 (no secrets).
 - **主机自己签发的证书 (dev.31 HTTPS-PHONE, `PinnedCa.kt`)**: a host on an IP address serves HTTPS under Caddy's internal
@@ -111,6 +122,7 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 | `MainActivity.kt`, `Screens.kt`, `ScanScreen.kt` | Compose screens (hosts, scan/confirm/manual, settings) over the WebView |
 | `HostChecks.kt` | the host list's look at each host (ANDSTATUS): retries without an answer, one look per host at a time, network-change re-look |
 | `Theme.kt`, `Ui.kt`, `Symbols.kt` | AND4 look: the host page's tokens on Material 3 (light/dark), building blocks, Material Symbols icons |
+| `AlertWatch.kt`, `AlertPoller.kt` | alert notifications: the read, what to post and what recovered, the mute (pure); the minute loop and the shade (`NotificationShade`) |
 | `Reconnect.kt`, `KeepAliveService.kt` | connection watch + 503 retry + background policy (pure); 「后台保持连接」 foreground service |
 | `ShellTestHooks.kt` | in-process seams filled only by `src/redroid` (TestHookActivity, RedroidApp test CA, Previews): the owner's debug APK has no test hook |
 | `PolyforgeApp.kt` | stores, `AppSettings` (Tailscale mode, control server, node name, learned MagicDNS suffix), `WebCookieJar`, `api(origin)` |

@@ -55,9 +55,10 @@ export function modelUnavailable(job: api.MachineLiveJob): boolean {
   return job.throttled;
 }
 
-/** A job's model as an alert names it: "<harness>/<model>". */
+/** A job's model as an alert names it: "<harness>/<model>", the harness alone (its default model), or 未知模型. */
 export function modelSubject(job: api.MachineLiveJob): string {
-  return `${job.harness || '?'}/${job.model || '?'}`;
+  if (!job.harness) return '未知模型';
+  return job.model ? `${job.harness}/${job.model}` : job.harness;
 }
 
 function names(list: readonly string[]): string {
