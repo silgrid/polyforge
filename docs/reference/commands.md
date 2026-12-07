@@ -2585,7 +2585,8 @@ project one; publishing needs a human user's key not scoped to a project
 its original publisher (an admin cannot publish for another); widening
 the original publisher; deleting the publisher or a global admin (a
 project workflow also its project's maintainer); installing and
-uninstalling the project's writer, maintainer or an admin. Errors keep
+uninstalling the project's maintainer or an admin (a writer gets
+`AUTH-403`: what every member's host runs is a maintainer's choice). Errors keep
 AIHub's code with the next move added: `CORE-404` (no such workflow,
 version or install — or a project workflow the caller cannot see),
 `CORE-409` with `extra.reason` `WORKFLOW_BASE_STALE`,
