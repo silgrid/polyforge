@@ -48,7 +48,8 @@ import { filterSessions } from './session-filter.ts';
 import { usePullRefresh } from './pull-refresh.ts';
 import { topFolder, WorkspaceAdd } from './WorkspaceAdd.tsx';
 import { PortsPopover, PreviewDialog } from './PreviewDialog.tsx';
-import { OpenWebTabContext, webTabsHere } from './web-tab-context.ts';
+import { OpenWebTabContext, PreviewOriginContext } from './web-tab-context.ts';
+import { WorkRefs } from './SafeSessionMarkdown.tsx';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
 import { RailMenu, SessionRow } from './SessionRows.tsx';
 import { exportWorkspace } from './migration/migration-api.ts';
@@ -760,6 +761,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
     && !runtimeCapability(session.harness, connection.claude) ? session : undefined;
   const referenceTarget = connection && session && !readOnlySession ? session : undefined;
   const openWorkItem = dataBlocked ? undefined : (wi: string) => { setWorkItemFocus({ wi }); showWorkItems(); };
+  // A reply's `project#N` opens that work item on the work page, as a team message's link does.
+  const openRef = useRef(openWorkItem);
+  openRef.current = openWorkItem;
+  const sessionRefs = useMemo(() => dataBlocked ? undefined : { open: (wi: string) => openRef.current?.(wi) }, [dataBlocked]);
   const openTask = dataBlocked ? undefined : (task: TaskRow) => { setWorkItemFocus({ task: task.id, profile: task.profile }); showWorkItems(); };
   const canCreate = Boolean(connection) && !creating && !harnessSetup.loading;
   /** The sessions 「在当前窗格打开会话」 offers. */
@@ -770,8 +775,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
     focusNewSession.current = undefined;
     if (!onConversationPage || dialog || settings) return;
     if (newSession && newSession === session?.id) {
-      conversations.current?.querySelector<HTMLElement>('[data-selected="true"] .session-composer textarea')
-        ?.focus({ preventScroll: true });
+      const box = conversations.current?.querySelector<HTMLTextAreaElement>('[data-selected="true"] .session-composer textarea');
+      box?.focus({ preventScroll: true });
+      // A draft it opens with (在会话里建) is continued at its end.
+      box?.setSelectionRange(box.value.length, box.value.length);
     }
   }, [onConversationPage, session?.id, dialog, settings, layout.reveal]);
 
@@ -1006,8 +1013,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setDialog('preview');
   }
 
-  /** 网页 tabs only in a desktop browser: never beside the Mac app's bridges, never on a phone (web-tab-context.ts). */
-  const webTabs = !phone && webTabsHere();
+  /**
+   * The host's preview origin, as the rail's 端口 reads it with the port list (PreviewDialog.tsx): 网页 tabs load a dev
+   * page there, another origin than this page, so they open on a desktop — a browser or the Mac app, whose bridges sit
+   * on this page's window — when the host names one, never on a phone (web-tab-context.ts).
+   */
+  const [previewOrigin, setPreviewOrigin] = useState<string | null>();
+  const webTabs = !phone && !!previewOrigin;
 
   /**
    * 端口 (PORTS, polyforge#308; desktop only): a dev server's page in a 网页 tab (WebTab.tsx) — the port's open tab, else
@@ -1360,7 +1372,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }
 
   /** Design: 「+」 opens a new session tab at once; its Harness can change in the composer until the first message. */
-  function newSession(pane = layout.selected, cwd = contextCwd(pane)) {
+  function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string) {
     if (!connection || harnessSetup.loading) return;
     setDialog(undefined);
     setCenterPage('conversation');
@@ -1371,7 +1383,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
       openSettings('models', { section: 'install' });
       return;
     }
-    void startSession(cwd, startHarness, row => {
+    void startSession(cwd, startHarness, (row, key) => {
+      if (draft) updateSessionComposer(key, row.id, current => ({ ...current, draft }));
       if (cwd === root) setGeneralExpanded(true);
       else setExpandedGroup(groupKey(placed(row)));
       if (placed(row).workspace) setWorkspacesExpanded(true);
@@ -1606,7 +1619,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {phone ? <button className="shell-button shell-preview-nav" aria-haspopup="dialog" disabled={!connection}
           onClick={showPreview}><Icon name="preview" />端口</button>
           : <PortsPopover key={connection?.key ?? 'disconnected'} disabled={!connection} sessionTitle={sessionTitle}
-            onOpen={webTabs ? port => openWebTab(port) : undefined} icon={<Icon name="preview" />} />}
+            onOpen={webTabs ? port => openWebTab(port) : undefined} onOrigin={setPreviewOrigin} icon={<Icon name="preview" />} />}
         {!phone && <button type="button" className="shell-button shell-icon-button shell-rail-fold" aria-label={railFolded ? '展开侧栏' : '收起侧栏'}
           title={railFolded ? '展开侧栏' : '收起侧栏'} aria-controls="session-navigation" onClick={() => foldRail(!railFolded)}>
           <Icon name={railFolded ? 'railUnfold' : 'railFold'} /></button>}
@@ -1642,9 +1655,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
-          {/* A reply's /preview/<port>/ link opens a 网页 tab in a desktop browser (PORTS); the Mac app and a phone keep a
-              page of its own (webTabsHere). */}
-          <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}>
+          {/* A reply's /preview/<port>/ link opens a 网页 tab on a desktop whose host names a preview origin; a phone keeps
+              a page of its own. */}
+          <PreviewOriginContext.Provider value={phone ? undefined : previewOrigin}>
+          <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}><WorkRefs.Provider value={sessionRefs}>
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow || phone} phone={phone}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={pane => panes.length === 1 ? newSession(pane) : open('choose', pane)}
@@ -1685,7 +1699,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
                     onCreate={path => newSession(pane.id, path)} onAddWorkspace={() => openSettings('workspaces')} />}
                 </div>
               </main>} />
-          </OpenWebTabContext.Provider>
+          </WorkRefs.Provider></OpenWebTabContext.Provider>
+          </PreviewOriginContext.Provider>
         </div>
         {memoryOpen && <MemoryView key={connection?.key} icon={Icon} blocked={dataBlocked}
           connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} target={referenceTarget?.title} scope={dataScope}
@@ -1701,7 +1716,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <WorkItemsView key={connection?.key} blocked={dataBlocked} scope={dataScope}
             workspaceRevision={workspaceRevision}
             connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} focusRequest={workItemFocus}
-            onFocusDone={() => setWorkItemFocus(undefined)} onOpenRunning={wi => {
+            onFocusDone={() => setWorkItemFocus(undefined)} onFileInSession={canCreate ? (cwd, draft) => newSession(layout.selected, cwd, draft) : undefined}
+            onOpenRunning={wi => {
             setRunningJobFocus({ wi });
             setCenterPage('conversation');
             setPanel('jobs', 'conversation');

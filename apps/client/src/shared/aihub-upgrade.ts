@@ -222,6 +222,8 @@ export function aihubStartScript(source: AihubSource, input: AihubUpgradeInput, 
     `printf '%s\\n' ${shellQuote(pkg)} > "$K/package.json"`,
     `log=${shellQuote(log)}`,
     'cd "$K"',
+    // Before the log is named: the job's first read may come before the detached run is scheduled to open it.
+    ': > "$log" || { say error package; exit 0; }',
     `${input.container ? `AIHUB_CONTAINER=${shellQuote(input.container)} ` : ''}setsid sh -c 'sh ./deploy.sh "$@" > "$0" 2>&1; echo "@exit $?" >> "$0"' "$log" ${args.map(shellQuote).join(' ')} < /dev/null > /dev/null 2>&1 &`,
     'pid=$!',
     `printf '%s\\t%s\\t%s\\t%s\\n' ${shellQuote(input.kind)} ${shellQuote(source.version)} "$log" "$pid" > "$W/current"`,

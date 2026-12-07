@@ -1,0 +1,41 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/RunNoteAdd.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "body": {
+      "type": "string"
+    },
+    "dedup": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "noted_at": {
+      "type": "string"
+    },
+    "round": {
+      "type": "integer"
+    },
+    "spawn": {
+      "type": "integer"
+    },
+    "step": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "dedup",
+    "kind",
+    "noted_at",
+    "title"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.RunNoteAdd",
+  "type": "object"
+}

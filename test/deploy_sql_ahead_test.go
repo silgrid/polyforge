@@ -67,6 +67,47 @@ func TestDeployTargetCarriesItsAheadSchema(t *testing.T) {
 	}
 }
 
+// TestDeployTargetTakesItsTagsTreeNotTheRepos: a dir the repository grows
+// after the target's tag — committed later and present in the working tree
+// deploy.sh runs from — is no candidate of that target, upgrade or
+// downgrade: deploy.sh lists the target tag's own tree.
+func TestDeployTargetTakesItsTagsTreeNotTheRepos(t *testing.T) {
+	for _, c := range []struct{ name, running, target, flag, want string }{
+		{"an rc target over dev.31", "v0.3.0-dev.31", "v0.3.0-rc.1", "", "v0.3.0 v0.3.1"},
+		{"a downgrade to rc.1", "v0.3.1", "v0.3.0-rc.1", "--force", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := realTreeWorld(t, c.running, c.target)
+			dir := filepath.Join(d.repo, "deploy", "sql", "v0.3.9")
+			wf(t, filepath.Join(dir, "upgrade.sql"), "CREATE TABLE later_x (a TEXT);\n", 0o644)
+			wf(t, filepath.Join(dir, "rollback.sql"), "DROP TABLE later_x;\n", 0o644)
+			wf(t, filepath.Join(dir, "probe.sql"), "SELECT 1 - COUNT(*) FROM sqlite_master WHERE name = 'later_x';\n", 0o644)
+			d.git("add", "-A")
+			d.git("commit", "-q", "-m", "a dir added after the tags")
+			args := []string{c.target, "--dry-run"}
+			if c.flag != "" {
+				args = append(args, c.flag)
+			}
+			out, err := d.run("", args...)
+			if err != nil {
+				t.Fatalf("dry-run %s -> %s: %v\n%s", c.running, c.target, err, out)
+			}
+			if strings.Contains(out, "v0.3.9") {
+				t.Fatalf("a dir added after %s's tag became its candidate:\n%s", c.target, out)
+			}
+			if c.want == "" {
+				if !strings.Contains(out, "upgrade SQL: none") {
+					t.Fatalf("want no SQL candidate:\n%s", out)
+				}
+				return
+			}
+			if got := aheadCandidates(t, out); got != c.want {
+				t.Fatalf("SQL candidates = %q, want %q\n%s", got, c.want, out)
+			}
+		})
+	}
+}
+
 // aheadWorld: dev.31 running on a store a dev.31 binary opened (the three
 // registry tables empty, no work_items.lane_pin); the tree carries a v0.3.0
 // dir its probe always calls applied (the fixture db is no real v0.3.0
