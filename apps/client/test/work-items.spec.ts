@@ -379,7 +379,7 @@ async function noOverflow(page: Page, selector: string) {
 test('工单按编号、状态、项目筛选，并从历史步骤打开运行工单', async ({ page }, testInfo) => {
   const { requests } = await mock(page);
   await page.goto(url);
-  // 全部状态 (the default, owner 2026-12-02) lists every status: #285 is done.
+  // 全部状态, the default, lists every status: wi_285 is done.
   await expect(list(page).getByRole('button')).toHaveCount(4);
   await expect(detail(page)).toContainText('从左侧选择一张工单。');
   await page.screenshot({ path: testInfo.outputPath('client-work-queue-1440x980.png') });
@@ -2102,7 +2102,7 @@ test('工单链接不在当前 AIHub·项目筛选内时，先恢复全部；已
   await expect(detail(page).getByRole('heading', { name: '#285 干净环境部署验证' })).toBeVisible();
   await expect(detail(page)).toContainText('工单正文由主机返回。');
   await expect(projectButton(page)).toHaveText('polyforge · 全部项目');
-  // #285 is done: 进行中 does not list it, so it is read by its slug through the Cell that maps sandbox.
+  // wi_285 is done: 进行中 does not list it, so it is read by its slug through the Cell that maps sandbox.
   await expect(list(page).getByRole('button', { name: /#285/ })).toHaveCount(0);
   expect(requests).toContain(`GET /api/polyforge/work-items/${encodeURIComponent('sandbox#285')}?${new URLSearchParams({ profile: 'lab', workspace: home })}`);
   await expect(page.locator('.work-notice')).toHaveCount(0);
@@ -2288,7 +2288,7 @@ test('工单分页与状态筛选组合：每种选择各自翻页，换选择�
   await expect(listEnd(page)).toHaveText('已全部加载');
   // Every row of this list is ready: the host filtered each page.
   await expect(workRows(page).locator('.work-status')).toHaveText(Array(70).fill('就绪'));
-  // 就绪 with 运行中: one list of both statuses, newest first, paged on (#286 waits for an answer: not 运行中).
+  // 就绪 with 运行中: one list of both statuses, newest first, paged on (wi_286 waits for an answer: not 运行中).
   await pickStatuses(page, ['运行中', '就绪']);
   await expect(workRows(page)).toHaveCount(29);
   await scrollToEnd(list(page));

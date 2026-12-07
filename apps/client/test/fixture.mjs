@@ -1607,7 +1607,7 @@ export function createFixture({ tls, assets } = {}) {
           }
           if (pathname === '/api/polyforge/tasks') return json(response, { tasks: [], pairs });
           if (pathname === '/api/memory') return json(response, { items: pairs.map(memory) });
-          // The host's paged summary list (work-items.ts, polyforge#286): one draft work item per pair (no lane), newest
+          // The host's paged summary list (work-items.ts): one draft work item per pair (no lane), newest
           // first, in the views that hold a draft (all, the page's default; active; a comma-separated status list with draft);
           // `cursor` continues after a page's `nextCursor`, `workItemPage` rows a page.
           const view = searchParams.get('status') ?? 'active';
