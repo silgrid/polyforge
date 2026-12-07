@@ -327,7 +327,7 @@ function overlay(run: ToolRun, saved: ToolRun | undefined, agent: ToolRun['agent
 }
 
 export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, runtimeModel, working = false, activity,
-  running = false, interrupted = false, foldKey = '', reveal, background }: {
+  waitingSince, running = false, interrupted = false, foldKey = '', reveal, background }: {
   runs: ToolRuns;
   history: History;
   live: Message[];
@@ -344,6 +344,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   working?: boolean;
   /** What the turn's reply is at while it shows no text (thinking, a call's arguments): the at-work line names it. */
   activity?: TurnActivity;
+  /** When the host took the prompt the model has not answered yet: the at-work line says it is waited for. */
+  waitingSince?: number;
   /** The last turn is in progress: it stays unfolded. */
   running?: boolean;
   /** The last turn was stopped or failed in this connection: its process stays open. */
@@ -484,6 +486,6 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   return <section className="session-tools" aria-label="工具活动">
     {nodes}
     {/* The at-work line continues the turn under its head, or stands for the reply to come. */}
-    <WorkingLine activity={activity} working={working} />
+    <WorkingLine activity={activity} working={working} waitingSince={waitingSince} />
   </section>;
 }

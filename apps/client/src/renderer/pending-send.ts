@@ -7,7 +7,8 @@ import type { MemoryReference } from './SessionView.tsx';
  * A message the page has sent and the conversation does not show yet (polyforge#324): it stands at the end of the
  * conversation at once, its state under it, until the Harness echoes it: the user message that names its request ID.
  * - `sending`: on its way; the host has not answered.
- * - `sent`: the host took it; the Harness has not echoed it yet (a runtime that starts cold). No state shows.
+ * - `sent`: the host took it; the Harness has not echoed it yet (a runtime that starts cold). No state of its own: the
+ *   turn's at-work line under it says the model is waited for (TurnActivity.tsx).
  * - `waiting`: the connection is down; it waits in the page's send queue (send-queue.ts) and goes once it is back.
  *   `unknown` there: it went once and its answer was lost; it goes again with the same request ID.
  * - `unknown`: the host's answer could not be read; whether it ran is read back from the history (刷新核对).

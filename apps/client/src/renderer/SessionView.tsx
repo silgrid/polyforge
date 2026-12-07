@@ -18,7 +18,7 @@ import { DialogCard } from './SessionDialog.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
 import { MessageLocks, MessageRow, ShowThinking, StreamRate, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
-import { TurnActivity } from './TurnActivity.tsx';
+import { TurnActivity, WorkingLine } from './TurnActivity.tsx';
 import { reuseHistory } from './history-reuse.ts';
 import { SessionPermissionPicker, useSessionPermissions } from './SessionPermissions.tsx';
 import { AgentDetailContext, SessionTools } from './SessionTools.tsx';
@@ -286,6 +286,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const [reply] = useState(() => new StreamedReply());
   const [activity] = useState(() => new TurnActivity());
   const [streaming, setStreaming] = useState(false);
+  // A prompt this page sent that the host took, the model silent since: when it was taken. The at-work line counts from
+  // it (TurnActivity.tsx). `heardModel`: the model has answered the latest prompt with a frame of its own (or the turn
+  // ended), so a late answer from the host starts no wait.
+  const [waitingSince, setWaitingSince] = useState<number>();
+  const heardModel = useRef(true);
   // Thinking alone shows the streamed row only while 显示思考过程 is on.
   useLayoutEffect(() => {
     reply.showThinking = showThinking;
@@ -713,6 +718,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           void readHistory();
         }
         if (finished && !recovering) {
+          modelHeard();
           setBlocks({});
           void readHistory();
         }
@@ -782,6 +788,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           break;
         }
         case 'dialog':
+          modelHeard();
           setDialogs(items => [...items.filter(item => item.dialog.id !== event.dialog.id), { dialog: event.dialog, watch: token, attempted: event.attempted }]);
           void sync(false);
           break;
@@ -796,6 +803,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           void sync(false);
           break;
         case 'started':
+          waitForModel();
           setTurnFailed(false);
           activity.clear();
           dispatchTools({ type: 'turn-start' });
@@ -805,16 +813,30 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           // A turn that background work woke starts with its notice row (store.ts), which no live event carries.
           void readHistory();
           break;
-        case 'snapshot': setBlocks(event.blocks, event.reply, event.thinking); break;
-        case 'thinking-delta': setStreaming(reply.think(event.index, event.text)); break;
+        case 'snapshot':
+          // Pi starts its reply as the request goes out, before the model wrote anything: only words end the wait.
+          if (Object.values(event.blocks).some(Boolean) || Object.values(event.thinking ?? {}).some(Boolean)) modelHeard();
+          setBlocks(event.blocks, event.reply, event.thinking);
+          break;
+        case 'thinking-delta':
+          modelHeard();
+          setStreaming(reply.think(event.index, event.text));
+          break;
         case 'delta':
+          modelHeard();
           setBlocks(parts => ({ ...parts, [event.index]: (parts[event.index] ?? '') + event.text }));
           break;
         case 'text-end': setBlocks(parts => ({ ...parts, [event.index]: event.text })); break;
-        case 'activity': activity.set(event); break;
+        case 'activity':
+          modelHeard();
+          activity.set(event);
+          break;
         case 'activity-end': activity.end(event.index); break;
         case 'message':
-          if (event.message.role === 'assistant') setBlocks({});
+          if (event.message.role === 'assistant') {
+            modelHeard();
+            setBlocks({});
+          }
           // A read that ran ahead of the stream holds it already: it shows there, once.
           if (event.message.entryId === undefined || !historyView.entryIds.includes(event.message.entryId)) {
             arrivals.current.set(event.message, ++arrival.current);
@@ -823,6 +845,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           if (event.message.role === 'user') heard(undefined, event.message);
           break;
         case 'tool': {
+          modelHeard();
           const seq = ++arrival.current;
           if (event.phase === 'start') activity.endCall(event.toolCallId);
           dispatchTools(event.phase === 'start' ? { ...event, seenAt: Date.now(), seq } : { ...event, seq });
@@ -837,6 +860,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           break;
         case 'usage': setUsage(event.usage); break;
         case 'settled':
+          modelHeard();
           if (settledBeforeEcho()) {
             settledAborted = Boolean(event.aborted);
             settledSeen = true;
@@ -924,14 +948,27 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
      * it); a prompt stays without a state until its echo. A turn that already ended without one is read back now.
      */
     function took(requestId: string, delivery?: DeliveryMode) {
+      if (!delivery) waitForModel();
       if (echoed.has(requestId)) return;
       if (delivery) return mark(requestId, undefined);
       mark(requestId, { phase: 'sent' });
       if (settledFor === requestId) void readHistory();
     }
 
+    /** The host took a prompt of this page's, or its turn started: the model is waited for, unless it answered already. */
+    function waitForModel() {
+      if (!heardModel.current) setWaitingSince(since => since ?? Date.now());
+    }
+
+    /** The model's own first frame of the turn (or the turn's end): nothing is waited for any more. */
+    function modelHeard() {
+      heardModel.current = true;
+      setWaitingSince(undefined);
+    }
+
     async function send(text: string, images: ImageAttachment[], delivery?: DeliveryMode, editOf?: string, request?: { id: string; retry?: true }) {
       lastNotice = '';
+      if (!delivery) heardModel.current = false;
       // A watch that cannot connect has taken the session's link down (failed()): the message waits for the connection.
       try { await watch(); } catch (failure) { throw new HostUnavailable(errorText(failure), { cause: failure }); }
       if (closed || !watcher) throw new Error('会话已切换或断开。');
@@ -1547,11 +1584,13 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
             streamed={streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
               : undefined}
-            runtimeModel={runtimeModel} working={working} activity={activity}
+            // A prompt the Harness has not echoed yet stands after the transcript: the at-work line goes under it.
+            runtimeModel={runtimeModel} working={working && !pending} activity={pending ? undefined : activity} waitingSince={waitingSince}
             running={status.running || Boolean(streamed)} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
             background={backgroundAgents} />
           {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} sessionId={id} onError={setError}
             pending={{ phase: pending.phase, images: pending.images, status: pendingLine(pending) }} />}
+          {pending?.phase === 'sent' && <WorkingLine activity={activity} working waitingSince={waitingSince} />}
           </HistoryImageSession.Provider>
           </FileLinkProvider>
           </MessageLocks.Provider>
