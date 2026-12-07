@@ -1209,7 +1209,8 @@ skill, `wrap_attrs: [wrap_report]`).
   `wrap.py` checks the record and carries it out through the daemon: the
   note marks (only the notes still open), the follow-ups (`pf step
   followup`), the summary (`pf step remember`, one per work item and step:
-  a later dispatch's call answers the stored one), and the report
+  a later dispatch's call answers the stored one, on another machine
+  too), and the report
   `artifacts/wrap/report.json` registered as `wrap_report` (the work item's
   run notes counted by state, every ledger item its wrap step reported, an
   earlier run's included). Every write is
