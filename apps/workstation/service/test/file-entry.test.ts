@@ -5,9 +5,11 @@
 // host login reaches it; a step agent has none. A terminal opens in a folder below the session's directory the same way.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import fs from 'node:fs';
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -146,6 +148,38 @@ test('a rename stays in its folder and never takes a name already there', linux,
   // A name is one name: no moving into another folder by a slash, no `..`.
   for (const name of ['../c.md', 'x/y', '..', '']) assert.equal((await entry.rename('docs/c.md', name)).status, 400, name);
   assert.equal((await entry.rename('docs/missing.md', 'z.md')).status, 404);
+});
+
+test('a rename never overwrites an entry that took the new name meanwhile', linux, async t => {
+  const { cwd, entry } = await setup(t);
+  await writeFile(join(cwd, 'mine.txt'), 'mine');
+  await mkdir(join(cwd, 'folder'));
+  // The seam of the window between the service's checks and its take of the name: whatever the rename path calls
+  // on the new name, someone else's entry is put there first, then the real call runs.
+  const planted = async (to: unknown) => {
+    if (String(to).endsWith('/theirs.txt')) await writeFile(join(cwd, 'theirs.txt'), 'someone else');
+  };
+  const renamed = fs.promises.rename;
+  const linked = fs.promises.link;
+  const seam = [
+    t.mock.method(fs.promises, 'rename', async (from: fs.PathLike, to: fs.PathLike) => { await planted(to); return renamed(from, to); }),
+    t.mock.method(fs.promises, 'link', async (from: fs.PathLike, to: fs.PathLike) => { await planted(to); return linked(from, to); }),
+  ];
+  syncBuiltinESMExports();
+  try {
+    const taken = await entry.rename('mine.txt', 'theirs.txt');
+    assert.equal(taken.status, 409, taken.body.toString());
+    assert.match(String(taken.json().error), /已有同名/);
+    assert.equal(await readFile(join(cwd, 'theirs.txt'), 'utf8'), 'someone else');
+    assert.equal(await readFile(join(cwd, 'mine.txt'), 'utf8'), 'mine');
+    const folder = await entry.rename('folder', 'theirs.txt');
+    assert.equal(folder.status, 409);
+    assert.ok((await stat(join(cwd, 'folder'))).isDirectory());
+    assert.equal(await readFile(join(cwd, 'theirs.txt'), 'utf8'), 'someone else');
+  } finally {
+    for (const mock of seam) mock.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test('a delete removes a file, or a folder and all inside it, never what a symlink in it points to', linux, async t => {

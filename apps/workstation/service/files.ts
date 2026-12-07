@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
-import { access, lstat, mkdir, open, opendir, realpath, rename, rmdir, unlink, type FileHandle } from 'node:fs/promises';
+import { access, lstat, link, mkdir, open, opendir, realpath, rename, rmdir, unlink, type FileHandle } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -749,8 +749,8 @@ function parseEntryRequest(method: string | undefined, query: string, body: Reco
 /**
  * The file tree's row menu: creates, renames or deletes one entry under the session's working directory, found as the
  * previews find theirs (inSessionDirectory). A name already taken is never replaced: a new entry is created
- * exclusively, and a rename first claims the new name with an empty file or folder of its own and renames over that
- * claim — a rename replaces only an empty folder or a file, so an entry someone put there meanwhile makes it fail.
+ * exclusively, and a rename never covers what holds the new name — a file links to it and drops the old name, a
+ * folder renames over an empty claim of its own, the one place an empty folder left there meanwhile can still go.
  */
 async function changeSessionEntry(workspace: string, cwd: string, request: EntryRequest, verify: () => void) {
   const target = request.op === 'create' ? request.parent : request.path;
@@ -780,23 +780,47 @@ async function changeSessionEntry(workspace: string, cwd: string, request: Entry
       return { status: 200, body: { path: request.path, kind } };
     }
     if (request.name === leaf) return { status: 200, body: { path: request.path, kind } };
-    try {
-      if (kind === 'directory') await mkdir(at(request.name), 0o700);
-      else await (await open(at(request.name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)).close();
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw entryTaken(request.name);
-      throw error;
-    }
-    const claim = await lstat(at(request.name), { bigint: true });
-    try {
-      await rename(at(leaf!), at(request.name));
-    } catch (error) {
-      // Only the claim this rename made goes: an entry that took its place meanwhile is someone else's.
-      const now = await lstat(at(request.name), { bigint: true }).catch(() => undefined);
-      if (now?.ino === claim.ino && now.dev === claim.dev) await (kind === 'directory' ? rmdir : unlink)(at(request.name)).catch(() => undefined);
-      const code = (error as NodeJS.ErrnoException).code ?? '';
-      if (['EEXIST', 'ENOTEMPTY', 'EISDIR', 'ENOTDIR'].includes(code)) throw entryTaken(request.name);
-      throw error;
+    if (kind === 'directory') {
+      // A folder's name cannot be taken by a link, and Node has no no-replace rename: the claim-and-rename stays, so
+      // an empty folder someone puts at the name in that window is still replaced.
+      try {
+        await mkdir(at(request.name), 0o700);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw entryTaken(request.name);
+        throw error;
+      }
+      const claim = await lstat(at(request.name), { bigint: true });
+      try {
+        await rename(at(leaf!), at(request.name));
+      } catch (error) {
+        // Only the claim this rename made goes: an entry that took its place meanwhile is someone else's.
+        const now = await lstat(at(request.name), { bigint: true }).catch(() => undefined);
+        if (now?.ino === claim.ino && now.dev === claim.dev) await rmdir(at(request.name)).catch(() => undefined);
+        const code = (error as NodeJS.ErrnoException).code ?? '';
+        if (['EEXIST', 'ENOTEMPTY', 'EISDIR', 'ENOTDIR'].includes(code)) throw entryTaken(request.name);
+        throw error;
+      }
+    } else {
+      // A rename would cover whatever sits at the new name; the link fails on a held name instead, so only this
+      // file's own names are ever at stake.
+      try {
+        await link(at(leaf!), at(request.name));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw entryTaken(request.name);
+        throw error;
+      }
+      try {
+        await unlink(at(leaf!));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          // Only this file's own second name goes: an entry that took the new name meanwhile is someone else's.
+          const old = await lstat(at(leaf!), { bigint: true }).catch(() => undefined);
+          const now = await lstat(at(request.name), { bigint: true }).catch(() => undefined);
+          if (old && now && old.ino === now.ino && old.dev === now.dev) await unlink(at(request.name)).catch(() => undefined);
+          throw error;
+        }
+        // The old name is gone with the file safe at the new one: the rename stands whoever removed it.
+      }
     }
     return { status: 200, body: { path: joined(request.name), kind } };
   });
