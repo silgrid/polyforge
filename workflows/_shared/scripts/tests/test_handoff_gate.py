@@ -287,6 +287,13 @@ class RelaxTest(GateCase):
         cap, _ = self.build("d15-conf", base=base, extra={".polyforge/verify-scope.conf": "stack=none\n"})
         self.refused(cap, "D15", ".polyforge/verify-scope.conf")
 
+    def test_d15_dropping_a_release_check_or_an_environment_key_is_a_relaxation(self) -> None:
+        for i, line in enumerate(("release_check=smoke|app/*|make smoke\n", "env_umask=022\n", "env_tool=node\n")):
+            with self.subTest(line=line):
+                base = {"app.go": "package app\n", ".polyforge/verify-scope.conf": "stack=none\n" + line}
+                cap, _ = self.build("d15-rel-%d" % i, base=base, extra={".polyforge/verify-scope.conf": "stack=none\n"})
+                self.refused(cap, "D15", ".polyforge/verify-scope.conf")
+
 
 class PushAndChecksTest(GateCase):
     def test_d16_an_unpushed_branch_is_a_hit(self) -> None:

@@ -48,7 +48,7 @@ from dataclasses import dataclass, field
 from types import FrameType
 from typing import Callable, IO, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import container, duration, git, proc, tmpdir
+from . import container, duration, envprint, git, proc, tmpdir
 from .container import ContainerOptions
 
 TIMEOUT_EXIT = proc.TIMEOUT_EXIT
@@ -341,7 +341,13 @@ class Runner:
             return res
         with logf:
             _write(logf, "$ %s\n# cwd: %s\n" % (" ".join(spec.argv), spec.cwd))
-            argv = list(spec.argv)
+            try:
+                mask = envprint.declared_umask(spec.dir)
+            except envprint.DeclarationError as err:
+                res.exit, res.error = 127, "the repository's environment declaration (env_umask): %s" % err
+                _write(logf, "\n# pf verify-run: could not start: %s\n" % res.error)
+                return res
+            argv = list(spec.argv) if not mask else envprint.umask_wrap(mask, spec.argv)
             env: Optional[Dict[str, str]]
             private: Optional[tmpdir.PrivateTmp] = None
             if box is not None:
@@ -351,7 +357,7 @@ class Runner:
                     _write(logf, "\n# pf verify-run: could not start: %s\n" % res.error)
                     return res
                 cenv = self.box_env()
-                inner = list(spec.argv)
+                inner = list(spec.argv) if not mask else envprint.umask_wrap(mask, spec.argv)
                 if spec.private_tmp:
                     res.tmp_dir = box.tmp_path()
                     cenv = set_env(cenv, "TMPDIR", res.tmp_dir)

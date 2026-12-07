@@ -236,14 +236,28 @@ verify_diff_hits() {
   printf '%s\n' "$hits"
 }
 
+# env_differs RECORDED NOW: the first env.* line the two fingerprints disagree on, as "key 记录的值 ≠ 现在的值"
+# ("（没有）" for a line one side lacks: a record from before the environment was part of the fingerprint).
+env_differs() {
+  local k
+  for k in $( { grep -o '^env\.[^'$'\t'']*' <<< "$1"; grep -o '^env\.[^'$'\t'']*' <<< "$2"; } | awk '!seen[$0]++'); do
+    local a b
+    a=$(awk -F '\t' -v k="$k" '$1 == k { print $2; f = 1 } END { if (!f) print "（没有）" }' <<< "$1")
+    b=$(awk -F '\t' -v k="$k" '$1 == k { print $2; f = 1 } END { if (!f) print "（没有）" }' <<< "$2")
+    [[ $a == "$b" ]] || { printf '%s %s ≠ %s\n' "$k" "$a" "$b"; return 0; }
+  done
+  echo '环境行的顺序不同'
+}
+
 # verify_plan COMMIT SRC OUT: per check, whether it is reused or runs (owner 12-05). A check reuses the result of an
 # earlier gate record of commit A (GATE_RECORDS/*.txt, newest `recorded` first) when all three hold: A's toolchain
-# lines are SRC's (lib/toolchain-fingerprint.sh), its exit code in A is 0, and no file of `git diff --no-renames
+# and environment lines are SRC's (lib/toolchain-fingerprint.sh: a record made under another umask, user, HOME,
+# engine or tool path is reused for nothing), its exit code in A is 0, and no file of `git diff --no-renames
 # --name-only A COMMIT` (in REPO; a move counts both its paths) is one of its inputs. A record whose diff has a file that cannot be judged (verify_hits "?") is
 # used for nothing; VERIFY_REUSE=0 reuses nothing (the gates' GATE_REUSE is theirs: never read here). OUT: one line per check, "name<TAB>reuse<TAB>record<TAB>A" or
 # "name<TAB>run<TAB>why".
 verify_plan() {
-  local commit=$1 src=$2 out=$3 tool rec a name hits rc
+  local commit=$1 src=$2 out=$3 tool rec a name hits rc have diff
   local -A from=() why=()
   tool=$(bash "$LIB/toolchain-fingerprint.sh" "$src")
   if [[ ${VERIFY_REUSE:-1} == 0 ]]; then
@@ -252,8 +266,14 @@ verify_plan() {
     while IFS=$'\t' read -r _ rec; do
       a=$(sed -n 's/^commit\t//p' "$rec")
       [[ $a =~ ^[0-9a-f]{40}$ ]] || continue
-      if [[ $(grep -E '^(lock|node|npm|go|playwright)'$'\t' "$rec") != "$tool" ]]; then
-        for name in "${VERIFY_ITEMS[@]}"; do : "${why[$name]:=${a:0:12} 的工具链不同}"; done
+      have=$(grep -E '^(lock|node|npm|go|playwright|env\.[^'$'\t'']*)'$'\t' "$rec")
+      if [[ $have != "$tool" ]]; then
+        if [[ $(grep -v '^env\.' <<< "$have") != "$(grep -v '^env\.' <<< "$tool")" ]]; then
+          for name in "${VERIFY_ITEMS[@]}"; do : "${why[$name]:=${a:0:12} 的工具链不同}"; done
+        else
+          diff=$(env_differs "$have" "$tool")
+          for name in "${VERIFY_ITEMS[@]}"; do : "${why[$name]:=${a:0:12} 的环境不同：$diff}"; done
+        fi
         continue
       fi
       git -C "$REPO" cat-file -e "$a^{commit}" 2> /dev/null || continue

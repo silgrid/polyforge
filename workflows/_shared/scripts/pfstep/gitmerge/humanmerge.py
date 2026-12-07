@@ -1,8 +1,8 @@
 """The human merge's landing rules (polyforge#36): when a pull request a
 person merged on the forge counts as the change landed on the default
-branch, and as WHAT it landed — the commit set and whether each is a
-merge commit. Only the human-merge mode applies them (the lane's own
-merge keeps the default landing rules); nothing here touches the forge
+branch — only as a merge commit whose branch side is the verified head.
+Only the human-merge mode applies them (the lane's own merge keeps the
+default landing rules); nothing here touches the forge
 beyond reading what the caller fetched."""
 
 from dataclasses import dataclass
@@ -16,11 +16,17 @@ from ..gotext import short
 @dataclass(frozen=True)
 class Landed:
     """One commit a change landed as on the default branch, and whether
-    it is a merge commit (a plain commit: a rebase's replay or a
-    squash)."""
+    it is a merge commit."""
 
     sha: str
     merge: bool
+
+
+# Every landing on the default branch is a merge commit (its branch side the
+# verified head): a reader of the default branch's history, a revert, a count of
+# landings, all rely on it.
+REFUSED = ("what the person merged is %s: only a merge commit lands a change — revert it on %s and merge the PR"
+           " again with GitHub's Create a merge commit (Rebase and merge, Squash and merge are refused)")
 
 
 def human_landing(g: Git, cwd: str, base: str, head: str, merge: str) -> Tuple[List[Landed], str]:
@@ -29,17 +35,15 @@ def human_landing(g: Git, cwd: str, base: str, head: str, merge: str) -> Tuple[L
     the commit set it landed as when it is (each with its merge flag, the
     oldest first). The default branch is fetched.
 
-    The fingerprint is the patch-id (``git patch-id --stable``, what
-    ``git cherry`` compares): a merge commit must carry the verified head
-    as its branch side; a rebase landing must replay every commit of the
-    branch — a consecutive run of patch-id matches on the default
-    branch, walking the merge commit's first parents; a squash landing
-    must carry the branch's whole diff since its fork point (the
-    merge-base of the head and the landing — the branch's own commits,
-    however far the default branch moved meanwhile). Anything else — a
-    commit added to the branch before the person merged, a content
-    changed on the way — is a mismatch, the caller's to ask the owner
-    about."""
+    Only a merge commit whose branch side is the verified head lands the
+    change. A rebase landing (every commit of the branch replayed — a
+    consecutive run of patch-id matches, ``git patch-id --stable``, on the
+    default branch walking the merge commit's first parents) and a squash
+    landing (the branch's whole diff since its fork point in one plain
+    commit) are recognised and refused by name; anything else — a commit
+    added to the branch before the person merged, a content changed on the
+    way — is a mismatch. Either refusal is the caller's to put to the
+    owner."""
     if merge == "":
         return [], "the forge names no merge commit for it"
     g.fetch(cwd, base)
@@ -94,11 +98,12 @@ def human_landing(g: Git, cwd: str, base: str, head: str, merge: str) -> Tuple[L
         except GoError:
             break
     if not rest and run:
-        return [Landed(c, False) for c in reversed(run)], ""
+        return [], (REFUSED % ("a rebase landing (the branch's %d commit(s) replayed onto %s as plain commits, the last"
+                               " %s)" % (len(run), base, short(merge)), base))
     # 4. a squash landing: the whole diff of the branch since its fork
     # point, on the landing's parent
     parent = g.rev(cwd, merge + "^")
     if pids and g.patch_id(cwd, fork, head) == g.patch_id(cwd, parent, merge):
-        return [Landed(merge, False)], ""
+        return [], REFUSED % ("a squash landing (one plain commit %s on %s)" % (short(merge), base), base)
     return [], ("what the person merged does not match the verified change at %s — the branch moved"
                 " (a commit added before the merge) or the content changed on the way" % short(head))

@@ -535,7 +535,15 @@ re-run it (the reuse key is the command text, the root's subtree tree hash
 and the declared prerequisites — artifacts alone are no code change) while
 a changed tree re-runs only itself and on a host close reuses the untouched roots by `--reuse` (a boxed close consumes none), and a
 red is reported from the result file's own baseline record, never
-reproduced by hand on the base worktree.
+reproduced by hand on the base worktree. The close leaves a command a
+`release_check=` declaration selected to verification (which runs it on
+the host) and records its `reuse_basis` — head, working tree and
+environment — for verification's `--reuse`: a command the close ran green
+is not run again when the sync merged nothing and the environment
+(`_shared/scripts/env-fingerprint`, the one definition of the umask, user,
+HOME, container engine and declared tools a result holds for) is equal. The
+step runner applies the umask a repository declares with `env_umask=` to
+every command it runs.
 The plan's decided rulings are judged by the same entry:
 `facts.py plan-conformance` reads the work item's verbatim content
 (`runtime-state/work-item.json`) and requires every item of every section
