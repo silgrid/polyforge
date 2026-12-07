@@ -27,6 +27,8 @@ import {
   effectiveSkips,
   emit,
   epicChildrenBlocked,
+  specChangedReason,
+  TransReplan,
   epicResumePath,
   epicResumePending,
   auditOnly,
@@ -284,6 +286,19 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       if (stop) {
         if (d.exec.workflow_status === StatusBlocked) await markParkReentry(d);
         return;
+      }
+
+      // a goal or acceptance the work item changed since the claim: the landing gives way and the work item goes
+      // back to draft before this step runs (the runtime closes the replan block to draft)
+      const replan = await specChangedReason(d, stepID);
+      if (replan !== '') {
+        await releaseLease(d, 'the work item goes back to draft');
+        try {
+          await transition(d, { kind: TransReplan, stepID, reason: replan, spawnN: currentSpawnN(d) });
+        } catch (err) {
+          throw new WrappedError('driver: the replan write failed: ', err);
+        }
+        continue; // the workflow is blocked: plan stops the loop
       }
 
       // the lane-declared landing-lock interval (polyforge#245)

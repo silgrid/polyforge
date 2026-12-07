@@ -30,7 +30,7 @@ import { answerError, answerErrorOf, type RouteRequest } from '../routes/index.t
 import { answerState, contentOf } from './analysis_queue.ts';
 import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
-import { ModeUpdate, StatusDraft } from './prep.ts';
+import { ModeReplan, ModeUpdate, StatusDraft, preparedByAnalysis, suggestsLane } from './prep.ts';
 import { newAnalysisRoundID } from './rounds.ts';
 
 /** The statuses an analysis redo takes: an unclaimed execution ticket in preparation, or a parked one. */
@@ -64,7 +64,7 @@ export async function runningAnalysisTask(face: AnalysisFace, wi: string): Promi
  * over the marker or a terminal status abandons the round (owner ruling Q6=A).
  */
 export function redoEntryNeeds(item: api.WorkItem, requestID: string): boolean {
-  if (gostd.trimSpace(item.bundle_name ?? '') === '') return false;
+  if (gostd.trimSpace(item.bundle_name ?? '') === '' && !suggestsLane(item)) return false;
   if (!redoStatuses.includes(item.status)) return false;
   const content = contentOf(item);
   const { id, found } = analysisRedoRequestID(content);
@@ -79,13 +79,13 @@ export function analysisRedoRefusal(face: AnalysisFace, item: api.WorkItem, runn
   const name = displayName(item.slug, item.id);
   const conflict = ERROR_CODES.ErrDaemonConflict;
   const bundle = item.bundle_name ?? '';
-  if (gostd.trimSpace(bundle) === '') {
-    return [conflict, 'analysis redo: ' + name + ' is not an execution ticket (it carries no bundle) — only an execution ticket in preparation or parked can have its analysis redone'];
+  if (gostd.trimSpace(bundle) === '' && !suggestsLane(item)) {
+    return [conflict, 'analysis redo: ' + name + ' is not an execution ticket (it carries no bundle, and its lane is not left to the analysis) — only an execution ticket in preparation or parked can have its analysis redone'];
   }
   if (!redoStatuses.includes(item.status)) {
     return [conflict, 'analysis redo: ' + name + ' is ' + item.status + ' — only a ticket in preparation (draft, needs_owner, ready) or parked can have its analysis redone; a running, paused, wrapping or terminal ticket is refused'];
   }
-  if (!requiresAcceptance(face.ports.laneOf(item.project, bundle, item.lane_pin ?? null))) {
+  if (!preparedByAnalysis(face, item)) {
     return [conflict, 'analysis redo: ' + name + "'s lane does not require a pre-submit analysis — there is nothing to redo"];
   }
   if (face.ports.jobHeld(item.id)) {
@@ -138,7 +138,16 @@ export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): 
   if (gostd.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: work_item_id is required');
   const mode = body.mode ?? '';
   if (mode === ModeUpdate) return analysisUpdateRoute(face, wi);
-  if (mode !== '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: unknown mode ' + gostd.goQuote(mode) + ' (expected none or update)');
+  if (mode !== '' && mode !== ModeReplan) return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: unknown mode ' + gostd.goQuote(mode) + ' (expected none, update or replan)');
+  return startRedo(face, wi, mode);
+}
+
+/**
+ * One redo round of wi: the old section archived, the marker stamped (a ready or waiting ticket back to draft in the
+ * same write), the request persisted and dispatched. mode replan tells the task that a run went back to draft and
+ * its branch is input to the new plan.
+ */
+export async function startRedo(face: AnalysisFace, wi: string, mode = ''): Promise<EngineResponse> {
   const item: api.WorkItem = await face.ports.hub.getWorkItem(wi);
   const running = await runningAnalysisTask(face, item.id);
   // Go's drainGate section: the re-check and the registration, no await between them
@@ -154,7 +163,7 @@ export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): 
       const ae = asPfError(err);
       return answerError(ae?.code ?? ERROR_CODES.ErrDaemonConflict, 'analysis redo: ' + displayName(item.slug, item.id) + ': ' + (ae?.detail ?? (err as Error).message));
     }
-    const entry = { work_item_id: item.id, project: item.project, enqueued_at: formatTime(face.now()), retries: 0, redo_request_id: requestID };
+    const entry = { work_item_id: item.id, project: item.project, enqueued_at: formatTime(face.now()), retries: 0, redo_request_id: requestID, ...(mode !== '' ? { mode } : {}) };
     let added: boolean;
     try {
       added = await face.queue.addRedo(entry);
@@ -208,7 +217,7 @@ export async function analysisUpdateRoute(face: AnalysisFace, wi: string): Promi
   const conflict = ERROR_CODES.ErrDaemonConflict;
   // an answered ticket is back in draft; the update round serves no other
   if (item.status !== StatusDraft) return answerError(conflict, 'analysis update: ' + name + ' is ' + item.status + ' — only a ticket back in draft after its answers is updated');
-  if (gostd.trimSpace(item.bundle_name ?? '') === '' || !requiresAcceptance(face.ports.laneOf(item.project, item.bundle_name ?? '', item.lane_pin ?? null))) {
+  if (!preparedByAnalysis(face, item)) {
     return answerError(conflict, 'analysis update: ' + name + ' is no execution ticket on a lane that requires an analysis');
   }
   if (!analysisUnconfirmed(contentOf(item))) return answerError(conflict, 'analysis update: ' + name + "'s analysis carries no analysis marker — redo it instead (pf file analysis redo)");

@@ -12,6 +12,7 @@ export * from './waive.ts';
 export * from './ownerrewind.ts';
 export * from './uncountedrewind.ts';
 export * from './epicguard.ts';
+export * from './specguard.ts';
 export * from './candidates.ts';
 export * from './treehash.ts';
 export * from './gitfacts.ts';

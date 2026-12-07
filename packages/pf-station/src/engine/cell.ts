@@ -60,7 +60,7 @@ import {
   type CellHub,
   type CellPorts,
 } from '../cells/index.ts';
-import { announceRestart, claimRepoNames, engineFunctions, laneOf, recordSubmitRejected, warnMissingClones, type JobsCell } from '../jobs/index.ts';
+import { announceRestart, claimRepoNames, engineFunctions, laneOf, lanesOf, recordSubmitRejected, warnMissingClones, type JobsCell } from '../jobs/index.ts';
 import { SessionClaims } from '../jobs/sessionclaim.ts';
 import {
   HeavyLeases,
@@ -280,6 +280,7 @@ export class CellEngine implements Cell {
       drainRefusal: () => drainRefusal(this.core),
       workspaceFor: (project) => this.plan().workspaceFor(project),
       laneOf: (project, bundle, pin) => laneOf(this.jobsCell, project, bundle, pin ?? null),
+      lanesOf: (project) => lanesOf(this.jobsCell, project),
       claimRepoNames: (wi, project) => claimRepoNamesOf(this.hub, wi, project),
       jobHeld: (wi) => this.q.isRunning(wi) || this.q.isPending(wi),
       log: (line) => host.log(line),
@@ -423,6 +424,10 @@ export class CellEngine implements Cell {
       liveLimits: () => d.liveLimits(),
       sessionRevalidateEveryMs: revalidateEveryMs,
       now: () => host.now(),
+      // a run sent back to draft (its goal or acceptance moved) is analyzed again on this station
+      finished: (wi, reason) => {
+        if (reason === wistatus.StatusDraft) void d.analysis.replan(wi).catch((err: unknown) => host.log(`daemon: replan analysis of ${wi}: ${(err as Error).message}`));
+      },
     });
     // the persisted auto switch; an explicit --auto overrides it (Run persists the override under the lock)
     await loadDaemonState({ dataDir: cfg.dataDir, modes: d.modes });
@@ -646,6 +651,8 @@ export class CellEngine implements Cell {
       spawner: inp.spawner ?? null,
       compose: inp.compose ?? null,
       epicChildren: inp.epicChildren ?? null,
+      ticketSpec: inp.ticketSpec ?? null,
+      replanned: inp.replanned ?? false,
       enterWrapping: inp.enterWrapping ?? null,
       params: inp.params ?? null,
       interrupted: interruptedFromCause(inp.interruptedCause ?? ''),

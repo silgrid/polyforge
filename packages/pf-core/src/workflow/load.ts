@@ -33,7 +33,7 @@ import {
   AcceptanceNone, AcceptanceRequired, AccessActionClasses, AccessCmdPrefix, AccessFilesScopes, AccessNetworkValues,
   AccessSessionOnlyHints, AdmissionHeavy, AdmissionNone, DefaultUncountedRewinds, HubVerbs, LockBar,
   LockBarRemovedHint, LockMerge, MaxToolMinutes, ParamName, ParamNameSrc, SkillsDir, accessKeys, budgetKeys, defKeys,
-  defaultsKeys, fastCheckProofKeys, hubKeys, recordProofKeys, idPattern, landingLockKeys, laneKeys, onFailKeys, removedKeys,
+  defaultsKeys, fastCheckProofKeys, fitsKeys, hubKeys, recordProofKeys, idPattern, landingLockKeys, laneKeys, onFailKeys, removedKeys,
   resourcesKeys, stepKeys, uncountedRewindsKeys, wrapAttrName, wrapAttrNameSrc, type KeySpec,
 } from './registry.ts';
 import { childrenBranchDefect } from './childrenbranch.ts';
@@ -224,6 +224,16 @@ export interface Resolved {
   from: string;
 }
 
+/** LaneFits: a lane's `fits` (its absent keys are zero: no conf key, no globs, no file bound). */
+export interface LaneFits {
+  confPaths: string;
+  paths: string[] | null;
+  maxFiles: GoInt;
+}
+
+/** A verify-scope conf key. */
+const confKeyPattern = /^[a-z][a-z0-9_]{0,63}$/;
+
 /** Lane: one loaded lane. */
 export class Lane {
   dir: string;
@@ -241,6 +251,8 @@ export class Lane {
   resumeReset = '';
   /** `owner_asks`: a step of the lane may ask the owner at run time (default false) */
   ownerAsks = false;
+  /** `fits`: the machine-checkable part of what the lane fits (null when undeclared) */
+  fits: LaneFits | null = null;
   leaseInterval: LeaseInterval | null = null;
   defaults: Defaults | null = null;
   /** the steps (empty when the lane declares none: Go's nil) */
@@ -447,6 +459,8 @@ export class Loader {
     }
     const oa = keys.get('owner_asks');
     if (oa !== undefined) lane.ownerAsks = this.boolValue(file, off, oa, 'owner_asks') ?? false;
+    const fn = keys.get('fits');
+    if (fn !== undefined) lane.fits = this.fits(file, off, fn);
     const ep = keys.get('epic');
     if (ep !== undefined) lane.epic = this.boolValue(file, off, ep, 'epic') ?? false;
     const rr = keys.get('resume_reset');
@@ -713,6 +727,34 @@ export class Loader {
   }
 
   /** uncountedRewinds decodes the lane's `uncounted_rewinds`. */
+  /** fits decodes and judges a lane's `fits`. */
+  fits(file: string, off: number, n: Node): LaneFits {
+    const keys = this.mapping(file, off, n, 'fits', fitsKeys, removedKeys.get('fits'));
+    const f: LaneFits = { confPaths: '', paths: null, maxFiles: 0 };
+    const cn = keys.get('conf_paths');
+    if (cn !== undefined) {
+      const s = this.stringValue(file, off, cn, 'fits.conf_paths');
+      if (s !== null) {
+        if (!confKeyPattern.test(s)) this.at(CodeInvalidValue, file, off, cn, 'fits.conf_paths', `${goQuote(s)} is not a conf key (^[a-z][a-z0-9_]{0,63}$)`);
+        else f.confPaths = s;
+      }
+    }
+    const pn = keys.get('paths');
+    if (pn !== undefined) {
+      f.paths = this.nameList(file, off, pn, 'fits.paths', 'path glob', (s) =>
+        trimSpace(s) === '' || s.startsWith('/') || s.split('/').includes('..') ? `${goQuote(s)} is not a repository-relative glob (non-empty, not absolute, no .. segment)` : '');
+    }
+    const mn = keys.get('max_files');
+    if (mn !== undefined) {
+      const v = this.intValue(file, off, mn, 'fits.max_files');
+      if (v !== null) {
+        if (v < 1) this.at(CodeInvalidValue, file, off, mn, 'fits.max_files', `${v} is not a file count (want 1 or more)`);
+        else f.maxFiles = v;
+      }
+    }
+    return f;
+  }
+
   uncountedRewinds(file: string, off: number, n: Node): UncountedRewinds {
     const keys = this.mapping(file, off, n, 'uncounted_rewinds', uncountedRewindsKeys, removedKeys.get('uncounted_rewinds'));
     const c: UncountedRewinds = { reasonContains: '', max: DefaultUncountedRewinds };

@@ -75,6 +75,8 @@ export interface Config {
   pushBoundMs?: number;
   /** TS: the wall clock (Go time.Now): events' `at` and retention, the push retry delay, the revalidation cadence */
   now?: () => Date;
+  /** told each work item's close verdict once its job finished (wrapped, blocked, draft…); never awaited */
+  finished?: ((wi: string, reason: string) => void) | null;
 }
 
 /** Go: protocol.PushTimeout — the hard bound on one capsule commit+push, ms. */
@@ -105,6 +107,7 @@ function fill(cfg: Config): Filled {
     pushBackoffMaxMs: or(cfg.pushBackoffMaxMs, 5 * 60_000),
     pushBoundMs: or(cfg.pushBoundMs, PushTimeout),
     now: cfg.now ?? (() => new Date()),
+    finished: cfg.finished ?? null,
   };
 }
 
@@ -179,6 +182,7 @@ export class Observe {
         if (msg.unconfirmed) body.unconfirmed = true;
         await this.#event(wi, EvJobFinished, body);
         this.#take(wi)?.requestStop(); // the monitor emits its own job_stopped event
+        this.#cfg.finished?.(wi, msg.reason ?? '');
         return;
       }
       default:

@@ -74,7 +74,7 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     const body = req.json();
     stdins.push(body.content);
     return answer(req, 'file create', '', ['file', 'create', `--project=${body.project}`, `--goal=${body.goal}`,
-      ...(body.bundle_name ? [`--bundle=${body.bundle_name}`] : []), '--content=-']);
+      ...(body.bundle_name ? [`--bundle=${body.bundle_name}`] : []), ...(body.attrs?.prep_lane === 'suggest' ? ['--suggest-lane'] : []), '--content=-']);
   });
   s.route('GET', '/status', req => answer(req, 'ops status', '', ['ops', 'status']), 'cell');
   s.route('GET', '/task/list', req => answer(req, 'task list', '', ['task', 'list']));

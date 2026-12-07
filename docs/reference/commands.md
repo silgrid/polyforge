@@ -261,7 +261,7 @@ either way. Only `pf file create` asks: a ticket a workflow step files
 (`pf step hub file`) gets no automatic analysis. A content that already carries its
 `## 分析` (a session's report, or a dated 「免分析」 waiver) is decided at create
 instead (`POST /analysis/enqueue` answers `{"state":"decided","outcome":…}`; the create
-says 票里已有分析，主机判定：…). The analysis task follows the 8-item report format and writes
+says 票里已有分析，主机判定：…). The analysis task follows the 9-item report format and writes
 its draft with `pf task analysis-write`
 (`pf task analysis-write --content <text|@file|->`), which replaces only
 the analyzed ticket's `## 分析` section (a compare-and-swap on the ticket's
@@ -272,26 +272,37 @@ refused `DAEMON-400` and the ticket is unchanged: items use `###` headings. A ta
 a step: a silent or stuck candidate is killed and the next candidate model
 starts from the ticket as it stands; a stopped analysis leaves a comment
 naming the cause and the last item written. A finished analysis task is
-decided by the daemon, mechanically from the report (items 1, 2, 7 and 8):
+decided by the daemon, mechanically from the report (items 1, 2, 7, 8 and 9):
 questions that name a trigger (与已有裁定冲突、改变产品行为、删除数据或对外写入、
 凭据或权限、验收写不清), an acceptance criterion with no command and observable
 result, a malformed report, a failed or canceled blocker,
-`confirm_plan: true`, or an AI-started ticket (source `ai`) no maintainer
-approved → draft → needs_owner, the marker kept, the questions in one
+`confirm_plan: true`, an AI-started ticket (source `ai`) no maintainer
+approved, a bound lane whose `fits` (`workflow.yaml`) the expected paths
+(item 1's `涉及路径：<repo>:<path>` lines) or file count break, or a
+ticket filed without a lane (its suggestion to confirm) → draft → needs_owner, the marker kept, the questions in one
 comment; a change of more than 20 files or 3+ components → an independent
 plan review task over the same analysis round, which writes the ticket's
 `## 方案审查` section (`结论：通过|改后通过|退回`) through the same
 `pf task analysis-write`; not passed → an update round and a second review,
 then needs_owner; else → draft → ready with the marker stripped, in one
 write fenced by the round. `pf file analysis confirm`
-(`pf file analysis confirm <id> [--approve]`) strips the marker, writes each question's
-recommendation into `## 已定` and moves needs_owner → ready;
-`pf file analysis answer <id> --content <text|@file|-> [--approve]` writes
+(`pf file analysis confirm <id> [--approve] [--bundle <lane>]`) strips the marker, writes each question's
+recommendation into `## 已定` and moves needs_owner → ready — on a
+ticket filed with `--suggest-lane` it binds the lane the analysis
+suggests, or the `--bundle` named, in that same write (one with neither
+is refused, nothing written). A draft is refused too: its analysis is
+still running or not decided, and the analysis task's writes never move
+the ticket — only the decision after the task ends does;
+`pf file analysis answer <id> --content <text|@file|-> [--approve] [--bundle <lane>]` writes
 the answers into `## 已定`, moves needs_owner → draft and asks the daemon
 for an update round (`POST /analysis/redo` with `"mode":"update"`: the
 draft is revised in place, nothing archived). On an AI-started ticket both
 refuse without `--approve` (a maintainer's approval, recorded by the
-AIHub); `pf submit --approve` records it on the submit's own move. The prompt the task runs on carries the component
+AIHub); `pf submit --approve` records it on the submit's own move. Only
+a ticket's reporter, a project maintainer or an admin moves it on from
+needs_owner: the AIHub's `CORE-403` is reported as such, and a ticket
+another write moved first (`CORE-409 STATUS_CHANGED`) as moved on
+meanwhile, nothing written either way. The prompt the task runs on carries the component
 division of the ticket's repositories: the daemon runs
 `workflows/_shared/scripts/components.py` (the shared scripts of its
 lane checkout) over the repositories the ticket will clone — its frozen
@@ -353,6 +364,11 @@ it — has `<status> (需要交互：子票失败)` beside any other mark; the m
 detaching the child, `pf file edit <child> --parent ""` (a running child is
 refused `CHILD_RUNNING`); a refused `pf submit` of such a parent names the
 same command beside `pf file dep rm` for an edge.
+A row whose dependency blocker (an entry without `via`) is parked, waiting
+for a person, has `<status> (前置被搁置)`: nothing runs the blocker until
+someone resumes it, so the row waits too; the merged `--json` document
+carries `"blocker_parked": true`. It is only a mark — the row moves on by
+itself once the blocker finishes.
 
 ### `pf submit --adopt-capsule` — continue an exported capsule chain
 
@@ -507,11 +523,11 @@ plus `content_facts` `{acceptance, analysis, analysis_unconfirmed}`, what
 the omitted content carries, and `child_count`, how many work items name
 the row their parent (any status; a row with children is an epic). No `content`, `attrs`, `labels`, `comments`
 or `repo_inventory` is sent. The human table is the
-plain queue's, its marks (需要交互：缺验收 / 未分析 / 分析待确认 / 子票失败)
+plain queue's, its marks (需要交互：缺验收 / 未分析 / 分析待确认 / 子票失败, 前置被搁置)
 read off `content_facts`; `--json` with `--project` is the server's raw
 page, `{items, total, next_cursor}`, without it the merged document whose
 items are summary rows (`child_count` kept) carrying the same `acceptance_missing` /
-`analysis_missing` / `analysis_unconfirmed` / `child_failed` / `cell` keys
+`analysis_missing` / `analysis_unconfirmed` / `child_failed` / `blocker_parked` / `cell` keys
 as the plain merged document. It is the list mode's flag: with `--ready`
 it is refused, nothing sent. An AIHub that predates the route reads `summary` as a work-item
 reference and answers `CORE-404`; the verb then fails `CORE-404 queue
@@ -613,13 +629,17 @@ refuses any other with `CORE-409` reason `ILLEGAL_TRANSITION`. The old
 words `queued`, `blocked` and `wrapped` are refused (`CORE-400`) wherever
 a status is named (`pf queue --status`, the list filter).
 
-- `pf file create` files `draft`; with `--bundle` (or `pf file edit
-  --bundle` on a draft) the CLI also moves it to `ready` through the
-  preparation door (`POST /api/v1/work-items/{id}/transition` `{from, to,
-  note}`, compare-and-set on `from`; `CORE-409 STATUS_CHANGED` when the
-  status moved first). An analysis written with the unconfirmed marker
-  moves it to `needs_owner`; `pf file analysis confirm` moves it back to
-  `ready`. `pf submit` moves a ticket in preparation that passes its checks
+- `pf file create` files `draft`; with `--bundle` on a lane that needs no
+  acceptance (or `pf file edit --bundle` on a draft) the CLI also moves it
+  to `ready` through the preparation door (`POST
+  /api/v1/work-items/{id}/transition` `{from, to, note}`, compare-and-set
+  on `from`; `CORE-409 STATUS_CHANGED` when the status moved first); on
+  any other lane the station's decision of its analysis moves it on. With
+  `--suggest-lane` (not with `--bundle`) it files no lane, the attribute
+  `prep_lane: suggest`, and asks for the analysis, which names a lane in
+  its item 9; such a ticket always waits on a person (`needs_owner`), and
+  `pf file analysis confirm` binds the suggestion (`--bundle <lane>`
+  another) in the same write that moves it to `ready`. `pf submit` moves a ticket in preparation that passes its checks
   to `ready` and claims it; AIHub claims `ready` only.
 - `pf file create --relation KIND:ID` (repeatable) writes an edge from ID
   to the new work item in the create's transaction (KIND `blocks`,
@@ -640,7 +660,17 @@ a status is named (`pf queue --status`, the list filter).
   /api/v1/work-items/{id}/resume-parked` `{to: ready}` and claims it;
   `pf resume <id> --replan` sends `{to: draft}` instead (the parked seal
   cleared, the branch kept, nothing claimed; not with
-  `--accept-lost-work`). `CORE-409 NOT_PARKED` when it is no longer parked.
+  `--accept-lost-work`), then asks this machine's station for a replan
+  analysis round (`POST /analysis/redo` with `"mode":"replan"`; a refusal
+  is a stderr notice); the next claim runs the lane from its first step.
+  `CORE-409 NOT_PARKED` when it is no longer parked.
+- A running work item whose goal or acceptance section changes (`pf file
+  edit`, which says so on stderr) goes back to draft at its next step
+  boundary: the driver compares them with the claim's copy before every
+  dispatch, releases the landing lock, rewinds the lane to its first step
+  and closes the session to `draft` (T10); the station that ran it asks
+  for a replan analysis round, and the next claim starts the lane over on
+  the kept branch. Priority, labels and milestone take effect at once.
 - `pf cancel` takes `draft`, `needs_owner`, `ready`, `paused` and `parked`;
   `pf wrap` closes a work item with no bundle that is in preparation or
   parked as `done`; it takes no failed verdict (`failed` is a run's own).

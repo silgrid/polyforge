@@ -72,6 +72,21 @@ export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan' | 'installed
   return lane;
 }
 
+/**
+ * lanesOf: the lanes a work item of project may be bound to — the built-in lanes, the AIHub's installed ones and the
+ * user lanes of the workspace the project maps to, each that loads and is not shadowed ([] without a workflows dir).
+ */
+export function lanesOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan' | 'installedLanes'>, project: string): workflow.Lane[] {
+  if (cell.workflowsDir === '') return [];
+  let ws = '';
+  try {
+    ws = cell.plan()?.workspaceFor(project) ?? '';
+  } catch {
+    ws = '';
+  }
+  return LaneSet.forWorkspace(cell.workflowsDir, ws, cell.installedLanes?.() ?? []).runnable().lanes;
+}
+
 /** Go tapRuntimeEvent: one event into the observe lane's durable log (a failed append is dropped, as Go's `_ =`). */
 export async function tapRuntimeEvent(cell: Pick<JobsCell, 'obs'>, wi: string, kind: string, body: Record<string, unknown>): Promise<void> {
   if (cell.obs === null) return;

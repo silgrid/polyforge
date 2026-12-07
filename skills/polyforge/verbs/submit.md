@@ -166,12 +166,12 @@ such a ticket with a plain `pf submit` (polyforge#47).
   touches, the session writing its report with
   `pf file edit <id> --content @file` — and on the owner's explicit skip
   the dated line below.
-- **The report's fixed format — 8 items, defined here and here only** (the
+- **The report's fixed format — 9 items, defined here and here only** (the
   filing, task and execute-intent fragments reference this list; the daemon's
-  decision parses items 1, 2, 7 and 8):
+  decision parses items 1, 2, 7, 8 and 9):
   1. 改动范围（文件 / 模块）；末尾每个仓库一行估算：估算行单独成行、不加列表符号、不加反引号，格式
      `估算：<仓库> 新增 N 个文件、修改 M 个文件、单元 K 个`（N、M、K 写整数，拿不准时取上限并在第 6 项说明）；
-     其后单独一行 `组件：N 个（<组件名>、…）`。
+     其后单独一行 `组件：N 个（<组件名>、…）`，再一行 `涉及路径：<仓库>:<路径>, …`（主机按它核对车道的 `fits`，漏写算报告不完整）。
   2. 验收：每条以 `AC<n>` 开头，写成「动作 + 精确命令 + 可观察结果」
      `- AC<n> <动作> (proof: <命令>, run in <运行目录>; expect: <可观察的结果>)`，改变行为的加 `[能失败]`，
      不能自动检查的写 `[人工核对: <步骤>]`，要特殊主机能力的加 `[需要能力: <名>]`；同一行给出测试用例：
@@ -185,9 +185,11 @@ such a ticket with a plain `pf submit` (polyforge#47).
   8. 问人清单：只放命中触发清单的问题，每条 `- [<触发>] <问题>；选项：…；推荐：…`，不拍板；
      触发清单：与已有裁定冲突、改变产品行为、删除数据或对外写入、凭据或权限、验收写不清。
      规模不是问人的理由：超过 20 个文件或 3 个以上组件时另写 `### 方案`，由独立审查代理审。
+  9. 建议车道：单独一行 `建议车道：<车道名>`，从本项目可用的车道（内置、已安装、工作空间本地）里挑，写理由；
+     先核对车道的适用条件 `fits`，再按描述判断；已绑的车道违反它自己的 `fits` 时，主机把它列为「车道条件冲突」问人。
 - **Decidable, and when to hand back**: every acceptance and recommendation
   states its boundary cases and what to do when it cannot be carried out
-  (可判定、边界情况、做不到时怎么办). After the 8 items, a separate section
+  (可判定、边界情况、做不到时怎么办). After the 9 items, a separate section
   `### 何时必须交回` names when build must stop and ask or hand back rather than
   improvise: 分析与代码对不上、测试用例看起来不对、需要改动分析没提到的接口.
 - **Writing it in**: the auto-scheduled analysis task writes the report

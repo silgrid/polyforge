@@ -15,7 +15,8 @@
 import { join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { AnalysisQueue, ErrStopping, analysisPromptFor, analysisQueueFile, closedAnswer, continueRound, onAnalysisTaskTerminal, walkAnalysis } from './analysis_queue.ts';
-import { analysisRedoBlocks, runningAnalysisTask } from './analysis_redo.ts';
+import { analysisRedoBlocks, runningAnalysisTask, startRedo } from './analysis_redo.ts';
+import { ModeReplan } from './prep.ts';
 import type { AnalysisPorts, AnalysisTasks, TaskHooks } from './deps.ts';
 import { AnalysisRounds, analysisRoundsJournalFile } from './rounds.ts';
 import { taskWorkDir } from './tasks.ts';
@@ -112,6 +113,15 @@ export class AnalysisFace {
       },
       promptFor: (t) => analysisPromptFor(this, t),
     };
+  }
+
+  /**
+   * A run this station closed back to draft (its goal or acceptance moved): a replan round over the work item's
+   * analysis. Refusals (no lane that needs one, a round held elsewhere) are logged, never thrown.
+   */
+  async replan(wi: string): Promise<void> {
+    const res = await startRedo(this, wi, ModeReplan);
+    if (res.status !== 200) this.ports.log(`daemon: replan analysis of ${wi}: ${Buffer.from(res.body).toString('utf8')}`);
   }
 
   /** The round's next task (a plan review or an update analysis): spawned now or queued. */
