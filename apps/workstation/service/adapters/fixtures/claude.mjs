@@ -312,6 +312,49 @@ function backgroundNoise() {
   }, 50);
 }
 
+// A background Agent that starts two background commands of its own and stops to wait on them (claude 2.1.x): its own
+// Bash calls in its frames, their tasks at the top level naming those calls, its `completed` saying it waits, the level
+// of live tasks without it; one command ends, then the agent runs again (task_started, frames), and ends.
+function subagentWaiting() {
+  const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
+  const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...more });
+  const agent = { type: 'tool_use', id: 'toolu_wait_agent', name: 'Agent', input: { description: '跑门禁', prompt: 'Run the gates.', run_in_background: true } };
+  const started = { type: 'system', subtype: 'task_started', task_id: 'wait-agent', tool_use_id: agent.id, task_type: 'local_agent',
+    description: '跑门禁', is_backgrounded: true };
+  const level = tasks => emit({ type: 'system', subtype: 'background_tasks_changed', tasks });
+  assistant([agent]);
+  emit(started);
+  user([{ type: 'tool_result', tool_use_id: agent.id, content: 'Async agent launched successfully.\nagentId: wait-agent' }]);
+  finish('已派出门禁');
+  setTimeout(() => {
+    const child = { parent_tool_use_id: agent.id };
+    const g2 = { type: 'tool_use', id: 'toolu_wait_g2', name: 'Bash', input: { command: 'run-g.sh G2', description: '跑 G2', run_in_background: true } };
+    const g3 = { type: 'tool_use', id: 'toolu_wait_g3', name: 'Bash', input: { command: 'run-g.sh G3', run_in_background: true } };
+    assistant([g2, g3], child);
+    emit({ type: 'system', subtype: 'task_started', task_id: 'wait-g2', tool_use_id: g2.id, task_type: 'local_bash', description: 'run-g.sh G2', is_backgrounded: true });
+    emit({ type: 'system', subtype: 'task_started', task_id: 'wait-g3', tool_use_id: g3.id, task_type: 'local_bash', description: 'run-g.sh G3', is_backgrounded: true });
+    user([{ type: 'tool_result', tool_use_id: g2.id, content: 'Command running in background with ID: wait-g2' },
+      { type: 'tool_result', tool_use_id: g3.id, content: 'Command running in background with ID: wait-g3' }], child);
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'wait-agent', tool_use_id: agent.id, status: 'completed',
+      summary: 'Agent "跑门禁" is waiting on its own background work' });
+    level([{ task_id: 'wait-g2', task_type: 'local_bash' }, { task_id: 'wait-g3', task_type: 'local_bash' }]);
+    setTimeout(() => {
+      emit({ type: 'system', subtype: 'task_notification', task_id: 'wait-g2', tool_use_id: g2.id, status: 'completed', summary: 'run-g.sh G2' });
+      level([{ task_id: 'wait-g3', task_type: 'local_bash' }]);
+      setTimeout(() => {
+        emit({ type: 'system', subtype: 'task_notification', task_id: 'wait-g3', tool_use_id: g3.id, status: 'failed', summary: 'run-g.sh G3' });
+        level([]);
+        emit(started);
+        assistant([textFrame('G2 过了，G3 红了')], child);
+        emit({ type: 'system', subtype: 'task_notification', task_id: 'wait-agent', tool_use_id: agent.id, status: 'completed', summary: 'Agent "跑门禁" finished' });
+        emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+        assistant([textFrame('门禁跑完了')]);
+        emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
+      }, 60);
+    }, 60);
+  }, 50);
+}
+
 // A background Agent outlives the turn that launched it (claude 2.1.337 stream-json): its launch receipt ends the call,
 // the turn ends, then — between turns — its own frames (parent_tool_use_id), a task_progress, its task_notification and
 // the level of live background tasks (background_tasks_changed, REPLACE semantics) come, and Claude follows it up with a
@@ -732,6 +775,10 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     }
     if (prompt === 'tool input stream') {
       void toolInputStream();
+      continue;
+    }
+    if (prompt === 'subagent waiting') {
+      subagentWaiting();
       continue;
     }
     if (prompt === 'thinking summary') {
