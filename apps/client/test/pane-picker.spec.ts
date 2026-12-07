@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 const longName = '把 rc.2 的窗格选择弹框改成每行固定结构，标题最多两行，下面一行小字写工作空间、Harness 和状态，桌面与手机都要能看清';
-const firstMessage = '请帮我把 /workspace/osp-ws/capsules/polyforge-286/repos/lanes/R2-PANES/apps/client/src/renderer/App.tsx 里的'
+const firstMessage = '请帮我把 /home/me/project/apps/client/src/renderer/App.tsx 里的'
   + '**窗格空状态**改一下。悬停时列出工作空间，点击后在当前窗格新建会话并打开，同时修好长标题重叠的问题，桌面和手机都要';
 const hour = 3_600_000;
 
