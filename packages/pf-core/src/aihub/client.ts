@@ -731,7 +731,7 @@ export class AihubClient {
     let ans;
     if (source !== '') {
       // the station's stamp: signed with the machine identity, which alone makes AIHub take it
-      ans = await this.#signedAnswer('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source, nonce: this.#nonce() }));
+      ans = await this.#signedAnswer('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
     } else {
       const h = this.#stamp();
       hset(h, 'Content-Type', 'application/json');

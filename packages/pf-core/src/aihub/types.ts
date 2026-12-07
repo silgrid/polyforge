@@ -37,8 +37,6 @@ export interface CreateWorkItemRequest {
   idempotency_key?: string;
   /** a schedule's create only: refused OPEN_LIMIT, after the key's replay check, while this many of its source's work items are open */
   open_max?: number;
-  /** a machine-signed create only: makes each call's signed bytes distinct, so a retry with the same body (the same key) is never refused as a replay; AIHub ignores its value */
-  nonce?: string;
   /** the new work item is the follow-up of a disagreement with this run note (needs a follows_up relation to its work item) */
   resolves_note?: api.RunNoteDisagree | null;
 }
@@ -72,7 +70,6 @@ export const CreateWorkItemRequest: GoType<CreateWorkItemRequest> = go.struct('a
   go.field('claims_followups', go.slice(go.string), 'omitempty'),
   go.field('idempotency_key', go.string, 'omitempty'),
   go.field('open_max', go.int, 'omitempty'),
-  go.field('nonce', go.string, 'omitempty'),
   go.field('resolves_note', go.ptr(api.RunNoteDisagree), 'omitempty'),
 ]);
 
