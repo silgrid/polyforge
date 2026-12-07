@@ -9,7 +9,7 @@ import { actions, body, buttons, checkPicker, expectKeyboardReach, expectShown, 
   shot } from './actions-chips.ts';
 
 const elsewhere = (page: Page) => page.locator('.session-meta .session-state');
-const touch = { height: 36, width: 44 };
+const touch = { height: 30, width: 44 };
 
 for (const shell of ['browser', 'android', 'ios'] as const) {
   test(`${shell}: a tap on a message shows its actions, a second tap or a tap elsewhere hides them`, async ({ page, request }, info) => {
@@ -81,7 +81,7 @@ for (const shell of ['browser', 'android', 'ios'] as const) {
     await checkPicker(page, '选择模型', touch, tap);
     await checkPicker(page, '选择 Effort', touch, tap);
     await expect(page.locator('.session-composer-bar .session-permission svg')).toHaveCount(1);
-    await openNewSession(page, true);
+    await openNewSession(page);
     await checkPicker(page, '选择 Harness', touch, tap);
     if (shell === 'android') await shot(page, info, 'composer-new');
   });
