@@ -262,3 +262,30 @@ test('the open bound is judged at each create: a later file at the bound keeps t
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a built-in schedule with a lock runs its handler only while it holds the lease', T, async () => {
+  const root = tmp();
+  try {
+    const wf = join(root, 'workflows');
+    writeSchedule(join(wf, '_schedules'), 'watch', 'contract: 1\nname: watch\ndescription: d\nlock: true\ntrigger:\n  every: 60s\nrun:\n  builtin: watch\n');
+    const hub = Object.assign(new FakeHub(), { projectSchedules: async () => ({ kind: 'schedule', installs: [] }), workflowArchive: async () => Buffer.alloc(0) });
+    const runs: string[] = [];
+    const lines: string[] = [];
+    const sch = new Scheduler({
+      dataDir: join(root, 'data'), workflowsDir: wf, projects: () => ['p'], workspaceFor: () => root, workspaces: () => [],
+      hub, builtins: { watch: async (run) => void runs.push(`${run.project}:${hub.leases.length}`) },
+      submit: async () => {}, env: {}, log: (l) => lines.push(l), now: () => Date.now(), admit: () => true,
+    });
+    await sch.refresh();
+    const e = sch.entries().find((x) => x.name === 'watch')!;
+    hub.heldBy = 'm-other';
+    await sch.fire(e, new Date());
+    assert.deepEqual(runs, [], 'a lock held by another host skips the handler');
+    hub.heldBy = '';
+    await sch.fire(e, new Date());
+    assert.deepEqual(runs, ['p:1'], 'the handler runs once the lease is taken');
+    assert.deepEqual(hub.leases, ['acquire p/watch', 'release p/watch']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
