@@ -25,8 +25,8 @@ import './settings-health.css';
 
 /*
  * 设置 › 主机 › 健康检查 (dev.31 HEALTH, owner 12-05; rc.1 #310 readable, owner 12-06): 「开始检查」 has the shown host
- * run the Bundle's `pf --json doctor`, ask its download origins, read its state volume's disk and try the container
- * network once (GET/POST /api/host/health, workstation/service/host-health.ts); beside it the page reads the states other
+ * run the Bundle's `pf --json doctor`, ask its download origins, read its state volume's disk and its umask and try the
+ * container network once (GET/POST /api/host/health, workstation/service/host-health.ts); beside it the page reads the states other
  * settings pages read from their own routes (系统软件包, 主机镜像, 内置 AIHub, 容器引擎, 对外访问). health-rows.ts makes
  * the rows; the page shows them in 5 classes, a class with something to do open, its 正常 and 未检查 rows folded to one
  * line each. A row says one sentence with its fix — a page to open, a command to copy, 清理 (doctor's own prune, after a
@@ -221,7 +221,7 @@ export function SettingsHealth({ connected, cells, navigate }: {
 
   const connections = new Map((cells ?? []).map(cell => [cell.id, cell.name]));
   const rows = run ? healthRows({ doctor: run.doctor, origins: run.origins, disk: run.disk, containerNetwork: run.containerNetwork,
-    connections, ...components }) : [];
+    umask: run.umask, connections, ...components }) : [];
   const counts = healthCounts(rows);
   const busy = Boolean(pending) || reinstalling || running;
   const pruned = run?.prune && run.state === 'done' ? pruneRows[run.prune] : undefined;

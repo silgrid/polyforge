@@ -55,14 +55,9 @@ func TestW403DevelopGrillAndE2EContract(t *testing.T) {
 			"skill: build", "skill: review", "resources: { admission: heavy }",
 		}, stale: developStale},
 		"workflows/develop/fragments/review-judge.md": {wants: []string{
-			"4. **e2e quality (`test_weakened`).**",
-			"a scenario synchronised by a fixed delay instead of polling the condition it awaits (a bounded poll deadline is fine)",
-			"on a suite the verification-scope engine discovers (an npm, python or rust root's default discovery or its `suite_glob=`; never a Go `test/` file)",
-			"one that asserts or measures before the awaited state has settled",
-			"an owner reply (the owner messages the daemon quotes in build's section headers) that the plan's `## Acceptance` / `## Non-goals` or the diff ignores or contradicts",
-			"**Owner replies (`guarantee`).** A deviation from the ticket, or an acceptance list `build` wrote itself (a ticket without an acceptance section, or an incomplete one), needs an owner reply on record",
-			"build's 关键决定和理由 must state the decision and its reading consistently with the owner's raw words. A deviation or self-written list with no reply, a reading the words do not support (an \"ok but drop AC3\" read as a plain yes), or — on a ticket carrying `confirm_plan: true` — a first unit `test_commit` older than the owner's reply to the plan, is a blocking `guarantee` finding",
-			"So is a user-visible criterion whose plan names neither an e2e scenario nor why a unit test suffices",
+			"**The brief's rulings (`ruling`).**",
+			"a deviation from the ticket, or an acceptance list `build` wrote itself, needs an owner reply quoted in build's section headers, read faithfully in its 关键决定和理由 (an \"ok but drop AC3\" is no plain yes)",
+			"a user-visible criterion with neither an e2e scenario nor a reason a unit test suffices is `undetermined` until you run what shows it",
 		}, stale: developStale},
 		"workflows/develop/README.md": {wants: []string{
 			"It asks the owner (`pf step ask`) only when the code reveals something the ticket did not decide, when the plan diverges from the ticket, when the ticket carries `confirm_plan: true`, or when it has no acceptance list or an incomplete one — right after the plan, never at the end.",
@@ -70,9 +65,7 @@ func TestW403DevelopGrillAndE2EContract(t *testing.T) {
 			"No daemon check enforces either stop",
 		}, stale: developStale},
 		"workflows/_shared/steps/review.md": {wants: []string{
-			"an owner's reply to the build's questions (its `pf step ask`, quoted verbatim in the build's section headers) that the acceptance criteria or the change ignore",
-			"an e2e scenario waiting by a fixed delay instead of polling (a bounded poll deadline is fine) or asserting before the awaited state settles; a suite the verification-scope engine discovers (by default or `suite_glob=`) whose `carries:` header is missing or does not name the paths it exercises",
-			"a deviation from the ticket, or an acceptance list the build wrote itself, with no owner reply on record, or a reading of the owner's reply its words do not support (develop: the build's 关键决定和理由 against the owner's quoted replies) — a decision the build took for the owner",
+			"the change departs, in meaning, from a decided ruling, the approved plan or an owner's reply on record (the brief, and the replies quoted in `{{rework_step}}`'s section headers); or `{{rework_step}}` took a decision that was the owner's",
 		}, stale: []string{"a fixed delay or timeout", "`build-grill`", "`## Clarity`", "text-only sweep"}},
 		"workflows/_shared/build_subagents.md": {wants: []string{
 			"one sub-agent reproduces and locates a reported defect and writes `artifacts/plan.md` — not you.",
@@ -84,7 +77,7 @@ func TestW403DevelopGrillAndE2EContract(t *testing.T) {
 			"the ticket carries `confirm_plan: true` (one stop right after the plan, before the first test), or the ticket has no acceptance list or an incomplete one (never self-written: `build` proposes it and asks once with the plan",
 			"The owner answers in free text, which `build` reads: its hand-off states each decision, the owner's words and its reading, and review checks the reading against the words",
 			"No daemon check judges what `build` reports",
-			"an e2e scenario timed by a fixed delay, measuring before its state settles or carrying a wrong `carries:` is `test_weakened`",
+			"the test-quality bar (`workflows/_shared/test_quality.md`) is the build's and its hand-off gate's",
 		}, stale: []string{"`build` asks once for a batched clarification when the ticket is ambiguous", "`build` grills the ticket first", "`build-grill`", "`## Clarity`", "bare approval word", "`build-acceptance`", "one `confirm-plan` stop"}},
 		"docs/contributing.md": {wants: []string{
 			"`build` does not grill the ticket; it asks the owner only on a surprise, right after the plan and never at completion, with `pf step ask`.",
@@ -92,7 +85,7 @@ func TestW403DevelopGrillAndE2EContract(t *testing.T) {
 			"No daemon check settles `build`",
 			"every e2e suite the build adds or changes declaring a well-formed `carries:` — matching a path it touched under the suite's project root when the build added it or a unit's run names it — (the engine's suites: an npm, python or rust root's `suite_glob=`, else its default discovery)",
 			"review's `facts.py carries` lists a suite it adds or whose run a unit records whose `carries:` is missing, malformed, or matches none of the paths the build touched under the suite's project root that are not test, documentation or forced-full paths, and a suite it only edits whose `carries:` is missing or malformed",
-			"an e2e scenario timed by a fixed delay, measuring before its state settles or carrying a wrong `carries:` is `test_weakened`",
+			"the test-quality bar — a unit's test-quality record, the settle duty, an e2e scenario timed by a fixed delay — is the build's and its hand-off gate's",
 		}, stale: []string{"Human stops: a batched clarification at `build`", "Human stops: the grill", "`build-grill`", "`## Clarity`", "`build-dead-end`", "`build-deviation`"}},
 		"docs/user-guide.md": {wants: []string{
 			"It does not grill the ticket (that happened in the session that filed it); it stops for you only on a surprise, right after the plan",

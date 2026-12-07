@@ -14,7 +14,9 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadFileConfig, writeLockDir } from '@polyforge/pf-core/config';
+import {
+  defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, loadFileConfig, writeLockDir,
+} from '@polyforge/pf-core/config';
 import { asPfError } from '@polyforge/pf-core/errors';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import { cellAdd, cellList, cellRemove, cellRotateKey, checkFileExpectation, expectsAbsent, parseConfigWriteArgs } from '../../src/verbs/config/index.ts';
@@ -186,6 +188,26 @@ test('TestConfigCellScope', T, async () => {
   r = await runPf(['--profile', 'alpha', '--json', 'config', 'list'], env);
   const keys = new Set((JSON.parse(r.stdout) as { items: { key: string }[] }).items.map((i) => i.key));
   assert.ok(r.code === 0 && !keys.has('max_concurrent_jobs') && keys.has('cell_max_concurrent_jobs'), r.stdout);
+});
+
+test('unset capacity keys read back the host resource defaults', T, async () => {
+  const env = hermeticEnv();
+  const dir = join(env.XDG_CONFIG_HOME!, 'polyforge');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'cli.toml'), 'server = "http://hub-d:1"\napi_key = "kd"\n', { mode: 0o600 });
+  const want: Record<string, string> = {
+    max_concurrent_jobs: String(defaultMaxConcurrentJobs()),
+    max_concurrent_bars: String(defaultMaxConcurrentBars()),
+    bar_load_threshold: String(defaultBarLoadThreshold()),
+  };
+  for (const [key, value] of Object.entries(want)) {
+    const r = await runPf(['--json', 'config', 'get', key, '--host'], env);
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout), { key, value, source: 'default' });
+  }
+  writeFileSync(join(dir, 'cli.toml'), 'server = "http://hub-d:1"\napi_key = "kd"\n\n[daemon]\nmax_concurrent_jobs = 3\n', { mode: 0o600 });
+  const r = await runPf(['config', 'get', 'max_concurrent_jobs', '--host'], env);
+  assert.equal(r.stdout.trim(), 'max_concurrent_jobs = 3 (source: file)');
 });
 
 test('TestConfigValidateWholeHostSet', T, async () => {

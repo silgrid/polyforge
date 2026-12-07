@@ -10,7 +10,7 @@ import { defaultDaemonSocket, defaultServer, loadConfig, Plan, withEnv, zeroDaem
 import { envelopeLine } from '@polyforge/pf-core/contract';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { CliContext, type Reader } from './context.ts';
-import { commands, helpTopicExtensions, lookupCommand, printCommandUsage, printExtensions, printUsage, VerbMissingError, type Command, type Verb } from './command.ts';
+import { commands, helpTopicExtensions, lookupCommand, printCommandUsage, printExtensions, printUsage, ExitStatus, VerbMissingError, type Command, type Verb } from './command.ts';
 import { FlagSet, parseCommandArgs, type Writer } from './flag.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import { profileFlagRefusal, stepRefusal, stepWorkItem, taskProcessID, taskRefusal } from './stepctx.ts';
@@ -167,6 +167,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   try {
     await verb.run(cli, fs, pos);
   } catch (e) {
+    if (e instanceof ExitStatus) return e.code;
     renderError(cli, e);
     return exitCode(e);
   }

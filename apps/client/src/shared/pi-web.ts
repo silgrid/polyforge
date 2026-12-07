@@ -1,6 +1,6 @@
 import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '@polyforge/shared';
 import type { InitResult, SessionCommands, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex } from '@polyforge/shared';
-import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, WriteRefused } from './contract.ts';
+import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from './contract.ts';
 import { connectionLink } from './connection-status.ts';
 import type { ConnectionLink } from './connection-status.ts';
 import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
@@ -50,12 +50,13 @@ const ids = (value: unknown) => Array.isArray(value) ? value.filter(validId) : [
 
 /** A steer the runtime refuses before writing anything, by the host's `reason` (adapters/types.ts DeliveryRefused). */
 const deliveryRefusals: Record<string, string> = {
-  // Claude takes no message into a turn it started by itself; follow-up delivery is Pi's alone.
-  'claude-self-started': '这一轮由 Claude 自行发起，暂不能插话；请等它结束后再发。',
+  // Each holds only until the running turn ends: the page sends the message then (TurnRefused).
+  // Claude takes no message into a turn it started by itself.
+  'claude-self-started': '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。',
   // Claude's process cannot take a steer yet (it is still starting the turn).
-  'claude-steer-not-ready': 'Claude 还没准备好接收插话，请稍后再发。',
+  'claude-steer-not-ready': 'Claude 还没准备好接收插话；这一轮结束后自动发送。',
   // Pi runs no turn while it compacts (/compact): a steer or follow-up would not be taken in.
-  'pi-compacting': '正在压缩上下文，压缩结束后再发。',
+  'pi-compacting': '正在压缩上下文；压缩结束后自动发送。',
 };
 
 /**
@@ -496,10 +497,11 @@ export class PiWeb {
   }
 
 
-  async history(id: string, before?: string): Promise<History> {
+  /** `tail`: the rows a page holds, 1–200 as the host takes them. */
+  async history(id: string, before?: string, tail = 50): Promise<History> {
     const response = before
-      ? await this.json(`/api/sessions/${id}/context?tail=50&before=${encodeURIComponent(before)}`)
-      : await this.json(`/api/sessions/${id}?tail=50`);
+      ? await this.json(`/api/sessions/${id}/context?tail=${tail}&before=${encodeURIComponent(before)}`)
+      : await this.json(`/api/sessions/${id}?tail=${tail}`);
     const context = record(response.context);
     if ((before ? response.before !== before : response.sessionId !== id) || !Array.isArray(context.messages)) {
       throw new Error('主机未返回此会话的历史。');
@@ -726,8 +728,9 @@ export class PiWeb {
     } catch (error) {
       if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) {
         // The runtime refused the message before writing it, for a reason the page can name (host.ts deliver).
-        const reason = deliveryRefusals[string(error.payload.reason)];
-        throw reason ? new WriteRefused(reason) : error;
+        const code = string(error.payload.reason);
+        const reason = deliveryRefusals[code];
+        throw reason ? new TurnRefused(reason) : error;
       }
       // A lost login that could not be renewed, refused at the host's login check: nothing ran, the command may go again.
       if (refusedAtLogin(error)) throw new WriteRefused(error.message);

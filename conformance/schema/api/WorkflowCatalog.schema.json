@@ -2,6 +2,9 @@
   "$id": "https://polyforge.invalid/conformance/schema/api/WorkflowCatalog.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "kind": {
+      "type": "string"
+    },
     "workflows": {
       "items": {
         "$ref": "Workflow.schema.json"
@@ -13,6 +16,7 @@
     }
   },
   "required": [
+    "kind",
     "workflows"
   ],
   "title": "github.com/silgrid/polyforge/internal/common/api.WorkflowCatalog",

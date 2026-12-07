@@ -1,5 +1,6 @@
 import {
-  app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, session, shell, WebContentsView,
+  app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, session, shell, Tray,
+  WebContentsView,
 } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
@@ -21,6 +22,10 @@ import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { draftIssue, issueFailure, keyIssue } from '../shared/workstation-install.ts';
 import { APP_NAME, applicationMenu, nameApp } from './app-menu.ts';
 import { quitFlow } from './app-quit.ts';
+import type { HostMode } from './app-quit.ts';
+import { readHostMode, readLoginItem } from './host-mode.ts';
+import { menuBar, menuBarIcon } from './menu-bar.ts';
+import type { MenuBarTray } from './menu-bar.ts';
 import { createAppUpdate, watchAppUpdate } from './app-update.ts';
 import { appRelease, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
@@ -48,7 +53,7 @@ import {
   windowOptions,
 } from './window-chrome.ts';
 import type { ThemeSource } from './window-chrome.ts';
-import { allowsAppNavigation, allowsPermission, isPageBlob, isPreviewPage, isTailscaleLoginPage, previewExit, workstationOrigin } from './workstation-url.ts';
+import { allowsAppNavigation, allowsPermission, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from './workstation-url.ts';
 
 if (process.platform === 'darwin') {
   // Chromium keeps the key that encrypts its on-disk stores (cookies and the like) in the macOS keychain, as
@@ -90,10 +95,10 @@ function lockImageWindow(window: Electron.BrowserWindow, url: string) {
 }
 
 /**
- * A host's preview (dev.31 PREVIEW: renderer preview-link.ts, PreviewDialog.tsx; the Mac app's only way to show one, as
- * its host page opens no 网页 tab, PORTS polyforge#308) in a window of its own: the host page's session, so its login
- * reaches /preview/<port>/, and no preload, so the dev server's page gets no bridge. It stays on that host's /preview/
- * pages; a new window it asks for opens the same way. Where else it may go is previewExit's (B3): the host's own page
+ * A host's preview (renderer preview-link.ts, PreviewDialog.tsx: a port's 新窗口 or a ⌘-click beside its 网页 tab) in
+ * a window of its own: the host page's session, so its login reaches /preview/<port>/, and no preload, so
+ * the dev server's page gets no bridge. It stays on that host name's /preview/ pages (its own origin's or its preview
+ * origin's); a new window it asks for opens the same way. Where else it may go is previewExit's (B3): the host's own page
  * brings that host's app window to the front (`showHost`), a new window for another site opens in the system browser —
  * at most one a second, so a script that opens them in a loop opens one — and anything else is refused.
  */
@@ -220,6 +225,41 @@ let launcherPage: { url: string; ready: Promise<void> } | undefined;
 let pendingUpdate: { contents: WebContents; result: LocalUpdateResult } | undefined;
 let quitting = false;
 
+/** The background mode's close left the app in the menu bar: the window's end does not stop this Mac's host. */
+let keptInMenuBar = false;
+
+// ---- The menu bar (background mode) ----
+
+/** The menu bar's 16 pt template image, drawn at 2× (menu-bar.ts). */
+function menuBarImage() {
+  const { width, height, bitmap } = menuBarIcon(2);
+  const image = nativeImage.createFromBitmap(bitmap, { width, height, scaleFactor: 2 });
+  image.setTemplateImage(true);
+  return image;
+}
+
+const bar = menuBar({
+  createTray(): MenuBarTray {
+    try {
+      const tray = new Tray(menuBarImage());
+      return {
+        setMenu: items => tray.setContextMenu(Menu.buildFromTemplate(items)),
+        setToolTip: text => tray.setToolTip(text),
+        destroy: () => tray.destroy(),
+      };
+    } catch (error) {
+      // No status area (a desktop without one): the window and the Dock still reach the host.
+      console.error('Cannot show the menu bar item:', error);
+      return { setMenu() {}, setToolTip() {}, destroy() {} };
+    }
+  },
+  phase: () => local.phase,
+  probe: () => local.probe(),
+  open: () => openWindow(),
+  stopAndQuit: () => appQuit.stopAndQuit(),
+  quit: () => app.quit(),
+});
+
 function settleLocalSwitch(result: WorkstationResult) {
   const settle = localSwitch;
   localSwitch = undefined;
@@ -268,7 +308,8 @@ const appUpdate = createAppUpdate(release, dirname(dirname(dirname(dirname(app.g
     if (quitting) return 'later';
     const { response } = await appUpdateDialog({
       type: 'question', message: `Polyforge ${version} 可以安装了`,
-      detail: `当前是 ${current}。安装会在终端里运行主页的安装命令：下载并核对新版本，退出 Polyforge（${TERM.local}会先停止）后替换应用并重新打开。\n\n${command}`,
+      detail: `当前是 ${current}。安装会在终端里运行主页的安装命令：下载并核对新版本，退出 Polyforge（${quitMode() === 'background'
+        ? `${TERM.local}继续在后台运行，新版本打开后接管它` : `${TERM.local}会先停止`}）后替换应用并重新打开。\n\n${command}`,
       buttons: ['稍后', '打开主页', '复制安装命令', '在终端中安装'], defaultId: 3, cancelId: 0,
     });
     return quitting ? 'later' : (['later', 'home', 'copy', 'install'] as const)[response] ?? 'later';
@@ -450,6 +491,7 @@ function refreshUpdateMenu() {
     client.enabled = !quitting && !appUpdate.busy;
     client.label = appUpdate.busy ? '正在检查更新…' : '检查更新…';
   }
+  syncMenuBar();
 }
 
 /** The shown host page's canvas: the window's background instead of the scheme's; none on the launcher. */
@@ -495,6 +537,9 @@ function closeHosts() {
  */
 function mainStage(): Stage {
   if (stage) return stage;
+  // A window again after the background mode's close left only the menu bar.
+  keptInMenuBar = false;
+  void app.dock?.show();
   const window = new BaseWindow({
     width: 1280, height: 840, minWidth: 600, minHeight: 460, show: false,
     // macOS: an inset title bar whose traffic lights sit in the host pages' top rows (the preload's windowChrome) and
@@ -520,13 +565,19 @@ function mainStage(): Stage {
     window.on('enter-full-screen', () => notify(true));
     window.on('leave-full-screen', () => notify(false));
   }
-  // ⌘W or the red button, on a host page or the launcher: the app quits, as ⌘Q does (app-quit.ts).
+  // ⌘W or the red button, on a host page or the launcher: the app quits, as ⌘Q does, or in the background mode only the
+  // window closes (app-quit.ts).
   window.on('close', event => appQuit.closeWindow(event));
   window.on('closed', () => {
     settleLocalSwitch(switchFailure());
     closeHosts();
     current.close(view);
     if (stage === current) stage = launcher = launcherPage = undefined;
+    if (keptInMenuBar) {
+      app.dock?.hide();
+      syncMenuBar();
+      return;
+    }
     void local.close()?.catch(error => console.error(error.message));
   });
   return current;
@@ -619,14 +670,14 @@ function createHostView(id: WorkstationId, origin: string): HostView {
     return { action: 'deny' };
   });
   contents.on('did-create-window', (window, { url }) => lockImageWindow(window, url));
-  // No subframe of a host page navigates: its window carries the app's bridges (preload), which a page in a same-origin
-  // frame could reach through `parent`. Hence no 网页 tab in the app (renderer web-tab-context.ts webTabsHere, PORTS
-  // polyforge#308): a preview opens in openPreview's window, without them.
+  // A subframe of a host page goes only to the 网页 tab's pages on the host's preview origin (isWebTabFrame): another
+  // origin than the page, whose window carries the app's bridges (preload), so a dev page never reaches them through
+  // `parent`. A dev page's own frame of another site stays empty.
   contents.on('will-frame-navigate', event => {
-    if (!event.isMainFrame || !allowsAppNavigation(origin, event.url)) event.preventDefault();
+    if (!(event.isMainFrame ? allowsAppNavigation(origin, event.url) : isWebTabFrame(origin, event.url))) event.preventDefault();
   });
   contents.on('will-redirect', event => {
-    if (event.isMainFrame && allowsAppNavigation(origin, event.url)) return;
+    if (event.isMainFrame ? allowsAppNavigation(origin, event.url) : isWebTabFrame(origin, event.url)) return;
     event.preventDefault();
     if (event.isMainFrame && host.loading) fail('主机将页面重定向到了不允许的地址。');
   });
@@ -857,7 +908,7 @@ function showSettings(message = '', url = launcherPage?.url ?? startupLauncherUr
     if (!quitting && launcherPage === page && launcher!.webContents.getURL() === page.url) launcher!.webContents.send(STATUS, text, busy);
   };
   const cleanup = local.close();
-  const result = cleanup ? cleanup.then(() => message, (error: Error) => error.message) : message;
+  const result = cleanup ? cleanup.then(() => message, (error: Error) => error.message).finally(syncMenuBar) : message;
   void page.ready.then(async () => {
     if (quitting || launcherPage !== page) return;
     if (cleanup) notify('正在等待本机清理…', true);
@@ -938,6 +989,14 @@ async function startUp() {
   const { invalid } = await remotesLoaded;
   const last = await remotes.readLast();
   if (quitting || stage) return;
+  // This Mac's host ran on without a window (the background mode): its page again, never a new start.
+  if (bundledLocal && local.busy) {
+    const page = openLauncher(false, launcherUrl, false);
+    await page.ready.catch(() => {});
+    const result = await openLocal('launcher');
+    if (!result.ok && !quitting && launcherPage === page) showLauncher(result.message);
+    return;
+  }
   const ids = [...(bundledLocal ? [LOCAL_ID] : []), ...remotes.list().map(row => row.id)];
   const target = last && ids.includes(last) ? last : ids.length === 1 ? ids[0] : undefined;
   if (target === LOCAL_ID) {
@@ -1002,19 +1061,63 @@ function showQuit(view: QuitView) {
 }
 
 /**
+ * The run mode that applies to closing and quitting now (app-quit.ts): 'background' while this Mac's host runs, settled,
+ * having started in the background mode; anything else quits as in the foreground.
+ */
+function quitMode(): HostMode {
+  return local.idle && local.mode === 'background' ? 'background' : 'foreground';
+}
+
+/** The menu bar item shows while this Mac's host (running, starting, updating, restarting) is in the background mode. */
+function syncMenuBar() {
+  bar.sync(!quitting && local.busy && local.mode === 'background');
+}
+
+/** The window again: shown when there is one, else a start that opens the running host's page (startUp). */
+function openWindow() {
+  const window = stage?.window;
+  if (alive(window)) {
+    window.show();
+    window.focus();
+    return;
+  }
+  void startUp();
+}
+
+/**
+ * Opened at login in the background mode: this Mac's host starts with no window, the app in the menu bar. A start that
+ * fails shows the launcher with the reason; a host that is not in the background mode after all opens its window.
+ */
+async function startQuietly() {
+  app.dock?.hide();
+  try {
+    if (!await local.start(() => syncMenuBar(), askImageUpgrade)) return;
+  } catch (error) {
+    if (!quitting) showSettings(error instanceof Error ? error.message : '无法启动本机。', localLauncherUrl);
+    return;
+  }
+  noteImageOutcome();
+  refreshUpdateMenu();
+  if (local.mode !== 'background') openWindow();
+}
+
+/**
  * The red button, ⌘W and ⌘Q (app-quit.ts): this Mac's host stops (kept, local.close()) behind 「正在保存本机现场…」, a
- * remote host's page only disconnects, then the app quits. remote-install.ts's image upgrade question holds it first.
+ * remote host's page only disconnects, then the app quits; in the background mode the red button and ⌘W leave the app in
+ * the menu bar and ⌘Q quits leaving the host running. remote-install.ts's image upgrade question holds it first.
  */
 const appQuit = quitFlow({
-  mode: () => 'foreground',
+  mode: quitMode,
   held: () => remoteInstall.quitHeld(),
-  begin() {
+  begin(keep) {
     quitting = true;
     appNews?.stop();
     settleLocalSwitch(switchFailure());
+    syncMenuBar();
     const remote = allHosts().some(host => host.id !== LOCAL_ID);
-    return { stop: local.close(), remote };
+    return { stop: keep ? undefined : local.close(), remote };
   },
+  hide() { keptInMenuBar = true; },
   show: showQuit,
   quit: () => app.quit(),
   exit: () => app.exit(0),
@@ -1425,7 +1528,7 @@ ipcMain.on(WINDOW_FULL_SCREEN, event => {
 const localIpc = registerLocalIpc(local, () => {
   const owned = ownedHost();
   return quitting || currentId !== LOCAL_ID || !owned || !stage ? undefined : { contents: owned.contents, window: stage.window };
-}, () => updateLocalWorkstation(), () => checkApp(), () => upgradeLocalImage());
+}, () => updateLocalWorkstation(), () => checkApp(), () => upgradeLocalImage(), () => refreshUpdateMenu());
 // polyforgeClient.appUpdate (polyforge#313): any host page — a remote host's too, it is this Mac's app — reads the watch's
 // answer and may run the menu's 「检查更新…」 (its own native dialog asks before anything is installed). Electron IPC of
 // the Mac app, not a host or AIHub route: a step agent cannot reach it.
@@ -1521,18 +1624,16 @@ async function upgradeLocalImage() {
 
 void app.whenReady().then(() => {
   if (supportsLocal && !app.requestSingleInstanceLock()) { app.quit(); return; }
-  app.on('second-instance', () => {
-    const window = stage?.window;
-    if (!alive(window)) return;
-    window.show();
-    window.focus();
-  });
+  app.on('second-instance', () => openWindow());
+  // Shutting down or logging out stops this Mac's host in either mode, so its services end cleanly.
   powerMonitor.on('shutdown', (event?: { preventDefault(): void }) => {
     if (!local.busy) return;
     event?.preventDefault();
-    app.quit();
+    appQuit.stopAndQuit();
   });
   powerMonitor.on('suspend', () => { local.cancelUpdate(); refreshUpdateMenu(); });
+  // The Kiri VM slept with the Mac: the menu bar checks the host at once.
+  powerMonitor.on('resume', () => bar.wake());
   if (appUpdate.available) {
     appNews = watchAppUpdate(() => appUpdate.peek(), version => {
       for (const host of allHosts()) if (!host.contents.isDestroyed()) host.contents.send(CLIENT_APP_UPDATE.changed, version);
@@ -1577,7 +1678,12 @@ void app.whenReady().then(() => {
       refreshUpdateMenu();
     },
   })));
-  void startUp();
+  void (async () => {
+    // Opened at login (macOS login item, offered only with the background mode): into the menu bar, no window. Without
+    // that signal the start is the usual one.
+    if (bundledLocal && readLoginItem(app)?.wasOpenedAtLogin && await readHostMode(userData) === 'background') await startQuietly();
+    else await startUp();
+  })();
   // The Dock with the window closed: a start again. A start's own window may still be hidden (quietOpen): left alone.
   app.on('activate', () => { if (!stage) void startUp(); });
 });

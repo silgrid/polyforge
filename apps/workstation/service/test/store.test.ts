@@ -43,6 +43,52 @@ test('a session whose meta.json does not read is skipped and reported, its files
   assert.deepEqual(await readdir(join(sessions, absent)), []);
 });
 
+test('a reply keeps its thinking summary in the history, up to 64 KB, and a reply of thinking alone is kept too', async t => {
+  const store = new SessionStore(await stateDir(t));
+  const { id } = store.create('claude', '/work');
+  store.append(id, { role: 'assistant', content: [{ type: 'thinking', thinking: '先看清单。', durationMs: 2400, signature: 'c2ln' },
+    { type: 'text', text: '先读清单。' }] });
+  store.append(id, { role: 'assistant', content: [{ type: 'thinking', thinking: '要读 checklist.md。', thinkingSignature: 'x' }] });
+  // Only its signature (Claude's omitted display): nothing to keep, as before.
+  store.append(id, { role: 'assistant', content: [{ type: 'thinking', thinking: '', signature: 'c2ln' }] });
+  // A user's message never carries thinking.
+  store.append(id, { role: 'user', content: [{ type: 'thinking', thinking: '不算' }, { type: 'text', text: '好' }] });
+  const long = `${'想'.repeat(30_000)}`;
+  store.append(id, { role: 'assistant', content: [{ type: 'thinking', thinking: long }, { type: 'text', text: '完' }] });
+  const { messages } = store.history(id, 50);
+  assert.deepEqual(messages.slice(0, 3).map(row => (row as { content: unknown }).content), [
+    [{ type: 'thinking', thinking: '先看清单。', durationMs: 2400 }, { type: 'text', text: '先读清单。' }],
+    [{ type: 'thinking', thinking: '要读 checklist.md。' }],
+    [{ type: 'text', text: '好' }],
+  ]);
+  const cut = ((messages[3] as { content: { thinking?: string }[] }).content[0].thinking)!;
+  assert.ok(Buffer.byteLength(cut) <= 64 * 1024 + 64);
+  assert.ok(cut.startsWith('想'.repeat(21_845)));
+  assert.ok(cut.endsWith('…（思考已截断）'));
+  assert.ok(!cut.includes('\uFFFD'));
+});
+
+test('a fork matches its history by what the replies say, whether the harness keeps thinking apart or with the text', async t => {
+  const store = new SessionStore(await stateDir(t));
+  const { id } = store.create('claude', '/work');
+  const say = (role: 'user' | 'assistant', text: string) => ({ role, content: [{ type: 'text' as const, text }] });
+  store.append(id, say('user', '第一问'));
+  store.append(id, { role: 'assistant', content: [{ type: 'thinking', thinking: '想想' }, { type: 'text', text: '第一答' }] });
+  store.append(id, { role: 'assistant', content: [{ type: 'thinking', thinking: '再读个文件' }] });
+  store.append(id, say('user', '第二问'));
+  const anchor = (message: { content: unknown[] }) => JSON.stringify(message.content).includes('第二问');
+  const kept = (rows: object[]) => rows.map(row => JSON.stringify(row));
+  // Claude's native prefix: text only. Pi's: the thinking with its text, and a reply of thinking alone.
+  const claudeLike = store.forkHistory(id, [say('user', '第一问'), say('assistant', '第一答')], anchor);
+  const piLike = store.forkHistory(id, [say('user', '第一问'),
+    { role: 'assistant', content: [{ type: 'thinking', thinking: '想想' }, { type: 'text', text: '第一答' }] },
+    { role: 'assistant', content: [{ type: 'thinking', thinking: '再读个文件' }] }], anchor);
+  for (const rows of [claudeLike, piLike]) {
+    assert.equal(rows.length, 3);
+    assert.match(kept(rows)[2], /再读个文件/);
+  }
+});
+
 test('a session a newer version saved with a value this one does not know stays intact while the others are created and removed', async t => {
   const state = await stateDir(t);
   const first = new SessionStore(state);

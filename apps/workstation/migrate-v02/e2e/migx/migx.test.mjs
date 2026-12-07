@@ -388,15 +388,15 @@ test('across machines: password, kill -9 of B and the resume, 导入, already in
       // As the export skill's AI runs it in a session of that workspace (the location flags a v0.3 host's session gets).
       const built = JSON.parse(docker(['exec', '-w', oldWs, '-e', 'HOME=/root', src, 'node', '/root/.pi/agent/skills/export-v02/export-v02.mjs', 'build',
         '--expect-sha', sha256(kitScript), '--categories', 'repos', '--scratch', 'none', '--harness', 'none', '--state', '/root/.pf-state',
-        '--workspace', oldWs, '--home', '/root', '--pf', '/srv/old/no-pf', '--aihub-dir', '/root/no-aihub', '--system-root', '/srv/old/sys']));
+        '--workspace', oldWs, '--home', '/root', '--pf', '/srv/old/no-pf', '--aihub-dir', '/root/no-aihub', '--system-root', '/srv/old/sys', '--test-mark', 'migx']));
       assert.equal(built.ok, true, JSON.stringify(built).slice(0, 600));
       assert.match(built.package, new RegExp(`^${oldWs}/scratch/raw/\\d{8}T\\d{6}Z-v02-export-[0-9a-f]{8}/pf-v02-export-[^/]+\\.tar\\.gz$`));
       assert.equal(relative('/workspace', built.package).split('/').length, 7, 'seven levels below /workspace');
       v2.path = built.package;
       v2.sha256 = built.sha256;
       const found = (await b.ok('GET', `/api/migrations/${v2Job.id}/packages`)).packages;
-      assert.deepEqual(found.filter(row => row.path === v2.path).map(row => [row.size, row.sha256, row.manifest?.environment, row.manifest?.workspace]),
-        [[built.bytes, built.sha256, 'v0.3-host', oldWs]]);
+      assert.deepEqual(found.filter(row => row.path === v2.path).map(row => [row.size, row.sha256, row.manifest?.environment, row.manifest?.workspace, row.manifest?.test]),
+        [[built.bytes, built.sha256, 'v0.3-host', oldWs, 'migx']]);
       assert.ok(found.some(row => row.path === remote), 'the package in the old place is still found');
     });
 
@@ -463,6 +463,13 @@ test('one machine (Docker in Docker): the direct write owned by B, 导入, kill 
     }
     execFileSync('bash', ['-o', 'pipefail', '-c', 'docker save "$1" | docker exec -i "$2" docker load', '_', SSHD, M], { stdio: 'ignore' });
     const mx = (...args) => docker(['exec', M, ...args]);
+    // Named again by the loaded image's ID: Docker's containerd store finds an image by its normalized name only, and an
+    // archive from a host whose docker wrapper wrote the short name (before oci-fixup.mjs normalized it) loads unfindable.
+    const familiar = SSHD.includes(':') ? SSHD : `${SSHD}:latest`;
+    const loaded = mx('docker', 'images', '--no-trunc', '--format', '{{.ID}} {{.Repository}}:{{.Tag}}').split('\n')
+      .find(line => line.split(' ')[1] === familiar)?.split(' ')[0];
+    assert.ok(loaded, `${SSHD} is not among the machine's images after docker load`);
+    mx('docker', 'tag', loaded, SSHD);
     docker(['cp', `${stagePayload(join(work, 'b'))}/.`, `${M}:/srv/b`]);
     mx('sh', '-c', 'mkdir -p /srv/ws/w1/v02-import && chown -R 1000:1000 /srv/ws');
     const name = 'pf-v02-export-20261204T020304Z-5e6f7a8b.tar.gz';

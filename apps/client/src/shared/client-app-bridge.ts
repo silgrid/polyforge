@@ -506,6 +506,12 @@ export type ClientAppBridge = {
   /** Android: the bar's 「立即重试」 — the app checks the way to the host now instead of waiting for its next try. */
   retryConnection?(): void;
   /**
+   * Android: registering says the page pads its own bottom, so the app lays the WebView under the navigation bar and
+   * `listener` hears that bar's height in CSS pixels (0 while the keyboard covers it), at once and on each change. A
+   * page that never registers keeps a WebView that ends above the bar. Returns the unsubscribe function.
+   */
+  onBottomInset?(listener: (px: number) => void): () => void;
+  /**
    * Phone apps of dev.30 and later (owner Q3): saves `source` as a file named `name` (`mime` its type; '' = the host's
    * Content-Type, else by the name's extension). Android writes it into 「下载」 and shows 「已存到「下载」 · <name>」 with
    * 「打开」 itself; the iPhone app opens the share sheet (存储到"文件", 拷贝, other apps). Resolves once saved, or once

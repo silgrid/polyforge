@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { gzipSync } from 'node:zlib';
 
 export type Data = Record<string, unknown>;
 
@@ -28,6 +29,31 @@ export function json(res: ServerResponse, status: number, value: Data): void {
   answers.get(res)?.(status, value);
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(value));
+}
+
+/** Whether Accept-Encoding allows `coding` (q > 0, by name or by `*`). */
+export function accepts(header: string | undefined, coding: 'br' | 'gzip'): boolean {
+  let any = false;
+  for (const part of (header ?? '').toLowerCase().split(',')) {
+    const [name, ...params] = part.split(';').map(item => item.trim());
+    const q = params.find(param => param.startsWith('q='));
+    const allowed = q === undefined || Number(q.slice(2)) > 0;
+    if (name === coding) return allowed;
+    if (name === '*') any = allowed;
+  }
+  return any;
+}
+
+// Below this a compressed answer saves less than the time compressing it takes.
+const minCompressed = 8 * 1024;
+
+/** As json(), gzip-compressed for a request that accepts it when the answer is large enough to gain from it. */
+export function compressedJson(req: IncomingMessage, res: ServerResponse, status: number, value: Data): void {
+  answers.get(res)?.(status, value);
+  const body = JSON.stringify(value);
+  const gzip = body.length >= minCompressed && accepts(req.headers['accept-encoding'], 'gzip');
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', vary: 'accept-encoding', ...(gzip && { 'content-encoding': 'gzip' }) });
+  res.end(gzip ? gzipSync(body) : body);
 }
 
 /** A write refused before anything was written: `{ok: false, outcome: 'refused'}` beside the message. */

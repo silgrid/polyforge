@@ -846,18 +846,22 @@ async function run() {
     const queued = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => page.getByRole('button', { name: '后续消息', exact: true }).click());
     assert.equal(queued.status(), 200);
     assert.equal(queued.request().postDataJSON().streamingBehavior, 'followUp');
-    await check(page.getByText(/等待投递 1 条/)).toBeVisible();
+    const queue = page.getByRole('region', { name: '待发送', exact: true });
+    await check(queue.getByRole('listitem').filter({ hasText: '请在本轮结束后执行' }).getByRole('status')).toHaveText('后续消息 · 等本轮结束');
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('先完成当前工具步骤');
     const guided = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => page.getByRole('button', { name: '引导', exact: true }).click());
     assert.equal(guided.status(), 200);
     assert.equal(guided.request().postDataJSON().streamingBehavior, 'steer');
-    await check(page.getByText(/等待投递 2 条/)).toBeVisible();
+    await check(queue.getByRole('listitem').filter({ hasText: '先完成当前工具步骤' }).getByRole('status')).toHaveText('引导中 · 等 Pi 接收');
     const stopped = await postResponse(page, `/api/agent/${piId}`, 'abort', () => page.getByRole('button', { name: '停止', exact: true }).click());
     assert.equal(stopped.status(), 200);
     await check(page.getByText('已暂停', { exact: true })).toBeVisible();
     await check(page.getByRole('button', { name: '恢复', exact: true })).toBeVisible();
-    await check(page.getByText(/等待投递/)).toHaveCount(0);
-    console.log('PASS Pi browser steer, follow-up, native queue size and stop');
+    // Stopped before Pi took them in: each says so, to be retried or recalled.
+    await check(queue.getByRole('listitem').getByRole('alert')).toHaveText(['未送达：回合已停止，这条消息没有送达。', '未送达：回合已停止，这条消息没有送达。']);
+    for (const text of ['请在本轮结束后执行', '先完成当前工具步骤']) await queue.getByRole('listitem').filter({ hasText: text }).getByRole('button', { name: '取消', exact: true }).click();
+    await check(queue).toHaveCount(0);
+    console.log('PASS Pi browser steer, follow-up, the send queue and stop');
 
     await page.getByRole('button', { name: new RegExp(`^${exchanges[1].prompt} `) }).click();
     const claudeId = ids.get('claude');

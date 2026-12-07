@@ -46,6 +46,7 @@
 /* 设置 › 主机 › 此主机, also showing a saved host the host menu's 管理… opened: the sections are the shared ones (settings/ui.tsx); here only what is
    the host pages' own — the export's result line, a host's back button (返回此主机), the version rows. */
 .pf-settings-host-export-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pf-settings-host-mode-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .pf-settings-host-back { margin: -4px 0 6px -6px; }
 /* An older Mac app's line (SettingsWorkstations oldApp). 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）. */
 .pf-settings-host-old { margin-top: 10px; }

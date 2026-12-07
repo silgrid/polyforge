@@ -275,6 +275,7 @@ v024_phase() { # v024_phase local|external → <work>/<mode>/{facts.json,package
     const p=JSON.parse(require("fs").readFileSync(process.argv[1]));const c=p.excluded.credentials.join(" ");
     process.exit(["/.ssh","/.git-credentials","/.config/gh","/cli.toml","/models.json",".env","deploy.pem"].every(n=>c.includes(n))?0:1)' "$dir/probe.json"
   check "① $mode: the package is downloadable with Pi Web's file browser and matches its .sha256" sh -c "cd '$dir' && sha256sum -c '$(basename "$file").sha256'"
+  check "① $mode: the package is marked as a test run's (manifest test=migrate-e2e), so a 数据迁移 page lists it apart" sh -c "tar -xzOf '$file' manifest.json | node -e 'let s=\"\";process.stdin.on(\"data\",c=>s+=c).on(\"end\",()=>process.exit(JSON.parse(s).test===\"migrate-e2e\"?0:1))'"
   check "① $mode: no credential file and no credential bytes in the package" sh -c "grep -qx credential_found=no '$dir/export.txt' && ! tar -tzf '$file' | grep -E '(^|/)(\\.ssh/|\\.env$|\\.git-credentials|hosts\\.yml|auth\\.json|models\\.json|settings\\.json|cli[^/]*\\.toml|deploy\\.pem|machine-key)'"
   node -e '
     const fs=require("fs"),[dir,mode,pkg]=process.argv.slice(1),kv=f=>Object.fromEntries(fs.readFileSync(f,"utf8").split("\n").filter(l=>l.includes("=")).map(l=>[l.slice(0,l.indexOf("=")),l.slice(l.indexOf("=")+1)]));
