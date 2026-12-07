@@ -155,6 +155,19 @@ half-written.
   (default 5 minutes; `CORE-409 HOLDER_NOT_OFFLINE`). Left alone: a
   `paused` work item, the host's own, and one a session claimed
   (`current_step.step` is `session`).
+- `stall-local` (global, every 60 s): every project's `parked` work
+  items whose capsule on this host says the step had no usable model
+  (`blocked_reason` opens `no usable model: `) and whose
+  `parked_seal`, when set, names this machine. Each such park waits one
+  rung of `params.backoff` (default `5m,10m,20m,40m,60m`; the last rung
+  repeats, the count is unbounded); at the end of the wait, a fresh job
+  of the AIHub live view rate-limited on the step's model (the
+  rate-limit alert's predicate) moves it to the next rung, otherwise the
+  host resumes it as `pf resume` does — `POST
+  /work-items/{id}/resume-parked` `{to: ready, note: "自动续跑：模型不可用，第 <n> 次"}`
+  with its operator's key, then its own claim. The count and the next
+  time live in `<data-dir>/schedules/model-wait.json` (a restart keeps
+  both); an entry goes once its work item was not seen parked for a day.
 - The states of a definition: draft (a workspace directory) → published (a
   registry version) → installed (a project's install, confirmed on a host)
   → switched off (`pf ops schedules disable`, or uninstalled).

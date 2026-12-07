@@ -8,6 +8,13 @@ admin, or the current operator of the machine that last held the work item
 (its latest claim or attach), as a project writer or maintainer. The paused
 door stays a writer-level PATCH.
 
+A work item parked because no model of its step was usable (`no usable
+model: …`) needs no one: the built-in `stall-local` schedule on the host
+that parked it resumes it by itself after 5, 10, 20, 40, then every 60
+minutes (the next wait instead while a job on the same model is still
+rate-limited), the same door and claim as below, its note `自动续跑：模型不可用，第 n 次`.
+`pf resume` still resumes it at once.
+
 ## Door 1 — a paused work item (hub status `paused`)
 
 The operator-pause move: a `clean_pause=false` PATCH on the hub, then the

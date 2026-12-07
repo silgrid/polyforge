@@ -155,7 +155,9 @@ branch's last batch, and is off on every host until `pf ops schedules
 enable integrate-trigger` there — switched on, a branch no batch ever
 covered gets one on its first look — `stall-watch`, once per project
 under its lock: it returns to ready a running or wrapping work item whose
-holding host has sent no heartbeat for 10 minutes — and the release ones,
+holding host has sent no heartbeat for 10 minutes — `stall-local`, which
+resumes a work item this host parked because no model of its step was
+usable, after a wait that grows with each automatic resume — and the release ones,
 `release-ticket` and `release-gate` — see `pf file release`), each mapped workspace's own (`.polyforge/schedules/`) and
 the schedules installed in its projects — each with its state (`active`,
 `unconfirmed`: not built in and not yet confirmed on this host at its
