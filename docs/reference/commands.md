@@ -146,8 +146,8 @@ on its `pf ops status --json` row) does not keep the Host busy
 
 **`pf ops schedules`.** `pf ops schedules [list]` lists the routed Cell's
 schedules ([schedule contract](schedule-contract.md)) — the Bundle's
-built-in ones (`pull-ready`, whose switch stays `pf ops auto`, and
-`alerts-scan`), each mapped workspace's own (`.polyforge/schedules/`) and
+built-in ones (`pull-ready`, whose switch stays `pf ops auto`,
+`alerts-scan` and `branch-sweep` — below), each mapped workspace's own (`.polyforge/schedules/`) and
 the schedules installed in its projects — each with its state (`active`,
 `unconfirmed`: not built in and not yet confirmed on this host at its
 current content, `disabled`, `invalid`), its project (`global` for a
@@ -164,6 +164,23 @@ this host (`<data-dir>/schedules/runs.jsonl`, the newest 2000 kept). The
 schedule routes are the station's `GET /ops/schedules` and `POST
 /ops/schedules/{enable,disable,run}` ([routes](uds-routes.md)); a step or
 task agent reaches none of them.
+
+**`branch-sweep`** (built in, every 30 minutes, one host per project at a
+time under the project's schedule lock) looks at each project repository's
+ticket branches — `polyforge/<project>-<seq>`, the delivery lanes' publish
+name; no other branch — and judges each by its work item: **landed** (done,
+and the branch's head is in the default branch) or **canceled** at least
+`canceled_days` ago with no commit on it since. Every other one stays, with
+its reason. What it does with the two is the repository's choice, read from
+`.polyforge/branch-sweep.conf` on its default branch
+([config.md](config.md)): without `delete=true` there it only lists them —
+nothing is deleted; with it each is deleted compare-and-set on the judged
+head (a push meanwhile refuses that one) and its work item gets a comment
+naming the head (`git push origin <head>:refs/heads/<branch>` brings it
+back). Each project's last result is `<data-dir>/branch-sweep/<project>.json`
+on the host that swept it, and a line in the station log when it listed,
+deleted or refused anything. `pf ops schedules disable branch-sweep` stops it
+on a host.
 
 ## The verb index
 

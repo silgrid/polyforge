@@ -88,7 +88,8 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { BuiltinAlertsScan, BuiltinPullReady, Scheduler } from '../schedules/index.ts';
+import { BuiltinAlertsScan, BuiltinBranchSweep, BuiltinPullReady, Scheduler } from '../schedules/index.ts';
+import { BranchSweep } from '../schedules/branchsweep.ts';
 import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
@@ -161,6 +162,7 @@ export class CellEngine implements Cell {
   /** the Cell's schedules: the built-in pull-ready and alert patrol among them */
   readonly schedules: Scheduler;
   readonly #alerts: AlertPatrol;
+  readonly #branchSweep: BranchSweep;
   /** the Cell's view of the AIHub workflow registry: the projects' installs and the pinned versions (dev.31 REG-HOST) */
   readonly publicLanes: PublicLanes;
   /** the work items sessions on this host hold by hand (no lane runs them) */
@@ -286,6 +288,10 @@ export class CellEngine implements Cell {
       roundHub: leaseHubOf(this.hub),
     });
     this.#alerts = new AlertPatrol(this.hub, (line) => host.log(line));
+    this.#branchSweep = new BranchSweep({
+      dataDir: cfg.dataDir, hub: this.hub, log: (line) => host.log(line), now: () => host.now(),
+      projects: () => this.#planOr((pl) => pl.projects(), []),
+    });
     this.schedules = new Scheduler({
       dataDir: cfg.dataDir,
       workflowsDir: cfg.workflowsDir,
@@ -296,6 +302,7 @@ export class CellEngine implements Cell {
       builtins: {
         [BuiltinPullReady]: () => this.#wave(),
         [BuiltinAlertsScan]: () => this.#alerts.look(),
+        [BuiltinBranchSweep]: () => this.#branchSweep.run(),
       },
       submit: async (wi) => {
         if (!(await this.q.enqueueIf({ workItemID: wi, priority: '', origin: { kind: OriginAuto } as protocol.Origin }, () => !this.modes.shuttingDown()))) {
