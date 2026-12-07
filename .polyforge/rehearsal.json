@@ -1,6 +1,6 @@
 {
   "contract": 1,
-  "run": { "command": ["bash", ".polyforge/rehearse.sh"], "timeout_minutes": 300 },
+  "run": { "command": ["bash", ".polyforge/rehearse.sh"], "timeout_minutes": 170 },
   "rerun": { "command": ["bash", ".polyforge/rehearse.sh", "--rerun"] },
   "release_paths": [
     "tools/release/**",

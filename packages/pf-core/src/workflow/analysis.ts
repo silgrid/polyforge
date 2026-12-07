@@ -48,6 +48,11 @@ function analysisSection(doc: string): { text: string; found: boolean } {
   return { text: trimSpace(b), found: true };
 }
 
+/** AnalysisText: the trimmed text of content's first analysis section (found false when none). */
+export function analysisText(content: string): { text: string; found: boolean } {
+  return analysisSection(content);
+}
+
 /** HasAnalysis: whether content's analysis section carries text. */
 export function hasAnalysis(content: string): boolean {
   const { text, found } = analysisSection(content);

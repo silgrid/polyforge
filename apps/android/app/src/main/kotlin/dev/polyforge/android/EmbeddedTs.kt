@@ -275,6 +275,8 @@ object EmbeddedTs {
         .put("status", TsNode.status())
         .put("proxyMode", proxyMode)
         .put("proxyHosts", JSONArray(applied?.hosts ?: emptyList<String>()))
+        // How the node reaches each of them: direct, a peer relay or DERP (its region); never an address.
+        .put("paths", try { JSONArray(Tsbridge.pathsJSON((applied?.hosts ?: emptyList()).joinToString(","))) } catch (_: Exception) { JSONArray() })
         .put("proxyEvents", try { JSONArray(Tsbridge.proxyEventsJSON()) } catch (_: Exception) { JSONArray() })
         .put("defaultRoute", Tsbridge.defaultRouteInterface())
         .put("background", JSONObject().put("closeMinutes", app.settings.bgCloseMinutes).put("keepAlive", app.settings.keepAlive)

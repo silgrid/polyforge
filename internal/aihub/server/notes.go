@@ -84,6 +84,28 @@ func (s *Server) hWorkItemNotes(w http.ResponseWriter, r *http.Request, idn *ide
 	return reply(w, http.StatusOK, list)
 }
 
+// hGetNote reads one note for whoever reads its work item; anyone else
+// gets the missing-note answer.
+func (s *Server) hGetNote(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	nid := r.PathValue("nid")
+	wi, err := s.WIs.NoteWorkItem(nid)
+	if err != nil {
+		return err
+	}
+	g, err := s.resolveWIGrant(idn, wi)
+	if err != nil {
+		return err
+	}
+	if err := g.requireRead(); err != nil {
+		return core.Fail(api.ErrCoreNotFound, "", "run note %s", nid)
+	}
+	n, err := s.WIs.Note(nid)
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, n)
+}
+
 // hListNotes narrows to the caller's readable projects before anything
 // else; an unreadable project answers an empty list, like a missing one.
 func (s *Server) hListNotes(w http.ResponseWriter, r *http.Request, idn *identity) error {
@@ -118,22 +140,8 @@ func (s *Server) hListNotes(w http.ResponseWriter, r *http.Request, idn *identit
 // caller who does not read it the missing-note answer.
 func (s *Server) hResolveNote(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	nid := r.PathValue("nid")
-	wi, err := s.WIs.NoteWorkItem(nid)
+	basis, err := s.noteDecisionBasis(idn, nid)
 	if err != nil {
-		return err
-	}
-	g, err := s.resolveWIGrant(idn, wi)
-	if err != nil {
-		return err
-	}
-	if err := g.requireOwnerDecision(); err != nil {
-		return core.Fail(api.ErrCoreNotFound, "", "run note %s", nid)
-	}
-	basis := noteResolveBasis(g)
-	if basis == "" {
-		return core.Fail(api.ErrAuthForbidden, "", "a run note is concluded by its work item's reporter, a project maintainer or an admin")
-	}
-	if err := s.refuseDeactivated(g.projectID); err != nil {
 		return err
 	}
 	var req api.RunNoteResolve
@@ -145,6 +153,28 @@ func (s *Server) hResolveNote(w http.ResponseWriter, r *http.Request, idn *ident
 		return err
 	}
 	return reply(w, http.StatusOK, n)
+}
+
+// noteDecisionBasis authorizes a person's conclusion of the note — an
+// agreement, a deferral, or a follow-up filed for a disagreement — against
+// its work item, answering the role it rests on.
+func (s *Server) noteDecisionBasis(idn *identity, nid string) (string, error) {
+	wi, err := s.WIs.NoteWorkItem(nid)
+	if err != nil {
+		return "", err
+	}
+	g, err := s.resolveWIGrant(idn, wi)
+	if err != nil {
+		return "", err
+	}
+	if err := g.requireOwnerDecision(); err != nil {
+		return "", core.Fail(api.ErrCoreNotFound, "", "run note %s", nid)
+	}
+	basis := noteResolveBasis(g)
+	if basis == "" {
+		return "", core.Fail(api.ErrAuthForbidden, "", "a run note is concluded by its work item's reporter, a project maintainer or an admin")
+	}
+	return basis, s.refuseDeactivated(g.projectID)
 }
 
 // noteResolveBasis is the strongest role the caller concludes the note's

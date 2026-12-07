@@ -54,13 +54,23 @@
       "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "allow", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "hidden"}
     },
     {
-      "door": "workflow_install",
-      "what": "install or upgrade a lane or a schedule in the project",
+      "door": "lane_install",
+      "what": "install or upgrade a lane for every project of the hub: an admin or the maintainer of any project (an upgrade's re-pin moves unclaimed work items only in the projects a maintainer maintains)",
       "expect": {"admin": "allow", "maintainer": "allow", "reporter": "deny", "writer": "deny", "viewer": "deny", "nonmember": "deny", "ex_reporter": "deny"}
     },
     {
-      "door": "workflow_uninstall",
-      "what": "uninstall a lane or a schedule from the project",
+      "door": "lane_uninstall",
+      "what": "uninstall a lane from the hub: an admin or the maintainer of any project",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "deny", "writer": "deny", "viewer": "deny", "nonmember": "deny", "ex_reporter": "deny"}
+    },
+    {
+      "door": "schedule_install",
+      "what": "install or upgrade a schedule in the project",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "deny", "writer": "deny", "viewer": "deny", "nonmember": "deny", "ex_reporter": "deny"}
+    },
+    {
+      "door": "schedule_uninstall",
+      "what": "uninstall a schedule from the project",
       "expect": {"admin": "allow", "maintainer": "allow", "reporter": "deny", "writer": "deny", "viewer": "deny", "nonmember": "deny", "ex_reporter": "deny"}
     },
     {

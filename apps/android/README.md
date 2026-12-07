@@ -85,7 +85,7 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   mute ends, what is still open is posted); the notification permission is asked once at the first start with alerts on,
   then from the row. No push service: a phone whose process is gone hears nothing until the app runs again.
 - **设置**: 「Tailscale 连接方式」, account / tailnet / node name / key expiry, 退出登录, node name before the first login,
-  高级 → custom control server (Headscale tests), 开源许可 (generated, `Licenses.kt`), 复制诊断 (no secrets).
+  高级 → custom control server (Headscale tests), 开源许可 (generated, `Licenses.kt`), 复制诊断 (no secrets; `paths` says how the node reaches each tailnet host — `direct`, `peer-relay` or `derp` with its region, online, the last handshake's age, bytes each way — never an address: `tsbridge/paths.go`).
 - **主机自己签发的证书 (dev.31 HTTPS-PHONE, `PinnedCa.kt`)**: a host on an IP address serves HTTPS under Caddy's internal
   CA, which no phone trusts. Its pairing code is `…/app/pair#v1.<ticket>.<pin>`, `pin` the CA certificate's SHA-256
   (base64url); the confirm screen says so with the first 8 bytes of the fingerprint. Before the ticket leaves the phone

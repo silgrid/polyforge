@@ -18,6 +18,7 @@ export * from './core.ts';
 export * from './lock.ts';
 export * from './drain.ts';
 export * from './alerts.ts';
+export * from './cascade.ts';
 export * from './heartbeat.ts';
 export * from './machineface.ts';
 export * from './identity.ts';
