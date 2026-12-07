@@ -18,7 +18,7 @@ import { createDevices } from './devices.ts';
 import { hostCaReader } from './host-ca.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
-import { readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, sessionFileText, workspacePlaceId } from './files.ts';
+import { readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, sessionFileEntry, sessionFileText, workspacePlaceId } from './files.ts';
 import type { WorkspacePlace } from './files.ts';
 import { sessionImageRoute } from './history-images.ts';
 import { forkSession, rewindSession } from './fork.ts';
@@ -292,6 +292,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   routes.push(sessionFileDownload(workspace, filePlace)); // 文件栏「下载」(files.ts)
   // 文件栏「保存」(files.ts): a deleted workspace's sessions are read-only history.
   routes.push(sessionFileText(workspace, filePlace, cwd => workspaces.deletedAt(cwd) ? readOnlySession : undefined));
+  // 文件树的新建、重命名、删除 (files.ts): the host login only, so a step agent (no login) gets 401.
+  routes.push(sessionFileEntry(workspace, filePlace, cwd => workspaces.deletedAt(cwd) ? readOnlySession : undefined));
   routes.push(sessionImageRoute((id, name) => store.imagePath(id, name))); // 历史里的图片 (history-images.ts)
   // An OOM kill in the host's cgroup tells every open page (host-memory.ts).
   const hostMemory = watchHostMemory(frame => events.broadcast(frame));

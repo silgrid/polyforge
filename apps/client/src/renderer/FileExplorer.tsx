@@ -1,10 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { ComponentType, CSSProperties, ReactNode, RefObject } from 'react';
+import type { ComponentType, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
 import { errorText } from '../shared/contract.ts';
+import { copyText } from './clipboard.ts';
 import { maxFileTabs } from './client-state.ts';
 import type { FileTabs } from './client-state.ts';
 import { downloadSessionFile } from './file-download.ts';
 import { fileEdits, isDirty, useDirtyPaths } from './file-edit.ts';
+import { changeFileEntry, childPath, parentPath, within } from './file-entry.ts';
+import type { EntryKind } from './file-entry.ts';
 import { fileIdeLayout, scrollIntoContainer } from './file-ide-layout.ts';
 import { fileIcon } from './file-types.ts';
 import type { FileIconName } from './file-types.ts';
@@ -12,6 +15,7 @@ import { FileView } from './FileView.tsx';
 import { usePhone } from './mobile-shell.ts';
 import type { FileReveal } from './open-in-files.ts';
 import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
+import { InlineField } from './settings/inline.tsx';
 import { SidebarResize } from './SidebarResize.tsx';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
 import type { SidePanelTab } from './SidePanelTabs.tsx';
@@ -98,6 +102,12 @@ function useListing(sessionId: string, path: string, revision: number) {
   return resource;
 }
 
+/** What a row menu acts on: an entry of the tree, or the session directory itself (the tree's empty space). */
+type MenuTarget = Entry | { name: string; path: ''; kind: 'root' };
+type MenuAt = { target: MenuTarget; x: number; y: number; origin: HTMLElement | null };
+/** A name being typed in place: a new entry in folder `parent`, or an entry's new name. */
+type Editing = { mode: 'create'; parent: string; kind: EntryKind } | { mode: 'rename'; path: string };
+
 type TreeProps = {
   sessionId: string;
   revision: number;
@@ -111,13 +121,72 @@ type TreeProps = {
   onDownload: (path: string) => void;
   /** A row the entry (open-in-files.ts) asked to show: scrolled to once it is laid out, then cleared. */
   reveal: RefObject<string | undefined>;
+  /** The row menu: opened at a point (a right click) or under the row's 「⋯」; `menuPath` the row it is open for. */
+  onMenu: (at: MenuAt) => void;
+  menuPath?: string;
+  /** The row to take the focus once it shows (after a create, a rename, a cancelled edit). */
+  focus: RefObject<string | undefined>;
+  editing?: Editing;
+  onCreate: (parent: string, kind: EntryKind, name: string) => Promise<void>;
+  onRename: (entry: Entry, name: string) => Promise<void>;
+  onEditDone: (focus?: string) => void;
 };
 
-/** Scrolls the tree to the row the entry asked for once that row is laid out (its folder read, the tree tab shown). */
-function useRevealRow(path: string, reveal: RefObject<string | undefined>) {
+/** The row's own menu events: a right click (a two-finger press on a trackpad) opens it where it is, ⋯ under itself. */
+function menuEvents(entry: MenuTarget, onMenu: TreeProps['onMenu']) {
+  return {
+    onContextMenu(event: ReactMouseEvent<HTMLElement>) {
+      event.preventDefault();
+      event.stopPropagation();
+      const origin = entry.kind === 'root' ? document.activeElement as HTMLElement | null
+        : event.currentTarget.querySelector<HTMLElement>('.file-explorer-row');
+      // The keyboard's menu key (Shift+F10) gives no point: the menu opens under the row.
+      const box = event.currentTarget.getBoundingClientRect();
+      const keyed = event.clientX === 0 && event.clientY === 0;
+      onMenu({ target: entry, x: keyed ? box.left + 24 : event.clientX, y: keyed ? box.bottom : event.clientY, origin });
+    },
+  };
+}
+
+function MoreButton({ entry, onMenu, open }: { entry: Entry; onMenu: TreeProps['onMenu']; open: boolean }) {
+  return <button type="button" className="shell-button shell-icon-button file-explorer-more" aria-label={`${entry.name} 的操作`}
+    title="操作" aria-haspopup="menu" aria-expanded={open} onClick={event => {
+      const box = event.currentTarget.getBoundingClientRect();
+      onMenu({ target: entry, x: box.right, y: box.bottom + 2, origin: event.currentTarget });
+    }}><MoreIcon /></button>;
+}
+
+function MoreIcon() {
+  return <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"
+    aria-hidden="true"><path d="M3.6 8h.01M8 8h.01M12.4 8h.01" /></svg>;
+}
+
+/** A name typed in place: Enter saves, Esc or leaving it cancels; a refusal (a name already taken) shows under it. */
+function NameField({ label, value, onSave, onDone }: { label: string; value: string; onSave: (name: string) => Promise<void>;
+  onDone: (saved: boolean) => void }) {
+  return <div className="file-explorer-name pf-inline-scope">
+    <InlineField adding autoFocus layout="bare" label={label} value={value} maxLength={255} onCancel={() => onDone(false)}
+      onSave={async name => {
+        await onSave(name.trim());
+        onDone(true);
+      }} />
+  </div>;
+}
+
+/**
+ * Scrolls the tree to the row the entry asked for once that row is laid out (its folder read, the tree tab shown), and
+ * gives the focus to the row a menu action left behind (`focus`) the same way.
+ */
+function useRevealRow(path: string, reveal: RefObject<string | undefined>, focus: RefObject<string | undefined>) {
   const row = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (reveal.current !== path || !row.current?.getClientRects().length) return;
+    if (!row.current?.getClientRects().length) return;
+    if (focus.current === path) {
+      focus.current = undefined;
+      row.current.focus({ preventScroll: true });
+      scrollIntoContainer(row.current, '.file-explorer-body');
+    }
+    if (reveal.current !== path) return;
     reveal.current = undefined;
     scrollIntoContainer(row.current, '.file-explorer-body');
   });
@@ -125,16 +194,26 @@ function useRevealRow(path: string, reveal: RefObject<string | undefined>) {
 }
 
 function FileRow({ entry, depth, ...props }: TreeProps & { entry: Entry; depth: number }) {
-  const row = useRevealRow(entry.path, props.reveal);
-  return <li className="file-explorer-item"><button ref={row} type="button" className="shell-button file-explorer-row"
-    title={entry.path} style={indent(depth)} aria-current={props.activePath === entry.path ? 'true' : undefined} onClick={() => props.onOpen(entry.path)}>
-    <span className="file-explorer-twisty" /><FileTypeIcon name={fileIcon(entry.path)} /><span>{entry.name}</span>
-  </button><button type="button" className="shell-button shell-icon-button file-explorer-download" aria-label={`下载 ${entry.name}`}
-    title="下载" disabled={props.downloading.has(entry.path)} aria-busy={props.downloading.has(entry.path) || undefined}
-    onClick={() => props.onDownload(entry.path)}><DownloadIcon /></button></li>;
+  const row = useRevealRow(entry.path, props.reveal, props.focus);
+  if (props.editing?.mode === 'rename' && props.editing.path === entry.path) {
+    return <li className="file-explorer-item" style={indent(depth)}>
+      <NameField label={`${entry.name} 的新名称`} value={entry.name} onSave={name => props.onRename(entry, name)}
+        onDone={saved => props.onEditDone(saved ? undefined : entry.path)} />
+    </li>;
+  }
+  const menuOpen = props.menuPath === entry.path;
+  return <li className="file-explorer-item" style={indent(depth)} data-menu={menuOpen || undefined} {...menuEvents(entry, props.onMenu)}>
+    <button ref={row} type="button" className="shell-button file-explorer-row"
+      title={entry.path} aria-current={props.activePath === entry.path ? 'true' : undefined} onClick={() => props.onOpen(entry.path)}>
+      <span className="file-explorer-twisty" /><FileTypeIcon name={fileIcon(entry.path)} /><span>{entry.name}</span>
+    </button><button type="button" className="shell-button shell-icon-button file-explorer-download" aria-label={`下载 ${entry.name}`}
+      title="下载" disabled={props.downloading.has(entry.path)} aria-busy={props.downloading.has(entry.path) || undefined}
+      onClick={() => props.onDownload(entry.path)}><DownloadIcon /></button>
+    <MoreButton entry={entry} onMenu={props.onMenu} open={menuOpen} />
+  </li>;
 }
 
-/** Each level indents by 14px with a margin (the hover tint moves with it) and draws one 1px guide line. */
+/** Each level indents by 14px with a margin (the row's tint moves with it) and draws one 1px guide line. */
 const indent = (depth: number) => ({ marginInlineStart: depth * 14 });
 
 function Directory({ path, depth = 0, ...props }: TreeProps & { path: string; depth?: number }) {
@@ -143,8 +222,13 @@ function Directory({ path, depth = 0, ...props }: TreeProps & { path: string; de
   if (!listing) return <p className="file-explorer-note" role="status" {...note}>正在读取目录…</p>;
   if ('error' in listing) return <p className="file-explorer-note" role="alert" {...note}>{listing.error}</p>;
   const { entries, truncated } = listing.value;
+  const creating = props.editing?.mode === 'create' && props.editing.parent === path ? props.editing : undefined;
   return <>
-    {entries.length ? <ul className="file-explorer-list" role="list" style={{ '--depth': depth } as CSSProperties}>
+    {entries.length || creating ? <ul className="file-explorer-list" role="list" style={{ '--depth': depth } as CSSProperties}>
+      {creating && <li className="file-explorer-item" style={indent(depth)}>
+        <NameField label={creating.kind === 'directory' ? '新文件夹的名称' : '新文件的名称'} value=""
+          onSave={name => props.onCreate(path, creating.kind, name)} onDone={() => props.onEditDone()} />
+      </li>}
       {entries.map(entry => entry.kind === 'directory'
         ? <Folder key={entry.path} entry={entry} depth={depth} {...props} />
         : <FileRow key={entry.path} entry={entry} depth={depth} {...props} />)}
@@ -157,16 +241,64 @@ function Folder({ entry, depth, ...props }: TreeProps & { entry: Entry; depth: n
   const Icon = props.icon;
   const open = props.expanded.has(entry.path);
   const id = useId();
-  const row = useRevealRow(entry.path, props.reveal);
+  const row = useRevealRow(entry.path, props.reveal, props.focus);
+  const menuOpen = props.menuPath === entry.path;
   return <li>
-    <button ref={row} type="button" className="shell-button file-explorer-row" aria-expanded={open} aria-controls={id}
-      style={indent(depth)} title={entry.path} onClick={() => props.onToggle(entry.path, !open)}>
-      <span className="file-explorer-twisty"><Icon name="chevron" /></span><FileTypeIcon name="folder" /><span>{entry.name}</span>
-    </button>
+    {props.editing?.mode === 'rename' && props.editing.path === entry.path ? <div className="file-explorer-item" style={indent(depth)}>
+      <NameField label={`${entry.name} 的新名称`} value={entry.name} onSave={name => props.onRename(entry, name)}
+        onDone={saved => props.onEditDone(saved ? undefined : entry.path)} />
+    </div> : <div className="file-explorer-item" style={indent(depth)} data-menu={menuOpen || undefined} {...menuEvents(entry, props.onMenu)}>
+      <button ref={row} type="button" className="shell-button file-explorer-row" aria-expanded={open} aria-controls={id}
+        title={entry.path} onClick={() => props.onToggle(entry.path, !open)}>
+        <span className="file-explorer-twisty"><Icon name="chevron" /></span><FileTypeIcon name="folder" /><span>{entry.name}</span>
+      </button>
+      <MoreButton entry={entry} onMenu={props.onMenu} open={menuOpen} />
+    </div>}
     <div id={id} hidden={!open}>
       {open && <Directory path={entry.path} depth={depth + 1} {...props} />}
     </div>
   </li>;
+}
+
+/** `focusBack`: the item leaves nothing to type, so the focus goes back to where the menu was opened. */
+type FileMenuItem = { label: string; run: () => void; disabled?: boolean; danger?: boolean; title?: string; focusBack?: boolean };
+
+/**
+ * The row menu, at the point it was opened (inside the window): ↑/↓, Home and End move, Esc and Tab close it and give
+ * the focus back to where it was, as does an item that leaves nothing to type; focus leaving it closes it.
+ */
+function FileMenu({ at, items, label, onClose }: { at: MenuAt; items: FileMenuItem[]; label: string; onClose: (focus: boolean) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    element.style.left = `${Math.max(4, Math.min(at.x, window.innerWidth - element.offsetWidth - 4))}px`;
+    element.style.top = `${Math.max(4, Math.min(at.y, window.innerHeight - element.offsetHeight - 4))}px`;
+    element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+  }, [at]);
+  function move(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const target = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: buttons.length - 1 }[event.key];
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose(true);
+    } else if (target !== undefined && buttons.length) {
+      event.preventDefault();
+      buttons[(target + buttons.length) % buttons.length].focus();
+    }
+  }
+  return <div ref={box} className="shell-group-popover file-explorer-menu" role="menu" aria-label={label} tabIndex={-1} onKeyDown={move}
+    onContextMenu={event => event.preventDefault()}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onClose(false); }}>
+    {items.map(item => <button key={item.label} type="button" role="menuitem" className="shell-button" disabled={item.disabled}
+      title={item.title} data-danger={item.danger || undefined} onClick={() => {
+        // An item that opens a field, a dialog or the terminal takes the focus there itself.
+        onClose(item.focusBack === true);
+        item.run();
+      }}>{item.label}</button>)}
+  </div>;
 }
 
 /** The tab label: a file's name, with its parent folder when another open tab has the same name. */
@@ -193,8 +325,10 @@ function foldersTo(path: string, kind: FileReveal['kind']) {
 // header, then a file under its own (FileView.tsx), read only — that 返回 and the back gesture step out of.
 export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
   tabs = noTabs, onTabsChange, viewport, width: expectedWidth, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal,
-  onRevealDone, onLeaveWorkspace }: {
+  onRevealDone, onLeaveWorkspace, onOpenTerminal }: {
   session?: Session; hidden: boolean; icon: Icon; onClose: () => void; onInsert: (reference: string) => void;
+  /** 「在终端打开」: a terminal in this folder of the session's directory ('' the directory); none for another workspace's. */
+  onOpenTerminal?: (folder: string) => void;
   /** 「回到会话目录」 from another workspace's folder. */
   onLeaveWorkspace?: () => void;
   expanded?: readonly string[]; onExpandedChange: (paths: string[]) => void;
@@ -385,6 +519,81 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     } else toast(`已保存 ${tabLabel(path, open.paths)}。`);
   }
 
+  // The row menu (right click, or a row's 「⋯」): what it acts on, a name typed in place, and a delete waiting for its
+  // confirmation. A row the action leaves behind takes the focus back once the tree shows it again.
+  const [menu, setMenu] = useState<MenuAt>();
+  const [editing, setEditing] = useState<Editing>();
+  const [deleting, setDeleting] = useState<{ entry: Entry; busy: boolean }>();
+  const [entryNote, setEntryNote] = useState<{ text: string; serial: number }>();
+  const focusRow = useRef<string>(undefined);
+  const announce = (text: string) => setEntryNote(last => ({ text, serial: (last?.serial ?? 0) + 1 }));
+  const folderOf = (target: MenuTarget) => target.kind === 'directory' ? target.path : target.kind === 'root' ? '' : parentPath(target.path);
+
+  function startCreate(parent: string, kind: EntryKind) {
+    if (parent && !paths.includes(parent)) onExpandedChange([...paths, parent]);
+    if (!layout.split && active !== tree) onTabsChange({ paths: open.paths, active: tree });
+    setEditing({ mode: 'create', parent, kind });
+  }
+
+  async function createEntry(parent: string, kind: EntryKind, name: string) {
+    if (!session) return;
+    const made = await changeFileEntry(session.id, { op: 'create', parent, name, kind });
+    focusRow.current = made.path;
+    setRevision(value => value + 1);
+    announce(`已新建${kind === 'directory' ? '文件夹' : '文件'} ${made.path}`);
+  }
+
+  async function renameEntry(entry: Entry, name: string) {
+    if (!session || name === entry.name) return;
+    // An unsaved edit is kept by its path: renaming under it would leave the edit on a path that is gone.
+    if (dirty.some(path => within(path, entry.path))) throw new Error('有未保存的改动：先保存或关闭这些文件再重命名。');
+    const moved = await changeFileEntry(session.id, { op: 'rename', path: entry.path, name });
+    const move = (path: string) => within(path, entry.path) ? moved.path + path.slice(entry.path.length) : path;
+    if (open.paths.some(path => within(path, entry.path))) onTabsChange({ paths: open.paths.map(move), active: move(open.active) });
+    if (paths.some(path => within(path, entry.path))) onExpandedChange(paths.map(move));
+    focusRow.current = moved.path;
+    setRevision(value => value + 1);
+    announce(`已重命名为 ${moved.path}`);
+  }
+
+  async function deleteEntry(entry: Entry) {
+    if (!session) return;
+    setDeleting({ entry, busy: true });
+    try {
+      await changeFileEntry(session.id, { op: 'delete', path: entry.path });
+    } catch (error) {
+      setDeleting(undefined);
+      toast(`无法删除 ${entry.path}：${errorText(error)}`, { tone: 'error' });
+      return;
+    }
+    setDeleting(undefined);
+    const gone = open.paths.filter(path => within(path, entry.path));
+    for (const path of gone) fileEdits.discard(session.id, path);
+    if (gone.length) onTabsChange({ paths: open.paths.filter(path => !gone.includes(path)), active: gone.includes(open.active) ? tree : open.active });
+    if (paths.some(path => within(path, entry.path))) onExpandedChange(paths.filter(path => !within(path, entry.path)));
+    focusRow.current = parentPath(entry.path) || undefined;
+    setRevision(value => value + 1);
+    announce(`已删除 ${entry.path}`);
+  }
+
+  function copyPath(target: MenuTarget) {
+    if (!session) return;
+    const absolute = target.path ? `${session.cwd.replace(/\/+$/, '')}/${target.path}` : session.cwd;
+    void copyText(absolute).then(() => toast(`已复制路径 ${absolute}`), () => toast('浏览器拒绝了复制，请重试。', { tone: 'error' }));
+  }
+
+  const menuItems = (target: MenuTarget): FileMenuItem[] => [
+    { label: '新建文件', run: () => startCreate(folderOf(target), 'file') },
+    { label: '新建文件夹', run: () => startCreate(folderOf(target), 'directory') },
+    ...target.kind === 'root' ? [] : [
+      { label: '重命名', run: () => setEditing({ mode: 'rename', path: target.path }) },
+      { label: '删除', danger: true, run: () => setDeleting({ entry: target, busy: false }) },
+    ],
+    { label: '复制路径', focusBack: true, run: () => copyPath(target) },
+    { label: '在终端打开', disabled: !onOpenTerminal, title: onOpenTerminal ? undefined : '终端只在会话目录中打开',
+      run: () => onOpenTerminal?.(folderOf(target)) },
+  ];
+
   const fileTabs: SidePanelTab[] = open.paths.map(path => {
     const label = tabLabel(path, open.paths);
     return { id: path, label, title: path, icon: <FileTypeIcon name={fileIcon(path)} />, closeLabel: `关闭 ${label}`,
@@ -400,12 +609,18 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const header = (actions: ReactNode) => <SidePanelTabs label="文件标签" tabs={sideTabs} active={active} panelId={panelId}
     closeIcon={<Icon name="close" />} onSelect={id => onTabsChange({ paths: open.paths, active: id })} onClose={closeFile}
     actions={actions} collapseLabel="关闭文件栏" onCollapse={onClose} />;
-  const treeNav = session && <nav aria-label="项目文件树"><Directory path="" sessionId={session.id} revision={revision} icon={Icon}
-    activePath={active !== tree ? active : lastOpen} onOpen={path => {
-      setLinked(undefined);
-      openFile(path);
-    }} expanded={expanded} onToggle={toggle}
-    downloading={downloading} onDownload={path => void download(path)} reveal={revealRow} /></nav>;
+  const treeNav = session && <nav className="file-explorer-tree" aria-label="项目文件树" {...menuEvents({ name: session.label, path: '', kind: 'root' }, setMenu)}>
+    <Directory path="" sessionId={session.id} revision={revision} icon={Icon}
+      activePath={active !== tree ? active : lastOpen} onOpen={path => {
+        setLinked(undefined);
+        openFile(path);
+      }} expanded={expanded} onToggle={toggle}
+      downloading={downloading} onDownload={path => void download(path)} reveal={revealRow}
+      onMenu={setMenu} focus={focusRow} menuPath={menu?.target.kind === 'root' ? undefined : menu?.target.path} editing={editing}
+      onCreate={createEntry} onRename={renameEntry} onEditDone={focus => {
+        if (focus !== undefined) focusRow.current = focus;
+        setEditing(undefined);
+      }} /></nav>;
   // Another workspace's file goes into the session's draft by its absolute path (the session rule for such files).
   const fileView = session && active !== tree && <FileView key={active} sessionId={session.id} path={active} revision={revision}
     onInsert={onInsert} referenceRoot={session.workspace !== undefined ? session.cwd : undefined}
@@ -494,7 +709,22 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
       </>}>
       <p className="desktop-dialog-message">{closing.path} 有未保存的改动。不保存就关闭会丢掉这些改动。</p>
     </Dialog>}
+    {menu && <FileMenu at={menu} items={menuItems(menu.target)} label={menu.target.kind === 'root' ? '文件夹操作' : `${menu.target.name} 的操作`}
+      onClose={focus => {
+        if (focus) menu.origin?.focus({ preventScroll: true });
+        setMenu(undefined);
+      }} />}
+    {deleting && <Dialog size="small" title={`删除 ${deleting.entry.name}？`} onClose={() => { if (!deleting.busy) setDeleting(undefined); }}
+      footer={<>
+        <Button autoFocus disabled={deleting.busy} onClick={() => setDeleting(undefined)}>取消</Button>
+        <Button kind="danger" disabled={deleting.busy} aria-busy={deleting.busy || undefined}
+          onClick={() => void deleteEntry(deleting.entry)}>{deleting.busy ? '正在删除…' : '删除'}</Button>
+      </>}>
+      <p className="desktop-dialog-message">将删除 <code>{deleting.entry.path}</code>
+        {deleting.entry.kind === 'directory' ? '，会删除文件夹里的全部内容' : ''}。删除后无法恢复，不会放进回收站。</p>
+    </Dialog>}
     <span className="shell-visually-hidden" role="status">
+      {entryNote && <span key={`entry-${entryNote.serial}`}>{entryNote.text}</span>}
       {evicted && <span key={evicted.serial}>已关闭最久未看的 {evicted.name}（最多同时打开 {maxFileTabs} 个文件）。</span>}
       {downloadNote && !downloadNote.failed && <span key={`download-${downloadNote.serial}`}>{downloadNote.text}</span>}
     </span>

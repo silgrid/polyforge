@@ -82,6 +82,7 @@ const ownCallMemory = 4096;
 const waitsOnOwnWork = (raw: Record<string, unknown>) =>
   typeof raw.summary === 'string' && /\bis waiting on its own background work\.?$/.test(raw.summary.trim());
 const subagentToolsShown = 12;
+const subTaskMemory = 64;
 const subagentTextLimit = 2048;
 
 type UserCommand = {
@@ -354,7 +355,11 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const shellTasks = new Map<string, ShellTask>();
   // Claude's `local_agent` tasks by task id: what the agent was asked to do, the call that started it, when, and whether
   // it runs in the background (then it is reported as background work, as a background shell task is).
-  const agentTasks = new Map<string, { label: string; background: boolean; toolCallId?: string; startedAt: number; reported: boolean }>();
+  const agentTasks = new Map<string, { label: string; background: boolean; toolCallId?: string; startedAt: number; reported: boolean;
+    waitingSince?: number }>();
+  // A sub-agent's own background commands by task id (the agent by its call, as `agents` keys it): never the session's
+  // work, only what a waiting agent waits on.
+  const subTasks = new Map<string, { parent: string; label: string; startedAt: number; status: 'running' | 'completed' | 'failed' | 'stopped' }>();
   // Each `local_agent` task's first run by task id: the call that started it, what it was asked to do and its card, kept
   // after it ends — the main agent's SendMessage can wake it (claude's resume: the same task id, the SendMessage call
   // named by its task events and some of its frames), and the woken run is that agent again, not a run of SendMessage.
@@ -594,6 +599,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (raw.subtype === 'task_started') {
       if (raw.task_type !== 'local_bash' || shellTasks.has(taskId)) return;
       const toolCallId = typeof raw.tool_use_id === 'string' && raw.tool_use_id ? raw.tool_use_id : undefined;
+      if (toolCallId && !ownCalls.has(toolCallId)) subagentCommand(taskId, toolCallId, raw);
       if (!toolCallId || !ownCalls.has(toolCallId)) return;
       const call = toolCallId ? tools.get(toolCallId) : undefined;
       const monitor = call?.toolName === 'Monitor';
@@ -607,6 +613,12 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       };
       shellTasks.set(taskId, task);
       if (task.background) reportShellTask(taskId, task, 'running');
+      return;
+    }
+    if (subTasks.has(taskId)) {
+      const patch = record(raw.patch);
+      const status = shellTaskStatus(raw.subtype === 'task_notification' ? raw.status ?? 'completed' : patch.status);
+      if ((raw.subtype === 'task_notification' || raw.subtype === 'task_updated') && status && status !== 'running') endSubagentCommand(taskId, status);
       return;
     }
     const task = shellTasks.get(taskId);
@@ -637,7 +649,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   function agentTask(raw: Frame): void {
     const taskId = raw.task_id as string;
     if (raw.subtype === 'task_started' && raw.task_type === 'local_agent') {
-      if (agentTasks.has(taskId)) return;
+      if (agentTasks.has(taskId)) return resumeAgentTask(taskId);
       const run = agentRuns.get(taskId);
       // The session's when its first run's call or the call that names it now is one of the session's own: an agent the
       // main agent's SendMessage wakes long after its call left ownCalls is still the session's.
@@ -656,7 +668,12 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       agent.background = true;
       reportAgentTask(taskId, 'running');
     }
-    if (raw.subtype !== 'task_notification' || waitsOnOwnWork(raw)) return;
+    if (raw.subtype === 'task_notification' && waitsOnOwnWork(raw)) {
+      agent.waitingSince ??= Date.now();
+      reportAgentTask(taskId, 'running');
+      return;
+    }
+    if (raw.subtype !== 'task_notification') return;
     const status = shellTaskStatus(raw.status ?? 'completed');
     endAgentTask(taskId, status && status !== 'running' ? status : 'stopped');
     if (agent.background && (status === 'completed' || status === 'failed')) {
@@ -675,8 +692,51 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     const agent = agentTasks.get(taskId);
     if (!agent?.background) return;
     agent.reported = true;
+    // What a waiting agent waits on: its own commands, with how each stands.
+    const waiting = status === 'running' && agent.waitingSince !== undefined ? {
+      since: agent.waitingSince,
+      tasks: [...subTasks].filter(([, task]) => task.parent === agent.toolCallId)
+        .map(([id, task]) => ({ taskId: id, label: task.label, startedAt: task.startedAt, status: task.status })),
+    } : undefined;
     emit({ type: 'background_task', taskId, kind: 'agent', label: agent.label, status, startedAt: agent.startedAt, detail: 'transcript',
-      ...(agent.toolCallId ? { toolCallId: agent.toolCallId } : {}) });
+      ...(agent.toolCallId ? { toolCallId: agent.toolCallId } : {}), ...(waiting ? { waiting } : {}) });
+  }
+
+  /** A waiting agent that runs again (its task started anew, or a frame of its own): nothing is waited for any more. */
+  function resumeAgentTask(taskId: string): void {
+    const agent = agentTasks.get(taskId);
+    if (agent?.waitingSince === undefined) return;
+    agent.waitingSince = undefined;
+    for (const [id, task] of subTasks) if (task.parent === agent.toolCallId && task.status !== 'running') subTasks.delete(id);
+    reportAgentTask(taskId, 'running');
+  }
+
+  /** The agent task a sub-agent's call (`agents` key) runs as. */
+  const agentTaskOf = (parent: string) => [...agentTasks].find(([, agent]) => agent.toolCallId === parent)?.[0];
+
+  /** A background command a sub-agent started (its own Bash call, seen in its frames), kept for its wait. */
+  function subagentCommand(taskId: string, toolCallId: string, raw: Frame): void {
+    for (const [parent, agent] of agents) {
+      const call = agent.tools.get(toolCallId);
+      if (!call) continue;
+      const text = (value: unknown) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+      subTasks.set(taskId, { parent, label: text(call.args?.description) || text(call.args?.command) || text(raw.description) || taskId,
+        startedAt: Date.now(), status: 'running' });
+      if (subTasks.size > subTaskMemory) subTasks.delete(subTasks.keys().next().value!);
+      const waiting = agentTaskOf(parent);
+      if (waiting && agentTasks.get(waiting)?.waitingSince !== undefined) reportAgentTask(waiting, 'running');
+      return;
+    }
+  }
+
+  function endSubagentCommand(taskId: string, status: 'completed' | 'failed' | 'stopped'): void {
+    const task = subTasks.get(taskId);
+    if (!task || task.status !== 'running') return;
+    task.status = status;
+    const waiting = agentTaskOf(task.parent);
+    if (waiting && agentTasks.get(waiting)?.waitingSince !== undefined) reportAgentTask(waiting, 'running');
+    // Not waited on: forgotten once it ends.
+    else subTasks.delete(taskId);
   }
 
   function endAgentTask(taskId: string, status: 'completed' | 'failed' | 'stopped'): void {
@@ -705,6 +765,9 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       if (live.has(id)) continue;
       leveled.delete(id);
       nativeTasks.delete(id);
+      endSubagentCommand(id, 'stopped');
+      // An agent waiting on its own work is no live task of Claude's meanwhile: it has not ended.
+      if (agentTasks.get(id)?.waitingSince !== undefined) continue;
       const shell = shellTasks.get(id);
       if (shell) {
         shellTasks.delete(id);
@@ -792,6 +855,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     const content = record(raw.message).content;
     if ((raw.type !== 'assistant' && !user) || !Array.isArray(content)
       || (!agents.has(parentId) && (!tools.has(parentId) || tools.get(parentId)!.toolName === 'SendMessage'))) return;
+    const own = raw.type === 'assistant' ? agentTaskOf(parentId) : undefined;
+    if (own) resumeAgentTask(own);
     let changed = false;
     for (const item of content) {
       const block = record(item);

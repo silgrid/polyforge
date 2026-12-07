@@ -14,7 +14,7 @@ import test from 'node:test';
 // @ts-expect-error -- ssh2 ships no type declarations.
 import ssh2 from 'ssh2';
 import type { ImageUpgradeJob, RemoteInstallEvent, WorkstationInstall } from '../src/shared/client-app-bridge.ts';
-import { hostTagVersion, RemoteInstaller, savedInstall } from '../src/main/remote-install.ts';
+import { hostTagVersion, RemoteInstaller, savedInstall, tunnelCommand } from '../src/main/remote-install.ts';
 import type { RemoteInstallDeps } from '../src/main/remote-install.ts';
 import { fingerprint } from '../src/main/ssh-session.ts';
 import { KNOWN_HOSTS_FILE, newEd25519Key, SSH_DIR, SshStore } from '../src/main/ssh-identity.ts';
@@ -810,6 +810,77 @@ function stations(server: Server, list: [string, string][]) {
   writeFileSync(join(server.dir, 'tags'), `${JSON.stringify(image)}\t${JSON.stringify(['ghcr.io/silgrid/polyforge-workstation:v0.3.0-dev.21'])}\n`);
   writeFileSync(join(server.dir, 'station-key'), 'station key ✓');
 }
+
+// 连接已有主机 › 通过 SSH: the host's origin may not be reachable from this Mac. A loopback origin (the host published on
+// the server's own loopback, behind SSH only) gets the tunnel command for this login; another origin asks the server
+// whether the host answers there: a closed port (with 对外访问 as the way around it) or a host that does not answer.
+test('connecting to a host this Mac cannot reach: a loopback origin gives the tunnel, elsewhere the server tells a closed port from no answer', async () => {
+  const loopback = 'a'.repeat(64);
+  const office = 'b'.repeat(64);
+  const unreachable = async () => ({ ok: false as const, code: 'unreachable' as const, message: 'x' });
+  const timeout = async () => ({ ok: false as const, code: 'timeout' as const, message: 'x' });
+  const cases: [Record<string, string>, string, Partial<RemoteInstallDeps>, (target: { port: number }) => object][] = [
+    [{}, loopback, { addHost: unreachable }, ({ port }) => ({ ok: false, code: 'unreachable',
+      message: '主机只在服务器本机可达（http://127.0.0.1:30141）：在这台 Mac 上运行下面的命令打开 SSH 隧道（保持终端开着）后点「重试」；长期使用请在主机的 设置 › 对外访问 打开 Tailscale。',
+      fix: `ssh -N -L 30141:127.0.0.1:30141 -p ${port} root@127.0.0.1` })],
+    [{ FAKE_PROBE: '401' }, office, { addHost: unreachable }, () => ({ ok: false, code: 'unreachable',
+      message: '主机已运行但连不上 https://office.example.com:8443：请放行端口 8443（云服务器含安全组）。也可以在主机的 设置 › 对外访问 打开 Tailscale，经 Tailscale 连接。',
+      fix: 'ufw allow 8443/tcp\nfirewall-cmd --add-port=8443/tcp --permanent && firewall-cmd --reload' })],
+    [{ FAKE_PROBE: '000' }, office, { addHost: timeout }, () => ({ ok: false, code: 'unreachable',
+      message: '主机没有响应。可在服务器上查看容器日志后重试。', fix: `docker logs --tail 100 ${office}` })],
+  ];
+  for (const [env, container, deps, expected] of cases) {
+    const server = await sshServer({ env });
+    stations(server, [[loopback, 'http://127.0.0.1:30141'], [office, 'https://office.example.com:8443']]);
+    const { core } = installer(deps);
+    try {
+      const id = await session(core, server);
+      assert.deepEqual(await core.connectExisting(1, id, { container, name: '办公室' }), expected(server.target), container);
+    } finally { await server.close(); }
+  }
+});
+
+test('the tunnel to a loopback host: the same port on this Mac, the login\'s port only when not 22, an odd login quoted', () => {
+  assert.equal(tunnelCommand({ host: 'office.example.com', port: 22, user: 'root' }, '127.0.0.1', 30141), 'ssh -N -L 30141:127.0.0.1:30141 root@office.example.com');
+  assert.equal(tunnelCommand({ host: '[2001:db8::7]', port: 2222, user: 'root' }, '[::1]', 8443), 'ssh -N -L 8443:[::1]:8443 -p 2222 root@2001:db8::7');
+  assert.equal(tunnelCommand({ host: 'srv', port: 22, user: 'o\'neil' }, 'localhost', 30141), `ssh -N -L 30141:localhost:30141 'o'\\''neil@srv'`);
+});
+
+// The host's key comes back over SSH only: it goes to addHost or updateHost and nowhere else — not in what the page
+// gets back (success or any failure), not in an event, not in the console.
+test('connecting to an existing host: its key is never in a result, an event or the console', async () => {
+  const running = 'a'.repeat(64);
+  const http = 'c'.repeat(64);
+  const printed: string[] = [];
+  const originals = { error: console.error, warn: console.warn, log: console.log, info: console.info };
+  for (const name of ['error', 'warn', 'log', 'info'] as const) {
+    console[name] = (...args: unknown[]) => { printed.push(args.map(arg => arg instanceof Error ? `${arg.message}\n${arg.stack}` : String(arg)).join(' ')); };
+  }
+  const results: unknown[] = [];
+  const keys: string[] = [];
+  try {
+    for (const deps of [{}, { addHost: async () => ({ ok: false as const, code: 'unreachable' as const, message: 'x' }) },
+      { addHost: async () => ({ ok: false as const, code: 'key-rejected' as const, message: '密钥不对' }) },
+      { addHost: async () => { throw new Error('addHost blew up'); } }]) {
+      const server = await sshServer({ env: { FAKE_PROBE: '401' } });
+      stations(server, [[running, 'https://office.example.com:8443'], [http, 'http://127.0.0.1:30141']]);
+      const { core, calls, events } = installer(deps as Partial<RemoteInstallDeps>);
+      try {
+        const id = await session(core, server);
+        results.push(await core.hosts(1, id));
+        results.push(await core.connectExisting(1, id, { container: running, name: '办公室' }).catch(error => (error as Error).message));
+        const again = await session(core, server);
+        results.push(await core.connectExisting(1, again, { container: http, name: '本地' }).catch(error => (error as Error).message));
+        results.push(...events);
+        keys.push(...calls.add.map(input => input.key));
+      } finally { await server.close(); }
+    }
+  } finally { Object.assign(console, originals); }
+  // The key did reach addHost, so its absence below is not for want of reading it.
+  assert.ok(keys.length > 0 && keys.every(key => key === 'station key ✓'), JSON.stringify(keys));
+  assert.ok(!JSON.stringify(results).includes('station key'), JSON.stringify(results));
+  assert.ok(!printed.join('\n').includes('station key'), printed.join('\n'));
+});
 
 test('HTTPS: the host\'s internal CA is read from its own Caddy front and goes with it; HTTP reads none; none to read adds nothing', async () => {
   const caScripts = (server: Server) => server.execs.filter(exec => exec.script.includes('/data/caddy/pki/authorities/local/root.crt'));

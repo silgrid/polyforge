@@ -1,7 +1,8 @@
 // carries: apps/workstation/service/tool-projection.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { argumentDiff, toolDiff } from '../tool-projection.ts';
+import { backgroundTask as pageTask } from '../../../client/src/shared/wire.ts';
+import { argumentDiff, backgroundTask, toolDiff } from '../tool-projection.ts';
 
 const counts = (patch: string) => {
   const diff = toolDiff(patch);
@@ -36,4 +37,17 @@ test('a write reports its lines without a removed count; an edit built from argu
   assert.deepEqual(counts(argumentDiff('Edit', { old_string: 'a', new_string: 'a\nb' })!), { added: 1, removed: 0 });
   const edits = argumentDiff('MultiEdit', { edits: [{ old_string: 'a', new_string: 'b' }, { old_string: 'c', new_string: 'd\ne' }] });
   assert.deepEqual(counts(edits!), { added: 3, removed: 2 });
+});
+
+test('a waiting sub-agent\'s commands pass to the page bounded, and only on a running agent', () => {
+  const tasks = Array.from({ length: 20 }, (_, n) => ({ taskId: `cmd-${n}`, label: `  跑\n第 ${n} 个  `, startedAt: 1_000 + n, status: n ? 'running' : 'completed' }));
+  const agent = { taskId: 'a1', kind: 'agent', status: 'running', label: '跑门禁', waiting: { since: 5_000, tasks: [...tasks, { taskId: 'bad id', label: 'x', status: 'running' }] } };
+  const host = backgroundTask(agent);
+  assert.equal(host?.waiting?.since, 5_000);
+  assert.equal(host?.waiting?.tasks.length, 16);
+  assert.deepEqual(host?.waiting?.tasks[0], { taskId: 'cmd-0', label: '跑 第 0 个', startedAt: 1_000, status: 'completed' });
+  assert.deepEqual(pageTask(host)?.waiting, host?.waiting);
+  assert.equal(backgroundTask({ ...agent, status: 'completed' })?.waiting, undefined);
+  assert.equal(backgroundTask({ ...agent, kind: 'bash' })?.waiting, undefined);
+  assert.equal(pageTask({ ...agent, status: 'completed' })?.waiting, undefined);
 });

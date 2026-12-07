@@ -51,11 +51,13 @@
 .file-explorer-row[aria-expanded='false'] .file-explorer-twisty .shell-icon { transform: rotate(-90deg); }
 .file-explorer-row .file-type-icon { width: 14px; height: 14px; color: var(--muted); }
 .file-explorer-row > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shell-button.file-explorer-row[aria-current='true'],
-.shell-button.file-explorer-row[aria-current='true']:hover:not(:disabled) {
-  background: var(--nav-active);
-  box-shadow: inset 2px 0 0 var(--blue);
-}
+/* A row is one strip, as a sidebar row (app-shell.css): under the pointer, with focus in it or its menu open the whole
+   row takes --nav-hover, its name button drawing none of its own; 「下载」 and 「⋯」 add --nav-hover-layer over it. The
+   file shown keeps --nav-active and its blue edge. */
+.file-explorer-item:is(:hover, :has(:focus-visible), [data-menu]) { background: var(--nav-hover); }
+.file-explorer-item:has(> .file-explorer-row[aria-current='true']) { background: var(--nav-active); box-shadow: inset 2px 0 0 var(--blue); }
+.file-explorer-item > .shell-button.file-explorer-row:hover:not(:disabled) { background: transparent; }
+.file-explorer-item > :is(.file-explorer-download, .file-explorer-more):hover:not(:disabled) { background: var(--nav-hover-layer); }
 .file-explorer-note {
   margin: 0;
   padding: 3px 8px;
@@ -65,13 +67,22 @@
   overflow-wrap: anywhere;
 }
 .file-explorer-note[role='alert'] { color: var(--red); }
-/* A file row's 「下载」 at its end: under the pointer or keyboard focus, always on a touch screen and a phone. */
-.file-explorer-item { display: flex; align-items: center; min-width: 0; }
+/* A row's 「下载」 (a file's) and 「⋯」 at its end: under the pointer, with focus in the row or its menu open, always on a
+   touch screen and a phone, where there is no right click. */
+.file-explorer-item { display: flex; align-items: center; min-width: 0; border-radius: 4px; }
 .file-explorer-item > .file-explorer-row { flex: 1 1 auto; min-width: 0; }
-.shell-button.file-explorer-download { flex: none; width: 24px; height: 24px; min-height: 0; opacity: 0; }
-.file-explorer-item:is(:hover, :focus-within) > .file-explorer-download, .file-explorer-download[aria-busy='true'] { opacity: 1; }
-@media (any-pointer: coarse) { .shell-button.file-explorer-download { opacity: 1; } }
-.file-explorer-download .shell-icon { width: 14px; height: 14px; }
+.shell-button:is(.file-explorer-download, .file-explorer-more) { flex: none; width: 24px; height: 24px; min-height: 0; opacity: 0; }
+.file-explorer-item:is(:hover, :focus-within, [data-menu]) > :is(.file-explorer-download, .file-explorer-more),
+.file-explorer-download[aria-busy='true'] { opacity: 1; }
+@media (any-pointer: coarse) { .shell-button:is(.file-explorer-download, .file-explorer-more) { opacity: 1; } }
+:is(.file-explorer-download, .file-explorer-more) .shell-icon { width: 14px; height: 14px; }
+/* The empty space under the rows opens the session directory's menu. */
+.file-explorer-body > .file-explorer-tree { min-height: 100%; }
+.file-explorer-name { flex: 1; min-width: 0; padding: 1px 2px; }
+.file-explorer-name .pf-inline-input { min-height: 22px; padding: 1px 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.file-explorer-name .pf-inline-error { font-size: calc(11px * var(--pf-ui-scale, 1)); }
+/* The row menu at the point it was opened, over the panel. */
+.shell-group-popover.file-explorer-menu { position: fixed; inset: auto; z-index: 30; min-width: 132px; }
 /* Another workspace's folder shown for the session's file link (FILELINK2): which one, and the way back. */
 .file-explorer-origin {
   display: flex;
