@@ -119,7 +119,7 @@ test('stopped in its last round before an answer, the turn reads as it ran — t
   }
 });
 
-test('with the host\'s pages of 50 rows, a turn of 60 calls that just ended reads the same live and read back, its first calls before the page', async ({ page, request }) => {
+test('with the host\'s pages of 50 rows (20 for a first read), a turn of 60 calls that just ended reads the same live and read back, its first calls before the page', async ({ page, request }) => {
   const key = (n: number) => `00000328-0007-4000-8000-${String(n).padStart(12, '0')}`;
   const call = (n: number) => ({ type: 'tool', toolKey: key(n), toolName: 'Bash', ended: true, isError: false, output: 'ok', args: { command: `echo ${n}` } });
   // A long answer, as the page's latest turn has much above it: the older page's control is out of reach (it would read
@@ -153,9 +153,10 @@ test('with the host\'s pages of 50 rows, a turn of 60 calls that just ended read
   const seen: Record<string, unknown> = {};
   for (const pass of ['live', 'reload']) {
     if (pass === 'reload') await reopen(page);
-    // The page holds the last 49 calls and the answer: the turn folds on its answer, counting what it holds; the message
-    // sent and the answer are where the history has them (the message before the page), once each.
-    await expect(fold(page), pass).toHaveAccessibleName(/^过程详情：\s*49 次工具调用$/);
+    // The page holds the last 49 calls and the answer (read back from nothing, its first page of 20 rows: 19 calls): the
+    // turn folds on its answer, counting what it holds; the message sent and the answer are where the history has them
+    // (the message before the page), once each.
+    await expect(fold(page), pass).toHaveAccessibleName(new RegExp(`^过程详情：\\s*${pass === 'live' ? 49 : 19} 次工具调用$`));
     seen[pass] = await order(page);
     expect(seen[pass], pass).toEqual(['fold', 'head', 'say:']);
   }

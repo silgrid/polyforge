@@ -258,7 +258,7 @@
   .work-execution > header h2 { font-size: calc(15px * var(--pf-ui-scale, 1)); }
   .work-execution-actions .work-link { padding-inline: 3px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
   .work-execution-body { gap: 8px; padding: 0; }
-  .work-job-answer { padding-block-end: max(6px, env(safe-area-inset-bottom)); }
+  .work-job-answer { padding-block-end: max(6px, var(--pf-safe-bottom)); }
 }
 /* A phone (polyforge#318): 建工单 is the title row's 「＋」; a detail hides the page's head, its own title row
    「← #10 标题」 heading it (W-B1, W-B2). */

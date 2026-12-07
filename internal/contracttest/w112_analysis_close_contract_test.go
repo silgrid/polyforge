@@ -5,9 +5,9 @@ package test
 // that state the change analysis's close check carry what the code now
 // keeps — build's close runs facts.py analysis (the one shared
 // validator verification's --analysis check calls) and a red must be
-// fixed before the hand-off; review runs the same fact as its fourth
-// facts line and a red analysis fact is always blocking (the lane goes
-// back to build), never classed away; the references name the kind.
+// fixed before the hand-off; review runs the same fact under a heavy-run
+// slot and reads a red entry as the hand-off gate's item; the references
+// name the kind.
 // Whitespace-flattened, so a rewrap keeps them pinned.
 
 import (
@@ -30,21 +30,18 @@ func TestW112AnalysisCloseTextContract(t *testing.T) {
 			"`artifacts/facts/analysis.json`",
 		},
 		"workflows/_shared/skills/review.md": {
-			line,
-			"every entry problem is in the hand-off gate's subset above",
-			"naming the entry and the rule it violates",
-			"`artifacts/facts/analysis.json`",
+			"pf step heavy -- " + line,
+			"`analysis.json`'s entries",
 		},
 		"workflows/develop/fragments/review-judge.md": {
-			"`artifacts/facts/analysis.json` (`facts.py analysis`)",
-			"in the hand-off gate's subset above — non-blocking when the gate's proof stood, blocking `guarantee` when the gate was bypassed — naming the entry",
+			"a listed analysis test that does not exist",
 		},
 		"workflows/develop/README.md": {
-			"the facts of four pre-written lines",
+			"on the facts of its pre-written lines of `facts.py`",
 			"must be fixed before the hand-off",
 		},
 		"docs/concepts.md": {
-			"four pre-written lines",
+			"Review runs its pre-written lines",
 			"the same shared validator",
 		},
 		"docs/contributing.md": {

@@ -58,6 +58,19 @@ async function marks(page: Page, name: string, activity: 'running' | 'awaiting' 
   }
 }
 
+/**
+ * The host has stored the page's layout with session `id`'s tab shown, so a reload restores it. The page saves its UI
+ * state 300 ms after a change and on leaving (keepalive); a reload right after a click can read the host's state before
+ * either write lands, most of all on a loaded host.
+ */
+async function layoutSaved(page: Page, id: string) {
+  const shown = async () => {
+    const response = await page.request.get(`${base}/api/client-state`);
+    return response.ok() ? ((await response.json()) as { state?: { paneLayout?: { tree?: { active?: string } } } }).state?.paneLayout?.tree?.active : undefined;
+  };
+  await expect.poll(shown, { timeout: 15_000 }).toBe(id);
+}
+
 async function send(page: Page, text: string) {
   await selected(page).getByRole('textbox', { name: '消息', exact: true }).fill(text);
   await selected(page).getByRole('button', { name: '发送', exact: true }).click();
@@ -97,6 +110,7 @@ test('a running, waiting and finished session shows the same mark in its sidebar
   // Back on its tab: seen, the dot goes from both, and stays gone after a reload (the host keeps how far it was seen).
   await tab(page, '活动甲').click();
   await marks(page, '活动甲', undefined);
+  await layoutSaved(page, id);
   await page.reload();
   await expect(tab(page, '活动甲')).toBeVisible();
   await marks(page, '活动甲', undefined);

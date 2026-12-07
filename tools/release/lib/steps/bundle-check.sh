@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bundle-check: each arch's package.mjs output against its inputs (MPK handoff §5 ④: station/launcher compares with the
 # snapshot's workstation/launcher, the rest of station with the snapshot's service):
-#  channel envelope  verifies with the public key (key id DEV_KEY_ID, kind bundle, channel, version); payload = the signed
+#  channel envelope  verifies with the public key (key id DIST_KEY_ID, kind bundle, channel, version); payload = the signed
 #                    bytes in payload-<v>.json; platform, published = PUBLISHED, requires.base = BUNDLE_REQUIRES_BASE,
 #                    stage0 = STAGE0, security = SECURITY; exactly the components pf station web workflows; each ZIP's
 #                    sha256 and size;
@@ -68,7 +68,7 @@ for arch in "${ARCHES[@]}"; do
   out=$W/bundle/$arch
   x=$W/bundle-check/$arch/x
   payload=$out/payload-$VERSION.json
-  node "$envelope" verify --public-key "$PUBKEY" --key-id "$DEV_KEY_ID" --channel "$DIST_CHANNEL" "$out/manifest-$VERSION.json" \
+  node "$envelope" verify --public-key "$DIST_PUBKEY" --key-id "$DIST_KEY_ID" --channel "$DIST_CHANNEL" "$out/manifest-$VERSION.json" \
     > /dev/null || die "$arch 信封验签失败"
   cmp -s <(jq -j .payload "$out/manifest-$VERSION.json" | base64 -d) "$payload" || die "$arch 信封的 payload 不是 payload-$VERSION.json"
   [[ ! -e $out/release.json ]] || die "$arch 有 release.json：镜像不再带种子，package.mjs 不该写它"

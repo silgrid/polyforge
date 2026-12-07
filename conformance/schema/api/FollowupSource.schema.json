@@ -1,0 +1,31 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/FollowupSource.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "created_at": {
+      "type": "string"
+    },
+    "machine_id": {
+      "type": "string"
+    },
+    "note_id": {
+      "type": "string"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "step": {
+      "type": "string"
+    },
+    "work_item_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "created_at",
+    "slug",
+    "work_item_id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.FollowupSource",
+  "type": "object"
+}

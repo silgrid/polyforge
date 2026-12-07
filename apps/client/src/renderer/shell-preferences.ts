@@ -9,7 +9,7 @@ export type TerminalFont = TerminalPreferences['terminalFont'];
 
 // The workstation keeps these with the rest of the page's UI state (see client-state.ts).
 export type ShellPreferences = Required<Pick<SettingsPreferences, 'chatFontSize' | 'uiFontSizeStandard' | 'uiFontSizeHighDpi' |
-  'chatContentWidth' | 'chatSendKey' | 'paneMinWidth' | 'compact'>> & TerminalPreferences;
+  'chatContentWidth' | 'chatSendKey' | 'paneMinWidth' | 'compact' | 'chatShowThinking'>> & TerminalPreferences;
 
 /** Lines each terminal keeps above its screen, and the font sizes it takes. */
 export const scrollbackRange = { min: 1_000, max: 100_000 } as const;
@@ -44,7 +44,7 @@ export const terminalFonts: Record<Exclude<TerminalFont, 'custom'>, readonly [st
 // text read as blurred on a 1x screen).
 export const defaultPreferences: ShellPreferences = {
   chatFontSize: '14', uiFontSizeStandard: '13', uiFontSizeHighDpi: '12',
-  chatContentWidth: 'tiled', chatSendKey: 'enter', paneMinWidth: '640', compact: false,
+  chatContentWidth: 'tiled', chatSendKey: 'enter', paneMinWidth: '640', compact: false, chatShowThinking: true,
   terminalScrollback: 10_000, terminalCursorStyle: 'block', terminalCursorBlink: true, terminalFont: 'system',
   terminalFontCustom: '', terminalFontSize: 13, terminalTheme: 'default',
 };
@@ -102,6 +102,7 @@ export function mergePreferences(current: ShellPreferences, patch: unknown): She
     if (typeof value === 'string' && allowed.includes(value)) Object.assign(next, { [key]: value });
   }
   if (typeof values.compact === 'boolean') next.compact = values.compact;
+  if (typeof values.chatShowThinking === 'boolean') next.chatShowThinking = values.chatShowThinking;
   if (typeof values.terminalCursorBlink === 'boolean') next.terminalCursorBlink = values.terminalCursorBlink;
   if (within(values.terminalScrollback, scrollbackRange)) next.terminalScrollback = values.terminalScrollback;
   if (within(values.terminalFontSize, terminalFontSizes)) next.terminalFontSize = values.terminalFontSize;

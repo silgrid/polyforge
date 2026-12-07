@@ -1,0 +1,27 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/FollowupsList.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "followups": {
+      "items": {
+        "$ref": "Followup.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "next": {
+      "type": "string"
+    },
+    "total": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "followups",
+    "total"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.FollowupsList",
+  "type": "object"
+}

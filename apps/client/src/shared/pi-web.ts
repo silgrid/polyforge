@@ -3,9 +3,10 @@ import type { InitResult, SessionCommands, WorkspaceAddRequest, WorkspaceDeleteP
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from './contract.ts';
 import { connectionLink } from './connection-status.ts';
 import type { ConnectionLink } from './connection-status.ts';
-import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
+import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, NoteDecision, NoteResolveResult, Output, Session, SessionList } from './contract.ts';
 import { trackedFetch } from './page-debug.ts';
 import { jobAck, jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
+import { noteList, noteResolveBody, noteResolved } from './notes-wire.ts';
 import { backgroundOutput, backgroundTranscript, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from './wire.ts';
 import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from './contract.ts';
 import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from './contract.ts';
@@ -50,16 +51,14 @@ const ids = (value: unknown) => Array.isArray(value) ? value.filter(validId) : [
 
 /** A steer the runtime refuses before writing anything, by the host's `reason` (adapters/types.ts DeliveryRefused). */
 const deliveryRefusals: Record<string, string> = {
-  // Claude takes no message into a turn it started by itself; follow-up delivery is Pi's alone. The page sends it once
-  // that turn ended (TurnRefused).
+  // Each holds only until the running turn ends: the page sends the message then (TurnRefused).
+  // Claude takes no message into a turn it started by itself.
   'claude-self-started': '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。',
   // Claude's process cannot take a steer yet (it is still starting the turn).
-  'claude-steer-not-ready': 'Claude 还没准备好接收插话，请稍后再发。',
+  'claude-steer-not-ready': 'Claude 还没准备好接收插话；这一轮结束后自动发送。',
   // Pi runs no turn while it compacts (/compact): a steer or follow-up would not be taken in.
-  'pi-compacting': '正在压缩上下文，压缩结束后再发。',
+  'pi-compacting': '正在压缩上下文；压缩结束后自动发送。',
 };
-/** The refusals that hold only until the running turn ends. */
-const afterTurn = new Set(['claude-self-started']);
 
 /**
  * A proxy in front of the host service (Caddy, tailscale serve) answered `status` (502/503/504) without the host's JSON:
@@ -88,6 +87,9 @@ const workspaceStatus: Record<number, string> = {
   422: '有 AIHub 或项目未通过校验，未做任何更改。',
   503: '无法读取工作空间登记表。',
 };
+
+/** No answer from the host service (the connection, the request's own time, a proxy that could not reach it). */
+const noAnswer = (error: unknown) => error instanceof HostUnavailable || error instanceof TimedOut;
 
 /** A lost login: thrown as is, so the page shows its reconnect hint, never a read's or an answer's own failure. */
 const expired = (error: unknown): error is HttpError => error instanceof HttpError && error.status === 401;
@@ -433,7 +435,8 @@ export class PiWeb {
     try {
       return jobList(await this.json('/api/polyforge/cards', 'GET', undefined, listReadTimeout));
     } catch (error) {
-      if (expired(error)) throw error;
+      // No answer is the connection bar's to say; the pane reads again once the connection is back.
+      if (expired(error) || noAnswer(error)) throw error;
       return { jobs: null, reason: '无法读取工单列表，请检查连接。' };
     }
   }
@@ -443,9 +446,39 @@ export class PiWeb {
     try {
       return taskList(await this.json('/api/polyforge/tasks', 'GET', undefined, listReadTimeout));
     } catch (error) {
-      if (expired(error)) throw error;
+      if (expired(error) || noAnswer(error)) throw error;
       return { tasks: null, reason: '无法读取任务列表，请检查连接。' };
     }
+  }
+
+  /** The 「待确认」 tab: the run notes waiting for the owner, every AIHub of the host's workspaces. */
+  async notes(): Promise<Output<'notes'>> {
+    try {
+      return noteList(await this.json('/api/polyforge/notes', 'GET', undefined, listReadTimeout));
+    } catch (error) {
+      if (expired(error)) throw error;
+      return { notes: null, reason: '无法读取待确认的运行记录，请检查连接。' };
+    }
+  }
+
+  /** The count beside the tab and the top bar's mark: how many notes the list holds; null when it cannot be read. */
+  async pendingNotes(): Promise<number | null> {
+    const read = await this.notes();
+    return read.notes === null ? null : read.notes.length;
+  }
+
+  async noteResolve(profile: string, note: string, change: NoteDecision): Promise<NoteResolveResult> {
+    try {
+      const result = noteResolved(await this.json('/api/polyforge/notes/resolve', 'POST', noteResolveBody(profile, note, change), 35_000));
+      if (result) return result;
+    } catch (error) {
+      if (expired(error)) throw error;
+      if (error instanceof HttpError) {
+        const message = jobRefusal(error.payload);
+        if (message) return { kind: 'refused', message };
+      }
+    }
+    return { kind: 'unknown', message: '无法确认处理结果是否已记录，请刷新核对，勿重复提交。' };
   }
 
   /** The top bar's count: one `pf ops status` on the workstation, no per-job watch. */
@@ -499,10 +532,11 @@ export class PiWeb {
   }
 
 
-  async history(id: string, before?: string): Promise<History> {
+  /** `tail`: the rows a page holds, 1–200 as the host takes them. */
+  async history(id: string, before?: string, tail = 50): Promise<History> {
     const response = before
-      ? await this.json(`/api/sessions/${id}/context?tail=50&before=${encodeURIComponent(before)}`)
-      : await this.json(`/api/sessions/${id}?tail=50`);
+      ? await this.json(`/api/sessions/${id}/context?tail=${tail}&before=${encodeURIComponent(before)}`)
+      : await this.json(`/api/sessions/${id}?tail=${tail}`);
     const context = record(response.context);
     if ((before ? response.before !== before : response.sessionId !== id) || !Array.isArray(context.messages)) {
       throw new Error('主机未返回此会话的历史。');
@@ -731,7 +765,7 @@ export class PiWeb {
         // The runtime refused the message before writing it, for a reason the page can name (host.ts deliver).
         const code = string(error.payload.reason);
         const reason = deliveryRefusals[code];
-        throw reason ? new (afterTurn.has(code) ? TurnRefused : WriteRefused)(reason) : error;
+        throw reason ? new TurnRefused(reason) : error;
       }
       // A lost login that could not be renewed, refused at the host's login check: nothing ran, the command may go again.
       if (refusedAtLogin(error)) throw new WriteRefused(error.message);
