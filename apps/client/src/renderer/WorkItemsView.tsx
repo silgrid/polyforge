@@ -13,8 +13,9 @@ import { FailureReason, ListNote } from './ReadFailure.tsx';
 import type { ListNoteProps } from './ReadFailure.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
-import { BackIcon, NextIcon } from './ui/icons.tsx';
+import { BackIcon, CloseIcon, NextIcon } from './ui/icons.tsx';
 import { usePhone } from './mobile-shell.ts';
+import { SafeSessionMarkdown, WorkRefs } from './SafeSessionMarkdown.tsx';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
@@ -267,12 +268,30 @@ function TypeTag({ row }: { row: Row }) {
 const displayRef = (row: Row) => row.slug?.match(/#\d+$/)?.[0] ?? row.slug ?? row.id;
 const titleOf = (row: Row) => row.goal || row.slug || row.id;
 
+/**
+ * A work item's body as Markdown, under the sessions' rules (SafeSessionMarkdown). A long one shows its start, about a
+ * screen's worth (a phone less, so its steps stay in the first screen), and 展开全文 shows the rest.
+ */
 function WorkBody({ content }: { content: string }) {
-  if (content.trim().length <= 120 && !content.trim().includes('\n')) return <p className="work-prose">{content}</p>;
-  return <details className="work-body">
-    <summary>工单正文</summary>
-    <p className="work-prose">{content}</p>
-  </details>;
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element || open) return;
+    const measure = () => setLong(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    // The clamped box keeps its height while its text grows (a diagram drawn later): watch the text too.
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => observer.disconnect();
+  }, [open, content]);
+  return <div className="work-body" data-clamped={(!open && long) || undefined}>
+    <div ref={box} className="work-body-text" data-open={open || undefined}><SafeSessionMarkdown text={content} /></div>
+    {(long || open) && <button type="button" className="shell-button work-link work-body-toggle" aria-expanded={open}
+      onClick={() => setOpen(value => !value)}>{open ? '收起正文' : '展开全文'}</button>}
+  </div>;
 }
 
 
@@ -290,6 +309,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
 }) {
   const [selectedStep, setSelectedStep] = useState<string>();
   // A phone's detail replaces the page's head: 「← #10 标题」 is its one title row (polyforge#318 W-B2).
+  // Off a phone the detail beside the list has 关闭详情, one in the list's place (a narrow page) 返回列表; the stylesheet
+  // shows one of them.
   const phone = usePhone();
   const path = `${api}/${section}/${encodeURIComponent(row.id)}?${new URLSearchParams({ profile: row.profile, ...(workspace ? { workspace } : {}) })}`;
   const { read, retry } = useRead(path, readDetail);
@@ -329,7 +350,9 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
       {!phone && <button type="button" className="shell-button work-link work-detail-back" data-back-action onClick={onList}><BackIcon />返回列表</button>}
       <div className="work-detail-title">{phone && <button type="button" className="shell-button shell-icon-button work-detail-back"
         data-back-action aria-label="返回列表" title="返回列表" onClick={onList}><BackIcon /></button>}<h2 tabIndex={-1}>{task || !item.goal ? titleOf(item) : `${displayRef(item)} ${item.goal}`}</h2>
-        <WorkStatus value={status} /></div>
+        <WorkStatus value={status} />
+        {!phone && <button type="button" className="shell-button shell-icon-button work-detail-close" aria-label="关闭详情" title="关闭详情"
+          onClick={onList}><CloseIcon /></button>}</div>
       {!task && item.content?.trim() && <WorkBody content={item.content} />}
       <dl className="work-fields">
         <dt>项目</dt><dd>{item.project || '未指定'}</dd>
@@ -377,7 +400,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
       {showQuestion && question && (canAnswer && execution.startedAt !== undefined
         ? <JobAnswerForm answers={answers} target={target} question={question} readStartedAt={execution.startedAt} enabled
           canSubmit={execution.isCurrent} onResult={result => { if (result.kind === 'changed' || result.kind === 'ack') execution.retry(); }} />
-        : <div className="work-callout"><strong>待答问题</strong><p>{question.question}</p>
+        : <div className="work-callout"><strong>待答问题</strong><div className="work-question-text"><SafeSessionMarkdown text={question.question} /></div>
           <small>无法确认答复目标，请点「执行步骤」旁的「刷新」。</small></div>)}
     </footer>}
   </>;
@@ -549,6 +572,8 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const [linked, setLinked] = useState<Row>();
   const [creating, setCreating] = useState<string>();
   const [notice, setNotice] = useState<Notice>();
+  /** A work item a reference in the shown detail opened (WorkRefs): handled as a link's focus request. */
+  const [referenced, setReferenced] = useState<WorkItemFocus>();
   const task = section === 'tasks';
   const label = task ? '任务' : '工单';
   const prompt = task ? '搜索任务或项目' : '搜索工单、项目或编号';
@@ -587,14 +612,23 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   useLayoutEffect(() => { if (listPane.current) listPane.current.scrollTop = 0; }, [path]);
   useLayoutEffect(() => {
     if (detailRef.current) detailRef.current.scrollTop = 0;
-    if (selection) detailRef.current?.querySelector('h2')?.focus();
+    if (selection) {
+      // A link's work item may lie further down the list: its row comes into view beside the detail.
+      const row = Array.from(listRef.current?.querySelectorAll<HTMLElement>('button[data-id]') ?? []).find(button => button.dataset.id === selection.id);
+      if (row?.checkVisibility()) row.scrollIntoView({ block: 'nearest' });
+      detailRef.current?.querySelector('h2')?.focus();
+    }
     else if (returnFocus.current) {
       const row = Array.from(listRef.current?.querySelectorAll('button') ?? []).find(button => button.dataset.id === returnFocus.current);
       row?.focus();
       returnFocus.current = undefined;
     }
   }, [selection?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const request = referenced ?? focus;
+  const handled = () => { if (referenced) setReferenced(undefined); else onFocused(); };
   useEffect(() => {
+    const focus = request;
+    const onFocused = handled;
     if (!focus || task !== 'task' in focus || !listing) return;
     // Team messages may name a work item by its slug (polyforge#286) instead of its wi_ ID.
     const found = 'task' in focus ? rows.find(row => row.id === focus.task && row.profile === focus.profile)
@@ -634,7 +668,9 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       return () => controller.abort();
     }
     onFocused();
-  }, [focus, listing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [request, listing]); // eslint-disable-line react-hooks/exhaustive-deps
+  const project = !task ? selection?.project : undefined;
+  const refs = useMemo(() => project === undefined ? undefined : { project, open: (wi: string) => setReferenced({ wi }) }, [project]);
 
   return <>
     {/* A phone's is the title row's 「＋」 (polyforge#318 W-B1), named 建工单 as the desktop's button reads. */}
@@ -671,7 +707,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       <EmptyState tone="alert" actions={listing.failure && <FailureReason failure={listing.failure} />}>
         {listing.unavailable || `${label}列表暂不可用。`}
       </EmptyState>
-    </> : <div className={`work-columns${selection ? ' has-selection' : ''}`}>
+    </> : <div className={`work-columns work-items-columns${selection ? ' has-selection' : ''}`}>
       <div className="work-list-pane">
         {/* The filter row heads the list column only, so the detail column starts level with it (design work.js:141).
             One row, the dropdowns first (owner 2026-12-02): 项目, 类型, 状态, then search in the remaining width, a magnifier
@@ -707,8 +743,9 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         </section>
       </div>
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>
-        {selection ? <ItemDetail key={selection.id} row={selection} section={section} workspace={workspace} onOpenRunning={onOpenRunning} answers={answers}
-          models={models} onList={() => { returnFocus.current = selection.id; setSelected(undefined); }} />
+        {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={selection.id} row={selection} section={section} workspace={workspace}
+          onOpenRunning={onOpenRunning} answers={answers} models={models}
+          onList={() => { returnFocus.current = selection.id; setSelected(undefined); }} /></WorkRefs.Provider>
           : <div className="work-card work-detail-empty"><Note>{task ? '从左侧选择一项任务。' : '从左侧选择一张工单。'}</Note></div>}
       </section>
     </div>}

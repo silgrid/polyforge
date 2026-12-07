@@ -5,6 +5,7 @@
 // running the gate runner. The station's router (E0) carries the face's rows: requests go through registerAnalysis
 // and the guard exactly as the socket face hands them over.
 
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -62,7 +63,22 @@ export interface HubCall {
 /** A failure the fake AIHub answers for a ticket read: an envelope, or a transport throw. */
 export type HubFail = { status: number; code: string; detail: string } | { transport: string };
 
-/** The fake AIHub (Go w72Hub over fakeHub): tickets with content and the content CAS, comments, memory reads. */
+/** One analysis round the fake AIHub holds (its `analysis` lease). */
+export interface FakeRound {
+  requestID: string;
+  machine: string;
+  token: string;
+  expiresMs: number;
+}
+
+/** The analysis kind's lease time on the fake AIHub (the server's 300 s). */
+export const roundTTLms = 300_000;
+
+/**
+ * The fake AIHub (Go w72Hub over fakeHub): tickets with content and the content CAS, comments, memory reads, and the
+ * analysis kind of the lease base (one holder per ticket, refused at once naming it, the PATCH lease_fence) — the
+ * semantics internal/aihub/core/lease.go pins, on a clock the test may move.
+ */
 export class Hub {
   readonly tickets = new Map<string, Ticket>();
   readonly comments = new Map<string, string[]>();
@@ -79,13 +95,85 @@ export class Hub {
   readonly projectRepos = new Map<string, string[]>();
   /** the memory search answer */
   memAnswer = '{"items":[]}';
+  /** ticket id → its analysis round */
+  readonly rounds = new Map<string, FakeRound>();
+  /** the round clock (ms); null = the wall clock */
+  clockMs: number | null = null;
+  /** an older AIHub: every round registration answers AUTH-403 with this reason ("" = rounds served) */
+  refuseRounds = '';
+  /** the round registrations a machine was refused, in order */
+  readonly roundRefusals: Array<{ machine: string; wi: string }> = [];
   #stampN = 0;
   readonly client: AihubClient;
 
-  constructor() {
-    this.client = new AihubClient('http://aihub.test', 'hub-key', {
+  constructor(machine = 'm_test') {
+    this.client = this.clientFor(machine);
+  }
+
+  /** One more station's client on this AIHub: its own machine identity, the same tickets and rounds. */
+  clientFor(machine: string): AihubClient {
+    const c = new AihubClient('http://aihub.test', 'hub-key', {
       transport: { send: (x: HubExchange) => this.#send(x) },
     });
+    c.setMachineIdentity(machine, generateKeyPairSync('ed25519').privateKey);
+    return c;
+  }
+
+  nowMs(): number {
+    return this.clockMs ?? Date.now();
+  }
+
+  /** wi's live round (an expired one is gone, as the server's >= boundary says). */
+  roundOf(wi: string): FakeRound | undefined {
+    const r = this.rounds.get(wi);
+    if (r !== undefined && r.expiresMs <= this.nowMs()) {
+      this.rounds.delete(wi);
+      return undefined;
+    }
+    return r;
+  }
+
+  #lease(verb: string, machine: string, body: string): HubAnswer {
+    const json = (status: number, v: unknown): HubAnswer => ({ status, headers: { 'content-type': ['application/json'] }, body: Buffer.from(JSON.stringify(v)) });
+    const refuse = (status: number, code: string, reason: string, detail: string, more: Record<string, string> = {}) =>
+      json(status, { code, detail, extra: { reason, ...more } });
+    const req = JSON.parse(body) as { request_id: string; work_item: string; token?: string };
+    const wi = req.work_item;
+    const stamp = (ms: number) => new Date(ms).toISOString();
+    const held = this.roundOf(wi);
+    if (verb === 'acquire') {
+      if (this.refuseRounds !== '') return refuse(403, 'AUTH-403', this.refuseRounds, 'machine ' + machine + ' does not hold the current session of ' + wi);
+      if (held !== undefined) {
+        if (held.requestID === req.request_id && held.machine === machine) {
+          return json(200, { kind: 'analysis', key: wi, request_id: req.request_id, status: 'held', expires_at: stamp(held.expiresMs) });
+        }
+        this.roundRefusals.push({ machine, wi });
+        return refuse(409, 'CORE-409', 'LEASE_HELD', `lease analysis of ${wi} is held by machine ${held.machine}`, {
+          machine_id: held.machine,
+          request_id: held.requestID,
+          expires_at: stamp(held.expiresMs),
+        });
+      }
+      const r: FakeRound = { requestID: req.request_id, machine, token: randomBytes(32).toString('hex'), expiresMs: this.nowMs() + roundTTLms };
+      this.rounds.set(wi, r);
+      return json(200, { kind: 'analysis', key: wi, request_id: r.requestID, status: 'granted', token: r.token, expires_at: stamp(r.expiresMs) });
+    }
+    if (verb === 'renew') {
+      if (held === undefined || held.requestID !== req.request_id || held.token !== req.token) {
+        return refuse(409, 'CORE-409', 'LEASE_LOST', `lease analysis/${wi} is not held`);
+      }
+      held.expiresMs = this.nowMs() + roundTTLms;
+      return json(200, { kind: 'analysis', key: wi, request_id: held.requestID, status: 'granted', expires_at: stamp(held.expiresMs) });
+    }
+    // release
+    if (held !== undefined) {
+      const mine = held.requestID === req.request_id && held.machine === machine;
+      if ((req.token ?? '') !== '' ? held.token !== req.token : !mine) {
+        return refuse(403, 'AUTH-403', (req.token ?? '') !== '' ? 'LEASE_TOKEN_MISMATCH' : 'LEASE_TOKEN_REQUIRED', 'not the holder');
+      }
+      this.rounds.delete(wi);
+    }
+    return json(200, { kind: 'analysis', key: wi, request_id: req.request_id, status: 'released' });
   }
 
   /** Go w72Ticket: one queued execution ticket on the develop lane with the given body. */
@@ -121,6 +209,11 @@ export class Hub {
     const env = (status: number, code: string, detail: string) => json(status, JSON.stringify({ code, detail }));
     const [p, query] = path.split('?') as [string, string | undefined];
     let m: RegExpMatchArray | null;
+    if ((m = /^\/api\/v1\/leases\/analysis\/(acquire|renew|release)$/.exec(p)) && x.method === 'POST') {
+      let machine = '';
+      for (let i = 0; i < x.headers.length; i += 2) if (x.headers[i]!.toLowerCase() === 'x-pf-machine-id') machine = x.headers[i + 1]!;
+      return this.#lease(m[1]!, machine, body);
+    }
     if ((m = /^\/api\/v1\/work-items\/([^/]+)\/comments$/.exec(p)) && x.method === 'POST') {
       const id = decodeURIComponent(m[1]!);
       const req = JSON.parse(body) as { body?: string };
@@ -153,7 +246,13 @@ export class Hub {
           t.updatedAt = this.freshStamp();
           return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
         }
-        const req = JSON.parse(body) as { content?: string; expected_updated_at?: string };
+        const req = JSON.parse(body) as { content?: string; expected_updated_at?: string; lease_fence?: { kind: string; request_id: string; token: string } | null };
+        if (req.lease_fence !== undefined && req.lease_fence !== null) {
+          const r = this.roundOf(id);
+          if (r === undefined || r.requestID !== req.lease_fence.request_id || r.token !== req.lease_fence.token) {
+            return json(409, JSON.stringify({ code: 'CORE-409', detail: 'the analysis lease no longer holds ' + id, extra: { reason: 'LEASE_LOST' } }));
+          }
+        }
         if (req.expected_updated_at && req.expected_updated_at !== t.updatedAt) {
           return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
         }
@@ -481,6 +580,10 @@ export interface WorldOptions {
   /** the workflows dir (shared across a restart) */
   wf?: string;
   hub?: Hub;
+  /** this station's machine on the hub (default: the hub's own client, m_test) */
+  machine?: string;
+  /** the analysis rounds' renewal period (default: an hour — tests tick by hand) */
+  roundRenewEveryMs?: number;
   runner?: GateRunner;
   drainIntervalMs?: number;
   execDisabled?: string;
@@ -554,8 +657,11 @@ export class World {
     } else {
       this.slots = new FakeSlots();
     }
+    const client = opts.machine === undefined ? this.hub.client : this.hub.clientFor(opts.machine);
     this.face = new AnalysisFace({
-      hub: this.hub.client,
+      hub: client,
+      roundHub: client,
+      roundRenewEveryMs: opts.roundRenewEveryMs ?? 3_600_000,
       dataDir: this.dataDir,
       workflowsDir: this.wf,
       drainIntervalMs: opts.drainIntervalMs ?? 50,

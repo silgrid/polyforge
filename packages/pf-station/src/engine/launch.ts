@@ -39,7 +39,7 @@ export interface EngineLaunch {
   gitRemoteBase: string;
   /** --launcher (claude|pi-web|non-interactive) */
   launcher: string;
-  /** --max-concurrent-jobs ([daemon] max_concurrent_jobs; 0 = default 4) */
+  /** --max-concurrent-jobs ([daemon] max_concurrent_jobs; 0 = the host's resource default) */
   maxConcurrentJobs: number;
   /** --recall-topk (test/dev; 0 = default 10) */
   recallTopK: number;

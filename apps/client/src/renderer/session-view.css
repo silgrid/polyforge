@@ -1828,13 +1828,19 @@
     margin-block-end: 0;
   }
 
+  /* The row under the box (添加附件, model, Effort, 权限, the context use) is 30 px: a phone keeps the height for the
+     thread; each chip stays a finger wide (session-model-controls.css). */
+  .session-composer-bar {
+    padding-top: 2px;
+  }
+
   .session-view .session-chip {
-    min-height: 36px;
+    min-height: 30px;
   }
 
   .session-view button.session-paperclip {
     width: 40px;
-    height: 36px;
+    height: 30px;
     margin-inline-start: -8px;
   }
 

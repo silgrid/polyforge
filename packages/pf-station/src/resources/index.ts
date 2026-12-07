@@ -43,7 +43,7 @@ export {
 } from './modes.ts';
 export { SubmitWaiter, SubmitWaits, jobsQueueOf } from './submitwait.ts';
 export { type SlotCell, HostSlots, nextTurn } from './hostslots.ts';
-export { type VerifyQueueOptions, type VerifyTicket, type VerifyWaiting, VerifyQueue, readLoadAvg, cellAdmission } from './verifyqueue.ts';
+export { type VerifyQueueOptions, type VerifyTicket, type VerifyWaiting, SETTLE_MS, VerifyQueue, readLoadAvg, cellAdmission } from './verifyqueue.ts';
 export {
   leaseKind,
   leaseJournalFile,

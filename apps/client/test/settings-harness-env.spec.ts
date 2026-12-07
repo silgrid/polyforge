@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/settings/HarnessEnv.tsx apps/client/src/renderer/settings/SettingsModels.tsx apps/workstation/service/harness-env.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { secretLikeName } from '@polyforge/shared';
 
 // 设置 › Harness › Pi / Claude Code › 环境变量 (HarnessEnv.tsx, polyforge#326: a tab of each Harness, read once each time
 // it shows) against a scripted /api/settings/harness-env in the shapes of the host's harness-env.ts (its own test runs
@@ -10,13 +11,13 @@ const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exac
 const detail = (page: Page) => settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
 const section = (page: Page) => detail(page).getByRole('region', { name: '环境变量', exact: true });
 
-type Row = { name: string; managed?: 'gateway' | 'signin' | 'reserved' };
+type Row = { name: string; managed?: 'gateway' | 'signin' | 'reserved'; value?: string };
 type Side = { version: string; rows: Row[]; error?: string };
 
 /** A scripted host: its two lists, the values it keeps, and every request the page sent. */
 function host() {
   const values: Record<string, Record<string, string>> = {
-    claude: { ANTHROPIC_BASE_URL: 'https://gw.example.test', ANTHROPIC_AUTH_TOKEN: 'synthetic-token', OWN_FLAG: 'synthetic-own-value' },
+    claude: { ANTHROPIC_BASE_URL: 'https://gw.example.test', ANTHROPIC_AUTH_TOKEN: 'synthetic-token', OWN_SECRET: 'synthetic-own-value' },
     pi: {},
   };
   const state = { version: 1, gets: 0, refuse: undefined as string | undefined, broken: undefined as string | undefined,
@@ -24,8 +25,10 @@ function host() {
   const posts: Record<string, unknown>[] = [];
   const side = (harness: string): Side => ({
     version: `v${state.version}`,
-    rows: harness === 'claude' && state.broken ? [] : Object.keys(values[harness]!).map(name => state.managed[name] ? { name, managed: state.managed[name] }
-      : harness === 'claude' && name.startsWith('ANTHROPIC_') ? { name, managed: 'gateway' as const } : { name }),
+    // The host lists a plain variable's value; one named like a secret, or a managed one, by name only.
+    rows: harness === 'claude' && state.broken ? [] : Object.entries(values[harness]!).map(([name, value]) => state.managed[name] ? { name, managed: state.managed[name] }
+      : harness === 'claude' && name.startsWith('ANTHROPIC_') ? { name, managed: 'gateway' as const }
+        : secretLikeName(name) ? { name } : { name, value }),
     ...(harness === 'claude' && state.broken ? { error: state.broken } : {}),
   });
   const snapshot = () => ({ claude: side('claude'), pi: side('pi') });
@@ -79,18 +82,18 @@ test('Claude Code\'s 环境变量: masked values, 显示 once, Enter replaces, �
   await expect(token).toContainText('由「授权状态」的网关管理');
   await expect(token.getByRole('button')).toHaveCount(0);
   // The owner's own: masked until 显示, which reads it once; 隐藏 masks it again.
-  const own = env.locator('[data-env="OWN_FLAG"]');
+  const own = env.locator('[data-env="OWN_SECRET"]');
   await expect(page.getByText('synthetic-own-value')).toHaveCount(0);
-  await own.getByRole('button', { name: '显示 OWN_FLAG', exact: true }).click();
+  await own.getByRole('button', { name: '显示 OWN_SECRET', exact: true }).click();
   await expect(own.getByText('synthetic-own-value', { exact: true })).toBeVisible();
-  expect(fixture.posts.at(-1)).toEqual({ action: 'reveal', harness: 'claude', name: 'OWN_FLAG' });
-  await own.getByRole('button', { name: '隐藏 OWN_FLAG', exact: true }).click();
+  expect(fixture.posts.at(-1)).toEqual({ action: 'reveal', harness: 'claude', name: 'OWN_SECRET' });
+  await own.getByRole('button', { name: '隐藏 OWN_SECRET', exact: true }).click();
   await expect(page.getByText('synthetic-own-value')).toHaveCount(0);
   // A new value and Enter replace it, with the version the list was read at.
-  await own.getByLabel('OWN_FLAG', { exact: true }).fill('replaced');
-  await own.getByLabel('OWN_FLAG', { exact: true }).press('Enter');
-  await expect.poll(() => fixture.values.claude!.OWN_FLAG).toBe('replaced');
-  expect(fixture.posts.at(-1)).toEqual({ action: 'set', harness: 'claude', name: 'OWN_FLAG', value: 'replaced', version: 'v1' });
+  await own.getByLabel('OWN_SECRET', { exact: true }).fill('replaced');
+  await own.getByLabel('OWN_SECRET', { exact: true }).press('Enter');
+  await expect.poll(() => fixture.values.claude!.OWN_SECRET).toBe('replaced');
+  expect(fixture.posts.at(-1)).toEqual({ action: 'set', harness: 'claude', name: 'OWN_SECRET', value: 'replaced', version: 'v1' });
   // 添加变量: a bad name is refused in place; a good one is added.
   await env.getByRole('button', { name: '添加变量', exact: true }).click();
   await env.getByLabel('变量名', { exact: true }).fill('1BAD');
@@ -114,8 +117,8 @@ test('Claude Code\'s 环境变量: masked values, 显示 once, Enter replaces, �
   // A refused write says why and reads the list again, so the next write carries the current version.
   fixture.state.refuse = '环境变量已变更，请刷新后重试。';
   const gets = fixture.state.gets;
-  await own.getByLabel('OWN_FLAG', { exact: true }).fill('again');
-  await own.getByLabel('OWN_FLAG', { exact: true }).press('Enter');
+  await own.getByLabel('OWN_SECRET', { exact: true }).fill('again');
+  await own.getByLabel('OWN_SECRET', { exact: true }).press('Enter');
   await expect(own).toContainText('环境变量已变更，请刷新后重试。');
   await expect.poll(() => fixture.state.gets).toBeGreaterThan(gets);
 });
@@ -130,7 +133,7 @@ test('a settings.json the host cannot read is only reported, never edited; 重�
   await expect(env.getByRole('button', { name: '添加变量' })).toHaveCount(0);
   fixture.state.broken = undefined;
   await env.getByRole('button', { name: '重新读取', exact: true }).click();
-  await expect(env.locator('[data-env="OWN_FLAG"]')).toBeVisible();
+  await expect(env.locator('[data-env="OWN_SECRET"]')).toBeVisible();
   await expect(env.getByRole('button', { name: '添加变量', exact: true })).toBeVisible();
 });
 
@@ -145,7 +148,7 @@ test('Pi\'s 环境变量 live on the host and reach the Pi it starts, not a pi r
   await env.getByLabel('变量名', { exact: true }).fill('HTTPS_PROXY');
   await env.getByLabel('值', { exact: true }).fill('http://proxy.example.test:3128');
   await env.getByLabel('值', { exact: true }).press('Enter');
-  await expect(env.locator('[data-env="HTTPS_PROXY"]')).toBeVisible();
+  await expect(env.locator('[data-env="HTTPS_PROXY"]').getByLabel('HTTPS_PROXY', { exact: true })).toHaveValue('http://proxy.example.test:3128');
   expect(fixture.posts.at(-1)).toEqual({ action: 'set', harness: 'pi', name: 'HTTPS_PROXY', value: 'http://proxy.example.test:3128', version: 'v1' });
   expect(fixture.values.claude!.HTTPS_PROXY).toBeUndefined();
 });
@@ -153,7 +156,7 @@ test('Pi\'s 环境变量 live on the host and reach the Pi it starts, not a pi r
 test('a sign-in written by hand offers no button; a reserved name may be deleted; a revealed value goes when the tab is left', async ({ page }) => {
   const fixture = host();
   // No gateway marker: the owner's own API key, which 授权状态 also leaves to the owner (harness-env.ts rowsOf).
-  fixture.values.claude = { ANTHROPIC_API_KEY: 'synthetic-api-key', PATH: '/tmp/own', OWN_FLAG: 'synthetic-own-value' };
+  fixture.values.claude = { ANTHROPIC_API_KEY: 'synthetic-api-key', PATH: '/tmp/own', OWN_SECRET: 'synthetic-own-value' };
   fixture.state.managed = { ANTHROPIC_API_KEY: 'signin', PATH: 'reserved' };
   await fixture.install(page);
   await openEnv(page, 'Claude Code');
@@ -165,13 +168,54 @@ test('a sign-in written by hand offers no button; a reserved name may be deleted
   await expect(reserved).toContainText('由 polyforge 设置，不能在这里修改');
   await expect(reserved.getByRole('button', { name: '删除 PATH', exact: true })).toBeVisible();
   // A value shown, then another tab and back: masked again, and not left in the page.
-  const own = env.locator('[data-env="OWN_FLAG"]');
-  await own.getByRole('button', { name: '显示 OWN_FLAG', exact: true }).click();
+  const own = env.locator('[data-env="OWN_SECRET"]');
+  await own.getByRole('button', { name: '显示 OWN_SECRET', exact: true }).click();
   await expect(own.getByText('synthetic-own-value', { exact: true })).toBeVisible();
   await detail(page).getByRole('tab', { name: '模型', exact: true }).click();
   await expect(page.getByText('synthetic-own-value')).toHaveCount(0);
   await detail(page).getByRole('tab', { name: '环境变量', exact: true }).click();
-  await expect(own.getByRole('button', { name: '显示 OWN_FLAG', exact: true })).toBeVisible();
+  await expect(own.getByRole('button', { name: '显示 OWN_SECRET', exact: true })).toBeVisible();
   await expect(page.getByText('synthetic-own-value')).toHaveCount(0);
   expect(fixture.posts.filter(post => post.name === 'ANTHROPIC_API_KEY')).toEqual([]);
+});
+
+test('a plain variable shows its value and is edited in plain text; one named like a secret stays masked, input too', async ({ page }) => {
+  const fixture = host();
+  fixture.values.claude = { ENABLE_TOOL_SEARCH: 'true', GITHUB_TOKEN: 'synthetic-secret-value' };
+  await fixture.install(page);
+  await openEnv(page, 'Claude Code');
+  const env = section(page);
+  // Plain: the value in place, no 显示, nothing read on its own.
+  const plain = env.locator('[data-env="ENABLE_TOOL_SEARCH"]');
+  const field = plain.getByLabel('ENABLE_TOOL_SEARCH', { exact: true });
+  await expect(field).toHaveValue('true');
+  await expect(field).toHaveAttribute('type', 'text');
+  await expect(plain.getByRole('button', { name: /^显示/ })).toHaveCount(0);
+  await field.fill('false');
+  await field.press('Enter');
+  await expect.poll(() => fixture.values.claude!.ENABLE_TOOL_SEARCH).toBe('false');
+  expect(fixture.posts.at(-1)).toEqual({ action: 'set', harness: 'claude', name: 'ENABLE_TOOL_SEARCH', value: 'false', version: 'v1' });
+  await expect(field).toHaveValue('false');
+  // Named like a secret: masked, its value only on 显示.
+  const secret = env.locator('[data-env="GITHUB_TOKEN"]');
+  await expect(page.getByText('synthetic-secret-value')).toHaveCount(0);
+  await expect(secret.getByLabel('GITHUB_TOKEN', { exact: true })).toHaveAttribute('type', 'password');
+  await secret.getByRole('button', { name: '显示 GITHUB_TOKEN', exact: true }).click();
+  await expect(secret.getByText('synthetic-secret-value', { exact: true })).toBeVisible();
+  expect(fixture.posts.filter(post => post.action === 'reveal')).toEqual([{ action: 'reveal', harness: 'claude', name: 'GITHUB_TOKEN' }]);
+  // 添加变量: the value is typed in plain text for a plain name, masked once the name looks like a secret.
+  await env.getByRole('button', { name: '添加变量', exact: true }).click();
+  const value = env.getByLabel('值', { exact: true });
+  await env.getByLabel('变量名', { exact: true }).fill('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC');
+  await expect(value).toHaveAttribute('type', 'text');
+  await value.fill('1');
+  await env.getByLabel('变量名', { exact: true }).fill('MY_api_key');
+  await expect(value).toHaveAttribute('type', 'password');
+  await env.getByLabel('变量名', { exact: true }).fill('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC');
+  await expect(value).toHaveAttribute('type', 'text');
+  await expect(value).toHaveValue('1');
+  await value.press('Enter');
+  await expect(env.locator('[data-env="CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"]').getByLabel('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', { exact: true }))
+    .toHaveValue('1');
+  expect(fixture.posts.at(-1)).toEqual({ action: 'set', harness: 'claude', name: 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', value: '1', version: 'v2' });
 });
