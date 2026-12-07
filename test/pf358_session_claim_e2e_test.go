@@ -63,7 +63,10 @@ func TestPF358SessionClaimToWrap(t *testing.T) {
 		t.Fatalf("after the session claim the work item is %s, want running", st)
 	}
 	waitDeadline(t, 10*time.Second, func() string { return "the current step was never marked session" },
-		func() bool { cs := currentStepOf(t, inst, wi); return cs != nil && cs["step"] == "session" && cs["machine"] == d.machineID })
+		func() bool {
+			cs := currentStepOf(t, inst, wi)
+			return cs != nil && cs["step"] == "session" && cs["machine"] == d.machineID
+		})
 	if _, err := os.Stat(d.capsuleDir(wi)); !os.IsNotExist(err) {
 		t.Fatalf("a session claim made a capsule (%v): no lane runs it", err)
 	}
