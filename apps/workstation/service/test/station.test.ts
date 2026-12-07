@@ -15,7 +15,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
-import { WriteRefused } from '../../../client/src/shared/contract.ts';
+import { TurnRefused, WriteRefused } from '../../../client/src/shared/contract.ts';
 import { PiWeb } from '../../../client/src/shared/pi-web.ts';
 import { agentEvent, sse } from '../../../client/src/shared/wire.ts';
 import { allowAll, presets, sameAccess } from '@polyforge/harness/access';
@@ -47,8 +47,10 @@ async function jsonOf(response: Response): Promise<Record<string, any>> {
 /** Header sets a test sends one at a time: each set may name different headers. */
 const headerSets = (...sets: Record<string, string>[]) => sets;
 
-function fakeAdapter({ available = true, onStart, isNativeBusy, exitOnClose = false }: {
+function fakeAdapter({ available = true, onStart, isNativeBusy, exitOnClose = false, backgroundWork }: {
   available?: boolean; onStart?: () => Promise<void>; isNativeBusy?: () => boolean;
+  /** Background work runs: the runtime's permissionsBusy. */
+  backgroundWork?: () => boolean;
   /** A closed runtime reports its exit, as the native adapters do. */
   exitOnClose?: boolean;
 } = {}) {
@@ -62,6 +64,7 @@ function fakeAdapter({ available = true, onStart, isNativeBusy, exitOnClose = fa
       const message = (role: string, content: unknown) => emit({ type: 'message_end', message: { role, content } });
       return {
         options: isNativeBusy && (() => ({ busy: isNativeBusy() })),
+        ...(backgroundWork && { permissionsBusy: backgroundWork }),
         async prompt(text, images = []) {
           calls.prompts.push(text);
           emit({ type: 'agent_start' });
@@ -257,6 +260,8 @@ async function seedHistory(state: string, id: string, rows: [string, unknown[]][
 }
 
 const text = (value: string) => [{ type: 'text', text: value }];
+/** A busy session's refusal as the page reads it: the host's words, no HTTP status. */
+const busy = (error: unknown) => error instanceof WriteRefused && error.message === '会话正在处理另一条命令，请稍后再试。';
 /** The station history of the Claude fixture transcript's active chain (claude-fork.jsonl). */
 const claudeRows: [string, unknown[]][] = [
   ['user', text('第一问\n原样')], ['assistant', text('第一答')], ['user', [{ type: 'image' }]], ['assistant', text('已查看')],
@@ -700,6 +705,52 @@ test('从此处编辑 continues a Pi session from before an earlier prompt throu
   await eventually(async () => (await api.history(id)).messages.map(row => row.text), texts => texts.join() === '重新开始,收到\n[图片]');
   assert.equal((await api.list()).sessions.find(row => row.id === id)?.title, '重新开始');
   assert.equal(JSON.parse((await readFile(native, 'utf8')).trimEnd().split('\n').at(-1)!).parentId, null);
+});
+
+test('从此处编辑 of an idle session waits for its runtime still starting; background work or a running turn refuse it with why', { timeout: 15_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  let held: PromiseWithResolvers<void> | undefined;
+  let background = false;
+  const pi = fakeAdapter({ exitOnClose: true, onStart: () => held?.promise ?? Promise.resolve(), backgroundWork: () => background });
+  const { api, raw } = await serve(t, config, pi.adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const native = join(state, 'sessions', id, 'runtime', 'main.jsonl');
+  await writeFile(native, (await readFile(new URL('../adapters/fixtures/pi-fork.jsonl', import.meta.url), 'utf8'))
+    .replace('28df7aba-8de0-40c6-83d8-788bfa4aaff8', id).replace('/fixture/project', workspace));
+  const rows = await seedHistory(state, id, [
+    ['user', text('第一条')], ['assistant', text('答复')], ['user', [...text('看图'), { type: 'image' }]], ['assistant', text('看过了')],
+  ]);
+  const stream = await watch(api, id);
+  await stream.until('connected');
+  // A start of the session's own (恢复, the 「/」 palette's) is still under way: the edit waits for it, then stops it.
+  held = Promise.withResolvers<void>();
+  const resumed = resume(raw, id, cookie);
+  await eventually(async () => pi.calls.starts.length, starts => starts === 1);
+  const edited = edit(raw, id, cookie, rows[2], '启动中编辑');
+  await new Promise(resolve => setTimeout(resolve, 50));
+  held.resolve();
+  held = undefined;
+  assert.equal((await resumed).status, 200);
+  const answer = await edited;
+  assert.equal(answer.status, 200, JSON.stringify(await jsonOf(answer)));
+  await stream.until('agent_settled');
+  assert.deepEqual(pi.calls.prompts, ['启动中编辑']);
+  // Background work the stop would end: refused, saying why.
+  background = true;
+  const [prompt] = (await api.history(id)).messages.filter(row => row.role === 'user').slice(-1);
+  const refused = await edit(raw, id, cookie, prompt.entryId, '后台任务时编辑');
+  assert.equal(refused.status, 409);
+  assert.deepEqual(await jsonOf(refused), { error: '后台任务还在运行，从此处编辑会结束它们：等它们结束或先停止，再编辑。',
+    accepted: false, reason: 'background-work' });
+  background = false;
+  // A turn running: refused, saying why.
+  assert.equal((await postAgent(raw, id, cookie, { type: 'prompt', message: 'hold' })).status, 200);
+  await eventually(() => api.status(id), lease => lease.running);
+  const running = await edit(raw, id, cookie, prompt.entryId, '运行中编辑');
+  assert.deepEqual([running.status, (await jsonOf(running)).reason], [409, 'turn-running']);
+  await stream.close();
 });
 
 test('从此处编辑 resumes a Claude session at the prompt\'s parent and cuts the history with the new turn', { timeout: 10_000 }, async t => {
@@ -1853,6 +1904,35 @@ test('a pending tool approval is refused when its project leaves the authorized 
   await events.close();
 });
 
+test('a background sub-agent known only after its call\'s receipt is saved with its card, and its end after the turn too', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const { adapter, calls } = fakeAdapter();
+  const { api } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('claude', workspace);
+  const live = await watch(api, id);
+  assert.equal((await live.next()).type, 'connected');
+  await api.command(id, { type: 'prompt', message: 'hold' });
+  await eventually(() => api.status(id), lease => lease.running);
+  const emit = calls.starts.at(-1)!.onEvent;
+  const identity = { toolCallId: 'toolu_lane', toolName: 'Agent' };
+  const agent = (status: string) => ({ ...identity, type: 'subagent_update',
+    agent: { status, toolCount: 0, tools: [], background: true, agentId: 'agent-lane', ...(status === 'running' ? {} : { result: '做完了' }) } });
+  emit({ type: 'tool_execution_start', ...identity, args: { description: 'R2 lane FUSESSION', prompt: '去做', run_in_background: true } });
+  emit({ type: 'tool_execution_end', ...identity, result: { content: [{ type: 'text', text: 'Async agent launched successfully.' }] }, isError: false });
+  emit(agent('running'));
+  emit({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '已派出' }] } });
+  emit({ type: 'agent_settled' });
+  await eventually(() => api.status(id), lease => !lease.running);
+  const card = async () => (await api.history(id)).tools.findLast(tool => tool.key && tool.name === 'Agent');
+  assert.equal((await card())?.agent?.agentId, 'agent-lane');
+  assert.equal((await card())?.args?.description, 'R2 lane FUSESSION');
+  // It ends after its turn: the card the history keeps says so.
+  emit(agent('completed'));
+  await eventually(async () => (await card())?.agent?.status, status => status === 'completed');
+  await live.close();
+});
+
 test('a steer the runtime refuses before writing is a typed 409 the page reads as a refusal with its reason', { timeout: 10_000 }, async t => {
   const { config, workspace } = await setup(t);
   const { adapter, calls } = fakeAdapter();
@@ -1874,6 +1954,32 @@ test('a steer the runtime refuses before writing is a typed 409 the page reads a
   assert.deepEqual(await api.status(id), { running: true, awaiting: false });
   await api.command(id, { type: 'prompt', message: '顺便看下日志', streamingBehavior: 'steer' });
   assert.deepEqual(calls.delivered, ['self-started', 'self-started', '顺便看下日志']);
+  await live.close();
+});
+
+test('a steer the host cannot deliver now names why, and the page reads it as one that goes after the turn', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const { adapter, calls } = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('claude', workspace);
+  const live = await watch(api, id);
+  assert.equal((await live.next()).type, 'connected');
+  // The turn has just ended: nothing runs to take it in.
+  await api.command(id, { type: 'prompt', message: '你好' });
+  await eventually(() => api.status(id), lease => !lease.running);
+  const ended = await postAgent(raw, id, cookie, { type: 'prompt', message: '晚到的插话', streamingBehavior: 'steer' });
+  assert.equal(ended.status, 409);
+  assert.deepEqual(await jsonOf(ended), { error: 'The session cannot accept a message during this turn.', accepted: false, reason: 'turn-ended' });
+  await assert.rejects(api.command(id, { type: 'prompt', message: '晚到的插话', streamingBehavior: 'steer' }),
+    (error: unknown) => error instanceof TurnRefused && error.message === '这一轮刚结束；接着作为下一条消息自动发送。');
+  // The turn waits for an answer: a steer waits for the turn.
+  await api.command(id, { type: 'prompt', message: 'ask' });
+  await eventually(() => api.status(id), lease => lease.awaiting);
+  const busy = await postAgent(raw, id, cookie, { type: 'prompt', message: '等回答时插话', streamingBehavior: 'steer' });
+  assert.deepEqual([busy.status, (await jsonOf(busy)).reason], [409, 'turn-busy']);
+  assert.deepEqual(calls.delivered, []);
   await live.close();
 });
 
@@ -1967,7 +2073,7 @@ test('explicit resume preserves interrupted restart history and shares startup w
   const opening = resume(two.raw, id, cookie);
   const duplicate = resume(two.raw, id, cookie);
   await starting.promise;
-  await assert.rejects(two.api.command(id, { type: 'prompt', message: 'too early' }), /409/);
+  await assert.rejects(two.api.command(id, { type: 'prompt', message: 'too early' }), busy);
   await two.api.command(id, { type: 'abort' });
   assert.deepEqual(await lease(), interrupted);
   gate.resolve();
@@ -2068,7 +2174,7 @@ test('resumed native turns use scoped permission requests and can be aborted dur
   const aborts = [api.command(id, { type: 'abort' }), api.command(id, { type: 'abort' })];
   // Only the duplicate returns before the runtime is ready to receive the abort.
   await Promise.race(aborts);
-  await assert.rejects(api.command(id, { type: 'prompt', message: 'too early' }), /409/);
+  await assert.rejects(api.command(id, { type: 'prompt', message: 'too early' }), busy);
   gate.resolve();
   assert.equal((await opening).status, 200);
   await Promise.all(aborts);
@@ -2264,7 +2370,7 @@ test('a retiring runtime holds the writer until exit and its stale events are ig
   await events.until('prompt_error');
   assert.equal((await events.until('prompt_done')).interrupted, true);
   assert.equal(closeCalls, 1);
-  await assert.rejects(api.command(id, { type: 'prompt', message: 'too early' }), /409/);
+  await assert.rejects(api.command(id, { type: 'prompt', message: 'too early' }), busy);
   assert.equal((await resume(raw, id, cookie)).status, 409);
   assert.equal(calls.starts.length, 0);
   old!.onExit();

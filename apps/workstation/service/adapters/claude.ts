@@ -218,6 +218,8 @@ type Approval = {
   nativeId: string;
   toolUseId: unknown;
   background: boolean;
+  /** The sub-agent that asks, by the name the running list gives it; none for the main agent. */
+  agent?: string;
   input: Frame;
   title: string;
   updates: Frame[];
@@ -1006,7 +1008,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   function show(approval: Approval): void {
     const id = `claude-permission:${randomUUID()}`;
     approval.dialogId = id;
-    const base = { type: 'extension_ui_request', id, expiresAt: approval.expiresAt };
+    const base = { type: 'extension_ui_request', id, expiresAt: approval.expiresAt, ...(approval.agent && { agent: approval.agent }) };
     const question = approval.questions[approval.step];
     if (!question) {
       emit({ ...base, method: 'select', title: approval.title, options: [allowOnce, ...(approval.updates.length ? [allowSession] : []), deny] });
@@ -1045,8 +1047,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       void respond(nativeId, request.tool_use_id, { behavior: 'deny', message: 'Workstation cannot present this permission request' }).catch(fail);
       return;
     }
+    const agentId = typeof request.agent_id === 'string' && request.agent_id ? request.agent_id : undefined;
     const approval: Approval = {
       nativeId, toolUseId: request.tool_use_id, background: !!request.agent_id,
+      ...(agentId && { agent: agentRuns.get(agentId)?.label ?? agentTasks.get(agentId)?.label ?? agentId }),
       input: request.input, title: approvalTitle(request, request.input), updates: native ? sessionUpdates(request) : [],
       questions: ask, answers: new Map(), step: 0, freeText: false, expiresAt: Date.now() + permissionTimeout,
       timer: setTimeout(() => {

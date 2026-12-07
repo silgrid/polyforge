@@ -143,7 +143,8 @@ export type HistoryTool = {
 export type History = { messages: Message[]; tools: HistoryTool[]; notices?: HistoryNotice[]; entryIds: string[]; hasMore: boolean; before?: string };
 /** `contextUsage` is the workstation's last report, also for an idle session. */
 export type Lease = { running: boolean; awaiting: boolean; contextUsage?: ContextUsage };
-export type Dialog = { id: string; title: string; expiresAt?: number } & (
+/** `agent`: the sub-agent that asks, as the running list names it; none when the session's own agent asks. */
+export type Dialog = { id: string; title: string; expiresAt?: number; agent?: string } & (
   | { method: 'confirm'; message: string }
   | { method: 'select'; options: string[] }
   | { method: 'input'; placeholder?: string }

@@ -854,7 +854,7 @@ async function run() {
     const guided = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => page.getByRole('button', { name: '引导', exact: true }).click());
     assert.equal(guided.status(), 200);
     assert.equal(guided.request().postDataJSON().streamingBehavior, 'steer');
-    await check(queue.getByRole('listitem').filter({ hasText: '先完成当前工具步骤' }).getByRole('status')).toHaveText('引导中 · 等 Pi 接收');
+    await check(queue.getByRole('listitem').filter({ hasText: '先完成当前工具步骤' }).getByRole('status')).toHaveText('已收到，等待处理');
     const stopped = await postResponse(page, `/api/agent/${piId}`, 'abort', () => page.getByRole('button', { name: '停止', exact: true }).click());
     assert.equal(stopped.status(), 200);
     await check(page.getByText('已暂停', { exact: true })).toBeVisible();

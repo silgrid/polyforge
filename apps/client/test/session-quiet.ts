@@ -188,6 +188,84 @@ export async function runningSubagentsFold(page: Page, request: APIRequestContex
 }
 
 /**
+ * A turn that sends four background sub-agents off and answers (as an integrator session does): live and read back, its
+ * fold counts the four calls alone — the answer below it, never in it — and each card is titled by what it was asked to
+ * do. Their ends come in later: through the notice of each end when the card was saved running, and a report for a call
+ * of a turn the history read leaves out puts no card into the turn in progress. `shot` names a screenshot, if wanted.
+ */
+export async function backgroundLanes(page: Page, request: APIRequestContext, shot?: (name: string) => string) {
+  const ask = say('user', '派出四条 lane');
+  const answer = say('assistant', '四条 lane 已在后台跑，完成后汇报。');
+  const rows = { now: [['u1', ask]] as Row[] };
+  await routeHistory(page, 'seed-claude', () => rows.now);
+  await emit(request, 'seed-claude', { type: 'agent_start' });
+  await open(page, /^Claude 历史/);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
+  const lanes = [1, 2, 3, 4];
+  const agent = (n: number, status: string) => ({ status, toolCount: 0, tools: [], background: true, agentId: `lane-${n}` });
+  const args = (n: number) => ({ description: `R2 lane ${n}`, prompt: `Run lane ${n}.`, run_in_background: true });
+  const identity = (n: number) => ({ toolCallId: `lane-call-${n}`, toolName: 'Agent', toolKey: agentKey(10 + n) });
+  for (const n of lanes) {
+    await emit(request, 'seed-claude', { type: 'tool_execution_start', ...identity(n), args: args(n) });
+    await emit(request, 'seed-claude', { type: 'subagent_update', ...identity(n), agent: agent(n, 'running') });
+    await emit(request, 'seed-claude', { type: 'tool_execution_end', ...identity(n), isError: false,
+      result: { content: [{ type: 'text', text: `Async agent launched successfully.\nagentId: lane-${n}` }] } });
+  }
+  const saved = (n: number): Row => [`lane-${n}`, { type: 'tool', toolKey: agentKey(10 + n), toolName: 'Agent', args: args(n), ended: true,
+    isError: false, output: 'Async agent launched successfully.', agent: agent(n, 'running') }];
+  rows.now = [['u1', ask], ...lanes.map(saved), ['a1', answer]];
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: { ...answer, entryId: 'a1' } } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+
+  const reply = thread(page).getByRole('article').filter({ hasText: answer.content[0].text });
+  const folded = async (pass: string) => {
+    await expect(fold(page), pass).toHaveAccessibleName(/^过程详情：\s*4 次工具调用$/);
+    await expect(fold(page), pass).toHaveAttribute('aria-expanded', 'false');
+    await expect(reply, pass).toBeVisible();
+    await expect(thread(page).locator('.session-process-body'), pass).toHaveCount(0);
+  };
+  await folded('live');
+  if (shot) await thread(page).screenshot({ path: shot('lanes-folded') });
+  await fold(page).click();
+  const cards = thread(page).locator('.session-process-body details.session-tool[data-kind="agent"]');
+  await expect(cards.locator('.session-tool-label')).toHaveText(lanes.map(n => `R2 lane ${n}`));
+  await expect(thread(page).locator('.session-process-body').getByRole('article').filter({ hasText: answer.content[0].text })).toHaveCount(0);
+  await page.reload();
+  await expect(thread(page).getByRole('article').filter({ hasText: '派出四条 lane' })).toBeVisible();
+  await folded('read back');
+
+  // Their ends woke the session (one notice each) while the page was away; their cards were saved running. A later turn
+  // follows, and the page reads only that turn back.
+  const notice = (n: number): Row => [`n${n}`, { role: 'notice', source: 'subagent',
+    content: [{ type: 'text', text: `Background agent \`lane-${n}\` completed: R2 lane ${n}` }] }];
+  const woke = say('assistant', '四条 lane 都完成了。');
+  rows.now = [['u1', ask], ...lanes.map(saved), ['a1', answer], ...lanes.map(notice), ['a1b', woke]];
+  await page.reload();
+  await expect(thread(page).getByRole('article').filter({ hasText: woke.content[0].text })).toBeVisible();
+  await fold(page).click();
+  await expect(cards.locator('.session-tool-status')).toHaveText(lanes.map(() => '已完成'));
+  if (shot) await thread(page).screenshot({ path: shot('lanes-ended') });
+
+  // A report of a call the read leaves out puts no card into the turn in progress: its answer stays under the fold line.
+  const next = say('user', '还有别的吗');
+  const done = say('assistant', '没有了。');
+  rows.now = [['u2', next], ['a2', done]];
+  await emit(request, 'seed-claude', { type: 'agent_start' });
+  await page.reload();
+  await expect(thread(page).getByRole('article').filter({ hasText: done.content[0].text })).toBeVisible();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
+  // A lane of the first turn, sent again by the main agent, reports progress while this turn runs and after it.
+  await emit(request, 'seed-claude', { type: 'subagent_update', ...identity(1), agent: agent(1, 'running') });
+  rows.now = [['u2', next], ['a2', done], ['a3', say('assistant', '确认没有了。')]];
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: { ...say('assistant', '确认没有了。'), entryId: 'a3' } } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(thread(page).locator('details.session-tool')).toHaveCount(0);
+  await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*1 条消息$/);
+}
+
+/**
  * A turn's thinking summaries (the turn's replies as Pi streams them, and Claude through its adapter): the first streams
  * open above its reply and folds to one line once its text comes; thinking before a call is a reply of its own; ended, the
  * turn folds and its answer keeps its summary on one line, also read back. `shown`: 显示思考过程 is on; off, no summary

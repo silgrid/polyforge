@@ -58,6 +58,11 @@ const deliveryRefusals: Record<string, string> = {
   'claude-steer-not-ready': 'Claude 还没准备好接收插话；这一轮结束后自动发送。',
   // Pi runs no turn while it compacts (/compact): a steer or follow-up would not be taken in.
   'pi-compacting': '正在压缩上下文；压缩结束后自动发送。',
+  // The host's own refusals (host.ts deliver): the turn is at a point where nothing can be delivered into it.
+  'turn-ended': '这一轮刚结束；接着作为下一条消息自动发送。',
+  'turn-starting': '这一轮还在启动，暂不能插话；这一轮结束后自动发送。',
+  'turn-stopping': '这一轮正在停止；停止后自动发送。',
+  'turn-busy': '会话正在处理别的请求，暂不能插话；这一轮结束后自动发送。',
 };
 
 /**
@@ -765,7 +770,11 @@ export class PiWeb {
         // The runtime refused the message before writing it, for a reason the page can name (host.ts deliver).
         const code = string(error.payload.reason);
         const reason = deliveryRefusals[code];
-        throw reason ? new TurnRefused(reason) : error;
+        if (reason) throw new TurnRefused(reason);
+        // Another refusal the host names (a busy session, an edit that cannot run now) changed nothing: it reads as the
+        // host's own words, not as a status.
+        const words = string(error.payload.error).slice(0, 2000);
+        throw code && words ? new WriteRefused(words) : error;
       }
       // A lost login that could not be renewed, refused at the host's login check: nothing ran, the command may go again.
       if (refusedAtLogin(error)) throw new WriteRefused(error.message);

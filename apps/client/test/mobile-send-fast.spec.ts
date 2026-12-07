@@ -145,7 +145,7 @@ test('on a phone the send queue stays in view above the composer, rows inside th
   const queue = page.getByRole('region', { name: '待发送', exact: true });
   const rows = queue.getByRole('listitem');
   await expect(rows).toHaveCount(7);
-  await expect(rows.first().getByRole('status')).toHaveText('引导中 · 等 Claude Code 接收');
+  await expect(rows.first().getByRole('status')).toHaveText('已收到，等待处理');
   await expect(rows.last().getByRole('status')).toHaveText('本轮结束后发送');
   const width = page.viewportSize()!.width;
   const box = (await queue.boundingBox())!;

@@ -156,6 +156,7 @@ test('native default launches with bypassPermissions; confirm uses the native de
   await live.runtime.prompt('approve');
   const request = await live.event('extension_ui_request');
   assert.deepEqual(request.options, ['允许一次', '拒绝']);
+  assert.equal(request.agent, undefined);
   await live.answer(request, { value: '允许一次' });
   await live.event('agent_settled');
   await live.runtime.prompt('permission-drift');
@@ -194,6 +195,17 @@ test('every native start, confirm too, appends the host\'s session rules to Clau
     assert.deepEqual(args.slice(at, at + 2), ['--append-system-prompt', SESSION_RULES]);
     assert.equal(args.lastIndexOf('--append-system-prompt'), at);
   }
+});
+
+test('a sub-agent\'s permission request names the sub-agent as the running list does', testOptions, async t => {
+  const h = await environment(t);
+  const live = await h.launch(presets.ask);
+  await live.runtime.prompt('subagent-approve');
+  const request = await live.event('extension_ui_request');
+  assert.equal(request.agent, '检查代码风格');
+  assert.match(String(request.title), /^claude 请求使用 Read/);
+  await live.answer(request, { value: '拒绝' });
+  await live.close();
 });
 
 test('reported Claude tasks hold the session\'s permissions after the parent turn settles, until they end', testOptions, async t => {
