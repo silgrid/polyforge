@@ -9,7 +9,7 @@ import type {
 import { connectionLink } from '../shared/connection-status.ts';
 import type { ConnectionLink } from '../shared/connection-status.ts';
 import { randomUuid } from '../shared/wire.ts';
-import { usePullRefresh } from './pull-refresh.ts';
+import { usePullRefresh, usePullUpRefresh } from './pull-refresh.ts';
 import { checkAttachmentLimits, pastedFiles, prepareAttachments, SessionAttachments } from './SessionAttachments.tsx';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import { FileLinkProvider, useFileLinks } from './FileLinks.tsx';
@@ -60,6 +60,8 @@ const retryDelays = [300, 900, 1_800];
 // Container startup can outlast the short budget for an isolated SSE failure.
 const outageDelays = [1_000, 2_000, 4_000, 8_000, ...Array<number>(9).fill(10_000)];
 const stableStreamMs = 15_000;
+/** Away this long (a phone asleep, the app in the background), a watch that looks connected is watched again on return. */
+const wakeAfterMs = 20_000;
 const messageKey = (message: Message, index: number) => message.entryId !== undefined ? `entry-${message.entryId}` : `index-${index}`;
 const emptyQueue = { steeringCount: 0, followUpCount: 0, steering: [] as string[], followUp: [] as string[] };
 
@@ -331,6 +333,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const [queue, setQueue] = useState(emptyQueue);
   const [usage, setUsage] = useState<ContextUsage>();
   const [refreshing, setRefreshing] = useState(false);
+  // Read back more than a quarter of a screen from the newest message: 「回到最新消息」 shows, marked when more came since.
+  const [distant, setDistant] = useState(false);
+  const [unseen, setUnseen] = useState(false);
   const [olderSentinel, setOlderSentinel] = useState<HTMLElement | null>(null);
   const api = useRef<{
     /** `request`: the send's request ID; `retry`, it went before and its outcome is unknown (the host answers it once). */
@@ -398,6 +403,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const followReply = useCallback(() => {
     const el = thread.current;
     if (el && follow.current && !beforePrepend.current && !restoring.current) el.scrollTop = el.scrollHeight;
+    else if (el && !follow.current) setUnseen(true);
   }, []);
   useEffect(() => () => cancelAnimationFrame(savePosition.current), []);
   useLayoutEffect(() => {
@@ -603,8 +609,58 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       return Date.now() - lastSync >= (current.running ? 2_500 : 30_000);
     }
 
+    /**
+     * The watch may have died without an error (a phone that slept or changed networks): let it go and watch again,
+     * catching up from where it stood on a host that keeps the session's journal, else joining the reply as it stands.
+     * False when the new watch failed (failed() says why and retries).
+     */
+    async function rewatch() {
+      const old = watcher;
+      if (!old || closed) return true;
+      const token = old.token === connectedToken ? old.token : undefined;
+      watcher = undefined;
+      connectedToken = undefined;
+      old.promise.catch(() => undefined);
+      old.reject(new Error('正在重新连接实时事件。'));
+      // The same token watches again only after its channel closed, or the late close would end the new one.
+      const closing = call(transport, 'unwatch', { key, watch: old.token }).catch(() => undefined);
+      if (token) {
+        resumeToken = token;
+        await closing;
+        if (closed || watcher) return true;
+      }
+      try {
+        await watch(token, Boolean(token));
+        return true;
+      } catch { return false; }
+    }
+
+    let awayAt = 0;
+    function away() { if (!awayAt) awayAt = Date.now(); }
+    /** Whether the page comes back from long enough away that its watch may be dead; the absence ends here. */
+    function backFromAway() {
+      const long = awayAt > 0 && Date.now() - awayAt >= wakeAfterMs;
+      awayAt = 0;
+      return long;
+    }
+
+    /**
+     * Back from where a visibility change may not say so (pageshow, window focus, the network back online): a lost
+     * watch reconnects now; a watch that looks connected is watched again after a long absence or a new network, and a
+     * due status read runs.
+     */
+    function wake(fresh: boolean) {
+      const long = backFromAway();
+      if (closed || document.visibilityState !== 'visible') return;
+      if (streamFailed) return onVisibility();
+      if (fresh || long) void rewatch();
+      if (syncDue()) void sync();
+    }
+
     /** Back in view: reconnect now, not after the rest of the backoff; read the status now if a read is due (poll.ts). */
     function onVisibility() {
+      if (document.visibilityState !== 'visible') away();
+      else if (!closed && !streamFailed && backFromAway()) void rewatch();
       if (!closed && document.visibilityState === 'visible' && !streamFailed && syncDue()) void sync();
       if (closed || document.visibilityState !== 'visible' || !streamFailed) return scheduleRecovery();
       clearTimeout(retryTimer);
@@ -960,6 +1016,14 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
     const unsubscribe = transport.onEvent(receive);
     document.addEventListener('visibilitychange', onVisibility);
+    const onPageShow = (event: PageTransitionEvent) => wake(event.persisted);
+    const onFocus = () => wake(false);
+    const onOnline = () => wake(true);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('pagehide', away);
+    window.addEventListener('blur', away);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onOnline);
     const unsubscribeQueue = subscribeConnection(() => { if (!connectionSnapshot().down) void flush(); });
     void readHistory().then(() => sync());
     // The status while the page is visible; a hidden page reads nothing (poll.ts).
@@ -986,8 +1050,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         setError('');
         retryIndex = outageFailures = 0;
         if (streamFailed) return (await recover()) === true;
+        // The watch may look connected and be dead: a refresh watches again too.
+        const watched = await rewatch();
         const loaded = await readHistory();
-        return Boolean(await sync()) && loaded;
+        return Boolean(await sync()) && loaded && watched;
       },
       idle: () => !current.running && !current.awaiting,
       async older() {
@@ -1029,6 +1095,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       clearInterval(timer);
       clearTimeout(retryTimer);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('pagehide', away);
+      window.removeEventListener('blur', away);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onOnline);
       unsubscribeQueue();
       unsubscribe();
       api.current = null;
@@ -1308,15 +1379,16 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     }
   }
 
-  // The history refreshes by pulling past its top (wheel, trackpad or touch), as the session list does, or by the
-  // connection bar's 「立即重试」 for a lost stream. Not while a message is being sent: an edit's view continues from
-  // before the message until the turn settles.
+  // The history refreshes by pulling past its top (wheel, trackpad or touch), as the session list does — on a phone past
+  // its bottom, the newest end, as its top loads older rows — or by the connection bar's 「立即重试」 for a lost stream.
+  // Not while a message is being sent: an edit's view continues from before the message until the turn settles.
   const canRefresh = !loading && !retrying && !refreshing && !paging && !sending;
   function refreshHistory() {
     setRefreshing(true);
     void refresh().finally(() => setRefreshing(false));
   }
-  const historyPull = usePullRefresh(canRefresh, refreshHistory);
+  const historyPull = usePullRefresh(canRefresh && !phone, refreshHistory);
+  const historyPullUp = usePullUpRefresh(canRefresh && phone, refreshHistory);
   // A lost live connection (streamError, set while the pane's own retries run and after they ran out) is the page's
   // connection bar's to say (ConnectionBar.tsx), not this pane's: the pane reports it as its `session` link, and the bar's
   // 「立即重试」 runs the pane's refresh — also between its own tries — unless the history is busy otherwise.
@@ -1351,6 +1423,25 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   }
 
   const streamed = streaming;
+  // New rows or a new reply while the thread is read further up mark 「回到最新消息」.
+  const tail = history.entryIds.length + live.length + (streamed ? 1 : 0);
+  const lastTail = useRef(tail);
+  useEffect(() => {
+    if (tail > lastTail.current && !follow.current) setUnseen(true);
+    lastTail.current = tail;
+  }, [tail]);
+  function measureDistance(el: HTMLElement) {
+    const far = el.scrollHeight - el.scrollTop - el.clientHeight > el.clientHeight / 4;
+    setDistant(far);
+    if (!far) setUnseen(false);
+  }
+  function jumpToLatest() {
+    const el = thread.current;
+    if (!el) return;
+    follow.current = true;
+    setUnseen(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
   const messages = [...history.messages, ...live];
   // A phone writes a message's time only ten minutes or more after the one before (polyforge#318).
   const quiet = phone ? quietTimes(messages) : undefined;
@@ -1539,9 +1630,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   return <Root className="session-view" aria-label={label} data-rail={turns.length > 0 || undefined}>
     <Title className="session-sr-only">{session.title}</Title>
     <div className="session-transcript-frame">
-      <section ref={thread} className="session-thread" aria-label="会话历史" {...historyPull.handlers} onScroll={event => {
+      <section ref={thread} className="session-thread" aria-label="会话历史" {...(phone ? historyPullUp.handlers : historyPull.handlers)} onScroll={event => {
         const el = event.currentTarget;
         follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        measureDistance(el);
         if (loading || restoring.current) return;
         cancelAnimationFrame(savePosition.current);
         savePosition.current = requestAnimationFrame(() => readingPositions.set(positionKey, readPosition(el, follow.current)));
@@ -1554,10 +1646,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         event.preventDefault();
         marker.focus();
       }}>
-        <div className="shell-pull" aria-hidden="true" data-refreshing={refreshing || undefined}
+        {!phone && <div className="shell-pull" aria-hidden="true" data-refreshing={refreshing || undefined}
           style={{ '--pull': refreshing ? 1 : historyPull.pull } as CSSProperties}>
           <span className="shell-pull-bar" /><small>{refreshing ? '正在刷新…' : '继续下拉刷新'}</small>
-        </div>
+        </div>}
         <span className="session-sr-only" role="status">{refreshing ? '正在刷新历史' : ''}</span>
         <div className="session-transcript">
           {history.hasMore && (history.before
@@ -1588,6 +1680,13 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           </AgentDetailContext.Provider>
         </div>
       </section>
+      {distant && <button type="button" className="session-jump-latest" aria-label="回到最新消息" title="回到最新消息"
+        aria-description={unseen ? '有新消息' : undefined} onClick={jumpToLatest}>
+        <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>}
+      {phone && <div className="shell-pull" data-edge="bottom" aria-hidden="true" data-refreshing={refreshing || undefined}
+        style={{ '--pull': refreshing ? 1 : historyPullUp.pull } as CSSProperties}>
+        <small>{refreshing ? '正在刷新…' : historyPullUp.pull >= 1 ? '松开刷新' : '继续上拉刷新'}</small><span className="shell-pull-bar" />
+      </div>}
       {turns.length > 0 && <nav ref={rail} className="session-turn-rail" aria-label="会话轮次" onKeyDown={event => {
         if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
         const markers = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')];

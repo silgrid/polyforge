@@ -182,5 +182,5 @@ select { min-height: calc(28px * var(--pf-ui-scale, 1)); border-radius: 5px; }
    part above it and keeps its fields in view. */
 .desktop-dialog[open] {
   inset-block-end: var(--pf-keyboard-inset, 0px);
-  max-height: calc(100dvh - 24px - var(--pf-keyboard-inset, 0px) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 24px - var(--pf-keyboard-inset, 0px) - env(safe-area-inset-top, 0px) - var(--pf-safe-bottom));
 }
