@@ -538,8 +538,8 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
     return () => controller.abort();
   }, [workspace, lanesRead]);
   const builtinNames = new Set(lanes.value?.builtin.map(row => row.name) ?? []);
-  // The chosen project's installs on its AIHub; a public name equal to a built-in one never runs here (WFC-122).
-  const installs = lanes.value?.hubs.find(hub => hub.profile === pair?.profile)?.projects.find(row => row.project === pair?.project)?.installs
+  // The lanes installed on the chosen project's AIHub (every project's); a public name equal to a built-in one never runs here (WFC-122).
+  const installs = lanes.value?.hubs.find(hub => hub.profile === pair?.profile)?.installs
     .filter(row => row.status === 'active' && !builtinNames.has(row.name)) ?? [];
   // A local lane named like an installed one is shadowed by the install.
   const locals = lanes.value?.local.filter(row => !installs.some(item => item.name === row.name)) ?? [];
@@ -630,9 +630,8 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
         <option value="">不执行，只登记</option>
         {lanes.value && lanes.value.builtin.length > 0 && <optgroup label="内置">
           {lanes.value.builtin.map(row => <option key={row.name} value={row.name}>{row.name}</option>)}</optgroup>}
-        {installs.length > 0 && <optgroup label="本项目已安装">
-          {installs.map(row => <option key={row.name} value={row.name}>{`${row.name} · v${row.version}${row.latest > row.version ? `（有新版本 v${row.latest}）` : ''}`}</option>)}</optgroup>}
-        {locals.length > 0 && <optgroup label="本地">
+        {installs.length + locals.length > 0 && <optgroup label="已安装">
+          {installs.map(row => <option key={row.name} value={row.name}>{`${row.name} · v${row.version}${row.latest > row.version ? `（有新版本 v${row.latest}）` : ''}`}</option>)}
           {locals.map(row => <option key={row.name} value={row.name}>{`${row.name} · 本地`}</option>)}</optgroup>}
       </select></Field>
     {!lanes.value && !lanes.error && <p className="desktop-field-hint" role="status">正在读取工作流…</p>}

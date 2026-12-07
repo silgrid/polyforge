@@ -1,0 +1,14 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/MarketState.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "open": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "open"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.MarketState",
+  "type": "object"
+}
