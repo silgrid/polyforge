@@ -8,7 +8,7 @@
 // pi step; they are pinned that way here, as a supervised dev.28 daemon already behaved.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TokenRegistry } from '../../src/token/index.ts';
 import type { ExitInfo } from '../../src/spawn/index.ts';
@@ -17,7 +17,7 @@ import {
   stepAgentDir, stepAgentSessionsDir, locateLiveTranscript,
 } from '../../src/runtime/spawn/index.ts';
 import type { Config } from '../../src/runtime/state/index.ts';
-import type { StepEnv } from '../../src/runtime/proc/index.ts';
+import { stepTMPLink, type StepEnv } from '../../src/runtime/proc/index.ts';
 import {
   alive, cleanup, mkdirp, nodeStandIn, procEnviron, setEnv, standIn, tempDir, tokenOpts, until, waitFile, waitGone,
 } from './helpers.ts';
@@ -168,7 +168,7 @@ test('TestStepEnvInjectedOnBothHarnesses / TestContainerEngineIsInjectedOnBothHa
   assert.equal(cmd.env.PF_SPAWN, '3');
   assert.equal(cmd.env.PF_PARAM_DEPTH, '2', 'a param reaches the step (Map → record)');
   assert.equal(cmd.env.PF_PARAM_PI_SUBAGENTS, 'off');
-  assert.equal(cmd.env.TMPDIR, '/caps/artifacts/downloads/tmp');
+  assert.equal(cmd.env.TMPDIR, stepTMPLink('/caps'));
 });
 
 test('TestStepEnvAbsentWithoutSource (pi half): no step env source, no cell facts', T, async () => {
@@ -351,14 +351,15 @@ test('spawn_equiv TestSpawnPromptFailureCarriesStderr (pi): a harness dead at st
   await waitGone(pid);
 });
 
-test('spawn_equiv TestStepTMPDIRProductionSpawn (pi half): TMPDIR is the capsule own, created before the birth', T, async (t) => {
+test('spawn_equiv TestStepTMPDIRProductionSpawn (pi half): TMPDIR is the capsule own, created before the birth, by its short link', T, async (t) => {
   const capsule = await tempDir(t);
   setEnv(t, { TMPDIR: join(await tempDir(t), 'inherited') });
+  cleanup(t, () => rm(stepTMPLink(capsule), { force: true }));
   const report = join(capsule, 'tmp-report');
-  const bin = await standIn(capsule, `printf '%s|%s|%s\\n' "$TMPDIR" "$(test -d "$TMPDIR" && echo true || echo false)" "$(test -w "$TMPDIR" && echo true || echo false)" > '${report}'\ncat >/dev/null\n`);
+  const bin = await standIn(capsule, `printf '%s|%s|%s|%s\\n' "$TMPDIR" "$(cd "$TMPDIR" && pwd -P)" "$(test -d "$TMPDIR" && echo true || echo false)" "$(test -w "$TMPDIR" && echo true || echo false)" > '${report}'\ncat >/dev/null\n`);
   const h = await pi({ piBin: bin }).spawn(new AbortController().signal, { workItemID: 'wi-tmp', capsuleDir: capsule, initialPrompt: 'p' });
   cleanup(t, () => h.terminate(3_000).catch(() => {}));
-  assert.equal(await waitFile(report), join(capsule, 'artifacts', 'downloads', 'tmp') + '|true|true\n');
+  assert.equal(await waitFile(report), `${stepTMPLink(capsule)}|${await realpath(join(capsule, 'artifacts', 'downloads', 'tmp'))}|true|true\n`);
 });
 
 test('command_path unset: a step starts from the environment the station hands the runtime — mise\'s shims and directories, not the process\'s own', T, async (t) => {

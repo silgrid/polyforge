@@ -12,6 +12,7 @@ count everywhere."""
 import os
 import re
 import unittest
+from typing import Dict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 WORKFLOWS = os.path.join(ROOT, "workflows")
@@ -21,10 +22,10 @@ WORKFLOWS = os.path.join(ROOT, "workflows")
 RETRY = "again at once, at most twice more"
 
 
-def lane_texts():
+def lane_texts() -> Dict[str, str]:
     """Every step and skill text of the shipped lanes (the archive aside),
     whitespace-flattened, keyed by its workflows-relative path."""
-    out = {}
+    out: Dict[str, str] = {}
     for d, dirs, files in os.walk(WORKFLOWS):
         dirs[:] = [x for x in dirs if x != "_archive"]
         for f in files:

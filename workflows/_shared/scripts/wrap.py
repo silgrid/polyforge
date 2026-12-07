@@ -135,7 +135,7 @@ def note_hits(rec: Dict[str, Any], notes: List[Dict[str, Any]]) -> List[str]:
     open_ids = [n.get("id") for n in notes if n.get("state") == "open"]
     marks = rec.get("marks", [])
     hits = []
-    by_note: Dict[str, int] = {}
+    by_note: Dict[Any, int] = {}
     for m in marks:
         by_note[m["note"]] = by_note.get(m["note"], 0) + 1
         if m["note"] not in ids:

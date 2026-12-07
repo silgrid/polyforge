@@ -628,16 +628,18 @@ func newClient(cfg clientCfg, origin string) *aihubclient.Client {
 }
 
 // normalize masks what differs on every run: the signing clock, the
-// signature over it and the lease nonce.
+// signing nonce, the signature over them and the lease nonce.
 var (
-	reTS    = regexp.MustCompile(`("x-pf-timestamp",\s*)"[0-9]+"`)
-	reSig   = regexp.MustCompile(`("x-pf-signature",\s*)"[0-9a-f]+"`)
-	reNonce = regexp.MustCompile(`(\\"nonce\\":\\")[0-9a-f]{32}`)
+	reTS       = regexp.MustCompile(`("x-pf-timestamp",\s*)"[0-9]+"`)
+	reSig      = regexp.MustCompile(`("x-pf-signature",\s*)"[0-9a-f]+"`)
+	reSigNonce = regexp.MustCompile(`("x-pf-nonce",\s*)"[0-9a-f]{32}"`)
+	reNonce    = regexp.MustCompile(`(\\"nonce\\":\\")[0-9a-f]{32}`)
 )
 
 func normalize(b []byte) []byte {
 	b = reTS.ReplaceAll(b, []byte(`$1"<ts>"`))
 	b = reSig.ReplaceAll(b, []byte(`$1"<sig>"`))
+	b = reSigNonce.ReplaceAll(b, []byte(`$1"<nonce>"`))
 	return reNonce.ReplaceAll(b, []byte(`${1}<nonce>`))
 }
 
