@@ -148,7 +148,7 @@ export function PublishReview({ draft, onClose, onPublished }: {
       {preview.looser.length > 0 && <section aria-label="放宽项" className="wf-publish-section">
         <h3>比默认宽松的步骤权限（{preview.looser.length}）</h3>
         <ul>{preview.looser.map(item => <li key={`${item.step}:${item.key}`}>{looserText(item)}</li>)}</ul>
-        <p className="wf-muted">安装或克隆它的人会看到这些放宽项并须确认；认领它的主机没确认过就把工单停在阻塞。</p>
+        <p className="wf-muted">安装或克隆它的人会看到这些放宽项并须确认；认领它的主机没确认过就把工单停在搁置。</p>
       </section>}
       <section aria-label="需要逐项确认" className="wf-publish-section">
         <h3>需要逐项确认（{items.length}）</h3>
