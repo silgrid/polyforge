@@ -1,0 +1,107 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, join } from 'node:path';
+import { HttpError } from './http.ts';
+import type { Data } from './http.ts';
+import { readSmallFile, writeFileAtomic } from './state-file.ts';
+
+// 设置 › Harness › AGENTS.md: the global instructions file of each harness, the one its native sessions read at start
+// (and a `claude` or `pi` run in a terminal). Work-item steps and tasks never read it (Claude's --safe-mode, Pi's
+// --no-context-files in its own agent directory), nor do the restricted and hosted sessions.
+// - Claude Code: ~/.claude/CLAUDE.md (the station runs on the default config dir: src.ts drops CLAUDE_CONFIG_DIR).
+// - Pi: the first of Pi's own candidates that is a file in ~/.pi/agent (Pi's loadContextFileFromDir reads that one and
+//   no other), else AGENTS.md; editing another would be hidden by it, and creating AGENTS.md beside a CLAUDE.md would
+//   hide the one Pi reads now.
+// The route needs the host login cookie, which a step agent never holds, so a step agent can neither read nor write it.
+
+export type InstructionsHarness = 'pi' | 'claude';
+/** `file`: the path as the page shows it; `version`: an opaque revision a save must carry; `error`: why it is not editable. */
+export type InstructionsSide = { file: string; exists: boolean; content: string; version: string; error?: string };
+export type InstructionsRead = Record<InstructionsHarness, InstructionsSide>;
+
+export const maxInstructionsBytes = 256 * 1024;
+// JSON may escape a control character to six bytes.
+export const maxInstructionsRequestBytes = 6 * maxInstructionsBytes + 4096;
+const piCandidates = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD'];
+const missingVersion = 'missing';
+
+const isHarness = (value: unknown): value is InstructionsHarness => value === 'pi' || value === 'claude';
+const changed = () => new HttpError(409, 'AGENTS.md 已在别处修改，请重新读取后再保存。');
+
+function isFile(path: string): boolean {
+  try { return statSync(path).isFile(); } catch { return false; }
+}
+
+/** The file the harness reads (it may not exist yet) and how the page names it. */
+function locate(harness: InstructionsHarness): { path: string; shown: string } {
+  if (harness === 'claude') return { path: join(homedir(), '.claude', 'CLAUDE.md'), shown: '~/.claude/CLAUDE.md' };
+  const dir = join(homedir(), '.pi', 'agent');
+  const name = piCandidates.find(candidate => isFile(join(dir, candidate))) ?? 'AGENTS.md';
+  return { path: join(dir, name), shown: `~/.pi/agent/${name}` };
+}
+
+type Loaded = InstructionsSide & { path: string; target: string; mode?: number };
+
+function load(harness: InstructionsHarness): Loaded {
+  const { path, shown } = locate(harness);
+  const blank = { file: shown, path, target: path, content: '' };
+  let target: string;
+  try { target = realpathSync(path); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { ...blank, exists: false, version: missingVersion };
+    return { ...blank, exists: true, version: '', error: '无法读取这个文件，请检查它的权限。' };
+  }
+  const file = readSmallFile(target, maxInstructionsBytes);
+  const broken = (error: string) => ({ ...blank, target, exists: true, version: '', error });
+  if (file.kind === 'missing') return { ...blank, exists: false, version: missingVersion };
+  if (file.kind === 'too-large') return broken(`文件超过 ${maxInstructionsBytes / 1024} KiB，请直接编辑这个文件。`);
+  if (file.kind === 'not-file') return broken('这不是普通文件。');
+  if (file.kind !== 'file') return broken('无法读取这个文件，请检查它的权限。');
+  if (file.changed) throw changed();
+  let content: string;
+  try { content = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes); }
+  catch { return broken('文件不是 UTF-8 文本，请直接编辑这个文件。'); }
+  // The name is part of the revision: Pi starting to read another candidate makes an earlier read stale.
+  const version = createHash('sha256').update(`${basename(path)}\0`).update(file.bytes).digest('hex');
+  return { ...blank, target, exists: true, content, version, mode: Number(file.stat.mode) & 0o7777 };
+}
+
+const side = ({ file, exists, content, version, error }: Loaded): InstructionsSide =>
+  ({ file, exists, content, version, ...(error === undefined ? {} : { error }) });
+
+export function createHarnessInstructions() {
+  function read(verify: () => void = () => {}): InstructionsRead {
+    verify();
+    return { claude: side(load('claude')), pi: side(load('pi')) };
+  }
+
+  /** Replaces one harness's file with `content` when `version` is still the file's; answers the read after it. */
+  function write(input: Data, verify: () => void = () => {}): InstructionsRead {
+    verify();
+    const { harness, content, version } = input;
+    if (!isHarness(harness) || typeof content !== 'string' || typeof version !== 'string' ||
+        Object.keys(input).some(key => !['harness', 'content', 'version'].includes(key))) {
+      throw new HttpError(400, '不支持此 AGENTS.md 操作。');
+    }
+    if (content.includes('\0') || Buffer.byteLength(content) > maxInstructionsBytes) {
+      throw new HttpError(400, `内容不能包含空字符，最长 ${maxInstructionsBytes / 1024} KiB。`);
+    }
+    const current = load(harness);
+    if (current.error !== undefined) throw new HttpError(409, current.error);
+    if (current.version !== version) throw changed();
+    if (!current.exists) mkdirSync(join(current.path, '..'), { recursive: true, mode: 0o700 });
+    writeFileAtomic(current.target, content, {
+      // A new file is private like the rest of the harness's directory; an existing one keeps its bits.
+      mode: current.mode ?? 0o600,
+      beforeRename: () => {
+        verify();
+        const latest = load(harness);
+        if (latest.path !== current.path || latest.target !== current.target || latest.version !== current.version) throw changed();
+      },
+    });
+    return read(verify);
+  }
+
+  return { read, write };
+}
