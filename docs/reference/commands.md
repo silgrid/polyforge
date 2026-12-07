@@ -411,6 +411,14 @@ reference and answers `CORE-404`; the verb then fails `CORE-404 queue
 it never reads the full list instead. Read one ticket's body with `pf file
 show`.
 
+`pf file show <id> --events` also reads the ticket's AIHub event history
+(`GET /api/v1/work-items/{id}?include=events`): `--json` prints the body as
+AIHub answers it, the history in `attrs.events` (each row `id`,
+`created_at`, `actor`, `type`, `payload`); the human face appends one line
+per event after the dependency block — time, type, actor (`-` when none)
+and the payload as compact JSON unless it is empty. A step agent cannot run
+it: `file` is a data-plane verb the step guard refuses.
+
 Both list routes answer one page, `{items, total, next_cursor}`: newest
 first by `created_at`, then `id`; at most `--limit` rows (omitted: the
 server's 500, at most 1000); `total` is the page's row count; `next_cursor`

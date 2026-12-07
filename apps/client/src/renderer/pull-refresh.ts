@@ -69,3 +69,43 @@ export function usePullRefresh(enabled: boolean, onRefresh: () => void) {
   };
   return { pull, handlers };
 }
+
+const atBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
+
+/**
+ * Pull-up-to-refresh for a list whose newest end is its bottom (a session's history on a phone; its top loads older
+ * rows): a finger dragging up while the list is already at its bottom. It refreshes when the finger lifts past
+ * PULL_THRESHOLD, so a pull taken back does nothing. `pull` (0–1) drives the indicator, 1 once a release would refresh.
+ * Spread `handlers` on the scroll container.
+ */
+export function usePullUpRefresh(enabled: boolean, onRefresh: () => void) {
+  const [pull, setPull] = useState(0);
+  const gesture = useRef<{ touchY?: number; amount: number }>({ amount: 0 });
+  const refresh = useRef(onRefresh);
+  useLayoutEffect(() => { refresh.current = onRefresh; });
+
+  function reset() {
+    gesture.current = { amount: 0 };
+    setPull(0);
+  }
+  const handlers = {
+    onTouchStart(event: TouchEvent<HTMLElement>) {
+      reset();
+      if (enabled && atBottom(event.currentTarget)) gesture.current.touchY = event.touches[0]?.clientY;
+    },
+    onTouchMove(event: TouchEvent<HTMLElement>) {
+      const g = gesture.current;
+      if (g.touchY === undefined) return;
+      if (!atBottom(event.currentTarget)) return reset();
+      g.amount = Math.max(0, g.touchY - (event.touches[0]?.clientY ?? g.touchY));
+      setPull(Math.min(1, g.amount / PULL_THRESHOLD));
+    },
+    onTouchEnd() {
+      const fire = gesture.current.touchY !== undefined && gesture.current.amount >= PULL_THRESHOLD;
+      reset();
+      if (fire && enabled) refresh.current();
+    },
+    onTouchCancel: reset,
+  };
+  return { pull, handlers };
+}
