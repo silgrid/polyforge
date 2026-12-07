@@ -1,4 +1,4 @@
-# carries: workflows/_shared/scripts/facts.py, workflows/_shared/scripts/pfstep/handoffgate.py, workflows/_shared/scripts/pfstep/reconcile.py
+# carries: workflows/_shared/scripts/facts.py, workflows/_shared/scripts/verify-scope, workflows/_shared/scripts/pfstep/handoffgate.py, workflows/_shared/scripts/pfstep/reconcile.py
 """facts.py `handoff` — the items past D1–D6: the close's reconcile file
 (D7 acceptance, D8 can-fail evidence, D9 behavior changes), the plan's
 pinned tests (D10) and test-quality record (D11), the added-line lints
@@ -15,11 +15,13 @@ breaking case passing (the items do not exist yet)."""
 import json
 import os
 import stat
+import subprocess
+import sys
 import unittest
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import handoffworld as hw
-from .gitworld import GitCase, write
+from .gitworld import GitCase, Repo, write
 
 UNIT_TEST = 'test -f answer.txt && { echo ok; exit 0; }\nexit 1\n'
 CLEAN_ANALYSIS: Dict[str, Any] = {"supplement_limit": 10, "changed": [], "uncovered": {}, "tests": [], "selected": {}}
@@ -61,7 +63,7 @@ class GateCase(GitCase):
         hw.complete(cap, repo if push else None, **complete)
         return cap, repo
 
-    def handoff(self, cap: str, **kw: Any) -> Any:
+    def handoff(self, cap: str, **kw: Any) -> Tuple[int, Dict[str, Any]]:
         code, res, err = hw.run_handoff(cap, **kw)
         self.assertEqual(code, res["exit_code"], err)
         return code, res
@@ -70,7 +72,7 @@ class GateCase(GitCase):
         code, res = self.handoff(cap, **kw)
         self.assertEqual(code, 1, res["summary"])
         self.assertIn(item, hw.items(res), res["summary"])
-        hits = " ".join(str(h.get("reason", "")) + " " + str(h.get("path", ""))
+        hits = " ".join(" ".join(str(h.get(k, "")) for k in ("reason", "path", "unit"))
                         for h in res["details"]["hits"] if h.get("item") == item)
         self.assertIn(needle, hits)
         return res
@@ -300,6 +302,26 @@ class PushAndChecksTest(GateCase):
         self.assertIn("D1", hw.items(res))
         self.assertIn("not judged", res["summary"])
         self.assertNotIn("not_judged", res["details"])
+
+
+class EngineAcceptsTheGateKeysTest(GitCase):
+    """The scope engine owns none of the gate's conf keys: a conf naming
+    them draws no unknown-key diagnostic (another tool's keys, read by
+    facts.py)."""
+
+    def test_no_unknown_key_diagnostic(self) -> None:
+        conf = ("stack=none\nfast_gate=true\nhandoff_rule=hermetic|no-tmp|tests|/tmp/fixed\n"
+                "handoff_rule_off=locale-default\nrelax_path=allow.txt\ngolden_path=golden/*\n"
+                "handoff_check=lint|true\n")
+        d = os.path.join(self.tmp, "engine")
+        Repo(d, {".polyforge/verify-scope.conf": conf, "a.txt": "a\n"})
+        engine = os.path.join(os.path.dirname(hw.HERE), "verify-scope")
+        c = subprocess.run([sys.executable, engine, "--json", "--base", "HEAD"], cwd=d, capture_output=True,
+                           text=True, stdin=subprocess.DEVNULL, timeout=120)
+        self.assertEqual(c.returncode, 0, c.stderr)
+        doc = json.loads(c.stdout)
+        for line in (c.stderr + "\n" + "\n".join(doc["diagnostics"])).splitlines():
+            self.assertNotRegex(line, "handoff_|relax_path|golden_path")
 
 
 if __name__ == "__main__":

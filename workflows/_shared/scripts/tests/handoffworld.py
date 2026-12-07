@@ -54,6 +54,13 @@ def capsule(tmp: str, name: str, base: Optional[Dict[str, str]] = None,
     return cap, repo
 
 
+class RepoAt(Repo):
+    """An existing repository (no init, no base commit)."""
+
+    def __init__(self, path: str) -> None:  # noqa: super-init-not-called
+        self.dir = path
+
+
 def branch_of(cap: str) -> str:
     return "polyforge/" + os.path.basename(os.path.abspath(cap))
 

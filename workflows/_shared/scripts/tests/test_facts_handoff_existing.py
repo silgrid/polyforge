@@ -19,6 +19,7 @@ import sys
 import unittest
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from . import handoffworld as hw
 from .gitworld import GitCase, Repo, write
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,12 +45,7 @@ class ExistingTestWriteSetTest(GitCase):
     # --- fixtures --------------------------------------------------------
 
     def capsule(self, name: str, base: Optional[Dict[str, str]] = None) -> Tuple[str, Repo]:
-        cap = os.path.join(self.tmp, name)
-        repo = Repo(os.path.join(cap, "repos", "app"), base or {"app.go": "package app\n"})
-        repo.git("update-ref", "refs/remotes/origin/main", repo.head())
-        write(cap, {"capsule.json": json.dumps(
-            {"work_item_id": "wi_241", "bundle_name": "develop", "repos": {"app": "app"}})})
-        return cap, repo
+        return hw.capsule(self.tmp, name, base)
 
     def record(self, cap: str, test: str, impl: str, writes: Sequence[str],
                raw_plan: Optional[str] = None) -> None:
@@ -61,6 +57,7 @@ class ExistingTestWriteSetTest(GitCase):
                  "marker": "^ok$"}]),
             "artifacts/build/change-analysis.json": json.dumps(CLEAN_ANALYSIS),
         })
+        hw.complete(cap, hw.RepoAt(os.path.join(cap, "repos", "app")))
 
     def run_handoff(self, cap: str) -> Tuple[int, Dict[str, Any]]:
         out = os.path.join(cap, "artifacts", "build", "handoff-facts", "app.json")
