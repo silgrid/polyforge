@@ -677,10 +677,16 @@ const v1AcceptanceContent = "## Acceptance\n\n- AC1 the scenario's ticket runs â
 // (the recovery engine's resume spawn).
 func (u *v1Install) newWI(t *testing.T, goal string, actions, resumeActions []map[string]any) string {
 	t.Helper()
+	return u.newWIContent(t, goal, v1AcceptanceContent, actions, resumeActions)
+}
+
+// newWIContent is newWI with the ticket's content given.
+func (u *v1Install) newWIContent(t *testing.T, goal, content string, actions, resumeActions []map[string]any) string {
+	t.Helper()
 	raw, err := u.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
 		Project:    v1Project,
 		Goal:       goal,
-		Content:    strPtr(v1AcceptanceContent),
+		Content:    strPtr(content),
 		BundleName: strPtr(vehicleLane),
 		Attrs:      nil,
 	})
