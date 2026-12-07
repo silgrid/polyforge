@@ -129,15 +129,19 @@ To see what is ready before turning auto on (or to submit by hand), use
 `pf queue --ready`.
 
 `end-session` is the one `ops` action that does not touch the local daemon:
-it calls aihub with the CALLER's own key (admin or project maintainer,
-checked server-side), ends the running, paused or wrapping session without the holder's
+it calls aihub with the CALLER's own key (admin or project maintainer, or
+the current operator of the machine holding the session as a project
+writer — checked server-side), ends the running, paused or wrapping session without the holder's
 secret, and returns the work item to `ready`; the old holder is fenced (its
 secret no longer matches). Then any daemon claims it with a plain
 `pf submit <wi>` — progress is restored from the aihub capsule revision chain
 and the driver continues from the recorded current step; the pre-submit
 analysis check does not re-apply to such a ticket (its history shows it
-already ran, polyforge#47). Failures: `AUTH-403`
-(not admin/maintainer), `CORE-409` (`NOT_HELD`: not running/paused, nothing to
+already ran, polyforge#47). A work item whose holding host stopped
+heartbeating needs no one: the built-in `stall-watch` schedule returns it
+to `ready` after 10 minutes of silence (a paused one and a session's are
+left alone). Failures: `AUTH-403`
+(not admin/maintainer nor the holding machine's operator), `CORE-409` (`NOT_HELD`: not running/paused, nothing to
 end), `CORE-410` (terminal).
 
 ## Success

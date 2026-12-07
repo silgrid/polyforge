@@ -126,7 +126,9 @@ half-written.
   (`<data-dir>/schedules/runs.jsonl`): `fired`, `skipped`, `lock_busy`,
   `limit_reached`, `check_error` or `action_error`, with its detail.
 - A built-in schedule's handler gets its name, project and params (no
-  check, no actions, no run record). `landing-batches` (the built-in
+  check, no actions, no run record); one that declares `lock: true` runs
+  its handler only while it holds the same lease (held elsewhere: the
+  fire is skipped). `landing-batches` (the built-in
   `integrate-trigger`, opt-in): per project, the default branch and the children
   branch of every open epic each make a line; a line with an unfinished
   batch on `params.lane` waits; otherwise `params.counter` (a script under
@@ -137,6 +139,22 @@ half-written.
   covered the branch yet) files the batch `ready` on the lane with attrs
   `<params.attr>: {branch (an epic's only), trigger: {landings, frozen,
   heads}}` under the key `<name>:<branch>:after:<previous batch | none>`.
+- `stall-watch` (project, `lock: true`, every 60 s): the project's
+  `running` and `wrapping` work items whose holding machine has been
+  silent for `params.offline_after` (default `10m`) go back to `ready` through `POST
+  /work-items/{id}/force-end-session` with `holder_offline:
+  {expect_machine, session_fingerprint}`; any host then claims them and
+  continues from the capsule chain. Silence is read from `GET
+  /fleet/live` (any project member may read it): a listed holder is
+  silent for its summary's age; one no longer listed for
+  `drop_after_seconds` plus the time since the host first missed it — a
+  clock kept in memory, so a restart acts later, never sooner. The AIHub admits a project writer on
+  that evidence only when the session and machine are still the ones
+  named (`CORE-409 SESSION_CHANGED`) and its own record of that machine's
+  last heartbeat is at least its machines staleness threshold old
+  (default 5 minutes; `CORE-409 HOLDER_NOT_OFFLINE`). Left alone: a
+  `paused` work item, the host's own, and one a session claimed
+  (`current_step.step` is `session`).
 - The states of a definition: draft (a workspace directory) → published (a
   registry version) → installed (a project's install, confirmed on a host)
   → switched off (`pf ops schedules disable`, or uninstalled).
