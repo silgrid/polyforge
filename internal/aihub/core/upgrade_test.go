@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -572,12 +573,17 @@ func docSQLVers() []string {
 	return out
 }
 
+// docSQLOrderedUpTo is the last version docs/upgrade.md quotes in version
+// order. The later ones arrive as fragments that assemble by work item, and
+// one release may carry several, so their blocks keep no version order.
+const docSQLOrderedUpTo = sqlVer031
+
 // TestDocsQuoteTheWindowSQL: for every version docSQLVers names, one
-// upgrade block of docs/upgrade.md is equal to deploy/sql/<ver>/upgrade.sql
-// modulo comments/whitespace — the file is the source of truth, the doc
-// must not drift from it. The released file quotes them in version order;
-// the waiting fragments compose by work item, whose order the versions
-// need not follow, so a fragment's block is matched by its content.
+// upgrade block of docs/upgrade.md (as a release assembles it) is equal to
+// deploy/sql/<ver>/upgrade.sql modulo comments/whitespace — the file is the
+// source of truth, the doc must not drift from it. The blocks up to
+// docSQLOrderedUpTo stand in version order; a later version's block is
+// matched by its content, before and after the fragments are assembled.
 func TestDocsQuoteTheWindowSQL(t *testing.T) {
 	norm := func(s string) string { return strings.Join(upgradeStatements(s), "\n") }
 	var mandatory []string
@@ -590,40 +596,22 @@ func TestDocsQuoteTheWindowSQL(t *testing.T) {
 	if len(mandatory) != len(vers) {
 		t.Fatalf("docs/upgrade.md carries %d mandatory upgrade blocks, want one per version %v", len(mandatory), vers)
 	}
-	released := docRelease(t)
+	ordered := slices.Index(vers, docSQLOrderedUpTo) + 1
+	if ordered == 0 {
+		t.Fatalf("docSQLOrderedUpTo %s is no version docs/upgrade.md quotes (%v)", docSQLOrderedUpTo, vers)
+	}
 	for i, v := range vers {
 		want := norm(loadSQLFileOf(t, v, "upgrade.sql"))
-		if i < released {
+		if i < ordered {
 			if mandatory[i] != want {
 				t.Fatalf("docs/upgrade.md's upgrade block %d differs from deploy/sql/%s/upgrade.sql", i+1, v)
 			}
 			continue
 		}
-		found := false
-		for _, blk := range mandatory[released:] {
-			found = found || blk == want
-		}
-		if !found {
-			t.Fatalf("no waiting fragment of docs/upgrade.md quotes deploy/sql/%s/upgrade.sql", v)
+		if !slices.Contains(mandatory[ordered:], want) {
+			t.Fatalf("no upgrade block of docs/upgrade.md after %s quotes deploy/sql/%s/upgrade.sql", docSQLOrderedUpTo, v)
 		}
 	}
-}
-
-// docRelease answers how many mandatory upgrade blocks the released
-// docs/upgrade.md itself carries (the rest are the waiting fragments').
-func docRelease(t *testing.T) int {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "upgrade.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := 0
-	for _, blk := range upgradeSQLBlocks(string(raw)) {
-		if isMandatoryBlock(strings.ToUpper(blk)) {
-			n++
-		}
-	}
-	return n
 }
 
 // upgradeRun builds a real old database, applies the window upgrade SQL
