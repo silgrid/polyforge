@@ -136,7 +136,7 @@ func reviewStepListWorkflowsDir(t *testing.T) string {
 	if out == string(raw) {
 		t.Fatal("micro review block not found for the step-list copy")
 	}
-	const rewinds = "max_rewinds: 3\n"
+	const rewinds = "max_rewinds: 2\n"
 	withDefaults := strings.Replace(out, rewinds, rewinds+"defaults:\n  model_candidates: "+laneDefaultCandidates+"\n", 1)
 	if withDefaults == out {
 		t.Fatal("micro max_rewinds line not found for the defaults copy")

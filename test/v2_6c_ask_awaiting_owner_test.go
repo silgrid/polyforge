@@ -305,10 +305,9 @@ func TestV26cPiAskReleasesSlotAndSurvivesRestart(t *testing.T) {
 	// (the owner's reply into the asking session is the relay's,
 	// v2_6d_owner_relay_test.go: here the ask stays open)
 
-	// the record the restart must find unchanged: the ask and its one
-	// awaiting line, the wait's T0 included
+	// the record the restart must find unchanged: the one ask
 	record, err := capsule.ReadAsks(capDir)
-	if err != nil || len(record) != 2 {
+	if err != nil || len(record) != 1 {
 		t.Fatalf("asks.jsonl before the crash: %+v %v", record, err)
 	}
 

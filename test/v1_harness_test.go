@@ -2032,6 +2032,16 @@ func replyOwner(t *testing.T, d *v1Daemon, wi, text string) string {
 	return out
 }
 
+// premisesRun is the envelope commands a step's round runs when charged
+// rewinds have sent the work back to it twice: one premise checked by
+// premises.py, then the round's record its done is held to.
+func premisesRun() []string {
+	return []string{
+		`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/premises.py" run --id P1 --premise 'the scripted rounds rest on the same fixture' -- true`,
+		`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/premises.py" record --json --out artifacts/rework/premises.json`,
+	}
+}
+
 // exhaustThenPark waits for a spent rewind budget to end in a park: the
 // gate's fail is accepted, the same write parks the work item with a
 // `rework exhausted:` reason naming the gate, and the owner cancels it

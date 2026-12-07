@@ -33,12 +33,12 @@ func TestV1S07ProviderErrorStorm(t *testing.T) {
 			// FAIL #1 → rewind [fix, review) → fix.
 			{"do": "envelope", "id": "review", "outcome": "gate_failed", "output": verdict},
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			// FAIL #2 → rewind #2.
+			// FAIL #2 → rewind #2: fix's round checks its premises first.
 			{"do": "envelope", "id": "review", "outcome": "gate_failed", "output": verdict},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
+			{"do": "envelope", "id": "fix", "outcome": "completed", "run": premisesRun()},
 			// FAIL #3 → rewind #3 (the last the bounds allow).
 			{"do": "envelope", "id": "review", "outcome": "gate_failed", "output": verdict},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
+			{"do": "envelope", "id": "fix", "outcome": "completed", "run": premisesRun()},
 			// FAIL #4 → the budget is spent: the fail is accepted, rewinds
 			// once more and parks the work item; nothing runs after it.
 			{"do": "envelope", "id": "review", "outcome": "gate_failed", "output": verdict},

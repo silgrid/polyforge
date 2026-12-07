@@ -56,14 +56,12 @@ export function reworkExhausted(reason: string): boolean {
 export const PremisesFromRework = 2;
 
 /**
- * Whether step's round must check its premises before it hands off done: the lane has charged its second rework
- * (or a later one) and the latest charged rework sent the work back to this step.
+ * Whether step's round must check its premises before it hands off done: the latest charged rewind sent the work
+ * back to this step, and it is at least the second charged rewind to this step. A rewind to another step (a re-sync
+ * after the base moved) is no rework of this step's.
  */
 export function premisesDue(ex: capsule.Execution | null, step: string): boolean {
-  const recs = ex?.rewind_stats?.rewinds ?? [];
-  if (agentRewindCount(recs) < PremisesFromRework) return false;
-  for (let i = recs.length - 1; i >= 0; i--) {
-    if (recs[i]!.class === capsule.RewindCharged) return recs[i]!.to_step === step;
-  }
-  return false;
+  const charged = (ex?.rewind_stats?.rewinds ?? []).filter((r) => r.class === capsule.RewindCharged);
+  if (charged.length === 0 || charged[charged.length - 1]!.to_step !== step) return false;
+  return charged.filter((r) => r.to_step === step).length >= PremisesFromRework;
 }

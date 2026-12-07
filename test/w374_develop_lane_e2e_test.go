@@ -62,7 +62,7 @@ package test
 //     before its `done`, and the wrap carries it: aihub's attrs
 //     `integration: {state: landed, repos: [{repo, pr, head,
 //     light_verified_head, merge_commit}], merge_commits}`, which pf watch
-//     shows; max_rewinds 2/3 spent (the third rewind is the lane's
+//     shows; max_rewinds 2/2 spent (the third rewind is the lane's
 //     declared uncounted class: 1/2 on its own, pf watch shows it apart).
 //
 // TestV2DevelopVerificationRedAskedThenWaived: a red the agent cannot
@@ -611,9 +611,10 @@ func TestW374DevelopLaneEndToEnd(t *testing.T) {
 		verifyAction(map[string]any{"verdict": "pass", "summary": "a lying verification: the result file says fail"}),
 		// 7. publish checks the result file first: fail to build (rewind 2)
 		x.publishAction(branch),
-		// 8. build fixes the resolution (keeps both)
-		buildAction([]string{`cd repos/demo && printf '42\nforty-two\nthe answer is 42\n' > answer.txt && git add -A && ` + w374Commit + ` -m 'u1: keep the 42 with main''s words (publish s7#1)'`,
-			w374Units, w374Output("u1; the sync resolution lost the 42, restored (publish s7#1)")}),
+		// 8. build, sent back a second time, checks its premises first, then
+		// fixes the resolution (keeps both)
+		buildAction(append(premisesRun(), `cd repos/demo && printf '42\nforty-two\nthe answer is 42\n' > answer.txt && git add -A && `+w374Commit+` -m 'u1: keep the 42 with main''s words (publish s7#1)'`,
+			w374Units, w374Output("u1; the sync resolution lost the 42, restored (publish s7#1)"))),
 		// 9. review passes; main moves cleanly meanwhile
 		x.reviewAction("facts", other),
 		// 10. sync: its check on the reviewed tree, a clean merge commit

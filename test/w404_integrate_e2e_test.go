@@ -792,6 +792,14 @@ func w404Action(step string, extra ...string) map[string]any {
 		"output_file": "artifacts/integrate/" + step + "-output.json", "intent_file": "artifacts/integrate/" + step + "-intent.json"}
 }
 
+// w404Premised is a's envelope with the round's premises checked first: a
+// step charged rewinds sent the work back to twice hands off done only
+// over them.
+func w404Premised(a map[string]any) map[string]any {
+	a["run"] = append(premisesRun(), a["run"].([]string)...)
+	return a
+}
+
 // w404Plan is the plan a batch whose decisions are all mechanical runs
 // on (a green, red or empty batch): the fakepi plan indexes its
 // envelope actions by spawn number, and on a batch that never rewinds
@@ -1371,8 +1379,8 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 	w.inst.setPlanFull(t, b7, []map[string]any{
 		w404Action("collect"), w404Action("revert"), w404Action("full-gate", "--repair"),
 		w404Action("repair", "--bogus"), w404Action("review"), w404Action("revert"), w404Action("full-gate", "--repair"),
-		w404Action("repair", "--bogus"), w404Action("review"), w404Action("revert"), w404Action("full-gate", "--repair"),
-		w404Action("repair", "--bogus"), w404Action("review"), w404Action("revert"),
+		w404Premised(w404Action("repair", "--bogus")), w404Action("review"), w404Action("revert"), w404Action("full-gate", "--repair"),
+		w404Premised(w404Action("repair", "--bogus")), w404Action("review"), w404Action("revert"),
 		// the spent budget: a FAIL not citing the owner is refused at the
 		// call, so the gate asks — one more round, close red, or cancel
 		{"do": "envelope", "id": "full-gate", "end_turn": true, "run": []string{"w404-step full-gate --ask-spent"},
@@ -1437,7 +1445,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 		w404Action("collect"), w404Action("revert"), w404Action("full-gate", "--repair"),
 		w404Action("repair", "--bogus"), w404Action("review"), w404Action("revert"),
 		w404Action("full-gate", "--repair"),
-		w404Action("repair"), w404Action("review"), w404Action("revert"),
+		w404Premised(w404Action("repair")), w404Action("review"), w404Action("revert"),
 		w404Action("full-gate"), w404Action("close"),
 	}, nil)
 	waitWorkflowStatus(t, d, b8, "completed", 600*time.Second)
@@ -1487,7 +1495,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 	w.inst.setPlanFull(t, b9, []map[string]any{
 		w404Action("collect"), w404Action("revert"), w404Action("full-gate", "--repair"),
 		w404Action("repair", "--stray"), w404Action("review"),
-		w404Action("repair"), w404Action("review"), w404Action("revert"),
+		w404Premised(w404Action("repair")), w404Action("review"), w404Action("revert"),
 		w404Action("full-gate"), w404Action("close"),
 	}, nil)
 	waitWorkflowStatus(t, d, b9, "completed", 600*time.Second)

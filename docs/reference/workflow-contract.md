@@ -730,9 +730,9 @@ are wrong exits non-zero at once, naming why. The command's flags are
 
 - one hand-off per dispatch; the process should end after it;
 - `--park` belongs to `blocked` only and names one of its four kinds;
-- from the lane's second charged rework on, a `done` from the step the
-  latest charged rework sent the work back to is refused (unless it cites
-  the owner) until `artifacts/rework/premises.json` is a passing
+- once charged rewinds have sent the work back to the same step twice
+  (and the latest charged rewind did), that step's `done` is refused
+  (unless it cites the owner) until `artifacts/rework/premises.json` is a passing
   `pf-step-result/1` of this round: the shared script `premises.py` runs
   each premise's check itself (`run --id <ID> --premise "<line>" --
   <command>`, `drop --id <ID> --why "<line>"`) and `record` writes the

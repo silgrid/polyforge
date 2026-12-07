@@ -124,7 +124,7 @@ test('the uncounted class past its own cap parks the same way', T, async () => {
   });
 });
 
-test('premisesDue: from the second charged rework on, for the step the latest one sent the work back to', T, () => {
+test('premisesDue: from the second charged rework of a step on, while the latest one sent the work back to it', T, () => {
   const ex = (rs: capsule.RewindRecord[]): capsule.Execution => ({ work_item_id: 'wi', rewind_stats: { count: rs.length, rewinds: rs } });
   const charged = (to: string): capsule.RewindRecord => ({ gate: 'review', to_step: to, class: capsule.RewindCharged });
   const owner = (to: string): capsule.RewindRecord => ({ gate: 'review', to_step: to, class: capsule.RewindOwner });
@@ -133,6 +133,7 @@ test('premisesDue: from the second charged rework on, for the step the latest on
   assert.equal(premisesDue(ex([charged('build'), charged('build')]), 'review'), false, 'another step');
   assert.equal(premisesDue(ex([charged('build'), owner('build')]), 'build'), false, "an owner's rework is not charged");
   assert.equal(premisesDue(ex([charged('build'), charged('sync'), charged('build')]), 'build'), true, 'every rework after the second');
+  assert.equal(premisesDue(ex([charged('fix'), charged('sync')]), 'sync'), false, 'a re-sync after a rework is no second rework of sync');
   assert.equal(premisesDue(null, 'build'), false);
 });
 
