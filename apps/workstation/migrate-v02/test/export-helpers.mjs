@@ -16,6 +16,8 @@ export const SCRIPT = join(here, '..', 'export-v02.mjs');
 export const SCHEMA = JSON.parse(readFileSync(join(here, '..', 'manifest.schema.json'), 'utf8'));
 const DDL = readFileSync(join(here, 'export-fixtures', 'v024-ddl.sql'), 'utf8');
 const DDL_V030 = readFileSync(join(here, 'export-fixtures', 'v030-ddl.sql'), 'utf8');
+// the run notes table as AIHub's own upgrade creates it (the v0.3 fixture DDL predates it)
+const DDL_NOTES = readFileSync(join(here, 'export-fixtures', 'v034-notes-ddl.sql'), 'utf8');
 
 /** Written into every credential file; must never show up in a package or in the script's output. */
 export const SENTINEL = 'PFSENTINEL-c7e1d0a9';
@@ -402,6 +404,14 @@ export function makeV03Host(root) {
   db.prepare("INSERT INTO messages (id,conversation_id,sender_id,text,created_at) VALUES ('msg_g','cnv_g','usr_admin','group hello',?)").run(t);
   db.prepare(`INSERT INTO memories (id,project_id,owner_user_id,type,title,visibility,authority_path,content_sha,content_len,status,created_at,updated_at,content)
     VALUES ('mem_v3','prj_pf','usr_admin','fact.v03','v03','project','memory/v3',?,5,'active',?,?,'v03 m')`).run(sha('v03 m'), t, t);
+  db.exec(DDL_NOTES);
+  const note = db.prepare(`INSERT INTO wi_notes (id,work_item_id,kind,title,body,evidence,step,round,spawn,machine_id,dedup,noted_at,created_at,state,
+    mark_reason,marked_at,resolution_reason,resolved_by,resolved_at,resolved_basis,followup_wi_id,defer_milestone,defer_wi_id)
+    VALUES (?,?,?,?,?,?,?,?,?,'m-host',?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  note.run('win_v3b', 'wi_v3open', 'question', 'keep the old name?', 'both work', 'go test 0', 'build', 2, 3, 'd2', '2026-12-01T00:02:00Z', t, 'pending',
+    'needs a person', '2026-12-01T00:03:00Z', null, null, null, null, null, null, null);
+  note.run('win_v3a', 'wi_v3done', 'decision', 'chose the safe default', '', '', 'plan', 1, 1, 'd1', '2026-12-01T00:01:00Z', t, 'agreed',
+    null, null, 'fine', 'usr_admin', '2026-12-01T00:04:00Z', 'reporter', null, null, null);
   db.close();
   const work = join(root, 'capsule-work');
   mkdirSync(work, { recursive: true });

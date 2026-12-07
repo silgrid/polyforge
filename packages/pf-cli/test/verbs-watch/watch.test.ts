@@ -71,6 +71,31 @@ test('pf watch --artifact: the human face of a pointer and of content (newline a
   }
 });
 
+test('pf watch --once ends with the work item\'s run notes from its AIHub: none prints nothing; an AIHub that cannot answer says so; --json is the snapshot alone', T, async () => {
+  let notes: { status?: number; body: string } = { body: '{"notes":[],"tickets":[]}' };
+  const snapshot = '{"work_item":"wi_1","slug":"p#1","known":true,"events":[],"last_seq":0}';
+  const st = await fakeStation((r) => (r.url === '/profiles' ? { body: '{"index":[]}' } : r.url.startsWith('/jobs/') ? { body: snapshot }
+    : r.url === '/aihub/api/v1/work-items/wi_1/notes' ? notes : { status: 404, body: '{"code":"CORE-404","detail":"no route"}' }));
+  try {
+    const env = { PF_DAEMON_SOCKET: st.sock };
+    const head = 'work item:  p#1 (wi_1)\nstatus:     queued/preparing\nnote:       submitted, not yet registered with a monitor (queued/preparing, not an error)\n';
+    assert.deepEqual(await runPf(['watch', 'wi_1', '--once'], env), { code: 0, stdout: head, stderr: '' });
+    const note = (id: string, kind: string, state: string, title: string) =>
+      ({ id, work_item_id: 'wi_1', slug: 'p#1', kind, title, body: '', evidence: '', step: 'build', round: 1, spawn: 1, machine_id: 'm', noted_at: 't', created_at: 't', state });
+    notes = { body: JSON.stringify({ notes: [note('win_a', 'decision', 'pending', '选了保守做法'), note('win_b', 'risk', 'agreed', 'a\u0007b')], tickets: [] }) };
+    assert.deepEqual(await runPf(['watch', 'wi_1', '--once'], env), {
+      code: 0, stdout: `${head}notes:      2 (1 pending)\n  win_a decision pending: 选了保守做法\n  win_b risk agreed: ab\n`, stderr: '' });
+    notes = { status: 404, body: '{"code":"HTTP-404","detail":"404 page not found"}' };
+    const failed = await runPf(['watch', 'wi_1', '--once'], env);
+    assert.equal(failed.code, 0);
+    assert.match(failed.stdout, /\nnotes:      unavailable \(.*404.*\)\n$/);
+    assert.deepEqual(await runPf(['watch', 'wi_1', '--once', '--json'], env), { code: 0, stdout: snapshot + '\n', stderr: '' });
+    assert.equal(st.seen.filter((s) => s.url.endsWith('/notes')).length, 3);
+  } finally {
+    await st.close();
+  }
+});
+
 test('renderTranscript: no dispatch; the missing/running labels; the next page by --spawn or by --step/--round', T, () => {
   const base: protocol.TranscriptAnswer = { work_item: 'wi_1', dispatches: [], selection: { spawns: null }, entries: null, total: 0, after: 0, next_after: 0, more: false };
   assert.equal(renderTranscript('wi_1', base), 'transcript: wi_1 — no step has run in its capsule on this machine\n');

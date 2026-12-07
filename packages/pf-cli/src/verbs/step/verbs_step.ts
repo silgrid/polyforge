@@ -422,9 +422,18 @@ async function stepHub(cli: CliContext, args: string[]): Promise<void> {
       const priority = f.string('priority', '', "the ticket's priority");
       const labels = new StringList();
       f.var(labels, 'label', 'a label (repeatable)');
+      const relations = new StringList();
+      f.var(relations, 'relation', 'KIND:ID — an edge from work item ID (an id, a slug or key:<K>) to the ticket, written with its create (repeatable)');
       parseCommandArgs(f, rest);
       const body = readAtArg(cli, 'step hub file --content', content.value, true);
       a = { key: key.value, lane: lane.value, goal: goal.value, content: body, priority: priority.value, labels: listOrNull(labels) };
+      if (relations.items.length > 0) {
+        // KIND is up to the first colon; the station checks both halves
+        a.relations = relations.items.map((r) => {
+          const i = r.indexOf(':');
+          return { kind: i < 0 ? r : r.slice(0, i), from: i < 0 ? '' : r.slice(i + 1).trim() };
+        });
+      }
       break;
     }
     case 'attrs': {

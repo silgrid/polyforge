@@ -97,6 +97,7 @@ export const checkKeys = new Map<string, KeySpec>([
 
 export const runKeys = new Map<string, KeySpec>([
   ['builtin', spec('handler name, required: the station handler a built-in schedule runs (the Bundle\'s _schedules only)', true, pattern(idPatternSrc))],
+  ['opt_in', spec('bool (default false): the schedule is off on every host until that host\'s operator switches it on (pf ops schedules enable <name>)', false, { type: 'boolean' })],
 ]);
 
 export const limitsKeys = new Map<string, KeySpec>([
@@ -153,7 +154,7 @@ export const scheduleKeys = new Map<string, KeySpec>([
   ['limits', spec('map {per_run, per_day, open}', false, object(limitsKeys))],
   ['idempotency_key', spec('template, required when an action files: two runs rendering the same key file one work item', false, { type: 'string' })],
   ['params', spec('map <name> -> one-line string (at most 256 bytes): {{params.<name>}}; a project overrides one in its workspace yaml', false, { type: 'object', propertyNames: pattern(wrapAttrNameSrc), additionalProperties: { type: 'string' } })],
-  ['run', spec('map {builtin}: a built-in schedule\'s station handler, instead of check and action (the Bundle\'s _schedules only)', false, object(runKeys))],
+  ['run', spec('map {builtin, opt_in}: a built-in schedule\'s station handler, instead of check and action (the Bundle\'s _schedules only)', false, object(runKeys))],
 ]);
 
 /** One action, its values still templates. */
@@ -177,6 +178,8 @@ export interface Schedule {
   checkRun: string;
   checkTimeoutMs: number;
   builtin: string;
+  /** a built-in schedule off on a host until switched on there */
+  optIn: boolean;
   actions: ScheduleAction[];
   perRun: number;
   perDay: number;
@@ -324,7 +327,7 @@ export function loadSchedule(dir: string, opts: { builtin?: boolean } = {}): Sch
   const keys = l.mapping(root, '', scheduleKeys);
   const s: Schedule = {
     dir, name: '', description: '', scope: ScheduleScopeProject, everyMs: 0, cron: '', lock: false, checkRun: '',
-    checkTimeoutMs: DefaultCheckTimeoutMs, builtin: '', actions: [], perRun: DefaultPerRun, perDay: DefaultPerDay,
+    checkTimeoutMs: DefaultCheckTimeoutMs, builtin: '', optIn: false, actions: [], perRun: DefaultPerRun, perDay: DefaultPerDay,
     open: DefaultOpen, idempotencyKey: '', params: {},
   };
 
@@ -413,6 +416,7 @@ export function loadSchedule(dir: string, opts: { builtin?: boolean } = {}): Sch
       const h = l.str(r.get('builtin'), 'run.builtin');
       if (h !== null && !idPattern.test(h)) l.at(CodeSchedInvalidValue, r.get('builtin'), 'run.builtin', 'want a handler name (^[a-z][a-z0-9-]{0,39}$)');
       else if (h !== null) s.builtin = h;
+      s.optIn = l.bool(r.get('opt_in'), 'run.opt_in');
     }
     for (const k of ['check', 'action', 'limits', 'idempotency_key'] as const) {
       if (keys.has(k)) l.at(CodeSchedCheck, keys.get(k), k, `a schedule that runs a built-in handler declares no ${k}`);

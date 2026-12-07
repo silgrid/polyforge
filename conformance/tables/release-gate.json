@@ -1,5 +1,5 @@
 {
- "comment": "The release object and known-red rules the release gate (pf-core workflow/releasegate.ts) and the release lane's resolver (workflows/_shared/scripts/release.py) both replay. Times are RFC 3339 with a zone; labels are the slug when the item has one, else its id.",
+ "comment": "The release object and known-red rules the release gate (pf-core workflow/releasegate.ts) and the release lane's resolver (workflows/_shared/scripts/release.py) both replay. Times are RFC 3339 with a zone; labels are the slug when the item has one, else its id. A known red is active while open or waived (fixed and not_fixed are settled); a waived one passes only under a waiver with a reason, a signer and an end later than now.",
  "batch_selection": [
   {
    "name": "the latest green batch wins",
@@ -595,7 +595,7 @@
    }
   },
   {
-   "name": "a not-fixed red without a waiver blocks",
+   "name": "a not-fixed red is settled: a new fix ticket carries the test on",
    "branch": "main",
    "now": "2026-12-07T12:00:00Z",
    "items": [
@@ -618,10 +618,8 @@
     }
    ],
    "want": {
-    "ok": false,
-    "blocking": [
-     "wi_f1"
-    ],
+    "ok": true,
+    "blocking": [],
     "waived": []
    }
   },
@@ -636,7 +634,7 @@
      "attrs": {
       "known_red": {
        "branch": "main",
-       "state": "open",
+       "state": "waived",
        "tests": [
         {
          "repo": "app",
@@ -672,7 +670,7 @@
      "attrs": {
       "known_red": {
        "branch": "main",
-       "state": "open",
+       "state": "waived",
        "tests": [
         {
          "repo": "app",
@@ -708,7 +706,7 @@
      "attrs": {
       "known_red": {
        "branch": "main",
-       "state": "not_fixed",
+       "state": "waived",
        "tests": [
         {
          "repo": "app",
@@ -744,7 +742,7 @@
      "attrs": {
       "known_red": {
        "branch": "main",
-       "state": "open",
+       "state": "waived",
        "tests": [
         {
          "repo": "app",
@@ -780,7 +778,7 @@
      "attrs": {
       "known_red": {
        "branch": "main",
-       "state": "open",
+       "state": "waived",
        "tests": [
         {
          "repo": "app",
@@ -816,7 +814,7 @@
      "attrs": {
       "known_red": {
        "branch": "main",
-       "state": "open",
+       "state": "waived",
        "tests": [
         {
          "repo": "app",
@@ -852,7 +850,7 @@
      "attrs": {
       "known_red": {
        "branch": "main",
-       "state": "waived",
+       "state": "pending",
        "tests": [
         {
          "repo": "app",
@@ -934,7 +932,7 @@
      "attrs": {
       "known_red": {
        "branch": "main",
-       "state": "open",
+       "state": "waived",
        "tests": [
         {
          "repo": "app",
@@ -976,6 +974,73 @@
     "waived": [
      "wi_f1"
     ]
+   }
+  },
+  {
+   "name": "a waived state without a waiver object blocks",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "waived",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "blocking": [
+     "wi_f1"
+    ],
+    "waived": []
+   }
+  },
+  {
+   "name": "an open red is open whatever it carries: the waiver door moves it to waived",
+   "branch": "main",
+   "now": "2026-12-07T12:00:00Z",
+   "items": [
+    {
+     "id": "wi_f1",
+     "status": "done",
+     "attrs": {
+      "known_red": {
+       "branch": "main",
+       "state": "open",
+       "tests": [
+        {
+         "repo": "app",
+         "command": "npm test",
+         "unit": "t1"
+        }
+       ],
+       "waived": {
+        "reason": "r",
+        "until": "2026-12-08T00:00:00Z",
+        "by": "usr_m"
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "blocking": [
+     "wi_f1"
+    ],
+    "waived": []
    }
   }
  ]

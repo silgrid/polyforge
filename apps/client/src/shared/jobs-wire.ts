@@ -1,7 +1,7 @@
 import { contextUsage } from '@polyforge/shared';
 import type {
   JobAnswerResult, JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView, JobQuestion,
-  JobReplyReceipt, JobRow, ListFailure, Output, TaskRow,
+  JobReplyReceipt, JobRow, ListFailure, NoteKind, Output, TaskRow,
 } from './contract.ts';
 import { isCount, record } from './wire.ts';
 
@@ -179,6 +179,18 @@ export type WorkRow = {
   suggestedLane?: string;
   /** A work item's detail: its comments in time order (the host's `comments`); absent: none. */
   comments?: WorkComment[];
+  /** A work item's detail: the run notes its steps recorded, oldest first (the host's `notes`); absent: none. */
+  notes?: WorkNote[];
+  /** A work item's detail: why its run notes could not be read. */
+  notesError?: string;
+};
+/**
+ * One run note of a work item: what a step recorded (`kind`, `title`, `body`, `evidence`, where), the wrap's mark and a
+ * person's conclusion in `state`, with their reasons and where a follow-up or deferral went.
+ */
+export type WorkNote = {
+  id: string; kind: NoteKind; state: string; title: string; notedAt: string; body?: string; evidence?: string; step?: string; round?: number;
+  markReason?: string; resolutionReason?: string; followupWi?: string; deferMilestone?: string; deferWi?: string;
 };
 /** One comment of a work item; `replyTo` names the comment it answers. */
 export type WorkComment = { id: string; author: string; body: string; createdAt: string; replyTo?: string };
@@ -197,14 +209,34 @@ function workComments(value: unknown): WorkComment[] | undefined {
 
 const optionalText = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined;
 
+const workNoteKinds: readonly string[] = ['decision', 'question', 'notice', 'out_of_scope', 'risk'];
+const workNoteText = ['body', 'evidence', 'step', 'markReason', 'resolutionReason', 'followupWi', 'deferMilestone', 'deferWi'] as const;
+
+/** The host's run notes of a detail; one that does not name itself, its kind, state, title and time is left out. */
+function workNotes(value: unknown): WorkNote[] | undefined {
+  if (!Array.isArray(value)) return;
+  const rows = value.flatMap(entry => {
+    const raw = record(entry);
+    const { id, kind, state, title, notedAt, round } = raw;
+    if (typeof id !== 'string' || !/^win_[A-Za-z0-9]{1,64}$/.test(id) || !workNoteKinds.includes(kind as string) || typeof state !== 'string' ||
+        !state.trim() || typeof title !== 'string' || !title.trim() || !isoTime(notedAt)) return [];
+    const note: WorkNote = { id, kind: kind as NoteKind, state, title, notedAt };
+    for (const key of workNoteText) if (optionalText(raw[key])) note[key] = raw[key] as string;
+    if (Number.isSafeInteger(round) && (round as number) > 0) note.round = round as number;
+    return [note];
+  });
+  return rows.length ? rows : undefined;
+}
+
 /** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
   const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
-    awaiting, childCount, comments, source, suggestLane, suggestedLane } = record(value);
+    awaiting, childCount, comments, source, notes, notesError, suggestLane, suggestedLane } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
       (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
   const thread = workComments(comments);
+  const recorded = task ? undefined : workNotes(notes);
   return {
     id, project, goal, status, profile,
     slug: !task && typeof slug === 'string' ? slug : undefined,
@@ -221,6 +253,8 @@ export function workRow(value: unknown, task: boolean): WorkRow {
     ...(!task && typeof childCount === 'number' && Number.isSafeInteger(childCount) && childCount > 0 ? { childCount } : {}),
     ...(!task && thread ? { comments: thread } : {}),
     ...(!task && optionalText(source) ? { source: source as string } : {}),
+    ...(recorded ? { notes: recorded } : {}),
+    ...(!task && optionalText(notesError) ? { notesError: notesError as string } : {}),
     ...(!task && suggestLane === true ? { suggestLane: true as const } : {}),
     ...(!task && suggestLane === true && optionalText(suggestedLane) ? { suggestedLane: suggestedLane as string } : {}),
   };

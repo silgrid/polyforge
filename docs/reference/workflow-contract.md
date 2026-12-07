@@ -257,7 +257,10 @@ checks its shape, takes it only on a work item in preparation and clears
 it at the claim. A work item a step files (`pf step hub file`) is stamped
 `source: ai` — save a step whose `hub.attrs` lists `claim_for` on a work
 item a schedule filed, whose filings keep that `schedule:<name>` — and
-starts `draft` like any other.
+starts `draft` like any other. Its `--relation KIND:ID` edges (`relations:
+[{kind, from}]` in a batch, `from` an id, a slug or `key:<K>`) are written
+with the create; a kind outside `blocks`, `supersedes`, `related`, `fixes`,
+`follows_up` or an empty work item refuses the call `DAEMON-400`.
 
 ### access keys
 
@@ -1212,6 +1215,12 @@ At every session end that leaves the capsule — `done` after the wrap,
 stamped hand-off sections, the execution record, the review record, the
 run notes, numbers only), before the end that clears the session; AIHub
 keeps one per session and outcome.
+`GET /api/v1/run-summaries?lane=<name>` reads one lane's summaries back,
+newest session end first, across the projects the key reads (or the one
+named by `project`), within `since`/`until` and a page (`limit`, at most
+200; `after` the previous page's `next_cursor`); each row carries its
+work item's slug and project and the summary as stored. A lane's
+analysis on the host page reads it; a step agent cannot.
 
 ## Error codes
 

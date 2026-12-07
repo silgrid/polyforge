@@ -19,7 +19,7 @@ import { workflow } from '@polyforge/pf-core';
 import { classifyExitFacts, start as startDriver, type StartConfig } from '@polyforge/pf-engine/driver/loop';
 import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvUserLaneRefused, type Handle as ObserveHandle, type Observe } from '@polyforge/pf-engine/observe';
 import { sweepAskpass, sweepCarrierTemps } from '@polyforge/pf-engine/gitops';
-import { ErrClaimClosed, bundleKey, fill, isClaimDeferred, newRuntime, runtimeFacade, type Runtime } from '@polyforge/pf-engine/runtime/core';
+import { ErrClaimClosed, bundleKey, fill, isClaimDeferred, laneSet, newRuntime, runtimeFacade, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { CauseOperatorAttach, lifecycleCause, recoverLifecycle, terminateAgentHandle } from '@polyforge/pf-engine/runtime/recover';
 import { PublicLanes, cellPins, sweepAdoptResidue } from '@polyforge/pf-engine/runtime/scene';
 import {
@@ -88,7 +88,8 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { BuiltinAlertsScan, BuiltinPrepCascade, BuiltinPullReady, Scheduler } from '../schedules/index.ts';
+import { BuiltinAlertsScan, BuiltinLandingBatches, BuiltinPrepCascade, BuiltinPullReady, Scheduler, landingBatches } from '../schedules/index.ts';
+import { BuiltinReleaseGate, BuiltinReleaseTicket, ReleasePatrol } from '../release/patrol.ts';
 import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
@@ -282,6 +283,13 @@ export class CellEngine implements Cell {
     });
     this.#alerts = new AlertPatrol(this.hub, (line) => host.log(line));
     this.#cascade = new CascadePatrol(this.hub, () => this.#planOr((pl) => pl.projects(), []), (line) => host.log(line));
+    const release = new ReleasePatrol({
+      hub: this.hub,
+      projects: () => this.#planOr((pl) => pl.projects(), []),
+      workspaceFor: (project) => this.plan().workspaceFor(project),
+      log: (line) => host.log(line),
+      now: () => host.now().getTime(),
+    });
     this.schedules = new Scheduler({
       dataDir: cfg.dataDir,
       workflowsDir: cfg.workflowsDir,
@@ -295,6 +303,15 @@ export class CellEngine implements Cell {
         [BuiltinPrepCascade]: async () => {
           await this.#cascade.look();
         },
+        [BuiltinReleaseTicket]: () => release.file(),
+        [BuiltinReleaseGate]: () => release.gate(),
+        [BuiltinLandingBatches]: landingBatches({
+          dataDir: cfg.dataDir,
+          workflowsDir: cfg.workflowsDir,
+          hub: this.hub,
+          epicLanes: (project) => laneSet(this.rt, project).runnable().lanes.filter((l) => l.epic && l.childrenBranch !== ''),
+          log: (line) => host.log(line),
+        }),
       },
       submit: async (wi) => {
         if (!(await this.q.enqueueIf({ workItemID: wi, priority: '', origin: { kind: OriginAuto } as protocol.Origin }, () => !this.modes.shuttingDown()))) {

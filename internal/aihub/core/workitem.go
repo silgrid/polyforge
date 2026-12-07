@@ -205,6 +205,9 @@ func checkCreateAttrs(attrs map[string]any) error {
 	if err := checkAttrs(attrs); err != nil {
 		return err
 	}
+	if err := checkKnownRedWaiver(attrs, nil); err != nil {
+		return err
+	}
 	if _, ok := attrs[api.StepParamsKey]; ok {
 		return Fail(api.ErrCoreBadInput, "EXECUTION_STATE_REJECTED",
 			"attrs key %s carries a queued work item's step params and is written by the daemon's machine key only; a create cannot set it", api.StepParamsKey)

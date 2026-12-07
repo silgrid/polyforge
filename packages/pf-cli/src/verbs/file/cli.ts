@@ -16,9 +16,10 @@ import { finishAs } from '../../render/index.ts';
 import { runCreate, scheduleAnalysisNotice } from './create.ts';
 import { followupUsage, runFollowup } from './followup.ts';
 import { runNote } from './note.ts';
+import { releaseUsage, runRelease } from './release.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { displayName } from '../../shared/wi.ts';
-import { fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
+import { cutoffMilestone, fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
 import { DepsView, renderComment, renderDeps, renderEvents, renderWIDetail } from './render.ts';
 import { decodeLoose } from '../exec/shared.ts';
 
@@ -36,7 +37,8 @@ export const fileUsage =
   'pf file analysis redo <id>\n' +
   'pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]\n' +
   'pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R] | --disagree "<one sentence>"\n' +
-  followupUsage + '\n\n' +
+  followupUsage + '\n' +
+  releaseUsage + '\n\n' +
   "A finished analysis is decided by the station: the ticket goes ready, or\n" +
   'waits on a person (needs_owner) with its questions in a comment.\n' +
   '`pf file analysis confirm <id>` accepts every recommendation (written into\n' +
@@ -86,7 +88,24 @@ export const fileUsage =
   'not be done (a reporter of a source, a maintainer or an admin); a claim\n' +
   'whose work item was canceled or failed reads as unclaimed again.\n' +
   'import-memories copies the memory ledger (doc.track memories titled\n' +
-  '`follow-up ledger: …`) into the table once; running it again adds nothing.';
+  '`follow-up ledger: …`) into the table once; running it again adds nothing.\n\n' +
+  'release keeps a milestone\'s version ticket. new files it (unbound, a\n' +
+  'draft; the host files one by itself for a milestone an open work item\n' +
+  'names, where a repository carries the release procedure); plan sets the\n' +
+  'mainline branch, the cutoff — after it, a work item filed or moved into\n' +
+  'the milestone goes to --next unless the create or edit says\n' +
+  '--after-cutoff — and the next milestone, in the ticket\'s `## 版本计划`.\n' +
+  'The host\'s release gate judges a version ticket in preparation every\n' +
+  'ten minutes: the milestone\'s work items all finished, the latest batch\n' +
+  'of the branch green with no known red left unwaived, no unresolved run\n' +
+  'note, every `## 已定` ruling marked 【已落地 #N】, 【推迟 → …】 or 【照发】,\n' +
+  'every manual acceptance check concluded; when all of it holds the\n' +
+  'ticket waits on a maintainer (needs_owner). check prints that judgement\n' +
+  'now and exits 1 while it fails. confirm — a project maintainer or an\n' +
+  'admin — judges again, then binds the release lane and makes the ticket\n' +
+  'ready in one write; nothing else binds that lane. waive lets a release\n' +
+  'past the known red a fix ticket carries, for a reason, until an end\n' +
+  '(a maintainer or an admin); the red stays known.';
 
 /** The human face of a work-item answer: a blank line, then the detail record. */
 function renderDetail(cli: CliContext, raw: RawJSON): void {
@@ -191,6 +210,7 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   const bundle = new OptString();
   const parent = new OptString();
   const useStdin = f.bool('stdin', false, 'read the full PATCH-body JSON from stdin');
+  const afterCutoff = f.bool('after-cutoff', false, "move it into --milestone even past the milestone version's cutoff (else it goes to the next version)");
   f.var(bundle, 'bundle', 'bundle_name (empty string unbinds); aihub accepts it only while the work item is queued and never claimed');
   f.var(goal, 'goal', 'new goal');
   f.var(content, 'content', "new markdown background; '-' reads stdin, '@file' reads a file");
@@ -230,9 +250,19 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   if (bundle.isSet) body.bundle_name = bundle.val === '' ? null : bundle.val;
   if (parent.isSet) body.parent_id = null;
   const ctx = await cli.opContext();
+  if (typeof body.milestone === 'string' && body.milestone !== '' && !afterCutoff.value) {
+    const wi = await ctx.hub.getWorkItem(id);
+    if (wi.milestone !== body.milestone) {
+      const d = await cutoffMilestone(ctx, wi.project, body.milestone, wi.attrs, false);
+      if (d.redirected) {
+        cli.stderr.write(`milestone ${body.milestone} closed for new work at ${d.cutoff_at}: moved ${d.milestone ? `into ${d.milestone}` : 'out of every milestone'} (--after-cutoff keeps ${body.milestone})\n`);
+        body.milestone = d.milestone;
+      }
+    }
+  }
   let raw: RawJSON;
   try {
-    raw = await fileEdit(ctx, { ref: id, body });
+    raw = await fileEdit(ctx, { ref: id, body, afterCutoff: true });
   } catch (err) {
     // --json keeps the server envelope verbatim
     throw cli.json ? err : reasonErr(err);
@@ -322,6 +352,8 @@ export const fileVerb: Verb = {
         return runFollowup(cli, rest);
       case 'note':
         return runNote(cli, rest);
+      case 'release':
+        return runRelease(cli, rest);
       default:
         throw new Error(`file: unknown action ${goQuote(sub)}`);
     }
