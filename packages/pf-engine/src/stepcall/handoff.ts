@@ -28,6 +28,10 @@ export const VerbRemember = 'remember';
  * (polyforge#245, decided Q6).
  */
 export const VerbLockCheck = 'lock-check';
+/**
+ * Prefixes the heavy-run lease verbs of `pf step heavy`: heavy.enter, heavy.wait, heavy.renew, heavy.release.
+ */
+export const VerbHeavyPrefix = 'heavy.';
 /** Prefixes the hub verbs: hub.get, hub.list, hub.file, hub.attrs, hub.wrap-attrs, hub.batch. */
 export const VerbHubPrefix = 'hub.';
 

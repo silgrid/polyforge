@@ -44,6 +44,7 @@ export {
 export { SubmitWaiter, SubmitWaits, jobsQueueOf } from './submitwait.ts';
 export { type SlotCell, HostSlots, nextTurn } from './hostslots.ts';
 export { type VerifyQueueOptions, type VerifyTicket, type VerifyWaiting, VerifyQueue, readLoadAvg, cellAdmission } from './verifyqueue.ts';
+export { DefaultHeavyTTLms, HeavyLeaseGone, HeavyLeases, type HeavyAnswer, type HeavyDispatch, type HeavyLeasesOptions } from './heavylease.ts';
 export {
   leaseKind,
   leaseJournalFile,
