@@ -11,11 +11,12 @@ import { SettingsContainers } from './SettingsContainers.tsx';
 import { SettingsSystemPackages } from './SettingsSystemPackages.tsx';
 import { Button, Empty, failureDetail, Icon, LearnMore, PageHead, ReadState, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
-import { hostJson } from '../host-login.ts';
+import { connectionLost, hostJson } from '../host-login.ts';
 import { usePoll } from '../poll.ts';
 import { useNow } from '../session-time.ts';
 import './settings-environment.css';
 import { object } from '../../shared/wire.ts';
+import { useReadAgain } from '../after-outage.ts';
 
 // The page's side of /api/host/env (workstation/service/host-env.ts): the host's language toolchains through mise. These
 // shapes are the route's answers as the page reads them (host-env.ts builds them from its own job state), kept in step by
@@ -127,6 +128,8 @@ export function SettingsEnvironment({ connected }: { connected: boolean }) {
     if (next.job) setLog({ id: next.job.id, from: next.job.from, lines: next.job.log });
   }
 
+  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
+  const lost = useReadAgain(() => void load());
   async function load(signal?: AbortSignal) {
     setReading(true);
     setReadError('');
@@ -134,7 +137,9 @@ export function SettingsEnvironment({ connected }: { connected: boolean }) {
       const next = await call(undefined, signal);
       if (!signal?.aborted && alive.current) accept(next);
     } catch (error) {
-      if (!signal?.aborted && alive.current) setReadError(errorText(error));
+      if (signal?.aborted || !alive.current) return;
+      if (connectionLost(error)) lost();
+      else setReadError(errorText(error));
     } finally {
       if (!signal?.aborted && alive.current) setReading(false);
     }

@@ -27,10 +27,10 @@ VERIFY_SKILL = os.path.join(WORKFLOWS, "_shared", "skills", "verify.md")
 EVIDENCE_SKILL = os.path.join(WORKFLOWS, "micro", "skills", "evidence.md")
 
 GATE_LINE = ("`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/gate.py\" --isolation container --keep-going"
-             " --capsule . --pins artifacts/integrate/revert.json --mark-green"
+             " --capsule . --pins artifacts/integrate/land.json --mark-green"
              " --summary \"integration batch $PF_WI_ID\" --json --out artifacts/integrate/gate.json`")
 TRIAGE_LINE = ("`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/gate.py\" --isolation container --triage --keep-going"
-               " --capsule . --pins artifacts/integrate/revert.json --gate artifacts/integrate/gate.json"
+               " --capsule . --pins artifacts/integrate/land.json --gate artifacts/integrate/gate.json"
                " --batch artifacts/integrate/batch.json --mark-green"
                " --summary \"integration batch $PF_WI_ID\" --json --out artifacts/integrate/triage.json`")
 VERIFY_LINE = ("`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/verify.py\" --tier auto --unit-runs"
@@ -136,11 +136,11 @@ class GateKeepGoingLaneRunTest(unittest.TestCase):
         os.makedirs(os.path.join(capsule, "repos"))
         os.makedirs(art)
         git_t(self.root, "clone", "-q", origin, os.path.join(capsule, "repos", "app"))
-        with open(os.path.join(art, "revert.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(art, "land.json"), "w", encoding="utf-8") as f:
             json.dump({"heads": {"app": head}, "gated": ["app"]}, f)
         with open(os.path.join(art, "batch.json"), "w", encoding="utf-8") as f:
             json.dump({"schema": "pf-step-result/1", "command": "integrate.py", "verdict": "pass",
-                       "details": {"items": []}}, f)
+                       "details": {"landings": [], "repos": {"app": {"branch": "main", "head": head}}}}, f)
         return capsule, head
 
     def stub_pf_dir(self) -> str:

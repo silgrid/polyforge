@@ -497,18 +497,12 @@ inconsistent never merges unattended.
 
 ### Verification tier
 
-Verification runs the tier the work item's own attrs decide: develop's
-`verification` runs `verify.py --tier auto`, which reads the claimed work
-item (`runtime-state/work-item.json`) — a ticket carrying the
-`integration_fix` attr (the marker an integration batch's full-gate writes
-on its fix tickets) runs the **full** bar: everything the light tier runs
-and the rest, the engine planning `--full` with the whole tool window as
-the run's budget; every other ticket runs the **light tier** (the result
-file's `heads` name the tree it ran
-over). No ticket chooses its tier — the integration batch's marker is the
-one switch, and the scoped tier with its
-content marker is gone (workflow contract 1). The integration lane's gate
-(`gate.py`) still runs the full bar over what landed.
+Verification runs the **light tier** for every ticket: develop's
+`verification` runs `verify.py --tier auto` — an integration batch's fix
+ticket too, whose red tests ride its change analysis (the result file's
+`heads` name the tree it ran over). No ticket chooses its tier, and the
+scoped tier with its content marker is gone (workflow contract 1). The
+integration lane's gate (`gate.py`) runs the full bar over what landed.
 
 `verify.py` verifies the tree as it stands: `sync` merged the latest origin
 default branch into the branch before it, and a conflict is the sync
@@ -523,14 +517,13 @@ branch itself before its bar ran, left with the daemon actions.)
 ### The light verification
 
 `verify.py --tier auto` (develop's `verification` step,
-skill `verify`) runs the **light tier** over every ticket but an
-integration batch's fix — `workflows/_shared/scripts/verify-scope --light` in
+skill `verify`) runs the **light tier** over every ticket —
+`workflows/_shared/scripts/verify-scope --light` in
 each touched repo and in every nested engine root the diff reaches, i.e.
 the fast gates, the affected unit tests, the e2e suites the change added
 or changed or whose `carries:` meet it, and the build's unit runs
 (`--unit-runs artifacts/build/units.json`), with the conf's forced-full
-paths not applying (the full bar is the integration lane's `gate.py`, or
-this step's own run on a marked fix ticket). Beside the plan the change
+paths not applying (the full bar is the integration lane's `gate.py`). Beside the plan the change
 analysis's listed tests run beside the plan, add-only, under the analysis's
 supplement cap (`--analysis artifacts/build/change-analysis.json`, the
 file develop's build writes at its close): the union is the engine's
@@ -801,9 +794,8 @@ rewind — and reads no content, and no agent merges by hand:
   --json --out artifacts/verify/result.json`, under the heavy-run admission; each unit
   build recorded runs again as written beside the plan)
   verifies first that the sync's result lists no conflict and that each
-  repo's HEAD is its `after`, then runs the tier the work item's attrs decide over the
-  tree as it stands — the light tier, or the full bar on an integration batch's fix
-  ticket (its `integration_fix` attr) — and beside the plan the change analysis's
+  repo's HEAD is its `after`, then runs `verify.py`'s light tier for every
+  ticket over the tree as it stands — and beside the plan the change analysis's
   listed tests run beside the plan, add-only, under the analysis's supplement cap
   (a listed test that does not exist fails its check naming it); the default branch
   already merged in by `sync`; a conflicting
@@ -848,7 +840,7 @@ rewind — and reads no content, and no agent merges by hand:
   default-branch-moved FAIL is the lane's declared uncounted class, the
   others count in `max_rewinds`; the merged ones stay landed and the re-run takes them by
   the landing rules. gh or git unreachable is `blocked`: fix it, then
-  tell the step (or `pf resume`). The integration lane's revert takes the same lock.
+  tell the step (or `pf resume`). The integration lane's land step takes the same lock.
 
 A project may also declare the develop merge done by a person,
 `steps.<project>.merge.by: human` (fixed at the claim into the capsule's
@@ -866,8 +858,8 @@ replayed, matched by the patch-id fingerprint) and **Squash and merge**
 change — a commit added to the branch before the person merged, a content
 changed on the way — is not taken: the step asks the owner again (exit 3,
 never a FAIL back to `sync`). The landing record names the landed commit
-set with each commit's merge flag, so the integration lane reverts a
-squash or a rebase landing too (the plain commits with no `-m 1`).
+set with each commit's merge flag, which the integration lane reads to name
+the work item a landing commit belongs to.
 
 The merge's pass ends the workflow: before handing off `done` the agent
 registers the landing record `merge.py --landing-out` wrote — `{state:
@@ -883,16 +875,12 @@ own merges are merge commits; a person's squash lands one plain commit and a
 rebase the replayed ones). The owner's waivers ride beside it in
 `attrs.waivers`, written by the daemon, never by the agent (aihub merges a
 wrapped session-end's `attrs`; no new work-item status).
-The landing record carries no `waived`: the integration lane reads an
-item's waivers from `attrs.waivers` alone (an item that landed under an
-earlier release has none there, and its record's own `waived` is read
-instead, until no such item is left). An owner waiver
+An owner waiver
 of verification's FAIL lands with the heads its red run tested: publish's
 PR body says the change's light verification was red and waived (the
 owner's words verbatim), and the integration lane's full gate is its next
 bar; publish and merge are never waived. The
-integration lane then runs the full gate over the default branch's landed
-work items and moves each one's `integration` on.
+integration lane then runs the full gate over what landed on the branch.
 
 micro lands the same way: its `sync`
 runs `sync.py` on an agent step (a real conflict resolved in place by the
@@ -905,209 +893,137 @@ waiver recorded like develop's verification's.
 
 ### The integration lane
 
-The second stage (`workflows/integrate/README.md`). The
-develop lane merges every work item into the default branch itself at the
-end of its run and wraps it `integration: {state: landed, repos,
-merge_commits, waived}`; this lane only gates what landed and marks it
-green. (A project that switches develop's `merge` off,
-`steps.<project>.merge.skip: true`, has its work items end after `publish`,
-wrapped `integration: {state: published, …}` with the PRs awaiting a human
-review: the collect takes `landed` work items only, so they never enter a
-batch. A project that declares the merge done by a person,
+The second stage (`workflows/integrate/README.md`). Landings reach a target
+branch on their own — the develop lane merges every work item into its
+target branch at the end of its run and wraps it `integration: {state:
+landed, repos, merge_commits, waived}`; a session or a person may land
+too. This lane gates the branch over everything that landed since its last
+batch and marks it green; it never blocks a landing. (A project that
+switches develop's `merge` off, `steps.<project>.merge.skip: true`, has its
+work items end after `publish`, wrapped `integration: {state: published,
+…}` with the PRs awaiting a human review: nothing landed until a person
+merges. A project that declares the merge done by a person,
 `steps.<project>.merge.by: human`, has its work items land through the
-person's merge — the lane takes the landing and wraps them `landed`, so
-they enter the batch like the lane's own merges do.) A batch is a work item on the `integrate` bundle, and only a person
-starts one, like a work item on any lane: `pf file create --bundle
-integrate --project <p> --goal <text>`, then `pf submit <batch>`. The daemon
-never files a batch of its own, however long landed items wait.
+person's merge — the lane takes the landing and wraps them `landed`, and
+their landings enter the batch like the lane's own merges do.)
 
-One unfinished batch per project is the lane's declaration, `exclusive:
-true`: the daemon forwards a create on the lane exclusive, and aihub refuses
-it atomically while another work item of the project on the lane is
-unfinished — of two people starting a batch at once, only one files. The
-refusal names the open batch and its status; a batch still queued that no
-machine ever claimed (its filer stopped between filing and submitting it)
-is named with `pf submit <batch>` to run it or `pf cancel <batch>` to drop
-it.
+**A batch** is a work item on the `integrate` bundle over one target branch
+— its attrs `integrate.branch` (none: each repo's default branch). The
+default branch and every open epic's children branch each carry their own
+line of batches: one unfinished batch per branch, branches side by side.
+A person files a batch (`pf file create --bundle integrate --project <p>
+--goal <text>`, then `pf submit <batch>`); `integrate.py count` tells
+whether a branch has seen enough landings since its last batch (three by
+default; one once the branch is frozen).
 
-A batch's steps are six agent steps. Four run one pre-written command
-under their skill (`workflows/integrate/skills/<step>.md`), routing on
-the exit code; the two between `collect` and `revert` — the batch's
-repair and its review — are `rewind_only` (workflow contract's step key):
-the first round records them skipped without a dispatch, and they run
-only after a rewind covers them, which the gate's red hands back to them
-over the lane's one `max_rewinds` budget. The
-commands read aihub through `pf step hub list` and `get`, and write the
-aihub writes they decide (fix tickets, record moves, hold clears) to a file
-the skill registers with one `pf step hub batch`; the daemon makes them
+**A landing** is any first-parent commit of the branch
+(`workflows/_shared/scripts/pfstep/landings.py`): it belongs to the work
+item a landing record names (`integration.merge_commits`), else the ones
+its message names (`<project>#<n>`, or a subject pattern the repository
+declares in `.polyforge/landings.conf`), else to its author, unticketed. One
+set of work items landing in several repositories is one landing.
+
+**Nothing waits on a person**: no step of the lane asks anyone. A red the
+batch does not repair in place is handed over as fix tickets, and the reds
+are registered as **known reds** on them (attrs `known_red`); a later batch
+on the branch still runs a known red's test but leaves it out of its
+verdict, until a batch sees every test pass (`fixed`), or sees the fix
+ticket landed with a test still red (`not_fixed`: the next fix ticket goes
+to the same person). There is no revert: a fix ticket's owner reverts in the
+fix ticket when that is the fix.
+
+A batch's steps are six agent steps. Four run pre-written commands under
+their skill (`workflows/integrate/skills/<step>.md`), routing on the exit
+code; the two between `collect` and `land` — the batch's repair and its
+review — are `rewind_only` (workflow contract's step key): the first round
+records them skipped without a dispatch, and they run only after a rewind
+covers them, which the gate's red hands back to them over the lane's one
+`max_rewinds` budget. The commands read aihub through `pf step hub list` and
+`get`, and write the aihub writes they decide (fix tickets, known reds) to a
+file the skill registers with one `pf step hub batch`; the daemon makes them
 with its own credentials (a step agent holds none) once the step hands off
 `done`. The batch's record is the wrap attr `integration_batch` that
 `close` records:
 
-- `collect` (`integrate.py collect`, the workflow's script) — the command reads the
-  project's integration pool through the daemon (the landed items, the
-  open batches, the heads the newest red batch failed on, the state of
-  every registered fix ticket), pins each task repo's default-branch head and
-  takes the batch: the landed items each of whose merges (`merge_commits`,
-  every one) is in its repo's pinned head, one of them in a gated repo and
-  under no green tag yet; a repo is gated when its pinned head is new —
-  neither its newest green tag nor the head the last red batch's gate
-  failed on — and carries such a merge. Nothing is gated (the batch ends
-  `empty`) when no pinned head is new; another batch of the project
-  running refuses it (`refused`: nothing is pinned, the steps after it do
-  nothing). The command also judges every hold: a `landed` item a red
-  batch blamed (`red_rounds`, `fix_tickets`) holds the green tag — it
-  moves to `merged` only once a gate passes over its fixes — but never
-  stops anything from merging: the develop lane keeps merging while the
-  default branch is red. A held source none of whose registered fix
-  tickets is open any more — still in develop, or landed after the gate
-  that last blamed it (its record's `red_heads`) — is **stuck**, and the
-  step's agent puts every stuck hold to the owner in one `pf step ask`; the
-  owner's words decide: revert (the item goes to the revert step with its
-  landed fixes, and this batch's gate runs over the revert), clear (an
-  `attrs` write citing the owner's message: the item moves to `merged`
-  with its `hold_cleared` record, the owner's words its reason — the only
-  way a hold is cleared; a cleared hold fixes nothing — a red still on
-  the default branch keeps failing every later batch until it is fixed or
-  reverted) or fix (a `file` write on the develop lane, with its acceptance,
-  registered on the held item by an `attrs` write — the ticket itself carries
-  the `integration_fix` attr that makes its own verification run the full bar —
-  the hold reads its registered tickets, so it is open again while the new one
-  can release it).
-- `repair` (`rewind_only`; its step key, else the project
-  default; no hub verbs: it fixes on files alone) — the gate handed the
-  batch back over a red every unit of which is attributed and fixable by
-  touching only tests or documentation: it fixes exactly those units on
-  one local branch per repo (`integrate/repair-<batch>`) off the pinned
-  heads, runs each unit's own rerun command for the host green (the
-  re-run gate alone decides the batch) and writes the branch plan the
-  revert step lands. It never pushes and never opens a PR; a fix that
-  would leave the tests-or-documents scope goes to the owner — fix anyway,
-  revert the blamed item, or hand the units back (the next gate run files
-  the fix tickets as it did before). A round that reached it with no
-  repair brief changes nothing.
-- `review` (`rewind_only`, a gate whose FAIL rewinds to the repair
-  step; no skill: its definition is the whole procedure) — the
-  fresh judgment of the repair's branch: the diff from the pinned base
-  touches only test and documentation files, every brief unit fixed, no
-  fix that weakens a test to pass it. Findings land in
-  `artifacts/review.md`; a blocking finding rewinds to the repair step
-  charged.
-- `revert` (`revert.py`; the single-dispatch landing lease) — carries out the
-  reverts the owner ruled, collect's and a red gate's (the ones its
-  decision file names), and lands the batch's repair branches the same
-  way: each item and its landed fix tickets reverted per repo, newest
-  first, on a revert PR opened and merged under the
-  repo's landing lease — the same key develop's `merge` step holds, so
-  nothing else merges meanwhile; every real merge is preceded by
-  `pf step lock-check` — each repair branch pushed, its PR merged onto
-  the default branch matching the pushed head (a fix whose blamed item
-  the same run reverts is never landed) — the gate's pins following both,
-  and the reverted item's record moved to `reverted` (an `attrs` write).
-  Nothing to revert and nothing to land only copies the pins. A revert
-  the forge refuses is a `pf step ask`: the
-  owner fixes it and the agent retries, or rewinds, or cancels.
+- `collect` (`integrate.py collect`) — pins each task repo's target-branch
+  head and takes the range: from the end of the branch's newest finished
+  batch (its record's `main`; none yet: the newest green tag in the branch,
+  else no start) to the head now; every first-parent commit in it is a
+  landing, and a repo with one is gated. Another unfinished batch on the
+  branch refuses it (`refused`: nothing is pinned, the steps after it do
+  nothing); nothing landed ends it `empty`. It also reads the branch's
+  active known reds and every test an earlier batch on the branch judged
+  flaky.
+- `repair` (`rewind_only`; no hub verbs: it fixes on files alone) — the gate
+  handed the batch back over new reds every one of which is attributed and
+  fixable by touching only tests or documentation: it fixes exactly those
+  units on one local branch per repo (`integrate/repair-<batch>`) off the
+  pinned heads, runs each unit's own rerun command for the host green (the
+  re-run gate alone decides the batch) and writes the branch plan the land
+  step lands. It never pushes and never opens a PR; a fix that would leave
+  the tests-or-documents scope is handed back (the next gate run hands the
+  red over). A round that reached it with no repair brief changes nothing.
+- `review` (`rewind_only`, a gate whose FAIL rewinds to the repair step; no
+  skill) — the fresh judgment of the repair's branch: tests and
+  documentation only, every brief unit fixed, no test weakened.
+- `land` (`land.py`; the repos' merge lock) — lands each planned repair
+  branch: pushed, its PR merged onto the repo's target branch matching the
+  pushed head, every real merge preceded by `pf step lock-check`; the gate's
+  pins follow each landing. Nothing to land only copies the pins; a repair
+  the forge refuses stays unlanded with its reason, and the gate decides
+  the batch without it.
 - `full-gate` (the script `gate.py --isolation container --capsule --pins`;
-  its step key, else
-  the project default; heavy admission; the lane's gate) — runs the full gate once on every
-  gated repo's pinned head — never the live tip, which keeps moving (the
-  batch's pins are the release lane's release object, polyforge#154; never
-  the daemon's
-  verification run) — with the repo's own scope engine, else the lane's
-  copy (a repo that provides only `.polyforge/verify-scope.conf` and
-  `.polyforge/Dockerfile.verify` is gated too) — and on a pass writes the green tag itself
+  heavy admission; the lane's gate) — runs the full gate once on every
+  gated repo's pinned head — never the live tip — with the repo's own scope
+  engine, else the lane's copy, and on a pass writes the green tag itself
   (`--mark-green`). The gate runs with `--keep-going`: every command runs,
-  never stopping at the first failing one, so one red batch records every
-  failing command and its triage sees them all at once. A repository that
+  so one red batch records every failing command. A repository that
   declares parallel groups in its `.polyforge/verify-scope.conf` (this
-  project declares one, its Go bar) runs them side by side, each
-  group's commands in plan order in a container of its own; the progress
-  lines of two groups interleave, the results and the summary stay in plan
-  order, and a repository that declares no group runs exactly as before. A red gate is triaged by `gate.py --triage`: each
-  failing unit re-run once (the conf's `rerun=` template for an aggregate
-  command; every failure flaky → the gate once more), a unit still red run
-  at the baseline (the newest green tag merged into the gated head, else
-  the parent of the batch's oldest merge in the repo) and pre-existing
-  only by the verification's own rule — it exists there and fails with the
-  same signature (a test the batch added never is); the rest attributed to
-  the landed items by file, `carries:`, Go package and the scope engine's
-  selection for each change (one per merge) — a single candidate blamed
-  only when the unit is red at one of its merges (each checked, oldest
-  first) and not at that merge's first parent — and otherwise bisected
-  over every first-parent commit since the baseline (both ends tested; a
-  unit absent at a commit is not failing there; a first red commit that is
-  no landed item's merge is outside the batch and the owner's). The step's
-  agent first judges whether the batch repairs in place: every red unit
-  attributed, no source past two fix rounds, the fix of every unit
-  touching only tests or documentation, and the claim's frozen step modes
-  not naming `merge` `human` (a project whose PRs await a person merges
-  none by machine) — the gate writes the repair brief and hands off
-  `fail`, charged, back to the repair step. Otherwise it decides one fix
-  ticket per root cause, a `file`
-  write whose acceptance names each red unit that passes on the fixed head
-  (filed on the develop lane at high priority under a stable key, so a
-  resumed batch never files twice) — each fix ticket filed with the
-  `integration_fix` attr, an `attrs` write beside the file, the marker that
-  makes the ticket's own develop verification run the full bar — and, per
-  blamed source, an `attrs` write
-  (its round, the gated heads as `red_heads`, the ticket, named `key:<k>`
-  until it is filed); the batch's result is then `red`. A source whose fix
-  tickets failed two rounds, a pre-existing or an unattributed red goes to
-  the owner (`pf step ask`): revert → the gate rewinds to `revert` by name
-  (`rewind --to revert --per-owner`: its own FAIL would go to the repair
-  step), the revert carries it out and the gate runs again on the
-  revert's merge in the same batch (charged to nothing); rerun → the same pinned heads gated
-  again (at most twice); close → the batch ends red now. A gate that
-  cannot be judged three times in a row hands off `blocked` (its body
-  names why and the last gate log's tail): fix the machine, then tell the
-  step (or `pf resume`) and it gates the same pinned heads again. The fix
-  tickets go through the develop lane and merge themselves like any work
-  item; a later batch gates them.
-- `close` (`integrate.py close`) — decides the result from
-  the gate (green: every judged repo passed and carries its tag; red: a
-  repo failed; empty: refused, nothing gated or no gate ran), moves to
-  `merged` every landed item each of whose merges is in a green-tagged
-  commit of its repo (`attrs` writes) — whatever the verdict, an item whose
-  wrap came after a tag covering its merge moves too — and records the
-  batch's record as the wrap attr `integration_batch` (`result`, `main`,
-  `tags`, `items`, `green_items`, `fix_tickets`, `hold_rulings`,
-  `reverts`, `fixes` — the landed repairs: repo, branch, PR, merge, the
-  fixed units, their attributed items — …), which the wrap merges into
-  the work item's attrs; a green batch whose record carries `fixes`
-  names the attributed source items in its wrap summary. A red
-  batch tags nothing; the heads its gate failed on are the next batch's
-  "last red" heads, so a later batch waits for that repo's default branch
-  to move (a repo that passed, or could not be judged, is gated again).
+  project declares one, its Go bar) runs them side by side, each group's
+  commands in plan order in a container of its own; the progress lines of
+  two groups interleave, the results and the summary stay in plan order, and
+  a repository that declares no group runs exactly as before. A
+  red gate is triaged by `gate.py --triage`: a failing unit that is an
+  active known red is left out; every other one re-runs at the red head
+  and is **flaky** only when three isolated re-runs pass and its whole
+  command, run again under the gate's own parallelism, passes too — never
+  when an earlier batch on the branch judged it flaky already (a second red
+  is real); every failure flaky → the gate once more. A unit still red runs
+  at the baseline (the batch's start, else the newest green tag merged into
+  the head) and is pre-existing only by the verification's own rule; the
+  rest are attributed to the batch's landings by file, `carries:`, Go
+  package and the scope engine's selection — a single candidate blamed only
+  when the unit is red at its landing and not at that landing's first
+  parent — and otherwise bisected over the first-parent commits since the
+  baseline. The step's agent judges whether the batch repairs in place:
+  every new red unit attributed, the fix of every one touching only tests
+  or documentation, no repair refused or left unlanded, and the claim's
+  frozen step modes not naming `merge` `human` — then the gate writes the
+  repair brief and hands off `fail`, charged, back to the repair step.
+  Otherwise `integrate.py handoff` settles the outcome: the result
+  (`green`; `red` — `new_red` false when nothing failed but active known
+  reds; `empty`), one urgent fix ticket per culprit landing on the develop
+  lane (relation `fixes` to the culprit's work item, `claim_for` its
+  reporter, an acceptance naming each red test's re-run, under a stable key
+  so a resumed batch never files twice), one for the reds no landing is
+  blamed for (category `env_or_flaky`, or `pre_existing`), each carrying its
+  reds as `known_red`, and the known reds the batch settles. A gate that
+  cannot be judged three times in a row hands off `blocked`: fix the
+  machine, then `pf resume`.
+- `close` (`integrate.py close`) — checks the gate step's decision against
+  the gate files and records the batch's record as the wrap attr
+  `integration_batch` (`result`, `new_red`, `branch`, `from`, `main` — the
+  batch's end per repo, the next batch's start — `tags`, `landings` (each
+  `{repo, sha, ticket, tickets, how, at}`, `at` its commit time), `landing_count`,
+  `items`, `fixes`, `fix_tickets`, `culprits`, `known_red`, `flaky`), which
+  the wrap merges into the work item's attrs.
 
-A work item's attrs `integration.state` is `landed` (merged into the
-default branch by the develop lane, no green tag over it yet; `repos`,
-`merge_commits`, `waived` are the develop lane's and never rewritten; after
-a red batch `batch`, `red_rounds`, `fix_tickets`, `red_heads`), `merged`
-(on a green commit: `batch`, `green_tag`, `green_commit`, `green_tags` per
-repo; or released by the owner: `hold_cleared` — `reason`, `by`, `at`, and
-for a batch's ruling `answered_by`, `answered_at`, `cleared_in`) or
-`reverted` (`revert_prs`). Only the daemon writes it, through aihub's
-generic signed machine route `PATCH /api/v1/work-items/{id}/attrs` — the
-whole `integration` key, fenced on the whole record as the write's
-script read it (`CORE-409` when another write changed it since: aihub
-merges nothing, so no write drops another's keys), audited as
-`attrs_written`; a step agent reaches it
-only as a pending `pf step hub attrs` write of a key its step's
-`hub.attrs` names. aihub keeps none of the lane's rules: the lane's
-scripts move a record only `landed` → `landed`, `merged` (on a green tag)
-or `reverted`, never rewrite the develop lane's keys, and write a cleared
-hold's record (`hold_cleared`) themselves; a write carrying out the
-owner's word records the owner message with it (`--per-owner`). A hold
-is cleared only by a running batch: its `collect` step asks the owner, and
-the agent's write cites the reply. The batch's own record rides its wrap as
-attrs `integration_batch` (`result` green, red or empty; `main` — per repo, the
-head tagged green, or the head a red batch's gate failed on; `tags`;
-`items`, `waived`, `green_items`, `fix_tickets`, `hold_rulings`;
-`refused` or `empty` saying why nothing was gated).
-The daemon has no face of its own for the pool or the batches: a batch
-is a work item like any other (`pf watch <batch> --once`,
-`pf ops status`), and the landed items are aihub's records
-(`integration.state` landed); `pf ops status` never reads aihub.
+A fix ticket's develop verification runs the light tier like any ticket's:
+the red tests it fixes ride its change analysis, and the full bar is the
+next batch's. The release lane ships the newest `green` batch of the
+default branch; an epic branch's batch is never a release object. The daemon has no face of its own for the
+batches: a batch is a work item like any other (`pf watch <batch> --once`,
+`pf ops status`).
 
 ### Claim
 
@@ -1233,9 +1149,8 @@ setting:
   with the replay (each unit's run red at its test commit) and `carries` — and hands off
   only on green. Before them its close runs the scoped selection
   verification plans — `fast_checks.py --close-scoped`, one shared
-  implementation, for a work item whose verification runs the light tier
-  (an integration batch's fix ticket runs the full bar and closes without
-  one), in the repository's declared verification image when its HEAD
+  implementation (every work item's verification runs the light tier),
+  in the repository's declared verification image when its HEAD
   carries `.polyforge/Dockerfile.verify` (the same isolation verification
   uses, the image and tool caches shared; no declaration keeps the host
   close, the result recording which isolation ran) — and merges a green

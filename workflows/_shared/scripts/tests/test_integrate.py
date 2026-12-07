@@ -1,439 +1,353 @@
-"""integrate.py's rules on real git history and on a fake hub — ported
-from the Go integrate package's tests (merges_test.go, hold_test.go: the
-every-merge rules of the batch, a fix ticket's release of a hold and the
-green cover; the stuck hold) and the Go step commands' pool-reader and
-record tests (internal/stepscripts runs the script end to end),
-with the R13 waiver fallback and the call ledger's filed tickets."""
+"""integrate.py on real git history and a fake step hub: the landings a
+batch covers (whoever merged them), the per-branch batch line, the
+trigger's count, the red hand-off (fix tickets, known reds settled) and
+the batch's record."""
 
 import json
 import os
-import tempfile
-import unittest
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import integrate
+from pfstep import knownred
 from pfstep.hub import HubError
 
-from .gitworld import GitCase, Repo, write
-
-
-class MRepo(Repo):
-    """A task repo's clone: main the default branch, every develop merge a
-    --no-ff merge into it, a side commit one on no default branch."""
-
-    def merge(self, name: str) -> str:
-        self.git("checkout", "-q", "-b", "pr-" + name, "main")
-        self.commit("add " + name, {name: name + "\n"})
-        self.git("checkout", "-q", "main")
-        self.git("merge", "-q", "--no-ff", "-m", "merge " + name, "pr-" + name)
-        return self.head()
-
-    def side(self, name: str) -> str:
-        self.git("checkout", "-q", "-b", "side-" + name, "main")
-        c = self.commit("add " + name, {name: name + "\n"})
-        self.git("checkout", "-q", "main")
-        return c
-
-    def tag_green(self, name: str, commit: str) -> None:
-        self.git("tag", "-a", "-m", "{}", name, commit)
-
-
-def landed(wid: str, merges: Dict[str, List[str]]) -> Dict[str, Any]:
-    return {"id": wid, "slug": "p#" + wid, "priority": "", "landed": "", "waivers": None,
-            "integration": {"state": "landed", "merge_commits": {r: list(cs) for r, cs in merges.items()}}}
-
-
-def snap(items: List[Dict[str, Any]], red_heads: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
-    return {"items": items, "open_batches": None, "red_heads": red_heads or {}, "tickets": None}
-
-
-def pin(head: str, green: str = "") -> Dict[str, str]:
-    return {"branch": "main", "head": head, "green": green, "skip": ""}
-
-
-class MergesTest(GitCase):
-    def repo(self, name: str = "app") -> MRepo:
-        return MRepo(os.path.join(self.tmp, "r%d" % len(os.listdir(self.tmp)), name), {"base.txt": "base\n"})
-
-    @staticmethod
-    def dirs(repos: Dict[str, MRepo]) -> Callable[[str], str]:
-        return lambda r: repos[r].dir if r in repos else "/nonexistent/no-such-clone-" + r
-
-    def test_take_batch_needs_every_merge_in_the_pinned_head(self) -> None:
-        def both(r: MRepo) -> "tuple[List[str], str]":
-            m1, m2 = r.merge("m1"), r.merge("m2")
-            return [m1, m2], r.head()
-
-        def first_off(r: MRepo) -> "tuple[List[str], str]":
-            s, m2 = r.side("s"), r.merge("m2")
-            return [s, m2], r.head()
-
-        def second_off(r: MRepo) -> "tuple[List[str], str]":
-            m1, s = r.merge("m1"), r.side("s")
-            return [m1, s], r.head()
-
-        def after_pin(r: MRepo) -> "tuple[List[str], str]":
-            m1 = r.merge("m1")
-            p = r.head()
-            return [m1, r.merge("m2")], p
-
-        for name, build, why in (
-            ("both merges on main", both, ""),
-            ("the first merge on no default branch", first_off, "is not in the pinned head"),
-            ("the second merge on no default branch", second_off, "is not in the pinned head"),
-            ("the second merge after the pin", after_pin, "merged after the pin"),
-        ):
-            with self.subTest(name):
-                r = self.repo()
-                c = r.merge("c")
-                merges, p = build(r)
-                heads = {"app": pin(p)}
-                items, skipped, _ = integrate.take_batch(self.dirs({"app": r}), heads, snap([landed("wi_c", {"app": [c]}), landed("wi_m", {"app": merges})]))
-                ids = [i["id"] for i in items]
-                if not why:
-                    self.assertEqual((ids, skipped), (["wi_c", "wi_m"], []))
-                    self.assertEqual(items[1]["merge_commits"]["app"], merges)
-                    continue
-                self.assertEqual(ids, ["wi_c"], "SYMPTOM: a merge of wi_m outside the pinned head must keep it out")
-                self.assertIn(why, [s["why"] for s in skipped if s["wi"] == "wi_m"][0])
-                self.assertEqual(heads["app"]["skip"], "", "wi_c's merge still gates app")
-
-    def test_an_item_with_a_merge_outside_the_pins_gates_nothing(self) -> None:
-        app, lib = self.repo("app"), self.repo("lib")
-        am, ls = app.merge("m"), lib.side("s")
-        heads = {"app": pin(app.head()), "lib": pin(lib.head())}
-        items, skipped, repo_skips = integrate.take_batch(self.dirs({"app": app, "lib": lib}), heads, snap([landed("wi_m", {"app": [am], "lib": [ls]})]))
-        self.assertEqual(items, [])
-        self.assertIn("is not in the pinned head", skipped[0]["why"])
-        self.assertEqual((integrate.gated(heads), len(repo_skips)), ([], 2), "SYMPTOM: it gates no repo")
-
-    def test_a_green_tag_covers_every_merge(self) -> None:
-        for name, over_both in (("over the first merge only", False), ("over both merges", True)):
-            with self.subTest(name):
-                r = self.repo()
-                m1 = r.merge("m1")
-                r.tag_green("green/20261102-1", m1)
-                m2 = r.merge("m2")
-                green = "green/20261102-1"
-                if over_both:
-                    r.tag_green("green/20261102-2", m2)
-                    green = "green/20261102-2"
-                r.merge("later")
-                heads = {"app": pin(r.head(), green)}
-                items, skipped, _ = integrate.take_batch(self.dirs({"app": r}), heads, snap([landed("wi_m", {"app": [m1, m2]})]))
-                if over_both:
-                    self.assertEqual(items, [])
-                    self.assertIn("every merge of it is under a green tag already", skipped[0]["why"])
-                else:
-                    self.assertEqual([i["id"] for i in items], ["wi_m"], "SYMPTOM: a green tag over the first merge only must leave the item the batch's")
-
-    def test_merged_after_any_merge_outside_the_blaming_gates_head(self) -> None:
-        r = self.repo()
-        f1 = r.merge("f1")
-        blamed = r.head()
-        f2 = r.merge("f2")
-        s = r.side("s")
-        src = {"id": "wi_s", "integration": {"red_heads": {"app": blamed}}}
-        repo_dir = self.dirs({"app": r})
-        for name, merges, after in (
-            ("its one merge before the gate", {"app": [f1]}, False),
-            ("the second merge after the gate", {"app": [f1, f2]}, True),
-            ("the record listing the newer merge first", {"app": [f2, f1]}, True),
-            ("a merge on no default branch, the newest in place", {"app": [s, f1]}, True),
-            ("a merge on no default branch, listed last", {"app": [f1, s]}, True),
-            ("a repo the blaming gate did not judge", {"app": [f1], "lib": [f1]}, True),
-        ):
-            self.assertEqual(integrate.merged_after(repo_dir, merges, src), after, "SYMPTOM: " + name)
-
-    def test_green_cover_covers_every_merge(self) -> None:
-        def earlier_first_only(r: MRepo) -> "tuple[List[str], Dict[str, str], Dict[str, str]]":
-            m1 = r.merge("m1")
-            r.tag_green("green/20261102-1", m1)
-            return [m1, r.merge("m2")], {}, {}
-
-        def second_first_off(r: MRepo) -> "tuple[List[str], Dict[str, str], Dict[str, str]]":
-            s, m2 = r.side("s"), r.merge("m2")
-            r.tag_green("green/20261102-1", m2)
-            return [s, m2], {}, {}
-
-        def earlier_both(r: MRepo) -> "tuple[List[str], Dict[str, str], Dict[str, str]]":
-            m1, m2 = r.merge("m1"), r.merge("m2")
-            r.tag_green("green/20261102-1", m2)
-            return [m1, m2], {}, {}
-
-        def this_both(r: MRepo) -> "tuple[List[str], Dict[str, str], Dict[str, str]]":
-            m1, m2 = r.merge("m1"), r.merge("m2")
-            return [m1, m2], {"app": r.head()}, {"app": "green/20261111-1"}
-
-        def this_first_off(r: MRepo) -> "tuple[List[str], Dict[str, str], Dict[str, str]]":
-            s, m2 = r.side("s"), r.merge("m2")
-            return [s, m2], {"app": r.head()}, {"app": "green/20261111-1"}
-
-        for name, build, cover in (
-            ("an earlier tag over the first merge only", earlier_first_only, ""),
-            ("a tag over the second, the first on no default branch", second_first_off, ""),
-            ("an earlier tag over both", earlier_both, "green/20261102-1"),
-            ("this batch's tag over both", this_both, "green/20261111-1"),
-            ("this batch's tag, the first merge on no default branch", this_first_off, ""),
-        ):
-            with self.subTest(name):
-                r = self.repo()
-                merges, greens, tags = build(r)
-                got = integrate.green_cover(self.dirs({"app": r}), {"app": merges}, greens, tags)
-                if not cover:
-                    self.assertIsNone(got, "SYMPTOM: a merge under no green tag must leave the item uncovered")
-                else:
-                    self.assertEqual((got or {}).get("app"), cover)
-        self.assertIsNone(integrate.green_cover(self.dirs({}), {"lib": ["abc"]}, {}, {}), "a merge in no task repo is covered by nothing")
-
-
-class HoldTest(unittest.TestCase):
-    def test_hold_stuck(self) -> None:
-        def t(ref: str, status: str = "", integ: str = "", after: bool = False) -> Dict[str, Any]:
-            return {"ref": ref, "status": status, "integration": integ, "merged_after": after}
-
-        for name, fixes, stuck in (
-            ("none registered", [], True),
-            ("one in development", [t("p#1", "running")], False),
-            ("one queued", [t("p#1", "queued")], False),
-            ("one landed after the blaming gate", [t("p#1", "wrapped", "landed", True)], False),
-            ("one landed before the blaming gate", [t("p#1", "wrapped", "landed")], True),
-            ("failed and canceled", [t("p#1", "failed"), t("p#2", "canceled")], True),
-            ("one reverted, one still in development", [t("p#1", "wrapped", "reverted"), t("p#3", "queued")], False),
-            ("wrapped with no hand-off", [t("p#1", "wrapped")], True),
-            ("not found", [t("p#9")], True),
-        ):
-            got, why = integrate.hold_stuck(fixes)
-            self.assertEqual(got, stuck, (name, why))
-        _, why = integrate.hold_stuck([t("p#1", "wrapped", "landed", True), t("p#9")])
-        self.assertEqual(why, "p#1 wrapped, landed after the blaming gate; p#9 not found")
+from .gitworld import GitCase, git, write
 
 
 class FakeHub:
-    """`pf step hub list/get` answered from work items, every call kept."""
+    """`pf step hub list/get` answered from work items, every call kept: a
+    list's filters (--bundle, --status, --attr path=value) narrow them."""
 
-    def __init__(self, items: List[Dict[str, Any]], batches: Optional[List[Dict[str, Any]]] = None,
-                 tickets: Optional[List[Dict[str, Any]]] = None, fail: Optional[Exception] = None) -> None:
-        self.items, self.batches, self.tickets, self.fail = items, batches or [], tickets or [], fail
+    def __init__(self, items: List[Dict[str, Any]]) -> None:
+        self.items = items
         self.calls: List[str] = []
 
     def __call__(self, args: List[str]) -> bytes:
         self.calls.append(" ".join(args))
-        if self.fail is not None:
-            raise self.fail
         if args[0] == "list":
-            flags = dict(zip(args[1::2], args[2::2]))
-            return json.dumps({"items": self.batches if flags.get("--bundle") else self.items}).encode()
-        for it in self.items + self.batches + self.tickets:
+            out = list(self.items)
+            rest = args[1:]
+            while rest:
+                flag, v = rest[0], rest[1]
+                rest = rest[2:]
+                if flag == "--bundle":
+                    out = [i for i in out if i.get("bundle_name") == v]
+                elif flag == "--status":
+                    out = [i for i in out if i.get("status") == v]
+                elif flag == "--attr":
+                    path, _, want = v.partition("=")
+                    out = [i for i in out if _at(i.get("attrs") or {}, path) == want]
+            return json.dumps({"items": out}).encode()
+        for it in self.items:
             if args[1] in (it.get("id"), it.get("slug")):
                 return json.dumps(it).encode()
-        raise HubError("DAEMON-404", "get: work item %s not found in project p" % args[1])
+        raise HubError("DAEMON-404", "get: work item %s not found" % args[1])
 
 
-def wi(wid: str, status: str = "wrapped", attrs: Optional[Dict[str, Any]] = None, **kw: Any) -> Dict[str, Any]:
-    d: Dict[str, Any] = {"id": wid, "slug": "", "seq": 0, "status": status, "attrs": attrs or {}, "updated_at": "2026-11-10T08:00:00Z", "closed_at": None}
-    d.update(kw)
-    return d
+def _at(attrs: Dict[str, Any], path: str) -> Any:
+    v: Any = attrs
+    for p in path.split("."):
+        if not isinstance(v, dict):
+            return None
+        v = v.get(p)
+    return v
 
 
-class PoolTest(unittest.TestCase):
-    def test_reads_and_their_flags(self) -> None:
-        hub = FakeHub(
-            [wi("wi_h", attrs={"integration": {"state": "landed", "red_rounds": 1, "fix_tickets": ["p#9", "other#1", "p#3", "p#9"]}}, slug="p#2", closed_at="2026-11-10T07:00:00Z")],
-            batches=[wi("wi_b1", seq=1, attrs={"integration_batch": {"result": "red", "main": {"app": "red-old", "lib": "lib-red"}}}),
-                     wi("wi_b2", seq=2, attrs={"integration_batch": {"result": "red", "main": {"app": "red-new"}}}),
-                     wi("wi_b3", seq=3, status="failed", attrs={"integration_batch": {"result": "red", "main": {"app": "failed"}}}),
-                     wi("wi_b4", seq=4, status="running"), wi("wi_b5", seq=5, status="queued")],
-            tickets=[wi("wi_t9", slug="p#9", attrs={"integration": {"state": "landed", "merge_commits": {"app": [{"sha": "m1", "merge": True}, "m2", ""]}}}),
-                     wi("wi_t3", slug="p#3", attrs={"integration": {"state": "landed", "merge_commits": {"app": ["m1", 3]}}})])
-        s = integrate.read_pool(integrate.HubLister(hub), "integrate")
-        self.assertEqual(hub.calls, ["list --status wrapped --attr integration.state=landed --limit 1000", "get p#9", "get other#1", "get p#3", "list --bundle integrate --limit 200"])
-        self.assertEqual(s["items"][0]["landed"], "2026-11-10T07:00:00Z")
-        # polyforge#90: a ticket's merge_commits come from the one decode
-        # (pfstep.integration.merge_commits_of) — the pin moved to it: #36's
-        # {sha, merge} objects and pre-#36 bare strings each name their sha
-        # (an empty string is skipped), an entry of any other shape voids
-        # the record's merge_commits whole; the old pin (per-entry skip:
-        # ["m1", "", 3] read ["m1"]) held the decode #36 deleted.
-        self.assertEqual(s["tickets"]["p#9"], {"status": "wrapped", "integration": "landed", "merge_commits": {"app": ["m1", "m2"]}})
-        self.assertEqual(s["tickets"]["p#3"], {"status": "wrapped", "integration": "landed", "merge_commits": None}, "an invalid entry voids the record's merge_commits whole")
-        self.assertEqual(s["tickets"]["other#1"]["status"], "", "a ticket the hub does not find")
-        self.assertEqual(s["red_heads"], {"app": "red-new", "lib": "lib-red"})
-        self.assertEqual(s["open_batches"], ["wi_b5", "wi_b4"])
-        with self.assertRaisesRegex(HubError, "may not call it"):
-            integrate.read_pool(integrate.HubLister(FakeHub([], fail=HubError("DAEMON-403", "pf step hub list refused: step close may not call it"))), "integrate")
-
-    def test_waivers_r13_fallback(self) -> None:
-        waived = [{"gate": "verification", "ruling": "这次不算"}]
-        # contract 4: attrs.waivers, present (even empty) wins
-        self.assertEqual(integrate.waivers_of({"waivers": [{"words": "w"}]}, {"waived": waived}), [{"words": "w"}])
-        self.assertEqual(integrate.waivers_of({"waivers": []}, {"waived": waived}), [])
-        # R13: no attrs.waivers key (landed before contract 4): the record's waived
-        self.assertEqual(integrate.waivers_of({}, {"waived": waived}), waived)
-        self.assertIsNone(integrate.waivers_of({}, {}))
-        hub = FakeHub([wi("wi_old", attrs={"integration": {"state": "landed", "merge_commits": {"app": ["m"]}, "waived": waived}})])
-        s = integrate.read_pool(integrate.HubLister(hub), "integrate")
-        self.assertTrue(integrate.batch_item_of(s["items"][0]).get("waived"), "SYMPTOM: an in-flight pre-contract-4 waiver is lost")
-
-    def test_no_lane_and_an_empty_pool(self) -> None:
-        hub = FakeHub([])
-        with self.assertRaisesRegex(RuntimeError, "no integration lane named"):
-            integrate.read_pool(integrate.HubLister(hub), "")
-        self.assertEqual(hub.calls, [], "nothing listed without a lane")
-        # an empty pool: no items, no batches, no red heads (a map, never null)
-        s = integrate.read_pool(integrate.HubLister(hub), "integrate")
-        self.assertEqual(integrate.snapshot_json(s), {"items": None, "red_heads": {}})
+def wi(wid: str, seq: int, status: str = "wrapped", attrs: Optional[Dict[str, Any]] = None, bundle: str = "",
+       reporter: str = "usr_r") -> Dict[str, Any]:
+    return {"id": wid, "slug": "p#%d" % seq, "seq": seq, "status": status, "attrs": attrs or {},
+            "bundle_name": bundle or None, "reporter": reporter}
 
 
-class CloseShapesTest(GitCase):
-    def test_batch_record_shape(self) -> None:
-        f = {"result": "green", "refused": "", "empty": "", "hold_rulings": None, "main": {"app": "c1"}, "tags": {"app": "green/20261110-1"},
-             "items": [{"id": "wi_a", "waived": False}, {"id": "wi_b", "waived": True}], "green_items": ["p#2", "p#1"], "fix_tickets": ["p#9"],
-             "closed_at": "2026-11-10T00:00:00Z"}
-        got = json.dumps(integrate.batch_record(f), sort_keys=True, separators=(",", ":"))
-        self.assertEqual(got, '{"closed_at":"2026-11-10T00:00:00Z","fix_tickets":["p#9"],"green_items":["p#1","p#2"],"items":["wi_a","wi_b"],'
-                              '"main":{"app":"c1"},"result":"green","tags":{"app":"green/20261110-1"},"waived":["wi_b"]}')
-        f = dict(f, result="empty", refused="another batch", main={}, tags={}, items=[], green_items=[], fix_tickets=[], closed_at="t")
-        got = json.dumps(integrate.batch_record(f), sort_keys=True, separators=(",", ":"))
-        self.assertEqual(got, '{"closed_at":"t","items":[],"main":{},"refused":"another batch","result":"empty"}')
+class World(GitCase):
+    """A bare origin per repo, a capsule cloning each under repos/, a
+    capsule.json naming project p and the lane integrate."""
 
-    def test_filed_tickets_from_the_ledger(self) -> None:
-        p = os.path.join(self.tmp, "step-calls.jsonl")
-        self.assertEqual(integrate.filed_tickets(p), [], "no ledger, no ticket")
-        lines = [
-            {"seq": 1, "kind": "call", "verb": "hub.batch"},
-            {"seq": 2, "kind": "exec", "verb": "hub.file", "op": "1.1", "ref": "p#9", "outcome": "done"},
-            {"seq": 3, "kind": "exec", "verb": "hub.file", "op": "1.2", "outcome": "failed", "error": "aihub unreachable"},
-            {"seq": 4, "kind": "exec", "verb": "hub.move", "op": "1.3", "ref": "p#8", "outcome": "done"},
-            {"seq": 5, "kind": "exec", "verb": "hub.file", "op": "4.1", "ref": "p#7", "outcome": "done"},
-            {"seq": 0, "kind": "exec", "verb": "hub.file", "ref": "p#0", "outcome": "done"},
-            {"seq": 6, "kind": "exec", "verb": "hub.file", "ref": "p#6", "outcome": "done", "round": "1"},
-            {"seq": 7, "kind": "exec", "verb": "hub.file", "op": "1.1", "ref": "p#9", "outcome": "done"},
-        ]
-        with open(p, "w") as f:
-            f.write("\n".join(json.dumps(x) for x in lines) + '\n{"seq": 8, "kind": "exec", "verb"\n')
-        self.assertEqual(integrate.filed_tickets(p), ["p#9", "p#7"])
+    def setUp(self) -> None:
+        super().setUp()
+        self.capsule = self.new_dir("capsule")
+        write(self.capsule, {"capsule.json": json.dumps({"project": "p", "bundle_name": "integrate"})})
+        self.seeds: Dict[str, str] = {}
 
-    def test_close_writes_its_moves_as_hub_writes(self) -> None:
-        # the ops file's shape (what `pf step hub batch` registers: attrs
-        # writes, workflow contract 1), on a batch a green tag of an
-        # earlier batch covers
-        r = MRepo(os.path.join(self.tmp, "capsule", "repos", "app"), {"base.txt": "b\n"})
-        origin = os.path.join(self.tmp, "origin.git")
-        r.git("init", "-q", "--bare", "-b", "main", origin)
-        r.git("remote", "add", "origin", origin)
-        m = r.merge("m")
-        r.tag_green("green/20261102-1", m)
-        r.git("push", "-q", "origin", "main", "refs/tags/green/20261102-1")
-        cap = os.path.join(self.tmp, "capsule")
-        pool = os.path.join(cap, "pool.json")
-        write(cap, {"pool.json": json.dumps({"items": [{"id": "wi_m", "slug": "p#1", "landed": "x", "integration": {"state": "landed", "merge_commits": {"app": [m]}}}], "red_heads": {}})})
-        batch = {"schema": "pf-step-result/1", "command": "integrate.py", "version": "", "argv": [], "round": "", "started_at": "", "ended_at": "",
-                 "exit_code": 0, "verdict": "pass", "heads": {"app": m}, "summary": "", "logs": [],
-                 "details": {"batch": "wi_batch", "heads": {"app": m}, "refused": "", "empty": "nothing new", "items": []}}
-        write(cap, {"batch.json": json.dumps(batch)})
-        ops = os.path.join(cap, "ops.json")
-        code = integrate.main(["close", "--pool", pool, "--batch", os.path.join(cap, "batch.json"), "--capsule", cap, "--ops-out", ops, "--out", os.path.join(cap, "close.json")],
-                              environ={"PATH": os.environ.get("PATH", ""), "PF_WI_ID": "wi_batch"})
-        self.assertEqual(code, 0)
-        with open(ops) as f:
-            got = json.load(f)
-        # the whole record: the develop lane's keys kept, the move's set
-        # over them, fenced on the whole record as read
-        self.assertEqual(got, [{"verb": "attrs", "target": "wi_m", "name": "integration",
-                                "value": {"batch": "wi_batch", "green_tags": {"app": "green/20261102-1"}, "merge_commits": {"app": [m]}, "state": "merged"},
-                                "if": {"integration": {"state": "landed", "merge_commits": {"app": [m]}}}}])
+    def repo(self, name: str) -> str:
+        origin = os.path.join(self.tmp, "origins", name + ".git")
+        os.makedirs(origin)
+        git(origin, "init", "-q", "--bare", "-b", "main")
+        seed = self.new_dir("seed-" + name)
+        git(seed, "init", "-q", "-b", "main")
+        git(seed, "remote", "add", "origin", origin)
+        write(seed, {"base.txt": "base\n", ".polyforge/landings.conf": "ref=(?<=[( ])#([0-9]+)(?=(?: #[0-9]+)* [A-Z][A-Z0-9]*-[A-Z0-9]+\\))\n"})
+        git(seed, "add", "-A")
+        git(seed, "commit", "-q", "-m", "base")
+        git(seed, "push", "-q", "origin", "main")
+        git(self.tmp, "clone", "-q", origin, os.path.join(self.capsule, "repos", name))
+        self.seeds[name] = seed
+        return git(seed, "rev-parse", "HEAD")
 
-    def test_close_reads_the_revert_steps_result(self) -> None:
-        # --revert: revert.py's result puts its landed
-        # reverts on the record; a result file of another command — the
-        # retired pf-revert's included — is the invocation's (exit 2)
-        r = MRepo(os.path.join(self.tmp, "capsule", "repos", "app"), {"base.txt": "b\n"})
-        origin = os.path.join(self.tmp, "origin.git")
-        r.git("init", "-q", "--bare", "-b", "main", origin)
-        r.git("remote", "add", "origin", origin)
-        m = r.merge("m")
-        r.git("push", "-q", "origin", "main")
-        cap = os.path.join(self.tmp, "capsule")
-        pool = os.path.join(cap, "pool.json")
-        write(cap, {"pool.json": json.dumps({"items": [], "red_heads": {}})})
-        env = {"schema": "pf-step-result/1", "version": "", "argv": [], "round": "", "started_at": "", "ended_at": "",
-               "exit_code": 0, "verdict": "pass", "heads": {"app": m}, "summary": "", "logs": []}
-        batch = dict(env, command="integrate.py",
-                     details={"batch": "wi_batch", "heads": {"app": m}, "refused": "", "empty": "nothing new", "items": []})
-        write(cap, {"batch.json": json.dumps(batch)})
-        reverts = {"reverts": [{"wi": "wi_b", "name": "p#2", "group": ["wi_b"], "done": True,
-                                "repos": [{"name": "app", "merge_commits": [m], "revert_pr": "https://forge.invalid/pr/77", "revert_merge": m}]}],
-                   "heads": {"app": m}, "gated": ["app"]}
-        for command, want in (("revert.py", 0), ("pf-revert", 2), ("pf-gate", 2)):
-            with self.subTest(command):
-                write(cap, {"revert.json": json.dumps(dict(env, command=command, details=reverts))})
-                rec = os.path.join(cap, "record-%s.json" % command)
-                code = integrate.main(["close", "--pool", pool, "--batch", os.path.join(cap, "batch.json"), "--revert", os.path.join(cap, "revert.json"),
-                                       "--capsule", cap, "--record-out", rec, "--out", os.path.join(cap, "close.json")],
-                                      environ={"PATH": os.environ.get("PATH", ""), "PF_WI_ID": "wi_batch"})
-                self.assertEqual(code, want)
-                if want == 0:
-                    with open(rec) as f:
-                        got = json.load(f)
-                    self.assertEqual(got["reverts"], [{"name": "p#2", "prs": ["https://forge.invalid/pr/77"], "wi": "wi_b"}])
-                else:
-                    with open(os.path.join(cap, "close.json")) as f:
-                        self.assertIn("not a revert.py result file", json.load(f)["summary"])
+    def merge(self, repo: str, name: str, msg: str, branch: str = "main") -> str:
+        s = self.seeds[repo]
+        git(s, "checkout", "-q", branch)
+        git(s, "checkout", "-q", "-b", "feat-" + name)
+        write(s, {name + ".txt": name + "\n"})
+        git(s, "add", "-A")
+        git(s, "commit", "-q", "-m", name)
+        git(s, "checkout", "-q", branch)
+        git(s, "merge", "-q", "--no-ff", "-m", msg, "feat-" + name)
+        git(s, "push", "-q", "origin", branch)
+        return git(s, "rev-parse", "HEAD")
+
+    def direct(self, repo: str, name: str, msg: str) -> str:
+        s = self.seeds[repo]
+        git(s, "checkout", "-q", "main")
+        write(s, {name + ".txt": name + "\n"})
+        git(s, "add", "-A")
+        git(s, "commit", "-q", "-m", msg)
+        git(s, "push", "-q", "origin", "main")
+        return git(s, "rev-parse", "HEAD")
+
+    def call(self, sub: str, hub: FakeHub, *args: str) -> Dict[str, Any]:
+        out = os.path.join(self.capsule, "artifacts", "integrate", sub + ".json")
+        code = integrate.main([sub, "--capsule", self.capsule, "--out", out, *args], {"PF_WI_ID": "wi_b", "PF_ROUND": "1"}, hub)
+        with open(out, encoding="utf-8") as f:
+            res: Dict[str, Any] = json.load(f)
+        res["exit"] = code
+        return res
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-class CloseFixesTest(unittest.TestCase):
-    """close reads the landed fixes off the revert step's result (the
-    repair branches it merged) and writes them on the batch's record:
-    repo, branch, PR, merge, the units fixed and the items they were
-    attributed to — only the ones that landed (a skipped fix reverted
-    with its item is no fix of the batch); a result carrying none writes
-    no key."""
-
-    def close(self, fixes: Any) -> Dict[str, Any]:
-        cap = tempfile.mkdtemp()
-        r = MRepo(os.path.join(cap, "repos", "app"), {"base.txt": "b\n"})
-        origin = os.path.join(cap, "origin.git")
-        r.git("init", "-q", "--bare", "-b", "main", origin)
-        r.git("remote", "add", "origin", origin)
-        r.merge("m")
-        r.git("push", "-q", "origin", "main")
-        m = "m1"
-        env = {"schema": "pf-step-result/1", "version": "", "argv": [], "round": "", "started_at": "", "ended_at": "",
-               "exit_code": 0, "verdict": "pass", "heads": {"app": m}, "summary": "", "logs": []}
-        batch = dict(env, command="integrate.py",
-                     details={"batch": "wi_batch", "heads": {"app": m}, "refused": "", "empty": "nothing new", "items": []})
-        details: Dict[str, Any] = {"reverts": [], "heads": {"app": m}, "gated": ["app"]}
-        if fixes is not None:
-            details["fixes"] = fixes
-        write(cap, {"pool.json": json.dumps({"items": [], "red_heads": {}}),
-                    "batch.json": json.dumps(batch), "revert.json": json.dumps(dict(env, command="revert.py", details=details))})
-        rec = os.path.join(cap, "record.json")
-        code = integrate.main(["close", "--pool", os.path.join(cap, "pool.json"), "--batch", os.path.join(cap, "batch.json"),
-                               "--revert", os.path.join(cap, "revert.json"), "--capsule", cap,
-                               "--record-out", rec, "--out", os.path.join(cap, "close.json")],
-                              environ={"PATH": os.environ.get("PATH", ""), "PF_WI_ID": "wi_batch"})
-        self.assertEqual(code, 0)
-        with open(rec) as f:
-            out: Dict[str, Any] = json.load(f)
-            return out
-
-    def test_the_landed_fixes_ride_the_record(self) -> None:
-        rec = self.close([
-            {"name": "app", "branch": "integrate/repair-wi_batch", "units": ["TestStale"], "items": ["wi_a"],
-             "pr": "https://forge.invalid/pr/78", "merge": "m2"},
-            {"name": "app", "branch": "integrate/repair-wi_batch", "units": ["TestSkipped"], "items": ["wi_b"],
-             "why": "the blamed item is reverted in this batch"},
+class CollectTest(World):
+    def test_the_range_runs_from_the_previous_batch_and_counts_every_landing(self) -> None:
+        self.repo("app")
+        start = self.merge("app", "a", "Merge pull request #1 from o/a\n\np#1: a")
+        m2 = self.merge("app", "b", "Merge pull request #2 from o/b\n\nno slug in this one")
+        s3 = self.merge("app", "c", "Merge lane/c (123): the session's merge (#3 R2-C)")
+        h4 = self.direct("app", "d", "a hand commit")
+        hub = FakeHub([
+            wi("wi_b", 10, "running", {"integrate": {"branch": "main"}}, bundle="integrate"),
+            wi("wi_prev", 9, "wrapped", {"integration_batch": {"result": "green", "branch": "main", "main": {"app": start},
+                                                               "flaky": [{"repo": "app", "command": "c", "unit": "TestF"}]}},
+               bundle="integrate"),
+            wi("wi_2", 2, "wrapped", {"integration": {"state": "landed", "merge_commits": {"app": [{"sha": m2, "merge": True}]}}},
+               reporter="usr_two"),
+            wi("wi_3", 3, "wrapped", reporter="usr_three"),
+            wi("wi_k", 7, "running", {"known_red": {"source": "l2", "branch": "main", "state": "open", "category": "attributed",
+                                                    "tests": [{"repo": "app", "command": "c", "unit": "TestK"}]}}),
         ])
-        self.assertEqual(rec["fixes"], [{"repo": "app", "branch": "integrate/repair-wi_batch", "pr": "https://forge.invalid/pr/78",
-                                         "merge": "m2", "units": ["TestStale"], "items": ["wi_a"]}])
+        res = self.call("collect", hub)
+        self.assertEqual(res["exit"], 0, res["summary"])
+        d = res["details"]
+        self.assertEqual((d["branch"], d["from"], d["previous"], d["gated"]), ("main", {"app": start}, "p#9", ["app"]))
+        self.assertEqual([(ln["sha"], ln.get("tickets"), ln["how"]) for ln in d["landings"]],
+                         [(m2, ["p#2"], "record"), (s3, ["p#3"], "message"), (h4, None, "none")])
+        self.assertTrue(d["landings"][2]["unticketed"])
+        self.assertTrue(all(ln["at"].endswith("Z") and len(ln["at"]) == 20 for ln in d["landings"]), d["landings"])
+        self.assertEqual(d["landing_count"], 3)
+        self.assertEqual(d["items"], {"p#2": {"id": "wi_2", "reporter": "usr_two"}, "p#3": {"id": "wi_3", "reporter": "usr_three"}})
+        self.assertEqual([k["wi"] for k in d["known_reds"]], ["wi_k"])
+        self.assertEqual(d["flaky_seen"], [{"repo": "app", "command": "c", "unit": "TestF"}])
+        self.assertEqual(res["heads"], {"app": h4})
 
-    def test_no_landed_fix_no_key(self) -> None:
-        rec = self.close([])
-        self.assertNotIn("fixes", rec)
-        rec = self.close(None)
-        self.assertNotIn("fixes", rec)
+    def test_one_batch_at_a_time_per_branch(self) -> None:
+        self.repo("app")
+        self.merge("app", "a", "p#1: a")
+        for other, refused in (("main", True), ("epic/7", False)):
+            with self.subTest(other):
+                hub = FakeHub([wi("wi_b", 10, "running", {}, bundle="integrate"),
+                               wi("wi_o", 11, "running", {"integrate": {"branch": other}}, bundle="integrate")])
+                d = self.call("collect", hub)["details"]
+                self.assertEqual(bool(d.get("refused")), refused, d)
+
+    def test_an_epic_branch_is_its_own_line(self) -> None:
+        base = self.repo("app")
+        git(self.seeds["app"], "checkout", "-q", "-b", "epic/7")
+        git(self.seeds["app"], "push", "-q", "origin", "epic/7")
+        e1 = self.merge("app", "e1", "p#21: a child", branch="epic/7")
+        self.merge("app", "m1", "p#22: on main")
+        hub = FakeHub([wi("wi_b", 10, "running", {"integrate": {"branch": "epic/7"}}, bundle="integrate"),
+                       wi("wi_main", 9, "wrapped", {"integration_batch": {"result": "green", "branch": "main", "main": {"app": "x"}}},
+                          bundle="integrate")])
+        res = self.call("collect", hub)
+        d = res["details"]
+        self.assertEqual((d["branch"], d["previous"]), ("epic/7", ""), "a main-line batch is no start of the epic's line")
+        self.assertEqual([ln["sha"] for ln in d["landings"]][-1], e1)
+        self.assertNotIn(base, [ln["sha"] for ln in d["landings"]][-1:])
+
+    def test_nothing_new_is_empty(self) -> None:
+        head = self.repo("app")
+        hub = FakeHub([wi("wi_b", 10, "running", {}, bundle="integrate"),
+                       wi("wi_prev", 9, "wrapped", {"integration_batch": {"result": "green", "main": {"app": head}}}, bundle="integrate")])
+        d = self.call("collect", hub)["details"]
+        self.assertIn("nothing new to gate", d["empty"])
+        self.assertIsNone(d["gated"])
+
+
+class CountTest(World):
+    def count(self, *args: str) -> Dict[str, Any]:
+        d = os.path.join(self.capsule, "repos", "app")
+        git(d, "fetch", "-q", "origin")
+        out = os.path.join(self.tmp, "count.json")
+        code = integrate.main(["count", "--branch", "main", "--project", "p", "--repo", "app=" + d, "--out", out, *args], {}, FakeHub([]))
+        with open(out, encoding="utf-8") as f:
+            res: Dict[str, Any] = json.load(f)
+        res["exit"] = code
+        return res
+
+    def test_three_landings_fire_and_frozen_fires_on_one(self) -> None:
+        start = self.repo("app")
+        fr = os.path.join(self.tmp, "from.json")
+        write(self.tmp, {"from.json": json.dumps({"app": start})})
+        self.merge("app", "a", "p#1: a")
+        self.merge("app", "b", "p#2: b")
+        res = self.count("--from", fr)
+        self.assertEqual((res["exit"], res["details"]["landing_count"], res["details"]["fire"]), (1, 2, False))
+        self.assertEqual(self.count("--from", fr, "--frozen")["exit"], 0, "frozen: every landing starts a batch")
+        self.direct("app", "c", "a hand commit")
+        res = self.count("--from", fr)
+        self.assertEqual((res["exit"], res["details"]["landing_count"]), (0, 3))
+        self.assertEqual(self.count("--from", fr, "--landings", "4")["exit"], 1)
+
+    def test_no_start_fires_once(self) -> None:
+        self.repo("app")
+        self.merge("app", "a", "p#1: a")
+        res = self.count()
+        self.assertEqual((res["exit"], res["details"]["threshold"]), (0, 1))
+
+
+def batch_doc(lands: List[Dict[str, Any]], known: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    return {"branch": "main", "heads": {"app": "h"}, "landings": lands, "known_reds": known or [],
+            "items": {"p#2": {"id": "wi_2", "reporter": "usr_two"}, "p#5": {"id": "wi_5", "reporter": "usr_five"}}}
+
+
+def outcome(judged: Dict[str, bool], units: List[Dict[str, Any]]) -> integrate.Outcome:
+    o = integrate.Outcome()
+    o.judged, o.units, o.triaged = judged, units, True
+    return o
+
+
+def known(wi_id: str, name: str, unit: str, state: str = "open") -> Dict[str, Any]:
+    return {"wi": wi_id, "name": name, "record": knownred.new_record(
+        "l2", "main", [{"repo": "app", "command": "c", "unit": unit}],
+        {"wi": "wi_2", "name": "p#2", "repo": "app", "commit": "m2", "committer": "x"}, "attributed", "wi_old", "t0") | {"state": state}}
+
+
+class HandoffTest(GitCase):
+    LANDS = [{"repo": "app", "sha": "m2", "tickets": ["p#2"], "how": "record", "key": "items:p#2"},
+             {"repo": "app", "sha": "m3", "unticketed": True, "how": "none", "author": {"name": "h", "email": "hand@x"},
+              "key": "commit:app:m3"}]
+
+    def test_a_new_red_files_one_urgent_ticket_per_culprit(self) -> None:
+        units = [{"repo": "app", "command": "c", "unit": "TestA", "class": "attributed", "item": "items:p#2", "rerun": "go test -run TestA"},
+                 {"repo": "app", "command": "c", "unit": "TestB", "class": "attributed", "item": "items:p#2"},
+                 {"repo": "app", "command": "c", "unit": "TestU", "class": "unattributed"},
+                 {"repo": "app", "command": "c", "unit": "TestF", "class": "flaky"}]
+        ops, d = integrate.settle_outcome(batch_doc(self.LANDS), outcome({"app": False}, units), "wi_b", "develop", "t1")
+        self.assertEqual((d["result"], d["new_red"]), ("red", True))
+        files = [o for o in ops if o["verb"] == "file"]
+        self.assertEqual(len(files), 2, "one ticket for the culprit p#2, one for the unattributed red")
+        tk = {t["key"]: t for t in d["tickets"]}
+        culprit = [f for f in files if tk[f["key"]]["category"] == "attributed"][0]
+        self.assertEqual((culprit["priority"], culprit["lane"], tk[culprit["key"]]["relations"]),
+                         ("urgent", "develop", [{"kind": "fixes", "from": "wi_2"}]))
+        self.assertIn("`go test -run TestA` exits 0", culprit["content"])
+        attrs = [o for o in ops if o["verb"] == "attrs" and o["target"] == "key:" + culprit["key"]]
+        self.assertEqual({o["name"] for o in attrs}, {"known_red", "claim_for"})
+        claim = [o for o in attrs if o["name"] == "claim_for"][0]
+        self.assertEqual(claim["value"], "usr_two", "the fix goes to the culprit's reporter")
+        kr = [o for o in attrs if o["name"] == "known_red"][0]["value"]
+        self.assertEqual((kr["state"], kr["category"], [t["unit"] for t in kr["tests"]]), ("open", "attributed", ["TestA", "TestB"]))
+        other = [f for f in files if tk[f["key"]]["category"] != "attributed"][0]
+        okr = [o for o in ops if o["verb"] == "attrs" and o["target"] == "key:" + other["key"] and o["name"] == "known_red"][0]["value"]
+        self.assertEqual(okr["category"], "env_or_flaky")
+        self.assertFalse(any(o["name"] == "claim_for" for o in ops if o["verb"] == "attrs" and o["target"] == "key:" + other["key"]),
+                         "no culprit: the ticket stays with its reporter")
+        self.assertEqual(d["flaky"], [{"repo": "app", "command": "c", "unit": "TestF"}])
+
+    def test_only_known_reds_is_red_with_no_new_red_and_files_nothing(self) -> None:
+        units = [{"repo": "app", "command": "c", "unit": "TestK", "class": "known_red"}]
+        ops, d = integrate.settle_outcome(batch_doc(self.LANDS, [known("wi_k", "p#8", "TestK")]),
+                                          outcome({"app": False}, units), "wi_b", "develop", "t1")
+        self.assertEqual((d["result"], d["new_red"], ops), ("red", False, []))
+        self.assertEqual(d["settled"]["failing"], ["p#8"])
+
+    def test_a_passing_known_red_is_fixed(self) -> None:
+        ops, d = integrate.settle_outcome(batch_doc(self.LANDS, [known("wi_k", "p#8", "TestK")]),
+                                          outcome({"app": True}, []), "wi_b", "develop", "t1")
+        self.assertEqual(d["result"], "green")
+        self.assertEqual(d["settled"]["fixed"], ["p#8"])
+        w = ops[0]
+        self.assertEqual((w["target"], w["value"]["state"], w["if"]), ("wi_k", "fixed", {"known_red.state": "open"}))
+
+    def test_a_landed_fix_still_red_is_not_fixed_and_goes_back(self) -> None:
+        lands = self.LANDS + [{"repo": "app", "sha": "m5", "tickets": ["p#8"], "how": "message", "key": "items:p#8"}]
+        units = [{"repo": "app", "command": "c", "unit": "TestK", "class": "known_red"}]
+        ops, d = integrate.settle_outcome(batch_doc(lands, [known("wi_k", "p#8", "TestK")]),
+                                          outcome({"app": False}, units), "wi_b", "develop", "t1")
+        self.assertEqual(d["settled"]["not_fixed"], ["p#8"])
+        self.assertEqual(ops[0]["value"]["state"], "not_fixed")
+        self.assertEqual([o for o in ops if o["verb"] == "file"][0]["priority"], "urgent")
+        self.assertEqual(d["tickets"][0]["relations"], [{"kind": "fixes", "from": "wi_2"}, {"kind": "follows_up", "from": "wi_k"}])
+        claim = [o for o in ops if o["verb"] == "attrs" and o["name"] == "claim_for"][0]
+        self.assertEqual(claim["value"], "usr_two", "back to the same person")
+
+    def test_an_unjudged_repo_settles_nothing(self) -> None:
+        ops, d = integrate.settle_outcome(batch_doc(self.LANDS, [known("wi_k", "p#8", "TestK")]),
+                                          outcome({"lib": True}, []), "wi_b", "develop", "t1")
+        self.assertEqual((ops, d["settled"]["fixed"]), ([], []))
+
+
+class CloseTest(World):
+    def files(self, decision: str, passed: bool) -> List[str]:
+        art = os.path.join(self.capsule, "artifacts", "integrate")
+        os.makedirs(art, exist_ok=True)
+        batch = {"schema": "pf-step-result/1", "command": "integrate.py", "heads": {"app": "h1"},
+                 "details": {"branch": "main", "from": {"app": "h0"}, "heads": {"app": "h1"}, "landing_count": 1,
+                             "landings": [{"repo": "app", "sha": "h1", "tickets": ["p#1"], "how": "message", "at": "2026-12-07T08:00:00Z"}]}}
+        gate_ = {"schema": "pf-step-result/1", "command": "gate.py", "round": "1",
+                 "details": {"repos": {"app": {"result": {"commit": "h1", "passed": passed}, "tag": "green/20261207-1" if passed else ""}}}}
+        for name, doc in (("batch.json", batch), ("gate.json", gate_), ("gate-decision.json", {"round": 1, "result": decision})):
+            with open(os.path.join(art, name), "w", encoding="utf-8") as f:
+                json.dump(doc, f)
+        return ["--batch", os.path.join(art, "batch.json"), "--gate", os.path.join(art, "gate.json"),
+                "--decision", os.path.join(art, "gate-decision.json"), "--record-out", os.path.join(art, "record.json")]
+
+    def test_the_record(self) -> None:
+        self.repo("app")
+        res = self.call("close", FakeHub([]), *self.files("green", True))
+        self.assertEqual(res["exit"], 0, res["summary"])
+        r = res["details"]["integration_batch"]
+        self.assertEqual((r["result"], r["branch"], r["from"], r["main"], r["tags"], r["items"]),
+                         ("green", "main", {"app": "h0"}, {"app": "h1"}, {"app": "green/20261207-1"}, ["p#1"]))
+        self.assertEqual(r["landings"], [{"repo": "app", "sha": "h1", "ticket": "p#1", "tickets": ["p#1"], "how": "message",
+                                          "at": "2026-12-07T08:00:00Z"}])
+
+    def test_a_decision_the_files_contradict(self) -> None:
+        self.repo("app")
+        res = self.call("close", FakeHub([]), *self.files("green", False))
+        self.assertEqual(res["exit"], 2)
+        self.assertIn("the gate files give red", res["summary"])
+
+
+class KnownRedTest(GitCase):
+    def test_the_flaky_standard(self) -> None:
+        for name, isolated, control, seen, runs, flaky in (
+            ("three isolated passes and the control", [True] * 3, True, False, 3, True),
+            ("the control failed", [True] * 3, False, False, 3, False),
+            ("one pass is not enough", [True], None, False, 3, False),
+            ("an isolated re-run failed", [True, False], None, False, 3, False),
+            ("seen before", [True] * 3, True, True, 3, False),
+            ("a long check: one run, no control", [True], None, False, 1, True),
+        ):
+            with self.subTest(name):
+                got, why = knownred.flaky_verdict(isolated, control, seen, runs)
+                self.assertEqual(got, flaky, why)
+
+    def test_the_shape_is_checked(self) -> None:
+        good = knownred.new_record("l2", "main", [{"repo": "app", "command": "c", "unit": "T"}], None, "attributed", "b", "t")
+        self.assertEqual(knownred.check(good)["state"], "open")
+        for bad in ({**good, "state": "gone"}, {**good, "tests": []}, {**good, "source": "l9"}, {**good, "state": "waived"}):
+            with self.subTest(bad):
+                with self.assertRaises(knownred.ShapeError):
+                    knownred.check(bad)
+        waived = {**good, "state": "waived", "waived": {"reason": "r", "until": "2026-12-31", "by": "usr_m"}}
+        self.assertEqual(knownred.check(waived)["state"], "waived")
+        self.assertEqual([k.wi for k in knownred.active([knownred.Known("a", "a", waived), knownred.Known("b", "b", {**good, "state": "fixed"})],
+                                                        "l2", "main")], ["a"], "a waiver stays known; fixed is history")

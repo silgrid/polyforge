@@ -26,15 +26,13 @@ step's progress file (``pfstep.progress``): each plan command opens with
 started - <why>`` (gate.py's format), so a reader watching the capsule
 follows a command that has not ended.
 
-The tier: ``--tier auto`` (the lane's line) reads the capsule's work item
-(``runtime-state/work-item.json``) — a ticket carrying a true
-``integration_fix`` attr (the marker an integration batch's full-gate
-writes on its fix tickets) runs the **full** bar: the engine plans ``--full``
-(a forced-full path, a full tail — everything the light tier runs and the
-rest), with no nested-root light planning, and the whole run's window is
-the budget. Every other ticket runs the **light** tier, exactly as before.
-``--tier light`` and ``--tier full`` are the hand run's explicit overrides
-(an explicit light stays light on a marked ticket).
+The tier: ``--tier auto`` (the lane's line) runs the **light** tier for
+every ticket — an integration batch's fix ticket too: the red tests it
+fixes ride its change analysis's listed tests, and the full bar is the
+next batch's. ``--tier light`` and ``--tier full`` are the hand run's
+explicit choices; full makes the engine plan ``--full`` (a forced-full
+path, a full tail — everything the light tier runs and the rest), with no
+nested-root light planning, the whole run's window the budget.
 
 The full tier's bar honours the repository's declared groups
 (polyforge#253, polyforge#244's declaration): two or more ``group=`` lines
@@ -477,10 +475,9 @@ class Verification:
         self.capsule = capsule
         self.engine = engine
         self.deadline = deadline  # ns: the whole run's
-        # the tier as resolved: light (the default) or full (an
-        # integration-fix ticket); tier_requested is what the line asked
-        # (auto names the work item's own decision) and tier_reason why a
-        # full run is full
+        # the tier as resolved: light (the default) or full (asked by
+        # hand); tier_requested is what the line asked and tier_reason why
+        # a full run is full
         self.tier_light = tier == TIER_LIGHT
         self.tier_requested = tier_requested or tier
         self.tier_reason = tier_reason
@@ -1608,29 +1605,15 @@ class Verification:
 
 # The tier names the line may ask for.
 TIER_AUTO = "auto"
-FULL_TIER_REASON = ("the work item carries the integration_fix attr (an integration batch's fix"
-                    " ticket): the full bar runs — it includes every light check")
-WORK_ITEM_DOC = "runtime-state/work-item.json"
 
 
 def resolve_tier(capsule: str, requested: str) -> Tuple[str, str]:
     """The tier the line's request resolves to, and why a full run is full
-    ("" = light): auto reads the capsule's work item — a true
-    integration_fix attr (the boolean the batch's skills write) runs the
-    full bar; light and full are the hand
-    run's explicit overrides."""
-    if requested != TIER_AUTO:
-        return (requested, "" if requested == TIER_LIGHT else "the full tier was requested")
-    try:
-        with open(os.path.join(capsule, WORK_ITEM_DOC), "rb") as f:
-            doc = json.loads(f.read().decode("utf-8", "replace"))
-    except (OSError, ValueError):
+    ("" = light): auto is light for every ticket; light and full are the
+    hand run's explicit choices."""
+    if requested == TIER_AUTO:
         return TIER_LIGHT, ""
-    attrs = doc.get("attrs") if isinstance(doc, dict) else None
-    v = attrs.get("integration_fix") if isinstance(attrs, dict) else None
-    if v is True:  # the boolean the integration batch's skills write
-        return TIER_FULL, FULL_TIER_REASON
-    return TIER_LIGHT, ""
+    return (requested, "" if requested == TIER_LIGHT else "the full tier was requested")
 
 
 def check(name: str, status: str, detail: str = "") -> Dict[str, Any]:
@@ -1996,8 +1979,8 @@ def logs_of(res: Dict[str, Any], d: Dict[str, Any]) -> List[str]:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog=COMMAND, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
-    p.add_argument("--tier", default="", help="the verification tier: auto (the work item's attrs decide — an"
-                   " integration fix ticket runs the full bar), light or full (a hand run's explicit tier)")
+    p.add_argument("--tier", default="", help="the verification tier: auto (the lane's line: light for every"
+                   " ticket), light or full (a hand run's explicit tier)")
     p.add_argument("--capsule", default=".", help="the capsule root (capsule.json, repos/)")
     p.add_argument("--engine", default="", help="the scope engine (default: the shared tree's scripts/verify-scope)")
     p.add_argument("--unit-runs", default="", help="the build's units.json: every unit's recorded run, run again as"
@@ -2069,10 +2052,10 @@ def run(
     runtime: Optional[container.ContainerRuntime] = None,
 ) -> int:
     if a.tier == "":
-        raise Usage("--tier is required (light, full or auto: the lane's line says auto — the work item's attrs decide)")
+        raise Usage("--tier is required (light, full or auto: the lane's line says auto)")
     if a.tier not in (TIER_LIGHT, TIER_FULL, TIER_AUTO):
-        raise Usage("--tier %s: want light, full or auto (auto reads the work item's attrs — an integration"
-                    " fix ticket runs the full bar)" % gotext.quote(a.tier))
+        raise Usage("--tier %s: want light, full or auto (auto is the lane's line: light for every ticket)"
+                    % gotext.quote(a.tier))
     capsule = os.path.abspath(a.capsule)
     eng = os.path.abspath(a.engine or default_engine(env))
     if not os.path.isfile(eng):

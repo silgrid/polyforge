@@ -1,7 +1,7 @@
 package stepscripts
 
 // py_scripts_test.go: the step scripts that succeeded pf-sync, pf-merge,
-// pf-revert and pf-run (workflows/_shared/scripts/<name>.py)
+// land.py and pf-run (workflows/_shared/scripts/<name>.py)
 // driven by this package's black-box tests as a skill runs them — python3
 // on the script with the step environment — and the shapes their result
 // details decode into.
@@ -16,10 +16,10 @@ import (
 
 // The scripts, as their result files name themselves.
 const (
-	scriptSync   = "sync.py"
-	scriptMerge  = "merge.py"
-	scriptRevert = "revert.py"
-	scriptRun    = "run.py"
+	scriptSync  = "sync.py"
+	scriptMerge = "merge.py"
+	scriptLand  = "land.py"
+	scriptRun   = "run.py"
 )
 
 // scriptsDir answers the shared scripts directory of this tree.
@@ -174,50 +174,28 @@ type mergeDetails struct {
 	MergeCommits map[string][]landedCommit `json:"merge_commits"`
 }
 
-// ---- revert.py's details
+// ---- land.py's details
 
-const revertPlanName = "revert-plan.json"
+const landPlanName = "land-plan.json"
 
-type batchItem struct {
-	ID           string              `json:"id"`
-	Slug         string              `json:"slug"`
-	MergeCommits map[string][]string `json:"merge_commits"`
-	FixTickets   []string            `json:"fix_tickets"`
-}
-
-type revertRepo struct {
-	Name         string   `json:"name"`
-	MergeCommits []string `json:"merge_commits"`
-	RevertPR     string   `json:"revert_pr,omitempty"`
-	RevertMerge  string   `json:"revert_merge,omitempty"`
-}
-
-type revertEntry struct {
-	WI    string        `json:"wi"`
-	Name  string        `json:"name"`
-	Group []string      `json:"group"`
-	Repos []*revertRepo `json:"repos"`
-	Done  bool          `json:"done,omitempty"`
-	Why   string        `json:"why,omitempty"`
-}
-
-type revertFix struct {
+type landFix struct {
 	Name   string   `json:"name"`
 	Branch string   `json:"branch"`
 	Units  []string `json:"units"`
 	Items  []string `json:"items"`
+	Head   string   `json:"head,omitempty"`
 	PR     string   `json:"pr,omitempty"`
 	Merge  string   `json:"merge,omitempty"`
 	Why    string   `json:"why,omitempty"`
 }
 
-type revertDetails struct {
-	Batch   string            `json:"batch"`
-	Plan    string            `json:"plan"`
-	Reverts []*revertEntry    `json:"reverts"`
-	Fixes   []*revertFix      `json:"fixes"`
-	Heads   map[string]string `json:"heads"`
-	Gated   []string          `json:"gated"`
+type landDetails struct {
+	Batch    string            `json:"batch"`
+	Plan     string            `json:"plan"`
+	Fixes    []*landFix        `json:"fixes"`
+	Branches map[string]string `json:"branches"`
+	Heads    map[string]string `json:"heads"`
+	Gated    []string          `json:"gated"`
 }
 
 // ---- run.py's details
@@ -240,13 +218,4 @@ type runDetails struct {
 	Deadline string     `json:"deadline"`
 	Runs     []runEntry `json:"runs"`
 	NotRun   []planLine `json:"not_run,omitempty"`
-}
-
-func (e *revertEntry) repo(name string) *revertRepo {
-	for _, r := range e.Repos {
-		if r.Name == name {
-			return r
-		}
-	}
-	return nil
 }
