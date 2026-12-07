@@ -116,8 +116,10 @@ const stepPage = 25;
  * A sub-agent's body as pi-web's (ClaudeSubagentBody): its task, its process — replies, calls in the session's own tool
  * cards, later prompts as 插话 — and, once it ended, its result. Its session is read now and re-read while it runs.
  */
-function AgentBody({ read, running, prompt, result, onProfile, onTranscript }: {
+function AgentBody({ read, running, prompt, result, waiting, onProfile, onTranscript }: {
   read: () => Promise<BackgroundTranscript>; running: boolean;
+  /** It ended its turn to wait on background commands of its own: they come first, by state only. */
+  waiting?: BackgroundTask['waiting'];
   /** The task as the starting call gave it, for a session whose first prompt the read left out. */
   prompt?: string;
   result?: string;
@@ -140,6 +142,7 @@ function AgentBody({ read, running, prompt, result, onProfile, onTranscript }: {
   const steps = rows.filter((_, index) => index !== first);
   const shown = all ? steps : steps.slice(0, stepPage);
   return <div className="session-running-detail-scroll" ref={view.box} onScroll={view.onScroll}>
+    {waiting && <WaitingTasks waiting={waiting} />}
     {task && <section className="session-running-detail-part" aria-label="任务">
       <h3>任务</h3>
       <pre className="session-running-detail-task" tabIndex={0}>{task}</pre>
@@ -167,6 +170,24 @@ function AgentBody({ read, running, prompt, result, onProfile, onTranscript }: {
     </section>}
     {error && <p className="session-running-detail-error" role="alert">读取子会话记录失败：{error}</p>}
   </div>;
+}
+
+const waitingState = { running: '运行中', completed: '已完成', failed: '失败', stopped: '已停止' } as const;
+
+/** The commands a waiting sub-agent waits on: what each runs, how long it has run, how it stands; never its output. */
+function WaitingTasks({ waiting }: { waiting: NonNullable<BackgroundTask['waiting']> }) {
+  const now = useNow(1_000, true);
+  const left = waiting.tasks.filter(task => task.status === 'running').length;
+  return <section className="session-running-detail-part" aria-label="等待的后台任务">
+    <h3>等待后台任务（{left}）· 已等 {elapsed(waiting.since, now)}</h3>
+    {waiting.tasks.length ? <ul className="session-running-detail-waiting">
+      {waiting.tasks.map(task => <li key={task.taskId} data-status={task.status}>
+        <span className="session-running-detail-waiting-label" title={task.label}>{task.label}</span>
+        <span className="session-running-detail-waiting-time">{elapsed(task.startedAt, now)}</span>
+        <span className="session-running-detail-waiting-state">{waitingState[task.status]}</span>
+      </li>)}
+    </ul> : <p className="session-running-detail-muted">主机还没看到它起的后台命令。</p>}
+  </section>;
 }
 
 /** Times a steer's text appears in the sub-agent's prompts (a replayed steer may share a prompt with others). */
@@ -483,6 +504,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
       read={() => call(transport, 'subagentWorktree', target)} remove={() => call(transport, 'removeSubagentWorktree', target)} />}
     {agent
       ? <AgentBody read={() => call(transport, 'backgroundTranscript', target)} running={running} prompt={prompt} result={result}
+        waiting={running ? task.waiting : undefined}
         onProfile={setProfile} onTranscript={setTranscript} />
       : <TaskLog read={before => call(transport, 'backgroundOutput', before === undefined ? target : { ...target, before })} running={running} />}
     {agent && <SteerBox transcript={transcript} reason={steerReason}
