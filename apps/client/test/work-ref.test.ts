@@ -30,6 +30,17 @@ test('not a reference: a path, an address, an entity, a colour, #0, a number run
   assert.deepEqual(splitWorkRefs('', 'p'), [{ text: '' }]);
 });
 
+test('with no project known (a session\'s reply) only project#N is a reference; a bare #N stays text', T, () => {
+  assert.deepEqual(splitWorkRefs('已建好 polyforge#10，另见 #11。'), [
+    { text: '已建好 ' }, { text: 'polyforge#10', ref: 'polyforge#10' }, { text: '，另见 #11。' },
+  ]);
+  assert.deepEqual(splitWorkRefs('#11'), [{ text: '#11' }]);
+  const tree = { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', value: '#5 与 web#7' }] }] } as Root;
+  remarkWorkRefs({})(tree);
+  assert.deepEqual(tree.children[0], { type: 'paragraph', children: [{ type: 'text', value: '#5 与 ' },
+    { type: 'text', value: 'web#7', data: { hName: 'span', hProperties: { dataWorkRef: 'web#7' } } }] });
+});
+
 test('the plugin marks references as spans in text, headings and tables, not in a link\'s text or in code', T, () => {
   const tree = { type: 'root', children: [
     { type: 'heading', depth: 2, children: [{ type: 'text', value: '承接 #294' }] },
