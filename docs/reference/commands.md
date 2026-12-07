@@ -1564,11 +1564,10 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   you wrote. The `owner_message` event (`at`, `step`, `spawn_n`, `kind`,
   `ask_at`, `by`, `text` — the words verbatim) follows the line. `--by`
   defaults to the configured user. `--by daemon:auto-recommendation` is
-  refused DAEMON-400 and nothing is recorded: that author is the daemon's
-  own automatic reply to a low-star question card (every row ★/★★, after
-  the Cell's `ask_auto_reply_timeout`), and no `pf answer` may impersonate
-  it. The automatic line is delivered like a reply but is never an owner
-  authorization (`--per-owner`, waive/rewind/force-fail, attrs reject it).
+  refused DAEMON-400 and nothing is recorded: that author is reserved for
+  the automatic replies older capsules may carry (the daemon no longer
+  writes any), which are delivered like a reply but are never an owner
+  authorization (`--per-owner`, waive/rewind/force-fail, attrs reject them).
 - **Delivered next.** The step process is alive — idle after its ask
   (inside the warm window), or mid-turn: the message goes into that
   process through its harness's own channel (claude: a stream-json user
@@ -2271,7 +2270,6 @@ edit, say) is refused `DAEMON-409` and applies nothing:
 
 The running station applies live keys on the write (`max_concurrent_jobs`,
 `cell_max_concurrent_jobs`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`,
-`ask_auto_reply_enabled`, `ask_auto_reply_timeout`,
 the host default chain — reported `applied` as one `[step_tiers]`
 outcome; the Host's reload swaps the live snapshot every dispatch's
 composition reads, so the next dispatch takes it, polyforge#286), takes the

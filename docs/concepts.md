@@ -142,16 +142,8 @@ step's own work (cancel the work item, waive a FAIL, send the work back)
 the agent hands off with that status and `--per-owner`, citing the
 message.
 
-A low-star card (every row ★ or ★★) is the owner's standing
-authorization: with no reply before the Cell's `ask_auto_reply_timeout`
-(default 30m) the daemon answers it under the reserved
-`daemon:auto-recommendation` author with each row's recommended option.
-A protected stop — every
-gate step (review, owner-review, merge, a gate FAIL), every step declaring
-`protected_stop`, every step of a lane this build cannot verify, and every
-step of a `confirm_plan: true` ticket — and any row at ★★★ or above keep
-waiting for the owner; the automatic reply is never a `--per-owner`
-authorization.
+The daemon never answers a question for the owner: a question waits for
+the owner's own reply.
 
 A step runs its commands itself — the workflow scripts its skill names
 write result files, whose paths ride the hand-off as

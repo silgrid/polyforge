@@ -318,7 +318,6 @@ class SimRun {
         bundleDir: this.bundle,
         spawner: { spawnStep: (sig, sp) => this.spawnStep(sig, sp) },
         log: { append: (wi, kind, body) => this.append(wi, kind, body) },
-        limits: { askAutoReplyEnabled: false },
         askPollMs: 2,
         intervalLeases: leases,
         forge,

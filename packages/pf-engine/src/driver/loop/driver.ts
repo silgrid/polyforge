@@ -82,7 +82,6 @@ import {
   refreshParkedAsk,
   releaseLease,
   releaseLeaseForAsk,
-  replayAutoAnswerAudit,
   repoHeads,
   settleHandoff,
   stepEndedSweep,
@@ -219,8 +218,6 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       throw new WrappedError('driver: execution init failed: ', err);
     }
   }
-  // polyforge#239: a restart rebuilds the auto_answered event/feed entry a crash after the append may have lost
-  await replayAutoAnswerAudit(d);
   let [collected, collectedN] = await unconsumedResult(d);
   // r2#1/r3#1: a resume from a cleanup_failed park re-runs the step-end sweep before anything dispatches; still
   // failing — re-park with the resumed park's own flavor and dispatch nothing (the kept hand-off flavor settles

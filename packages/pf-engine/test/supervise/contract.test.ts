@@ -6,7 +6,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DefaultAskAutoReplyTimeout,
   DefaultAskWarmWindow,
   DefaultModelErrorGrace,
   DefaultSlowModelMedianLatency,
@@ -86,20 +85,16 @@ test('TestDefaultsFill', { timeout: 5_000 }, () => {
   assert.equal(d.driverStallMs, 10 * MIN);
   assert.equal(d.modelErrorGraceMs, MIN);
   assert.equal(d.askWarmWindowMs, 15 * MIN);
-  assert.equal(d.askAutoReplyTimeoutMs, 30 * MIN);
-  assert.equal(d.askAutoReplyEnabled, null);
   assert.equal(d.silenceMs, 0);
   assert.equal(silenceFor(d, 'token'), 10 * MIN);
   assert.equal(silenceFor(d, 'message'), 30 * MIN);
   assert.equal(silenceFor({ silenceMs: MIN }, 'message'), MIN, 'an explicit X applies to every harness');
-  assert.equal(fillDefaults({ toolMs: -1, askAutoReplyEnabled: false }).toolMs, 30 * MIN);
-  assert.equal(fillDefaults({ askAutoReplyEnabled: false }).askAutoReplyEnabled, false);
+  assert.equal(fillDefaults({ toolMs: -1 }).toolMs, 30 * MIN);
   assert.equal(fillDefaults({ toolMs: 5 * MIN }).toolMs, 5 * MIN);
 });
 
 test('Go default constants, in milliseconds', { timeout: 5_000 }, () => {
   assert.equal(DefaultAskWarmWindow, 15 * MIN);
-  assert.equal(DefaultAskAutoReplyTimeout, 30 * MIN);
   assert.equal(DefaultSlowModelMedianLatency, 60 * SEC);
   assert.equal(DefaultSlowModelP90Latency, 180 * SEC);
   assert.equal(MinSlowModelCalls, 5);

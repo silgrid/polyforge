@@ -122,16 +122,16 @@ test('error codes: the 41 of error-codes.json, DAEMON-* included', () => {
   assert.ok(ERROR_CODE_TABLE.filter((c) => c.family === 'DAEMON').length >= 12);
 });
 
-test('crash points: the 31 the Go pf named, 21 the TS rewrite keeps (plan-test §1.3), and the TS-only ones since', () => {
+test('crash points: the 31 the Go pf named, 21 the TS rewrite kept (plan-test §1.3, less the retired automatic reply), and the TS-only ones since', () => {
   assert.equal(CRASH_ENV, 'PF_CRASH_AT');
-  assert.equal(CRASHPOINTS.length, 32);
-  assert.equal(new Set(CRASHPOINTS.map((p) => p.point)).size, 32, 'no point twice');
+  assert.equal(CRASHPOINTS.length, 31);
+  assert.equal(new Set(CRASHPOINTS.map((p) => p.point)).size, 31, 'no point twice');
   // dev.31 REG-HOST: lanes.cache.staged (packages/pf-core/src/workflow/lanecache.ts)
   assert.deepEqual(CRASHPOINTS.filter((p) => p.package.startsWith('packages/')).map((p) => p.point), ['lanes.cache.staged']);
   const ts = CRASHPOINTS.filter((p) => p.ts && !p.package.startsWith('packages/'));
-  assert.equal(ts.length, 21);
+  assert.equal(ts.length, 20);
   const by = (pre: string) => ts.filter((p) => p.package.endsWith(pre)).length;
-  assert.deepEqual([by('/driver'), by('/runtime'), by('/daemon'), by('/cli'), by('/cellcfg')], [5, 11, 1, 2, 2]);
+  assert.deepEqual([by('/driver'), by('/runtime'), by('/daemon'), by('/cli'), by('/cellcfg')], [4, 11, 1, 2, 2]);
 });
 
 test('PF_* names: each once, as constants, with their dev.28 Go file:line sites', () => {

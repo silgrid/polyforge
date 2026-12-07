@@ -177,7 +177,7 @@ test('TestConfigDaemonTable', () => {
     ['operator dir tilde', 'operator_agent_dir = "~/.pi/agent"', 'operator_agent_dir', '"~/.pi/agent" is not an absolute path (no ~ or $HOME expansion)'],
     ['max quoted', 'max_concurrent_jobs = "6"', 'max_concurrent_jobs', 'must be an unquoted integer >= 1, got "6"'],
     ['max zero', 'max_concurrent_jobs = 0', 'max_concurrent_jobs', 'must be >= 1'],
-    ['unknown key', 'silence_window = "5m"', 'silence_window', 'unknown key (the [daemon] table carries only step_timeout, stall_window, ask_warm_window, ask_auto_reply_enabled, ask_auto_reply_timeout, harness_root, operator_agent_dir, python, container_engine, max_concurrent_jobs, max_concurrent_tasks, max_concurrent_bars, bar_load_threshold, command_path, cell_max_concurrent_jobs, machine_id, heartbeat_every, agent_language, transient_error_patterns, model_error_patterns, slow_model_median_latency, slow_model_p90_latency)'],
+    ['unknown key', 'silence_window = "5m"', 'silence_window', 'unknown key (the [daemon] table carries only step_timeout, stall_window, ask_warm_window, harness_root, operator_agent_dir, python, container_engine, max_concurrent_jobs, max_concurrent_tasks, max_concurrent_bars, bar_load_threshold, command_path, cell_max_concurrent_jobs, machine_id, heartbeat_every, agent_language, transient_error_patterns, model_error_patterns, slow_model_median_latency, slow_model_p90_latency)'],
     ['flat key inside the table', 'claude_bin = "/x/claude"', 'claude_bin', 'a top-level key: move it above the [daemon] header (every key below the header belongs to the table)'],
     ['duplicate key', 'max_concurrent_jobs = 2\nmax_concurrent_jobs = 3', 'max_concurrent_jobs', 'duplicate key'],
   ];
@@ -364,21 +364,14 @@ test('TestValidateConfigLeavesCellUnbound', () => {
 
 // --- autoanswer_config_test.go, w74, w159, w473, w51, w85b (parse halves)
 
-test('TestAutoAnswerConfigKeys (parse half)', () => {
-  let cfg = parseConfigText('cli.toml', '[daemon]\n');
-  assert.deepEqual([cfg.daemon.askAutoReplyEnabled, cfg.daemon.askAutoReplyTimeout], [null, 0n]);
-  cfg = parseConfigText('cli.toml', '[daemon]\nask_auto_reply_enabled = false\nask_auto_reply_timeout = "45m"\n');
-  assert.deepEqual([cfg.daemon.askAutoReplyEnabled, cfg.daemon.askAutoReplyTimeout], [false, 45n * MIN]);
-  for (const bad of [
-    '[daemon]\nask_auto_reply_enabled = "true"\n',
-    '[daemon]\nask_auto_reply_enabled = yes\n',
-    '[daemon]\nask_auto_reply_enabled = 1\n',
-    '[daemon]\nask_auto_reply_timeout = "0s"\n',
-    '[daemon]\nask_auto_reply_timeout = "-5m"\n',
-    '[daemon]\nask_auto_reply_timeout = "soon"\n',
-  ]) assert.throws(() => parseConfigText('cli.toml', bad), bad);
+test('the removed automatic-reply keys are refused by name, with what to do', () => {
+  for (const key of ['ask_auto_reply_enabled', 'ask_auto_reply_timeout']) {
+    const err = errorOf(() => parseConfigText('cli.toml', `[daemon]\n${key} = ${key.endsWith('enabled') ? 'false' : '"45m"'}\n`));
+    assert.ok(err instanceof DaemonKeyError, key);
+    assert.equal(err.key, key);
+    assert.equal(err.reason, "removed: the daemon no longer answers a step's question by itself; delete this line", key);
+  }
 });
-
 test('TestW74MaxConcurrentTasksKey (parse half)', () => {
   assert.equal(parseDaemonTable('cli.toml', [{ key: 'max_concurrent_tasks', val: '3', line: 1 }]).maxConcurrentTasks, 3);
   for (const val of ['0', '-1', '"3"']) {

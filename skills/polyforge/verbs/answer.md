@@ -45,11 +45,10 @@ agent as words). `--by` is the answerer's user id recorded with the
 message, defaulting to the config's `user_id` / `PF_USER_ID` (the daemon
 does not cross-check it against the caller); the CLI refuses locally if no
 identity is resolvable. `--by daemon:auto-recommendation` is refused
-`DAEMON-400` and nothing is recorded: that author is the daemon's own
-automatic reply to a low-star question card (polyforge#239), and no
-`pf answer` may impersonate it. The automatic line is delivered like a
-reply but is never an owner authorization (`--per-owner`, waive/rewind/
-force-fail, attrs reject it).
+`DAEMON-400` and nothing is recorded: that author is reserved for the
+automatic replies older capsules may carry (the daemon no longer writes
+any), which are never an owner authorization (`--per-owner`, waive/rewind/
+force-fail, attrs reject them).
 
 ## Success
 
@@ -76,7 +75,7 @@ work item is woken — <how it continues>`.
 | (door refused) `answer: <id> is parked …; opening its door was refused` | aihub refused the resume door with your key (you are not the reporter, a maintainer, an admin or the machine's operator) | Nothing was recorded; ask someone who may resume it. |
 | `DAEMON-409` (disabled Cell) | The Cell's execution plane is closed (the error names why) | Nothing was recorded; fix the Cell's cause first. |
 | `DAEMON-400` (empty or oversize message) | The `--text` words are blank or over 64 KiB; nothing was recorded | Say it in words, at most 64 KiB (split a longer message). |
-| `DAEMON-400` (reserved author) | `--by daemon:auto-recommendation` — the daemon's automatic-reply identity (polyforge#239); nothing was recorded | Use your own user id; the automatic reply is the daemon's, never a `pf answer`. |
+| `DAEMON-400` (reserved author) | `--by daemon:auto-recommendation` — the retired automatic-reply identity; nothing was recorded | Use your own user id. |
 | `DAEMON-400` (a question id or an option) | The request named a `question_id` or an `option` — the fields of an earlier answer shape (an older client) | Answer with `--text` alone; the step's agent reads the words. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was recorded. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 | `DAEMON-403` (step process — the only 403) | The caller runs inside a step agent's process tree (polyforge#122: the daemon checks the UDS peer, its ancestors and its process group for the step markers) | Questions are a human's to answer — a step agent never answers; answer from your own session. |

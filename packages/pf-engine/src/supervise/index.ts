@@ -54,7 +54,6 @@ export {
   type Defaults,
   type FilledDefaults,
   DefaultAskWarmWindow,
-  DefaultAskAutoReplyTimeout,
   DefaultSlowModelMedianLatency,
   DefaultSlowModelP90Latency,
   MinSlowModelCalls,

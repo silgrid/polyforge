@@ -118,48 +118,19 @@ func v26cBody(e protocol.EventEntry) map[string]any {
 	return b
 }
 
-// v26cOpenAsk answers the capsule record's one open ask of (fix, 1) and
-// checks the wait beside it: the ask first, then the one `awaiting` line
-// polyforge#239's daemon writes when it observes the wait.
+// v26cOpenAsk answers the capsule record's one open ask of (fix, 1): the
+// ask is the record's only line (the daemon writes no wait-start line).
 func v26cOpenAsk(t *testing.T, capDir string) capsule.AskLine {
 	t.Helper()
 	lines, err := capsule.ReadAsks(capDir)
-	if err != nil || len(lines) != 2 || lines[0].Kind != capsule.AskKindAsk || lines[1].Kind != capsule.AskKindAwaiting {
-		t.Fatalf("asks.jsonl (one ask, then its one awaiting): %+v %v", lines, err)
+	if err != nil || len(lines) != 1 || lines[0].Kind != capsule.AskKindAsk {
+		t.Fatalf("asks.jsonl (the one ask): %+v %v", lines, err)
 	}
 	open := capsule.OpenAsk(lines, "fix", 1)
 	if open == nil || open.Kind != "ask" || open.Text != v26cQuestion || open.Step != "fix" || open.Spawn != 1 {
 		t.Fatalf("the open ask: %+v", open)
 	}
-	v26cAwaitingLine(t, capDir, open.Step, open.Spawn, open.At)
 	return *open
-}
-
-// v26cAwaitingLine answers the record's one `awaiting` line of the ask
-// (step, spawn, askAt) and checks polyforge#239's shape: the wait's T0 is a
-// parseable RFC3339Nano stamp of its own, bound to exactly that ask, and it
-// carries no question, author or message stamp (it is metadata, never the
-// owner's words).
-func v26cAwaitingLine(t *testing.T, capDir, step string, spawn int64, askAt string) capsule.AskLine {
-	t.Helper()
-	lines, err := capsule.ReadAsks(capDir)
-	if err != nil {
-		t.Fatalf("asks.jsonl: %v", err)
-	}
-	var found []capsule.AskLine
-	for _, l := range lines {
-		if l.Kind == capsule.AskKindAwaiting {
-			found = append(found, l)
-		}
-	}
-	if len(found) != 1 || found[0].Step != step || found[0].Spawn != spawn || found[0].AskAt != askAt ||
-		found[0].Text != "" || found[0].MsgAt != "" || found[0].By != "" {
-		t.Fatalf("the awaiting line of %s/%d/%s (one line bound to the ask, no words, author or message): %+v", step, spawn, askAt, found)
-	}
-	if _, err := time.Parse(time.RFC3339Nano, found[0].At); err != nil {
-		t.Fatalf("the awaiting line's stamp %q is no RFC3339Nano time: %v", found[0].At, err)
-	}
-	return found[0]
 }
 
 // Claude persona: the ask parks the step awaiting the owner; the rule-1b

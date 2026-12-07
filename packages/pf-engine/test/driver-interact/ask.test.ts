@@ -22,7 +22,7 @@ import {
   refreshParkedAsk,
 } from '../../src/driver/interact/index.ts';
 import { Link } from '../../src/supervise/index.ts';
-import { OwnerWaits, askEnv, autoAnswerCardTwoRows, asks, needs, noSpawner, readExec, seedAutoAnswerCapsule, spec, tempDir, testLane } from './helpers.ts';
+import { OwnerWaits, askEnv, askCardText, asks, needs, noSpawner, readExec, seedAskCapsule, spec, tempDir, testLane } from './helpers.ts';
 
 test('TestAwaitingOwnerReleasesTheSlotBeforeTheEvent', { timeout: 20_000, skip: needs('D2c') }, async (t) => {
   const dir = await tempDir(t);
@@ -46,9 +46,9 @@ test('TestAwaitingOwnerReleasesTheSlotBeforeTheEvent', { timeout: 20_000, skip: 
   assert.deepEqual(released, [true, true], `an awaiting_owner event was written while the slot was still held (${ow.calls.join(',')})`);
 });
 
-test('markAwaitingOwner: T0 line, the parked ask, StepOwnerWait and the event with the question verbatim', { timeout: 20_000, skip: needs('D2c') }, async (t) => {
+test('markAwaitingOwner: the parked ask, StepOwnerWait and the event with the question verbatim', { timeout: 20_000, skip: needs('D2c') }, async (t) => {
   const dir = await tempDir(t);
-  const ask = await seedAutoAnswerCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z', false);
+  const ask = await seedAskCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z');
   const { d, log, link, ow } = await askEnv(t, dir, 150);
   await markAwaitingOwner(d, 'fix', 1, ask);
   assert.equal(d.parked?.at, ask.at);
@@ -57,12 +57,12 @@ test('markAwaitingOwner: T0 line, the parked ask, StepOwnerWait and the event wi
   const facts = link.facts.drain();
   assert.deepEqual(facts, [{ kind: 'step_owner_wait', step: 'fix', spawnN: 1, waiting: true, askAt: ask.at }]);
   assert.deepEqual(log.of(EvAwaitingOwner)[0]!.body, { step: 'fix', spawn_n: 1, ask_at: ask.at, question_id: ask.at, question: ask.text });
-  assert.equal((await asks(dir)).filter((l) => l.kind === capsule.AskKindAwaiting).length, 1, 'the T0 line');
+  assert.equal((await asks(dir)).filter((l) => l.kind === capsule.AskKindAwaiting).length, 0, 'no wait-start line: nothing reads one');
 });
 
 test('the plan pass parks on a restart\'s open ask: re-announced once with resumed, the slot released, StepWaitingHuman once', { timeout: 20_000 }, async (t) => {
   const dir = await tempDir(t);
-  const ask = await seedAutoAnswerCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z', true);
+  const ask = await seedAskCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z');
   const { d, log, link, ow, execPath } = await askEnv(t, dir, 3_600_000);
   const before = await readExec(execPath);
   await refreshParkedAsk(d);
@@ -84,7 +84,7 @@ test('the plan pass parks on a restart\'s open ask: re-announced once with resum
 
 test('awaitParkedAsk ends when the reply closes the ask, the driver fails, or the signal aborts', { timeout: 20_000 }, async (t) => {
   const dir = await tempDir(t);
-  const ask = await seedAutoAnswerCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z', false);
+  const ask = await seedAskCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z');
   const { d } = await askEnv(t, dir, 150);
   // the signal
   const ac = new AbortController();
@@ -105,7 +105,7 @@ test('awaitParkedAsk ends when the reply closes the ask, the driver fails, or th
 
 test('awaitParkedAsk ends when the state moved on (a wake re-plans at once)', { timeout: 20_000 }, async (t) => {
   const dir = await tempDir(t);
-  const ask = await seedAutoAnswerCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z', false);
+  const ask = await seedAskCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z');
   const { d } = await askEnv(t, dir, 150, { askPollMs: 60_000 });
   const waiting = awaitParkedAsk(d, AbortSignal.timeout(5000), ask);
   await new Promise((r) => setTimeout(r, 20));
@@ -116,12 +116,12 @@ test('awaitParkedAsk ends when the state moved on (a wake re-plans at once)', { 
 
 test('an ask of another dispatch or another step is no open ask of the current one (TestStaleAskParksNothing)', { timeout: 20_000 }, async (t) => {
   const dir = await tempDir(t);
-  await seedAutoAnswerCapsule(dir, 'fix', 2, '2026-11-23T00:00:00Z', false); // execution: fix under dispatch 2
+  await seedAskCapsule(dir, 'fix', 2, '2026-11-23T00:00:00Z'); // execution: fix under dispatch 2
   await capsule.appendAsk(dir, { at: '2026-11-23T00:00:05Z', step: 'fix', spawn: 7, kind: capsule.AskKindAsk, text: 'stale spawn' });
   await capsule.appendAsk(dir, { at: '2026-11-23T00:00:06Z', step: 'review', spawn: 2, kind: capsule.AskKindAsk, text: 'stale step' });
   const { d } = await askEnv(t, dir, 150);
   assert.equal((await openAsk(d, 'fix', 7))?.text, 'stale spawn');
-  assert.equal((await openAsk(d, 'fix', 2))?.text, autoAnswerCardTwoRows, "the current dispatch's own ask");
+  assert.equal((await openAsk(d, 'fix', 2))?.text, askCardText, "the current dispatch's own ask");
   d.exec.steps = { fix: { status: capsule.StepInProgress, dispatch: 3 } };
   assert.equal(await parkedAsk(d), null, 'an ask of another dispatch parks nothing');
   d.exec.workflow_status = 'blocked';

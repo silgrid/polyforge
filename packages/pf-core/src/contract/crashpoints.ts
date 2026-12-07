@@ -25,7 +25,6 @@ export type CrashpointFamily =
   | "components.staged"
   | "config.after-rename"
   | "config.before-rename"
-  | "driver.autoanswer.reply"
   | "driver.collected"
   | "driver.owner_message"
   | "driver.settled"
@@ -66,7 +65,6 @@ export const CRASHPOINTS: readonly CrashpointInfo[] = [
   { point: "components.journaled", family: "components.journaled", package: "internal/polyforge/components", file: "internal/polyforge/components/install.go", ts: false },
   { point: "components.current-swapped", family: "components.current-swapped", package: "internal/polyforge/components", file: "internal/polyforge/components/install.go", ts: false },
   { point: "queue.replay:<i>", family: "queue.replay", package: "internal/polyforge/daemon", file: "internal/polyforge/daemon/modes.go", ts: true },
-  { point: "driver.autoanswer.reply:<Step>", family: "driver.autoanswer.reply", package: "internal/polyforge/driver", file: "internal/polyforge/driver/autoanswer.go", ts: true },
   { point: "driver.collected:<stepID>", family: "driver.collected", package: "internal/polyforge/driver", file: "internal/polyforge/driver/driver.go", ts: true },
   { point: "driver.writes:<stepID>", family: "driver.writes", package: "internal/polyforge/driver", file: "internal/polyforge/driver/handoff.go", ts: true },
   { point: "driver.settled:<stepID>", family: "driver.settled", package: "internal/polyforge/driver", file: "internal/polyforge/driver/handoff.go", ts: true },
