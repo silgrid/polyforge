@@ -1,6 +1,6 @@
 import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '@polyforge/shared';
 import type { InitResult, SessionCommands, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex } from '@polyforge/shared';
-import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, WriteRefused } from './contract.ts';
+import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from './contract.ts';
 import { connectionLink } from './connection-status.ts';
 import type { ConnectionLink } from './connection-status.ts';
 import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
@@ -50,13 +50,16 @@ const ids = (value: unknown) => Array.isArray(value) ? value.filter(validId) : [
 
 /** A steer the runtime refuses before writing anything, by the host's `reason` (adapters/types.ts DeliveryRefused). */
 const deliveryRefusals: Record<string, string> = {
-  // Claude takes no message into a turn it started by itself; follow-up delivery is Pi's alone.
-  'claude-self-started': '这一轮由 Claude 自行发起，暂不能插话；请等它结束后再发。',
+  // Claude takes no message into a turn it started by itself; follow-up delivery is Pi's alone. The page sends it once
+  // that turn ended (TurnRefused).
+  'claude-self-started': '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。',
   // Claude's process cannot take a steer yet (it is still starting the turn).
   'claude-steer-not-ready': 'Claude 还没准备好接收插话，请稍后再发。',
   // Pi runs no turn while it compacts (/compact): a steer or follow-up would not be taken in.
   'pi-compacting': '正在压缩上下文，压缩结束后再发。',
 };
+/** The refusals that hold only until the running turn ends. */
+const afterTurn = new Set(['claude-self-started']);
 
 /**
  * A proxy in front of the host service (Caddy, tailscale serve) answered `status` (502/503/504) without the host's JSON:
@@ -730,8 +733,9 @@ export class PiWeb {
     } catch (error) {
       if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) {
         // The runtime refused the message before writing it, for a reason the page can name (host.ts deliver).
-        const reason = deliveryRefusals[string(error.payload.reason)];
-        throw reason ? new WriteRefused(reason) : error;
+        const code = string(error.payload.reason);
+        const reason = deliveryRefusals[code];
+        throw reason ? new (afterTurn.has(code) ? TurnRefused : WriteRefused)(reason) : error;
       }
       // A lost login that could not be renewed, refused at the host's login check: nothing ran, the command may go again.
       if (refusedAtLogin(error)) throw new WriteRefused(error.message);

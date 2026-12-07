@@ -1043,8 +1043,10 @@ ws_yaml="'$work/work ''space'' \$\$HOME'"
 # Default limits: 70 % of the mock engine's 8 CPUs and 16384 MiB, rounded down.
 limits=('    cpus: 5' '    mem_limit: 11468m' '    memswap_limit: 11468m')
 { printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' '    user: "0:0"' "${limits[@]}" '    environment:' "      PF_STATION_WORKSPACE_HOST: $ws_yaml"
-  owner_lines "$data" "$me_login"; printf '%s\n' "$machine_line"; env_lines; } > "$expected"
-{ printf '%s\n' '    ports:' '      - "127.0.0.1:3027:30141"' '    volumes:' \
+  owner_lines "$data" "$me_login"; printf '%s\n' "$machine_line"; env_lines
+  printf '%s\n' "      PF_STATION_PREVIEW_ORIGIN: 'http://127.0.0.1:3028'"; } > "$expected"
+# The preview port (--port + 1 by default) is published to the same container port, after the host's.
+{ printf '%s\n' '    ports:' '      - "127.0.0.1:3027:30141"' '      - "127.0.0.1:3028:30141"' '    volumes:' \
   '      - type: bind' "        source: '$data/station'" '        target: /var/lib/polyforge/station' \
   '        bind:' '          create_host_path: false'
   home_bind "$data"
@@ -1110,8 +1112,9 @@ assert station['privileged'] is True, station
 assert [(v['type'], v['source'], v['target'], v['bind']['create_host_path']) for v in station['volumes']] == [
     ('bind', data + '/station', '/var/lib/polyforge/station', False), ('bind', data + '/station/home', '/root', False),
     ('bind', ws, '/workspace', False)], station['volumes']
-port, = station['ports']
-assert (port['host_ip'], str(port['published']), port['target']) == ('127.0.0.1', '3027', 30141), port
+assert [(port['host_ip'], str(port['published']), port['target']) for port in station['ports']] == [
+    ('127.0.0.1', '3027', 30141), ('127.0.0.1', '3028', 30141)], station['ports']
+assert station['environment']['PF_STATION_PREVIEW_ORIGIN'] == 'http://127.0.0.1:3028', station['environment']
 assert (station['cpus'], station['mem_limit'], station['memswap_limit']) == (5, str(11468 << 20), str(11468 << 20)), station
 assert not {'state', 'workspace'} & set(rendered.get('volumes', {})), rendered.get('volumes')
 PY
@@ -1185,13 +1188,14 @@ assert_line "Workstation available at https://office.example.com:9443/app/ (Comp
 https_config=$(< "$MOCK_STATE.$https_project")
 caddy_sum=$(sha256sum < "$here/Caddyfile.linux")
 { printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' '    user: "0:0"' "${limits[@]}" '    environment:' "      PF_STATION_WORKSPACE_HOST: '$https_ws'"
-  owner_lines "$https_data" "$me_login"; printf '%s\n' "$machine_line"; env_lines; } > "$expected"
+  owner_lines "$https_data" "$me_login"; printf '%s\n' "$machine_line"; env_lines
+  printf '%s\n' "      PF_STATION_PREVIEW_ORIGIN: 'https://office.example.com:9444'"; } > "$expected"
 { printf '%s\n' '    volumes:' '      - type: bind' "        source: '$https_data/station'" '        target: /var/lib/polyforge/station' \
   '        bind:' '          create_host_path: false'
   home_bind "$https_data"
   printf '%s\n' '      - type: bind' "        source: '$https_ws'" '        target: /workspace' '        bind:' '          create_host_path: false' \
     '  caddy:' "    image: $MOCK_CADDY_ID" '    platform: linux/amd64' '    labels:' \
-  "      io.polyforge.station.caddyfile-sha256: \"${caddy_sum%% *}\"" '    ports:' '      - "0.0.0.0:9443:443"'; } >> "$expected"
+  "      io.polyforge.station.caddyfile-sha256: \"${caddy_sum%% *}\"" '    ports:' '      - "0.0.0.0:9443:443"' '      - "0.0.0.0:9444:8443"'; } >> "$expected"
 cmp -s "$expected" "$https_config/install.override.yaml" || { diff "$expected" "$https_config/install.override.yaml" >&2 || true; fail 'HTTPS override'; }
 # The front's Caddyfile serves the internal CA's root to the station on the compose network (PF_STATION_HTTPS_CA_URL).
 assert_line 'http://:8079 {' "$https_config/Caddyfile.linux"
@@ -1225,7 +1229,7 @@ assert station['environment'] == {'PF_STATION_ORIGIN': 'https://office.example.c
                                   'PF_STATION_OWNER_LOGIN': sys.argv[5], 'PF_STATION_OWNER_NAME': sys.argv[5],
                                   'PF_STATION_MACHINE_NAME': 'office-box',
                                   'PF_STATION_HTTPS_CA_URL': 'http://caddy:8079/', 'IS_SANDBOX': '1',
-                                  'HOME': '/root'}, station['environment']
+                                  'HOME': '/root', 'PF_STATION_PREVIEW_ORIGIN': 'https://office.example.com:9444'}, station['environment']
 assert station['init'] is True and station['stop_grace_period'] == '1m30s', station
 assert station['privileged'] is True and station['user'] == '0:0', station
 assert station['healthcheck']['test'][:3] == ['CMD', 'node', '-e'], station['healthcheck']
@@ -1233,11 +1237,12 @@ assert {(v['type'], v['source'], v['target']) for v in station['volumes']} == {
     ('bind', sys.argv[2] + '/station', '/var/lib/polyforge/station'), ('bind', sys.argv[2] + '/station/home', '/root'),
     ('bind', sys.argv[3], '/workspace')}, station['volumes']
 assert set(rendered['volumes']) == {'caddy-data', 'caddy-config'}, rendered['volumes']
-port, = caddy['ports']
-assert (port['host_ip'], str(port['published']), port['target']) == ('0.0.0.0', '9443', 443), port
+assert [(port['host_ip'], str(port['published']), port['target']) for port in caddy['ports']] == [
+    ('0.0.0.0', '9443', 443), ('0.0.0.0', '9444', 8443)], caddy['ports']
 # the CA listener (Caddyfile.linux http://:8079) stays inside the compose network: published nowhere, exposed by nothing
 assert not caddy.get('expose') and not station.get('expose'), (caddy.get('expose'), station.get('expose'))
-assert caddy['environment'] == {'WORKSTATION_HTTPS_HOST': 'office.example.com'}, caddy['environment']
+assert caddy['environment'] == {'WORKSTATION_HTTPS_HOST': 'office.example.com',
+                               'WORKSTATION_PREVIEW_SITE': 'office.example.com:8443'}, caddy['environment']
 assert caddy['depends_on']['station']['condition'] == 'service_healthy'
 assert caddy['image'] == 'sha256:aac61abc4024c323602ccb9ee38bd68b147601f518626b2a055e06944e01c510' and caddy['pull_policy'] == 'never', caddy
 assert any(v['target'] == '/etc/caddy/Caddyfile' and v.get('read_only') for v in caddy['volumes']), caddy['volumes']
@@ -1267,9 +1272,11 @@ import json
 import sys
 
 services = json.load(open(sys.argv[1]))['services']
-port, = services['caddy']['ports']
-assert (port['host_ip'], str(port['published']), port['target']) == ('::', '9443', 443), port
-assert services['caddy']['environment'] == {'WORKSTATION_HTTPS_HOST': '2001:db8::1'}, services['caddy']['environment']
+assert [(port['host_ip'], str(port['published']), port['target']) for port in services['caddy']['ports']] == [
+    ('::', '9443', 443), ('::', '9444', 8443)], services['caddy']['ports']
+assert services['caddy']['environment'] == {'WORKSTATION_HTTPS_HOST': '2001:db8::1',
+                                            'WORKSTATION_PREVIEW_SITE': '[2001:db8::1]:8443'}, services['caddy']['environment']
+assert services['station']['environment']['PF_STATION_PREVIEW_ORIGIN'] == 'https://[2001:db8::1]:9444', services['station']['environment']
 assert services['station']['environment']['PF_STATION_ORIGIN'] == 'https://[2001:db8::1]:9443', services['station']['environment']
 PY2
   printf 'PASS: IPv6 configuration rendered by the local Compose CLI\n'
@@ -2331,6 +2338,61 @@ MOCK_LISTEN='9447' run_ok "${args[@]}"
 assert_line 'Workstation available at https://office.example.com:9447/app/' "$work/output"
 rm -f -- "$MOCK_WORLD/containers"/c-other-caddy "$MOCK_WORLD/containers"/c-other-stopped "$MOCK_WORLD/containers"/c-plain "$MOCK_WORLD/containers"/c-old-ws
 printf 'PASS: published port: another project'"'"'s container (running or stopped) or any listener refused before anything changes; this project'"'"'s own port and a pre-v0.3.0 project'"'"'s are not\n'
+
+# The preview port (README: 网页标签与预览端口): 8443 beside 443, --port + 1 otherwise, or --preview-port; published on
+# the same address beside the host's port (the host's first: an older installer's --upgrade reads the first one) and
+# named in PF_STATION_PREVIEW_ORIGIN. Taken by another, it refuses an install; an --upgrade without --preview-port goes
+# on without one and says so. --upgrade keeps the earlier one and gives an install from before it the default.
+vdata=$work/preview-data vws=$work/preview-ws
+voverride=$vdata/.pf-station/install.override.yaml
+vrun=(--data-dir "$vdata" --workspace-dir "$vws" --offline)
+for bad in 0 65536 nope; do run_bad '--preview-port must be between 1 and 65535' --scheme https --host office.example.com --port 9460 --preview-port "$bad" "${vrun[@]}"; done
+run_bad '--preview-port must differ from --port' --scheme https --host office.example.com --port 9460 --preview-port 9460 "${vrun[@]}"
+run_bad "--preview-port must not be 443, the scheme's default port" --scheme https --host office.example.com --port 9460 --preview-port 443 "${vrun[@]}"
+world containers c-preview-other project=pf-station-fedcba9876543210fedcba98 service=caddy running=no 'ports=9461 9471'
+run_bad '预览端口 9461 已被 Compose 项目 pf-station-fedcba9876543210fedcba98 的容器 c-preview-other 占用（不论它是否在运行），请用 --preview-port 换一个（或换一个 --port）。这次没有改动任何东西。' \
+  --scheme https --host office.example.com --port 9460 "${vrun[@]}"
+MOCK_LISTEN='9462' run_bad "预览端口 9462 已有程序在监听（用 ss -tlnp 'sport = :9462' 查看），请用 --preview-port 换一个（或换一个 --port）。" \
+  --scheme https --host office.example.com --port 9460 --preview-port 9462 "${vrun[@]}"
+[[ ! -e $vdata && ! -e $vws ]] || fail 'a refused preview port created a directory'
+run_ok --scheme https --host office.example.com --port 9460 --preview-port 9470 "${vrun[@]}"
+assert_line 'Preview origin (网页 tab): https://office.example.com:9470' "$work/output"
+assert_line "      PF_STATION_PREVIEW_ORIGIN: 'https://office.example.com:9470'" "$voverride"
+[[ $(grep -A2 '^    ports:$' "$voverride" | tail -n2 | tr '\n' ' ') == '      - "0.0.0.0:9460:443"       - "0.0.0.0:9470:8443" ' ]] ||
+  fail "HTTPS ports: $(grep -A2 '^    ports:$' "$voverride")"
+# An older installer's --upgrade (its pattern, below) reads the host's port from the first published line.
+[[ $(grep -m1 -E '^      - "([0-9.]+|\[[0-9a-f:]+\]):[0-9]+:(30141|443)"$' -- "$voverride") == '      - "0.0.0.0:9460:443"' ]] ||
+  fail 'an older installer reads another port first'
+# --upgrade keeps the earlier preview port.
+run_ok --upgrade --data-dir "$vdata" --offline
+assert_line "      PF_STATION_PREVIEW_ORIGIN: 'https://office.example.com:9470'" "$voverride"
+assert_line '      - "0.0.0.0:9470:8443"' "$voverride"
+# An install from before the preview port (its override names none): --upgrade gives it the default (--port + 1)...
+sed -i -e '/PF_STATION_PREVIEW_ORIGIN/d' -e '/:9470:8443"$/d' "$voverride"
+run_ok --upgrade --data-dir "$vdata" --offline
+# ...which c-preview-other holds: the upgrade goes on without one, says why, and publishes none.
+assert_line '预览端口 9461 已被 Compose 项目 pf-station-fedcba9876543210fedcba98 的容器 c-preview-other 占用（不论它是否在运行）：这次升级不发布预览端口，网页标签改为在新页面打开开发页；要用网页标签，换一个空闲端口重跑 --upgrade --preview-port <端口>。' "$work/output"
+refute_line 'PF_STATION_PREVIEW_ORIGIN' "$voverride"
+refute_line ':8443"' "$voverride"
+refute_line 'Preview origin' "$work/output"
+assert_line 'Workstation available at https://office.example.com:9460/app/' "$work/output"
+# An --upgrade with --preview-port: that port, refused when taken.
+run_bad '预览端口 9471 已被' --upgrade --data-dir "$vdata" --offline --preview-port 9471
+run_ok --upgrade --data-dir "$vdata" --offline --preview-port 9472
+assert_line "      PF_STATION_PREVIEW_ORIGIN: 'https://office.example.com:9472'" "$voverride"
+rm -f -- "$MOCK_WORLD/containers/c-preview-other"
+# HTTP on loopback: the next port, to the station's container port too; 443 gets 8443.
+hdata=$work/preview-http
+run_ok --scheme http --host 127.0.0.1 --port 9480 --data-dir "$hdata" --workspace-dir "$vws" --offline
+assert_line "      PF_STATION_PREVIEW_ORIGIN: 'http://127.0.0.1:9481'" "$hdata/.pf-station/install.override.yaml"
+[[ $(grep -A2 '^    ports:$' "$hdata/.pf-station/install.override.yaml" | tail -n2 | tr '\n' ' ') == '      - "127.0.0.1:9480:30141"       - "127.0.0.1:9481:30141" ' ]] ||
+  fail "HTTP ports: $(grep -A2 '^    ports:$' "$hdata/.pf-station/install.override.yaml")"
+[[ $(grep -m1 -E '^      - "([0-9.]+|\[[0-9a-f:]+\]):[0-9]+:(30141|443)"$' -- "$hdata/.pf-station/install.override.yaml") == '      - "127.0.0.1:9480:30141"' ]] ||
+  fail 'an older installer reads another HTTP port first'
+run_ok --scheme https --host office.example.com --port 443 --bind 127.0.0.1 --data-dir "$hdata" --workspace-dir "$vws" --offline
+assert_line "      PF_STATION_PREVIEW_ORIGIN: 'https://office.example.com:8443'" "$hdata/.pf-station/install.override.yaml"
+assert_line '      - "127.0.0.1:8443:8443"' "$hdata/.pf-station/install.override.yaml"
+printf 'PASS: preview port: 8443 beside 443, else the next one, or --preview-port; published after the host'"'"'s port; taken, it refuses an install and an --upgrade goes on without one; --upgrade keeps it and gives an older install the default\n'
 
 # The proxy (README: 代理): the proxy variables of the installer's shell (both cases, as they are) go into the
 # host's environment through the override, quoted like every value; the output names them, never their values (a
