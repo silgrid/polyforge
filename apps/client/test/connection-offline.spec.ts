@@ -140,6 +140,47 @@ test('a stream cut mid-reply catches up with what it missed, without reading the
   await expect(pane.getByText('甲乙丙', { exact: true })).toHaveCount(1);
 });
 
+test('a reply streaming through a 20 s outage keeps what it showed, catches up from where it stood, and never reads the history again', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { id } = await control(page, 'session', { name: '断网续传' }) as { id: string };
+  await signIn(page);
+  const pane = await open(page, '断网续传');
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 断网续传');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(pane.getByText('hold 断网续传', { exact: true })).toBeVisible();
+  await control(page, 'emit', { id, text: '甲' });
+  await expect(pane.locator('[data-streaming]')).toContainText('甲');
+  // The longest reply text shown so far, and every moment it showed less: a blank or shrunk reply is the glitch.
+  await page.evaluate(() => {
+    const seen = window as Window & { __pfShrunk?: string[]; __pfMost?: number };
+    seen.__pfShrunk = [];
+    seen.__pfMost = 0;
+    setInterval(() => {
+      const reply = [...document.querySelectorAll('.conversation-pane[data-selected="true"] article[data-role="assistant"]')]
+        .map(node => node.textContent ?? '').find(text => text.includes('甲')) ?? '';
+      const parts = (reply.match(/[甲乙丙丁戊]/g) ?? []).length;
+      if (parts < seen.__pfMost!) seen.__pfShrunk!.push(`${parts}<${seen.__pfMost}`);
+      seen.__pfMost = Math.max(seen.__pfMost!, parts);
+    }, 100);
+  });
+  const before = (await hostLog(page)).length;
+  // The network goes silent for 20 s (no error, no close: a phone's radio gone), then comes back.
+  await control(page, 'blackhole', { on: true });
+  for (const text of ['乙', '丙', '丁']) {
+    await control(page, 'emit', { id, text });
+    await page.waitForTimeout(6_700);
+  }
+  await control(page, 'blackhole', { on: false });
+  await control(page, 'emit', { id, text: '戊' });
+  await expect(pane.locator('[data-streaming]')).toContainText('甲乙丙丁戊', { timeout: 40_000 });
+  expect(await page.evaluate(() => (window as Window & { __pfShrunk?: string[] }).__pfShrunk), 'the reply never showed less than before').toEqual([]);
+  // It caught up from the journal: no read of the history.
+  const history = (await hostLog(page)).slice(before).filter(row => row.method === 'GET' && row.url.startsWith(`/api/sessions/${id}`));
+  expect(history).toEqual([]);
+  await control(page, 'settle', { id });
+  await expect(pane.getByText('甲乙丙丁戊', { exact: true })).toHaveCount(1);
+});
+
 // A lost connection is said once, by the connection bar at the top of the page: never again above the composer or in the
 // sidebar, whatever request met it (no answer, its time running out). A refusal the host answered stays where it happened.
 const networkWords = /主机请求超时或已取消|主机无响应|无法连接主机|主机服务暂时连不上|主机已断开/;

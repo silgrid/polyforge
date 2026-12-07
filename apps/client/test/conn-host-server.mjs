@@ -13,6 +13,8 @@
 //   POST /__conn/lose {path}          the next POST to `path` runs on the host, and its answer is dropped
 //   POST /__conn/stall {on}           on: every new /api/ request is held unanswered (the page's own timeout ends it); off:
 //                                     the held ones are dropped and requests flow again
+//   POST /__conn/blackhole {on}       on: the network goes silent — every new /api/ request is held and every open event
+//                                     stream stops delivering, no error, no close; off: all of it goes on, late
 //   POST /__conn/refuse {path, status, error}  the next /api/ request to `path` gets the host's JSON refusal `error`
 //   POST /__conn/emit {id, text}      the held turn of session `id` streams `text`
 //   POST /__conn/settle {id}          the held turn ends with the reply it streamed
@@ -102,6 +104,10 @@ let offline = false;
 let lose;
 let stalled = false;
 const stalls = new Set();
+// The blackhole: requests held until it ends, and the open event streams' answers, paused.
+let silent = false;
+let silenced = [];
+const streamsOpen = new Set();
 let refusal;
 // The page's send reaches the runtime a moment after the page shows it.
 async function heldTurn(id) {
@@ -138,6 +144,16 @@ async function control(req, res, url) {
       stalled = input.on === true;
       if (!stalled) for (const socket of stalls) socket.destroy();
       stalls.clear();
+      return answer(res, 200, { ok: true });
+    case '/__conn/blackhole':
+      silent = input.on === true;
+      if (silent) for (const flow of streamsOpen) { flow.reply.unpipe(flow.res); flow.reply.pause(); }
+      else {
+        for (const flow of streamsOpen) flow.reply.pipe(flow.res);
+        const held = silenced;
+        silenced = [];
+        for (const go of held) go();
+      }
       return answer(res, 200, { ok: true });
     case '/__conn/refuse':
       refusal = { path: input.path, status: input.status, error: input.error };
@@ -202,6 +218,7 @@ const proxy = (req, res) => {
   const api = url.pathname.startsWith('/api/');
   if (offline && api) { req.socket.destroy(); return; }
   if (stalled && api) { stalls.add(req.socket); return; }
+  if (silent && api) { silenced.push(() => proxy(req, res)); return; }
   if (api && refusal?.path === url.pathname) {
     const { status, error } = refusal;
     refusal = undefined;
@@ -221,6 +238,12 @@ const proxy = (req, res) => {
     }
     res.writeHead(reply.statusCode, replyHeaders(reply.headers));
     reply.pipe(res);
+    if ((reply.headers['content-type'] ?? '').startsWith('text/event-stream')) {
+      const flow = { reply, res };
+      streamsOpen.add(flow);
+      res.once('close', () => streamsOpen.delete(flow));
+      if (silent) { reply.unpipe(res); reply.pause(); }
+    }
   });
   forward.on('error', () => req.socket.destroy());
   // The page went away before its answer ended (a closed tab, a reload, a cut): the host's side closes too, as behind a
