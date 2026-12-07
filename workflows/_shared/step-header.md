@@ -146,9 +146,9 @@ words is yours.
 
 Write memories only as `runtime-state/memory-policy.json` says: what fits a `record` entry,
 nothing that fits a `skip` entry, and keep secret and credential values out (name where it
-lives instead). A step writes no memory of its own, with one exception: **the last step of the
-lane's step order** (your dispatch's header marks it), when it is about to hand off `done`, first
-writes the work item's one wrap summary:
+lives instead). A step writes no memory of its own, except the work item's one wrap summary: the
+lane's **wrap step** writes it, else **the lane's last step** (your dispatch's header marks it)
+before it hands off `done`:
 
 1. A body of at most 2 KB in a temporary file (`mktemp`, outside the capsule): 做了什么,
    关键决定 (and why), 遗留 (follow-ups, open questions, known gaps), and the lessons that

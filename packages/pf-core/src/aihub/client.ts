@@ -1101,6 +1101,14 @@ export class AihubClient {
     return this.#raw('POST', '/api/v1/notes/' + p(noteID) + '/resolve', new GoTypedBody(api.RunNoteResolve, req));
   }
 
+  // ---- run summaries (api/runsummaries.go) ----------------------------------
+
+  /** A session end's run summary, signed by the machine holding the session (the same end again replaces it). */
+  writeRunSummary(workItem: string, summary: unknown): Promise<api.RunSummaryRecord> {
+    return this.#signedTyped(api.RunSummaryRecord, 'PUT', '/api/v1/work-items/' + wi(workItem) + '/run-summary',
+      new GoTypedBody(api.RunSummaryWrite, { summary: new GoRawJSON(JSON.stringify(summary)), nonce: this.#nonce() }));
+  }
+
   // ---- the follow-up ledger (api/followups.go) -------------------------------
   //
   // An AIHub that predates it answers each the router's plain-text 404

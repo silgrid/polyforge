@@ -1,0 +1,226 @@
+{
+  "schema": "pf-run-summary/1",
+  "written_at": "2026-12-07T09:00:00Z",
+  "work_item": {
+    "id": "wi_rs1",
+    "slug": "demo#7",
+    "project": "demo"
+  },
+  "lane": {
+    "source": "builtin",
+    "name": "demo",
+    "version": null,
+    "hash": "sha256:0123abcd",
+    "max_rewinds": 2
+  },
+  "capsule": {
+    "id": "cap_rs1",
+    "machine": "m-rs",
+    "first_claim_at": "2026-12-07T08:00:00Z",
+    "session_claimed_at": "2026-12-07T08:00:30Z",
+    "session_ended_at": "2026-12-07T09:00:00Z"
+  },
+  "outcome": {
+    "status": "parked",
+    "reason": "the lane's rewind budget is spent: review failed 3 times",
+    "reason_kind": "rework_exhausted"
+  },
+  "steps": [
+    {
+      "step": "build",
+      "round": 1,
+      "dispatch": 1,
+      "status": "done",
+      "started_at": "2026-12-07T08:02:00Z",
+      "ended_at": "2026-12-07T08:20:00Z",
+      "duration_s": 1080,
+      "model": "pi:glm",
+      "usage": {
+        "input": 100,
+        "cache_read": 1000,
+        "cache_write": 200,
+        "output": 50
+      }
+    },
+    {
+      "step": "review",
+      "round": 1,
+      "dispatch": 1,
+      "status": "fail",
+      "started_at": "2026-12-07T08:21:00Z",
+      "ended_at": "2026-12-07T08:29:30.5Z",
+      "duration_s": 510,
+      "model": "claude:opus",
+      "usage": null
+    },
+    {
+      "step": "build",
+      "round": 2,
+      "dispatch": 2,
+      "status": "done",
+      "started_at": "2026-12-07T08:31:00Z",
+      "ended_at": "2026-12-07T08:40:00Z",
+      "duration_s": 540,
+      "model": "pi:glm",
+      "usage": {
+        "input": 40,
+        "cache_read": 400,
+        "cache_write": 80,
+        "output": 20
+      }
+    },
+    {
+      "step": "review",
+      "round": 2,
+      "dispatch": 2,
+      "status": "done",
+      "started_at": "2026-12-07T08:41:00Z",
+      "ended_at": "2026-12-07T08:45:00Z",
+      "duration_s": 240,
+      "model": "claude:opus",
+      "usage": {
+        "input": 30,
+        "cache_read": 300,
+        "cache_write": 60,
+        "output": 10
+      }
+    },
+    {
+      "step": "verification",
+      "round": 1,
+      "dispatch": 1,
+      "status": "fail",
+      "started_at": "2026-12-07T08:46:00Z",
+      "ended_at": null,
+      "duration_s": null,
+      "model": "pi:glm",
+      "usage": {
+        "input": 5,
+        "cache_read": 50,
+        "cache_write": 10,
+        "output": 5
+      }
+    },
+    {
+      "step": "merge",
+      "round": 0,
+      "dispatch": 0,
+      "status": "skipped",
+      "started_at": null,
+      "ended_at": null,
+      "duration_s": null,
+      "model": "",
+      "usage": null
+    }
+  ],
+  "infra_failures": [
+    {
+      "step": "build",
+      "at": "2026-12-07T08:01:00Z",
+      "failure_cause": "rate_limited",
+      "candidate": "pi:glm"
+    }
+  ],
+  "rewinds": [
+    {
+      "gate": "review",
+      "to_step": "build",
+      "class": "charged",
+      "at": "2026-12-07T08:30:00Z",
+      "reason": "review round 1 handed off fail"
+    }
+  ],
+  "review": {
+    "rounds": [
+      {
+        "round": 1,
+        "verdict": "redo",
+        "blocking": null,
+        "non_blocking": null,
+        "classes": {},
+        "acceptance": {}
+      },
+      {
+        "round": 2,
+        "verdict": "merge",
+        "blocking": 0,
+        "non_blocking": 1,
+        "classes": {},
+        "acceptance": {
+          "pass": 2
+        }
+      }
+    ],
+    "first_pass": false,
+    "fixup": {
+      "runs": 0,
+      "done": 0
+    }
+  },
+  "verification": {
+    "rounds": [
+      {
+        "round": 1,
+        "status": "fail",
+        "ran": null,
+        "reused": null
+      }
+    ],
+    "first_red": true
+  },
+  "notes": {
+    "total": 2,
+    "by_kind": {
+      "decision": 1,
+      "notice": 1
+    },
+    "by_state": {
+      "pending": 1,
+      "follow_up": 1
+    }
+  },
+  "usage": {
+    "known_dispatches": 4,
+    "unknown_dispatches": 1,
+    "total": {
+      "input": 175,
+      "cache_read": 1750,
+      "cache_write": 350,
+      "output": 85
+    },
+    "by_step": {
+      "build": {
+        "input": 140,
+        "cache_read": 1400,
+        "cache_write": 280,
+        "output": 70
+      },
+      "review": {
+        "input": 30,
+        "cache_read": 300,
+        "cache_write": 60,
+        "output": 10
+      },
+      "verification": {
+        "input": 5,
+        "cache_read": 50,
+        "cache_write": 10,
+        "output": 5
+      }
+    },
+    "by_model": {
+      "pi:glm": {
+        "input": 145,
+        "cache_read": 1450,
+        "cache_write": 290,
+        "output": 75
+      },
+      "claude:opus": {
+        "input": 30,
+        "cache_read": 300,
+        "cache_write": 60,
+        "output": 10
+      }
+    }
+  }
+}

@@ -46,6 +46,10 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     const ref = decodeURIComponent(req.path.slice('/api/v1/work-items/'.length));
     return answer(req, 'file show', ref, ['file', 'show', ref]);
   });
+  s.hub('GET', '/api/v1/work-items/{ref}/notes', req => {
+    const ref = decodeURIComponent(req.path.split('/')[4]!);
+    return answer(req, 'file note list', ref, ['file', 'note', 'list', ref]);
+  });
   // registered after the item row: the summary path matches its pattern too, and the latest registration wins
   s.hub('GET', '/api/v1/work-items/summary', req => {
     const q = req.query;

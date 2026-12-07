@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=../_schema/workflow-1.schema.json
 contract: 1
 name: release
-description: Release lane - cut a release from the latest finished integrate batch of the default branch (its pinned commits are the release object; the lane resolves the batch and parks the work item while it is not green or a known red is left unwaived) via the repo's own procedure, independently verify what was published, then deploy exactly that verified version if the project has a deploy procedure.
+description: Release lane - cut a release from the latest finished integrate batch of the default branch (its pinned commits are the release object; the lane resolves the batch and parks the work item while it is not green or a known red is left unwaived) via the repo's own procedure, independently verify what was published, then deploy exactly that verified version if the project has a deploy procedure. The lane's last step, wrap, runs while the work item wraps up - it writes the run's conclusion, marks the run notes, reports the follow-ups and writes the wrap summary.
 acceptance: none
 steps:
   - id: release
@@ -19,3 +19,8 @@ steps:
     waivable: false
     budget: { tool_minutes: 60 }
     resources: { admission: heavy }
+  - id: wrap
+    wrap: true
+    skill: wrap
+    budget: { wall_minutes: 20 }
+    wrap_attrs: [wrap_report]
