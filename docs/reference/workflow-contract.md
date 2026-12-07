@@ -256,7 +256,10 @@ checks its shape, takes it only on a work item in preparation and clears
 it at the claim. A work item a step files (`pf step hub file`) is stamped
 `source: ai` — save a step whose `hub.attrs` lists `claim_for` on a work
 item a schedule filed, whose filings keep that `schedule:<name>` — and
-starts `draft` like any other.
+starts `draft` like any other. Its `--relation KIND:ID` edges (`relations:
+[{kind, from}]` in a batch, `from` an id, a slug or `key:<K>`) are written
+with the create; a kind outside `blocks`, `supersedes`, `related`, `fixes`,
+`follows_up` or an empty work item refuses the call `DAEMON-400`.
 
 ### access keys
 

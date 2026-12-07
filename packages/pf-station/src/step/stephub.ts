@@ -344,7 +344,7 @@ export function stepHubSink(hub: SinkHub | StepHub | null, lanePin: LanePinOf | 
     async file(_signal, op, step) {
       const pin = lanePin === null || !op.lane ? null : await lanePin(op.project ?? '', op.lane).catch(() => null);
       const source = sourceOf === null ? '' : await sourceOf(step);
-      return fileKeyed(client(), op.project ?? '', op.lane ?? '', op.key ?? '', op.goal ?? '', op.content ?? '', op.priority ?? '', op.labels ?? null, pin, source);
+      return fileKeyed(client(), op.project ?? '', op.lane ?? '', op.key ?? '', op.goal ?? '', op.content ?? '', op.priority ?? '', op.labels ?? null, pin, source, op.relations ?? null);
     },
     /**
      * Writes op's attrs key through AIHub's signed PATCH /work-items/{id}/attrs. A fence refusal (CORE-409) whose

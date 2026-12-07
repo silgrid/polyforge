@@ -49,12 +49,6 @@ CATEGORIES = (ATTRIBUTED, ENV_OR_FLAKY, PRE_EXISTING)
 # The isolated passing re-runs a flaky verdict needs by default.
 FLAKY_RUNS = 3
 
-# Whether a fix ticket's file write carries its relations (fixes,
-# follows_up). TODO(STATE-MODEL): the step hub's file write and aihub's
-# create take relations only from the state model on; until then the
-# culprit rides the record and the ticket's text. Delete the switch then.
-RELATIONS_ON_FILE = False
-
 
 class ShapeError(ValueError):
     """A known_red record of the wrong shape: never guessed at."""
@@ -181,7 +175,8 @@ class FixTicket:
     def ops(self) -> List[Dict[str, Any]]:
         f: Dict[str, Any] = {"verb": "file", "key": self.key, "lane": self.lane, "goal": self.goal,
                              "content": self.content, "priority": "urgent"}
-        if RELATIONS_ON_FILE and self.relations():
+        if self.relations():
+            # written with the create: the culprit's and the previous fix ticket's edges to this one
             f["relations"] = self.relations()
         out = [f, write("key:" + self.key, self.record)]
         if self.claim_for:
