@@ -139,6 +139,14 @@ function facts(a: LaneAnalysis, block: LaneStatsBlock, cases: SampledCase[]): st
   return '';
 }
 
+// One turn at a time per Cell over the records: a settle racing a prune would write a removed record back.
+const turns = new WeakMap<AnalysisFace, Promise<unknown>>();
+function turn<R>(face: AnalysisFace, run: () => Promise<R>): Promise<R> {
+  const next = (turns.get(face) ?? Promise.resolve()).then(run, run);
+  turns.set(face, next.catch(() => undefined));
+  return next;
+}
+
 function recordPath(face: AnalysisFace, id: string): string {
   return join(face.ports.dataDir, laneAnalysesDir, id + '.json');
 }
@@ -178,7 +186,14 @@ async function prune(face: AnalysisFace, project: string, lane: string): Promise
 }
 
 /** A running record whose task ended takes its outcome: the checked suggestions, or the failure. */
-async function settle(face: AnalysisFace, a: LaneAnalysis): Promise<LaneAnalysis> {
+function settle(face: AnalysisFace, id: string): Promise<LaneAnalysis | null> {
+  return turn(face, async () => {
+    const a = await load(face, id);
+    return a === null ? null : settleLoaded(face, a);
+  });
+}
+
+async function settleLoaded(face: AnalysisFace, a: LaneAnalysis): Promise<LaneAnalysis> {
   if (a.state !== 'running' || a.task_id === null) return a;
   let t: Task;
   try {
@@ -258,8 +273,10 @@ export async function laneAnalysisStartRoute(face: AnalysisFace, req: RouteReque
       a.error = 'the analysis task did not start: ' + (err as Error).message;
     }
   }
-  await save(face, a);
-  await prune(face, a.project, a.lane);
+  await turn(face, async () => {
+    await save(face, a);
+    await prune(face, a.project, a.lane);
+  });
   return answer(200, a);
 }
 
@@ -268,9 +285,9 @@ export async function laneAnalysisShowRoute(face: AnalysisFace, req: RouteReques
   const refused = userOnly(req);
   if (refused !== null) return refused;
   const id = req.params.id ?? '';
-  const a = idPattern.test(id) ? await load(face, id) : null;
+  const a = idPattern.test(id) ? await settle(face, id) : null;
   if (a === null) return answerError(ERROR_CODES.ErrDaemonNotFound, `lane analysis ${id} not found`);
-  return answer(200, await settle(face, a));
+  return answer(200, a);
 }
 
 /** GET /lane-analysis?project=&lane=: this Cell's analyses of the lane, newest first, without their statistics. */
@@ -283,7 +300,8 @@ export async function laneAnalysisListRoute(face: AnalysisFace, req: RouteReques
   if (project === '' || !lanePattern.test(lane)) return badInput('project and lane are required');
   const rows = [];
   for (const a of (await all(face)).filter((x) => x.project === project && x.lane === lane)) {
-    const s = await settle(face, a);
+    const s = await settle(face, a.id);
+    if (s === null) continue;
     rows.push({ id: s.id, version: s.version, all_projects: s.all_projects, since: s.since, until: s.until, created_at: s.created_at,
       state: s.state, verdict: s.verdict, rows: s.rows, suggestions: s.suggestions.length });
   }
