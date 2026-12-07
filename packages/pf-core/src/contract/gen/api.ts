@@ -366,6 +366,7 @@ export interface FleetLiveMachine {
   stale: boolean; // Stale bool
   slots?: MachineLiveSlots | null; // Slots *api.MachineLiveSlots
   drain?: string; // Drain string
+  capabilities?: string[] | null; // Capabilities []string
   jobs: FleetLiveJob[] | null; // Jobs []api.FleetLiveJob
 }
 export const FleetLiveMachine: GoType<FleetLiveMachine> = go.struct("api.FleetLiveMachine", () => [
@@ -377,6 +378,7 @@ export const FleetLiveMachine: GoType<FleetLiveMachine> = go.struct("api.FleetLi
   go.field("stale", go.bool),
   go.field("slots", go.ptr(MachineLiveSlots), 'omitempty'),
   go.field("drain", go.string, 'omitempty'),
+  go.field("capabilities", go.slice(go.string), 'omitempty'),
   go.field("jobs", go.slice(FleetLiveJob)),
 ]);
 
@@ -740,12 +742,14 @@ export interface MachineLive {
   slots: MachineLiveSlots; // Slots api.MachineLiveSlots
   drain: string; // Drain string
   jobs: MachineLiveJob[] | null; // Jobs []api.MachineLiveJob
+  capabilities?: string[] | null; // Capabilities []string
 }
 export const MachineLive: GoType<MachineLive> = go.struct("api.MachineLive", () => [
   go.field("as_of", go.string),
   go.field("slots", MachineLiveSlots),
   go.field("drain", go.string),
   go.field("jobs", go.slice(MachineLiveJob)),
+  go.field("capabilities", go.slice(go.string), 'omitempty'),
 ]);
 
 /** api.MachineLiveJob (conformance/schema/api/MachineLiveJob.schema.json) */

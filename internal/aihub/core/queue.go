@@ -1,8 +1,11 @@
 package core
 
 // Ready queue: the executable segment (items) the daemon's auto-pull
-// consumes, plus running / paused visibility segments. Ordering inside
-// every segment: priority → created_at.
+// consumes, plus running / paused visibility segments. The executable
+// segment's order is the shared ready order
+// (conformance/tables/ready-order.json): the most waited-on first (the
+// unfinished work items that wait on it through blocks edges, directly or
+// not), then priority, then age; the other segments: priority → age.
 
 import (
 	"database/sql"
@@ -19,6 +22,9 @@ type ReadyQueue struct {
 	Items   []WIView `json:"items"` // executable: queued, unblocked, not a registration ticket
 	Running []WIView `json:"running"`
 	Paused  []WIView `json:"paused"`
+	// waited counts, per executable work item, the unfinished work items
+	// that wait on it (the items view's waited_by).
+	waited map[string]int
 }
 
 // ReadyQueueViewItems is the ?view= value of the ready queue's items-only
@@ -44,6 +50,50 @@ type ReadyItems struct {
 type ReadyRow struct {
 	WIView
 	ContentFacts api.ContentFacts `json:"content_facts"`
+	// WaitedBy is how many unfinished work items wait on this one through
+	// blocks edges, directly or through others: the ready order's first key.
+	WaitedBy int `json:"waited_by"`
+	// RequiredCapabilities and ClaimFor carry the two attrs the claiming
+	// hosts judge (attrs are dropped from the row): the capabilities a host
+	// must declare to claim it, and the user whose host claims it first.
+	RequiredCapabilities []string `json:"required_capabilities"`
+	ClaimFor             string   `json:"claim_for,omitempty"`
+}
+
+// RequiredCapabilitiesKey is the attrs key listing the capabilities a
+// claiming host must declare (ids of the project's capability
+// declaration). A value that is not a list of strings answers
+// MalformedCapability, which no host declares.
+const RequiredCapabilitiesKey = "required_capabilities"
+
+// MalformedCapability stands for a required_capabilities value that is
+// not a list of strings: nothing claims the work item until it is fixed.
+const MalformedCapability = "(malformed)"
+
+func capabilitiesOf(attrs map[string]any) []string {
+	raw, ok := attrs[RequiredCapabilitiesKey]
+	if !ok || raw == nil {
+		return []string{}
+	}
+	list, ok := raw.([]any)
+	if !ok {
+		return []string{MalformedCapability}
+	}
+	out := make([]string, 0, len(list))
+	for _, v := range list {
+		s, ok := v.(string)
+		if !ok {
+			return []string{MalformedCapability}
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func claimForOf(attrs map[string]any) string {
+	obj, _ := attrs[api.ClaimForKey].(map[string]any)
+	user, _ := obj["user"].(string)
+	return user
 }
 
 // SlimReadyItems cuts q's executable segment to the items view's rows.
@@ -54,7 +104,8 @@ func SlimReadyItems(q *ReadyQueue) *ReadyItems {
 		if v.Content != nil {
 			content = *v.Content
 		}
-		row := ReadyRow{WIView: v, ContentFacts: workflow.ContentFactsOf(content)}
+		row := ReadyRow{WIView: v, ContentFacts: workflow.ContentFactsOf(content), WaitedBy: q.waited[v.ID],
+			RequiredCapabilities: capabilitiesOf(v.Attrs), ClaimFor: claimForOf(v.Attrs)}
 		row.Content = nil
 		row.Attrs = nil
 		out.Items = append(out.Items, row)
@@ -64,6 +115,15 @@ func SlimReadyItems(q *ReadyQueue) *ReadyItems {
 
 var priorityRank = map[string]int{
 	api.PriorityUrgent: 0, api.PriorityHigh: 1, api.PriorityNormal: 2, api.PriorityLow: 3,
+}
+
+// readyLess is the ready order: waited-on count (more first), then
+// queueLess.
+func readyLess(a, b *WIView, waited map[string]int) bool {
+	if wa, wb := waited[a.ID], waited[b.ID]; wa != wb {
+		return wa > wb
+	}
+	return queueLess(a, b)
 }
 
 func queueLess(a, b *WIView) bool {
@@ -184,8 +244,55 @@ func (m *WIManager) readyQueue(project string, itemsOnly bool) (*ReadyQueue, err
 			}
 		}
 	}
-	for _, list := range [][]WIView{q.Items, q.Running, q.Paused} {
+	if q.waited, err = waitedBy(m.db, projectID); err != nil {
+		return nil, err
+	}
+	sort.SliceStable(q.Items, func(i, j int) bool { return readyLess(&q.Items[i], &q.Items[j], q.waited) })
+	for _, list := range [][]WIView{q.Running, q.Paused} {
 		sort.SliceStable(list, func(i, j int) bool { return queueLess(&list[i], &list[j]) })
 	}
 	return q, nil
+}
+
+// waitedBy counts, for every work item of the project some unfinished
+// work item waits on through blocks edges, how many unfinished work items
+// wait on it, directly or through others (each counted once).
+func waitedBy(db *DB, projectID string) (map[string]int, error) {
+	rows, err := db.Query(`SELECT d.blocking_wi_id, d.blocked_wi_id FROM wi_dependencies d
+		JOIN work_items b ON b.id = d.blocked_wi_id
+		WHERE d.kind = 'blocks' AND b.project_id = ?1 AND b.status NOT IN (?2, ?3, ?4)`,
+		projectID, api.StatusDone, api.StatusCanceled, api.StatusFailed)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	waiters := map[string][]string{}
+	for rows.Next() {
+		var blocker, blocked string
+		if err := rows.Scan(&blocker, &blocked); err != nil {
+			return nil, err
+		}
+		waiters[blocker] = append(waiters[blocker], blocked)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(waiters))
+	for root := range waiters {
+		seen := map[string]bool{root: true}
+		stack := append([]string(nil), waiters[root]...)
+		n := 0
+		for len(stack) > 0 {
+			x := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if seen[x] {
+				continue
+			}
+			seen[x] = true
+			n++
+			stack = append(stack, waiters[x]...)
+		}
+		out[root] = n
+	}
+	return out, nil
 }

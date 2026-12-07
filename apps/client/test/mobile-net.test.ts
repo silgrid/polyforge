@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ConnectionStatus } from '../src/shared/connection-status.ts';
-import { probeMs, RequestLinks } from '../src/shared/request-links.ts';
+import { probeMs, probeTimeoutMs, RequestLinks } from '../src/shared/request-links.ts';
 import { hiddenBar, nextBar, requestShowAfterMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
 import { PageStream, wakeStaleMs } from '../src/shared/page-stream.ts';
 import { noteConnection, readPageDebug } from '../src/shared/page-debug.ts';
@@ -62,6 +62,11 @@ test('while down the host is asked after 2, 4, then every 5 s from each probe\'s
   await tick();
   assert.equal(store.snapshot().down, false);
   assert.equal(clock.due.length, 0, 'nothing more is asked once it answered');
+});
+
+test('a probe gives up before the next one starts: at most one is in flight (HTTP/1.1 has six connections a host)', { timeout: 5_000 }, () => {
+  assert.equal(probeTimeoutMs, 3_000);
+  assert.ok(probeTimeoutMs < Math.min(...probeMs.slice(1)));
 });
 
 test('the bar waits 10 s while only short requests are down, 3 s once anything else is', { timeout: 5_000 }, () => {
