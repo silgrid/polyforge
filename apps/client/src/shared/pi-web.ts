@@ -50,16 +50,14 @@ const ids = (value: unknown) => Array.isArray(value) ? value.filter(validId) : [
 
 /** A steer the runtime refuses before writing anything, by the host's `reason` (adapters/types.ts DeliveryRefused). */
 const deliveryRefusals: Record<string, string> = {
-  // Claude takes no message into a turn it started by itself; follow-up delivery is Pi's alone. The page sends it once
-  // that turn ended (TurnRefused).
+  // Each holds only until the running turn ends: the page sends the message then (TurnRefused).
+  // Claude takes no message into a turn it started by itself.
   'claude-self-started': '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。',
   // Claude's process cannot take a steer yet (it is still starting the turn).
-  'claude-steer-not-ready': 'Claude 还没准备好接收插话，请稍后再发。',
+  'claude-steer-not-ready': 'Claude 还没准备好接收插话；这一轮结束后自动发送。',
   // Pi runs no turn while it compacts (/compact): a steer or follow-up would not be taken in.
-  'pi-compacting': '正在压缩上下文，压缩结束后再发。',
+  'pi-compacting': '正在压缩上下文；压缩结束后自动发送。',
 };
-/** The refusals that hold only until the running turn ends. */
-const afterTurn = new Set(['claude-self-started']);
 
 /**
  * A proxy in front of the host service (Caddy, tailscale serve) answered `status` (502/503/504) without the host's JSON:
@@ -731,7 +729,7 @@ export class PiWeb {
         // The runtime refused the message before writing it, for a reason the page can name (host.ts deliver).
         const code = string(error.payload.reason);
         const reason = deliveryRefusals[code];
-        throw reason ? new (afterTurn.has(code) ? TurnRefused : WriteRefused)(reason) : error;
+        throw reason ? new TurnRefused(reason) : error;
       }
       // A lost login that could not be renewed, refused at the host's login check: nothing ran, the command may go again.
       if (refusedAtLogin(error)) throw new WriteRefused(error.message);

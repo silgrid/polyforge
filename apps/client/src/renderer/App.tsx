@@ -74,6 +74,7 @@ import './app-shell.css';
 // through the tab icon, its byte copy apps/brand/generate.mjs writes inside the client (the release's desktop smoke
 // builds a copy of apps/client alone); inlined by Vite as a data: URL (index.html's img-src allows it).
 import brandMark from './pwa/favicon.svg';
+import { sendQueue } from './send-queue.ts';
 
 // When the page last asked the Mac app to sign it in again by itself; a login that fails at once stops the loop.
 const autoSignInKey = 'polyforge.signInAgain';
@@ -592,6 +593,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const root = connection?.list.defaultCwd || workspaceIndex?.root || '/workspace';
   const listed = connection?.list.sessions ?? [];
   const sessionsById = new Map(listed.map(row => [row.id, row]));
+  // The connection bar's 「N 条待发送」 opens the session whose message waits longest (send-queue.ts reveal).
+  const openListed = useRef<(id: string) => void>(() => undefined);
+  openListed.current = id => {
+    const row = sessionsById.get(id);
+    if (row) openSession(row);
+  };
+  useEffect(() => sendQueue().onReveal(id => openListed.current(id)), []);
   /** The list places a session; a row it has not listed yet is placed by the same rule (wave2 plan §1). */
   const placed = (row: Session): Session => {
     const known = sessionsById.get(row.id);
