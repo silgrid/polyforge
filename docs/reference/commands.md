@@ -2823,7 +2823,8 @@ telemetry only; no dispatch ever depended on it.
 
 **Job cap:** `pf ops max N` applies at once and lasts until the station
 restarts; every start takes the configured cap (an explicit
-`--max-concurrent-jobs`, else the `[daemon]` table, else 4). A reload
+`--max-concurrent-jobs`, else the `[daemon]` table, else the host's
+default — CPUs − 2, at most one per 2.5 GiB of memory, [config.md](config.md)). A reload
 that **changes** `max_concurrent_jobs` also overrides a temporary
 `pf ops max` (last action wins), while an unrelated reload leaves the
 temporary value in force. The cap is never persisted; `pf ops max` and
