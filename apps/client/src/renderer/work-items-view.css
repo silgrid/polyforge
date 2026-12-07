@@ -253,3 +253,9 @@
 .work-workspace[data-phone] .work-detail-title { justify-content: start; }
 .work-workspace[data-phone] .work-detail-title h2 { flex: 1 1 auto; min-width: 0; }
 .work-workspace[data-phone] .work-detail-title .work-detail-back { flex: none; width: 40px; min-height: 40px; margin-inline-start: -8px; }
+
+/* 待人回答: the answer box spans the callout; the two actions sit on one row. */
+.work-prep-decision { display: grid; gap: 8px; }
+.work-prep-decision textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
+.work-prep-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.work-prep-approve { display: flex; align-items: center; gap: 6px; }

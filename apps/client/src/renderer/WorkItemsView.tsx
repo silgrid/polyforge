@@ -369,6 +369,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
       {report && <p className="work-callout work-prose">{report}</p>}
       {!task && item.status === 'blocked' && item.bundle && watchable && read?.value &&
         <LaneConfirm wi={item.id} profile={profile} workspace={workspace} onResumed={() => { retry(); execution.retry(); }} />}
+      {!task && item.status === 'needs_owner' && item.bundle && watchable && read?.value &&
+        <PrepDecision wi={item.id} profile={profile} workspace={workspace} aiStarted={item.source === 'ai'} onDecided={retry} />}
       {!read ? <Note kind="loading">正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
         ? <Note kind="error" retry={retry}>{read.error}</Note> : task && !report ? <p className="work-callout">
           {runningTask(status) ? '任务仍在运行，完成后可查看报告。' : '暂无任务报告。'}
@@ -439,6 +441,47 @@ function LaneConfirm({ wi, profile, workspace, onResumed }: { wi: string; profil
     <strong>钉住的公共工作流 {pin.name}@v{pin.version} 有本机未确认的放宽项</strong>
     <p>它的步骤权限比默认宽松：{value.unconfirmed.map(key => <code key={key}>{key}</code>)}。在本机确认之前，这台主机认领它就停在阻塞，什么都不运行。确认只记在本机，不进 AIHub。</p>
     <Button kind="primary" size="small" disabled={Boolean(state.sending)} onClick={() => void confirm()}>{state.sending ? '正在确认…' : '确认并继续'}</Button>
+    {state.error && <ErrorDetail detail={state.detail}>{state.error}</ErrorDetail>}
+  </div>;
+}
+
+/**
+ * 待人回答: the preparation put questions to a person (they are in the work item's comments). 按建议放行 accepts every
+ * recommendation; 回答并重新分析 records the answers and lets the analysis update its plan. A work item an AI started also
+ * needs a maintainer's approval, given with either; the AIHub refuses it from anyone else.
+ */
+function PrepDecision({ wi, profile, workspace, aiStarted, onDecided }: {
+  wi: string; profile: string; workspace?: string; aiStarted: boolean; onDecided: () => void;
+}) {
+  const [text, setText] = useState('');
+  const [approve, setApprove] = useState(false);
+  const [state, setState] = useState<{ sending?: 'confirm' | 'answer'; error?: string; detail?: string }>({});
+  const blocked = aiStarted && !approve;
+  async function send(action: 'confirm' | 'answer') {
+    setState({ sending: action });
+    try {
+      await request(`${api}/prep`, { body: { ...cellQuery(wi, profile, workspace), action, ...(action === 'answer' ? { text } : {}),
+        ...(approve ? { approve: true } : {}) } });
+      toast(action === 'confirm' ? '已按建议放行，工单转为就绪' : '已记下回答，工单回到草稿重新分析');
+      setState({});
+      setText('');
+      onDecided();
+    } catch (error) {
+      setState(writeRefused(error) ? { error: '主机拒绝了这次操作，什么都没有改。', detail: error.message } : { error: `无法确认是否已记下：${errorText(error)}` });
+    }
+  }
+  return <div className="work-callout work-prep-decision" role="group" aria-label="待人回答">
+    <strong>这张工单在等人回答</strong>
+    <p>准备期的问题列在工单评论里，推荐写在分析的「问人清单」中。按建议放行会把每条推荐记进「已定」；有不同意见就写下回答，分析会据此更新方案。</p>
+    {aiStarted && <label className="work-prep-approve"><input type="checkbox" checked={approve} onChange={event => setApprove(event.target.checked)} />
+      同意立项（这张工单由 AI 发起，需要维护者同意）</label>}
+    <textarea aria-label="回答" rows={4} value={text} onChange={event => setText(event.target.value)} placeholder="写下你的回答（可选）" />
+    <div className="work-prep-actions">
+      <Button kind="primary" size="small" disabled={Boolean(state.sending) || blocked} onClick={() => void send('confirm')}>
+        {state.sending === 'confirm' ? '正在放行…' : '按建议放行'}</Button>
+      <Button size="small" disabled={Boolean(state.sending) || !text.trim()} onClick={() => void send('answer')}>
+        {state.sending === 'answer' ? '正在提交…' : '回答并重新分析'}</Button>
+    </div>
     {state.error && <ErrorDetail detail={state.detail}>{state.error}</ErrorDetail>}
   </div>;
 }

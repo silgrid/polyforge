@@ -1669,9 +1669,10 @@ test('a refusal before any route says a write request wrote nothing, like the da
   config.origin = new URL(maintenanceOrigin);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
   const refused = { ok: false, outcome: 'refused' };
-  // answer, override, file create, team and workspace writes: each refused before its route runs.
+  // answer, prep, override, file create, team and workspace writes: each refused before its route runs.
   const writes: [string, string, unknown][] = [
     ['POST', '/api/polyforge/answer', { wi: 'wi_x', profile: 'default', text: 'yes' }],
+    ['POST', '/api/polyforge/prep', { wi: 'wi_x', profile: 'default', action: 'confirm' }],
     ['POST', '/api/polyforge/override', { wi: 'wi_x', profile: 'default', step: 'build' }],
     ['POST', '/api/polyforge/work-items', { title: 'x' }],
     ['POST', '/api/team-messages', { to: 'someone', text: 'x' }],

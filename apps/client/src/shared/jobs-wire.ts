@@ -172,6 +172,8 @@ export type WorkRow = {
   awaiting?: true;
   /** How many work items name it their parent (the AIHub's summary row, polyforge#286); absent: none known. */
   childCount?: number;
+  /** Who started it: human, ai or schedule:<name>; absent: not sent. */
+  source?: string;
 };
 
 const optionalText = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined;
@@ -179,7 +181,7 @@ const optionalText = (value: unknown) => typeof value === 'string' && value.trim
 /** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
   const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
-    awaiting, childCount } = record(value);
+    awaiting, childCount, source } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
       (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
@@ -197,6 +199,7 @@ export function workRow(value: unknown, task: boolean): WorkRow {
     wallMs: task && typeof wallMs === 'number' && Number.isFinite(wallMs) && wallMs > 0 ? wallMs : undefined,
     ...(!task && awaiting === true ? { awaiting: true as const } : {}),
     ...(!task && typeof childCount === 'number' && Number.isSafeInteger(childCount) && childCount > 0 ? { childCount } : {}),
+    ...(!task && optionalText(source) ? { source: source as string } : {}),
   };
 }
 

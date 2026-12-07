@@ -11,7 +11,7 @@ export const verbs: Record<string, Verb> = { file: fileVerb };
 
 export { fileUsage, fileVerb } from './cli.ts';
 export {
-  analysisEnqueue, errorReason, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileCreate, fileDepAdd, fileDepList, fileDepRm, fileEdit,
+  analysisEnqueue, errorReason, fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileCreate, fileDepAdd, fileDepList, fileDepRm, fileEdit,
   fileShow, openOnBundleRefusal, reasonErr,
   type AnalysisEnqueueResult, type FileAnalysisRedoResult, type FileCommentInput, type FileCreateInput, type FileDepEdge, type FileEditInput,
   type FileShowInput, type FileShowResult,
