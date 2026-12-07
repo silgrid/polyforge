@@ -254,11 +254,13 @@ workspace=()
 for dir in packages node_modules workflows test/fixtures/transcripts; do workspace+=(--mount "type=bind,src=$root/$dir,dst=/tmp/$dir,readonly"); done
 # The namespace cases, left out of the in-image run (header): whole launcher files by name (netns_files: every case
 # in them runs in a namespace; a new launcher test file runs here unless it is added), the cases of the files that
-# also hold others by name (netns_cases).
+# also hold others by name (netns_cases). kiri/in-image-skip.test.mjs fails when a case of the files run here calls
+# needRoot (itself or through a helper) and is not left out.
 netns_files='container-engine|release|segfetch|supervise|two-stage'
 netns_cases=('^aihub restore: the snapshot comes back' '^aihub delete: busy refused' '^a delete whose init fails afterwards'
   '^a delete that cannot finish holds the hub' '^aihub purge removes the named quarantine entries' '^a hub that did not exit cleanly'
-  '^a key the hub refuses \(401\)' '^an upgrade needs room beside the hub store' '^as root with PF_STATION_USER=0:0 in a privileged container')
+  '^a key the hub refuses \(401\)' '^an upgrade needs room beside the hub store' '^as root with PF_STATION_USER=0:0 in a privileged container'
+  '^as root, a PF_STATION_USER other than 0:0 is refused' "^HOME bound to the state's home elsewhere")
 NETNS_CASES=$(IFS='|'; printf '%s' "${netns_cases[*]}")
 # shellcheck disable=SC2016 # expanded inside the container
 if ! run -v "$v:/v:ro" "${workspace[@]}" -e "SERVICE_TESTS=$service_tests" -e "BOOT_TESTS=$boot_tests" -e "NETNS_CASES=$NETNS_CASES" -e "NETNS_FILES=$netns_files" \
