@@ -23,7 +23,7 @@ func TestW241HandoffDocsContract(t *testing.T) {
 		},
 		"docs/concepts.md": {
 			"develop's `build` does (`facts_proof`)",
-			"the mechanical facts summary it writes lists a deterministic hit",
+			"the mechanical facts summary it writes lists a hit",
 		},
 		"docs/reference/commands.md": {
 			"`done` while the lane declares `facts_proof`",
@@ -31,7 +31,7 @@ func TestW241HandoffDocsContract(t *testing.T) {
 		},
 		"workflows/develop/README.md": {
 			"The mechanical facts gate (`facts_proof`, `facts.py handoff`)",
-			"refuses `done` while the result lists a deterministic hit",
+			"refuses `done` while the result lists a hit",
 		},
 		"docs/upgrade.md": {
 			"polyforge#241",
