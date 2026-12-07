@@ -32,17 +32,15 @@ owner (`blocked`), never a FAIL back.
 2. Write `artifacts/verify-children.md`: one row per child (slug, status,
    the landing record's PR links, per repo whether the merge commits are
    ancestors) and the epic branch's tip per repo.
-3. **Anomaly**: hand off `blocked` — the body names the child and the
-   check that did not hold, `--reason` the one line (the owner decides:
-   wait for a child, file a fix child, or cancel; the daemon never asks a
-   question of its own).
+3. **Anomaly**: hand off `blocked --park question` — the body names the
+   child and the check that did not hold, `--reason` the one line (the
+   owner decides: wait for a child, file a fix child, or cancel).
 4. **Everything holds**: hand off `done` — the body names the table's path
    and the epic branch's tips.
 
 ## Never
 
-End a turn that needs the owner without `pf step ask` (a question only
-the owner can answer); never run a command in the background and poll
+Wait on a question (nobody answers it: park); never run a command in the background and poll
 it, or give it a timeout or deadline of your own — each check is a
 foreground call that ends with its exit code; never hand off `done` on
 an unverified child.

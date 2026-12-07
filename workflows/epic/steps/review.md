@@ -54,10 +54,11 @@ are its judgement.
    build can carry): hand off `fail`, every finding numbered with its file
    and line — the lane goes back to the fix build, which inherits the plan.
    A BIG problem — a child's change is wrong at its root, a criterion
-   needs a change no fix build should carry — is the owner's: `pf step ask`
-   proposing a separate fix sub-ticket (a new work item on the epic's
-   children branch, its own lane's contract tests and driver tests red
-   before its fix), then end your turn; the owner's answer decides.
+   needs a change no fix build should carry — is the owner's: hand off
+   `blocked --park question` proposing a separate fix sub-ticket (a new
+   work item on the epic's children branch, its own lane's contract tests
+   and driver tests red before its fix, its draft in the body); the owner's
+   message that resumes the epic decides.
 4. Write `artifacts/review.md`: the verdict, the criterion-by-criterion
    judgement, the seam findings (blocking and non-blocking), and per child
    its PR link with what its own review left open.

@@ -21,7 +21,6 @@ import {
   ownerMessage,
   parkedAsk,
   relayConfirm,
-  replayAutoAnswerAudit,
   settleHandoff,
   undeliveredMessages,
 } from '../../src/driver/interact/index.ts';
@@ -36,15 +35,6 @@ const noT = undefined as unknown as TestContext;
 const signal = AbortSignal.timeout(20_000);
 
 switch (mode) {
-  case 'autoanswer': {
-    // a driver over a parked ask whose automatic reply is due: the start's audit replay, then the park
-    const clock = new FixedClock('2026-11-23T00:31:00Z');
-    const { d } = await testEnv(noT, [spec('fix'), spec('review')], { log, now: clock.now, askPollMs: 5 }, { dir, wiID: 'wi_run' });
-    await replayAutoAnswerAudit(d);
-    const ask = await parkedAsk(d);
-    if (ask !== null) await awaitParkedAsk(d, signal, ask);
-    break;
-  }
   case 'owner': {
     // the owner's message to a step parked on its ask, no live process
     const { d } = await testEnv(noT, [spec('fix'), spec('review')], { log }, { dir, wiID: 'wi_run' });

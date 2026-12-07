@@ -233,7 +233,7 @@ test('the fields and values this module reads are the schema\'s', { timeout: 10_
   assert.deepEqual(Object.keys(example).sort(), [...read].sort());
   assert.equal(schema.properties.schema.const, RunSummarySchema);
   const p = schema.properties;
-  assert.deepEqual(p.outcome.properties.reason_kind.enum, ['', 'rework_exhausted', 'model_unavailable', 'other']);
+  assert.deepEqual(p.outcome.properties.reason_kind.enum, ['', 'rework_exhausted', 'model_unavailable', 'parked', 'other']);
   assert.deepEqual(p.outcome.properties.status.enum, ['done', 'parked', 'failed']);
   assert.deepEqual(p.steps.items.properties.status.enum, ['done', 'fail', 'fixup', 'blocked', 'skipped']);
   assert.deepEqual(p.rewinds.items.properties.class.enum, ['charged', 'owner', 'uncounted', 'landing']);

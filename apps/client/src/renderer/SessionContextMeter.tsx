@@ -3,6 +3,7 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import type { ContextUsage } from '@polyforge/shared';
 import type { Session } from '../shared/contract.ts';
 import { ContextUsageDetail } from './ContextUsageDetail.tsx';
+import { contextLevel } from './context-level.ts';
 
 const tokenCount = new Intl.NumberFormat('zh-CN');
 const usagePercent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 });
@@ -10,11 +11,13 @@ const usagePercent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumF
 /** The composer's context meter: percent of the window, and used / window tokens; unknown parts read —. */
 function contextMeter(usage?: ContextUsage) {
   const { usedTokens, contextWindow } = usage ?? {};
-  if (usedTokens === undefined && contextWindow === undefined) return { ratio: 0, percent: '—', tokens: '用量未报告', hint: '主机未报告上下文用量或上限' };
+  if (usedTokens === undefined && contextWindow === undefined) {
+    return { ratio: 0, percent: '—', tokens: '用量未报告', hint: '主机未报告上下文用量或上限', level: undefined };
+  }
   const ratio = usedTokens !== undefined && contextWindow ? usedTokens / contextWindow : undefined;
   const percent = ratio === undefined ? '—' : ratio > 0 && ratio < .0001 ? '<0.01%' : usagePercent.format(ratio);
   const tokens = `${usedTokens === undefined ? '—' : tokenCount.format(usedTokens)} / ${contextWindow ? tokenCount.format(contextWindow) : '—'}`;
-  return { ratio: Math.min(ratio ?? 0, 1), percent, tokens, hint: `上下文用量，${percent}，${tokens} tokens` };
+  return { ratio: Math.min(ratio ?? 0, 1), percent, tokens, hint: `上下文用量，${percent}，${tokens} tokens`, level: contextLevel(ratio) };
 }
 
 /** The usage ring; it opens the usage detail (design: index.html composer-context-meter, lanes/audit-context/plan.md §3). */
@@ -29,7 +32,7 @@ export function ContextMeter({ usage, harness }: { usage?: ContextUsage; harness
     if (event.key === 'Escape' && detail.current?.matches(':popover-open')) event.stopPropagation();
   };
   return <>
-    <button type="button" className="session-chip session-context-meter" aria-label={meter.hint} title={`${meter.hint} · 查看详情`}
+    <button type="button" className="session-chip session-context-meter" data-level={meter.level} aria-label={meter.hint} title={`${meter.hint} · 查看详情`}
       aria-haspopup="dialog" aria-expanded={open} aria-controls={detailId} popoverTarget={detailId} onKeyDown={keepEscape}>
       <span className="session-context-ring" style={{ '--context-used': `${meter.ratio * 100}%` } as CSSProperties} aria-hidden="true" />
       <span><strong>{meter.percent}</strong><small>{meter.tokens}</small></span>

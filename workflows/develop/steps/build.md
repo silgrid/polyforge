@@ -1,12 +1,12 @@
 ---
 name: build
-description: The develop lane's one build session - plan against the ticket's acceptance and decided rulings, build each unit test first (red at its test commit, green after, recorded in artifacts/build/units.json, the branch pushed), close with the scoped selection, the reconcile file and the hand-off gate, and review itself. It asks the owner only on a surprise, right after the plan.
+description: The develop lane's one build session - plan against the ticket's acceptance and decided rulings, build each unit test first (red at its test commit, green after, recorded in artifacts/build/units.json, the branch pushed), close with the scoped selection, the reconcile file and the hand-off gate, and review itself. It asks no one - it notes its choices and parks only on a decision a person must take.
 ---
 
 # build
 
 One session builds the whole change (3a plan, 3b units test-first, 3c close, 3d self-review); `review`
-reads it next, fresh. Your skill is what you read before you start, how you ask the owner, how a round a
+reads it next, fresh. Your skill is what you read before you start, what you note or park on, how a round a
 FAIL opened must change the tree, how each unit's run is recorded in `artifacts/build/units.json`, and
 what your hand-off carries. This file is what you do and when you are done; the skill is how — each rule
 lives in one of the two.
@@ -53,8 +53,7 @@ without sub-agents, do it all.
    by the same `facts.py plan-conformance` line: an unmapped ruling is red, named with its number and
    text.
 
-3. **When to ask the owner**: only in the four cases your skill names — (a) a dead end or a contradiction, (b) a deviation, (c) `confirm_plan: true`, (d) a missing or incomplete acceptance list — right after the plan, never at the end of your work, with `pf step ask`. Its question carries
-   {{batch_questions}}
+3. **What you note, what parks**: the four cases your skill names — (a) a dead end or a contradiction, (b) a deviation, (c) `confirm_plan: true` with no approved plan, (d) a missing or incomplete acceptance list — a choice that keeps the ticket's rulings is a `pf step note`, the rest parks the work item right after the plan (`blocked --park question`), never at the end of your work.
 {{test_quality}}
 
 ## 3b. Units, test first
@@ -91,7 +90,7 @@ The close's order is fixed: the scoped selection green, then the facts, then the
    fast-check proof line (its `heads` are what the gate compares): `"$PF_PYTHON"
    "$PF_SHARED_DIR/scripts/fast_checks.py" --repo <repo> --phase fast --json --out
    artifacts/build/fast-checks/<repo>.json` — a red its baseline triage leaves is fixed, or the
-   owner's (`pf step ask`, then `done` with `--per-owner <at>`).
+   owner's release (`blocked --park approval`, then `done` with `--per-owner <at>`).
 2. **The scoped selection** (every work item's verification runs the light tier): the build close's scoped selection — the same light-tier selection verification plans, one shared implementation, over the final tree — group by group (each group's own commands in plan order, at most `--parallel N` groups at once, default 2), run in the repository's declared verification image when its HEAD carries `.polyforge/Dockerfile.verify` (the same isolation verification runs: one container per group, the selected commands in each group's own container, the serial phases in the close's own container), while a repo without the declaration keeps the host close exactly as before, the per-unit runs always on the host, the result file recording which isolation ran (`details.isolation`, `host`/`container`):
    `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/fast_checks.py" --repo <name> --close-scoped --unit-runs artifacts/build/units.json --reuse artifacts/build/fast-checks/<repo>.json --json --out artifacts/build/scoped-close/<repo>.json`
    (a boxed close consumes no `--reuse` green evidence, the image and tool caches stay shared and an unusable file is still exit 2; a container the close cannot build, start or keep is the run's error, never a red of the change's). A red or `incomplete` result (the engine answered full, or a selected command cannot run) never hands off `done` without the owner's ruling, except a `pass` result whose every `reds[]` entry is `pre_existing` on its `details.baseline`. Merge each touched repo's `details.selected` of its green or pre-existing result into the change analysis's `selected`, verbatim. Once the close's scoped selection has run, a step that changes no code does not re-run it — the reuse key is the command text, the root's subtree tree hash and the declared prerequisites, so changing artifacts alone is not a code change; a step that does change code re-runs the selection only on the new tree, and on a host close the roots it did not touch are reused by `--reuse` (a boxed close consumes none). A red the scoped selection reports is reported from the result file's own baseline record (`details.baseline` and its `reds[]` classification); never reproduce it by hand on the base worktree.
@@ -126,7 +125,7 @@ The close's order is fixed: the scoped selection green, then the facts, then the
 ## If you cannot finish
 
 Never hand off `done` on a build that is not green: a real blocker is `blocked` with the reason, the
-evidence and what a person must do; a choice that is the owner's is a `pf step ask`.
+evidence and what a person must do; a decision only a person can take is `blocked --park question`.
 
 {{owner_review}}
 

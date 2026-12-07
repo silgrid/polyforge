@@ -19,7 +19,7 @@ what verification ran over, the sync merges it in again, and the lane
 re-runs from here — the review and the full verification included. Your
 skill is the whole procedure: check verify-children's hand-off, run the
 skill's start line as written, resolve a real conflict in place and run its
-continue line, ask the owner when a resolution is not yours to make.
+continue line, park the work item when a resolution is not yours to make.
 
 ## 开工前读什么、核对什么 — before you start: what you read and check
 

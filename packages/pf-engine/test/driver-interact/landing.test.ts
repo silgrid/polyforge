@@ -379,6 +379,23 @@ test('TestLandingLaterGateFailChargedAfterLoss', { timeout: 30_000, skip: gate }
   assert.equal(agentRewindCount(r), 1);
 });
 
+test("a gate's own blocked hand-off inside the interval resumes that gate in place, with no re-entry", { timeout: 30_000, skip: gate }, async (t) => {
+  const steps = [spec('build'), spec('sync'), gateTo('merge', 'sync')];
+  const first = await runLanding(t, 'sync', 'merge', steps);
+  first.sp.script = [done(), done(), incomplete()];
+  await run(first.d, sig());
+  let x = await readExec(first.d.execPath);
+  assert.deepEqual([x.workflow_status, x.lease_reentry ?? ''], ['blocked', ''], 'blocked at the merge gate, no marker');
+  const second = await runLanding(t, 'sync', 'merge', steps, { dir: first.dir });
+  second.sp.script = [done()];
+  await resumeCurrent(second.d);
+  await run(second.d, sig());
+  x = await readExec(first.d.execPath);
+  assert.deepEqual(landingRewinds(x), [], 'the gate resumed in place: no re-entry at sync');
+  assert.equal(second.sp.spawns[0]?.stepID, 'merge');
+  assert.equal(x.workflow_status, 'completed');
+});
+
 test('TestLandingBlockedResumeReentersEnter', { timeout: 30_000, skip: gate }, async (t) => {
   const steps = [spec('build'), spec('sync'), spec('merge')];
   const first = await runLanding(t, 'sync', 'merge', steps);

@@ -35,8 +35,8 @@ suite + verification is enough). Quick test: ask "after this merges, what
 difference would users/callers perceive that the existing scenarios can't
 detect?" — if you can answer, new scenarios are required. Edge case: a
 ticket discovered mid-flight to touch a behavior face its acceptance does not
-name (develop's deviation stop: the plan diverges from the ticket, asked with
-`pf step ask`) declares it in that question, and the owner decides between adding
+name (develop's deviation park: the plan diverges from the ticket, `blocked --park
+question`) declares it in that park, and the owner decides between adding
 the criterion and its e2e scenario to the ticket's acceptance and telling the
 build to cancel (it hands off `cancel` citing the owner's words) to file it anew.
 
@@ -55,7 +55,7 @@ window before the next cutover-grade release.** Any merge touching
 `workflows/*/workflow.yaml` (or a lane's `fragments/`) requires a real-WI observation window and gate
 readings before the next cutover-grade release: a clean rig, ≥10 real
 tickets of mixed bundle types (including ≥1 exercising the changed
-surface), owner-answered `pf step ask` questions, and the readings (revision
+surface), owner-resolved parks and run notes, and the readings (revision
 chain, recovery/parked counts, orphan counts, the number of
 verification runs that re-ran a bar the change had already made moot
 ("wasted verification runs"), and the distribution of review rounds per
@@ -95,16 +95,17 @@ writes then maps that analysis — each old test and document obligation,
 each risk, each decided point it lists goes to the unit that carries it or
 a stated reason it is not taken (`## 分析对照` in `artifacts/plan.md`; a
 decided point first, an analysis written against an older base having its
-file:line references re-checked against the current one). `build` does not grill the ticket; it asks the owner only on a
-surprise, right after the plan and never at completion, with `pf step ask`. Human stops: a dead end or a
-contradiction the code reveals (a defect `build` cannot reproduce included); the plan
-diverging from the ticket; `confirm_plan` (one stop right after the plan, before the
-first test, when the ticket says `confirm_plan: true`); the acceptance list when the
-ticket has none or an incomplete one (never self-written; proposed and asked once with
-the plan); rewind exhaustion (3 in total); and publish's owner-review. The
-owner answers in free text that `build` reads — its summary states each
-decision, the owner's words and its reading, which review checks against the
-words. No daemon check settles `build`: it runs each unit red
+file:line references re-checked against the current one). `build` does not grill the ticket and asks no one: a choice that keeps the
+ticket's rulings is a run note (`pf step note`), and it parks the work item only on a
+person's decision, right after the plan and never at completion. Parks: a dead end or a
+contradiction the code reveals that no ruling settles (a defect `build` cannot reproduce
+included); the plan diverging from the ticket in behaviour; `confirm_plan` with no approved
+plan (one park right after the plan, before the first test); the acceptance list when the
+ticket has none or an incomplete one (never self-written; proposed in the park with the
+plan); rewind exhaustion (2 in total); and publish's owner-review. The
+owner's message that resumes the work item is free text `build` reads — its summary
+states each choice and each owner message with its reading, which review checks against
+the words. No daemon check settles `build`: it runs each unit red
 then green itself and records the unit in `artifacts/build/units.json` — `[{id,
 pre_existing_red?, timeout?, test_commit?, impl_commit, run{repo, cwd, argv}, marker}]`, the run
 exactly as it ran (a unit whose reproduction test already exists and is red before

@@ -10,14 +10,14 @@ import { decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { SharedDir, type Lane } from '@polyforge/pf-core/workflow';
 import type { driver } from '../seams/index.ts';
 import {
-  agentRewindCount, failRewindBudgetSpent, loadWorkflow, stepOf, type DriverCore, type Outcome as RoutedOutcome, type Workflow,
+  agentRewindCount, loadWorkflow, stepOf, type DriverCore, type Outcome as RoutedOutcome, type Workflow,
 } from '../driver/state/index.ts';
 import { newDriver, run as runDriver, snapshot } from '../driver/loop/index.ts';
 import { EvAwaitingOwner, EvLeaseGranted, EvLeaseReleased } from '../driver/interact/index.ts';
 import { StatusBlocked, StatusCancel, StatusDone, StatusFail, StatusFixup, StatusWaive, type Handoff } from '../stepcall/index.ts';
 import {
   FinalAwaitingOwner, FinalBlocked, FinalCancelled, FinalCompleted, FinalFailedGate, FinalLimit, OutcomeAsk, OutcomeBlocked, OutcomeFixup,
-  OutcomeDone, OutcomeFail, OwnerCancel, OwnerWaive, validate, type Expect, type Outcome, type Scenario,
+  OutcomeDone, OutcomeFail, validate, type Expect, type Outcome, type Scenario,
 } from './scenario.ts';
 import { errorText } from '@polyforge/pf-core/errors';
 
@@ -202,19 +202,9 @@ function judge(e: Expect | null, res: Result): string[] {
   return out;
 }
 
-/**
- * OwnerWord is the owner's reply a step carries out at its next dispatch: the word (OwnerWaive, OwnerRewind,
- * OwnerCancel) and the reply's stamp its hand-off cites (--per-owner).
- */
-interface OwnerWord {
-  word: string;
-  replyAt: string;
-}
-
 /** PendingReply is an answered ask's reply, appended once the driver parks on the ask (a person answers after the step went idle). */
 interface PendingReply {
   line: capsule.AskLine;
-  word: string;
 }
 
 /** PendingAsk is one ask a stub dispatch wrote, until the driver noticed it. */
@@ -225,7 +215,6 @@ interface PendingAsk {
   answer: string;
   hasAnswer: boolean;
   protected: boolean;
-  word: string;
   noticed: PromiseWithResolvers<void>;
   isNoticed: boolean;
 }
@@ -249,7 +238,6 @@ class SimRun {
   events: Event[] = [];
   cursor = new Map<string, number>();
   humanAsked = new Set<string>();
-  owner = new Map<string, OwnerWord>();
   pending = new Map<string, PendingAsk>();
   parkPending = false;
   reply: PendingReply | null = null;
@@ -318,7 +306,6 @@ class SimRun {
         bundleDir: this.bundle,
         spawner: { spawnStep: (sig, sp) => this.spawnStep(sig, sp) },
         log: { append: (wi, kind, body) => this.append(wi, kind, body) },
-        limits: { askAutoReplyEnabled: false },
         askPollMs: 2,
         intervalLeases: leases,
         forge,
@@ -392,7 +379,6 @@ class SimRun {
     if (p === null) return;
     this.reply = null;
     p.line.at = this.stamp();
-    if (p.word !== '') this.owner.set(p.line.step ?? '', { word: p.word, replyAt: p.line.at });
     this.appends.push(
       capsule.appendAsk(this.capsule, p.line).catch((e: unknown) => {
         this.err = "the owner's reply cannot be recorded: " + errorText(e);
@@ -508,8 +494,7 @@ class SimRun {
 
   /**
    * Go: stubSpawner.SpawnStep — the in-process stub step agent: each dispatch takes the step's next scripted
-   * outcome (done past the list), or carries out the owner's word a spent rewind budget asked for, or — the first
-   * dispatch of a step a person does — asks that person.
+   * outcome (done past the list), or — the first dispatch of a step a person does — asks that person.
    */
   async spawnStep(_signal: AbortSignal, sp: driver.StepSpawn): Promise<driver.StepRun> {
     const id = sp.stepID ?? '';
@@ -521,23 +506,18 @@ class SimRun {
       this.stopLocked(FinalLimit, id, `the run reached ${this.max} dispatches without a stop`);
       throw new Error('simulate: the dispatch bound is reached');
     }
-    const w = this.owner.get(id);
-    if (w !== undefined) {
-      this.owner.delete(id);
-      return new StubRun(this, sp, null, '', w);
-    }
     if (this.projectStep(id).by === 'human' && !this.humanAsked.has(id)) {
       this.humanAsked.add(id);
-      return new StubRun(this, sp, { kind: OutcomeAsk, text: humanQuestion, owner: '', answer: humanAnswer, hasAnswer: true }, 'person', null);
+      return new StubRun(this, sp, { kind: OutcomeAsk, text: humanQuestion, answer: humanAnswer, hasAnswer: true }, 'person');
     }
-    let o: Outcome = { kind: OutcomeDone, text: '', owner: '', answer: '', hasAnswer: false };
+    let o: Outcome = { kind: OutcomeDone, text: '', answer: '', hasAnswer: false };
     const list = this.sc.script?.get(id) ?? [];
     const at = this.cursor.get(id) ?? 0;
     if (at < list.length) {
       o = list[at]!;
       this.cursor.set(id, at + 1);
     }
-    return new StubRun(this, sp, o, 'owner', null);
+    return new StubRun(this, sp, o, 'owner');
   }
 }
 
@@ -551,51 +531,29 @@ const errIdle = new Error('simulate: the step ended its turn after asking');
 class StubRun implements driver.StepRun {
   readonly #r: SimRun;
   readonly #sp: driver.StepSpawn;
-  readonly #o: Outcome | null;
+  readonly #o: Outcome;
   readonly #who: string;
-  readonly #word: OwnerWord | null;
 
-  constructor(r: SimRun, sp: driver.StepSpawn, o: Outcome | null, who: string, word: OwnerWord | null) {
+  constructor(r: SimRun, sp: driver.StepSpawn, o: Outcome, who: string) {
     this.#r = r;
     this.#sp = sp;
     this.#o = o;
     this.#who = who;
-    this.#word = word;
   }
 
   async wait(signal: AbortSignal): Promise<driver.StepResult> {
     const r = this.#r;
     const id = this.#sp.stepID ?? '';
-    const w = this.#word;
-    if (w !== null) {
-      switch (w.word) {
-        case OwnerWaive:
-          return this.#handoff({ status: StatusWaive, per_owner: w.replyAt, reason: 'the owner accepts the FAIL' });
-        case OwnerCancel:
-          return this.#handoff({ status: StatusCancel, per_owner: w.replyAt, reason: 'the owner cancels the work item' });
-        default:
-          return this.#handoff({ status: StatusFail, per_owner: w.replyAt, reason: 'the owner orders one more round' });
-      }
-    }
-    const o = this.#o!;
+    const o = this.#o;
     switch (o.kind) {
-      case OutcomeFail: {
-        const spec = r.lane.step(id);
-        if (spec !== null && spec.onFailTarget !== '') {
-          const spent = failRewindBudgetSpent(r.wf, snapshot(r.d!), o.text);
-          if (spent !== '') {
-            // `pf step handoff` refuses a fail without the owner's word once the budget is spent: the gate asks first
-            return this.#ask(signal, spent + ': one more round, accepting the FAIL, or cancelling the work item?', o.owner, o.owner !== '', o.owner);
-          }
-        }
+      case OutcomeFail:
         return this.#handoff({ status: StatusFail, reason: o.text });
-      }
       case OutcomeFixup:
         return this.#handoff({ status: StatusFixup, reason: o.text });
       case OutcomeBlocked:
         return this.#handoff({ status: StatusBlocked, reason: o.text });
       case OutcomeAsk:
-        return this.#ask(signal, o.text, o.answer, o.hasAnswer, '');
+        return this.#ask(signal, o.text, o.answer, o.hasAnswer);
     }
     return this.#handoff({ status: StatusDone, reason: o.text });
   }
@@ -612,16 +570,16 @@ class StubRun implements driver.StepRun {
 
   /**
    * Go: ask — writes the dispatch's ask the way `pf ask` does, waits until the driver marks the step awaiting the
-   * owner, and ends the turn idle; the reply (word: the owner's word the next dispatch carries out) is appended once
-   * the driver parks on the ask (ownerWait), and an unanswered ask stops the run there.
+   * owner, and ends the turn idle; the reply is appended once the driver parks on the ask (ownerWait), and an
+   * unanswered ask stops the run there.
    */
-  async #ask(signal: AbortSignal, question: string, answer: string, hasAnswer: boolean, word: string): Promise<driver.StepResult> {
+  async #ask(signal: AbortSignal, question: string, answer: string, hasAnswer: boolean): Promise<driver.StepResult> {
     const r = this.#r;
     const id = this.#sp.stepID ?? '';
     const at = r.stamp();
     const spec = r.lane.step(id);
     const p: PendingAsk = {
-      step: id, who: this.#who, question, answer, hasAnswer, protected: spec !== null && spec.protectedStop, word,
+      step: id, who: this.#who, question, answer, hasAnswer, protected: spec !== null && spec.protectedStop,
       noticed: Promise.withResolvers<void>(), isNoticed: false,
     };
     r.pending.set(at, p);
@@ -647,7 +605,7 @@ class StubRun implements driver.StepRun {
       throw errIdle;
     }
     const by = this.#who === 'person' ? 'person' : 'owner';
-    r.reply = { line: { step: id, spawn: this.#sp.spawnN ?? 0, kind: capsule.AskKindReply, ask_at: at, text: answer, by }, word };
+    r.reply = { line: { step: id, spawn: this.#sp.spawnN ?? 0, kind: capsule.AskKindReply, ask_at: at, text: answer, by } };
     throw errIdle;
   }
 
