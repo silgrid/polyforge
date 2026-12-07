@@ -5345,3 +5345,14 @@ Nothing to do on upgrade. A migration started on rc.1 and continued after
 rolling back to dev.31 runs `docker` by name again: on such a machine its
 container steps stop with an error saying docker was not found (start the
 migration again after the rollback); on other machines nothing changes.
+
+## v0.3.0, the phone drawer's page links sit closer (polyforge#335, rc.2)
+
+On a phone's touch screen, the drawer's page links (工单, 记忆, 工作流,
+AIHub) were 45 px apart: 44 px rows with 1 px between them. The aim was
+80% of that, but a row stays a 44 px touch target, so the links now
+touch with no gap, and the group's foot is 2 px above its line instead
+of 3. 工作空间 and the session list start 4 px higher. The rows, their
+icons and their text keep their sizes. A desktop is unchanged.
+
+Nothing to do on upgrade. Rolling back to rc.1 brings back the 1 px gaps.

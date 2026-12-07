@@ -109,12 +109,16 @@ test('the drawer\'s rows are touch targets: sessions 48 px, workspaces and one-l
   await expect(drawer).toBeVisible();
   const top = async (locator: Locator) => (await box(locator)).top;
   expect((await box(drawer.locator('.shell-brand'))).height).toBe(52);
+  // The page links 80% of their former 45 px apart, floored at the 44 px target: touching, no gap; the
+  // group's foot 2 px above its line instead of 3, so 工作空间 and the sessions start 4 px higher.
   const links = ['工单入口', '记忆', '工作流', 'AIHub'].map(name => drawer.getByRole('button', { name, exact: true }));
   for (let at = 1; at < links.length; at++) {
     const step = await top(links[at]) - await top(links[at - 1]);
-    expect(step, `${at}`).toBeLessThanOrEqual(drawerTarget + 1);
+    expect(step, `${at}`).toBe(drawerTarget);
     expect(Math.round((await box(links[at])).height)).toBe(drawerTarget);
   }
+  const heading = drawer.getByRole('button', { name: '工作空间', exact: true });
+  expect(await top(heading) - (await box(links.at(-1)!)).bottom).toBe(5);
   // 设置 and 端口 side by side at the drawer's foot, each a 44 px target.
   const foot = ['设置', '端口'].map(name => drawer.locator('.shell-rail-footer').getByRole('button', { name, exact: true }));
   for (const button of foot) expect(Math.round((await box(button)).height)).toBe(drawerTarget);
