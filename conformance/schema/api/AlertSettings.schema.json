@@ -1,0 +1,31 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/AlertSettings.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "group_id": {
+      "type": "string"
+    },
+    "group_name": {
+      "type": "string"
+    },
+    "machine_lost_minutes": {
+      "type": "integer"
+    },
+    "rate_limit_minutes": {
+      "type": "integer"
+    },
+    "updated_at": {
+      "type": "string"
+    },
+    "updated_by": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "group_id",
+    "machine_lost_minutes",
+    "rate_limit_minutes"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.AlertSettings",
+  "type": "object"
+}

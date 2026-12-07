@@ -348,6 +348,23 @@ sql_frozen() {
   done
   return "$bad"
 }
+# fragments_assembled REPO COMMIT: no fragment COMMIT's tree carries waits to be assembled (.polyforge/fragments.conf,
+# docs/contributing.md "Upgrade notes: fragments"): a release ships each fragmented file whole, so its fragments are
+# assembled and the result merged before the freeze. Prints the waiting fragments, fails when any wait.
+fragments_assembled() {
+  local repo=$1 c=$2 conf dir waiting="" key val rest
+  git -C "$repo" rev-parse -q --verify "$c^{commit}" > /dev/null || { echo "读不到提交 $c"; return 1; }
+  conf=$(git -C "$repo" show "$c:.polyforge/fragments.conf" 2> /dev/null) || return 0
+  while IFS='=' read -r key val; do
+    [[ $key == doc ]] || continue
+    read -r _ dir rest <<< "$val"
+    [[ -n $dir && -z $rest ]] || { echo ".polyforge/fragments.conf：doc= 行要写 <文件> <片段目录>：$val"; return 1; }
+    waiting+=$(git -C "$repo" ls-tree -r --name-only "$c" -- "$dir/")
+  done <<< "$conf"
+  [[ -z $waiting ]] && return 0
+  echo "还有没拼接的片段（$(tr '\n' ' ' <<< "$waiting")）：先跑 GOWORK=off go run ./tools/fragments assemble，提交合入后再冻结"
+  return 1
+}
 # aihub_deploy_ready DEPLOY_SH: the deploy package's deploy.sh has the server mode (--on-server) the Mac app's
 # 「升级…」 runs it in on the AIHub's server; without it the release's aihub series could not be installed.
 aihub_deploy_ready() {

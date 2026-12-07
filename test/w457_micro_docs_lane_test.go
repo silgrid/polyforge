@@ -54,6 +54,7 @@ var w457MicroPaths = []string{
 // equal to an entry, or under an entry ending in `/`).
 var w457Excluded = []string{
 	"docs/upgrade.md",
+	"docs/upgrade.d/",
 	"docs/sync/",
 	"docs/migration/",
 	"docs/design/polyforge-vnext/tools/",

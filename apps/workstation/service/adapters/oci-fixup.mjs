@@ -14,7 +14,9 @@
 //   - An input that already has index.json (Docker >= 25, or an earlier run) passes through unchanged, so the same
 //     command works on every engine.
 //   - One index entry per OCI manifest (one image saved gives `.manifests | length == 1`): the first RepoTags entry that
-//     is a tag names it; digest references (`name@sha256:...`) are not tags; no tag, no name annotations.
+//     is a tag names it; digest references (`name@sha256:...`) are not tags; no tag, no name annotations. The name is
+//     the normalized reference Docker's own save writes (docker.io/library/busybox:1.37): Docker's containerd image
+//     store loads a short name but never finds it again by that name.
 //   - The output is reproducible: the added members have fixed headers (mtime 0, uid/gid 0, mode 0644).
 // IN and OUT default to stdin and stdout ('-'). OUT as a file must not exist (created exclusively); standard output gets
 // the whole archive or nothing (completed first in a temporary directory under TMPDIR, else /tmp). On a refusal, a
@@ -278,7 +280,7 @@ function plan(members) {
     manifests.push({
       mediaType: OCI_MANIFEST, digest: `sha256:${hex}`, size: bytes.length, platform,
       ...(tag && { annotations: {
-        'io.containerd.image.name': tag,
+        'io.containerd.image.name': containerdName(tag),
         'org.opencontainers.image.ref.name': last.includes(':') ? last.slice(last.lastIndexOf(':') + 1) : 'latest',
       } }),
     });
@@ -286,6 +288,21 @@ function plan(members) {
   added.push({ name: 'index.json', data: Buffer.from(JSON.stringify({ schemaVersion: 2, mediaType: OCI_INDEX, manifests })) });
   added.push({ name: 'oci-layout', data: OCI_LAYOUT });
   return { added, manifests };
+}
+
+/** `tag` as Docker normalizes a reference: docker.io and library/ for a familiar name, :latest when it has no tag. */
+export function containerdName(tag) {
+  const slash = tag.indexOf('/');
+  const first = slash < 0 ? '' : tag.slice(0, slash);
+  let domain = 'docker.io';
+  let path = tag;
+  if (first && (first.includes('.') || first.includes(':') || first === 'localhost')) {
+    domain = first === 'index.docker.io' ? 'docker.io' : first;
+    path = tag.slice(slash + 1);
+  }
+  if (domain === 'docker.io' && !path.includes('/')) path = `library/${path}`;
+  const last = path.slice(path.lastIndexOf('/') + 1);
+  return `${domain}/${path}${last.includes(':') ? '' : ':latest'}`;
 }
 
 const summarize = manifests => manifests.map(d => ({

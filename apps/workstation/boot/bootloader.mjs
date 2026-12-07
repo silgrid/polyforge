@@ -1117,7 +1117,9 @@ function runPf(args) {
 }
 
 async function main(argv) {
-  process.umask(0o077);
+  // Stage 1 and what it starts inherit this: files the host makes are readable by others; the private ones (this
+  // file's included) are created with explicit modes.
+  process.umask(0o022);
   img = loadImage();
   const [command, ...args] = argv;
   if (['boot', 'status', 'self-check'].includes(command) && args.length || command === 'supervise' || command === undefined) {

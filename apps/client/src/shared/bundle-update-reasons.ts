@@ -2,6 +2,8 @@
 // these fixed sentences reach a page: the reason itself is subprocess output. `subject` names the host updated: 本机 for
 // the Mac's own host (main/local-workstation.ts), 主机 for a host the page updates through its own route
 // (renderer/settings/host-update-client.ts).
+import { holdsText } from './maintenance-holds.ts';
+
 type UpdateSubject = '本机' | '主机';
 
 const busy = '主机正忙（有终端或会话在运行，或正在安装）。请关闭终端或等它们结束后重试。';
@@ -143,7 +145,12 @@ export function rollbackReason(reason: unknown): string | undefined {
   return typeof reason === 'string' && Object.hasOwn(rollbacks, reason) ? rollbacks[reason] : undefined;
 }
 
-/** The sentence for a declined update's `reason`, e.g. 「本机未更新：主机正忙…」; undefined for a reason without one. */
-export function updateRefusal(reason: unknown, subject: UpdateSubject): string | undefined {
+/**
+ * The sentence for a declined update's `reason`, e.g. 「本机未更新：主机正忙…」; undefined for a reason without one. A
+ * maintenance-busy `detail` names what held the host instead of the general sentence.
+ */
+export function updateRefusal(reason: unknown, subject: UpdateSubject, detail?: unknown): string | undefined {
+  const holds = reason === 'maintenance-busy' ? holdsText(detail) : undefined;
+  if (holds) return `${subject}未更新：主机正忙：${holds}。请等它们结束后重试；「调试」面板里可以看到它们现在的状态。`;
   return typeof reason === 'string' && Object.hasOwn(refusals, reason) ? `${subject}未更新：${refusals[reason]}` : undefined;
 }

@@ -17,7 +17,8 @@ import { screens } from './screens.ts';
 type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string; proxy?: string; ca?: { fingerprint: string } };
 type Call = [string, ...unknown[]];
 // chrome: the Mac app's inset title bar (polyforgeClient.windowChrome, main/window-chrome.ts), whose toolbar row moves the window.
-type Fake = { rows: Row[]; remote?: 'full' | 'partial' | 'none'; local?: Record<string, unknown>; chrome?: boolean };
+// localMode: the run mode the local bridge reports (LocalHostModeState); setHostMode keeps what it saves.
+type Fake = { rows: Row[]; remote?: 'full' | 'partial' | 'none'; local?: Record<string, unknown>; localMode?: Record<string, unknown>; chrome?: boolean };
 
 const { ssh, check, docker, installer: installerCopy, resources, aihub: aihubCopy, settings: settingsCopy } = WORKSTATION_COPY;
 const localRow = (current = true): Row => ({ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', current, status: 'online' });
@@ -58,7 +59,7 @@ const emit = (page: Page, event: RemoteInstallEvent) =>
   page.evaluate(value => (window as unknown as { __emit: (event: unknown) => void }).__emit(value), event);
 
 async function fakeApp(page: Page, fake: Fake) {
-  await page.addInitScript(({ rows, installer, key, remote, local, identity, passing, chrome }) => {
+  await page.addInitScript(({ rows, installer, key, remote, local, localMode, identity, passing, chrome }) => {
     const win = window as unknown as Record<string, unknown>;
     const calls: unknown[][] = [];
     const listeners = new Set<(event: unknown) => void>();
@@ -150,8 +151,19 @@ async function fakeApp(page: Page, fake: Fake) {
       resources: async () => { record('resources'); return next('resources', local); },
       setResources: async (limits: unknown) => { record('setResources', limits); return next('setResources', { ok: true }); },
       restartLocal: async () => { record('restartLocal'); return settle(next('restartLocal', 'pending')); },
+      ...(localMode && {
+        hostMode: async () => { record('hostMode'); return { ...localMode }; },
+        setHostMode: async (change: { mode: string; openAtLogin: boolean }) => {
+          record('setHostMode', change);
+          const result = next('setHostMode', { ok: true }) as { ok: boolean };
+          if (result.ok) Object.assign(localMode, { saved: change.mode, openAtLogin: change.openAtLogin });
+          return result;
+        },
+        restartForMode: async () => { record('restartForMode'); return settle(next('restartForMode', 'pending')); },
+      }),
     };
-  }, { rows: fake.rows, installer, key: generatedKey, remote: fake.remote ?? 'full', local: fake.local, identity, passing, chrome: fake.chrome });
+  }, { rows: fake.rows, installer, key: generatedKey, remote: fake.remote ?? 'full', local: fake.local, localMode: fake.localMode, identity, passing,
+    chrome: fake.chrome });
 }
 
 async function openSignedIn(page: Page, fake: Fake) {
@@ -1082,6 +1094,79 @@ test('Settings → 主机 on this Mac: a Kiri the user started is said and refus
   await expect(row.getByRole('alert')).toHaveText(resources.userKiri);
   // Nothing stopped: no 打开主机.
   await expect(row.getByRole('button', { name: '打开主机' })).toHaveCount(0);
+});
+
+// How this Mac's host runs, saved for its next start; a new mode applies after a restart
+// of the container, asked first (red), and opening at login is offered with the background mode only.
+test('此主机 on this Mac: 运行方式 前台 by default; 后台持续运行 is saved, says 尚未生效 and asks before 立即重启 (red); open at login with it only', async ({ page }, info) => {
+  const modeCopy = WORKSTATION_COPY.hostMode;
+  await openSignedIn(page, { rows: [localRow(), office], local: localResources,
+    localMode: { saved: 'foreground', effective: 'foreground', openAtLogin: false, loginApproval: false } });
+  await openHostSettings(page, '此主机', '资源与安装');
+  const row = settings(page).getByRole('region', { name: '运行方式' });
+  await expect(row).toContainText('本设备');
+  const choice = row.getByRole('group', { name: '运行方式' });
+  await expect(choice.getByRole('radio', { name: '前台（默认）' })).toBeChecked();
+  await expect(row.getByText(modeCopy.foregroundHelp)).toBeVisible();
+  await expect(row.getByText(modeCopy.restartNote)).toBeVisible();
+  await expect(row.getByRole('switch', { name: modeCopy.openAtLogin })).toHaveCount(0);
+  await expect(row.getByText(modeCopy.notApplied)).toHaveCount(0);
+
+  await choice.getByRole('radio', { name: '后台持续运行' }).click();
+  await expect.poll(() => named(page, 'setHostMode')).toEqual([[{ mode: 'background', openAtLogin: false }]]);
+  const ask = page.getByRole('dialog', { name: modeCopy.restartTitle });
+  await expect(ask).toContainText(modeCopy.restartBody);
+  await expect(ask.getByRole('button', { name: '立即重启' })).toHaveAttribute('data-kind', 'danger');
+  await ask.getByRole('button', { name: '稍后' }).click();
+  await expect(ask).toHaveCount(0);
+  expect(await named(page, 'restartForMode')).toEqual([]);
+  await expect(row.getByText(modeCopy.backgroundHelp)).toBeVisible();
+  await expect(row.getByText(modeCopy.notApplied)).toBeVisible();
+  await expect(row.getByText(modeCopy.sleep, { exact: false })).toBeVisible();
+  await row.scrollIntoViewIfNeeded();
+  await shoot(page, info, 'settings-host-mode-background');
+
+  // Opening at login applies at once, with the mode; nothing asks.
+  const login = row.getByRole('switch', { name: modeCopy.openAtLogin });
+  await login.click();
+  await expect.poll(async () => (await named(page, 'setHostMode')).at(-1)).toEqual([{ mode: 'background', openAtLogin: true }]);
+  await expect(ask).toHaveCount(0);
+  await expect(login).toBeChecked();
+
+  // 立即重启 beside 尚未生效: asked, then the container restarts and the page waits for its reload.
+  await row.getByRole('button', { name: '立即重启' }).click();
+  await ask.getByRole('button', { name: '立即重启' }).click();
+  await expect(row.getByText(modeCopy.restarting)).toBeVisible();
+  expect(await named(page, 'restartForMode')).toEqual([[]]);
+  expect(await named(page, 'restartLocal')).toEqual([]);
+});
+
+test('此主机 on this Mac: back to 前台 turns the login item off; a refused save says why; a failed restart offers 打开主机; macOS waiting for approval is said', async ({ page }) => {
+  const modeCopy = WORKSTATION_COPY.hostMode;
+  await openSignedIn(page, { rows: [localRow(), office], local: localResources,
+    localMode: { saved: 'background', effective: 'background', openAtLogin: true, loginApproval: true } });
+  await openHostSettings(page, '此主机', '资源与安装');
+  const row = settings(page).getByRole('region', { name: '运行方式' });
+  await expect(row.getByText(modeCopy.loginApproval)).toBeVisible();
+  const choice = row.getByRole('group', { name: '运行方式' });
+  await setResults(page, { setHostMode: [{ ok: false, message: modeCopy.saveFailed }] });
+  await choice.getByRole('radio', { name: '前台（默认）' }).click();
+  await expect(row.getByText(modeCopy.saveFailed)).toBeVisible();
+  await expect(choice.getByRole('radio', { name: '后台持续运行' })).toBeChecked();
+  await choice.getByRole('radio', { name: '前台（默认）' }).click();
+  await expect.poll(async () => (await named(page, 'setHostMode')).at(-1)).toEqual([{ mode: 'foreground', openAtLogin: false }]);
+  await expect(row.getByRole('switch', { name: modeCopy.openAtLogin })).toHaveCount(0);
+  await setResults(page, { restartForMode: { ok: false, message: '无法重启本机，请检查本地运行环境后重试。' } });
+  await page.getByRole('dialog', { name: modeCopy.restartTitle }).getByRole('button', { name: '立即重启' }).click();
+  await expect(row.getByRole('alert')).toHaveText('无法重启本机，请检查本地运行环境后重试。');
+  await expect(row.getByRole('button', { name: '打开主机' })).toBeVisible();
+});
+
+test('此主机 on this Mac: an older Mac app without the run mode shows no 运行方式', async ({ page }) => {
+  await openSignedIn(page, { rows: [localRow(), office], local: localResources });
+  await openHostSettings(page, '此主机', '资源与安装');
+  await expect(settings(page).getByRole('region', { name: '资源上限' })).toBeVisible();
+  await expect(settings(page).getByRole('region', { name: '运行方式' })).toHaveCount(0);
 });
 
 const remoteHost = (limits: { cpus?: number; memoryMiB?: number }) => ({ container: 'c-1', origin: office.origin, dataDir: '/root/polyforge/data',

@@ -1,5 +1,4 @@
 import { execFile, spawn } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { accessSync, constants, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
@@ -7,6 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { HttpError, json, readJson, record } from './http.ts';
+import { groupStopper } from './tool-install.ts';
 import type { Data } from './http.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { errorText } from '@polyforge/pf-core/errors';
@@ -159,14 +159,6 @@ export function cleanLine(line: string, home: string): string {
 /** python-build-standalone's target triple for this machine. */
 function pythonTriple(arch: string): string | undefined {
   return arch === 'x64' ? 'x86_64-unknown-linux-gnu' : arch === 'arm64' ? 'aarch64-unknown-linux-gnu' : undefined;
-}
-
-function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
-  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
-  try { process.kill(-child.pid, signal); }
-  catch {
-    try { child.kill(signal); } catch { /* already gone */ }
-  }
 }
 
 function executable(path: string): boolean {
@@ -407,11 +399,11 @@ export function createHostEnv({ state, stationIssue, home = homedir(), env: base
       };
       child.stdout.on('data', chunk => take('out', chunk));
       child.stderr.on('data', chunk => take('err', chunk));
+      const stopGroup = groupStopper(child, 3000);
       const stop = (why: string) => {
         if (reason) return;
         reason = why;
-        signalGroup(child, 'SIGTERM');
-        setTimeout(() => signalGroup(child, 'SIGKILL'), 3000).unref();
+        stopGroup();
       };
       const onAbort = () => stop('aborted');
       const signal = AbortSignal.any([current.abort.signal, closing.signal]);
