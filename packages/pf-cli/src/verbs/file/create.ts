@@ -219,9 +219,12 @@ export function carrierAdvisory(bundle: string, lane: Lane | null): string {
   return `file create: bundle steps: ${bundle} = ${lane.steps.map((s) => s.id).join(' -> ')}; every acceptance criterion must name the step that carries it, written as <criterion> — carried by <step id>\n`;
 }
 
-/** Go scheduleAnalysisNotice's decision: a fresh execution ticket whose lane requires acceptance and whose body carries no analysis. */
-export function analysisWanted(lane: Lane | null, req: CreateWorkItemRequest): boolean {
-  return requiresAcceptance(lane) && !hasAnalysis(req.content ?? '');
+/**
+ * Whether a fresh execution ticket goes to the station's preparation: its lane requires acceptance. The station runs
+ * an analysis when the body carries none, and decides one the body already carries.
+ */
+export function analysisWanted(lane: Lane | null, _req: CreateWorkItemRequest): boolean {
+  return requiresAcceptance(lane);
 }
 
 interface AnalysisNote {
@@ -242,7 +245,10 @@ async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, req: Crea
   let detail = r.detail;
   switch (r.state) {
     case 'scheduled':
-      cli.stderr.write(`file create: 分析已安排：${r.taskID}（daemon 的分析任务；完成后确认，见 \`pf file analysis confirm\`）\n`);
+      cli.stderr.write(`file create: 分析已安排：${r.taskID}（daemon 的分析任务；结束后主机自动判定：就绪，或待人回答）\n`);
+      break;
+    case 'decided':
+      cli.stderr.write(`file create: 票里已有分析，主机判定：${decidedText(r.outcome ?? '')}\n`);
       break;
     case 'queued':
       cli.stderr.write('file create: 分析已排队（任务槽满或执行暂停中），daemon 会在有空位时自动派出\n');
@@ -254,6 +260,20 @@ async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, req: Crea
       cli.stderr.write(`file create: 未安排分析：${detail}\n`);
   }
   if (cli.json) cli.stderr.write(marshal(AnalysisNote, { analysis: { state: r.state, task_id: r.taskID, detail } }) + '\n');
+}
+
+/** What the station's decision over a ticket's own analysis came to, in words. */
+function decidedText(outcome: string): string {
+  switch (outcome) {
+    case 'ready':
+      return '就绪';
+    case 'needs_owner':
+      return '待人回答（问题见票的评论）';
+    case 'plan_review':
+      return '先由独立审查代理审方案';
+    default:
+      return '未判定（票留在草稿；pf file analysis redo 可重新分析）';
+  }
 }
 
 /** The create body --stdin reads: CreateWorkItemRequest plus the removed repo_inventory_base (refused, never dropped). */

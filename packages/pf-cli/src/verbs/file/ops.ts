@@ -12,7 +12,7 @@
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import { api, decode, ERROR_CODES, go, type GoType } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
-import { confirmAnalysisSection } from '@polyforge/pf-core/workflow';
+import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided } from '@polyforge/pf-core/workflow';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { callEngine } from '../../transport/index.ts';
@@ -157,19 +157,95 @@ export const fileDepRm: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, block
 /** One work item's two-sided dependency view. */
 export const fileDepList: Op<{ ref: string }, RawJSON> = async (ctx, { ref }) => raw(await ctx.hub.dependenciesRaw(ref));
 
+/** The fields of a ticket the preparation verbs read beside its content (the typed work item drops source). */
+interface PrepFields {
+  id: string;
+  slug: string;
+  project: string;
+  status: string;
+  content: string;
+  updated_at: string;
+  source: string;
+}
+
+async function prepFields(hub: AihubClient, ref: string): Promise<PrepFields> {
+  const v = JSON.parse(text(raw(await hub.getWorkItemRaw(ref))) || '{}') as Record<string, unknown>;
+  const s = (k: string): string => (typeof v[k] === 'string' ? (v[k] as string) : '');
+  // TODO(#346): source is on every work item once the station stamps it; until then every ticket reads as human.
+  return { id: s('id'), slug: s('slug'), project: s('project'), status: s('status'), content: s('content'), updated_at: s('updated_at'), source: s('source') || 'human' };
+}
+
+/** The work item state a person's answer or confirmation leaves (needs_owner). */
+// TODO(#346): from pf-core's contract table once it lands.
+const StatusNeedsOwner = 'needs_owner';
+
+/** The refusal of a person's decision on an AI-started ticket without the maintainer's approval flag. */
+function approvalRefusal(verb: string, wi: PrepFields): Error {
+  return new Error(`file analysis ${verb} ${displayName(wi.slug, wi.id)}: this ticket was started by an AI (source ai) and needs a maintainer's approval — ` +
+    `add --approve only when the owner has said so, or approve it on the work item page`);
+}
+
+/** The person a decided line names: the caller's user id, else "owner". */
+function who(ctx: { identity: { user: string } }): string {
+  return ctx.identity.user !== '' ? ctx.identity.user : 'owner';
+}
+
 /**
- * `pf file analysis confirm`: removes the unconfirmed auto-analysis marker
- * (the auto-pull wave may claim the ticket again), the draft untouched, the
- * write fenced by the content CAS (expected_updated_at). No marker is a
- * local refusal; nothing is written.
+ * `pf file analysis confirm`: the person accepts the analysis as it stands — the
+ * unconfirmed marker goes, each question's recommendation is written into `## 已定`,
+ * and a ticket waiting on its answers moves needs_owner → ready in the same write
+ * (fenced by the content CAS). An AI-started ticket needs approve (a maintainer's).
+ * No marker is a local refusal; nothing is written.
  */
-export const fileAnalysisConfirm: Op<{ ref: string }, RawJSON> = async (ctx, { ref }) => {
-  const wi = await ctx.hub.getWorkItem(ref);
-  const { content, changed } = confirmAnalysisSection(wi.content ?? '');
+export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean }, RawJSON> = async (ctx, { ref, approve }) => {
+  const wi = await prepFields(ctx.hub, ref);
+  const { content: stripped, changed } = confirmAnalysisSection(wi.content);
   if (!changed) {
     throw new Error(`file analysis confirm ${displayName(wi.slug, wi.id)}: no unconfirmed auto-analysis marker on the ticket — nothing to confirm (\`pf file show ${ref}\` to read the section)`);
   }
-  return raw(await ctx.hub.patchWorkItem(wi.id ?? '', { content, expected_updated_at: wi.updated_at ?? '' }));
+  if (wi.source === 'ai' && approve !== true) throw approvalRefusal('confirm', wi);
+  const decided = recommendationsAsDecided(parsePrepReport(wi.content), ctx.now().toISOString().slice(0, 10), who(ctx));
+  const body: Record<string, unknown> = { content: appendDecided(stripped, decided), expected_updated_at: wi.updated_at };
+  // TODO(#346): the PATCH transition (and its approve flag) lands with the new states.
+  if (wi.status === StatusNeedsOwner) body['transition'] = { from: StatusNeedsOwner, to: 'ready', ...(approve === true ? { approve: true } : {}) };
+  return raw(await ctx.hub.patchWorkItem(wi.id, body));
+};
+
+/** What an answer came to: the update round's state at the station (scheduled, queued) and its task. */
+export interface FileAnalysisAnswerResult {
+  display: string;
+  state: string;
+  taskID: string;
+}
+
+/**
+ * `pf file analysis answer`: the person's answers go into `## 已定` (dated, named), the
+ * ticket moves needs_owner → draft in the same write, and the routed Cell's station runs
+ * an update round over the analysis (POST /analysis/redo, mode update). A ticket not
+ * waiting on answers is refused before anything is written.
+ */
+export const fileAnalysisAnswer: Op<{ ref: string; answer: string; approve?: boolean }, FileAnalysisAnswerResult> = async (ctx, { ref, answer, approve }) => {
+  const wi = await prepFields(ctx.hub, ref);
+  const display = displayName(wi.slug, wi.id);
+  if (trimSpace(answer) === '') throw new Error(`file analysis answer ${display}: --content is required (text, @file or -)`);
+  if (wi.status !== StatusNeedsOwner) throw new Error(`file analysis answer ${display}: the ticket is ${wi.status}, not waiting on answers (needs_owner)`);
+  const stamp = ctx.now().toISOString().slice(0, 10);
+  const lines = trimSpace(answer).split('\n').map((l) => (l.startsWith('- ') ? l : '- ' + l));
+  lines[0] = lines[0]!.replace(/^- /, `- 回答（${stamp}，${who(ctx)}）：`);
+  // TODO(#346): the PATCH transition (and its approve flag) lands with the new states.
+  await ctx.hub.patchWorkItem(wi.id, {
+    content: appendDecided(wi.content, lines.join('\n')),
+    expected_updated_at: wi.updated_at,
+    transition: { from: StatusNeedsOwner, to: 'draft', ...(approve === true ? { approve: true } : {}) },
+  });
+  let out: Buffer;
+  try {
+    out = await callEngine(ctx.engine, 'POST', '/analysis/redo', { body: { work_item_id: wi.id, project: wi.project, mode: 'update' } });
+  } catch (err) {
+    throw new WrappedError(`file analysis answer ${display}: the answers are recorded and the ticket is back in draft, but the update round was not scheduled (run \`pf file analysis redo ${display}\`): `, err);
+  }
+  const res = decode(RedoAnswer, text(out)) ?? {};
+  return { display, state: res.state ?? '', taskID: res.task_id ?? '' };
 };
 
 interface RedoAnswer {
@@ -224,18 +300,24 @@ interface EnqueueAnswer {
   state?: string;
   task_id?: string;
   detail?: string;
+  outcome?: string;
 }
 const EnqueueAnswer: GoType<EnqueueAnswer> = go.struct('cli.enqueueAnswer', () => [
   go.field('state', go.string),
   go.field('task_id', go.string),
   go.field('detail', go.string),
+  go.field('outcome', go.string),
 ]);
 
-/** What scheduling a fresh ticket's analysis came to: scheduled, queued, not_needed, or failed with the reason. */
+/**
+ * What scheduling a fresh ticket's analysis came to: scheduled, queued, not_needed, decided (the body carried its
+ * analysis; outcome ready, needs_owner or plan_review), or failed with the reason.
+ */
 export interface AnalysisEnqueueResult {
   state: string;
   taskID: string;
   detail: string;
+  outcome?: string;
 }
 
 /**
@@ -253,7 +335,7 @@ export const analysisEnqueue: Op<{ wiID: string; project: string }, AnalysisEnqu
   }
   try {
     const res = decode(EnqueueAnswer, text(out)) ?? {};
-    return { state: res.state ?? '', taskID: res.task_id ?? '', detail: res.detail ?? '' };
+    return { state: res.state ?? '', taskID: res.task_id ?? '', detail: res.detail ?? '', ...(res.outcome ? { outcome: res.outcome } : {}) };
   } catch (e) {
     return { state: 'failed', taskID: '', detail: "the daemon's answer is unreadable: " + (e as Error).message };
   }

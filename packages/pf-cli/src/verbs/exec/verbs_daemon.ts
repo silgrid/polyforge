@@ -40,10 +40,11 @@ const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.st
 // ---------------------------------------------------------------------------
 
 export const submitVerb: Verb = {
-  usage: 'pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--adopt-capsule <chain.bundle>]',
+  usage: 'pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--approve] [--adopt-capsule <chain.bundle>]',
   setup(fs) {
     fs.string('adopt-capsule', '', "continue the exported capsule chain <chain.bundle> (a git bundle create --all of a work item's hub repo) as this queued registration ticket: the local daemon stages it, the ticket is bound to the chain's lane when it has none, and the claim grafts the chain in and resumes where it stopped (the acceptance and analysis checks do not apply)");
     fs.bool('allow-no-acceptance', false, 'submit an execution ticket whose content lists no acceptance criterion (under `## Acceptance` or `## 验收`) on a lane that requires acceptance; without it such a ticket is refused');
+    fs.bool('approve', false, "a maintainer's approval of an AI-started ticket (source ai) that no maintainer approved yet; without it such a ticket is refused — only when the owner has said so");
     fs.bool('allow-no-analysis', false, 'submit an execution ticket whose content carries no analysis section (under `## 分析` or `## Analysis`) on a lane that requires acceptance; without it such a ticket is refused');
     fs.string('priority', 'normal', 'queue priority (low|normal|high|urgent)');
     fs.string('models', '', 'manual model candidates for EVERY step of this WI, comma-separated, in order; ' +
@@ -71,6 +72,8 @@ export const submitVerb: Verb = {
     const { name, wi } = await submitPrecheck(ctx.hub, id);
     if (wi !== null && !flagOn(fs, 'allow-no-acceptance')) await submitAcceptanceCheck(cli, wi, name);
     if (wi !== null && !flagOn(fs, 'allow-no-analysis')) await submitAnalysisCheck(cli, ctx.hub, wi, name);
+    // TODO(#346): with --approve, the submit's own transition to ready carries approve: true.
+    if (wi !== null && !flagOn(fs, 'approve')) await submitApprovalCheck(ctx.hub, wi, name);
     let raw: RawJSON;
     try {
       raw = await d.claim(ctx.engine, id, str(fs, 'priority'), models, ctx.identity.user);
@@ -277,6 +280,28 @@ async function submitAnalysisCheck(cli: CliContext, hub: AihubClient, wi: api.Wo
     `and write the report into its \`## 分析\` section (pf file edit ${name} --content @file), ` +
     'or have the owner explicitly waive it (「免分析」 with its date, written the same way).\n' +
     `To submit it without analysis anyway: pf submit ${name} --allow-no-analysis`);
+}
+
+/**
+ * An AI-started ticket (source ai) runs only once a maintainer approved it: a transition out of needs_owner the AIHub
+ * recorded as approved. Without one the submit is refused, naming --approve.
+ */
+async function submitApprovalCheck(hub: AihubClient, wi: api.WorkItem, name: string): Promise<void> {
+  // TODO(#346): the typed work item carries source once the contract regenerates.
+  if ((wi as { source?: string }).source !== 'ai') return;
+  const events = await hub.getWorkItemEvents(name);
+  const approved = (events ?? []).some((e) => {
+    let p: { from?: string; approved?: boolean } = {};
+    try {
+      p = JSON.parse((e.payload as { text?: string } | undefined)?.text ?? '{}') ?? {};
+    } catch {
+      p = {};
+    }
+    return e.type === 'status_changed' && p.from === 'needs_owner' && p.approved === true;
+  });
+  if (approved) return;
+  throw new Error(`submit: ${name} was started by an AI (source ai) and no maintainer approved it, so it was not submitted.\n` +
+    `Approve it on the work item page, or — only when the owner has said so — pf submit ${name} --approve`);
 }
 
 const PROGRESS_EVENTS = new Set(['session_claimed', 'session_attached', 'session_paused', 'session_ended', 'session_superseded', 'wi_resumed']);
