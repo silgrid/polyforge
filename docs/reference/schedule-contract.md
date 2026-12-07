@@ -5,13 +5,13 @@ it runs a deterministic check, and when the check says so it acts through
 the data plane (file a work item, submit one, comment, send a message). It
 never calls a model. Like a lane it is a directory with one definition
 file, judged by one loader, kept in the AIHub workflow registry beside the
-lanes ([commands](commands.md#pf-workflows-publishcloneinstalluninstallwidendelete--the-aihub-workflow-registry)).
+lanes ([commands](commands.md#pf-workflows-publishcloneinstalluninstalldeletemarket--the-aihub-workflow-registry)).
 
 | Where | What |
 |---|---|
 | `<workspace>/.polyforge/schedules/<name>/` | a workspace's own schedule (a draft until this host confirms it) |
 | `workflows/_schedules/<name>/` (the host Bundle) | a built-in schedule |
-| the AIHub workflow registry, kind `schedule` | a published schedule: versions, a scope (global or one project), per-project installs |
+| the AIHub workflow registry, kind `schedule` | a published schedule: versions every key of the AIHub sees, per-project installs |
 
 The directory's layout: `schedule.yaml`, an optional `README.md`, and
 `scripts/<file>.py` or `scripts/<file>.sh` (the check's own scripts). The

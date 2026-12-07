@@ -441,3 +441,21 @@ test('publish --install: a new lane installed for every project with its first v
   r = await pf(b, ['workflows', 'publish', beta, '--install']);
   assert.equal(r.stderr, 'pf: AUTH-403: not an installer — a new workflow takes a human user\'s unscoped key, and --install an admin or a project maintainer (publish without --install, and ask one of them to install it)\n');
 }));
+
+test('market: reads this AIHub\'s switch; --open or --close sets it (an admin); a refusal keeps its code with the next move', T, () => withBench(async (b) => {
+  let r = await pf(b, ['workflows', 'market']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout, 'the workflow market is closed\n');
+  r = await pf(b, ['--json', 'workflows', 'market', '--open']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { open: true });
+  assert.deepEqual(JSON.parse(posts(b).at(-1)!.body), { open: true });
+  assert.equal(b.reg.market, true);
+  r = await pf(b, ['workflows', 'market', '--open', '--close']);
+  assert.equal(r.stderr, 'pf: workflows market: --open and --close exclude each other\n');
+  b.reg.forced.push({ method: 'PUT', prefix: '/api/v1/market', status: 403, body: '{"code":"AUTH-403","detail":"admin role required"}' });
+  r = await pf(b, ['workflows', 'market', '--close']);
+  assert.equal(r.stderr, 'pf: AUTH-403: admin role required — an admin of this AIHub opens or closes its market\n');
+  assert.equal(b.reg.market, true);
+}));
+

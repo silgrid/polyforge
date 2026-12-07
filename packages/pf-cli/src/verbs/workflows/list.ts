@@ -131,7 +131,7 @@ export function bareStep(id: string): WorkflowStep {
 /** runWorkflows: the listing (args: the positionals; none allowed); --public and --installs add the AIHub groups. */
 export async function runWorkflows(cli: CliContext, opts: { cwd: string; installs: boolean; public: boolean }, args: string[]): Promise<void> {
   if (args.length !== 0) {
-    throw new Error(`workflows: unexpected arguments ${goList(args)} (the listing takes only --cwd <dir>, --installs and --public; the subcommands are \`validate\`, \`show\`, \`check\`, \`simulate\`, \`publish\`, \`clone\`, \`install\`, \`uninstall\` or \`delete\`)`);
+    throw new Error(`workflows: unexpected arguments ${goList(args)} (the listing takes only --cwd <dir>, --installs and --public; the subcommands are \`validate\`, \`show\`, \`check\`, \`simulate\`, \`publish\`, \`clone\`, \`install\`, \`uninstall\`, \`delete\` or \`market\`)`);
   }
   const doc = await workflowsList(cli, opts.cwd);
   if (opts.public || opts.installs) await fillRegistry(cli, doc, opts);

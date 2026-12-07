@@ -167,6 +167,10 @@ export class FakeRegistry {
     if (p.startsWith('/api/v1/market')) {
       if (this.market === null) return { status: 404, body: '404 page not found\n' };
       if (r.method === 'GET' && p === '/api/v1/market') return ok({ open: this.market });
+      if (r.method === 'PUT' && p === '/api/v1/market') {
+        this.market = (JSON.parse(r.body) as { open: boolean }).open;
+        return ok({ open: this.market });
+      }
       if (!this.market) return err(404, 'CORE-404', 'the market is closed', 'MARKET_CLOSED');
       const listed = (w: Wf | undefined): w is Wf => w !== undefined && w.kind === 'lane' && w.status === 'active';
       if (r.method === 'GET' && p === '/api/v1/market/workflows') {

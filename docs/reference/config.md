@@ -848,7 +848,7 @@ of the machine maps there makes the `workspace yaml` row of `pf doctor`
 warn. A per-step key that is no step id of the workspace's lane
 set — the daemon's installed lanes, the workspace's own user lanes
 ([workflow contract](workflow-contract.md#user-lanes)) and the public
-workflows the key's project installs (read, through the station, only for
+workflows its AIHub installs (read, through the station, only for
 a key the other two leave stale) — nor `default` or
 `task` (a removed step's, a typo, the retired `verify-judge`) is stale,
 not a load error: it

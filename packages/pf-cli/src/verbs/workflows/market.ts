@@ -9,20 +9,21 @@
 // the person confirms item by item. The source and version ride on the copy as its derivation record
 // (market:<origin>/<name>@v<N>#sha256:<hex>). An http origin travels unencrypted: the caller says so.
 //
-// Reach: the host service's process only (no CLI subcommand); a step agent never reaches it — the market routes it
-// reads are anonymous and public, and the copy publishes with the operator's key through the station like every
-// registry write (registry.ts).
+// Reach: the host service's process (the market's reads and the copy) and `pf workflows market` (this AIHub's switch,
+// an admin's); a step agent never reaches them — the market routes read are anonymous and public, and the copy and
+// the switch go with the operator's key through the station like every registry write (registry.ts).
 
 import {
   AihubClient, checkWorkflowFiles, decodeWorkflowArchive, marketClosed, registryAbsent, WORKFLOW_NAME_RE, workflowArchiveHash,
   type WorkflowArchiveFile,
 } from '@polyforge/pf-core/aihub';
-import { ERROR_CODES, type api } from '@polyforge/pf-core/contract';
-import { errorText, PfError } from '@polyforge/pf-core/errors';
-import type { CliContext } from '../../kernel/index.ts';
+import { api, ERROR_CODES } from '@polyforge/pf-core/contract';
+import { asPfError, errorText, PfError } from '@polyforge/pf-core/errors';
+import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import { renamed } from './clone.ts';
+import { emitJSON, onlyFlags } from './common.ts';
 import { workflowsPublish, workflowsPublishPlan, type PublishPlan } from './publish.ts';
-import { marketDerivation, refText, withStaged } from './registry.ts';
+import { hubFor, marketDerivation, onRegistry, refText, registryCli, withHint, withStaged } from './registry.ts';
 
 /** How long one market read may take. */
 const marketTimeoutMs = 20_000;
@@ -138,4 +139,29 @@ export async function marketCopy(cli: CliContext, input: MarketCopyInput & { exp
       version: done.version,
     };
   });
+}
+
+/** workflowsMarket: this AIHub's market switch (an admin opens or closes it; open undefined reads it). */
+export async function workflowsMarket(cli: CliContext, open?: boolean): Promise<api.MarketState> {
+  const hub = await hubFor(cli);
+  try {
+    return await onRegistry(hub, open === undefined ? hub.marketState() : hub.setMarket(open));
+  } catch (e) {
+    if (asPfError(e)?.code === 'AUTH-403') throw withHint(e, 'an admin of this AIHub opens or closes its market');
+    throw e;
+  }
+}
+
+/** runWorkflowsMarket: `pf workflows market [--open|--close]` (args: what follows `market`). */
+export async function runWorkflowsMarket(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
+  const pos = parseCommandArgs(fs, args);
+  onlyFlags(fs, 'workflows market', 'open', 'close');
+  if (pos.length !== 0) throw new Error(`workflows market: unexpected arguments ${pos.join(' ')} (it takes --open or --close, or nothing to read the state)`);
+  const on = fs.lookup('open')!.value.string() === 'true';
+  const off = fs.lookup('close')!.value.string() === 'true';
+  if (on && off) throw new Error('workflows market: --open and --close exclude each other');
+  registryCli(cli);
+  const st = await workflowsMarket(cli, on ? true : off ? false : undefined);
+  if (cli.json) emitJSON(cli, api.MarketState, st);
+  else cli.stdout.write(st.open ? 'the workflow market is open: anyone who reaches this AIHub reads its active lanes without a key\n' : 'the workflow market is closed\n');
 }

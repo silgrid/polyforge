@@ -32,6 +32,7 @@ import { runWorkflowsPublish } from './publish.ts';
 import { runWorkflowsClone } from './clone.ts';
 import { runWorkflowsInstall, runWorkflowsUninstall } from './install.ts';
 import { runWorkflowsDelete } from './registry.ts';
+import { runWorkflowsMarket } from './market.ts';
 
 export { workflowsValidate, workflowsValidateFor, ValidateReportT, type ValidateReport, type LaneReport, type WorkflowsValidateInput } from './validate.ts';
 export { workflowsShow, workflowsShowFor, ShowDocT, type ShowDoc, type WorkflowsShowInput, type ShowRoots } from './show.ts';
@@ -47,7 +48,7 @@ export {
   REGISTRY_UNCONFIRMED, registryAbsentTexts, type VersionRef, type PublicVersion, type HostLanes,
 } from './registry.ts';
 export { diffFiles, unifiedPatch, type FileDiff } from './diff.ts';
-export { marketClient, marketEncrypted, marketListing, readMarketVersion, marketCopyPlan, marketCopy, type MarketListing, type MarketVersion, type MarketCopyInput, type MarketCopyPlan } from './market.ts';
+export { marketClient, marketEncrypted, marketListing, readMarketVersion, marketCopyPlan, marketCopy, workflowsMarket, type MarketListing, type MarketVersion, type MarketCopyInput, type MarketCopyPlan } from './market.ts';
 
 /** workflowsSimulateFor's document with its encoding; the simulate engine loads only when it runs (D2e). */
 export async function workflowsSimulateDoc(cli: CliContext, laneDir: string, opts: { scenario?: string; auto: boolean }): Promise<GoTyped> {
@@ -66,7 +67,8 @@ const usage =
   'pf [--json] workflows clone <name>[@vN] --as <new-name> --out <dir> [--yes]\n' +
   'pf [--json] workflows install <name>[@vN] [--project <p>] [--no-repin] [--yes] [--dry-run]\n' +
   'pf [--json] workflows uninstall <name> [--project <p>]\n' +
-  'pf [--json] workflows delete <name> --yes\n\n' +
+  'pf [--json] workflows delete <name> --yes\n' +
+  'pf [--json] workflows market [--open | --close]\n\n' +
   'The listing: every installed lane\'s steps, candidates and each mapped project\'s\n' +
   'effective chain (with --cwd, the workspace\'s user lanes too); --public adds\n' +
   'AIHub\'s workflows, --installs its lane installs (each with its newest version\n' +
@@ -106,6 +108,8 @@ const usage =
   'version on this host and refuse access looser than the default unless --yes.\n' +
   'uninstall: removes a lane\'s install. delete: tombstones a workflow (its\n' +
   'publisher or an admin); versions stay readable, pinned work items still run.\n' +
+  'market: reads this AIHub\'s market switch; --open (an admin) lets anyone who\n' +
+  'reaches the AIHub read its active lanes without a key, --close stops it.\n' +
   'Schedules: a directory holding a schedule.yaml (schedule contract 1) takes the\n' +
   'same validate, publish, clone and install — validate judges it with SCH-* codes\n' +
   '(with no directory: the built-in schedules and the workspace\'s own,\n' +
@@ -133,6 +137,8 @@ export const workflowsVerb: Verb = {
     fs.string('out', '', 'clone: the directory the clone lands under (<dir>/<new-name>/)');
     fs.bool('yes', false, 'clone, install: confirm access looser than the default; delete: confirm it');
     fs.bool('no-repin', false, 'install: keep the unclaimed work items on the version they are pinned to');
+    fs.bool('open', false, 'market: open this AIHub\'s workflow market (an admin)');
+    fs.bool('close', false, 'market: close this AIHub\'s workflow market (an admin)');
   },
   async run(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
     if (args.length > 0) {
@@ -155,6 +161,8 @@ export const workflowsVerb: Verb = {
           return runWorkflowsUninstall(cli, fs, args.slice(1));
         case 'delete':
           return runWorkflowsDelete(cli, fs, args.slice(1));
+        case 'market':
+          return runWorkflowsMarket(cli, fs, args.slice(1));
       }
     }
     if (stringFlag(fs, 'workspace') !== '') throw new Error('workflows: --workspace belongs to `pf workflows validate`');
