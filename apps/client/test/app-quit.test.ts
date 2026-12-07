@@ -8,6 +8,7 @@ import test from 'node:test';
 import type { MenuItemConstructorOptions } from 'electron';
 import { applicationMenu } from '../src/main/app-menu.ts';
 import { closeAction, QUIT_PATIENCE_MS, quitFlow } from '../src/main/app-quit.ts';
+import type { HostMode } from '../src/main/app-quit.ts';
 import type { QuitView } from '../src/launcher/bridge.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 
@@ -15,12 +16,14 @@ type Event = { preventDefault(): void; prevented: boolean };
 const event = (): Event => ({ prevented: false, preventDefault() { this.prevented = true; } });
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
-function harness(options: { local?: boolean; remote?: boolean; held?: () => boolean } = {}) {
+function harness(options: { local?: boolean; remote?: boolean; held?: () => boolean; mode?: () => HostMode } = {}) {
   const local = options.local ?? true;
   let resolveStop!: () => void;
   let rejectStop!: (error: Error) => void;
   const stop = new Promise<void>((ok, fail) => { resolveStop = ok; rejectStop = fail; });
-  const calls = { begin: 0, quit: 0, exit: 0 };
+  const calls = { begin: 0, quit: 0, exit: 0, hide: 0 };
+  // Whether each begin kept this Mac's host running (the background mode's quit).
+  const kept: boolean[] = [];
   // What a forced quit does before it exits (index.ts: the copied host key leaves the clipboard), in order.
   const forced: string[] = [];
   let finishCleanup!: () => void;
@@ -57,12 +60,14 @@ function harness(options: { local?: boolean; remote?: boolean; held?: () => bool
     if (!closing.prevented) state.windowOpen = false;
   };
   const flow = quitFlow({
-    mode: () => 'foreground',
+    mode: options.mode ?? (() => 'foreground'),
     held: options.held ?? (() => false),
-    begin() {
+    begin(keep) {
       calls.begin++;
-      return { stop: local ? stop : undefined, remote: options.remote ?? false };
+      kept.push(keep);
+      return { stop: local && !keep ? stop : undefined, remote: options.remote ?? false };
     },
+    hide: () => { calls.hide++; },
     show: view => views.push(view),
     quit: () => app.quit(),
     exit: () => { forced.push('exit'); app.exit(); },
@@ -96,7 +101,7 @@ function harness(options: { local?: boolean; remote?: boolean; held?: () => bool
     for (const tick of [...tickers]) tick();
   };
   return {
-    flow, app, calls, views, state, closeWindow, role, advance, tickers, forced, finishCleanup: () => finishCleanup(),
+    flow, app, calls, kept, views, state, closeWindow, role, advance, tickers, forced, finishCleanup: () => finishCleanup(),
     resolveStop: () => resolveStop(), rejectStop: (error: Error) => rejectStop(error),
   };
 }
@@ -126,6 +131,7 @@ test('the red button, ⌘W and ⌘Q are one quit: this Mac\'s host stops once be
     assert.equal(h.tickers.size, 0, `${name}: the ticker stops`);
   }
   assert.equal(closeAction('foreground'), 'quit');
+  assert.equal(closeAction('background'), 'hide');
 });
 
 test('closing or quitting again while the host stops keeps the box and stops nothing twice', { timeout: 10_000 }, async () => {
@@ -242,5 +248,69 @@ test('a cleanup that never ends does not keep 强制退出 from exiting: it exit
   await new Promise(resolve => setTimeout(resolve, 2_200));
   assert.deepEqual(h.forced, ['cleanup', 'exit']);
   assert.ok(Date.now() - started >= 1_900);
+  assert.equal(h.state.ended, true);
+});
+
+// HOST-BACKGROUND (polyforge#331): in the background mode the red button and ⌘W only close the window — the app stays in
+// the menu bar, this Mac's host runs on — and ⌘Q quits the app without stopping the host. The menu bar's 「停止本机并退出」
+// is the foreground's quit: 「正在保存本机现场…」 until the host has stopped.
+test('background mode: closing the window only hides the app, the host runs on; ⌘Q quits without stopping it', { timeout: 10_000 }, async () => {
+  for (const close of ['red button', '⌘W'] as const) {
+    const h = harness({ mode: () => 'background' });
+    if (close === 'red button') h.closeWindow();
+    else h.role('close')();
+    assert.equal(h.calls.hide, 1, close);
+    // The window closes (its pages with it); nothing quits, nothing stops.
+    assert.deepEqual(h.state, { ended: false, windowOpen: false }, close);
+    assert.deepEqual([h.calls.begin, h.calls.quit, h.views.length, h.flow.quitting], [0, 0, 0, false], close);
+  }
+  const h = harness({ mode: () => 'background' });
+  h.role('quit')();
+  assert.deepEqual(h.kept, [true]);
+  assert.deepEqual(h.views, []);
+  assert.deepEqual(h.state, { ended: true, windowOpen: false });
+  assert.equal(h.calls.hide, 0);
+});
+
+test('background mode: 停止本机并退出 stops the host behind 「正在保存本机现场…」 and then quits, from the menu bar or the window', { timeout: 10_000 }, async () => {
+  for (const windowOpen of [false, true]) {
+    const h = harness({ mode: () => 'background' });
+    if (!windowOpen) h.closeWindow();
+    h.flow.stopAndQuit();
+    assert.deepEqual(h.kept, [false]);
+    assert.deepEqual(h.views, [{ phase: 'stopping', seconds: 0, remote: false }]);
+    assert.equal(h.state.ended, false);
+    // Asking again while it stops changes nothing.
+    h.flow.stopAndQuit();
+    h.role('quit')();
+    assert.equal(h.calls.begin, 1);
+    h.resolveStop();
+    await settle();
+    assert.equal(h.state.ended, true);
+  }
+  // A stop that fails offers 强制退出 as in the foreground; asking again then quits.
+  const failed = harness({ mode: () => 'background' });
+  failed.flow.stopAndQuit();
+  failed.rejectStop(new Error('无法停止本机，请检查本地运行环境。'));
+  await settle();
+  assert.equal(failed.views.at(-1)?.phase, 'failed');
+  failed.flow.stopAndQuit();
+  assert.equal(failed.state.ended, true);
+});
+
+test('the mode that applies is read at each close: a host that is not running (or not settled) in the background quits as in the foreground', { timeout: 10_000 }, async () => {
+  let mode: HostMode = 'foreground';
+  const h = harness({ mode: () => mode });
+  mode = 'background';
+  h.closeWindow();
+  assert.equal(h.calls.hide, 1);
+  // Opened again (index.ts makes a new window); the host is no longer in the background mode's settled state.
+  h.state.windowOpen = true;
+  mode = 'foreground';
+  h.closeWindow();
+  assert.deepEqual(h.kept, [false]);
+  assert.deepEqual(h.views, [{ phase: 'stopping', seconds: 0, remote: false }]);
+  h.resolveStop();
+  await settle();
   assert.equal(h.state.ended, true);
 });
