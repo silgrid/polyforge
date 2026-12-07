@@ -7,6 +7,7 @@ import {
   PlanComponentsAtLeast,
   PlanFilesOver,
   acceptanceProblems,
+  analysisWaived,
   appendDecided,
   canFailMarked,
   cascadeComment,
@@ -165,4 +166,10 @@ test('cascade: a ready row whose edge blocker failed or was canceled moves; park
   assert.deepEqual(parkedPredecessors(rows[2]!.waiting_for), []);
   const c = cascadeComment(moves[0]!);
   for (const s of ['p#9（失败）', 'pf file dep rm', 'pf cancel p#1', 'pf file analysis answer p#1']) assert.ok(c.includes(s), s);
+});
+
+test('analysisWaived: a dated 免分析 line opening the analysis section, nothing else', T, () => {
+  assert.equal(analysisWaived('## 分析\n\n免分析（2026-12-07，owner）\n'), true);
+  assert.equal(analysisWaived('## 分析\n\n### 1. 改动范围\n\n免分析（x）\n'), false);
+  assert.equal(analysisWaived('## 背景\n\n免分析（x）\n'), false);
 });

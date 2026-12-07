@@ -191,6 +191,17 @@ test('an analysis a session wrote itself is decided at enqueue, no task', T, asy
   }
 });
 
+test('a dated waiver (免分析) stands for the report: decided ready at enqueue', T, async () => {
+  const w = await world(body + '\n## 分析\n\n免分析（2026-12-07，owner）\n');
+  try {
+    const r = await w.req('POST', '/analysis/enqueue', JSON.stringify({ work_item_id: 'wi_p', project: 'proj' }));
+    assert.deepEqual(r.json, { outcome: 'ready', state: 'decided' });
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'ready');
+  } finally {
+    await w.dispose();
+  }
+});
+
 test('the update round after an answer: no archive, the draft updated in place, decided again', T, async () => {
   const marked = body + '\n## 已定\n\n- 用 B（2026-12-07，owner）\n\n## 分析\n\n<!-- pf:auto-analysis task_00000000000000aa unconfirmed -->\n\n' + report({ asks: '- [改变产品行为] 开还是关？推荐：B' }) + '\n';
   const w = await world(marked);

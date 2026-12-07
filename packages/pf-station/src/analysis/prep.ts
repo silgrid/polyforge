@@ -14,6 +14,7 @@ import {
   TriggerPredecessor,
   TriggerReport,
   acceptanceProblems,
+  analysisWaived,
   confirmAnalysisSection,
   confirmPlanAsked,
   deadPredecessors,
@@ -96,16 +97,20 @@ export type PrepOutcome =
 
 /** DecideTicket: the outcome for t's ticket as it stands — pure but for the approval read. */
 export async function decideTicket(face: AnalysisFace, t: PrepTicket): Promise<PrepOutcome> {
-  const r = parsePrepReport(t.content);
+  // a person's waiver stands for the report: only the station's own readings can still ask
+  const waived = analysisWaived(t.content);
+  const r = parsePrepReport(waived ? '' : t.content);
   const asks: string[] = [];
-  for (const p of r.problems) asks.push(`[${TriggerReport}] ${p}`);
-  for (const a of r.asks) asks.push(`[${a.trigger}] ${a.text}`);
-  if (r.problems.length === 0) for (const p of acceptanceProblems(t.content, r)) asks.push(`[验收写不清] ${p}`);
+  if (!waived) {
+    for (const p of r.problems) asks.push(`[${TriggerReport}] ${p}`);
+    for (const a of r.asks) asks.push(`[${a.trigger}] ${a.text}`);
+    if (r.problems.length === 0) for (const p of acceptanceProblems(t.content, r)) asks.push(`[验收写不清] ${p}`);
+  }
   for (const w of deadPredecessors(t.waiting_for)) asks.push(`[${TriggerPredecessor}] 前置票 ${w.slug} 是 ${w.status}，不会再完成：解除依赖继续、一起取消，还是改方案？`);
   if (confirmPlanAsked(t.content)) asks.push(`[${TriggerConfirmPlan}] 票里写了 confirm_plan: true：请过目分析和方案后放行`);
   if (t.source === 'ai' && !(await approvedByPerson(face, t.id))) asks.push(`[${TriggerApproval}] 这张票由 AI 发起，需要维护者同意立项`);
   if (asks.length > 0) return { kind: 'needs_owner', asks };
-  if (planRequired(r)) {
+  if (!waived && planRequired(r)) {
     const rev = planReviewOf(t.content);
     if (rev.verdict === 'pass') return { kind: 'ready' };
     if (r.plan === '') return { kind: 'needs_owner', asks: [`[${TriggerReport}] 规模达到方案门槛（文件 ${r.files ?? 0} 个、组件 ${r.components ?? 0} 个），报告里没有 \`### 方案\``] };

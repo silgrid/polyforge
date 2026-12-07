@@ -130,6 +130,12 @@ export function parsePrepReport(content: string): PrepReport {
   return r;
 }
 
+/** AnalysisWaived: whether the analysis section is a person's dated waiver (「免分析（<date>，<who>）」) rather than a report. */
+export function analysisWaived(content: string): boolean {
+  const { text, found } = analysisText(content);
+  return found && /^免分析[（(]/.test(text);
+}
+
 /** PlanRequired: whether the report's size calls for a plan and its independent review. */
 export function planRequired(r: PrepReport): boolean {
   return (r.files ?? 0) > PlanFilesOver || (r.components ?? 0) >= PlanComponentsAtLeast;
