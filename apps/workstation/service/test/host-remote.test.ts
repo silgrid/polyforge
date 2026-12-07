@@ -165,7 +165,8 @@ async function host(t: TestContext, { install = true, version = '1.104.7', mirro
     await ctl('daemon-up');
     const dns = `${hostname}.tail-fixture.ts.net`;
     await writeFile(join(fake, 'state.json'), JSON.stringify({ backend: 'Running', hostname, dns, login: 'owner@example.test',
-      keyExpiry: '2027-06-01T00:00:00Z', serve: { TCP: { 443: { HTTPS: true } }, Web: { [`${dns}:443`]: { Handlers: { '/': { Proxy: primary } } } } } }));
+      keyExpiry: '2027-06-01T00:00:00Z', serve: { TCP: { 443: { HTTPS: true }, 8443: { HTTPS: true } },
+        Web: { [`${dns}:443`]: { Handlers: { '/': { Proxy: primary } } }, [`${dns}:8443`]: { Handlers: { '/': { Proxy: primary } } } } } }));
   };
   /** The station's remote origin now (a function: no narrowing sticks to it). */
   const current = (): RemoteOrigin | undefined => origins.remote;
@@ -192,12 +193,18 @@ test('the parsers: launcher status, tailscale status, serve status, concatenated
   assert.equal(tailscaleStatusFrom({ BackendState: 'Running', Self: { DNSName: 'box.' } })?.dns, undefined);
   assert.equal(tailscaleStatusFrom({ BackendState: 'Running', Self: { DNSName: '100.64.0.1' } })?.dns, undefined);
   assert.equal(tailscaleStatusFrom({ Self: {} }), undefined);
-  const config = { TCP: { 443: { HTTPS: true } }, Web: { 'box.tail1.ts.net:443': { Handlers: { '/': { Proxy: primary } } } } };
+  // Both the host origin's 443 and its preview origin's 8443 (MAC-WEBTAB), each to the ingress.
+  const web = (dns: string, port: number, proxy = primary) => ({ [`${dns}:${port}`]: { Handlers: { '/': { Proxy: proxy } } } });
+  const config = { TCP: { 443: { HTTPS: true }, 8443: { HTTPS: true } }, Web: { ...web('box.tail1.ts.net', 443), ...web('box.tail1.ts.net', 8443) } };
   assert.ok(serveReady(config, 'box.tail1.ts.net'));
   assert.ok(!serveReady(config, 'other.tail1.ts.net'));
-  assert.ok(!serveReady({ ...config, TCP: { 443: {} } }, 'box.tail1.ts.net'));
-  assert.ok(!serveReady({ TCP: config.TCP, Web: { 'box.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:30142' } } } } }, 'box.tail1.ts.net'));
-  assert.ok(serveReady({ TCP: { 80: { HTTP: true } }, Web: { 'box.test:80': { Handlers: { '/': { Proxy: primary } } } } }, 'box.test', true));
+  assert.ok(!serveReady({ ...config, TCP: { 443: {}, 8443: { HTTPS: true } } }, 'box.tail1.ts.net'));
+  assert.ok(!serveReady({ ...config, TCP: { 443: { HTTPS: true } } }, 'box.tail1.ts.net'), 'no preview port');
+  assert.ok(!serveReady({ TCP: { 443: { HTTPS: true } }, Web: web('box.tail1.ts.net', 443) }, 'box.tail1.ts.net'), 'no preview port');
+  assert.ok(!serveReady({ TCP: config.TCP, Web: { ...web('box.tail1.ts.net', 443), ...web('box.tail1.ts.net', 8443, 'http://127.0.0.1:30142') } }, 'box.tail1.ts.net'));
+  assert.ok(!serveReady({ TCP: config.TCP, Web: { ...web('box.tail1.ts.net', 443, 'http://127.0.0.1:30142'), ...web('box.tail1.ts.net', 8443) } }, 'box.tail1.ts.net'));
+  assert.ok(serveReady({ TCP: { 80: { HTTP: true }, 8080: { HTTP: true } }, Web: { ...web('box.test', 80), ...web('box.test', 8080) } }, 'box.test', true));
+  assert.ok(!serveReady({ TCP: { 80: { HTTP: true } }, Web: web('box.test', 80) }, 'box.test', true));
   assert.ok(!serveReady({}, 'box.tail1.ts.net'));
   assert.deepEqual(jsonObjects('{\n\t"AuthURL": "https://x/a/1",\n\t"Q": "a}\\"{b"\n}\nnoise "quoted"\n{\n  "BackendState": "Running"\n}\n{"partial":'),
     [{ AuthURL: 'https://x/a/1', Q: 'a}"{b' }, { BackendState: 'Running' }]);
@@ -279,6 +286,7 @@ test('enable from nothing: install, start, login link, serve, connected; the rem
   // Without peers: 1.104.7 still lists the self user, whose login the D2 gate needs (the fake does the same).
   assert.ok(calls.includes('status --json --peers=false'), calls.join('\n'));
   assert.equal(calls.filter(call => call === 'serve --bg --https=443 http://127.0.0.1:30141').length, 1);
+  assert.equal(calls.filter(call => call === 'serve --bg --https=8443 http://127.0.0.1:30141').length, 1, 'the preview origin\'s port');
   // Never a funnel: no command names it and serve's config has no AllowFunnel.
   assert.ok(!calls.some(call => /funnel/i.test(call)), calls.join('\n'));
   const served = h.fakeState().serve as Record<string, unknown>;
@@ -450,6 +458,22 @@ test('self-heal: a serve config that went away is published again on a later rea
   assert.equal(h.remote.busy, false, 'a self-heal does not hold off a host update');
   await h.until(view => view.state === 'connected' && view.job === undefined, 'connected again');
   assert.equal((await h.calls()).filter(call => call === 'serve --bg --https=443 http://127.0.0.1:30141').length, 1);
+  assert.equal((await h.calls()).filter(call => call === 'serve --bg --https=8443 http://127.0.0.1:30141').length, 1);
+});
+
+test('self-heal: a serve config without the preview port gets it again', linux, async t => {
+  const h = await host(t, { timeouts: { cacheMs: 600 } });
+  await h.connect();
+  assert.equal((await h.view()).state, 'connected');
+  const state = h.fakeState() as { serve: { TCP: Record<string, unknown>; Web: Record<string, unknown> } };
+  delete state.serve.TCP['8443'];
+  delete state.serve.Web['polyforge.tail-fixture.ts.net:8443'];
+  await writeFile(join(h.fake, 'state.json'), JSON.stringify(state));
+  await delay(700);
+  await h.view();
+  await h.until(view => view.state === 'connected' && view.job === undefined, 'connected again');
+  assert.equal((await h.calls()).filter(call => call === 'serve --bg --https=8443 http://127.0.0.1:30141').length, 1);
+  assert.ok(serveReady(h.fakeState().serve, 'polyforge.tail-fixture.ts.net'));
 });
 
 // The self-heal test's flake under load (INTEG3): a read whose `serve status` predates a heal that ends meanwhile saw serve
@@ -789,6 +813,8 @@ test('while tailscaled is not ready the last connected tailnet name is reconnect
   assert.equal(h.current(), undefined);
   assert.equal(h.remote.reconnecting(name), true);
   assert.equal(h.remote.reconnecting(name.toUpperCase()), true, 'host names are case-insensitive');
+  assert.equal(h.remote.reconnecting(`${name}:8443`), true, 'its preview origin too');
+  assert.equal(h.remote.reconnecting(`${name}:8444`), false);
   assert.equal(h.remote.reconnecting('other.tail-fixture.ts.net'), false);
   assert.equal(h.remote.reconnecting('127.0.0.1:30141'), false);
   // tailscaled is back: the request that waits reads it again (no page, no timer here) and the origin is set.

@@ -1,0 +1,269 @@
+// carries: apps/workstation/service/preview.ts apps/workstation/service/preview-frame.ts apps/workstation/service/station.ts apps/workstation/service/origins.ts apps/workstation/service/auth.ts apps/workstation/service/config.ts
+// The preview origin (MAC-WEBTAB): the host's own name on a port of its own (PF_STATION_PREVIEW_ORIGIN; the tailnet
+// name's :8443 while 对外访问 is connected), reached through the same ingress and told apart by its Host. It answers
+// /preview/ and the 网页 tab's frame page and nothing else, behind the login of the host origin it belongs to, so a dev
+// server's page there is of another origin than the host page: no parent's bridge, no same-origin login to /api.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
+import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Script } from 'node:vm';
+import type { Adapter } from '../adapters/types.ts';
+import { readConfig } from '../config.ts';
+import { createOrigins } from '../origins.ts';
+import { createStation } from '../station.ts';
+import { later, stop } from './fixtures/teardown.ts';
+import { openWebSocket } from './preview-ws.ts';
+
+const T = { timeout: 30_000 };
+const password = 'preview-origin-fixture';
+const primary = 'http://127.0.0.1:30143';
+const host = '127.0.0.1:30143';
+const preview = 'http://127.0.0.1:30144';
+const previewHost = '127.0.0.1:30144';
+const tailnet = 'polyforge.tail1234.ts.net';
+const owner = 'owner@example.com';
+const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
+const upstreamScript = fileURLToPath(new URL('./preview-upstream.mjs', import.meta.url));
+
+type Reply = { status: number; headers: IncomingHttpHeaders; text: string };
+
+function send(port: number, method: string, path: string, headers: Record<string, string>, body?: string): Promise<Reply> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, method, path, headers }, res => {
+      const chunks: Buffer[] = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('error', reject);
+      res.on('end', () => resolve({ status: res.statusCode!, headers: res.headers, text: Buffer.concat(chunks).toString() }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+const incoming = (headers: Record<string, string>) => ({
+  headersDistinct: Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, [value]])),
+}) as unknown as IncomingMessage;
+
+async function upstream(t: TestContext, cwd: string) {
+  await mkdir(cwd, { recursive: true });
+  const child = spawn(process.execPath, [upstreamScript], { cwd, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  later(t, () => stop(child));
+  let said = '';
+  return new Promise<number>((resolve, reject) => {
+    child.stdout.on('data', chunk => {
+      said += chunk;
+      const match = /listening (\d+)/.exec(said);
+      if (match) resolve(Number(match[1]));
+    });
+    child.once('exit', code => reject(new Error(`the upstream exited ${code}: ${said}`)));
+  });
+}
+
+async function station(t: TestContext, env: Record<string, string> = { PF_STATION_PREVIEW_ORIGIN: preview }) {
+  const root = await mkdtemp(join(tmpdir(), 'pf-preview-origin-'));
+  later(t, () => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, 'work');
+  const web = join(root, 'web');
+  await mkdir(workspace);
+  await mkdir(web);
+  await writeFile(join(web, 'index.html'), '<!doctype html><title>page</title>');
+  const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_PORT: '30142',
+    PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), PF_STATION_WEB: web, ...env });
+  config.bootstrap = join(root, 'absent-bundle.mjs');
+  const served = createStation(config, { pi: adapter, claude: adapter });
+  served.server.listen(0, '127.0.0.1');
+  later(t, () => served.close());
+  await once(served.server, 'listening');
+  const { port } = served.server.address() as AddressInfo;
+  // A browser's login: Fetch Metadata, so the port's own cookie name comes beside pi_web_session.
+  const login = await send(port, 'POST', '/api/web-auth', { host, origin: primary, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+    JSON.stringify({ password }));
+  assert.equal(login.status, 200, login.text);
+  const cookies = [login.headers['set-cookie']!].flat().map(line => line.split(';', 1)[0]);
+  const ported = cookies.find(cookie => cookie.startsWith('pi_web_session_30143='))!;
+  assert.ok(ported, String(cookies));
+  return { port, served, workspace, cookie: ported,
+    at: (path: string, headers: Record<string, string> = {}) => send(port, 'GET', path, { host: previewHost, cookie: ported, ...headers }) };
+}
+
+test('PF_STATION_PREVIEW_ORIGIN: the origin\'s scheme and host name on another port, or nothing', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'pf-preview-origin-config-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const env = { PF_STATION_PASSWORD: password, PF_STATION_STATE: join(dir, 'state'), PF_STATION_WORKSPACE: dir };
+  assert.equal(readConfig({ ...env, PF_STATION_ORIGIN: primary }).previewOrigin, undefined);
+  assert.equal(readConfig({ ...env, PF_STATION_ORIGIN: primary, PF_STATION_PREVIEW_ORIGIN: preview }).previewOrigin?.origin, preview);
+  assert.equal(readConfig({ ...env, PF_STATION_ORIGIN: 'https://box.example', PF_STATION_PREVIEW_ORIGIN: 'https://box.example:8443/' })
+    .previewOrigin?.origin, 'https://box.example:8443');
+  for (const [origin, value] of [[primary, 'http://localhost:30144'], [primary, 'https://127.0.0.1:30144'], [primary, primary],
+    [primary, 'http://127.0.0.1'], ['https://box.example', 'https://box.example:443'], ['https://box.example', 'https://box.example'],
+    [primary, 'http://127.0.0.1:30144/preview/'], [primary, 'http://u:p@127.0.0.1:30144'], [primary, 'not a url']]) {
+    assert.throws(() => readConfig({ ...env, PF_STATION_ORIGIN: origin, PF_STATION_PREVIEW_ORIGIN: value }),
+      /PF_STATION_PREVIEW_ORIGIN must be/, `${origin} ${value}`);
+  }
+});
+
+test('match: each host origin\'s preview origin by its exact Host, the tailnet name\'s :8443 only while it is set', () => {
+  const origins = createOrigins(new URL(primary), { preview: new URL(preview) });
+  const local = origins.match(incoming({ host: previewHost }));
+  assert.equal(local?.origin.origin, preview);
+  assert.equal(local?.previewOf?.origin, primary);
+  assert.equal(origins.match(incoming({ host }))?.previewOf, undefined);
+  assert.equal(origins.previewOf(new URL(primary))?.origin, preview);
+  for (const other of ['127.0.0.1:30145', 'localhost:30144', `${tailnet}:8443`]) assert.equal(origins.match(incoming({ host: other })), undefined, other);
+  origins.setRemote({ origin: origins.remoteOrigin(tailnet), login: owner });
+  const remote = origins.match(incoming({ host: `${tailnet}:8443` }));
+  assert.equal(remote?.origin.origin, `https://${tailnet}:8443`);
+  assert.equal(remote?.previewOf?.origin, `https://${tailnet}`);
+  assert.equal(remote?.remote?.login, owner, 'D2 holds on the tailnet name\'s preview origin too');
+  assert.equal(origins.previewOf(origins.remote!.origin)?.origin, `https://${tailnet}:8443`);
+  origins.setRemote(undefined);
+  assert.equal(origins.match(incoming({ host: `${tailnet}:8443` })), undefined);
+  // Without PF_STATION_PREVIEW_ORIGIN the primary has none; the tailnet name still has its own.
+  const bare = createOrigins(new URL(primary));
+  assert.equal(bare.previewOf(new URL(primary)), undefined);
+  assert.equal(bare.match(incoming({ host: previewHost })), undefined);
+  const e2e = createOrigins(new URL(primary), { remoteHttp: true });
+  e2e.setRemote({ origin: e2e.remoteOrigin(tailnet) });
+  assert.equal(e2e.previewOf(e2e.remote!.origin)?.origin, `http://${tailnet}:8080`);
+});
+
+test('the preview origin answers /preview/ and the frame page only: no API, no page, and no dot segment reaches either', T, async t => {
+  const { at, workspace, port } = await station(t);
+  const dev = await upstream(t, join(workspace, 'demo', 'app'));
+  const opened = await at(`/preview/${dev}/`, { 'sec-fetch-site': 'same-origin' });
+  assert.equal(opened.status, 200, opened.text);
+  assert.equal(opened.text, `<p>upstream GET /preview/${dev}/</p>`);
+  for (const path of ['/api/web-auth', '/api/preview/ports', '/api/sessions', '/app/', '/app/sw.js', '/', `/preview/${dev}/../../api/web-auth`,
+    `/preview/${dev}/%2e%2e/%2e%2e/api/web-auth`, `/preview/${dev}/%2E%2e/%2e%2E/app/`, '/frame/../api/web-auth']) {
+    const reply = await at(path);
+    assert.equal(reply.status, 404, path);
+    assert.doesNotMatch(reply.text, /authenticated|<title>page<\/title>/, path);
+  }
+  // A dot segment that stays on the preview origin lands on another port's preview, as a link of the page would.
+  const other = await at(`/preview/${dev}/x/%2e%2e/`, { 'sec-fetch-site': 'same-origin' });
+  assert.equal(other.status, 200);
+  // The host origin still serves the API and the page.
+  assert.equal((await send(port, 'GET', '/api/web-auth', { host })).status, 200);
+});
+
+test('the preview origin\'s login is its host origin\'s cookie; refusals are pages; a write needs its own Origin', T, async t => {
+  const { at, workspace, port, cookie } = await station(t);
+  const dev = await upstream(t, join(workspace, 'demo', 'app'));
+  const page = `/preview/${dev}/`;
+  const anonymous = await send(port, 'GET', page, { host: previewHost });
+  assert.equal(anonymous.status, 401);
+  assert.match(anonymous.text, /请先登录主机/);
+  // pi_web_session_<the host origin's port> is the one: a cookie named after the preview port is nobody's.
+  const token = cookie.slice(cookie.indexOf('=') + 1);
+  assert.equal((await send(port, 'GET', page, { host: previewHost, cookie: `pi_web_session_30144=${token}` })).status, 401);
+  assert.equal((await send(port, 'GET', page, { host: previewHost, cookie: `pi_web_session=${token}` })).status, 200);
+  assert.equal((await at(page)).status, 200, 'a native client (no Fetch Metadata)');
+  for (const headers of [{ 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
+    { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }] as Record<string, string>[]) {
+    assert.equal((await at(page, headers)).status, 200, JSON.stringify(headers));
+  }
+  // Another page of the same site (the host page, another port of the address) frames only the frame page, never a
+  // dev server's page itself; a subresource or a fetch from it is refused; another site gets nothing.
+  for (const headers of [{ 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' },
+    { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' },
+    { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'script' },
+    { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
+    { origin: primary }, { origin: 'https://evil.test' }] as Record<string, string>[]) {
+    const refused = await at(page, headers);
+    assert.equal(refused.status, 403, JSON.stringify(headers));
+    assert.match(refused.text, /请求来源不被允许/);
+  }
+  const echo = `/preview/${dev}/echo`;
+  assert.equal((await send(port, 'POST', echo, { host: previewHost, cookie, origin: preview, 'sec-fetch-site': 'same-origin' }, 'x')).status, 200);
+  assert.equal((await send(port, 'POST', echo, { host: previewHost, cookie, origin: primary, 'sec-fetch-site': 'same-site' }, 'x')).status, 403);
+  assert.equal((await send(port, 'POST', echo, { host: previewHost, cookie, 'sec-fetch-site': 'same-origin' }, 'x')).status, 403);
+  // The dev server never sees the host's login.
+  const seen = JSON.parse((await at(echo, { 'sec-fetch-site': 'same-origin', cookie: `${cookie}; theme=dark` })).text) as { headers: string[] };
+  assert.equal(seen.headers[seen.headers.findIndex(name => name.toLowerCase() === 'cookie') + 1], 'theme=dark');
+  // A WebSocket of the page: same origin only.
+  const socket = await openWebSocket(port, `/preview/${dev}/live`, { host: previewHost, cookie, origin: preview });
+  assert.ok(socket.upgraded, JSON.stringify(socket));
+  later(t, () => socket.socket.destroy());
+  assert.deepEqual(JSON.parse(await socket.next()), { host: `localhost:${dev}`, origin: `http://localhost:${dev}`, cookie: null });
+  const crossed = await openWebSocket(port, `/preview/${dev}/live`, { host: previewHost, cookie, origin: primary });
+  assert.equal(crossed.upgraded, false);
+  assert.equal(crossed.status, 403);
+});
+
+test('framing: only a dev page the frame page holds (same origin) loses the dev server\'s refusal, and may sit under the host page alone', T, async t => {
+  const { at, workspace } = await station(t);
+  const dev = await upstream(t, join(workspace, 'demo', 'app'));
+  const inner = await at(`/preview/${dev}/framed`, { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' });
+  assert.equal(inner.status, 200);
+  assert.equal(inner.headers['x-frame-options'], undefined);
+  assert.equal(inner.headers['x-kept'], 'yes');
+  assert.deepEqual(String(inner.headers['content-security-policy']).split(', '), ["default-src 'self'; img-src *", `frame-ancestors 'self' ${primary}`]);
+  for (const headers of [{ 'sec-fetch-site': 'none', 'sec-fetch-dest': 'document' }, { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }, {}] as Record<string, string>[]) {
+    const kept = await at(`/preview/${dev}/framed`, headers);
+    assert.equal(kept.status, 200, JSON.stringify(headers));
+    assert.equal(kept.headers['x-frame-options'], 'DENY', JSON.stringify(headers));
+    assert.equal(kept.headers['content-security-policy'], "default-src 'self'; frame-ancestors 'none'; img-src *", JSON.stringify(headers));
+  }
+});
+
+test('the host origin\'s /preview/ is never framed (403) and keeps the dev server\'s refusal; its port list names the preview origin', T, async t => {
+  const { port, cookie, workspace } = await station(t);
+  const dev = await upstream(t, join(workspace, 'demo', 'app'));
+  const get = (path: string, headers: Record<string, string> = {}) => send(port, 'GET', path, { host, cookie, ...headers });
+  const framed = await get(`/preview/${dev}/framed`, { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' });
+  assert.equal(framed.status, 403);
+  assert.match(framed.text, /请求来源不被允许/);
+  const tab = await get(`/preview/${dev}/framed`, { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' });
+  assert.equal(tab.status, 200);
+  assert.equal(tab.headers['x-frame-options'], 'DENY');
+  const listed = JSON.parse((await get('/api/preview/ports')).text) as { origin: string | null; ports: { port: number }[] };
+  assert.equal(listed.origin, preview);
+  assert.ok(listed.ports.some(row => row.port === dev));
+});
+
+test('the page may frame its preview origin alone (CSP frame-src), and none without one', T, async t => {
+  const { port, cookie, served } = await station(t);
+  const page = await send(port, 'GET', '/app/', { host, cookie });
+  assert.equal(page.status, 200);
+  assert.equal(page.headers['content-security-policy'], `frame-src ${preview}`);
+  served.origins.setRemote({ origin: served.origins.remoteOrigin(tailnet), login: owner });
+  const remote = await send(port, 'GET', '/app/', { host: tailnet, 'tailscale-user-login': owner });
+  assert.equal(remote.headers['content-security-policy'], `frame-src https://${tailnet}:8443`);
+  const bare = await station(t, {});
+  const none = await send(bare.port, 'GET', '/app/', { host });
+  assert.equal(none.headers['content-security-policy'], "frame-src 'none'");
+  assert.equal(JSON.parse((await send(bare.port, 'GET', '/api/preview/ports', { host, cookie: bare.cookie })).text).origin, null);
+  assert.equal((await send(bare.port, 'GET', `/preview/1234/`, { host: previewHost, cookie: bare.cookie })).status, 403, 'no preview origin, no such Host');
+});
+
+test('the frame page: the host origin may frame it alone, its script reports to that origin, its target stays on one port', T, async t => {
+  const { at, port } = await station(t);
+  const framed = { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' };
+  const page = await at('/frame/?to=%2Fpreview%2F5173%2Fa%3Fb%3D1', framed);
+  assert.equal(page.status, 200, page.text);
+  assert.match(String(page.headers['content-type']), /^text\/html; charset=utf-8/);
+  const policy = String(page.headers['content-security-policy']);
+  assert.match(policy, new RegExp(`frame-ancestors ${primary}(;|$)`));
+  assert.match(policy, /script-src 'self'/);
+  assert.match(policy, /default-src 'none'/);
+  assert.match(page.text, new RegExp(`<meta name="pf-frame-home" content="${primary}">`));
+  assert.match(page.text, /<script src="\/frame\/frame\.js"><\/script>/);
+  const script = await at('/frame/frame.js', { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'script' });
+  assert.equal(script.status, 200);
+  assert.match(String(script.headers['content-type']), /^text\/javascript/);
+  assert.match(script.text, /postMessage/);
+  assert.doesNotThrow(() => new Script(script.text), 'the frame script parses');
+  // Behind the login, and only under its host origin's page: another page of the site, the host origin itself, no Host.
+  assert.equal((await send(port, 'GET', '/frame/?to=%2Fpreview%2F5173%2F', { host: previewHost, ...framed })).status, 401);
+  assert.equal((await send(port, 'GET', '/frame/?to=%2Fpreview%2F5173%2F', { host, ...framed })).status, 404);
+  assert.equal((await at('/frame/other', framed)).status, 404);
+});
