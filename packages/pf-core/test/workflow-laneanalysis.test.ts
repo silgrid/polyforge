@@ -3,6 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import {
   checkSuggestions, laneFindings, laneStats, laneVerdict, latestPerCapsule, nearestRank, RunSummarySchema, sampleCases,
   type RunSummary,
@@ -198,4 +200,44 @@ test('an answer that says nothing usable is a failure, an empty list is no sugge
   if (!long.ok) return;
   assert.equal(long.suggestions.length, 10);
   assert.equal(long.suggestions[0]!.problem.length, 500);
+});
+
+const tables = resolve(import.meta.dirname, '..', '..', '..', 'conformance', 'tables');
+const schema = JSON.parse(readFileSync(join(tables, 'run-summary.schema.json'), 'utf8'));
+
+test('the shipped example reads as one ticket counted by hand', { timeout: 10_000 }, () => {
+  const example = JSON.parse(readFileSync(join(tables, 'run-summary.example.json'), 'utf8')) as RunSummary;
+  const stats = laneStats([example]);
+  const all = stats.overall;
+  assert.equal(stats.skipped, 0);
+  assert.deepEqual(stats.versions, ['v4']);
+  assert.deepEqual(all.final, { done: 1, parked: 0, failed: 0 });
+  assert.deepEqual(all.first_pass, { yes: 0, no: 1, unknown: 0, rate: 0, failed_tickets: ['demo#12'] });
+  assert.deepEqual(all.rework, { '0': 0, '1': 1, '2': 0, '3+': 0, exhausted: 0 });
+  assert.deepEqual(all.rewinds, [{ gate: 'review', to_step: 'build', count: 1, tickets: ['demo#12'] }]);
+  assert.deepEqual(all.review_classes.map(c => [c.class, c.count]), [['ac_gap', 1], ['bug', 1], ['regression', 1]]);
+  // review's one fail is the rewind it caused; the fixup verdict is not a failure
+  assert.deepEqual(all.step_failures, []);
+  assert.deepEqual(all.infra, [{ cause: 'rate_limited', count: 1, tickets: ['demo#12'] }]);
+  assert.deepEqual(all.tokens.total, { input: 251, cache_read: 5790000, cache_write: 370000, output: 65300 });
+  assert.deepEqual(all.durations.find(d => d.step === 'build'), { step: 'build', n: 2, median_s: 960, p90_s: 2790 });
+  // one ticket: too few to say anything about the lane
+  assert.deepEqual(laneVerdict(all, laneFindings(all)), { kind: 'insufficient', tickets: 1 });
+});
+
+test('the fields and values this module reads are the schema\'s', { timeout: 10_000 }, () => {
+  const example = JSON.parse(readFileSync(join(tables, 'run-summary.example.json'), 'utf8')) as Record<string, unknown>;
+  const read: (keyof RunSummary)[] = ['schema', 'written_at', 'work_item', 'lane', 'capsule', 'outcome', 'steps', 'infra_failures', 'rewinds',
+    'review', 'verification', 'notes', 'usage'];
+  assert.deepEqual([...read].sort(), Object.keys(schema.properties).sort());
+  assert.deepEqual(Object.keys(example).sort(), [...read].sort());
+  assert.equal(schema.properties.schema.const, RunSummarySchema);
+  const p = schema.properties;
+  assert.deepEqual(p.outcome.properties.reason_kind.enum, ['', 'rework_exhausted', 'model_unavailable', 'other']);
+  assert.deepEqual(p.outcome.properties.status.enum, ['done', 'parked', 'failed']);
+  assert.deepEqual(p.steps.items.properties.status.enum, ['done', 'fail', 'fixup', 'blocked', 'skipped']);
+  assert.deepEqual(p.rewinds.items.properties.class.enum, ['charged', 'owner', 'uncounted', 'landing']);
+  assert.deepEqual(p.review.properties.rounds.items.properties.verdict.enum, ['merge', 'fixup', 'redo']);
+  assert.deepEqual(Object.keys(p.review.properties.rounds.items.properties.classes.properties), ['bug', 'ac_gap', 'regression', 'ruling', 'project_rule']);
+  assert.deepEqual(p.lane.properties.source.enum, ['builtin', 'workspace', 'public']);
 });
