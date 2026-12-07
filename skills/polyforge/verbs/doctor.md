@@ -87,6 +87,9 @@ With no lane directory it judges the lane set of the workspace
 (`--workspace`, else the mapped workspace holding the working directory);
 every defect prints with its `WFC-*` code, file:line and YAML path
 (docs/reference/workflow-contract.md); any defect exits 1. It is read-only.
+A path ending in `rehearsal.json` (a repository's
+`.polyforge/rehearsal.json`) is judged as a release rehearsal declaration,
+its defects with `RHS-*` codes.
 
 A custom lane being written takes three more read-only verbs (the
 bundle-authoring chapter, docs/bundles.md, "Checking and simulating a
