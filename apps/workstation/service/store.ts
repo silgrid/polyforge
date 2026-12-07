@@ -95,7 +95,8 @@ export type MessageProjection = {
  */
 export type NoticeProjection = { role: 'notice'; source: 'background_task' | 'subagent' | 'compaction' | 'wake'; content: { type: 'text'; text: string }[] };
 // `at` is the native message time in epoch milliseconds. Rows without one have no known time.
-type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number } | { tool: ToolProjection });
+// `requestId`: the page's request ID of the send a user message echoes (host.ts stamp).
+type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number; requestId?: string } | { tool: ToolProjection });
 
 function messageTime(input: unknown): number | undefined {
   const value = record(input)?.timestamp;
@@ -356,10 +357,14 @@ export class SessionStore {
     catch (error) { if (!missing(error)) throw error; return Buffer.alloc(0); }
   }
 
-  append(id: string, input: unknown): void {
+  /** Appends a message or notice row under `entryId`; answers whether the history keeps anything of it. */
+  append(id: string, input: unknown, entryId: string = randomUUID(), requestId?: string): boolean {
     const message = projectMessage(input) ?? projectNotice(input);
     const at = messageTime(input);
-    if (message) this.appendEntry(id, { id: randomUUID(), message, ...(at ? { at } : {}) });
+    if (!message) return false;
+    this.appendEntry(id, { id: entryId, message, ...(at ? { at } : {}),
+      ...(requestId && message.role === 'user' ? { requestId } : {}) });
+    return true;
   }
 
   appendTool(id: string, tool: ToolProjection): void {
@@ -521,7 +526,7 @@ export class SessionStore {
     }
     return {
       messages: page.map(row => 'message' in row
-        ? row.at ? { ...row.message, timestamp: row.at } : row.message
+        ? { ...row.message, ...(row.at ? { timestamp: row.at } : {}), ...(row.requestId ? { requestId: row.requestId } : {}) }
         : tools.get(row.tool.toolKey) ?? row.tool),
       entryIds: page.map(row => row.id),
       hasMore: start > 0, oldestEntryId: page[0]?.id,

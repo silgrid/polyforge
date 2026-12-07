@@ -1832,18 +1832,18 @@ ok 'verify-mac.py --static：缺一个标记、多一个已删的标记 → 失�
 # here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/;
 # PORTS (polyforge#308 B3): where else it may go is previewExit's — the host's own page to its window (showHost), a new
 # window for another site to the system browser at most once a second. verify-mac lets that one window be a
-# BrowserWindow, locked so, and no other; and no subframe of a host page navigates (its window holds the app's bridges).
+# BrowserWindow, locked so, and no other; and a subframe of a host page goes only to the 网页 tab's pages on the host's
+# preview origin (another origin than the page, whose window holds the app's bridges).
 VMP=$T/vmp
 cp -a "$VMS" "$VMP"
 # VMS's build with the marker the case above took out back in and the one it added gone: it passes as it is.
 sed -i '/^autoUpdater$/d' "$VMP/out/main/index.js"
 printf '检查更新…\n' >> "$VMP/out/main/index.js"
 cat >> "$VMP/out/main/index.js" <<'JS'
+const previewPath = (url) => /^\/preview\/[1-9][0-9]{0,4}\//.test(url.pathname) && Number(url.pathname.split("/")[2]) <= 65535 && !/%(?:2f|5c)/i.test(url.pathname);
 function isPreviewPage(origin, address) {
   const url = URL.parse(address);
-  if (!url || url.origin !== origin || url.username || url.password) return false;
-  if (url.protocol !== "https:" && url.protocol !== "http:") return false;
-  return /^\/preview\/[1-9][0-9]{0,4}\//.test(url.pathname) && Number(url.pathname.split("/")[2]) <= 65535 && !/%(?:2f|5c)/i.test(url.pathname);
+  return !!url && onHostName(origin, url) && previewPath(url);
 }
 const isolatedPreferences = {
   sandbox: true,
@@ -1910,9 +1910,12 @@ no 'verify-mac.py --static：预览窗口的导航不再限于同源 /preview/ �
 no 'verify-mac.py --static：页面自己跳到别的网站也交给系统浏览器 → 失败' vmp_variant navigate-out 's|  return how === "window" \&\& isExternalWebPage(origin, address)|  return isExternalWebPage(origin, address)|'
 no 'verify-mac.py --static：交给系统浏览器不再限速 → 失败' vmp_variant unthrottled 's| \&\& Date.now() - handedOut >= 1e3||'
 no 'verify-mac.py --static：isExternalWebPage 放行带账号密码的地址 → 失败' vmp_variant credentials 's/url.username || url.password || url.protocol/url.protocol/'
-no 'verify-mac.py --static：主机页的子框架可以导航（开发页挨着应用桥）→ 失败' vmp_variant subframe 's#if (!event.isMainFrame || !allowsAppNavigation(origin, event.url)) event.preventDefault();#if (event.isMainFrame \&\& !allowsAppNavigation(origin, event.url)) event.preventDefault();#'
+no 'verify-mac.py --static：主机页的子框架任意导航（开发页挨着应用桥）→ 失败' vmp_variant subframe 's#: isWebTabFrame(origin, event.url))) event.preventDefault();#: true)) event.preventDefault();#'
+no 'verify-mac.py --static：主机页的子框架可以重定向到任意地址 → 失败' vmp_variant subframe-redirect 's#    if (event.isMainFrame ? allowsAppNavigation(origin, event.url) : isWebTabFrame(origin, event.url)) return;#    if (!event.isMainFrame || allowsAppNavigation(origin, event.url)) return;#'
+no 'verify-mac.py --static：网页标签的框架可以是主机页自己的源（同源 iframe 碰得到应用桥）→ 失败' vmp_variant same-origin-frame 's#return !!url \&\& url.origin !== origin \&\& onHostName#return !!url \&\& onHostName#'
+no 'verify-mac.py --static：onHostName 不再比主机名 → 失败' vmp_variant hostname 's#url.hostname === home.hostname \&\& ##'
 no 'verify-mac.py --static：预览窗口放行任意新窗口 → 失败' vmp_variant open 's|    return { action: "deny" };|    return { action: "allow" };|'
-no 'verify-mac.py --static：isPreviewPage 不再要求同源 → 失败' vmp_variant origin 's/url.origin !== origin || //'
+no 'verify-mac.py --static：isPreviewPage 不再限于主机名 → 失败' vmp_variant origin 's/return !!url \&\& onHostName(origin, url) \&\& previewPath(url);/return !!url \&\& previewPath(url);/'
 no 'verify-mac.py --static：主机页不经 isPreviewPage 就开预览 → 失败' vmp_variant caller 's|    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);|    openPreview(origin, contents.session, url, showHost);|'
 no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' vmp_variant other '$ a const extra = new electron.BrowserWindow({});'
 no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'

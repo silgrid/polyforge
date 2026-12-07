@@ -47,7 +47,7 @@ import {
 } from '../gostd/url.ts';
 import { formatDuration } from '../gostd/duration.ts';
 import { contentFactsOf } from '../workflow/analysis.ts';
-import { CreateWorkItemRequest, WorkItemEvent, type FleetLiveQuery, type MemorySearch, type WorkItemFilter } from './types.ts';
+import { CreateWorkItemRequest, WorkItemEvent, type FleetLiveQuery, type MemorySearch, type NoteFilter, type WorkItemFilter } from './types.ts';
 
 /** The answer bound (Go: io.LimitReader 32 MiB): a longer answer is cut, not refused. */
 export const MAX_ANSWER_BYTES = 32 << 20;
@@ -979,6 +979,39 @@ export class AihubClient {
   putAlertSettings(req: api.AlertSettings): Promise<api.AlertSettings> {
     const body: api.AlertSettings = { group_id: req.group_id, machine_lost_minutes: req.machine_lost_minutes, rate_limit_minutes: req.rate_limit_minutes };
     return this.#typed(api.AlertSettings, 'PUT', '/api/v1/alerts/settings', new GoTypedBody(api.AlertSettings, body));
+  }
+
+  // ---- run notes (api/notes.go) ----------------------------------------------
+  //
+  // An AIHub that predates them answers each the router's plain-text 404
+  // (AihubError HTTP-404). The add and the mark are signed: only the
+  // machine holding the work item's session may make them.
+
+  /** Stores a note of the work item (an earlier note of the same dedup is answered instead). */
+  addNote(id: string, req: api.RunNoteAdd): Promise<api.RunNote> {
+    return this.#signedTyped(api.RunNote, 'POST', '/api/v1/work-items/' + wi(id) + '/notes', new GoTypedBody(api.RunNoteAdd, req));
+  }
+  /** The wrap's mark on a note (only_open: a note already marked stays as it is). */
+  markNote(id: string, noteID: string, req: api.RunNoteMark): Promise<api.RunNote> {
+    return this.#signedTyped(api.RunNote, 'POST', '/api/v1/work-items/' + wi(id) + '/notes/' + p(noteID) + '/mark', new GoTypedBody(api.RunNoteMark, req));
+  }
+  workItemNotes(id: string): Promise<api.RunNotesList> {
+    return this.#typed(api.RunNotesList, 'GET', '/api/v1/work-items/' + wi(id) + '/notes');
+  }
+  workItemNotesRaw(id: string): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/work-items/' + wi(id) + '/notes');
+  }
+  /** One page of the notes the filter selects (state: '' every note, 'unresolved', or a state). */
+  listNotesRaw(f: NoteFilter): Promise<Buffer | null> {
+    const q = new URLSearchParams();
+    const set: Record<string, string | undefined> = { after: f.after, milestone: f.milestone, project: f.project, related: f.related ? '1' : '', state: f.state };
+    for (const k of Object.keys(set).sort()) if (set[k]) q.set(k, set[k]!);
+    const s = q.toString();
+    return this.#raw('GET', '/api/v1/notes' + (s ? '?' + s : ''));
+  }
+  /** A person agrees with, or defers, a note (a disagreement files its follow-up with resolves_note). */
+  resolveNoteRaw(noteID: string, req: api.RunNoteResolve): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/notes/' + p(noteID) + '/resolve', new GoTypedBody(api.RunNoteResolve, req));
   }
 
   // ---- leases (the landing lock's signed client half) ------------------------

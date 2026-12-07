@@ -65,3 +65,11 @@ test('listeners hear every change', () => {
   queue.put(message('a', 'r-a', 1));
   assert.equal(heard, 2);
 });
+
+test('a message queued for a turn\'s end keeps that mark across a reload; a mark of another shape is not read', { timeout: 5_000 }, () => {
+  const storage = memoryStorage();
+  createSendQueue(storage, () => undefined).put(message('a', 'r-a', 1, { afterTurn: true }));
+  assert.equal(createSendQueue(storage, () => undefined).get('a')?.afterTurn, true);
+  storage.setItem('polyforge.sendQueue.v1', JSON.stringify([{ ...message('a', 'r-a', 1), afterTurn: 'yes' }]));
+  assert.equal(createSendQueue(storage, () => undefined).get('a'), undefined);
+});
