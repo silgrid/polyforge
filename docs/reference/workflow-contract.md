@@ -719,6 +719,7 @@ are wrong exits non-zero at once, naming why. The command's flags are
 | `pf step ask "<question>"` | async | records the question in `runtime-state/asks.jsonl`; the step ends its turn; the slot and resources are released; the owner's reply comes back into the same session |
 | `pf step recall` / `pf step memory show` / `pf step remember` | sync | the step's own project's memories through the daemon (the step holds no aihub key) |
 | `pf step hub <verb> …` | reads sync; writes pending | below |
+| `pf step note --kind <k> --title "<line>" [--evidence "<…>"]… <why>` / `note list` / `note mark <id> --as <mark>` | sync, made at once | a run note on the step's own work item (any step, no `hub` declaration): a revocable choice (`decision`), a doubt passed on the safest default (`question`), something to watch (`notice`), a finding outside the work item (`out-of-scope`), a `risk`. The daemon takes the work item from the token and stamps the time; the note is kept whatever status the dispatch hands off with. When the lane wraps, every note still open gets its kind's default mark (`decision`, `question`, `risk` → `pending`, waiting for the owner; `notice`, `out-of-scope` → `follow_up`); `note mark` sets one earlier (`handled`, `pending`, `follow-up`, `dropped`) |
 
 **Statuses.**
 

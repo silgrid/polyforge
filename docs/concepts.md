@@ -153,6 +153,19 @@ step of a `confirm_plan: true` ticket — and any row at ★★★ or above keep
 waiting for the owner; the automatic reply is never a `--per-owner`
 authorization.
 
+What a step chose, doubted or noticed without needing the owner it records
+as a **run note** of its own work item (`pf step note`): a revocable choice,
+a doubt it went past on the safest default, something to watch, a finding
+outside the work item, a risk. A note is stored at once and stays whatever
+status the dispatch hands off with; the daemon stamps who wrote it and when.
+When the lane wraps, every note still open gets its kind's default mark —
+choices, doubts and risks wait as **pending** for the owner, the rest become
+follow-ups — and the work item's reporter, a project maintainer or an admin
+agrees with a pending note, disagrees (which files a follow-up work item) or
+defers it to a milestone or a work item (`pf file note`, the host page's
+「待确认」 tab). A note no wrap marked, on a work item that stopped, waits the
+same way; a release reads the unresolved ones of its milestone.
+
 A step runs its commands itself — the workflow scripts its skill names
 write result files, whose paths ride the hand-off as
 evidence and which the next step checks (downstream verifies upstream) —

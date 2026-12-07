@@ -14,6 +14,7 @@ import { goQuote } from '@polyforge/pf-core/gostd';
 import type { RawJSON } from '../../kernel/op.ts';
 import { finishAs } from '../../render/index.ts';
 import { runCreate } from './create.ts';
+import { runNote } from './note.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { displayName } from '../../shared/wi.ts';
 import { fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
@@ -29,7 +30,9 @@ export const fileUsage =
   'pf file dep rm <blocking> <blocked>\n' +
   'pf file dep list <id>\n' +
   'pf file analysis confirm <id>\n' +
-  'pf file analysis redo <id>\n\n' +
+  'pf file analysis redo <id>\n' +
+  'pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]\n' +
+  'pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R]\n\n' +
   '`pf file analysis redo <id>` re-schedules a queued or blocked\n' +
   "execution ticket's pre-submit analysis for an analysis in the old format,\n" +
   'written against a stale base, or after a materially changed scope. The\n' +
@@ -49,7 +52,15 @@ export const fileUsage =
   'it waiting — remove the edge to proceed. --after is atomic: a bad\n' +
   'blocker creates nothing.\n\n' +
   'Comments are append-only: each carries author, server time, body and an\n' +
-  'optional reply_to on the SAME work item. There is no edit and no delete.';
+  'optional reply_to on the SAME work item. There is no edit and no delete.\n\n' +
+  'Run notes are what steps recorded while they ran — a choice, a doubt,\n' +
+  'a finding — each kept on its work item. The wrap marks each one\n' +
+  'handled, pending, follow_up or dropped; a pending one waits for the work\n' +
+  "item's reporter, a project maintainer or an admin to agree or defer it\n" +
+  '(to a milestone or a work item). --unresolved lists the pending ones and\n' +
+  'the open ones of work items that stopped; with --milestone it also lists\n' +
+  'the notes deferred to that milestone. --json carries every note with its\n' +
+  'stamps, every page read.';
 
 /** The human face of a work-item answer: a blank line, then the detail record. */
 function renderDetail(cli: CliContext, raw: RawJSON): void {
@@ -247,6 +258,8 @@ export const fileVerb: Verb = {
         return runDep(cli, rest);
       case 'analysis':
         return runAnalysis(cli, rest);
+      case 'note':
+        return runNote(cli, rest);
       default:
         throw new Error(`file: unknown action ${goQuote(sub)}`);
     }
