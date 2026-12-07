@@ -94,7 +94,8 @@ async function expectAnswer(page: Page, text: string, intermediate: string[]) {
 }
 
 test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  // The history is routed with rows of its own: the fixture's live messages name none (fixture.mjs namesRows).
+  expect((await request.post('/__fixture/reset', { data: { namesRows: false } })).ok()).toBe(true);
 });
 
 const folded = ['user:用后台任务跑', 'fold', 'head:pi/glm-5.3', 'say:后台任务已经启动', 'say:后台任务跑完了'];

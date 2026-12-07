@@ -2,7 +2,7 @@
 // On a phone (owner 2026-12-06, polyforge#324), once per phone width (playwright.config.ts phone-*): 发送 empties the
 // composer at once and the message stands at the end of the conversation with 正在发送… under it, inside the screen,
 // until the host takes it. A message sent into a turn Claude started by itself waits under it with 「这一轮结束后自动发送」
-// and goes once when that turn ends.
+// and goes once when that turn ends. A message the history holds before the page's stream does shows once.
 import { expect, test } from '@playwright/test';
 import { openComposerSession } from './composer-layout.ts';
 
@@ -84,4 +84,36 @@ test('on a phone a message refused by Claude\'s own turn waits in view and goes 
   await expect(page.getByRole('region', { name: '会话历史' }).getByRole('article').filter({ hasText: '手机上插的话' })).toHaveCount(1);
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(prompts).toEqual(['steer', 'prompt']);
+});
+
+test('on a phone a sent message the history holds before the stream does shows once, after the answer before it', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { lagEcho: true } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  const session = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ });
+  if (!(await session.isVisible())) await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await session.click();
+  const thread = page.getByRole('region', { name: '会话历史' });
+  await expect(thread.getByText('Claude 历史回答', { exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: '消息', exact: true }).fill('手机上只显示一次');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  // The held echo goes, then a delta: once the delta shows, the page has handled the echo.
+  expect((await request.post('/__fixture/lag-flush', { data: { id: 'seed-claude' } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude',
+    event: { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '已接上' } } } })).ok()).toBe(true);
+  await expect(page.locator('[data-streaming]')).toContainText('已接上');
+  const texts = async () => thread.getByRole('article').allInnerTexts();
+  const once = async () => {
+    const list = await texts();
+    expect(list.filter(text => text.includes('手机上只显示一次'))).toHaveLength(1);
+    expect(list.findIndex(text => text.includes('手机上只显示一次'))).toBeGreaterThan(list.findIndex(text => text.includes('Claude 历史回答')));
+  };
+  await once();
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await once();
 });

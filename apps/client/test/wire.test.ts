@@ -163,3 +163,11 @@ test('a refusal until the turn ends crosses the page\'s transport as one', { tim
   await assert.rejects(call(replying({ ok: false, error: '拒绝', outcome: 'refused' }), 'send', send),
     (error: Error) => error instanceof WriteRefused && !(error instanceof TurnRefused));
 });
+
+test('a message keeps the history row it names, and a user message the send it echoes; a malformed id is dropped', { timeout: 5_000 }, () => {
+  assert.deepEqual(message({ role: 'user', content: '看一下', entryId: 'row-1', requestId: 'send-1' }),
+    { role: 'user', text: '看一下', entryId: 'row-1', requestId: 'send-1' });
+  // A reply echoes no send.
+  assert.deepEqual(message({ role: 'assistant', content: '好', entryId: 'row-2', requestId: 'send-1' }), { role: 'assistant', text: '好', entryId: 'row-2' });
+  assert.deepEqual(message({ role: 'user', content: '看一下', entryId: '../x', requestId: 'a'.repeat(129) }), { role: 'user', text: '看一下' });
+});

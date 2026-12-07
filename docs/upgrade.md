@@ -5371,3 +5371,28 @@ offline (it ignores the mark) and sends it as a prompt once its view
 connects: with the session idle it goes once; while a turn still runs rc.1
 does not send it and leaves it under the message as 「未送达：会话状态已变化，
 请核对后重试。」 with 「重试」 and 「改后重发」.
+
+## v0.3.0, a sent message shows once, whichever way it went (polyforge#371, rc.2)
+
+A message sent while the turn before it still ran could show twice in the
+session page — once inside the earlier turn, above its answer, and once at
+the end — until the page was refreshed. The page matched the live copies of
+messages to the history it read by comparing the history's last rows with
+its live ones in order: when the page's event stream ran behind the history
+(a proxy buffering it), a read already held a row the stream had not
+delivered yet, nothing matched, and every live message stayed beside its
+history copy. Its own optimistic copy was matched by text or by which user
+row came first.
+
+The host now names, on each live `message_end` it records, the history row
+it is recorded under (`entryId`), and on a user message the page's request
+ID of the send it echoes (`requestId`, the `Idempotency-Key`); the history
+row keeps that request ID. The page drops a live copy whose row a read holds
+and takes the user message carrying its own request ID as its sent
+message's echo, so a plain send, a steer, a message queued for the end of
+Claude's own turn and one with a picture each show once, after the answer
+before it, before and after a refresh.
+
+Nothing to do on upgrade. Rolling back to rc.1: rc.1 reads the history rows
+rc.2 wrote and ignores the `requestId` kept beside a user message; its page
+matches messages as before, so the duplicate can show again.

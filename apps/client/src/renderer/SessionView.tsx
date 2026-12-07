@@ -46,7 +46,7 @@ import { usePhone } from './mobile-shell.ts';
 import { quietTimes } from './session-time.ts';
 import { sendQueue } from './send-queue.ts';
 import type { QueuedMessage } from './send-queue.ts';
-import { echoedIn, fromQueued, pendingStatus, restoreDraft } from './pending-send.ts';
+import { fromQueued, pendingStatus, restoreDraft } from './pending-send.ts';
 import type { PendingSend } from './pending-send.ts';
 import { call } from './transport.ts';
 import { toast } from './ui/index.ts';
@@ -66,13 +66,21 @@ export const forkUnknownText = '新会话结果未知，请刷新会话列表核
 /** 「新会话」 from a user message: the history row it starts before, while the workstation creates it or its outcome is unknown. */
 export type ForkAttempt = { phase: 'submitting' | 'unknown'; entryId: string };
 
-function remainingMessages(history: Message[], live: Message[]) {
-  for (let count = Math.min(history.length, live.length); count > 0; count--) {
-    if (history.slice(-count).every((message, index) => message.role === live[index].role && message.text === live[index].text)) {
-      return live.slice(count);
+/**
+ * The live messages a history read does not hold. The host names the row it recorded each one under (host.ts stamp), so
+ * a read that ran ahead of the stream drops exactly those, wherever they stand. A live message naming no row (the
+ * browser fixture's hand-written streams) is matched against the history's tail by role and text.
+ */
+function remainingMessages(history: Pick<History, 'entryIds' | 'messages'>, live: Message[]) {
+  const held = new Set(history.entryIds);
+  const left = live.filter(message => message.entryId === undefined || !held.has(message.entryId));
+  if (left.every(message => message.entryId !== undefined)) return left.length === live.length ? live : left;
+  for (let count = Math.min(history.messages.length, left.length); count > 0; count--) {
+    if (history.messages.slice(-count).every((message, index) => message.role === left[index].role && message.text === left[index].text)) {
+      return left.slice(count);
     }
   }
-  return live;
+  return left.length === live.length ? live : left;
 }
 
 function keepLoadedHistory(previous: History, tail: History): History {
@@ -295,7 +303,6 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   // What the stream's handlers read of the composer (its effect does not restart for it): the message waiting for its
   // echo, and how many user messages the conversation shows that the history does not hold yet.
   const pendingNow = useRef(pending);
-  const liveUsers = useRef(0);
   // 已暂停 lives in the composer state App.tsx keeps per session, so it survives the remount of a tab switch.
   const paused = Boolean(composer.paused);
   const composerUpdate = useRef(updateComposer);
@@ -386,7 +393,6 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   useLayoutEffect(() => { composerUpdate.current = updateComposer; }, [updateComposer]);
   useLayoutEffect(() => {
     pendingNow.current = pending;
-    liveUsers.current = live.filter(message => message.role === 'user').length;
   });
   useLayoutEffect(() => {
     const el = thread.current;
@@ -460,8 +466,6 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     // This view saw the turn end (its `settled` event), with no run error: a message it ran without an echo went.
     let settledSeen = false;
     let lastNotice = '';
-    // The view's first history read answered: a queued message shown before it takes that read as what it held.
-    let historyLoaded = false;
     // A status read or a watch reported whether the session runs: until then a message queued for a turn's end waits.
     let leased = false;
     const outbox = sendQueue();
@@ -477,26 +481,16 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     }
 
     /**
-     * A user message reached the view: live (`echo`) or in a history read (`value`). A prompt goes while the session is
-     * idle, one at a time, so any user message that comes after it is its echo (a Pi skill command's expanded text
-     * included); a steer or follow-up is matched by its text, as the agent may take in an earlier one meanwhile. In a read,
-     * a user row the conversation did not hold when it went is its echo. A message that never went (refused, or queued
-     * before any try) has none. A read after its turn ended without that echo fails it.
+     * A user message reached the view: live (`echo`) or in a history read (`value`). The host names the send a user
+     * message echoes by its request ID (host.ts stamp), so the one naming the sent message's is its copy — also after a
+     * resend with that ID, or after a reload. A read after its turn ended without that echo fails it.
      */
     function heard(value?: History, echo?: Message) {
       const sent = pendingNow.current;
-      if (!sent || sent.phase === 'queued' || (sent.phase === 'failed' && !sent.checked) || (sent.phase === 'waiting' && !sent.unknown)) return;
+      if (!sent) return;
       const requestId = sent.requestId;
-      const same = (message: Message) => message.text.trim() === sent.text.trim();
-      const users = value?.messages.filter(message => message.role === 'user') ?? [];
-      const known = new Set(sent.before ?? []);
-      const fresh = users.filter(message => message.entryId !== undefined && known.has(message.entryId) === false);
-      const isEcho = echo ? !sent.delivery || same(echo)
-        : sent.delivery ? Boolean(sent.before) && fresh.some(same)
-        : echoedIn({ messages: users }, sent.before, liveUsers.current)
-          // A send that went again with its first request ID gets the first one's answer: its echo is the last prompt already.
-          || Boolean(sent.resent && settledFor === requestId && users.at(-1) && same(users.at(-1)!));
-      if (isEcho) {
+      const ours = (message: Message) => message.role === 'user' && message.requestId === requestId;
+      if (echo ? ours(echo) : value?.messages.some(ours)) {
         settledFor = undefined;
         shown(requestId);
         return;
@@ -534,16 +528,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     function adopt() {
       const entry = outbox.get(id);
       if (!entry || pendingNow.current) return;
-      const before = historyLoaded ? historyView.entryIds : undefined;
-      composerUpdate.current(current => current.pending ? current : { ...current, pending: fromQueued(entry, before) });
-    }
-
-    /** The first history read gives a message shown before it the rows the conversation holds. */
-    function baseline(value: History) {
-      historyLoaded = true;
-      if (!pendingNow.current || pendingNow.current.before) return;
-      const before = value.entryIds;
-      composerUpdate.current(current => current.pending && !current.pending.before ? { ...current, pending: { ...current.pending, before } } : current);
+      composerUpdate.current(current => current.pending ? current : { ...current, pending: fromQueued(entry) });
     }
 
     async function readHistory(recovering = false) {
@@ -559,10 +544,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         // The live calls of earlier turns the read no longer holds go, as a refreshed page would not show them.
         dispatchTools({ type: 'history', keys: new Set(historyView.tools.map(tool => tool.key)) });
         // After a gap the durable snapshot can contain messages that never appeared in SSE.
-        setLive(messages => recovering ? [] : remainingMessages(value.messages, messages));
-        const unset = Boolean(pendingNow.current && !pendingNow.current.before);
-        baseline(value);
-        if (!unset) heard(value);
+        setLive(messages => recovering ? [] : remainingMessages(value, messages));
+        heard(value);
         adopt();
         return true;
       } catch (failure) {
@@ -830,8 +813,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         case 'activity-end': activity.end(event.index); break;
         case 'message':
           if (event.message.role === 'assistant') setBlocks({});
-          arrivals.current.set(event.message, ++arrival.current);
-          setLive(messages => [...messages, event.message]);
+          // A read that ran ahead of the stream holds it already: it shows there, once.
+          if (event.message.entryId === undefined || !historyView.entryIds.includes(event.message.entryId)) {
+            arrivals.current.set(event.message, ++arrival.current);
+            setLive(messages => [...messages, event.message]);
+          }
           if (event.message.role === 'user') heard(undefined, event.message);
           break;
         case 'tool': {
@@ -879,12 +865,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
     /** The sent message `requestId` moves on: `change`, or gone (`undefined`). `entry`: the queue's, when the view has none. */
     function mark(requestId: string, change: Partial<PendingSend> | undefined, entry?: QueuedMessage) {
-      const before = historyLoaded ? historyView.entryIds : undefined;
       composerUpdate.current(current => {
         if (current.pending?.requestId === requestId) {
           return { ...current, pending: change && { ...current.pending, ...change } };
         }
-        return entry && change && !current.pending ? { ...current, pending: { ...fromQueued(entry, before), ...change } } : current;
+        return entry && change && !current.pending ? { ...current, pending: { ...fromQueued(entry), ...change } } : current;
       });
     }
 
@@ -901,9 +886,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       // Queued for the turn's end, it goes once the session is idle; a resend of a lost answer goes as any other.
       if (entry.afterTurn && !entry.unknown && (!leased || current.running || current.awaiting)) return;
       flushing = true;
-      // The turn it waited for added rows of its own: its echo is a user row the conversation does not hold now.
-      const fresh = entry.afterTurn && historyLoaded ? { before: historyView.entryIds } : {};
-      mark(requestId, { phase: 'sending', ...fresh, ...(entry.unknown && { resent: true as const }) }, entry);
+      mark(requestId, { phase: 'sending' }, entry);
       try {
         await send(entry.text, entry.images, entry.delivery, entry.editOf, { id: requestId, ...(entry.unknown && { retry: true as const }) });
         outbox.remove(id, requestId);
@@ -920,7 +903,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           const { unknown: _lost, ...kept } = entry;
           const next: QueuedMessage = entry.afterTurn ? kept : queuedAfterTurn(entry);
           if (outbox.get(id)?.requestId === requestId) outbox.put(next);
-          mark(requestId, { requestId: next.requestId, phase: 'queued', delivery: undefined, editOf: undefined, resent: undefined });
+          mark(requestId, { requestId: next.requestId, phase: 'queued', delivery: undefined, editOf: undefined });
         } else {
           outbox.remove(id, requestId);
           mark(requestId, failure instanceof CommandOutcomeUnknown ? { phase: 'unknown' } : { phase: 'failed', error: errorText(failure) });
@@ -1123,7 +1106,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       return;
     }
     const images: ImageAttachment[] = attachments.flatMap(item => item.kind === 'image' ? [item.image] : []);
-    const message: PendingSend = { requestId: randomUuid(), text, images, phase: offline ? 'waiting' : 'sending', before: history.entryIds,
+    const message: PendingSend = { requestId: randomUuid(), text, images, phase: offline ? 'waiting' : 'sending',
       restore: { draft: sent.draft, attachments: sent.attachments, references: sent.references, ...(sent.editing !== undefined && { editing: sent.editing }) },
       ...(delivery && { delivery }), ...(sent.editing !== undefined && { editOf: sent.editing }) };
     // The message leaves the composer at once and stands at the end of the conversation (polyforge#324).
@@ -1192,7 +1175,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     if (!pending || (pending.phase !== 'failed' && pending.phase !== 'unknown')) return;
     const delivery = status.running ? pending.delivery ?? 'steer' : undefined;
     const editOf = delivery ? undefined : pending.editOf;
-    const message: PendingSend = { ...pending, requestId: randomUuid(), phase: offline ? 'waiting' : 'sending', error: undefined, before: history.entryIds,
+    const message: PendingSend = { ...pending, requestId: randomUuid(), phase: offline ? 'waiting' : 'sending', error: undefined,
       delivery, editOf };
     updateComposer(current => current.pending?.requestId === pending.requestId ? { ...current, pending: message } : current);
     void go(message);

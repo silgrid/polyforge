@@ -1057,6 +1057,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         }
         case 'prompt': {
           const images = readImages(input.images);
+          // The page's request ID names the message it echoes (host.ts stamp); requestKey has checked it.
+          const header = req.headers['idempotency-key'];
+          const sendId = typeof header === 'string' && validId(header) ? header : undefined;
           if (typeof input.message !== 'string' || input.message.length > 100_000 || input.message.includes('\0') ||
               (!input.message.trim() && !images.length)) {
             throw new HttpError(400, 'Prompt is empty or invalid.', { accepted: false });
@@ -1064,10 +1067,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
           if (input.editOf !== undefined) {
             if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw new HttpError(400, 'Invalid message to edit from.', { accepted: false });
             const rowId = input.editOf;
-            await host.edit(input.message, images, rowId, () => rewindSession(store, session, rowId), () => authorizeRequest(token));
-          } else if (input.streamingBehavior === undefined) host.prompt(input.message, images);
+            await host.edit(input.message, images, rowId, () => rewindSession(store, session, rowId), () => authorizeRequest(token), sendId);
+          } else if (input.streamingBehavior === undefined) host.prompt(input.message, images, undefined, sendId);
           else if (input.streamingBehavior === 'steer' || input.streamingBehavior === 'followUp') {
-            await host.deliver(input.message, input.streamingBehavior, images);
+            await host.deliver(input.message, input.streamingBehavior, images, sendId);
           } else throw new HttpError(400, 'Invalid prompt delivery mode.', { accepted: false });
           break;
         }

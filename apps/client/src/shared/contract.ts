@@ -97,8 +97,13 @@ export type BindingResult =
 export type HistoryImage = { sha256: string; mimeType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; size: number; width?: number; height?: number }
   | { omitted: 'too-large' | 'session-limit' };
 /** `images`: a message's pictures the host kept (its text then holds no 「[图片]」 for them). */
+/**
+ * `entryId`: the history row the host recorded the message under, on a live message as on a read one. `requestId`: on a
+ * user message, the request ID of the page's send it echoes.
+ */
 export type Message = {
-  role: 'user' | 'assistant'; text: string; images?: HistoryImage[]; entryId?: string; timestamp?: number; model?: string; provider?: string;
+  role: 'user' | 'assistant'; text: string; images?: HistoryImage[]; entryId?: string; requestId?: string; timestamp?: number;
+  model?: string; provider?: string;
 };
 /**
  * A history row that is neither prompt nor reply: background work (`background_task`) or a background sub-agent

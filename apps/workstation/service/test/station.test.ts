@@ -1508,6 +1508,40 @@ test('the host root redirects to the page, keeping the query; other paths outsid
   assert.equal((await raw('/index.html', { redirect: 'manual' })).status, 404);
 });
 
+test('a message event names its history row, and a user message the page\'s send it echoes, live and read back', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const { adapter, calls } = fakeAdapter();
+  const { api } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('claude', workspace);
+  const stream = await watch(api, id);
+  await stream.next();
+  await api.command(id, { type: 'prompt', message: 'hold' }, 'send-prompt-1');
+  const prompt = (await stream.until('message_end')).message as Record<string, unknown>;
+  assert.equal(prompt.requestId, 'send-prompt-1');
+  // A steer is matched by its text: the runtime takes in an earlier one, or none, before it.
+  await api.command(id, { type: 'prompt', message: '顺便看下日志', streamingBehavior: 'steer' }, 'send-steer-1');
+  const { onEvent } = calls.starts[0];
+  onEvent({ type: 'message_end', message: { role: 'user', content: '别处来的消息' } });
+  const other = (await stream.until('message_end')).message as Record<string, unknown>;
+  assert.equal(other.requestId, undefined);
+  onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text: '顺便看下日志' }] } });
+  const steer = (await stream.until('message_end')).message as Record<string, unknown>;
+  assert.equal(steer.requestId, 'send-steer-1');
+  onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '看过了' }] } });
+  const reply = (await stream.until('message_end')).message as Record<string, unknown>;
+  assert.equal(reply.requestId, undefined);
+  onEvent({ type: 'agent_settled' });
+  await stream.until('agent_settled');
+  // Read back: the same rows, under the IDs the live events named; the sends' IDs stay with their messages.
+  const history = await api.history(id);
+  const rows = history.messages.map(message => [message.entryId, message.role, message.text, message.requestId]);
+  assert.deepEqual(rows, [[prompt.entryId, 'user', 'hold', 'send-prompt-1'], [other.entryId, 'user', '别处来的消息', undefined],
+    [steer.entryId, 'user', '顺便看下日志', 'send-steer-1'], [reply.entryId, 'assistant', '看过了', undefined]]);
+  assert.equal(new Set(rows.map(row => row[0])).size, 4);
+  await stream.close();
+});
+
 test('tool history shares cursors with text and scopes reused native IDs to a turn', { timeout: 10_000 }, async t => {
   const { config, workspace } = await setup(t);
   const { adapter, calls } = fakeAdapter();

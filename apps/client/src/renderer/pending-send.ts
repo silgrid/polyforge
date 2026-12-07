@@ -1,11 +1,11 @@
-import type { DeliveryMode, History, ImageAttachment } from '../shared/contract.ts';
+import type { DeliveryMode, ImageAttachment } from '../shared/contract.ts';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import type { QueuedMessage } from './send-queue.ts';
 import type { MemoryReference } from './SessionView.tsx';
 
 /**
  * A message the page has sent and the conversation does not show yet (polyforge#324): it stands at the end of the
- * conversation at once, its state under it, until the Harness echoes it.
+ * conversation at once, its state under it, until the Harness echoes it: the user message that names its request ID.
  * - `sending`: on its way; the host has not answered.
  * - `sent`: the host took it; the Harness has not echoed it yet (a runtime that starts cold). No state shows.
  * - `waiting`: the connection is down; it waits in the page's send queue (send-queue.ts) and goes once it is back.
@@ -31,34 +31,16 @@ export type PendingSend = {
   phase: PendingPhase;
   /** `waiting`: its first answer was lost. */
   unknown?: true;
-  /** It went again with its first request ID (its answer was lost): the host answers it as it did then. */
-  resent?: true;
   /** `failed` after 刷新核对 found no echo of an unknown outcome while the session was idle: an echo still takes it. */
   checked?: true;
   error?: string;
-  /**
-   * The history rows the conversation held when it went: a user row not among them is its echo. Unset for a queued
-   * message shown again before the view's first history read: that read sets it.
-   */
-  before?: string[];
   restore: PendingDraft;
 };
 
-/**
- * Whether `history` holds the echo of a message sent when the conversation held the rows `before`: a user row not among
- * them, beyond the `earlier` user messages the conversation showed live that the history did not hold yet.
- */
-export function echoedIn(history: Pick<History, 'messages'>, before: readonly string[] | undefined, earlier = 0): boolean {
-  if (!before) return false;
-  const known = new Set(before);
-  return history.messages.filter(message => message.role === 'user' && message.entryId !== undefined && !known.has(message.entryId)).length > earlier;
-}
-
 /** A message the send queue kept across a reload: back as what it was, its pictures as the composer's own. */
-export function fromQueued(entry: QueuedMessage, before?: readonly string[]): PendingSend {
+export function fromQueued(entry: QueuedMessage): PendingSend {
   return {
     requestId: entry.requestId, text: entry.text, images: entry.images, phase: entry.afterTurn && !entry.unknown ? 'queued' : 'waiting',
-    ...(before && { before: [...before] }),
     ...(entry.delivery && { delivery: entry.delivery }), ...(entry.editOf !== undefined && { editOf: entry.editOf }),
     ...(entry.unknown && { unknown: true as const }),
     restore: {

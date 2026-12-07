@@ -12,7 +12,8 @@ import type { Row } from './session-quiet.ts';
 // real integrator session's (session-quiet.ts).
 
 test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  // The history is routed with rows of its own: the fixture's live messages name none (fixture.mjs namesRows).
+  expect((await request.post('/__fixture/reset', { data: { namesRows: false } })).ok()).toBe(true);
 });
 
 test('woken 27 times, a running turn opens only the round since the last wake; ended, live and read back, desktop and phone, it reads the same', async ({ page, request }) => {
