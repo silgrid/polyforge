@@ -4,7 +4,8 @@
 // shell (Android, iPhone) logs the device in again with its credential (bridge `reauth`); a browser holds neither, so the page asks for
 // the key once (LoginRenewal.tsx). The pages that fetch on their own go through fetchWithLogin, by the same rules, and
 // read their host's JSON through hostJson, whose failures are one HostError in the page's words.
-import { connectionLink } from '../shared/connection-status.ts';
+import { probeTimeoutMs, requestAnswered, requestReporter } from '../shared/request-links.ts';
+import type { RequestReporter } from '../shared/request-links.ts';
 import type { ConnectionLink } from '../shared/connection-status.ts';
 import { CommandOutcomeUnknown, errorText, HostUnavailable, WriteRefused } from '../shared/contract.ts';
 import { hostUnavailableText, TimedOut, untouched } from '../shared/pi-web.ts';
@@ -373,44 +374,20 @@ export function hostJsonFrom(send: (path: string, init: RequestInit & { timeoutM
   };
 }
 
-/**
- * The `request` link of the pages' own requests (connection-status.ts), made at their first failure. While it is down it
- * asks the host something cheap, at once on 「立即重试」 and by itself after these waits (the last repeating): a page that
- * only reads now and then would otherwise stay 「正在重连」 after the host is back.
- */
-const pageProbeMs = [2_000, 4_000, 8_000, 15_000];
-let pageLink: ConnectionLink | undefined;
-let pageDown = false;
-let pageProbes = 0;
-let pageTimer: ReturnType<typeof setTimeout> | undefined;
-function probePage() {
-  clearTimeout(pageTimer);
-  pageTimer = undefined;
-  void fetchWithLogin('/api/web-auth', { credentials: 'same-origin', cache: 'no-store', redirect: 'error', timeoutMs: 10_000 })
-    .then(response => {
-      void response.body?.cancel().catch(() => undefined);
-      if (response.status < 502 || response.status > 504) pageRequests.up();
-      else schedulePageProbe();
-    }, schedulePageProbe);
-}
-function schedulePageProbe() {
-  if (!pageDown || pageTimer !== undefined) return;
-  pageTimer = setTimeout(probePage, pageProbeMs[Math.min(pageProbes++, pageProbeMs.length - 1)]);
-}
+/** The pages' own requests' `request` link (request-links.ts), made at their first failure. */
+let pageLink: RequestReporter | undefined;
 const pageRequests: Pick<ConnectionLink, 'down' | 'up'> = {
   down(detail) {
-    pageLink ??= connectionLink('request', probePage);
-    pageDown = true;
-    pageLink.down(detail);
-    schedulePageProbe();
+    pageLink ??= requestReporter(() => fetchWithLogin('/api/web-auth', { credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+      timeoutMs: probeTimeoutMs }).then(response => {
+      void response.body?.cancel().catch(() => undefined);
+      const answered = response.status < 502 || response.status > 504;
+      if (answered) requestAnswered();
+      return answered;
+    }, () => false));
+    pageLink.down(detail ?? '');
   },
-  up() {
-    pageDown = false;
-    pageProbes = 0;
-    clearTimeout(pageTimer);
-    pageTimer = undefined;
-    pageLink?.up();
-  },
+  up: () => requestAnswered(),
 };
 
 /** The page's JSON request to its own host (hostJsonFrom with fetchWithLogin); the connection bar hears whether it answered. */

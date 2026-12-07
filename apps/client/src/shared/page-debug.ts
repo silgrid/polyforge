@@ -92,6 +92,24 @@ export type WorkstationDebug = {
 let stream: WeakRef<{ debug(): PageStreamDebug }> | undefined;
 let workstation: WeakRef<{ debug(): WorkstationDebug | undefined }> | undefined;
 let lastEnd: { reason: StreamEnd; at: number } | undefined;
+const streamEnds: Record<StreamEnd, number> = { timeout: 0, host: 0, error: 0, page: 0 };
+/** The page's latest outages (connection-status.ts), oldest first; `ms` null while one goes on. No cause's own words. */
+export type Outage = { at: number; ms: number | null; sources: string[] };
+const outages: Outage[] = [];
+const maxOutages = 20;
+
+/** The page's connection went down (`sources`, the links down) or came back up. */
+export function noteConnection(down: boolean, sources: readonly string[], at = Date.now()) {
+  try {
+    const open = outages.at(-1)?.ms === null ? outages.at(-1) : undefined;
+    if (down && !open) {
+      outages.push({ at, ms: null, sources: [...sources] });
+      if (outages.length > maxOutages) outages.shift();
+    } else if (down && open) {
+      for (const source of sources) if (!open.sources.includes(source)) open.sources.push(source);
+    } else if (open) open.ms = Math.max(0, at - open.at);
+  } catch { /* unrecorded */ }
+}
 
 /** The page's newest event stream (page-stream.ts, when it is made). */
 export function notePageStream(current: { debug(): PageStreamDebug }) {
@@ -100,7 +118,10 @@ export function notePageStream(current: { debug(): PageStreamDebug }) {
 
 /** A stream ended, and why. */
 export function noteStreamEnd(reason: StreamEnd) {
-  try { lastEnd = { reason, at: Date.now() }; } catch { /* unrecorded */ }
+  try {
+    lastEnd = { reason, at: Date.now() };
+    streamEnds[reason]++;
+  } catch { /* unrecorded */ }
 }
 
 /** The page's Workstation (workstation.ts, when it is made). */
@@ -139,6 +160,9 @@ export type PageDebug = {
   };
   stream: PageStreamDebug | null;
   lastEnd: { reason: StreamEnd; at: number } | null;
+  /** How many streams ended, by reason. */
+  streamEnds: Record<StreamEnd, number>;
+  outages: Outage[];
   workstation: WorkstationDebug | null;
   visibility: { hidden: boolean; trackingSince: number | null; lastHiddenAt: number | null; hiddenCount: number };
 };
@@ -157,6 +181,8 @@ export function readPageDebug(): PageDebug {
     },
     stream: attempt(() => stream?.deref()?.debug() ?? null, null),
     lastEnd: lastEnd ? { ...lastEnd } : null,
+    streamEnds: { ...streamEnds },
+    outages: outages.map(outage => ({ ...outage, sources: [...outage.sources] })),
     workstation: attempt(() => workstation?.deref()?.debug() ?? null, null),
     visibility: { hidden: pageDocument()?.visibilityState === 'hidden', ...visibility },
   };
