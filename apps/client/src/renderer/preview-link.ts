@@ -99,10 +99,16 @@ function portOwner(value: unknown): PortOwner | null {
   return (kind === 'session' || kind === 'work-item') && ownerId(id) ? { kind, id } : null;
 }
 
-/** The port list as GET /api/preview/ports answers it; undefined when it is not one. */
-export function previewPorts(value: Record<string, unknown>): PreviewPort[] | undefined {
-  const { ports } = value;
+/**
+ * The port list as GET /api/preview/ports answers it, and the host's preview origin, where the 网页 tab loads a port
+ * (another origin than the page: the host's name on another port, workstation/service/origins.ts); null when the host
+ * names none. Undefined when it is not such an answer.
+ */
+export function previewList(value: Record<string, unknown>): { ports: PreviewPort[]; origin: string | null } | undefined {
+  const { ports, origin } = value;
   if (!Array.isArray(ports)) return;
+  const named = typeof origin === 'string' ? URL.parse(origin) : null;
+  if (origin !== null && origin !== undefined && (!named || named.origin !== origin || !/^https?:$/.test(named.protocol))) return;
   const rows: PreviewPort[] = [];
   for (const row of ports as unknown[]) {
     if (typeof row !== 'object' || row === null) return;
@@ -110,5 +116,8 @@ export function previewPorts(value: Record<string, unknown>): PreviewPort[] | un
     if (typeof port !== 'number' || !portOf(String(port)) || (process !== null && typeof process !== 'string') || (cwd !== null && typeof cwd !== 'string')) return;
     rows.push({ port, process, cwd, owner: portOwner(owner) });
   }
-  return rows;
+  return { ports: rows, origin: named ? named.origin : null };
 }
+
+/** A preview address `href` (/preview/<port>/…) at the host's preview origin; as it is without one. */
+export const atPreviewOrigin = (href: string, origin: string | null | undefined) => origin ? `${origin}${href}` : href;

@@ -134,24 +134,28 @@ export class Auth {
    * origin's: origins.ts) before pi_web_session. Another host's cookie at the same address is never one of this host's
    * sessions, so the first active one is the request's login (current).
    */
-  private presented(req: IncomingMessage): { name: string; token: string }[] {
-    const port = /:(\d{1,5})$/.exec(req.headers.host ?? '')?.[1];
+  private presented(req: IncomingMessage, home?: URL): { name: string; token: string }[] {
+    const port = home ? home.port : /:(\d{1,5})$/.exec(req.headers.host ?? '')?.[1];
     return [...port ? [`${cookieName}_${port}`] : [], cookieName].flatMap(name => {
       const token = cookieValue(req, name);
       return token ? [{ name, token }] : [];
     });
   }
 
-  private current(req: IncomingMessage): { name: string; token: string } | undefined {
-    return this.presented(req).find(({ token }) => this.active(token));
+  private current(req: IncomingMessage, home?: URL): { name: string; token: string } | undefined {
+    return this.presented(req, home).find(({ token }) => this.active(token));
   }
 
   active(token: string): boolean {
     return (this.sessions.get(tokenKey(token))?.expiresAt ?? 0) > Date.now();
   }
 
-  authenticated(req: IncomingMessage): string | undefined {
-    return this.current(req)?.token;
+  /**
+   * The request's login. `home`: the request came to that host origin's preview origin (origins.ts), where the browser
+   * sends the host origin's cookies (a cookie ignores the port), so they are read under that origin's names.
+   */
+  authenticated(req: IncomingMessage, home?: URL): string | undefined {
+    return this.current(req, home)?.token;
   }
 
   /** The device an active session belongs to; undefined for a host-key session (or none). */
