@@ -89,6 +89,7 @@ import {
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
 import { BuiltinAlertsScan, BuiltinLandingBatches, BuiltinPrepCascade, BuiltinPullReady, HostCapabilities, Scheduler, landingBatches } from '../schedules/index.ts';
+import { BuiltinReleaseGate, BuiltinReleaseTicket, ReleasePatrol } from '../release/patrol.ts';
 import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
@@ -292,6 +293,13 @@ export class CellEngine implements Cell {
     this.#alerts = new AlertPatrol(this.hub, (line) => host.log(line));
     this.capabilities = new HostCapabilities(host.env, (line) => host.log(line), () => host.now().getTime());
     this.#cascade = new CascadePatrol(this.hub, () => this.#planOr((pl) => pl.projects(), []), (line) => host.log(line));
+    const release = new ReleasePatrol({
+      hub: this.hub,
+      projects: () => this.#planOr((pl) => pl.projects(), []),
+      workspaceFor: (project) => this.plan().workspaceFor(project),
+      log: (line) => host.log(line),
+      now: () => host.now().getTime(),
+    });
     this.schedules = new Scheduler({
       dataDir: cfg.dataDir,
       workflowsDir: cfg.workflowsDir,
@@ -305,6 +313,8 @@ export class CellEngine implements Cell {
         [BuiltinPrepCascade]: async () => {
           await this.#cascade.look();
         },
+        [BuiltinReleaseTicket]: () => release.file(),
+        [BuiltinReleaseGate]: () => release.gate(),
         [BuiltinLandingBatches]: landingBatches({
           dataDir: cfg.dataDir,
           workflowsDir: cfg.workflowsDir,

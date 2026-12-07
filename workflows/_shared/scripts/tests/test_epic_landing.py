@@ -57,7 +57,7 @@ class EpicLandingTest(unittest.TestCase):
     strictly."""
 
     def test_epic_lands_on_the_default_branch_and_carries_its_children(self) -> None:
-        import integrate
+        from pfstep import integration
         w = World(self, "app")
         fix_epic(w, epic_children())
         head = w.change("app", {"feature.txt": "f\n"}, "epic-section")
@@ -75,7 +75,7 @@ class EpicLandingTest(unittest.TestCase):
             rec = json.load(f)
         # ONE epic record, landed
         self.assertEqual(rec["state"], "landed", rec)
-        self.assertEqual(rec["state"], integrate.rules.LANDED)
+        self.assertEqual(rec["state"], integration.LANDED)
         self.assertNotIn("target", rec, rec)
         # the children the claim snapshotted ride verbatim: each child's
         # landed_on_target evidence with its source

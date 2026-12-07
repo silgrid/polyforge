@@ -1,0 +1,8 @@
+contract: 1
+name: release-gate
+description: Judges every version ticket still in preparation every ten minutes — its milestone's work items all finished, the latest batch of its branch green with no known red left unwaived, no unresolved run note, every ruling reconciled, every manual check concluded — writes the report into the ticket, raises the work items holding it back to high once, and hands it to a maintainer (needs_owner) when all of it holds. Every write is guarded by what it read, so hosts at once change a ticket once.
+scope: global
+trigger:
+  every: 10m
+run:
+  builtin: release-gate

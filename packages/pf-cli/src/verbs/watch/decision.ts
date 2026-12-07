@@ -6,17 +6,17 @@
 // status classes the snapshot's state label reads and safeID.
 
 /**
- * statusRules' class per status (decision.go:84-95): the driver's
- * execution.json workflow_status (completed, failed_gate, blocked) and the
- * aihub status a manual close reports (done, failed, canceled, paused,
- * parked).
+ * The status line's word per status, in the work item state words `pf queue`
+ * shows: the driver's execution.json workflow_status (completed, failed_gate,
+ * blocked — the capsule's own words) and the aihub status a manual close
+ * reports (done, failed, canceled, paused, parked).
  */
 export const statusClass: ReadonlyMap<string, string> = new Map([
-  ['completed', 'completed'],
+  ['completed', 'done'],
   ['failed_gate', 'failed'],
-  ['blocked', 'blocked'],
-  ['done', 'completed'],
-  ['parked', 'blocked'],
+  ['blocked', 'parked'],
+  ['done', 'done'],
+  ['parked', 'parked'],
   ['failed', 'failed'],
   ['canceled', 'canceled'],
   ['paused', 'paused'],

@@ -249,7 +249,8 @@ or the requester's own say-so. The four points and the full procedure live in
 `edit` flags (only the flags you pass are sent; `--label` replaces the whole
 set): `--goal`, `--content`, `--label`, `--priority`, `--milestone` (an empty
 string clears it), `--waiting-on`, `--bundle` (switch the work
-item's workflow bundle, e.g. `--bundle release`; an empty string unbinds it),
+item's workflow bundle; an empty string unbinds it — the release bundle is
+bound only by `file release confirm`),
 `--parent ""` (detaches the work item from its parent — see Parents and
 children; only the empty value is accepted: re-parenting is not supported,
 and a non-empty value is refused locally before any call).
@@ -335,6 +336,31 @@ only). The run's wrap marks each note `handled`, `pending`, `follow_up` or
   concludes the note in the same create (the host page's 「不同意」).
 - Present a note by its kind, title, reason and evidence; never conclude one
   for the owner on your own reading.
+
+## Releases (版本票与发版门禁)
+
+A release is its milestone's **version ticket**: unbound, its scope in
+`## 范围`, its plan in `## 版本计划` (主线分支, 加票截止, 下一版), its rulings
+in `## 已定`. The host files one for a milestone an open work item names (in a
+project whose repository carries the release procedure) and every ten
+minutes judges the version tickets in preparation, writing `## 发版门禁` into
+the ticket; when items 1–5 hold it waits on a maintainer (`needs_owner`).
+
+- `pf file release new --project P --milestone M [--branch B] [--cutoff T]
+  [--next N]` — file it by hand (one per milestone).
+- `pf file release plan <id> [--branch B] [--cutoff T] [--next N]` — the
+  plan; past the cutoff a `file create` or `file edit --milestone M` goes to
+  the next milestone (stderr says so) unless `--after-cutoff`.
+- `pf file release check <id>` — the gate now; exit 1 while it fails.
+- `pf file release confirm <id>` — a project maintainer's or an admin's
+  release confirmation: the gate judged again, then the release bundle bound
+  and the ticket ready in one write. Run it only on the owner's explicit
+  word in the session.
+- `pf file release waive <fix-id> --reason R --until T` — a maintainer lets
+  a release past the known red a fix ticket carries, until T (RFC 3339);
+  only on the owner's word.
+- Each `## 已定` ruling is marked 【已落地 #N】, 【推迟 → 里程碑 | #N】 or 【照发】
+  (a document left as is); an unmarked one fails item 4.
 
 ## Dependencies
 
