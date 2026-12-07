@@ -69,7 +69,10 @@ const adapter = {
   },
 };
 
-const origin = `${h2 ? 'https' : 'http'}://127.0.0.1:${port}`;
+// CONN_HOST / CONN_LISTEN: the address the page uses and the one to listen on (test/mobile-net puts the host in a network
+// namespace of its own); both loopback by default.
+const hostName = process.env.CONN_HOST ?? '127.0.0.1';
+const origin = `${h2 ? 'https' : 'http'}://${hostName}:${port}`;
 const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: join(root, 'state'),
   PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), PF_STATION_WEB: web });
 const station = createStation(config, { pi: adapter, claude: adapter });
@@ -80,7 +83,7 @@ const upstream = station.server.address().port;
 function direct(path, method, value, cookie) {
   return new Promise((resolve, reject) => {
     const payload = value === undefined ? undefined : JSON.stringify(value);
-    const req = request({ host: '127.0.0.1', port: upstream, method, path, headers: { host: `127.0.0.1:${port}`, origin,
+    const req = request({ host: '127.0.0.1', port: upstream, method, path, headers: { host: `${hostName}:${port}`, origin,
       ...(payload !== undefined && { 'content-type': 'application/json' }), ...(cookie && { cookie }) } }, res => {
       const chunks = [];
       res.on('data', chunk => chunks.push(chunk));
@@ -192,7 +195,7 @@ async function tls() {
   const key = join(root, 'proxy-key.pem');
   const cert = join(root, 'proxy-cert.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', key, '-out', cert,
-    '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', `subjectAltName=IP:${hostName}`], { stdio: ['ignore', 'ignore', 'pipe'] });
   return { key: await readFile(key), cert: await readFile(cert), allowHTTP1: true };
 }
 
@@ -236,7 +239,7 @@ server.on('connection', socket => {
   sockets.add(socket);
   socket.on('close', () => sockets.delete(socket));
 });
-server.listen(port, '127.0.0.1', () => console.log(`listening ${port}`));
+server.listen(port, process.env.CONN_LISTEN ?? '127.0.0.1', () => console.log(`listening ${port}`));
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
     server.closeAllConnections?.();
