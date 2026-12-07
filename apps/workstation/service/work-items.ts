@@ -14,9 +14,10 @@ import type { Pf, ReadFailure } from './station-pf.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
 import { dataDir, userHomeDir } from '@polyforge/pf-core/config';
 import { api, protocol, wistatus } from '@polyforge/pf-core/contract';
-import { installedLanes, laneCacheRoot, parkedPredecessors, parsePrepReport } from '@polyforge/pf-core/workflow';
+import { installedLanes, laneCacheRoot, parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '@polyforge/pf-core/workflow';
+import { PfError } from '@polyforge/pf-core/errors';
 import { answer as answerOp, opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
-import { analysisEnqueue, analysisWanted, checkPlacementProject, fileAnalysisAnswer, fileAnalysisConfirm, fileCreate, fileNoteList, fileShow, fileToReady,
+import { analysisEnqueue, analysisWanted, checkPlacementProject, fileAnalysisAnswer, fileAnalysisConfirm, fileReleaseConfirm, fileCreate, fileNoteList, fileShow, fileToReady,
   laneFor, stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
 import { queue } from '@polyforge/pf-cli/verbs/queue';
 import { watchOnce, watchTranscript } from '@polyforge/pf-cli/verbs/watch';
@@ -266,6 +267,8 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   const source = line(row.source, 80);
   // filed without a lane, for the analysis to suggest one
   const suggestLane = !bundle && record(row.attrs)?.prep_lane === 'suggest';
+  // a milestone's version ticket: its confirmation is a maintainer's release confirmation
+  const version = line(record(record(row.attrs)?.release)?.milestone, 64);
   // the lane its analysis suggests (report item 9), read only from a detail that carries the body
   const suggestedLane = suggestLane && typeof row.content === 'string' ? line(parsePrepReport(row.content).lane, 64) : undefined;
   // the questions the analysis put to a person (item 8) on a work item waiting on them; the station's own are in a comment
@@ -285,7 +288,7 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   return { id: row.id, slug: row.slug, project: pair.project, profile: pair.profile,
     status, goal: cappedText(row.goal, 16_000) ?? '', ...(bundle ? { bundle_name: bundle } : {}),
     ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}),
-    ...(source ? { source } : {}), ...(suggestLane ? { suggestLane: true } : {}),
+    ...(source ? { source } : {}), ...(suggestLane ? { suggestLane: true } : {}), ...(version ? { version } : {}),
     ...(suggestedLane && matches(suggestedLane, bundleName) ? { suggestedLane } : {}),
     ...(prepAsks.length ? { prepAsks } : {}), ...(parked.length ? { blockerParked: parked } : {}) };
 }
@@ -1215,7 +1218,19 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     const { wi, action, text, approve, bundle } = input as { wi: string; action: 'confirm' | 'answer'; text?: string; approve?: boolean; bundle?: string };
     await writable(cell, wi, verify);
     const result = action === 'confirm'
-      ? await run(cell, 'file analysis confirm', async ctx => jsonOf(await fileAnalysisConfirm(ctx, { ref: wi, approve: approve === true, ...(bundle ? { bundle } : {}) })), writeTimeout)
+      ? await run(cell, 'file analysis confirm', async ctx => {
+        // a version ticket's confirm binds the release lane once the release gate holds (the AIHub lets a maintainer only)
+        if (releasePlanOf((await ctx.hub.getWorkItem(wi)).attrs).plan !== null) {
+          const r = await fileReleaseConfirm(ctx, { ref: wi, now: Date.now() });
+          if (r.raw === null) {
+            throw new PfError('CORE-409', r.check.result.pass
+              ? `版本票在 ${r.check.ticket.status}，不在待人回答：发版门禁交给维护者之后才能确认`
+              : `发版门禁没有通过，什么都没有改：\n${renderGateSection(r.check.result, new Date().toISOString())}`);
+          }
+          return jsonOf(r.raw);
+        }
+        return jsonOf(await fileAnalysisConfirm(ctx, { ref: wi, approve: approve === true, ...(bundle ? { bundle } : {}) }));
+      }, writeTimeout)
       : await run(cell, 'file analysis answer', async ctx => {
         const r = await fileAnalysisAnswer(ctx, { ref: wi, answer: text ?? '', approve: approve === true, ...(bundle ? { bundle } : {}) });
         return { state: r.state, ...(r.taskID ? { task_id: r.taskID } : {}) };

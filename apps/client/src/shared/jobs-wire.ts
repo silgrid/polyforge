@@ -177,6 +177,8 @@ export type WorkRow = {
   /** Filed without a lane for its analysis to suggest one; `suggestedLane` the lane the analysis named, absent: none yet. */
   suggestLane?: true;
   suggestedLane?: string;
+  /** A milestone's version ticket: the milestone it releases (its confirmation is a maintainer's release confirmation). */
+  version?: string;
   /** A work item waiting on a person: the questions its analysis put to them (item 8), each naming its trigger. */
   prepAsks?: { trigger: string; text: string }[];
   /** 「前置被搁置」: the dependency blockers parked for a person (the slugs). */
@@ -235,7 +237,7 @@ function workNotes(value: unknown): WorkNote[] | undefined {
 /** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
   const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
-    awaiting, childCount, comments, source, notes, notesError, suggestLane, suggestedLane, prepAsks, blockerParked } = record(value);
+    awaiting, childCount, comments, source, notes, notesError, suggestLane, suggestedLane, prepAsks, blockerParked, version } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
       (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
@@ -260,6 +262,7 @@ export function workRow(value: unknown, task: boolean): WorkRow {
     ...(recorded ? { notes: recorded } : {}),
     ...(!task && optionalText(notesError) ? { notesError: notesError as string } : {}),
     ...(!task && suggestLane === true ? { suggestLane: true as const } : {}),
+    ...(!task && optionalText(version) ? { version: version as string } : {}),
     ...(!task && suggestLane === true && optionalText(suggestedLane) ? { suggestedLane: suggestedLane as string } : {}),
     ...(!task && Array.isArray(prepAsks) && prepAsks.length ? { prepAsks: prepAsks.flatMap(entry => {
       const { trigger, text } = record(entry);
