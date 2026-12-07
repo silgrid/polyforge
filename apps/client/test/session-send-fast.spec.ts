@@ -54,10 +54,10 @@ test('发送 empties the composer at once and shows the message with 正在发�
   await expect(sent.getByRole('status')).toHaveText('正在发送…');
   // The state is the message's, not the session's.
   await expect(page.locator('.session-state')).not.toHaveText('正在发送…');
-  // The next message can be written meanwhile; it goes once this one is confirmed.
+  // The next message can be written meanwhile, and sent: it waits in the send queue for this one.
   await composer(page).fill('第二条');
   await expect(composer(page)).toHaveValue('第二条');
-  await expect(sendButton(page)).toBeDisabled();
+  await expect(sendButton(page)).toBeEnabled();
   release();
   // The host's echo takes the message's place: one message, no state under it.
   await expect(page.locator('[data-streaming]')).toContainText('流式');
@@ -205,8 +205,10 @@ test('刷新核对 while the session runs keeps the outcome unknown; the echo th
   expect((await request.post('/__fixture/reset', { data: { startFails: true } })).ok()).toBe(true);
   await openPi(page);
   // The host takes the prompt; its answer is lost on the way back (a proxy's 502).
+  let requestId = '';
   await page.route(/\/api\/agent\/seed-pi$/, async route => {
     if (!isPrompt(route)) return route.fallback();
+    requestId = route.request().headers()['idempotency-key'] ?? '';
     await route.fetch();
     return route.fulfill({ status: 502, json: { error: 'bad gateway' } });
   });
@@ -219,7 +221,8 @@ test('刷新核对 while the session runs keeps the outcome unknown; the echo th
   // Running: it may still show up; not 未送达, no 重试 that would send it twice.
   await expect(sent.getByRole('alert')).toContainText('发送结果未知');
   await expect(sent.getByRole('button', { name: '重试', exact: true })).toHaveCount(0);
-  const echo = { role: 'user', content: [{ type: 'text', text: '冷启动时结果未知' }] };
+  // The runtime echoes it late; the host names the send it echoes (host.ts stamp).
+  const echo = { role: 'user', content: [{ type: 'text', text: '冷启动时结果未知' }], requestId };
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', history: echo, event: { type: 'message_end', message: echo } } })).ok()).toBe(true);
   await expect(sent).toHaveCount(1);
   await expect(thread(page).getByRole('alert')).toHaveCount(0);
@@ -227,7 +230,7 @@ test('刷新核对 while the session runs keeps the outcome unknown; the echo th
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 });
 
-test('a message queued before a reload shows at once and blocks the next one, even when the first reads fail', async ({ page }) => {
+test('a message queued before a reload shows at once and the next one queues behind it, even when the first reads fail', async ({ page }) => {
   await page.addInitScript(() => {
     if (sessionStorage.getItem('seeded')) return;
     sessionStorage.setItem('seeded', '1');
@@ -242,16 +245,19 @@ test('a message queued before a reload shows at once and blocks the next one, ev
   await settings.getByLabel('主机密码').fill('fixture-secret');
   await settings.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
-  const queued = message(page, '旧的待发');
-  await expect(queued).toHaveCount(1);
-  await expect(queued.getByRole('button', { name: '取消发送', exact: true })).toBeVisible();
+  // The queue of key v1 is read into the current one once.
+  const rows = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem');
+  await expect(rows.filter({ hasText: '旧的待发' })).toHaveCount(1);
+  await expect(rows.filter({ hasText: '旧的待发' }).getByRole('button', { name: '撤回', exact: true })).toBeVisible();
   await composer(page).fill('新消息');
-  await expect(sendButton(page)).toBeDisabled();
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('polyforge.sendQueue.v1') ?? '[]').map((item: { text: string }) => item.text)))
-    .toEqual(['旧的待发']);
+  await sendButton(page).click();
+  await expect(rows.filter({ hasText: '新消息' }).getByRole('status')).toHaveText('离线 · 恢复后发送');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('polyforge.sendQueue.v2') ?? '[]').map((item: { text: string }) => item.text)))
+    .toEqual(['旧的待发', '新消息']);
+  expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v1'))).toBeNull();
 });
 
-test('a steer on its way is not taken for an earlier prompt the agent reads meanwhile; refused, it stays with the reason', async ({ page, request }) => {
+test('a steer on its way is not taken for an earlier prompt the agent reads meanwhile; refused during a compaction, it waits for its end', async ({ page, request }) => {
   await openPi(page);
   await composer(page).fill('开始一轮');
   await sendButton(page).click();
@@ -264,7 +270,7 @@ test('a steer on its way is not taken for an earlier prompt the agent reads mean
   });
   await composer(page).fill('引导的内容');
   await page.getByRole('button', { name: '引导', exact: true }).click();
-  const steer = thread(page).locator('article[data-pending]');
+  const steer = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '引导的内容' });
   await expect(steer.getByRole('status')).toHaveText('正在发送…');
   // Pi takes in an earlier follow-up meanwhile: another prompt, not this one.
   const earlier = { role: 'user', content: [{ type: 'text', text: '更早排队的后续消息' }] };
@@ -272,8 +278,8 @@ test('a steer on its way is not taken for an earlier prompt the agent reads mean
   await expect(message(page, '更早排队的后续消息')).toHaveCount(1);
   await expect(steer.getByRole('status')).toHaveText('正在发送…');
   release();
-  await expect(steer.getByRole('alert')).toContainText('未送达：');
-  await expect(steer).toContainText('引导的内容');
+  await expect(steer.getByRole('status')).toHaveText('本轮结束后发送');
+  await expect(page.getByRole('alert')).toHaveCount(0);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 });
 

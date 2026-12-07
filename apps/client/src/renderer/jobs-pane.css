@@ -109,7 +109,7 @@
   overflow: auto;
   overscroll-behavior-y: contain;
   margin: 0;
-  padding: 8px 10px max(8px, env(safe-area-inset-bottom));
+  padding: 8px 10px max(8px, var(--pf-safe-bottom));
   border-top: 1px solid var(--line);
   background: var(--surface);
   font-size: calc(12px * var(--pf-ui-scale, 1));
@@ -127,6 +127,8 @@
 .jobs-question-copy { display: grid; gap: 6px; max-height: min(22dvh, 180px); overflow: auto; }
 .jobs-question h4 small { margin-inline-start: 7px; color: var(--amber); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: 400; }
 .jobs-original { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A question is Markdown (SafeSessionMarkdown), its own line breaks the paragraphs' and the lists'. */
+.jobs-original:has(> .session-markdown) { white-space: normal; }
 .jobs-reply-input {
   display: flex;
   align-items: flex-end;

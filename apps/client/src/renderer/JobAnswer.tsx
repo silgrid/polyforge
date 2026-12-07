@@ -3,6 +3,7 @@ import type { JobAnswerResult, JobQuestion, Transport } from '../shared/contract
 import { refusalReason, validOwnerText } from '../shared/jobs-wire.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { usePhone } from './mobile-shell.ts';
+import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { call } from './transport.ts';
 import { ErrorDetail } from './ui/index.ts';
 import { clockTime, stepLabel } from './WorkStepPreview.tsx';
@@ -153,7 +154,7 @@ export function JobAnswerHistory({ answers, target, question }: { answers?: JobA
     <summary>先前问题的草稿与提交记录</summary>
     {earlier.map(([key, entry]) => <div className="jobs-earlier-entry" key={key}>
       <small>{[entry.question.step && stepLabel(entry.question.step), entry.question.askedAt ?? entry.question.id].filter(Boolean).join(' · ')}</small>
-      <p className="jobs-original">{entry.question.question}</p>
+      <div className="jobs-original"><SafeSessionMarkdown text={entry.question.question} /></div>
       {entry.text && <p className="jobs-original jobs-saved-text">{entry.text}</p>}
       <AnswerReceipt entry={entry} />
     </div>)}
@@ -183,7 +184,7 @@ export function JobAnswerForm({ answers, target, question, readStartedAt, enable
     <div className="jobs-question-box">
       <div className="jobs-question-copy">
         <h4 id={id}>待答问题{question.step && <small>{stepLabel(question.step)}</small>}</h4>
-        <p className="jobs-original">{question.question}</p>
+        <div className="jobs-original"><SafeSessionMarkdown text={question.question} /></div>
       </div>
       <small id={`${id}-hint`} className="jobs-answer-hint">{phone ? '回车换行，点右侧按钮提交。' : 'Enter 提交，Shift+Enter 换行。'}</small>
       <div className="jobs-reply-input">

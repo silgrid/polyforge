@@ -48,14 +48,15 @@ export function liveJob(r: LiveRow): api.MachineLiveJob {
   if (step !== '') j.step = step;
   if ((r.face?.round ?? 0) > 0) j.round = r.face!.round;
   if ((s.spawn_n ?? 0) > 0) j.spawn_n = s.spawn_n;
-  if (act !== null) {
-    const c = candidateParts(act.candidate);
-    const h = c?.harness || act.harness;
-    if (h !== '') j.harness = h;
-    if (c !== null) {
-      j.model = c.model;
-      if (c.effort !== '') j.effort = c.effort;
-    }
+  // In a backoff no dispatch is in flight: the step's candidate is what the next one runs ("" = pi's default model, as
+  // the driver dispatches it), so a throttled job still names the model a rate-limit alert is about.
+  const backoff = act === null && r.face !== null && r.face.retryInMs > 0;
+  const c = candidateParts(act !== null ? act.candidate : backoff ? r.face!.candidate ?? '' : '');
+  const h = c?.harness || act?.harness || (backoff ? harness.Pi : '');
+  if (h !== '') j.harness = h;
+  if (c !== null) {
+    j.model = c.model;
+    if (c.effort !== '') j.effort = c.effort;
   }
   const started = act?.stepStartedAt?.toISOString() ?? r.face?.stepStartedAt ?? '';
   if (started !== '') j.step_started_at = started;

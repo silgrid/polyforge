@@ -1,6 +1,6 @@
-// carries: apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-view.css
+// carries: apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/SessionRunningList.tsx
 import { expect, test } from '@playwright/test';
-import { endedLabel, endedOrder, endTurn, fold, joinLastRound, order, runningLabel, runningOrder } from './session-quiet.ts';
+import { endedLabel, endedOrder, endTurn, fold, joinLastRound, order, runningLabel, runningOrder, runningSubagentsFold, thinkingTurn } from './session-quiet.ts';
 
 // #328 on a phone, once per phone width (playwright.config.ts phone-*): the turn woken 27 times reads as on a desktop —
 // running, only the round since the last wake open under one fold line; ended, folded as one with each round's last
@@ -27,4 +27,14 @@ test('a turn woken 27 times, running and ended, live and read back, folds the sa
     const width = page.viewportSize()!.width;
     expect(await page.evaluate(() => document.documentElement.scrollWidth), pass).toBe(width);
   }
+});
+
+for (const [id, detail] of [['seed-claude', true], ['seed-pi', false]] as const) {
+  test(`${id}: on a phone, running sub-agents of an answered turn fold with its calls and the running list shows each card`, async ({ page, request }) => {
+    await runningSubagentsFold(page, request, id, detail);
+  });
+}
+
+test('on a phone a thinking summary streams open above its reply, folds once the text comes and stays in the history', async ({ page, request }) => {
+  await thinkingTurn(page, request, 'seed-pi');
 });

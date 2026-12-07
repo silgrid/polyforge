@@ -83,7 +83,7 @@ export type ToolProjection = { type: 'tool'; toolKey: string; toolName: string; 
 /** An assistant message keeps the model that wrote it (`model`, and Pi's `provider`), so a mid-session switch reads per message. */
 export type MessageProjection = {
   role: 'user' | 'assistant';
-  content: ({ type: 'text'; text: string } | HistoryImage)[];
+  content: ({ type: 'text'; text: string } | HistoryImage | ThinkingProjection)[];
   model?: string;
   provider?: string;
 };
@@ -95,13 +95,33 @@ export type MessageProjection = {
  */
 export type NoticeProjection = { role: 'notice'; source: 'background_task' | 'subagent' | 'compaction' | 'wake'; content: { type: 'text'; text: string }[] };
 // `at` is the native message time in epoch milliseconds. Rows without one have no known time.
-type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number } | { tool: ToolProjection });
+// `requestId`: the page's request ID of the send a user message echoes (host.ts stamp).
+type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number; requestId?: string } | { tool: ToolProjection });
 
 function messageTime(input: unknown): number | undefined {
   const value = record(input)?.timestamp;
   const at = typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN;
   return Number.isSafeInteger(at) && at > 0 ? at : undefined;
 }
+
+/** A reply's thinking summary, kept up to thinkingLimit; `durationMs`: how long the model thought, when it said. */
+export type ThinkingProjection = { type: 'thinking'; thinking: string; durationMs?: number };
+const thinkingLimit = 64 * 1024;
+
+function projectThinking(block: Record<string, unknown>): ThinkingProjection | undefined {
+  const { thinking, durationMs } = block;
+  if (typeof thinking !== 'string' || !thinking.trim()) return;
+  const bytes = Buffer.from(thinking);
+  // Cut at a character's start: a continuation byte (10xxxxxx) never begins the rest.
+  let end = thinkingLimit;
+  while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
+  const kept = bytes.length > thinkingLimit ? `${bytes.subarray(0, end).toString('utf8')}\n…（思考已截断）` : thinking;
+  return { type: 'thinking', thinking: kept,
+    ...(typeof durationMs === 'number' && Number.isSafeInteger(durationMs) && durationMs > 0 ? { durationMs } : {}) };
+}
+
+/** A message's content without its thinking: what the reply says. */
+export const spoken = (message: MessageProjection) => message.content.filter(block => block.type !== 'thinking');
 
 export function projectMessage(input: unknown): MessageProjection | undefined {
   const message = record(input);
@@ -112,6 +132,8 @@ export function projectMessage(input: unknown): MessageProjection | undefined {
   for (const input of blocks) {
     const block = record(input);
     if (block?.type === 'text' && typeof block.text === 'string' && block.text) content.push({ type: 'text', text: block.text });
+    const thought = message.role === 'assistant' && block?.type === 'thinking' ? projectThinking(block) : undefined;
+    if (thought) content.push(thought);
     // A kept image's reference or the reason it was left out (history-images.ts); a native block's bytes never.
     if (block?.type === 'image') content.push(historyImage(block));
   }
@@ -356,10 +378,14 @@ export class SessionStore {
     catch (error) { if (!missing(error)) throw error; return Buffer.alloc(0); }
   }
 
-  append(id: string, input: unknown): void {
+  /** Appends a message or notice row under `entryId`; answers whether the history keeps anything of it. */
+  append(id: string, input: unknown, entryId: string = randomUUID(), requestId?: string): boolean {
     const message = projectMessage(input) ?? projectNotice(input);
     const at = messageTime(input);
-    if (message) this.appendEntry(id, { id: randomUUID(), message, ...(at ? { at } : {}) });
+    if (!message) return false;
+    this.appendEntry(id, { id: entryId, message, ...(at ? { at } : {}),
+      ...(requestId && message.role === 'user' ? { requestId } : {}) });
+    return true;
   }
 
   appendTool(id: string, tool: ToolProjection): void {
@@ -448,18 +474,20 @@ export class SessionStore {
   forkHistory(id: string, nativePrefix: MessageProjection[], isAnchor: (message: MessageProjection) => boolean): Entry[] {
     if (!nativePrefix.length) return [];
     const rows = this.historyRows(id);
+    // What the replies say decides: a reply's thinking is kept apart by one harness and with its text by another.
+    const natives = nativePrefix.filter(message => spoken(message).length);
     let index = 0;
     for (const [at, row] of rows.entries()) {
       // The native prefix holds prompts and replies only.
-      if (!('message' in row) || row.message.role === 'notice') continue;
-      if (index === nativePrefix.length) {
+      if (!('message' in row) || row.message.role === 'notice' || !spoken(row.message).length) continue;
+      if (index === natives.length) {
         // Copy raw rows so start and end keep their cursors, and an end beyond the cut stays out.
         if (row.message.role === 'user' && isAnchor(marked(row.message))) return rows.slice(0, at);
         break;
       }
       // The text decides; a row's model, which the native prefix does not carry, does not, nor where its images are kept.
-      const native = nativePrefix[index];
-      if (row.message.role !== native.role || JSON.stringify(marked(row.message).content) !== JSON.stringify(native.content)) break;
+      const native = natives[index];
+      if (row.message.role !== native.role || JSON.stringify(spoken(marked(row.message))) !== JSON.stringify(spoken(native))) break;
       index++;
     }
     // An abandoned branch or a missing projection cannot supply reliable tool previews.
@@ -521,7 +549,7 @@ export class SessionStore {
     }
     return {
       messages: page.map(row => 'message' in row
-        ? row.at ? { ...row.message, timestamp: row.at } : row.message
+        ? { ...row.message, ...(row.at ? { timestamp: row.at } : {}), ...(row.requestId ? { requestId: row.requestId } : {}) }
         : tools.get(row.tool.toolKey) ?? row.tool),
       entryIds: page.map(row => row.id),
       hasMore: start > 0, oldestEntryId: page[0]?.id,

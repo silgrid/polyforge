@@ -7,6 +7,7 @@ import type { BarState } from './connection-bar-state.ts';
 import { CloseIcon } from './ui/icons.tsx';
 import { Button } from './ui/index.ts';
 import './connection-bar.css';
+import { revealSendQueue } from './send-queue.ts';
 
 /** A page on this machine's loopback (the Mac app's local host) reaches its host without any network. */
 const loopback = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -52,7 +53,8 @@ export function ConnectionBar() {
   return <div className="connection-bar" role="status" data-phase={bar.phase} data-sources={connection.sources.join(' ')}
     title={connection.detail || undefined}>
     <span>{copy.text}</span>
-    {copy.pending && <span className="connection-bar-pending">{copy.pending}</span>}
+    {/* The count opens the send queue of the session whose message waits longest (SendQueueList.tsx). */}
+    {copy.pending && <button type="button" className="connection-bar-pending" onClick={revealSendQueue}>{copy.pending}</button>}
     {copy.retry && <Button size="small" onClick={retryConnections}>{copy.retry}</Button>}
   </div>;
 }

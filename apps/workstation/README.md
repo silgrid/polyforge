@@ -46,11 +46,12 @@ printf '%s\n' "$ws_key" | ./install-workstation.sh --upgrade --data-dir ~/polyfo
 | --- | --- |
 | `--scheme https\|http` | HTTPS 由 Caddy 发布并转发到主机服务；发布在非回环地址上的主机只能用 HTTPS。HTTP 由主机服务直接发布，只用于回环地址（绑定地址在 `127.0.0.0/8` 内或为 `::1`），其他绑定地址报错（见「HTTPS 与外层代理」）。 |
 | `--host HOST`、`--port PORT` | 浏览器访问的域名、IPv4 地址或 IPv6 地址（不带协议和端口；IPv6 的方括号可带可不带，按浏览器的写法规整为小写、压缩的形式，不接受 zone 和内嵌 IPv4），以及宿主机端口（1–65535）。主机的 origin 为 `scheme://HOST[:PORT]`，IPv6 写在方括号里（`https://[2001:db8::1]:8443`），HTTP 的 `80` 和 HTTPS 的 `443` 省略端口。 |
+| `--preview-port PORT` | 主机的预览端口（见下文「网页标签与预览端口」）：默认 `--port` 为 443 时是 8443，其余是 `--port`＋1；不能等于 `--port` 和协议的默认端口。与 `--port` 发布在同一地址上。`--upgrade` 不给时沿用上一次的，上一次没有就取默认。 |
 | `--bind IP` | 发布端口的宿主机监听地址（IPv4 或 IPv6），HTTP 和 HTTPS 都适用。默认 `localhost`、`*.localhost` 绑定 `127.0.0.1`，`127.0.0.0/8` 字面量和 `::1` 绑定该地址，其余 IPv6 `--host` 绑定 `::`（所有 IPv6 接口），其余绑定 `0.0.0.0`。外层代理在同一台机器时可用 `--bind 127.0.0.1`。 |
 | `--data-dir /PATH` | 必填，数据目录。`station/` 挂到容器的 `/var/lib/polyforge/station`，`.pf-station/` 放安装配置和目录锁。Compose 项目名由它的规范路径决定，重装、升级或迁移已有主机时必须沿用原来的值。 |
 | `--workspace-dir /PATH` | 必填，工作空间目录，整个挂到容器的 `/workspace`。 |
 | `--key KEY` 或 `--key-stdin` | 主机登录密钥。手动执行时用 `--key-stdin` 读取一行，避免进入 shell 历史和进程参数。 |
-| `--upgrade` | 不带值。协议、主机名、端口、绑定地址和工作空间目录沿用 `--data-dir` 里上一次安装的值，不能再给 `--scheme`、`--host`、`--port`、`--bind`、`--workspace-dir`、`--image`；`--cpus`、`--memory`、`--aihub`、`--aihub-owner` 照常可用。上一次是绑定在非回环地址上的 HTTP 安装时改为同主机、同端口的 HTTPS。见「升级与回退」。 |
+| `--upgrade` | 不带值。协议、主机名、端口、绑定地址和工作空间目录沿用 `--data-dir` 里上一次安装的值，不能再给 `--scheme`、`--host`、`--port`、`--bind`、`--workspace-dir`、`--image`；`--preview-port`、`--cpus`、`--memory`、`--aihub`、`--aihub-owner` 照常可用。上一次是绑定在非回环地址上的 HTTP 安装时改为同主机、同端口的 HTTPS。见「升级与回退」。 |
 | `--image REF` | 用 Docker 里已有的一个镜像代替 `image.json` 钉住的主机镜像（冒烟测试用），引用须带显式标签或 `@sha256:…`。从不拉取，按解析出的镜像 ID 启动。 |
 | `--offline` | 不联网：主机镜像（HTTPS 还有 Caddy 镜像）只取 Docker 里已有的，或安装器旁边的同名文件。 |
 | `--cpus N` | 主机容器的 CPU 上限，整数核，1 到服务器核数。不传时见下文「资源上限」。 |
@@ -196,7 +197,23 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
 - **网络**：默认的 bridge 网络（含 `-p` 端口映射）要宿主机内核载入 nftables 的 `nft_masq` 和 `nft_nat`。主机容器里没有 `/lib/modules`，关掉了内核模块自动加载的服务器（`/proc/sys/kernel/modprobe` 为空）也不会按需载入，所以由 Linux 安装器在服务器上处理（见下面「内核模块」）。两个模块都没载入时只有 `--network host` 和 `--network none` 能用。rc.1 起「健康检查」在引擎运行时实测一次，用不了时报「容器网络」一行，并给出要在服务器上以 root 执行的修法（`modprobe nft_masq nft_nat`，同时写进 `/etc/modules-load.d/`）。buildx 的 `docker-container` 构建器同理可加 `--driver-opt network=host`。
 - **内核模块**（Linux 安装器，每次安装、重装和 `--upgrade`）：已载入或编进内核（`/proc/modules`、`modules.builtin`）的不动，不输出；内核带了（`/lib/modules/<uname -r>/modules.dep` 里有）但没载入的，用 `modprobe` 载入，并写 `/etc/modules-load.d/polyforge-kiri.conf`（`0644`，列出两个模块里已载入、不是编进内核的那些；用 systemd 的服务器重启后据此载入，别的 init 系统未必读它），输出 `已加载容器引擎需要的内核模块 <模块>，并写入 /etc/modules-load.d/polyforge-kiri.conf（用 systemd 的服务器重启后据此自动载入）。`；已经手工载入、但那个文件里没有的（owner 12-06 裁定），也补写这个文件，输出 `容器引擎需要的内核模块 <模块> 已载入，但没写进 /etc/modules-load.d：已补写 /etc/modules-load.d/polyforge-kiri.conf（…）。`；文件里已列出的不再改写。那个文件写不了时输出 `…，但写不了 …：服务器重启后要再加载一次（重跑安装器即可）。`。`modprobe` 失败时（安装器总以 root 运行；内核锁定、模块签名等），输出 `内核模块 <模块> 没能加载（以 root 运行 modprobe 也失败了，可能是内核锁定或模块签名不符，见 dmesg）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。`；内核没有这些模块时输出 `这台服务器的内核没有模块 <模块>：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。`。这几种情况安装都照常进行。Mac 本机的 Kiri 虚拟机不经这个安装器。
 - **不可用时**：没有 `engine-gate.mjs` 的旧镜像，设置页显示「主机镜像太旧…」；主机容器不是以特权方式启动的，显示「主机容器没有以特权方式启动…」。两种情况开关都打不开。
-- **`docker save`**：Kiri 的 `docker save` 只写 `manifest.json` 和 `blobs/sha256/*`，没有 `index.json`、`oci-layout` 和 OCI manifest（上游如此），只认 OCI 镜像布局的工具（buildx 的 `oci-layout://`、发布工具的存档核对）读不了。所以 `~/.local/bin/docker` 是一个包装脚本（`docker-pf`，station 每次链接时与 `oci-fixup.mjs` 一起写进 `station/containers/bin/<版本>/`，station 启动时也刷新）：`docker save` 和 `docker image save`（前面可带 `--context`、`-H` 等全局参数）先由 Kiri 的 docker CLI 导出，再补齐这三样，`-o 文件`（含 `-o=文件`、`--output=文件`）就地补齐；写到标准输出时先存临时文件、补齐后整份输出（临时文件在 `$TMPDIR`，没有就在 `/tmp`，约要存档两倍大小的空间）。原有成员逐字节不动、`manifest.json` 保留，镜像 ID 不变，`docker load` 照常可用；已经带 `index.json` 的存档原样通过。存档不是 Kiri 的布局（例如经 `-H` 连到别的引擎）时原样交还 docker 的输出，stderr 提示一行「未补齐 OCI 布局：<原因>」，退出码与 docker 相同。存档损坏（摘要与文件名不符等）时报错、非零退出，`-o` 的文件删掉，标准输出上不写任何内容。Ctrl-C 或被 kill 时立刻停下，不留临时文件（退出码 130 / 143）。其余命令、以及认不准的 save 命令行原样交给 Kiri 的 docker CLI（`exec`，退出码、输入输出与信号都是它自己的）。直接调用 `station/containers/bin/<版本>/docker`（Kiri 自带的 CLI）时没有补齐；要在构建时就拿到带 `index.json` 的存档，用 buildx 的 `--output type=docker,dest=<文件>`（或 `type=oci,dest=<文件>`）直接写出（发布的 images 步就是这样，polyforge#299）。
+- **`docker save`**：Kiri 的 `docker save` 只写 `manifest.json` 和 `blobs/sha256/*`，没有 `index.json`、`oci-layout` 和 OCI manifest（上游如此），只认 OCI 镜像布局的工具（buildx 的 `oci-layout://`、发布工具的存档核对）读不了。所以 `~/.local/bin/docker` 是一个包装脚本（`docker-pf`，station 每次链接时与 `oci-fixup.mjs` 一起写进 `station/containers/bin/<版本>/`，station 启动时也刷新）：`docker save` 和 `docker image save`（前面可带 `--context`、`-H` 等全局参数）先由 Kiri 的 docker CLI 导出，再补齐这三样，`-o 文件`（含 `-o=文件`、`--output=文件`）就地补齐；写到标准输出时先存临时文件、补齐后整份输出（临时文件在 `$TMPDIR`，没有就在 `/tmp`，约要存档两倍大小的空间）。原有成员逐字节不动、`manifest.json` 保留，镜像 ID 不变，`docker load` 照常可用；`index.json` 里的镜像名写成 Docker 自己 save 时的规范全名（`busybox:1.37` 写成 `docker.io/library/busybox:1.37`）：Docker 29 的 containerd 镜像存储载入短名后列得出、却按名字找不到（`docker run` 报本地没有、去拉取）；已经带 `index.json` 的存档原样通过。存档不是 Kiri 的布局（例如经 `-H` 连到别的引擎）时原样交还 docker 的输出，stderr 提示一行「未补齐 OCI 布局：<原因>」，退出码与 docker 相同。存档损坏（摘要与文件名不符等）时报错、非零退出，`-o` 的文件删掉，标准输出上不写任何内容。Ctrl-C 或被 kill 时立刻停下，不留临时文件（退出码 130 / 143）。其余命令、以及认不准的 save 命令行原样交给 Kiri 的 docker CLI（`exec`，退出码、输入输出与信号都是它自己的）。直接调用 `station/containers/bin/<版本>/docker`（Kiri 自带的 CLI）时没有补齐；要在构建时就拿到带 `index.json` 的存档，用 buildx 的 `--output type=docker,dest=<文件>`（或 `type=oci,dest=<文件>`）直接写出（发布的 images 步就是这样，polyforge#299）。
+
+#### 在主机里用容器：和 Docker 的差异
+
+Kiri 兼容 Docker 的命令，但下面几处行为不同。照 Docker 的习惯写的脚本和测试在主机里会碰到。`kiri/compat-probe.sh --image <本地镜像> [--prefix <前缀>] [--dind-image <DinD 镜像>]` 逐条探一遍，每条输出一行 JSON：`same` 表示和 Docker 一样，`differs` 表示这里列的差异，`untested` 表示没测。它只建以前缀命名的容器、网络和卷，退出时按名字删掉。
+
+| 差异 | 碰到的情形 | 处理 / 替代写法 |
+|---|---|---|
+| `docker save` 不带 `index.json`（Kiri 自带的 CLI） | 只认 OCI 布局的工具读不了存档 | 已修：`~/.local/bin/docker` 包装补齐（见上一条「`docker save`」）。直接调用 Kiri 自带的 CLI 时不补齐 |
+| 载入别的 Docker（如 DinD 里的 Docker 29，containerd 镜像存储）后按名字找不到 | `docker load` 显示成功、`docker images` 也列得出，`docker run <名字>` 却报本地没有、去拉取 | 已修：包装补齐时把镜像名写成规范全名（`docker.io/library/…`）。镜像 ID 的口径也不同：Kiri 和经典存储用配置摘要，containerd 存储用清单摘要。跨引擎核对镜像时用配置摘要，或两个都认 |
+| 新建的网络在第一个容器加入前没有网桥 | 建好网络后马上在主机侧绑定或连接它的网关，报 `EADDRNOTAVAIL`（Errno 99） | 先起一个一次性容器把网桥带起来（`docker run --rm --network <网络> <镜像> true`；之后网桥一直在，直到 `docker network rm`），或者改连容器的 IP、用 `-p` |
+| `ps` 看得到主机自己的引擎进程 `…/kiri daemon`（容器里的进程也在同一张进程表里） | 扫进程表找「别的容器引擎」的程序或测试，会把它当成别人的引擎 | 这类测试放进自己的 pid 命名空间：`unshare -p -f --mount-proc …` |
+| 用户命名空间只映射 uid 0 时进不了工作空间目录 | Linux 主机的工作空间目录原本就有、属非 root 用户（如 `750 1000:1000`），`unshare --map-root-user` 或 rootless 容器读不到 `/workspace`。安装器新建的目录属 root，Mac 主机也属 root，都不受影响 | 主机不改这个目录的属主和权限（安装器从不改它）。在主机里直接以 root 运行，不加 `--map-root-user`；或者把目录属主的 uid 也映射进去；或者由属主自己在服务器上 `chmod o+x` 这个目录 |
+| `docker run --init` 的 PID 1 是 `kiri-init`，不是 `docker-init` | 检查 PID 1 名字的脚本 | 两个名字都认 |
+| `docker build` 在一个 BuildKit 容器里构建（`buildx_buildkit_kiri-build0`，第一次构建时自动起），`docker ps -a` 列得出 | 清理「所有容器」或断言 `docker ps -a` 为空的脚本，会删掉它或因它失败 | 按自己的名字或标签清理，不要清全部 |
+
+卷（具名卷按镜像内容预填）、容器里的 umask（0022）、`--add-host …:host-gateway`、`docker build`、`-p` 和出网都和 Docker 一致。
 
 ### 系统软件包
 
@@ -256,6 +273,7 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 
 - 镜像的默认用户仍是 `node`（基础镜像不变），只有不带入口的一次性辅助容器用它。`compose.linux.yaml` 给 station 加 `privileged: true`，安装器写的 `install.override.yaml` 给 station 加 `user: "0:0"`、`PF_STATION_USER=0:0`、`IS_SANDBOX=1`、`HOME: /root` 和 `station/home` 到 `/root` 的绑定；Mac 的 `kiri/start.mjs` 以 `--privileged --user 0:0`、同样三个变量和状态卷 `home/` 到 `/root` 的绑定启动（[Kiri 本机](kiri/README.md)）。容器以 root 启动，入口 `enter-station.sh` 起容器引擎的门、把 root 的 passwd 家目录改为 `HOME`（已是就不改），再以同一进程运行 `boot-station.sh`；`init: true` 的 tini 仍是 PID 1，信号照常转发。没有 `PF_STATION_USER` 时入口原样运行命令（一次性辅助容器）；`PF_STATION_USER` 不是 `0:0` 时入口报错退出。
 - `IS_SANDBOX=1`：否则 Claude Code 拒绝在 root 下绕过权限确认（主机的 Claude 会话默认如此）。服务、Pi Web 和浏览器终端继承它；pf daemon 只带白名单变量，工单步骤的 Claude 用 `dontAsk`，不受这项检查影响。Pi 没有 root 限制。
+- **umask 022**：主机里的进程（终端、会话、工单步骤、工具安装、内置 AIHub）都在 umask 022 下运行，新建文件 644、文件夹 755，构建镜像、打包、交给容器的文件别的用户读得到。启动器自己设这个值（`boot/CONTRACT.md` 附录 G），更新 Bundle 即生效；放凭据和主机状态的地方不靠 umask，自己显式设权限：状态目录和家目录 0700，station 与启动器的状态文件、模型连接的密钥、pf 的配置文件和套接字 0600。设置 › 主机 › 健康检查的「新建文件的权限」一行报当前的 umask。以前建的文件权限不变。
 - `docker exec` 默认就是 root（容器以 root 启动），`node /opt/polyforge/bootstrap/bundle.mjs check|upgrade`、`pf` 和其他命令都不用加 `--user`。
 - 老主机自动加上 `/root` 挂载：Linux 上重跑安装器或 `--upgrade`（含设置页的「升级镜像」）时整份重写 `install.override.yaml`，Compose 随之重建 station；Mac 更新应用后下一次启动时，`start.mjs` 的启动参数变了，旧容器被替换。家目录里的东西原样都在（同一个目录）。
 - `/root/…` 和 `/var/lib/polyforge/station/home/…` 是同一批文件，但是两个挂载点：在两种前缀之间 `rename` 会报 `EXDEV`。同一次操作里只用一种前缀（镜像的 `PATH`、`MISE_*_DIR` 用旧前缀，`~` 是 `/root`）；station 的启动前提和 stage 1 搬旧 Harness 配置时按「同一个目录」（设备号加 inode）认出 `/root`。
@@ -303,6 +321,16 @@ office.example.com {
 ```
 
 风险：HTTP 明文传输密钥和登录 Cookie，所以只在回环地址上提供。
+
+### 网页标签与预览端口
+
+页面的「网页」标签从主机的**预览来源**载入开发服务器的页面：同一个主机名换一个端口（`--preview-port`），所以开发页与主机页不同源，开发页脚本碰不到主机页面的窗口（Mac 应用的应用桥在上面），也不能用主人的登录调主机的 API（polyforge#333）。安装器把预览端口与 `--port` 发布在同一地址上、接到同一个入口：HTTP 发布到主机服务的 `30141`，HTTPS 发布到 Caddy 的 `8443`（`Caddyfile.linux` 的第二个站点，同一张证书；`WORKSTATION_PREVIEW_SITE` 是 `--host` 加 `:8443`，IPv6 带方括号），并把 `PF_STATION_PREVIEW_ORIGIN`（如 `https://office.example.com:8443`）写进 override；station 按请求的 Host 区分它，在那里只答开发页和网页标签的外壳页，见[主机服务说明](service/README.md)「预览来源」。override 里主机端口那一行写在前面，旧版安装器 `--upgrade` 读第一行，回退后预览端口随之去掉。安装完成时输出多一行 `Preview origin (网页 tab): <地址>`。
+
+- **端口检查**：预览端口和 `--port` 一样在改动任何东西之前检查（见「同一台服务器上的多台主机」）。新装时被占就退出：`install-workstation: 预览端口 <N> 已被…，请用 --preview-port 换一个（或换一个 --port）。这次没有改动任何东西。`。`--upgrade`（含 Mac 应用的「升级镜像」）没给 `--preview-port` 时只打印一行原因，这次不发布预览端口，主机照常升级；之后的页面不开网页标签，端口改在新页面打开，直到换一个空闲端口重跑 `--upgrade --preview-port <端口>`。
+- **防火墙与外层代理**：预览端口和主机端口一样要放行；经外层代理（「HTTPS 与外层代理」）或 SSH 隧道访问时也要多转一个端口，且两边端口号相同（浏览器带的 Host 要与 `PF_STATION_PREVIEW_ORIGIN` 一致，主机端口本来就有同样的要求），例如 `ssh -L 3027:127.0.0.1:3027 -L 3028:127.0.0.1:3028 服务器`。没转时网页标签里会说预览端口连不上，并给「在新窗口打开」。
+- **对外访问**：ts.net 地址的预览来源是同名的 `:8443`（`tailscale serve` 的 HTTPS 只能用 443、8443、10000），由主机自己发布，不经安装器。
+- **Mac 本机主机**：Kiri 多发布 `127.0.0.1:30144`（见 [Kiri 说明](kiri/README.md)）。
+- 更早装的主机没有预览端口：在新版安装包上 `--upgrade` 一次即可（Mac 应用升级镜像时会跑）；在那之前，桌面浏览器里也不开网页标签，端口改在新页面打开。
 
 ### 同一台服务器上的多台主机
 

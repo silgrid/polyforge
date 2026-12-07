@@ -447,6 +447,7 @@ test('cancel stops the running setup command and the rest; the next run starts o
   const pid = Number(readFileSync(join(home, 'slow.pid'), 'utf8'));
   const cancelled = await rebuild.act({ action: 'cancel' }, verify) as { job: { state: string; results: { id: string; state: string }[] } };
   assert.equal(cancelled.job.state, 'cancelled');
+  assert.equal(rebuild.busy, false, 'a cancelled run lets maintenance go');
   assert.deepEqual(cancelled.job.results.map(row => row.state), ['cancelled', 'cancelled']);
   assert.equal(checks(), 0);
   await delay(100);

@@ -20,7 +20,7 @@ involved.
 pf file create --project P --goal G [flags]        # or --stdin for a full JSON body
 pf file edit <id> [flags]                           # or --stdin
 pf file comment <id> --body TEXT [--reply-to COMMENT]
-pf file show <id>
+pf file show <id> [--events]                        # --events: also AIHub's event history
 pf file dep add <blocking> <blocked>                # "A blocks B" = pf file dep add A B
 pf file dep rm <blocking> <blocked>
 pf file dep list <id>
@@ -203,8 +203,14 @@ the daemon keeps the old `## 分析` section verbatim in `## 历次分析`, sche
 the same analysis prompt a create uses, and the new draft stays unconfirmed
 (auto-pull skips it) until `pf file analysis confirm`. A claimed, running or
 terminal ticket, or one with a local execution job, a running analysis task
-or a pending analysis request, is refused with the reason; the strong
-guarantee is this machine's daemon's. `pf file analysis confirm` confirms
+or a pending analysis request, is refused with the reason. Across the
+machines sharing one AIHub a ticket has at most one analysis round: a redo
+or a create-time analysis registers it first, and a ticket another
+machine's round holds is refused (the redo) or not scheduled (the create's
+未安排分析) naming that machine and round — wait for that analysis, or for
+the round to lapse after 5 minutes when its machine is gone, then retry.
+An answer that the AIHub must be upgraded first means exactly that: upgrade
+the AIHub before the machines. `pf file analysis confirm` confirms
 the TICKET TEXT only and sets no override. The flow, the 7-item report
 format, the boundary against grilling and the pre-submit confirmation rule
 are defined once in `verbs/submit.md` (the analysis check) — this fragment
@@ -277,6 +283,10 @@ body and an optional `reply_to`.
   page shows them too. Messages anchored with `pf msg send --about-wi` are
   NOT part of this list — they show only in the console (see
   `message.md`).
+- **Event history.** `pf file show <id> --events` adds the ticket's AIHub
+  events (filed, claimed, paused, ended with its status and note, canceled,
+  closed, attrs written…): `--json` keeps them in `attrs.events`, the human
+  face lists one line each. Read-only; a step agent cannot run it.
 
 ## Dependencies
 

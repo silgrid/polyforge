@@ -21,7 +21,7 @@ const fixture = new URL('./fixtures/claude.mjs', import.meta.url);
 const recordings = new URL('../../../../test/fixtures/transcripts/claude-2.1.319/', import.meta.url);
 const tinyGif = { type: 'image', mimeType: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' } as const;
 
-async function environment(t: TestContext, replay = '', permission = '') {
+async function environment(t: TestContext, replay = '', permission = '', thinking = '') {
   const root = await mkdtemp(join(tmpdir(), 'pf-station-claude-'));
   const cwd = join(root, 'working tree');
   // The adapter and the fixture read Claude's default ~/.claude under HOME; a stale variable must not reach the child.
@@ -35,6 +35,7 @@ async function environment(t: TestContext, replay = '', permission = '') {
     PF_STATION_CLAUDE_FIXTURE_RECORDINGS: fileURLToPath(recordings),
     PF_STATION_CLAUDE_FIXTURE_REPLAY: replay,
     PF_STATION_CLAUDE_FIXTURE_PERMISSION: permission,
+    PF_STATION_CLAUDE_FIXTURE_THINKING: thinking,
     PF_STATION_PASSWORD: 'fixture-workstation-password',
     HOME: home,
     CLAUDE_CONFIG_DIR: join(root, 'stale config'),
@@ -637,6 +638,51 @@ test('a thinking block and a call whose arguments are still being written reach 
     { type: 'activity', index: 1, kind: 'toolcall', id: 'toolu_stream', toolName: 'Write', bytes: 0 });
   assert.deepEqual(agentEvent(s.events.find(event => event.assistantMessageEvent?.type === 'thinking_end'), 'session'),
     { type: 'activity-end', index: 0 });
+  await s.close();
+});
+
+test('a session asks Claude for thinking summaries before its first prompt; each summary streams and stays with its reply', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  await s.runtime.prompt('thinking summary');
+  await s.event('agent_settled');
+  // The request goes once, before the first prompt, on every point (this one is 全部放行's default launch).
+  const records = await h.records();
+  const asked = records.filter(row => row.kind === 'thinking');
+  assert.deepEqual(asked.map(row => row.frame.request), [{ subtype: 'set_max_thinking_tokens', thinking_display: 'summarized' }]);
+  assert.ok(records.indexOf(asked[0]) < records.findIndex(row => row.kind === 'stdin' && row.frame.type === 'user'));
+  // Live: the summary's deltas, as Pi streams its thinking, after the reply's start.
+  const deltas = s.events.filter(event => event.assistantMessageEvent?.type === 'thinking_delta').map(event => event.assistantMessageEvent);
+  assert.deepEqual(deltas, [
+    { type: 'thinking_delta', contentIndex: 0, delta: '先看清单，' }, { type: 'thinking_delta', contentIndex: 0, delta: '再核对第三项。' },
+    { type: 'thinking_delta', contentIndex: 0, delta: '要读 checklist.md。' },
+  ]);
+  const order = s.events.map(event => event.assistantMessageEvent?.type ?? event.type);
+  assert.ok(order.indexOf('message_start') < order.indexOf('thinking_delta'));
+  // Kept: the reply with its thinking before its text; thinking before a call with no text is a reply of its own, before
+  // the call.
+  const replies = s.events.filter(event => event.type === 'message_end' && event.message.role === 'assistant').map(event => event.message.content);
+  assert.deepEqual(replies, [
+    [{ type: 'thinking', thinking: '先看清单，再核对第三项。', durationMs: 2400 }, { type: 'text', text: '先读清单。' }],
+    [{ type: 'thinking', thinking: '要读 checklist.md。', durationMs: 800 }],
+  ]);
+  const thought = s.events.findIndex(event => event.type === 'message_end' && event.message.content?.[0]?.thinking === '要读 checklist.md。');
+  assert.ok(thought < s.events.findIndex(event => event.type === 'tool_execution_start'));
+  // The page reads them so.
+  assert.deepEqual(agentEvent(s.events.find(event => event.assistantMessageEvent?.type === 'thinking_delta'), 'session'),
+    { type: 'thinking-delta', index: 0, text: '先看清单，' });
+  const first = agentEvent(s.events.find(event => event.type === 'message_end' && event.message.role === 'assistant'), 'session');
+  assert.equal(first?.type === 'message' && first.message.thinking, '先看清单，再核对第三项。');
+  assert.equal(first?.type === 'message' && first.message.thinkingMs, 2400);
+  assert.equal(first?.type === 'message' && first.message.text, '先读清单。');
+  await s.close();
+});
+
+test('a Claude that refuses the thinking request still starts and runs its turns', testOptions, async t => {
+  const s = await (await environment(t, '', '', 'refuse')).launch();
+  await s.runtime.prompt('thinking summary');
+  await s.event('agent_settled');
+  assert.ok(s.events.some(event => event.type === 'message_end' && event.message.role === 'assistant'));
   await s.close();
 });
 

@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 83 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 83;
+/** The 96 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 96;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -56,6 +56,92 @@ export interface AddMembers {
 }
 export const AddMembers: GoType<AddMembers> = go.struct("api.AddMembers", () => [
   go.field("members", go.slice(go.string)),
+]);
+
+/** api.Alert (conformance/schema/api/Alert.schema.json) */
+export interface Alert {
+  id: string; // ID string
+  key: string; // Key string
+  kind: string; // Kind string
+  subject: string; // Subject string
+  detail: string; // Detail string
+  opened_at: string; // OpenedAt string
+  opened_by: string; // OpenedBy string
+  cleared_at?: string; // ClearedAt string
+  cleared_by?: string; // ClearedBy string
+}
+export const Alert: GoType<Alert> = go.struct("api.Alert", () => [
+  go.field("id", go.string),
+  go.field("key", go.string),
+  go.field("kind", go.string),
+  go.field("subject", go.string),
+  go.field("detail", go.string),
+  go.field("opened_at", go.string),
+  go.field("opened_by", go.string),
+  go.field("cleared_at", go.string, 'omitempty'),
+  go.field("cleared_by", go.string, 'omitempty'),
+]);
+
+/** api.AlertChange (conformance/schema/api/AlertChange.schema.json) */
+export interface AlertChange {
+  alert: Alert; // Alert api.Alert
+  changed: boolean; // Changed bool
+  message_id?: string; // MessageID string
+  message_skipped?: string; // MessageSkipped string
+}
+export const AlertChange: GoType<AlertChange> = go.struct("api.AlertChange", () => [
+  go.field("alert", Alert),
+  go.field("changed", go.bool),
+  go.field("message_id", go.string, 'omitempty'),
+  go.field("message_skipped", go.string, 'omitempty'),
+]);
+
+/** api.AlertClear (conformance/schema/api/AlertClear.schema.json) */
+export interface AlertClear {
+  message?: string; // Message string
+}
+export const AlertClear: GoType<AlertClear> = go.struct("api.AlertClear", () => [
+  go.field("message", go.string, 'omitempty'),
+]);
+
+/** api.AlertOpen (conformance/schema/api/AlertOpen.schema.json) */
+export interface AlertOpen {
+  kind: string; // Kind string
+  subject: string; // Subject string
+  detail: string; // Detail string
+  message?: string; // Message string
+}
+export const AlertOpen: GoType<AlertOpen> = go.struct("api.AlertOpen", () => [
+  go.field("kind", go.string),
+  go.field("subject", go.string),
+  go.field("detail", go.string),
+  go.field("message", go.string, 'omitempty'),
+]);
+
+/** api.AlertSettings (conformance/schema/api/AlertSettings.schema.json) */
+export interface AlertSettings {
+  group_id: string; // GroupID string
+  group_name?: string; // GroupName string
+  machine_lost_minutes: number; // MachineLostMinutes int
+  rate_limit_minutes: number; // RateLimitMinutes int
+  updated_by?: string; // UpdatedBy string
+  updated_at?: string; // UpdatedAt string
+}
+export const AlertSettings: GoType<AlertSettings> = go.struct("api.AlertSettings", () => [
+  go.field("group_id", go.string),
+  go.field("group_name", go.string, 'omitempty'),
+  go.field("machine_lost_minutes", go.int),
+  go.field("rate_limit_minutes", go.int),
+  go.field("updated_by", go.string, 'omitempty'),
+  go.field("updated_at", go.string, 'omitempty'),
+]);
+
+/** api.AlertsList (conformance/schema/api/AlertsList.schema.json) */
+export interface AlertsList {
+  alerts: Alert[] | null; // Alerts []api.Alert
+}
+export const AlertsList: GoType<AlertsList> = go.struct("api.AlertsList", () => [
+  go.field("alerts", go.slice(Alert)),
 ]);
 
 /** api.AnalyzeResult (conformance/schema/api/AnalyzeResult.schema.json) */
@@ -896,6 +982,146 @@ export interface ResumeBlockedRequest {
 }
 export const ResumeBlockedRequest: GoType<ResumeBlockedRequest> = go.struct("api.ResumeBlockedRequest", () => [
   go.field("accept_lost_work", go.bool, 'omitempty'),
+]);
+
+/** api.RunNote (conformance/schema/api/RunNote.schema.json) */
+export interface RunNote {
+  id: string; // ID string
+  work_item_id: string; // WorkItemID string
+  slug: string; // Slug string
+  kind: string; // Kind string
+  title: string; // Title string
+  body: string; // Body string
+  evidence: string; // Evidence string
+  step: string; // Step string
+  round: number; // Round int
+  spawn: number; // Spawn int
+  machine_id: string; // MachineID string
+  noted_at: string; // NotedAt string
+  created_at: string; // CreatedAt string
+  state: string; // State string
+  mark_reason?: string; // MarkReason string
+  marked_at?: string; // MarkedAt string
+  resolution_reason?: string; // ResolutionReason string
+  resolved_by?: string; // ResolvedBy string
+  resolved_at?: string; // ResolvedAt string
+  followup_wi?: string; // FollowupWI string
+  defer_milestone?: string; // DeferMilestone string
+  defer_wi?: string; // DeferWI string
+}
+export const RunNote: GoType<RunNote> = go.struct("api.RunNote", () => [
+  go.field("id", go.string),
+  go.field("work_item_id", go.string),
+  go.field("slug", go.string),
+  go.field("kind", go.string),
+  go.field("title", go.string),
+  go.field("body", go.string),
+  go.field("evidence", go.string),
+  go.field("step", go.string),
+  go.field("round", go.int),
+  go.field("spawn", go.int),
+  go.field("machine_id", go.string),
+  go.field("noted_at", go.string),
+  go.field("created_at", go.string),
+  go.field("state", go.string),
+  go.field("mark_reason", go.string, 'omitempty'),
+  go.field("marked_at", go.string, 'omitempty'),
+  go.field("resolution_reason", go.string, 'omitempty'),
+  go.field("resolved_by", go.string, 'omitempty'),
+  go.field("resolved_at", go.string, 'omitempty'),
+  go.field("followup_wi", go.string, 'omitempty'),
+  go.field("defer_milestone", go.string, 'omitempty'),
+  go.field("defer_wi", go.string, 'omitempty'),
+]);
+
+/** api.RunNoteAdd (conformance/schema/api/RunNoteAdd.schema.json) */
+export interface RunNoteAdd {
+  kind: string; // Kind string
+  title: string; // Title string
+  body?: string; // Body string
+  evidence?: string; // Evidence string
+  step?: string; // Step string
+  round?: number; // Round int
+  spawn?: number; // Spawn int
+  noted_at: string; // NotedAt string
+  dedup: string; // Dedup string
+}
+export const RunNoteAdd: GoType<RunNoteAdd> = go.struct("api.RunNoteAdd", () => [
+  go.field("kind", go.string),
+  go.field("title", go.string),
+  go.field("body", go.string, 'omitempty'),
+  go.field("evidence", go.string, 'omitempty'),
+  go.field("step", go.string, 'omitempty'),
+  go.field("round", go.int, 'omitempty'),
+  go.field("spawn", go.int, 'omitempty'),
+  go.field("noted_at", go.string),
+  go.field("dedup", go.string),
+]);
+
+/** api.RunNoteDisagree (conformance/schema/api/RunNoteDisagree.schema.json) */
+export interface RunNoteDisagree {
+  id: string; // ID string
+  reason: string; // Reason string
+}
+export const RunNoteDisagree: GoType<RunNoteDisagree> = go.struct("api.RunNoteDisagree", () => [
+  go.field("id", go.string),
+  go.field("reason", go.string),
+]);
+
+/** api.RunNoteMark (conformance/schema/api/RunNoteMark.schema.json) */
+export interface RunNoteMark {
+  state: string; // State string
+  reason?: string; // Reason string
+  only_open?: boolean; // OnlyOpen bool
+}
+export const RunNoteMark: GoType<RunNoteMark> = go.struct("api.RunNoteMark", () => [
+  go.field("state", go.string),
+  go.field("reason", go.string, 'omitempty'),
+  go.field("only_open", go.bool, 'omitempty'),
+]);
+
+/** api.RunNoteResolve (conformance/schema/api/RunNoteResolve.schema.json) */
+export interface RunNoteResolve {
+  decision: string; // Decision string
+  reason?: string; // Reason string
+  defer_milestone?: string; // DeferMilestone string
+  defer_wi?: string; // DeferWI string
+}
+export const RunNoteResolve: GoType<RunNoteResolve> = go.struct("api.RunNoteResolve", () => [
+  go.field("decision", go.string),
+  go.field("reason", go.string, 'omitempty'),
+  go.field("defer_milestone", go.string, 'omitempty'),
+  go.field("defer_wi", go.string, 'omitempty'),
+]);
+
+/** api.RunNoteTicket (conformance/schema/api/RunNoteTicket.schema.json) */
+export interface RunNoteTicket {
+  id: string; // ID string
+  slug: string; // Slug string
+  goal: string; // Goal string
+  status: string; // Status string
+  milestone?: string; // Milestone string
+  reporter: string; // Reporter string
+}
+export const RunNoteTicket: GoType<RunNoteTicket> = go.struct("api.RunNoteTicket", () => [
+  go.field("id", go.string),
+  go.field("slug", go.string),
+  go.field("goal", go.string),
+  go.field("status", go.string),
+  go.field("milestone", go.string, 'omitempty'),
+  go.field("reporter", go.string),
+]);
+
+/** api.RunNotesList (conformance/schema/api/RunNotesList.schema.json) */
+export interface RunNotesList {
+  notes: RunNote[] | null; // Notes []api.RunNote
+  tickets: RunNoteTicket[] | null; // Tickets []api.RunNoteTicket
+  next_cursor?: string; // NextCursor string
+}
+export const RunNotesList: GoType<RunNotesList> = go.struct("api.RunNotesList", () => [
+  go.field("notes", go.slice(RunNote)),
+  go.field("tickets", go.slice(RunNoteTicket)),
+  go.field("next_cursor", go.string, 'omitempty'),
 ]);
 
 /** api.SendMessage (conformance/schema/api/SendMessage.schema.json) */

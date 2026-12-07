@@ -1,79 +1,95 @@
-// carries: apps/client/src/renderer/pending-send.ts
+// carries: apps/client/src/renderer/pending-send.ts, apps/client/src/renderer/send-queue.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Message } from '../src/shared/contract.ts';
-import { echoedIn, fromQueued, pendingStatus, restoreDraft } from '../src/renderer/pending-send.ts';
+import { deliveryFor, draftOf, fromQueued, kindLabel, nextToSend, pendingStatus, queueLine, restoreDraft } from '../src/renderer/pending-send.ts';
+import type { QueueContext } from '../src/renderer/pending-send.ts';
+import type { QueuedMessage } from '../src/renderer/send-queue.ts';
 import type { PendingDraft, PendingSend } from '../src/renderer/pending-send.ts';
 
-const user = (text: string, entryId?: string): Message => ({ role: 'user', text, ...(entryId && { entryId }) });
-const reply = (text: string, entryId?: string): Message => ({ role: 'assistant', text, ...(entryId && { entryId }) });
 const image = { type: 'image' as const, mimeType: 'image/png' as const, data: 'AAAA' };
 
 const pending = (extra: Partial<PendingSend> = {}): PendingSend => ({
-  requestId: 'r1', text: '看一下', images: [], phase: 'sending', before: ['u1', 'a1'],
+  requestId: 'r1', text: '看一下', images: [], phase: 'sending',
   restore: { draft: '看一下', attachments: [], references: [] }, ...extra,
-});
-
-test('a sent message is echoed by a user row the conversation did not hold when it went', { timeout: 5_000 }, () => {
-  assert.equal(echoedIn({ messages: [user('旧', 'u1'), reply('答', 'a1')] }, ['u1', 'a1']), false);
-  assert.equal(echoedIn({ messages: [user('旧', 'u1'), reply('答', 'a1'), user('看一下', 'u2')] }, ['u1', 'a1']), true);
-  // A reply or a background notice row is no echo; neither is a row without an id.
-  assert.equal(echoedIn({ messages: [user('旧', 'u1'), reply('答', 'a1'), reply('新回答', 'a2')] }, ['u1', 'a1']), false);
-  assert.equal(echoedIn({ messages: [user('旧', 'u1'), user('看一下')] }, ['u1']), false);
-  // 从此处编辑: the rows after the edited message are gone; the new prompt's row is still one it did not hold.
-  assert.equal(echoedIn({ messages: [user('改过的', 'u9')] }, ['u1', 'a1']), true);
-});
-
-test('a user message shown live before the history held it is not taken for the echo', { timeout: 5_000 }, () => {
-  // The earlier turn's prompt reached the view live; the read that brings its row comes after the next message went.
-  const history = { messages: [user('旧', 'u1'), reply('答', 'a1'), user('上一条', 'u2'), reply('上一答', 'a2')] };
-  assert.equal(echoedIn(history, ['u1', 'a1'], 1), false);
-  assert.equal(echoedIn({ messages: [...history.messages, user('看一下', 'u3')] }, ['u1', 'a1'], 1), true);
 });
 
 test('the state line names each phase; a taken message shows none', { timeout: 5_000 }, () => {
   assert.deepEqual(pendingStatus({ phase: 'sending' }), { text: '正在发送…', alert: false });
   assert.equal(pendingStatus({ phase: 'sent' }), undefined);
-  assert.deepEqual(pendingStatus({ phase: 'waiting' }), { text: '网络已断开，恢复后自动发送。', alert: false });
-  assert.deepEqual(pendingStatus({ phase: 'waiting', unknown: true }), { text: '网络中断，发送结果未知；恢复后自动重发，不会重复。', alert: false });
   assert.equal(pendingStatus({ phase: 'unknown' })?.alert, true);
   assert.deepEqual(pendingStatus({ phase: 'failed', error: '运行时正忙。' }), { text: '未送达：运行时正忙。', alert: true });
   assert.equal(pendingStatus({ phase: 'failed' })?.text, '未送达：主机没有收下这条消息。');
 });
 
-test('a queued message comes back after a reload as it went, its pictures as attachments', { timeout: 5_000 }, () => {
-  const back = fromQueued({ session: 's', requestId: 'q1', text: '断网时写的', images: [image], queuedAt: 1, editOf: 'u1', unknown: true }, ['u1']);
-  assert.equal(back.phase, 'waiting');
-  assert.equal(back.unknown, true);
-  assert.equal(back.editOf, 'u1');
-  assert.deepEqual(back.before, ['u1']);
-  assert.equal(back.restore.draft, '断网时写的');
-  assert.equal(back.restore.editing, 'u1');
+test('a queued message going as the next prompt keeps its edit; its pictures come back as attachments', { timeout: 5_000 }, () => {
+  const entry: QueuedMessage = { session: 's', requestId: 'q1', text: '断网时写的', images: [image], editOf: 'u1', kind: 'prompt',
+    state: 'held', queuedAt: 1, seq: 1 };
+  const back = fromQueued(entry);
+  assert.deepEqual([back.phase, back.editOf, back.restore.draft, back.restore.editing], ['sending', 'u1', '断网时写的', 'u1']);
   assert.deepEqual(back.restore.attachments, [{ kind: 'image', image, name: '图片 1', size: 3 }]);
+  assert.deepEqual(draftOf(entry), back.restore);
+});
+
+const idle = { running: false, awaiting: false, followUps: true };
+const running = { running: true, awaiting: false, followUps: true };
+
+test('a queued message goes as the session takes it now: a prompt when idle, a steer or Pi follow-up into a running turn', { timeout: 5_000 }, () => {
+  assert.equal(deliveryFor({ kind: 'steer' }, idle), 'prompt');
+  assert.equal(deliveryFor({ kind: 'prompt' }, running), 'wait');
+  assert.equal(deliveryFor({ kind: 'steer' }, running), 'steer');
+  assert.equal(deliveryFor({ kind: 'followUp' }, running), 'followUp');
+  // Claude has no follow-up queue: the page holds it until the turn ends.
+  assert.equal(deliveryFor({ kind: 'followUp' }, { ...running, followUps: false }), 'wait');
+  assert.equal(deliveryFor({ kind: 'steer', afterTurn: true }, running), 'wait');
+  assert.equal(deliveryFor({ kind: 'prompt', editOf: 'u1' }, running), 'wait');
+  assert.equal(deliveryFor({ kind: 'steer' }, { ...running, awaiting: true }), 'wait');
+  // A lost answer goes again as it went, whatever the session does now.
+  assert.equal(deliveryFor({ kind: 'steer', went: 'steer' }, idle), 'steer');
+});
+
+const queued = (requestId: string, state: QueuedMessage['state'], extra: Partial<QueuedMessage> = {}): QueuedMessage =>
+  ({ session: 's', requestId, text: requestId, images: [], kind: 'steer', state, queuedAt: 1, seq: 1, ...extra });
+
+test('the next message to send is the first not sent, once every one before it reached the host', { timeout: 5_000 }, () => {
+  assert.equal(nextToSend([queued('a', 'delivered'), queued('b', 'held'), queued('c', 'held')])?.requestId, 'b');
+  assert.equal(nextToSend([queued('a', 'sending'), queued('b', 'held')]), undefined);
+  assert.equal(nextToSend([queued('a', 'failed'), queued('b', 'held')]), undefined);
+  assert.equal(nextToSend([queued('a', 'unknown'), queued('b', 'held')]), undefined);
+  assert.equal(nextToSend([queued('a', 'delivered')]), undefined);
+});
+
+test('each row says where its message stands', { timeout: 5_000 }, () => {
+  const now: QueueContext = { ...running, offline: false, harness: 'Claude Code' };
+  const line = (entries: QueuedMessage[], index: number, context: QueueContext = now) => queueLine(entries, index, context).text;
+  assert.equal(line([queued('a', 'delivered')], 0), '引导中 · 等 Claude Code 接收');
+  assert.equal(line([queued('a', 'delivered', { kind: 'followUp' })], 0), '后续消息 · 等本轮结束');
+  assert.equal(line([queued('a', 'held', { afterTurn: true })], 0), '本轮结束后发送');
+  assert.equal(line([queued('a', 'held', { kind: 'followUp' })], 0, { ...now, followUps: false }), '本轮结束后发送');
+  assert.equal(line([queued('a', 'held', { afterTurn: true }), queued('b', 'held')], 1), '等前一条发出');
+  assert.equal(line([queued('a', 'failed', { error: '拒绝' }), queued('b', 'held')], 0), '未送达：拒绝');
+  assert.equal(line([queued('a', 'failed'), queued('b', 'held')], 1), '等前一条处理');
+  assert.equal(line([queued('a', 'held')], 0, { ...now, blocked: 'needs-user' }), '等前一条处理');
+  assert.equal(line([queued('a', 'held')], 0, { ...now, offline: true }), '离线 · 恢复后发送');
+  assert.equal(line([queued('a', 'held', { went: 'steer' })], 0, { ...now, offline: true }), '网络中断，发送结果未知；恢复后自动重发，不会重复。');
+  assert.equal(queueLine([queued('a', 'unknown')], 0, now).alert, true);
+  assert.equal(kindLabel('followUp'), '后续消息');
 });
 
 test('改后重发 puts the message back before what was written since, its staged edit and reference with it', { timeout: 5_000 }, () => {
   const reference = { id: 'm1', title: '记忆', text: '正文' };
   const file = { kind: 'file' as const, path: 'a.txt', name: 'a.txt', size: 1 };
   const sent = pending({ restore: { draft: '看一下', attachments: [file], references: [reference], editing: 'u1' } });
-  assert.deepEqual(restoreDraft({ draft: '', attachments: [], references: [] }, sent),
+  assert.deepEqual(restoreDraft({ draft: '', attachments: [], references: [] }, sent.restore),
     { draft: '看一下', attachments: [file], references: [reference], editing: 'u1' });
-  const written = restoreDraft({ draft: '第二条', attachments: [], references: [{ id: 'm2', title: '另一条', text: '' }] }, sent);
+  const written = restoreDraft({ draft: '第二条', attachments: [], references: [{ id: 'm2', title: '另一条', text: '' }] }, sent.restore);
   assert.equal(written.draft, '看一下\n\n第二条');
   // One reference per session: the one attached since stays.
   assert.deepEqual(written.references.map(item => item.id), ['m2']);
 });
 
-test('a queued message shown before the first history read takes no row for its echo', { timeout: 5_000 }, () => {
-  // After a reload the history is not read yet: it cannot tell a new row from an old one.
-  assert.equal(echoedIn({ messages: [user('断网时写的', 'u1')] }, undefined), false);
-  assert.equal(fromQueued({ session: 's', requestId: 'q1', text: '断网时写的', images: [], queuedAt: 1 }).before, undefined);
-});
-
 test('改后重发 of a message whose outcome is unknown leaves out its edit, which may have gone', { timeout: 5_000 }, () => {
   const restore = { draft: '改过的', attachments: [], references: [], editing: 'u1' };
   const empty: PendingDraft = { draft: '', attachments: [], references: [] };
-  assert.equal(restoreDraft(empty, pending({ phase: 'unknown', restore })).editing, undefined);
-  assert.equal(restoreDraft(empty, pending({ phase: 'failed', unknown: true, restore })).editing, undefined);
-  assert.equal(restoreDraft(empty, pending({ phase: 'failed', restore })).editing, 'u1');
+  assert.equal(restoreDraft(empty, restore, true).editing, undefined);
+  assert.equal(restoreDraft(empty, restore).editing, 'u1');
 });

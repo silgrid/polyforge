@@ -8,7 +8,8 @@ import { revertHub } from './hub.mjs';
 import { readTransition } from './transition.mjs';
 
 async function main() {
-  process.umask(0o077);
+  // As supervise.mjs (boot/CONTRACT.md 附录 G).
+  process.umask(0o022);
   const location = paths();
   const self = bootRelease();
   if (!underStage0(self) || self.mode !== 'settle') throw new Error('stage0-required');

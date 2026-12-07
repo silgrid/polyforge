@@ -91,7 +91,7 @@ async function fixture(t, { baseChanges, archive: archiveOverride, hostImage, he
     writeFile(config, JSON.stringify({
       calls, password, overrides, platform, imageId: NEW, container, images: [],
       endpoint: 'unix:///fixture/kiri.sock',
-      ports: { '30141/tcp': [{ HostIp: '127.0.0.1', HostPort: String(port) }] },
+      ports: { '30141/tcp': [{ HostIp: '127.0.0.1', HostPort: String(port) }, { HostIp: '127.0.0.1', HostPort: String(port + 1) }] },
       ...changes,
     })),
   ]);
@@ -225,11 +225,12 @@ test('first start: verifies and loads the base archive, runs it, and records it 
   assert.deepEqual(detach, ['run', '--detach', '--restart', 'unless-stopped', '--init',
     '--privileged', '--user', '0:0',
     '--name', 'polyforge-kiri-workstation', '--label', 'ai.silgrid.polyforge.host=1', '--label', config,
-    '--platform', platform, '--pull', 'never', '--publish', `127.0.0.1:${f.port}:30141/tcp`,
+    '--platform', platform, '--pull', 'never', '--publish', `127.0.0.1:${f.port}:30141/tcp`, '--publish', `127.0.0.1:${f.port + 1}:30141/tcp`,
     '--mount', 'type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station',
     '--mount', 'type=volume,src=polyforge-kiri-workspace,dst=/workspace',
     '--mount', 'type=bind,src=/var/lib/kiri/volumes/polyforge-kiri-state/_data/home,dst=/root',
-    '--env', `PF_STATION_ORIGIN=${f.origin}`, '--env', 'PF_STATION_USER=0:0', '--env', 'IS_SANDBOX=1', '--env', 'HOME=/root',
+    '--env', `PF_STATION_ORIGIN=${f.origin}`, '--env', `PF_STATION_PREVIEW_ORIGIN=http://127.0.0.1:${f.port + 1}`,
+    '--env', 'PF_STATION_USER=0:0', '--env', 'IS_SANDBOX=1', '--env', 'HOME=/root',
     '--env', 'PF_STATION_PASSWORD', NEW]);
   assert.deepEqual(log.find(c => c.args[0] === 'exec').args,
     ['exec', container, '/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs', 'status']);
@@ -411,6 +412,25 @@ test('another configuration (here the owner\'s name) replaces the container: sto
   const again = (await f.log()).length;
   await f.start({ owner: { login: 'alice', name: 'Alice Liddell' } });
   assert.deepEqual(runs((await f.log()).slice(again)), []);
+});
+
+// A host left running (the Mac app's background mode, or a crash) is what a new app version finds: start.mjs says on
+// stderr whether it takes that container over or must replace it, so the app can say the host restarts. A stopped
+// container interrupts nothing and says nothing.
+test('a running container: taken over saying kiri-start adopt, replaced saying kiri-start replace-running; a stopped one says nothing', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }] });
+  const alice = { login: 'alice', name: 'Alice' };
+  const renamed = { login: 'alice', name: 'Alice Liddell' };
+  assert.equal((await f.start({ owner: alice })).stderr, '');
+  assert.equal((await f.start({ owner: alice })).stderr, 'kiri-start adopt\n');
+  const before = (await f.log()).length;
+  assert.equal((await f.start({ owner: renamed })).stderr, 'kiri-start replace-running\n');
+  assert.deepEqual(commands((await f.log()).slice(before)).filter(c => /^(container (find|stop|rm|start)|hand|run)/.test(c)),
+    ['container find', 'container stop', 'container rm', 'hand check', 'run']);
+  await f.stopAll();
+  assert.equal((await f.start({ owner: renamed })).stderr, '');
+  await f.stopAll();
+  assert.equal((await f.start({ owner: alice })).stderr, '');
 });
 
 // handScript itself on real files: as root here (it owns files as uid 1000 and hands them to 0), with a chown that is
@@ -708,7 +728,7 @@ test('passes the host owner and the built-in AIHub default to the container thro
   const log = await f.log();
   const run = log.find(c => c.args[1] === '--detach');
   assert.deepEqual(run.args.slice(run.args.indexOf('--env')), ['--env', `PF_STATION_ORIGIN=${f.origin}`,
-    '--env', 'PF_STATION_USER=0:0', '--env', 'IS_SANDBOX=1', '--env', 'HOME=/root',
+    '--env', `PF_STATION_PREVIEW_ORIGIN=http://127.0.0.1:${f.port + 1}`, '--env', 'PF_STATION_USER=0:0', '--env', 'IS_SANDBOX=1', '--env', 'HOME=/root',
     '--env', 'PF_STATION_PASSWORD', '--env', 'PF_STATION_OWNER_LOGIN', '--env', 'PF_STATION_OWNER_NAME',
     '--env', 'PF_STATION_AIHUB_DEFAULT', NEW]);
   assert.deepEqual(run.station, { PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: name, PF_STATION_AIHUB_DEFAULT: 'on' });
@@ -730,7 +750,7 @@ test('leaves out an owner value with a control character and a default other tha
     env: { PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: 'bad\nname', PF_STATION_AIHUB_DEFAULT: 'yes' } });
   await f.run();
   const run = (await f.log()).find(c => c.args[1] === '--detach');
-  assert.deepEqual(run.args.filter((arg, i) => run.args[i - 1] === '--env').slice(4), ['PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN']);
+  assert.deepEqual(run.args.filter((arg, i) => run.args[i - 1] === '--env').slice(5), ['PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN']);
   assert.deepEqual(run.station, { PF_STATION_OWNER_LOGIN: 'alice' });
 });
 
@@ -785,6 +805,19 @@ for (const [name, changes, message, expected] of [
     assert.deepEqual(f.requests, []);
   });
 }
+
+test('stops the new container when Kiri reports the host\'s port without its preview port, or another one', async t => {
+  for (const extra of [[], [{ HostIp: '127.0.0.1', HostPort: '1' }], [{ HostIp: '0.0.0.0', HostPort: 'PREVIEW' }]]) {
+    const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }] });
+    await f.config(value => {
+      const [main] = value.ports['30141/tcp'];
+      const more = extra.map(binding => ({ ...binding, HostPort: binding.HostPort === 'PREVIEW' ? String(f.port + 1) : binding.HostPort }));
+      return { ...value, ports: { '30141/tcp': [main, ...more] } };
+    });
+    await expectFailure(f.run, /loopback-only port mapping/);
+    assert.deepEqual(f.requests, [], JSON.stringify(extra));
+  }
+});
 
 test('stops the new container when Kiri reports a wildcard mapping', async t => {
   const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }],

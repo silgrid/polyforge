@@ -437,6 +437,18 @@ describe is removed together with the host-installed `pf`. The old
 checks nor needs its server (`pf286-dev-bundle-http`), and the release
 config no longer requires `PF_RELEASE_LEGACY_ORIGIN`.
 
+A release rehearsal, `dev-release.sh full --rehearsal`, runs the same
+steps through `rehearse` and then puts Docker back and deletes its key: it
+publishes the `test` channel only, signs with a key made for the run (the
+release's private key is never read, and nothing it signs verifies on a
+dev host), never contacts the distribution VM, reads the release state
+and artifacts through copies, writes no handoff and never resumes. The
+repository's rehearsal procedure is `.polyforge/rehearse.sh`, declared by
+`.polyforge/rehearsal.json`: it rehearses one mainline commit in a
+throwaway worktree, after assembling the upgrade-note fragments there as a
+release does, and reports the commit and every check (exit 0 green, 1 red,
+2 error).
+
 The Bundle channel carries the shared AIHub too, from rc.1
 (polyforge#302): the bundle and full runs build its image per
 architecture around the same `aihub` the Bundle's built-in AIHub ships
