@@ -2032,24 +2032,21 @@ func replyOwner(t *testing.T, d *v1Daemon, wi, text string) string {
 	return out
 }
 
-// exhaustThenPark waits for a spent rewind budget to end in a park
-// (workflow contract 4, design #483 §5.1): the gate's fail that cites no
-// owner message is refused at the call (`pf step handoff`, nothing
-// recorded), the gate's resumed session hands off blocked (the scripted
-// stand-in for asking the owner), and the owner cancels it through the
-// real CLI; it waits for the canceled close.
+// exhaustThenPark waits for a spent rewind budget to end in a park: the
+// gate's fail is accepted, the same write parks the work item with a
+// `rework exhausted:` reason naming the gate, and the owner cancels it
+// through the real CLI; it waits for the canceled close.
 func exhaustThenPark(t *testing.T, d *v1Daemon, wi, gate string, bound time.Duration) {
 	t.Helper()
 	waitWorkflowStatus(t, d, wi, "blocked", bound)
-	refused := false
-	for _, l := range ledgerLines(t, d.capsuleDir(wi)) {
-		if l.Kind == stepcall.KindResult && l.Verb == stepcall.VerbHandoff && l.Step == gate && l.Outcome == stepcall.OutcomeRefused &&
-			strings.Contains(l.Error, "rewind budget is spent") {
-			refused = true
-		}
+	x := readExecution(t, d.capsuleDir(wi))
+	if !strings.HasPrefix(x.BlockedReason, "rework exhausted: ") || !strings.Contains(x.BlockedReason, gate) {
+		t.Fatalf("a spent rewind budget must park the work item on %s's accepted fail, got the reason %q", gate, x.BlockedReason)
 	}
-	if !refused {
-		t.Fatalf("a spent rewind budget must refuse %s's fail at the call (no refused hand-off naming the budget on the ledger)", gate)
+	for _, l := range ledgerLines(t, d.capsuleDir(wi)) {
+		if l.Kind == stepcall.KindResult && l.Verb == stepcall.VerbHandoff && l.Step == gate && l.Outcome == stepcall.OutcomeRefused {
+			t.Fatalf("%s's hand-off was refused (%s): a fail on a spent budget is accepted", gate, l.Error)
+		}
 	}
 	inst := d.inst
 	inst.waitWIStatus(t, wi, "blocked", 60*time.Second)

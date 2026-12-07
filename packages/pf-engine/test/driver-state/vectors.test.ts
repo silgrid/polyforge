@@ -52,6 +52,14 @@ function assertErr(got: string, want: string, where: string): void {
   assert.equal(got, want, `${where}: error`);
 }
 
+/**
+ * The Go state machine rewound past a spent budget (the hand-off refused that FAIL before it got there); this one parks.
+ * A vector workflow declaring no max_rewinds runs over a budget no vector spends, so its frozen outputs still apply.
+ */
+function withBudget<S extends VecScenario>(sc: S): S {
+  return sc.workflow.max_rewinds === undefined ? { ...sc, workflow: { ...sc.workflow, max_rewinds: 99 } } : sc;
+}
+
 test('the vector file covers every transition kind', { timeout: 10_000 }, () => {
   const kinds = new Set<string>();
   for (const sc of file.scenarios) for (const op of sc.ops) if (op.req) kinds.add(op.req.kind);
@@ -69,7 +77,7 @@ for (const sc of file.scenarios) {
       let d;
       const events: { kind: string; body: string }[] = [];
       try {
-        d = await newVectorDriver(sc, dir, file, events);
+        d = await newVectorDriver(withBudget(sc), dir, file, events);
       } catch (e) {
         assert.ok(sc.new_err, `${sc.name}: the driver failed to load: ${(e as Error).message}`);
         assertErr(norm((e as Error).message), sc.new_err!, `${sc.name}: new`);

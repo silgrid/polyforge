@@ -156,9 +156,8 @@ and YAML path, before a claim ever meets it. The keys:
   (`max_rewinds: 2`); required when a step declares `on_fail`, refused when
   none does. Every automatic FAIL counts toward it; a FAIL the gate hands
   off citing the owner's message (`--per-owner`) counts toward nothing.
-  `0` makes every gate FAIL an owner's call. With the budget spent a gate
-  cannot hand off a plain FAIL: it asks the owner first (`pf step ask`)
-  and hands off what the owner decided.
+  `0` parks the work item on its first gate FAIL. With the budget spent a
+  gate still hands off its FAIL: the FAIL still sends the work back to the gate's target, and the work item parks in the same step (`blocked` in the capsule, parked at the AIHub, its slot freed) until a person resumes it for one more round, sends it back to planning, or cancels it.
 - `uncounted_rewinds:` — the lane's declared class of FAILs charged to no
   budget (`{reason_contains, max}`, develop declares merge's
   default-branch-moved FAIL): a gate FAIL whose one-line hand-off reason
@@ -540,10 +539,8 @@ expect:
 `script` lists, per step, the outcome of each of its dispatches in order:
 `done` (or `{done: <summary>}`), `{fail: <reason>}` (a gate's),
 `{blocked: <reason>}` or `{ask: <question>, answer: <reply>}`; past the
-list a step hands off done. A fail on a spent rewind budget asks the owner
-first; `owner: waive`, `rewind` or `cancel` beside it is the owner's word,
-and without one the run stops awaiting the owner, as an unanswered ask
-does. `project.steps.<step>` sets what a project's workspace yaml would:
+list a step hands off done. A fail on a spent rewind budget rewinds once
+more and stops the run `blocked`, as the work item would park. `project.steps.<step>` sets what a project's workspace yaml would:
 `skip: true` on a skippable step, `by: human` on a human-mergeable one,
 `params`. `expect` names what the run must come to — the steps started, in
 order (`steps`), the final state (`final`: `completed`, `failed_gate`,

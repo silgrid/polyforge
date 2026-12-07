@@ -55,12 +55,20 @@ function lanes(): Map<string, Lane> {
   return out;
 }
 
+type Case = (typeof table.cases)[number];
+/** A scenario scripting the owner's word on a spent budget: the key went with the ask it answered. */
+const ownerWord = (c: Case): boolean => /\bowner:/.test(c.yaml);
+/** A run whose Go result asked the owner on a spent rewind budget. */
+const spentBudget = (c: Case): boolean => JSON.stringify(c.result).includes('budget is spent');
+const retired = table.cases.filter((c) => ownerWord(c) || spentBudget(c)).length;
+
 const byLane = new Map<string, typeof table.cases>();
 for (const c of table.cases) byLane.set(c.lane, [...(byLane.get(c.lane) ?? []), c]);
 
 test('the vector table covers the five shipped lanes and the written ones', { timeout: 10_000 }, () => {
   assert.deepEqual([...byLane.keys()].sort(), ['develop', 'epic', 'gated', 'integrate', 'micro', 'notes', 'notesw', 'release', 'zero']);
   assert.ok(table.cases.length >= 290, String(table.cases.length));
+  assert.equal(retired, 77, 'the vectors a spent budget now parks instead of asking');
 });
 
 let all: Map<string, Lane> | null = null;
@@ -72,15 +80,25 @@ for (const [name, cases] of byLane) {
     mkdirSync(scDir, { recursive: true });
     const scPath = join(scDir, 's.yaml');
     for (const c of cases) {
+      const what = `${name} ${JSON.stringify(c.yaml)} (auto ${c.auto}, max ${c.max_dispatches ?? 0})`;
       let sc: simulate.Scenario;
       if (c.auto > 0) sc = simulate.auto(lane)[c.auto - 1]!;
       else {
         writeFileSync(scPath, c.yaml);
+        if (ownerWord(c)) {
+          assert.throws(() => simulate.load(scPath), /owner is no key of a fail outcome/, what);
+          continue;
+        }
         sc = simulate.load(scPath);
       }
       const res = await simulate.run(new AbortController().signal, lane, sc, { maxDispatches: c.max_dispatches ?? 0 });
+      if (spentBudget(c)) {
+        // Go asked the owner on a FAIL past the budget; that FAIL now parks the work item instead
+        assert.equal(res.final, 'blocked', what);
+        assert.equal(res.asks, 0, what);
+        continue;
+      }
       const got = marshal(simulate.ResultT, res).replaceAll(scDir, '<dir>').replace(stampRe, '<stamp>');
-      const what = `${name} ${JSON.stringify(c.yaml)} (auto ${c.auto}, max ${c.max_dispatches ?? 0})`;
       assert.deepEqual(JSON.parse(got), c.result, what);
       assert.equal(JSON.stringify(JSON.parse(got)), JSON.stringify(c.result), `${what}: key order`);
     }

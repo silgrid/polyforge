@@ -22,6 +22,7 @@ import {
   IntentCancel,
   loadWorkflow,
   rewindBudgetSpent,
+  reworkExhausted,
   StatusBlocked,
   StatusFailedGate,
   StatusRunning,
@@ -81,6 +82,44 @@ test('TestMaxRewindsExhaustsAcrossGates', T, async () => {
     assert.equal(x.workflow_status, StatusRunning);
     assert.equal(Number(x.rewind_stats?.count), 2);
     assert.match(rewindBudgetSpent(d.workflow, x), /2 of max_rewinds 2/);
+  });
+});
+
+test('a gate FAIL on a spent budget rewinds once more and parks the work item in the same write', T, async () => {
+  await withLane('max_rewinds: 2\n' + twoGateSteps, async (_wf, { d, execPath }) => {
+    await mustInit(d);
+    await driveEdge(d, 'build', 'check-a', 1);
+    await driveEdge(d, 'build', 'check-a', 3);
+    assert.equal((await readExec(execPath)).workflow_status, StatusRunning, 'two rewinds of two: still running');
+    await driveEdge(d, 'build', 'check-b', 5);
+    const x = await readExec(execPath);
+    assert.equal(x.workflow_status, StatusBlocked);
+    assert.ok(reworkExhausted(x.blocked_reason ?? ''), x.blocked_reason);
+    assert.match(x.blocked_reason ?? '', /2 of max_rewinds 2/);
+    assert.match(x.blocked_reason ?? '', /check-b/);
+    assert.equal(x.current_step, 'build', 'the resume reworks from the rewind target');
+    assert.equal(stepOf(x, 'build')?.status, capsule.StepPending);
+    assert.equal(Number(x.rewind_stats?.count), 3);
+  });
+});
+
+test('the uncounted class past its own cap parks the same way', T, async () => {
+  const front = 'max_rewinds: 2\nuncounted_rewinds:\n  reason_contains: moved\n  max: 1\n' + twoGateSteps;
+  await withLane(front, async (_wf, { d, execPath }) => {
+    await mustInit(d);
+    const failMoved = async (n: number): Promise<void> => {
+      await mustStart(d, 'build', n);
+      await transition(d, { kind: 'step_result', stepID: 'build', spawnN: n, result: completedResult('build', n) });
+      await mustStart(d, 'check-a', n + 1);
+      await transition(d, { kind: 'step_result', stepID: 'check-a', spawnN: n + 1, result: result('check-a', n + 1, 'gate_failed', { wiID: '', output: new GoRawJSON('{"fail_reason":"the base moved"}') }) });
+    };
+    await failMoved(1);
+    assert.equal((await readExec(execPath)).workflow_status, StatusRunning);
+    await failMoved(3);
+    const x = await readExec(execPath);
+    assert.equal(x.workflow_status, StatusBlocked);
+    assert.ok(reworkExhausted(x.blocked_reason ?? ''), x.blocked_reason);
+    assert.match(x.blocked_reason ?? '', /uncounted_rewinds\.max 1/);
   });
 });
 

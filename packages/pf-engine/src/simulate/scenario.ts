@@ -29,11 +29,6 @@ export const OutcomeFail = 'fail';
 export const OutcomeBlocked = 'blocked';
 export const OutcomeAsk = 'ask';
 
-// The owner's words a gate's fail on a spent rewind budget is carried out by (Outcome.owner).
-export const OwnerWaive = 'waive';
-export const OwnerRewind = 'rewind';
-export const OwnerCancel = 'cancel';
-
 // The final states of a run (Result.final).
 export const FinalCompleted = 'completed';
 export const FinalFailedGate = 'failed_gate';
@@ -46,14 +41,13 @@ export const FinalLimit = 'limit';
 export const expectFinals: readonly string[] = [FinalCompleted, FinalFailedGate, FinalCancelled, FinalBlocked, FinalAwaitingOwner];
 
 /**
- * Outcome is one scripted dispatch: done (text = the hand-off summary), fail (text = the reason; owner = the owner's
- * word once the rewind budget is spent), blocked (text = the reason) or ask (text = the question; answer = the
- * owner's reply when hasAnswer).
+ * Outcome is one scripted dispatch: done (text = the hand-off summary), fail (text = the reason; a fail on a spent
+ * rewind budget parks the work item), blocked (text = the reason) or ask (text = the question; answer = the owner's
+ * reply when hasAnswer).
  */
 export interface Outcome {
   kind: string;
   text: string;
-  owner: string;
   answer: string;
   hasAnswer: boolean;
 }
@@ -179,9 +173,9 @@ function unmarshalProject(n: Node): Map<string, ProjectStep> | null {
   return out;
 }
 
-/** Go: (*Outcome).UnmarshalYAML — `done`, or a one-outcome mapping ({done|fail|blocked|ask: <text>}, fail's owner, ask's answer). */
+/** Go: (*Outcome).UnmarshalYAML — `done`, or a one-outcome mapping ({done|fail|blocked|ask: <text>}, ask's answer). */
 function unmarshalOutcome(n: Node): Outcome {
-  const o: Outcome = { kind: '', text: '', owner: '', answer: '', hasAnswer: false };
+  const o: Outcome = { kind: '', text: '', answer: '', hasAnswer: false };
   if (n.kind === ScalarNode) {
     if (n.value !== OutcomeDone) {
       throw new Error(`line ${n.line}: ${goQuote(n.value)} is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})`);
@@ -203,10 +197,7 @@ function unmarshalOutcome(n: Node): Outcome {
   o.kind = kinds[0]!;
   o.text = keys.get(o.kind)!;
   const allowed = new Set([o.kind]);
-  if (o.kind === OutcomeFail) {
-    allowed.add('owner');
-    o.owner = keys.get('owner') ?? '';
-  } else if (o.kind === OutcomeAsk) {
+  if (o.kind === OutcomeAsk) {
     allowed.add('answer');
     o.hasAnswer = keys.has('answer');
     o.answer = keys.get('answer') ?? '';
@@ -314,18 +305,6 @@ export function validate(sc: Scenario, lane: Lane): string[] {
       const where = `script.${id}[${i}]`;
       if (o.kind === OutcomeFail) {
         if (!s.gate) bad(`${where}: fail is a gate's verdict and ${id} is no gate (a step that cannot go on hands off blocked)`);
-        switch (o.owner) {
-          case '':
-            break;
-          case OwnerWaive:
-          case OwnerRewind:
-          case OwnerCancel:
-            if (s.onFailTarget === '') bad(`${where}: owner applies to a gate with on_fail (its rewind budget can be spent); ${id} declares none — its fail ends the work item`);
-            if (o.owner === OwnerWaive && !s.waivable) bad(`${where}: owner: waive needs a waivable gate and ${id} is not one`);
-            break;
-          default:
-            bad(`${where}: owner ${goQuote(o.owner)} is none of waive, rewind, cancel`);
-        }
       } else if (o.kind === OutcomeAsk) {
         if (trimSpace(o.text) === '') bad(`${where}: the ask has no question`);
       }

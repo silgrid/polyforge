@@ -36,3 +36,17 @@ export function rewindBudgetSpent(wf: Workflow | null, ex: capsule.Execution | n
   }
   return '';
 }
+
+/** opens the blocked reason of a park on a spent rework budget (the hub's park kind is read from it) */
+export const reworkExhaustedPrefix = 'rework exhausted: ';
+
+/** The blocked reason of a gate FAIL that found the rework budget spent: what was spent, where the work went back. */
+export function reworkExhaustedReason(gate: string, target: string, spent: string, failReason: string): string {
+  const why = gostd.trimSpace(failReason) === '' ? '' : ` (FAIL: ${failReason})`;
+  return `${reworkExhaustedPrefix}${spent}; ${gate}'s FAIL${why} sent the work back to ${target} — a person decides: one more round, a new plan, or cancel`;
+}
+
+/** Whether a blocked reason is a park on a spent rework budget. */
+export function reworkExhausted(reason: string): boolean {
+  return reason.startsWith(reworkExhaustedPrefix);
+}

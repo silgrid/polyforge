@@ -401,10 +401,10 @@
     },
     "uncounted_rewinds": {
       "additionalProperties": false,
-      "description": "map {reason_contains, max}: the lane-declared class of gate-FAIL rewinds charged to no budget — a gate FAIL whose one-line hand-off reason carries reason_contains rewinds without spending max_rewinds, counted on its own toward max (the default 2 when the lane declares none; 0 = every matching FAIL asks the owner first, exactly like a spent max_rewinds); allowed only when a step declares on_fail, refused otherwise",
+      "description": "map {reason_contains, max}: the lane-declared class of gate-FAIL rewinds charged to no budget — a gate FAIL whose one-line hand-off reason carries reason_contains rewinds without spending max_rewinds, counted on its own toward max (the default 2 when the lane declares none; 0 = every matching FAIL parks the work item, exactly like a spent max_rewinds); allowed only when a step declares on_fail, refused otherwise",
       "properties": {
         "max": {
-          "description": "int >= 0 (the default 2 when the lane declares none): the class's own rewind budget, held at `pf step handoff` exactly like max_rewinds",
+          "description": "int >= 0 (the default 2 when the lane declares none): the class's own rewind budget, spent exactly like max_rewinds",
           "minimum": 0,
           "type": "integer"
         },

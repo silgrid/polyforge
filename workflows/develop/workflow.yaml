@@ -9,7 +9,7 @@ max_rewinds: 2
 # into (the default branch's, or a sub-ticket's fixed target branch's,
 # polyforge#88) past what verification ran over — is not this change's
 # defect, so its rewind spends no max_rewinds; it counts on its own toward
-# max: 2, past which the merge gate asks the owner (exactly like a
+# max: 2, past which the next such FAIL parks the work item (exactly like a
 # spent max_rewinds). The substring is the one stable part of merge.py's
 # moved-base summary: both bases' wordings carry it, the ids behind it vary.
 uncounted_rewinds:

@@ -382,17 +382,13 @@ toward nothing; and a lane may declare one class of FAILs uncounted
 (`uncounted_rewinds`, a reason substring with its own cap): develop
 declares merge's default-branch-moved FAIL — another lane's landing, not
 this change's defect — so it spends no `max_rewinds` and counts on its
-own, with `pf watch` showing the count apart and the cap asking the
-owner exactly like a spent budget once reached. With the budget spent, a gate cannot hand off a plain FAIL
-(the call is refused): it asks the owner first (`pf step ask`) and hands
-off what the owner decided, citing the reply — one more round (`fail
---per-owner`, uncharged), `waive` (a gate the lane declares `waivable:
-true`: the gate counts as passed and the run goes on; the daemon writes the
-waiver, the owner's words verbatim, into the work item's `attrs.waivers`
-at the wrap; a waived verification leaves no verified head, so publish
-pushes the current HEAD and the integration lane's full gate is the
-change's first verification) or `cancel`. No work item parks on a spent
-budget.
+own, with `pf watch` showing the count apart and its cap spent exactly
+like the budget. With the budget spent, a gate still hands off its FAIL:
+the work goes back to the gate's target and the work item parks in the same
+step — its slot freed, the reason `rework exhausted: …` naming what was
+spent and which FAIL — until a person resumes it (one more round from the
+target, the owner's message carried to it), sends it back to planning, or
+cancels it.
 
 A rewind appends a rewind event to `handoff.md` naming the steps to redo
 and keeps everything: commits, result files and the earlier sections,
@@ -1133,8 +1129,7 @@ setting:
   which `build` reads: its hand-off states each decision, the owner's words
   and its reading, and review checks the reading against the words; a defect it
   cannot reproduce goes to the owner; once the lane's 2 rewinds
-  (`max_rewinds: 2`) are spent, `pf step handoff` refuses a gate's `fail`
-  that cites no owner message, so the gate's agent asks the owner first (the
+  (`max_rewinds: 2`) are spent, the next gate FAIL parks the work item (the
   declared uncounted class has its own cap: a FAIL whose reason falls in
   it spends that, not `max_rewinds`); sync blocks on
   the environment (not a question; `pf resume` once fixed) when it cannot

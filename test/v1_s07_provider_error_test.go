@@ -13,12 +13,11 @@ import (
 // errors; the driver-era equivalent storm window is the workflow's OWN
 // gate-fail ladder: the review gate of the vehicle lane FAILs with a
 // populated error verdict four times, the on_fail rewind-to-fix policy
-// fires three times (a test-local micro copy with max_rewinds: 3 — micro
-// ships 2, which reaches no ladder), and the fourth FAIL hits the bound:
-// under workflow contract 4 `pf step handoff` refuses that fail at the
-// call (it cites no owner message; design #483 §5.1), nothing is recorded,
-// the gate's turn ends and its resumed session hands off blocked (the
-// scripted stand-in for asking the owner); the owner cancels it. Every
+// fires three times within the budget (a test-local micro copy with
+// max_rewinds: 3 — micro ships 2, which reaches no ladder), and the fourth
+// FAIL finds the budget spent: the hand-off is accepted, the work goes
+// back to fix once more and the same write parks the work item (`rework
+// exhausted: …`), nothing dispatched after it; the owner cancels it. Every
 // hand-off is on the call ledger, every rewind and archived attempt on
 // execution.json.
 func TestV1S07ProviderErrorStorm(t *testing.T) {
@@ -40,32 +39,31 @@ func TestV1S07ProviderErrorStorm(t *testing.T) {
 			// FAIL #3 → rewind #3 (the last the bounds allow).
 			{"do": "envelope", "id": "review", "outcome": "gate_failed", "output": verdict},
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			// FAIL #4 → the bounds are spent: the fail is refused at the
-			// call; the gate's turn ends without a hand-off.
+			// FAIL #4 → the budget is spent: the fail is accepted, rewinds
+			// once more and parks the work item; nothing runs after it.
 			{"do": "envelope", "id": "review", "outcome": "gate_failed", "output": verdict},
-			// the resumed review cannot fail again without the owner: it
-			// parks the work item; the owner cancels it.
-			{"do": "envelope", "id": "review", "outcome": "incomplete",
-				"blocker": map[string]any{"reason": "the rewind budget is spent: the owner decides"}},
 		}, nil)
 	d := newV1Daemon(t, inst)
 	d.start()
 	t.Cleanup(func() { killOrphans(wi) })
 	d.pf(t, "submit", wi)
 
-	// The bounded park: exactly three executed rewinds, the fourth fail
-	// refused at the call (exhaustThenPark checks the refusal), the gate
-	// NEVER done — its resumed session parked the work item blocked.
+	// The bounded park: the fourth FAIL accepted on the spent budget,
+	// rewound once more (four rewinds) and parked in the same write
+	// (exhaustThenPark checks the reason), the gate NEVER done.
 	exhaustThenPark(t, d, wi, "review", 240*time.Second)
 	capDir := d.capsuleDir(wi)
 	x := readExecution(t, capDir)
-	if n := int(x.RewindStats["count"].(float64)); n != 3 {
-		t.Fatalf("rewind count %v, want exactly 3 (the fourth hit the bound)", x.RewindStats["count"])
+	if n := int(x.RewindStats["count"].(float64)); n != 4 {
+		t.Fatalf("rewind count %v, want 4 (three within the budget, the parking one)", x.RewindStats["count"])
+	}
+	if x.CurrentStep != "fix" {
+		t.Fatalf("the park stands on %q, want fix (the resume reworks from the rewind target)", x.CurrentStep)
 	}
 	if ver := x.Steps["review"]; ver == nil || ver.Status == "done" {
 		t.Fatalf("the gate step must never be done, got %+v", ver)
 	}
-	// The three executed rewinds archived fix's superseded outputs as
+	// The four rewinds archived fix's superseded outputs as
 	// gate_fail_rewind attempts — the preference order's archive face.
 	fixArchives := 0
 	for _, a := range x.Steps["fix"].Attempts {
@@ -73,17 +71,16 @@ func TestV1S07ProviderErrorStorm(t *testing.T) {
 			fixArchives++
 		}
 	}
-	if fixArchives != 3 {
-		t.Fatalf("fix archived %d gate_fail_rewind attempts, want 3: %+v", fixArchives, x.Steps["fix"].Attempts)
+	if fixArchives != 4 {
+		t.Fatalf("fix archived %d gate_fail_rewind attempts, want 4: %+v", fixArchives, x.Steps["fix"].Attempts)
 	}
 	// Every dispatch's hand-off is on the call ledger, in plan order — the
-	// three accepted fails carrying their reason; the fourth refused (no
-	// accepted hand-off of dispatch 8); the resumed review's blocked.
+	// four accepted fails carrying their reason.
 	for i, want := range []string{
 		stepcall.StatusDone, stepcall.StatusFail,
 		stepcall.StatusDone, stepcall.StatusFail,
 		stepcall.StatusDone, stepcall.StatusFail,
-		stepcall.StatusDone,
+		stepcall.StatusDone, stepcall.StatusFail,
 	} {
 		step := "fix"
 		if i%2 == 1 {
@@ -96,12 +93,6 @@ func TestV1S07ProviderErrorStorm(t *testing.T) {
 		if want == stepcall.StatusFail && !strings.Contains(h.Handoff.Reason, "connection reset") {
 			t.Fatalf("the fail of dispatch %d carries no reason: %+v", i+1, h.Handoff)
 		}
-	}
-	if l := stepcall.HandoffOf(ledgerLines(t, capDir), "review", 8); l != nil {
-		t.Fatalf("the fourth fail was accepted: %+v", l)
-	}
-	if h := acceptedHandoff(t, capDir, "review", 9); h.Handoff.Status != stepcall.StatusBlocked {
-		t.Fatalf("the resumed review handed off %s, want blocked", h.Handoff.Status)
 	}
 
 	// The park closed the WI blocked and the owner's cancel ended it
@@ -129,7 +120,7 @@ func TestV1S07ProviderErrorStorm(t *testing.T) {
 		return inst.bareHasPath(t, wi, "runtime-state/execution.json") &&
 			strings.Contains(inst.bareFileAtMain(t, wi, "runtime-state/execution.json"), "gate_fail_rewind")
 	})
-	if n := len(spawnJournal(t, capDir)); n != 9 {
-		t.Fatalf("spawn journal has %d entries, want 9 (eight step processes, then the resumed review that parks; nothing more is dispatched)", n)
+	if n := len(spawnJournal(t, capDir)); n != 8 {
+		t.Fatalf("spawn journal has %d entries, want 8 (eight step processes; nothing is dispatched after the park)", n)
 	}
 }

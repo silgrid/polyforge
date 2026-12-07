@@ -57,7 +57,7 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
     return refuse(`${status} carries out the owner's word: --per-owner <at> names the owner message it rests on (its stamp in runtime-state/asks.jsonl)`);
   }
   if (status !== stepcall.StatusBlocked && status !== stepcall.StatusCancel) {
-    const [why, readable] = await laneRefusal(sc, status, to, perOwnerAt, reason, lines);
+    const [why, readable] = await laneRefusal(sc, status, to, perOwnerAt, lines);
     if (!readable) {
       return answerError(ERROR_CODES.ErrDaemonInternal, "handoff: the capsule's lane snapshot is unreadable, so " + status + ' cannot be checked');
     }
@@ -105,16 +105,15 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
 /**
  * Go laneRefusal: a status checked against the capsule's lane snapshot and the work item's record — done needs
  * every wrap attr the step declares registered in its round (and, without the owner's release, a passing proof of
- * each changed repo); fail is a gate's, and once the budget the FAIL's reason spends is spent a fail must cite the
- * owner; waive is a waivable gate's; rewind's --to a step of the lane at or before this one. why "" = the status
- * stands; readable false = the lane snapshot's workflow.yaml cannot be read. Only the step graph is read.
+ * each changed repo); fail is a gate's (on a spent budget the driver parks the work item); waive is a waivable
+ * gate's; rewind's --to a step of the lane at or before this one. why "" = the status stands; readable false = the
+ * lane snapshot's workflow.yaml cannot be read. Only the step graph is read.
  */
 async function laneRefusal(
   sc: StepCall,
   status: string,
   to: string,
   perOwner: string,
-  reason: string,
   lines: readonly stepcall.Line[],
 ): Promise<[why: string, readable: boolean]> {
   const wf = await sc.deps.driver.laneGraph(sc.j.capsuleDir);
@@ -145,14 +144,6 @@ async function laneRefusal(
     }
     case stepcall.StatusFail: {
       if (!spec.gate) return [`fail is a gate's verdict and ${spec.id} is no gate: a step that cannot go on hands off blocked`, true];
-      const spent = sc.deps.driver.failRewindBudgetSpent(wf, sc.ex, reason);
-      if (perOwner === '' && spec.onFail != null && spent !== '') {
-        return [
-          spent +
-            ': a fail without the owner\'s word can rewind no more — ask the owner first (`pf step ask`: one more round, accepting the FAIL on a waivable gate, or cancelling the work item) and hand off as the reply says, citing it with --per-owner',
-          true,
-        ];
-      }
       break;
     }
     case stepcall.StatusWaive:

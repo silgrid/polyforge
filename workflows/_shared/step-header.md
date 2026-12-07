@@ -125,7 +125,7 @@ pf step handoff --status <status> --body @<file> [--evidence <path>]... [--to <s
 | status | when |
 |---|---|
 | `done` | The step's work is complete — for a gate, a pass. Your pending hub writes are made now, then the next step runs. |
-| `fail` | A gate only: what you judged does not pass. The lane goes back along the gate's `on_fail` (a gate without one ends the work item) and spends one rewind of the lane's budget; with `--per-owner <at>` (the owner's words decided this FAIL) it spends none. Once the budget is spent the command refuses a `fail` without `--per-owner`: `pf step ask` the owner — one more round, accepting the FAIL (a `waivable` gate only), or cancel — and hand off as the reply says, citing it. |
+| `fail` | A gate only: what you judged does not pass. The lane goes back along the gate's `on_fail` (a gate without one ends the work item) and spends one rewind of the lane's budget; with `--per-owner <at>` (the owner's words decided this FAIL) it spends none. Once the budget is spent the FAIL still sends the work back, and the work item parks until a person decides. |
 | `blocked` | You cannot go on and a person must act: the machine, a tool your skill's retries could not get past, an input that is not there. Not for a question — that is `pf step ask`. The work item stops; the owner's next message to it wakes you. |
 | `cancel` | The owner's word: the work item ends. `--per-owner` required. |
 | `waive` | A `waivable` gate only, on the owner's word: this FAIL is accepted and the lane goes on. `--per-owner` required. |

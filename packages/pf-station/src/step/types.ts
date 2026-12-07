@@ -62,8 +62,6 @@ export interface StepCell {
 export interface DriverReadings {
   /** Go capsuleLaneGraph (watchsnap.go:436): the capsule's lane snapshot's step graph, its skips applied; null = unreadable */
   laneGraph(capsuleDir: string): Promise<Workflow | null>;
-  /** Go driver.FailRewindBudgetSpent: why a gate's FAIL may not rewind now ("" when it may) */
-  failRewindBudgetSpent(wf: Workflow | null, ex: capsule.Execution | null, reason: string): string;
   /** Go driver.OwnerMessagesOfRound: the owner's messages to step in the round st records */
   ownerMessagesOfRound(lines: readonly capsule.AskLine[], step: string, st: capsule.Step | null): capsule.AskLine[];
   /** Go driver.RoundAttempts: the attempts st archived in its current round */

@@ -17,7 +17,7 @@ resume_reset: sync
 # the same uncounted moved-base class develop declares: a default branch
 # that moved past what verification ran over is not the epic's defect, so
 # its rewind (the re-sync and the re-run of everything after it) spends
-# no max_rewinds; past max: 2 the merge gate asks the owner
+# no max_rewinds; past max: 2 the next such FAIL parks the work item
 uncounted_rewinds:
   reason_contains: "branch moved since verification"
   max: 2

@@ -104,9 +104,9 @@ epic. The steps before `sync` (verify-children) run outside the interval.
   which returns to sync to re-sync and re-run.
 
 - **The rewind budget** — 2 rewinds in total (`max_rewinds: 2`, one
-  budget across every gate after the fix build): once it is spent, a gate
-  that would FAIL asks the owner first. The moved-base class spends none
-  of it and counts on its own toward 2.
+  budget across every gate after the fix build): a gate FAIL once it is
+  spent still sends the work back and parks the work item there. The
+  moved-base class spends none of it and counts on its own toward 2.
 
 The lane is project-neutral: no text names a project, a repository or a
 forge beyond the generic (`gh`, the origin). Its steps are the shared

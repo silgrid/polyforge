@@ -192,7 +192,6 @@ project:
 script:
   <step id>:                        # each dispatch's outcome, in order; then done
     - fail: <reason>                # a gate's FAIL
-    - {fail: <reason>, owner: waive}  # the owner's word once the budget is spent: waive | rewind | cancel
     - blocked: <reason>
     - {ask: <question>, answer: <reply>}
 expect:

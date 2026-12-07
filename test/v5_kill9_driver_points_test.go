@@ -1,8 +1,9 @@
-// carries: packages/pf-engine/src/driver/interact/handoff.ts, packages/pf-engine/src/pendingwrites/*.ts, packages/pf-station/src/step/stephub.ts
+// carries: packages/pf-engine/src/driver/interact/handoff.ts, packages/pf-engine/src/driver/state/transition.ts, packages/pf-engine/src/pendingwrites/*.ts, packages/pf-station/src/step/stephub.ts
 
 package test
 
-// v5 kill -9 at the driver's interaction crash point (R6), on the
+// v5 kill -9 at the driver's interaction crash point (R6) — the round's
+// writes and the spent-budget park — on the
 // real station: SIGKILLed at the exact point (PF_CRASH_AT), restarted on
 // the same data dir and workspace against the same aihub, the work item
 // converges — the write the dead station made is not made again and
@@ -14,6 +15,7 @@ package test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -124,4 +126,68 @@ func TestV5Kill9DriverWritesConverges(t *testing.T) {
 	if n := v5Events(t, d2, wi, "step_done", "fix"); n != 1 {
 		t.Fatalf("fix settled %d times across the kill, want once", n)
 	}
+}
+
+// v5ZeroBudgetWorkflowsDir is the stripped workflows copy whose micro lane
+// declares max_rewinds: 0, so review's first FAIL finds the budget spent.
+func v5ZeroBudgetWorkflowsDir(t *testing.T) string {
+	t.Helper()
+	dir := strippedWorkflowsDir(t, filepath.Join(v1Root(t), "workflows"))
+	p := filepath.Join(dir, vehicleLane, "workflow.yaml")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := regexp.MustCompile(`(?m)^max_rewinds: \d+$`).ReplaceAllString(string(raw), "max_rewinds: 0")
+	if out == string(raw) {
+		t.Fatal("micro's max_rewinds line not found for the zero-budget copy")
+	}
+	if err := os.WriteFile(p, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// TestV5Kill9SpentBudgetParkConverges: review FAILs on a spent budget and
+// the station dies after accepting the hand-off, before the transition
+// that rewinds and parks. The restart settles the same hand-off from the
+// ledger: one rewind, one park on fix with the rework-exhausted reason,
+// nothing dispatched again; the owner then cancels it.
+func TestV5Kill9SpentBudgetParkConverges(t *testing.T) {
+	inst := newV1Install(t)
+	inst.strippedWF = v5ZeroBudgetWorkflowsDir(t)
+	wi := inst.newWI(t, "v5 chaos: the spent-budget park", []map[string]any{
+		{"do": "envelope", "id": "fix", "outcome": "completed"},
+		{"do": "envelope", "id": "review", "outcome": "gate_failed", "output": map[string]any{"fail_reason": "the link is broken", "verdict": "fail"}},
+	}, nil)
+	t.Cleanup(func() { killOrphans(wi) })
+	d := armed(newV1Daemon(t, inst), "driver.writes:review")
+	d.start()
+	d.pfAnyExit("submit", wi)
+	d.waitCrashed(90 * time.Second)
+
+	capDir := d.capsuleDir(wi)
+	if x := readExecution(t, capDir); x.WorkflowStatus == "blocked" || x.RewindStats["count"] != nil && x.RewindStats["count"].(float64) != 0 {
+		t.Fatalf("the transition landed before the kill: %+v", x)
+	}
+	if l := stepcall.HandoffOf(ledgerLines(t, capDir), "review", 2); l == nil || l.Handoff == nil || l.Handoff.Status != stepcall.StatusFail {
+		t.Fatalf("review's fail was not accepted before the kill: %+v", l)
+	}
+
+	d2 := d.restarted()
+	d2.start()
+	waitWorkflowStatus(t, d2, wi, "blocked", 90*time.Second)
+	x := readExecution(t, capDir)
+	if !strings.HasPrefix(x.BlockedReason, "rework exhausted: ") || x.CurrentStep != "fix" {
+		t.Fatalf("the park after the restart: reason %q, current step %q", x.BlockedReason, x.CurrentStep)
+	}
+	if n := int(x.RewindStats["count"].(float64)); n != 1 {
+		t.Fatalf("rewind count %d across the kill, want one", n)
+	}
+	inst.waitWIStatus(t, wi, "blocked", 60*time.Second)
+	if n := len(spawnJournal(t, capDir)); n != 2 {
+		t.Fatalf("spawn journal has %d entries, want 2 (fix, review; nothing after the park)", n)
+	}
+	d2.pf(t, "cancel", wi)
+	inst.waitWIStatus(t, wi, "canceled", 60*time.Second)
 }

@@ -85,8 +85,8 @@ at once, each with its code, file, line and YAML path.
 | `contract` | int, required; equal to the daemon's version (`WFC-100` missing, `WFC-101` another version, and a lane that is a `workflow.md`) |
 | `name` | string, required; `^[a-z][a-z0-9-]{0,39}$` and equal to the lane's directory name (`WFC-113` missing, `WFC-120` otherwise) |
 | `description` | string, required, non-empty (`WFC-121`) |
-| `max_rewinds` | int ≥ 0; the lane's one automatic rewind budget across every gate; required when any step declares `on_fail` (`WFC-113`), refused when none does (`WFC-112`); `0` = every gate FAIL asks the owner first |
-| `uncounted_rewinds` | a map holding `reason_contains` and `max` ([uncounted_rewinds keys](#uncounted_rewinds-keys)): the lane-declared class of gate-FAIL rewinds charged to no budget — a gate FAIL whose one-line hand-off `--reason` carries `reason_contains` rewinds without spending `max_rewinds`, counted on its own toward `max` (the default 2 when the lane declares none; `0` = every matching FAIL asks the owner first, exactly like a spent `max_rewinds`); allowed only when a step declares `on_fail`, refused otherwise (`WFC-112`) |
+| `max_rewinds` | int ≥ 0; the lane's one automatic rewind budget across every gate; required when any step declares `on_fail` (`WFC-113`), refused when none does (`WFC-112`); `0` = every gate FAIL parks the work item |
+| `uncounted_rewinds` | a map holding `reason_contains` and `max` ([uncounted_rewinds keys](#uncounted_rewinds-keys)): the lane-declared class of gate-FAIL rewinds charged to no budget — a gate FAIL whose one-line hand-off `--reason` carries `reason_contains` rewinds without spending `max_rewinds`, counted on its own toward `max` (the default 2 when the lane declares none; `0` = every matching FAIL parks the work item, exactly like a spent `max_rewinds`); allowed only when a step declares `on_fail`, refused otherwise (`WFC-112`) |
 | `exclusive` | bool, default `false` ([Properties](#properties)): `true` holds the lane to one unfinished work item per project — a create on it reaches aihub exclusive, refused `CORE-409` `OPEN_ON_BUNDLE` while another work item of the project on the lane is not wrapped, failed or canceled; a built-in lane, a project's installed public lane and a user lane alike (the station's create proxy adds `"exclusive": true` for each); any other value is `WFC-112` |
 | `owner_asks` | bool, default `false` ([Properties](#properties)): `true` lets a step of the lane put a question to the owner at run time (`pf step ask`); a lane that does not declare it takes none — the daemon refuses the call (`DAEMON-400`), and the step records what it decided or doubts and goes on, or hands off `blocked`, which parks the work item |
 | `acceptance` | `required` or `none`, default `required` ([Properties](#properties)): whether a work item on the lane must list an acceptance criterion (`## Acceptance` or `## 验收`) before it runs; `none` is a lane with no criterion to list — the shipped integrate and release lanes declare it, develop and micro do not; a built-in lane and a user lane alike; any other value is `WFC-112` |
@@ -164,7 +164,7 @@ budget either and counted on its own — [below](#uncounted_rewinds-keys).
 | Key | Rule |
 |---|---|
 | `reason_contains` | string, required, non-empty (`WFC-113` missing, `WFC-112` blank): the substring a gate FAIL's one-line hand-off reason carries when its rewind falls in the class — the stable substring of the failing step's script summary, a wording every base the failure can be about carries (a prefix is one); the rest of the line varies |
-| `max` | int ≥ 0, default 2 (`WFC-112` otherwise): the class's own rewind budget, held at `pf step handoff` exactly like `max_rewinds` — once the class's uncounted rewinds reach it, a matching FAIL without the owner's word is refused and the gate asks the owner first; `0` = every matching FAIL asks the owner |
+| `max` | int ≥ 0, default 2 (`WFC-112` otherwise): the class's own rewind budget, spent exactly like `max_rewinds` — once the class's uncounted rewinds reach it, a matching FAIL parks the work item; `0` = every matching FAIL parks it |
 
 The class is the lane's own declaration: the driver matches the declared
 substring against the FAIL's one-line `--reason` and names no lane, project
@@ -174,8 +174,8 @@ counted apart (the rewind ledger's `uncounted` class, `pf watch`'s
 the class, or a lane without the declaration — is charged to
 `max_rewinds` as before. The cap keeps an ever-moving base branch (the
 default branch, a sub-ticket's fixed target branch alike) from looping a
-work item for ever: past it the lane stops and waits for
-the owner, exactly like a spent `max_rewinds`.
+work item for ever: past it the next such FAIL parks the work item,
+exactly like a spent `max_rewinds`.
 
 ### landing_lock keys
 
@@ -729,11 +729,8 @@ are wrong exits non-zero at once, naming why. The command's flags are
 - `--per-owner <at>` names a message of `runtime-state/asks.jsonl` sent to
   this step in this round; the daemon checks that it exists, never what it
   says, and copies it verbatim into the section's header;
-- `fail` from a non-gate is refused (use `blocked`); with the budget the
-  FAIL's reason spends — the lane-declared uncounted class's own cap when
-  the reason falls in it, else `max_rewinds` — a `fail` without
-  `--per-owner` is refused: ask the owner first
-  (`pf step ask`) — so no work item parks on a spent budget;
+- `fail` from a non-gate is refused (use `blocked`); a gate's `fail` on a
+  spent budget is accepted — the daemon parks the work item (below);
 - a `done` from a step whose lane declares `facts_proof` is refused
   unless every task repo its round moved has a `pf-step-result/1` result at
   the declared path (verdict `pass`, `heads` carrying that repo at its
@@ -878,7 +875,7 @@ with a reason not to change it says so in its body).
 | Event | The daemon |
 |---|---|
 | `handoff --status done` | makes the pending writes, marks the step done, dispatches the next; after the last step, wraps |
-| `fail` (a gate) | appends a rewind event and rewinds to `on_fail.target`, charged to `max_rewinds` unless `--per-owner` or the reason falls in the lane's `uncounted_rewinds` class (charged to nothing, counted on its own); a gate with no `on_fail` (the release lane's three) ends the work item `failed_gate` |
+| `fail` (a gate) | appends a rewind event and rewinds to `on_fail.target`, charged to `max_rewinds` unless `--per-owner` or the reason falls in the lane's `uncounted_rewinds` class (charged to nothing, counted on its own); when the budget that FAIL spends was already spent, the same write parks the work item (`rework exhausted: …`, naming the budget and the FAIL); a gate with no `on_fail` (the release lane's three) ends the work item `failed_gate` |
 | `blocked` | parks the work item blocked |
 | `cancel` / `waive` / `rewind` | ends the work item canceled / accepts the gate as passed and goes on, recording the waiver / appends a rewind event and rewinds to `--to` (charged to nothing) |
 | `pf step ask` | releases the slot and resources and waits; the reply resumes the same session |
@@ -888,6 +885,7 @@ with a reason not to change it says so in its body).
 | Parked because | The message wakes |
 |---|---|
 | the step handed off `blocked` | its own session, resumed |
+| a gate FAIL on a spent rewind budget (`rework exhausted: …`) | the gate's rewind target, dispatched again with the message |
 | two timeouts, or three exits in a row without a hand-off | the step that failed |
 | a pending write failed (`write_failed`) | nothing first: the writes are replayed, then the lane goes on |
 | a pause | the current step |

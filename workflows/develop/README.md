@@ -252,15 +252,15 @@ message (`--per-owner`); the daemon checks the message exists and never reads it
 4. **A red bar nobody can place** — verification asks; the same question replaces a
    re-run when an earlier round failed on the same tree.
 5. **The rewind budget** — 2 rewinds in total (`max_rewinds: 2`, one budget across every
-   gate, merge's FAIL back to sync included). Once it is spent, `pf step handoff` refuses
-   a `fail` that cites no owner message: the gate asks the owner — one more round (a
-   `fail` citing the reply, charged to nothing), accepting the red (verification only, the
-   lane's one waivable gate), or cancel. Beside it the lane declares one uncounted class
+   gate, merge's FAIL back to sync included). A gate FAIL once it is spent still sends the
+   work back to the gate's target and parks the work item there (`rework exhausted: …`):
+   a person resumes it for one more round, sends it back to planning, or cancels it.
+   Beside it the lane declares one uncounted class
    (`uncounted_rewinds`): a FAIL whose reason carries its substring — merge's
    default-branch-moved FAIL, another lane's landing that moved the default branch past
    what verification ran over — spends none of `max_rewinds` and counts on its own toward
    its cap (`max: 2`); `pf watch` shows that count apart, and past the cap the same FAIL
-   asks the owner exactly like a spent `max_rewinds`.
+   parks the work item exactly like a spent `max_rewinds`.
 6. **Publish's owner-review** — an `owner-review:` line holds the publication for the
    owner's 「过目通过」.
 

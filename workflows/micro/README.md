@@ -136,9 +136,9 @@ change, nothing more, and changes no behavior.
 Every gate but `merge` declares `on_fail: {target: fix}`: `fix` is the only step that
 changes the tree; `merge`'s FAIL goes back to `sync`, which merges the default branch again.
 The lane has 2 rewinds in total (`max_rewinds: 2`, one budget across every gate). A FAIL
-citing the owner (`--per-owner`) spends none. Once the budget is spent, `pf step handoff`
-refuses a `fail` that cites no owner message: the gate asks the owner — one more round,
-accepting the red (`evidence` only: the lane's one `waivable` gate), or cancel. A waived
+citing the owner (`--per-owner`) spends none. A gate FAIL once the budget is spent still
+sends the work back to `fix` (`sync` for merge's) and parks the work item there: a person
+resumes it for one more round, sends it back to planning, or cancels it. A waived
 evidence lands with the heads its red run tested: publish says so in the PR body, and the
 daemon carries the owner's words in the wrap's `waivers`.
 

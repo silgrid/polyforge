@@ -414,7 +414,7 @@ export class Loader {
     if (maxNode !== undefined) {
       const v = this.intValue(file, off, maxNode, 'max_rewinds');
       if (v !== null) {
-        if (v < 0) this.at(CodeInvalidValue, file, off, maxNode, 'max_rewinds', `${v} is negative (0 = every gate FAIL asks the owner)`);
+        if (v < 0) this.at(CodeInvalidValue, file, off, maxNode, 'max_rewinds', `${v} is negative (0 = every gate FAIL parks the work item)`);
         lane.maxRewinds = v;
       }
     }
@@ -724,7 +724,7 @@ export class Loader {
     if (mn !== undefined) {
       const v = this.intValue(file, off, mn, 'uncounted_rewinds.max');
       if (v !== null) {
-        if (v < 0) this.at(CodeInvalidValue, file, off, mn, 'uncounted_rewinds.max', `${v} is negative (0 = every matching FAIL asks the owner)`);
+        if (v < 0) this.at(CodeInvalidValue, file, off, mn, 'uncounted_rewinds.max', `${v} is negative (0 = every matching FAIL parks the work item)`);
         else c.max = v;
       }
     }

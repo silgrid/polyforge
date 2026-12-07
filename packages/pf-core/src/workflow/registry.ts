@@ -123,7 +123,7 @@ export const resourcesKeys = new Map<string, KeySpec>([
 
 export const uncountedRewindsKeys = new Map<string, KeySpec>([
   ["reason_contains", spec("string, required, non-empty: the substring a gate FAIL's one-line hand-off reason carries when its rewind falls in the class (the stable prefix of the failing step's script summary; the rest of the line varies)", true, pattern("\\S"))],
-  ["max", spec("int >= 0 (the default 2 when the lane declares none): the class's own rewind budget, held at `pf step handoff` exactly like max_rewinds", false, {"type": "integer", "minimum": 0})],
+  ["max", spec("int >= 0 (the default 2 when the lane declares none): the class's own rewind budget, spent exactly like max_rewinds", false, {"type": "integer", "minimum": 0})],
 ]);
 
 export const landingLockKeys = new Map<string, KeySpec>([
@@ -190,7 +190,7 @@ export const laneKeys = new Map<string, KeySpec>([
   ["name", spec("string, required, ^[a-z][a-z0-9-]{0,39}$, == directory name", true, pattern(idPatternSrc))],
   ["description", spec("string, required, non-empty", true, pattern("\\S"))],
   ["max_rewinds", spec("int >= 0; required when any step declares on_fail, refused otherwise", false, {"type": "integer", "minimum": 0})],
-  ["uncounted_rewinds", spec("map {reason_contains, max}: the lane-declared class of gate-FAIL rewinds charged to no budget — a gate FAIL whose one-line hand-off reason carries reason_contains rewinds without spending max_rewinds, counted on its own toward max (the default 2 when the lane declares none; 0 = every matching FAIL asks the owner first, exactly like a spent max_rewinds); allowed only when a step declares on_fail, refused otherwise", false, object(uncountedRewindsKeys))],
+  ["uncounted_rewinds", spec("map {reason_contains, max}: the lane-declared class of gate-FAIL rewinds charged to no budget — a gate FAIL whose one-line hand-off reason carries reason_contains rewinds without spending max_rewinds, counted on its own toward max (the default 2 when the lane declares none; 0 = every matching FAIL parks the work item, exactly like a spent max_rewinds); allowed only when a step declares on_fail, refused otherwise", false, object(uncountedRewindsKeys))],
   ["acceptance", spec("required|none (default required): whether a work item on the lane must list an acceptance criterion before it runs", false, {"enum": [AcceptanceNone, AcceptanceRequired]})],
   ["children_branch", spec("string: the branch-name template the daemon checks a sub-ticket of this lane's work items out on — it must carry {seq} (the parent's seq), may carry {project} (the parent's project name), and its substituted name must be a legal git branch ref (WFC-112 otherwise)", false, pattern("\\{seq\\}"))],
   ["epic", spec("bool (default false): the lane's own work items are epics — the lane must also declare children_branch and resume_reset (WFC-112 otherwise), and a first claim checks such a work item out on the children branch substituted with its own seq, records no fixed target (it merges into the origin's default branch) and snapshots its children", false, {"type": "boolean"})],

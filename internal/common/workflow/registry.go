@@ -35,7 +35,7 @@ var laneKeys = map[string]keySpec{
 	"name":              {Type: "string, required, ^[a-z][a-z0-9-]{0,39}$, == directory name", Required: true, Schema: pattern(idPattern.String())},
 	"description":       {Type: "string, required, non-empty", Required: true, Schema: pattern(`\S`)},
 	"max_rewinds":       {Type: "int >= 0; required when any step declares on_fail, refused otherwise", Schema: jsonSchema{"type": "integer", "minimum": 0}},
-	"uncounted_rewinds": {Type: "map {reason_contains, max}: the lane-declared class of gate-FAIL rewinds charged to no budget — a gate FAIL whose one-line hand-off reason carries reason_contains rewinds without spending max_rewinds, counted on its own toward max (the default 2 when the lane declares none; 0 = every matching FAIL asks the owner first, exactly like a spent max_rewinds); allowed only when a step declares on_fail, refused otherwise", Schema: object(uncountedRewindsKeys)},
+	"uncounted_rewinds": {Type: "map {reason_contains, max}: the lane-declared class of gate-FAIL rewinds charged to no budget — a gate FAIL whose one-line hand-off reason carries reason_contains rewinds without spending max_rewinds, counted on its own toward max (the default 2 when the lane declares none; 0 = every matching FAIL parks the work item, exactly like a spent max_rewinds); allowed only when a step declares on_fail, refused otherwise", Schema: object(uncountedRewindsKeys)},
 	"acceptance":        {Type: "required|none (default required): whether a work item on the lane must list an acceptance criterion before it runs", Schema: jsonSchema{"enum": []string{AcceptanceNone, AcceptanceRequired}}},
 	"children_branch":   {Type: "string: the branch-name template the daemon checks a sub-ticket of this lane's work items out on — it must carry {seq} (the parent's seq), may carry {project} (the parent's project name), and its substituted name must be a legal git branch ref (WFC-112 otherwise)", Schema: pattern(`\{seq\}`)},
 	"epic":              {Type: "bool (default false): the lane's own work items are epics — the lane must also declare children_branch and resume_reset (WFC-112 otherwise), and a first claim checks such a work item out on the children branch substituted with its own seq, records no fixed target (it merges into the origin's default branch) and snapshots its children", Schema: jsonSchema{"type": "boolean"}},
@@ -50,7 +50,7 @@ var laneKeys = map[string]keySpec{
 // uncountedRewindsKeys is the closed key set of `uncounted_rewinds`.
 var uncountedRewindsKeys = map[string]keySpec{
 	"reason_contains": {Type: "string, required, non-empty: the substring a gate FAIL's one-line hand-off reason carries when its rewind falls in the class (the stable prefix of the failing step's script summary; the rest of the line varies)", Required: true, Schema: pattern(`\S`)},
-	"max":             {Type: "int >= 0 (the default 2 when the lane declares none): the class's own rewind budget, held at `pf step handoff` exactly like max_rewinds", Schema: jsonSchema{"type": "integer", "minimum": 0}},
+	"max":             {Type: "int >= 0 (the default 2 when the lane declares none): the class's own rewind budget, spent exactly like max_rewinds", Schema: jsonSchema{"type": "integer", "minimum": 0}},
 }
 
 // landingLockKeys is the closed key set of `landing_lock`.
@@ -172,7 +172,7 @@ const MaxToolMinutes = 180
 // lane-declared uncounted class's own budget when the lane declares the
 // class without a max. The class's rewinds are cheap (each is another
 // lane's landing), but an ever-moving default branch would loop a work
-// item for ever, so the default asks the owner after two.
+// item for ever, so the default parks it after two.
 const DefaultUncountedRewinds = 2
 
 // wrapAttrName is the shape of a wrap attr's name (the `pf step hub
