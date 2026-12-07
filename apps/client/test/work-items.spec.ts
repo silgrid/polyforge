@@ -1340,7 +1340,7 @@ test('运行工单侧栏的「任务」只列运行中的任务，详情可跳�
   const jobs = page.getByRole('complementary', { name: '工单', exact: true });
   const tabs = jobs.getByRole('tablist', { name: '工单', exact: true });
   // Both counts are read once when the panel opens; the side panel reads every registered workspace (no workspace query).
-  await expect(tabs.getByRole('tab')).toHaveText(['工单1', '任务1']);
+  await expect(tabs.getByRole('tab')).toHaveText(['工单1', '任务1', /^待确认/]);
   await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(1);
   await tabs.getByRole('tab', { name: /^任务/ }).click();
   await expect(tabs.getByRole('tab', { name: /^任务/ })).toHaveAttribute('aria-selected', 'true');
