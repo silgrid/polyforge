@@ -34,7 +34,7 @@ const network = { status: 'fail', summary: '容器的 bridge 网络和端口映�
 const done = (id: string, over: Json = {}): Json => ({ run: { id, state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 4200,
   doctor: report, origins: [{ id: 'ubuntu', host: 'mirrors.ustc.edu.cn', ok: true }, { id: 'github', host: 'github.com', ok: false,
     message: '连接 github.com 失败：连接超时（ETIMEDOUT）。请检查主机网络或代理后重试。' }],
-  disk: { path: '/var/lib/polyforge/station', totalBytes: 100 * gb, usedBytes: 75 * gb, availableBytes: 25 * gb }, containerNetwork: network, ...over } });
+  disk: { path: '/var/lib/polyforge/station', totalBytes: 100 * gb, usedBytes: 75 * gb, availableBytes: 25 * gb }, containerNetwork: network, umask: '0022', ...over } });
 const running = (id: string, over: Json = {}): Json => ({ run: { id, state: 'running', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 10, ...over } });
 const packages = (missing: boolean, job?: Json, unlisted?: string[]): Json => ({ support: 'ok', auto: true, mirror: 'china',
   packages: [{ name: 'build-essential', installed: !missing, ...(missing ? {} : { version: '12.10ubuntu1' }) }],
@@ -93,11 +93,11 @@ test('开始检查 runs the check; 5 classes, those with something to do open, �
   await expect(healthPage(page)).toContainText('还没有检查过。');
   health.splice(0, health.length, running('r1'), running('r1'), done('r1'));
   await healthPage(page).getByRole('button', { name: '开始检查', exact: true }).click();
-  await expect(healthPage(page).getByRole('status', { name: '检查结果' })).toHaveText('3 项需要处理 · 5 项提醒 · 5 项正常 · 1 项未检查',
+  await expect(healthPage(page).getByRole('status', { name: '检查结果' })).toHaveText('3 项需要处理 · 5 项提醒 · 6 项正常 · 1 项未检查',
     { timeout: 15_000 });
   expect(posts).toEqual(['health:run']);
   await expect(healthPage(page).locator('.pf-settings-health-group > summary')).toHaveText([
-    /^版本与组件.*3 项正常/, /^开发工具.*2 项需要处理 · 2 项提醒/, /^AIHub 与工作空间.*1 项正常 · 1 项未检查/, /^磁盘与清理.*2 项提醒/,
+    /^版本与组件.*3 项正常/, /^开发工具.*2 项需要处理 · 2 项提醒/, /^AIHub 与工作空间.*1 项正常 · 1 项未检查/, /^磁盘与清理.*2 项提醒 · 1 项正常/,
     /^网络.*1 项需要处理 · 1 项提醒 · 1 项正常/]);
   // A class with nothing to do is closed; opened, its rows show.
   await expect(row(page, 'Polyforge 版本')).toBeHidden();
@@ -122,6 +122,9 @@ test('开始检查 runs the check; 5 classes, those with something to do open, �
   await expect(row(page, '临时目录')).toContainText('2 stale batches (12 MB) under the 连接 default');
   await expect(healthPage(page)).not.toContainText('Cell');
   await expect(row(page, '状态卷磁盘')).toContainText('已用 75%（75 GB，剩 25 GB），在 /var/lib/polyforge/station。');
+  // The host's umask, 正常, folded inside 磁盘与清理.
+  await group(page, '磁盘与清理').getByText('1 项正常', { exact: true }).click();
+  await expect(row(page, '新建文件的权限')).toContainText('新建的文件是 644、文件夹是 755，别的用户和容器读得到（umask 0022）。');
   await expect(row(page, '清单外的包')).toContainText('终端里用 apt 装过、清单里没有：sl。');
   // 网络: the container network with the command to copy; its 正常 row folded.
   await row(page, '容器网络').getByRole('button', { name: '复制命令', exact: true }).click();

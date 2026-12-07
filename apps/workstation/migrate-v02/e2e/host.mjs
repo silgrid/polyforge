@@ -638,7 +638,8 @@ async function cmdV03() {
     sourceSessions = (await a.sessions()).sessions.filter(s => s.cwd === a.ws);
     save('v03-probe.json', probe.data ?? probe.stdout);
     check('v03 source: probe recognises a v0.3 host with its built-in AIHub', probe.data?.source?.environment === 'v0.3-host' && probe.data?.source?.mode === 'local', probe.data?.source ?? probe.stderr);
-    const build = a.run('export-v02', ['build', '--expect-sha', probe.data?.exporter?.sha256 ?? '', '--categories', 'sessions,files,memories', '--scratch', 'none', '--harness', 'none']);
+    const build = a.run('export-v02', ['build', '--expect-sha', probe.data?.exporter?.sha256 ?? '', '--categories', 'sessions,files,memories', '--scratch', 'none', '--harness', 'none',
+      '--test-mark', 'migrate-e2e']);
     save('v03-build.json', build.data ?? build.stdout);
     check('v03 source: build ok', build.status === 0 && build.data?.ok, build.data ?? build.stderr);
     built = build.data;
@@ -646,6 +647,8 @@ async function cmdV03() {
     cpSync(build.data.package, pkg);
     cpSync(`${build.data.package}.sha256`, `${pkg}.sha256`);
     check('v03 source: the package and its .sha256 agree', readFileSync(`${pkg}.sha256`, 'utf8').startsWith(`${sha256(readFileSync(pkg))}  `));
+    const marked = spawnSync('tar', ['-xzOf', pkg, 'manifest.json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    check('v03 source: the package is marked as a test run\'s (manifest test)', marked.status === 0 && JSON.parse(marked.stdout).test === 'migrate-e2e', marked.stderr);
   } finally { await a.stop(); }
   try {
     await machine.start();

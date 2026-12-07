@@ -139,6 +139,8 @@ test('a newer release that needs a newer host image (blocked: base-required) off
     kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.27', upgradable: false, blocked: 'base-required', requiredBase: 2,
     blockedMessage: '0.3.0-dev.27 需要 base level 2 的主机镜像，请先在 设置 › 主机 › 此主机 ›「镜像版本」更新镜像。',
   } }));
+  // A rail of 224 px has room for these two long versions beside the desktop's 34.5 px icon; a narrower one keeps 「A ↑」.
+  await page.setViewportSize({ width: 1440, height: 800 });
   await signIn(page);
   // Marked as any newer Bundle (polyforge#313): the popover says what comes first.
   await expect(rail(page).locator('.shell-brand small')).toHaveText('0.3.0-dev.19 · dev.27 ↑');

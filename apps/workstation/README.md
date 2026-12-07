@@ -257,6 +257,7 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 
 - 镜像的默认用户仍是 `node`（基础镜像不变），只有不带入口的一次性辅助容器用它。`compose.linux.yaml` 给 station 加 `privileged: true`，安装器写的 `install.override.yaml` 给 station 加 `user: "0:0"`、`PF_STATION_USER=0:0`、`IS_SANDBOX=1`、`HOME: /root` 和 `station/home` 到 `/root` 的绑定；Mac 的 `kiri/start.mjs` 以 `--privileged --user 0:0`、同样三个变量和状态卷 `home/` 到 `/root` 的绑定启动（[Kiri 本机](kiri/README.md)）。容器以 root 启动，入口 `enter-station.sh` 起容器引擎的门、把 root 的 passwd 家目录改为 `HOME`（已是就不改），再以同一进程运行 `boot-station.sh`；`init: true` 的 tini 仍是 PID 1，信号照常转发。没有 `PF_STATION_USER` 时入口原样运行命令（一次性辅助容器）；`PF_STATION_USER` 不是 `0:0` 时入口报错退出。
 - `IS_SANDBOX=1`：否则 Claude Code 拒绝在 root 下绕过权限确认（主机的 Claude 会话默认如此）。服务、Pi Web 和浏览器终端继承它；pf daemon 只带白名单变量，工单步骤的 Claude 用 `dontAsk`，不受这项检查影响。Pi 没有 root 限制。
+- **umask 022**：主机里的进程（终端、会话、工单步骤、工具安装、内置 AIHub）都在 umask 022 下运行，新建文件 644、文件夹 755，构建镜像、打包、交给容器的文件别的用户读得到。启动器自己设这个值（`boot/CONTRACT.md` 附录 G），更新 Bundle 即生效；放凭据和主机状态的地方不靠 umask，自己显式设权限：状态目录和家目录 0700，station 与启动器的状态文件、模型连接的密钥、pf 的配置文件和套接字 0600。设置 › 主机 › 健康检查的「新建文件的权限」一行报当前的 umask。以前建的文件权限不变。
 - `docker exec` 默认就是 root（容器以 root 启动），`node /opt/polyforge/bootstrap/bundle.mjs check|upgrade`、`pf` 和其他命令都不用加 `--user`。
 - 老主机自动加上 `/root` 挂载：Linux 上重跑安装器或 `--upgrade`（含设置页的「升级镜像」）时整份重写 `install.override.yaml`，Compose 随之重建 station；Mac 更新应用后下一次启动时，`start.mjs` 的启动参数变了，旧容器被替换。家目录里的东西原样都在（同一个目录）。
 - `/root/…` 和 `/var/lib/polyforge/station/home/…` 是同一批文件，但是两个挂载点：在两种前缀之间 `rename` 会报 `EXDEV`。同一次操作里只用一种前缀（镜像的 `PATH`、`MISE_*_DIR` 用旧前缀，`~` 是 `/root`）；station 的启动前提和 stage 1 搬旧 Harness 配置时按「同一个目录」（设备号加 inode）认出 `/root`。

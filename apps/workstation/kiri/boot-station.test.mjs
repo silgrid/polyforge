@@ -13,14 +13,14 @@ const source = fileURLToPath(new URL('./boot-station.sh', import.meta.url));
 const NODE = '/opt/polyforge/node/bin/node';
 
 // The script calls node by its absolute path; the fixture runs a copy whose only change is that path, pointing at a
-// fake node that records its arguments, HOME and what fd 9 is, then optionally holds the lock. A `node` on PATH
+// fake node that records its arguments, HOME, what fd 9 is and its umask, then optionally holds the lock. A `node` on PATH
 // would be a bug: it records to a separate file the tests assert stays absent.
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'pf-boot-station-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bin = join(root, 'bin');
   await mkdir(bin);
-  const fake = '#!/bin/sh\n{ printf "%s\\n" "HOME=$HOME" "FD9=$(readlink /proc/$$/fd/9 2>/dev/null)" "$@"; } > "$FAKE_LOG"\n' +
+  const fake = '#!/bin/sh\n{ printf "%s\\n" "HOME=$HOME" "FD9=$(readlink /proc/$$/fd/9 2>/dev/null)" "UMASK=$(umask)" "$@"; } > "$FAKE_LOG"\n' +
     '[ -z "$FAKE_HOLD" ] || sleep "$FAKE_HOLD"\n';
   await writeFile(join(root, 'abs-node'), fake, { mode: 0o755 });
   await writeFile(join(bin, 'node'), '#!/bin/sh\ntouch "$FAKE_LOG.path-node"\n', { mode: 0o755 });
@@ -33,22 +33,24 @@ async function fixture(t) {
   const home = join(state, 'home');
   const env = (log, hold = '') => ({ PATH: `${bin}:${process.env.PATH}`, HOME: home, PF_STATION_STATE: state,
     FAKE_LOG: join(root, log), FAKE_HOLD: hold });
-  const boot = (log = 'node.log') => spawnSync('bash', [script], { env: env(log), encoding: 'utf8' });
+  // The caller's umask is 077 (a shell on an older host): what node gets must not depend on it.
+  const boot = (log = 'node.log') => spawnSync('bash', ['-c', 'umask 077; exec bash "$0"', script], { env: env(log), encoding: 'utf8' });
   const logged = async (log = 'node.log') => (await readFile(join(root, log), 'utf8')).trim().split('\n');
   return { root, bin, script, state, home, env, boot, logged };
 }
 
 const mode = async path => (await stat(path)).mode & 0o777;
 
-test('takes the lock on fd 9, creates HOME 0700, execs node by absolute path: bundle.mjs boot', async t => {
+test('takes the lock on fd 9, creates HOME 0700, execs node by absolute path with umask 022: bundle.mjs boot', async t => {
   const { root, state, home, boot, logged } = await fixture(t);
   const result = boot();
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, '');
-  assert.deepEqual(await logged(), [`HOME=${home}`, `FD9=${join(state, 'components/supervisor.lock')}`,
+  assert.deepEqual(await logged(), [`HOME=${home}`, `FD9=${join(state, 'components/supervisor.lock')}`, 'UMASK=0022',
     '--disable-warning=ExperimentalWarning', '/opt/polyforge/bootstrap/bundle.mjs', 'boot']);
   assert.equal(await mode(home), 0o700);
   assert.equal(await mode(join(state, 'components')), 0o700);
+  assert.equal(await mode(join(state, 'components/supervisor.lock')), 0o600);
   await assert.rejects(stat(join(root, 'node.log.path-node')), { code: 'ENOENT' });
   // A later boot tightens HOME again.
   await chmod(home, 0o755);
@@ -70,12 +72,14 @@ test('a second container on the same state volume stops at the supervisor lock',
   await assert.rejects(stat(join(root, 'second.log')), { code: 'ENOENT' });
 });
 
-test('invoked as pf it runs bundle.mjs run-pf without touching HOME or the state volume', async t => {
+test('invoked as pf it runs bundle.mjs run-pf with umask 022 without touching HOME or the state volume', async t => {
   const { root, bin, script, home, env, logged } = await fixture(t);
   await symlink(script, join(bin, 'pf'));
-  const result = spawnSync('bash', [join(bin, 'pf'), '--json', 'version'], { env: env('pf.log'), encoding: 'utf8' });
+  const result = spawnSync('bash', ['-c', 'umask 077; exec bash "$0" "$@"', join(bin, 'pf'), '--json', 'version'],
+    { env: env('pf.log'), encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual((await logged('pf.log')).slice(2),
+  assert.equal((await logged('pf.log'))[2], 'UMASK=0022');
+  assert.deepEqual((await logged('pf.log')).slice(3),
     ['--disable-warning=ExperimentalWarning', '/opt/polyforge/bootstrap/bundle.mjs', 'run-pf', '--json', 'version']);
   await assert.rejects(stat(home), { code: 'ENOENT' });
   await assert.rejects(stat(join(root, 'state/components')), { code: 'ENOENT' });
