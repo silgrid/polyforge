@@ -35,7 +35,7 @@ export interface StepJobInfo {
 /** The AIHub client calls the step face makes (pf-core AihubClient satisfies it). */
 export type StepHub = Pick<
   AihubClient,
-  'doRaw' | 'do' | 'getMemoryContent' | 'writeAttrs' | 'getWorkItem' | 'listWorkItems' | 'createWorkItem' | 'addNote' | 'markNote' | 'workItemNotes'
+  'doRaw' | 'do' | 'getMemoryContent' | 'writeAttrs' | 'getWorkItem' | 'listWorkItems' | 'createWorkItem' | 'addNote' | 'markNote' | 'workItemNotes' | 'stepAddFollowup' | 'followups' | 'createWorkItemStamped'
 >;
 
 /** One Cell's services, as Go's one Daemon holds them. */

@@ -11,7 +11,7 @@ export type { LineInit, AppendOptions } from './ledger.ts';
 export { endedWith, lastHandoff, writesUnfinished } from './ended.ts';
 export {
   VerbHandoff, VerbAsk, VerbRecall, VerbMemoryShow, VerbRemember, VerbLockCheck, VerbHubPrefix, VerbHeavyPrefix, VerbNoteAdd, VerbNoteList,
-  VerbNoteMark, StatusDone, StatusFixup, isPass, StatusFail, StatusBlocked, StatusCancel, StatusWaive, StatusRewind, Statuses, isStatus, needsOwner,
+  VerbNoteMark, VerbFollowupAdd, VerbFollowupList, StatusDone, StatusFixup, isPass, StatusFail, StatusBlocked, StatusCancel, StatusWaive, StatusRewind, Statuses, isStatus, needsOwner,
   HandoffArgs, MaxBodyChars, checkBody, renderSection, handoffPath, appendHandoff,
 } from './handoff.ts';
 export type { RepoChange, Header } from './handoff.ts';
