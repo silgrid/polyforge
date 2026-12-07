@@ -104,6 +104,27 @@ test('coming back, a stream quiet for longer than one missed heartbeat ends as t
   assert.equal(readPageDebug().streamEnds.timeout >= 1, true);
 });
 
+test('a stream still opening from the outage (no first frame for longer than one missed heartbeat) is replaced too', { timeout: 5_000 }, async () => {
+  const api = {
+    openStream: (signal: AbortSignal) => new Promise<ReadableStream<Uint8Array>>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }),
+    streamCommand: async () => undefined,
+  } as unknown as PiWeb;
+  const ended: (string | undefined)[] = [];
+  const stream = new PageStream(api, { opened: () => undefined, ended: lost => { ended.push(lost); } });
+  const watch = stream.open('watch', 'w1', { session: 'a' }, { event: () => undefined, lost: () => undefined }).catch(() => undefined);
+  const started = stream.debug().createdAt;
+  stream.expireIfQuiet(started + wakeStaleMs);
+  await tick();
+  assert.equal(stream.debug().ended, false);
+  stream.expireIfQuiet(started + wakeStaleMs + 1);
+  await watch;
+  await tick();
+  assert.equal(stream.debug().ended, true);
+  assert.deepEqual(ended, ['等待主机事件超时。']);
+});
+
 test('the 调试 log keeps each outage: when, how long, and every link down in it', { timeout: 5_000 }, () => {
   const before = readPageDebug().outages.length;
   noteConnection(true, ['request'], 10_000);

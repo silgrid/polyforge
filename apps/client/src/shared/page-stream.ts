@@ -1,4 +1,4 @@
-import { retryConnections } from './connection-status.ts';
+import { connectionSnapshot, retryConnections, subscribeConnection } from './connection-status.ts';
 import { probeRequests } from './request-links.ts';
 import { errorText } from './contract.ts';
 import type { Event } from './contract.ts';
@@ -44,6 +44,14 @@ let networkWatched = false;
 function watchNetwork() {
   if (networkWatched) return;
   networkWatched = true;
+  // The host answered a short request again after none did: the path is back, so a stream still quiet or still opening
+  // from the outage (its packets in a long retransmit backoff) is replaced now rather than at its own timeout.
+  let requestsDown = false;
+  subscribeConnection(() => {
+    const down = connectionSnapshot().sources.includes('request');
+    if (requestsDown && !down) wakeStreams();
+    requestsDown = down;
+  });
   const connection = (globalThis.navigator as { connection?: EventTarget } | undefined)?.connection;
   connection?.addEventListener?.('change', () => wakeStreams());
   const page = globalThis as { addEventListener?: (type: string, listener: () => void) => void;
@@ -129,9 +137,9 @@ export class PageStream {
     void this.read();
   }
 
-  /** Ends the stream as timed out when its last frame is older than wakeStaleMs (wakeStreams). */
+  /** Ends the stream as timed out when its last frame, or its start if none came yet, is older than wakeStaleMs (wakeStreams). */
   expireIfQuiet(now: number) {
-    if (this.ended || this.lastFrameAt === undefined || now - this.lastFrameAt <= wakeStaleMs) return;
+    if (this.ended || now - (this.lastFrameAt ?? this.createdAt) <= wakeStaleMs) return;
     this.expired = true;
     this.controller.abort();
   }
