@@ -50,7 +50,8 @@ it" of an existing work item → `verbs/submit.md`.
      the content line `confirm_plan: true` (build stops for the owner after its
      plan; the driver refuses the build's completion until that answer is
      recorded). A project may carry its own
-     bundles — ask when unsure.
+     bundles — when unsure which fits, file with `--suggest-lane` (no
+     `--bundle`): the analysis suggests the lane and the owner confirms it.
    - **Acceptance carrier** — every acceptance criterion is written
      `<criterion> — carried by <step id>`, its proof — the command that
      shows it holds and the directory that command runs in — riding before
@@ -85,8 +86,9 @@ it" of an existing work item → `verbs/submit.md`.
    the acceptance. A pure registry / design / tracking
    ticket (no bundle) is a **light ticket** and is exempt.
 3. `pf file create --project P --bundle <lane> --goal "<one line>"` — the
-   bundle is REQUIRED: a registration ticket (no bundle) is not claimable
-   (CORE-409). Background goes in `--content`, the clone scope in `--repo`,
+   bundle is REQUIRED (or `--suggest-lane`, which binds the lane at
+   `pf file analysis confirm`): a registration ticket (no bundle) is not
+   claimable (CORE-409). Background goes in `--content`, the clone scope in `--repo`,
    dependencies in `--after` (full shape: `verbs/file.md`); the deepening
    results from step 2 land in `--content`.
 4. `pf submit <id>` (`verbs/submit.md`) — run its placement precheck first:

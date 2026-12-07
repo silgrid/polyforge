@@ -176,6 +176,17 @@ and YAML path, before a claim ever meets it. The keys:
   tally `pf watch` shows apart, and past it the same FAIL parks the work
   item exactly like a spent `max_rewinds`. Allowed only when a step
   declares `on_fail`.
+- `fits:` — the machine-checkable part of what the lane fits, each key
+  optional: `conf_paths` (a `.polyforge/verify-scope.conf` key: every path
+  the analysis expects lies inside the paths each touched repository
+  declares under it — `micro` declares `conf_paths: micro_path`), `paths`
+  (globs of the lane's own, repository-relative) and `max_files` (≥ 1).
+  The station checks the analysis's expected paths (`涉及路径：` lines)
+  and file count against it: a work item bound to a lane it does not fit
+  waits on a person. The analysis that suggests a lane for a ticket filed
+  with `pf file create --suggest-lane` reads it beside each lane's
+  `description`, which stays the reading of everything else the lane is
+  for. A malformed value is `WFC-112`.
 - `exclusive:` — `true` holds the lane to one unfinished work item per
   project (no shipped lane declares it): the daemon forwards a
   create on the lane to aihub exclusive, and aihub refuses it `CORE-409`
