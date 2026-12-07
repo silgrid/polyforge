@@ -1190,6 +1190,67 @@
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
+/* The thread's shape while its history is read: a prompt on the right, replies and a call on the left, as the rows
+   that replace it stand. */
+.history-skeleton {
+  display: grid;
+  gap: 14px;
+  justify-self: stretch;
+}
+
+.history-skeleton > div {
+  display: grid;
+  gap: 7px;
+}
+
+.history-skeleton span {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--sub) 0%, var(--line) 50%, var(--sub) 100%) 0 0 / 200% 100%;
+  animation: history-skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+.history-skeleton-user {
+  justify-items: end;
+}
+
+.history-skeleton-user > span {
+  width: min(55%, 320px);
+  height: 36px;
+  border-radius: 12px;
+}
+
+.history-skeleton-reply > span:nth-child(1) { width: 92%; }
+.history-skeleton-reply > span:nth-child(2) { width: 78%; }
+.history-skeleton-reply > span:nth-child(3) { width: 60%; }
+
+.history-skeleton-tool > span {
+  width: min(70%, 420px);
+  height: 30px;
+  border-radius: 8px;
+}
+
+@keyframes history-skeleton-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+/* The first read failed with nothing to show: why, and its retry. */
+.history-failure {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 28px 18px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.history-failure > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 /* A session without any history yet (design panes.js empty('开启一段新对话。')). */
 .session-empty-note {
   justify-self: stretch;
@@ -2002,6 +2063,7 @@
     transition: none;
   }
 
+  .history-skeleton span,
   .session-thinking[data-live] .session-thinking-toggle > span {
     animation: none;
   }

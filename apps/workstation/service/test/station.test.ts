@@ -1497,6 +1497,39 @@ test('the page\'s content-hashed assets are cached for good and compressed; the 
   assert.equal((await raw('/app/assets/missing.js')).headers.get('cache-control'), 'no-store');
 });
 
+test('a history page goes gzip-compressed to a request that accepts it and plain to one that does not', { timeout: 10_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const rows = await seedHistory(state, id, Array.from({ length: 30 }, (_, n): [string, unknown[]] =>
+    [n % 2 ? 'assistant' : 'user', text(`第 ${n} 条 ${'内容'.repeat(400)}`)]));
+  const plain = await raw(`/api/sessions/${id}?tail=50`, { headers: { cookie } });
+  assert.equal(plain.headers.get('content-encoding'), null);
+  assert.equal(plain.headers.get('vary'), 'accept-encoding');
+  const expected = await plain.text();
+  assert.ok(expected.length > 8_192);
+  for (const accept of ['gzip', 'br, gzip;q=0.5', '*']) {
+    const packed = await raw(`/api/sessions/${id}?tail=50`, { headers: { cookie, 'accept-encoding': accept } });
+    assert.equal(packed.headers.get('content-encoding'), 'gzip', accept);
+    assert.equal(packed.headers.get('vary'), 'accept-encoding');
+    assert.equal(gunzipSync(Buffer.from(await packed.arrayBuffer())).toString(), expected, accept);
+  }
+  const older = await raw(`/api/sessions/${id}/context?tail=50&before=${rows[29]}`, { headers: { cookie, 'accept-encoding': 'gzip' } });
+  assert.equal(older.headers.get('content-encoding'), 'gzip');
+  assert.equal(JSON.parse(gunzipSync(Buffer.from(await older.arrayBuffer())).toString()).context.entryIds.length, 29);
+  for (const accept of ['identity', 'gzip;q=0']) {
+    const refused = await raw(`/api/sessions/${id}?tail=50`, { headers: { cookie, 'accept-encoding': accept } });
+    assert.equal(refused.headers.get('content-encoding'), null, accept);
+    assert.equal(await refused.text(), expected, accept);
+  }
+  // A small page is not worth compressing.
+  const small = await raw(`/api/sessions/${id}?tail=1`, { headers: { cookie, 'accept-encoding': 'gzip' } });
+  assert.equal(small.headers.get('content-encoding'), null);
+  assert.equal(JSON.parse(await small.text()).context.entryIds[0], rows[29]);
+});
+
 // A bare host address (a phone's typed URL, a bookmark without /app/) opens the page instead of the API's 404 JSON.
 test('the host root redirects to the page, keeping the query; other paths outside /app and /api stay 404', { timeout: 10_000 }, async t => {
   const { config } = await setup(t);
