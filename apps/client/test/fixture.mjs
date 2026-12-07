@@ -1007,7 +1007,7 @@ export function createFixture({ tls, assets } = {}) {
       harnesses: false, terminals: running > 0, claudeAccount: false, github: false, remote: false, hostEnv: false, containers: false,
       systemPackages: false, rebuild: false, ...flags };
     return { version: 2, now, service: { startedAt: now - 3_600_000, maintenance: false }, holds,
-      streams: { max: 64, heartbeatMs: 10_000, maxQueuedBytes: 4 * 1024 * 1024, total: mine.length, others: 0, opened: pageSerial, refused: 0, cut: 0, mine },
+      streams: { max: 64, heartbeatMs: 5_000, maxQueuedBytes: 4 * 1024 * 1024, total: mine.length, others: 0, opened: pageSerial, refused: 0, cut: 0, mine },
       terminals: { running, detached: 0, max: 8 }, sessions: { rows: sessions, omitted: 0 } };
   }
   function streamRoute(response, method, pathname, input) {
@@ -1027,7 +1027,10 @@ export function createFixture({ tls, assets } = {}) {
       const id = `page-${++pageSerial}`;
       streams.set(id, { response, channels: new Map(), openedAt: Date.now() });
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
-      response.on('close', () => streams.delete(id));
+      // The host's heartbeat (workstation/service/event-stream.ts heartbeatMs): a quiet spec keeps its stream.
+      const beat = setInterval(() => { if (!response.writableEnded) event(response, { type: 'heartbeat' }); }, 5_000);
+      beat.unref();
+      response.on('close', () => { clearInterval(beat); streams.delete(id); });
       event(response, { type: 'stream', id, ...(loginStreams !== undefined && { mine: loginStreams }) });
       return true;
     }
