@@ -9,6 +9,7 @@ package server
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/silgrid/polyforge/internal/common/api"
 )
@@ -118,5 +119,66 @@ func TestReleaseLaneIsBoundOnlyByAMaintainersConfirmation(t *testing.T) {
 	}
 	if code, raw := move(e.alice, other, api.StatusReady, api.StatusDraft); code != 200 {
 		t.Fatalf("another lane back to draft by its writer: %d %s", code, raw)
+	}
+}
+
+// TestKnownRedWaiverIsAMaintainers: a waiver needs a project maintainer or
+// an admin, a known red that is open or not fixed, a reason and an end
+// later than now; it lands in known_red.waived with who signed it.
+func TestKnownRedWaiverIsAMaintainers(t *testing.T) {
+	e := newRegEnv(t)
+	file := func(attrs map[string]any) string {
+		var wi struct {
+			ID string `json:"id"`
+		}
+		if code, raw := e.do(t, "POST", "/api/v1/work-items", e.alice, map[string]any{"project": "alpha", "goal": "fix the red", "attrs": attrs}, &wi); code != 201 {
+			t.Fatalf("create: %d %s", code, raw)
+		}
+		return wi.ID
+	}
+	red := func(state string) map[string]any {
+		return map[string]any{"known_red": map[string]any{"branch": "main", "state": state, "tests": []any{}}}
+	}
+	waive := func(key, wi string, body map[string]any) (int, []byte) {
+		return e.do(t, "POST", "/api/v1/work-items/"+wi+"/known-red/waive", key, body, nil)
+	}
+	later := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
+	ok := map[string]any{"reason": "flaky on one CI host only", "until": later}
+
+	wi := file(red("open"))
+	code, raw := waive(e.alice, wi, ok)
+	e.wantErr(t, "a writer waiving", code, raw, api.ErrAuthForbidden, "", http.StatusForbidden)
+	code, raw = waive(e.maint, wi, map[string]any{"reason": " ", "until": later})
+	e.wantErr(t, "no reason", code, raw, api.ErrCoreBadInput, "", http.StatusBadRequest)
+	code, raw = waive(e.maint, wi, map[string]any{"reason": "r", "until": "2020-01-01T00:00:00Z"})
+	e.wantErr(t, "an end already past", code, raw, api.ErrCoreBadInput, "", http.StatusBadRequest)
+	code, raw = waive(e.maint, wi, map[string]any{"reason": "r", "until": "tomorrow"})
+	e.wantErr(t, "an unreadable end", code, raw, api.ErrCoreBadInput, "", http.StatusBadRequest)
+	code, raw = waive(e.maint, file(nil), ok)
+	e.wantErr(t, "no known red", code, raw, api.ErrCoreConflict, "NO_KNOWN_RED", http.StatusConflict)
+	code, raw = waive(e.maint, file(red("fixed")), ok)
+	e.wantErr(t, "a fixed red", code, raw, api.ErrCoreConflict, "NO_KNOWN_RED", http.StatusConflict)
+
+	var got struct {
+		Attrs struct {
+			KnownRed struct {
+				State  string            `json:"state"`
+				Branch string            `json:"branch"`
+				Waived map[string]string `json:"waived"`
+			} `json:"known_red"`
+		} `json:"attrs"`
+	}
+	if code, raw := waive(e.maint, wi, ok); code != 200 {
+		t.Fatalf("the maintainer's waiver: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+wi, e.key, nil, &got); code != 200 {
+		t.Fatalf("get: %d %s", code, raw)
+	}
+	w := got.Attrs.KnownRed.Waived
+	if got.Attrs.KnownRed.State != "open" || got.Attrs.KnownRed.Branch != "main" || w["reason"] != "flaky on one CI host only" || w["until"] != later || w["by"] != e.maintID || w["at"] == "" {
+		t.Fatalf("the waived red: %+v", got.Attrs.KnownRed)
+	}
+	if code, raw := waive(e.key, file(red("not_fixed")), ok); code != 200 {
+		t.Fatalf("the admin's waiver of a not fixed red: %d %s", code, raw)
 	}
 }

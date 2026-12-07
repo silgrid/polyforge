@@ -104,6 +104,8 @@ export interface WorkItemFilter {
   mine?: string;
   /** who filed them: human, ai, schedule, or schedule:<name> (an AIHub before sources ignores it) */
   source?: string;
+  /** one milestone's work items */
+  milestone?: string;
 }
 
 /**

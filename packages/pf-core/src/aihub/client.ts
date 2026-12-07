@@ -359,6 +359,7 @@ function filterPath(base: string, f: WorkItemFilter): string {
     ['after', f.after],
     ['mine', f.mine],
     ['source', f.source],
+    ['milestone', f.milestone],
   ] as const) {
     if (v) q.set(k, v);
   }
@@ -961,6 +962,11 @@ export class AihubClient {
     return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/resume-parked', new GoTypedBody(api.ResumeParkedRequest, req));
   }
   /** The preparation door: draft, needs_owner and ready move among themselves, compare-and-set on req.from. */
+  /** A maintainer waives the known red the fix ticket carries, for a release, until an end. */
+  waiveKnownRed(idOrSlug: string, req: api.KnownRedWaive): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/known-red/waive', new GoTypedBody(api.KnownRedWaive, req));
+  }
+
   transitionWorkItem(idOrSlug: string, req: api.TransitionRequest): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/transition', new GoTypedBody(api.TransitionRequest, req));
   }

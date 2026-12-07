@@ -1,0 +1,70 @@
+package core
+
+// knownred.go — a maintainer's waiver of the known red a fix ticket
+// carries (attrs known_red, written by the batch lane's steps): the waiver
+// lets a release past the red until its end, for its reason; the red stays
+// known. The server lets a project maintainer or an admin through only. A
+// step agent cannot reach it: it holds no AIHub key.
+
+import (
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/silgrid/polyforge/internal/common/api"
+)
+
+const knownRedKey = "known_red"
+
+// WaiveKnownRed writes known_red.waived = {reason, until, by, at} on the
+// work item, which must carry a known red that is open or not fixed.
+func (m *WIManager) WaiveKnownRed(idOrSlug, actor string, req api.KnownRedWaive) (*WIView, error) {
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		return nil, Fail(api.ErrCoreBadInput, "", "a waiver states its reason")
+	}
+	until, err := time.Parse(time.RFC3339Nano, req.Until)
+	if err != nil {
+		return nil, Fail(api.ErrCoreBadInput, "", "until %q is not an RFC 3339 time with a zone", req.Until)
+	}
+	now := time.Now().UTC()
+	if !until.After(now) {
+		return nil, Fail(api.ErrCoreBadInput, "", "until %s is not later than now", req.Until)
+	}
+	id, err := m.Resolve(idOrSlug)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := m.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	attrs, err := loadAttrsTx(tx, id)
+	if err != nil {
+		return nil, err
+	}
+	kr, ok := attrs[knownRedKey].(map[string]any)
+	if !ok {
+		return nil, Fail(api.ErrCoreConflict, "NO_KNOWN_RED", "work item %s carries no known red", idOrSlug)
+	}
+	if st, _ := kr["state"].(string); st != "open" && st != "not_fixed" {
+		return nil, Fail(api.ErrCoreConflict, "NO_KNOWN_RED", "work item %s's known red is %q: only an open or not fixed one is waived", idOrSlug, st)
+	}
+	at := now.Format(time.RFC3339Nano)
+	kr["waived"] = map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339), "by": actor, "at": at}
+	blob, err := json.Marshal(attrs)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`UPDATE work_items SET attrs=?1, updated_at=?2 WHERE id=?3`, string(blob), at, id); err != nil {
+		return nil, err
+	}
+	if err := appendEventTx(tx, id, at, actor, "known_red_waived", map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339)}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return m.load(id)
+}

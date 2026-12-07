@@ -143,6 +143,7 @@ func (s *Server) routes() {
 	// rides a PATCH's transition field). Reachability: as resume-parked —
 	// no step agent reaches it.
 	m.HandleFunc("POST /api/v1/work-items/{id}/transition", s.auth(s.hTransitionWI))
+	m.HandleFunc("POST /api/v1/work-items/{id}/known-red/waive", s.auth(s.hWaiveKnownRed))
 	m.HandleFunc("POST /api/v1/work-items/{id}/dependencies", s.auth(s.hAddDep))
 	m.HandleFunc("GET /api/v1/work-items/{id}/dependencies", s.auth(s.hDeps))
 	m.HandleFunc("DELETE /api/v1/work-items/{id}/dependencies/{blocking}/{kind}", s.auth(s.hDelDep))

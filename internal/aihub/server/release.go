@@ -10,6 +10,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 
 	"github.com/silgrid/polyforge/internal/aihub/core"
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -82,4 +83,29 @@ func releasePatchDoor(g *wiGrant, fields map[string]json.RawMessage) (approve bo
 		return releaseMoveDoor(g, move.From, move.To)
 	}
 	return false, nil
+}
+
+// hWaiveKnownRed: a project maintainer or an admin waives the known red a
+// fix ticket carries (core.WaiveKnownRed); a member of lower role gets
+// AUTH-403, a caller who does not read the work item the missing answer.
+func (s *Server) hWaiveKnownRed(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if err := g.requireMaintainer("waiving a known red"); err != nil {
+		return err
+	}
+	if err := s.refuseDeactivated(g.projectID); err != nil {
+		return err
+	}
+	var req api.KnownRedWaive
+	if err := decodeBodyStrict(r, &req); err != nil {
+		return err
+	}
+	wi, err := s.WIs.WaiveKnownRed(g.id, idn.UserID, req)
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, wi)
 }

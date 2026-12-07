@@ -54,16 +54,21 @@ test('release gate: stamps need a zone', { timeout: 10_000 }, () => {
 test('release gate: the version ticket plan is checked field by field', { timeout: 10_000 }, () => {
   assert.deepEqual(releasePlanOf({}), { plan: null, problems: [] });
   assert.deepEqual(releasePlanOf({ release: 'x' }).problems, ['release is not an object']);
-  const ok = releasePlanOf({ release: { milestone: 'v2', cutoff_at: '2026-12-10T00:00:00Z', next: 'v3' } });
-  assert.deepEqual(ok, { plan: { milestone: 'v2', cutoff_at: '2026-12-10T00:00:00Z', next: 'v3' }, problems: [] });
-  const bad = releasePlanOf({ release: { cutoff_at: '12-10', next: '', frozen_at: 'no' } });
+  assert.deepEqual(releasePlanOf({ release: { milestone: 'v2' } }), { plan: { milestone: 'v2', branch: 'main' }, problems: [] });
+  const content = '## 范围\n\nx\n\n## 版本计划\n\n- 主线分支：trunk\n- 加票截止: 2026-12-10T00:00:00Z\n- 下一版：v3\n\n## 已定\n\n- 下一版：不是计划\n';
+  const ok = releasePlanOf({ release: { milestone: 'v2', frozen_at: '2026-12-09T00:00:00+08:00' } }, content);
+  assert.deepEqual(ok, { plan: { milestone: 'v2', branch: 'trunk', cutoff_at: '2026-12-10T00:00:00Z', next: 'v3', frozen_at: '2026-12-09T00:00:00+08:00' }, problems: [] });
+  // empty values leave the defaults
+  assert.deepEqual(releasePlanOf({ release: { milestone: 'v2' } }, '## 版本计划\n- 主线分支：\n- 加票截止：\n- 下一版：\n').plan, { milestone: 'v2', branch: 'main' });
+  const bad = releasePlanOf({ release: { frozen_at: 'no' } }, '## 版本计划\n- 加票截止：12-10\n- 下一班：v3\n- 主线分支：a\n- 主线分支：b\n');
   assert.deepEqual(bad.problems, [
     'release.milestone is missing',
-    'release.cutoff_at is not an RFC 3339 time with a zone',
     'release.frozen_at is not an RFC 3339 time with a zone',
-    'release.next is empty',
+    '## 版本计划：加票截止「12-10」不是带时区的 RFC 3339 时间',
+    '## 版本计划：不认识「下一班」（只有 主线分支、加票截止、下一版）',
+    '## 版本计划：「主线分支」写了两次',
   ]);
-  assert.deepEqual(releasePlanOf({ release: { milestone: 'v2', next: 'v2' } }).problems, ['release.next names the version\'s own milestone']);
+  assert.deepEqual(releasePlanOf({ release: { milestone: 'v2' } }, '## 版本计划\n- 下一版：v2\n').problems, ['## 版本计划：下一版写的是本版本自己的里程碑']);
 });
 
 test('release gate: a draft version ticket is unbound and carries its milestone', { timeout: 10_000 }, () => {
@@ -71,13 +76,14 @@ test('release gate: a draft version ticket is unbound and carries its milestone'
   assert.equal(d.goal, '发版 v2');
   assert.deepEqual(d.attrs, { release: { milestone: 'v2' } });
   assert.match(d.content, /^## 范围\n/);
+  assert.deepEqual(releasePlanOf(d.attrs, d.content), { plan: { milestone: 'v2', branch: 'main' }, problems: [] });
   assert.match(d.content, /\n## 已定\n/);
   assert.equal(rulingsProblems(d.content, 'v2', () => null).length, 0, 'the template holds no ruling');
 });
 
 test('release gate: the cutoff sends late tickets to the next version', { timeout: 10_000 }, () => {
   const now = Date.UTC(2026, 11, 7, 12);
-  const plans = [{ milestone: 'v2', cutoff_at: '2026-12-07T11:00:00Z', next: 'v3' }, { milestone: 'v4', cutoff_at: '2026-12-07T11:00:00Z' }, { milestone: 'v5', cutoff_at: '2026-12-08T00:00:00Z', next: 'v6' }];
+  const plans = [{ milestone: 'v2', branch: 'main', cutoff_at: '2026-12-07T11:00:00Z', next: 'v3' }, { milestone: 'v4', branch: 'main', cutoff_at: '2026-12-07T11:00:00Z' }, { milestone: 'v5', branch: 'main', cutoff_at: '2026-12-08T00:00:00Z', next: 'v6' }];
   assert.deepEqual(cutoffDecision('v2', plans, now, false), { milestone: 'v3', redirected: true, cutoff_at: '2026-12-07T11:00:00Z' });
   assert.deepEqual(cutoffDecision('v2', plans, now, true), { milestone: 'v2', redirected: false, cutoff_at: '' });
   assert.deepEqual(cutoffDecision('v4', plans, now, false), { milestone: null, redirected: true, cutoff_at: '2026-12-07T11:00:00Z' });

@@ -87,27 +87,74 @@ function nonEmpty(v: unknown): v is string {
 
 export interface ReleasePlan {
   milestone: string;
+  /** the mainline the release ships from (content, 主线分支; DefaultReleaseBranch when unset) */
+  branch: string;
+  /** after it, a ticket filed into the milestone goes to next (content, 加票截止) */
   cutoff_at?: string;
+  /** the milestone after this one (content, 下一版) */
   next?: string;
+  /** when the gate first found the milestone finished (attrs, written by the gate) */
   frozen_at?: string;
 }
 
-/** A version ticket's `release` attrs, checked; problems name each bad field (a ticket without the key is no version ticket). */
-export function releasePlanOf(attrs: Record<string, unknown> | null | undefined): { plan: ReleasePlan | null; problems: string[] } {
+/** The mainline a version ticket ships from when its plan names none. */
+export const DefaultReleaseBranch = 'main';
+/** The section of a version ticket's content its people plan in. */
+export const ReleasePlanHeading = '## 版本计划';
+
+const planHeadingRe = /^##[\t ]+版本计划[\t ]*$/;
+const planItemRe = /^ ?[-*+][\t ]+([^：:]+)[：:][\t ]*(.*)$/;
+const planKeys: Record<string, 'branch' | 'cutoff_at' | 'next'> = { 主线分支: 'branch', 加票截止: 'cutoff_at', 下一版: 'next' };
+
+/**
+ * A version ticket's plan: the milestone and the freeze from its `release`
+ * attrs, the branch, the cutoff and the next milestone from content's
+ * `## 版本计划` section (a list of `键：值`); problems name each bad entry. A
+ * ticket without the attrs key is no version ticket.
+ */
+export function releasePlanOf(attrs: Record<string, unknown> | null | undefined, content = ''): { plan: ReleasePlan | null; problems: string[] } {
   const raw = objectAt(attrs, ReleaseAttr);
   if (raw === null) return { plan: null, problems: attrs && ReleaseAttr in attrs ? [`${ReleaseAttr} is not an object`] : [] };
   const problems: string[] = [];
   if (!nonEmpty(raw.milestone)) problems.push(`${ReleaseAttr}.milestone is missing`);
-  const plan: ReleasePlan = { milestone: nonEmpty(raw.milestone) ? raw.milestone : '' };
-  for (const k of ['cutoff_at', 'frozen_at'] as const) {
-    if (raw[k] === undefined || raw[k] === null) continue;
-    if (stampOf(raw[k]) === null) problems.push(`${ReleaseAttr}.${k} is not an RFC 3339 time with a zone`);
-    else plan[k] = raw[k] as string;
+  const plan: ReleasePlan = { milestone: nonEmpty(raw.milestone) ? raw.milestone : '', branch: DefaultReleaseBranch };
+  if (raw.frozen_at !== undefined && raw.frozen_at !== null) {
+    if (stampOf(raw.frozen_at) === null) problems.push(`${ReleaseAttr}.frozen_at is not an RFC 3339 time with a zone`);
+    else plan.frozen_at = raw.frozen_at as string;
   }
-  if (raw.next !== undefined && raw.next !== null) {
-    if (!nonEmpty(raw.next)) problems.push(`${ReleaseAttr}.next is empty`);
-    else if (raw.next === plan.milestone) problems.push(`${ReleaseAttr}.next names the version's own milestone`);
-    else plan.next = raw.next;
+  const seen = new Set<string>();
+  let inSection = false;
+  for (const line of content.split('\n')) {
+    const t = trimSpace(line);
+    if (!inSection) {
+      inSection = planHeadingRe.test(t);
+      continue;
+    }
+    if (t.startsWith('# ') || t.startsWith('## ')) break;
+    const m = planItemRe.exec(line.replace(/[ \t\r]+$/, ''));
+    if (m === null) continue;
+    const name = trimSpace(m[1]!);
+    const value = trimSpace(m[2]!);
+    const key = planKeys[name];
+    if (key === undefined) {
+      problems.push(`${ReleasePlanHeading}：不认识「${name}」（只有 ${Object.keys(planKeys).join('、')}）`);
+      continue;
+    }
+    if (seen.has(key)) {
+      problems.push(`${ReleasePlanHeading}：「${name}」写了两次`);
+      continue;
+    }
+    seen.add(key);
+    if (value === '') continue;
+    if (key === 'cutoff_at') {
+      if (stampOf(value) === null) problems.push(`${ReleasePlanHeading}：加票截止「${value}」不是带时区的 RFC 3339 时间`);
+      else plan.cutoff_at = value;
+    } else if (key === 'next') {
+      if (value === plan.milestone) problems.push(`${ReleasePlanHeading}：下一版写的是本版本自己的里程碑`);
+      else plan.next = value;
+    } else {
+      plan.branch = value;
+    }
   }
   return { plan, problems };
 }
@@ -118,6 +165,7 @@ export function releaseTicketDraft(milestone: string): { goal: string; content: 
     goal: `发版 ${milestone}`,
     content:
       `## 范围\n\n里程碑 ${milestone} 的全部票。需要另外说明的范围写在这里。\n\n` +
+      `${ReleasePlanHeading}\n\n- 主线分支：${DefaultReleaseBranch}\n- 加票截止：\n- 下一版：\n\n` +
       `## 已定\n\n每条标【已落地 #N】或【推迟 → 里程碑 | #N】；发版门禁逐条核对。\n`,
     attrs: { [ReleaseAttr]: { milestone } },
   };
@@ -465,7 +513,7 @@ export interface GateResult {
  * Every item is judged even after a failure, so one report names everything.
  */
 export function evaluateReleaseGate(inp: GateInputs): GateResult {
-  const { plan, problems } = releasePlanOf(inp.release.attrs);
+  const { plan, problems } = releasePlanOf(inp.release.attrs, inp.release.content ?? '');
   const milestone = plan?.milestone ?? '';
   const items: GateItem[] = [];
 
