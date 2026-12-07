@@ -166,8 +166,9 @@ export interface BatchChoice {
 /**
  * The branch's latest finished batch, judged: refused while a batch
  * of the branch is still unfinished, when none ever finished, or when the
- * latest is red. `known_red` (only already-known reds failed) passes here and
- * leaves the verdict to the known-red list. Batches without a branch predate
+ * latest is red with a new red. A red batch with `new_red: false` (only
+ * already-known reds failed) passes here and leaves the verdict to the
+ * known-red list. Batches without a branch predate
  * branch lines and count for none.
  */
 export function latestBatch(items: readonly GateWorkItem[], branch: string): BatchChoice {
@@ -201,7 +202,7 @@ export function latestBatch(items: readonly GateWorkItem[], branch: string): Bat
   for (const [k, v] of Object.entries(rawMain ?? {})) if (typeof v === 'string') main[k] = v;
   const closed = best.rec.closed_at as string;
   const id = label(best.it);
-  if (result !== 'green' && result !== 'known_red') {
+  if (!(result === 'green' || (result === 'red' && best.rec.new_red === false))) {
     return { ok: false, code: RefuseLatestNotGreen, reason: `the latest batch on ${branch}, ${id} (closed ${closed}), is ${result || 'unjudged'}`, batch: best.it.id, result, main, closed_at: closed };
   }
   if (Object.keys(main).length === 0) {

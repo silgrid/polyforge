@@ -1,6 +1,6 @@
 ---
 name: repair
-description: Fix the batch's red units in the capsule's clones - only tests or documentation - on one local branch per repo off the pinned heads, run each unit's own rerun command for the host green, write the repair plan the review judges and the revert step lands, and put a fix that would leave that scope to the owner; never declare the gate green.
+description: Fix the batch's red units in the capsule's clones - only tests or documentation - on one local branch per repo off the pinned heads, run each unit's own rerun command for the host green, write the repair plan the review judges and the land step lands, and hand back a fix that would leave that scope; never declare the gate green.
 commands: []
 ---
 
@@ -9,8 +9,8 @@ commands: []
 The full gate judged the batch red and handed it back to you: every red
 unit carries an attribution and a fix that touches only tests or
 documentation. Your skill is the whole procedure — what you read before
-you start, how you fix and verify, what you ask the owner and what your
-hand-off carries. You run only after a rewind covered you: on your
+you start, how you fix and verify and what your hand-off carries; you
+ask no one. You run only after a rewind covered you: on your
 first round of a batch that never came back red there is nothing of
 yours to do — the lane records you skipped. On a round that reached you
 with no repair brief, change nothing, commit nothing and hand off
@@ -23,15 +23,15 @@ with no repair brief, change nothing, commit nothing and hand off
    "units": [{"repo", "unit", "item", "file", "log", "excerpt",
    "rerun"}]}`. The brief's `round` is the gate's, never yours — no
    comparison with your own round decides anything (rounds are each
-   step's own: a review FAIL or an owner's rewind moves them apart; the
+   step's own: a review FAIL moves them apart; the
    brief's round names the gate red you owe work to, and the gate
    rewrites the file when it re-runs). No brief at all: nothing of the
    batch's repair is yours — change nothing, commit nothing, hand off
    `done`.
-2. **The refusal of this brief.** `artifacts/integrate/repair-refused.json`
-   carries `"brief_round"`: when it names the brief before you, the owner
-   already ruled those units out of the batch — hand off `done` and touch
-   nothing. A refusal of an older brief is history: a newer brief is new
+2. **The hand-back of this brief.** `artifacts/integrate/repair-refused.json`
+   carries `"brief_round"`: when it names the brief before you, an earlier
+   round of yours handed those units back — hand off `done` and touch
+   nothing. A hand-back of an older brief is history: a newer brief is new
    work.
 3. **Your own earlier round.** `artifacts/integrate/repair-plan.json`
    with `"brief_round"` equal to the brief's `round` is the work the
@@ -63,24 +63,12 @@ with no repair brief, change nothing, commit nothing and hand off
    `log` and `excerpt` show it, touching only the repository's test and
    documentation files. The moment a fix turns out to need more — a
    runtime branch, a configuration value, a product file, a behaviour
-   the tests should observe but do not — stop, do not commit it, and put
-   it to the owner in ONE `pf step ask`: the units, what the fix would
-   have to touch, and the ways out — **fix anyway** (the owner's words
-   widen the scope: fix exactly what they name, nothing beside),
-   **revert <item>** (the batch reverts the blamed item with its landed
-   fixes and gates again: write the item into
-   `artifacts/integrate/gate-decision.json`'s `reverts` — the file's one
-   line yours to write, only on this ruling — remove the repair plan
-   file so nothing of this brief is left to land, then hand off `done`:
-   a rewind to the later step is the daemon's to refuse, and the lane
-   needs none — the review passes with nothing to judge, the revert step
-   reads the decision and carries the revert out),
-   **hand back** (the batch does not fix these in-batch: write
-   `artifacts/integrate/repair-refused.json` —
-   `{"brief_round": <the brief's round>, "units", "why", "at"}` with the
-   owner's words — remove the repair plan file, and hand off `done`; the
-   next gate run files the fix tickets as it did before). End your turn
-   there; act on the reply as the ways out read.
+   the tests should observe but do not — stop, do not commit it, and
+   hand the units back: write `artifacts/integrate/repair-refused.json`
+   — `{"brief_round": <the brief's round>, "units", "why"}` — remove the
+   repair plan file so nothing of this brief is left to land, and hand
+   off `done`. The gate's next run sees the hand-back and hands the red
+   over as fix tickets; nothing is put to anyone.
 3. **Verify each unit on the host.** With the branch checked out, run
    the unit's own `rerun` command from the brief in its clone
    (`repos/<repo>`). The gate's red is its own record — you never
@@ -99,25 +87,23 @@ with no repair brief, change nothing, commit nothing and hand off
    commits, the units it fixes and the items the gate attributed them
    to.
 5. **Hand off `done`.** The review judges your branch next; the landing
-   is the revert step's. Nothing you write is a green — the batch is
+   is the land step's. Nothing you write is a green — the batch is
    green only when the gate's re-run says so.
 
 ## 交接要写什么 — what your hand-off carries
 
 - **Status.** `done` with every brief unit fixed on the branch and the
   plan written — or with nothing of yours to do (no brief of this
-  round, or the owner's refusal); `blocked` on a real blocker (a clone
-  missing, the pin unreachable); `rewind` or `cancel` only on the
-  owner's word (`--per-owner`).
+  round, or a hand-back); `blocked` on a real blocker (a clone missing,
+  the pin unreachable).
 - **回应上一轮** (a later round): each of the review's blocking
   findings — the commit that fixed it, or why it stands.
 - **结论**: which units are fixed on which branch, and the host green —
   or why the host could not run a unit's command.
 - **做了什么**: each unit, its repo and its fix in one line; the branch;
   the plan file.
-- **关键决定和理由**: how each unit was fixed; every owner message you
-  acted on (its `at`, the words verbatim, your reading) — an out-of-scope
-  ruling above all.
+- **关键决定和理由**: how each unit was fixed; a hand-back and why the
+  fix would have left the tests-or-documentation scope.
 - **验证**: each fixed unit's host rerun — its command, its exit code
   and its log file.
 - **Evidence**: `artifacts/integrate/repair.json`,
@@ -126,11 +112,10 @@ with no repair brief, change nothing, commit nothing and hand off
 ## Never
 
 Push a branch, open, merge or close a PR, or run gh yourself (the
-revert step lands your branch under the merge lock); commit a product
+land step lands your branch under the merge lock); commit a product
 file — runtime code, configuration and generated files are never tests
 or documentation; declare the gate green (only its re-run does); edit
-another step's result file (`batch.json`, `revert.json`, `gate.json`,
-  `triage.json`) — the gate decision's `reverts` on the owner's revert
-  ruling is the one line yours to write; run a command in the background
-  and poll it, or give it a timeout or deadline of your own; end your
-  turn needing the owner without a `pf step ask`.
+another step's result file (`batch.json`, `land.json`, `gate.json`,
+`triage.json`, `gate-decision.json`); ask anyone anything; run a command
+in the background and poll it, or give it a timeout or deadline of your
+own.

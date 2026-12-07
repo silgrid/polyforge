@@ -133,8 +133,7 @@ group's own commands in plan order: a command's group is the group its report bo
 carries `.polyforge/Dockerfile.verify` (the same isolation verification runs — one container per group for the selected commands, the engine asks, the
 re-runs and the baseline's base worktree in the close's own container, the image and tool caches it shares — while a repo without the declaration
 keeps the host close exactly as before, the per-unit runs always on the host), the result file recording which isolation ran (`details.isolation`,
-`host`/`container`) — for a work item whose verification runs the light tier (an integration batch's fix ticket runs the full bar and closes without
-one): `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/fast_checks.py" --repo <name> --close-scoped --unit-runs artifacts/build/units.json --reuse
+`host`/`container`) — every work item's verification runs the light tier: `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/fast_checks.py" --repo <name> --close-scoped --unit-runs artifacts/build/units.json --reuse
 artifacts/build/fast-checks/<repo>.json --json --out artifacts/build/scoped-close/<repo>.json` once per touched repo, after its fast checks (a green
 run in the reuse file whose key — the command text, the root's subtree tree hash, the declared prerequisites — matches is evidence, not a re-run — on
 the host alone: a boxed close consumes no `--reuse` green evidence, the image and tool caches stay shared and an unusable file is still exit 2); the
@@ -218,7 +217,7 @@ judge (exit 2) is recorded in `details.not_judged` and is no hit, except `carrie
 4. **Every document the diff's change affects**, per review's doc-impact check item by item, has a row in `artifacts/self-review.md`: `synced`, or `no-change-needed` with the reason.
 5. **Every changed path the `--light` report leaves covered by no `carries:` declaration** appears in the change analysis's `uncovered[<repo>]`, and every test it lists exists and passes at HEAD — review judges both.
 6. **The hand-off gates** pass at HEAD for every repo build changed — `artifacts/build/fast-checks/<repo>.json` and `artifacts/build/handoff-facts/<repo>.json` (the daemon's rules; 3c produces both).
-7. **The close's results** are green — `artifacts/facts/{plan-conformance,build,carries,analysis}.json` and `artifacts/build/scoped-close/<repo>.json` — on 3c's own branches: a facts line whose exit 2 stays 2 after its retries is disclosed with its summary and left to review to re-run; a light-tier repo's selection is green or `pre_existing`, an integration fix ticket runs the full bar and has none, and a red or `incomplete` selection the owner ruled is cited with the ruling.
+7. **The close's results** are green — `artifacts/facts/{plan-conformance,build,carries,analysis}.json` and `artifacts/build/scoped-close/<repo>.json` — on 3c's own branches: a facts line whose exit 2 stays 2 after its retries is disclosed with its summary and left to review to re-run; every repo's selection is green or `pre_existing`, and a red or `incomplete` selection the owner ruled is cited with the ruling.
 
 ## If you cannot finish
 

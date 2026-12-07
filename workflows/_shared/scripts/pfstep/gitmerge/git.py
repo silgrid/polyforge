@@ -5,7 +5,7 @@ hooks, no optional locks, literal pathspecs, every inherited ``GIT_*``
 dropped, ``LC_ALL=C``) run as the lane's own identity — ``polyforge daemon
 <daemon@polyforge.invalid>`` as author and committer, set in the
 environment so neither the host's git configuration nor a missing one
-decides who a merge or a revert is by. gh runs under the step's command
+decides who a merge is by. gh runs under the step's command
 environment (the machine's own credentials, never a step's), prompts
 disabled. Both resolve on the environment's PATH, else on the process's
 PATH.
@@ -110,7 +110,7 @@ class Git:
         self.ctx = ctx
         self.environ: Dict[str, str] = dict(os.environ if environ is None else environ)
         self.timeout = timeout
-        # landing_gate: the merge/revert scripts arm it (polyforge#245), so
+        # landing_gate: the merge and land scripts arm it, so
         # every real gh pr merge is preceded by the daemon's lock check
         self.landing_gate = False
 
