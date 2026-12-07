@@ -1,5 +1,5 @@
 -- deploy/sql/v0.3.2/probe.sql — structural applied-check of upgrade.sql
--- (the work-item main states, polyforge#346).
+-- (the work-item main states).
 --
 -- The FINAL statement answers one value: 0 when work_items carries the
 -- new status CHECK and the source column and wi_dependencies admits

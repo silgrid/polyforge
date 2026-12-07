@@ -6,8 +6,11 @@
   "additionalProperties": false,
   "required": ["schema", "written_at", "work_item", "lane", "capsule", "outcome", "steps", "infra_failures", "rewinds", "review", "verification", "notes", "usage"],
   "x-reason-prefixes": [
+    {"prefix": "rework exhausted: ", "kind": "rework_exhausted"},
+    {"prefix": "parked:rework-exhausted: ", "kind": "rework_exhausted"},
     {"prefix": "the lane's rewind budget is spent:", "kind": "rework_exhausted"},
-    {"prefix": "no usable model: ", "kind": "model_unavailable"}
+    {"prefix": "no usable model: ", "kind": "model_unavailable"},
+    {"prefix": "parked:", "kind": "parked"}
   ],
   "properties": {
     "schema": {"description": "The schema tag.", "const": "pf-run-summary/1"},
@@ -57,7 +60,7 @@
       "properties": {
         "status": {"description": "The work item status the session end reports.", "enum": ["done", "parked", "failed"]},
         "reason": {"description": "execution.json blocked_reason (parked) or the failure detail (failed), cut at 1000 characters; \"\" for done.", "type": "string", "maxLength": 1000},
-        "reason_kind": {"description": "\"\" for done; else the kind of the first x-reason-prefixes entry whose prefix outcome.reason starts with (writers and readers read the one table), other when none matches.", "enum": ["", "rework_exhausted", "model_unavailable", "other"]}
+        "reason_kind": {"description": "\"\" for done; else the kind of the first x-reason-prefixes entry whose prefix outcome.reason starts with (writers and readers read the one table), other when none matches.", "enum": ["", "rework_exhausted", "model_unavailable", "parked", "other"]}
       }
     },
     "steps": {

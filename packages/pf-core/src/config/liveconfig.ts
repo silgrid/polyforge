@@ -36,8 +36,6 @@ export class LiveState {
   private modelRules: RegExp[] | null = null;
   private slowMedian = 0n;
   private slowP90 = 0n;
-  private askAutoReplyEnabled: boolean | null = null;
-  private askAutoReplyTimeout = 0n;
 
   /** New: the startup values (a null mapping is an empty plan). */
   constructor(m: Plan | null, claudeBin: string, stepTimeout: bigint, stallWindow: bigint) {
@@ -122,11 +120,4 @@ export class LiveState {
   setSlowModelMedianLatency(v: bigint): void { this.slowMedian = v; }
   getSlowModelP90Latency(): bigint { return this.slowP90; }
   setSlowModelP90Latency(v: bigint): void { this.slowP90 = v; }
-
-  /** The automatic-reply switch (null = unset: on). */
-  getAskAutoReplyEnabled(): boolean | null { return this.askAutoReplyEnabled; }
-  setAskAutoReplyEnabled(v: boolean | null): void { this.askAutoReplyEnabled = v; }
-  /** The automatic-reply timeout (0 = unset: the documented default). */
-  getAskAutoReplyTimeout(): bigint { return this.askAutoReplyTimeout; }
-  setAskAutoReplyTimeout(v: bigint): void { this.askAutoReplyTimeout = v; }
 }

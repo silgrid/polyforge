@@ -20,8 +20,8 @@ lanes, `develop` and `micro` (`workflows/<lane>/README.md`):
 
 The merge goes ahead only where the project did not declare its develop
 merges done by a person (`steps.<project>.merge.by: human`): declared,
-the merge step asks the owner over the open PRs and waits; the person
-merges on GitHub (any of the three methods) and answers the lane, which
+the merge step parks the work item over the open PRs; the person merges on
+GitHub (any of the three methods) and resumes the work item, which
 takes the landing and wraps the work item `landed`. A project that skips
 `merge` (`steps.<project>.merge.skip: true`) never lands here either: its
 work items end after publish, done `published`, out of the integration
@@ -33,21 +33,21 @@ owner-review artifact or the owner answered 过目通过.
 
 **The owner-review gate.** When the plan or a build step's summary declared
 an owner-review artifact (an `owner-review: <path(s)> — <description>`
-line: a screenshot matrix, a proof set, a demo), publish first asks the owner
-the **human-only** owner-review question (its `pf step ask`, no question id) before
-any merge: it shows the PR links and each declared artifact. The human
-answers in free text, for example:
+line: a screenshot matrix, a proof set, a demo), publish first parks the work
+item for the **human-only** owner review before any merge: the park shows the
+PR links and each declared artifact. The human resumes it in free text, for
+example:
 
 ```
 pf answer <id> --text "过目通过"
 pf answer <id> --text "不通过: <what to change>"
 ```
 
-Only a human answers this question — never answer it on the user's behalf
-or on your own. 过目通过 is not a merge decision: it releases publish, and
+Only a human resumes this park — never answer it on the user's behalf or on
+your own. 过目通过 is not a merge decision: it releases publish, and
 the merge still needs every other condition above (不通过 rewinds to the
-build step). A work item that declared no owner-review artifact is never
-asked this question.
+build step). A work item that declared no owner-review artifact never parks
+for it.
 
 ## Triggers
 

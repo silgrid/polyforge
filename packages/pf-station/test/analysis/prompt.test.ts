@@ -18,8 +18,9 @@ test('AnalysisPrompt is the twin of src/analysis/analysis_prompt.md, byte for by
   assert.equal(AnalysisPrompt, readFileSync(join(repoRoot, 'packages', 'pf-station', 'src', 'analysis', 'analysis_prompt.md'), 'utf8'));
 });
 
-test('the eight rows are Go\'s task and analysis rows but the cut spawn, all registered at the Cell layer', T, async () => {
-  const want = ['GET /task/list', 'GET /task/show/{id}', 'POST /task/cancel/{id}', 'GET /task/memories/search', 'GET /task/memories/{id}', 'POST /analysis/enqueue', 'POST /analysis/redo', 'POST /task/analysis-write'];
+test('the rows are Go\'s task and analysis rows but the cut spawn, and the lane analysis, all registered at the Cell layer', T, async () => {
+  const want = ['GET /task/list', 'GET /task/show/{id}', 'POST /task/cancel/{id}', 'GET /task/memories/search', 'GET /task/memories/{id}', 'POST /analysis/enqueue', 'POST /analysis/redo', 'POST /task/analysis-write',
+    'POST /lane-analysis', 'GET /lane-analysis', 'GET /lane-analysis/{id}'];
   assert.deepEqual(ANALYSIS_ROUTES.map((r) => `${r.method} ${r.path}`), want);
   const w = new World();
   assert.deepEqual(w.router.routes().map((r) => `${r.scope} ${r.method} ${r.path}`), want.map((k) => `cell ${k}`), 'every row has its handler');

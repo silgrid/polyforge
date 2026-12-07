@@ -39,7 +39,7 @@ tags a release-ready commit; the release lane ships the newest such commit.
 header — status, round, the commits each repo moved through, the owner's words — and the
 step writes the body. Each skill says what its step reads and checks before it starts
 (**downstream checks upstream**: a hand-off that does not hold is a gate's `fail`, or a
-non-gate's question to the owner) and what its hand-off carries. Data a later command
+non-gate's park for the owner) and what its hand-off carries. Data a later command
 needs travels in result files, never in a body: `artifacts/plan.md`,
 `artifacts/build/units.json`, `artifacts/review.md`, `artifacts/sync/result.json`,
 `artifacts/verify/result.json`, `artifacts/publish.json`, `artifacts/merge/result.json`
@@ -138,13 +138,15 @@ The complete variable table is in [the workflow contract's Scripts environment s
   first: the run judges every still-red unit on the change's baseline (the same judgment
   verification runs) and records the pre-existing ones — signature and baseline commit in the
   result file — as no red of this change's. What is left — the default branch
-  already red, an `error`/`partial` fast check, or a lane that planned no check — is the
-  owner's: `pf step ask`, and on the release hand off `done` with `--per-owner <the reply's
-  at>`; the stamp records it. It asks the owner (`pf step ask`) only
-  when the code reveals something the ticket did not decide, when the plan diverges from
-  the ticket, when the ticket carries `confirm_plan: true`, or when it has no acceptance
-  list or an incomplete one — right after the plan, never at the end. Its hand-off states
-  each owner decision with the owner's words and its reading. A round a FAIL opened
+  already red, an `error`/`partial` fast check, or a lane that planned no check — needs the
+  owner's release: it parks (`blocked --park approval`), and on the release hands off `done`
+  with `--per-owner <the message's at>`; the stamp records it. It asks no one: when the code
+  reveals something the ticket did not decide or the plan diverges from the ticket, a choice
+  that keeps the ticket's rulings is a run note (`pf step note`); otherwise, and when the
+  ticket carries `confirm_plan: true` with no approved plan or has no acceptance list or an
+  incomplete one, it parks the work item right after the plan (`blocked --park question`),
+  never at the end. Its hand-off states each choice and each owner message it acted on with
+  the words and its reading. A round a FAIL opened
   changes the tree (or units.json), or states per point why not; `review` judges that.
   The session orchestrates fresh-context sub-agents (`workflows/_shared/build_subagents.md`; a pi build uses the daemon-owned worker when `pi_subagents` is on and records `main` when it is off). On pi the build session itself runs under the step guard (`docs/reference/workflow-contract.md`, "Environment"): a bash call that leaves a background job unwaited, or waits too long in one go, is blocked with the sanctioned shape, and a whole-suite test command the repository's own declaration runs in its full phase is blocked with the written fast-check form and the runner's name filter.
 - **review** (fresh, gate; skill `review`, tool window 20 minutes; its heavy commands take a
@@ -193,10 +195,10 @@ The complete variable table is in [the workflow contract's Scripts environment s
   merge's the check itself triages first: one the baseline (after the merge, the default
   branch's tip) reproduces the same way is recorded `pre_existing` and the check passes;
   what is left — an `error`/`partial` result, no planned check, or a red the baseline could
-  not settle — is the owner's: `pf step ask`, and on the release hand off `done` with `--per-owner
-  <the reply's at>`, the stamp recording it. When the
-  resolution is not the agent's to make, it asks the owner, and hands the work back to
-  `build` (or cancels) only on the owner's word, after the skill's abort line.
+  not settle — needs the owner's release: it parks, and on the release hands off `done` with
+  `--per-owner <the message's at>`, the stamp recording it. When the resolution is not the
+  agent's to make, it parks the work item, and hands the work back to `build` (or cancels)
+  only on the owner's word, after the skill's abort line.
 - **verification** (gate, `waivable: true`; skill `verify`, `verify.py`, heavy-run
   admission, tool window 90 minutes) — checks the sync's result, then runs `verify.py
   --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json`
@@ -214,8 +216,8 @@ The complete variable table is in [the workflow contract's Scripts environment s
   `release_check=<name>|<paths>|<command>` (one it otherwise runs only for a release) runs
   when the change touches its paths — on the host, never left to the build — and is red,
   never skipped, where its declared prerequisite is missing. Exit 0 passes; a red it can place on the change FAILs to `build`; a red it
-  cannot place is the owner's call — run again, have it fixed, or accept it (`waive`,
-  citing the owner's message). The step's `audit` parameter (the dispatch's
+  cannot place parks the work item for the owner's call — run again, have it fixed, or
+  accept it (`waive`, citing the owner's message). The step's `audit` parameter (the dispatch's
   `PF_PARAM_AUDIT`, default `on`) turns the lane's dependency audit off
   when the project's owner sets it to `off`
   (`steps.<project>.verification.params.audit` in the workspace config, or
@@ -266,44 +268,47 @@ by every daemon, granted first come first served, every repo of the item taken i
 order — and holds it, renewing it on the server clock, across sync → verification →
 publish → merge; it releases it when merge is done or the workflow leaves the interval.
 While it waits the work item shows 「等待合入锁」 (`merge_lock_queued`): never a failure, no
-rewind spent, never a stall. A lost lease, or an ask of a non-gate step inside the
+rewind spent, never a stall. A lost lease, or a park of a non-gate step inside the
 interval, releases the lease and re-enters at `sync`, charged to no rewind budget; a
-gate's ask (the verification waiver, the human merge) resumes that gate in place. The
+gate's own park (the verification's red nobody can place, the human merge) resumes that
+gate in place. The
 merge script calls `pf step lock-check --repo <name>` before every real `gh pr merge`:
 the daemon renews the lease at once and a refused or failed check merges nothing. No step
 inside the interval takes a single-step merge lock of its own.
 
-## Human stops
+## Parks
 
-Every stop is the step's own agent running `pf step ask` and ending its turn; the owner's
-reply is its next turn. The owner may also write to a step at any time, and a message to
-a stopped work item wakes the step that stopped. Where the owner's words decide more than
-the step's own work, the step ends with `cancel`, `waive`, `rewind` or a `fail` citing that
-message (`--per-owner`); the daemon checks the message exists and never reads it.
+No step asks a question while it runs. A choice the step can undo, or a doubt it can take
+the safe way, is a run note (`pf step note`) the owner reviews afterwards; the work item
+parks — its slot freed, `blocked --park <kind>` — only where a person must decide, and a
+person resumes it (their message wakes the step that parked), sends it back to planning, or
+cancels it. Where the owner's words decide more than the step's own work, the step ends
+with `cancel`, `waive`, `rewind` or a `fail` citing that message (`--per-owner`); the daemon
+checks the message exists and never reads it.
 
-1. **A surprise in build** — a dead end or a contradiction, a deviation, `confirm_plan:
-   true`, a missing or incomplete acceptance list: once, right after the plan. No daemon
-   check enforces either stop: `review` judges a self-written list with no owner reply, or a
-   first test commit older than the reply to a `confirm_plan` ticket, a blocking
+1. **A decision in build** — a dead end or a contradiction no ruling settles, a deviation
+   that changes behaviour, `confirm_plan: true` with no approved plan, a missing or
+   incomplete acceptance list: once, right after the plan. `review` judges a self-written
+   list with no owner message, or a choice that was the owner's to make, a blocking
    `ruling`.
 2. **A machine that cannot run a step's command** — `facts.py`, `sync.py`, `fast_checks.py`, `verify.py` or
    `merge.py` exiting 2 after the skill's retries: the step hands off `blocked`; fix the
    machine, then write to the work item (or `pf resume`).
 3. **A sync that is not the agent's to resolve**, or a HEAD that is neither the reviewed
    tree nor the sync's own earlier head.
-4. **A red bar nobody can place** — verification asks; the same question replaces a
-   re-run when an earlier round failed on the same tree.
-5. **The rewind budget** — 3 rewinds in total (`max_rewinds: 3`, one budget across every
-   gate, merge's FAIL back to sync included). Once it is spent, `pf step handoff` refuses
-   a `fail` that cites no owner message: the gate asks the owner — one more round (a
-   `fail` citing the reply, charged to nothing), accepting the red (verification only, the
-   lane's one waivable gate), or cancel. Beside it the lane declares one uncounted class
+4. **A red bar nobody can place** — verification parks; the same park replaces a re-run
+   when an earlier round failed on the same tree.
+5. **The rewind budget** — 2 rewinds in total (`max_rewinds: 2`, one budget across every
+   gate, merge's FAIL back to sync included). A gate FAIL once it is spent still sends the
+   work back to the gate's target and parks the work item there (`rework exhausted: …`):
+   a person resumes it for one more round, sends it back to planning, or cancels it.
+   Beside it the lane declares one uncounted class
    (`uncounted_rewinds`): a FAIL whose reason carries its substring — merge's
    default-branch-moved FAIL, another lane's landing that moved the default branch past
    what verification ran over — spends none of `max_rewinds` and counts on its own toward
    its cap (`max: 2`); `pf watch` shows that count apart, and past the cap the same FAIL
-   asks the owner exactly like a spent `max_rewinds`.
-6. **Publish's owner-review** — an `owner-review:` line holds the publication for the
+   parks the work item exactly like a spent `max_rewinds`.
+6. **Publish's owner-review** — an `owner-review:` line parks the publication for the
    owner's 「过目通过」.
 
 Without any of these the lane merges unattended — unless the project skips `merge`, when it
@@ -347,7 +352,7 @@ both). The mode is fixed when the work item is claimed
 (`runtime-state/step-modes.json`), exactly as the skipped-step set is: changing it later
 governs the next work item, never one already claimed, and a re-claim or `pf resume`
 keeps it. A claim of a lane that carries the step without declaring it `human_mergeable`
-— micro's — is refused naming it, so the mode never reaches a lane that does not ask for
+— micro's — is refused naming it, so the mode never reaches a lane that does not declare
 it; a `by` on a step the lane does not carry governs nothing (a skip's rule), so the
 project's integrate and release batches — lanes with no `merge` step — claim as usual.
 
@@ -358,15 +363,16 @@ For such a work item every step still runs, and `merge` waits for the person:
   is accepted, and the hint to enable GitHub's
   *Require branches to be up to date before merging*, 合并前分支必须最新) — never the
   lane's own "do not merge it by hand";
-- `merge` begins with `pf step ask`, listing every repo's PR link and the head the lane
-  verified, and ends its turn: the question stands in the decision stream (`pf watch`),
-  the step's process is released and its clocks stop while the owner answers — the ask's
-  release every step has, so the waiting holds no step process and no budget;
+- `merge` reads whether the person landed the PRs and, while they are not, parks the work
+  item (`blocked --park human-gate`) listing every repo's PR link and the head the lane
+  verified: its slot is freed and nothing runs while the person merges; the resume
+  dispatches `merge` again in place (a gate's own park never re-enters the landing
+  interval at `sync`);
 - the owner's revision request is carried to `build` as an owner rewind
   (`pf step handoff --status rewind --to build --per-owner <at>` — charged to nothing);
 - the person merges on GitHub with **Create a merge commit** — the one method a
-  landing takes, since every landing on the default branch is a merge commit — and the
-  owner's answer resumes the step: `merge.py` never asks the forge to merge and never
+  landing takes, since every landing on the default branch is a merge commit — and
+  resumes the work item: `merge.py` never asks the forge to merge and never
   judges the default branch's freshness (the person's landing is the integration lane's
   full gate to judge); it takes the landing by the human landing rules: the merge
   commit must carry the verified head as its branch side. What the person merged lands
@@ -377,11 +383,11 @@ For such a work item every step still runs, and `merge` waits for the person:
 - a PR merged with **Rebase and merge** or **Squash and merge** is recognised by the
   patch-id fingerprint (a rebase replays every commit of the branch, a squash carries
   its whole diff) and refused by name — only a merge commit lands a change: `merge.py`
-  exits 3 and the step puts the refusal to the owner (revert it on the default branch
+  exits 3 and the step parks again with the refusal (revert it on the default branch
   and merge the PR again with a merge commit), never `landed`;
 - a PR closed without merging, merged with content that does not match the verified
   change (a commit added to the branch, a content changed on the way), or still open
-  is `merge.py`'s exit 3: the step asks the owner again with that reason — never a
+  is `merge.py`'s exit 3: the step parks again with that reason — never a
   FAIL back to `sync`, never `landed`, and the summary is never a lane's
   `uncounted_rewinds` class's to match.
 
@@ -399,7 +405,7 @@ without an owner message spends one rewind; one citing the owner (`--per-owner`)
 none. **Same-tree rules** are the skills', never the daemon's: `review` judges whether a
 re-done build changed anything from the commits stamped on the sections, and
 `verification` never re-runs an unchanged tree and units.json that already failed — it
-asks instead.
+parks instead.
 
 ## Budget
 

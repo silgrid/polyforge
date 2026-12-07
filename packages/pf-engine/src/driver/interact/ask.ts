@@ -10,7 +10,6 @@
 import { capsule } from '@polyforge/pf-core';
 import { fact } from '../loop/index.ts';
 import { emit, limits, type DriverCore } from '../state/index.ts';
-import { autoAnswer, recordAwaitingStart } from './autoanswer.ts';
 import { sleepFor } from './internal.ts';
 
 /**
@@ -83,11 +82,10 @@ export function ownerWait(d: DriverCore, waiting: boolean): void {
 }
 
 /**
- * Go: markAwaitingOwner — the running dispatch (stepID, n) asked the owner: its T0 awaiting line, d.parked and
- * d.inputEventFor, the slot release, StepOwnerWait{waiting: true} and the awaiting_owner event, in that order.
+ * Go: markAwaitingOwner — the running dispatch (stepID, n) asked the owner: d.parked and d.inputEventFor, the slot
+ * release, StepOwnerWait{waiting: true} and the awaiting_owner event, in that order.
  */
 export async function markAwaitingOwner(d: DriverCore, stepID: string, n: number, ask: capsule.AskLine): Promise<void> {
-  await recordAwaitingStart(d, stepID, n, ask);
   d.parked = ask;
   d.inputEventFor = ask.at ?? '';
   ownerWait(d, true);
@@ -131,8 +129,7 @@ export async function announceParkedAsk(d: DriverCore, ask: capsule.AskLine): Pr
 
 /**
  * Go: awaitParkedAsk — parks the loop while the current dispatch's ask stays open: re-reads the record every poll,
- * tries the automatic reply, and resolves when the ask closed, the state moved on, the driver failed or the
- * automatic reply answered it. Rejects with the signal's reason when the signal aborts (Go: ctx.Err()).
+ * and resolves when the ask closed, the state moved on or the driver failed. Rejects with the signal's reason when the signal aborts (Go: ctx.Err()).
  */
 export async function awaitParkedAsk(d: DriverCore, signal: AbortSignal, ask: capsule.AskLine): Promise<void> {
   for (;;) {
@@ -142,7 +139,6 @@ export async function awaitParkedAsk(d: DriverCore, signal: AbortSignal, ask: ca
       d.parked = cur;
       return; // plan re-reads the state
     }
-    if (await autoAnswer(d, cur)) return; // the ask is answered: plan re-reads and resumes the step
     if (signal.aborted) throw signal.reason;
     // Go: select { <-ctx.Done(), <-d.wake, <-timer } — the first of the three ends the wait
     const round = new AbortController();

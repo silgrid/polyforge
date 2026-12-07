@@ -76,6 +76,7 @@ import { maxUploadBytes, storeUpload } from './uploads.ts';
 import { createWorkItemsRoute } from './work-items.ts';
 import { createRunNotesRoute } from './run-notes.ts';
 import { createWorkflows } from './workflows.ts';
+import { createLaneAnalysis } from './lane-analysis.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { createWorkspaces } from './workspaces.ts';
 import { offlinePf, pfEnv } from './station-pf.ts';
@@ -274,6 +275,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       drop: id => dropSession(id),
     } });
   routes.push(workflows.handle);
+  // 车道分析 (lane-analysis.ts): the station of the workspace's AIHub counts a lane's runs and asks a model.
+  routes.push(createLaneAnalysis({ pf, scope: workspaces.scope }).handle);
   const authorAdapter = workflows.adapter(adapters.pi);
   // The sidebar workspace menu's 「导出」 (import-v02-upload.ts) and 数据迁移 (migrations.ts: /api/migrations, its jobs, the export kit).
   routes.push(createImportV02Upload({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text) }).handle);

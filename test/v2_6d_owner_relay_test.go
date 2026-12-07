@@ -180,17 +180,12 @@ func v26dCheckRecord(t *testing.T, dataDir, wi, capDir, kind, askAt string, spaw
 		t.Fatalf("the %s line: %+v", kind, owner)
 	}
 	line := owner[0]
-	want := []string{capsule.AskKindAsk, capsule.AskKindAwaiting, kind, capsule.AskKindDelivered}
+	want := []string{capsule.AskKindAsk, kind, capsule.AskKindDelivered}
 	if kind == capsule.AskKindMessage {
-		want = []string{kind, capsule.AskKindDelivered} // no ask, so no wait
+		want = []string{kind, capsule.AskKindDelivered} // no ask
 	}
 	if got := v26dKindsOf(t, capDir); !reflect.DeepEqual(got, want) {
 		t.Fatalf("asks.jsonl chain: %v, want %v", got, want)
-	}
-	if kind == capsule.AskKindReply {
-		v26cAwaitingLine(t, capDir, "fix", spawn, askAt)
-	} else if aw := v26dLines(t, capDir, capsule.AskKindAwaiting); len(aw) != 0 {
-		t.Fatalf("an interjection recorded an awaiting line: %+v", aw)
 	}
 	dl := v26dLines(t, capDir, "delivered")
 	if len(dl) != 1 || dl[0].MsgAt != line.At || dl[0].Spawn != delivered || dl[0].Step != "fix" {
@@ -611,13 +606,12 @@ func TestV26dPiCrashBetweenReplyAndDeliveryReplaysOnce(t *testing.T) {
 	if dl := v26dLines(t, capDir, "delivered"); len(dl) != 0 {
 		t.Fatalf("delivered before any delivery: %+v", dl)
 	}
-	// the crash left three lines — the ask, its one wait and the owner's
-	// reply, nothing delivered yet
+	// the crash left two lines — the ask and the owner's reply, nothing
+	// delivered yet
 	before := v26dAsks(t, capDir)
-	if kinds := v26dKindsOf(t, capDir); !reflect.DeepEqual(kinds, []string{capsule.AskKindAsk, capsule.AskKindAwaiting, capsule.AskKindReply}) {
+	if kinds := v26dKindsOf(t, capDir); !reflect.DeepEqual(kinds, []string{capsule.AskKindAsk, capsule.AskKindReply}) {
 		t.Fatalf("asks.jsonl before the restart: %v (%+v)", kinds, before)
 	}
-	v26cAwaitingLine(t, capDir, "fix", 1, ask.At)
 	if n := len(v26dKind(v26cEvents(t, d.dataDir, wi), "owner_message")); n != 1 {
 		t.Fatalf("owner_message events before the restart: %d", n)
 	}
@@ -648,10 +642,10 @@ func TestV26dPiCrashBetweenReplyAndDeliveryReplaysOnce(t *testing.T) {
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	v26dResumedHandoff(t, capDir)
 	time.Sleep(time.Second)
-	// the restart appended the one delivery and rewrote nothing: the three
-	// lines it found are the three lines it left (the wait's T0 included)
-	if after := v26dAsks(t, capDir); len(after) != 4 || !reflect.DeepEqual(after[:3], before) {
-		t.Fatalf("the restart rewrote the record (a moved T0, a second reply or an extra line): %+v, was %+v", after, before)
+	// the restart appended the one delivery and rewrote nothing: the two
+	// lines it found are the two lines it left
+	if after := v26dAsks(t, capDir); len(after) != 3 || !reflect.DeepEqual(after[:2], before) {
+		t.Fatalf("the restart rewrote the record (a second reply or an extra line): %+v, was %+v", after, before)
 	}
 	if dl := v26dLines(t, capDir, "delivered"); len(dl) != 1 {
 		t.Fatalf("delivered lines after the restart: %+v", dl)

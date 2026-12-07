@@ -37,8 +37,6 @@ export const configKeyDefs: readonly ConfigKeyDef[] = Object.freeze([
   d('step_timeout', 'daemon', ConfigLive),
   d('stall_window', 'daemon', ConfigLive),
   d('ask_warm_window', 'daemon', ConfigRestartOnly),
-  d('ask_auto_reply_enabled', 'daemon', ConfigLive),
-  d('ask_auto_reply_timeout', 'daemon', ConfigLive),
   d('harness_root', 'daemon', ConfigRestartOnly),
   d('operator_agent_dir', 'daemon', ConfigRestartOnly),
   d('python', 'daemon', ConfigRestartOnly),
@@ -172,10 +170,7 @@ export function configSchema(name: string): Record<string, unknown> | null {
       return { kind: 'enum', values: ['docker', 'podman'] };
     case 'step_timeout':
     case 'ask_warm_window':
-    case 'ask_auto_reply_timeout':
       return { kind: 'duration', min_exclusive: 0 };
-    case 'ask_auto_reply_enabled':
-      return { kind: 'bool' };
     case 'stall_window':
       return { kind: 'duration', nonzero: true, allow_negative: true };
     case 'max_concurrent_jobs':

@@ -70,6 +70,8 @@ export interface Handoff {
   heads?: Record<string, string> | null;
   candidate?: string;
   started_at?: string;
+  /** a blocked hand-off's park kind (absent: the default, env) */
+  park?: string;
 }
 export const Handoff: GoType<Handoff> = go.struct('stepcall.Handoff', () => [
   go.field('status', go.string),
@@ -80,6 +82,7 @@ export const Handoff: GoType<Handoff> = go.struct('stepcall.Handoff', () => [
   go.field('heads', go.map(go.string), 'omitempty'),
   go.field('candidate', go.string, 'omitempty'),
   go.field('started_at', go.string, 'omitempty'),
+  go.field('park', go.string, 'omitempty'),
 ]);
 
 /** One line of the ledger. */

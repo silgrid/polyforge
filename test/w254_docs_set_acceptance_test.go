@@ -298,9 +298,10 @@ func w254Framed(sentences []string, not *regexp.Regexp, res ...string) bool {
 // and the merge rule holds, the work item merges unattended in the develop
 // and micro lanes (the four lanes it named before were removed),
 // unattended merging is every delivery lane's default and
-// only a human stop that fires keeps a human in the loop; and micro has no
-// declared checkpoint, but any step may still ask a human (pf ask), and fix
-// asks the owner to re-file an out-of-bounds change. Each framing
+// only a park that fires keeps a human in the loop; and micro has no
+// declared checkpoint, but a step may still park the work item for a
+// person (sync on a conflict resolution it doubts), and fix narrows an
+// out-of-bounds change or parks it for develop. Each framing
 // must hold within one sentence, not as tokens scattered over the section.
 func TestW254UnattendedModeActualBehavior(t *testing.T) {
 	page, sec := w254UnattendedSection(t)
@@ -316,24 +317,23 @@ func TestW254UnattendedModeActualBehavior(t *testing.T) {
 			[]string{`(?i)no\s+question`, `(?i)merge\s+rule`, `(?i)\bmerges?\s+unattended\b`}},
 		{"the develop and micro lanes merging unattended", negated,
 			[]string{`(?i)\bdevelop\b`, `(?i)\bmicro\b`, `(?i)\bmerges?\s+unattended\b`}},
-		{"unattended merging as every delivery lane's default, only a human stop keeping a human in the loop", nil,
-			[]string{`(?i)\bevery\s+delivery\s+lane\b`, `(?i)\bdefault\b`, `(?i)\bhuman\s+stop\b`}},
-		{"micro having no declared checkpoint, while any step may still ask a human", nil,
-			[]string{`(?i)\bmicro\b`, `(?i)\bno\s+declared\s+checkpoint\b`, `(?i)\bany\s+step\s+may\s+still\s+ask\b`}},
-		// workflow contract 2 (change 10): micro's steps ask the owner
-		// themselves — no resolved-conflict-review; out of bounds is fix's
-		// question (workflow contract 4: the ask is `pf step ask`)
-		{"the sync agent asking the owner (pf step ask) when unsure of a conflict resolution", nil,
-			[]string{`(?i)\bsync\b`, "`pf step ask`", `(?i)\bconflict\s+resolution\b`}},
-		{"fix asking the owner to re-file an out-of-bounds change on develop and cancelling on the owner's word", nil,
-			[]string{`(?i)\bfix\b`, `(?i)\bre-file\b`, `(?i)\bdevelop\b`, `(?i)\bcancels?\b`}},
+		{"unattended merging as every delivery lane's default, only a park that fires keeping a human in the loop", nil,
+			[]string{`(?i)\bevery\s+delivery\s+lane\b`, `(?i)\bdefault\b`, `(?i)\bpark\s+that\s+fires\b`}},
+		{"micro having no declared checkpoint, while a step may still park the work item for a person", nil,
+			[]string{`(?i)\bmicro\b`, `(?i)\bno\s+declared\s+checkpoint\b`, `(?i)\ba\s+step\s+may\s+still\s+park\b`}},
+		// micro's steps take no question at run time: sync parks when unsure
+		// of a conflict resolution, out of bounds is fix's park
+		{"the sync agent parking the work item when unsure of a conflict resolution", nil,
+			[]string{`(?i)\bsync\b`, `(?i)\bpark`, `(?i)\bconflict\s+resolution\b`}},
+		{"fix narrowing an out-of-bounds change or parking it for the owner to re-plan on develop", nil,
+			[]string{`(?i)\bfix\b`, `(?i)\bnarrows?\b`, `(?i)\bparks?\b`, `(?i)\bdevelop\b`}},
 	} {
 		if !w254Framed(sentences, c.not, c.res...) {
 			missing = append(missing, c.what)
 		}
 	}
 	if len(missing) > 0 {
-		t.Fatalf("%s's unattended-mode section must state the behavior the code actually has, each framing within one sentence — no question + the merge rule ⇒ auto-merge in develop and micro, every delivery lane's default unless a human stop fires; micro declares no checkpoint, but any step may still ask — no sentence states: %s", page, strings.Join(missing, "; "))
+		t.Fatalf("%s's unattended-mode section must state the behavior the code actually has, each framing within one sentence — no question + the merge rule ⇒ auto-merge in develop and micro, every delivery lane's default unless a park fires; micro declares no checkpoint, but a step may still park — no sentence states: %s", page, strings.Join(missing, "; "))
 	}
 }
 

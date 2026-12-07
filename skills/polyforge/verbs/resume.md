@@ -60,9 +60,10 @@ the parked capsule, never a pre-blocked re-derivation).
 
 A step that cannot run its bar on this machine delivers `incomplete` with
 why and the log tail (`pf watch --once` shows `blocked: incomplete`): fix the
-machine, then resume. A spent rewind budget parks nothing: `pf step handoff`
-refuses a gate's FAIL that does not cite the owner once the budget is spent, so
-the gate asks the owner first (`pf step ask`) and hands off as the reply says.
+machine, then resume. A gate FAIL on a spent rewind budget parks the work
+item with a reason starting `rework exhausted:`: the FAIL already sent the
+work back to the gate's target, so a resume is one more round from there
+(any message the human gives rides into that step).
 A `blocked: contract` work item is no resume: its lane snapshot targets another
 workflow contract version than the daemon runs (a work item a contract
 upgrade's drain left in flight), or carries keys this pf does not know (a work

@@ -150,8 +150,11 @@ func TestRunSummaryReasonPrefixesNameOutcomeKinds(t *testing.T) {
 	}
 	// the prefixes are the engine's own reason texts: a reworded reason must move the table with it
 	engine := map[string]string{
+		"rework exhausted: ":                 "packages/pf-engine/src/stepcall/park.ts",
+		"parked:rework-exhausted: ":          "packages/pf-engine/src/stepcall/park.ts",
 		"the lane's rewind budget is spent:": "packages/pf-engine/src/driver/state/handoff.ts",
 		"no usable model: ":                  "packages/pf-engine/src/driver/state/supervision.ts",
+		"parked:":                            "packages/pf-engine/src/stepcall/park.ts",
 	}
 	for _, p := range schema.Prefixes {
 		if p.Prefix == "" || p.Kind == "" || p.Kind == "other" || !slices.Contains(kinds, p.Kind) {
