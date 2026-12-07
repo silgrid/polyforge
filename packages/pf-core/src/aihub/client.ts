@@ -142,9 +142,21 @@ export interface HubTransport {
  * for it, cut at MAX_ANSWER_BYTES). The modules are imported on the first
  * exchange, so a process that plugs its own transport never loads them.
  */
+// One keep-alive agent per scheme: node's global agent's settings (keep-alive, lifo, a 5 s idle timeout) but one idle
+// connection a host. A station holds one call open at all times (the inbox long-poll), so a burst of concurrent calls
+// (the schedules beside the heartbeat) leaves it at two connections, the bound the leak probe holds it to.
+export const MaxIdleConnsPerHost = 1;
+const agents = new Map<string, unknown>();
+
 export const httpTransport: HubTransport = {
   async send(x: HubExchange): Promise<HubAnswer> {
-    const { request } = x.scheme === 'https' ? await import('node:https') : await import('node:http');
+    const mod = x.scheme === 'https' ? await import('node:https') : await import('node:http');
+    const { request } = mod;
+    let agent = agents.get(x.scheme) as InstanceType<typeof mod.Agent> | undefined;
+    if (agent === undefined) {
+      agent = new mod.Agent({ keepAlive: true, scheduling: 'lifo', timeout: 5000, maxFreeSockets: MaxIdleConnsPerHost });
+      agents.set(x.scheme, agent);
+    }
     const createGunzip = x.gzip ? (await import('node:zlib')).createGunzip : null;
     const req = request({
       protocol: x.scheme + ':',
@@ -154,6 +166,7 @@ export const httpTransport: HubTransport = {
       path: x.requestURI,
       headers: x.headers as unknown as Record<string, string>,
       signal: x.signal,
+      agent,
     });
     return new Promise<HubAnswer>((resolve, reject) => {
       req.on('error', reject);
@@ -389,11 +402,15 @@ const WorkItems = go.struct<{ items?: api.WorkItem[] | null }>('aihubclient.item
  * content; `view` echoes the view applied (absent from an AIHub that does
  * not know the parameter — it answers the three-segment queue, full rows).
  */
-const ReadyRow = go.struct<api.WorkItem & { content_facts?: api.ContentFacts }>('aihubclient.readyRow', () => [
+type ReadyRowWire = api.WorkItem & { content_facts?: api.ContentFacts; waited_by?: number; required_capabilities?: string[] | null; claim_for?: string };
+const ReadyRow = go.struct<ReadyRowWire>('aihubclient.readyRow', () => [
   ...api.WorkItem.fields!(),
   go.field('content_facts', api.ContentFacts),
+  go.field('waited_by', go.int),
+  go.field('required_capabilities', go.slice(go.string)),
+  go.field('claim_for', go.string, 'omitempty'),
 ]);
-const ReadyRows = go.struct<{ view?: string; items?: (api.WorkItem & { content_facts?: api.ContentFacts })[] | null }>('aihubclient.readyRows', () => [
+const ReadyRows = go.struct<{ view?: string; items?: ReadyRowWire[] | null }>('aihubclient.readyRows', () => [
   go.field('view', go.string),
   go.field('items', go.slice(ReadyRow)),
 ]);
@@ -402,6 +419,8 @@ const ReadyRows = go.struct<{ view?: string; items?: (api.WorkItem & { content_f
 export interface ReadyItem {
   item: api.WorkItem;
   facts: api.ContentFacts;
+  /** the claim facts: how many wait on it, the capabilities a claiming host must declare, whose host claims first ('' = its reporter's) */
+  claim: { waitedBy: number; capabilities: string[]; claimFor: string };
 }
 
 const Events = go.struct<{ attrs?: { events?: WorkItemEvent[] | null } }>('aihubclient.events', () => [
@@ -696,9 +715,10 @@ export class AihubClient {
   async readyItems(project: string): Promise<ReadyItem[]> {
     const a = await this.#typed(ReadyRows, 'GET', '/api/v1/projects/' + p(project) + '/ready-queue?view=items');
     const slim = a.view === 'items';
-    return (a.items ?? []).map(({ content_facts, ...item }) => ({
+    return (a.items ?? []).map(({ content_facts, waited_by, required_capabilities, claim_for, ...item }) => ({
       item,
       facts: slim ? (content_facts ?? { acceptance: false, analysis: false, analysis_unconfirmed: false }) : contentFactsOf(item.content ?? ''),
+      claim: { waitedBy: Number(waited_by ?? 0), capabilities: required_capabilities ?? [], claimFor: claim_for ?? '' },
     }));
   }
 

@@ -194,7 +194,7 @@ func (s *Server) hFleetLive(w http.ResponseWriter, r *http.Request, idn *identit
 		}
 		if adminView {
 			slots := e.live.Slots
-			m.OperatorID, m.Slots, m.Drain = e.operator, &slots, e.live.Drain
+			m.OperatorID, m.Slots, m.Drain, m.Capabilities = e.operator, &slots, e.live.Drain, e.live.Capabilities
 		}
 		out.Machines = append(out.Machines, m)
 	}

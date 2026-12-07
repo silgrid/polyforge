@@ -106,7 +106,8 @@ export function liveDrain(core: CellCore): string {
 export async function liveSummary(core: CellCore): Promise<api.MachineLive> {
   const jobs = await core.ports.liveJobs();
   const slots = await core.ports.liveSlots();
-  return { as_of: new Date().toISOString(), slots, drain: liveDrain(core), jobs };
+  const capabilities = core.ports.liveCapabilities();
+  return { as_of: new Date().toISOString(), slots, drain: liveDrain(core), jobs, ...(capabilities.length > 0 ? { capabilities } : {}) };
 }
 
 /** Go sendHeartbeat: one beat; rejects with its error (the loop logs it). */

@@ -172,6 +172,41 @@ half-written.
   registry version) → installed (a project's install, confirmed on a host)
   → switched off (`pf ops schedules disable`, or uninstalled).
 
+## The built-in pull-ready
+
+`pull-ready` (every 5 s; `pf ops auto` switches it) is the host's claim of
+ready work items, as many as its free slots take:
+
+- **Order**: the AIHub's ready order — the most waited-on first (the
+  unfinished work items waiting on it through `blocks` edges, directly or
+  not), then priority, then age — across every project the Cell serves.
+- **Who first**: a work item's claimant is the user its `claim_for`
+  names, else its reporter. A host whose operator is the claimant claims
+  at once; any other host only once it has seen the work item ready for
+  the schedule's `reporter_grace_minutes` (10 by default; the clock is the
+  host's memory, a restart starts it again). There is no head start when
+  the claimant operates no host that is up (no machine of theirs with a
+  fresh heartbeat in the AIHub's machine list, read once a minute; a list
+  that cannot be read counts as none), nor when this host's operator is
+  not known yet (no heartbeat answered).
+- **Capabilities**: a work item's `required_capabilities` attrs key lists
+  capability ids; a repository declares them in
+  `.polyforge/capabilities.json`:
+
+  ```json
+  {"format": "pf-capabilities/1",
+   "capabilities": [{"id": "gui", "label": "a display", "check": "test -n \"$DISPLAY\""}]}
+  ```
+
+  Each host runs each check in its clone of the repository (`.repo/<name>/`
+  of the mapped workspace; `/bin/sh`, 30 s at most, the same environment
+  allowlist as a schedule's check) every 10 minutes, and has the
+  capability when it exits 0. A host claims a work item only when it has
+  every capability it lists; one no repository declares keeps every host
+  off it (the host's log says so once). The capabilities a host has ride
+  its heartbeat's live summary (`capabilities`), so the fleet view shows
+  which hosts can run such work.
+
 ## Error codes
 
 | Code | Meaning |
