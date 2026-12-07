@@ -87,6 +87,9 @@ const workspaceStatus: Record<number, string> = {
   503: '无法读取工作空间登记表。',
 };
 
+/** No answer from the host service (the connection, the request's own time, a proxy that could not reach it). */
+const noAnswer = (error: unknown) => error instanceof HostUnavailable || error instanceof TimedOut;
+
 /** A lost login: thrown as is, so the page shows its reconnect hint, never a read's or an answer's own failure. */
 const expired = (error: unknown): error is HttpError => error instanceof HttpError && error.status === 401;
 
@@ -431,7 +434,8 @@ export class PiWeb {
     try {
       return jobList(await this.json('/api/polyforge/cards', 'GET', undefined, listReadTimeout));
     } catch (error) {
-      if (expired(error)) throw error;
+      // No answer is the connection bar's to say; the pane reads again once the connection is back.
+      if (expired(error) || noAnswer(error)) throw error;
       return { jobs: null, reason: '无法读取工单列表，请检查连接。' };
     }
   }
@@ -441,7 +445,7 @@ export class PiWeb {
     try {
       return taskList(await this.json('/api/polyforge/tasks', 'GET', undefined, listReadTimeout));
     } catch (error) {
-      if (expired(error)) throw error;
+      if (expired(error) || noAnswer(error)) throw error;
       return { tasks: null, reason: '无法读取任务列表，请检查连接。' };
     }
   }

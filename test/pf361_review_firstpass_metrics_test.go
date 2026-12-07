@@ -85,6 +85,17 @@ func TestPF361ReviewFirstpassMetricsBlock(t *testing.T) {
 	if t.Failed() {
 		t.Logf("output:\n%s", out)
 	}
+	// the run summary shape's own example, read as a summaries directory
+	example, err := os.ReadFile(filepath.Join(v1Root(t), "conformance", "tables", "run-summary.example.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pf361Write(t, filepath.Join(root, "sums", "example.json"), string(example))
+	sums, code := pf361Run(t, "--metrics", "--summaries", filepath.Join(root, "sums"))
+	if code != 0 || !strings.Contains(sums, "| 1 | first-pass merge rate | 0/1 (0%) | 1 |  | yes |") ||
+		!strings.Contains(sums, "| 3 | fix-up rate | 0/1 (0%); fixup runs 1, done 1 | 1 |  | no |") {
+		t.Errorf("--summaries over the conformance example: exit %d\n%s", code, sums)
+	}
 	if _, code := pf361Run(t, "--metrics"); code != 2 {
 		t.Errorf("--metrics with no source: exit %d, want 2", code)
 	}

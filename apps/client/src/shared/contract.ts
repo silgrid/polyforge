@@ -371,7 +371,7 @@ export type Output<A extends Action> = Operations[A][1];
 /**
  * `outcome`: `refused` — the workstation refused the write and wrote nothing (`afterTurn`: until the running turn ends,
  * TurnRefused); `unknown` — it may have taken effect (`answerLost`: because its answer never came, AnswerLost);
- * `unavailable`: the request never got the host service's answer (HostUnavailable).
+ * `unavailable`: the request never got the host service's answer (HostUnavailable, or its own time ran out).
  */
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcome?: 'unknown' | 'refused'; answerLost?: true; afterTurn?: true; unavailable?: true };
 export class CommandOutcomeUnknown extends Error {}

@@ -24,6 +24,7 @@ import { workflowsCheck, type CheckReview } from './check.ts';
 import { emitJSON, onlyFlags, S, stringFlag } from './common.ts';
 import { diffFiles, type FileDiff } from './diff.ts';
 import { FileDiffT } from './publish.ts';
+import { scheduleInstall, ScheduleInstallDocT, scheduleInstallText } from './schedules.ts';
 import {
   confirmHere, contractText, hostLanes, hubFor, judgeLane, looserRefusal, looserText, onRegistry, parseRef, readPublicVersion, refText, registryCli, textMap,
   inProject, reasonOf, ReasonWorkflowProjectScoped, scopeText, WorkflowDeleted, WorkflowScopeProject, withHint, withStaged, workflowsUninstall,
@@ -73,6 +74,7 @@ export async function workflowsInstallPlan(cli: CliContext, input: WorkflowsInst
   const hub = await hubFor(cli, input.project);
   const ref: VersionRef = { name: input.name, version: input.version ?? null };
   const pv = await readPublicVersion(hub, ref);
+  if (pv.workflow.kind === 'schedule') throw new Error(`workflows install: ${input.name} is a schedule, not a lane (pf workflows install ${input.name} --project ${input.project} reviews its commands)`);
   const installs = await onRegistry(hub, hub.projectWorkflows(input.project));
   const from = (installs.installs ?? []).find((i) => i.name === input.name) ?? null;
   const version = pv.version.version;
@@ -175,6 +177,19 @@ export async function runWorkflowsInstall(cli: CliContext, fs: FlagSet, args: st
   if (project === '') throw new Error('workflows install: --project <p> is required (an install is per project)');
   const ref = parseRef(pos[0]!, 'workflows install');
   registryCli(cli);
+  const yes = fs.lookup('yes')!.value.string() === 'true';
+  const dryRun = fs.lookup('dry-run')!.value.string() === 'true';
+  await hostLanes(cli, 'workflows install');
+  const hub = await hubFor(cli, project);
+  const wf = await onRegistry(hub, hub.getWorkflow(ref.name));
+  if (wf.kind === 'schedule') {
+    if (fs.lookup('no-repin')!.value.string() === 'true') throw new Error('workflows install: --no-repin is a lane\'s: no work item is pinned to a schedule');
+    const r = await scheduleInstall(cli, { project, ref, workflow: wf, yes, dryRun });
+    if (cli.json) emitJSON(cli, ScheduleInstallDocT, r);
+    else cli.stdout.write(scheduleInstallText(r.plan, r.result, r.confirmed, dryRun));
+    if (r.plan.blockers.length > 0) throw new Error(`workflows install: refused — ${r.plan.blockers.length} reason(s) above`);
+    return;
+  }
   const input: WorkflowsInstallInput = {
     project, name: ref.name, version: ref.version, repinUnclaimed: fs.lookup('no-repin')!.value.string() !== 'true',
     confirmRelaxations: fs.lookup('yes')!.value.string() === 'true',
