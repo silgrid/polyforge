@@ -1927,10 +1927,10 @@ https_probe_url() {
 }
 
 # https_preflight (step 0, the dry-run too): the domain reaches this server
-# on 80 and 443 from this machine, or REFUSED. Sets HTTPS_MODE (first: no
-# front runs yet; running: the front serves the domain) and pulls the pinned
-# Caddy image on this machine (CADDY_ID).
-HTTPS_MODE=""; CADDY_ID=""
+# on 80 and 443 from this machine, or REFUSED - through a throwaway listener
+# while no front runs, through the running front otherwise - then pulls the
+# pinned Caddy image on this machine (CADDY_ID).
+CADDY_ID=""
 https_preflight() {
   _hp_dir="$HTTPS_DIR/deploy-probe"
   _hp_tok="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
@@ -1942,7 +1942,6 @@ https_preflight() {
       rssh "rm -f '$_hp_dir/$_hp_tok'" || true
       die "REFUSED: $HTTPS_SERVICE is running for ${_hp_dom:-a domain its Caddyfile does not name}, not $AIHUB_DOMAIN - a domain changes by hand: ${ON}docker compose -f $COMPOSE_FILE -p $COMPOSE_PROJECT stop $HTTPS_SERVICE, then deploy again (nothing was changed)"
     fi
-    HTTPS_MODE=running
     https_probe_url "https://$AIHUB_DOMAIN$PROBE_PATH/$_hp_tok" "$_hp_tok" body \
       && https_probe_url "http://$AIHUB_DOMAIN$PROBE_PATH/$_hp_tok" "$_hp_tok" any || true
     rssh "rm -f '$_hp_dir/$_hp_tok'" || true
@@ -1953,7 +1952,6 @@ https_preflight() {
       rssh "rm -f '$_hp_dir/$_hp_tok'" || true
       die "REFUSED: AIHUB_PLAIN_PORT=local closes the plain :8080 to the outside, and no $HTTPS_SERVICE serves $AIHUB_DOMAIN yet - deploy once with AIHUB_PLAIN_PORT=open, check https://$AIHUB_DOMAIN/, then set local (nothing was changed)"
     fi
-    HTTPS_MODE=first
     printf '%s\n' "$PYLISTEN" | rssh python3 - "$_hp_dir" 30 >"$WORK/listener.out" 2>&1 &
     _hp_pid=$!
     _hp_i=0
