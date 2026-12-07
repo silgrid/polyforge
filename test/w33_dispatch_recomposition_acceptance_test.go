@@ -302,7 +302,7 @@ func TestW33ConfigEditGovernsNextDispatch(t *testing.T) {
 	w33AssertNoSnapshotKeys(t, d.dataDir)
 
 	w113WaitCompleted(t, capDir, 180*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 
 	// The in-flight dispatch was never killed by the edit: it ran its
 	// full scripted delay and was archived by its own crash.
@@ -384,10 +384,10 @@ func TestW33InvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	w33Yaml(t, ws, w33StepYaml("pi:w33-a"))
 	// the hub's blocked close lands shortly after execution.json shows
 	// blocked; `pf resume` reads the hub status first
-	inst.waitWIStatus(t, wi, "blocked", 60*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
 	d.pfWant(inst, -1, "resume", wi)
 	w113WaitCompleted(t, capDir, 180*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 	w33WantModels(t, capDir, []string{"w33-a", "w33-a"})
 }
 
@@ -448,10 +448,10 @@ func TestW33ChainEndModelDeathBlocksAndResumeKeepsEndModel(t *testing.T) {
 	// The owner resumes: the pointer stays at the end model — the earlier
 	// candidate is never silently restored. (review is its own step: it
 	// starts from its list head w33-a, not from fix's end model.)
-	inst.waitWIStatus(t, wi, "blocked", 60*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
 	d.pfWant(inst, -1, "resume", wi)
 	w113WaitCompleted(t, capDir, 180*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 	w33WantModels(t, capDir, []string{"w33-a", "w33-b", "w33-b", "w33-a"})
 }
 

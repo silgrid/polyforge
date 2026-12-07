@@ -223,3 +223,19 @@ test('the update round after an answer: no archive, the draft updated in place, 
     await w.dispose();
   }
 });
+
+test('a redo of a ready ticket takes it back to draft in the marker write, and the new analysis is decided afresh', T, async () => {
+  const w = await world(body + '\n## 分析\n\n' + report() + '\n', { status: 'ready' });
+  try {
+    w.runner.custom = writingRunner(w, () => report({ asks: '- [改变产品行为] 改成默认关？推荐：是' }));
+    const r = await w.req('POST', '/analysis/redo', JSON.stringify({ work_item_id: 'wi_p', project: 'proj' }));
+    assert.equal(r.code, 200, r.body);
+    const first = patches(w).find((p) => p.transition !== undefined)!;
+    assert.deepEqual(first.transition, { from: 'ready', to: 'draft', note: 'analysis redo' });
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'needs_owner');
+    assert.ok(w.hub.content('wi_p').includes('## 历次分析'), 'the old analysis is archived');
+  } finally {
+    await w.dispose();
+  }
+});

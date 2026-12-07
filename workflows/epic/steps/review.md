@@ -45,8 +45,8 @@ are its judgement.
    an `ac_gap`).
 2. Judge the seams: the conflict resolutions, the overlapping files, the
    interfaces between the children's work — the five blocking classes of
-   your skill (`bug`, `ac_gap`, `project_rule`, `test_weakened`,
-   `guarantee`) apply to the EPIC's seams and total acceptance; a defect
+   your skill (`bug`, `ac_gap`, `regression`, `ruling`,
+   `project_rule`) apply to the EPIC's seams and total acceptance; a defect
    INSIDE one child's own work its own lane already judged is the child's,
    named in your report as a follow-up, never a blocking finding of this
    gate unless it breaks the epic's total acceptance or a seam.

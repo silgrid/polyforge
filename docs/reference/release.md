@@ -19,19 +19,24 @@ release ...`, or ask the routing skill: "release" / "deploy" /
 `patch`) it is passed verbatim to the repo's procedure; otherwise the
 repo default applies.
 
-The bundle runs three gate steps — `release` (the project's most recent
-green integrate batch resolved by the lane's own command and refused with
-named codes before any version is claimed when there is none —
-`PF-RELEASE-NO_GREEN_BATCH`; the procedure runs as `.polyforge/release.sh
+The bundle runs three gate steps — `release` (the latest finished
+integrate batch of the default branch, resolved by the lane's own command
+and taken only when it is green with no known red left unwaived — refused
+with named codes before any version is claimed otherwise, e.g.
+`PF-RELEASE-NO_GREEN_BATCH`, `PF-RELEASE-LATEST_NOT_GREEN`,
+`PF-RELEASE-KNOWN_RED`; the procedure runs as `.polyforge/release.sh
 [bump] --pins <file>`, after the deploy procedure's read-only
 `.polyforge/deploy.sh --preflight` when the project has one and, on a first
 run, a read of the README, install and upgrade docs against the changes since
-the previous release tag — a mismatch is a question to the owner, never an
-edit), an independent `verify`
+the previous release tag — a mismatch the work item's `## 已定` does not rule
+on 【照发】 stops the release, never an edit), an independent `verify`
 (`release.sh --verify <version>`; only a pass writes the version
 `deploy` reads) and `deploy` (`.polyforge/deploy.sh <version> --confirm
 <version>`; a project without `deploy.sh` releases without deploying).
-A failure terminates the work item: published tags, releases and images
+Anything that stops the lane before the version is claimed — a refusal, a
+preflight, a procedure that exits before its claim, a deploy refused before
+touching production — parks the work item (`blocked`), nothing published,
+and the same work item runs again once the cause is fixed. A failure after the claim terminates the work item: published tags, releases and images
 are immutable, so there is no rewind into a re-release. A claimed version
 is never burned, though: when the green batch's pinned commit already
 carries exactly one release tag `V` - an earlier attempt or work item that
@@ -248,6 +253,53 @@ refused, as is a `COMPOSE_FILE` that is not the container's own compose
 file — so a command line deploy and the Mac app's upgrade never run at
 once, and both print the plan once more as `@plan<TAB><key><TAB><value>`
 lines (`from`, `to`, `sql`, `backup`, `prune`).
+
+### Domain and HTTPS (域名与 HTTPS)
+
+A shared AIHub can be served at a domain over HTTPS: set
+`AIHUB_DOMAIN=<host name>` (for example `aihub.example.com`; no scheme,
+port or path) in the deploy configuration, and add the domain's DNS `A`
+record pointing at the server's public address first. The command line
+deploy then keeps a Caddy front before the AIHub: the compose service
+`aihub-https`, which `deploy.sh` writes at the end of the server's compose
+file and rewrites whole on every deploy. It listens on 80, 443 and
+443/udp, gets the domain's Let's Encrypt certificate and renews it by
+itself, answers plain HTTP with a redirect, and proxies to the AIHub
+service. Its `Caddyfile`, its `aihub-https/data` (the certificates) and
+`aihub-https/config` dirs and a `deploy-probe` dir sit beside the compose
+file and persist across deploys and rollbacks. The image is the host
+installer's pinned Caddy (`caddy:2.10.2-alpine` by digest), pulled on the
+deploying machine and shipped to the server like the AIHub's image, under
+the local tag `polyforge/aihub-https:caddy-2.10.2-alpine` — the server
+never pulls. The front is (re)created after step 7's checks, and the
+domain is fetched once more; a front that does not answer yet is a
+warning, not a rollback, since the AIHub itself is verified.
+
+Step 0 — the dry-run included — checks from the deploying machine that
+the domain reaches the server: the server holds a one-time token and the
+deploy fetches it through the domain. While no front runs yet, a throwaway
+listener on the server answers on 80 and 443 for at most 30 seconds; once
+the front runs, the fetch goes through it over HTTPS and its certificate
+is checked. The deploy refuses, changing nothing, when the domain does not
+resolve, when 80 or 443 cannot be reached, when another machine answers
+(the address it answered from is named), when the certificate is not
+valid, or when 80 or 443 is taken on the server by another program. Run
+the deploy from a machine outside the server's network: the check is
+made from where the deploy runs.
+
+The plain `:8080` stays published while the domain is new
+(`AIHUB_PLAIN_PORT=open`, the default; the plan says so). Once
+`https://<domain>/` works and the hosts point at it, set
+`AIHUB_PLAIN_PORT=local` and deploy again: the AIHub's `8080` is then bound
+to the server's loopback address only (the deploy's own polls on the
+server still reach it). `local` is
+refused while no front answers for the domain, so both ways in never
+close at once; `open` publishes `8080` again. A front serving another
+domain is changed by hand (stop `aihub-https`, then deploy). Server mode
+(`--on-server`, the Mac app's 「升级…」) does not manage the front: it
+refuses `AIHUB_DOMAIN`, and leaves an existing `aihub-https` block as it
+is. Without `AIHUB_DOMAIN` none of this runs and the deploy's output and
+compose edit are unchanged.
 
 The deploy configuration follows the work item's Cell: the daemon gives
 every step process its Cell's facts — `PF_CELL` (the Cell's name),

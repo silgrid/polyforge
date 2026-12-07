@@ -146,7 +146,7 @@ test('只看我的: mine only, my queue counted and listed too; the choice is sa
   await expect(dash(page).getByRole('group', { name: '状态' }).getByRole('button', { name: /^排队/ })).toHaveText('排队（可执行） 8');
   await expect(listRows(page)).toHaveCount(8);
   await expect(dash(page).locator('.dash-pager span')).toHaveText('第 1–8 条，共 8 条');
-  expect(requests.filter(call => call.path === '/api/dashboard/active').at(-1)?.params).toEqual({ profile: 'default', status: 'queued', lens: 'mine' });
+  expect(requests.filter(call => call.path === '/api/dashboard/active').at(-1)?.params).toEqual({ profile: 'default', status: 'ready', lens: 'mine' });
   await expect(dash(page)).not.toContainText('dev.31 起提供 · 摘要行');
   await lens.getByRole('button', { name: '运维视角' }).click();
   await expect(listRows(page)).toHaveCount(25);
@@ -225,7 +225,7 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
   await expect(pager.locator('span')).toHaveText('第 1–25 条，共 37 条');
   await pager.getByRole('button', { name: '下一页' }).click();
   await expect(pager.locator('span')).toHaveText('第 26–37 条，共 37 条');
-  expect(active().at(-1)?.params).toEqual({ profile: 'default', status: 'queued', lens: 'ops', cursor: cursorOf(25) });
+  expect(active().at(-1)?.params).toEqual({ profile: 'default', status: 'ready', lens: 'ops', cursor: cursorOf(25) });
   await pager.getByRole('button', { name: '上一页' }).click();
   await expect(pager.locator('span')).toHaveText('第 1–25 条，共 37 条');
   await expect(list(page).locator('thead th')).toHaveText(['工单', '项目 · 工作流', '等待依赖', '落地锁排位', '已排队（近似）']);

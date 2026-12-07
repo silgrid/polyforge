@@ -5,7 +5,7 @@
 //
 // Reach: no route of its own — the task manager's terminal hook runs it on the Cell's own client.
 
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, wistatus } from '@polyforge/pf-core/contract';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
   TriggerApproval,
@@ -27,10 +27,7 @@ import type { Task } from '@polyforge/pf-engine/task';
 import type { AnalysisFace } from './face.ts';
 import { roundLost } from './rounds.ts';
 
-// TODO(#346): the work item states come from pf-core's contract table once it lands.
-export const StatusDraft = 'draft';
-export const StatusNeedsOwner = 'needs_owner';
-export const StatusReady = 'ready';
+export const { StatusDraft, StatusNeedsOwner, StatusReady } = wistatus;
 
 /** The analysis modes a task's spec names. */
 export const ModeUpdate = 'update';
@@ -50,7 +47,6 @@ export interface PrepTicket {
   content: string;
   updated_at: string;
   bundle_name: string;
-  // TODO(#346): source is stamped by the station at creation; until then every ticket reads as human.
   source: string;
   waiting_for: WaitingEntry[];
 }
@@ -80,7 +76,7 @@ export async function approvedByPerson(face: AnalysisFace, wi: string): Promise<
   const v = JSON.parse(raw === null ? '{}' : raw.toString('utf8')) as { attrs?: { events?: { type?: string; payload?: unknown }[] } };
   for (const e of v.attrs?.events ?? []) {
     if (e.type !== 'status_changed') continue;
-    // TODO(#346): the T3 approve field and the event's approved flag land with the transition endpoint.
+    // the AIHub records a maintainer's approval as the event's approved flag
     const p = (e.payload ?? {}) as { from?: string; approved?: boolean };
     if (p.from === StatusNeedsOwner && p.approved === true) return true;
   }
@@ -156,7 +152,7 @@ export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: 
     const fence = face.rounds.fence(wi);
     const to = out.kind === 'ready' ? StatusReady : StatusNeedsOwner;
     const content = out.kind === 'ready' ? confirmAnalysisSection(t.content).content : t.content;
-    // TODO(#346): the PATCH transition field lands with the new states; the hub applies content and transition in one transaction.
+    // the AIHub applies content and transition in one transaction
     const body: Record<string, unknown> = { content, expected_updated_at: t.updated_at, transition: { from: StatusDraft, to } };
     if (fence !== null) body['lease_fence'] = fence;
     try {

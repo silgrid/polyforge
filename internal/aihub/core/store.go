@@ -171,9 +171,9 @@ CREATE TABLE IF NOT EXISTS work_items (
   goal         TEXT NOT NULL,
   content      TEXT,
   parent_id    TEXT REFERENCES work_items(id),
-  status       TEXT NOT NULL DEFAULT 'queued'
-               CHECK (status IN ('queued','running','paused','blocked',
-                                 'wrapped','failed','canceled')),
+  status       TEXT NOT NULL DEFAULT 'draft'
+               CHECK (status IN ('draft','needs_owner','ready','running','paused',
+                                 'parked','wrapping','done','canceled','failed')),
   priority     TEXT NOT NULL DEFAULT 'normal'
                CHECK (priority IN ('low','normal','high','urgent')),
   milestone    TEXT,
@@ -183,6 +183,10 @@ CREATE TABLE IF NOT EXISTS work_items (
   assignee     TEXT REFERENCES users(id),
   waiting_on   TEXT,
   bundle_name  TEXT,
+  -- who filed it, stamped at create and never changed. deploy/sql/v0.3.2
+  -- adds it to older databases.
+  source       TEXT NOT NULL DEFAULT 'human'
+               CHECK (source IN ('human','ai') OR source GLOB 'schedule:[a-z]*'),
   -- §4.6 repo inventory: JSON array of project repo names [{"name":..}]
   -- frozen at create (no UPDATE path; URLs are resolved from the project
   -- at claim); NULL = no inventory (the claim then serves every project
@@ -192,7 +196,7 @@ CREATE TABLE IF NOT EXISTS work_items (
   -- {source, name, version, hash}; NULL when none was written. Written
   -- when the work item binds its lane, frozen at the first claim (the
   -- bundle_name rule), changed afterwards only by the explicit repin of a
-  -- blocked work item. deploy/sql/v0.3.1 adds it to older databases.
+  -- parked work item. deploy/sql/v0.3.1 adds it to older databases.
   lane_pin     TEXT,
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL,
@@ -213,7 +217,7 @@ CREATE TABLE IF NOT EXISTS work_items (
 );
 
 CREATE INDEX IF NOT EXISTS idx_wi_status     ON work_items(status, priority DESC, created_at);
-CREATE INDEX IF NOT EXISTS idx_wi_assignee   ON work_items(assignee) WHERE status IN ('running','paused','blocked');
+CREATE INDEX IF NOT EXISTS idx_wi_assignee   ON work_items(assignee) WHERE status IN ('running','paused','parked','wrapping');
 CREATE INDEX IF NOT EXISTS idx_wi_waiting_on ON work_items(waiting_on) WHERE waiting_on IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_wi_parent     ON work_items(parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_wi_milestone  ON work_items(project_id, milestone) WHERE milestone IS NOT NULL;
@@ -221,7 +225,7 @@ CREATE INDEX IF NOT EXISTS idx_wi_milestone  ON work_items(project_id, milestone
 CREATE TABLE IF NOT EXISTS wi_dependencies (
   blocking_wi_id TEXT NOT NULL REFERENCES work_items(id),
   blocked_wi_id  TEXT NOT NULL REFERENCES work_items(id),
-  kind           TEXT NOT NULL CHECK (kind IN ('blocks','supersedes','related')),
+  kind           TEXT NOT NULL CHECK (kind IN ('blocks','supersedes','related','fixes','follows_up')),
   created_at     TEXT NOT NULL,
   PRIMARY KEY (blocking_wi_id, blocked_wi_id, kind),
   CHECK (blocking_wi_id <> blocked_wi_id)
@@ -408,6 +412,26 @@ CREATE TABLE IF NOT EXISTS workflow_installs (
   FOREIGN KEY (name, version) REFERENCES workflow_versions(name, version)
 );
 
+-- Schedules in the registry and the idempotent create (deploy/sql/v0.3.5
+-- adds them to older databases). workflow_kinds: one row per workflow that
+-- is not a lane — a workflow without a row is a lane, so a store or a
+-- reader that predates schedules keeps reading lanes unchanged (no
+-- foreign key: v0.3.5's rollback deletes the workflows first).
+-- wi_idempotency: one row per (project, key) a create carried; the row is
+-- written in the create's own transaction, so a second create with the
+-- key answers the first work item instead of a new one.
+CREATE TABLE IF NOT EXISTS workflow_kinds (
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('schedule'))
+);
+CREATE TABLE IF NOT EXISTS wi_idempotency (
+  project_id   TEXT NOT NULL REFERENCES projects(id),
+  key          TEXT NOT NULL,
+  work_item_id TEXT NOT NULL REFERENCES work_items(id),
+  created_at   TEXT NOT NULL,
+  PRIMARY KEY (project_id, key)
+);
+
 -- Alert records and settings (deploy/sql/v0.3.3 adds them to older
 -- databases; core/alerts.go). alerts: one row per opened condition — its
 -- key (kind:subject), at most one open row per key (the partial unique
@@ -464,12 +488,52 @@ CREATE TABLE IF NOT EXISTS wi_notes (
   resolution_reason TEXT,
   resolved_by       TEXT REFERENCES users(id),
   resolved_at       TEXT,
+  resolved_basis    TEXT CHECK (resolved_basis IN ('reporter','maintainer','admin')),
   followup_wi_id    TEXT REFERENCES work_items(id),
   defer_milestone   TEXT,
   defer_wi_id       TEXT REFERENCES work_items(id),
   UNIQUE (work_item_id, dedup)
 );
 CREATE INDEX IF NOT EXISTS idx_wi_notes_state ON wi_notes(state, work_item_id);
+
+-- The follow-up ledger (deploy/sql/v0.3.6 adds it to older databases;
+-- core/followups.go). followups: one row per item and project — the
+-- fingerprint is the item's identity — with its state, the work item
+-- that claimed it, a dismissal's reason. followup_sources: every work
+-- item that reported it (the run note, step and machine of a workflow
+-- step's report); the number of sources is the item's occurrences.
+-- note_id names a run note without a foreign key, so either table can
+-- be rolled back on its own.
+CREATE TABLE IF NOT EXISTS followups (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL REFERENCES projects(id),
+  fp          TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  body        TEXT NOT NULL DEFAULT '',
+  area        TEXT NOT NULL DEFAULT '',
+  severity    TEXT NOT NULL DEFAULT 'unrated',
+  state       TEXT NOT NULL DEFAULT 'unclaimed' CHECK (state IN ('unclaimed','claimed','dismissed')),
+  claim_wi_id TEXT REFERENCES work_items(id),
+  reason      TEXT NOT NULL DEFAULT '',
+  created_by  TEXT NOT NULL REFERENCES users(id),
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL,
+  resolved_by TEXT REFERENCES users(id),
+  resolved_at TEXT,
+  UNIQUE (project_id, fp)
+);
+CREATE INDEX IF NOT EXISTS idx_followups_state ON followups(project_id, state, area);
+CREATE TABLE IF NOT EXISTS followup_sources (
+  followup_id  TEXT NOT NULL REFERENCES followups(id),
+  work_item_id TEXT NOT NULL REFERENCES work_items(id),
+  note_id      TEXT NOT NULL DEFAULT '',
+  step         TEXT NOT NULL DEFAULT '',
+  machine_id   TEXT NOT NULL DEFAULT '',
+  created_by   TEXT NOT NULL REFERENCES users(id),
+  created_at   TEXT NOT NULL,
+  PRIMARY KEY (followup_id, work_item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_followup_sources_wi ON followup_sources(work_item_id);
 `
 
 // Open opens (creating if needed) the Core database at

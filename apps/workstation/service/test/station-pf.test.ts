@@ -137,11 +137,11 @@ test('pf\'s refusals become one PfRefusal: typed code, detail and extra; a local
   const down = await refusal(s.pf.cell('whoami', at, ctx => ctx.hub.me()));
   assert.deepEqual([down.code, down.declined], ['CORE-503', false]);
   // a parked work item whose door the Hub will not open: the context line names it, nothing was recorded
-  s.route('POST', '/jobs/{wi}/answer', ok({ status: 'parked', park: 'blocked', kind: 'reply', at: '2026-12-01T00:00:00Z' }));
-  s.hub('POST', '/api/v1/work-items/{wi}/resume-blocked', refuse('CORE-403', 'only the owner may resume a blocked work item'));
+  s.route('POST', '/jobs/{wi}/answer', ok({ status: 'parked', park: 'parked', kind: 'reply', at: '2026-12-01T00:00:00Z' }));
+  s.hub('POST', '/api/v1/work-items/{wi}/resume-parked', refuse('CORE-403', 'only the owner may resume a parked work item'));
   const parked = await refusal(s.pf.cell('answer', at, ctx => answer(ctx, { wi: 'wi_parked', text: 'ok' })));
   assert.equal(parked.code, 'CORE-403');
-  assert.equal(parked.context, 'answer: wi_parked is parked blocked; opening its door was refused, so nothing was recorded:');
+  assert.equal(parked.context, 'answer: wi_parked is parked; opening its door was refused, so nothing was recorded:');
   // a refusal never repeats the secret the call carried
   const keyed = await refusal(s.pf.local('cell add', { cwd: s.root }, () => Promise.reject(new Error('rejected k-secret-1')), { secret: 'k-secret-1' }));
   assert.equal(keyed.detail, 'rejected [redacted]');

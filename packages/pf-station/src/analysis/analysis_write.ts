@@ -8,8 +8,9 @@
 // record's is refused too. A section someone else already wrote (no auto-analysis marker) is refused with the
 // ticket untouched (AC4); the write carries the AIHub content CAS and retries a stale version, re-reading and
 // re-replacing only its section, so an owner edit elsewhere survives. The unconfirmed marker (ruling 9) rides the
-// head of every write. Every write carries the ticket's analysis round as its fence (rounds.ts): a round that lapsed
-// or another machine took over is refused here or at the AIHub, the ticket unchanged, and never retried.
+// head of every write, and a draft or ready ticket moves to needs_owner in the same write. Every write carries the
+// ticket's analysis round as its fence (rounds.ts): a round that lapsed or another machine took over is refused here
+// or at the AIHub, the ticket unchanged, and never retried.
 //
 // Reach: a task token only. The guard (E0) refuses a step token (step wording) before this handler; the handler
 // refuses the user face and every task that is not a running analysis task of this Cell (DAEMON-403).
@@ -86,8 +87,10 @@ export async function writeAnalysisSection(face: AnalysisFace, taskID: string, w
       );
     }
     const { doc } = replaceAnalysisSection(content, marker + '\n\n' + draft);
+    // the ticket's state moves once, when the round's task ends and the station decides it (prep.ts)
+    const body: Record<string, unknown> = { content: doc, expected_updated_at: item.updated_at };
     try {
-      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + item.id, { content: doc, expected_updated_at: item.updated_at, lease_fence: fence });
+      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + item.id, { ...body, lease_fence: fence });
       return;
     } catch (err) {
       lastErr = err;

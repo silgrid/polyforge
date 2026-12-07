@@ -33,7 +33,9 @@ develop's `build`, micro's `fix`.
    really accepts that red — "ship it", "放行", "merge anyway" do; a question, a fix request
    or an "ok but …" does not.
 2. **The review passed.** Review's latest section is stamped `done`, and
-   `artifacts/review.md` gives the verdict pass. Review is never waived.
+   `artifacts/review.md` gives the verdict pass — or it is stamped `fixup` and the
+   `fixup` section after it is stamped `done` (the targeted fix the review asked for).
+   Review is never waived.
 3. **What the PR body needs.** `artifacts/sync/result.json`; `artifacts/review.md` (its
    non-blocking findings); on develop `artifacts/plan.md` (`## Acceptance`, `## Coverage`);
    the latest section of the step that makes the change (its 给下游与未决, for an
@@ -80,9 +82,11 @@ the source and what did not hold (the lane goes back to the step that makes the 
    (`runtime-state/step-modes.json`) name the `merge` step `human` (the
    step that runs after you; your own step is never in that file), the
    human-merge lines
-   「此 PR 等待人工审查并由人合并，合并后请回复车道」 and
+   「此 PR 等待人工审查并由人合并，合并后请回复车道」,
+   「只允许 Create a merge commit（合并提交）合并；Rebase and merge、Squash and merge 合并的会被车道拒收」 and
    「请启用分支保护里的 Require branches to be up to date before merging（合并前分支必须最新）」
-   (the person merges; the branch protection keeps the merge on the verified change) —
+   (the person merges, with a merge commit; the branch protection keeps the merge on the
+   verified change) —
    or, when the step order of your dispatch
    header notes you as the last step (step 5), the line "This lane does not merge this PR — it awaits a human
    review."
@@ -110,7 +114,7 @@ the source and what did not hold (the lane goes back to the step that makes the 
    `{state: published, repos: [{repo, pr, head, light_verified_head}]}`.
    - **0** — register it for the wrap, exactly this line:
      `pf step hub wrap-attrs integration @artifacts/publish/integration.json` — the work
-     item is wrapped with it as its `integration` attr (`pf step handoff --status done` is
+     item closes with it as its `integration` attr (`pf step handoff --status done` is
      refused until the line was accepted; the integration lane never collects a published
      item). Then, as the lane's last step, write the wrap summary (the step header's Memory
      section), then hand off `done`.

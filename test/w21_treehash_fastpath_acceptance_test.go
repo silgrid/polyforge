@@ -203,7 +203,7 @@ func TestW21DaemonRestartRecoveryArchivesTreeHash(t *testing.T) {
 	d = rig.daemon(t)
 
 	w113WaitCompleted(t, capDir, 240*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 
 	x := readExecution(t, capDir)
 	var found bool

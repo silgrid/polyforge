@@ -9,6 +9,8 @@ import type { FileDiff } from './workflow-client.ts';
 import { patchOutcome, patchSummary, patchSummaryText } from './workflow-model.ts';
 import type { PatchOutcome, PatchSummary } from './workflow-model.ts';
 import { DiffView } from './workflow-parts.tsx';
+import { connectionLost } from './host-login.ts';
+import { useAfterOutage } from './after-outage.ts';
 
 // A patch's two revs never change once made: their summary is read once per page.
 const summaries = new Map<string, Promise<PatchSummary>>();
@@ -40,13 +42,19 @@ function PatchCard({ run, outcome, draftId, onStep }: { run: ToolRun; outcome: P
   const [open, setOpen] = useState(false);
   const [summary, setSummary] = useState<{ value?: PatchSummary; error?: string }>({});
   const accepted = outcome.kind === 'accepted' ? outcome : undefined;
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => {
     if (!accepted) return;
     let live = true;
     summaryOf(draftId, accepted.from, accepted.to).then(value => { if (live) setSummary({ value }); },
-      error => { if (live) setSummary({ error: errorText(error) }); });
+      error => {
+        if (!live) return;
+        if (connectionLost(error)) outage.lost();
+        else setSummary({ error: errorText(error) });
+      });
     return () => { live = false; };
-  }, [draftId, accepted?.from, accepted?.to]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftId, accepted?.from, accepted?.to, outage.again]); // eslint-disable-line react-hooks/exhaustive-deps
   const note = typeof run.args?.note === 'string' ? run.args.note.trim() : '';
   const title = accepted ? `补丁 rev ${accepted.from} → ${accepted.to}` : `补丁被拒 · rev 仍为 ${(outcome as { rev: number }).rev}`;
   const preview = accepted ? summary.value ? patchSummaryText(summary.value) : summary.error ? '读不到改动摘要' : '正在读取改动…'
@@ -81,11 +89,17 @@ function PatchCard({ run, outcome, draftId, onStep }: { run: ToolRun; outcome: P
 /** The patch's file diffs, read when its card first opens. */
 function PatchDiff({ draftId, from, to }: { draftId: string; from: number; to: number }) {
   const [read, setRead] = useState<{ files?: FileDiff[]; error?: string }>({});
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => {
     let live = true;
-    draftDiff(draftId, from, to).then(files => { if (live) setRead({ files }); }, error => { if (live) setRead({ error: errorText(error) }); });
+    draftDiff(draftId, from, to).then(files => { if (live) setRead({ files }); }, error => {
+      if (!live) return;
+      if (connectionLost(error)) outage.lost();
+      else setRead({ error: errorText(error) });
+    });
     return () => { live = false; };
-  }, [draftId, from, to]);
+  }, [draftId, from, to, outage.again]);
   return read.error ? <ErrorDetail>{`读不到改动：${read.error}`}</ErrorDetail>
     : read.files ? <DiffView files={read.files} label={`rev ${from} → ${to} 的改动`} /> : <p className="wf-muted" role="status">正在读取改动…</p>;
 }

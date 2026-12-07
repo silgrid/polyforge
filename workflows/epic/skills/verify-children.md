@@ -1,11 +1,11 @@
 ---
 name: verify-children
-description: Check the epic's children snapshot against the task repos - every child wrapped and its landing record's merge commits actual ancestors of the epic branch on every origin - and report the table; an anomaly is a blocked hand-off to the owner, never a rewind.
+description: Check the epic's children snapshot against the task repos - every child done and its landing record's merge commits actual ancestors of the epic branch on every origin - and report the table; an anomaly is a blocked hand-off to the owner, never a rewind.
 commands: []
 ---
 # verify-children
 
-You check what the claim snapshotted: the children are all wrapped and
+You check what the claim snapshotted: the children are all done (hub status `done`) and
 actually merged into the epic branch. One bounded pass, no test runs, no
 rewind of your own; an anomaly you cannot resolve hands the epic to the
 owner (`blocked`), never a FAIL back.
@@ -27,7 +27,7 @@ owner (`blocked`), never a FAIL back.
    snapshot, per repo its landing record names:
    `git -C repos/<name> merge-base --is-ancestor <merge commit> origin/<the checkout branch>`
    — every merge commit is an ancestor. A child's `status` other than
-   `wrapped`, a missing branch on an origin, or a merge commit that is no
+   `done`, a missing branch on an origin, or a merge commit that is no
    ancestor is the anomaly.
 2. Write `artifacts/verify-children.md`: one row per child (slug, status,
    the landing record's PR links, per repo whether the merge commits are
@@ -49,7 +49,7 @@ an unverified child.
 
 ## 交接要写什么 — what your hand-off carries
 
-- **Status.** `done` only when every child is wrapped and merged into the
+- **Status.** `done` only when every child is done and merged into the
   epic branch; `blocked` with `--reason` on any anomaly.
 - **正文**: the row table's path, the epic branch's tips per repo, and
   anything the sync step must know.

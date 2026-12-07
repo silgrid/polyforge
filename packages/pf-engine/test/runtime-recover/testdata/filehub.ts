@@ -50,7 +50,7 @@ export function writeHub(dir: string, h: HubFile): void {
 /** Queues wi at the hub (a submitted work item no session holds). */
 export function queueItem(dir: string, wi: string): void {
   const h = readHub(dir);
-  h.items[wi] = { held: '', status: 'queued', cleanPause: false, machine: '', sealedHead: '' };
+  h.items[wi] = { held: '', status: 'ready', cleanPause: false, machine: '', sealedHead: '' };
   writeHub(dir, h);
 }
 
@@ -69,13 +69,13 @@ export class FileHub implements seams.Aihub {
     appendFileSync(join(this.dir, 'calls.log'), line + '\n');
   }
   private item(h: HubFile, wi: string): HubItem {
-    return (h.items[wi] ??= { held: '', status: 'queued', cleanPause: false, machine: '', sealedHead: '' });
+    return (h.items[wi] ??= { held: '', status: 'ready', cleanPause: false, machine: '', sealedHead: '' });
   }
   private workItem(id: string, status: string): api.WorkItem {
     return {
       id, slug: '', seq: 0, project_id: '', project: 'proj', goal: 'g3', content: null, parent_id: null, status,
       priority: '', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
-      bundle_name: null, created_at: '', updated_at: '', closed_at: null,
+      bundle_name: null, source: 'human', created_at: '', updated_at: '', closed_at: null,
     };
   }
   private claimResponse(wi: string, it: HubItem, sessionID: string): api.SessionClaimResponse {
@@ -124,8 +124,8 @@ export class FileHub implements seams.Aihub {
     const it = this.item(h, wi);
     if (it.held !== '' && it.held !== req.session_id) throw new PfError('CORE-403', 'STALE_SESSION');
     if (it.held === '') throw new PfError('CORE-403', 'STALE_SESSION: no session holds the work item');
-    if (['wrapped', 'failed', 'blocked', 'canceled'].includes(req.status)) it.held = '';
-    if (req.status === 'blocked' && (req.head_sha ?? '') !== '') it.sealedHead = req.head_sha ?? '';
+    if (['done', 'failed', 'parked', 'canceled', 'draft'].includes(req.status)) it.held = '';
+    if (req.status === 'parked' && (req.head_sha ?? '') !== '') it.sealedHead = req.head_sha ?? '';
     it.status = req.status;
     it.cleanPause = req.clean_pause ?? false;
     h.ends.push(`${wi} ${req.status}`);
@@ -141,5 +141,11 @@ export class FileHub implements seams.Aihub {
   }
   async writeAttrs(id: string): Promise<api.WorkItem> {
     return this.workItem(id, this.item(readHub(this.dir), id).status);
+  }
+  async workItemNotes(): Promise<api.RunNotesList> {
+    return { notes: [], tickets: [] };
+  }
+  async markNote(): Promise<api.RunNote> {
+    throw new Error('file hub: no run notes');
   }
 }

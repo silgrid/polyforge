@@ -24,7 +24,7 @@ import { lstatSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import { CapsuleJSON, DirArtifacts, DirRepos, Identity } from '@polyforge/pf-core/capsule';
-import { decode } from '@polyforge/pf-core/contract';
+import { decode, wistatus } from '@polyforge/pf-core/contract';
 import { isRepoClone, repoCloneDir } from '@polyforge/pf-core/layout';
 import { projectOfRef } from '../../kernel/context.ts';
 import { readDir, walkDir } from './gofs.ts';
@@ -242,7 +242,7 @@ export function scanRetainedDirs(dataDir: string, wss: readonly string[], owns: 
 
 /** Go terminalState: an aihub status no work item leaves. */
 export function terminalState(state: string): boolean {
-  return state === 'wrapped' || state === 'failed' || state === 'canceled';
+  return wistatus.isTerminal(state);
 }
 
 /** Go keepLocally: judges an entry from local facts alone (ok=false: the owner's state decides). */
@@ -252,9 +252,9 @@ function keepLocally(d: RetainedDir, live: Set<string>, nowMs: number): string |
   return null;
 }
 
-/** Go prunableOwner: any terminal state, except that a live capsule is pruned (slimmed) only for a wrapped work item. */
+/** Go prunableOwner: any terminal state, except that a live capsule is pruned (slimmed) only for a done work item. */
 export function prunableOwner(d: RetainedDir, state: string): boolean {
-  if (d.capsule && !d.quarantined) return state === 'wrapped';
+  if (d.capsule && !d.quarantined) return state === wistatus.StatusDone;
   return terminalState(state);
 }
 
@@ -397,7 +397,7 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
     let d = dirs[i]!;
     const state = states.get(d.wi) ?? '';
     if (prunableOwner(d, state)) {
-      d.slim = d.capsule && state === 'wrapped';
+      d.slim = d.capsule && state === wistatus.StatusDone;
       d = gitdirsSeams.measureEntry(d); // only an entry a prune may act on is walked
       dirs[i] = d;
     }

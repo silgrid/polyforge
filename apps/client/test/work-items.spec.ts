@@ -499,9 +499,10 @@ test('移动工单列表、未配置状态和空执行快照', async ({ page }, 
   await expect(page.getByText('请登录主机')).toBeVisible();
   expect(requests).toEqual([]);
   await page.goto(url);
-  await expect(page.getByRole('alert')).toContainText('HTTP 503');
-  await page.getByRole('button', { name: '重试' }).click();
-  await expect(list(page).getByRole('button')).toHaveCount(4);
+  // The list's first read meets a 503 without the host's reason (a proxy that could not reach it): the connection bar's to
+  // say; the list reads again by itself once the host answers.
+  await expect(list(page).getByRole('button')).toHaveCount(4, { timeout: 15_000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(detail(page)).toBeHidden();
   await noOverflow(page, '.work-workspace');
   await page.mouse.move(1, 1);
@@ -1395,7 +1396,7 @@ test('运行工单侧栏的「任务」只列运行中的任务，详情可跳�
   const jobs = page.getByRole('complementary', { name: '工单', exact: true });
   const tabs = jobs.getByRole('tablist', { name: '工单', exact: true });
   // Both counts are read once when the panel opens; the side panel reads every registered workspace (no workspace query).
-  await expect(tabs.getByRole('tab')).toHaveText(['工单1', '任务1']);
+  await expect(tabs.getByRole('tab')).toHaveText(['工单1', '任务1', /^待确认/]);
   await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(1);
   await tabs.getByRole('tab', { name: /^任务/ }).click();
   await expect(tabs.getByRole('tab', { name: /^任务/ })).toHaveAttribute('aria-selected', 'true');

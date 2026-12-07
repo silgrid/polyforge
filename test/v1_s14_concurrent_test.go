@@ -113,8 +113,8 @@ func TestV1S14ConcurrentTwoWI(t *testing.T) {
 
 	// Both complete and close cleanly (the driver's completed exit is the
 	// wrap signal).
-	inst.waitWIStatus(t, wiA, "wrapped", 90*time.Second)
-	inst.waitWIStatus(t, wiB, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wiA, "done", 90*time.Second)
+	inst.waitWIStatus(t, wiB, "done", 90*time.Second)
 
 	// The execution faces are independent: each workflow completed with
 	// its own step table and its own archived envelopes, never the

@@ -49,6 +49,18 @@ export interface Command {
   load(): Promise<Verb>;
 }
 
+/**
+ * ExitStatus: a verb that ran a command of its own ends with that command's exit status (what it had to say is
+ * already written): run answers the code and renders nothing.
+ */
+export class ExitStatus extends Error {
+  readonly code: number;
+  constructor(code: number) {
+    super(`exit status ${code}`);
+    this.code = code;
+  }
+}
+
 /** Thrown by Command.load when the verb's module is not in this build (a lane not landed yet). */
 export class VerbMissingError extends Error {
   constructor(name: string, options?: ErrorOptions) {
@@ -109,8 +121,8 @@ export const commands: readonly Command[] = [
   row('submit', GroupExec, 'exec', 'Submit a WI for execution on this machine (claim)'),
   row('answer', GroupExec, 'exec', "Speak to a WI's current step agent (reply to its question, interject, or wake a parked WI)"),
   row('pause', GroupExec, 'exec', 'Pause a running WI at the next safe boundary (operator pause: clean_pause on the hub)'),
-  row('resume', GroupExec, 'exec', "Continue a paused WI (clean_pause=false) or a blocked one (reporter, maintainer, admin, or the holding machine's operator as a writer); abandon with pf cancel"),
-  row('wrap', GroupExec, 'exec', "Wrap a running WI, or a WI with no bundle, as terminal success (--fail = the owner's failed verdict; to abandon a blocked WI use pf cancel)"),
+  row('resume', GroupExec, 'exec', "Continue a paused WI (clean_pause=false) or a parked one — another round, or --replan back to draft (reporter, maintainer, admin, or the holding machine's operator as a writer); abandon with pf cancel"),
+  row('wrap', GroupExec, 'exec', "Wrap a running WI, or a WI with no bundle, as done (to abandon a parked WI use pf cancel)"),
   row('override', GroupExec, 'exec', "View or change a work item's per-step overlay: the model chain, the skip switch and the params of one step — a queued work item's params included (they ride its attrs until the claim); a models overlay is accepted on a step that already ran or is running too and takes effect on that step's next dispatch"),
   row('params', GroupExec, 'exec', "View one work item's step params: every declared param's final value and the layer it comes from"),
   row('ops', GroupExec, 'exec', 'Daemon ops: local job status, auto-pull switch, max concurrent jobs; end-session recovery'),

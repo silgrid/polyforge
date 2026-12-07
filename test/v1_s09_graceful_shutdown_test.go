@@ -89,7 +89,7 @@ func TestV1S09GracefulShutdown(t *testing.T) {
 	}
 	t.Cleanup(func() { d2.stop() })
 	d2.start()
-	inst.waitWIStatus(t, wi, "wrapped", 180*time.Second)
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
 	// T4: the restart attached to the SAME session the shutdown kept
 	// (verify matches → recover-resume), and the wrap cleared it.

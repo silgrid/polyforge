@@ -1,6 +1,9 @@
-# carries: workflows/develop/steps/build.md, workflows/_shared/skills/build.md, workflows/_shared/skills/review.md
-"""The build close's own facts wiring: the command lines the develop
-step's 3c and the shared build skill state — facts.py build with the
+# carries: workflows/develop/steps/build.md, workflows/epic/steps/build.md, workflows/_shared/skills/review.md, workflows/_shared/scripts/facts.py
+"""The build close's own facts wiring. The develop close runs the facts
+once, through the hand-off gate's line (`facts.py handoff`, which judges
+build with the replay on the host, plan-conformance and carries
+in-process); the epic fix build states review's own lines — facts.py
+build with the
 replay (review's own line, --isolation host included), facts.py
 plan-conformance and facts.py carries — run exactly as written (the
 $PF_PYTHON and $PF_SHARED_DIR placeholders resolved to this tree)
@@ -41,12 +44,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 SHARED = os.path.dirname(SCRIPTS)
 WORKFLOWS = os.path.dirname(SHARED)
-STEP_TEXT = os.path.join(WORKFLOWS, "develop", "steps", "build.md")
-SKILL_TEXT = os.path.join(WORKFLOWS, "_shared", "skills", "build.md")
+DEVELOP_TEXT = os.path.join(WORKFLOWS, "develop", "steps", "build.md")
+STEP_TEXT = os.path.join(WORKFLOWS, "epic", "steps", "build.md")
 REVIEW_TEXT = os.path.join(WORKFLOWS, "_shared", "skills", "review.md")
 
 FACTS_LINE = re.compile(
-    r'`"\$PF_PYTHON" "\$PF_SHARED_DIR/scripts/facts\.py" (build|carries|plan-conformance|analysis)([^`]*)`',
+    r'`(?:pf step heavy -- )?"\$PF_PYTHON" "\$PF_SHARED_DIR/scripts/facts\.py" (build|carries|plan-conformance|analysis)([^`]*)`',
     re.ASCII,
 )
 
@@ -99,27 +102,37 @@ class BuildCloseFactsTest(GitCase):
 
     # --- the wiring ------------------------------------------------------
 
-    def test_the_close_wiring_lives_in_the_step_and_the_skill(self) -> None:
-        for name, path in (("the develop step's 3c", STEP_TEXT), ("the shared build skill", SKILL_TEXT)):
-            with self.subTest(name):
-                b = one_line(path, "build", replayed=True)
-                c = one_line(path, "carries")
-                p = one_line(path, "plan-conformance")
-                self.assertIn("--replay", b, "the close's own build line carries the replay — review's line, run before review does")
-                self.assertIn("--isolation", b, "the replay runs where review's does")
-                self.assertIn("host", b, "the replay runs on the host, never in a container the close did not plan")
-                self.assertIn("--json", b)
-                self.assertIn("artifacts/facts/build.json", b)
-                self.assertEqual(b, one_line(REVIEW_TEXT, "build", replayed=True),
-                                 "the close's build line is review's own — argv for argv, the same engine and the same replay")
-                self.assertIn("--json", c)
-                self.assertIn("artifacts/facts/carries.json", c)
-                self.assertIn("--json", p)
-                self.assertIn("artifacts/facts/plan-conformance.json", p)
-                self.assertIn("run that line again at once, at most twice more", flat(path),
-                              "SYMPTOM: the wiring must state the exit-2 retry the close makes before it discloses")
-                self.assertIn("never `blocked` for it", flat(path),
-                              "SYMPTOM: an exit 2 that stayed 2 is disclosed in the hand-off, never judged blocked")
+    def test_the_close_wiring_lives_in_the_steps(self) -> None:
+        handoff = '`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" handoff --json --out artifacts/build/handoff-facts/<repo>.json`'
+        self.assertIn(handoff, flat(DEVELOP_TEXT), "SYMPTOM: the develop close runs the facts through the hand-off gate's line")
+        self.assertEqual(facts_commands(DEVELOP_TEXT)["build"], [],
+                         "SYMPTOM: the develop close does not run the replay a second time beside the gate's own")
+        self.assertIn("run the line again at once, at most twice more", flat(DEVELOP_TEXT))
+        b = one_line(STEP_TEXT, "build", replayed=True)
+        c = one_line(STEP_TEXT, "carries")
+        p = one_line(STEP_TEXT, "plan-conformance")
+        self.assertIn("--replay", b, "the close's own build line carries the replay — review's line, run before review does")
+        self.assertIn("--isolation", b, "the replay runs where review's does")
+        self.assertIn("host", b, "the replay runs on the host, never in a container the close did not plan")
+        self.assertIn("artifacts/facts/build.json", b)
+        self.assertEqual(b, one_line(REVIEW_TEXT, "build", replayed=True),
+                         "the close's build line is review's own — argv for argv, the same engine and the same replay")
+        self.assertIn("artifacts/facts/carries.json", c)
+        self.assertIn("artifacts/facts/plan-conformance.json", p)
+        self.assertIn("run again at once, at most twice more", flat(STEP_TEXT),
+                      "SYMPTOM: the wiring must state the exit-2 retry the close makes before it discloses")
+
+    def test_the_gate_line_judges_the_commit_fixtures_as_the_close_line_does(self) -> None:
+        cap = self.commit_fixture_capsule()
+        close_code, close_res = self.run_line(cap, one_line(STEP_TEXT, "build", replayed=True))
+        argv = [sys.executable, os.path.join(SCRIPTS, "facts.py"), "handoff", "--json", "--out",
+                "artifacts/build/handoff-facts/app.json"]
+        code, res = self.run_line(cap, argv)
+        self.assertEqual(code, 1, res["summary"])
+        d1 = " ".join(h["reason"] for h in res["details"]["hits"] if h["item"] == "D1")
+        for want in ("not both commits of one task repo", "has 2 parents", "touches non-test paths"):
+            self.assertIn(want, " ".join(close_res["summary"].split()))
+            self.assertIn(want, d1, "the gate's in-process build judges what the close's own line judges")
 
     # --- AC1: the fixtures the close must judge --------------------------
 
@@ -242,10 +255,9 @@ class BuildCloseFactsTest(GitCase):
     def test_exit_two_is_not_a_pass(self) -> None:
         # the split the close now states: carries keeps exit 2 no pass;
         # the two review lines are retried, then disclosed, never blocked
-        self.assertIn("exit 2 is no pass either (fix the input it names; a real machine blocker is `blocked`)",
-                      flat(STEP_TEXT), "SYMPTOM: the carries line keeps the no-pass rule")
-        self.assertIn("exit 2 on `carries` is no pass either", flat(SKILL_TEXT),
-                      "SYMPTOM: the carries line keeps the no-pass rule")
+        self.assertIn("`carries` exit 2 is no pass", flat(STEP_TEXT), "SYMPTOM: the carries line keeps the no-pass rule")
+        self.assertIn("A sub-item it cannot judge is a hit too", flat(DEVELOP_TEXT),
+                      "SYMPTOM: the develop gate takes no exit 2 for a pass")
         cap = self.unusable_units_capsule()
         for kind, replayed in (("build", True), ("carries", None)):
             with self.subTest(kind):
@@ -304,10 +316,7 @@ class BuildCloseFactsTest(GitCase):
         argv for argv, and the two runs agree on the same fixture —
         exits, unmapped_decided and summary word for word."""
         step_line = one_line(STEP_TEXT, "plan-conformance")
-        skill_line = one_line(SKILL_TEXT, "plan-conformance")
         review_line = one_line(REVIEW_TEXT, "plan-conformance")
-        self.assertEqual(step_line, skill_line,
-                         "the close's plan-conformance line is the shared skill's own — argv for argv")
         self.assertEqual(step_line, review_line,
                          "the close's plan-conformance line is review's own — argv for argv, the same engine and the same judgment")
         cases = [

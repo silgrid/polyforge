@@ -87,6 +87,7 @@ func laneFileKeySets() map[string]map[string]keySpec {
 		"lane": laneKeys, "defaults": defaultsKeys, "step": stepKeys,
 		"fast_check_proof": fastCheckProofKeys,
 		"facts_proof":      fastCheckProofKeys,
+		"record_proof":     recordProofKeys,
 		"on_fail":          onFailKeys, "budget": budgetKeys, "resources": resourcesKeys,
 		"hub": hubKeys, "uncounted_rewinds": uncountedRewindsKeys,
 		"landing_lock": landingLockKeys,

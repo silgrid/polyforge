@@ -206,8 +206,8 @@ test('TestW98RepairFailChargesAndActivates', T, async () => {
           n++;
         }
       }
-      await mustStart(d, 'revert', n);
-      await transition(d, { kind: 'step_result', stepID: 'revert', spawnN: n, result: res('revert', n, '{}') });
+      await mustStart(d, 'land', n);
+      await transition(d, { kind: 'step_result', stepID: 'land', spawnN: n, result: res('land', n, '{}') });
       n++;
       await mustStart(d, 'full-gate', n);
       await transition(d, {
@@ -220,7 +220,7 @@ test('TestW98RepairFailChargesAndActivates', T, async () => {
     let x = cloneExec(d.exec);
     assert.equal(Number(x.rewind_stats?.count), 1);
     assert.deepEqual(x.rewind_stats?.rewinds, [{ gate: 'full-gate', to_step: 'repair', class: capsule.RewindCharged }]);
-    for (const sid of ['repair', 'review', 'revert']) assert.equal(stepOf(x, sid)?.status, capsule.StepPending, sid);
+    for (const sid of ['repair', 'review', 'land']) assert.equal(stepOf(x, sid)?.status, capsule.StepPending, sid);
     assert.deepEqual(stepOf(x, 'repair')!.attempts!.map((a) => a.cause), [CauseGateFailRewind]);
     assert.deepEqual(stepOf(x, 'review')!.attempts!.map((a) => a.cause), [CauseSupersededByRewind]);
     n = await round(false, n);

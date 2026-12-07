@@ -3,15 +3,12 @@
 // the three ways on. The move is a compare-and-set from ready, so every host may patrol at once: a host that lost the
 // race gets a conflict and moves on. A parked blocker moves nothing — that is a derived flag, never a state.
 //
-// The Cell's setInterval is the patrol's only trigger until the schedules contract lands; the patrol then becomes a
-// built-in schedule calling look(), and that timer goes.
+// The built-in schedule prep-cascade (workflows/_schedules/prep-cascade) calls look().
 
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { cascadeComment, cascadeMoves, TriggerPredecessor, type CascadeMove, type WaitingEntry } from '@polyforge/pf-core/workflow';
 
-/** How often the Cell looks. */
-export const CascadeLookEveryMs = 60_000;
 /** One page of a project's ready list. */
 const pageLimit = 200;
 
@@ -63,7 +60,6 @@ export class CascadePatrol {
     const rows: SummaryRow[] = [];
     let after = '';
     for (;;) {
-      // TODO(#346): ready is a state of the new table; until it lands the list answers nothing to move.
       const raw = await this.#hub.listWorkItemSummariesRaw({ project, status: 'ready', limit: pageLimit, ...(after !== '' ? { after } : {}) });
       const page = JSON.parse(raw === null ? '{}' : raw.toString('utf8')) as { items?: SummaryRow[] | null; next_cursor?: string };
       rows.push(...(page.items ?? []));
@@ -73,7 +69,6 @@ export class CascadePatrol {
     const made: CascadeMove[] = [];
     for (const m of cascadeMoves(rows)) {
       try {
-        // TODO(#346): the transition endpoint lands with the new states.
         await this.#hub.do('POST', '/api/v1/work-items/' + m.id + '/transition', { from: 'ready', to: 'needs_owner', note: TriggerPredecessor });
       } catch (err) {
         if (asPfError(err)?.code !== ERROR_CODES.ErrCoreConflict) this.#log(`daemon: cascade of ${m.slug}: ${errorText(err)}`);

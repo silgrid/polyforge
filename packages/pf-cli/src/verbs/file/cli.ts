@@ -5,7 +5,7 @@
 // project its reference names before the first Cell-scoped request and asks
 // for the OpContext where Go first asks for a client.
 
-import { api, cli as clic, decode, go } from '@polyforge/pf-core/contract';
+import { api, cli as clic, decode, go, wistatus } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -13,24 +13,30 @@ import { OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/
 import { goQuote } from '@polyforge/pf-core/gostd';
 import type { RawJSON } from '../../kernel/op.ts';
 import { finishAs } from '../../render/index.ts';
-import { runCreate } from './create.ts';
+import { runCreate, scheduleAnalysisNotice } from './create.ts';
+import { followupUsage, runFollowup } from './followup.ts';
+import { runNote } from './note.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { displayName } from '../../shared/wi.ts';
 import { fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
 import { DepsView, renderComment, renderDeps, renderEvents, renderWIDetail } from './render.ts';
+import { decodeLoose } from '../exec/shared.ts';
 
 /** `pf help file` (Go cmdFile.Usage, byte for byte). */
 export const fileUsage =
-  'pf file create --project P --goal G [--repo NAME]... [--after ID]... [flags] | --stdin\n' +
+  'pf file create --project P --goal G [--repo NAME]... [--after ID]... [--relation KIND:ID]... [flags] | --stdin\n' +
   'pf file edit <id> [flags] | --stdin\n' +
   'pf file comment <id> --body TEXT [--reply-to COMMENT]\n' +
   'pf file show <id> [--events]\n' +
-  'pf file dep add <blocking> <blocked>\n' +
-  'pf file dep rm <blocking> <blocked>\n' +
+  'pf file dep add <blocking> <blocked> [--kind KIND]\n' +
+  'pf file dep rm <blocking> <blocked> [--kind KIND]\n' +
   'pf file dep list <id>\n' +
   'pf file analysis confirm <id> [--approve]\n' +
   'pf file analysis answer <id> --content TEXT [--approve]\n' +
-  'pf file analysis redo <id>\n\n' +
+  'pf file analysis redo <id>\n' +
+  'pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]\n' +
+  'pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R]\n' +
+  followupUsage + '\n\n' +
   "A finished analysis is decided by the station: the ticket goes ready, or\n" +
   'waits on a person (needs_owner) with its questions in a comment.\n' +
   '`pf file analysis confirm <id>` accepts every recommendation (written into\n' +
@@ -38,7 +44,7 @@ export const fileUsage =
   'records the answers in `## 已定`, sends the ticket back to draft and runs\n' +
   'an update round. An AI-started ticket needs --approve (a maintainer\'s,\n' +
   'only when the owner has said so).\n\n' +
-  '`pf file analysis redo <id>` re-schedules a queued or blocked\n' +
+  '`pf file analysis redo <id>` re-schedules a draft, needs_owner, ready or parked\n' +
   "execution ticket's pre-submit analysis for an analysis in the old format,\n" +
   'written against a stale base, or after a materially changed scope. The\n' +
   "old analysis (旧分析) is kept verbatim in the ticket's `## 历次分析` section; the\n" +
@@ -51,13 +57,33 @@ export const fileUsage =
   'naming that machine and round. A round whose machine stops renewing it\n' +
   'lapses after 5 minutes, and its late writes are refused with the ticket\n' +
   'unchanged. Upgrade the AIHub before the machines.\n\n' +
-  'Dependencies are `blocks` edges inside one project: the blocked work\n' +
-  'item is not claimed until every blocker is WRAPPED. A blocker must be\n' +
-  'an execution ticket (bundle bound). A failed or canceled blocker keeps\n' +
-  'it waiting — remove the edge to proceed. --after is atomic: a bad\n' +
-  'blocker creates nothing.\n\n' +
+  'Dependencies are edges inside one project, `blocks` by default: the\n' +
+  'blocked work item is not claimed until every blocker is DONE. A blocker\n' +
+  'must be an execution ticket (bundle bound). A failed or canceled\n' +
+  'blocker sends a ready ticket to needs_owner, with a comment naming the\n' +
+  'ways on (remove the edge, cancel, or answer). --kind names the\n' +
+  'other kinds, which hold nothing back: fixes ("B fixes the red A\n' +
+  'brought in"), follows_up ("B follows up A"), supersedes, related.\n' +
+  '--after and --relation are atomic: a bad entry creates nothing.\n\n' +
   'Comments are append-only: each carries author, server time, body and an\n' +
-  'optional reply_to on the SAME work item. There is no edit and no delete.';
+  'optional reply_to on the SAME work item. There is no edit and no delete.\n\n' +
+  'Run notes are what steps recorded while they ran — a choice, a doubt,\n' +
+  'a finding — each kept on its work item. The wrap marks each one\n' +
+  'handled, pending, follow_up or dropped; a pending one waits for the work\n' +
+  "item's reporter, a project maintainer or an admin to agree or defer it\n" +
+  '(to a milestone or a work item). --unresolved lists the pending ones and\n' +
+  'the open ones of work items that stopped; with --milestone it also lists\n' +
+  'the notes deferred to that milestone. --json carries every note with its\n' +
+  'stamps, every page read.\n\n' +
+  'followup reads and writes the follow-up ledger: one row per item of a\n' +
+  'project (the same fingerprint is the same item), every work item that\n' +
+  'reported it a source. list shows the unclaimed ones by default; add\n' +
+  'reports an item for a work item you may decide on; claim ties it to a\n' +
+  'work item of its project (a project writer); dismiss records why it will\n' +
+  'not be done (a reporter of a source, a maintainer or an admin); a claim\n' +
+  'whose work item was canceled or failed reads as unclaimed again.\n' +
+  'import-memories copies the memory ledger (doc.track memories titled\n' +
+  '`follow-up ledger: …`) into the table once; running it again adds nothing.';
 
 /** The human face of a work-item answer: a blank line, then the detail record. */
 function renderDetail(cli: CliContext, raw: RawJSON): void {
@@ -107,11 +133,13 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
   }
 }
 
-/** `pf file dep add|rm <blocking> <blocked>`, `pf file dep list <id>`: `blocks` edges, "A blocks B" = `dep add A B`. */
+/** `pf file dep add|rm <blocking> <blocked> [--kind K]`, `pf file dep list <id>`: "A blocks B" = `dep add A B`. */
 async function runDep(cli: CliContext, args: string[]): Promise<void> {
   if (args.length === 0) throw new Error('file dep: expected add|rm|list (see `pf help file`)');
   const sub = args[0]!;
-  const rest = parseCommandArgs(subFlags(cli, 'file dep ' + sub), args.slice(1));
+  const fs = subFlags(cli, 'file dep ' + sub);
+  const kind = sub === 'list' ? null : fs.string('kind', 'blocks', 'the edge kind: blocks (the default, the only one that holds the second side back), fixes, follows_up, supersedes or related');
+  const rest = parseCommandArgs(fs, args.slice(1));
   let raw: RawJSON;
   let self: string;
   switch (sub) {
@@ -123,7 +151,8 @@ async function runDep(cli: CliContext, args: string[]): Promise<void> {
       cli.bindRef(blocked);
       const ctx = await cli.opContext();
       try {
-        raw = await (sub === 'add' ? fileDepAdd : fileDepRm)(ctx, { blocking, blocked });
+        if (!(wistatus.DependencyKinds as readonly string[]).includes(kind!.value)) throw new Error(`file dep ${sub}: --kind ${goQuote(kind!.value)} is not one of ${wistatus.DependencyKinds.join(', ')}`);
+        raw = await (sub === 'add' ? fileDepAdd : fileDepRm)(ctx, { blocking, blocked, kind: kind!.value });
       } catch (err) {
         throw cli.json ? err : reasonErr(err);
       }
@@ -204,6 +233,12 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
     throw cli.json ? err : reasonErr(err);
   }
   renderDetail(cli, raw);
+  // a lane bound to a draft starts its preparation, as a create on it does
+  const bound = typeof body.bundle_name === 'string' ? body.bundle_name : '';
+  const edited = bound !== '' ? decodeLoose(api.WorkItem, raw) : null;
+  if (edited?.status === wistatus.StatusDraft) {
+    await scheduleAnalysisNotice(cli, ctx, { project: edited.project ?? '', goal: edited.goal ?? '', bundle_name: bound }, edited.id ?? '', edited.status, 'file edit');
+  }
 }
 
 /** `pf file comment <id> --body TEXT [--reply-to COMMENT]`: the only comment write. */
@@ -275,6 +310,10 @@ export const fileVerb: Verb = {
         return runDep(cli, rest);
       case 'analysis':
         return runAnalysis(cli, rest);
+      case 'followup':
+        return runFollowup(cli, rest);
+      case 'note':
+        return runNote(cli, rest);
       default:
         throw new Error(`file: unknown action ${goQuote(sub)}`);
     }

@@ -54,7 +54,9 @@ const (
 	laneAnswer    replayLane = "answer"    // POST /queries/{qid}/answer
 	laneQuery     replayLane = "query"     // POST /work-items/{id}/progress-query, /artifact-query
 	laneAttrs     replayLane = "attrs"     // PATCH /work-items/{id}/attrs
+	laneCreate    replayLane = "create"    // POST /work-items carrying the station's source stamp
 	laneNotes     replayLane = "notes"     // POST /work-items/{id}/notes, /notes/{nid}/mark
+	laneFollowups replayLane = "followups" // POST /work-items/{id}/followups
 	// The lease base's two lanes (polyforge#245 Q12): a waiter's poll
 	// and the holder's renew/release are separate buckets, and both are
 	// scoped by work item (replayBucketScoped), so one ticket's poll

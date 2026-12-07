@@ -1,0 +1,8 @@
+contract: 1
+name: alerts-scan
+description: Looks at the AIHub's machines and live jobs every minute and opens or clears the team's alerts (a silent host, a rate-limited model); only a host whose key is an admin's looks, and the AIHub keeps one record per condition however many hosts look.
+scope: global
+trigger:
+  every: 60s
+run:
+  builtin: alerts-scan

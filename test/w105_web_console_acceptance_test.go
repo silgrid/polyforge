@@ -40,7 +40,7 @@ import (
 const (
 	w105CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 	// The 11 event types aihub records (grill evidence).
-	w105EventTypes = "work_item_filed,wi_content_updated,session_claimed,session_attached,session_paused,session_ended,session_superseded,wi_resumed,work_item_canceled,work_item_closed,blocked_seal_abandoned"
+	w105EventTypes = "work_item_filed,wi_content_updated,session_claimed,session_attached,session_paused,session_ended,session_superseded,wi_resumed,work_item_canceled,work_item_closed,parked_seal_abandoned"
 )
 
 var w105HTTP = &http.Client{
@@ -192,6 +192,7 @@ func w105WIBundle(t *testing.T, inst *v1Install, project, goal, bundle string) (
 	if err != nil {
 		t.Fatalf("create bundled work item %q: %v", goal, err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var wi struct {
 		ID   string `json:"id"`
 		Slug string `json:"slug"`
@@ -617,7 +618,7 @@ func TestW105WorkItemListFiltersAndSearch(t *testing.T) {
 			t.Fatalf("the project list leaked a foreign work item: %s", raw)
 		}
 	}
-	if !statuses["queued"] || !statuses["canceled"] || !statuses["wrapped"] {
+	if !statuses["draft"] || !statuses["canceled"] || !statuses["done"] {
 		t.Fatalf("default list statuses = %v, want all statuses present", statuses)
 	}
 
@@ -731,7 +732,7 @@ func TestW105DependenciesPointBothWaysWithoutLeaking(t *testing.T) {
 	origin, _ := w105WIBundle(t, inst, v1Project, "w105 dependency origin", "autopilot")
 	target, targetSlug := w105WI(t, inst, v1Project, "w105 readable target", "", nil, "normal")
 	hidden, _ := w105WI(t, inst, "w105-dep-foreign", "w105 hidden secret blocker", "", nil, "normal")
-	if _, err := inst.client.AddBlocksDependency(origin, target); err != nil {
+	if _, err := inst.client.AddDependency(origin, target, "blocks"); err != nil {
 		t.Fatalf("add readable dependency: %v", err)
 	}
 	db := w105DB(t, inst)

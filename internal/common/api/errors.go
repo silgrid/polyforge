@@ -105,9 +105,9 @@ const (
 	// would restart the workflow from step 1 — is refused.
 	ErrDaemonCapsuleClone = "DAEMON-516"
 	// ErrDaemonSealedHeadMismatch is the sealed-head continue refusal
-	// (v2-converge §7): a blocked WI whose aihub capsule head is not the
+	// (v2-converge §7): a parked WI whose aihub capsule head is not the
 	// head the sealing daemon recorded, continued on a different daemon or
 	// on the sealing one with no quarantined scene holding that head — the
-	// clone would be pre-blocked state.
+	// clone would be pre-park state.
 	ErrDaemonSealedHeadMismatch = "DAEMON-518"
 )

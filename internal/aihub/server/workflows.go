@@ -65,9 +65,10 @@ func (s *Server) viewer(idn *identity) (core.Viewer, error) {
 	return v, rows.Err()
 }
 
-// hWorkflowCatalog serves GET /api/v1/workflows: the active workflows the
-// caller sees — every global one and the project workflows of the
-// projects it reads (include_deleted=1 adds the tombstones).
+// hWorkflowCatalog serves GET /api/v1/workflows: the active workflows of
+// one kind (?kind=, lane when unasked) the caller sees — every global one
+// and the project workflows of the projects it reads (include_deleted=1
+// adds the tombstones).
 func (s *Server) hWorkflowCatalog(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	include := false
 	switch v := r.URL.Query().Get("include_deleted"); v {
@@ -81,7 +82,7 @@ func (s *Server) hWorkflowCatalog(w http.ResponseWriter, r *http.Request, idn *i
 	if err != nil {
 		return err
 	}
-	cat, err := s.Registry.Catalog(include, v)
+	cat, err := s.Registry.Catalog(r.URL.Query().Get("kind"), include, v)
 	if err != nil {
 		return err
 	}
@@ -215,7 +216,7 @@ func (s *Server) hWidenWorkflow(w http.ResponseWriter, r *http.Request, idn *ide
 }
 
 // hProjectWorkflows serves GET /api/v1/projects/{id}/workflows: the
-// project's installs (project read: member or global admin, api-key
+// project's installs of one kind (?kind=, lane when unasked; project read: member or global admin, api-key
 // scope applied; a non-reader gets the concealed CORE-404).
 func (s *Server) hProjectWorkflows(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	projectID, err := s.projectIDOf(r.PathValue("id"))
@@ -225,7 +226,7 @@ func (s *Server) hProjectWorkflows(w http.ResponseWriter, r *http.Request, idn *
 	if err := s.mustRead(idn, projectID, "project %q", r.PathValue("id")); err != nil {
 		return err
 	}
-	list, err := s.Registry.Installs(projectID)
+	list, err := s.Registry.Installs(projectID, r.URL.Query().Get("kind"))
 	if err != nil {
 		return err
 	}
@@ -298,8 +299,8 @@ func (s *Server) hUninstallWorkflow(w http.ResponseWriter, r *http.Request, idn 
 }
 
 // hRepinWI serves POST /api/v1/work-items/{id}/repin: the explicit
-// re-pin of a BLOCKED work item's public lane (`pf resume
-// --lane-version`), under the resume-blocked gate (blockedDecision).
+// re-pin of a PARKED work item's public lane (`pf resume
+// --lane-version`), under the resume-parked gate (parkedDecision).
 func (s *Server) hRepinWI(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
 	if err != nil {
@@ -308,7 +309,7 @@ func (s *Server) hRepinWI(w http.ResponseWriter, r *http.Request, idn *identity)
 	if err := g.requireOwnerDecision(); err != nil {
 		return err
 	}
-	if _, _, err := s.blockedDecision(g, "repin", "repin",
+	if _, _, err := s.parkedDecision(g, "repin", "repin",
 		"repin requires the work item's reporter, a project maintainer or admin"); err != nil {
 		return err
 	}

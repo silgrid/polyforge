@@ -21,7 +21,7 @@ async function w79Queued(t: { after(fn: () => Promise<void> | void): void }) {
   writeLane(wf, 'w79-lane', w79Lane);
   const cell = benchCell({ workflowsDir: wf });
   landOverrides(cell.rt, tickingClock());
-  cell.hub.put({ id: WI, status: 'queued', project: 'proj', bundle_name: 'w79-lane', attrs: {} });
+  cell.hub.put({ id: WI, status: 'ready', project: 'proj', bundle_name: 'w79-lane', attrs: {} });
   const b = bench(cell, undefined, () => new Date(AT));
   const post = async (req: object, wi = WI) => {
     const r = await b.call('POST', `/jobs/${wi}/overrides`, req);
@@ -41,7 +41,7 @@ test('TestW79QueuedParamWrite: the queued param write is the whole-key read-merg
   let r = await post({ step: 'review', operator: 'usr_1', param: { name: 'image', value: 'reg/x:1' } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.changed, true);
-  assert.equal(r.body.posture, 'queued');
+  assert.equal(r.body.posture, 'preparation');
   assert.equal(r.body.published, false);
   assert.equal(
     r.body.note,
@@ -122,7 +122,7 @@ test('TestW79QueuedWriteRefusals: models and skip are refused; the Cell\'s lane 
   }
   assert.equal(cell.hub.attrsWrites.length, 0);
   // a lane that does not load here names it
-  cell.hub.put({ id: 'wi_w79m', status: 'queued', project: 'proj', bundle_name: 'no-such-lane', attrs: {} });
+  cell.hub.put({ id: 'wi_w79m', status: 'ready', project: 'proj', bundle_name: 'no-such-lane', attrs: {} });
   const r = await post({ step: 'review', operator: 'u', param: { name: 'image', value: 'x' } }, 'wi_w79m');
   assert.deepEqual([r.status, r.body], [
     409,
@@ -154,14 +154,14 @@ test('TestW79QueuedWriteRaceNoted: a claim racing the write is named by the re-r
   let r = await post({ step: 'review', operator: 'usr_1', param: { name: 'image', value: 'reg/x:1' } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.changed, true);
-  assert.equal(r.body.posture, 'queued');
+  assert.equal(r.body.posture, 'preparation');
   assert.equal(
     r.body.note,
     'the work item was claimed while the write landed (its status is running) and the claim merged the params into its capsule: read them with pf params',
   );
 
   // the claim left the key behind (it claimed before the write landed): the running ticket needs the set again
-  it.status = 'queued';
+  it.status = 'ready';
   (it.attrs as Record<string, unknown>)['step_params'] = {};
   onAttrsWrite = () => {
     it.status = 'running';
@@ -180,7 +180,7 @@ test('TestW79OverrideViewQueued: the queued overlay view composes the attrs key 
   const cell = benchCell({ workflowsDir: wf });
   cell.hub.put({
     id: 'wi_w79v',
-    status: 'queued',
+    status: 'ready',
     project: 'proj',
     bundle_name: 'w79-lane',
     attrs: { step_params: { review: { image: { value: 'reg/ticket:3', at: '2026-01-01T00:00:00Z' } } } },
@@ -191,7 +191,7 @@ test('TestW79OverrideViewQueued: the queued overlay view composes the attrs key 
   assert.equal(r.status, 200);
   const v = json(r);
   assert.equal(v.work_item, 'wi_w79v');
-  assert.equal(v.posture, 'queued');
+  assert.equal(v.posture, 'preparation');
   const byID = Object.fromEntries(v.steps.map((s: { id: string }) => [s.id, s]));
   assert.deepEqual(Object.keys(byID), ['build', 'review', 'merge']);
   assert.deepEqual(byID.review.params, [{ name: 'image', value: 'reg/ticket:3', by: 'step_params' }]);

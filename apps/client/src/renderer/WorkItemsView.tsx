@@ -1,3 +1,4 @@
+import { terminalWorkItemStatuses, unfinishedWorkItemStatuses, workItemStatuses } from '@polyforge/shared';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { errorText } from '../shared/contract.ts';
@@ -21,7 +22,8 @@ import type { Workspace } from '@polyforge/shared';
 import type { TranscriptSource } from './StepTranscript.tsx';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
-import { HostError, hostJson, writeRefused } from './host-login.ts';
+import { connectionLost, HostError, hostJson, writeRefused } from './host-login.ts';
+import { useAfterOutage } from './after-outage.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { confirmLane, listWorkflows, readLaneConfirmation } from './workflow-client.ts';
 import type { LaneConfirmation, WorkflowList } from './workflow-client.ts';
@@ -65,22 +67,17 @@ const awaitingStatuses = ['needs_input', 'awaiting_owner'];
  * (work-items.ts) the host reads for it. 等待答复 is no AIHub status: a job on this host waiting for the owner's answer,
  * listed among the running, paused and blocked work items.
  */
-const statusChoices = [
-  { label: '运行中', reads: ['running'] },
-  { label: '等待答复', reads: ['running', 'paused', 'blocked'] },
-  { label: '排队中', reads: ['queued'] },
-  { label: '已暂停', reads: ['paused'] },
-  { label: '已阻塞', reads: ['blocked'] },
-  { label: '已完成', reads: ['wrapped'] },
-  { label: '失败', reads: ['failed'] },
-  { label: '已取消', reads: ['canceled'] },
-] as const;
+const statusChoices: readonly { label: string; reads: readonly string[] }[] = [
+  ...workItemStatuses.filter(s => unfinishedWorkItemStatuses.includes(s.value)).map(s => ({ label: s.label, reads: [s.value] })),
+  { label: '等待答复', reads: ['running', 'paused', 'parked'] },
+  ...workItemStatuses.filter(s => terminalWorkItemStatuses.includes(s.value)).map(s => ({ label: s.label, reads: [s.value] })),
+];
 /** The AIHub's work-item statuses in the host's order: the unfinished ones first. */
-const aihubStatuses = ['queued', 'running', 'paused', 'blocked', 'wrapped', 'failed', 'canceled'];
-const unfinishedStatuses = aihubStatuses.slice(0, 4);
+const aihubStatuses = workItemStatuses.map(s => s.value as string);
+const unfinishedStatuses = unfinishedWorkItemStatuses;
 const statusLabels = statusChoices.map(choice => choice.label);
-/** 进行中: the unfinished work items, as the host's active view lists them. */
-const activeLabels = statusLabels.slice(0, 5);
+/** 进行中: the unfinished work items, as the host's active view lists them (等待答复 among them). */
+const activeLabels = statusLabels.slice(0, unfinishedStatuses.length + 1);
 const statusPresets = [{ label: '全部', values: statusLabels }, { label: '进行中', values: activeLabels }];
 /**
  * A work item's type. The AIHub stores no kind (v2-converge §12, ruling 1): a work item with children, or on the epic
@@ -230,6 +227,8 @@ function useRead<T>(path: string | undefined, load: (path: string, signal: Abort
   const [version, setVersion] = useState(0);
   const versionRef = useRef(0);
   const [result, setResult] = useState<{ path: string; version: number; startedAt: number; read: Read<T> }>();
+  // No answer leaves the read as it was (the connection bar says why) and reads again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
@@ -237,9 +236,12 @@ function useRead<T>(path: string | undefined, load: (path: string, signal: Abort
     const finish = (read: Read<T>) => {
       if (!controller.signal.aborted) setResult({ path, version, startedAt, read });
     };
-    void load(path, controller.signal).then(value => finish({ value }), error => finish({ error: errorText(error) }));
+    void load(path, controller.signal).then(value => finish({ value }), error => {
+      if (connectionLost(error)) { if (!controller.signal.aborted) outage.lost(); }
+      else finish({ error: errorText(error) });
+    });
     return () => controller.abort();
-  }, [load, path, version, basis]);
+  }, [load, path, version, basis, outage.again]);
   const current = result && result.path === path && result.version === version ? result : undefined;
   return {
     read: current?.read,
@@ -394,7 +396,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         </dd></>}
       </dl>
       {report && <p className="work-callout work-prose">{report}</p>}
-      {!task && item.status === 'blocked' && item.bundle && watchable && read?.value &&
+      {!task && item.status === 'parked' && item.bundle && watchable && read?.value &&
         <LaneConfirm wi={item.id} profile={profile} workspace={workspace} onResumed={() => { retry(); execution.retry(); }} />}
       {!task && item.status === 'needs_owner' && item.bundle && watchable && read?.value &&
         <PrepDecision wi={item.id} profile={profile} workspace={workspace} aiStarted={item.source === 'ai'} onDecided={retry} />}

@@ -193,7 +193,7 @@ export class FakeHub implements seams.Aihub {
   forceEnd(wi: string): void {
     const id = this.canonicalID(wi);
     this.held.set(id, '');
-    this.status.set(id, 'queued');
+    this.status.set(id, 'ready');
     this.cleanPause.set(id, false);
   }
   async sessionAttach(wi: string, req: api.SessionAttachRequest): Promise<api.SessionClaimResponse> {
@@ -234,13 +234,26 @@ export class FakeHub implements seams.Aihub {
     if (cur !== '' && cur !== req.session_id) throw new PfError('CORE-403', 'STALE_SESSION');
     this.ends.push(req);
     this.endWIs.push(id);
-    if (['wrapped', 'failed', 'blocked', 'canceled'].includes(req.status)) this.held.set(id, '');
-    if (req.status === 'blocked' && (req.head_sha ?? '') !== '') {
+    if (['done', 'failed', 'parked', 'canceled', 'draft'].includes(req.status)) this.held.set(id, '');
+    if (req.status === 'parked' && (req.head_sha ?? '') !== '') {
       this.seals.set(id, { sealed_head: req.head_sha ?? '', sealed_machine: this.machine.get(id) ?? '' });
-    } else if (req.status !== 'blocked') {
+    } else if (req.status !== 'parked' && req.status !== 'wrapping') {
       this.seals.delete(id);
     }
     this.status.set(id, req.status);
+  }
+  /** run notes per work item id; the seal's marks are logged as 'mark <wi> <note> <state>' */
+  notes = new Map<string, api.RunNote[]>();
+  async workItemNotes(idOrSlug: string): Promise<api.RunNotesList> {
+    return { notes: (this.notes.get(this.canonicalID(idOrSlug)) ?? []).map((n) => ({ ...n })), tickets: [] };
+  }
+  async markNote(idOrSlug: string, noteID: string, req: api.RunNoteMark): Promise<api.RunNote> {
+    await this.park('mark', idOrSlug);
+    const n = (this.notes.get(this.canonicalID(idOrSlug)) ?? []).find((x) => x.id === noteID);
+    if (!n) throw new PfError('CORE-404', `run note ${noteID}`);
+    this.log.push('mark ' + this.canonicalID(idOrSlug) + ' ' + noteID + ' ' + req.state);
+    if (!req.only_open || n.state === 'open') n.state = req.state;
+    return { ...n };
   }
   async writeAttrs(idOrSlug: string, req: api.AttrsWriteRequest): Promise<api.WorkItem> {
     const id = this.canonicalID(idOrSlug);
@@ -299,6 +312,7 @@ export function workItem(id: string, init: Partial<api.WorkItem> = {}): api.Work
     assignee: null,
     waiting_on: null,
     bundle_name: null,
+    source: 'human',
     created_at: '',
     updated_at: '',
     closed_at: null,

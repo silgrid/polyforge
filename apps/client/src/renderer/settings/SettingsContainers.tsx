@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { object } from '../../shared/wire.ts';
-import { HostError, hostJson } from '../host-login.ts';
+import { connectionLost, HostError, hostJson } from '../host-login.ts';
 import { usePoll } from '../poll.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { Button, DownloadBar, failureDetail, installStepText, LearnMore, ReadState, Row, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone, Download } from './ui.tsx';
+import { useReadAgain } from '../after-outage.ts';
 
 /*
  * 设置 › 主机 › 开发环境 › 容器引擎: Kiri on the shown host, from GET/POST /api/host/containers
@@ -67,6 +68,8 @@ export function SettingsContainers({ connected }: { connected: boolean }) {
     return () => { alive.current = false; };
   }, []);
 
+  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
+  const lost = useReadAgain(() => void load());
   async function load(signal?: AbortSignal) {
     try {
       const next = await call(undefined, signal);
@@ -76,6 +79,7 @@ export function SettingsContainers({ connected }: { connected: boolean }) {
     } catch (error) {
       if (signal?.aborted || !alive.current) return;
       if (error instanceof HostError && error.status === 404) setAbsent(true);
+      else if (connectionLost(error)) lost();
       else setReadError(errorText(error));
     }
   }

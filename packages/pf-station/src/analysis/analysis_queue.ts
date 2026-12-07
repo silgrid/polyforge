@@ -24,7 +24,7 @@
 import { readFile, rename } from 'node:fs/promises';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, decode, formatTime, go, marshal, marshalIndent, type GoType, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, decode, formatTime, go, marshal, marshalIndent, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import { analysisItemCount, analysisUnconfirmed, hasAnalysis, requiresAcceptance } from '@polyforge/pf-core/workflow';
@@ -285,10 +285,6 @@ export function analysisRetryable(err: unknown): boolean {
   return ae !== null && (ae.code === ERROR_CODES.ErrDaemonConflict || ae.code === ERROR_CODES.ErrDaemonGone);
 }
 
-const StatusWrapped = 'wrapped';
-const StatusCanceled = 'canceled';
-const StatusFailed = 'failed';
-
 /** The ticket body ("" for none). */
 export function contentOf(item: api.WorkItem): string {
   return item.content ?? '';
@@ -302,7 +298,7 @@ export function contentOf(item: api.WorkItem): string {
 export function analysisNeeds(face: AnalysisFace, item: api.WorkItem, retries: number): boolean {
   const bundle = item.bundle_name ?? '';
   if (gostd.trimSpace(bundle) === '') return false;
-  if (item.status === StatusWrapped || item.status === StatusCanceled || item.status === StatusFailed) return false;
+  if (wistatus.isTerminal(item.status)) return false;
   const content = contentOf(item);
   const needs = !hasAnalysis(content) || (retries > 0 && analysisUnconfirmed(content));
   return needs && requiresAcceptance(face.ports.laneOf(item.project, bundle, item.lane_pin ?? null));
@@ -516,10 +512,9 @@ async function entryRound(face: AnalysisFace, head: AnalysisEntry): Promise<'ok'
   }
 }
 
-/** Whether a round's later task still has a ticket to serve: an execution ticket still in preparation. */
-// TODO(#346): draft is the only preparing state once the new states land; queued stands in for it until then.
+/** Whether a round's later task still has a ticket to serve: an execution ticket still in draft. */
 function roundEntryNeeds(item: api.WorkItem): boolean {
-  return gostd.trimSpace(item.bundle_name ?? '') !== '' && (item.status === 'draft' || item.status === 'queued');
+  return gostd.trimSpace(item.bundle_name ?? '') !== '' && item.status === wistatus.StatusDraft;
 }
 
 /**
@@ -684,8 +679,7 @@ export async function analysisEnqueueRoute(face: AnalysisFace, req: RouteRequest
   return answerState({ state: 'failed', detail: (err as Error).message });
 }
 
-/** A ticket in preparation whose analysis a person or a session wrote itself (no analysis marker): decided as it is. */
-// TODO(#346): draft is the preparing state once the new states land.
+/** A draft whose analysis a person or a session wrote itself (no analysis marker): decided as it is. */
 function analyzedByHand(face: AnalysisFace, item: api.WorkItem): boolean {
   const bundle = item.bundle_name ?? '';
   if (item.status !== StatusDraft || gostd.trimSpace(bundle) === '') return false;

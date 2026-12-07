@@ -152,7 +152,7 @@ const w374BuildOut = "artifacts/build-out.json"
 const (
 	w374SyncLine     = `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/sync.py" --json --out artifacts/sync/result.json`
 	w374SyncContinue = `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/sync.py" --continue --json --out artifacts/sync/result.json`
-	w374VerifyLine   = `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/verify.py" --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --json --out artifacts/verify/result.json`
+	w374VerifyLine   = `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/verify.py" --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --reuse artifacts/build/scoped-close --json --out artifacts/verify/result.json`
 	w374MergeLine    = `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/merge.py" --publish artifacts/publish.json --verified artifacts/verify/result.json --landing-out artifacts/merge/landing.json --json --out artifacts/merge/result.json`
 	// the merge skill's registration of the landing record merge.py wrote
 	// (merge declares wrap_attrs: [integration]: its done is refused
@@ -208,6 +208,8 @@ def sections(step):
         if m and m.group(1) == step:
             out.append({"round": m.group(2), "spawn": m.group(3), "status": m.group(4), "text": s})
     return out
+def handoff_index(section):
+    return open("artifacts/handoff.md", encoding="utf-8").read().find(section["text"])
 def heads(section):
     return dict(re.findall(r"(?m)^- ` + "`([^`]+)`: `[^`]*` → `([0-9a-f]+)`" + `", section["text"]))
 `
@@ -259,8 +261,11 @@ if ver and ver[-1]["status"] == "waive" and ver[-1]["round"] == str(v.get("round
 rv = sections("review")
 review = rv[-1]["status"] if rv else "absent"
 rmd = open("artifacts/review.md", encoding="utf-8").read() if os.path.exists("artifacts/review.md") else ""
-if review == "done" and not re.search(r'"verdict": "pass"', rmd):
+if review == "done" and not re.search(r'"verdict": "pass"|Conclusion: PASS', rmd):
     review = "done, but artifacts/review.md does not say pass"
+if review == "fixup":
+    fx = [f for f in sections("fixup") if handoff_index(f) > handoff_index(rv[-1])]
+    review = "done" if fx and fx[-1]["status"] == "done" else "fixup, its targeted fix not done"
 moved = [n for n in sorted(os.listdir("repos")) if v["heads"].get(n) != subprocess.run(["git", "-C", "repos/" + n, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()]
 if moved:
     out = {"verdict": "fail", "fail_reason": "verify-first: artifacts/verify/result.json names another head for " + ", ".join(moved)}
@@ -298,13 +303,19 @@ json.dump(intent, open("artifacts/" + step + "-intent.json", "w"))
 
 // w374SyncCheck is the python the scripted sync agent checks first with
 // (the sync skill): per task repo, HEAD is the tree review judged (the end
-// commit stamped on review's latest section of artifacts/handoff.md) or
+// commit stamped on review's latest section of artifacts/handoff.md, or
+// after a fixup verdict the end commit of the fixup section after it) or
 // this step's own earlier after (the result file a merge FAIL sent the
 // lane back over). Each run appends its reading per repo to
 // artifacts/sync-checks.log; a mismatch exits 1.
 const w374SyncCheck = w374SectionsPy + `import json, os, subprocess, sys
 rv = sections("review")
 judged = heads(rv[-1]) if rv else {}
+fixed = {}
+if rv and rv[-1]["status"] == "fixup":
+    fx = [f for f in sections("fixup") if handoff_index(f) > handoff_index(rv[-1])]
+    if fx:
+        fixed = heads(fx[-1])
 prior = {}
 if os.path.exists("artifacts/sync/result.json"):
     for r in (json.load(open("artifacts/sync/result.json")).get("details") or {}).get("repos") or []:
@@ -314,6 +325,8 @@ for n in sorted(os.listdir("repos")):
     head = subprocess.run(["git", "-C", "repos/" + n, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     if judged.get(n) == head:
         seen.append("reviewed")
+    elif head and fixed.get(n) == head:
+        seen.append("fixed")
     elif head and prior.get(n) == head:
         seen.append("own-after")
     else:
@@ -377,6 +390,7 @@ func newW374World(t *testing.T, ticket string) (*w374DevelopWorld, string, strin
 	if err != nil {
 		t.Fatalf("create work item: %v", err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var item struct {
 		ID string `json:"id"`
 	}
@@ -653,7 +667,7 @@ func TestW374DevelopLaneEndToEnd(t *testing.T) {
 	fmt.Println("PASS D1 confirm_plan stop asked by build (pf step ask), answered in free text")
 
 	waitWorkflowStatus(t, d, wi, "completed", 600*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 	x2 := readExecution(t, capDir)
 
@@ -959,7 +973,7 @@ func TestV2DevelopVerificationRedAskedThenWaived(t *testing.T) {
 
 	d.pf(t, "answer", wi, "--text", "放行，这个红是 main 带进来的检查，与本票无关", "--by", "usr_root")
 	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
-	x.inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	x.inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	x2 := readExecution(t, capDir)
 
 	// the verification's one hand-off: waive, in the result's round,
@@ -1090,7 +1104,7 @@ func TestV2DevelopSyncRewindKeepsBuildsWork(t *testing.T) {
 	})
 	d.pf(t, "answer", wi, "--text", "yes — send it back, build should adapt to main's answer", "--by", "usr_root")
 	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
-	x.inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	x.inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 	repo := filepath.Join(capDir, "repos", "demo")
 

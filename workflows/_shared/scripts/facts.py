@@ -17,6 +17,11 @@ capsule's file, a given path is taken as given):
       [--isolation host|container] [--cite TEXT] [--unit-timeout D] [--deadline D]
       [--log-dir DIR] [--json] [--out PATH]
   facts.py micro-bounds [--capsule DIR] --plan artifacts/fix/evidence.json [--json] [--out PATH]
+  facts.py brief [--capsule DIR] [--brief artifacts/brief.md] [--json] [--out PATH]
+  facts.py fixup [--capsule DIR] [--review artifacts/review.json]
+      [--record artifacts/review/record.json] [--units artifacts/fixup/units.json]
+      [--analysis artifacts/build/change-analysis.json] [--unit-timeout D]
+      [--deadline D] [--log-dir DIR] [--json] [--out PATH]
 
 The task repos are capsule.json's (the claim's) present under repos/;
 units.json is the build's `[{id, pre_existing_red?, timeout?,
@@ -159,6 +164,33 @@ CLAUDE.md never), and the credential plan — the evidence lines of --plan
 Exit 0: in bounds. Exit 1: out of bounds (`reason` lists every refusal).
 Exit 2: the plan is unreadable.
 
+brief — the work item's short brief (pfstep/brief.py, the one
+implementation): its goal, its acceptance criteria with their ids, its
+decided rulings and its approved plan (the analysis once confirmed, the
+plan section), written to --brief (default artifacts/brief.md). Details:
+  {brief, criteria: [{id, text}], decided: [{n, text}],
+   plan: {source, unconfirmed}}
+Exit 0: written. Exit 2: the work item is unreadable or the brief could
+not be written.
+
+fixup — the targeted fix after a review's fixup verdict: every blocking
+finding of the review record (artifacts/review.json, verdict fixup) has a
+fix unit (artifacts/fixup/units.json, units.json's shape, its id the
+finding's `F<n>`) whose commits are test first and whose run replays red
+at its test commit (the build kind, in-process); every fix unit's test
+file is an entry of the change analysis and every analysis entry's run
+passes at HEAD (the analysis kind's entries); and every file the fix
+changed since the heads the review judged (artifacts/review/record.json's
+heads) lies in the findings' declared fix scope or is a fix unit's test
+file. Details:
+  {checks: {<kind>: <exit>}, hits: [{item, repo, unit, path, reason}],
+   not_judged: [{item, reason}], findings, judged_heads}
+Exit 0: no hit. Exit 1: a hit (X1 a finding without its fix unit, X2 a
+unit's test-first shape or red replay, X3 an analysis entry missing or
+failing, X4 a change outside the declared scope). Exit 2: the review
+record, its proof or the fix units are unreadable, or the review's
+verdict is not fixup.
+
 Every kind's result carries `heads` (each task repo's HEAD) and, for build
 --replay, the replays' logs. No kind writes a task repo; git runs hardened
 (pfstep.git). Exit 2 also for an unusable invocation.
@@ -168,17 +200,42 @@ one `pf-step-result/1` summarising the existing kinds in-process (the one
 implementation, never a second copy) — `build --replay` (D1: a unit's
 commits, its red-state replay), `plan-conformance` (D2: an undeclared
 write, an unchanged coupled obligation, an unmapped decided ruling),
-`carries` (D3) and `analysis` (D4) — plus the two deterministic
-`test_weakened` markers (D5: "adds a skip" and "changes the `carries:`
-header", with no `cite` finding) and the plan's write set against the
-existing test files the diff changed (D6). Details:
+`carries` (D3) and `analysis` (D4) — plus the deterministic
+`test_weakened` marker (D5: "changes the `carries:` header" of an e2e
+suite, with no `cite` finding), the plan's write set against the
+existing test files the diff changed (D6), and the close's own records
+and the change's added lines (pfstep/reconcile.py, pfstep/handoffgate.py):
+  D7  artifacts/build/reconcile.json's acceptance table: every criterion
+      of the judged list (the work item's, else the plan's) once, with
+      its check and a pass (or manual, with its reason) result;
+  D8  a behavior-changing criterion names units the replay saw red;
+  D9  its behavior-change table (or a stated none), every changed
+      `golden_path=` file named;
+  D10 the plan's `## Pinned tests` (or a stated none), each one listed in
+      the change analysis so verification runs it;
+  D11 every unit's test-quality lines (Observes, Expected from, Catches,
+      Stays green on);
+  D12 a fixed wait added to an e2e suite; D13 an added test line that is
+      not hermetic (a host path or port, the real home, /etc, the
+      locale); D14 an added swallowed error or skipped prerequisite;
+  D15 a relaxed gate (a skip, a raised timeout or budget, a lint
+      suppression or downgrade, a loosened selection rule, an added line
+      of a `relax_path=` file) — and every `pf-relax:` exception, which
+      must cite an approval: a decided ruling of the work item or a run
+      note a maintainer agreed to;
+  D16 the feature branch on origin at HEAD, every unit's implementation
+      commit inside a recorded push (artifacts/build/pushes.jsonl);
+  D17 each `handoff_check=` the repository declares.
+Rules and conf keys: pfstep/handoffgate.py; the conf is read at the
+change's base. Details:
   {checks: {<kind>: <exit>}, hits: [{item, repo, unit, path, reason}],
-   not_judged: [{item, reason}], test_weakened: [<the build kind's hunks>]}
-Exit 0: no hit (a sub-item that could not be judged is recorded in
-not_judged and is no hit). Exit 1: a hit — every deterministic item listed
-in `hits`, the summary naming each one (clipped) — and also a `carries`
-exit 2, which stays not-pass and refuses the hand-off (owner Q3 ruling).
-A sub-item's exit 2 is never a pass for it: it is recorded and named.
+   relaxations: [{repo, path, line, family, rule, text, reason, until, by,
+   approval, problem}], test_weakened: [<the build kind's hunks>],
+   conf_problems?: [<a malformed gate key line>]}
+Exit 0: no hit. Exit 1: a hit — every item listed in `hits`, the summary
+naming each one (clipped). A sub-item that cannot be judged (its exit 2,
+an unreadable diff or record) is a hit too: going on past a missing
+prerequisite proves nothing.
 """
 
 import os
@@ -188,6 +245,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import argparse  # noqa: E402
+import datetime  # noqa: E402
 import io  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
@@ -197,7 +255,8 @@ import time  # noqa: E402
 from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple  # noqa: E402
 
 from pfstep import container, deadline, duration, git, goglob, gotext, layout, runner, secretpat  # noqa: E402
-from pfstep import targetbranch  # noqa: E402
+from pfstep import brief as briefdoc  # noqa: E402
+from pfstep import handoffgate, reconcile, targetbranch  # noqa: E402
 from pfstep.analysis import read_analysis, selected_problem, static_problem  # noqa: E402
 from pfstep import godecode as gd  # noqa: E402
 from pfstep.gotext import clip_list, clip_runes, clip_text, fields, quote, short, trim_space  # noqa: E402
@@ -212,11 +271,17 @@ ANALYSIS = "analysis"
 CARRIES = "carries"
 MICRO_BOUNDS = "micro-bounds"
 HANDOFF = "handoff"
-KINDS = (PLAN_CONFORMANCE, BUILD, ANALYSIS, CARRIES, MICRO_BOUNDS, HANDOFF)
+BRIEF = "brief"
+FIXUP = "fixup"
+KINDS = (PLAN_CONFORMANCE, BUILD, ANALYSIS, CARRIES, MICRO_BOUNDS, HANDOFF, BRIEF, FIXUP)
 
 DEFAULT_PLAN = "artifacts/plan.md"
 DEFAULT_UNITS = "artifacts/build/units.json"
 DEFAULT_ANALYSIS = "artifacts/build/change-analysis.json"
+DEFAULT_BRIEF = "artifacts/brief.md"
+DEFAULT_REVIEW = "artifacts/review.json"
+DEFAULT_RECORD = "artifacts/review/record.json"
+DEFAULT_FIXUP_UNITS = "artifacts/fixup/units.json"
 DEFAULT_UNIT_TIMEOUT = DEFAULT_UNIT_LIMIT
 
 VERIFY_SCOPE_CONF = ".polyforge/verify-scope.conf"
@@ -2927,12 +2992,10 @@ def _handoff_line(h: Mapping[str, Any]) -> str:
 
 def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
             runtime: Optional[container.ContainerRuntime]) -> int:
-    """The mechanical facts a build's done gate reads (polyforge#241):
-    the existing kinds judged in-process — one implementation, never a
-    second copy — plus the deterministic test_weakened markers. A hit
-    exits 1; a sub-item that could not be judged is recorded in
-    not_judged and is no hit, except carries, whose exit 2 stays
-    not-pass and refuses the hand-off."""
+    """The mechanical facts a build's done gate reads: the existing
+    kinds judged in-process — one implementation, never a second copy —
+    plus the close's records and the change's added lines (D7–D17). A
+    hit exits 1, and a sub-item that could not be judged is a hit."""
     p = _parser(HANDOFF)
     p.add_argument("--plan", default="", help="build's plan (default: the capsule's " + DEFAULT_PLAN + ")")
     p.add_argument("--units", default="", help="build's units.json (default: the capsule's " + DEFAULT_UNITS + ")")
@@ -2977,7 +3040,6 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
 
     checks: Dict[str, int] = {}
     hits: List[Dict[str, Any]] = []
-    not_judged: List[Dict[str, Any]] = []
 
     def build_child() -> Tuple[int, Invocation]:
         child = _handoff_child(BUILD, environ)
@@ -3005,7 +3067,7 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
     checks[BUILD] = b_code
     bd = b_inv.details if isinstance(b_inv.details, dict) else {}
     if b_code == 2:
-        not_judged.append({"item": "D1", "reason": b_inv.summary})
+        hits.append(_handoff_hit("D1", "not judged (exit 2): " + b_inv.summary))
     else:
         units = bd.get("units") or []
         d1_before = len(hits)
@@ -3044,7 +3106,7 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
     checks[PLAN_CONFORMANCE] = p_code
     pd = p_inv.details if isinstance(p_inv.details, dict) else {}
     if p_code == 2:
-        not_judged.append({"item": "D2", "reason": p_inv.summary})
+        hits.append(_handoff_hit("D2", "not judged (exit 2): " + p_inv.summary))
     else:
         for path in pd.get("undeclared") or []:
             hits.append(_handoff_hit("D2", "changed but no unit declares it (plan-conformance undeclared)", path=str(path)))
@@ -3068,7 +3130,7 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
     checks[ANALYSIS] = a_code
     ad = a_inv.details if isinstance(a_inv.details, dict) else {}
     if a_code == 2:
-        not_judged.append({"item": "D4", "reason": a_inv.summary})
+        hits.append(_handoff_hit("D4", "not judged (exit 2): " + a_inv.summary))
     else:
         for ent in ad.get("entries") or []:
             if ent.get("status") == "fail":
@@ -3087,18 +3149,94 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
     d6_hits, d6_why = existing_test_hits(c.dir, c.repos, raw_plan, changed, changed_why)
     hits.extend(d6_hits)
     if d6_why:
-        not_judged.append({"item": "D6", "reason": d6_why})
+        hits.append(_handoff_hit("D6", "not judged: " + d6_why))
 
-    # D5: the two deterministic test_weakened markers, no cite finding.
+    # D5: a cited-less change of an e2e suite's `carries:` header (an added
+    # skip is a relaxed gate: D15).
     for hunk in weakened:
         if hunk.get("cite"):
             continue
         reason = str(hunk.get("reason", ""))
-        if "adds a skip" in reason or "changes the `carries:` header" in reason:
-            hits.append(_handoff_hit("D5", reason, repo=str(hunk.get("repo", "")),
+        if "changes the `carries:` header" in reason:
+            hits.append(_handoff_hit("D5", "changes the `carries:` header", repo=str(hunk.get("repo", "")),
                                      unit=str(hunk.get("unit", "")), path=str(hunk.get("path", ""))))
 
-    d: Dict[str, Any] = {"checks": checks, "hits": hits, "not_judged": not_judged, "test_weakened": weakened}
+    content, _wi_state, wi_why = work_item_content(c.dir)
+    if wi_why:
+        hits.append(_handoff_hit("D7", "not judged: the work item is unreadable: " + wi_why))
+    red_units = set()
+    for u in bd.get("units") or []:
+        rr = u.get("replay") or {}
+        if rr.get("red") is True and rr.get("not_runnable") is None:
+            red_units.add(str(u.get("id", "")))
+    unit_ids = [str(u.get("id", "")) for u in bd.get("units") or [] if u.get("id")]
+    recon, recon_why = reconcile.read_json(os.path.join(c.dir, reconcile.RECONCILE))
+    if recon_why:
+        hits.append(_handoff_hit("D7", "%s %s: the close writes the acceptance and behavior-change tables there"
+                                 % (reconcile.RECONCILE, "is absent" if recon_why == "absent" else "is unreadable: " + recon_why)))
+    analysis_doc, _ = reconcile.read_json(c.path(ns.analysis, DEFAULT_ANALYSIS))
+    ids, source = reconcile.judged_ids(content, raw_plan)
+
+    confs: Dict[str, handoffgate.Conf] = {}
+    bases: Dict[str, str] = {}
+    for name in sorted(changed or {}):
+        rdir = os.path.join(c.repos_dir, name)
+        base, why = change_base(rdir)
+        if why:
+            hits.append(_handoff_hit("D12", "not judged: " + why, repo=name))
+            continue
+        bases[name] = base
+        conf_text, conf_err = run_git(rdir, "show", base + ":" + VERIFY_SCOPE_CONF)
+        confs[name] = handoffgate.read_conf("" if conf_err is not None else conf_text)
+    if changed is None:
+        hits.append(_handoff_hit("D12", "not judged: " + (changed_why or "the change cannot be read")))
+
+    # D7–D9: the close's reconcile file; D10, D11: the plan's own records.
+    if recon is not None:
+        hits.extend(reconcile.check_acceptance(recon, ids, source))
+        if b_code != 2:  # with no replay D8 has nothing to read; D1 already refuses
+            hits.extend(reconcile.check_can_fail(recon, red_units))
+        goldens = reconcile.golden_changes(changed or {}, {n: cf.golden_paths for n, cf in confs.items()})
+        hits.extend(reconcile.check_behavior(recon, goldens))
+    hits.extend(reconcile.check_pinned(raw_plan, analysis_doc))
+    hits.extend(reconcile.check_quality(raw_plan, unit_ids))
+
+    # D12–D15: the added-line lints and the relaxed gates; D16: the
+    # per-unit push; D17: the repository's declared hand-off checks.
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    approvals = handoffgate.Approvals(len(decided_items(content)), lambda: handoffgate.run_notes(environ))
+    relaxations: List[Dict[str, Any]] = []
+    conf_problems: List[str] = []
+    suite_cache: Dict[str, Callable[[str], bool]] = {}
+    units_by_repo: Dict[str, List[Tuple[str, str]]] = {}
+    for u in bd.get("units") or []:
+        units_by_repo.setdefault(str(u.get("repo", "")), []).append((str(u.get("id", "")), str(u.get("impl_commit", ""))))
+    for name, base in sorted(bases.items()):
+        rdir = os.path.join(c.repos_dir, name)
+        conf = confs[name]
+        conf_problems.extend("repos/%s: %s" % (name, p) for p in conf.problems)
+        ch = handoffgate.Change(name, rdir, base, run_git)
+        if ch.error:
+            hits.append(_handoff_hit("D12", "not judged: " + ch.error, repo=name))
+            continue
+        rules = TestPathRules.at(rdir)
+
+        def is_suite(path: str, _name: str = name) -> bool:
+            return _carries_suite(c.repos_dir, _name, suite_cache, path)
+
+        found = handoffgate.lint(ch, conf, rules.is_test, is_suite)
+        h, rel = handoffgate.findings_hits(name, found, today, approvals)
+        hits.extend(h)
+        relaxations.extend(rel)
+        hits.extend(handoffgate.check_pushes(c.dir, name, rdir, units_by_repo.get(name, []), run_git,
+                                             max(10.0, min(120.0, deadline_at - time.time()))))
+        if conf.checks:
+            hits.extend(handoffgate.run_checks(rdir, name, base, conf.checks, environ,
+                                               max(10.0, min(600.0, deadline_at - time.time()))))
+
+    d: Dict[str, Any] = {"checks": checks, "hits": hits, "relaxations": relaxations, "test_weakened": weakened}
+    if conf_problems:
+        d["conf_problems"] = conf_problems
     inv.details = d
     named = len(hits)
     if hits:
@@ -3108,12 +3246,200 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
             tail = " — and %d more (the whole list in the result file)" % (named - len(shown))
         inv.summary = "%d hand-off gate hit(s): %s%s" % (named, "; ".join(shown), tail)
         return 1
-    if not_judged:
-        inv.summary = "every mechanical fact passes; %d sub-item(s) not judged: %s" % (
-            len(not_judged), "; ".join("%s: %s" % (n.get("item"), clip_runes(str(n.get("reason", "")), 200)) for n in not_judged))
-        return 0
-    inv.summary = "every mechanical fact passes (D1–D6; %d test_weakened hunk(s) left for review)" % len(weakened)
+    inv.summary = "every mechanical fact passes (D1–D17; %d relaxation(s) approved, %d test_weakened hunk(s) left for review)" % (
+        len(relaxations), len(weakened))
     return 0
+
+def brief(inv: Invocation, args: List[str]) -> int:
+    """The work item's short brief (pfstep/brief.py) written for the steps."""
+    p = _parser(BRIEF)
+    p.add_argument("--brief", default="", help="where the brief goes (default: the capsule's " + DEFAULT_BRIEF + ")")
+    ns, code = _parsed(inv, p, args)
+    if ns is None:
+        return code
+    try:
+        c = Capsule(ns.capsule)
+    except ValueError as err:
+        return inv.usage(str(err))
+    inv.heads = c.heads()
+    try:
+        with open(os.path.join(c.dir, WORK_ITEM_DOC), "rb") as f:
+            doc = json.loads(f.read().decode("utf-8", "replace"))
+    except (OSError, ValueError) as err:
+        inv.summary = "not judged: %s is unreadable: %s" % (WORK_ITEM_DOC, err)
+        return 2
+    if not isinstance(doc, dict):
+        inv.summary = "not judged: %s is not the JSON object expected" % WORK_ITEM_DOC
+        return 2
+    content = doc.get("content") if isinstance(doc.get("content"), str) else ""
+    goal = doc.get("goal") if isinstance(doc.get("goal"), str) else ""
+    path = c.path(ns.brief, DEFAULT_BRIEF)
+    plan = briefdoc.approved_plan(content)
+    crit = briefdoc.criteria(content)
+    dec = briefdoc.decided(content)
+    inv.details = {"brief": rel_to(c.dir, path), "criteria": crit, "decided": dec,
+                   "plan": {"source": plan["source"], "unconfirmed": plan["unconfirmed"]}}
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(briefdoc.render(goal, content))
+    except OSError as err:
+        inv.summary = "the brief could not be written: %s" % gotext.os_error("open", err)
+        return 2
+    inv.summary = "brief written to %s: %d criterion(s), %d decided ruling(s), approved plan %s" % (
+        rel_to(c.dir, path), len(crit), len(dec), "+".join(plan["source"]) or ("none (the analysis is unconfirmed)" if plan["unconfirmed"] else "none"))
+    return 0
+
+
+def _read_json_file(path: str) -> Tuple[Any, str]:
+    try:
+        return loads(read_text(path)), ""
+    except OSError as err:
+        return None, gotext.os_error("open", err)
+    except ValueError as err:
+        return None, "not valid JSON: %s" % err
+
+
+def fixup(inv: Invocation, args: List[str], environ: Mapping[str, str],
+          runtime: Optional[container.ContainerRuntime]) -> int:
+    """The targeted fix's mechanical facts (the fixup step's done gate):
+    coverage of the review's blocking findings, each fix unit's test-first
+    red replay, the change analysis's entries at HEAD and the fix's scope."""
+    p = _parser(FIXUP)
+    p.add_argument("--review", default="", help="the review record (default: the capsule's " + DEFAULT_REVIEW + ")")
+    p.add_argument("--record", default="", help="the review record's proof, whose heads the review judged (default: the capsule's " + DEFAULT_RECORD + ")")
+    p.add_argument("--units", default="", help="the fix units (default: the capsule's " + DEFAULT_FIXUP_UNITS + ")")
+    p.add_argument("--analysis", default="", help="the change analysis (default: the capsule's " + DEFAULT_ANALYSIS + ")")
+    p.add_argument("--unit-timeout", type=_duration, default=DEFAULT_UNIT_TIMEOUT, help="one run's time limit (default 10m)")
+    p.add_argument("--deadline", type=_duration, default=0, help="the whole run's deadline (default: the step's tool window less two minutes)")
+    p.add_argument("--log-dir", default="", help="where the runs' logs go (default: logs/ beside --out, else the capsule's runtime-state/facts/<n>)")
+    ns, code = _parsed(inv, p, args)
+    if ns is None:
+        return code
+    try:
+        c = Capsule(ns.capsule)
+    except ValueError as err:
+        return inv.usage(str(err))
+    inv.heads = c.heads()
+    review, why = _read_json_file(c.path(ns.review, DEFAULT_REVIEW))
+    if why or not isinstance(review, dict):
+        inv.summary = "not judged: the review record is unreadable: %s" % (why or "not a JSON object")
+        return 2
+    if review.get("verdict") != "fixup":
+        inv.summary = "not judged: the review's verdict is %s, not fixup: there is nothing to fix" % quote(str(review.get("verdict", "")))
+        return 2
+    record, why = _read_json_file(c.path(ns.record, DEFAULT_RECORD))
+    judged = record.get("heads") if isinstance(record, dict) else None
+    if why or not isinstance(judged, dict):
+        inv.summary = "not judged: the review record's proof carries no judged heads: %s" % (why or "no heads")
+        return 2
+    findings = [f for f in review.get("findings") or [] if isinstance(f, dict) and f.get("severity") == "blocking"]
+    units_path = c.path(ns.units, DEFAULT_FIXUP_UNITS)
+    try:
+        decls = read_units(units_path)
+    except UnitsError as err:
+        inv.summary = "not judged: the fix units are unusable: %s" % err
+        return 2
+    window = ns.deadline if ns.deadline > 0 else deadline.default_deadline_for(environ)
+    deadline_at = time.time() + window / duration.SECOND
+
+    def remaining() -> str:
+        return duration.format(max(0, int((deadline_at - time.time()) * duration.SECOND)))
+
+    logs = ns.log_dir
+    if not logs and ns.out:
+        logs = os.path.join(os.path.dirname(ns.out), "logs")
+    hits: List[Dict[str, Any]] = []
+    not_judged: List[Dict[str, Any]] = []
+    checks: Dict[str, int] = {}
+
+    # X1: every blocking finding has its fix unit.
+    unit_ids = {trim_space(str(d.get("id", ""))) for d in decls}
+    want: List[str] = []
+    for f in findings:
+        fid = "F%s" % f.get("id")
+        want.append(fid)
+        if fid not in unit_ids:
+            hits.append(_handoff_hit("X1", "blocking finding %s has no fix unit (an entry of %s with id %s)" % (fid, rel_to(c.dir, units_path), fid), unit=fid))
+
+    # X2: each fix unit's commits are test first and its run replays red.
+    child = _handoff_child(BUILD, environ)
+    b_args = ["--capsule", c.dir, "--units", units_path, "--replay", "--isolation", "host",
+              "--unit-timeout", duration.format(ns.unit_timeout), "--deadline", remaining()]
+    if logs:
+        b_args += ["--log-dir", os.path.join(logs, "units")]
+    checks[BUILD] = build(child, b_args, environ, runtime)
+    inv.logs.extend(child.logs)
+    bd = child.details if isinstance(child.details, dict) else {}
+    if checks[BUILD] == 2:
+        not_judged.append({"item": "X2", "reason": child.summary})
+    elif checks[BUILD] == 1:
+        hits.append(_handoff_hit("X2", "the fix units' test-first check failed: " + child.summary))
+    test_files: Set[str] = set()
+    for u in bd.get("units") or []:
+        for tf in u.get("test_files") or []:
+            test_files.add("%s:%s" % (u.get("repo", ""), tf))
+
+    # X3: every fix unit's test is listed in the change analysis, and every entry runs green at HEAD.
+    try:
+        listed = {"%s:%s" % (e.repo, e.file) for e in read_analysis(c.path(ns.analysis, DEFAULT_ANALYSIS)).decls}
+    except (ValueError, OSError) as err:
+        listed = set()
+        hits.append(_handoff_hit("X3", "the change analysis is unusable: %s" % err))
+    for tf in sorted(test_files):
+        if tf not in listed:
+            repo, _, path = tf.partition(":")
+            hits.append(_handoff_hit("X3", "a fix unit's test file is not an entry of the change analysis: the verification after the fix would not run it", repo=repo, path=path))
+    achild = _handoff_child(ANALYSIS, environ)
+    a_args = ["--capsule", c.dir, "--unit-timeout", duration.format(ns.unit_timeout), "--deadline", remaining()]
+    if ns.analysis:
+        a_args += ["--analysis", ns.analysis]
+    if logs:
+        a_args += ["--log-dir", os.path.join(logs, "analysis")]
+    checks[ANALYSIS] = analysis(achild, a_args, environ, runtime)
+    inv.logs.extend(achild.logs)
+    ad = achild.details if isinstance(achild.details, dict) else {}
+    if checks[ANALYSIS] == 2:
+        not_judged.append({"item": "X3", "reason": achild.summary})
+    else:
+        for ent in ad.get("entries") or []:
+            if ent.get("status") == "fail":
+                hits.append(_handoff_hit("X3", "%s: %s" % (ent.get("id", ""), ent.get("problem", "")), repo=str(ent.get("repo", ""))))
+
+    # X4: the fix stays inside the declared scope.
+    scope: Set[str] = set()
+    for f in findings:
+        for path in f.get("fix_scope") or []:
+            if isinstance(path, str) and path.strip():
+                scope.add(clean_repo_path(path))
+    for name in c.repos:
+        base = judged.get(name, "")
+        if not base:
+            continue
+        out, err = run_git(os.path.join(c.repos_dir, name), "diff", "--name-only", "--no-renames", "%s..HEAD" % base)
+        if err is not None:
+            not_judged.append({"item": "X4", "reason": "repos/%s: the fix's changed files are unreadable: %s" % (name, err)})
+            continue
+        for path in (x.strip() for x in out.split("\n")):
+            if not path:
+                continue
+            if path in scope or ("%s:%s" % (name, path)) in scope or ("%s:%s" % (name, path)) in test_files:
+                continue
+            hits.append(_handoff_hit("X4", "changed by the fix but in no finding's fix scope (and no fix unit's test file)", repo=name, path=path))
+
+    inv.details = {"checks": checks, "hits": hits, "not_judged": not_judged, "findings": want,
+                   "judged_heads": {k: judged[k] for k in sorted(judged) if isinstance(judged[k], str)}}
+    if hits:
+        shown = [_handoff_line(h) for h in hits[:8]]
+        tail = "" if len(hits) <= len(shown) else " — and %d more (the whole list in the result file)" % (len(hits) - len(shown))
+        inv.summary = "%d fixup hit(s): %s%s" % (len(hits), "; ".join(shown), tail)
+        return 1
+    if not_judged:
+        inv.summary = "not judged: %s" % "; ".join("%s: %s" % (n["item"], clip_runes(str(n["reason"]), 200)) for n in not_judged)
+        return 2
+    inv.summary = "the fix covers its %d finding(s): test-first and red before the fix, listed and green at HEAD, inside the declared scope" % len(want)
+    return 0
+
 
 def micro_bounds(inv: Invocation, args: List[str]) -> int:
     p = _parser(MICRO_BOUNDS)
@@ -3185,6 +3511,10 @@ def main(argv: Optional[List[str]] = None, environ: Optional[Mapping[str, str]] 
             code = carries(inv, rest)
         elif kind == MICRO_BOUNDS:
             code = micro_bounds(inv, rest)
+        elif kind == BRIEF:
+            code = brief(inv, rest)
+        elif kind == FIXUP:
+            code = fixup(inv, rest, env, runtime)
         else:
             code = handoff(inv, rest, env, runtime)
     except SystemExit as e:

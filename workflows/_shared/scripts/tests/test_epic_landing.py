@@ -38,15 +38,15 @@ def fix_epic(w: World, children: Optional[List[Dict[str, Any]]] = None,
 
 
 def epic_children() -> List[Dict[str, Any]]:
-    """Two wrapped children, the first with its landing record, the
+    """Two done children, the first with its landing record, the
     second without one (its own verify-children step judges it)."""
     return [
-        {"id": "wi_c1", "slug": "proj#1", "status": "wrapped",
+        {"id": "wi_c1", "slug": "proj#1", "status": "done",
          "landing": {"state": "landed_on_target", "target": "epic/2",
                      "repos": [{"repo": "app", "pr": "https://github.com/fake/app/pull/1",
                                 "head": "aaaa", "light_verified_head": "aaaa"}],
                      "merge_commits": {"app": [{"sha": "bbbb", "merge": True}]}}},
-        {"id": "wi_c2", "slug": "proj#3", "status": "wrapped", "landing": None},
+        {"id": "wi_c2", "slug": "proj#3", "status": "done", "landing": None},
     ]
 
 
@@ -73,9 +73,9 @@ class EpicLandingTest(unittest.TestCase):
         self.assertEqual(r["how"], "merged", r)
         with open(landing, encoding="utf-8") as f:
             rec = json.load(f)
-        # ONE epic record, in the integrate pool's own state
+        # ONE epic record, landed
         self.assertEqual(rec["state"], "landed", rec)
-        self.assertEqual(rec["state"], integrate.LANDED_FILTER.split("=", 1)[1])
+        self.assertEqual(rec["state"], integrate.rules.LANDED)
         self.assertNotIn("target", rec, rec)
         # the children the claim snapshotted ride verbatim: each child's
         # landed_on_target evidence with its source

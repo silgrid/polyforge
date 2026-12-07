@@ -10,16 +10,17 @@
 // as the PfError it is.
 
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
-import { api, decode, ERROR_CODES, go, type GoType } from '@polyforge/pf-core/contract';
+import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided } from '@polyforge/pf-core/workflow';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { callEngine } from '../../transport/index.ts';
 import { displayName } from '../../shared/wi.ts';
+import { decodeLoose } from '../exec/shared.ts';
 
-/** The work-item states that end a work item (api.StatusWrapped, StatusFailed, StatusCanceled). */
-const terminal = new Set(['wrapped', 'failed', 'canceled']);
+/** The work-item states that end a work item. */
+const terminal = new Set(wistatus.TerminalStatuses);
 
 /** A server body as RawJSON (an empty answer is an empty body). */
 function raw(b: Buffer | null): RawJSON {
@@ -66,7 +67,7 @@ function seqOf(w: api.WorkItem): bigint {
  * CORE-409 OPEN_ON_BUNDLE (the work item was filed exclusive and another of
  * the project's work items on the lane is unfinished): that refusal keeps
  * its code and extra and names the open work item and its status — one
- * still queued that no machine ever claimed says when it was filed and how
+ * still in preparation that no machine ever claimed says when it was filed and how
  * to run or drop it. When the open one cannot be read back, AIHub's own
  * refusal stands.
  */
@@ -87,7 +88,7 @@ export async function openOnBundleRefusal(hub: AihubClient, req: CreateWorkItemR
   if (open === null) return err;
   const name = displayName(open.slug, open.id);
   let msg = `file create: ${name} of ${req.project ?? ''} is ${open.status ?? ''} on the lane ${req.bundle_name}, which declares exclusive: true — one unfinished work item at a time, nothing was filed`;
-  if (open.status === 'queued' && (open.assignee === null || open.assignee === undefined)) {
+  if (wistatus.PrepStatuses.includes(open.status ?? '') && (open.assignee === null || open.assignee === undefined)) {
     msg += `; it was filed at ${open.created_at ?? ''} and no machine has claimed it: unless its filer is submitting it right now, run it with \`pf submit ${name}\` or drop it with \`pf cancel ${name}\``;
   }
   return new PfError(ae.code, msg, ae.extra);
@@ -100,11 +101,23 @@ export interface FileCreateInput {
 
 /** Files one work item (POST /work-items); an exclusive lane's OPEN_ON_BUNDLE refusal names the open work item. */
 export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req }) => {
+  let created: Buffer | null;
   try {
-    return raw(await ctx.hub.createWorkItem(req));
+    created = await ctx.hub.createWorkItem(req);
   } catch (err) {
     throw await openOnBundleRefusal(ctx.hub, req, err);
   }
+  return raw(created);
+};
+
+/**
+ * A draft on a lane that needs no preparation (the lane declares `acceptance: none`) moves to ready; a lane that needs
+ * one leaves the move to the station's decision over the analysis. A ticket no longer in draft is left as it is.
+ */
+export const fileToReady: Op<{ ref: string; status?: string }, void> = async (ctx, { ref, status }) => {
+  const from = status ?? (await ctx.hub.getWorkItem(ref)).status ?? '';
+  if (from !== wistatus.StatusDraft) return;
+  await ctx.hub.transitionWorkItem(ref, { from: wistatus.StatusDraft, to: wistatus.StatusReady, note: 'the lane needs no preparation' });
 };
 
 /** fileShow's input: deps = also read the dependency view (the human face shows it; --json does not); events = AIHub's event history in attrs.events. */
@@ -131,7 +144,10 @@ export interface FileEditInput {
   body: Record<string, unknown>;
 }
 
-/** PATCHes one work item's whitelisted fields; the refusal is AIHub's as it is (the CLI's human face adds the reason). */
+/**
+ * PATCHes one work item's whitelisted fields; the refusal is AIHub's as it is (the CLI's human face adds the reason).
+ * A lane bound to a draft is prepared like a fresh one: the CLI asks for its analysis or its move to ready after.
+ */
 export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body }) => raw(await ctx.hub.patchWorkItem(ref, body));
 
 /** fileComment's input. */
@@ -143,22 +159,23 @@ export interface FileCommentInput {
 /** Appends one comment (there is no edit and no delete). */
 export const fileComment: Op<FileCommentInput, RawJSON> = async (ctx, { ref, req }) => raw(await ctx.hub.addComment(ref, req));
 
-/** A `blocks` edge: blocking blocks blocked. */
+/** A dependency edge (blocking, blocked, kind): for blocks, blocking blocks blocked. */
 export interface FileDepEdge {
   blocking: string;
   blocked: string;
+  kind: string;
 }
 
-/** Adds the `blocks` edge; answers blocked's dependency view. */
-export const fileDepAdd: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, blocked }) => raw(await ctx.hub.addBlocksDependency(blocking, blocked));
+/** Adds the edge; answers blocked's dependency view. */
+export const fileDepAdd: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, blocked, kind }) => raw(await ctx.hub.addDependency(blocking, blocked, kind));
 
-/** Removes the `blocks` edge; answers blocked's dependency view. */
-export const fileDepRm: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, blocked }) => raw(await ctx.hub.removeBlocksDependency(blocking, blocked));
+/** Removes the edge; answers blocked's dependency view. */
+export const fileDepRm: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, blocked, kind }) => raw(await ctx.hub.removeDependency(blocking, blocked, kind));
 
 /** One work item's two-sided dependency view. */
 export const fileDepList: Op<{ ref: string }, RawJSON> = async (ctx, { ref }) => raw(await ctx.hub.dependenciesRaw(ref));
 
-/** The fields of a ticket the preparation verbs read beside its content (the typed work item drops source). */
+/** The fields of a ticket the preparation verbs read. */
 interface PrepFields {
   id: string;
   slug: string;
@@ -170,15 +187,9 @@ interface PrepFields {
 }
 
 async function prepFields(hub: AihubClient, ref: string): Promise<PrepFields> {
-  const v = JSON.parse(text(raw(await hub.getWorkItemRaw(ref))) || '{}') as Record<string, unknown>;
-  const s = (k: string): string => (typeof v[k] === 'string' ? (v[k] as string) : '');
-  // TODO(#346): source is on every work item once the station stamps it; until then every ticket reads as human.
-  return { id: s('id'), slug: s('slug'), project: s('project'), status: s('status'), content: s('content'), updated_at: s('updated_at'), source: s('source') || 'human' };
+  const wi = await hub.getWorkItem(ref);
+  return { id: wi.id ?? '', slug: wi.slug ?? '', project: wi.project ?? '', status: wi.status ?? '', content: wi.content ?? '', updated_at: wi.updated_at ?? '', source: wi.source ?? '' };
 }
-
-/** The work item state a person's answer or confirmation leaves (needs_owner). */
-// TODO(#346): from pf-core's contract table once it lands.
-const StatusNeedsOwner = 'needs_owner';
 
 /** The refusal of a person's decision on an AI-started ticket without the maintainer's approval flag. */
 function approvalRefusal(verb: string, wi: PrepFields): Error {
@@ -207,8 +218,7 @@ export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean }, RawJSON
   if (wi.source === 'ai' && approve !== true) throw approvalRefusal('confirm', wi);
   const decided = recommendationsAsDecided(parsePrepReport(wi.content), ctx.now().toISOString().slice(0, 10), who(ctx));
   const body: Record<string, unknown> = { content: appendDecided(stripped, decided), expected_updated_at: wi.updated_at };
-  // TODO(#346): the PATCH transition (and its approve flag) lands with the new states.
-  if (wi.status === StatusNeedsOwner) body['transition'] = { from: StatusNeedsOwner, to: 'ready', ...(approve === true ? { approve: true } : {}) };
+  if (wi.status === wistatus.StatusNeedsOwner) body['transition'] = { from: wistatus.StatusNeedsOwner, to: wistatus.StatusReady, ...(approve === true ? { approve: true } : {}) };
   return raw(await ctx.hub.patchWorkItem(wi.id, body));
 };
 
@@ -229,15 +239,14 @@ export const fileAnalysisAnswer: Op<{ ref: string; answer: string; approve?: boo
   const wi = await prepFields(ctx.hub, ref);
   const display = displayName(wi.slug, wi.id);
   if (trimSpace(answer) === '') throw new Error(`file analysis answer ${display}: --content is required (text, @file or -)`);
-  if (wi.status !== StatusNeedsOwner) throw new Error(`file analysis answer ${display}: the ticket is ${wi.status}, not waiting on answers (needs_owner)`);
+  if (wi.status !== wistatus.StatusNeedsOwner) throw new Error(`file analysis answer ${display}: the ticket is ${wi.status}, not waiting on answers (needs_owner)`);
   const stamp = ctx.now().toISOString().slice(0, 10);
   const lines = trimSpace(answer).split('\n').map((l) => (l.startsWith('- ') ? l : '- ' + l));
   lines[0] = lines[0]!.replace(/^- /, `- 回答（${stamp}，${who(ctx)}）：`);
-  // TODO(#346): the PATCH transition (and its approve flag) lands with the new states.
   await ctx.hub.patchWorkItem(wi.id, {
     content: appendDecided(wi.content, lines.join('\n')),
     expected_updated_at: wi.updated_at,
-    transition: { from: StatusNeedsOwner, to: 'draft', ...(approve === true ? { approve: true } : {}) },
+    transition: { from: wistatus.StatusNeedsOwner, to: wistatus.StatusDraft, ...(approve === true ? { approve: true } : {}) },
   });
   let out: Buffer;
   try {

@@ -25,7 +25,27 @@ export interface CreateWorkItemRequest {
   exclusive?: boolean;
   /** the pinned lane (polyforge#286 dev.31): its name is bundle_name; a public pin must be the project's current install */
   lane_pin?: api.LanePin | null;
+  /** the status filed: absent (draft) or ready, which AIHub takes only from a schedule's create */
+  status?: string;
+  /** the station's stamp (human, ai, schedule:<name>); AIHub reads it only off a create the station's machine key signed */
+  source?: string;
+  /** the create-time edges {kind, from}: the new work item is the second side */
+  relations?: Relation[] | null;
+  /** follow-ups of the project the new work item claims in the same transaction; one not unclaimed refuses the create */
+  claims_followups?: string[] | null;
+  /** files the work item once per (project, key): a later create with the key answers the earlier work item */
+  idempotency_key?: string;
 }
+
+/** One create-time edge: kind and the work item (id or slug) it points at. */
+export interface Relation {
+  kind: string;
+  from: string;
+}
+export const Relation: GoType<Relation> = go.struct('aihubclient.Relation', () => [
+  go.field('kind', go.string),
+  go.field('from', go.string),
+]);
 export const CreateWorkItemRequest: GoType<CreateWorkItemRequest> = go.struct('aihubclient.CreateWorkItemRequest', () => [
   go.field('project', go.string),
   go.field('goal', go.string),
@@ -40,6 +60,11 @@ export const CreateWorkItemRequest: GoType<CreateWorkItemRequest> = go.struct('a
   go.field('after', go.slice(go.string), 'omitempty'),
   go.field('exclusive', go.bool, 'omitempty'),
   go.field('lane_pin', go.ptr(api.LanePin), 'omitempty'),
+  go.field('status', go.string, 'omitempty'),
+  go.field('source', go.string, 'omitempty'),
+  go.field('relations', go.slice(Relation), 'omitempty'),
+  go.field('claims_followups', go.slice(go.string), 'omitempty'),
+  go.field('idempotency_key', go.string, 'omitempty'),
 ]);
 
 /** One entry of a work item's event history (`?include=events`). */
@@ -77,6 +102,8 @@ export interface WorkItemFilter {
    * it ignores the parameter and echoes nothing — the caller refuses then.
    */
   mine?: string;
+  /** who filed them: human, ai, schedule, or schedule:<name> (an AIHub before sources ignores it) */
+  source?: string;
 }
 
 /**
@@ -98,6 +125,17 @@ export interface NoteFilter {
  * the caller's own (as WorkItemFilter.mine, echoed alike), machine to one
  * machine id.
  */
+/** The follow-up ledger list's filters ("" = any; state "" or "all" = every state). */
+export interface FollowupFilter {
+  state?: string;
+  area?: string;
+  /** a work item (id or slug) that reported the items */
+  source?: string;
+  /** the previous page's next */
+  after?: string;
+  limit?: number;
+}
+
 export interface FleetLiveQuery {
   project?: string;
   mine?: string;

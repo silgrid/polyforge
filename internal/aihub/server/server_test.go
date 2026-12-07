@@ -82,6 +82,59 @@ func newSrvEnvWithDB(t *testing.T, dataDir string, db *core.DB) *srvEnv {
 // do performs an authenticated request; out receives the decoded body.
 func (e *srvEnv) do(t *testing.T, method, path, key string, body any, out any) (int, []byte) {
 	t.Helper()
+	if method == "POST" && strings.HasSuffix(path, "/session-end") {
+		// A done close goes through wrapping first, as the engine's does.
+		if m, ok := asFields(body); ok && m["status"] == "done" {
+			if c, r := e.doRaw(t, method, path, key, map[string]any{"session_id": m["session_id"], "status": "wrapping"}, nil); c != http.StatusOK {
+				return c, r
+			}
+		}
+	}
+	code, raw := e.doRaw(t, method, path, key, body, out)
+	if method != "POST" || path != "/api/v1/work-items" || code != http.StatusCreated || !filesOnALane(body) {
+		return code, raw
+	}
+	// Filing on a lane is a create and the move to ready (the CLI's two
+	// calls): a bound create a test makes is answered ready, as filed.
+	var wi struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &wi); err != nil || wi.ID == "" {
+		return code, raw
+	}
+	if c, r := e.doRaw(t, "POST", "/api/v1/work-items/"+wi.ID+"/transition", key,
+		map[string]string{"from": "draft", "to": "ready"}, out); c != http.StatusOK {
+		t.Fatalf("file %s ready: %d %s", wi.ID, c, r)
+	} else {
+		raw = r
+	}
+	return code, raw
+}
+
+// asFields answers a request body as its JSON object.
+func asFields(body any) (map[string]any, bool) {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return nil, false
+	}
+	var m map[string]any
+	return m, json.Unmarshal(b, &m) == nil && m != nil
+}
+
+// filesOnALane answers whether a create body binds a lane and names no
+// status of its own.
+func filesOnALane(body any) bool {
+	m, ok := asFields(body)
+	if !ok {
+		return false
+	}
+	bundle, _ := m["bundle_name"].(string)
+	_, hasStatus := m["status"]
+	return bundle != "" && !hasStatus
+}
+
+func (e *srvEnv) doRaw(t *testing.T, method, path, key string, body any, out any) (int, []byte) {
+	t.Helper()
 	var rdr *bytes.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -316,7 +369,7 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 	// session-end: wrapped; the session row is fully cleared, then the
 	// git face refuses (no live session).
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/session-end", e.key,
-		map[string]string{"session_id": secret, "status": "wrapped", "note": "done"}, nil); code != 200 {
+		map[string]string{"session_id": secret, "status": "done", "note": "done"}, nil); code != 200 {
 		t.Fatalf("session-end: %d %s", code, raw)
 	}
 	var ended struct {
@@ -324,7 +377,7 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 		SessionFingerprint string `json:"session_fingerprint"`
 		CleanPause         bool   `json:"clean_pause"`
 	}
-	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+wi.ID, e.key, nil, &ended); code != 200 || ended.Status != "wrapped" || ended.SessionFingerprint != "" {
+	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+wi.ID, e.key, nil, &ended); code != 200 || ended.Status != "done" || ended.SessionFingerprint != "" {
 		t.Fatalf("WI after session-end: %d %s %+v", code, raw, ended)
 	}
 	req, _ = http.NewRequest("GET", strings.Replace(gitURL, "http://", "http://"+wi.ID+":"+secret+"@", 1), nil)

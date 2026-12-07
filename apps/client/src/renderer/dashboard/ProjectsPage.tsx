@@ -24,8 +24,8 @@ function Detail({ profile, name, overview, onItem, token }: {
     </header>
     <p className="dash-summary">我的角色 {roleText(project.myRole)} · 成员 {project.memberCount} · 仓库 {project.repoCount}</p>
     {project.description && <p className="dash-prose">{project.description}</p>}
-    <p className="dash-summary">现在：运行 {countText(now?.running ?? 0)} · 排队 {overview.lens === 'mine' ? '—' : countText(now?.queued ?? 0)} · 受阻
-      {` ${countText(now?.blocked ?? 0)}`}</p>
+    <p className="dash-summary">现在：运行 {countText(now?.running ?? 0)} · 就绪 {overview.lens === 'mine' ? '—' : countText(now?.ready ?? 0)} · 搁置
+      {` ${countText(now?.parked ?? 0)}`}</p>
     <p className="dash-bind">本机绑定：{project.bound.length ? <span className="dash-good">{project.bound.join('、')}</span>
       : <><span className="dash-warn">本机未绑定</span><SettingsJump jump={{ to: 'workspaces' }} /></>}</p>
     {project.canManage && <p className="dash-foot">可在设置中管理成员与仓库。</p>}

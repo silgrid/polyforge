@@ -3,7 +3,6 @@ import type { CSSProperties, FormEvent } from 'react';
 import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/shared';
 import { connectionSnapshot, subscribeConnection } from '../shared/connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, errorText, harnessLabel, HostUnavailable, runtimeCapability, TurnRefused } from '../shared/contract.ts';
-import { TimedOut } from '../shared/pi-web.ts';
 import type {
   Answer, Connection, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp, Session, Transport,
 } from '../shared/contract.ts';
@@ -11,6 +10,7 @@ import { connectionLink } from '../shared/connection-status.ts';
 import type { ConnectionLink } from '../shared/connection-status.ts';
 import { randomUuid } from '../shared/wire.ts';
 import { usePullRefresh, usePullUpRefresh } from './pull-refresh.ts';
+import { connectionLost } from './host-login.ts';
 import { checkAttachmentLimits, pastedFiles, prepareAttachments, SessionAttachments } from './SessionAttachments.tsx';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import { FileLinkProvider, useFileLinks } from './FileLinks.tsx';
@@ -66,8 +66,6 @@ const stableStreamMs = 15_000;
 // The first read of a session shown from nothing holds fewer rows, so it shows sooner; the earlier ones follow as the
 // thread scrolls up, and later reads hold the host's default.
 const firstPage = 20;
-/** No answer from the host at all: the connection bar says why, so the place that read does not. */
-const connectionLost = (failure: unknown) => failure instanceof HostUnavailable || failure instanceof TimedOut;
 /** Away this long (a phone asleep, the app in the background), a watch that looks connected is watched again on return. */
 const wakeAfterMs = 20_000;
 const messageKey = (message: Message, index: number) => message.entryId !== undefined ? `entry-${message.entryId}` : `index-${index}`;
@@ -484,10 +482,12 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     let lastNotice = '';
     // A status read or a watch reported whether the session runs: until then a message queued for a turn's end waits.
     let leased = false;
+    // A history read met the outage: it goes again once the connection is back (the connection bar says why meanwhile).
+    let historyStale = false;
     const outbox = sendQueue();
     const piFollowUps = session.harness === 'pi';
     const address = { key, id };
-    const showError = (failure: unknown) => { if (!closed) setError(errorText(failure)); };
+    const showError = (failure: unknown) => { if (!closed && !connectionLost(failure)) setError(errorText(failure)); };
     const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts?: Blocks) =>
       setStreaming(reply.update(next, stamp, thoughts));
 
@@ -564,6 +564,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       try {
         const value = await call(transport, 'history', historyShown ? address : { ...address, tail: firstPage });
         if (closed || historyRead !== revision) return false;
+        historyStale = false;
         historyShown = true;
         setReadFailure(undefined);
         const loaded = paged ? keepLoadedHistory(historyView, value) : value;
@@ -580,6 +581,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         return true;
       } catch (failure) {
         if (historyRead !== revision) return false;
+        if (!recovering && connectionLost(failure)) historyStale = true;
         // With nothing shown the failure takes the thread's place, with its retry; the connection's is the bar's to say.
         if (!historyShown) {
           if (!closed) setReadFailure(connectionLost(failure) ? '' : errorText(failure));
@@ -591,7 +593,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
     /**
      * A read made to recover a lost connection fails with the outage: its cause goes to the session link (streamError,
-     * the connection bar's), not to the session's own notices (CONN-BAR interface §5). Any other read shows its error.
+     * the connection bar's), not to the session's own notices (CONN-BAR interface §5). Any other read shows its error,
+     * unless it got no answer at all: that is the connection bar's too (showError).
      */
     function outageOrError(failure: unknown, recovering: boolean) {
       if (!recovering) showError(failure);
@@ -1091,7 +1094,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     window.addEventListener('blur', away);
     window.addEventListener('focus', onFocus);
     window.addEventListener('online', onOnline);
-    const unsubscribeQueue = subscribeConnection(() => { if (!connectionSnapshot().down) void flush(); });
+    const unsubscribeQueue = subscribeConnection(() => {
+      if (connectionSnapshot().down) return;
+      if (historyStale && !streamFailed && !retryInFlight) void readHistory();
+      void flush();
+    });
     void readHistory().then(() => sync());
     // The status while the page is visible; a hidden page reads nothing (poll.ts).
     const timer = setInterval(() => {
@@ -1275,6 +1282,28 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     drafts.set(requestId, restore);
     outbox.add({ session: id, requestId, text, images, kind: delivery ?? 'prompt', state: 'held',
       ...(sent.editing !== undefined && { editOf: sent.editing }) });
+    void api.current.flush();
+  }
+
+  /**
+   * 转话 from a Claude sub-agent's panel (pi-web relayToClaudeSubagent): `text` goes as the main session's own message — a
+   * steer into the turn running, else its next prompt — the composer's draft left as it is. Answers why it did not go.
+   */
+  function relay(text: string): string | undefined {
+    const delivery: DeliveryMode | undefined = status.running ? 'steer' : undefined;
+    if (!api.current || !(delivery ? canDeliver : canSend && !noModels && !switching)) return '主会话现在不能发送消息。';
+    const requestId = randomUuid();
+    const restore: PendingDraft = { draft: text, attachments: [], references: [] };
+    follow.current = true;
+    setError('');
+    if (!delivery && free && !offline && canSubmit) {
+      const message: PendingSend = { requestId, text, images: [], phase: 'sending', restore };
+      updateComposer(current => ({ ...current, pending: message }));
+      void go(message);
+      return;
+    }
+    drafts.set(requestId, restore);
+    outbox.add({ session: id, requestId, text, images: [], kind: delivery ?? 'prompt', state: 'held' });
     void api.current.flush();
   }
 
@@ -1784,7 +1813,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         })}</ol>
       </nav>}
       {shownDetail && <SessionRunningDetail key={shownDetail.taskId} transport={transport} connectionKey={key} sessionId={id}
-        harness={session.harness} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result} onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
+        harness={session.harness} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result}
+        // A foreground agent's call holds the turn until it ends: Claude takes a SendMessage to it only from the background.
+        relay={session.harness === 'claude' ? { send: relay, ...(shownDetail.status === 'running' && detailCard?.agent && detailCard.agent.background !== true
+          ? { blocked: '前台运行的子 Agent 要等它结束后才能转话。' } : {}) } : undefined} onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
     </div>
     <div className="session-dock"><div className="session-dock-column">
       <div className="session-notices">

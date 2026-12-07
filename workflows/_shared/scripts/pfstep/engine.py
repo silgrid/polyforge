@@ -35,6 +35,11 @@ class ReportDecl:
     path: str
 
 
+# The source of a command a release_check= declaration selected: verification
+# runs it on the host; the build's checks leave it to verification.
+SOURCE_RELEASE = "release"
+
+
 @dataclass
 class EngineCommand:
     """One planned command."""

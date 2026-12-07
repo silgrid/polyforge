@@ -177,6 +177,9 @@ type planAction struct {
 	// the owner's word — before its turn ends with no hand-off: the way
 	// the step skills tell a real agent to go on after that refusal.
 	AskOnRefusal string `json:"ask_on_refusal,omitempty"`
+	// KeepRecord: the scripted review ran the real record check itself
+	// (artifacts/review/record.json); fakepi writes no stand-in over it.
+	KeepRecord bool `json:"keep_record,omitempty"`
 }
 
 // plan is the whole scripted behavior of one derivation.
@@ -764,14 +767,20 @@ func (d *driveEnv) journal(kind string, body map[string]any) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	body = withKind(body, kind)
+	appendJournalLine(journalPath, body)
+}
+
+// appendJournalLine appends body as one JSON line in a single write(2) under O_APPEND: a line is small, so the kernel
+// adds it whole or not at all, even when the daemon kills this process right after — never half a line.
+func appendJournalLine(path string, body map[string]any) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(journalPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return
 	}
-	f, err := os.OpenFile(journalPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return
 	}
@@ -961,6 +970,9 @@ func (d *driveEnv) writeEnvelope(act planAction) {
 	if reason = oneLineText(reason); reason != "" {
 		args = append(args, "--reason", reason)
 	}
+	if !act.KeepRecord {
+		d.writeRecordProof(stepID, args)
+	}
 	summary := str(output, "summary")
 	if summary == "" {
 		summary = "envelope action"
@@ -987,8 +999,9 @@ func (d *driveEnv) writeEnvelope(act planAction) {
 	// the moment it records the hand-off, so a temp file's cleanup could
 	// never run
 	args = append(args, "--body", "-")
-	code := d.pfStepIn("handoff", body, args...)
+	// journaled before the call: the daemon may end this process as soon as it records the hand-off
 	d.journal("envelope", map[string]any{"step": stepID, "outcome": outcome, "args": args, "crash": act.Crash})
+	code := d.pfStepIn("handoff", body, args...)
 	if code != 0 && act.AskOnRefusal != "" {
 		d.pfStep("ask_on_refusal", "ask", oneLineText(act.AskOnRefusal))
 	}
@@ -1046,6 +1059,9 @@ func (d *driveEnv) writeFastCheckProof(stepID string) {
 		dir = filepath.Join("artifacts", "build", "fast-checks")
 	case "sync":
 		dir = filepath.Join("artifacts", "sync", "fast-checks")
+	case "fixup":
+		// its facts proof is the real facts.py fixup line's own
+		dir = filepath.Join("artifacts", "fixup", "fast-checks")
 	default:
 		return
 	}
@@ -1055,8 +1071,50 @@ func (d *driveEnv) writeFastCheckProof(stepID string) {
 	}
 }
 
-// pfStep runs one `pf step <args>` from the capsule root and journals it
-// (kind "step_<what>"). The binary is the harness's own pf (harnessPf):
+// writeRecordProof writes the record check a real review step runs before
+// its hand-off (a lane declaring `record_proof` refuses done, fixup and
+// fail without it): a pass at each task repo's HEAD naming the status the
+// scripted agent hands off. A lane that declares none ignores the file.
+func (d *driveEnv) writeRecordProof(stepID string, args []string) {
+	if stepID != "review" {
+		return
+	}
+	status := ""
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--status" {
+			status = args[i+1]
+		}
+	}
+	root := d.capsuleRoot()
+	ents, err := os.ReadDir(filepath.Join(root, "repos"))
+	if err != nil {
+		return
+	}
+	heads := map[string]string{}
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		out, err := exec.Command("git", "-C", filepath.Join(root, "repos", e.Name()), "rev-parse", "--verify", "HEAD^{commit}").Output()
+		if err == nil {
+			heads[e.Name()] = strings.TrimSpace(string(out))
+		}
+	}
+	raw, err := json.Marshal(map[string]any{"schema": "pf-step-result/1", "verdict": "pass", "heads": heads, "details": map[string]any{"status": status}})
+	if err != nil {
+		return
+	}
+	dir := filepath.Join(root, "artifacts", "review")
+	if os.MkdirAll(dir, 0o755) == nil {
+		_ = os.WriteFile(filepath.Join(dir, "record.json"), raw, 0o644)
+	}
+}
+
+// pfStep runs one `pf step <args>` from the capsule root. It journals the
+// call (kind "step_<what>") BEFORE running it — a hand-off or an ask may make
+// the daemon end this process the moment it is recorded — and, only when the
+// command fails, its exit code and output after it (kind
+// "step_<what>_failed"): a call line with no failed line succeeded. The binary is the harness's own pf (harnessPf):
 // exec.Command resolves a bare name on this process's PATH when it is
 // built, not on cmd.Env's, so a bare "pf" would run the machine's
 // installed CLI (or none).
@@ -1073,8 +1131,11 @@ func (d *driveEnv) pfStepIn(what, stdin string, args ...string) int {
 	}
 	cmd.Dir = d.capsuleRoot()
 	cmd.Env = harnessEnv() // a bare pf is the binary under test
+	d.journal("step_"+what, map[string]any{"args": args})
 	out, err := cmd.CombinedOutput()
-	d.journal("step_"+what, map[string]any{"args": args, "exit_code": exitOf(err), "output": string(out)})
+	if code := exitOf(err); code != 0 {
+		d.journal("step_"+what+"_failed", map[string]any{"args": args, "exit_code": code, "output": string(out)})
+	}
 	return exitOf(err)
 }
 
@@ -1141,6 +1202,8 @@ func (d *driveEnv) runCommands(cmds []string) {
 		cmd := exec.Command("sh", "-c", c)
 		cmd.Dir = d.capsuleRoot()
 		cmd.Env = harnessEnv() // a bare pf is the binary under test
+		// a scripted `pf step ask` or hand-off may make the daemon end this process before the "run" line below
+		d.journal("run_start", map[string]any{"cmd": c})
 		out, err := cmd.CombinedOutput()
 		emitRecord(map[string]any{"type": "tool_execution_end", "toolCallId": callID, "toolName": "bash", "result": map[string]any{}})
 		emitRecord(map[string]any{"type": "turn_end", "message": map[string]any{"role": "assistant", "stopReason": "toolUse", "content": []any{}}, "toolResults": []any{}})

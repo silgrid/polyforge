@@ -183,9 +183,9 @@ export class Hub {
     return json(200, { kind: 'analysis', key: wi, request_id: req.request_id, status: 'released' });
   }
 
-  /** Go w72Ticket: one queued execution ticket on the develop lane with the given body. */
+  /** Go w72Ticket: one ready execution ticket on the develop lane with the given body. */
   ticket(id: string, body: string, over: Partial<Ticket> = {}): Ticket {
-    const t: Ticket = { id, slug: id, project: 'proj', status: 'queued', bundle: 'develop', content: body, updatedAt: w72Stamp, ...over };
+    const t: Ticket = { id, slug: id, project: 'proj', status: 'ready', bundle: 'develop', content: body, updatedAt: w72Stamp, ...over };
     this.tickets.set(id, t);
     return t;
   }
@@ -269,7 +269,7 @@ export class Hub {
           return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
         }
         if (req.transition !== undefined && req.transition !== null && req.transition.from !== t.status) {
-          return json(409, JSON.stringify({ code: 'CORE-409', detail: `${id} is ${t.status}, not ${req.transition.from}`, extra: { reason: 'ILLEGAL_TRANSITION' } }));
+          return json(409, JSON.stringify({ code: 'CORE-409', detail: `${id} is ${t.status}, not ${req.transition.from}`, extra: { reason: 'STATUS_CHANGED' } }));
         }
         if (req.content !== undefined) {
           t.content = req.content;

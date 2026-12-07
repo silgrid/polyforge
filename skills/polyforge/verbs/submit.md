@@ -20,6 +20,12 @@ submit as usual.
 pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--approve] [--adopt-capsule <chain.bundle>]
 ```
 
+AIHub claims only a `ready` work item. A ticket still in preparation
+(`draft` or `needs_owner`) that passes the checks below is moved to `ready`
+first (the preparation door, compare-and-set; a status that moved
+meanwhile refuses with `CORE-409 STATUS_CHANGED` and nothing is claimed),
+then claimed. A `parked` one is continued with `pf resume`, never here.
+
 `--adopt-capsule` continues an exported capsule chain as this registration
 ticket — the section "Adopting an exported capsule chain" below; without it
 `pf submit` is the plain claim this fragment describes.
@@ -74,8 +80,8 @@ before submitting: SKILL.md session rule 8.
 
 A ticket bound to a lane that is no longer installed (the four lanes `develop`
 superseded were removed) is refused at submit and at claim (the
-installed bundle is missing; the work item stays queued):
-re-bind it while it is queued and never claimed (`pf file edit <id> --bundle develop`),
+installed bundle is missing; the work item stays where it was):
+re-bind it while it is in preparation and never claimed (`pf file edit <id> --bundle develop`),
 or cancel it. New development work is filed on `develop` (`verbs/file.md`).
 
 ## Before submitting: the acceptance check
@@ -104,7 +110,7 @@ plans and implements, it does not investigate.
 
 Re-check the lane while grilling: `micro` only for a pure text change inside
 the paths every touched repository declares with `micro_path`; a change to
-code or tests goes to `develop` (re-bind a queued ticket with `pf file edit
+code or tests goes to `develop` (re-bind a ticket in preparation with `pf file edit
 <id> --bundle develop`).
 
 `pf submit` refuses an execution ticket with no criterion when its lane
@@ -188,7 +194,7 @@ such a ticket with a plain `pf submit` (polyforge#47).
   into the ticket's `## 分析` section itself (`pf task analysis-write`);
   the daemon then decides the ticket (above), and a waiting ticket is
   answered with `pf file analysis confirm`
-  (`pf file analysis confirm <id>`) or `pf file analysis answer`. A queued or blocked ticket's analysis
+  (`pf file analysis confirm <id>`) or `pf file analysis answer`. The analysis of a ticket in preparation or parked
   is re-scheduled with `pf file analysis redo <id>` when it is in the old
   format, written against a stale base, or after a materially changed scope; the
   old `## 分析` section is archived verbatim in `## 历次分析`, the new task
@@ -265,7 +271,7 @@ came back on the spot or at a later claim.
 | Code | When | What to tell the user |
 |---|---|---|
 | `CORE-404` | Unknown or invisible id (CLI precheck) | No such work item — check the `wi_` id. |
-| (no code) `submit: <slug> is terminal (<status>)` | The work item is already wrapped/failed/canceled (CLI precheck) | It is finished and can never be claimed again — file a new work item instead. |
+| (no code) `submit: <slug> is terminal (<status>)` | The work item is already done/failed/canceled (CLI precheck) | It is finished and can never be claimed again — file a new work item instead. |
 | (no code) `submit: <slug> has no acceptance section …` | An execution ticket with no criterion under `## Acceptance` / `## 验收`, on a lane that requires acceptance (`acceptance`, default `required`; CLI check, exit 1; nothing submitted) | 这张票需要先交互、补齐验收才能提交 — run the acceptance check above, then submit. |
 | (no code) `submit: <slug> was started by an AI (source ai) and no maintainer approved it …` | The ticket's source is `ai` and the AIHub recorded no maintainer approval (CLI check, exit 1; nothing submitted) | 这张票是 AI 发起的，要维护者同意立项 — the owner approves it on the work item page; add `--approve` only when the owner has said so in this session. |
 | (no code) `submit: <slug> has no analysis section …` | An execution ticket with no content under `## 分析` / `## Analysis`, on a lane that requires acceptance (the same lanes as the acceptance check; CLI check, exit 1; nothing submitted) | 这张票需要先提交前分析 — run the analysis check above (a read-only sub-agent errand of your own session, the report into `## 分析`), or the owner's dated 免分析, then submit; `--allow-no-analysis` only on the owner's explicit say-so. |
@@ -273,15 +279,15 @@ came back on the spot or at a later claim.
 | `DAEMON-409` `execution is disabled on this Cell: <reason>` | This Cell's execution is closed — the reason names why: no `[workspace]` mapping (`no workspace configured …`), no model-credential source (`no model-credential source declared …`), or its last workspace was removed while the submit was on its way (exit 1; nothing was claimed or kept queued) | Nothing was submitted. Relay the reason and its fix as it reads (add the mapping and reload, or declare the model source and restart); `pf doctor` checks the mapping. Submit again once the Cell admits work; queries, cancel and running work go on meanwhile. |
 | `DAEMON-410` (`SHUTTING_DOWN`) | The daemon is shutting down | Wait for the shutdown to finish and the daemon to restart, then submit again. |
 | (exit 0) `queued: aihub could not be reached; …` | The hub could not be reached when the daemon went to claim (transient) | Nothing was claimed yet; the entry stays queued in the daemon and is retried with backoff (1s doubling to 30s). Check aihub reachability; `pf watch <id> --once` shows it once claimed, or the `submit_rejected` event if the claim is later refused. |
-| `CORE-409` `DEPENDENCY_BLOCKED` | aihub refused the claim: a blocker of the work item (an `--after` edge, or a child of a bundle-bound parent — `waiting_for` entries with `via: "child"`) is not merged yet (exit 1). The message reads `<slug> was not submitted — aihub refused the claim; nothing stays queued: …; waiting for <blocker> (<status>) — wait until the blocker is merged (wrapped), then pf submit <slug> again, or remove the edge: pf file dep rm <blocker> <slug>`; when it waits for a child the guidance follows each entry's via: `…, or detach the child: pf file edit <child> --parent ""` (with the edge clause too only when an edge is also unfinished) | Nothing was submitted or kept queued. Tell the user which blocker or child it waits for and its status; submit again once it is wrapped, or — only if the owner says the dependency is wrong — `pf file dep rm <blocker> <id>` for an edge, or — only if the owner says the child no longer belongs to it — `pf file edit <child> --parent ""` for a child, then submit. If you promised the owner to submit again once it is wrapped, how you learn the blocker is wrapped is SKILL.md's follow-up rule (`Rules for you`, rule 4) — a monitor may run `pf submit` only with the owner's prior approval for that exact action. |
+| `CORE-409` `DEPENDENCY_BLOCKED` | aihub refused the claim: a blocker of the work item (an `--after` edge, or a child of a bundle-bound parent — `waiting_for` entries with `via: "child"`) is not merged yet (exit 1). The message reads `<slug> was not submitted — aihub refused the claim; nothing stays queued: …; waiting for <blocker> (<status>) — wait until the blocker is merged (done), then pf submit <slug> again, or remove the edge: pf file dep rm <blocker> <slug>`; when it waits for a child the guidance follows each entry's via: `…, or detach the child: pf file edit <child> --parent ""` (with the edge clause too only when an edge is also unfinished) | Nothing was submitted or kept queued. Tell the user which blocker or child it waits for and its status; submit again once it is done, or — only if the owner says the dependency is wrong — `pf file dep rm <blocker> <id>` for an edge, or — only if the owner says the child no longer belongs to it — `pf file edit <child> --parent ""` for a child, then submit. If you promised the owner to submit again once it is done, how you learn the blocker is done is SKILL.md's follow-up rule (`Rules for you`, rule 4) — a monitor may run `pf submit` only with the owner's prior approval for that exact action. |
 | `CORE-4xx` (other) | aihub refused the claim for another reason, e.g. `NOT_CLAIMABLE` / `ALREADY_HELD` (exit 1; `<slug> was not submitted — aihub refused the claim; nothing stays queued: <aihub's detail>`) | Nothing was submitted or kept queued; relay aihub's reason. Another session holding it: see the recovery section below. |
 | `CORE-403` `PROJECT_DEACTIVATED` | aihub refused the claim: the work item's project is deactivated (read-only on the server) | Nothing was submitted or kept queued; the refusal names the project and the restore command (`pf projects restore <project>`, a maintainer or an admin). Restore first, then submit again. |
 | `DAEMON-400` | Malformed request body | Fix the invocation. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was submitted. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 | `DAEMON-412` | The work item's project is not in the `[workspace]` mapping of this machine (refused before any capsule or claim state exists) | Add the project to a `[workspace."<path>"]` section; `pf doctor` checks the mapping. |
 | `DAEMON-403` (`--adopt-capsule`) | Run inside a workflow step or a task | Adopting a chain is the owner's move: run it from the owner's session. |
-| `DAEMON-409` `ADOPT_NOT_QUEUED` / `ADOPT_LANE_MISMATCH` / `ADOPT_LANE_UNFIT` (`--adopt-capsule`) | The ticket is not a queued, unclaimed registration ticket; it is bound to another lane than the chain's; or this machine's lane cannot continue the chain (exit 1, nothing changed). `ADOPT_LANE_MISMATCH` at the claim instead: re-bound since the staging — the ticket ends blocked, nothing published | See "Adopting an exported capsule chain": keep it a registration ticket; never re-bind the lane to force it. |
-| `DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` (`--adopt-capsule`) | At the claim: the ticket's AIHub chain holds other history (the ticket ends blocked; nothing overwritten) | Tell the owner; `pf cancel <id>` and adopt into a new registration ticket. |
+| `DAEMON-409` `ADOPT_NOT_IN_PREPARATION` / `ADOPT_LANE_MISMATCH` / `ADOPT_LANE_UNFIT` (`--adopt-capsule`) | The ticket is not an unclaimed registration ticket in preparation; it is bound to another lane than the chain's; or this machine's lane cannot continue the chain (exit 1, nothing changed). `ADOPT_LANE_MISMATCH` at the claim instead: re-bound since the staging — the ticket ends parked, nothing published | See "Adopting an exported capsule chain": keep it a registration ticket; never re-bind the lane to force it. |
+| `DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` (`--adopt-capsule`) | At the claim: the ticket's AIHub chain holds other history (the ticket ends parked; nothing overwritten) | Tell the owner; `pf cancel <id>` and adopt into a new registration ticket. |
 | `DAEMON-516` | (surfaces as a `submit_rejected` event) re-claim clone refusal: the capsule clone failed for a work item with published progress, so a local init that would restart at step 1 is refused | Fix aihub reachability / credentials, then `pf resume <id>`. |
 | `dial unix …` | The station is not answering on this machine | Nothing was submitted — tell the owner to start the station (the workstation launcher runs it) (or check `--socket` / `PF_DAEMON_SOCKET`). |
 
@@ -296,8 +302,8 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
 ```
 
 - `<new-id>` was filed with `pf file create` and **no** `--bundle` (a
-  registration ticket nothing can claim with an empty chain), is `queued` and
-  was never claimed. The command binds it to the chain's lane itself, with
+  registration ticket nothing can claim with an empty chain), is in
+  preparation (`draft`, `needs_owner` or `ready`) and was never claimed. The command binds it to the chain's lane itself, with
   your own key, and submits it; the claim grafts the chain in and the work
   item continues at the step where it stopped — finished steps are not run
   again, the task repos come back on their last commit with the uncommitted
@@ -317,11 +323,11 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
   registration ticket and tell the owner it cannot resume here; the import's
   reference markdown stays its record.
 - `DAEMON-409` `ADOPT_LANE_MISMATCH` at the claim: the ticket was re-bound to
-  another lane after the staging; the ticket is blocked and nothing reached
+  another lane after the staging; the ticket is parked and nothing reached
   AIHub — tell the owner; never re-bind a ticket you adopt into.
 - `DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` at the claim: the ticket's AIHub chain
   already has other history; it is never overwritten and the ticket is
-  blocked — tell the owner; the way out is `pf cancel <new-id>` and adopting
+  parked — tell the owner; the way out is `pf cancel <new-id>` and adopting
   into another new registration ticket.
 - A ticket canceled before any claim took its chain leaves the staged copy
   in the daemon's data dir; `pf doctor --prune-capsules` removes it once the
@@ -329,7 +335,7 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
 - On a team AIHub another machine's auto-pull can take the ticket once its
   lane is bound — in the moment before this command's claim, and for as long
   as that claim waits on the queue (the answer `queued: …`, no free slot):
-  the ticket then sits at AIHub queued and bound. That machine starts it from
+  the ticket then sits at AIHub `ready` and bound. That machine starts it from
   step 1, and this machine's claim later refuses `ADOPT_CHAIN_NOT_EMPTY`. The
   built-in AIHub has no other machine. Confirm with the team first when the
   AIHub is shared.
@@ -337,7 +343,7 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
 ## Recovering a work item held by a dead or stuck daemon
 
 An admin or project maintainer ends a dead or stuck holder's stale session (`pf ops end-session <id> --reason <text>`, see `verbs/ops.md`):
-the work item goes back to `queued` and the old holder is fenced. Then
+the work item goes back to `ready` and the old holder is fenced. Then
 `pf submit <id>` on any daemon is the ordinary claim, which restores progress
 from the capsule revision chain and continues from the recorded current step.
 A `CORE-409 NOT_CLAIMABLE`/`ALREADY_HELD` answer on submit means the session

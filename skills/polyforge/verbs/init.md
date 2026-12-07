@@ -61,7 +61,7 @@ the user saying "init workspace".
 
    An edit takes effect on the NEXT claim — no daemon restart is
    involved. An invalid file refuses the claim (DAEMON-414) before it is
-   made: the work item stays queued, so fix the file and resubmit.
+   made: the work item stays `ready`, so fix the file and resubmit.
 
    The memory policy is no part of this file: it is the cli.toml
    `[memory_policy."<this-root>".<default|project>]` family,

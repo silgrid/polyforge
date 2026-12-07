@@ -118,12 +118,12 @@ test('TestW433DoctorWorkflowLanesRowUserLanes', T, async () => {
   writeLane(root, 'good', 'steps:\n  - { id: fix }\n');
   mkdirSync(join(root, '_shared'), { recursive: true });
   writeFileSync(join(root, '_shared', 'principles.md'), 'Principles.\n');
-  const queued = '{"items":[{"id":"wi_gone","slug":"polyforge#7","status":"queued","project":"polyforge","goal":"g","bundle_name":"feature-full","created_at":"t"},{"id":"wi_ok","slug":"polyforge#8","status":"queued","project":"polyforge","goal":"g","bundle_name":"good","created_at":"t"}],"total":2}';
+  const queued = '{"items":[{"id":"wi_gone","slug":"polyforge#7","status":"ready","project":"polyforge","goal":"g","bundle_name":"feature-full","created_at":"t"},{"id":"wi_ok","slug":"polyforge#8","status":"ready","project":"polyforge","goal":"g","bundle_name":"good","created_at":"t"}],"total":2}';
   const st = await fakeStation(t, {
     status: () => JSON.stringify({ machine_id: 'm-l', workflows_dir: root, step_path: process.env.PATH, jobs: [], queue: {}, reload: {} }),
     hub: ({ path, query }) => {
       if (path.endsWith('/ready-queue')) return { body: '{"items":[],"running":[],"paused":[]}' };
-      if (query.get('status') === 'queued') return { body: queued };
+      if (query.get('status') === 'ready') return { body: queued };
       return { body: '{"items":[]}' };
     },
   });
@@ -181,11 +181,11 @@ test('TestDoctorConfigFailuresPointAtExtending', T, async (tt) => {
 });
 
 test('TestDoctorWorkflowLanesRow', T, async () => {
-  const queued = '{"items":[{"id":"wi_gone","slug":"polyforge#7","status":"queued","project":"polyforge","goal":"g","bundle_name":"feature-full","created_at":"t"},{"id":"wi_ok","slug":"polyforge#8","status":"queued","project":"polyforge","goal":"g","bundle_name":"good","created_at":"t"}],"total":2}';
+  const queued = '{"items":[{"id":"wi_gone","slug":"polyforge#7","status":"ready","project":"polyforge","goal":"g","bundle_name":"feature-full","created_at":"t"},{"id":"wi_ok","slug":"polyforge#8","status":"ready","project":"polyforge","goal":"g","bundle_name":"good","created_at":"t"}],"total":2}';
   const lanesStation = async (root: string) =>
     fakeStation(t, {
       status: () => JSON.stringify({ machine_id: 'm-l', workflows_dir: root, step_path: process.env.PATH, jobs: [], queue: {}, reload: {} }),
-      hub: ({ path, query }) => (path.endsWith('/ready-queue') ? { body: '{"items":[],"running":[],"paused":[]}' } : query.get('status') === 'queued' ? { body: queued } : { body: '{"items":[]}' }),
+      hub: ({ path, query }) => (path.endsWith('/ready-queue') ? { body: '{"items":[],"running":[],"paused":[]}' } : query.get('status') === 'ready' ? { body: queued } : { body: '{"items":[]}' }),
     });
   let root = t.dir('c8-lanes-');
   writeLane(root, 'good', 'steps:\n  - { id: fix }\n');
@@ -202,7 +202,7 @@ test('TestDoctorWorkflowLanesRow', T, async () => {
   writeLane(root, 'feature-full', 'steps:\n  - { id: fix }\n');
   row = find((await doctorJSON(env)).doc, 'workflow lanes');
   assert.equal(row.status, 'pass', row.detail);
-  assert.ok(row.detail.includes('no queued work item is bound to a missing lane'));
+  assert.ok(row.detail.includes('no work item in preparation is bound to a missing lane'));
   const { deadSocket } = await import('./helpers.ts');
   row = find((await doctorJSON(machine(t, deadSocket(t), ['polyforge']).env)).doc, 'workflow lanes');
   assert.equal(row.status, 'skip');

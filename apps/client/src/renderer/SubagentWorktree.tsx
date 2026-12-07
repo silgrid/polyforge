@@ -4,6 +4,8 @@ import { CommandOutcomeUnknown, errorText, WriteRefused } from '../shared/contra
 import type { SubagentWorktreeState } from '../shared/contract.ts';
 import { changesText, removedText } from './subagent-worktree.ts';
 import './subagent-worktree.css';
+import { connectionLost } from './host-login.ts';
+import { useAfterOutage } from './after-outage.ts';
 
 /**
  * The git worktree of a Pi sub-agent started with `isolation: "worktree"` (pi-extensions/PROTOCOL.md §11): its branch,
@@ -50,6 +52,8 @@ export function WorktreePanel({ worktree, running, read, remove }: {
     return () => details.removeEventListener('toggle', opened);
   }, []);
 
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => {
     if (!seen || !latest.current) return;
     let current = true;
@@ -57,9 +61,13 @@ export function WorktreePanel({ worktree, running, read, remove }: {
       if (!current) return;
       setLive(value);
       setError('');
-    }, failure => { if (current) setError(`读取 worktree 状态失败：${errorText(failure)}`); });
+    }, failure => {
+      if (!current) return;
+      if (connectionLost(failure)) outage.lost();
+      else setError(`读取 worktree 状态失败：${errorText(failure)}`);
+    });
     return () => { current = false; };
-  }, [seen, running]);
+  }, [seen, running, outage.again]);
 
   const state = running ? 'active' : live?.state ?? worktree.state;
   const changes = live?.changes;

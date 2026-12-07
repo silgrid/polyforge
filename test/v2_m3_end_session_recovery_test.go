@@ -121,7 +121,7 @@ func TestV2M3EndSessionRecovery(t *testing.T) {
 	// The admin force-ends the stale session: the WI returns to queued,
 	// the session row is gone, an audit event names the old fingerprint.
 	endSession(t, inst, wi, "m3 acceptance: holder is dead")
-	inst.waitWIStatus(t, wi, "queued", 15*time.Second)
+	inst.waitWIStatus(t, wi, "ready", 15*time.Second)
 	if s := inst.sessionOf(t, wi); s.Fingerprint != "" {
 		t.Fatalf("force-end left a session behind: %+v", s)
 	}
@@ -296,7 +296,7 @@ func persistedSecret(t *testing.T, d *v1Daemon, wi string) string {
 func endSession(t *testing.T, inst *v1Install, wi, reason string) {
 	t.Helper()
 	out := inst.pf(t, "ops", "end-session", wi, "--reason", reason)
-	if !strings.Contains(out, "queued") || !strings.Contains(out, "pf submit") {
+	if !strings.Contains(out, "ready") || !strings.Contains(out, "pf submit") {
 		t.Fatalf("end-session answer: %q", out)
 	}
 }

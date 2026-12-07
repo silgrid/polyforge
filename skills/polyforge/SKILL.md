@@ -41,7 +41,7 @@ HTTP client, and daemon
 mediation does not loosen Core-side validation. If no intent fits or the
 intent is ambiguous, **ask rather than guess**.
 
-When filing a second ticket in the same area, 同一区域（同一组文件或同一概念）, first check queued and running tickets. 约定：加先后依赖（`--after`），或合并成一张票；不要让同一语义面上的票并行执行。
+When filing a second ticket in the same area, 同一区域（同一组文件或同一概念）, first check the tickets in preparation and running. 约定：加先后依赖（`--after`），或合并成一张票；不要让同一语义面上的票并行执行。
 
 ## Install surface
 
@@ -103,11 +103,11 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | answer the question / reply to needs_input / 回答问题 / 它在问我 / 答一下 | `verbs/answer.md` | daemon |
 | pause it / stop for now / hold on / 暂停 / 先停一下 / 挂起 | `verbs/pause.md` | daemon |
 | change this step's model / give this step a different model / skip the merge step of this ticket / give the parked one another model before waking it / 改这一步的模型 / 换个模型跑这一步 / 跳过这张票的某步 / 停住的票换个模型再继续 | `verbs/override.md` (view/set/clear the per-step model chain; skip/unskip only a lane-declared skippable step) | daemon |
-| resume it / continue the paused or blocked one / 恢复执行 / 接着跑（已暂停或已阻塞的）/ 继续 | `verbs/resume.md` | daemon |
+| resume it / continue the paused or parked one / 恢复执行 / 接着跑（已暂停或已搁置的）/ 继续 | `verbs/resume.md` | daemon |
 | send it back to <step> with my reason / redo it from <step> / 打回重做 / 带说明打回到 <step> / 退回到某一步重来 | `verbs/answer.md` (tell the step in the human's own words, verbatim: its agent hands off `rewind --to <step>` citing the message; a parked work item is woken by it) | daemon |
 | let it through / waive the gate / accept the fail and continue / 放行 / 豁免这道闸 / 这个红是已知的，继续 | `verbs/answer.md` (tell the gate's step in the human's own words, verbatim: its agent hands off `waive` citing the message, a waivable gate only) | daemon |
 | wrap it up / we're done / mark it done / close this ticket / mark it failed / 收尾 / 完事了 / 判完成 / 关掉这张票 / 标记完成 / 判失败 | `verbs/wrap.md` (a running work item, or a ticket with no bundle — design, decision, tracking; "don't want it" stays `cancel`) | daemon; AIHub for a ticket with no bundle |
-| all unclaimed follow-ups / any follow-ups left / claim or dismiss a follow-up / 全部未认领 follow-up / 有没有遗留 / 处理这条 / 不修这个 | `verbs/followup.md` (the follow-up ledger in AIHub `doc.track` memories: ingest / present / claim / dismiss / dedupe; never auto-file) | AIHub (memories) + session |
+| all unclaimed follow-ups / any follow-ups left / claim or dismiss a follow-up / 全部未认领 follow-up / 有没有遗留 / 处理这条 / 不修这个 | `verbs/followup.md` (the follow-up ledger, an AIHub table: ingest / present / claim / dismiss, `pf file followup`; never auto-file) | AIHub + session |
 | ship it / deliver / push the branch / open the PR / merge it / 推上去 / 交付 | `verbs/ship.md` (delivery note: no verb; point at the workflow's `publish` and `merge` steps and `pf watch`) | — |
 | cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 | `verbs/file.md` (create, `--bundle release`) | AIHub |
 | daemon status / what's this machine running / what's happening / global state / 看看什么情况 / 全局状态 / auto-pull on/off / max concurrent jobs / the daemon is down / 升级前自检 / 自动领取开关 / 调并发 | `verbs/ops.md` (the workstation launcher runs the station: no verb starts or stops it) | daemon |
@@ -133,16 +133,17 @@ the host page.
 Disambiguation: "continue / go on" **mid-run** routes to `watch` (`pf watch <wi> --once`), not
 `resume` — `resume` is "continue": it reactivates a **paused** WI (a hub
 PATCH only — the kept session is re-attached by its holder daemon) or a
-**blocked** one (the daemon re-claims it and resumes from the checkpoint). A blocked WI is woken by the
+**parked** one (the daemon re-claims it and resumes from the checkpoint; `--replan` sends it back to
+draft for a new direction instead). A parked WI is woken by the
 human's message (`answer`: its step reads the words — go on, go back to an earlier step, accept a waivable
 gate's FAIL — and hands off accordingly); `resume` (continue as it stands) and `cancel` (abandon) are for a park
-no agent can start (all are allowed to the task's reporter, a project maintainer, an admin, or the current operator of the machine that last held it as a project writer or maintainer; that holder basis applies to a blocked WI only).
+no agent can start (all are allowed to the task's reporter, a project maintainer, an admin, or the current operator of the machine that last held it as a project writer or maintainer; that holder basis applies to a parked WI only).
 A WI whose capsule directory went missing, or whose project lost its
-`[workspace]` mapping, across a daemon restart is simply set `blocked` (the
+`[workspace]` mapping, across a daemon restart is simply set `parked` (the
 reason note names the cause): fix the cause if any, then `resume`, or `cancel`.
 "Stop" of a running work item routes to `pause` (reversible) or
-`wrap --fail` (the owner's failed verdict), never to `cancel` (which only
-applies to WIs with no active execution — queued, paused or blocked). "Ship / deliver / push it / open the PR" has no
+`wrap` (done), never to `cancel` (which only
+applies to WIs with no active execution — draft, needs_owner, ready, paused or parked). "Ship / deliver / push it / open the PR" has no
 verb: delivery is the workflow's own final `publish` and `merge` steps (`verbs/ship.md`) — never route it to
 `submit` (which starts execution), and never answer the publish step's owner-review question (its `pf step ask`) yourself: it is human-only, as are a develop build's stops (its `pf step ask` after the plan: the owner answers in free text that the build reads). A project that declares its develop merges done by a person (`steps.<project>.merge.by: human`) hands the PRs to the project's reviewer: the same is human-only — never merge its PRs in the session, and never answer the merge step's question (its `pf step ask` listing the PRs and the verified heads); the person merges on GitHub and answers the lane, which takes the landing itself.
 
@@ -205,10 +206,10 @@ where the result will appear.
      background-task capability (pi's `bg_run` and Claude Code's background
      shell task are examples only) to poll `pf task show <id>`, `pf queue`
      or `pf watch <wi> --once`, and exit when the work finishes or gets stuck
-     — a terminal such as failed, blocked, `needs_input` or candidates
+     — a terminal such as failed, parked, `needs_input` or candidates
      exhausted — which wakes the session. It may also perform a
      mechanical action the owner has already approved for that exact case
-     (e.g. `pf submit` the next ticket once its blocker is wrapped) only
+     (e.g. `pf submit` the next ticket once its blocker is done) only
      when the trigger is mechanically decidable and the action adds no new
      judgment; otherwise it only notifies.
    - **Point at the work item view** when it cannot: a one-shot sub-agent
@@ -251,11 +252,11 @@ Nine standing rules, binding on every polyforge session:
    fixed categories (polyforge#121), no loose file at its top level:
    `scratch/raw/` for raw data (batch JSON, logs, downloaded archives,
    history exports), whoever writes it — one directory per run, named
-   `<UTC time>-<source id>-<unique suffix>`, kept 3 days;
+   `<yyyy-mm-dd-hhmmss>-<source id>-<unique suffix>` (UTC), kept 3 days;
    `scratch/tasks/` for a background task's other disposable output —
    one directory per task, kept 14 days; and `scratch/sessions/` for a
    session's other intermediate output — one directory per run, named
-   `<UTC time>-<id>`, its sub-agents under `agents/<id>/` inside it,
+   `<yyyy-mm-dd-hhmmss>-<id>` (UTC), its sub-agents under `agents/<id>/` inside it,
    kept 14 days. `pf doctor` reports every entry outside the categories
    and every batch past its retention; `--prune-scratch` removes only
    stale batches inside the categories. A dispatched background task is
@@ -284,7 +285,7 @@ Nine standing rules, binding on every polyforge session:
    next dispatch of a running work item; an unreadable one blocks it and
    `pf resume` continues) and before every claim; an invalid
    file refuses the claim (DAEMON-414) WITHOUT claiming — the work item
-   stays queued for other machines. A step's `skip: true` switches the step
+   stays `ready` for other machines. A step's `skip: true` switches the step
    off for the project only where its lane declares it `skippable` (develop's
    `merge`: the work item then ends after `publish`, its PRs awaiting a human
    review); it is fixed when a work item is first claimed, so it reaches the

@@ -63,11 +63,11 @@ class FakeRegistry {
   }
   install(project: string, name: string, version: number, hash: string): void {
     const rows = (this.installs.get(project) ?? []).filter((r) => r.name !== name);
-    rows.push({ project_id: project, name, version, content_hash: hash, installed_by: 'u', installed_at: '', status: 'active', latest_version: version });
+    rows.push({ project_id: project, name, kind: 'lane', version, content_hash: hash, installed_by: 'u', installed_at: '', status: 'active', latest_version: version });
     this.installs.set(project, rows);
   }
   async projectWorkflows(project: string): Promise<api.WorkflowInstallsList> {
-    return { installs: this.installs.get(project) ?? null };
+    return { kind: 'lane', installs: this.installs.get(project) ?? null };
   }
   async workflowArchive(hash: string): Promise<Uint8Array> {
     this.fetched.push(hash);
@@ -226,7 +226,7 @@ test('looser access keys: the claim ends blocked naming them before any capsule 
     assert.match(e.message, /public:pub-lane@v5 loosens access keys this host has not confirmed: fix\.network=open/);
     assert.match(e.message, /pf resume wi_loose/);
     assert.equal(pr.hub.claimCount(), 1, 'claimed');
-    assert.equal(pr.hub.lastEnd()?.status, 'blocked', 'then ended blocked');
+    assert.equal(pr.hub.lastEnd()?.status, 'parked', 'then ended blocked');
     assert.match(pr.hub.lastEnd()?.note ?? '', /fix\.network=open/);
     assert.equal(fs.existsSync(join(pr.rig.ws, 'capsules', wi)), false, 'no capsule was made');
     assert.equal(jobOf(pr.rig.r, wi), null);
@@ -285,7 +285,7 @@ test('a pinned version this credential cannot read (AIHub 404): no pre-claim ref
     const e = await rejection(start(pr.rig.r, null, wi, {}));
     assert.match(e.message, /the public workflow pub-lane@v2 \(sha256:(ef){32}\) is not readable with this machine's AIHub credential/);
     assert.equal(pr.hub.claimCount(), 1, 'claimed');
-    assert.equal(pr.hub.lastEnd()?.status, 'blocked', 'then ended blocked');
+    assert.equal(pr.hub.lastEnd()?.status, 'parked', 'then ended blocked');
     assert.match(pr.hub.lastEnd()?.note ?? '', /not readable .*CORE-404.*nothing ran and the work item is blocked/);
     assert.equal(fs.existsSync(join(pr.rig.ws, 'capsules', wi)), false, 'no capsule was made');
   } finally {

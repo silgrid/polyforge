@@ -42,7 +42,7 @@ func (s *Server) relayQuery(w http.ResponseWriter, r *http.Request, idn *identit
 	if err != nil {
 		return err
 	}
-	if view.Status != api.StatusRunning && view.Status != api.StatusBlocked {
+	if view.Status != api.StatusRunning && view.Status != api.StatusWrapping && view.Status != api.StatusParked {
 		return core.Fail(api.ErrCoreNotFound, "", "work item %s is %s: no remote progress/artifact snapshot", view.ID, view.Status)
 	}
 	holder, err := s.Admin.ResolveHolder(view.ID, s.machinesStaleAfter())

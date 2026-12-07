@@ -222,11 +222,20 @@ The order the system actually runs:
    question (a `pf step ask`) and the merge waits until you answer 「过目通过」; a work item
    that declares none asks you nothing extra. Completion rides the merge; it
    is never a verb you run.
+7. **Run notes.** What a step chose, doubted or noticed on its own it
+   records as a run note of the work item (`pf step note`) and goes on. When
+   the run wraps, choices, doubts and risks wait as **pending** for you, the
+   rest become follow-ups. The host page's jobs panel lists the pending ones
+   in its 「待确认」 tab, an amber mark on the tab and on the 工单 button while
+   any wait: agree, disagree (one sentence; a follow-up work item is filed)
+   or defer it to a milestone or a work item. From a terminal:
+   `pf file note list --unresolved --related` and `pf file note resolve
+   <note> --agree | --defer --milestone <m>`.
 
-`pf wrap` is not the workflow's completion. It is the human close verb, two
-moves only: closing a bundle-less ticket (a design, decision or tracking ticket
-that never ran) with `pf wrap <id> --note "<why>"`, and recording the owner's
-failed verdict on a live run with `pf wrap <id> --fail`. The shapes and failure
+`pf wrap` is not the workflow's completion. It is the human close verb:
+closing a bundle-less ticket (a design, decision or tracking ticket that never
+ran) with `pf wrap <id> --note "<why>"`, or closing a live run as done with
+`pf wrap <id>`; there is no failed verdict for a person to give. The shapes and failure
 branches are [pf wrap](../skills/polyforge/verbs/wrap.md)'s.
 
 ## A worked example on the develop lane
@@ -262,7 +271,7 @@ otherwise the ticket waits on you — its questions in a comment, and
 needs a maintainer's approval: the button on the work item page, or
 `--approve` on either command when the owner says so. If that analysis was written before the
 current report format, against a stale base, or the scope changed materially,
-re-schedule it for a queued or blocked ticket with
+re-schedule it for a ticket in preparation or parked with
 `pf file analysis redo demo#7`: the old `## 分析` text moves verbatim to
 `## 历次分析`, a new analysis task runs the current prompt, and the ticket is
 decided again when it finishes. When the create says 未安排分析 (no daemon
@@ -387,19 +396,20 @@ The human moves, when a run is not simply going:
 
 - **Pause**: `pf pause <id>`, the daemon seals the capsule and stops the agent
   run. The work item stays paused across restarts; nothing auto-resumes it.
-- **Resume**: `pf resume <id>`, continue a paused (or blocked) one. The holder
+- **Resume**: `pf resume <id>`, continue a paused (or parked) one. The holder
   daemon re-attaches and the run picks up where it paused.
-- **Cancel**: `pf cancel <id>`, abandon a queued, paused or blocked one for
-  good.
-- **Blocked**: a work item goes blocked in more than one way: most often its
+- **Cancel**: `pf cancel <id>`, abandon one in preparation, paused or parked
+  for good.
+- **Parked**: a work item is parked in more than one way: most often its
   step hands off `blocked` (the owner holds the next move), a step times out
   or exits twice without a hand-off, a pause can land during the claim, or
   its capsule or workspace mapping can go missing across a restart (the
   reason note names the cause). Tell it what to do -- `pf answer <id> --text
   "<words>"` or the job card wakes the step concerned with your words -- or
-  use the two owner commands: `pf resume <id>` (after fixing the cause,
-  where there is one to fix; the only way on when no agent can start) or
-  `pf cancel <id>`. A failed verdict does not apply to a blocked one.
+  use the owner commands: `pf resume <id>` (after fixing the cause,
+  where there is one to fix; the only way on when no agent can start),
+  `pf resume <id> --replan` (back to draft when the direction changed) or
+  `pf cancel <id>`.
 - **A dead machine**: a work item whose holder daemon is dead or stuck is
   recovered by an admin or a project maintainer: end the stuck session, then
   submit it again on a healthy machine ([pf ops](../skills/polyforge/verbs/ops.md)
@@ -458,8 +468,8 @@ anything. Deactivation and the hard delete are different moves:
 
 - `pf projects deactivate <id-or-name>` (a project maintainer or an
   admin; no confirmation — it is reversible) flips the project to the
-  `deactivated` state. While it still has a queued, running, paused or
-  blocked work item the deactivation is refused (`CORE-409`, every
+  `deactivated` state. While it still has a work item that is not
+  terminal the deactivation is refused (`CORE-409`, every
   blocker listed): settle the work first — the refusal cancels nothing.
 - Deactivated, the project is read-only on the server: creating or
   modifying work items, comments, submits and claims (the daemon's

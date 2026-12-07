@@ -7,7 +7,7 @@ contract: int, required, == ContractVersion
 defaults: map {model_candidates, tiers, access}
 description: string, required, non-empty
 epic: bool (default false): the lane's own work items are epics — the lane must also declare children_branch and resume_reset (WFC-112 otherwise), and a first claim checks such a work item out on the children branch substituted with its own seq, records no fixed target (it merges into the origin's default branch) and snapshots its children
-exclusive: bool (default false): one unfinished work item per project on the lane — a create on it reaches aihub exclusive, refused while another is not wrapped, failed or canceled
+exclusive: bool (default false): one unfinished work item per project on the lane — a create on it reaches aihub exclusive, refused while another is not done, failed or canceled
 landing_lock: map {enter, exit} (default none): the lane-declared landing-lock interval — the closed step range in which the daemon holds the server landing lease of the ticket's repositories at its target branch, acquired before the enter step first dispatches and released when the exit step is done or the workflow leaves the interval; enter is the re-entry point after a release
 max_rewinds: int >= 0; required when any step declares on_fail, refused otherwise
 name: string, required, ^[a-z][a-z0-9-]{0,39}$, == directory name
@@ -25,6 +25,7 @@ access: map {files, network, deny} (default none): the step's tool surface — e
 budget: map {wall_minutes, tool_minutes}
 facts_proof: map {result, command} (default none): the mechanical facts summary this step's done needs for each task repo it changed (polyforge#241) — a `pf-step-result/1` file `facts.py handoff` writes, verdict pass whose heads carry the repo at its current HEAD; a repo the step did not change and a fast-forward need none; its refusal names every hit beside the result file
 fast_check_proof: map {result, command} (default none): the fast-check proof this step's done needs for each task repo it changed — a `pf-step-result/1` file with verdict pass whose heads carry the repo at its current HEAD; a repo the step did not change and a fast-forward need none
+fixup_only: bool (default false): the step runs only when the gate right before it hands off fixup (its pass with a targeted fix owed); any other pass of that gate records the step skipped without a dispatch. The step before it must be a gate declaring on_fail and the step itself a gate declaring on_fail (WFC-112 otherwise)
 gate: bool
 hub: map {verbs, attrs} (default none): what the step may call through `pf step hub`
 human_mergeable: bool (default false): a project may declare the step's work done by a person with `steps.<project>.<step>.by: human` in its workspace yaml, fixed when the work item is first claimed; the step then asks the owner to do its work instead of running it itself, and a claim of a lane that does not declare the step human_mergeable is refused naming it
@@ -34,6 +35,7 @@ model_tier: retired: accepted (a string) and never read — the capability tier 
 on_fail: map {target}, gate only
 params: map <name> -> a single-line string (the lane default): the step's declared parameters. <name> is ^[a-z][a-z0-9_]{0,63}$, collides with no var or fragment (WFC-195), and a parameter the definition's placeholders never use is allowed (a script reads it); a value is one line of at most 256 bytes (WFC-112). The final value is composed at EVERY dispatch — lane default < the project's steps.<project>.<step-id>.params.<name> in its workspace yaml < the work item's pf override — fills the definition's {{<name>}} and reaches the step's scripts as PF_PARAM_<NAME>
 protected_stop: bool (default false): the step's `pf step ask` question is a human stop the daemon's automatic reply never answers (polyforge#239) — for an owner-only stop a gate flag cannot express (a hold only the owner's word clears, an owner-ruled revert). A gate is protected without the key; a step of a lane this build cannot verify is protected too
+record_proof: map {result, command} (default none): the step's own record check, needed before its done, fixup and fail — one `pf-step-result/1` file with verdict pass whose heads carry every task repo at its current HEAD and whose details.status names the status handed off
 resources: map {admission, locks}: what the daemon takes for the step's dispatch
 rewind_only: bool (default false): the step runs only after a rewind covers it — the first round records it skipped without a dispatch, and it runs once any rewind that covers it (a gate FAIL's or an owner's) resets it to pending; a project skip of a `skippable` it declares wins over it, and the loader refuses the declaration when no gate's [on_fail target, gate) range covers the step (WFC-112)
 skill: skill name: <lane>/skills/<name>.md, else _shared/skills/<name>.md, rendered into the prompt
@@ -50,6 +52,10 @@ result: string, required: the result file's path relative to the capsule, carryi
 [facts_proof keys]
 command: string, required: one line carrying {repo} (WFC-112 otherwise): the command a refusal quotes to write a fresh proof
 result: string, required: the result file's path relative to the capsule, carrying {repo} (WFC-112 otherwise)
+
+[record_proof keys]
+command: string, required: one line: the command a refusal quotes to write a fresh result
+result: string, required: the result file's path relative to the capsule (one file for the step)
 
 [on_fail keys]
 target: an earlier step id, required
@@ -92,10 +98,10 @@ step.verdicts: removed before workflow contract 1: delete the key; a gate hands 
 step.verifies: removed before workflow contract 1: delete the key; the step's skill says what it reads and checks of its upstream before it starts
 
 [properties]
-acceptance: whether a work item on the lane must list an acceptance criterion (`## Acceptance` or `## 验收`) before it runs (absent = required; none = the lane has no criterion to list): pf submit refuses an item without one only on a lane that requires it, the daemon's auto claim skips such an item only there, pf queue marks it only there, and pf file create prints the carried-by hint only there; the pre-submit analysis check (a `## 分析` / `## Analysis` section with content) applies on the same lanes — refused by pf submit, skipped by the auto claim, marked 需要交互：未分析 by pf queue; a lane the reader cannot load counts as required; a queued or blocked execution ticket's analysis can be re-scheduled with `pf file analysis redo`, the old `## 分析` text kept verbatim in `## 历次分析` and the new draft unconfirmed again, with the strong guarantee local to that daemon
+acceptance: whether a work item on the lane must list an acceptance criterion (`## Acceptance` or `## 验收`) before it runs (absent = required; none = the lane has no criterion to list): pf submit refuses an item without one only on a lane that requires it, the daemon's auto claim skips such an item only there, pf queue marks it only there, and pf file create prints the carried-by hint only there; the pre-submit analysis check (a `## 分析` / `## Analysis` section with content) applies on the same lanes — refused by pf submit, skipped by the auto claim, marked 需要交互：未分析 by pf queue; a lane the reader cannot load counts as required; an execution ticket in preparation or parked has its analysis re-scheduled with `pf file analysis redo`, the old `## 分析` text kept verbatim in `## 历次分析` and the new draft unconfirmed again, with the strong guarantee local to that daemon
 children_branch: the branch-name template the daemon's claim of a sub-ticket reads from the PARENT's lane (the lane of the work item its `parent_id` names — never the sub-ticket's own): {seq} is the parent's seq and {project} its project name; the sub-ticket's first claim fixes the substituted branch into runtime-state/target-branch.json before the task repos are cloned, every (re-)claim checks the fixed value out (the carrier restore included) and the daemon creates the branch on each origin from the default branch tip with a non-forced push when the remote does not carry it; a claim that cannot read the parent or its lane is refused naming why; a parent whose lane declares none leaves the sub-ticket untouched
 epic: the lane's own work items are epics: the lane must also declare children_branch and resume_reset (the loader refuses the key without them, WFC-112); a first claim fixes the children branch substituted with the work item's own seq into runtime-state/target-branch.json as the record's checkout key — no target key, so every reader keeps its default-branch logic and the epic merges into the origin's default branch — and snapshots the item's children into runtime-state/children.json, which the driver re-checks against aihub before every dispatch; a sub-ticket's claim reads the parent's lane exactly as before
-exclusive: one unfinished work item per project on the lane: the daemon's data-plane proxy reads it in the project's lane set (the built-in lanes, the project's installed public workflows, the workspace's user lanes) and forwards a work-item create on the lane (`pf file create --bundle <lane>`) to aihub exclusive, refused CORE-409 OPEN_ON_BUNDLE while another work item of the project on the lane is not wrapped, failed or canceled; nothing else reads it
+exclusive: one unfinished work item per project on the lane: the daemon's data-plane proxy reads it in the project's lane set (the built-in lanes, the project's installed public workflows, the workspace's user lanes) and forwards a work-item create on the lane (`pf file create --bundle <lane>`) to aihub exclusive, refused CORE-409 OPEN_ON_BUNDLE while another work item of the project on the lane is not done, failed or canceled; nothing else reads it
 resume_reset: the step id an owner-resumed epic's changed-children marker (runtime-state/epic-resume.json) resets the lane to — required when the lane declares epic and refused without it (WFC-112), and it must name a step of this lane: the runtime writes it into the marker and the driver lands it as one owner-class rewind, charged to no budget; the Go code names no step id (workflow contract ⑥)
 
 [placeholders]
@@ -113,7 +119,7 @@ WFC-113: a required key is missing
 WFC-120: `name` malformed or not the lane's directory name
 WFC-121: `description` missing or empty
 WFC-122: a user lane named like a built-in lane of its lane set (it never shadows the built-in lane)
-WFC-123: (claim) the work item's lane is not in its workspace's lane set (the built-in lanes and that workspace's user lanes); the work item stays queued
+WFC-123: (claim) the work item's lane is not in its workspace's lane set (the built-in lanes and that workspace's user lanes); the work item stays `ready`
 WFC-130: step id malformed or duplicated
 WFC-140: `on_fail` on a non-gate step, or a target that is not an earlier step
 WFC-190: a step's definition file is missing
@@ -132,6 +138,8 @@ fast_check_proof.command
 fast_check_proof.result
 facts_proof.command
 facts_proof.result
+record_proof.command
+record_proof.result
 on_fail.target
 definition.description
 definition.name

@@ -10,8 +10,8 @@ reviewed and verified on its own lane, and its own record is evidence you
 read, never a change you re-audit: this gate never re-audits a child's internals. You judge the epic as one change — the
 total acceptance, the seams, the final diff — and, on a round after the
 fix build, the fix's own evidence beside. The five blocking classes are the
-shared ones (`bug`, `ac_gap`, `project_rule`, `test_weakened`,
-`guarantee`); a defect inside one child's own work, its own lane already
+shared ones (`bug`, `ac_gap`, `regression`, `ruling`,
+`project_rule`); a defect inside one child's own work, its own lane already
 judged, is a follow-up the owner decides on, never a blocking finding of
 this gate unless it breaks the epic's total acceptance or a seam.
 
@@ -23,8 +23,8 @@ this gate unless it breaks the epic's total acceptance or a seam.
 2. **The children snapshot and their PR bodies.**
    `runtime-state/children.json`: every child's id, slug, status and its
    landing record (`state: landed_on_target`, the epic branch, the merge
-   commits); a child not wrapped, or a record without landing commits, is a
-   blocking `guarantee` finding (the verify-children step passed it — read
+   commits); a child not done, or a record without landing commits, is a
+   blocking `ac_gap` finding (the verify-children step passed it — read
    its section too). Read each child's PR body with
    `gh pr view <url> --json title,body` (the PR links are the landing
    record's): its coverage of its own acceptance and its own review's
@@ -42,8 +42,9 @@ this gate unless it breaks the epic's total acceptance or a seam.
    `artifacts/handoff.md` names it: `artifacts/plan.md`,
    `artifacts/build/units.json` (each unit red then green),
    `artifacts/self-review.md`, `artifacts/build/change-analysis.json` —
-   checked and replayed exactly as the shared review skill does (the four
-   facts lines, the same classes). When every task repo's `git -C repos/<name> rev-parse HEAD` equals the head that round judged and `sha256sum artifacts/build/units.json` equals that line, the build since changed nothing (the daemon does not stop on it — you judge it). Then do not run the facts again: read the fix build's 回应上一轮 — a point it answers with evidence the finding was wrong is withdrawn with the reason in `artifacts/review.md`; a point left unanswered stands as a residual and hands the epic back to the fix build. On the first round none of these
+   checked and replayed exactly as the shared review skill does (its facts
+   lines as written — the replay and the analysis under `pf step heavy` —,
+   the same classes). When every task repo's `git -C repos/<name> rev-parse HEAD` equals the head that round judged and `sha256sum artifacts/build/units.json` equals that line, the build since changed nothing (the daemon does not stop on it — you judge it). Then do not run the facts again: read the fix build's 回应上一轮 — a point it answers with evidence the finding was wrong is withdrawn with the reason in `artifacts/review.md`; a point left unanswered stands as a residual and hands the epic back to the fix build. On the first round none of these
    exists and none is demanded: the change is the children's landed work.
 
 ## Procedure
@@ -56,9 +57,9 @@ this gate unless it breaks the epic's total acceptance or a seam.
    the overlapping files are where an epic breaks. Check the children's
    landing records against the diff: the branch the capsule checked out is
    `runtime-state/target-branch.json`'s `checkout` key, and a repo whose
-   `origin` lacks it is `guarantee`.
+   `origin` lacks it is `bug`.
 3. **Run the facts lines only on a round after the fix build** (the
-   increment's own evidence, the shared skill's four lines as written);
+   increment's own evidence, the shared skill's facts lines as written);
    the first round reads the diff directly.
 4. **Write `artifacts/review.md`**: the verdict first, the per-criterion
    judgement, the seam findings numbered (blocking and non-blocking), and

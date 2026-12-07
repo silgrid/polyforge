@@ -54,7 +54,7 @@ func TestV1S25ReclaimTaskRepoNotDurable(t *testing.T) {
 
 	// The dead session's scene: the crash loop burned the recovery
 	// budget and the WI landed in the blocked (bounded-fail) state.
-	inst.waitWIStatus(t, wi, "blocked", 180*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 180*time.Second)
 
 	// The code work exists in the dead session's capsule: a real commit
 	// on top of the claim-time clone, recorded in execution.json.

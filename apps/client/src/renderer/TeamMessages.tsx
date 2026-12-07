@@ -9,9 +9,10 @@ import type { DataScope } from './ScopePicker.tsx';
 import { SidebarResize } from './SidebarResize.tsx';
 import { usePoll } from './poll.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
-import { HostError, hostJson, outcomeUnknown } from './host-login.ts';
+import { connectionLost, HostError, hostJson, outcomeUnknown } from './host-login.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import './team-messages.css';
+import { useReadAgain } from './after-outage.ts';
 
 const endpoint = '/api/team-messages';
 const groupsEndpoint = '/api/team-groups';
@@ -285,6 +286,8 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
   const contactListId = useId();
   const sendRequest = useRef<AbortController>(undefined);
   const refreshing = indexResult?.token !== refresh;
+  // No answer is the connection bar's to say: the reads stay under way and go again once the connection is back.
+  const lost = useReadAgain(() => setRefresh(current => ({ ...current })));
   const available = listing && listing.unavailable === undefined && !indexResult?.error;
   const conversations = available ? listing.conversations : [];
   const contacts = available ? listing.contacts : [];
@@ -331,7 +334,9 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
       setListing(next);
       setIndexResult({ token: refresh });
     }).catch(error => {
-      if (!controller.signal.aborted) setIndexResult({ token: refresh, error: errorText(error) });
+      if (controller.signal.aborted) return;
+      if (connectionLost(error)) lost();
+      else setIndexResult({ token: refresh, error: errorText(error) });
     });
     return () => controller.abort();
   }, [params, refresh]);
@@ -411,6 +416,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
     }).catch(error => {
       if (controller.signal.aborted) return;
       if (group !== undefined && error instanceof HostError && (error.status === 404 || error.status === 403)) dropGroup(id, group);
+      else if (connectionLost(error)) lost();
       else setDetailResult({ id, token: refresh, error: errorText(error) });
     });
     return () => controller.abort();

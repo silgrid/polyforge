@@ -60,7 +60,7 @@ func TestClaimAndAttachMachineOwnershipOverHTTP(t *testing.T) {
 	if c, _ := errEnvelope(t, raw); c != api.ErrAuthForbidden {
 		t.Fatalf("foreign-machine claim code: %s", raw)
 	}
-	if st, hash, machine := w74mRow(t, e, wi); st != api.StatusQueued || hash != "" || machine != "" {
+	if st, hash, machine := w74mRow(t, e, wi); st != api.StatusReady || hash != "" || machine != "" {
 		t.Fatalf("rejected claim changed the row: %q/%q/%q", st, hash, machine)
 	}
 	if got := wiaEventCount(t, e, wi); got != events {

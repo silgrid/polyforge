@@ -28,9 +28,9 @@ func TestV1S13AutoPull(t *testing.T) {
 
 	// The auto waves claim the ready queue on their own (wave period 5s)
 	// and run every member to wrapped.
-	inst.waitWIStatus(t, wiA, "wrapped", 120*time.Second)
-	inst.waitWIStatus(t, wiB, "wrapped", 120*time.Second)
-	inst.waitWIStatus(t, wiC, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wiA, "done", 120*time.Second)
+	inst.waitWIStatus(t, wiB, "done", 120*time.Second)
+	inst.waitWIStatus(t, wiC, "done", 120*time.Second)
 
 	// Each member ran on this daemon as a driver workflow: the
 	// execution.json face shows the completed chain, and the
@@ -53,7 +53,7 @@ func TestV1S13AutoPull(t *testing.T) {
 	if out := d.pf(t, "submit", wiD); strings.Contains(out, "DAEMON-409") {
 		t.Fatalf("manual submit refused while auto is on: %q", out)
 	}
-	inst.waitWIStatus(t, wiD, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wiD, "done", 120*time.Second)
 
 	// The queue drained to empty; auto switches off through the CLI.
 	st := d.status(t)

@@ -28,8 +28,8 @@ Three duties follow, for every test a step writes:
 - **Await the settled state before asserting it.** A state that settles asynchronously —
   the effect of a UI action, a streamed update, a background task — is asserted only
   after a bounded poll has reached the expected state the test names. Reading it once
-  right after the action and asserting on that read is a race with the settling, and is
-  `test_weakened`. Such a test is fixed by polling, never by relaxing the assertion or
+  right after the action and asserting on that read is a race with the settling: a
+  weakened test. Such a test is fixed by polling, never by relaxing the assertion or
   weakening an exact expectation to "at least".
   The settle duty's common miss: the test polls one condition — call it A — until it settles,
   then reads a second value — call it B — once and asserts on that one read. A settling does

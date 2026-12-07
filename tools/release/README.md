@@ -216,14 +216,15 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 
 INTEG 在集成 worktree 里跑 `tools/release/precheck.sh --gates`：工作树必须干净；把 HEAD `git archive` 到 `--work/gates/source`，照 deps 步骤装依赖（`snapshot_deps`：根 `npm ci`、electron 链接与二进制），跑 verify 的 14 项——命令只定义在 `lib/verify-items.sh` 一处，verify 步骤和这里用的是同一份——然后不论结果都写记录 `GATE_RECORDS/<提交>.txt`（默认发布数据目录下的 `gate-records/`，`RELEASE_GATE_RECORDS` 可改）：
 
-- 指纹：`commit`，然后是工具链指纹 `lock`（根 `package-lock.json` 的 sha256）、`node`、`npm`、`go`（`go version`）、`playwright`（装上的 playwright-core 版本与 `PLAYWRIGHT_BROWSERS_PATH` 下的浏览器目录）。**工具链指纹只在 `lib/toolchain-fingerprint.sh` 定义一次**（不读发布配置，任何 checkout 都能跑）；dev 会话的门禁（`RUN/gates/run-g.sh`，其 README「复用」）要用就调它；
+- 指纹：`commit`，然后是工具链指纹 `lock`（根 `package-lock.json` 的 sha256）、`node`、`npm`、`go`（`go version`）、`playwright`（装上的 playwright-core 版本与 `PLAYWRIGHT_BROWSERS_PATH` 下的浏览器目录），再接环境行 `env.umask`、`env.user`、`env.home`、`env.engine`、`env.tool.<名>`（`workflows/_shared/scripts/env-fingerprint` 按仓库 `.polyforge/verify-scope.conf` 的 `env_tool=` 输出，develop 车道的 verification 用的也是它）。**工具链指纹只在 `lib/toolchain-fingerprint.sh` 定义一次**（不读发布配置，任何 checkout 都能跑）；dev 会话的门禁（`RUN/gates/run-g.sh`，其 README「复用」）要用就调它；
+- 环境设定：kit 的 umask 取自同一份声明的 `env_umask=`（`lib/env-settings.sh`，dev-release.sh、precheck.sh、run-check.sh 开头引入；没声明或写错就停下），门禁台也引入它，于是门禁记录和发布 verify 在同一 umask 下产生；PATH、HOME、用户不同的话环境行不同，记录就不复用；
 - `recorded`、`work`，以及每项一行 `item <名字> <退出码> <日志路径> <来源>`（来源 `run`，或复用的那份记录）。
 
 ### 按项复用（verify 与 precheck --gates 都这样）
 
 一项可以复用另一提交 A 的记录（`GATE_RECORDS/*.txt`，按 `recorded` 新的在前找），三个条件都要满足：
 
-1. A 的工具链指纹与本次相同（本次 = 冻结快照装好依赖后的，precheck 是归档装好后的）；
+1. A 的工具链指纹与环境行与本次相同（本次 = 冻结快照装好依赖后的，precheck 是归档装好后的；加环境行以前写的记录没有 env 行，一律不复用）；
 2. 该项在 A 的退出码是 0（失败过的项一律重跑）；
 3. `git diff --no-renames --name-only A 本次` 里的每个文件都不是该项的输入（挪动的文件两个路径都算）。
 
@@ -236,7 +237,9 @@ INTEG 在集成 worktree 里跑 `tools/release/precheck.sh --gates`：工作树�
 
 **没有任何一项读的路径**（`VERIFY_NOT_INPUTS`，写死；上面点名的文件除外，输入优先）：`docs/`（site-test 除外；客户端测试里的 docs/ 只是夹具路径字符串）；`test/`（`test/fixtures/transcripts/` 除外）、`internal/`、`cmd/`、`webui/`、`go.mod`、`go.sum`、`Makefile`（Go 的 AIHub 与控制台：14 项都不构建、不跑 Go）；`conformance/`（运行时没有读；pf-core 的生成代码在 packages/ 里）；`deploy/`；`.github/`、`.polyforge/`；`tools/`（kit 里各项调用的文件已在上面作为输入，先于这条判定）；`apps/android/`、`apps/ios/`、`apps/brand/`（上面点名给客户端与 site 的几个文件除外）；根上的说明文件与 `.gitignore`、`.nvmrc`（Node 版本在工具链指纹里）。**既不是任何项的输入、也不在这张表里的改动判断不了**：那份记录对所有项都不用（全量跑），原因写进计划。判法本身出错时也一样全跑，不复用：某项的输入表读不出（`verify_inputs` 失败或什么都没打印），或判法没给出结果（`verify_plan`、`lib/item-hits.sh` 都只认以空格或 `?` 开头的答案）。
 
-计划写在 `L/verify/plan.tsv`（每项 `reuse <记录> <提交>` 或 `run <原因>`），每项一行「复用自 <提交>」或「要跑：<原因>」；`L/verify/reused-from.txt` 每个复用项一行（名字、提交、记录），handoff 写明哪几项复用自哪个提交。`VERIFY_REUSE=0` 不复用（开关名与门禁台 run-g.sh 的 `GATE_REUSE` 分开，发布工具不读后者）。build:web 每次都跑（它产出 Bundle 里的页面）；verify-installer、pf、package、bundle-check、六道门、各冒烟、drill、android-smoke、rehearse 都照跑。dry-run 的 verify 打印 `--commit`（或 HEAD）的计划，工具链取本 checkout 的安装。
+计划写在 `L/verify/plan.tsv`（每项 `reuse <记录> <提交>` 或 `run <原因>`），每项一行「复用自 <提交>」或「要跑：<原因>」；`L/verify/reused-from.txt` 每个复用项一行（名字、提交、记录），handoff 写明哪几项复用自哪个提交。`VERIFY_REUSE=0` 不复用（开关名与门禁台 run-g.sh 的 `GATE_REUSE` 分开，发布工具不读后者）。`--resume verify --only` 沿用本次运行的上次结果前，先核对工具链与环境和那次（`L/verify/fingerprint.txt`）相同，不同就拒绝、要全量跑。
+
+**发版才跑的检查按路径登记**：仓库 `.polyforge/verify-scope.conf` 的 `release_check=` 把 test-desktop、test-local 和发布工具自测登记到它们的路径上，develop 车道的轻量验证碰到这些路径时在主机上跑 `lib/run-check.sh <项>`（与 verify 同一条命令、同一个 runner；要本机的发布配置，checkout 没装依赖时照 deps 装一次）。自测里的防漂移检查核对每条的名字是 verify 的一项（或发布工具自测）、路径都是该项的输入。build:web 每次都跑（它产出 Bundle 里的页面）；verify-installer、pf、package、bundle-check、六道门、各冒烟、drill、android-smoke、rehearse 都照跑。dry-run 的 verify 打印 `--commit`（或 HEAD）的计划，工具链取本 checkout 的安装。
 
 演练（dev.31，dry）：dev.30 的 `2bc997a4` 记录（14 项、test-local=1）对提交 `be3de369`：两者之间改的 13 个文件里只有 `apps/client/test/local-workstation-smoke.mjs` 是某项（test-local）的输入，其余是 `.polyforge/`、`docs/`、`test/*.go`、`lib/smoke/verify-mac.py`（不在 14 项里）→ 13 项复用、只跑 test-local；改一个 `apps/client/src` 文件 → 6 个客户端项与 import 它的 service 两项、migrate 重跑；改锁文件 → 工具链不同，14 项全跑。
 

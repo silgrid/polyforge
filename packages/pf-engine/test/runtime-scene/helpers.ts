@@ -106,7 +106,7 @@ export function workItem(fields: Partial<api.WorkItem>): api.WorkItem {
   return {
     id: '', slug: '', seq: 0, project_id: '', project: '', goal: '', content: null, parent_id: null, status: '',
     priority: '', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
-    bundle_name: null, created_at: '', updated_at: '', closed_at: null, ...fields,
+    bundle_name: null, source: 'human', created_at: '', updated_at: '', closed_at: null, ...fields,
   };
 }
 
@@ -142,6 +142,12 @@ export class FakeHub implements runtime.Aihub {
   }
   async writeAttrs(): Promise<api.WorkItem> {
     throw new Error('fake hub: writeAttrs');
+  }
+  async workItemNotes(): Promise<api.RunNotesList> {
+    throw new Error('fake hub: workItemNotes');
+  }
+  async markNote(): Promise<api.RunNote> {
+    throw new Error('fake hub: markNote');
   }
 }
 

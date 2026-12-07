@@ -15,7 +15,7 @@ import * as path from 'node:path';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { CapsuleJSON, DirWorkflows, Execution, ExecutionJSON, Identity, StepDone } from '@polyforge/pf-core/capsule';
 import {
-  ERROR_CODES, GoRawJSON, decode, go, marshal, marshalIndent, type GoType, type api,
+  ERROR_CODES, GoRawJSON, decode, go, marshal, marshalIndent, wistatus, type GoType, type api,
 } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
 import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
@@ -46,8 +46,8 @@ import { keptContractSnapshot } from './materialize.ts';
 import { gitTask, taskGitEnv } from './repos.ts';
 import { dirExists } from './scene.ts';
 
-/** AdoptNotQueued: the work item is not queued, or this station holds a job or a queued claim of it. */
-export const AdoptNotQueued = 'ADOPT_NOT_QUEUED';
+/** AdoptNotInPreparation: the work item is not in preparation, or this station holds a job or a queued claim of it. */
+export const AdoptNotInPreparation = 'ADOPT_NOT_IN_PREPARATION';
 /** AdoptLaneMismatch: the work item is bound to another lane than the chain's. */
 export const AdoptLaneMismatch = 'ADOPT_LANE_MISMATCH';
 /** AdoptLaneUnfit: the installed lane cannot continue the chain. */
@@ -58,8 +58,6 @@ export const AdoptChainNotEmpty = 'ADOPT_CHAIN_NOT_EMPTY';
 /** adoptDir is the stores' directory under the station's data dir. */
 const adoptDir = 'adopt';
 
-/** api.StatusQueued (internal/common/api/types.go:135). */
-const StatusQueued = 'queued';
 
 /** AdoptInfo (adopt.go:69) — the wire type is K0's seams runtime.AdoptInfo; this is its Go type descriptor. */
 export type AdoptInfo = runtime.AdoptInfo;
@@ -138,7 +136,7 @@ export function adoptRefusal(reason: string, detail: string, extra?: Record<stri
 
 /**
  * Runtime.StageAdopt registers bundle (an absolute path) as the chain the next claim of item grafts in. Rejects
- * DAEMON-400 (no importable chain), DAEMON-409 (AdoptLaneUnfit, AdoptLaneMismatch, AdoptNotQueued) or DAEMON-503
+ * DAEMON-400 (no importable chain), DAEMON-409 (AdoptLaneUnfit, AdoptLaneMismatch, AdoptNotInPreparation) or DAEMON-503
  * (the hub re-read failed); a refusal changes nothing. A store staged before for item is replaced.
  */
 export async function stageAdopt(r: RuntimeCore, host: SceneHost, signal: AbortSignal | null, item: api.WorkItem, bundle: string): Promise<AdoptInfo> {
@@ -185,7 +183,7 @@ export async function stageAdopt(r: RuntimeCore, host: SceneHost, signal: AbortS
     await host.call(signal, item.id, async () => {
       const j = r.jobs.get(item.id);
       if (j !== undefined) {
-        throw adoptRefusal(AdoptNotQueued, `adopt into ${item.id} refused: this daemon holds it (state ${j.state})`, null);
+        throw adoptRefusal(AdoptNotInPreparation, `adopt into ${item.id} refused: this daemon holds it (state ${j.state})`, null);
       }
       // the caller's read of the hub may be stale by now: read it again on the actor, the turn every claim of it waits for
       await recheckAdoptable(r, host, item.id, meta.lane);
@@ -224,7 +222,7 @@ export async function stageAdopt(r: RuntimeCore, host: SceneHost, signal: AbortS
 }
 
 /**
- * recheckAdoptable reads wi at the hub again: it must still be queued (AdoptNotQueued) and bound to no lane or to
+ * recheckAdoptable reads wi at the hub again: it must still be in preparation (AdoptNotInPreparation) and bound to no lane or to
  * the chain's (AdoptLaneMismatch). A hub that cannot be read refuses the staging (DAEMON-503, nothing staged).
  */
 async function recheckAdoptable(r: RuntimeCore, host: SceneHost, wi: string, lane: string): Promise<void> {
@@ -236,10 +234,10 @@ async function recheckAdoptable(r: RuntimeCore, host: SceneHost, wi: string, lan
     throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable,
       `adopt into ${wi}: the work item could not be read at aihub again (nothing staged; retry later): ${errorText(err)}`, undefined, { cause: err });
   }
-  if (cur === null || cur === undefined || cur.status !== StatusQueued) {
+  if (cur === null || cur === undefined || !wistatus.PrepStatuses.includes(cur.status)) {
     const st = cur ? cur.status : 'unknown';
-    throw adoptRefusal(AdoptNotQueued,
-      `adopt into ${wi} refused: it is ${st} at aihub now — a capsule chain is adopted only by a queued registration ticket that was never claimed`, null);
+    throw adoptRefusal(AdoptNotInPreparation,
+      `adopt into ${wi} refused: it is ${st} at aihub now — a capsule chain is adopted only by a registration ticket in preparation (draft, needs_owner or ready) that was never claimed`, null);
   }
   const bound = cur.bundle_name ?? '';
   if (bound !== '' && bound !== lane) {

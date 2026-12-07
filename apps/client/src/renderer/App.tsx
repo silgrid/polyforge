@@ -13,6 +13,8 @@ import { phoneHosts } from './app-hosts.ts';
 // The lazily loaded views' stylesheets where their imports were (scripts/vite-lazy-styles.mjs); the views are below Icon.
 import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
 import { call } from './transport.ts';
+import { useAfterOutage } from './after-outage.ts';
+import { connectionLost, placeError } from './host-login.ts';
 import './lazy-styles.ts?of=./FileExplorer.tsx';
 import { JobsPane } from './JobsPane.tsx';
 import { HostMemoryNotice } from './HostMemoryNotice.tsx';
@@ -88,8 +90,11 @@ const workspaceRetryMs = [1_000, 2_000, 4_000];
 
 type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub' | 'migration' | 'rebuild';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
-/** The workspace index of one connection; `index` stays while a reread runs or fails. */
-type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; loading: boolean };
+/**
+ * The workspace index of one connection; `index` stays while a reread runs or fails. `lost`: the last read got no answer
+ * (the connection bar says so); it goes again once the connection is back.
+ */
+type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; lost?: true; loading: boolean };
 /** A sidebar group: `w:<path>` a workspace, `d:<cwd>` an uninitialized directory. */
 const workspaceKey = (path: string) => `w:${path}`;
 /** A group of 已删除的工作空间: the sessions of one deleted workspace, by its name. */
@@ -323,10 +328,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const [railFoldChosen, setRailFoldChosen] = useState(storedRailFold);
   const restoredView = useRef<string>(undefined);
   const [runningJobs, setRunningJobs] = useState<number>();
+  const [pendingNotes, setPendingNotes] = useState<number>();
+  const [notesRevision, setNotesRevision] = useState(0);
   const [jobsRevision, setJobsRevision] = useState(0);
   const [keptFiles, setKeptFiles] = useState<string>();
   // 「在文件浏览器里打开」's last request for the files panel (open-in-files.ts), until the panel applied it.
   const [fileReveal, setFileReveal] = useState<FileReveal>();
+  // 「在终端打开」 from the file tree: the terminal panel opens a new terminal there.
+  const [terminalRequest, setTerminalRequest] = useState<{ at: { id: string; cwd: string; path?: string }; serial: number }>();
   // The files panel shows another registered workspace's folder while this session is selected (FILELINK2): where the
   // session's file link was found. A session directory's open or 「回到会话目录」 ends it; another session shows its own.
   const [fileWorkspace, setFileWorkspace] = useState<FilesWorkspace & { sessionId: string }>();
@@ -392,6 +401,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setWorkspaceRead(undefined);
     restoredView.current = undefined;
     setRunningJobs(undefined);
+    setPendingNotes(undefined);
     setListError('');
     setRefreshing(false);
     setShowArchived(false);
@@ -490,7 +500,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
           if (workspaceRequest.current !== revision) return;
           continue;
         }
-        setWorkspaceRead(current => ({ key, index: keep(current), error: errorText(error), loading: false }));
+        const lost = connectionLost(error);
+        setWorkspaceRead(current => ({ key, index: keep(current), ...(lost ? { lost: true as const } : { error: errorText(error) }), loading: false }));
         takeWorkspaces(key, undefined, workspaceChanged.current);
         return;
       }
@@ -500,6 +511,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
   useEffect(() => {
     if (connected?.key) void loadWorkspaces(connected.key);
   }, [connected?.key, loadWorkspaces]);
+  const workspacesLost = workspaceRead?.lost ? workspaceRead.key : undefined;
+  const workspaceOutage = useAfterOutage();
+  useEffect(() => { if (workspacesLost) workspaceOutage.lost(); }, [workspacesLost, workspaceOutage.lost]);
+  useEffect(() => {
+    if (workspacesLost && workspacesLost === connected?.key) void loadWorkspaces(workspacesLost);
+  }, [workspaceOutage.again]);
 
   useEffect(() => {
     let current = true;
@@ -545,6 +562,15 @@ export function App({ transport }: { transport: BrowserTransport }) {
     const count = await call(transport, 'runningJobs', { key }).catch(() => undefined);
     if (!signal.aborted) setRunningJobs(count ?? undefined);
   }, connection?.key ? 60_000 : undefined, [connection?.key, transport, jobsRevision]);
+
+  // The run notes waiting for the owner mark the same button, read on the same cadence: a mark while any wait, no
+  // record of which were seen.
+  usePoll(async signal => {
+    const key = connection?.key;
+    if (!key) return;
+    const count = await call(transport, 'pendingNotes', { key }).catch(() => undefined);
+    if (!signal.aborted) setPendingNotes(count ?? undefined);
+  }, connection?.key ? 60_000 : undefined, [connection?.key, transport, jobsRevision, notesRevision]);
 
   useEffect(() => {
     if (viewport > 760) setMobileNav(false);
@@ -727,7 +753,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The data pages and panels (工单, 记忆, 团队消息) need a signed-in host.
   const dataBlocked = !connection ? connectPolyforgeHint : undefined;
   const teamUnreadLabel = !dataBlocked && teamUnread ? `${teamUnread} 条未读` : undefined;
-  const runningJobsLabel = runningJobs ? `${runningJobs} 个工单进行中` : undefined;
+  const runningJobsLabel = [runningJobs ? `${runningJobs} 个工单进行中` : '', pendingNotes ? `${pendingNotes} 条待确认` : '']
+    .filter(Boolean).join('，') || undefined;
   const filesVisible = panelOpen && panel === 'files';
   const filesWorkspace = session && fileWorkspace?.sessionId === session.id ? fileWorkspace : undefined;
   // What the files panel reads: the session's directory, or that workspace's folder by its place id.
@@ -1171,7 +1198,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       const result = await call(transport, 'list', { key });
       if (request.current !== revision) return;
       takeList(key, result);
-    } catch (error) { if (request.current === revision) setListError(errorText(error)); }
+    } catch (error) { if (request.current === revision) setListError(placeError(error)); }
     finally { if (request.current === revision) setRefreshing(false); }
   }
 
@@ -1655,6 +1682,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {teamUnread > 99 ? '99+' : teamUnread}</span>}
             {which === 'jobs' && runningJobs ? <span className="shell-tool-count" title={runningJobsLabel} aria-hidden="true">
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
+            {which === 'jobs' && pendingNotes ? <span className="shell-tool-attention" title={`${pendingNotes} 条待确认`} aria-hidden="true" /> : null}
           </button>)}
         {/* The theme menu (ThemeMenu.tsx): the four choices of 设置 › 界面 › 外观, picked and saved at once. */}
         {/* A phone picks its theme in 设置 › 外观. */}
@@ -1772,12 +1800,20 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel}
           workspaceRevision={workspaceRevision}
           modelScope={settingsScope} onOpenAIHubSettings={() => openSettings('cells')}
+          onNotesResolved={() => setNotesRevision(value => value + 1)}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} icon={<Icon name="jobs" />} closeIcon={<Icon name="close" />} />
         {(filesVisible || keptFiles === filesKey) && <FileExplorer key={filesKey} hidden={!filesVisible}
           session={!connection || !session ? undefined : filesWorkspace
             ? { id: filesWorkspace.id, cwd: filesWorkspace.path, label: filesWorkspace.name, workspace: filesWorkspace.name }
             : { id: session.id, cwd: session.cwd, label: currentDirectory || '会话目录' }}
           onLeaveWorkspace={() => setFileWorkspace(undefined)}
+          // A terminal starts in a stored session's directory only: another workspace's folder has none.
+          onOpenTerminal={connection && session && !filesWorkspace ? folder => {
+            const at = { id: session.id, cwd: folder ? `${session.cwd.replace(/\/+$/, '')}/${folder}` : session.cwd, ...(folder && { path: folder }) };
+            setTerminalRequest(current => ({ at, serial: (current?.serial ?? 0) + 1 }));
+            focusPanel.current = 'shell';
+            setPanel('shell');
+          } : undefined}
           // A workspace's open folders and tabs are kept by its place id, as a session's by its id.
           expanded={filesPlace ? clientState.fileTrees[filesPlace] : undefined} onExpandedChange={paths => {
             if (filesPlace) clientStore.update({ fileTrees: withFileTree(clientStore.snapshot().fileTrees, filesPlace, paths) });
@@ -1808,7 +1844,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         <WorkspaceShell key={connection ? `shell:${connection.key}` : 'shell:disconnected'} hidden={!(panelOpen && panel === 'shell')}
           session={connection && session ? { id: session.id, cwd: session.cwd } : undefined}
           transport={transport} connection={connection?.key} station={station} onClose={closePanel} preferences={terminalPreferences(clientState)}
-          theme={shownTheme} />
+          theme={shownTheme} request={terminalRequest} />
       </div>
     </div></OpenInFilesContext.Provider>
     {mobileNav && <button className="shell-nav-scrim" aria-label="关闭会话导航" onClick={closeMobileNav} />}

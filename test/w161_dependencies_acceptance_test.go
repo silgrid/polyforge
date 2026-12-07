@@ -64,18 +64,18 @@ func TestW161DependenciesEndToEnd(t *testing.T) {
 	if err := json.NewDecoder(strings.NewReader(w113JSONDocOf(out))).Decode(&b); err != nil || b.ID == "" {
 		t.Fatalf("create --after output: %v\n%s", err, out)
 	}
-	if len(b.WaitingFor) != 1 || b.WaitingFor[0].Slug != aSlug || b.WaitingFor[0].Status != "queued" {
+	if len(b.WaitingFor) != 1 || b.WaitingFor[0].Slug != aSlug || b.WaitingFor[0].Status != "ready" {
 		t.Fatalf("created record waiting_for = %+v\n%s", b.WaitingFor, out)
 	}
 	if w161InItems(t, inst, project, b.ID) {
 		t.Fatalf("a dependency-blocked work item is in the ready queue")
 	}
 	out = w113PfWant(t, inst, -1, env, "queue", "--project", project)
-	if !strings.Contains(out, "WAITING-FOR") || !strings.Contains(out, aSlug+" (queued)") {
+	if !strings.Contains(out, "WAITING-FOR") || !strings.Contains(out, aSlug+" (ready)") {
 		t.Fatalf("pf queue does not show who B waits for:\n%s", out)
 	}
 	out = w113PfWant(t, inst, -1, env, "file", "show", b.Slug)
-	if !strings.Contains(out, "waiting-for: "+aSlug+" (queued)") || !strings.Contains(out, "after:  "+aSlug+" (queued)") {
+	if !strings.Contains(out, "waiting-for: "+aSlug+" (ready)") || !strings.Contains(out, "after:  "+aSlug+" (ready)") {
 		t.Fatalf("pf file show lacks the dependency block:\n%s", out)
 	}
 
@@ -127,7 +127,7 @@ func TestW161DependenciesEndToEnd(t *testing.T) {
 	if w161InItems(t, inst, project, d) {
 		t.Fatalf("dependent of a queued blocker is in the ready queue")
 	}
-	w140ClaimEnd(t, inst, c, "wrapped")
+	w140ClaimEnd(t, inst, c, "done")
 	if !w161InItems(t, inst, project, d) {
 		t.Fatalf("a wrapped blocker did not release its dependent")
 	}

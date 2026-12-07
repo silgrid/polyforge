@@ -11,7 +11,7 @@
 
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, GoRawJSON, api, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, GoRawJSON, api, decode, go, marshal, wistatus, type GoType } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import { LaneSet } from '@polyforge/pf-core/workflow';
 import { stampSessionWriter } from '../step/index.ts';
@@ -68,9 +68,11 @@ export async function serveProxy(core: CellCore, req: ProxyRequest, profile: str
   if (req.rawQuery !== '') path += '?' + req.rawQuery;
   body = exclusiveCreate(core, req.method, path, body);
   body = await laneBind(core, req.method, path, body);
+  const stamped = stampCreateSource(req.method, path, body);
+  if (stamped !== null) body = stamped;
   let fwd;
   try {
-    fwd = await core.ports.hub.forward(req.method, path, body, req.contentType, { signal: req.signal });
+    fwd = await core.ports.hub.forward(req.method, path, body, req.contentType, { signal: req.signal, sign: stamped !== null });
   } catch (err) {
     if (req.signal.aborted) throw err;
     noteHubFailure(core, err);
@@ -95,6 +97,25 @@ export async function serveProxy(core: CellCore, req: ProxyRequest, profile: str
 }
 
 const rawMap = go.map(go.raw);
+
+/**
+ * stampCreateSource: for a work-item create through the proxy — a pf CLI process, a session agent's or a script's —
+ * the body with source "ai", whatever it carried, forwarded signed so AIHub takes the stamp; null for any other
+ * request. A create the page makes runs in-process without the proxy and is filed human; a body that is not one JSON
+ * object is forwarded as it is, for AIHub's own refusal.
+ */
+export function stampCreateSource(method: string, pathQuery: string, body: Uint8Array): Uint8Array | null {
+  if (method !== 'POST' || pathQuery !== WorkItemsCreatePath) return null;
+  let fields: Record<string, unknown> | null;
+  try {
+    fields = decode(rawMap, gostd.decodeGoString(body)) as Record<string, unknown> | null;
+  } catch {
+    return null;
+  }
+  if (fields === null || typeof fields !== 'object') return null;
+  fields['source'] = new GoRawJSON(JSON.stringify(wistatus.SourceAI));
+  return gostd.encodeGoString(marshal(rawMap, fields));
+}
 
 /** Go json.Unmarshal(raw, &s) of one field: the string, or null when it does not decode (absent included). */
 function rawString(v: unknown): string | null {

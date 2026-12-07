@@ -27,6 +27,9 @@
         "null"
       ]
     },
+    "kind": {
+      "type": "string"
+    },
     "policy_summary": {
       "description": "json.RawMessage: any JSON value"
     },

@@ -1231,7 +1231,7 @@ func (m *AdminManager) DeactivateProject(idOrName string) (*api.Project, error) 
 	}
 	var slugs []string
 	rows, err := tx.Query(`SELECT seq FROM work_items WHERE project_id=?1
-		AND status NOT IN ('wrapped','failed','canceled') ORDER BY seq`, projectID)
+		AND status NOT IN ('done','failed','canceled') ORDER BY seq`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -1352,7 +1352,7 @@ func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*ap
 	// Non-terminal work items: every one of them blocks the delete.
 	var slugs []string
 	rows, err := tx.Query(`SELECT seq FROM work_items WHERE project_id=?1
-		AND status NOT IN ('wrapped','failed','canceled') ORDER BY seq`, projectID)
+		AND status NOT IN ('done','failed','canceled') ORDER BY seq`, projectID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1429,6 +1429,9 @@ func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*ap
 		`DELETE FROM wi_notes WHERE work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
 		`DELETE FROM wi_dependencies WHERE blocking_wi_id IN (SELECT id FROM work_items WHERE project_id=?1)
 			OR blocked_wi_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
+		`DELETE FROM followup_sources WHERE followup_id IN (SELECT id FROM followups WHERE project_id=?1)
+			OR work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
+		`DELETE FROM followups WHERE project_id=?1`,
 		`DELETE FROM work_items WHERE project_id=?1`,
 		`DELETE FROM project_members WHERE project_id=?1`,
 		// the project's workflow installs (polyforge#286 dev.31), then its

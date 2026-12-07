@@ -3,13 +3,13 @@
 package test
 
 // w52_change_analysis_contract_test.go (polyforge#52): the texts that
-// state the change analysis and the fix-ticket marker carry what the code
-// keeps — build writes the analysis at its close and its hand-off names
-// it, review judges it for obviously missing tests, verification runs the
-// union of the engine's selection and the analysis's listed tests, and
-// an integration batch's fix tickets carry the integration_fix attr that
-// switches their verification to the full bar. Whitespace-flattened, so
-// a rewrap keeps them pinned.
+// state the change analysis carry what the code keeps — build writes the
+// analysis at its close and its hand-off names it, review judges it for
+// obviously missing tests, verification runs the union of the engine's
+// selection and the analysis's listed tests over the light tier for every
+// ticket, an integration batch's fix ticket too, whose fix tickets carry
+// their reds as known_red. Whitespace-flattened, so a rewrap keeps them
+// pinned.
 
 import (
 	"os"
@@ -39,39 +39,32 @@ func w52Wants(t *testing.T, rel string, wants []string) {
 	}
 }
 
-// TestW52FixTicketsCarryTheMarker (AC4, AC5): an integration batch's fix
-// tickets are filed with the structured integration_fix attr — the
-// full-gate's and collect's records JSON carry the attrs write beside
-// each file, the lane's whitelist names the key, and the fix ticket's
-// develop verification reads it.
-func TestW52FixTicketsCarryTheMarker(t *testing.T) {
+// TestW52FixTicketsCarryTheirKnownReds: an integration batch's fix tickets
+// carry their reds as attrs known_red (written by integrate.py handoff, the
+// full-gate step's whitelist naming the key) and run the light tier like
+// any ticket.
+func TestW52FixTicketsCarryTheirKnownReds(t *testing.T) {
 	w52Wants(t, "workflows/integrate/skills/full-gate.md", []string{
-		`{"verb": "attrs", "target": "key:<this ticket's key>", "name": "integration_fix", "value": true}`,
-		"the structured marker that makes the fix ticket's own develop verification run the full bar (a ticket without it runs the light tier)",
+		"each carrying the reds as its `known_red`",
 	})
-	w52Wants(t, "workflows/integrate/skills/collect.md", []string{
-		`{"verb": "attrs", "target": "key:<the ticket's key>", "name": "integration_fix", "value": true}`,
-	})
-	for _, step := range []string{"collect", "full-gate"} {
-		raw, err := os.ReadFile(filepath.Join(v1Root(t), "workflows", "integrate", "workflow.yaml"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		yaml := string(raw)
-		at := strings.Index(yaml, "id: "+step)
-		if at < 0 {
-			t.Fatalf("workflows/integrate/workflow.yaml names no step %s", step)
-		}
-		rest := yaml[at:]
-		if end := strings.Index(rest, "\n  - id: "); end > 0 {
-			rest = rest[:end]
-		}
-		if !strings.Contains(rest, "attrs: [integration, integration_fix]") {
-			t.Errorf("workflows/integrate/workflow.yaml: the %s step must whitelist the integration_fix attrs key (hub.attrs; the attrs verb follows it)", step)
-		}
+	raw, err := os.ReadFile(filepath.Join(v1Root(t), "workflows", "integrate", "workflow.yaml"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	w52Wants(t, "workflows/integrate/README.md", []string{
-		"every fix ticket it files carries the integration_fix attr",
+	yaml := string(raw)
+	at := strings.Index(yaml, "id: full-gate")
+	if at < 0 {
+		t.Fatal("workflows/integrate/workflow.yaml names no step full-gate")
+	}
+	rest := yaml[at:]
+	if end := strings.Index(rest, "\n  - id: "); end > 0 {
+		rest = rest[:end]
+	}
+	if !strings.Contains(rest, "attrs: [known_red, claim_for]") {
+		t.Errorf("workflows/integrate/workflow.yaml: the full-gate step must whitelist the known_red and claim_for attrs keys")
+	}
+	w52Wants(t, "workflows/_shared/skills/verify.md", []string{
+		"`--tier auto` runs the light tier for every ticket — an integration batch's fix ticket too",
 	})
 }
 
@@ -106,22 +99,17 @@ func TestW52BuildWritesTheChangeAnalysis(t *testing.T) {
 	}
 }
 
-// TestW52ReviewChecksTheChangeAnalysis (AC3): review's judgment states
-// the analysis check — an obviously missing test (an existing test that
-// already pins a named change, unlisted), an uncovered list that does not
-// match the engine's report, a listed test that does not exist — is a
-// blocking test_weakened finding naming the entry.
+// TestW52ReviewChecksTheChangeAnalysis (AC3): review's judgment checks
+// the analysis for an obviously missing test (an existing test that
+// already pins a changed behaviour, unlisted): it runs it — a red one is a
+// regression finding, a green one a non-blocking note — and a listed test
+// that does not exist stays the hand-off gate's item.
 func TestW52ReviewChecksTheChangeAnalysis(t *testing.T) {
 	w52Wants(t, "workflows/develop/fragments/review-judge.md", []string{
-		"6. **The change analysis (`test_weakened`)**",
-		"`artifacts/build/change-analysis.json`",
-		"an existing test already pins, one the analysis does not list, is a blocking `test_weakened` finding",
-		"an `uncovered` list that does not match that report",
-		"a listed test that does not exist (its file or name)",
-		"each finding names the missing or wrong entry",
-		// review r2 #2: the selected records' judgment carries the same
-		// light-tier scope the build side states
-		"a work item whose verification runs the full bar (an integration batch's fix ticket) closes without a close-scoped run and owes no record",
+		"4. **Regressions (`regression`).**",
+		"`artifacts/build/change-analysis.json` does not list",
+		"a red one is a finding, a green one a non-blocking note that the analysis should list it",
+		"a listed analysis test that does not exist",
 	})
 }
 
@@ -139,40 +127,38 @@ func w52Stale(t *testing.T, rel string, stale []string) {
 // TestW52TheReferencesStateTheTierAndTheUnion (review r1 #1–#4, AC6 and
 // the stale references): the lane narratives and the references state the
 // new contract — develop's verification entry runs --tier auto with
-// --analysis, the integrate entries name the integration_fix attr their
-// fix tickets carry, bundles.md no longer denies a per-work-item tier,
+// --analysis, the integrate entries say a fix ticket runs the light tier and
+// carry their reds, bundles.md no longer denies a per-work-item tier,
 // commands.md no longer calls light "the only tier it runs", and
 // verify.py's --help states the tier and the union without breaking a
 // sentence in half.
 func TestW52TheReferencesStateTheTierAndTheUnion(t *testing.T) {
 	w52Wants(t, "docs/concepts.md", []string{
 		// the develop lane's verification entry (the Shipped lanes list)
-		"`verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --json --out artifacts/verify/result.json`",
-		"then runs the tier the work item's attrs decide over the tree as it stands",
+		"`verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --reuse artifacts/build/scoped-close --json --out artifacts/verify/result.json`",
+		"then runs `verify.py`'s light tier for every ticket over the tree as it stands",
 		"the change analysis's listed tests run beside the plan, add-only",
 		// the build close's scoped selection (polyforge#164), scoped to the
 		// light tier (review r2 #3), running in the repo's declared
 		// verification image (polyforge#222)
-		"its close runs the scoped selection verification plans — `fast_checks.py --close-scoped`, one shared implementation, for a work item whose verification runs the light tier (an integration batch's fix ticket runs the full bar and closes without one), in the repository's declared verification image when its HEAD carries `.polyforge/Dockerfile.verify` (the same isolation verification uses, the image and tool caches shared; no declaration keeps the host close, the result recording which isolation ran) — and merges a green record into the change analysis's `selected`",
-		// the integrate lane's collect: a stuck hold's fix ticket carries the marker
-		"a `file` write on the develop lane, with its acceptance, registered on the held item by an `attrs` write",
-		"carries the `integration_fix` attr that makes its own verification run the full bar",
-		// the integrate lane's full-gate: every fix ticket carries the marker
-		"each fix ticket filed with the `integration_fix` attr",
+		"its close runs the scoped selection verification plans — `fast_checks.py --close-scoped`, one shared implementation (every work item's verification runs the light tier), in the repository's declared verification image when its HEAD carries `.polyforge/Dockerfile.verify` (the same isolation verification uses, the image and tool caches shared; no declaration keeps the host close, the result recording which isolation ran) — and merges a green record into the change analysis's `selected`",
+		// the integrate lane's full-gate: every fix ticket carries its reds
+		"each carrying its reds as `known_red`",
+		"A fix ticket's develop verification runs the light tier like any ticket's",
 	})
 	w52Stale(t, "docs/concepts.md", []string{"runs the light tier over the tree as it stands"})
 	w52Wants(t, "docs/bundles.md", []string{
-		"develop's verification runs `verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json` through its skill (the build's recorded unit runs ride along; the tier is the work item's own — an integration batch's fix ticket runs the full bar, every other ticket the light one)",
-		"→ `verification` (`verify.py`, the tier the work item's attrs decide: the light tier, or the full bar on an integration batch's fix ticket; the lane's one waivable gate)",
+		"develop's verification runs `verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json` through its skill (the build's recorded unit runs ride along; every ticket runs the light tier, an integration batch's fix ticket too)",
+		"→ `verification` (`verify.py --tier auto`, light for every ticket; the lane's one waivable gate)",
 		// the build close's scoped selection (polyforge#164), scoped to the
 		// light tier (review r2 #3), running in the repo's declared
 		// verification image (polyforge#222)
-		"the scoped selection `fast_checks.py --close-scoped` before them for a work item whose verification runs the light tier (an integration batch's fix ticket closes without one) — in the repository's declared verification image when its HEAD carries `.polyforge/Dockerfile.verify`, the host close otherwise, the result recording which isolation ran — a green record the change analysis's `selected`",
+		"the scoped selection `fast_checks.py --close-scoped` before them — in the repository's declared verification image when its HEAD carries `.polyforge/Dockerfile.verify`, the host close otherwise, the result recording which isolation ran — a green record the change analysis's `selected`",
 	})
 	w52Stale(t, "docs/bundles.md", []string{"there is no per-work-item tier", "`verify.py`, the light tier"})
 	w52Wants(t, "docs/reference/commands.md", []string{
-		"`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/verify.py\" --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --json --out artifacts/verify/result.json`",
-		"the tier the work item's attrs decide — an integration batch's fix ticket (its `integration_fix` marker) runs the full bar; every other ticket the light tier",
+		"`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/verify.py\" --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --reuse artifacts/build/scoped-close --json --out artifacts/verify/result.json`",
+		"runs the light tier for every ticket, an integration batch's fix ticket too",
 		"the change analysis's listed tests run beside the plan, add-only, under the analysis's supplement cap",
 		// the build close's scoped selection (polyforge#164): the same
 		// light selection, run at the close; its record is the analysis's
@@ -195,8 +181,8 @@ func TestW52TheReferencesStateTheTierAndTheUnion(t *testing.T) {
 	w52Wants(t, "workflows/_shared/scripts/verify.py", []string{
 		"verify.py — the mechanical verification of a capsule's task repos as the sync step left them (develop's verification step)",
 		"\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/verify.py\" --tier auto|light|full \\\\",
-		"[--unit-runs FILE] [--analysis FILE] [--capsule DIR]",
-		"The tier: ``--tier auto`` (the lane's line) reads the capsule's work item",
+		"[--unit-runs FILE] [--analysis FILE] [--reuse DIR] [--capsule DIR]",
+		"The tier: ``--tier auto`` (the lane's line) runs the **light** tier for every ticket",
 		"Each task repo's tree is verified at its HEAD: no fetch, no merge (a merge in progress makes the run not judged); the base",
 	})
 	w52Stale(t, "workflows/_shared/scripts/verify.py", []string{"the light verification of a capsule's task repos"})
