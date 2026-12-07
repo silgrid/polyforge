@@ -357,7 +357,9 @@ earlier step's section (a daemon-stamped header over the body the step
 handed off) and the daemon's rewind events. It ends with exactly one `pf
 step handoff`, whose body follows the shared seven-section template
 (`_shared/handoff.md`). The daemon renders the same step header into every
-prompt (`_shared/step-header.md`), so a step definition never repeats it.
+prompt (`_shared/step-header.md`), so a step definition never repeats it —
+`pf step note` included, the run notes any step records on its own work
+item without a `hub:` declaration.
 
 ## steps/&lt;id&gt;.md — the step definition
 

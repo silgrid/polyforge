@@ -150,8 +150,8 @@ One row per group, exactly as `pf help` prints it:
 
 | `pf help` group | Verbs |
 | --- | --- |
-| Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet` (`live` — the fleet as AIHub sees it; `alerts`, `alerts config` — its alert records and settings, below), `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `contacts`) |
-| Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `--artifact`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source (there is no capability tier, polyforge#316), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts model chains too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its model chain riding this daemon's local pending override record; polyforge#270: a models overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `auto`, `max`, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits and automatic claims are refused `DAEMON-409` (an analysis request waits queued) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the station's restart —, and `end-session` — aihub-direct, admin/maintainer), `task` (`list`, `show`, `cancel` — the one-shot analysis tasks; `analysis-write`, a running analysis task's own write), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes — below) |
+| Data-plane verbs (via the daemon to the Cell's aihub) | `file` (`note list`, `note resolve` — the run notes, below), `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet` (`live` — the fleet as AIHub sees it; `alerts`, `alerts config` — its alert records and settings, below), `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `contacts`) |
+| Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `--artifact`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source (there is no capability tier, polyforge#316), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts model chains too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its model chain riding this daemon's local pending override record; polyforge#270: a models overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `auto`, `max`, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits and automatic claims are refused `DAEMON-409` (an analysis request waits queued) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the station's restart —, and `end-session` — aihub-direct, admin/maintainer), `task` (`list`, `show`, `cancel` — the one-shot analysis tasks; `analysis-write`, a running analysis task's own write), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes; `note`, a run note of its own work item — below) |
 | Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `config` (the one `cli.toml` writer; the station applies each write at once — Cells themselves are added and removed in the host page's Settings › AIHub), `cell` (`list` only: the Host's Cell registry, read-only — below), `workflows` (the workflow face and, with `publish`/`clone`/`install`/`uninstall`/`widen`/`delete`, the AIHub workflow registry — below) |
 | Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a wrapped work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs, staged adopt chains (`pf submit --adopt-capsule`'s copy, left when no claim took it) and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (wrapped, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` a row may carry `items`, its parts one by one (`[{subject?, name, status, detail?, hint?}]`; the `host prerequisites` row one per probed declaration, the `daemon command path` row one per tool), absent when it has none, and the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it)), `version` (the verb form of `pf --version`), `init` (a workspace's local layout; without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
 | Process | `aihub` (run the aihub server, and its local store subcommands — `pf aihub init` the initialization entry, `pf aihub migrate` the embedded schema migrations, `pf aihub snapshot` and `pf aihub restore`, `pf aihub check` the quick integrity check, below; `pf aihub …` is handed whole to the Go AIHub binary beside `pf` in the Bundle, `station/aihub/aihub`, before any CLI dispatch — this verb serves `pf help aihub` only) |
@@ -499,6 +499,44 @@ default transport, which decompresses, so the daemon hands the CLI plain
 JSON and an older pf benefits unchanged. The inbox long-poll, a handler
 that flushes, a body that is neither JSON nor text, the git mount and the
 web console are never compressed.
+
+## `pf file note` — run notes, read and concluded
+
+```
+pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]
+pf file note resolve <note> --agree [--reason R]
+pf file note resolve <note> --defer (--milestone M | --wi W) [--reason R]
+```
+
+A run note is what a step recorded while it ran (`pf step note`, above in
+`pf step`): its kind, a one-line title, the reason, the evidence, the step,
+round and dispatch, the session's machine and the host's stamp
+(`noted_at`). Its `state` holds three stages: `open`; the wrap's mark —
+`handled`, `pending`, `follow_up`, `dropped`; a person's conclusion of a
+pending note — `agreed`, `disagreed` (with the follow-up work item it
+filed) or `deferred` (to a milestone or a work item).
+
+`list` with an id prints that work item's notes; without one, the notes of
+the projects the key reads, oldest first, narrowed by `--project`,
+`--milestone` (the work items' milestone), `--state`, or `--unresolved` —
+the notes waiting for a person: pending, or open on a work item that
+stopped (parked, done, failed or canceled) without its wrap marking them;
+with `--milestone`, also the notes deferred to that milestone wherever
+their work item is (a release's check reads exactly this). `--related`
+keeps the notes you may conclude. The list reads every page aihub answers
+into one document; `--json` prints it (`{notes, tickets}`, each note with
+`noted_at`, `created_at`, `marked_at` and `resolved_at` where set).
+
+`resolve` concludes one note: `--agree`, or `--defer` to exactly one of a
+milestone and a work item of the same project. It is the work item's
+reporter's, a project maintainer's or an admin's (else `AUTH-403`); aihub
+records who and in which role (`resolved_basis`: `admin`, else
+`maintainer`, else `reporter`), and repeating a conclusion answers the
+note unchanged. A note still open on a work item that will run again, a
+note marked handled, follow-up or dropped, or one already agreed or
+disagreed with is `CORE-409`. Inside a workflow step or a task agent the
+verb is refused `DAEMON-403` like every data-plane verb, and the station's
+`/aihub` proxy refuses a step or task token.
 
 ## `pf fleet live` — the fleet as AIHub sees it
 
@@ -1042,8 +1080,8 @@ text output is unchanged — `context` is a `--json` field. It is not
   spawned with `PF_TASK_ID`, `PF_DAEMON_ID`, its own token `PF_TASK_TOKEN`
   (`pftk_…`, `pf` sends it as `Authorization: Bearer`), `PF_SCRATCH_DIR` and
   `PF_SCRATCH_RAW_DIR`: the station creates `scratch/tasks/<task id>/` and
-  the task's own raw batch `scratch/raw/<UTC time>-<task id>-<unique
-  suffix>/` before the dispatch. By the token the station refuses it
+  the task's own raw batch `scratch/raw/<yyyy-mm-dd-hhmmss>-<task id>-<unique
+  suffix>/` (UTC) before the dispatch. By the token the station refuses it
   `DAEMON-403` on EVERY mutating request to its socket (cancelling a task,
   `/step/call`, job lifecycle included) and
   `pf` refuses it every write verb locally before any config read or network
@@ -1403,6 +1441,10 @@ pf step hub file --key K --lane L --goal G --content <text | @file> [--priority 
 pf step hub attrs <wi | key:K> --set <key> <json | @file> [--if <path>=<value>]... [--per-owner <at>]
 pf step hub wrap-attrs <name> <json | @file>
 pf step hub batch <@ops.json | ->
+pf step note --kind <decision|question|notice|out-of-scope|risk> --title "<one line>"
+             [--evidence "<command → exit code, file:line>"]... [<reason> | - | @file]
+pf step note list
+pf step note mark <id> --as <handled|pending|follow-up|dropped> [--reason "<one line>"]
 ```
 
 `pf step lock-check --repo <name>` is the one before-merge check: the
@@ -1517,6 +1559,27 @@ command's face.
   A step may call only the hub verbs its step's `hub.verbs` names (`attrs`
   when its `hub.attrs` names a key, and only those keys); with none, every
   hub verb is refused.
+- `note` records a run note on the step's own work item — a revocable
+  choice it made (`decision`), a doubt it went past on the safest default
+  (`question`), something to watch (`notice`), a finding outside the work
+  item (`out-of-scope`), a `risk`; the kinds also take their Chinese names
+  自行决定, 待确认, 注意点, 范围外, 风险. Every step may call it, with no
+  `hub` declaration: the daemon takes the work item from the step's token
+  and the time from the call ledger's stamp, and refuses `DAEMON-400` a
+  call whose args name a work item or a time. The note is made at once
+  through aihub's signed note route on the station's machine key — aihub
+  checks that this machine holds the work item's session — and is kept
+  whatever status the dispatch hands off with; the same note re-sent in
+  the same dispatch is stored once. An aihub without the note routes, or
+  one that does not answer, is `DAEMON-503` naming which (nothing is
+  stored; run it again). `note list` prints the work item's notes (id,
+  kind, state, title); `note mark <id> --as …` sets the wrap's mark
+  (`handled`, `pending`, `follow-up`, `dropped`, or 已处理, 待确认, 尾巴,
+  不处理). When the run wraps, the daemon gives every note still open its
+  kind's default mark before it ends the session — a decision, question or
+  risk waits as `pending` for the owner, a notice or out-of-scope finding
+  becomes a `follow_up`; a mark it cannot make only logs. People read and
+  conclude the notes with `pf file note` (below).
 
 What follows an ask is the daemon's: an ask of the current dispatch that no
 reply closes parks the step **awaiting the owner** — the `awaiting_owner`

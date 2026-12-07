@@ -1,0 +1,27 @@
+{
+  "comment": "Run notes: the kinds, the states, the wrap's marks and the default mark of a note the wrap left open, and the Chinese names a step may write. Read by internal/common/api/notes_table_test.go and packages/pf-core/test/runnotes.test.ts.",
+  "kinds": ["decision", "question", "notice", "out_of_scope", "risk"],
+  "states": ["open", "handled", "pending", "follow_up", "dropped", "agreed", "disagreed", "deferred"],
+  "marks": ["handled", "pending", "follow_up", "dropped"],
+  "default_mark": {
+    "decision": "pending",
+    "question": "pending",
+    "notice": "follow_up",
+    "out_of_scope": "follow_up",
+    "risk": "pending"
+  },
+  "kind_aliases": {
+    "自行决定": "decision",
+    "待确认": "question",
+    "注意点": "notice",
+    "范围外": "out_of_scope",
+    "风险": "risk"
+  },
+  "mark_aliases": {
+    "已处理": "handled",
+    "待确认": "pending",
+    "尾巴": "follow_up",
+    "不处理": "dropped"
+  },
+  "resolved_bases": ["reporter", "maintainer", "admin"]
+}
