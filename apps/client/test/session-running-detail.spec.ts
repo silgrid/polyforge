@@ -1,4 +1,6 @@
 // carries: apps/client/src/renderer/SessionRunningDetail.tsx, apps/client/src/renderer/session-running-detail.css, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/session-running.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/settings-view.css, apps/client/src/shared/contract.ts, apps/client/src/shared/wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/ThemeMenu.tsx
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { chooseTheme } from './theme-mist-fixture.ts';
@@ -11,7 +13,16 @@ const thread = (page: Page) => page.getByRole('region', { name: '会话历史' }
 const runningList = (page: Page) => page.getByRole('list', { name: '运行中的子 Agent 和任务' });
 const taskDrawer = (page: Page) => page.getByRole('dialog', { name: '后台任务详情' });
 const agentDrawer = (page: Page) => page.getByRole('dialog', { name: '子 Agent 详情' });
-const meta = (drawer: Locator, term: string) => drawer.locator('.session-running-detail-meta > div').filter({ hasText: term }).locator('dd');
+// The panel's one head line (pi-web's): kind or profile, name, state, time, 跳到启动处, a task's stop, 关闭.
+const head = (drawer: Locator) => drawer.locator('.session-running-detail-head');
+const status = (drawer: Locator) => head(drawer).locator('.session-running-detail-status');
+const time = (drawer: Locator) => head(drawer).locator('.session-running-detail-time');
+const profile = (drawer: Locator) => head(drawer).locator('.session-running-detail-kind');
+/** Whether every element of the head sits on one line: their vertical middles within a few pixels. */
+const oneLine = (drawer: Locator) => head(drawer).evaluate(node => {
+  const middles = [...node.children].map(child => { const box = child.getBoundingClientRect(); return box.top + box.height / 2; });
+  return Math.max(...middles) - Math.min(...middles) < 6;
+});
 const emit = (request: APIRequestContext, event: object) => request.post('/__fixture/emit', { data: { id: 'seed-pi', event } });
 
 type Task = { taskId: string; kind: 'bash' | 'agent'; label: string; status: string; startedAt?: number; toolKey?: string; detail?: string;
@@ -130,8 +141,8 @@ test('a task\'s drawer shows its command, status, time and log; scrolling back r
   await expect(drawer).toBeVisible();
   await expect(drawer).toBeFocused();
   await expect(drawer.getByRole('heading')).toHaveText('npm run build');
-  await expect(meta(drawer, '状态')).toHaveText('运行中');
-  await expect(meta(drawer, '耗时')).toHaveText(/^1 分 1\d 秒$/);
+  await expect(status(drawer)).toHaveText('运行中');
+  await expect(time(drawer)).toHaveText(/^1 分 1\d 秒$/);
 
   // The tail, followed while the task runs.
   const log = drawer.getByRole('region', { name: '任务日志' });
@@ -167,16 +178,16 @@ test('a task\'s drawer shows its command, status, time and log; scrolling back r
   await drawer.getByRole('button', { name: '停止', exact: true }).click();
   await confirm.getByRole('button', { name: '确认停止' }).click();
   // The host's report of the end updates the open drawer; the list lets the task go.
-  await expect(meta(drawer, '状态')).toHaveText('已停止');
+  await expect(status(drawer)).toHaveText('已停止');
   await expect(drawer.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
   await expect(runningList(page)).toHaveCount(0);
   expect(await stops()).toHaveLength(1);
-  const frozen = await meta(drawer, '耗时').textContent();
+  const frozen = await time(drawer).textContent();
   await page.waitForTimeout(1_200);
-  await expect(meta(drawer, '耗时')).toHaveText(frozen!);
+  await expect(time(drawer)).toHaveText(frozen!);
 
-  // 定位到卡片 closes the drawer and opens the call's card.
-  await drawer.getByRole('button', { name: '定位到卡片' }).click();
+  // 跳到启动处 closes the drawer and opens the call's card.
+  await drawer.getByRole('button', { name: '跳到启动处' }).click();
   await expect(drawer).toHaveCount(0);
   await expect(thread(page).locator(`details[data-tool-key="${key(2)}"]`)).toHaveAttribute('open', '');
 });
@@ -228,11 +239,13 @@ test('a stop the host refuses says why and leaves the task running', async ({ pa
   await drawer.getByRole('button', { name: '停止', exact: true }).click();
   await drawer.getByRole('button', { name: '确认停止' }).click();
   await expect(drawer.getByRole('alert')).toHaveText('任务已结束。');
-  await expect(meta(drawer, '状态')).toHaveText('运行中');
+  await expect(status(drawer)).toHaveText('运行中');
   await expect(drawer.getByRole('button', { name: '停止', exact: true })).toBeEnabled();
 });
 
 test('a background sub-agent\'s drawer shows its description, profile, status, tool calls and session; Esc closes it', async ({ page, request }) => {
+  // Wide enough for the head's one line beside the side panel (a narrower pane wraps it after the name).
+  await page.setViewportSize({ width: 1600, height: 900 });
   await openRunning(page);
   await card(request, 3, 'Agent', { description: '核对文档', prompt: '核对 README 的三处说明', subagent_type: 'explore', run_in_background: true });
   const task: Task = { taskId: '6f1d2c3b-0a9e-4c8d-b7a6-5e4f3d2c1b0a', kind: 'agent', label: '核对文档', status: 'running',
@@ -248,18 +261,27 @@ test('a background sub-agent\'s drawer shows its description, profile, status, t
   await item.click();
   const drawer = agentDrawer(page);
   await expect(drawer.getByRole('heading', { level: 2 })).toHaveText('核对文档');
-  await expect(meta(drawer, '状态')).toHaveText('运行中');
-  await expect(meta(drawer, 'Profile')).toHaveText('explore');
-  await expect(meta(drawer, '耗时')).toHaveText(/^1\d 秒$/);
-  const tools = drawer.getByRole('region', { name: '工具调用' });
-  await expect(tools.getByRole('heading')).toHaveText('工具调用 2 次');
-  await expect(tools.getByRole('listitem')).toHaveText(['读取 README.md已完成', '运行 grep -n 运行中 README.md运行中']);
-  const session = drawer.getByRole('region', { name: '子会话记录' });
-  await expect(session.getByRole('article')).toHaveText(['任务核对 README 的三处说明', '回复第一处已核对，继续看第二处。']);
-  await expect(session.locator('strong')).toHaveText('第二处');
-  // A sub-agent has no stop here (first version), only its card.
+  await expect(status(drawer)).toHaveText('运行中');
+  await expect(profile(drawer)).toHaveText('explore');
+  await expect(time(drawer)).toHaveText(/^1\d 秒$/);
+  // One line: profile, name, state, time, 跳到启动处, 关闭; no separate meta row, no separate 定位到卡片.
+  await expect(head(drawer).getByRole('button')).toHaveText(['跳到启动处', '']);
+  await expect(head(drawer).getByRole('button').last()).toHaveAccessibleName('关闭详情');
+  expect(await oneLine(drawer)).toBe(true);
+  await expect(drawer.locator(':scope > dl')).toHaveCount(0);
+  // Its task, then its process: the replies and the calls as the session's own tool cards, on the run's line.
+  await expect(drawer.getByRole('region', { name: '任务' })).toContainText('核对 README 的三处说明');
+  const steps = drawer.getByRole('region', { name: '过程' });
+  const calls = steps.locator('details.session-tool');
+  await expect(calls.locator('summary')).toHaveText([/^读取 README\.md.*已完成$/, /^运行 grep -n 运行中 README\.md.*运行中$/]);
+  await expect(steps.getByRole('article')).toHaveText(['第一处已核对，继续看第二处。']);
+  await expect(steps.locator('strong')).toHaveText('第二处');
+  await calls.first().locator('summary').click();
+  await expect(calls.first().getByLabel('调用参数')).toContainText('README.md');
+  // Running: no result yet.
+  await expect(drawer.getByRole('region', { name: '结果' })).toHaveCount(0);
+  // A sub-agent has no stop here (first version).
   await expect(drawer.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
-  await expect(drawer.getByRole('button', { name: '定位到卡片' })).toBeVisible();
 
   // Esc closes the drawer and focus goes back to the list item that opened it.
   await page.keyboard.press('Escape');
@@ -267,17 +289,53 @@ test('a background sub-agent\'s drawer shows its description, profile, status, t
   await expect(item).toBeFocused();
   await expect(page.locator('.session-state')).toHaveText('运行中');
 
-  // It ends while open: the status, the call left running reads unknown, and the session is read once more.
+  // It ends while open: the status, the call left running reads unknown, the session is read once more, and the result
+  // section says it has none (its card holds none).
   await item.click();
-  await expect(meta(drawer, '状态')).toHaveText('运行中');
+  await expect(status(drawer)).toHaveText('运行中');
   const answer = { role: 'assistant', content: [{ type: 'text', text: '三处说明都已核对。' }] };
   await seed(request, { ...task, status: 'completed' }, { transcript: { subagentType: 'explore', messages: [prompt, read, grep, progress, answer] } });
-  await expect(meta(drawer, '状态')).toHaveText('已完成');
-  await expect(tools.getByRole('listitem').nth(1)).toHaveText('运行 grep -n 运行中 README.md结果未知');
-  await expect(session.getByRole('article').last()).toHaveText('回复三处说明都已核对。');
+  await expect(status(drawer)).toHaveText('已完成');
+  await expect(calls.nth(1).locator('.session-tool-status')).toHaveText('结果未知');
+  await expect(steps.getByRole('article').last()).toHaveText('三处说明都已核对。');
+  await expect(drawer.getByRole('region', { name: '结果' })).toHaveText('结果没有结果');
   await expect(runningList(page)).toHaveCount(0);
   await drawer.getByRole('button', { name: '关闭详情' }).click();
   await expect(drawer).toHaveCount(0);
+});
+
+test('a sub-agent\'s process shows its first 25 steps and 「再显示 N 条」 the rest; a failed run\'s panel edge is red', async ({ page, request }) => {
+  await openRunning(page);
+  await card(request, 3, 'Agent', { description: '批量核对', prompt: '逐个核对 30 个文件', run_in_background: true });
+  const task: Task = { taskId: '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f', kind: 'agent', label: '批量核对', status: 'running',
+    startedAt: Date.now(), toolKey: key(3), detail: 'transcript' };
+  const reads = Array.from({ length: 30 }, (_, n) => ({ type: 'tool', toolKey: key(40 + n), toolName: 'read', args: { path: `docs/${n + 1}.md` },
+    ended: true, isError: false, output: 'ok' }));
+  const messages = [{ role: 'user', content: '逐个核对 30 个文件' }, ...reads];
+  await seed(request, task, { transcript: { messages } });
+  await runningList(page).getByRole('button').click();
+  const drawer = agentDrawer(page);
+  const calls = drawer.getByRole('region', { name: '过程' }).locator('details.session-tool');
+  await expect(calls).toHaveCount(25);
+  await expect(calls.last().locator('summary')).toContainText('docs/25.md');
+  await drawer.getByRole('button', { name: '再显示 5 条' }).click();
+  await expect(calls).toHaveCount(30);
+  await expect(drawer.getByRole('button', { name: /^再显示/ })).toHaveCount(0);
+  const edge = () => drawer.evaluate(node => getComputedStyle(node).borderInlineStartColor);
+  const running = await edge();
+  await seed(request, { ...task, status: 'failed' }, { transcript: { messages } });
+  await expect(status(drawer)).toHaveText('失败');
+  await expect(drawer).toHaveAttribute('data-status', 'failed');
+  const red = await drawer.evaluate(node => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--red)';
+    node.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  });
+  expect(await edge()).toBe(red);
+  expect(running).not.toBe(red);
 });
 
 test('a turn background work wakes shows its notice row as it starts, before the reply, once', async ({ page, request }) => {
@@ -442,7 +500,7 @@ async function openSteerDrawer(page: Page, request: APIRequestContext, task: Tas
   await seed(request, task, { transcript: { subagentType: 'general-purpose', messages } });
   await runningList(page).getByRole('button').click();
   const drawer = agentDrawer(page);
-  await expect(drawer.getByRole('region', { name: '子会话记录' }).getByRole('article')).toHaveCount(messages.length);
+  await expect(drawer.getByRole('region', { name: '过程' }).getByRole('article')).toHaveCount(messages.length - 1);
   return drawer;
 }
 
@@ -450,8 +508,9 @@ test('a running steerable sub-agent takes a steer: listed at once as 正在发�
   const drawer = await openSteerDrawer(page, request);
   const box = drawer.getByRole('form', { name: '插话' });
   const input = box.getByLabel('插话内容');
-  const send = box.getByRole('button', { name: '插话', exact: true });
-  await expect(box).toContainText('当前这一步（含正在运行的命令）结束后送达，不会打断它。');
+  // The main composer's row: the text and 发送 in one box.
+  const send = box.locator('.session-composer-box .session-input-row').getByRole('button', { name: '发送', exact: true });
+  await expect(send).toHaveAttribute('title', '当前这一步（含正在运行的命令）结束后送达，不会打断它');
   await expect(send).toBeDisabled();
   // Shift+Enter breaks the line; Enter sends. The host takes a moment: the steer is listed at once as 正在发送… and the
   // box is free for the next one, which goes once this one is queued (polyforge#324).
@@ -482,8 +541,8 @@ test('a running steerable sub-agent takes a steer: listed at once as 正在发�
   await seed(request, steerAgent, { transcript: { subagentType: 'general-purpose',
     messages: [steerPrompt, { role: 'user', content: '也看看 devDependencies\n别删 typescript' }] } });
   await expect(sent.getByRole('status')).toHaveText('已送达', { timeout: 10_000 });
-  const session = drawer.getByRole('region', { name: '子会话记录' });
-  await expect(session.getByRole('article').locator('span')).toHaveText(['任务', '插话']);
+  await expect(drawer.getByRole('region', { name: '任务' })).toContainText('列出 package.json 里没用到的依赖');
+  await expect(drawer.getByRole('region', { name: '过程' }).getByRole('article').locator('span')).toHaveText(['插话']);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
@@ -494,7 +553,7 @@ test('a steer the host refuses stays listed with why, 重试 and 改后重发; o
   await page.route(/\/background\/[^/]+\/steer$/, route => route.fulfill({ status: 409,
     json: { ok: false, outcome: 'refused', error: '子 Agent 已经结束，插话未送达。' } }));
   await input.fill('换个思路');
-  await box.getByRole('button', { name: '插话', exact: true }).click();
+  await box.getByRole('button', { name: '发送', exact: true }).click();
   const sent = box.getByRole('list', { name: '已发送的插话' }).getByRole('listitem');
   await expect(sent.getByRole('alert')).toHaveText('插话未送达：子 Agent 已经结束，插话未送达。');
   await expect(sent.getByRole('status')).toHaveText('未送达');
@@ -525,19 +584,23 @@ test('a steer the host refuses stays listed with why, 重试 and 改后重发; o
   // Too long for the host: not sent at all.
   await input.fill('长'.repeat(2731));
   await expect(box).toContainText('插话最长 8 KB。');
-  await expect(box.getByRole('button', { name: '插话', exact: true })).toBeDisabled();
+  await expect(box.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
 });
 
-test('the steer box shows only for a running sub-agent the host marks steerable; it goes when the agent ends', async ({ page, request }) => {
+test('the steer box takes text only for a running sub-agent the host marks steerable; otherwise it says why', async ({ page, request }) => {
   const { steerable: _steerable, ...plain } = steerAgent;
   const drawer = await openSteerDrawer(page, request, plain);
-  // A host that cannot steer (no `steerable`): no box, nothing asked of it.
-  await expect(drawer.getByRole('form', { name: '插话' })).toHaveCount(0);
+  const box = drawer.getByRole('form', { name: '插话' });
+  // A host that cannot steer (no `steerable`): the box is there, disabled, with why; nothing asked of it.
+  await expect(box.getByLabel('插话内容')).toBeDisabled();
+  await expect(box).toContainText('主机不能给这个子 Agent 发消息。');
   await seed(request, steerAgent, { transcript: { subagentType: 'general-purpose', messages: [steerPrompt] } });
-  await expect(drawer.getByRole('form', { name: '插话' })).toBeVisible();
+  await expect(box.getByLabel('插话内容')).toBeEnabled();
+  await expect(box.locator('p')).toHaveCount(0);
   await seed(request, { ...steerAgent, status: 'completed' }, { transcript: { subagentType: 'general-purpose', messages: [steerPrompt] } });
-  await expect(meta(drawer, '状态')).toHaveText('已完成');
-  await expect(drawer.getByRole('form', { name: '插话' })).toHaveCount(0);
+  await expect(status(drawer)).toHaveText('已完成');
+  await expect(box.getByLabel('插话内容')).toBeDisabled();
+  await expect(box).toContainText('本次运行已结束，不能再发送消息。');
   expect((await trace(request)).filter(entry => entry.pathname.endsWith('/steer'))).toEqual([]);
 });
 
@@ -557,7 +620,7 @@ test('a foreground sub-agent is in the running list while its call runs and its 
   await item.click();
   const box = agentDrawer(page).getByRole('form', { name: '插话' });
   await box.getByLabel('插话内容').fill('只看 1.x 的条目');
-  await box.getByRole('button', { name: '插话', exact: true }).click();
+  await box.getByRole('button', { name: '发送', exact: true }).click();
   await expect(box.getByRole('list', { name: '已发送的插话' }).getByRole('status')).toHaveText('已排队');
 });
 
@@ -571,11 +634,11 @@ test('the steer box continues a Markdown list on Shift+Enter and an empty item e
   await expect(input).toHaveValue('1. 先看 devDependencies\n');
 });
 
-// On a phone Enter only breaks the line; 插话 sends (owner 2026-12-05).
+// On a phone Enter only breaks the line; 发送 sends.
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
 
-  test('Enter in the steer box breaks the line and continues the list; only 插话 sends', async ({ page, request }) => {
+  test('Enter in the steer box breaks the line and continues the list; only 发送 sends', async ({ page, request }) => {
     const drawer = await openSteerDrawer(page, request);
     const box = drawer.getByRole('form', { name: '插话' });
     const input = box.getByLabel('插话内容');
@@ -588,7 +651,7 @@ test.describe('on a phone', () => {
     await expect(input).toHaveValue('1. 先看 devDependencies\n');
     expect(steers).toEqual([]);
     const posted = page.waitForRequest(item => /\/steer$/.test(item.url()) && item.method() === 'POST');
-    await box.getByRole('button', { name: '插话', exact: true }).click();
+    await box.getByRole('button', { name: '发送', exact: true }).click();
     expect((await posted).postDataJSON()).toEqual({ message: '1. 先看 devDependencies' });
   });
 });
@@ -669,8 +732,12 @@ test('a Claude background sub-agent stays listed after its turn, its card says i
   await agentCard.getByRole('button', { name: '查看详情' }).click();
   const panel = agentDrawer(page);
   await expect(panel.getByRole('heading', { level: 2 })).toHaveText('夜间复核');
-  await expect(meta(panel, 'Profile')).toHaveText('general-purpose');
-  await expect(panel.getByRole('region', { name: '工具调用' }).getByRole('listitem')).toHaveText(['读取 build.log已完成']);
+  await expect(profile(panel)).toHaveText('general-purpose');
+  await expect(panel.getByRole('region', { name: '过程' }).locator('details.session-tool summary')).toHaveText([/^读取 build\.log.*已完成$/]);
+  await expect(panel.getByRole('region', { name: '任务' })).toContainText('Review the night build.');
+  // Claude takes no steer from the page: the box says so.
+  await expect(panel.getByRole('form', { name: '插话' }).getByLabel('插话内容')).toBeDisabled();
+  await expect(panel.getByRole('form', { name: '插话' })).toContainText('暂不能从这里给 Claude 的子 Agent 发消息。');
 
   // Between turns the agent reports on and ends: its card and the open panel follow, the list lets it go. The host saves
   // the card with its end.
@@ -680,7 +747,9 @@ test('a Claude background sub-agent stays listed after its turn, its card says i
       ended: true, isError: false, agent: ended.agent } } })).ok()).toBe(true);
   expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task: { ...task, status: 'completed' } } })).ok()).toBe(true);
   await expect(agentCard.locator('.session-tool-status')).toHaveText('已完成');
-  await expect(meta(panel, '状态')).toHaveText('已完成');
+  await expect(status(panel)).toHaveText('已完成');
+  // Ended, its result as its card has it, rendered as Markdown.
+  await expect(panel.getByRole('region', { name: '结果' })).toContainText('复核完成：没有问题');
   await expect(runningList(page)).toHaveCount(0);
 
   // Read again from the history (a reload), in a later turn the main agent wakes it (SendMessage): the same card and the
@@ -693,11 +762,11 @@ test('a Claude background sub-agent stays listed after its turn, its card says i
   await expect(agentCard.locator('.session-tool-status')).toHaveText('运行中');
   await items.first().getByRole('button').click();
   await expect(panel.getByRole('heading', { level: 2 })).toHaveText('夜间复核');
-  await expect(meta(panel, '状态')).toHaveText('运行中');
+  await expect(status(panel)).toHaveText('运行中');
   expect((await emitClaude(agent('completed', { toolCount: 4, result: '又看了一遍' }))).ok()).toBe(true);
   expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task: { ...task, status: 'completed' } } })).ok()).toBe(true);
   await expect(agentCard.locator('.session-tool-status')).toHaveText('已完成');
-  await expect(meta(panel, '状态')).toHaveText('已完成');
+  await expect(status(panel)).toHaveText('已完成');
   await expect(runningList(page)).toHaveCount(0);
 });
 
@@ -711,7 +780,52 @@ test('a Claude background command opens its output tail; a stop asks first and t
   await expect(panel.locator('.session-running-detail-log')).toHaveText('listening on :8080\n');
   await panel.getByRole('button', { name: '停止', exact: true }).click();
   await panel.getByRole('button', { name: '确认停止' }).click();
-  await expect(meta(panel, '状态')).toHaveText('已停止');
+  await expect(status(panel)).toHaveText('已停止');
   await expect(runningList(page)).toHaveCount(0);
   await expect(panel).toBeVisible();
 });
+
+// Screenshots of the sub-agent panel running, completed and failed, desktop and phone, to set beside pi-web's panel of
+// the same run. Skipped unless PANEL_SHOTS names the directory they go to:
+//   PANEL_SHOTS=/abs/dir npx playwright test test/session-running-detail.spec.ts -g 'panel shots'
+const panelShots = process.env.PANEL_SHOTS;
+for (const viewport of [{ width: 1100, height: 740 }, { width: 390, height: 800 }]) {
+  test(`panel shots at ${viewport.width}px: running, completed, failed`, async ({ page, request }) => {
+    test.skip(!panelShots, 'PANEL_SHOTS names no directory');
+    await page.setViewportSize(viewport);
+    await openRunning(page);
+    const args = { description: '核对发布说明', prompt: '逐条核对 docs/upgrade.md 最近三节的命令是否还能用，列出不能用的。', subagent_type: 'general-purpose', run_in_background: true };
+    await card(request, 3, 'Agent', args);
+    const task: Task = { taskId: '2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a', kind: 'agent', label: args.description, status: 'running',
+      startedAt: Date.now() - 754_000, toolKey: key(3), detail: 'transcript', steerable: true };
+    const tool = (n: number, toolName: string, toolArgs: object, done = true) => ({ type: 'tool', toolKey: key(60 + n), toolName, args: toolArgs,
+      ...done ? { ended: true, isError: false, output: 'ok' } : {} });
+    const say = (text: string) => ({ role: 'assistant', content: [{ type: 'text', text }] });
+    const messages = [{ role: 'user', content: args.prompt }, tool(1, 'read', { path: 'docs/upgrade.md' }), say('先看最近三节的命令。'),
+      tool(2, 'bash', { command: 'grep -n "^    pf " docs/upgrade.md | tail -20' }), tool(3, 'bash', { command: 'pf doctor --help' }),
+      say('第二节的 `pf doctor --prune-scratch` 还在，第三节的命令改名了。'), tool(4, 'read', { path: 'packages/pf-cli/src/verbs.ts' }, false)];
+    await seed(request, task, { transcript: { subagentType: 'general-purpose', messages } });
+    await runningList(page).getByRole('button').click();
+    const drawer = agentDrawer(page);
+    await expect(drawer.getByRole('region', { name: '过程' }).locator('details.session-tool')).toHaveCount(4);
+    mkdirSync(panelShots!, { recursive: true });
+    const shoot = async (name: string) => {
+      await page.mouse.move(1, 1);
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: resolve(panelShots!, `${name}-${viewport.width}.png`), animations: 'disabled', caret: 'hide' });
+    };
+    await shoot('running');
+    const result = '## 结论\n\n- 第一节：命令都能用。\n- 第三节：`pf cell rotate` 已改名为 `pf cell rotate-key`。';
+    const ended = (status: string) => ({ type: 'subagent_update', toolCallId: 'call-3', toolName: 'Agent', toolKey: key(3),
+      agent: { status, toolCount: 4, tools: [], background: true, result } });
+    expect((await emit(request, ended('completed'))).ok()).toBe(true);
+    await seed(request, { ...task, status: 'completed' }, { transcript: { subagentType: 'general-purpose', messages: [...messages.slice(0, -1),
+      tool(4, 'read', { path: 'packages/pf-cli/src/verbs.ts' }), say('核对完毕。')] } });
+    await expect(drawer.getByRole('region', { name: '结果' })).toContainText('rotate-key');
+    await shoot('completed');
+    expect((await emit(request, ended('failed'))).ok()).toBe(true);
+    await seed(request, { ...task, status: 'failed' }, { transcript: { subagentType: 'general-purpose', messages: messages.slice(0, -1) } });
+    await expect(drawer).toHaveAttribute('data-status', 'failed');
+    await shoot('failed');
+  });
+}
