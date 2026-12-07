@@ -87,7 +87,7 @@ func TestV1S10LedgerSpawnFence(t *testing.T) {
 	// the one the dispatch settles on.
 	replyOwner(t, d, wi, "The fence held.")
 	waitWorkflowStatus(t, d, wi, "completed", 120*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 
 	// The accepted hand-off is the real one, exactly once: fix's dispatch
 	// 1 settled on its OWN call — never the forged line — and the

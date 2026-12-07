@@ -185,7 +185,7 @@ func TestV4AskWaitNotCountedIntoT(t *testing.T) {
 	// turns.
 	time.Sleep(6 * time.Second)
 	replyOwner(t, d, wi, "No — only agent runtime counts.")
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 
 	x := readExecution(t, capDir)
 	wall, _ := x.Steps["fix"].BudgetConsumed["wall_ms"].(float64)

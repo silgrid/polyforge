@@ -795,7 +795,7 @@ func (m *RegistryManager) Install(projectID, name string, req api.WorkflowInstal
 // another version that are still inside the R2 window.
 func repinUnclaimedTx(tx *sql.Tx, projectID string, to api.LanePin, actor, now string) ([]string, error) {
 	rows, err := tx.Query(`SELECT w.id, w.lane_pin FROM work_items w
-		WHERE w.project_id=?1 AND w.status='queued' AND w.session_hash IS NULL
+		WHERE w.project_id=?1 AND w.status IN ('draft','needs_owner','ready') AND w.session_hash IS NULL
 		  AND json_extract(w.lane_pin, '$.source')='public' AND json_extract(w.lane_pin, '$.name')=?2
 		  AND json_extract(w.lane_pin, '$.version')<>?3
 		  AND NOT EXISTS (SELECT 1 FROM wi_events e WHERE e.work_item_id=w.id AND e.event_type='session_claimed')
@@ -997,9 +997,9 @@ func (m *WIManager) Repin(idOrSlug, actor string, req api.LaneRepinRequest) (*WI
 		}
 		return nil, err
 	}
-	if status != api.StatusBlocked {
-		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkItemNotBlocked,
-			"only a blocked work item is re-pinned (this one is %s): a queued one takes a new pin through PATCH before its first claim", status)
+	if status != api.StatusParked {
+		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkItemNotParked,
+			"only a parked work item is re-pinned (this one is %s): one in preparation takes a new pin through PATCH before its first claim", status)
 	}
 	from := parseLanePin(raw)
 	if from == nil || from.Source != api.LaneSourcePublic {

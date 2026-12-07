@@ -21,7 +21,7 @@ const waive = (step: string) =>
   `the lane does not declare step ${step} skippable, so its skip switch cannot be set or cleared mid-run; to let a failed gate of it pass waive it instead (pf answer — the step hands off waive citing your words; waivable gates only)`;
 const notAgain = (step: string) =>
   `step ${step} will not be dispatched again from the work item's current position (no runnable later step can rewind to it): the model overlay is for a step that runs again`;
-const terminal = (wi: string, status: string) => `${wi} is ${status}: the overlay is for a work item that runs again (running, paused or blocked)`;
+const terminal = (wi: string, status: string) => `${wi} is ${status}: the overlay is for a work item that runs again (running, paused or parked)`;
 const pausedNote = "recorded in the kept scene, not published: it governs this machine's resume, whose own publishes carry it into the capsule chain";
 const reviewYAML = 'steps:\n  proj:\n    review: { models: [pi:ovtest/m-review] }\n';
 
@@ -148,10 +148,10 @@ test('TestOverrideWritePausedScene: the paused scene takes the frozen current st
 
 test('TestOverrideWriteBlockedPendingRecord: a blocked write lands in the pending record, never the sealed scene', T, async (t) => {
   const f = await ovFixture(t, 'wi_ov4f');
-  f.close('blocked');
+  f.close('parked');
   const r = await f.post({ step: 'build', operator: 'usr_b', models: ['pi:ovtest/m-ok'] });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(r.body.posture, 'blocked');
+  assert.equal(r.body.posture, 'parked');
   assert.equal(r.body.published, false);
   assert.equal(r.body.step.pending, true);
   assert.equal(r.body.step.source, 'step override (pending)');
@@ -162,7 +162,7 @@ test('TestOverrideWriteBlockedPendingRecord: a blocked write lands in the pendin
   // the view answers over the sealed scene + the pending record
   const v = await f.view();
   assert.equal(v.status, 200, JSON.stringify(v.body));
-  assert.equal(v.body.posture, 'blocked');
+  assert.equal(v.body.posture, 'parked');
   const row = await f.row('build');
   assert.equal(row.pending, true);
   assert.deepEqual(row.models, ['pi:ovtest/m-ok']);
@@ -229,11 +229,11 @@ test('TestOverrideBlockedClearOfSealedChain: a blocked clear of the sealed chain
   const f = await ovFixture(t, 'wi_ov11d');
   const w = await f.post({ step: 'merge', operator: 'usr_1', models: ['pi:ovtest/m-two'] });
   assert.equal(w.status, 200, JSON.stringify(w.body));
-  f.close('blocked');
+  f.close('parked');
   const r = await f.post({ step: 'merge', operator: 'usr_b', clear_models: true });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.changed, true);
-  assert.equal(r.body.posture, 'blocked');
+  assert.equal(r.body.posture, 'parked');
   assert.equal(r.body.published, false);
   assert.equal(r.body.step.models, undefined, 'the answer row still carries a chain');
   const row = await f.row('merge');
@@ -249,7 +249,7 @@ test('TestOverrideBlockedClearOfSealedChain: a blocked clear of the sealed chain
  */
 async function ovStaleResidue(t: Parameters<typeof ovFixture>[0], wi: string): Promise<OvFixture> {
   const f = await ovFixture(t, wi);
-  f.close('blocked');
+  f.close('parked');
   for (const req of [
     { step: 'merge', operator: 'usr_old', models: ['pi:ovtest/m-ok'] },
     { step: 'merge', operator: 'usr_old', skip: true },
@@ -290,12 +290,12 @@ test('TestOverrideWriteTerminalRefused: a done step with no rewind left, and a w
   const f = await ovFixture(t, 'wi_ov12');
   await f.writeExec({ build: { status: 'done', round: 1 }, review: { status: 'done', round: 1 }, merge: { status: 'in_progress', round: 1 } }, 'merge');
   refused(await f.post({ step: 'build', clear_models: true }), 409, notAgain('build'), 'no rewind left');
-  f.close('wrapped');
+  f.close('done');
   for (const req of [
     { step: 'merge', operator: 'usr_t', models: ['pi:ovtest/m-ok'] },
     { step: 'merge', operator: 'usr_t', skip: false },
   ]) {
-    refused(await f.post(req), 409, terminal(f.wi, 'wrapped'), JSON.stringify(req));
+    refused(await f.post(req), 409, terminal(f.wi, 'done'), JSON.stringify(req));
   }
   assert.equal(f.cell.rt.pending.size, 0, 'a refused terminal write left a pending record');
   assert.equal(f.cell.rt.called('applyStepOverride').length, 0);
@@ -321,10 +321,10 @@ test('TestOverrideEventMarksPublished: the answer relays the posture and publish
   assert.equal(p.body.note, pausedNote);
 
   const b = await ovFixture(t, 'wi_ov15b');
-  b.close('blocked');
+  b.close('parked');
   const r = await b.post({ step: 'review', operator: 'usr_b', models: ['pi:ovtest/m-ok'] });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.deepEqual([r.body.step.id, r.body.posture, r.body.published], ['review', 'blocked', false]);
+  assert.deepEqual([r.body.step.id, r.body.posture, r.body.published], ['review', 'parked', false]);
 });
 
 /** Go ovLane47: build → fix (skippable) → merge (skippable, wrap attr). */

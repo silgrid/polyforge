@@ -173,6 +173,7 @@ func w74NewWI(t *testing.T, inst *v1Install, c *aihubclient.Client, project, goa
 	if err != nil {
 		t.Fatalf("create work item %q: %v", goal, err)
 	}
+	raw = handOver(t, c, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -218,7 +219,7 @@ func TestW74NonMemberRouteMatrixConcealsWorkItem(t *testing.T) {
 		{"session-attach", "POST", "/session-attach", body(map[string]any{"session_id": sid, "machine_id": ""}), false},
 		{"session-end", "POST", "/session-end", body(map[string]any{"session_id": sid, "status": "paused"}), false},
 		{"force-end-session", "POST", "/force-end-session", body(map[string]any{"reason": "probe"}), false},
-		{"resume-blocked", "POST", "/resume-blocked", body(map[string]any{}), false},
+		{"resume-parked", "POST", "/resume-parked", body(map[string]any{"to": "ready"}), false},
 		{"dependencies-get", "GET", "/dependencies", nil, false},
 		{"dependencies-add", "POST", "/dependencies", body(map[string]any{"blocking_wi_id": "wi_w74_blocker", "kind": "blocks"}), false},
 		{"dependencies-delete", "DELETE", "/dependencies/wi_w74_blocker/blocks", nil, false},
@@ -233,7 +234,7 @@ func TestW74NonMemberRouteMatrixConcealsWorkItem(t *testing.T) {
 		}
 		w74Concealed(t, inst, key, wi, missing, r.name, r.method, r.suffix, r.body, s)
 	}
-	if st := inst.wiStatus(t, wi); st != api.StatusQueued {
+	if st := inst.wiStatus(t, wi); st != api.StatusReady {
 		t.Fatalf("concealment probe changed the work item: status %q", st)
 	}
 }
@@ -348,7 +349,7 @@ func TestW74ReaderVerifiesButCannotWriteSession(t *testing.T) {
 		body         []byte
 	}{
 		{"session-attach", "/session-attach", w74JSON(t, map[string]any{"session_id": sid, "machine_id": "w74-role-machine"})},
-		{"session-end", "/session-end", w74JSON(t, map[string]any{"session_id": sid, "status": "wrapped"})},
+		{"session-end", "/session-end", w74JSON(t, map[string]any{"session_id": sid, "status": "wrapping"})},
 		{"claim", "/claim", w74JSON(t, map[string]any{"session_id": w74Secret(0x34), "machine_id": ""})},
 	} {
 		st, body = w74Raw(t, inst, readerKey, "POST", "/api/v1/work-items/"+wi+r.suffix, r.body, nil)
@@ -410,7 +411,7 @@ func TestW74DeMemberedHolderStaysRunningUntilForceEnd(t *testing.T) {
 	if st != http.StatusOK {
 		t.Fatalf("maintainer force-end = %d %s", st, body)
 	}
-	if got := inst.wiStatus(t, wi); got != api.StatusQueued {
+	if got := inst.wiStatus(t, wi); got != api.StatusReady {
 		t.Fatalf("maintainer force-end left status %q, want queued", got)
 	}
 	if got := inst.sessionOf(t, wi).Fingerprint; got != "" {
@@ -471,7 +472,7 @@ func TestW74MachineOwnershipOnClaimAndAttach(t *testing.T) {
 	}); w74ErrCode(err) != api.ErrAuthForbidden {
 		t.Fatalf("foreign-machine claim code = %q (%v), want %s", w74ErrCode(err), err, api.ErrAuthForbidden)
 	}
-	if st := inst.wiStatus(t, wi); st != api.StatusQueued {
+	if st := inst.wiStatus(t, wi); st != api.StatusReady {
 		t.Fatalf("rejected claim left status %q, want queued", st)
 	}
 	if got := w74Scalar(t, inst, `SELECT COALESCE(session_hash,'<null>') FROM work_items WHERE id=?1`, wi); got != "<null>" {

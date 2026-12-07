@@ -243,7 +243,7 @@ test('TestClaimCloneFailureEndsBlockedNotRunning', { timeout: 20_000 }, async ()
     const err = await settled(start(rig.r, null, wi, {}));
     assert.equal(asPfError(err)?.code, ERROR_CODES.ErrDaemonCapsuleClone, `the start answers the clone refusal: ${err}`);
     const last = hub.lastEnd();
-    assert.equal(last?.status, 'blocked', 'the claim is given back blocked');
+    assert.equal(last?.status, 'parked', 'the claim is given back parked');
     assert.equal(last?.session_id, hub.claims[0]!.session_id);
     assert.equal(jobOf(rig.r, wi), null, 'no job stays behind');
     assert.equal(await journaled(rig, wi), null, 'no claiming journal entry stays behind');

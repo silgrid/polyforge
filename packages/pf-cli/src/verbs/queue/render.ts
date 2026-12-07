@@ -3,7 +3,7 @@
 // marks, wiRow, renderWITable, queueSummaryRow, memoryPage). The memory
 // show face, the landing-lock and waiting-for cells are src/shared.
 
-import { api, cli, go, type GoType } from '@polyforge/pf-core/contract';
+import { api, cli, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { contentFactsOf, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
 import type { Writer } from '../../kernel/flag.ts';
 import { trimSpace } from '@polyforge/pf-core/gostd';
@@ -28,7 +28,7 @@ const childFailedLabel = '需要交互：子票失败';
 const waitingViaChild = 'child';
 
 /**
- * markNeedsInteraction: on each queued execution ticket whose lane requires
+ * markNeedsInteraction: on each execution ticket in preparation whose lane requires
  * acceptance (a lane that cannot be read does), the acceptance, analysis
  * and unconfirmed-analysis marks; child_failed off the waiting_for list.
  */
@@ -36,7 +36,7 @@ export function markNeedsInteraction(items: WIView[], laneOf: (project: string, 
   for (const it of items) {
     const facts = contentFacts(it);
     const bundle = it.bundle_name;
-    const laneRequires = it.status === 'queued' && bundle !== null && bundle !== undefined && trimSpace(bundle) !== '' &&
+    const laneRequires = wistatus.PrepStatuses.includes(it.status ?? '') && bundle !== null && bundle !== undefined && trimSpace(bundle) !== '' &&
       requiresAcceptance(laneOf(it.project ?? '', bundle));
     it.acceptance_missing = laneRequires && !facts.acceptance;
     it.analysis_missing = laneRequires && !facts.analysis;
@@ -103,7 +103,7 @@ export function summaryRow(it: WIView): QueueSummaryRow {
   return {
     id: it.id ?? '', slug: it.slug ?? '', seq: it.seq ?? 0, project: it.project ?? '', goal: it.goal ?? '', status: it.status ?? '',
     priority: it.priority ?? '', parent_id: it.parent_id ?? null, reporter: it.reporter ?? '', assignee: it.assignee ?? null,
-    bundle_name: it.bundle_name ?? null, created_at: it.created_at ?? '', updated_at: it.updated_at ?? '', closed_at: it.closed_at ?? null,
+    bundle_name: it.bundle_name ?? null, source: it.source ?? '', created_at: it.created_at ?? '', updated_at: it.updated_at ?? '', closed_at: it.closed_at ?? null,
     session_fingerprint: it.session_fingerprint ?? '', session_machine: it.session_machine ?? '',
     session_started_at: it.session_started_at ?? '', landing_lock: it.landing_lock ?? null, waiting_for: it.waiting_for ?? null, content_facts: contentFacts(it), child_count: it.child_count ?? 0,
     acceptance_missing: it.acceptance_missing ?? false, analysis_missing: it.analysis_missing ?? false,

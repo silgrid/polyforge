@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { errorText } from '../shared/contract.ts';
-import { effortLabel } from '@polyforge/shared';
+import { effortLabel, terminalWorkItemStatuses, workItemStatuses } from '@polyforge/shared';
 import type { ContextUsage } from '@polyforge/shared';
 import type { JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../shared/contract.ts';
 import { harnessEfforts, parseCandidate, validCandidate, workflowSteps } from '../shared/jobs-wire.ts';
@@ -22,12 +22,14 @@ const stepLabels = new Map([
 ]);
 export const stepLabel = (name: string) => stepLabels.get(name) ?? name;
 
-// The one label of every status the pages show: a work item's, a step's (pf and the AIHub) and a task's (pf's
-// running, completed, capped, failed, interrupted).
-const statuses = new Map([
-  ['pending', '待执行'], ['queued', '排队中'], ['running', '运行中'], ['in_progress', '运行中'], ['needs_input', '等待答复'],
-  ['awaiting_owner', '等待答复'], ['done', '已完成'], ['completed', '已完成'], ['wrapped', '已完成'], ['blocked', '已阻塞'],
-  ['paused', '已暂停'], ['failed', '失败'], ['failed_gate', '门禁失败'], ['skipped', '已跳过'], ['canceled', '已取消'], ['cancelled', '已取消'],
+// The one label of every status the pages show: a work item's (@polyforge/shared's table), a step's and a workflow's
+// (pf and the AIHub; a workflow parked on its owner shows as the work item does, 搁置) and a task's (pf's running,
+// completed, capped, failed, interrupted). A job waiting on this host's queue is 排队中.
+const statuses = new Map<string, string>([
+  ...workItemStatuses.map(s => [s.value, s.label] as [string, string]),
+  ['pending', '待执行'], ['queued', '排队中'], ['in_progress', '运行中'], ['needs_input', '等待答复'],
+  ['awaiting_owner', '等待答复'], ['completed', '已完成'], ['blocked', '搁置'],
+  ['failed_gate', '门禁失败'], ['skipped', '已跳过'], ['cancelled', '已取消'],
   ['capped', '已达上限'], ['interrupted', '已中断'],
 ]);
 export const statusLabel = (status: string) => statuses.get(status) ?? (status || '未知');
@@ -40,7 +42,7 @@ export const stepsDoneText = (detail: JobDetail) => {
 /** A step whose process may still start, in a work item that has not ended. */
 const startable = (status: string) => ['pending', 'queued', 'running', 'in_progress'].includes(status);
 /** A work item that has ended: it runs no more. */
-export const endedStatus = (status: string) => ['wrapped', 'completed', 'done', 'canceled', 'cancelled', 'failed'].includes(status);
+export const endedStatus = (status: string) => terminalWorkItemStatuses.includes(status) || ['completed', 'cancelled'].includes(status);
 
 const eventLabels = new Map([
   ['step_started', '开始执行'], ['step_completed', '步骤完成'], ['step_ended', '步骤结束'], ['dispatch_ended', '本次派发结束'],
@@ -183,7 +185,7 @@ function DispatchEditor({ row, posture, models, reading, save, onSaved }: {
     setBase(row);
     if (state.saved !== undefined || sameDraft(draft, draftOf(base))) setDraft(draftOf(row));
   }
-  const queued = posture === 'queued';
+  const queued = posture === 'preparation';
   const canSkip = !queued && row.skippable && (!row.status || row.status === 'pending');
   const canModels = !queued && row.canOverrideModels;
   useEffect(() => { if (canModels) models?.request(); }, [canModels, models]);

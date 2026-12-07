@@ -148,8 +148,8 @@ export async function teardown(sc: Scene): Promise<void> {
 export async function assertExactlyOnce(sc: Scene, terminal: Record<string, string> = {}): Promise<void> {
   const hub = readHub(sc.dir);
   for (const wi of sc.wis) {
-    const end = terminal[wi] ?? 'wrapped';
-    const steps = end === 'blocked' ? ['s1'] : STEPS;
+    const end = terminal[wi] ?? 'done';
+    const steps = end === 'parked' ? ['s1'] : STEPS;
     const tr = trailers(sc, wi);
     for (const s of steps) {
       assert.equal(tr.filter((t) => t.startsWith(`${wi}/${s}/`)).length, 1, `${wi}: step ${s} committed exactly once (${tr.join(', ')})`);
@@ -158,7 +158,7 @@ export async function assertExactlyOnce(sc: Scene, terminal: Record<string, stri
     for (const s of steps) {
       assert.equal(ledger.filter((l) => l.kind === 'result' && l.step === s).length, 1, `${wi}: step ${s} accepted exactly once`);
     }
-    const ends = hub.ends.filter((e) => e.startsWith(wi + ' ')).map((e) => e.slice(wi.length + 1)).filter((s) => s !== 'paused');
+    const ends = hub.ends.filter((e) => e.startsWith(wi + ' ')).map((e) => e.slice(wi.length + 1)).filter((s) => s !== 'paused' && s !== 'wrapping');
     assert.deepEqual(ends, [end], `${wi}: exactly one terminal SessionEnd`);
     assert.equal(hub.items[wi]?.status, end);
   }

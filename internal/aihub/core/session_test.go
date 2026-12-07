@@ -160,7 +160,7 @@ func TestSessionReplayAfterForceEndIsRefused(t *testing.T) {
 		}
 	}
 	refused("after force-end")
-	if status, hash, _, _, _, _ := rowSession(t, env, id); status != api.StatusQueued || hash != nil {
+	if status, hash, _, _, _, _ := rowSession(t, env, id); status != api.StatusReady || hash != nil {
 		t.Fatalf("a refused stale claim wrote the row: status=%s hash=%v", status, hash)
 	}
 	// Another daemon claims the freed work item; the old session stays out.
@@ -168,7 +168,7 @@ func TestSessionReplayAfterForceEndIsRefused(t *testing.T) {
 	mustSessionClaim(t, m, env, id, next)
 	refused("after supersession")
 	// The new holder ends the work item: neither session claims it again.
-	if err := m.End(id, api.SessionEndRequest{SessionID: next, Status: api.StatusBlocked, Note: "stop"}, env.UserID); err != nil {
+	if err := m.End(id, api.SessionEndRequest{SessionID: next, Status: api.StatusParked, Note: "stop"}, env.UserID); err != nil {
 		t.Fatalf("end: %v", err)
 	}
 	refused("after the holder's end")
@@ -204,7 +204,7 @@ func TestSessionVerifyCompareOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verify unheld: %v", err)
 	}
-	if resp.Matches || resp.CurrentFingerprint != "" || resp.Status != api.StatusQueued || resp.CleanPause {
+	if resp.Matches || resp.CurrentFingerprint != "" || resp.Status != api.StatusReady || resp.CleanPause {
 		t.Fatalf("unheld verify wrong: %+v", resp)
 	}
 	// Held + matching secret.
@@ -306,13 +306,13 @@ func TestSessionForceEnd(t *testing.T) {
 		t.Fatalf("force-end: %v", err)
 	}
 	st, hash, fp, _, _, cp := rowSession(t, env, id)
-	if st != api.StatusQueued || cp || (hash != nil && *hash != "") || (fp != nil && *fp != "") {
+	if st != api.StatusReady || cp || (hash != nil && *hash != "") || (fp != nil && *fp != "") {
 		t.Fatalf("force-end did not clear the session: status=%s clean=%v hash=%v fp=%v", st, cp, hash, fp)
 	}
 	if err := env.Owners.CheckSessionCredential(id, id, oldSecret); err == nil {
 		t.Fatal("old secret still authenticates")
 	}
-	if err := m.End(id, api.SessionEndRequest{SessionID: oldSecret, Status: api.StatusWrapped}, env.UserID); !IsCode(err, api.ErrCoreForbidden) || ErrorReason(err) != "STALE_SESSION" {
+	if err := endDone(m, id, api.SessionEndRequest{SessionID: oldSecret, Status: api.StatusDone}, env.UserID); !IsCode(err, api.ErrCoreForbidden) || ErrorReason(err) != "STALE_SESSION" {
 		t.Fatalf("old secret can still end: %v", err)
 	}
 	if err := m.Pause(id, oldSecret, false, "", env.UserID); !IsCode(err, api.ErrCoreForbidden) || ErrorReason(err) != "STALE_SESSION" {
@@ -334,7 +334,7 @@ func TestSessionForceEnd(t *testing.T) {
 			t.Fatalf("superseded payload: %v", err)
 		}
 		if p["old_session_fingerprint"] != api.SessionFingerprint(oldSecret) ||
-			p["from"] != api.StatusRunning || p["to"] != api.StatusQueued || p["reason"] != "machine lost" {
+			p["from"] != api.StatusRunning || p["to"] != api.StatusReady || p["reason"] != "machine lost" {
 			t.Fatalf("superseded event payload wrong: %s", e.Payload)
 		}
 	}
@@ -355,10 +355,10 @@ func TestSessionForceEnd(t *testing.T) {
 		t.Fatalf("force-end of paused WI: %v", err)
 	}
 	st, hash, _, _, _, cp = rowSession(t, env, pid)
-	if st != api.StatusQueued || cp || (hash != nil && *hash != "") {
+	if st != api.StatusReady || cp || (hash != nil && *hash != "") {
 		t.Fatalf("paused force-end wrong: status=%s clean=%v hash=%v", st, cp, hash)
 	}
-	if err := m.End(pid, api.SessionEndRequest{SessionID: pSecret, Status: api.StatusWrapped}, env.UserID); !IsCode(err, api.ErrCoreForbidden) || ErrorReason(err) != "STALE_SESSION" {
+	if err := endDone(m, pid, api.SessionEndRequest{SessionID: pSecret, Status: api.StatusDone}, env.UserID); !IsCode(err, api.ErrCoreForbidden) || ErrorReason(err) != "STALE_SESSION" {
 		t.Fatalf("paused-holder old secret can still end: %v", err)
 	}
 }
@@ -379,7 +379,7 @@ func TestSessionForceEndRefusals(t *testing.T) {
 			t.Fatalf("empty reason %q accepted: %v", reason, err)
 		}
 	}
-	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusWrapped}, env.UserID); err != nil {
+	if err := endDone(m, id, api.SessionEndRequest{SessionID: secret, Status: api.StatusDone}, env.UserID); err != nil {
 		t.Fatalf("end: %v", err)
 	}
 	if err := m.ForceEnd(id, "r", env.UserID); !IsCode(err, api.ErrCoreGone) || ErrorReason(err) != "TERMINAL_STATE" {
@@ -398,7 +398,7 @@ func TestSessionEndFenceAndClear(t *testing.T) {
 	mustSessionClaim(t, m, env, id, secret)
 
 	// Fence: a foreign secret cannot end the WI.
-	if err := m.End(id, api.SessionEndRequest{SessionID: "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", Status: api.StatusWrapped}, env.UserID); !IsCode(err, api.ErrCoreForbidden) || ErrorReason(err) != "STALE_SESSION" {
+	if err := endDone(m, id, api.SessionEndRequest{SessionID: "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", Status: api.StatusDone}, env.UserID); !IsCode(err, api.ErrCoreForbidden) || ErrorReason(err) != "STALE_SESSION" {
 		t.Fatalf("session-end fence broken: %v", err)
 	}
 	// Bad status: 400 (paused is LEGAL now — merge amend: it routes to the
@@ -407,11 +407,11 @@ func TestSessionEndFenceAndClear(t *testing.T) {
 		t.Fatalf("bad status accepted: %v", err)
 	}
 	// Blocked (M2): session cleared + status blocked.
-	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusBlocked, Note: "bounded fail"}, env.UserID); err != nil {
+	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusParked, Note: "bounded fail"}, env.UserID); err != nil {
 		t.Fatalf("session-end blocked: %v", err)
 	}
 	status, hash, fp, machine, started, clean := rowSession(t, env, id)
-	if status != api.StatusBlocked || hash != nil || fp != nil || machine != nil || started != nil || clean {
+	if status != api.StatusParked || hash != nil || fp != nil || machine != nil || started != nil || clean {
 		t.Fatalf("blocked did not clear the session row: status=%s hash=%v fp=%v machine=%v started=%v clean=%v",
 			status, hash, fp, machine, started, clean)
 	}
@@ -427,7 +427,7 @@ func TestSessionEndFenceAndClear(t *testing.T) {
 			found = true
 			var p map[string]any
 			_ = json.Unmarshal(e.Payload, &p)
-			if p["status"] != api.StatusBlocked || p["session_fingerprint"] != api.SessionFingerprint(secret) {
+			if p["status"] != api.StatusParked || p["session_fingerprint"] != api.SessionFingerprint(secret) {
 				t.Fatalf("session_ended payload wrong: %s", e.Payload)
 			}
 		}
@@ -448,7 +448,7 @@ func TestOwnerDoorsOnBlockedWI(t *testing.T) {
 	id := mustCreateExecWI(t, env, "owner doors on blocked", nil, "")
 
 	// The resume door refuses a non-blocked work item (the parked shape only).
-	if _, err := env.WIs.ResumeBlocked(id, env.UserID); !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "NOT_BLOCKED" {
+	if _, err := env.WIs.ResumeParked(id, env.UserID, api.ResumeParkedRequest{To: api.StatusReady}); !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "NOT_PARKED" {
 		t.Fatalf("the resume door accepted a queued WI: %v", err)
 	}
 
@@ -456,7 +456,7 @@ func TestOwnerDoorsOnBlockedWI(t *testing.T) {
 	// cleared, waiting_on=owner.
 	secret := "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a"
 	mustSessionClaim(t, m, env, id, secret)
-	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusBlocked, Note: "incomplete"}, env.UserID); err != nil {
+	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusParked, Note: "incomplete"}, env.UserID); err != nil {
 		t.Fatalf("session-end blocked: %v", err)
 	}
 
@@ -467,14 +467,14 @@ func TestOwnerDoorsOnBlockedWI(t *testing.T) {
 	}
 
 	// The resume door: blocked → queued (wi_resumed), waiting_on cleared.
-	if _, err := env.WIs.ResumeBlocked(id, env.UserID); err != nil {
+	if _, err := env.WIs.ResumeParked(id, env.UserID, api.ResumeParkedRequest{To: api.StatusReady}); err != nil {
 		t.Fatalf("resume-blocked: %v", err)
 	}
 	wi, err := env.WIs.Get(id, GetOptions{})
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	if wi.Status != api.StatusQueued {
+	if wi.Status != api.StatusReady {
 		t.Fatalf("the resume door must land queued: %s", wi.Status)
 	}
 	if wi.WaitingOn != nil {
@@ -487,7 +487,7 @@ func TestOwnerDoorsOnBlockedWI(t *testing.T) {
 	// Park blocked again; the abandon exit (cancel) lands canceled with
 	// closed_at and the session row cleared (M2 holds on every terminal
 	// transition).
-	if err := m.End(id, api.SessionEndRequest{SessionID: reclaim, Status: api.StatusBlocked, Note: "incomplete again"}, env.UserID); err != nil {
+	if err := m.End(id, api.SessionEndRequest{SessionID: reclaim, Status: api.StatusParked, Note: "incomplete again"}, env.UserID); err != nil {
 		t.Fatalf("second session-end blocked: %v", err)
 	}
 	if _, err := env.WIs.Cancel(id, env.UserID, api.CancelRequest{}); err != nil {
@@ -526,7 +526,7 @@ func TestSessionClaimGates(t *testing.T) {
 	// Terminal: a wrapped WI answers CORE-410 whatever else is true.
 	tid := mustCreateExecWI(t, env, "terminal gate", nil, "")
 	mustSessionClaim(t, m, env, tid, "12121212121212121212121212121212")
-	if err := m.End(tid, api.SessionEndRequest{SessionID: "12121212121212121212121212121212", Status: api.StatusWrapped}, env.UserID); err != nil {
+	if err := endDone(m, tid, api.SessionEndRequest{SessionID: "12121212121212121212121212121212", Status: api.StatusDone}, env.UserID); err != nil {
 		t.Fatalf("end: %v", err)
 	}
 	if _, err := m.Claim(tid, api.SessionClaimRequest{SessionID: "13131313131313131313131313131313"}, env.UserID); !IsCode(err, api.ErrCoreGone) || ErrorReason(err) != "TERMINAL_STATE" {
@@ -541,6 +541,7 @@ func TestSessionClaimGates(t *testing.T) {
 	// a WI with both problems (blockers first, then bundle).
 	blocker := mustCreateExecWI(t, env, "blocker exec", nil, "")
 	blockedReg := mustCreateWI(t, env, "blocked registry", nil, "")
+	mustReady(t, env, blockedReg)
 	if err := env.WIs.AddDependency(blocker, blockedReg, "blocks"); err != nil {
 		t.Fatal(err)
 	}
@@ -700,7 +701,7 @@ func TestRacePatchBundleVsClaim(t *testing.T) {
 	const original, renamed = "w140-race1-original", "w140-race1-renamed"
 	patchWins, claimFirst := 0, 0
 	for i := 0; i < 10; i++ {
-		wi, err := env.WIs.Create(CreateRequest{
+		wi, err := fileWI(env, CreateRequest{
 			Project: "alpha", Goal: "w140 race1", Reporter: env.UserID,
 			BundleName: strPtrTest(original),
 		})
@@ -793,7 +794,7 @@ func TestDependencyOnlyWrappedBlockerReleases(t *testing.T) {
 	if err := env.WIs.AddDependency(failedBlocker, depF, "blocks"); err != nil {
 		t.Fatal(err)
 	}
-	if w := waitingFor(depF); len(w) != 1 || w[0].Status != api.StatusQueued || w[0].Slug == "" {
+	if w := waitingFor(depF); len(w) != 1 || w[0].Status != api.StatusReady || w[0].Slug == "" {
 		t.Fatalf("waiting_for on a queued blocker = %+v", w)
 	}
 	secret := "21212121212121212121212121212121"
@@ -845,7 +846,7 @@ func TestDependencyOnlyWrappedBlockerReleases(t *testing.T) {
 	if inItems(depW) {
 		t.Fatalf("a running blocker released its dependent")
 	}
-	if err := m.End(wrappedBlocker, api.SessionEndRequest{SessionID: secret, Status: api.StatusWrapped}, env.UserID); err != nil {
+	if err := endDone(m, wrappedBlocker, api.SessionEndRequest{SessionID: secret, Status: api.StatusDone}, env.UserID); err != nil {
 		t.Fatalf("end wrapped: %v", err)
 	}
 	if !inItems(depW) || len(waitingFor(depW)) != 0 {

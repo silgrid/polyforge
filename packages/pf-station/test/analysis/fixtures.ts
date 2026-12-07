@@ -178,9 +178,9 @@ export class Hub {
     return json(200, { kind: 'analysis', key: wi, request_id: req.request_id, status: 'released' });
   }
 
-  /** Go w72Ticket: one queued execution ticket on the develop lane with the given body. */
+  /** Go w72Ticket: one ready execution ticket on the develop lane with the given body. */
   ticket(id: string, body: string, over: Partial<Ticket> = {}): Ticket {
-    const t: Ticket = { id, slug: id, project: 'proj', status: 'queued', bundle: 'develop', content: body, updatedAt: w72Stamp, ...over };
+    const t: Ticket = { id, slug: id, project: 'proj', status: 'ready', bundle: 'develop', content: body, updatedAt: w72Stamp, ...over };
     this.tickets.set(id, t);
     return t;
   }
@@ -249,7 +249,7 @@ export class Hub {
           t.updatedAt = this.freshStamp();
           return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
         }
-        const req = JSON.parse(body) as { content?: string; expected_updated_at?: string; lease_fence?: { kind: string; request_id: string; token: string } | null };
+        const req = JSON.parse(body) as { content?: string; expected_updated_at?: string; transition?: { from: string; to: string }; lease_fence?: { kind: string; request_id: string; token: string } | null };
         if (req.lease_fence !== undefined && req.lease_fence !== null) {
           const r = this.roundOf(id);
           if (r === undefined || r.requestID !== req.lease_fence.request_id || r.token !== req.lease_fence.token) {
@@ -258,6 +258,10 @@ export class Hub {
         }
         if (req.expected_updated_at && req.expected_updated_at !== t.updatedAt) {
           return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
+        }
+        if (req.transition !== undefined) {
+          if (req.transition.from !== t.status) return env(409, 'CORE-409', `work item ${id} is ${t.status}, not ${req.transition.from}`);
+          t.status = req.transition.to;
         }
         if (req.content !== undefined) {
           t.content = req.content;

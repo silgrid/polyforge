@@ -63,7 +63,7 @@ test('TestB8HungSealPushLeavesOtherWorkItemsResponsive', { timeout: 30_000 }, as
     release();
     assert.equal(await stopA, null);
     assert.match((await secondA)?.message ?? '', /no active job/);
-    assert.deepEqual(endsOf(hub, a, sessA).map((e) => e.status), ['blocked'], 'the failed seal push degrades the wrap');
+    assert.deepEqual(endsOf(hub, a, sessA).map((e) => e.status), ['parked'], 'the failed seal push degrades the wrap');
     assert.equal(jobOf(r, a), null);
   } finally {
     await rig.cleanup();

@@ -207,7 +207,7 @@ func (m *FollowupManager) Add(wiID string, who FollowupReporter, req api.Followu
 	if linked && !created {
 		if _, err := tx.Exec(`UPDATE followups SET state='unclaimed', claim_wi_id=NULL, updated_at=?2
 			WHERE id=?1 AND state='claimed'
-			AND (SELECT status FROM work_items WHERE id=followups.claim_wi_id)=?3`, id, now, api.StatusWrapped); err != nil {
+			AND (SELECT status FROM work_items WHERE id=followups.claim_wi_id)=?3`, id, now, api.StatusDone); err != nil {
 			return nil, err
 		}
 	}

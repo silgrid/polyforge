@@ -66,8 +66,8 @@ test('TestStartStopEndToEnd (real scene and git)', { timeout: 120_000 }, async (
     await stop(rig.r, null, wi, FinishWrapped);
     const fin = rig.toOB.drain();
     assert.deepEqual([fin.at(-1)?.kind, fin.at(-1)?.reason], [RTFinished, FinishWrapped]);
-    assert.equal(hub.endCount(), 1);
-    assert.equal(hub.lastEnd()?.status, FinishWrapped);
+    assert.equal(hub.endCount(), 2);
+    assert.equal(hub.lastEnd()?.status, 'done');
     assert.equal(git('--git-dir', bare, 'log', '-1', '--format=%s', 'main').trim(), 'seal: wrapped');
     assert.ok(git('--git-dir', bare, 'ls-tree', '--name-only', 'main').split('\n').includes('final.txt'), 'the final push landed');
     assert.equal(jobOf(rig.r, wi), null);

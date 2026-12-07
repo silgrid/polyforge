@@ -108,7 +108,7 @@ export function writeDevelopLane(root: string): string {
 
 /** The Go tests' canned work item answer (cannedWI). */
 export const cannedWI = JSON.stringify({
-  id: 'wi_abc', slug: 'pf-42', seq: 42, project: 'polyforge', goal: 'the goal', status: 'queued', priority: 'normal', labels: ['a'],
+  id: 'wi_abc', slug: 'pf-42', seq: 42, project: 'polyforge', goal: 'the goal', status: 'ready', priority: 'normal', labels: ['a'],
   reporter: 'usr_1', created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
 });
 

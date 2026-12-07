@@ -83,7 +83,7 @@ func gateFailPlan() []map[string]any {
 // spawns dispatches — no step ran twice.
 func assertConverged(t *testing.T, inst *v1Install, d *v1Daemon, wi string, spawns int) *executionView {
 	t.Helper()
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	capDir := d.capsuleDir(wi)
 	if got := spawnJournal(t, capDir); len(got) != spawns {
 		t.Fatalf("spawn journal has %d dispatches, want %d (a completed step ran again): %+v", len(got), spawns, got)
@@ -119,29 +119,37 @@ func TestV5Kill9ChaosMatrix(t *testing.T) {
 		name, point string
 		plan        []map[string]any
 		check       func(t *testing.T, inst *v1Install, d *v1Daemon, wi string)
+		// the hub status the crash leaves, read before the restart ("" = not read)
+		crashed string
 	}{
 		{"claim before the answer", "claim.before-answer", envelopeMicro(),
-			func(t *testing.T, inst *v1Install, d *v1Daemon, wi string) { assertConverged(t, inst, d, wi, 2) }},
+			func(t *testing.T, inst *v1Install, d *v1Daemon, wi string) { assertConverged(t, inst, d, wi, 2) }, ""},
 		{"claim after the answer", "claim.after-answer", envelopeMicro(),
-			func(t *testing.T, inst *v1Install, d *v1Daemon, wi string) { assertConverged(t, inst, d, wi, 2) }},
+			func(t *testing.T, inst *v1Install, d *v1Daemon, wi string) { assertConverged(t, inst, d, wi, 2) }, ""},
 		{"step result collected", "driver.collected:fix", envelopeMicro(),
 			func(t *testing.T, inst *v1Install, d *v1Daemon, wi string) {
 				x := assertConverged(t, inst, d, wi, 2)
 				if n := acceptedAttempts(x.Steps["fix"]); n != 1 {
 					t.Fatalf("fix accepted %d times, want once", n)
 				}
-			}},
+			}, ""},
 		{"gate verdict", "driver.settled:review", gateFailPlan(),
 			func(t *testing.T, inst *v1Install, d *v1Daemon, wi string) {
 				x := assertConverged(t, inst, d, wi, 4)
 				if n, _ := x.RewindStats["count"].(float64); n != 1 {
 					t.Fatalf("the FAIL verdict must rewind exactly once: %+v", x.RewindStats)
 				}
-			}},
+			}, ""},
+		// killed before the close's first session end: still running at the
+		// hub, the restart replays wrapping then done
 		{"seal pushed", "seal.pushed", envelopeMicro(),
-			func(t *testing.T, inst *v1Install, d *v1Daemon, wi string) { assertConverged(t, inst, d, wi, 2) }},
+			func(t *testing.T, inst *v1Install, d *v1Daemon, wi string) { assertConverged(t, inst, d, wi, 2) }, "running"},
+		// killed between wrapping and done: the session is kept, the
+		// restart's repeated wrapping is the same verdict, then done
+		{"between wrapping and done", "seal.wrapping", envelopeMicro(),
+			func(t *testing.T, inst *v1Install, d *v1Daemon, wi string) { assertConverged(t, inst, d, wi, 2) }, "wrapping"},
 		{"session ended", "seal.ended", envelopeMicro(),
-			func(t *testing.T, inst *v1Install, d *v1Daemon, wi string) { assertConverged(t, inst, d, wi, 2) }},
+			func(t *testing.T, inst *v1Install, d *v1Daemon, wi string) { assertConverged(t, inst, d, wi, 2) }, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -152,6 +160,11 @@ func TestV5Kill9ChaosMatrix(t *testing.T) {
 			d.start()
 			d.pfAnyExit("submit", wi)
 			d.waitCrashed(90 * time.Second)
+			if c.crashed != "" {
+				if st := inst.wiStatus(t, wi); st != c.crashed {
+					t.Fatalf("right after the crash the hub shows %s, want %s", st, c.crashed)
+				}
+			}
 
 			d2 := d.restarted()
 			d2.start()
@@ -224,7 +237,7 @@ func TestV5Kill9ChaosMatrix(t *testing.T) {
 		d3 := d.restarted("--max-concurrent-jobs", "3")
 		d3.start()
 		for _, wi := range queued {
-			inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+			inst.waitWIStatus(t, wi, "done", 120*time.Second)
 		}
 	})
 
@@ -273,7 +286,7 @@ func TestV5Kill9ChaosMatrix(t *testing.T) {
 
 			d3 := d.restarted()
 			d3.start()
-			inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+			inst.waitWIStatus(t, wi, "done", 120*time.Second)
 			capDir := d3.capsuleDir(wi)
 			spawns := spawnJournal(t, capDir)
 			if len(spawns) != 3 || spawns[2]["step_id"] != "review" {
@@ -338,13 +351,13 @@ func TestV5Kill9ChaosMatrix(t *testing.T) {
 		d := armed(newV1Daemon(t, inst), "quarantine.between")
 		d.start()
 		d.pf(t, "submit", wi)
-		inst.waitWIStatus(t, wi, "blocked", 90*time.Second)
+		inst.waitWIStatus(t, wi, "parked", 90*time.Second)
 		d.pfAnyExit("resume", wi)
 		d.waitCrashed(60 * time.Second)
 
 		d2 := d.restarted()
 		d2.start()
-		inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+		inst.waitWIStatus(t, wi, "done", 120*time.Second)
 		capDir := d2.capsuleDir(wi)
 		trees, _ := filepath.Glob(capDir + ".quarantined.*")
 		live, _ := filepath.EvalSymlinks(filepath.Join(d2.dataDir, "cells", "default", "git", wi+".git"))
@@ -382,7 +395,7 @@ func TestV5Kill9ChaosMatrix(t *testing.T) {
 
 		d2 := d.restarted()
 		d2.start()
-		inst.waitWIStatus(t, wi, "blocked", 180*time.Second)
+		inst.waitWIStatus(t, wi, "parked", 180*time.Second)
 		if s := inst.sessionOf(t, wi); s.Fingerprint != "" {
 			t.Fatalf("a blocked work item must carry no session: %+v", s)
 		}

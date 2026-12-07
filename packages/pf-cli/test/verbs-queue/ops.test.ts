@@ -52,13 +52,13 @@ function fakeCtx(hub: Record<string, Answer>, engine: Record<string, Answer> = {
   return { ctx, hubSeen, engineSeen };
 }
 
-const page = '{"items":[{"id":"wi_1","slug":"p#1","project":"p","status":"queued","bundle_name":"develop","content_facts":{"acceptance":false,"analysis":true,"analysis_unconfirmed":false}}],"total":1,"next_cursor":"c2"}';
+const page = '{"items":[{"id":"wi_1","slug":"p#1","project":"p","status":"ready","bundle_name":"develop","content_facts":{"acceptance":false,"analysis":true,"analysis_unconfirmed":false}}],"total":1,"next_cursor":"c2"}';
 
 test('queue: one project\'s summary page, the server body byte for byte', { timeout: 10_000 }, async () => {
-  const { ctx, hubSeen } = fakeCtx({ 'GET /api/v1/work-items/summary?after=c1&limit=5&project=p&status=queued': { body: page } });
-  const raw = await queue(ctx, { project: 'p', summary: true, status: 'queued', limit: 5, after: 'c1' });
+  const { ctx, hubSeen } = fakeCtx({ 'GET /api/v1/work-items/summary?after=c1&limit=5&project=p&status=ready': { body: page } });
+  const raw = await queue(ctx, { project: 'p', summary: true, status: 'ready', limit: 5, after: 'c1' });
   assert.equal(raw?.toString(), page);
-  assert.deepEqual(hubSeen, ['GET /api/v1/work-items/summary?after=c1&limit=5&project=p&status=queued']);
+  assert.deepEqual(hubSeen, ['GET /api/v1/work-items/summary?after=c1&limit=5&project=p&status=ready']);
 });
 
 test('queue: local refusals send nothing; a page without next_cursor after --after is refused', { timeout: 10_000 }, async () => {
@@ -81,11 +81,11 @@ test('queue: an AIHub without the summary list is CORE-404 naming that cause', {
 
 test('queue readable: one page naming no project, every filter, the limit and the cursor passed through, the body byte for byte', { timeout: 10_000 }, async () => {
   const summary = 'GET /api/v1/work-items/summary?after=c1&attr=x.y%3Az&bundle=develop&limit=25&status=running';
-  const full = 'GET /api/v1/work-items?status=queued';
+  const full = 'GET /api/v1/work-items?status=ready';
   const { ctx, hubSeen } = fakeCtx({ [summary]: { body: page }, [full]: { body: page } });
   const raw = await queue(ctx, { readable: true, summary: true, status: 'running', bundle: 'develop', attrs: ['x.y=z'], limit: 25, after: 'c1' });
   assert.equal(raw?.toString(), page);
-  assert.equal((await queue(ctx, { readable: true, status: 'queued' }))?.toString(), page);
+  assert.equal((await queue(ctx, { readable: true, status: 'ready' }))?.toString(), page);
   assert.deepEqual(hubSeen, [summary, full]);
   assert.ok(hubSeen.every((k) => !k.includes('project=')), hubSeen.join('\n'));
 });
@@ -125,10 +125,10 @@ const minePage = (mine: string | null) => page.slice(0, -1) + (mine === null ? '
 
 test('queue --mine: each of any, reported, assigned and ran goes to AIHub as ?mine=, the echoed page byte for byte', { timeout: 10_000 }, async () => {
   for (const mine of ['any', 'reported', 'assigned', 'ran']) {
-    const one = `GET /api/v1/work-items/summary?limit=25&mine=${mine}&project=p&status=queued`;
+    const one = `GET /api/v1/work-items/summary?limit=25&mine=${mine}&project=p&status=ready`;
     const all = `GET /api/v1/work-items?after=c1&bundle=develop&mine=${mine}`;
     const { ctx, hubSeen } = fakeCtx({ [one]: { body: minePage(mine) }, [all]: { body: minePage(mine) } });
-    assert.equal((await queue(ctx, { project: 'p', summary: true, status: 'queued', limit: 25, mine }))?.toString(), minePage(mine), mine);
+    assert.equal((await queue(ctx, { project: 'p', summary: true, status: 'ready', limit: 25, mine }))?.toString(), minePage(mine), mine);
     assert.equal((await queue(ctx, { readable: true, bundle: 'develop', after: 'c1', mine }))?.toString(), minePage(mine), mine);
     assert.deepEqual(hubSeen, [one, all], mine);
   }

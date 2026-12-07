@@ -21,13 +21,13 @@ import type { runtime } from '@polyforge/pf-engine/seams';
 import { shuttingDownText } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { decodeStrict } from './body.ts';
-import { StatusBlocked, StatusPaused, isError, resolveWI, tapRuntimeEvent } from './daemon.ts';
+import { StatusParked, StatusPaused, isError, resolveWI, tapRuntimeEvent } from './daemon.ts';
 import { ctxOf, type JobsCtx, type JobsDeps } from './deps.ts';
 import { ReqOrigin, originOf } from './identity.ts';
 import { loadExecution, readExecutionFile } from './watchsnap.ts';
 
 /** The parks a message wakes (protocol.OwnerMessageAck.park, the request's `wake`). */
-export const ParkBlocked = 'blocked';
+export const ParkParked = 'parked';
 export const ParkPaused = 'paused';
 
 /** The typed refusals of a wake (the error's extra `reason`). */
@@ -164,12 +164,12 @@ async function answerParked(
     if (item !== null && item.status === StatusPaused) return answerError(ERROR_CODES.ErrDaemonConflict, pausedWithoutSession(wi));
     const [ex, exDir] = await loadExecution(cell, wi, item, engine.pathName);
     if (ex === null || exDir === '') {
-      if (item !== null && item.status === StatusBlocked) {
+      if (item !== null && item.status === StatusParked) {
         return refuseCannotStart(ctx, wi, {
           kind: WakeCannotStart,
           step: '',
           spawn: 0,
-          why: 'it was parked blocked before its workflow ran here (this daemon holds no execution record of it)',
+          why: 'it was parked before its workflow ran here (this daemon holds no execution record of it)',
         });
       }
       return answerError(ERROR_CODES.ErrDaemonNotFound, 'work item is not running on this daemon');
@@ -179,12 +179,12 @@ async function answerParked(
       if (status !== WorkflowStatusRunning) {
         return answerError(ERROR_CODES.ErrDaemonConflict, `driver: the workflow is ${status}; no step agent to talk to`);
       }
-      if (item !== null && item.status === StatusBlocked) {
+      if (item !== null && item.status === StatusParked) {
         return refuseCannotStart(ctx, wi, {
           kind: WakeCannotStart,
           step: '',
           spawn: 0,
-          why: 'it was parked blocked at aihub while its workflow had not parked (a claim or recovery that never started its driver)',
+          why: 'it was parked at aihub while its workflow had not parked (a claim or recovery that never started its driver)',
         });
       }
       return answerError(
@@ -192,7 +192,7 @@ async function answerParked(
         'no live driver for work item ' + wi + ': the workflow is between derivations — retry after the daemon re-derives it',
       );
     }
-    park = ParkBlocked;
+    park = ParkParked;
     dir = exDir;
     wk = await engine.wakeOf(dir, ex);
   }

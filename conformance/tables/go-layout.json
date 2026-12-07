@@ -2191,9 +2191,14 @@
         }
       ]
     },
-    "api/ResumeBlockedRequest.schema.json": {
-      "title": "github.com/silgrid/polyforge/internal/common/api.ResumeBlockedRequest",
+    "api/ResumeParkedRequest.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.ResumeParkedRequest",
       "fields": [
+        {
+          "name": "to",
+          "go": "To",
+          "type": "string"
+        },
         {
           "name": "accept_lost_work",
           "go": "AcceptLostWork",
@@ -2731,6 +2736,27 @@
         }
       ]
     },
+    "api/TransitionRequest.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.TransitionRequest",
+      "fields": [
+        {
+          "name": "from",
+          "go": "From",
+          "type": "string"
+        },
+        {
+          "name": "to",
+          "go": "To",
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "go": "Note",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
     "api/User.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.User",
       "fields": [
@@ -2946,6 +2972,11 @@
           "type": "*string"
         },
         {
+          "name": "source",
+          "go": "Source",
+          "type": "string"
+        },
+        {
           "name": "created_at",
           "go": "CreatedAt",
           "type": "string"
@@ -3031,6 +3062,11 @@
           "name": "bundle_name",
           "go": "BundleName",
           "type": "*string"
+        },
+        {
+          "name": "source",
+          "go": "Source",
+          "type": "string"
         },
         {
           "name": "created_at",
@@ -3425,12 +3461,6 @@
     "api/WrapRequest.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.WrapRequest",
       "fields": [
-        {
-          "name": "fail",
-          "go": "Fail",
-          "type": "bool",
-          "omitempty": true
-        },
         {
           "name": "note",
           "go": "Note",

@@ -43,9 +43,10 @@ export interface Sink {
   /**
    * Files op's work item (not submitted) and answers its reference; a work
    * item of the project on op's lane whose body carries op's key marker is
-   * answered instead of filing another.
+   * answered instead of filing another. step is the step whose round
+   * recorded the write (its lane declaration may set the filing's source).
    */
-  file(signal: AbortSignal | null, op: Op): Promise<string>;
+  file(signal: AbortSignal | null, op: Op, step: string): Promise<string>;
   /**
    * Writes op's top-level attrs key (op.name) of the work item op.target
    * whole, fenced by op.if and carrying op.owner_message; a fence refusal
@@ -125,7 +126,7 @@ export async function execute(
     let werr: unknown;
     let failed = false;
     try {
-      ref = await write(signal, sink!, op, refs);
+      ref = await write(signal, sink!, op, refs, step);
     } catch (err) {
       werr = err;
       failed = true;
@@ -176,12 +177,12 @@ export async function drop(capsuleDir: string, step: string, round: GoInt, why: 
   return out;
 }
 
-/** Makes one write through the sink, its key references resolved. */
-async function write(signal: AbortSignal | null, sink: Sink, op: Op, refs: ReadonlyMap<string, string>): Promise<string> {
+/** Makes one write through the sink, its key references resolved; step is the step whose round recorded it. */
+async function write(signal: AbortSignal | null, sink: Sink, op: Op, refs: ReadonlyMap<string, string>, step: string): Promise<string> {
   const resolved = resolveRefs(op, refs);
   switch (resolved.verb) {
     case HubFile:
-      return sink.file(signal, resolved);
+      return sink.file(signal, resolved, step);
     case HubAttrs:
       await sink.attrs(signal, resolved);
       return '';

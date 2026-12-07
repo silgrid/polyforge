@@ -93,7 +93,7 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
   // a parked work item: its door at AIHub (`door`), then the answer again with the wake (`answer wake`)
   s.route('POST', '/jobs/{wi}/answer', req => answer(req, req.json().wake ? 'answer wake' : 'answer', req.params.wi!,
     ['answer', req.params.wi!, `--text=${req.json().answer_text}`]));
-  s.hub('POST', '/api/v1/work-items/{wi}/resume-blocked', req => answer(req, 'door', '', ['resume', req.path.split('/')[4]!]));
+  s.hub('POST', '/api/v1/work-items/{wi}/resume-parked', req => answer(req, 'door', '', ['resume', req.path.split('/')[4]!]));
   s.hub('PATCH', '/api/v1/work-items/{wi}', req => answer(req, 'door', '', ['resume', req.path.split('/')[4]!]));
   s.route('POST', '/analysis/enqueue', () => ok({ state: 'scheduled', task_id: 'task_0123456789abcdef' }));
 

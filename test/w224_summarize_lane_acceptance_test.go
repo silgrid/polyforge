@@ -90,6 +90,7 @@ func w224NewWI(t *testing.T, inst *v1Install, goal string, plan func(wi string) 
 	if err != nil {
 		t.Fatalf("create work item: %v", err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}

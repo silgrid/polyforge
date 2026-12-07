@@ -6,6 +6,7 @@
 export * as api from './api.ts';
 export * as cli from './cli.ts';
 export * as protocol from './protocol.ts';
+export * as wistatus from './wistatus.ts';
 export * as runnotes from './runnotes.ts';
 export * from './gen/errors.ts';
 export * from './crashpoints.ts';

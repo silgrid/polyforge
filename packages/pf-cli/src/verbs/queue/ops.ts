@@ -39,6 +39,8 @@ export interface QueueInput {
   /** the summary rows (no content, attrs, labels or comments) */
   summary?: boolean;
   status?: string;
+  /** the source filter: human, ai, schedule or schedule:<name> */
+  source?: string;
   /** the lane (bundle) filter */
   bundle?: string;
   /** attr filters, each <path>=<value> (split at the first "=") */
@@ -72,7 +74,7 @@ export function queueFilter(input: QueueInput): WorkItemFilter {
     if (ready) throw new Error('queue: --limit cannot be combined with --ready (it caps the default list mode only)');
     if (input.limit < 1 || input.limit > 200) throw new Error('queue: --limit must be 1..200');
   }
-  const filter: WorkItemFilter = { status: input.status ?? '', bundle: input.bundle ?? '', limit: input.limit ?? 0, attrs: [] };
+  const filter: WorkItemFilter = { status: input.status ?? '', source: input.source ?? '', bundle: input.bundle ?? '', limit: input.limit ?? 0, attrs: [] };
   for (const a of input.attrs ?? []) {
     const eq = a.indexOf('=');
     if (eq <= 0) throw new Error(`queue: --attr ${goQuote(a)} is not <path>=<value>`);

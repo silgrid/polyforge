@@ -75,8 +75,8 @@ export function adoptCapsule(engine: EngineTransport, wi: string, bundle: string
   return callEngine(engine, 'POST', job(wi, 'adopt'), { body: { bundle } });
 }
 
-/** Go ResumeBlocked: the station half of the §6.4 owner move (a claim with resume). */
-export function resumeBlocked(engine: EngineTransport, wi: string, user: string): Promise<RawJSON> {
+/** The station half of the §6.4 owner move on a parked work item (a claim with resume). */
+export function resumeParked(engine: EngineTransport, wi: string, user: string): Promise<RawJSON> {
   return callEngine(engine, 'POST', job(wi, 'claim'), { body: withOrigin({ resume: true }, user) });
 }
 
@@ -117,7 +117,7 @@ export function pause(engine: EngineTransport, wi: string): Promise<RawJSON> {
   return callEngine(engine, 'POST', job(wi, 'pause'));
 }
 
-/** Go Wrap: reason "wrap" or "fail". */
+/** Go Wrap: the wrap close (reason "wrap"). */
 export function wrap(engine: EngineTransport, wi: string, reason: string): Promise<RawJSON> {
   return callEngine(engine, 'POST', job(wi, 'wrap'), { body: { reason: reason === '' ? 'wrap' : reason } });
 }

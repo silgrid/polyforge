@@ -31,6 +31,7 @@ func TestW157ClaimClonesOnlyDeclaredRepos(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create work item: %v", err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var created struct {
 		ID string `json:"id"`
 	}
@@ -47,7 +48,7 @@ func TestW157ClaimClonesOnlyDeclaredRepos(t *testing.T) {
 	d := newV1Daemon(t, inst)
 	d.start()
 	d.pf(t, "submit", wi)
-	inst.waitWIStatus(t, wi, "wrapped", 180*time.Second)
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
 	repos := filepath.Join(d.capsuleDir(wi), "repos")
 	if _, err := os.Stat(filepath.Join(repos, "demo", ".git")); err != nil {

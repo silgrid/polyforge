@@ -4,7 +4,7 @@ package core
 // may carry attrs — the develop lane's hand-off to the integration lane
 // (`integration: {state: landed, …}`) — merged key by key into the work
 // item's attrs in the same fenced transaction; every other attr stays.
-// Any other verdict carrying attrs, and the Core-owned blocked_seal key,
+// Any other verdict carrying attrs, and the Core-owned parked_seal key,
 // are refused.
 
 import (
@@ -28,16 +28,16 @@ func TestW403WrappedEndMergesAttrs(t *testing.T) {
 	secret := "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d"
 	id := mustCreateExecWI(t, env, "publish goal", map[string]any{"assignee": "u_1"}, "")
 	mustSessionClaim(t, m, env, id, secret)
-	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusBlocked,
+	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusParked,
 		Attrs: map[string]any{"integration": map[string]any{"state": "landed"}}}, env.UserID); !IsCode(err, api.ErrCoreBadInput) {
-		t.Fatalf("attrs on a blocked end must be refused: %v", err)
+		t.Fatalf("attrs on a parked end must be refused: %v", err)
 	}
-	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusWrapped,
-		Attrs: map[string]any{blockedSealKey: map[string]any{"head": "x"}}}, env.UserID); !IsCode(err, api.ErrCoreBadInput) {
-		t.Fatalf("the Core-owned blocked_seal key must be refused: %v", err)
+	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusDone,
+		Attrs: map[string]any{parkedSealKey: map[string]any{"head": "x"}}}, env.UserID); !IsCode(err, api.ErrCoreBadInput) {
+		t.Fatalf("the Core-owned parked_seal key must be refused: %v", err)
 	}
 	in := landedHandoff("https://github.com/o/r/pull/7")
-	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusWrapped, Attrs: map[string]any{"integration": in}}, env.UserID); err != nil {
+	if err := endDone(m, id, api.SessionEndRequest{SessionID: secret, Status: api.StatusDone, Attrs: map[string]any{"integration": in}}, env.UserID); err != nil {
 		t.Fatalf("wrapped end with attrs: %v", err)
 	}
 	wi, err := env.WIs.Get(id, GetOptions{})
@@ -45,7 +45,7 @@ func TestW403WrappedEndMergesAttrs(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := wi.Attrs["integration"].(map[string]any)
-	if wi.Status != api.StatusWrapped || got["state"] != "landed" || len(got["repos"].([]any)) != 1 || got["merge_commits"] == nil || wi.Attrs["assignee"] != "u_1" {
+	if wi.Status != api.StatusDone || got["state"] != "landed" || len(got["repos"].([]any)) != 1 || got["merge_commits"] == nil || wi.Attrs["assignee"] != "u_1" {
 		t.Fatalf("the wrap must merge integration and keep the other attrs: status %s attrs %v", wi.Status, wi.Attrs)
 	}
 }

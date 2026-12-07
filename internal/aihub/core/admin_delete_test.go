@@ -41,7 +41,7 @@ func isCode(err error, code string) bool {
 // execWI files one bundled execution ticket in the given project.
 func execWI(t *testing.T, env *testEnv, project, goal string) string {
 	t.Helper()
-	wi, err := env.WIs.Create(CreateRequest{
+	wi, err := fileWI(env, CreateRequest{
 		Project: project, Goal: goal, Reporter: env.UserID, BundleName: strPtrTest("demo-bundle"),
 	})
 	if err != nil {
@@ -65,7 +65,7 @@ func driveTo(t *testing.T, env *testEnv, project, goal, status string) string {
 	if status == api.StatusRunning {
 		return id
 	}
-	if err := NewSessionManager(env.DB).End(id, api.SessionEndRequest{
+	if err := endAs(NewSessionManager(env.DB), id, api.SessionEndRequest{
 		SessionID: sess, Status: status,
 	}, env.UserID); err != nil {
 		t.Fatalf("end %s as %s: %v", id, status, err)
@@ -94,9 +94,9 @@ func TestDeleteProjectNonTerminalBlocked(t *testing.T) {
 	queued := execWI(t, env, "doomed", "queued bundled ticket")
 	running := driveTo(t, env, "doomed", "running bundled ticket", api.StatusRunning)
 	paused := driveTo(t, env, "doomed", "paused bundled ticket", api.StatusPaused)
-	blocked := driveTo(t, env, "doomed", "blocked bundled ticket", api.StatusBlocked)
+	blocked := driveTo(t, env, "doomed", "blocked bundled ticket", api.StatusParked)
 	// The bundle-less door: a registry ticket without a bundle.
-	less, err := env.WIs.Create(CreateRequest{Project: "doomed", Goal: "queued registry ticket", Reporter: env.UserID})
+	less, err := fileWI(env, CreateRequest{Project: "doomed", Goal: "queued registry ticket", Reporter: env.UserID})
 	if err != nil {
 		t.Fatalf("bundle-less create: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestDeleteProjectNonTerminalBlocked(t *testing.T) {
 // nothing is deleted — no key, no row, no audit row.
 func TestDeleteProjectScopedKeyBlocked(t *testing.T) {
 	env := deleteEnv(t)
-	driveTo(t, env, "doomed", "terminal so only the key check can refuse", api.StatusWrapped)
+	driveTo(t, env, "doomed", "terminal so only the key check can refuse", api.StatusDone)
 	doomedID := projectIDOfTest(t, env, "doomed")
 	issued, err := env.Admin.CreateAPIKey(env.UserIDB, "scoped writer", doomedID)
 	if err != nil {
@@ -165,7 +165,7 @@ func TestDeleteProjectScopedKeyBlocked(t *testing.T) {
 // count) and writes nothing — no row, no audit.
 func TestDeleteProjectDryRun(t *testing.T) {
 	env := deleteEnv(t)
-	driveTo(t, env, "doomed", "dry-run terminal ticket", api.StatusWrapped)
+	driveTo(t, env, "doomed", "dry-run terminal ticket", api.StatusDone)
 	doomedID := projectIDOfTest(t, env, "doomed")
 	res, wiIDs, err := env.Admin.DeleteProject("doomed", env.UserID, true)
 	if err != nil {
@@ -205,9 +205,9 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mint unscoped key: %v", err)
 	}
-	parent := driveTo(t, env, "doomed", "cascade terminal bundled ticket", api.StatusWrapped)
+	parent := driveTo(t, env, "doomed", "cascade terminal bundled ticket", api.StatusDone)
 	// A bundle-less terminal ticket.
-	less, err := env.WIs.Create(CreateRequest{Project: "doomed", Goal: "cascade terminal registry ticket", Reporter: env.UserID})
+	less, err := fileWI(env, CreateRequest{Project: "doomed", Goal: "cascade terminal registry ticket", Reporter: env.UserID})
 	if err != nil {
 		t.Fatalf("bundle-less create: %v", err)
 	}
@@ -218,7 +218,7 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	// registry ticket): the one-statement work_items delete must take
 	// parent and child together (the parent_id self-reference inside
 	// the deleted set).
-	child, err := env.WIs.Create(CreateRequest{Project: "doomed", Goal: "cascade child", Reporter: env.UserID,
+	child, err := fileWI(env, CreateRequest{Project: "doomed", Goal: "cascade child", Reporter: env.UserID,
 		ParentID: strPtrTest(less.ID), BundleName: strPtrTest("demo-bundle")})
 	if err != nil {
 		t.Fatalf("child create: %v", err)
@@ -353,7 +353,7 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 // sibling project's thread stays.
 func TestDeleteProjectCascadesComments(t *testing.T) {
 	env := deleteEnv(t)
-	wi := driveTo(t, env, "doomed", "commented terminal ticket", api.StatusWrapped)
+	wi := driveTo(t, env, "doomed", "commented terminal ticket", api.StatusDone)
 	first, err := env.WIs.AddComment(wi, env.UserID, api.AddCommentRequest{Body: "a comment"})
 	if err != nil {
 		t.Fatalf("comment: %v", err)
@@ -387,7 +387,7 @@ func TestDeleteProjectCascadesComments(t *testing.T) {
 // exactly one audit row exists (only performed deletions are recorded).
 func TestDeleteProjectReplayConverges(t *testing.T) {
 	env := deleteEnv(t)
-	driveTo(t, env, "doomed", "replay terminal ticket", api.StatusWrapped)
+	driveTo(t, env, "doomed", "replay terminal ticket", api.StatusDone)
 	if _, _, err := env.Admin.DeleteProject("doomed", env.UserID, false); err != nil {
 		t.Fatalf("delete #1: %v", err)
 	}

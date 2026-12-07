@@ -111,7 +111,7 @@ func TestW286SummaryListRows(t *testing.T) {
 		t.Fatalf("summary total %d (%d rows), full %d: %s", sum.Total, len(sum.Items), full.Total, raw)
 	}
 	want := []string{"assignee", "bundle_name", "child_count", "closed_at", "content_facts", "created_at", "goal", "id", "landing_lock",
-		"parent_id", "priority", "project", "reporter", "seq", "slug", "status", "updated_at"}
+		"parent_id", "priority", "project", "reporter", "seq", "slug", "source", "status", "updated_at"}
 	for i, row := range sum.Items {
 		var id string
 		_ = json.Unmarshal(row["id"], &id)
@@ -141,14 +141,14 @@ func TestW286SummaryListRows(t *testing.T) {
 		byID[r.ID] = r
 	}
 	a := byID[analysed]
-	if a.Goal != "analysed" || a.Status != api.StatusQueued || a.BundleName == nil || *a.BundleName != "develop" ||
+	if a.Goal != "analysed" || a.Status != api.StatusReady || a.BundleName == nil || *a.BundleName != "develop" ||
 		a.ProjectName != "alpha" || !strings.HasPrefix(a.Slug, "alpha#") || a.UpdatedAt == "" {
 		t.Fatalf("analysed row: %+v", a)
 	}
 	if a.ContentFacts != (api.ContentFacts{Acceptance: true, Analysis: true, AnalysisUnconfirmed: true}) {
 		t.Fatalf("analysed content_facts = %+v", a.ContentFacts)
 	}
-	if len(a.WaitingFor) != 1 || a.WaitingFor[0].Slug != byID[blocker].Slug || a.WaitingFor[0].Status != api.StatusQueued {
+	if len(a.WaitingFor) != 1 || a.WaitingFor[0].Slug != byID[blocker].Slug || a.WaitingFor[0].Status != api.StatusReady {
 		t.Fatalf("analysed waiting_for = %+v", a.WaitingFor)
 	}
 	if f := byID[plain].ContentFacts; f != (api.ContentFacts{}) {

@@ -53,10 +53,10 @@ const machineId = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$/;
 const bundleName = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 /** pf's next_cursor (base64url; never a leading dash) */
 const pfCursor = /^[A-Za-z0-9_][A-Za-z0-9_=-]{0,511}$/;
-const statuses: readonly DashboardStatus[] = ['running', 'paused', 'blocked', 'queued'];
+const statuses: readonly DashboardStatus[] = ['running', 'paused', 'parked', 'ready'];
 const lenses: readonly DashboardLens[] = ['ops', 'mine'];
-const reasonOrder: readonly AttentionReason[] = ['awaiting', 'stale', 'blocked', 'throttled', 'awaitingElsewhere', 'paused'];
-const statusWhere: Record<DashboardStatus, string> = { running: '运行中的工单', paused: '暂停的工单', blocked: '受阻的工单', queued: '排队的工单' };
+const reasonOrder: readonly AttentionReason[] = ['awaiting', 'stale', 'parked', 'throttled', 'awaitingElsewhere', 'paused'];
+const statusWhere: Record<DashboardStatus, string> = { running: '运行中的工单', paused: '暂停的工单', parked: '搁置的工单', ready: '就绪的工单' };
 
 const text = {
   query: '查询参数无效。',
@@ -469,7 +469,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     const { profile } = target;
     const readAt = new Date(now()).toISOString();
     const empty = { profile, lens, readAt, byProject: {}, attention: [], attentionTotal: 0 };
-    const nullCounts = { running: null, paused: null, blocked: null, queued: null, awaitingElsewhere: null, throttled: null, capped: [] };
+    const nullCounts = { running: null, paused: null, parked: null, ready: null, awaitingElsewhere: null, throttled: null, capped: [] };
     if (target.issue) return { ...empty, issue: target.issue, counts: { ...nullCounts, awaitingLocal: null } };
     const whoRead = whoamiRead(profile);
     // lens=mine: AIHub's own filter (mine=any) on the same summary reads and the live view
@@ -493,12 +493,12 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     statuses.forEach((status, index) => {
       const value = lists[index]!.value;
       if (!value) return;
-      byStatus.set(status, value.rows.filter(row => status !== 'queued' || row.bundle));
+      byStatus.set(status, value.rows.filter(row => status !== 'ready' || row.bundle));
       if (value.next) capped.push(status);
     });
     const sized = (status: DashboardStatus) => byStatus.get(status)?.length ?? null;
-    const counts: DashboardOverview['counts'] = { running: sized('running'), paused: sized('paused'), blocked: sized('blocked'),
-      queued: sized('queued'), awaitingLocal,
+    const counts: DashboardOverview['counts'] = { running: sized('running'), paused: sized('paused'), parked: sized('parked'),
+      ready: sized('ready'), awaitingLocal,
       awaitingElsewhere: liveJobs ? liveJobs.filter(job => job.question !== undefined && !localAwaiting.has(job.wi)).length : null,
       throttled: liveJobs ? liveJobs.filter(job => job.throttled).length : null, capped };
     // an admin's unscoped key: the slots of the machines reporting fresh summaries, and what stale ones still hold
@@ -508,14 +508,14 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
       : { ...sum, busy: sum.busy + (machine.slots?.busy ?? 0), max: sum.max + (machine.slots?.max ?? 0) }, { busy: 0, max: 0, staleJobs: 0 }) : undefined;
 
     const clock = now();
-    const waits = (byStatus.get('queued') ?? []).flatMap(row => row.updatedAt ? [Math.max(0, (clock - Date.parse(row.updatedAt)) / 1000)] : [])
+    const waits = (byStatus.get('ready') ?? []).flatMap(row => row.updatedAt ? [Math.max(0, (clock - Date.parse(row.updatedAt)) / 1000)] : [])
       .sort((a, b) => a - b);
     const queueWait = waits.length ? { p50: Math.floor(nearestRank(waits, 0.5)), p95: Math.floor(nearestRank(waits, 0.95)) } : undefined;
 
     const byProject: Record<string, DashboardProjectCounts> = {};
     for (const [status, rows] of byStatus) {
       for (const row of rows) {
-        const entry = byProject[row.project] ??= { running: 0, paused: 0, blocked: 0, queued: 0 };
+        const entry = byProject[row.project] ??= { running: 0, paused: 0, parked: 0, ready: 0 };
         entry[status] = (entry[status] ?? 0) + 1;
       }
     }
@@ -532,7 +532,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     const localById = new Map(localJobs.map(job => [job.id, job]));
     const localized = withJobs(localById, liveIdx);
     const attention = attentionRows(byStatus, localJobs, new Set(stale?.items ?? []), liveJobs ?? []).map(localized);
-    const recent = lens === 'mine' ? [...byStatus.get('running') ?? [], ...byStatus.get('paused') ?? [], ...byStatus.get('blocked') ?? []]
+    const recent = lens === 'mine' ? [...byStatus.get('running') ?? [], ...byStatus.get('paused') ?? [], ...byStatus.get('parked') ?? []]
       .sort((a, b) => {
         const [x, y] = [a.startedAt ?? a.updatedAt ?? '', b.startedAt ?? b.updatedAt ?? ''];
         return x !== y ? (x > y ? -1 : 1) : (a.id > b.id ? -1 : 1);
@@ -556,7 +556,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
   function attentionRows(byStatus: Map<DashboardStatus, Row[]>, local: readonly LocalJob[], staleItems: Set<string>,
     live: readonly DashboardLiveJob[]): AttentionRow[] {
     const unfinished = new Map<string, Row>();
-    for (const status of ['running', 'paused', 'blocked'] as const) for (const row of byStatus.get(status) ?? []) unfinished.set(row.id, row);
+    for (const status of ['running', 'paused', 'parked'] as const) for (const row of byStatus.get(status) ?? []) unfinished.set(row.id, row);
     const found = new Map<string, { row: Row; reasons: Set<AttentionReason> }>();
     const add = (row: Row, reason: AttentionReason) => {
       const entry = found.get(row.id) ?? { row, reasons: new Set<AttentionReason>() };
@@ -576,7 +576,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     }
     for (const row of unfinished.values()) {
       if (staleItems.has(row.id)) add(row, 'stale');
-      if (row.status === 'blocked') add(row, 'blocked');
+      if (row.status === 'parked') add(row, 'parked');
       if (row.status === 'paused') add(row, 'paused');
     }
     const rank = (reasons: Set<AttentionReason>) => reasonOrder.findIndex(reason => reasons.has(reason));
@@ -591,15 +591,15 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     const base = { profile, status: q.status, lens: q.lens, readAt: new Date(now()).toISOString() };
     if (target.issue) return { ...base, issue: target.issue };
     if (q.status === 'running') return allRunning(target, q, verify);
-    const localJobs = q.status === 'queued' ? Promise.resolve(undefined) : localRead(profile);
+    const localJobs = q.status === 'ready' ? Promise.resolve(undefined) : localRead(profile);
     // one page at the AIHub; lens=mine is its own filter (mine=any) on the same read
     const [page, local, live] = await Promise.all([listRead(profile, { status: q.status, project: q.project, bundle: q.bundle,
-      summary: q.status === 'queued', limit: pageSize, after: q.cursor ?? '', mine: q.lens === 'mine' }, statusWhere[q.status]), localJobs,
-      q.status === 'queued' ? undefined : liveRead(profile, q.project, q.lens)]);
+      summary: q.status === 'ready', limit: pageSize, after: q.cursor ?? '', mine: q.lens === 'mine' }, statusWhere[q.status]), localJobs,
+      q.status === 'ready' ? undefined : liveRead(profile, q.project, q.lens)]);
     verify();
     const failures = [page.failure, local?.failure, live?.failure].flatMap(failure => failure ? [failure] : []);
     if (!page.value) return { ...base, issue: issueOf(failures, true) };
-    const items = page.value.rows.filter(row => q.status !== 'queued' || row.bundle)
+    const items = page.value.rows.filter(row => q.status !== 'ready' || row.bundle)
       .map(withJobs(new Map(local?.value?.map(job => [job.id, job])), liveIndex(live)));
     return { ...base, items, ...(page.value.next ? { nextCursor: page.value.next } : {}), ...gapOf(failures) };
   }

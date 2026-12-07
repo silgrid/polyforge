@@ -246,7 +246,7 @@ func TestW36DevelopHumanMergeEndsLanded(t *testing.T) {
 		t.Fatalf("SYMPTOM: pf answer must reply to the merge step's ask: %s", out)
 	}
 	waitWorkflowStatus(t, d, wi, "completed", 600*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 
 	// every pf step call of the run was accepted, and no rewind was spent
 	ledger := w374Ledger(t, capDir)

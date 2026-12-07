@@ -54,8 +54,8 @@ export const EventOverrideClear = 'override_clear';
 // The postures a write lands in (protocol.OverrideView.Posture's words).
 export const OverridePostureRunning = 'running';
 export const OverridePosturePaused = 'paused';
-export const OverridePostureBlocked = 'blocked';
-export const OverridePostureQueued = 'queued';
+export const OverridePostureParked = 'parked';
+export const OverridePosturePreparation = 'preparation';
 
 /** api.StepParamsKey (common/api/types.go:159): the reserved attrs key of a QUEUED work item's step params. */
 export const StepParamsKey = 'step_params';
@@ -258,9 +258,9 @@ export async function applyOverrideScene(
 /** applyOverrideBlocked: the change into the daemon-local pending record (the sealed scene is read-only and abandoned by the re-claim). */
 export async function applyOverrideBlocked(r: RuntimeCore, wi: string, ch: OverrideChange, now?: () => Date): Promise<OverrideOutcome> {
   const { changed, entry } = await mutatePending(r, wi, ch, now);
-  if (!changed) return outcome(OverridePostureBlocked, { entry });
-  tapOverride(r, wi, ch, OverridePostureBlocked, false);
-  return outcome(OverridePostureBlocked, {
+  if (!changed) return outcome(OverridePostureParked, { entry });
+  tapOverride(r, wi, ch, OverridePostureParked, false);
+  return outcome(OverridePostureParked, {
     changed: true,
     entry,
     note: 'recorded locally; it lands with the next claim of the work item here (pf resume), which carries it into the fresh capsule',

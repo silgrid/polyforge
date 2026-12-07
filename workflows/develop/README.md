@@ -250,7 +250,7 @@ The complete variable table is in [the workflow contract's Scripts environment s
   by the forge FAILs back to `sync`; sync merges the new default branch and verification runs again. On a pass the command writes the landing record
   (`artifacts/merge/landing.json`: `{state: landed, repos, merge_commits}`) and the step
   registers it — `pf step hub wrap-attrs integration @artifacts/merge/landing.json` — so
-  the work item is wrapped with the attrs `integration` (the daemon adds the owner's
+  the work item closes with the attrs `integration` (the daemon adds the owner's
   waivers as `waivers`), awaiting the integration lane's full gate. The step declares
   `wrap_attrs: [integration]`: `pf step handoff --status done` is refused until that
   record is registered. As the lane's last
@@ -331,7 +331,7 @@ verification → publish and ends:
   record `published.py` wrote (`artifacts/publish/integration.json`:
   `{state: published, repos: [{repo, pr, head, light_verified_head}]}`, each PR's link and
   its verified head);
-- the work item is wrapped with `integration.state = published` and never enters an
+- the work item closes `done` with `integration.state = published` and never enters an
   integration batch until a person merges: nothing of it landed on the branch.
 
 The micro lane shares the publish skill, but its merge declares no `skippable`: a project's
@@ -370,7 +370,7 @@ For such a work item every step still runs, and `merge` waits for the person:
   judges the default branch's freshness (the person's landing is the integration lane's
   full gate to judge); it takes the landing by the human landing rules: the merge
   commit must carry the verified head as its branch side. What the person merged lands
-  on the merge rules and enters the next integration batch: the work item is wrapped
+  on the merge rules and enters the next integration batch: the work item closes `done` with
   `integration: {state: landed, merge_commits: …}` naming, per repo, the landed merge
   commit with its merge flag, which the integration lane reads to name the work item a
   landing commit belongs to;

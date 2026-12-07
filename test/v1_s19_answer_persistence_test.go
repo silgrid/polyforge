@@ -32,7 +32,7 @@ func TestV1S19FinalOutcomeReplayedAfterDaemonCrash(t *testing.T) {
 	// The workflow completes and the terminal wiring wraps it — the
 	// final outcome is durable in the capsule and at aihub.
 	waitWorkflowStatus(t, d, wi, "completed", 90*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 	execBefore, err := os.ReadFile(filepath.Join(capDir, "runtime-state", "execution.json"))
 	if err != nil {
@@ -49,7 +49,7 @@ func TestV1S19FinalOutcomeReplayedAfterDaemonCrash(t *testing.T) {
 	d.crash()
 	d2 := restartSameDaemon(t, d, "daemon2.log")
 	time.Sleep(5 * time.Second) // any re-derivation would show within this window
-	if st := inst.wiStatus(t, wi); st != "wrapped" {
+	if st := inst.wiStatus(t, wi); st != "done" {
 		t.Fatalf("the restarted daemon disturbed the terminal WI: %q", st)
 	}
 	if n := len(spawnJournal(t, capDir)); n != spawnsBefore {

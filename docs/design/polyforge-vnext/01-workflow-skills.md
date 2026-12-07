@@ -89,7 +89,7 @@ Step element fields — the twelve keys the driver parses (`extStep` in `interna
 
 The lane file declares no inter-step input wiring, no `cwd` and no ordering key: upstream artifacts land in the capsule's `artifacts/` and in `execution.json`'s `steps.<id>.output`, a downstream step's instructions read them by path convention; the step process's cwd is always the capsule root.
 
-**Load-time validation (the code is authoritative)**: AIHub does not parse the lane file when creating a WI. Before claiming, the daemon first runs a candidate check on the local checkout's bundle (`common/workflow.CheckCandidates`: a candidate without a prefix, a `harness` key, or broken YAML → `DAEMON-414`, the WI stays queued; auto-pull skips that bundle). Structural validation runs when the worker machine's driver loads the materialized bundle (`LoadWorkflow` → `validateWorkflow`); any rule failing → that workflow fails to load and the WI is not dispatched; the error names the step and the problem, without a rule number or error code. Reading is lenient: unknown keys are ignored.
+**Load-time validation (the code is authoritative)**: AIHub does not parse the lane file when creating a WI. Before claiming, the daemon first runs a candidate check on the local checkout's bundle (`common/workflow.CheckCandidates`: a candidate without a prefix, a `harness` key, or broken YAML → `DAEMON-414`, the WI stays `ready`; auto-pull skips that bundle). Structural validation runs when the worker machine's driver loads the materialized bundle (`LoadWorkflow` → `validateWorkflow`); any rule failing → that workflow fails to load and the WI is not dispatched; the error names the step and the problem, without a rule number or error code. Reading is lenient: unknown keys are ignored.
 
 | Rule | Content |
 |---|---|
@@ -251,7 +251,7 @@ Only a rollback archive produces `gate_fail_rewind` / `gate_fail_rewind_text_onl
 ### 6.4 The incomplete result <!-- §6.4 -->
 
 1. A step may honestly produce `incomplete` (not a quality veto, but a failure to finish).
-2. The driver puts the workflow into `blocked` with the current position unchanged; the runtime first seals and pushes the capsule, then puts the WI into aihub `blocked` with `SessionEnd(blocked)` (`waiting_on=owner`; `runtime/recover.go`).
+2. The driver puts the workflow into `blocked` with the current position unchanged; the runtime first seals and pushes the capsule, then puts the WI into aihub `parked` with `SessionEnd(parked)` (`waiting_on=owner`; `runtime/recover.go`).
 3. The way out is left to a human: `pf resume <wi>` (continue: re-claim and continue at the original step) or `pf cancel <wi>` (give up) (`v2-converge.md#§6`).
 
 ### 6.5 The driver main loop <!-- §6.5 -->
@@ -268,7 +268,7 @@ The main loop is the Go driver inside the daemon (`driver/driver.go` `Run`), rep
 
 Before the step right after a verification-less lane's build step is dispatched, the driver's fast-lane guard (`guardFastLane`) judges the build step's diff; a refusal is terminal (`failed_gate`) in that one write and nothing is dispatched.
 
-**The wrap-up mapping** (`runtime/recover.go`): `completed` → after the seal push, `SessionEnd(wrapped)`; `failed_gate`/`failed_rewind_exhausted` → after the seal push, `SessionEnd(failed)`, whose note carries the driver's bounded `termination_reason` when one is recorded (empty otherwise); `blocked` → after sealing, `SessionEnd(blocked)`. When the terminal seal push fails, the close degrades to blocked (`v2-converge.md#§D`).
+**The wrap-up mapping** (`runtime/recover.go`): `completed` → after the seal push, `SessionEnd(wrapping)` (the session kept) then `SessionEnd(done)`; a restart that finds the run finished replays both, `wrapping` first (a repeated `wrapping` is the same verdict); `failed_gate`/`failed_rewind_exhausted` → after the seal push, `SessionEnd(failed)`, whose note carries the driver's bounded `termination_reason` when one is recorded (empty otherwise); `blocked` → after sealing, `SessionEnd(parked)`. When the terminal seal push fails, the close degrades to parked (`v2-converge.md#§D`).
 
 ### 6.6 Budget <!-- §6.6 -->
 
