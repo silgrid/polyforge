@@ -41,6 +41,8 @@ import { ExecRunner, Store, type Manager, type Slots } from '@polyforge/pf-engin
 import type { TokenRegistry } from '@polyforge/pf-engine/token';
 import { AnalysisFace, newTaskManager } from '../analysis/index.ts';
 import {
+  AlertLookEveryMs,
+  AlertPatrol,
   CellCore,
   beginAdmit,
   degradedReason,
@@ -60,6 +62,7 @@ import {
 } from '../cells/index.ts';
 import { announceRestart, claimRepoNames, engineFunctions, laneOf, recordSubmitRejected, warnMissingClones, type JobsCell } from '../jobs/index.ts';
 import {
+  HeavyLeases,
   HostSlots,
   JobQueue,
   LeaseSnapCache,
@@ -272,6 +275,7 @@ export class CellEngine implements Cell {
       jobHeld: (wi) => this.q.isRunning(wi) || this.q.isPending(wi),
       log: (line) => host.log(line),
       now: () => host.now(),
+      roundHub: leaseHubOf(this.hub),
     });
   }
 
@@ -491,6 +495,9 @@ export class CellEngine implements Cell {
     checkLease: (signal, wi, repo) => intervalLeasesOf(this.leases).check(signal, wi, repo),
     apiKey: () => this.core.effectiveKey,
     locateTranscript: (capsuleDir, entries) => liveTranscript(stepAgentSessionsDir(this.rtCfg), claudeConfigDir(), capsuleDir, entries),
+    heavy: new HeavyLeases(this.verifyQ, {
+      onWait: (d, waiting) => this.sup.link(d.wi).fact({ kind: 'step_heavy_wait', step: d.step, spawnN: d.spawn, waiting }),
+    }),
     };
   }
 
@@ -654,6 +661,10 @@ export class CellEngine implements Cell {
     this.#timers.push(setInterval(() => this.#tick(), dispatchTickMs));
     this.#timers.push(setInterval(() => void this.#wave(), drainIntervalMs));
     void heartbeatLoop(this.core, signal).catch((err) => log(`daemon: heartbeat loop: ${(err as Error).message}`));
+    const alerts = new AlertPatrol(this.hub, log);
+    this.#timers.push(setInterval(() => {
+      if (!this.modes.shuttingDown()) void alerts.look();
+    }, AlertLookEveryMs));
   }
 
   /** The Cell reached its serving point. */
@@ -674,6 +685,7 @@ export class CellEngine implements Cell {
         void rotationTick(this.core); // ROTDRAIN: off the tick (a probe or a check at most every 10 s)
         await maybeSwitchConnection(this.core);
         this.dispatch();
+        this.stepCell.heavy?.sweep();
         this.verifyQ.tick();
         await this.analysis.dispatch();
       } catch (err) {

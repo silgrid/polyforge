@@ -5,6 +5,7 @@ import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/pf-core/config';
 import { releaseVersion, nameProviders, piEfforts } from '@polyforge/shared';
 import type { Catalog } from '@polyforge/shared';
 import { piCatalog } from './adapters/pi-options.ts';
@@ -25,6 +26,9 @@ const maxBytes = 4 * 1024 * 1024;
 const tierPattern = /^step_tiers\.([a-z][a-z0-9-]{0,39})$/;
 const lanePattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const cellLimitKey = 'cell_max_concurrent_jobs';
+/** The Host's capacity keys 设置 › 此主机 › 运行容量 edits (docs/reference/config.md). */
+const capacityKeys = ['max_concurrent_jobs', 'max_concurrent_bars', 'bar_load_threshold'] as const;
+type CapacityKey = typeof capacityKeys[number];
 /** A read's time limit; a write's is editTimeoutMs. */
 const readTimeoutMs = 5000;
 /** A config write waits for the running daemon's reload (pf's own client gives that 120 s), so allow more. */
@@ -192,6 +196,43 @@ function candidateList(value: unknown): string[] | undefined {
 function sameList(actual: readonly string[] | null, expected: readonly string[] | null) {
   return actual === null || expected === null ? actual === expected :
     actual.length === expected.length && actual.every((value, index) => value === expected[index]);
+}
+
+/** A capacity value pf accepts: an integer >= 1, the load gate any number > 0 (bounded so a typo is not stored). */
+function validCapacity(key: CapacityKey, value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 100_000 &&
+    (key === 'bar_load_threshold' || Number.isSafeInteger(value));
+}
+
+/** A capacity key's value in the Host file, from pf's Host config list: null when unset, undefined when unreadable. */
+function capacityValue(doc: ReturnType<typeof record>, key: CapacityKey): number | null | undefined {
+  const row = Array.isArray(doc?.items) ? doc.items.map(record).find(item => item?.key === key) : undefined;
+  if (!row || (row.source !== 'file' && row.source !== 'default')) return;
+  if (row.source === 'default') return null;
+  // pf lists an int key as a JSON number and the load gate as its text.
+  const value = typeof row.value === 'string' && row.value.trim() ? Number(row.value) : row.value;
+  return validCapacity(key, value) ? value : undefined;
+}
+
+/**
+ * The Host's capacity: each key's file value and the default an unset one takes. The defaults are computed here from
+ * this process's CPUs and memory, which are the station's: both run in the same host container.
+ */
+function capacityFrom(doc: ReturnType<typeof record>) {
+  const resources = hostResources();
+  const defaults: Record<CapacityKey, number> = {
+    max_concurrent_jobs: defaultMaxConcurrentJobs(resources),
+    max_concurrent_bars: defaultMaxConcurrentBars(resources),
+    bar_load_threshold: defaultBarLoadThreshold(resources),
+  };
+  const rows = capacityKeys.map(key => ({ key, value: capacityValue(doc, key), default: defaults[key] }));
+  if (rows.some(row => row.value === undefined)) return;
+  return { cpus: resources.cpus, memoryMiB: resources.memoryMiB, rows: rows as { key: CapacityKey; value: number | null; default: number }[] };
+}
+
+function keyOutcome(doc: ReturnType<typeof record>, key: string) {
+  const outcome = Array.isArray(doc?.outcomes) && doc.outcomes.map(record).find(item => item?.key === key);
+  return outcome && outcome.status === 'applied';
 }
 
 function tierOutcome(doc: ReturnType<typeof record>) {
@@ -489,6 +530,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     });
     const workflows = workflowsFrom(workflowDoc);
     const stored = tiersFrom(tierDoc);
+    const capacity = capacityFrom(tierDoc);
     const tiers = stored && tierRows(stored);
     const version = valueOrUndefined(versionDoc?.version);
     const catalog = nameProviders(piCatalog(piResult), piConnectionNames?.() ?? new Map());
@@ -504,6 +546,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       cells: cells ? undefined : '无法读取 AIHub 列表。',
       cellAdd: cellAdd.issue,
       tiers: tiers ? undefined : '无法读取主机默认回退链。',
+      capacity: capacity ? undefined : '无法读取运行容量。',
       version: version ? undefined : '无法读取 Polyforge 版本。',
       models: piModels ? '模型来自 Pi 目录，可用性需单独核验。' : '无法读取 Pi 模型目录。',
       skill,
@@ -518,9 +561,9 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       ...(!tiers && { tiers: failure('主机默认回退链', tierRead, 'config list', registryTimeoutMs, '可读的主机默认回退链（items）') }),
       ...(!version && { version: failure('Polyforge 版本', versionRead, 'version', readTimeoutMs, '版本号（version）') }),
     };
-    return { cells, tiers, version, ...(bundle && { bundleVersion: bundle.current, bundlePreviousVersion: bundle.previous }), issues,
+    return { cells, tiers, capacity, version, ...(bundle && { bundleVersion: bundle.current, bundlePreviousVersion: bundle.previous }), issues,
       ...(Object.keys(failures).length && { failures }),
-      canWriteTiers: Boolean(tiers && fileHash(tierDoc)), canWriteCells: Boolean(cells), canAddCells: Boolean(cellAdd.dir),
+      canWriteTiers: Boolean(tiers && fileHash(tierDoc)), canWriteCapacity: Boolean(capacity && fileHash(tierDoc)), canWriteCells: Boolean(cells), canAddCells: Boolean(cellAdd.dir),
       ...native, harnessCatalogs, piAuthorizations };
   }
 
@@ -591,6 +634,34 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     }
     if (!tierOutcome(receipt)) throw new HttpError(409, '主机默认回退链已写入，但无法确认已生效。');
     return { kind: 'tier' as const, tier: { id, name: id, candidates: next } };
+  }
+
+  /**
+   * Writes one Host capacity key against the value last read (`expected`, null for unset); null unsets it, so the
+   * resource default applies again. The running station applies it live (the keys are live).
+   */
+  async function writeCapacity(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
+    const { key, value, expected } = input;
+    const known = capacityKeys.find(item => item === key);
+    if (Object.keys(input).length !== 4 || !known || !(value === null || validCapacity(known, value)) ||
+        !(expected === null || validCapacity(known, expected)) || value === expected) {
+      throw new HttpError(400, known === 'bar_load_threshold' ? '负载闸门须为正数。' : '运行容量须为正整数。');
+    }
+    const current = await orNone(hostConfig(true));
+    verify();
+    const hash = fileHash(current);
+    const before = capacityValue(current, known);
+    if (!hash || before === undefined) throw new HttpError(503, '无法读取主机配置。');
+    if (before !== expected) throw new HttpError(409, '运行容量已变化，请刷新后重试。');
+    const receipt = await configWrite({ host: true, cwd }, value === null ? { set: false, key: known, expectHash: hash }
+      : { set: true, key: known, value: String(value), expectHash: hash }, signal);
+    const capacity = capacityFrom(await orNone(hostConfig(true)));
+    verify();
+    if (!receipt || !capacity || capacity.rows.find(row => row.key === known)?.value !== value) {
+      throw new HttpError(409, '无法确认运行容量的写入结果，请刷新配置后核对。');
+    }
+    if (!keyOutcome(receipt, known)) throw new HttpError(409, '运行容量已写入，但无法确认已生效。');
+    return { kind: 'host-capacity' as const, capacity };
   }
 
   async function writeCell(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
@@ -781,7 +852,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
      */
     async write(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
       if (input.kind !== 'tier' && input.kind !== 'cell-limit' && input.kind !== 'cell-add' && input.kind !== 'cell-timeout' &&
-          input.kind !== 'cell-model-source' && input.kind !== 'cell-rotate-key' && input.kind !== 'cell-remove') {
+          input.kind !== 'cell-model-source' && input.kind !== 'cell-rotate-key' && input.kind !== 'cell-remove' && input.kind !== 'host-capacity') {
         throw new HttpError(400, '未提供可编辑的设置类型。');
       }
       if (writing) throw new HttpError(409, '已有一项主机设置正在写入。');
@@ -796,6 +867,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
         }
         if (input.kind === 'cell-timeout') return await writeCellTimeout(input, verify, signal);
         if (input.kind === 'cell-model-source') return await writeCellModelSource(input, verify, signal);
+        if (input.kind === 'host-capacity') return await writeCapacity(input, verify, signal);
         return await (input.kind === 'tier' ? writeTier(input, verify, signal) : writeCell(input, verify, signal));
       } finally { writing = false; }
     },

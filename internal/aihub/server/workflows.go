@@ -65,9 +65,10 @@ func (s *Server) viewer(idn *identity) (core.Viewer, error) {
 	return v, rows.Err()
 }
 
-// hWorkflowCatalog serves GET /api/v1/workflows: the active workflows the
-// caller sees — every global one and the project workflows of the
-// projects it reads (include_deleted=1 adds the tombstones).
+// hWorkflowCatalog serves GET /api/v1/workflows: the active workflows of
+// one kind (?kind=, lane when unasked) the caller sees — every global one
+// and the project workflows of the projects it reads (include_deleted=1
+// adds the tombstones).
 func (s *Server) hWorkflowCatalog(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	include := false
 	switch v := r.URL.Query().Get("include_deleted"); v {
@@ -81,7 +82,7 @@ func (s *Server) hWorkflowCatalog(w http.ResponseWriter, r *http.Request, idn *i
 	if err != nil {
 		return err
 	}
-	cat, err := s.Registry.Catalog(include, v)
+	cat, err := s.Registry.Catalog(r.URL.Query().Get("kind"), include, v)
 	if err != nil {
 		return err
 	}
@@ -215,7 +216,7 @@ func (s *Server) hWidenWorkflow(w http.ResponseWriter, r *http.Request, idn *ide
 }
 
 // hProjectWorkflows serves GET /api/v1/projects/{id}/workflows: the
-// project's installs (project read: member or global admin, api-key
+// project's installs of one kind (?kind=, lane when unasked; project read: member or global admin, api-key
 // scope applied; a non-reader gets the concealed CORE-404).
 func (s *Server) hProjectWorkflows(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	projectID, err := s.projectIDOf(r.PathValue("id"))
@@ -225,15 +226,15 @@ func (s *Server) hProjectWorkflows(w http.ResponseWriter, r *http.Request, idn *
 	if err := s.mustRead(idn, projectID, "project %q", r.PathValue("id")); err != nil {
 		return err
 	}
-	list, err := s.Registry.Installs(projectID)
+	list, err := s.Registry.Installs(projectID, r.URL.Query().Get("kind"))
 	if err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, list)
 }
 
-// projectWriteGate is the install routes' gate: a project writer (the
-// work-item create gate, OD-WD4) on an active project.
+// projectWriteGate is the project publish gate: a project writer (the
+// work-item create gate) on an active project.
 func (s *Server) projectWriteGate(idn *identity, ref string) (string, error) {
 	projectID, err := s.projectIDOf(ref)
 	if err != nil {
@@ -245,10 +246,27 @@ func (s *Server) projectWriteGate(idn *identity, ref string) (string, error) {
 	return projectID, s.refuseDeactivated(projectID)
 }
 
+// projectMaintainGate is projectWriteGate narrowed to the project's
+// maintainers and the admins: what runs on every member's host (a lane,
+// a schedule) is installed by a maintainer.
+func (s *Server) projectMaintainGate(idn *identity, ref, what string) (string, error) {
+	projectID, err := s.projectIDOf(ref)
+	if err != nil {
+		return "", err
+	}
+	if err := s.mustWrite(idn, projectID); err != nil {
+		return "", err
+	}
+	if err := s.requireProjectMaintainer(idn, projectID, what); err != nil {
+		return "", err
+	}
+	return projectID, s.refuseDeactivated(projectID)
+}
+
 // hInstallWorkflow serves PUT /api/v1/projects/{id}/workflows/{name}:
 // install, upgrade or move one workflow in the project.
 func (s *Server) hInstallWorkflow(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	projectID, err := s.projectWriteGate(idn, r.PathValue("id"))
+	projectID, err := s.projectMaintainGate(idn, r.PathValue("id"), "workflow install")
 	if err != nil {
 		return err
 	}
@@ -269,7 +287,7 @@ func (s *Server) hInstallWorkflow(w http.ResponseWriter, r *http.Request, idn *i
 
 // hUninstallWorkflow serves DELETE /api/v1/projects/{id}/workflows/{name}.
 func (s *Server) hUninstallWorkflow(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	projectID, err := s.projectWriteGate(idn, r.PathValue("id"))
+	projectID, err := s.projectMaintainGate(idn, r.PathValue("id"), "workflow uninstall")
 	if err != nil {
 		return err
 	}

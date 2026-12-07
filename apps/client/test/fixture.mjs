@@ -803,7 +803,7 @@ export function createFixture({ tls, assets } = {}) {
   let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
   let remote; // 设置 → 常规 → 对外访问 (createRemote)
   let migrations; // 数据迁移 (createMigrations)
-  let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails;
+  let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails, lagEcho;
   let job, jobQuestion, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it),
@@ -823,6 +823,8 @@ export function createFixture({ tls, assets } = {}) {
   // previewPorts is the host's 404 page, as nothing listens there.
   let previewDown;
   let previewDenied;
+  // The host's preview origin the port list names (`previewOrigin`), where a 网页 tab loads; null by default.
+  let previewOrigin;
   // The history's pictures (workstation/service/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
   // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
   let historyImages;
@@ -903,6 +905,9 @@ export function createFixture({ tls, assets } = {}) {
     // The next prompt's runtime fails to start (host.ts dispatch): the host takes the prompt and runs the turn, echoes
     // nothing, and ends it with the run error at /__fixture/start-failed.
     startFails = options.startFails ?? false;
+    // The page's stream runs behind the history (a proxy buffering it): a prompt's or steer's user message is in the
+    // history at once, its live echo held until /__fixture/lag-flush.
+    lagEcho = options.lagEcho ?? false;
     jobMode = options.jobMode;
     job = jobMode && {
       wi: 'wi_fixture1', slug: 'polyforge#999', profile: 'public', status: 'needs_input',
@@ -916,6 +921,7 @@ export function createFixture({ tls, assets } = {}) {
     previewPorts = options.previewPorts ?? [];
     previewDown = new Set(options.previewDown ?? []);
     previewDenied = new Set(options.previewDenied ?? []);
+    previewOrigin = options.previewOrigin ?? null;
   }
   reset();
 
@@ -939,6 +945,9 @@ export function createFixture({ tls, assets } = {}) {
   // that a watch joining while it streams gets what the host sends one: its start, with the text so far.
   const emit = (id, value) => {
     const row = rows.get(id);
+    // Like the host (host.ts stamp): a message it recorded names its history row (positions here, as the reads give them).
+    const at = value?.type === 'message_end' && value.message && !value.message.entryId ? row?.context.lastIndexOf(value.message) ?? -1 : -1;
+    if (at >= 0) value = { ...value, message: { ...value.message, entryId: `entry-${at}` } };
     if (row && value && typeof value === 'object') row.reply = LiveReply.follow(row.reply, value);
     for (const { page, name } of watchers(id)) event(page.response, { channel: name, event: value });
   };
@@ -1247,7 +1256,7 @@ export function createFixture({ tls, assets } = {}) {
       if (pathname === '/__fixture/trace' && method === 'GET') return json(response, calls);
       // 端口: the ports, and a dev server's page under /preview/<port>/ (the host forwards it, preview.ts), or the host's
       // 502 page for a port in previewDown.
-      if (pathname === '/api/preview/ports' && method === 'GET') return json(response, { ports: previewPorts });
+      if (pathname === '/api/preview/ports' && method === 'GET') return json(response, { ports: previewPorts, origin: previewOrigin });
       const preview = /^\/preview\/([1-9][0-9]*)\//.exec(pathname);
       if (preview && method === 'GET') {
         const port = Number(preview[1]);
@@ -1292,13 +1301,26 @@ export function createFixture({ tls, assets } = {}) {
       if (pathname === '/__fixture/release' && method === 'POST') {
         const row = rows.get(input?.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
-        // `reply`: the turn's last message (role, content, model), else the fixture's own answer.
-        const reply = input.reply ?? assistant('流式回答完成');
+        // `reply`: the turn's last message (role, content, model), else the fixture's own answer; `entryId`: the row a
+        // spec's routed history holds it under, which its live event names.
+        const reply = { ...input.reply ?? assistant('流式回答完成'), ...(input.entryId ? { entryId: input.entryId } : {}) };
         row.context.push(reply);
         const text = reply.content.map(block => block.text ?? '').join('');
         emit(row.id, { type: 'message_update', assistantMessageEvent: { type: 'text_end', contentIndex: 0, content: text } });
         emit(row.id, { type: 'message_end', message: reply });
         end(row);
+        return json(response, { ok: true });
+      }
+      if (pathname === '/__fixture/prompt-rows' && method === 'POST') {
+        const row = rows.get(input?.id);
+        if (!row || !Array.isArray(input.rows)) return json(response, { error: 'Fixture session not found' }, 404);
+        row.promptRows = [...input.rows];
+        return json(response, { ok: true });
+      }
+      if (pathname === '/__fixture/lag-flush' && method === 'POST') {
+        const row = rows.get(input?.id);
+        for (const value of row?.lagged ?? []) emit(row.id, value);
+        if (row) row.lagged = [];
         return json(response, { ok: true });
       }
       if (pathname === '/__fixture/start-failed' && method === 'POST') {
@@ -1340,8 +1362,12 @@ export function createFixture({ tls, assets } = {}) {
           rows.get(input.id).contextUsage = { usedTokens, contextWindow };
           rows.get(input.id).usageStats = stats;
         }
-        // `history`: a row the host recorded with no live event of its own (a Pi wake-up's notice row), stored first.
-        if (input.history) rows.get(input.id).context.push(input.history);
+        // `history`: a row the host recorded with no live event of its own (a Pi wake-up's notice row), stored first; a
+        // message_end with it is that row's live event.
+        if (input.history) {
+          rows.get(input.id).context.push(input.history);
+          if (input.event?.type === 'message_end') input.event.message = input.history;
+        }
         // A turn the host starts by itself (a wake-up) runs until /__fixture/release, as a prompt's does.
         if (input.event?.type === 'agent_start') {
           const row = rows.get(input.id);
@@ -1356,6 +1382,12 @@ export function createFixture({ tls, assets } = {}) {
       if (pathname === '/__fixture/broadcast' && method === 'POST') {
         for (const page of streams.values()) event(page.response, input);
         return json(response, { ok: true, streams: streams.size });
+      }
+      // A watch that dies unseen: the session's channels stop getting its events, the page stream stays open and says
+      // nothing (a phone back from sleep with no visibility change).
+      if (pathname === '/__fixture/mute' && method === 'POST') {
+        for (const { page, name } of watchers(input?.id)) page.channels.delete(name);
+        return json(response, { ok: true });
       }
       if (pathname === '/__fixture/drop' && method === 'POST') {
         eventFailures = input?.failures ?? 0;
@@ -1811,13 +1843,19 @@ export function createFixture({ tls, assets } = {}) {
           }
           // The host keeps a prompt's images with the history; its message names them (history-images.ts).
           const images = Array.isArray(input.images) ? input.images.map(item => keepImage(id, item)) : [];
-          const turn = images.length ? { role: 'user', content: [...(input.message ? [{ type: 'text', text: input.message }] : []), ...images] }
+          const sent = images.length ? { role: 'user', content: [...(input.message ? [{ type: 'text', text: input.message }] : []), ...images] }
             : user(input.message);
+          // The host names the send the message echoes by the page's request ID (host.ts stamp).
+          const requestId = request.headers['idempotency-key'];
+          // A spec that routes the history with rows of its own names the rows its prompts' echoes take (/__fixture/prompt-rows).
+          const entryId = row.promptRows?.shift();
+          const turn = { ...sent, ...(typeof requestId === 'string' ? { requestId } : {}), ...(entryId ? { entryId } : {}) };
           row.running = true;
           row.awaiting = input.message.includes('权限');
           row.context.push(turn);
           emit(id, { type: 'agent_start' });
-          emit(id, { type: 'message_end', message: turn });
+          if (lagEcho) row.lagged = [...row.lagged ?? [], { type: 'message_end', message: turn }];
+          else emit(id, { type: 'message_end', message: turn });
           // Pi stamps its reply when the request starts.
           emit(id, { type: 'message_start', message: { role: 'assistant', content: [], timestamp: Date.now() } });
           emit(id, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '流式' } });

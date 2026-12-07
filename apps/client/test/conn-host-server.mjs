@@ -11,8 +11,13 @@
 //   POST /__conn/network {offline}    offline: every connection drops and every /api/ request is cut (the page shell still loads)
 //   POST /__conn/cut                  drops every connection once (the page's event stream with it)
 //   POST /__conn/lose {path}          the next POST to `path` runs on the host, and its answer is dropped
+//   POST /__conn/stall {on}           on: every new /api/ request is held unanswered (the page's own timeout ends it); off:
+//                                     the held ones are dropped and requests flow again
+//   POST /__conn/refuse {path, status, error}  the next /api/ request to `path` gets the host's JSON refusal `error`
 //   POST /__conn/emit {id, text}      the held turn of session `id` streams `text`
 //   POST /__conn/settle {id}          the held turn ends with the reply it streamed
+//   POST /__conn/update {id, event}   the held turn of session `id` sends `event` (a thinking or call frame, say)
+//   POST /__conn/pace {start}         each runtime takes `start` ms to start, as a cold Harness does (0 by default)
 //   POST /__conn/ask {id}             the held turn of session `id` asks the owner a yes/no question (until it settles)
 //   GET  /__conn/log                  the /api/ requests that reached the host: {method, url, replayed}
 //   GET  /__conn/sent?id=             the user messages in the session's history
@@ -38,10 +43,12 @@ await mkdir(workspace);
 await build({ configFile: 'vite.web.config.ts', logLevel: 'warn', build: { outDir: web, emptyOutDir: true } });
 
 const held = new Map();
+const pace = { start: 0 };
 const assistant = text => ({ role: 'assistant', content: [{ type: 'text', text }], stopReason: 'stop', timestamp: Date.now() });
 const adapter = {
   available: async () => true,
   async start(input) {
+    if (pace.start) await new Promise(resolve => setTimeout(resolve, pace.start));
     return {
       async prompt(text) {
         input.onEvent({ type: 'agent_start' });
@@ -93,6 +100,9 @@ const sockets = new Set();
 const log = [];
 let offline = false;
 let lose;
+let stalled = false;
+const stalls = new Set();
+let refusal;
 // The page's send reaches the runtime a moment after the page shows it.
 async function heldTurn(id) {
   for (let i = 0; i < 200 && !held.has(id); i++) await new Promise(resolve => setTimeout(resolve, 25));
@@ -124,12 +134,27 @@ async function control(req, res, url) {
     case '/__conn/lose':
       lose = input.path;
       return answer(res, 200, { ok: true });
+    case '/__conn/stall':
+      stalled = input.on === true;
+      if (!stalled) for (const socket of stalls) socket.destroy();
+      stalls.clear();
+      return answer(res, 200, { ok: true });
+    case '/__conn/refuse':
+      refusal = { path: input.path, status: input.status, error: input.error };
+      return answer(res, 200, { ok: true });
     case '/__conn/emit': {
       const turn = await heldTurn(input.id);
       turn.text += input.text;
       turn.emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: input.text } });
       return answer(res, 200, { ok: true });
     }
+    case '/__conn/update': {
+      (await heldTurn(input.id)).emit(input.event);
+      return answer(res, 200, { ok: true });
+    }
+    case '/__conn/pace':
+      pace.start = Number(input.start) || 0;
+      return answer(res, 200, { ok: true });
     case '/__conn/ask': {
       const turn = await heldTurn(input.id);
       turn.emit({ type: 'extension_ui_request', id: `ask-${input.id}`, method: 'confirm', title: '继续吗？', message: '确认后继续。' });
@@ -176,6 +201,12 @@ const proxy = (req, res) => {
   }
   const api = url.pathname.startsWith('/api/');
   if (offline && api) { req.socket.destroy(); return; }
+  if (stalled && api) { stalls.add(req.socket); return; }
+  if (api && refusal?.path === url.pathname) {
+    const { status, error } = refusal;
+    refusal = undefined;
+    return answer(res, status, { error });
+  }
   const dropAnswer = api && req.method === 'POST' && lose === url.pathname;
   if (dropAnswer) lose = undefined;
   let answered;

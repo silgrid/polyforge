@@ -1,0 +1,38 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/FollowupAdd.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "area": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    },
+    "nonce": {
+      "type": "string"
+    },
+    "note_id": {
+      "type": "string"
+    },
+    "recurs": {
+      "type": "string"
+    },
+    "severity": {
+      "type": "string"
+    },
+    "step": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "work_item": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.FollowupAdd",
+  "type": "object"
+}

@@ -1,0 +1,95 @@
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/pull-refresh.ts, apps/client/test/fixture.mjs
+// A session's refresh on a phone, once per phone width (playwright.config.ts phone-*): a phone may come back from sleep,
+// the background or another network with no visibility change, its watch dead though it looks connected
+// (/__fixture/mute: the host stops sending the session's events, the page stream says nothing). The newest end is the
+// history's bottom (its top loads older rows), so a finger pulling up there, released past 64 px, watches again, reads
+// the history and the status: the reply that went on meanwhile shows as the host has it, and the text streams on with
+// nothing lost or doubled. A pull let go short does nothing. A network back online, or a page shown again from the
+// back-forward cache, watches again by itself.
+import { expect, test } from '@playwright/test';
+import type { APIRequestContext, CDPSession, Page } from '@playwright/test';
+
+test.describe.configure({ timeout: 90_000 });
+
+const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
+const streaming = (page: Page) => thread(page).locator('article[data-streaming]');
+const delta = (text: string) => ({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: text } });
+
+async function fixture(request: APIRequestContext, path: string, data: Record<string, unknown>) {
+  expect((await request.post(`/__fixture/${path}`, { data })).ok(), path).toBe(true);
+}
+
+/** Signed in, Pi 历史 open, a prompt sent: its reply streams (the fixture's 「流式…」), the page watching. */
+async function streamingReply(page: Page, request: APIRequestContext) {
+  await fixture(request, 'reset', {});
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await page.getByRole('complementary', { name: '会话导航' }).getByTitle('Pi 历史', { exact: true }).click();
+  await expect(thread(page).getByText('Pi 历史回答')).toBeVisible();
+  await page.getByLabel('消息', { exact: true }).fill('继续');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(streaming(page)).toContainText('流式');
+  await fixture(request, 'emit', { id: 'seed-pi', event: delta('（第一段）') });
+  await expect(streaming(page)).toContainText('（第一段）');
+}
+
+const indicator = (page: Page) => page.locator('.shell-pull[data-edge="bottom"]');
+
+/** A finger at the history's bottom dragging up `distance` px, then lifted (before it lifts, `held` runs). */
+async function pullUp(page: Page, cdp: CDPSession, distance: number, held?: () => Promise<void>) {
+  await thread(page).evaluate(el => { el.scrollTop = el.scrollHeight; });
+  const box = (await thread(page).boundingBox())!;
+  const x = box.x + box.width / 2;
+  const from = box.y + box.height - 30;
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y, id: 0 }] });
+  await touch('touchStart', from);
+  for (let step = 1; step <= 6; step++) await touch('touchMove', from - distance * step / 6);
+  await held?.();
+  await touch('touchEnd');
+}
+
+test('a pull up past the history\'s bottom watches a dead watch again: the reply shows as the host has it and streams on whole', async ({ page, request }) => {
+  await streamingReply(page, request);
+  await fixture(request, 'mute', { id: 'seed-pi' });
+  await fixture(request, 'emit', { id: 'seed-pi', event: delta('（第二段）') });
+  // No visibility change, no error: the page stays where it was.
+  await page.waitForTimeout(1_500);
+  await expect(streaming(page)).not.toContainText('（第二段）');
+  const cdp = await page.context().newCDPSession(page);
+  // Let go short of 64 px: nothing.
+  await pullUp(page, cdp, 40, async () => { await expect(indicator(page)).toContainText('继续上拉刷新'); });
+  await page.waitForTimeout(800);
+  await expect(streaming(page)).not.toContainText('（第二段）');
+  // Past it: 「松开刷新」, and the release refreshes.
+  await pullUp(page, cdp, 120, async () => { await expect(indicator(page)).toContainText('松开刷新'); });
+  await expect(streaming(page)).toContainText('（第一段）（第二段）', { timeout: 10_000 });
+  // It streams on, nothing doubled.
+  await fixture(request, 'emit', { id: 'seed-pi', event: delta('（第三段）') });
+  await expect(streaming(page)).toContainText('（第一段）（第二段）（第三段）');
+  expect(await streaming(page).evaluate(el => el.textContent!.split('（第二段）').length - 1)).toBe(1);
+  await expect(indicator(page)).not.toHaveAttribute('data-refreshing');
+  // The top is the older rows' end: no pull-to-refresh indicator there on a phone.
+  await expect(page.locator('.session-thread > .shell-pull')).toHaveCount(0);
+});
+
+test('back online, or shown again from the back-forward cache, the page watches again by itself', async ({ page, request }) => {
+  await streamingReply(page, request);
+  await fixture(request, 'mute', { id: 'seed-pi' });
+  await fixture(request, 'emit', { id: 'seed-pi', event: delta('（离线时）') });
+  await page.waitForTimeout(1_000);
+  await expect(streaming(page)).not.toContainText('（离线时）');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(streaming(page)).toContainText('（第一段）（离线时）', { timeout: 10_000 });
+
+  await fixture(request, 'mute', { id: 'seed-pi' });
+  await fixture(request, 'emit', { id: 'seed-pi', event: delta('（缓存里）') });
+  await page.waitForTimeout(1_000);
+  await expect(streaming(page)).not.toContainText('（缓存里）');
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(streaming(page)).toContainText('（离线时）（缓存里）', { timeout: 10_000 });
+});

@@ -137,7 +137,7 @@ test('TestInitRefusesBrokenMarkersAndScratchFile: an unclosed section, a scratch
 
 test('TestStrayEntries: entries outside the convention, sorted, with their destinations; an initialized workspace has none', (t) => {
   const ws = tempDir(t);
-  for (const d of ['.repo/a', 'capsules/x', 'scratch', '.polyforge/repo-map', '.polyforge/watchers', '.polyforge/workflows/notes', '.pi', '.claude', 'docs', 'clone/.git']) {
+  for (const d of ['.repo/a', 'capsules/x', 'scratch', '.polyforge/repo-map', '.polyforge/watchers', '.polyforge/workflows/notes', '.polyforge/schedules/sweep', '.pi', '.claude', 'docs', 'clone/.git']) {
     fs.mkdirSync(path.join(ws, d), { recursive: true, mode: 0o755 });
   }
   for (const f of ['.polyforge.yaml', 'CLAUDE.md', 'AGENTS.md', 'go.work', 'go.work.sum', '.gitignore', '.mcp.json', '.env.example',

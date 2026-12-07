@@ -3,7 +3,7 @@
 // default applies); every value is validated on load with Go's refusal texts.
 // Durations are nanoseconds as bigint (Go's time.Duration, exact).
 
-import { availableParallelism } from 'node:os';
+import { availableParallelism, totalmem } from 'node:os';
 import { goQuote, trimSpace } from '../gostd/text.ts';
 import { isAbs, splitList } from '../gostd/filepath.ts';
 import { parseDuration } from '../gostd/duration.ts';
@@ -256,14 +256,39 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
   return s;
 }
 
-/** cli.DefaultMaxConcurrentJobs. */
-export const DefaultMaxConcurrentJobs = 4;
-/** cli.DefaultMaxConcurrentBars. */
-export const DefaultMaxConcurrentBars = 2;
+/** What the capacity defaults are computed from: the CPUs this process may use and its memory in MiB. */
+export interface HostResources {
+  cpus: number;
+  memoryMiB: number;
+}
 
-/** DefaultBarLoadThreshold: the machine's cores less 4, at least 1 (runtime.NumCPU = available parallelism). */
-export function defaultBarLoadThreshold(): number {
-  return Math.max(availableParallelism() - 4, 1);
+/**
+ * The host as the station sees it: available parallelism counts a cgroup CPU quota and the affinity mask, so a
+ * container or VM reports its own share; memory is the cgroup limit when one is set, else the machine's.
+ */
+export function hostResources(): HostResources {
+  const total = totalmem();
+  const limit = process.constrainedMemory();
+  const bytes = limit > 0 && limit < total ? limit : total;
+  return { cpus: availableParallelism(), memoryMiB: Math.floor(bytes / (1024 * 1024)) };
+}
+
+/**
+ * The job cap an unset max_concurrent_jobs takes: CPUs less 2 (room for the station and the UI), and no more than
+ * one job per 2.5 GiB (a job's harness and its sub-agents); at least 1.
+ */
+export function defaultMaxConcurrentJobs(r: HostResources = hostResources()): number {
+  return Math.max(1, Math.min(r.cpus - 2, Math.floor(r.memoryMiB / 2560)));
+}
+
+/** The heavy-run slots an unset max_concurrent_bars takes: a heavy run tends to fill every CPU, so one per 16. */
+export function defaultMaxConcurrentBars(r: HostResources = hostResources()): number {
+  return Math.max(1, Math.floor(r.cpus / 16));
+}
+
+/** The load gate an unset bar_load_threshold takes: CPUs less 4, at least 1. */
+export function defaultBarLoadThreshold(r: HostResources = hostResources()): number {
+  return Math.max(r.cpus - 4, 1);
 }
 
 /** ResolveContainerEngine: the configured engine, docker when unset. */
