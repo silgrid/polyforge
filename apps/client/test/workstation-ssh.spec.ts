@@ -662,6 +662,114 @@ test('hosts already on the server: their address, version and directories, 直�
   expect(await named(page, 'connectExisting')).toEqual([['s-1', { container: 'c-same', name: '新办公室' }]]);
 });
 
+// 连接已有主机 › 通过 SSH: the SSH login of the install wizard, then the hosts on that server; the app reads the chosen
+// host's address and key there (connectExisting), so the page never has either.
+const attachSteps = (page: Page) => addDialog(page).getByRole('list', { name: '连接步骤' });
+async function openAttach(page: Page, fake?: Fake) {
+  const add = await openAdd(page, fake);
+  await add.getByRole('button', { name: '连接已有主机' }).click();
+  await add.getByRole('group', { name: '连接方法' }).getByRole('button', { name: '通过 SSH' }).click();
+  return add;
+}
+const foundHost = (container: string, extra: Record<string, unknown>) => ({ container, dataDir: `/srv/${container}/data`,
+  workspaceDir: `/srv/${container}/workspace`, storage: 'directories', state: 'running', health: 'healthy', version: 'v0.3.0-dev.19', compare: 'same', ...extra });
+
+test('连接已有主机 › 通过 SSH: log in, pick a host on the server (直接连接 / 启动并连接, no 升级), the app connects with what it reads there @host30', async ({ page }, info) => {
+  const add = await openAttach(page);
+  const attach = WORKSTATION_COPY.attach;
+  await expect(attachSteps(page).locator('[aria-current="step"]')).toHaveText('①填信息');
+  await expect(add.getByText(attach.intro)).toBeVisible();
+  // No address or key to type: they come from the server.
+  await expect(add.getByLabel('主机地址')).toHaveCount(0);
+  await expect(add.locator('input[name=key]')).toHaveCount(0);
+  await expect(add.getByText(attach.hostHint)).toBeVisible();
+  // The name is required, as for any host.
+  await add.getByLabel('服务器').fill('office.example.com');
+  await add.getByRole('button', { name: attach.connect }).click();
+  await expect(add.getByText('请输入一个远程主机名称', { exact: false })).toBeVisible();
+  expect(await named(page, 'connect')).toEqual([]);
+  await add.getByLabel('主机名称').fill('办公室 SSH');
+  await shoot(page, info, 'ssh-attach-1-form');
+
+  await setResults(page, { hosts: { ok: true, facts, hosts: [
+    foundHost('c-same', { origin: 'https://office.example.com:8443', savedId: office.id }),
+    foundHost('c-old', { origin: 'https://old.example.com:8443', version: 'v0.3.0-dev.17', compare: 'older' }),
+    foundHost('c-stopped', { origin: 'http://127.0.0.1:30141', state: 'stopped', health: undefined }),
+    foundHost('c-new', { origin: 'https://new.example.com:8443', version: 'v0.3.1', compare: 'newer' }),
+  ] } });
+  await add.getByRole('button', { name: attach.connect }).click();
+  await expect.poll(() => named(page, 'connect')).toEqual([[{ host: 'office.example.com', port: 22, user: 'root', auth: { method: 'key' },
+    }]]);
+  await expect(attachSteps(page).locator('[aria-current="step"]')).toHaveText('③选择主机');
+  const list = add.getByRole('region', { name: '这台服务器上已有 4 台 Polyforge 主机' });
+  const item = (origin: string) => list.getByRole('listitem', { name: origin });
+  await expect(item('https://office.example.com:8443').getByRole('button')).toHaveText(['直接连接']);
+  await expect(item('https://old.example.com:8443').getByRole('button')).toHaveText(['直接连接']);
+  await expect(item('http://127.0.0.1:30141').getByRole('button')).toHaveText(['启动并连接']);
+  // Connecting is not reinstalling: no note about a newer host than the app's installer.
+  await expect(item('https://new.example.com:8443').getByText(/请先更新 Mac 应用再重装/)).toHaveCount(0);
+  await shoot(page, info, 'ssh-attach-3-hosts');
+
+  // A host this Mac cannot reach: the app's reason and the command it gives stay on the row.
+  const tunnel = 'ssh -N -L 30141:127.0.0.1:30141 root@office.example.com';
+  await setResults(page, { startExisting: [{ ok: false, code: 'unreachable', fix: tunnel,
+    message: '主机只在服务器本机可达（http://127.0.0.1:30141）：在这台 Mac 上运行下面的命令打开 SSH 隧道（保持终端开着）后点「重试」；长期使用请在主机的 设置 › 对外访问 打开 Tailscale。' }] });
+  await item('http://127.0.0.1:30141').getByRole('button', { name: '启动并连接' }).click();
+  await expect(item('http://127.0.0.1:30141').getByRole('alert')).toContainText('主机只在服务器本机可达');
+  await expect(item('http://127.0.0.1:30141').getByLabel(/主机只在服务器本机可达/)).toHaveText(tunnel);
+  expect(await named(page, 'startExisting')).toEqual([['s-1', { container: 'c-stopped', name: '办公室 SSH' }]]);
+
+  await item('https://office.example.com:8443').getByRole('button', { name: '直接连接' }).click();
+  await expect(add.getByRole('status').filter({ hasText: attach.opening })).toBeVisible();
+  await expect(add).toHaveCount(0);
+  expect(await named(page, 'connectExisting')).toEqual([['s-1', { container: 'c-same', name: '办公室 SSH' }]]);
+  expect(await named(page, 'install')).toEqual([]);
+  expect(await named(page, 'add')).toEqual([]);
+});
+
+test('连接已有主机 › 通过 SSH: a server without hosts says so and offers 新建 Docker 主机 with the same login; 返回修改 keeps the form', async ({ page }) => {
+  const add = await openAttach(page);
+  const attach = WORKSTATION_COPY.attach;
+  await add.getByLabel('主机名称').fill('空服务器');
+  await add.getByLabel('服务器').fill('empty.example.com');
+  await add.getByRole('button', { name: attach.connect }).click();
+  await expect(add.getByText(attach.none)).toBeVisible();
+  await add.getByRole('button', { name: attach.refind }).click();
+  await expect.poll(async () => (await named(page, 'hosts')).length).toBe(2);
+  await add.getByRole('button', { name: '返回修改' }).click();
+  await expect(add.getByLabel('服务器')).toHaveValue('empty.example.com');
+  await add.getByRole('button', { name: attach.connect }).click();
+  await add.getByRole('button', { name: attach.toInstall }).click();
+  await expect(add.getByRole('button', { name: '新建 Docker 主机' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(add.getByLabel('主机地址')).toBeVisible();
+  await expect(add.locator('input[name=sshHost]')).toHaveValue('empty.example.com');
+});
+
+test('连接已有主机 › 通过 SSH: a changed fingerprint is refused until 「我已在服务器上核对」; a phone or older app has the address and key only', async ({ page }) => {
+  const add = await openAttach(page);
+  const attach = WORKSTATION_COPY.attach;
+  await add.getByLabel('主机名称').fill('办公室 SSH');
+  await add.getByLabel('服务器').fill('office2.example.com');
+  await setResults(page, { connect: [{ ok: false, code: 'host-changed', message: ssh.fail['host-changed'], hostKey, knownHostKey: oldHostKey }] });
+  await add.getByRole('button', { name: attach.connect }).click();
+  const card = add.getByRole('region', { name: 'office2.example.com:22 的指纹和上次不同' });
+  await expect(card.getByRole('alert')).toHaveText(ssh.fail['host-changed']);
+  const trust = add.getByRole('button', { name: '我已核对，信任新指纹' });
+  await expect(trust).toBeDisabled();
+  expect(await named(page, 'hosts')).toEqual([]);
+  await card.getByRole('checkbox', { name: '我已在服务器上核对' }).check();
+  await trust.click();
+  await expect(attachSteps(page).locator('[aria-current="step"]')).toHaveText('③选择主机');
+  expect((await named(page, 'connect'))[1]).toEqual([{ host: 'office2.example.com', port: 22, user: 'root', auth: { method: 'key' },
+    trust: hostKey.fingerprint, replace: true }]);
+
+  // Without the SSH bridge (a phone, an app before it): 连接已有主机 is the address and key.
+  const plain = await openAdd(page, { rows: [localRow(), office], remote: 'none' });
+  await plain.getByRole('button', { name: '连接已有主机' }).click();
+  await expect(plain.getByRole('group', { name: '连接方法' })).toHaveCount(0);
+  await expect(plain.getByLabel('主机地址')).toBeVisible();
+});
+
 test('one server, several hosts: the directories follow the name; the port of another host offers 改用 N; the host already in the data directory is connected first, 重装 only once confirmed @host30', async ({ page }, info) => {
   const add = await openAdd(page);
   const name = add.getByLabel('主机名称');

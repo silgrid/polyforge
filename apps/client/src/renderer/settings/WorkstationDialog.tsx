@@ -18,14 +18,17 @@ import type { ClientHosts } from '../client-workstations.ts';
 import { Button, ConfirmDialog, Dialog, Field } from '../ui/index.ts';
 import {
   AihubField, AihubNote, CheckList, DockerPanel, ExistingHosts, HostKeyCard, LoginPending, LoginProblem, Outcome, ResourceFields,
-  ResourceSummary, RunView, SshLoginFields, StepBar, TargetHost, keepAction, useRemoteRun,
+  ResourceSummary, RunView, SshLoginFields, StepBar, TargetHost, ATTACH_STEPS, keepAction, useRemoteRun,
 } from './RemoteInstallSteps.tsx';
 import type { ExistingAction, RunResult, SshFormValues, TargetChoice, WizardStep } from './RemoteInstallSteps.tsx';
 import '../workstations.css';
 
 const { dialog: copy, err, ssh: sshCopy, check: checkCopy, installer: installerCopy, docker: dockerCopy, settings: settingsCopy,
-  wizard, aihub: aihubCopy, existing: existingCopy } = WORKSTATION_COPY;
+  wizard, aihub: aihubCopy, existing: existingCopy, attach: attachCopy } = WORKSTATION_COPY;
 type Mode = 'install' | 'connect';
+/** How 连接已有主机 gets the host: its address and key typed in, or found on its server over SSH. */
+type Via = 'key' | 'ssh';
+type Found = { pending?: boolean; hosts?: ExistingHost[]; failure?: SshFailure };
 type FormField = RemoteInstallField;
 type Touched = ReadonlySet<FormField>;
 type Failure = WorkstationFailure | SshFailure;
@@ -68,13 +71,17 @@ export type WorkstationDialogProps = {
  * 「新建 Docker 主机」 in a Mac app with SSH install (polyforgeClient.remoteInstall) is a wizard (plan-ssh §6.2): ① the
  * form with the SSH login, ② the login and the server's fingerprint, ③ the precheck with the hosts already there and the
  * Docker offer, ④ the live install log, ⑤ done (the app opens the new host). The copied install command stays under
- * 「手动安装」. Without that bridge the command is all there is, as before: transition for Mac apps before the SSH wizard
+ * 「手动安装」. 「连接已有主机」 offers 「通过 SSH」 with that bridge: ① the name and the SSH login, ② the login, ③ the hosts on
+ * the server (直接连接 / 启动并连接: the app reads the host's address and key there), ④ done. Without that bridge the
+ * command is all there is, as before: transition for Mac apps before the SSH wizard
  * (0.3.0 dev builds); 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）: legacyForm, legacyFooter and the bridge check go, the wizard is the only form.
  */
 export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const ids = useId();
   const [remote] = useState(remoteInstallBridge);
   const [mode, setMode] = useState<Mode>('install');
+  const [via, setVia] = useState<Via>('key');
+  const [found, setFound] = useState<Found>({});
   const [name, setName] = useState('');
   const [scheme, setScheme] = useState<WorkstationScheme>('https');
   const [address, setAddress] = useState('');
@@ -142,17 +149,20 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const installer = hosts.installer;
   const install = Boolean(installer) && mode === 'install';
   const wizardOn = install && Boolean(remote);
+  // 通过 SSH: only with the SSH bridge (the Mac app; a phone and an older app have the address and key only).
+  const attach = Boolean(installer) && mode === 'connect' && via === 'ssh' && Boolean(remote);
+  const sshFlow = wizardOn || attach;
   useEffect(() => {
     let active = true;
     hosts.bridge.generateKey().then(key => { if (active) setGeneratedKey(key); }, () => {});
     return () => { active = false; };
   }, [hosts.bridge]);
   useEffect(() => {
-    if (!wizardOn || !remote || identity) return;
+    if (!sshFlow || !remote || identity) return;
     let active = true;
     remote.identity().then(found => { if (active) setIdentity(found); }, error => { if (active) setIdentityError(bridgeFailure(error).message); });
     return () => { active = false; };
-  }, [wizardOn, remote, identity]);
+  }, [sshFlow, remote, identity]);
   // Leaving the dialog abandons what still runs, ends its SSH session (the app drops a request on it) and any run.
   useEffect(() => () => {
     clearTimeout(closeTimer.current);
@@ -198,7 +208,9 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   // The host's own fields (the manual add needs these) and the SSH login's.
   const hostIssues = collect([nameIssue(name, others.map(row => row.name)), addressIssue, endpointIssue, pathIssue, keyIssue(key),
     wizardOn ? resourceIssue(limits) : undefined]);
-  const sshIssues = collect(wizardOn ? [sshTargetIssue(sshTarget), sshAuthIssue(auth)] : []);
+  const sshIssues = collect(sshFlow ? [sshTargetIssue(sshTarget), sshAuthIssue(auth)] : []);
+  // 通过 SSH asks for the name and the login only: the address and key come from the server.
+  const attachIssues = collect(attach ? [nameIssue(name, others.map(row => row.name))] : []);
   const command = install && installer && parsed.ok && !addressIssue && !endpointIssue && !pathIssue && !keyIssue(generatedKey)
     ? installCommand({
       scheme: parsed.scheme, host: parsed.host, port: portNumber, dataDir, workspaceDir, key: generatedKey,
@@ -209,7 +221,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const failureField = failure && formField(failure.field);
   // What the app said about a field stays until the field changes; then the form's own rules speak.
   const problem = (field: FormField) => (failureField === field ? failure?.message : undefined)
-    || (shows(field) && (hostIssues.get(field) ?? sshIssues.get(field))) || undefined;
+    || (shows(field) && ((attach ? attachIssues : hostIssues).get(field) ?? sshIssues.get(field))) || undefined;
   const formError = failure && !failureField ? failure.message : undefined;
 
   /** The data directory takes `value`; the workspace directory follows it until it is edited. */
@@ -309,7 +321,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   }
 
   function submit() {
-    if (!wizardOn) return add();
+    if (!sshFlow) return add();
     if (step === 'form') void startLogin();
   }
 
@@ -389,7 +401,8 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     setAttempted(true);
     changed();
     const target = parseSshTarget(sshTarget);
-    if (!parsed.ok || hostIssues.size > 0 || sshIssues.size > 0 || !target.ok) {
+    const formReady = attach ? attachIssues.size === 0 : parsed.ok && hostIssues.size === 0;
+    if (!formReady || sshIssues.size > 0 || !target.ok) {
       // e.g. 「重试」 after the server saw the password: it has to be typed again.
       setLogin(undefined);
       setStep('form');
@@ -407,7 +420,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
       setSshForm(form => ({ ...form, method: 'key', password: '' }));
       session.current = { id: result.session, target: where };
       setLogin(undefined);
-      return check();
+      return attach ? findHosts() : check();
     }
     if (passwordUsed.has(result.code)) setSshForm(form => ({ ...form, password: '' }));
     const field = formField(result.field) ?? (result.code === 'auth-rejected' && auth.method === 'password' ? 'password' : undefined);
@@ -433,6 +446,8 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     closeSession();
     setLogin(undefined);
     setPrecheck({});
+    setFound({});
+    setHostError(undefined);
     setDockerOpen(false);
     setStartError(undefined);
     reset();
@@ -459,6 +474,24 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     if (stay) reset();
     setStep('precheck');
     setPrecheck(result.ok ? { result } : { failure: result });
+  }
+
+  /** 通过 SSH ③: the server's Polyforge hosts (the app logs in again first when the session is gone). */
+  async function findHosts() {
+    if (!remote) return;
+    setStep('hosts');
+    setFound({ pending: true });
+    setHostError(undefined);
+    const result = await onSession(id => remote.hosts(id));
+    if (closed.current) return;
+    setFound(result.ok ? { hosts: result.hosts } : { failure: result });
+  }
+
+  /** ③ 「改用新建 Docker 主机」: the install wizard, with the same SSH login filled in. */
+  function toInstall() {
+    backToForm();
+    setMode('install');
+    setVia('key');
   }
 
   /** 「改用 N」: the port field takes N and the precheck runs again with it. */
@@ -558,7 +591,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const addressHint = [copy.addressHintConnect, scheme === 'http' ? copy.httpHint : ''].filter(Boolean).join(' ');
   const addressError = problem('address');
   const portError = problem('port');
-  const busy = Boolean(pending) || Boolean(login?.pending) || Boolean(precheck.pending);
+  const busy = Boolean(pending) || Boolean(login?.pending) || Boolean(precheck.pending) || Boolean(found.pending);
   const facts = precheck.result?.facts;
   // The host the plan's data directory holds, and what is done with it: kept first when it offers 直接连接 / 启动并连接.
   const target = precheck.result?.target === undefined ? undefined : precheck.result.hosts.find(host => host.container === precheck.result?.target);
@@ -593,9 +626,12 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
       {pending === 'save' ? copy.pending : copy.add}</Button>
   </>;
   const loginFailure = login?.failure;
-  const footer = !wizardOn ? legacyFooter : step === 'form' ? <>
+  const footer = !sshFlow ? legacyFooter : step === 'form' ? <>
     <Button onClick={requestClose}>{copy.cancel}</Button>
-    <Button kind="primary" type="submit" disabled={busy || !generatedKey}>{sshCopy.connect}</Button>
+    <Button kind="primary" type="submit" disabled={busy || (!attach && !generatedKey)}>{attach ? attachCopy.connect : sshCopy.connect}</Button>
+  </> : step === 'hosts' ? <>
+    <Button disabled={busy} onClick={backToForm}>{checkCopy.back}</Button>
+    <Button disabled={busy} onClick={() => void findHosts()}>{attachCopy.refind}</Button>
   </> : step === 'login' ? <>
     <Button disabled={busy} onClick={backToForm}>{checkCopy.back}</Button>
     {hostKeyFailure(loginFailure) ? loginFailure.code === 'host-changed'
@@ -708,12 +744,18 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
       {(['install', 'connect'] as const).map(value => <button key={value} type="button" aria-pressed={mode === value} disabled={busy}
         onClick={() => { setMode(value); changed(); }}>{value === 'install' ? copy.modeInstall : copy.modeConnect}</button>)}
     </div>}
+    {installer && mode === 'connect' && remote && <div className="workstation-dialog-modes workstation-dialog-via" role="group" aria-label={attachCopy.via}>
+      {(['key', 'ssh'] as const).map(value => <button key={value} type="button" aria-pressed={via === value} disabled={busy}
+        onClick={() => { setVia(value); changed(); }}>{value === 'key' ? attachCopy.key : attachCopy.ssh}</button>)}
+    </div>}
     {wizardOn && <StepBar step="form" />}
+    {attach && <StepBar step="form" steps={ATTACH_STEPS} label={attachCopy.steps} />}
+    {attach && <p className="workstation-dialog-note">{attachCopy.intro}</p>}
     <Field label={copy.name} error={problem('name')}>
       <input name="name" value={name} placeholder={copy.namePlaceholder} maxLength={120} autoComplete="off" disabled={busy}
         onChange={event => { setName(event.target.value); followName(event.target.value); changed(); }} onBlur={() => touch('name')} />
     </Field>
-    {install ? installEndpoint : connectEndpoint}
+    {attach ? null : install ? installEndpoint : connectEndpoint}
   </>;
 
   const directories = <>
@@ -771,6 +813,18 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     {formError && <p className="desktop-form-error" role="alert">{formError}</p>}
   </div>;
 
+  const attachForm = <div ref={formRef} className="workstation-dialog-wizard-form">
+    {hostFields}
+    <SshLoginFields values={{ ...sshForm, host: sshHost }} identity={identity} identityError={identityError} problem={problem} busy={busy}
+      hostHint={attachCopy.hostHint}
+      passwordRef={passwordRef} onTouch={touch} onChange={next => {
+        if (next.host !== undefined) setSshHostEdited(true);
+        setSshForm(form => ({ ...form, ...next }));
+        changed();
+      }} />
+    {formError && <p className="desktop-form-error" role="alert">{formError}</p>}
+  </div>;
+
   // A Mac app without the SSH bridge (dev builds before the wizard). 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）
   const legacyForm = <>
     {hostFields}
@@ -785,7 +839,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   </>;
 
   const later = step !== 'form' && <>
-    <StepBar step={step} />
+    {attach ? <StepBar step={step} steps={ATTACH_STEPS} label={attachCopy.steps} /> : <StepBar step={step} />}
     <div ref={stepRef} className="workstation-dialog-step" tabIndex={-1} role="group" aria-label={wizard.step[step]}>
       {step === 'login' && login && (login.pending ? <LoginPending target={login.target} />
         : hostKeyFailure(login.failure) ? <HostKeyCard failure={login.failure} target={login.target} verified={verified} onVerified={setVerified} />
@@ -805,17 +859,25 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
             <ResourceSummary facts={precheck.result.facts} limits={definedLimits(limits)} aihub={aihub} />
             {precheck.result.checks.some(item => item.status === 'fail') && <p className="workstation-dialog-note">{checkCopy.blocked}</p>}
           </>)}
+      {step === 'hosts' && (found.pending ? <p className="workstation-dialog-note" role="status">{attachCopy.finding}</p>
+        : found.failure ? <Outcome failure={found.failure} />
+          : found.hosts && (found.hosts.length ? <ExistingHosts hosts={found.hosts} appVersion={installer?.version ?? ''} pending={hostAction}
+            error={hostError} busy={busy} savedNames={savedNames} connectOnly onAction={(host, action) => void existingAction(host, action)} />
+            : <div className="workstation-dialog-note">
+              <p role="status">{attachCopy.none}</p>
+              <Button size="small" disabled={busy} onClick={toInstall}>{attachCopy.toInstall}</Button>
+            </div>))}
       {step === 'run' && run && <RunView run={run} aihub={aihubAsked} />}
-      {step === 'done' && <p className="workstation-dialog-tested" role="status">{keptHost ? aihubCopy.added : installerCopy.opening}</p>}
+      {step === 'done' && <p className="workstation-dialog-tested" role="status">{keptHost ? aihubCopy.added : attach ? attachCopy.opening : installerCopy.opening}</p>}
       {step === 'done' && run?.kind === 'host' && <AihubNote lines={run.lines} requested={aihubAsked} />}
       {startError && (step === 'precheck' || step === 'run' || step === 'done') && <Outcome failure={startError} />}
     </div>
   </>;
 
-  return <Dialog title={copy.addTitle} className="workstation-dialog" size={wizardOn ? 'large' : undefined}
+  return <Dialog title={copy.addTitle} className="workstation-dialog" size={sshFlow ? 'large' : undefined}
     onClose={requestClose} onSubmit={submit} footer={footer}>
     {installer === undefined ? <p className="workstation-dialog-note" role="status">{copy.pending}</p>
-      : !wizardOn ? legacyForm : step === 'form' ? wizardForm : later}
+      : !sshFlow ? legacyForm : step === 'form' ? (attach ? attachForm : wizardForm) : later}
     {confirm && <ConfirmDialog title={confirm === 'close' ? installerCopy.closeConfirm : installerCopy.cancel}
       message={run?.kind === 'docker' ? dockerCopy.cancelConfirm : installerCopy.cancelConfirm}
       confirmLabel={installerCopy.cancel} cancelLabel={installerCopy.back} danger busy={pending === 'cancel'}
