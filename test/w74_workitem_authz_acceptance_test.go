@@ -173,6 +173,7 @@ func w74NewWI(t *testing.T, inst *v1Install, c *aihubclient.Client, project, goa
 	if err != nil {
 		t.Fatalf("create work item %q: %v", goal, err)
 	}
+	raw = handOver(t, c, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -218,7 +219,7 @@ func TestW74NonMemberRouteMatrixConcealsWorkItem(t *testing.T) {
 		{"session-attach", "POST", "/session-attach", body(map[string]any{"session_id": sid, "machine_id": ""}), false},
 		{"session-end", "POST", "/session-end", body(map[string]any{"session_id": sid, "status": "paused"}), false},
 		{"force-end-session", "POST", "/force-end-session", body(map[string]any{"reason": "probe"}), false},
-		{"resume-blocked", "POST", "/resume-blocked", body(map[string]any{}), false},
+		{"resume-parked", "POST", "/resume-parked", body(map[string]any{"to": "ready"}), false},
 		{"dependencies-get", "GET", "/dependencies", nil, false},
 		{"dependencies-add", "POST", "/dependencies", body(map[string]any{"blocking_wi_id": "wi_w74_blocker", "kind": "blocks"}), false},
 		{"dependencies-delete", "DELETE", "/dependencies/wi_w74_blocker/blocks", nil, false},
@@ -348,7 +349,7 @@ func TestW74ReaderVerifiesButCannotWriteSession(t *testing.T) {
 		body         []byte
 	}{
 		{"session-attach", "/session-attach", w74JSON(t, map[string]any{"session_id": sid, "machine_id": "w74-role-machine"})},
-		{"session-end", "/session-end", w74JSON(t, map[string]any{"session_id": sid, "status": "wrapped"})},
+		{"session-end", "/session-end", w74JSON(t, map[string]any{"session_id": sid, "status": "wrapping"})},
 		{"claim", "/claim", w74JSON(t, map[string]any{"session_id": w74Secret(0x34), "machine_id": ""})},
 	} {
 		st, body = w74Raw(t, inst, readerKey, "POST", "/api/v1/work-items/"+wi+r.suffix, r.body, nil)

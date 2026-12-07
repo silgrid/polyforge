@@ -103,7 +103,7 @@ func TestV2RestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) {
 	d2 := restartSameDaemon(t, d, "daemon2.log")
 
 	// only the broken work item is blocked, with a reason naming the cause
-	inst.waitWIStatus(t, wi, "blocked", 60*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
 	raw := wiRawWithEvents(t, inst, wi)
 	if !strings.Contains(raw, "capsule missing") || !strings.Contains(raw, capA) {
 		t.Fatalf("the blocked reason does not name the missing capsule path %s: %s", capA, raw)
@@ -120,7 +120,7 @@ func TestV2RestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) {
 	}
 
 	// the bystander recovered normally and finishes
-	inst.waitWIStatus(t, other, "wrapped", 180*time.Second)
+	inst.waitWIStatus(t, other, "done", 180*time.Second)
 
 	// the human resumes: re-claim (a fresh capsule from the chain), the
 	// task repo restored from the carrier, the workflow continues
@@ -132,7 +132,7 @@ func TestV2RestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) {
 		st, err := os.Stat(filepath.Join(d2.capsuleDir(wi), "repos", "demo-src", ".git"))
 		return err == nil && st.IsDir()
 	})
-	inst.waitWIStatus(t, wi, "wrapped", 180*time.Second)
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
 	repoB := filepath.Join(d2.capsuleDir(wi), "repos", "demo-src")
 	if head := strings.TrimSpace(gitRun(t, repoB, "rev-parse", "HEAD")); head != codeHead {
@@ -196,7 +196,7 @@ func TestV2RestartSnapshotMissingBlocksThenResumeRematerializes(t *testing.T) {
 	}
 
 	d2 := restartSameDaemon(t, d, "daemon2.log")
-	inst.waitWIStatus(t, wi, "blocked", 60*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
 	if raw := wiRawWithEvents(t, inst, wi); !strings.Contains(raw, "materialized snapshot of bundle") {
 		t.Fatalf("the blocked reason does not name the missing snapshot: %s", raw)
 	}
@@ -204,7 +204,7 @@ func TestV2RestartSnapshotMissingBlocksThenResumeRematerializes(t *testing.T) {
 	if out := d2.pf(t, "resume", wi); !strings.Contains(out, "resumed") {
 		t.Fatalf("resume answer: %q", out)
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 180*time.Second)
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("the re-claim did not re-materialize the bundle snapshot: %v", err)
 	}

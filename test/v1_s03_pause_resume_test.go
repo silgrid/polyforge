@@ -171,7 +171,7 @@ func TestV1S03PauseResume(t *testing.T) {
 	// the session is resumed under the next dispatch), the workflow runs to
 	// its terminal state and the terminal wiring wraps it.
 	replyOwner(t, d2, wi, "Ready now: take the lean variant.")
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	sess = inst.sessionOf(t, wi)
 	if sess.Fingerprint != "" {
 		t.Fatalf("wrapped work item still names session %q", sess.Fingerprint)

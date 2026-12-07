@@ -480,6 +480,7 @@ func w113NewWI(t *testing.T, inst *v1Install, project, goal string, actions []ma
 	if err != nil {
 		t.Fatalf("create work item in %s: %v", project, err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -658,8 +659,8 @@ func TestW113MappingTildeExpansionAndRouting(t *testing.T) {
 	w113WaitCapsule(t, capB, 60*time.Second)
 	w113WaitCompleted(t, capA, 120*time.Second)
 	w113WaitCompleted(t, capB, 120*time.Second)
-	inst.waitWIStatus(t, wiA, "wrapped", 60*time.Second)
-	inst.waitWIStatus(t, wiB, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wiA, "done", 60*time.Second)
+	inst.waitWIStatus(t, wiB, "done", 60*time.Second)
 
 	// The #103 contract, extended to N workspaces: the daemon writes
 	// only capsules/ inside each mapped workspace.
@@ -1042,8 +1043,8 @@ func TestW113CrossProjectClaimsRoutePerWorkspace(t *testing.T) {
 	w113WaitCapsule(t, capB, 60*time.Second)
 	w113WaitCompleted(t, capA, 120*time.Second)
 	w113WaitCompleted(t, capB, 120*time.Second)
-	inst.waitWIStatus(t, wiA, "wrapped", 60*time.Second)
-	inst.waitWIStatus(t, wiB, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wiA, "done", 60*time.Second)
+	inst.waitWIStatus(t, wiB, "done", 60*time.Second)
 
 	// The capsules live in their own neighborhoods, and each workspace
 	// holds ONLY the capsules/ the daemon created.
@@ -1164,7 +1165,7 @@ func TestW113InflightCapsulesKeepHomesAcrossRestart(t *testing.T) {
 	d2.start()
 	defer d2.stop()
 	w113WaitCompleted(t, capDir, 180*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 
 	// The capsule never moved and no second one appeared.
 	if raw, err := os.ReadFile(marker); err != nil || string(raw) != "in flight\n" {
@@ -1231,7 +1232,7 @@ func TestW113UnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	if !served {
 		t.Fatalf("an unmapped mid-flight project must not stop the daemon: %s", output)
 	}
-	inst.waitWIStatus(t, wi, "blocked", 60*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
 	if raw := wiRawWithEvents(t, inst, wi); !strings.Contains(raw, "acme-ops") || !strings.Contains(raw, "[workspace] mapping") {
 		t.Fatalf("the blocked reason does not name the project: %s", raw)
 	}
@@ -1263,7 +1264,7 @@ func TestW113UnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	d3.start()
 	defer d3.stop()
 	d3.pfWant(inst, 0, "resume", wi)
-	inst.waitWIStatus(t, wi, "wrapped", 180*time.Second)
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	if _, err := os.Stat(w113Capsule(t, inst, wsA, wi)); err == nil {
 		t.Fatalf("the resumed work item was placed under %s", w113Capsule(t, inst, wsA, wi))
 	}
@@ -1518,8 +1519,8 @@ func TestW113DrainIteratesAllMappedProjects(t *testing.T) {
 	w113WaitCapsule(t, capB, 90*time.Second)
 	w113WaitCompleted(t, capA, 240*time.Second)
 	w113WaitCompleted(t, capB, 240*time.Second)
-	inst.waitWIStatus(t, wiA, "wrapped", 90*time.Second)
-	inst.waitWIStatus(t, wiB, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wiA, "done", 90*time.Second)
+	inst.waitWIStatus(t, wiB, "done", 90*time.Second)
 }
 
 // ---------------------------------------------------------------------------

@@ -129,7 +129,7 @@ func TestV1S17PushOutageKeepsDriverAndCatchesUp(t *testing.T) {
 	// it with the aihub back up.
 	reply("the last answer")
 	waitWorkflowStatus(t, d, wi, "completed", 120*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	x := readExecution(t, d.capsuleDir(wi))
 	for _, step := range []string{"fix", "review"} {
 		if st := x.Steps[step]; st == nil || st.Status != "done" {

@@ -655,6 +655,7 @@ func (w *w404World) land(name, section string, files map[string]string) (wi, pr,
 	if err != nil {
 		t.Fatalf("create %s: %v", name, err)
 	}
+	raw = handOver(t, w.inst.client, raw)
 	var item struct {
 		ID string `json:"id"`
 	}
@@ -670,6 +671,9 @@ func (w *w404World) land(name, section string, files map[string]string) (wi, pr,
 	in := map[string]any{"state": "landed",
 		"repos":         []any{map[string]any{"repo": "demo", "pr": pr, "head": head, "light_verified_head": head, "merge_commit": merge}},
 		"merge_commits": map[string]any{"demo": []any{merge}}}
+	if err := w.inst.client.SessionEnd(wi, api.SessionEndRequest{SessionID: sid, Status: api.StatusWrapping}); err != nil {
+		t.Fatalf("wrapping %s: %v", name, err)
+	}
 	if err := w.inst.client.SessionEnd(wi, api.SessionEndRequest{SessionID: sid, Status: api.StatusDone, Attrs: map[string]any{"integration": in}}); err != nil {
 		t.Fatalf("wrap %s: %v", name, err)
 	}
@@ -917,7 +921,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 	fmt.Println("PASS I0 a second batch of the project refused while the first is open (exclusive: true)")
 	w.inst.setPlanFull(t, b1, w404Plan(), nil)
 	waitWorkflowStatus(t, d, b1, "completed", 300*time.Second)
-	w.inst.waitWIStatus(t, b1, "wrapped", 60*time.Second)
+	w.inst.waitWIStatus(t, b1, "done", 60*time.Second)
 	if strings.TrimSpace(gitRun(t, w.origin, "rev-parse", "main")) != main1 {
 		t.Fatal("the lane moved main: it merges nothing")
 	}
@@ -974,7 +978,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 	t.Cleanup(func() { killOrphans(b2) })
 	w.inst.setPlanFull(t, b2, w404Plan(), nil)
 	waitWorkflowStatus(t, d, b2, "completed", 300*time.Second)
-	w.inst.waitWIStatus(t, b2, "wrapped", 60*time.Second)
+	w.inst.waitWIStatus(t, b2, "done", 60*time.Second)
 	rin := w.integration(t, r)
 	heads, _ := rin["red_heads"].(map[string]any)
 	if rin["state"] != "landed" || fmt.Sprint(rin["red_rounds"]) != "1" || len(rin["fix_tickets"].([]any)) != 1 || heads["demo"] != main2 || rin["batch"] != b2 {
@@ -1052,7 +1056,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 	t.Cleanup(func() { killOrphans(b3) })
 	w.inst.setPlanFull(t, b3, w404Plan(), nil)
 	waitWorkflowStatus(t, d, b3, "completed", 300*time.Second)
-	w.inst.waitWIStatus(t, b3, "wrapped", 60*time.Second)
+	w.inst.waitWIStatus(t, b3, "done", 60*time.Second)
 	if rec := w.record(t, b3); rec["result"] != "empty" || !strings.Contains(fmt.Sprint(rec["empty"]), "the head the last red gate judged") {
 		t.Fatalf("the batch is empty: %v", rec)
 	}
@@ -1079,7 +1083,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 		t.Fatalf("pf answer: %s", out)
 	}
 	waitWorkflowStatus(t, d, b4a, "completed", 300*time.Second)
-	w.inst.waitWIStatus(t, b4a, "wrapped", 60*time.Second)
+	w.inst.waitWIStatus(t, b4a, "done", 60*time.Second)
 	rin = w.integration(t, r)
 	fixes, _ := rin["fix_tickets"].([]any)
 	if rin["state"] != "landed" || len(fixes) != 2 || fixes[0] != fixRef {
@@ -1113,7 +1117,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 	t.Cleanup(func() { killOrphans(b4b) })
 	w.inst.setPlanFull(t, b4b, w404Plan(), nil)
 	waitWorkflowStatus(t, d, b4b, "completed", 300*time.Second)
-	w.inst.waitWIStatus(t, b4b, "wrapped", 60*time.Second)
+	w.inst.waitWIStatus(t, b4b, "done", 60*time.Second)
 	var bb struct {
 		Details struct {
 			Holds []struct {
@@ -1155,7 +1159,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 		t.Fatalf("pf answer: %s", out)
 	}
 	waitWorkflowStatus(t, d, b4, "completed", 300*time.Second)
-	w.inst.waitWIStatus(t, b4, "wrapped", 60*time.Second)
+	w.inst.waitWIStatus(t, b4, "done", 60*time.Second)
 	main4 := strings.TrimSpace(gitRun(t, w.origin, "rev-parse", "main"))
 	if main4 == main2 {
 		t.Fatal("the revert moved main")
@@ -1220,7 +1224,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 		t.Fatalf("pf answer: %s", out)
 	}
 	waitWorkflowStatus(t, d, b5, "completed", 400*time.Second)
-	w.inst.waitWIStatus(t, b5, "wrapped", 60*time.Second)
+	w.inst.waitWIStatus(t, b5, "done", 60*time.Second)
 	capB5 := d.capsuleDir(b5)
 	x = readExecution(t, capB5)
 	if st := x.Steps["revert"]; st == nil || st.Status != "done" {
@@ -1299,7 +1303,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 		w404Action("full-gate"), w404Action("close"),
 	}, nil)
 	waitWorkflowStatus(t, d, b6, "completed", 600*time.Second)
-	w.inst.waitWIStatus(t, b6, "wrapped", 60*time.Second)
+	w.inst.waitWIStatus(t, b6, "done", 60*time.Second)
 	capB6 := d.capsuleDir(b6)
 	x = readExecution(t, capB6)
 	// the charged FAIL rewound to the repair step, once
@@ -1388,7 +1392,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 		t.Fatalf("pf answer: %s", out)
 	}
 	waitWorkflowStatus(t, d, b7, "completed", 600*time.Second)
-	w.inst.waitWIStatus(t, b7, "wrapped", 60*time.Second)
+	w.inst.waitWIStatus(t, b7, "done", 60*time.Second)
 	capB7 := d.capsuleDir(b7)
 	x = readExecution(t, capB7)
 	// three charged repair rounds spent the lane's one budget
@@ -1441,7 +1445,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 		w404Action("full-gate"), w404Action("close"),
 	}, nil)
 	waitWorkflowStatus(t, d, b8, "completed", 600*time.Second)
-	w.inst.waitWIStatus(t, b8, "wrapped", 60*time.Second)
+	w.inst.waitWIStatus(t, b8, "done", 60*time.Second)
 	capB8 := d.capsuleDir(b8)
 	x = readExecution(t, capB8)
 	rws, _ = x.RewindStats["rewinds"].([]any)
@@ -1491,7 +1495,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 		w404Action("full-gate"), w404Action("close"),
 	}, nil)
 	waitWorkflowStatus(t, d, b9, "completed", 600*time.Second)
-	w.inst.waitWIStatus(t, b9, "wrapped", 60*time.Second)
+	w.inst.waitWIStatus(t, b9, "done", 60*time.Second)
 	capB9 := d.capsuleDir(b9)
 	x = readExecution(t, capB9)
 	// the two charged rewinds: the gate's FAIL to the repair, and the

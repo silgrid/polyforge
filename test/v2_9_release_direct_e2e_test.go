@@ -321,7 +321,7 @@ func TestV29ReleaseLaneRunsTheProceduresItself(t *testing.T) {
 	// the waiver is refused at the call on the gate's declaration; the
 	// step's turn ends without a hand-off, its session is resumed with the
 	// reminder, and it hands off done
-	inst.waitWIStatus(t, wi, "wrapped", 300*time.Second)
+	inst.waitWIStatus(t, wi, "done", 300*time.Second)
 	d.settleClose(wi)
 	capDir := d.capsuleDir(wi)
 	hs := v29Handoffs(t, capDir, "deploy")
@@ -468,7 +468,7 @@ func TestV29ReleaseStepHoldsTheHeavyAdmission(t *testing.T) {
 	// ... and is admitted only once the first's release process is gone
 	waitForEvent(t, d, second, "verify_admitted", 60*time.Second)
 	for _, wi := range []string{first, second} {
-		inst.waitWIStatus(t, wi, "wrapped", 240*time.Second)
+		inst.waitWIStatus(t, wi, "done", 240*time.Second)
 		d.settleClose(wi)
 	}
 	var firstEnvelope string

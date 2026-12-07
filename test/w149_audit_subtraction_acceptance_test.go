@@ -63,6 +63,7 @@ func w149Create(t *testing.T, inst *v1Install, project, goal string, bundle *str
 	if err != nil {
 		t.Fatalf("create work item (%s): %v", goal, err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -394,6 +395,7 @@ func TestW149B9BundleDigestRemovedNameKept(t *testing.T) {
 	}, &raw); err != nil {
 		t.Fatalf("create with a digest field in the payload: %v", err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var created map[string]any
 	if err := json.Unmarshal(raw, &created); err != nil {
 		t.Fatalf("create answer: %v (%s)", err, raw)

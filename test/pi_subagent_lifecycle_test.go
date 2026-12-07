@@ -443,7 +443,7 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 
 	// the lane then wraps; after it, nothing carrying the work item's
 	// markers may remain at all.
-	inst.waitWIStatus(t, wi, "wrapped", 4*time.Minute)
+	inst.waitWIStatus(t, wi, "done", 4*time.Minute)
 	d.settleClose(wi)
 
 	// the chain really ran: the model service saw the step and its worker

@@ -232,6 +232,7 @@ func projDelCreateWI(t *testing.T, inst *v1Install, project, goal string, bundle
 	if err != nil {
 		t.Fatalf("create work item %s: %v", goal, err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var wi struct {
 		ID   string `json:"id"`
 		Slug string `json:"slug"`
@@ -254,6 +255,11 @@ func projDelTerminalBundledWI(t *testing.T, inst *v1Install, project, goal strin
 		WorkItemID: id, SessionID: sess, MachineID: "m-pd",
 	}); err != nil {
 		t.Fatalf("claim %s: %v", id, err)
+	}
+	if err := inst.client.SessionEnd(id, api.SessionEndRequest{
+		SessionID: sess, Status: api.StatusWrapping,
+	}); err != nil {
+		t.Fatalf("session-end %s: %v", id, err)
 	}
 	if err := inst.client.SessionEnd(id, api.SessionEndRequest{
 		SessionID: sess, Status: api.StatusDone,

@@ -64,7 +64,7 @@ func TestW161DependenciesEndToEnd(t *testing.T) {
 	if err := json.Unmarshal([]byte(w113JSONDocOf(out)), &b); err != nil || b.ID == "" {
 		t.Fatalf("create --after output: %v\n%s", err, out)
 	}
-	if len(b.WaitingFor) != 1 || b.WaitingFor[0].Slug != aSlug || b.WaitingFor[0].Status != "queued" {
+	if len(b.WaitingFor) != 1 || b.WaitingFor[0].Slug != aSlug || b.WaitingFor[0].Status != "ready" {
 		t.Fatalf("created record waiting_for = %+v\n%s", b.WaitingFor, out)
 	}
 	if w161InItems(t, inst, project, b.ID) {
@@ -127,7 +127,7 @@ func TestW161DependenciesEndToEnd(t *testing.T) {
 	if w161InItems(t, inst, project, d) {
 		t.Fatalf("dependent of a queued blocker is in the ready queue")
 	}
-	w140ClaimEnd(t, inst, c, "wrapped")
+	w140ClaimEnd(t, inst, c, "done")
 	if !w161InItems(t, inst, project, d) {
 		t.Fatalf("a wrapped blocker did not release its dependent")
 	}

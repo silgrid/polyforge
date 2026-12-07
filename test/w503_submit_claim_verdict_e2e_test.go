@@ -37,7 +37,7 @@ func w503AssertClaimHeld(t *testing.T, inst *v1Install, wi, face string) {
 	t.Helper()
 	view := w140View(t, inst, wi)
 	status, _ := view["status"].(string)
-	if status == "" || status == "queued" {
+	if status == "" || status == "ready" {
 		t.Fatalf("%s: right after pf submit returned, aihub shows %s still %q: the claim line was printed before the claim (view %v)", face, wi, status, view)
 	}
 	if status != "running" {
@@ -174,8 +174,8 @@ func TestW503SubmitRefusedByUnfinishedBlockerFailsOnTheSpot(t *testing.T) {
 	} else if !os.IsNotExist(err) {
 		t.Fatalf("read submit-queue.json: %v", err)
 	}
-	if status, _ := w140View(t, inst, wi)["status"].(string); status != "queued" {
-		t.Fatalf("a refused submit leaves the work item queued on aihub, got %q", status)
+	if status, _ := w140View(t, inst, wi)["status"].(string); status != "ready" {
+		t.Fatalf("a refused submit leaves the work item ready on aihub, got %q", status)
 	}
 
 	if code != 1 {

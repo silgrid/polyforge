@@ -128,7 +128,7 @@ func TestV2LongToolWithinYSurvives(t *testing.T) {
 	t.Cleanup(func() { killOrphans(wi) })
 	d.pf(t, "submit", wi)
 
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if vs := verdicts(t, d, wi); len(vs) != 0 {
 		t.Fatalf("a tool within Y was judged dead: %+v", vs)
 	}
@@ -157,7 +157,7 @@ func TestV2StepTimeoutLongTaskRelaxesThenBlocks(t *testing.T) {
 	t.Cleanup(func() { killOrphans(wi) })
 	d.pf(t, "submit", wi)
 
-	inst.waitWIStatus(t, wi, "blocked", 120*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 120*time.Second)
 	fails := stepFailures(t, d, wi)
 	if len(fails) != 2 {
 		t.Fatalf("failure records %+v, want two step_timeout_long_task", fails)
@@ -220,7 +220,7 @@ func TestV2DaemonRestartNotCountedSameModel(t *testing.T) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
 	d2 := restartSameDaemon(t, d, "daemon2.log")
-	inst.waitWIStatus(t, wi, "wrapped", 180*time.Second)
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
 	models := spawnModels(t, d2.capsuleDir(wi))
 	if len(models) < 2 || models[1] != firstModels[0] {
@@ -298,7 +298,7 @@ func TestV2TwoRulesAtOnceOneVerdictOneFailure(t *testing.T) {
 	// line, then its ok result line (corpus_test.go).
 	appendCorpusLedger(t, capDir, "fix-handoff-done-spawn2")
 
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	vs := verdicts(t, d, wi)
 	if len(vs) != 1 || vs[0].Cause != "harness_silent" {
 		t.Fatalf("verdicts %+v, want exactly one harness_silent (rule 0 outranks rule 4)", vs)
@@ -346,7 +346,7 @@ func TestV2OkEndedTurnWithoutResultRetriesSameModel(t *testing.T) {
 	if v.Cause != "ended_without_result" {
 		t.Fatalf("verdict %+v, want step_dead ended_without_result", v)
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	fails := stepFailures(t, d, wi)
 	if len(fails) != 1 || fails[0].Cause != "ended_without_result" || fails[0].Disposition != "retry_same_model" ||
 		fails[0].Count != 1 {

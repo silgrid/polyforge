@@ -194,6 +194,7 @@ func fileDirect(t *testing.T, inst *v1Install, goal, lane string, actions []map[
 	if err != nil {
 		t.Fatalf("create work item: %v", err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -209,13 +210,17 @@ func fileDirect(t *testing.T, inst *v1Install, goal, lane string, actions []map[
 // create, as a host that does not pin cannot make it: the G4 rollback cases).
 func fileWithPin(t *testing.T, inst *v1Install, goal, lane string, pin api.LanePin, actions []map[string]any) string {
 	t.Helper()
+	var raw json.RawMessage
+	if err := inst.client.Do("POST", "/api/v1/work-items", map[string]any{
+		"project": v1Project, "goal": goal, "content": v1AcceptanceContent, "bundle_name": lane, "lane_pin": pin,
+	}, &raw); err != nil {
+		t.Fatalf("create a pinned work item: %v", err)
+	}
 	var wi struct {
 		ID string `json:"id"`
 	}
-	if err := inst.client.Do("POST", "/api/v1/work-items", map[string]any{
-		"project": v1Project, "goal": goal, "content": v1AcceptanceContent, "bundle_name": lane, "lane_pin": pin,
-	}, &wi); err != nil || wi.ID == "" {
-		t.Fatalf("create a pinned work item: %v", err)
+	if err := json.Unmarshal(handOver(t, inst.client, raw), &wi); err != nil || wi.ID == "" {
+		t.Fatalf("create a pinned work item: %s %v", raw, err)
 	}
 	inst.setPlan(t, wi.ID, actions)
 	inst.trackWI(wi.ID)
@@ -279,7 +284,7 @@ func TestPF286RegHostTwoStationsRunThePinnedVersion(t *testing.T) {
 	} else if !strings.Contains(err.Error(), "CORE-400") || !strings.Contains(err.Error(), "froze at first claim") {
 		t.Fatalf("the re-pin of a claimed work item answered %v, want CORE-400 (frozen at the first claim)", err)
 	}
-	inst.waitWIStatus(t, wi1, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi1, "done", 120*time.Second)
 	samePinAs(t, "after its run", wiPin(t, inst, wi1), 1, v1.ContentHash)
 	cached := filepath.Join(dB.dataDir, "lanes", strings.TrimPrefix(v1.ContentHash, "sha256:"), pubLane)
 	if got := dirLaneHash(t, cached); got != v1.ContentHash {
@@ -310,7 +315,7 @@ func TestPF286RegHostTwoStationsRunThePinnedVersion(t *testing.T) {
 		t.Fatalf("delete %s: %v", pubLane, err)
 	}
 	dB.pf(t, "submit", wi2)
-	inst.waitWIStatus(t, wi2, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi2, "done", 120*time.Second)
 	if got := dirLaneHash(t, filepath.Join(dB.capsuleDir(wi2), "workflows", pubLane)); got != v2.ContentHash {
 		t.Fatalf("the deleted workflow's pinned work item ran %s, want %s", got, v2.ContentHash)
 	}
@@ -323,7 +328,7 @@ func TestPF286RegHostTwoStationsRunThePinnedVersion(t *testing.T) {
 	if code == 0 || !strings.Contains(stderr, "WFC-123") {
 		t.Fatalf("the submit of a work item on a deleted workflow exited %d: %s", code, stderr)
 	}
-	if st := inst.wiStatus(t, wi3); st != "queued" {
+	if st := inst.wiStatus(t, wi3); st != "ready" {
 		t.Fatalf("the work item on a deleted workflow is %s, want queued", st)
 	}
 }
@@ -370,7 +375,7 @@ func TestPF286RegHostKill9MidLaneDownload(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(d.dataDir, "lanes", hex1)); !os.IsNotExist(err) {
 		t.Fatalf("a cache entry exists after a download killed before its rename (%v)", err)
 	}
-	if st := inst.wiStatus(t, wi); st != "queued" {
+	if st := inst.wiStatus(t, wi); st != "ready" {
 		t.Fatalf("the work item is %s after a kill before the claim, want queued", st)
 	}
 
@@ -380,7 +385,7 @@ func TestPF286RegHostKill9MidLaneDownload(t *testing.T) {
 		t.Fatalf("the restart left the killed download's %v", temps)
 	}
 	d2.pf(t, "submit", wi)
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if got := dirLaneHash(t, filepath.Join(d2.dataDir, "lanes", hex1, pubLane)); got != v1.ContentHash {
 		t.Fatalf("the re-downloaded cache entry hashes %s, want %s", got, v1.ContentHash)
 	}
@@ -421,7 +426,7 @@ func TestPF286RegHostKill9AfterPinBeforeSnapshot(t *testing.T) {
 
 	d2 := d.restarted()
 	d2.start()
-	inst.waitWIStatus(t, wi, "wrapped", 180*time.Second)
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	samePinAs(t, "after the replay", wiPin(t, inst, wi), 1, v1.ContentHash)
 	if got := dirLaneHash(t, filepath.Join(d2.capsuleDir(wi), "workflows", pubLane)); got != v1.ContentHash {
 		t.Fatalf("the replayed claim ran %s, want the pinned %s", got, v1.ContentHash)
@@ -467,7 +472,7 @@ func confirmOnHost(t *testing.T, d *v1Daemon, v api.WorkflowVersion, keys ...str
 // assertBlockedOnLooser: the work item is blocked naming the looser key, and the claim made no capsule.
 func assertBlockedOnLooser(t *testing.T, inst *v1Install, d *v1Daemon, wi string) {
 	t.Helper()
-	inst.waitWIStatus(t, wi, "blocked", 120*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 120*time.Second)
 	if raw := wiRawWithEvents(t, inst, wi); !strings.Contains(raw, "fix.network=open") || !strings.Contains(raw, "pf resume") {
 		t.Fatalf("the blocked work item does not name the looser key and the resume: %s", raw)
 	}
@@ -492,7 +497,7 @@ func TestPF286RegHostLooserAccessBlocksUntilConfirmed(t *testing.T) {
 
 	confirmOnHost(t, d, v1, "fix.network=open")
 	d.pf(t, "resume", wi)
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if got := dirLaneHash(t, filepath.Join(d.capsuleDir(wi), "workflows", pubLane)); got != v1.ContentHash {
 		t.Fatalf("the confirmed claim ran %s, want the pinned %s", got, v1.ContentHash)
 	}
@@ -525,7 +530,7 @@ func TestPF286RegHostKill9LooserAccessBlockConverges(t *testing.T) {
 	if code, stderr := pfRun(t, d2, "resume", wi); code != 0 && !strings.Contains(stderr, "already active") {
 		t.Fatalf("pf resume exited %d: %s", code, stderr)
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if got := spawnJournal(t, d2.capsuleDir(wi)); len(got) != 2 {
 		t.Fatalf("spawn journal has %d dispatches, want 2: %+v", len(got), got)
 	}
@@ -564,7 +569,7 @@ func TestPF286RegHostProjectWorkflowRunsOnItsProject(t *testing.T) {
 	t.Cleanup(func() { killOrphans(wi) })
 	samePinAs(t, "filed through the member's station", wiPin(t, inst, wi), 1, v1.ContentHash)
 	d.pf(t, "submit", wi)
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if got := dirLaneHash(t, filepath.Join(d.capsuleDir(wi), "workflows", pubLane)); got != v1.ContentHash {
 		t.Fatalf("the project workflow ran %s, want the pinned %s", got, v1.ContentHash)
 	}
@@ -580,7 +585,7 @@ func TestPF286RegHostProjectWorkflowRunsOnItsProject(t *testing.T) {
 	}
 	db.Close()
 	pfRun(t, d, "submit", hidden)
-	inst.waitWIStatus(t, hidden, "blocked", 120*time.Second)
+	inst.waitWIStatus(t, hidden, "parked", 120*time.Second)
 	raw := wiRawWithEvents(t, inst, hidden)
 	for _, want := range []string{pubLane + "@v9", "not readable with this machine", "CORE-404"} {
 		if !strings.Contains(raw, want) {
@@ -618,7 +623,7 @@ func TestPF286RegHostSubmitJudgesThePinnedVersion(t *testing.T) {
 	}
 	samePinAs(t, "after the upgrade", wiPin(t, inst, w.ID), 1, v1.ContentHash)
 	pfViaStation(t, d, "submit", w.ID) // no --allow-no-acceptance: v1 asks for none
-	inst.waitWIStatus(t, w.ID, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, w.ID, "done", 120*time.Second)
 	if got := dirLaneHash(t, filepath.Join(d.capsuleDir(w.ID), "workflows", pubLane)); got != v1.ContentHash {
 		t.Fatalf("the work item ran %s, want the pinned %s", got, v1.ContentHash)
 	}

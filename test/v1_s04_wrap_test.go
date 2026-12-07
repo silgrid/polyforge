@@ -33,7 +33,7 @@ func TestV1S04Wrap(t *testing.T) {
 	d := newV1Daemon(t, inst)
 	d.start()
 	d.pf(t, "submit", wi)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 
 	// The driver-era completion face: every step done, envelopes archived.
 	waitWorkflowStatus(t, d, wi, "completed", 30*time.Second)

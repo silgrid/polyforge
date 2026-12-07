@@ -1088,6 +1088,7 @@ export async function endWithVerdict(r: Runtime, wi: string, req: api.SessionEnd
   const status = wistatus.closeStatus(req.status);
   if (status === wistatus.StatusDone) {
     await r.hub.sessionEnd(wi, { session_id: req.session_id, status: wistatus.StatusWrapping });
+    at('seal.wrapping');
   }
   await r.hub.sessionEnd(wi, { ...req, status });
 }
