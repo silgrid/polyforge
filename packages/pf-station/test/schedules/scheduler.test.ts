@@ -52,13 +52,19 @@ class FakeHub implements RunHub {
     this.leases.push(`release ${req.project}/${req.key}`);
     return { kind: 'schedule', key: '', request_id: '', status: 'released' };
   }
-  async createWorkItemIdempotent(req: { idempotency_key?: string; goal?: string }) {
+  /** open: the open work items the AIHub counts for the bound (none finish in these tests) */
+  open = 0;
+  async createWorkItemIdempotent(req: { idempotency_key?: string; goal?: string; open_max?: number }) {
     const key = req.idempotency_key!;
     this.creates.push({ key, goal: req.goal ?? '' });
     const had = this.byKey.get(key);
     if (had !== undefined) return { workItem: { id: had, slug: had } as never, created: false };
+    if (req.open_max !== undefined && this.open >= req.open_max) {
+      throw new PfError('CORE-409', 'open', new GoRawJSON(JSON.stringify({ reason: 'OPEN_LIMIT', open: String(this.open), max: String(req.open_max) })));
+    }
     const id = `p#${this.byKey.size + 1}`;
     this.byKey.set(key, id);
+    this.open++;
     return { workItem: { id, slug: id } as never, created: true };
   }
   async addComment(wi: string, req: { body: string }) {
@@ -214,6 +220,28 @@ test('the clock: an interval fires after its period; a run still going skips its
     assert.equal(started, 2);
     release();
     await sch.stop();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the open bound: a rerun with the same key replays past it; a new key at the bound files nothing', T, async () => {
+  const root = tmp();
+  try {
+    const one = '#!/bin/sh\necho "{\\"n\\":1,\\"batch\\":\\"b1\\"}"\n';
+    const dir = writeSchedule(root, 'bound', yaml('bound', 'limits:\n  open: 1\n'), one);
+    const hub = new FakeHub();
+    let r = await runOnce(input(dir, hub));
+    assert.equal(r.result, 'fired', r.detail);
+    assert.deepEqual(r.filed, ['p#1']);
+    r = await runOnce(input(dir, hub));
+    assert.equal(r.result, 'fired', `the rerun must replay its work item, not stop at open=1: ${r.detail}`);
+    assert.deepEqual(r.replayed, ['p#1']);
+    const two = writeSchedule(root, 'bound2', yaml('bound2', 'limits:\n  open: 1\n'), one.replace('b1', 'b2'));
+    r = await runOnce(input(two, hub));
+    assert.equal(r.result, 'limit_reached', r.detail);
+    assert.match(r.detail, /1 work item\(s\) it filed are still open: open is 1/);
+    assert.equal(hub.byKey.size, 1, 'nothing filed past the bound');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
