@@ -34,7 +34,7 @@ import { shuttingDownText } from '../resources/index.ts';
 import { answerError, answerJSON, type RouteRequest } from '../routes/index.ts';
 import { analysisComponentsSection } from './analysis_components.ts';
 import { AnalysisPrompt, PlanReviewPrompt } from './analysis_prompt.ts';
-import { ModePlanReview, ModeUpdate, StatusDraft, applyDecision, decideTicket, onAnalysisCompleted } from './prep.ts';
+import { ModePlanReview, ModeReplan, ModeUpdate, StatusDraft, applyDecision, decideTicket, onAnalysisCompleted } from './prep.ts';
 import { redoEntryNeeds, runningAnalysisTask } from './analysis_redo.ts';
 import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
@@ -314,10 +314,17 @@ export async function analysisPrompt(face: AnalysisFace, item: api.WorkItem, mod
   if (mode === ModePlanReview) return taskProhibitedActions(dir) + '\n' + conciseRule() + '\n' + PlanReviewPrompt + '\n\n---\n\n# 工单\n\n' + contentOf(item);
   let p = taskProhibitedActions(dir) + '\n' + conciseRule() + '\n' + AnalysisPrompt;
   if (mode === ModeUpdate) p += '\n\n---\n\n' + updateRoundNote;
+  if (mode === ModeReplan) p += '\n\n---\n\n' + replanRoundNote;
   const components = await analysisComponentsSection(face, item, dir);
   if (components !== '') p += '\n\n---\n\n' + components;
   return p + '\n\n---\n\n# 工单\n\n' + contentOf(item);
 }
+
+/** What a replan round is told beside the template. */
+export const replanRoundNote =
+  '# 本轮：重新规划\n\n这张票运行中改了目标或验收（或者人让搁置的票换个方向），已回到草稿。上一轮的分析归档在 `## 历次分析`；' +
+  '上一轮运行留下的票分支和改动保留在仓库里，是这一轮的输入：先看它已经做了什么，再按新的目标和验收重写计划，' +
+  '能沿用的写进第 7 项，要推翻的说明理由。\n';
 
 /** What an update round is told beside the template. */
 export const updateRoundNote =
@@ -419,7 +426,7 @@ export async function walkAnalysis(face: AnalysisFace): Promise<void> {
       return;
     }
     if (face.stopping()) return;
-    if ((head.mode ?? '') !== '') {
+    if ((head.mode ?? '') !== '' && redoID === '') {
       // a round's later task: it stands while this station holds the round and the ticket still prepares
       if (!face.rounds.has(head.work_item_id) || !roundEntryNeeds(item)) {
         await q.drop(head, 'the round ended or the ticket moved on');

@@ -184,6 +184,14 @@ export function confirmPlanAsked(content: string): boolean {
   return /^[\t ]*[-*]?[\t ]*`?confirm_plan:[\t ]*true`?[\t ]*$/m.test(content);
 }
 
+/** Every replan block's reason opens with it: the runtime closes such a blocked workflow to draft, not parked. */
+export const ReplanReasonPrefix = 'replan: ';
+
+/** Whether a blocked workflow's reason is a replan. */
+export function isReplanBlock(reason: string | null | undefined): boolean {
+  return (reason ?? '').startsWith(ReplanReasonPrefix);
+}
+
 /** SpecFingerprint: what a running work item is compared against — its goal and its acceptance section, blank-insensitive. */
 export function specFingerprint(goal: string, content: string): string {
   const norm = (s: string): string => s.split('\n').map((l) => trimSpace(l)).filter((l) => l !== '').join('\n');

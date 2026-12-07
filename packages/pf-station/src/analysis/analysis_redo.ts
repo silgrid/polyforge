@@ -30,7 +30,7 @@ import { answerError, answerErrorOf, type RouteRequest } from '../routes/index.t
 import { answerState, contentOf } from './analysis_queue.ts';
 import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
-import { ModeUpdate, StatusDraft } from './prep.ts';
+import { ModeReplan, ModeUpdate, StatusDraft } from './prep.ts';
 import { newAnalysisRoundID } from './rounds.ts';
 
 /** The statuses an analysis redo takes: an unclaimed execution ticket in preparation, or a parked one. */
@@ -138,7 +138,16 @@ export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): 
   if (gostd.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: work_item_id is required');
   const mode = body.mode ?? '';
   if (mode === ModeUpdate) return analysisUpdateRoute(face, wi);
-  if (mode !== '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: unknown mode ' + gostd.goQuote(mode) + ' (expected none or update)');
+  if (mode !== '' && mode !== ModeReplan) return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: unknown mode ' + gostd.goQuote(mode) + ' (expected none, update or replan)');
+  return startRedo(face, wi, mode);
+}
+
+/**
+ * One redo round of wi: the old section archived, the marker stamped (a ready or waiting ticket back to draft in the
+ * same write), the request persisted and dispatched. mode replan tells the task that a run went back to draft and
+ * its branch is input to the new plan.
+ */
+export async function startRedo(face: AnalysisFace, wi: string, mode = ''): Promise<EngineResponse> {
   const item: api.WorkItem = await face.ports.hub.getWorkItem(wi);
   const running = await runningAnalysisTask(face, item.id);
   // Go's drainGate section: the re-check and the registration, no await between them
@@ -154,7 +163,7 @@ export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): 
       const ae = asPfError(err);
       return answerError(ae?.code ?? ERROR_CODES.ErrDaemonConflict, 'analysis redo: ' + displayName(item.slug, item.id) + ': ' + (ae?.detail ?? (err as Error).message));
     }
-    const entry = { work_item_id: item.id, project: item.project, enqueued_at: formatTime(face.now()), retries: 0, redo_request_id: requestID };
+    const entry = { work_item_id: item.id, project: item.project, enqueued_at: formatTime(face.now()), retries: 0, redo_request_id: requestID, ...(mode !== '' ? { mode } : {}) };
     let added: boolean;
     try {
       added = await face.queue.addRedo(entry);

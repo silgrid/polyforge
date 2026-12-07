@@ -128,3 +128,28 @@ test('confirm on a waiting ticket whose analysis carries no marker (a session re
     sc.cleanup();
   }
 });
+
+test('pf resume --replan: back to draft at the hub, then this machine\'s station replans its analysis (warn only)', T, async () => {
+  const sc = scratch();
+  const parked = JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'parked', updated_at: 't1' });
+  for (const station of [{ status: 200, body: '{"state":"scheduled","task_id":"task_1","request_id":"redo_1"}' }, { status: 409, body: '{"code":"DAEMON-409","detail":"analysis redo: no lane"}' }]) {
+    const st = await startStation(sc.dir, {
+      'GET /profiles': noIndex,
+      'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: parked },
+      'POST /aihub/api/v1/work-items/pf-42/resume-parked': { status: 200, body: ticket('draft') },
+      'POST /analysis/redo': station,
+    });
+    try {
+      const r = await runPf(['resume', 'pf-42', '--replan'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
+      assert.equal(r.code, 0, r.stderr);
+      assert.ok(r.stdout.includes('back to draft'), r.stdout);
+      const redo = st.seen.find((s) => s.path === '/analysis/redo')!;
+      assert.deepEqual(JSON.parse(redo.body), { work_item_id: 'wi_abc', project: 'polyforge', mode: 'replan' });
+      if (station.status !== 200) assert.ok(r.stderr.includes('its new analysis was not scheduled'), r.stderr);
+      else assert.equal(r.stderr, '');
+    } finally {
+      await st.close();
+    }
+  }
+  sc.cleanup();
+});

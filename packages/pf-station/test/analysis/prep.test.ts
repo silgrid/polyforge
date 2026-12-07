@@ -239,3 +239,30 @@ test('a redo of a ready ticket takes it back to draft in the marker write, and t
     await w.dispose();
   }
 });
+
+test('a run sent back to draft: the station replans — the old analysis archived, the task told the branch is input, decided afresh', T, async () => {
+  const w = await world(body + '\n## 分析\n\n' + report() + '\n');
+  try {
+    w.runner.custom = writingRunner(w, () => report());
+    await w.face.replan('wi_p');
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'ready');
+    assert.ok(w.hub.content('wi_p').includes('## 历次分析'), 'the old analysis is archived');
+    assert.ok(w.runner.specs[0]!.prompt.includes('# 本轮：重新规划'), 'the task is told this is a replan');
+    const t = (await w.tasks.list())[0]!;
+    assert.equal(t.spec.analysis_mode, 'replan');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a replan of a work item on no lane that needs one is logged, nothing scheduled', T, async () => {
+  const w = await world(body, { bundle: null });
+  try {
+    await w.face.replan('wi_p');
+    assert.equal((await w.tasks.list()).length, 0);
+    assert.ok(w.logs.some((l) => l.includes('replan analysis of wi_p')), w.logs.join('\n'));
+  } finally {
+    await w.dispose();
+  }
+});
