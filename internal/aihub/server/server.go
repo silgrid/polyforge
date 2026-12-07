@@ -289,17 +289,19 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/admin/backup", s.authAdmin(s.hBackup))
 
 	// The workflow registry (polyforge#286 dev.31, workflows.go): workflows
-	// scoped global or to one project (a project's visible to its readers
-	// only), their immutable versions, the scope's widening, the project
-	// installs and the explicit repin of a blocked work item's lane. Registered only on
+	// visible to every key, their immutable versions, the lane installs
+	// (one per AIHub), the schedule installs (per project), the explicit
+	// repin of a blocked work item's lane and the market. Registered only on
 	// a store that carries deploy/sql/v0.3.1 — elsewhere these paths answer
 	// the router's plain-text 404, as an AIHub before the registry does
 	// (transition code: the condition goes with core.DB.RegistryPresent,
 	// in the release after both shared AIHubs carry v0.3.1 and passed
 	// their acceptance).
-	// Reachability: a step agent reaches none of them — a step process
-	// holds no aihub key, the daemon's /aihub proxy refuses a step or task
-	// agent (DAEMON-403), and the station's step hub forwards none.
+	// Reachability: a step agent reaches none of the authenticated ones — a
+	// step process holds no aihub key, the daemon's /aihub proxy refuses a
+	// step or task agent (DAEMON-403), and the station's step hub forwards
+	// none. The market reads are anonymous: anyone who reaches the AIHub
+	// reads them while an admin keeps the market open.
 	if s.DB.RegistryPresent() {
 		m.HandleFunc("GET /api/v1/workflows", s.auth(s.hWorkflowCatalog))
 		m.HandleFunc("GET /api/v1/workflows/{name}", s.auth(s.hGetWorkflow))
@@ -307,11 +309,19 @@ func (s *Server) routes() {
 		m.HandleFunc("GET /api/v1/workflow-archives/{hash}", s.auth(s.hWorkflowArchive))
 		m.HandleFunc("POST /api/v1/workflows/{name}/versions", s.auth(s.hPublishWorkflow))
 		m.HandleFunc("DELETE /api/v1/workflows/{name}", s.auth(s.hDeleteWorkflow))
-		m.HandleFunc("POST /api/v1/workflows/{name}/widen", s.auth(s.hWidenWorkflow))
+		m.HandleFunc("GET /api/v1/lane-installs", s.auth(s.hLaneInstalls))
+		m.HandleFunc("PUT /api/v1/lane-installs/{name}", s.auth(s.hInstallLane))
+		m.HandleFunc("DELETE /api/v1/lane-installs/{name}", s.auth(s.hUninstallLane))
 		m.HandleFunc("GET /api/v1/projects/{id}/workflows", s.auth(s.hProjectWorkflows))
 		m.HandleFunc("PUT /api/v1/projects/{id}/workflows/{name}", s.auth(s.hInstallWorkflow))
 		m.HandleFunc("DELETE /api/v1/projects/{id}/workflows/{name}", s.auth(s.hUninstallWorkflow))
 		m.HandleFunc("POST /api/v1/work-items/{id}/repin", s.auth(s.hRepinWI))
+		m.HandleFunc("PUT /api/v1/market", s.authAdmin(s.hPutMarket))
+		m.HandleFunc("GET /api/v1/market", anon(s.hMarket))
+		m.HandleFunc("GET /api/v1/market/workflows", anon(s.hMarketCatalog))
+		m.HandleFunc("GET /api/v1/market/workflows/{name}", anon(s.hMarketWorkflow))
+		m.HandleFunc("GET /api/v1/market/workflows/{name}/versions/{version}", anon(s.hMarketVersion))
+		m.HandleFunc("GET /api/v1/market/archives/{hash}", anon(s.hMarketArchive))
 	}
 
 	// Git proxy (own auth: session-scoped Basic credential).

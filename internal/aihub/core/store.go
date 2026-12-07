@@ -365,14 +365,16 @@ CREATE TABLE IF NOT EXISTS admin_audit (
 -- tables to older databases). workflows: one row per published workflow —
 -- its name (unique across the AIHub), the original publisher, a clone's
 -- derivation record, its status ('deleted' is a tombstone: the name is
--- never reused, the versions stay readable) and its scope (project_id:
--- the one project a project workflow belongs to; NULL = global; a scope
--- only widens). workflow_versions: the immutable versions
+-- never reused, the versions stay readable). Every workflow is visible to
+-- every key of the AIHub: project_id is no longer read or written, kept
+-- only because deploy/sql/v0.3.1's probe (frozen with its release) asks
+-- for the column. workflow_versions: the immutable versions
 -- (core/workflows.go never updates a row): content hash (the sha256 of
 -- the archive), contract, the publishing host's release, the manifest
 -- (JSON [{path,size,sha256}]), the archive, the file bytes summed and
 -- the publisher's opaque policy summary. workflow_installs: the version
--- of a workflow a project may choose for a new work item.
+-- of a schedule a project runs (a lane row a store carries from before
+-- deploy/sql/v0.3.11 is not read: lanes install AIHub-wide).
 CREATE TABLE IF NOT EXISTS workflows (
   name              TEXT PRIMARY KEY,
   publisher_user_id TEXT NOT NULL REFERENCES users(id),
@@ -426,6 +428,25 @@ CREATE TABLE IF NOT EXISTS wi_idempotency (
   work_item_id TEXT NOT NULL REFERENCES work_items(id),
   created_at   TEXT NOT NULL,
   PRIMARY KEY (project_id, key)
+);
+
+-- Lanes installed AIHub-wide and the market's switch (deploy/sql/v0.3.11
+-- adds them to older databases). lane_installs: the one version of each
+-- lane every project may choose for a new work item. workflow_market: at
+-- most one row; open=1 serves the active lanes on the anonymous market
+-- routes, no row is closed.
+CREATE TABLE IF NOT EXISTS lane_installs (
+  name         TEXT PRIMARY KEY,
+  version      INTEGER NOT NULL,
+  installed_by TEXT NOT NULL REFERENCES users(id),
+  installed_at TEXT NOT NULL,
+  FOREIGN KEY (name, version) REFERENCES workflow_versions(name, version)
+);
+CREATE TABLE IF NOT EXISTS workflow_market (
+  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  open       INTEGER NOT NULL CHECK (open IN (0, 1)),
+  changed_by TEXT NOT NULL REFERENCES users(id),
+  changed_at TEXT NOT NULL
 );
 
 -- Alert records and settings (deploy/sql/v0.3.3 adds them to older

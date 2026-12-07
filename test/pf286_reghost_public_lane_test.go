@@ -102,25 +102,13 @@ func dirLaneHash(t *testing.T, dir string) string {
 	return h
 }
 
-// publishLane publishes files as the next version of name (base: the newest version, 0 for a new name, published
-// global).
+// publishLane publishes files as the next version of name (base: the newest version, 0 for a new name).
 func publishLane(t *testing.T, inst *v1Install, name string, base int64, files map[string][]byte) api.WorkflowVersion {
-	t.Helper()
-	scope := ""
-	if base == 0 {
-		scope = api.WorkflowScopeGlobal
-	}
-	return publishScoped(t, inst, name, base, files, scope, "")
-}
-
-// publishScoped publishes files as the next version of name with the scope a new name needs (global, or project
-// with the project named; "" on a later version: it inherits).
-func publishScoped(t *testing.T, inst *v1Install, name string, base int64, files map[string][]byte, scope, project string) api.WorkflowVersion {
 	t.Helper()
 	archive, hash := laneArchive(files)
 	var v api.WorkflowVersion
 	if err := inst.client.Do("POST", "/api/v1/workflows/"+name+"/versions", api.WorkflowPublishRequest{
-		Base: base, Contract: 1, ContentHash: hash, Archive: archive, Scope: scope, Project: project,
+		Base: base, Contract: 1, ContentHash: hash, Archive: archive,
 	}, &v); err != nil {
 		t.Fatalf("publish %s (base %d): %v", name, base, err)
 	}
@@ -130,11 +118,11 @@ func publishScoped(t *testing.T, inst *v1Install, name string, base int64, files
 	return v
 }
 
-// installLane installs (or upgrades) name@version into the e2e project.
+// installLane installs (or upgrades) name@version for every project of the AIHub.
 func installLane(t *testing.T, inst *v1Install, name string, version int64, repin bool) api.WorkflowInstallResult {
 	t.Helper()
 	var r api.WorkflowInstallResult
-	if err := inst.client.Do("PUT", "/api/v1/projects/"+v1Project+"/workflows/"+name, api.WorkflowInstallRequest{Version: version, RepinUnclaimed: repin}, &r); err != nil {
+	if err := inst.client.Do("PUT", "/api/v1/lane-installs/"+name, api.WorkflowInstallRequest{Version: version, RepinUnclaimed: repin}, &r); err != nil {
 		t.Fatalf("install %s@v%d: %v", name, version, err)
 	}
 	return r
@@ -544,29 +532,23 @@ func memberKey(t *testing.T, inst *v1Install, name string) string {
 	return key
 }
 
-// TestPF286RegHostProjectWorkflowRunsOnItsProject (owner 12-05, a project's workflow): a workflow published to the
-// e2e project is fetched with the claiming station's own credential — a member's of that project — and runs to
-// wrapped; a pinned version AIHub answers 404 to that credential (here a pin pointing at an archive AIHub does not
-// hold) is no refusal that leaves it queued: the claim ends it blocked naming the version and AIHub's answer, with
-// no capsule.
-func TestPF286RegHostProjectWorkflowRunsOnItsProject(t *testing.T) {
+// TestPF286RegHostMemberStationRunsThePublicLane: a public lane is fetched with the claiming station's own
+// credential — a project member's — and runs to wrapped; a pinned version AIHub answers 404 to that credential (here
+// a pin pointing at an archive AIHub does not hold) is no refusal that leaves it queued: the claim ends it blocked
+// naming the version and AIHub's answer, with no capsule.
+func TestPF286RegHostMemberStationRunsThePublicLane(t *testing.T) {
 	inst := newV1Install(t)
-	v1 := publishScoped(t, inst, pubLane, 0, pubLaneFiles(t, inst, pubLane, ""), api.WorkflowScopeProject, v1Project)
+	v1 := publishLane(t, inst, pubLane, 0, pubLaneFiles(t, inst, pubLane, ""))
 	installLane(t, inst, pubLane, 1, false)
-	// the scope holds: a key outside the project reads the version as an unknown one (404)
-	_, outsider := w11MintKey(t, inst, "reghost-outsider")
-	if err := aihubclient.New(inst.url, outsider).Do("GET", "/api/v1/workflow-archives/"+strings.TrimPrefix(v1.ContentHash, "sha256:"), nil, nil); err == nil || !strings.Contains(err.Error(), "404") {
-		t.Fatalf("a key outside the project read the project workflow's archive: %v", err)
-	}
 	d := newV1Daemon(t, inst, optMachineID("m-member"), optAPIKey(memberKey(t, inst, "reghost-member")))
 	d.start()
-	wi := fileThrough(t, d, "reghost: a project workflow runs on its project's host", pubLane, twoSteps)
+	wi := fileThrough(t, d, "reghost: a public lane runs on a member's host", pubLane, twoSteps)
 	t.Cleanup(func() { killOrphans(wi) })
 	samePinAs(t, "filed through the member's station", wiPin(t, inst, wi), 1, v1.ContentHash)
 	d.pf(t, "submit", wi)
 	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
 	if got := dirLaneHash(t, filepath.Join(d.capsuleDir(wi), "workflows", pubLane)); got != v1.ContentHash {
-		t.Fatalf("the project workflow ran %s, want the pinned %s", got, v1.ContentHash)
+		t.Fatalf("the public lane ran %s, want the pinned %s", got, v1.ContentHash)
 	}
 
 	// a pin AIHub answers 404 for: blocked with the reason, no capsule

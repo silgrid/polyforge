@@ -1306,9 +1306,8 @@ func (m *AdminManager) RestoreProject(idOrName string) (*api.Project, error) {
 
 // DeleteProject hard-deletes a project and everything it owns — work
 // items, events, comments, dependency edges, memories (with their FTS rows),
-// memberships, workflow installs, its project workflows (with their
-// versions) and revoked project-scoped api keys — in ONE SQLite
-// transaction, recording one admin_audit row. The checks and the
+// memberships, schedule installs and revoked project-scoped api keys —
+// in ONE SQLite transaction, recording one admin_audit row. The checks and the
 // cascade run inside that same transaction (no check-then-act gap):
 //
 //   - an unknown id/name answers CORE-404;
@@ -1434,13 +1433,11 @@ func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*ap
 		`DELETE FROM followups WHERE project_id=?1`,
 		`DELETE FROM work_items WHERE project_id=?1`,
 		`DELETE FROM project_members WHERE project_id=?1`,
-		// the project's workflow installs (polyforge#286 dev.31), then its
-		// project workflows with their versions — visible in this project
-		// only, they are installed and pinned nowhere else; a global
-		// workflow (a widened one included) stays
+		// the project's schedule installs; a workflow is every project's,
+		// so a project_id an older store left on one is only released
+		// (the foreign key), the workflow and its versions stay
 		`DELETE FROM workflow_installs WHERE project_id=?1`,
-		`DELETE FROM workflow_versions WHERE name IN (SELECT name FROM workflows WHERE project_id=?1)`,
-		`DELETE FROM workflows WHERE project_id=?1`,
+		`UPDATE workflows SET project_id=NULL WHERE project_id=?1`,
 		`DELETE FROM api_keys WHERE project_id=?1 AND revoked_at IS NOT NULL`,
 		`DELETE FROM projects WHERE id=?1`,
 	} {
