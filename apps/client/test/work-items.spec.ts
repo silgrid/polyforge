@@ -118,6 +118,8 @@ async function mock(page: Page, options: {
   questionText?: string;
   /** The comments the host returns with a work item's detail, by its wi_ ID. */
   comments?: Record<string, unknown[]>;
+  /** The run notes the host returns with a work item's detail, or why it could not read them, by its wi_ ID. */
+  notes?: Record<string, unknown[] | string>;
 } = {}) {
   /** The host's watch answer of a work item other than wi_286 (default `{ status: null }`); setWatch changes it. */
   const watches = new Map<string, unknown>();
@@ -329,7 +331,9 @@ async function mock(page: Page, options: {
       const row = queue.find(item => item.id === id || item.slug === id);
       return row && row.profile === searchParams.get('profile') && inScope(searchParams, row)
         ? send({ item: { ...row, content: options.bodies?.[row.id] ?? (options.longDetail ? longBody : '工单正文由主机返回。'),
-          ...(options.comments?.[row.id] ? { comments: options.comments[row.id] } : {}) } }) : send({}, 404);
+          ...(options.comments?.[row.id] ? { comments: options.comments[row.id] } : {}),
+          ...(typeof options.notes?.[row.id] === 'string' ? { notesError: options.notes[row.id] } : options.notes?.[row.id] ? { notes: options.notes[row.id] } : {}) } })
+        : send({}, 404);
     }
     if (pathname.startsWith('/api/polyforge/tasks/')) {
       const row = tasks.find(task => task.id === id);
@@ -2616,6 +2620,46 @@ test('工单评论按时间排、按 Markdown 显示，回复先引出所回的�
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
   // A work item without comments has no 评论 section.
   await expect(detail(page).getByRole('region', { name: '评论' })).toHaveCount(0);
+});
+
+test('工单详情列出运行记录：类型、状态、步骤与时间、正文与证据、收尾与结论；没有就不显示，读不到写原因', async ({ page }, testInfo) => {
+  await mock(page, { notes: {
+    wi_280: [
+      { id: 'win_a', kind: 'decision', state: 'pending', title: '选了保守的默认值', body: '两种做法都可以，选了可撤销的那种。', evidence: 'go test ./... → 0',
+        step: 'build', round: 2, notedAt: '2026-11-29T09:40:00Z', markReason: '要维护者拍板' },
+      { id: 'win_b', kind: 'out_of_scope', state: 'disagreed', title: '旧脚本也有同样的问题', notedAt: '2026-11-29T09:45:00Z',
+        resolutionReason: '另开票处理', followupWi: 'wi_299' },
+      { id: 'win_c', kind: 'risk', state: 'deferred', title: '并发写可能丢一条', notedAt: '2026-11-29T09:50:00Z', deferMilestone: 'rc.3' },
+    ],
+    wi_286: '无法读取此工单的运行记录：AIHub 的版本还没有运行记录。',
+  } });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#280/ }).click();
+  const notes = detail(page).getByRole('region', { name: '运行记录' });
+  await expect(notes.getByRole('heading', { name: '运行记录' })).toBeVisible();
+  const rows = notes.getByRole('listitem');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toHaveAccessibleName('自行决定：选了保守的默认值');
+  await expect(rows.nth(0).locator('.work-run-note-state')).toHaveText('待确认');
+  await expect(rows.nth(0).locator('.work-run-note-meta')).toHaveText(/^步骤 build · 第 2 轮 · .+$/);
+  await expect(rows.nth(0)).toContainText('两种做法都可以，选了可撤销的那种。');
+  await expect(rows.nth(0).getByRole('region', { name: '证据' })).toHaveText('go test ./... → 0');
+  await expect(rows.nth(0).locator('.work-run-note-outcome')).toHaveText('收尾：要维护者拍板');
+  await expect(rows.nth(1).locator('.work-run-note-state')).toHaveText('已不同意');
+  await expect(rows.nth(1).locator('.work-run-note-outcome')).toHaveText('结论：另开票处理 · 后续工单 wi_299');
+  await expect(rows.nth(2)).toHaveAccessibleName('风险：并发写可能丢一条');
+  await expect(rows.nth(2).locator('.work-run-note-outcome')).toHaveText('延后到 rc.3');
+  // Read-only: no answer is given here (the 「待确认」 tab concludes a note).
+  await expect(notes.getByRole('button')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('client-work-run-notes-1440x980.png') });
+  // A work item whose notes could not be read says why; the rest of its detail is there.
+  await list(page).getByRole('button', { name: /#286/ }).click();
+  await expect(detail(page).getByRole('region', { name: '运行记录' })).toContainText('无法读取此工单的运行记录：AIHub 的版本还没有运行记录。');
+  await expect(detail(page).getByText('工单正文由主机返回。')).toBeVisible();
+  // None: no 运行记录 section.
+  await list(page).getByRole('button', { name: /#285/ }).click();
+  await expect(detail(page).getByRole('heading', { name: /#285/ })).toBeVisible();
+  await expect(detail(page).getByRole('region', { name: '运行记录' })).toHaveCount(0);
 });
 
 test('工单正文与问题卡的 Markdown 不执行脚本、不加载外部资源；问题卡与步骤结论同样按 Markdown 显示', async ({ page }, testInfo) => {

@@ -5,11 +5,12 @@ import { errorText } from '../shared/contract.ts';
 import {
   jobDispatchResult, jobDispatchView, jobExecution, jobTranscript, runningTask, taskElapsed, validWorkItem, workflowSteps, workListing, workRow,
 } from '../shared/jobs-wire.ts';
-import type { JobExecution, WorkComment, WorkListing, WorkRow } from '../shared/jobs-wire.ts';
+import type { JobExecution, WorkComment, WorkListing, WorkNote, WorkRow } from '../shared/jobs-wire.ts';
 import { dateMinute, formatDuration } from './format.ts';
 import { JobAnswerForm, JobAnswerHistory, useShellJobAnswers } from './JobAnswer.tsx';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
+import { kindLabels } from './RunNotes.tsx';
 import { FailureReason, ListNote } from './ReadFailure.tsx';
 import type { ListNoteProps } from './ReadFailure.tsx';
 import { readIndex, ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
@@ -324,6 +325,37 @@ function WorkComments({ comments }: { comments: readonly WorkComment[] }) {
   </section>;
 }
 
+const noteStates: Record<string, string> = {
+  open: '未整理', handled: '已处理', pending: '待确认', follow_up: '尾巴', dropped: '不处理', agreed: '已同意', disagreed: '已不同意', deferred: '已延后',
+};
+
+/**
+ * A work item's run notes, oldest first and read-only (a pending one is concluded in the 「待确认」 tab): what each step
+ * recorded, where and when, the wrap's mark and a person's conclusion; or why they could not be read.
+ */
+function WorkRunNotes({ notes, error, retry }: { notes?: readonly WorkNote[]; error?: string; retry: () => void }) {
+  return <section className="work-card work-run-notes" aria-label="运行记录">
+    <header><h2>运行记录</h2>{notes && <small>{notes.length}</small>}</header>
+    {error ? <Note kind="error" retry={retry}>{error}</Note> : <ol>{(notes ?? []).map(note => {
+      const outcome = [note.markReason && `收尾：${note.markReason}`, note.resolutionReason && `结论：${note.resolutionReason}`,
+        note.followupWi && `后续工单 ${note.followupWi}`, note.deferMilestone && `延后到 ${note.deferMilestone}`,
+        note.deferWi && `延后到 ${note.deferWi}`].filter(Boolean);
+      return <li key={note.id} className="work-run-note" data-note={note.id} aria-label={`${kindLabels[note.kind]}：${note.title}`}>
+        <div className="work-run-note-head">
+          <span className="work-run-note-kind" data-kind={note.kind}>{kindLabels[note.kind]}</span>
+          <strong>{note.title}</strong>
+          <span className="work-run-note-state" data-state={note.state}>{noteStates[note.state] ?? note.state}</span>
+        </div>
+        <p className="work-run-note-meta">{[note.step && `步骤 ${note.step}`, note.round && `第 ${note.round} 轮`, dateMinute(note.notedAt)]
+          .filter(Boolean).join(' · ')}</p>
+        {note.body && <p className="work-run-note-body">{note.body}</p>}
+        {note.evidence && <pre className="work-run-note-evidence" role="region" tabIndex={0} aria-label="证据">{note.evidence}</pre>}
+        {outcome.length > 0 && <p className="work-run-note-outcome">{outcome.join(' · ')}</p>}
+      </li>;
+    })}</ol>}
+  </section>;
+}
+
 function rowMeta(row: Row, task: boolean) {
   if (task) {
     const elapsed = taskElapsed(row);
@@ -424,6 +456,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
                   dispatch={dispatch} models={models} transcript={transcript} refresh={execution.version} variant="page" shownStatus={status} />
               </div> : <Note>暂无执行步骤</Note>}
     </section>}
+    {!task && (item.notes || item.notesError) && <WorkRunNotes notes={item.notes} error={item.notesError} retry={retry} />}
     {!task && item.comments && <WorkComments comments={item.comments} />}
     {!task && <footer className="work-job-answer" id="work-job-reply">
       <JobAnswerHistory answers={answers} target={target} question={question} />

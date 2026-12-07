@@ -11,7 +11,7 @@ import { call } from './transport.ts';
 export type NotesRead = { revision: number; failure?: ListFailure } &
   ({ value: { rows: NoteRow[]; reason?: string; unconfigured?: true }; error?: never } | { value?: never; error: string });
 
-const kindLabels: Record<NoteKind, string> = {
+export const kindLabels: Record<NoteKind, string> = {
   decision: '自行决定', question: '待确认', notice: '注意点', out_of_scope: '范围外', risk: '风险',
 };
 const doneLabels: Record<string, string> = { agreed: '已同意', disagreed: '已不同意，后续票已建', deferred: '已延后' };

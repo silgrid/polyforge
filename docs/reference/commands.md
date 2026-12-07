@@ -593,6 +593,14 @@ keeps the notes you may conclude. The list reads every page aihub answers
 into one document; `--json` prints it (`{notes, tickets}`, each note with
 `noted_at`, `created_at`, `marked_at` and `resolved_at` where set).
 
+`pf watch <wi> --once` ends with the same work item's notes, one line
+each (id, kind, state, title) under `notes:` with how many are pending;
+nothing when it has none, and `notes: unavailable (<reason>)` when its
+AIHub cannot answer (an AIHub without run notes included) — the snapshot
+above it still stands and the exit is 0. `--json` prints the station's
+snapshot alone. The host page's work item detail lists them read-only
+under 「运行记录」.
+
 `resolve` concludes one note: `--agree`, or `--defer` to exactly one of a
 milestone and a work item of the same project. It is the work item's
 reporter's, a project maintainer's or an admin's (else `AUTH-403`); aihub
