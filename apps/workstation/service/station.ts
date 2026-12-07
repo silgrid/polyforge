@@ -952,14 +952,22 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     }
     // A session's background work. Pi (pi-background.ts): a command's log, a sub-agent's own session, a stop, and a
     // steer for a running sub-agent (pi-steer.ts), and an isolated sub-agent's worktree (pi-worktree.ts). Claude: a
-    // sub-agent's own session from its sidecar (claude-background.ts), a command's output tail and its stop through the
-    // live runtime's task requests (host.ts). Every part needs the host login (authorizeRequest), which a step agent
-    // does not hold: a step agent cannot reach these routes.
-    const backgroundRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/background\/([^/]{1,128})\/(output|transcript|stop|steer|worktree)$/.exec(path);
+    // sub-agent's own session from its sidecar (claude-background.ts), a command's output tail and its stop, and a
+    // foreground sub-agent's move to the background (detach), through the live runtime's task requests (host.ts). Every
+    // part needs the host login (authorizeRequest), which a step agent does not hold: a step agent cannot reach these routes.
+    const backgroundRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/background\/([^/]{1,128})\/(output|transcript|stop|detach|steer|worktree)$/.exec(path);
     if (backgroundRoute) {
       const [, id, taskId, part] = backgroundRoute;
       const session = store.sessions.get(id);
-      if (session?.harness === 'claude' && (part === 'output' || part === 'transcript' || part === 'stop')) {
+      if (session?.harness === 'claude' && (part === 'output' || part === 'transcript' || part === 'stop' || part === 'detach')) {
+        if (part === 'detach') {
+          if (url.search) throw new HttpError(400, 'Moving a sub-agent to the background does not accept query parameters.');
+          if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+          authorizeRequest(token);
+          if (!backgroundId(taskId)) throw new HttpError(404, '找不到这个子 Agent。');
+          await hostFor(session).detachAgent(taskId);
+          return json(res, 200, { ok: true });
+        }
         if (part === 'stop') {
           if (url.search) throw new HttpError(400, 'Stopping a background task does not accept query parameters.');
           if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
@@ -978,7 +986,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         return json(res, 200, part === 'output' ? await hostFor(session).backgroundOutput(taskId)
           : await claudeBackgroundTranscript(id, taskId, Number(tail) || undefined));
       }
-      if (!session || session.harness !== 'pi') throw new HttpError(404, 'Session not found.');
+      if (!session || session.harness !== 'pi' || part === 'detach') throw new HttpError(404, 'Session not found.');
       if (part === 'worktree') {
         if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
         if (url.search) throw new HttpError(400, 'The worktree route does not accept query parameters.');

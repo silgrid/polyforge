@@ -109,8 +109,8 @@ reviews, pitfalls, experience. Written with `pf remember`, searched with
 `pf recall`. Memories are non-binding history — a decision or authoring
 step (its skill runs `pf step recall`) recalls them for context,
 never as instructions; the gates and the release steps do not recall. The
-last step of a workflow writes the work item's one wrap-summary memory under
-the project's memory policy. The items a delivery leaves for later are not
+lane's wrap step (in a lane without one, its last step) writes the work
+item's one wrap-summary memory under the project's memory policy. The items a delivery leaves for later are not
 memories: they are rows of the follow-up ledger, an AIHub table read and
 written with `pf file followup` (one row per item of a project, every work
 item that reported it a source).

@@ -58,7 +58,9 @@ func TestReleaseVersionOrderInDeployAndRelease(t *testing.T) {
 	for i, v := range releaseOrder {
 		keys[i] = run(devkey+`devkey "$1"`, "v"+v)
 	}
-	sign := func(n int) int { return map[bool]int{true: 1, false: 0}[n > 0] - map[bool]int{true: 1, false: 0}[n < 0] }
+	sign := func(n int) int {
+		return map[bool]int{true: 1, false: 0}[n > 0] - map[bool]int{true: 1, false: 0}[n < 0]
+	}
 	for i, a := range releaseOrder {
 		for j, b := range releaseOrder {
 			want := sign(i - j)

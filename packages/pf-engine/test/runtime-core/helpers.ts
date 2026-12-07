@@ -243,6 +243,19 @@ export class FakeHub implements seams.Aihub {
   async workItemNotes(idOrSlug: string): Promise<api.RunNotesList> {
     return { notes: (this.notes.get(this.canonicalID(idOrSlug)) ?? []).map((n) => ({ ...n })), tickets: [] };
   }
+  /** the run summaries written, per work item, in order (kept apart from the call log) */
+  readonly summaries = new Map<string, Record<string, any>[]>();
+  /** where each summary write fell in the call log (the log's length at the write) */
+  readonly summaryLogAt: number[] = [];
+  async writeRunSummary(idOrSlug: string, summary: unknown): Promise<api.RunSummaryRecord> {
+    const id = this.canonicalID(idOrSlug);
+    this.summaryLogAt.push(this.log.length);
+    const s = summary as Record<string, any>;
+    const list = this.summaries.get(id) ?? [];
+    list.push(s);
+    this.summaries.set(id, list);
+    return { id: 'rsm_' + list.length, work_item_id: id, capsule_id: String(s['capsule']?.id ?? ''), outcome: String(s['outcome']?.status ?? ''), written_at: String(s['written_at'] ?? ''), created: true };
+  }
   async markNote(idOrSlug: string, noteID: string, req: api.RunNoteMark): Promise<api.RunNote> {
     await this.park('mark', idOrSlug);
     const n = (this.notes.get(this.canonicalID(idOrSlug)) ?? []).find((x) => x.id === noteID);

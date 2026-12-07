@@ -583,6 +583,9 @@ class PiRuntime implements Runtime {
       if (turn) turn.settled = { aborted };
       for (const id of this.dialogs.keys()) this.closeDialog(id);
       if (error && !aborted) this.input.onEvent({ type: 'prompt_error', errorMessage: error });
+    } else if (event.type === 'compaction_end' && !this.running) {
+      // A compaction ends without an agent round: an options read it made busy must not stick until the next round.
+      this.observed.busy = false;
     }
     if (event.type === 'message_start' && record(event.message)?.role === 'assistant') for (const frame of this.calls.clear()) this.input.onEvent(frame);
     if (event.type === 'agent_settled') this.calls.clear();
