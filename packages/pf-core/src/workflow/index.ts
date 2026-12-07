@@ -22,5 +22,6 @@ export {
   type AcceptanceCriterion,
 } from './acceptance.ts';
 export * from './analysis.ts';
+export * from './prep.ts';
 export * from './candidate.ts';
 export { type GoStr } from './gofs.ts';
