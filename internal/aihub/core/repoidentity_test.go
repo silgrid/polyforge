@@ -53,10 +53,30 @@ func TestRepoIdentityNormalize(t *testing.T) {
 	if err != nil || id.Key() != "gitlab.example.com/group/sub/repo" {
 		t.Fatalf("nested group = %+v, %v", id, err)
 	}
-	for _, raw := range []string{"", "   ", "https://github.com/onlyowner", "not a url", "file:///tmp/x/y", "git@github.com:"} {
+	for _, raw := range []string{"", "   ", "https://github.com/onlyowner", "not a url", "git@github.com:",
+		"file:///onlyname.git", "file://otherhost/srv/git/app"} {
 		if _, err := NormalizeRepoURL(raw); err == nil {
 			t.Fatalf("normalize %q succeeded, want a CORE-400 refusal", raw)
 		}
+	}
+}
+
+// A repository on this machine's disk (file://, a local or test setup) has
+// a key of its own, the same however the empty host is spelt, so the
+// landing lock takes what `pf projects patch` accepted.
+func TestRepoIdentityFileURL(t *testing.T) {
+	for _, raw := range []string{"file:///srv/git/team/app.git", "file://localhost/srv/git/team/app", "file:///srv/git/team/app/"} {
+		id, err := NormalizeRepoURL(raw)
+		if err != nil {
+			t.Fatalf("normalize %q: %v", raw, err)
+		}
+		if got := id.Key(); got != "file/srv/git/team/app" {
+			t.Fatalf("normalize %q = %q, want file/srv/git/team/app", raw, got)
+		}
+	}
+	other, err := NormalizeRepoURL("file:///srv/git/team/other")
+	if err != nil || other.Key() == "file/srv/git/team/app" {
+		t.Fatalf("another local repository = %+v, %v", other, err)
 	}
 }
 
