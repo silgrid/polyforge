@@ -1057,10 +1057,26 @@ with its own credentials (a step agent holds none) once the step hands off
 
 A fix ticket's develop verification runs the light tier like any ticket's:
 the red tests it fixes ride its change analysis, and the full bar is the
-next batch's. The release lane ships the newest `green` batch of the
-default branch; an epic branch's batch is never a release object. The daemon has no face of its own for the
+next batch's. The release lane ships the latest finished batch of the
+default branch, when it is `green` or red with only known reds every one of
+which a maintainer waived; an epic branch's batch is never a release object. The daemon has no face of its own for the
 batches: a batch is a work item like any other (`pf watch <batch> --once`,
 `pf ops status`).
+
+A milestone is a version, and its **version ticket** releases it: an
+unbound work item carrying the version's scope, its plan (mainline branch,
+cutoff, next milestone) and its rulings. The host files it, then judges it
+— the **release gate** — while it is in preparation: the milestone's work
+items all finished, the latest batch releasable, no unresolved run note,
+every ruling reconciled, every manual check concluded. When all of it holds
+the ticket waits on a maintainer, whose confirmation alone binds it to the
+release lane; the lane then asks nobody, parks the ticket when it stops
+before the version is claimed, and fails it only after. From the moment the
+gate first finds the milestone finished the mainline is **frozen**: every
+landing starts a batch, and each must come through a lane — its handoff
+gate and independent review — or the gate holds the release. Past the
+cutoff, new work filed into the milestone goes to the next one
+(`pf file release`, docs/reference/commands.md).
 
 ### Claim
 

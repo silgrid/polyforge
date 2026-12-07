@@ -727,6 +727,78 @@ workflow step or a task agent the verb is refused `DAEMON-403` like every
 data-plane verb. The ops are `alertsList` and `alertsConfig` in
 `@polyforge/pf-cli/verbs/fleet`.
 
+## `pf file release` — version tickets, the release gate, the confirmation
+
+```
+pf file release new --project P --milestone M [--branch B] [--cutoff T] [--next N]
+pf file release plan <id> [--branch B] [--cutoff T] [--next N]
+pf file release check <id>
+pf file release confirm <id>
+pf file release waive <fix-id> --reason R --until T
+pf file create … --milestone M [--after-cutoff]
+pf file edit <id> --milestone M [--after-cutoff]
+```
+
+A milestone is a version; its **version ticket** is the work item that
+releases it: attrs `release.milestone` (and `release.frozen_at`, the host's
+mark of when the milestone was first found finished), its scope in
+`## 范围`, its plan in `## 版本计划` (`- 主线分支：B` — `main` when unset;
+`- 加票截止：T`, RFC 3339 with a zone; `- 下一版：N`), its rulings in
+`## 已定`. It stays unbound — no create binds the release lane, and a PATCH
+binds it only together with the move `needs_owner` → `ready` by a project
+maintainer or an admin (`CORE-409 RELEASE_NEEDS_CONFIRM`, `AUTH-403`); once
+bound it never goes back to `draft` or `needs_owner` (`CORE-409
+RELEASE_BOUND`) and leaves `parked` only for `ready`, again a maintainer's.
+
+`new` files one (refused when the milestone has an open one); the host's
+built-in schedule `release-ticket` files one by itself, every ten minutes,
+for each milestone an open work item names and no version ticket covers
+yet (a finished or canceled one counts), in a project one of whose
+repositories carries `.polyforge/release.sh` in its local clone — once per
+milestone under the idempotency key `schedule:release-ticket:<milestone>`.
+`plan` rewrites the named entries of `## 版本计划` (an empty value clears
+one). Past the cutoff, `file create --milestone M` and `file edit
+--milestone M` file the work item into the plan's next milestone (none
+when the plan names none), saying so on stderr; `--after-cutoff` keeps M.
+The host page's create follows the same rule.
+
+The release gate — run by the built-in schedule `release-gate` on every
+version ticket in `draft` or `needs_owner` every ten minutes, and by
+`check` and `confirm` — judges five items, each to its details:
+
+1. every other work item of the milestone is done, canceled or failed (one
+   that is not is listed and, by the schedule, raised to `high` once);
+2. on the plan's branch no batch is unfinished, the latest finished batch is
+   green (or red with `new_red: false`), every known red of the branch is
+   fixed or waived with a reason, a signer and an end later than now, every
+   done milestone ticket that landed is in a finished batch, and after the
+   freeze every landing came through a lane (`how: record`; a landing's own
+   `at` decides, else its batch's close) — the same batch and known-red rules
+   as the release lane's `release.py`;
+3. the milestone has no unresolved run note (`pf file note list
+   --milestone M --unresolved`) other than the manual checks;
+4. every `## 已定` ruling is marked 【已落地 #N】 (N done), 【推迟 → M2 | #N】
+   (another milestone, an existing work item) or 【照发】;
+5. every acceptance item marked `[人工核对…]` on a done milestone ticket has
+   a run note titled `人工核对 AC<n>` that is concluded.
+
+Item 6 is the maintainer's confirmation. The schedule rewrites the
+ticket's `## 发版门禁` section when the findings change, moves `draft` →
+`needs_owner` when items 1–5 hold and back when they stop holding, writes
+`release.frozen_at` the first time item 1 holds, and keeps
+`release_gate: {pass, blockers, raised}` in the attrs. Hosts judging at
+once change a ticket once. `check` prints the judgement and exits 1 while
+it fails, writing nothing; `confirm` judges again and, when items 1–5 hold
+and the ticket is `needs_owner`, sends the binding PATCH.
+
+`waive` writes `known_red.waived = {reason, until, by, at}` on a fix ticket
+whose known red is open or not fixed (`POST
+/api/v1/work-items/{id}/known-red/waive`; a project maintainer or an admin;
+`CORE-409 NO_KNOWN_RED` otherwise, an empty reason or a past end
+`CORE-400`); the red stays known, the waiver counts for a release only.
+Inside a workflow step or a task agent the verb is refused `DAEMON-403`
+like every data-plane verb.
+
 ## `pf file followup` — the follow-up ledger
 
 The follow-up ledger (polyforge#357) is an AIHub table of the items

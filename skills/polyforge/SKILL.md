@@ -109,7 +109,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | wrap it up / we're done / mark it done / close this ticket / mark it failed / 收尾 / 完事了 / 判完成 / 关掉这张票 / 标记完成 / 判失败 | `verbs/wrap.md` (a running work item, or a ticket with no bundle — design, decision, tracking; "don't want it" stays `cancel`) | daemon; AIHub for a ticket with no bundle |
 | all unclaimed follow-ups / any follow-ups left / claim or dismiss a follow-up / 全部未认领 follow-up / 有没有遗留 / 处理这条 / 不修这个 | `verbs/followup.md` (the follow-up ledger, an AIHub table: ingest / present / claim / dismiss, `pf file followup`; never auto-file) | AIHub + session |
 | ship it / deliver / push the branch / open the PR / merge it / 推上去 / 交付 | `verbs/ship.md` (delivery note: no verb; point at the workflow's `publish` and `merge` steps and `pf watch`) | — |
-| cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 | `verbs/file.md` (create, `--bundle release`) | AIHub |
+| cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 / 确认发版 | `verbs/file.md` (`file release`: the milestone's version ticket, its gate, a maintainer's confirmation) | AIHub |
 | daemon status / what's this machine running / what's happening / global state / 看看什么情况 / 全局状态 / auto-pull on/off / max concurrent jobs / the daemon is down / 升级前自检 / 自动领取开关 / 调并发 | `verbs/ops.md` (the workstation launcher runs the station: no verb starts or stops it) | daemon |
 | what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |
 | any alerts / is a machine down / which model keeps rate-limiting / where alerts go / change an alert threshold / 有没有告警 / 哪台主机失联 / 哪个模型一直限流 / 告警发到哪个群 / 改告警阈值 | `verbs/fleet.md` (`pf fleet alerts`; `pf fleet alerts config` writes the settings, an AIHub admin only) | AIHub |
@@ -147,14 +147,18 @@ applies to WIs with no active execution — draft, needs_owner, ready, paused or
 verb: delivery is the workflow's own final `publish` and `merge` steps (`verbs/ship.md`) — never route it to
 `submit` (which starts execution), and never answer the publish step's owner-review question (its `pf step ask`) yourself: it is human-only, as are a develop build's stops (its `pf step ask` after the plan: the owner answers in free text that the build reads). A project that declares its develop merges done by a person (`steps.<project>.merge.by: human`) hands the PRs to the project's reviewer: the same is human-only — never merge its PRs in the session, and never answer the merge step's question (its `pf step ask` listing the PRs and the verified heads); the person merges on GitHub and answers the lane, which takes the landing itself.
 
-"Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — the bundle is required, a registration ticket runs nothing (CORE-409) — and submit it; never hand-execute the work in the session. "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release-bundle route (`file create --bundle release`).
+"Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — the bundle is required, a registration ticket runs nothing (CORE-409) — and submit it; never hand-execute the work in the session. "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release route (`file release`).
 
-"Release / deploy / 发版 / 部署" is neither the `publish` step nor a delivery lane: it routes to `file` with
-`--bundle release` (the project-agnostic release bundle: release, then an independent verify,
-then deploy). Put any bump keyword the user named (`major`/`minor`/`patch`) verbatim in `--goal`;
+"Release / deploy / 发版 / 部署" is neither the `publish` step nor a delivery lane: it routes to
+`file release` (verbs/file.md). A release is its milestone's version ticket: the host files one
+for a milestone by itself (else `file release new --project P --milestone M`), judges its gate,
+and a project maintainer's `file release confirm <id>` is what binds it to the project-agnostic
+release bundle (release, then an independent verify, then deploy) — no `--bundle release` on a
+create or an edit, which AIHub refuses. Confirm only when the owner says so in the session. Put
+any bump keyword the user named (`major`/`minor`/`patch`) verbatim in the version ticket's goal;
 otherwise name none and let the repo's procedure default. Never file a release on a delivery
-bundle (`develop` and `micro` have no release step), and never run a
-release or deploy procedure from this skill directly.
+bundle (`develop` and `micro` have no release step), and never run a release or deploy procedure
+from this skill directly.
 
 When the user repeatedly walks the same flow, read the docs' bundle-authoring chapter ([docs/bundles.md](../../docs/bundles.md)) and propose sedimenting it into a custom workflow bundle.
 
