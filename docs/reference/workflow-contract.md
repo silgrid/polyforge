@@ -134,7 +134,7 @@ process runs.
 | `resources` | `{admission, locks}`: what the daemon takes for each dispatch |
 | `hub` | `{verbs, attrs}` ([hub keys](#hub-keys)): what this step may call through `pf step hub`; default none |
 | `wrap_attrs` | the wrap attrs this step registers, a list of names (`^[a-z][a-z0-9_]{0,63}$`), each at most once; default none (`WFC-112`). Its round's `pf step handoff --status done` is refused until each was registered with `pf step hub wrap-attrs <name> @<file>`, so a record the wrap must carry cannot be forgotten; listing one grants the step `wrap-attrs`. When the steps at the lane's end are skipped (`skippable` steps a project switched off), their `wrap_attrs` pass to the last step that runs: it is granted `wrap-attrs` and its done is refused until it registered them |
-| `fast_check_proof` | `{result, command}` ([fast_check_proof keys](#fast_check_proof-keys)); default none. The step's `done` is refused unless every task repo whose HEAD it moved has a `pf-step-result/1` result at `result` (with `{repo}` replaced by the repo's name) whose `verdict` is `pass` and whose `heads` carries that repo at its current HEAD; a repo at its round's start commit, and a fast-forward (no commit on HEAD that no remote-tracking ref carries), needs none, a start commit the round did not record needs the result like a changed repo. The daemon only reads the file; the refusal names the repo, the failing check and the line `command` writes. A red the change did not cause — the default branch already red, an `error`/`partial` result, or a lane that planned no check — is the owner's: `pf step ask`, and on the release hand off `done` with `--per-owner <the reply's at>`; the section's header records it (the same release a spent rewind budget gives a gate's `fail`) |
+| `fast_check_proof` | `{result, command}` ([fast_check_proof keys](#fast_check_proof-keys)); default none. The step's `done` is refused unless every task repo whose HEAD it moved has a `pf-step-result/1` result at `result` (with `{repo}` replaced by the repo's name) whose `verdict` is `pass` and whose `heads` carries that repo at its current HEAD; a repo at its round's start commit, and a fast-forward (no commit on HEAD that no remote-tracking ref carries), needs none, a start commit the round did not record needs the result like a changed repo. The daemon only reads the file; the refusal names the repo, the failing check and the line `command` writes. A red the change did not cause — the default branch already red, an `error`/`partial` result, or a lane that planned no check — is the owner's: park the work item (`blocked --park approval`), and on the release hand off `done` with `--per-owner <the message's at>` and `--accepts` naming the result files (the release then holds for later steps over exactly those reds); the section's header records it (the same release a spent rewind budget gives a gate's `fail`) |
 | `facts_proof` | `{result, command}` ([facts_proof keys](#facts_proof-keys)); default none. The step's `done` is refused unless every task repo whose HEAD it moved has a `pf-step-result/1` result at `result` (with `{repo}` replaced by the repo's name) whose `verdict` is `pass` and whose `heads` carries that repo at its current HEAD — the mechanical facts summary `facts.py handoff` writes (polyforge#241). The same exemptions as `fast_check_proof` apply (an unchanged repo, a fast-forward, a round start the record does not carry), the refusal names every hit the result carries beside the result file (each hit one line, the tail clipped and named), and `--per-owner` releases a red the change did not cause |
 | `record_proof` | `{result, command}` ([record_proof keys](#record_proof-keys)); default none. The step's own record check: its `done`, `fixup` and `fail` are each refused unless `result` is a `pf-step-result/1` file whose `verdict` is `pass`, whose `heads` carry every task repo at its current HEAD and whose `details.status` names the status handed off — so the record and the hand-off cannot disagree. `--per-owner` releases it like the other proofs |
 
@@ -745,7 +745,7 @@ are wrong exits non-zero at once, naming why. The command's flags are
 
 | Subcommand | Kind | What the daemon does |
 |---|---|---|
-| `pf step handoff --status <s> --body @<file> [--evidence <path>]… [--to <step>] [--per-owner <at>] [--reason "<line>"] [--park <kind>]` | async: the ledger is the truth, the socket notice best-effort | checks the call, stamps the section's header, appends it to `handoff.md` and reacts to the status ([The daemon's reactions](#the-daemons-reactions)) |
+| `pf step handoff --status <s> --body @<file> [--evidence <path>]… [--to <step>] [--per-owner <at>] [--reason "<line>"] [--park <kind>] [--accepts <result file>]…` | async: the ledger is the truth, the socket notice best-effort | checks the call, stamps the section's header, appends it to `handoff.md` and reacts to the status ([The daemon's reactions](#the-daemons-reactions)) |
 | `pf step ask "<question>"` | async | records the question in `runtime-state/asks.jsonl`; the step ends its turn; the slot and resources are released; the owner's reply comes back into the same session |
 | `pf step recall` / `pf step memory show` / `pf step remember` | sync | the step's own project's memories through the daemon (the step holds no aihub key) |
 | `pf step hub <verb> …` | reads sync; writes pending | below |
@@ -780,6 +780,22 @@ are wrong exits non-zero at once, naming why. The command's flags are
 - `--per-owner <at>` names a message of `runtime-state/asks.jsonl` sent to
   this step in this round; the daemon checks that it exists, never what it
   says, and copies it verbatim into the section's header;
+- `--accepts <result file>…` goes with `--per-owner` on `done` or `waive`:
+  the owner's message releases the reds those files name — a fast-checks
+  result's `details.reds[]`, a verification result's failing
+  `details.checks[]` (each failing unit, or the check itself), a run's
+  failing `details.runs[]` — each a check `<repo>:<command>` and a failure
+  signature. Citing a message of this step and round, the daemon records the
+  release for the whole work item (`runtime-state/accepted-reds.jsonl`:
+  the step, the round, the message, the reds); a later step may then cite
+  that same message with `--accepts`, accepted only when its files name
+  exactly the released reds — any red added or gone is refused, naming
+  them, so the step parks (`blocked --park approval`) and asks again. The
+  section's header quotes the message; the ledger records `accepts` and,
+  for a cited earlier release, `accepted_from` (the step that took it); the
+  done close writes every release into `attrs.released_reds` (the step, the
+  owner's words, who wrote them, the message's stamp, the reds) and a
+  waiver resting on one names that step in its `accepted_from`;
 - `fail` from a non-gate is refused (use `blocked`); a gate's `fail` on a
   spent budget is accepted — the daemon parks the work item (below);
 - `fixup` from a step that is no gate, or whose next step does not

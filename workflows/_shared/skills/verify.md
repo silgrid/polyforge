@@ -93,8 +93,13 @@ call, and a pass is the command's, not yours.
      touched (`git -C repos/<name> diff --stat origin/<base>...HEAD`), a suite whose
      check names what the change touched — is the change's: hand off `fail` (the lane goes
      back to `build`). A red you cannot place: hand off `blocked --park approval` with the
-     red checks, the log tails and your reading; on the message that wakes you — run again:
-     2; fix it: `fail --per-owner <its at>`; accept the red: `waive --per-owner <its at>`.
+     red checks, the log tails and your reading — unless an earlier section of
+     `artifacts/handoff.md` shows the owner released those reds (a hand-off on the owner's
+     word with `--accepts`): then `waive --per-owner <that message's at> --accepts
+     artifacts/verify/result.json`, which the daemon takes only over exactly the released
+     reds (refused: park as said). On the message that wakes you — run again: 2; fix it:
+     `fail --per-owner <its at>`; accept the red: `waive --per-owner <its at> --accepts
+     artifacts/verify/result.json`.
    - **2** — not judged (the environment, the scope engine, a container) — unless the result's `summary`
      carries `pf-verify-image-missing`: the image the step's `image` parameter names is not present
      on this machine and is never pulled — hand off `blocked` at once, no retry (a person prepares

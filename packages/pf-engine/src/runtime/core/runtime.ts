@@ -30,7 +30,8 @@ import {
 import { wrapAttrs as pendingWrapAttrs } from '../../pendingwrites/index.ts';
 import type { runtime as seams } from '../../seams/index.ts';
 import {
-  ParkEngine, ParkEnv, appendHandoff, handoffPath, labelsOf, laneChangedLabels, parkKindOf, parkNote, read as readLedger, sprintf, Waiver, waivers,
+  AcceptedRedsFile, ParkEngine, ParkEnv, Release, appendHandoff, handoffPath, labelsOf, laneChangedLabels, parkKindOf, parkNote, read as readLedger,
+  readAcceptedReds, releases, sprintf, Waiver, waivers,
 } from '../../stepcall/index.ts';
 import { Queue } from '../../supervise/index.ts';
 import { buildRunSummary, countNotes, type NotesCount } from './runsummary.ts';
@@ -1363,8 +1364,8 @@ export async function wrapAttrs(capsuleDir: string): Promise<Record<string, unkn
   const attrs: Record<string, unknown> = {};
   let n = 0;
   for (const [name, value] of pendingWrapAttrs(lines)) {
-    if (name === attrWaivers) {
-      process.stderr.write(`runtime: ${capsuleDir}: a step's wrap-attrs ${gostd.goQuote(attrWaivers)} is dropped: the daemon writes the waivers\n`);
+    if (name === attrWaivers || name === attrReleasedReds) {
+      process.stderr.write(`runtime: ${capsuleDir}: a step's wrap-attrs ${gostd.goQuote(name)} is dropped: the daemon writes it\n`);
       continue;
     }
     Object.defineProperty(attrs, name, { value: value ?? null, enumerable: true, writable: true, configurable: true });
@@ -1381,11 +1382,25 @@ export async function wrapAttrs(capsuleDir: string): Promise<Record<string, unkn
     attrs[attrWaivers] = new GoTyped(go.slice(Waiver), ws);
     n++;
   }
+  let records;
+  try {
+    records = await readAcceptedReds(capsuleDir);
+  } catch (err) {
+    throw new WrappedError(`the release record (${AcceptedRedsFile}) could not be read: `, err);
+  }
+  const rs = releases(records, asks);
+  if (rs.length > 0) {
+    attrs[attrReleasedReds] = new GoTyped(go.slice(Release), rs);
+    n++;
+  }
   return n === 0 ? null : attrs;
 }
 
 /** attrWaivers (runtime.go:1795): the attrs key of the run's owner waivers. */
 export const attrWaivers = 'waivers';
+
+/** The attrs key of the run's owner releases of reds (who released which reds, at which step, on which message). */
+export const attrReleasedReds = 'released_reds';
 
 /** handOffUnreadableNote (runtime.go:1799): the blocked close's note when the hand-off could not be read. */
 export function handOffUnreadableNote(err: Error): string {

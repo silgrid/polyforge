@@ -1723,7 +1723,7 @@ tag's `runner` is `gate.py`, its `runner_version` `2`.
 ```
 pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file
                 [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"]
-                [--park question|human-gate|approval|env]
+                [--park question|human-gate|approval|env] [--accepts <result file>]...
 pf step ask "<question>" | pf step ask - (stdin)
 pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
 pf step memory show <id>
@@ -1746,6 +1746,14 @@ pf step followup list [--mine] [--state <unclaimed|claimed|dismissed|all>] [--ar
 pf step note --wi <id> --kind <…> --title "<one line>" [...]   # outside a step: a session claim's note
 pf step note list --wi <id>
 ```
+
+`pf step handoff --accepts <result file>` (repeatable) goes with
+`--per-owner` on `done` or `waive`: the owner's message releases the reds
+the result files name for the whole work item, so a later step cites the
+same message over exactly the same reds instead of asking again (any other
+set is refused `DAEMON-400`, naming the reds added or gone). The workflow
+contract's checks at the call say which result files are read and where
+the release is recorded.
 
 `pf step followup` is the lane's wrap step's report of one item its work
 item leaves for later to the project's follow-up ledger (`pf file
