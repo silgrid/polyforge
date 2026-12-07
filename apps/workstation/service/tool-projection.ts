@@ -1,5 +1,5 @@
-import { backgroundId, subagentWorktree } from '@polyforge/shared';
-import type { BackgroundTask, SubagentRun, SubagentTool, ToolArgs, ToolDiff } from '@polyforge/shared';
+import { backgroundId, subagentWorktree, waitingTaskLimit } from '@polyforge/shared';
+import type { BackgroundTask, SubagentRun, SubagentTool, ToolArgs, ToolDiff, WaitingTask } from '@polyforge/shared';
 import { record } from './http.ts';
 import type { Data } from './http.ts';
 
@@ -214,6 +214,19 @@ export function backgroundTask(input: unknown): BackgroundTask | undefined {
   if (value.steerable === true && task.kind === 'agent' && task.status === 'running') task.steerable = true;
   const worktree = task.kind === 'agent' ? subagentWorktree(value.worktree) : undefined;
   if (worktree) task.worktree = { path: worktree.path, branch: worktree.branch, state: worktree.state };
+  const waiting = record(value.waiting);
+  if (task.kind === 'agent' && task.status === 'running' && waiting && Number.isSafeInteger(waiting.since) && (waiting.since as number) > 0
+      && Array.isArray(waiting.tasks)) {
+    task.waiting = { since: waiting.since as number, tasks: waiting.tasks.slice(0, waitingTaskLimit).flatMap((item): WaitingTask[] => {
+      const entry = record(item);
+      if (!entry || !backgroundId(entry.taskId) || typeof entry.label !== 'string'
+          || !['running', 'completed', 'failed', 'stopped'].includes(entry.status as string)) return [];
+      const label = entry.label.replace(/\s+/g, ' ').trim();
+      return [{ taskId: entry.taskId, label: label.length > backgroundLabelLimit ? `${unpaired(label.slice(0, backgroundLabelLimit))}…` : label,
+        status: entry.status as WaitingTask['status'],
+        ...(Number.isSafeInteger(entry.startedAt) && (entry.startedAt as number) > 0 ? { startedAt: entry.startedAt as number } : {}) }];
+    }) };
+  }
   return task;
 }
 

@@ -46,7 +46,7 @@ func TestW374DevelopDriverChecksContract(t *testing.T) {
 			"the build close's scoped selection — the same light-tier selection verification plans, one shared implementation, over the final tree",
 			"`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/fast_checks.py\" --repo <name> --close-scoped --unit-runs artifacts/build/units.json --reuse artifacts/build/fast-checks/<repo>.json --json --out artifacts/build/scoped-close/<repo>.json`",
 			"A red or `incomplete` result (the engine answered full, or a selected command cannot run) never hands off `done`",
-			"for a work item whose verification runs the light tier (an integration batch's fix ticket runs the full bar and closes without one)",
+			"every work item's verification runs the light tier",
 			"Merge each touched repo's `details.selected` of its green or pre-existing result into the change analysis's `selected`",
 			// the close's isolation (polyforge#222): the repo's declared
 			// verification image carries the close, the host green evidence

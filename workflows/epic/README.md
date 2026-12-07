@@ -50,7 +50,7 @@ verify-children --> sync --> build --> review --> verification --> publish --> m
   the total acceptance, the children's PR links and the seam resolutions.
 - **merge** (gate → sync, skill `merge`) — the PRs merged at the verified
   heads, each real merge preceded by `pf step lock-check`, and the LANDING RECORD the epic is wrapped with: `state: landed`
-  (the epic enters the integration lane's pool as ONE record), its
+  (the epic lands on the default branch as ONE record), its
   `merge_commits` the actual default-branch landing, its `children` the
   snapshot's landing records — the children keep their own
   `landed_on_target` evidence and never enter the pool themselves. A PR that

@@ -52,9 +52,9 @@ call, and a pass is the command's, not yours.
    prepared image, which every touched repo's bar then runs in, Dockerfile or not; the result's `image` record
    names the value and where it came from; `--unit-runs` runs each unit's green run as the build
    recorded it, beside the light plan: one check `<repo>:unit-run:<id>` per unit;
-   `--tier auto` reads the work item's own attrs: an `integration_fix` ticket (an integration
-   batch's fix ticket) runs the full bar; every other ticket the light one — the result names
-   the requested tier, the effective one and why; under `--analysis` the change analysis's
+   `--tier auto` runs the light tier for every ticket — an integration batch's fix ticket too,
+   whose red tests ride the change analysis's listed tests — the result names the requested
+   tier, the effective one and why; under `--analysis` the change analysis's
    listed tests run beside the engine's plan, add-only, under its supplement cap — a listed
    test that does not exist fails its check naming it; `--help` is the script's full
    reference),

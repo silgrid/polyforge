@@ -28,11 +28,13 @@ from .gitworld import GitCase, git, write
 
 
 def batch(wid: str, result: str, main: Dict[str, str], closed_at: str, seq: int = 1,
-          status: str = "done", branch: str = "main") -> Dict[str, Any]:
+          status: str = "done", branch: str = "main", new_red: Optional[bool] = None) -> Dict[str, Any]:
     """An integrate batch work item as the hub list answers it."""
+    rec: Dict[str, Any] = {"branch": branch, "result": result, "main": main, "closed_at": closed_at}
+    if new_red is not None:
+        rec["new_red"] = new_red
     return {"id": wid, "slug": "", "seq": seq, "status": status, "closed_at": closed_at,
-            "updated_at": closed_at, "attrs": {"integration_batch": {
-                "branch": branch, "result": result, "main": main, "closed_at": closed_at}}}
+            "updated_at": closed_at, "attrs": {"integration_batch": rec}}
 
 
 def red(wid: str, state: str = "open", waived: Optional[Dict[str, str]] = None, branch: str = "main") -> Dict[str, Any]:
@@ -243,7 +245,7 @@ class ReleaseBatchTest(GitCase):
 
     def test_a_known_red_batch_releases_only_with_every_red_waived(self) -> None:
         _, heads = self.owner_world()
-        kb = [batch("wi_k", "known_red", {"app": heads["second"]}, "2026-11-18T08:00:00Z")]
+        kb = [batch("wi_k", "red", {"app": heads["second"]}, "2026-11-18T08:00:00Z", new_red=False)]
         later = {"reason": "only on one CI host", "until": "2026-12-08T00:00:00Z", "by": "usr_m"}
         code, res, _ = self.resolve(FakeHub(kb, reds=[red("wi_f")]), args=["--now", "2026-12-07T12:00:00Z"])
         self.assertEqual(code, 1, res["summary"])
@@ -251,7 +253,7 @@ class ReleaseBatchTest(GitCase):
         code, res, pins = self.resolve(FakeHub(kb, reds=[red("wi_f", waived=later)]), args=["--now", "2026-12-07T12:00:00Z"])
         self.assertEqual(code, 0, res["summary"])
         self.assertEqual(pins, {"batch": "wi_k", "repos": {"app": heads["second"]}})
-        self.assertEqual(res["details"]["batch_result"], "known_red")
+        self.assertEqual(res["details"]["batch_result"], "red")
         self.assertEqual([e["wi"] for e in res["details"]["known_red_waived"]], ["wi_f"])
         self.assertIn("1 known red waived", res["summary"])
 

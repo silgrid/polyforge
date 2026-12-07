@@ -5,6 +5,8 @@ import { errorText } from '../../shared/contract.ts';
 import { readClaudeAccount, readClaudeLogin, updateClaudeLogin } from '../claude-account-client.ts';
 import type { ClaudeAccountStatus, ClaudeLoginStatus } from '../claude-account-client.ts';
 import { Button, Empty, Icon, StatusBadge } from './ui.tsx';
+import { connectionLost } from '../host-login.ts';
+import { useReadAgain } from '../after-outage.ts';
 
 const officialEndpoints = new Set([
   'https://claude.com/cai/oauth/authorize',
@@ -84,6 +86,8 @@ export function ClaudeLogin({ enabled, active, hidden, onAuthenticated, revision
     };
   }, []);
 
+  // No answer is the connection bar's to say: the page reads again once the connection is back.
+  const lost = useReadAgain(() => refresh(value => value + 1));
   useEffect(() => {
     if (!enabled || !active) return;
     const controller = new AbortController();
@@ -91,10 +95,10 @@ export function ClaudeLogin({ enabled, active, hidden, onAuthenticated, revision
     void readClaudeAccount(controller.signal).then(status => {
       if (!controller.signal.aborted) setAccount(status);
     }).catch(error => {
-      if (!controller.signal.aborted) {
-        setAccount(undefined);
-        setAccountError(errorText(error));
-      }
+      if (controller.signal.aborted) return;
+      if (connectionLost(error)) return lost();
+      setAccount(undefined);
+      setAccountError(errorText(error));
     });
     return () => controller.abort();
   }, [enabled, active, revision, pageRevision]);

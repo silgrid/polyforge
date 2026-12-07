@@ -1114,14 +1114,13 @@ the bundle-less keys is a load error, as a `skip` is.
 
 **The three routes of a develop work item's merge, and which of them
 reaches the integration lane.** The lane's own merge (no `by`, no `skip`)
-lands the work item `landed`, into the integration lane's pool. The
-person's merge (`steps.<project>.merge.by: human`) lands it `landed` the
-same way — the person merges on GitHub with any of the three methods,
-**Create a merge commit**, **Rebase and merge** or **Squash and merge**,
-and the lane takes the landing by the patch-id fingerprint — so it enters
-the integration lane's pool like the lane's own merge does. The skipped
-merge (`steps.<project>.merge.skip: true`) ends the work item `published`
-with the PRs open, and it never enters an integration batch
+lands the work item `landed`: its merge is a landing the next batch on the
+branch covers. The person's merge (`steps.<project>.merge.by: human`) lands
+it `landed` the same way — the person merges on GitHub with any of the
+three methods, **Create a merge commit**, **Rebase and merge** or **Squash
+and merge**, and the lane takes the landing by the patch-id fingerprint.
+The skipped merge (`steps.<project>.merge.skip: true`) ends the work item
+`published` with the PRs open: nothing landed until a person merges
 ([workflows/develop/README.md](../../workflows/develop/README.md),
 "Merging by a person" and "Skipping merge").
 
@@ -1287,7 +1286,7 @@ the bundle's `defaults.model_candidates`; the first candidate runs, read
 fresh at every dispatch. Develop's verification runs `verify.py` on its
 own key, else the project default, else the host default chain, like any
 step; the integration lane's six steps (`collect`, `repair`, `review`,
-`revert`, `full-gate`, `close`) each run on their own key the same way; the lane's
+`land`, `full-gate`, `close`) each run on their own key the same way; the lane's
 `review` is the develop lane's step id too, so a `steps.<project>.review`
 key governs both lanes' reviews — and the lane
 dispatches no sub-agent (the repair step fixes in its own session). The retired `verify-judge` key is stale: it governs
@@ -1486,9 +1485,7 @@ default branch that conflicts is the forge's refusal and a FAIL back to
 conflict this file declares mechanical is resolved by the command; every
 other conflict is a real one — at `sync` the sync agent's (resolved in
 place, then `sync.py --continue`), at `merge` a FAIL back to
-`sync` ([concepts](../concepts.md#landed-awaiting-the-full-gate)). The
-integration lane's revert (an owner's `revert` ruling) merges its revert PR
-by the same rules. The file is read as the default branch carries it, never
+`sync` ([concepts](../concepts.md#landed-awaiting-the-full-gate)). The file is read as the default branch carries it, never
 from the branch being merged (a change cannot widen its own resolution); an
 absent file declares nothing.
 
@@ -1544,7 +1541,7 @@ past its bounds: more than 1000 rows or commands, a row over 4 KiB, a line
 growing past 64 KiB, or an output past four times the file and 1 MiB (at
 most 64 MiB).
 
-Every merge and revert the daemon makes runs with the in-tree merge
+Every merge the daemon makes runs with the in-tree merge
 attributes overridden (`* merge=text` in the clone's
 `$GIT_DIR/info/attributes`, for that merge only: the develop lane's merges
 leave the clone's own file as they found it): a branch's `.gitattributes`
@@ -1555,9 +1552,8 @@ whose `info/attributes` every worktree shares) is refused by `sync`.
 `#` lines, blank lines and HTML comment lines are ignored. The conflict
 resolver takes its model like a step, from the `sync` step's list
 (`steps.<project>.sync.models`, else the step's own `model_candidates`);
-the integration lane dispatches no sub-agent: its fix tickets and the
-owner's rulings are its steps' own `pf step hub` writes and `pf step
-ask`s, on the steps' lists.
+the integration lane dispatches no sub-agent: its fix tickets and known
+reds are its steps' own `pf step hub` writes, on the steps' lists.
 
 ## `.polyforge/landings.conf` — work item numbers in landing subjects
 

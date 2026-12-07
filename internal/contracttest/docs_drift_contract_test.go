@@ -678,7 +678,7 @@ func TestW371TextContract(t *testing.T) {
 		// the pre-written line and the agent's rules (contract 4: the skill's)
 		"workflows/_shared/skills/verify.md": {
 			"`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/verify.py\" --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --json --out artifacts/verify/result.json`",
-			"an `integration_fix` ticket (an integration batch's fix ticket) runs the full bar; every other ticket the light one",
+			"`--tier auto` runs the light tier for every ticket — an integration batch's fix ticket too",
 			"a missing or unparseable analysis is this gate's FAIL",
 			"run any other build, lint or test command, or re-run one check by hand; hand off `done` on a red you could not place",
 			"A red you cannot place: `pf step ask` the owner with the red checks, the log tails and your reading, then end your turn",
