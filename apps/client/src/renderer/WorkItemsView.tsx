@@ -433,7 +433,9 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
       {report && <p className="work-callout work-prose">{report}</p>}
       {!task && item.status === 'parked' && item.bundle && watchable && read?.value &&
         <LaneConfirm wi={item.id} profile={profile} workspace={workspace} onResumed={() => { retry(); execution.retry(); }} />}
-      {!task && item.status === 'needs_owner' && (item.bundle || item.suggestLane) && watchable && read?.value &&
+      {!task && item.status === 'needs_owner' && item.version && watchable && read?.value &&
+        <ReleaseDecision wi={item.id} profile={profile} workspace={workspace} version={item.version} onDecided={retry} />}
+      {!task && item.status === 'needs_owner' && !item.version && (item.bundle || item.suggestLane) && watchable && read?.value &&
         <PrepDecision wi={item.id} profile={profile} workspace={workspace} aiStarted={item.source === 'ai'} onDecided={retry}
           suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} />}
       {!task && item.blockerParked && <p className="work-callout work-blocker-parked">
@@ -579,6 +581,23 @@ function PrepDecision({ wi, profile, workspace, aiStarted, onDecided, suggested,
         {state.sending === 'answer' ? '正在提交…' : '回答并重新分析'}</Button>
     </div>
     {state.error && <ErrorDetail detail={state.detail}>{state.error}</ErrorDetail>}
+  </div>;
+}
+
+/**
+ * A version ticket the release gate handed over (needs_owner): its confirmation is a maintainer's release
+ * confirmation — the host judges the gate again, then binds the release lane and makes the ticket ready in one write.
+ */
+function ReleaseDecision({ wi, profile, workspace, version, onDecided }: {
+  wi: string; profile: string; workspace?: string; version: string; onDecided: () => void;
+}) {
+  const target = { wi, profile, ...(workspace ? { workspace } : {}) };
+  return <div className="work-callout work-prep-decision" role="group" aria-label="确认发版">
+    <strong>版本 {version} 在等维护者确认发版</strong>
+    <p>发版门禁的第 1–5 项已经通过，结论写在正文的「发版门禁」一节。确认时主机会再查一遍，通过后绑定发版工作流、转为就绪，随后开始发版。只有项目维护者或管理员能确认。</p>
+    <div className="work-prep-actions">
+      <ReadyButton target={target} label="确认发版" sendingLabel="正在确认…" done={`已确认发版：版本 ${version} 转为就绪`} onReady={onDecided} />
+    </div>
   </div>;
 }
 

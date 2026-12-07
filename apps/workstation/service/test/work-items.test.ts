@@ -1405,3 +1405,39 @@ test('a row names its parked dependency blockers (前置被搁置), and a work i
   await f.replies({ 'file show': { json: { ...row, status: 'ready', content } } });
   assert.equal((await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body.item.prepAsks, undefined, 'only while it waits on a person');
 });
+
+test('confirming a version ticket is the release confirmation: the gate judged again, then the release lane bound and ready in one PATCH; a failing gate writes nothing', async t => {
+  const f = await fixture(t);
+  const version = { ...row, status: 'needs_owner', bundle_name: null, milestone: 'v2', attrs: { release: { milestone: 'v2' } }, updated_at: at, content: '## 已定\n' };
+  const done = { ...row, id: 'wi_done1', slug: 'polyforge#2', status: 'done', milestone: 'v2', content: '' };
+  const running = { ...done, status: 'running' };
+  const batch = { ...row, id: 'wi_batch1', slug: 'polyforge#3', status: 'done', attrs: { integration_batch: { branch: 'main', result: 'green',
+    closed_at: '2026-12-07T10:00:00Z', main: { app: 'a'.repeat(40) }, landings: [] } } };
+  const replies = (milestone: unknown[]) => ({
+    'file show': { json: version },
+    'list/v2': { json: { items: [version, ...milestone], next_cursor: '' } },
+    'list/integration_batch.branch:main': { json: { items: [batch], next_cursor: '' } },
+    'list/known_red.branch:main': { json: { items: [], next_cursor: '' } },
+    notes: { json: { notes: [], tickets: [] } },
+    door: { json: { ...version, status: 'ready', bundle_name: 'release' } },
+  });
+  // a milestone ticket still running: refused, nothing written
+  await f.replies(replies([running]));
+  f.station.reset();
+  const held = await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm' } });
+  assert.equal(held.status, 409, JSON.stringify(held.body));
+  assert.match(JSON.stringify(held.body), /发版门禁/);
+  assert.equal(f.station.seen.filter(line => line.includes('PATCH ')).length, 0, 'a failing gate writes nothing');
+  // the milestone finished: one PATCH binding the release lane with needs_owner → ready
+  await f.replies(replies([done]));
+  f.station.reset();
+  const confirmed = await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm' } });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  const patches = f.station.seen.filter(line => line.includes(`PATCH /aihub/api/v1/work-items/${wi}`));
+  assert.equal(patches.length, 1);
+  const body = JSON.parse(patches[0]!.slice(patches[0]!.indexOf(' {') + 1));
+  assert.deepEqual(body, { bundle_name: 'release', transition: { from: 'needs_owner', to: 'ready', note: '维护者确认发版' } });
+  // its detail names the version
+  const detail = await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
+  assert.equal(detail.body.item.version, 'v2');
+});

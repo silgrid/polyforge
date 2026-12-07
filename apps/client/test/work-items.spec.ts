@@ -116,6 +116,8 @@ async function mock(page: Page, options: {
   prep?: 'human' | 'ai' | 'suggest';
   /** A ready work item wi_292 whose dependency blocker is parked for a person (前置被搁置). */
   parkedBlocker?: boolean;
+  /** A version ticket wi_293 of milestone v2 the release gate handed over (needs_owner); 'refused': the host refuses its confirmation. */
+  version?: 'ok' | 'refused';
   /** The body the host returns for a work item, by its wi_ ID. */
   bodies?: Record<string, string>;
   /** The review step's pending question, by default `question`. */
@@ -136,6 +138,8 @@ async function mock(page: Page, options: {
     ...(options.prep ? [{ id: 'wi_291', slug: 'polyforge#291', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '默认关闭遥测',
       updatedAt: at, prepAsks: [{ trigger: '改变产品行为', text: '遥测默认开还是关？推荐：关' }],
       ...(options.prep === 'suggest' ? { source: 'human', suggestLane: true, suggestedLane: 'micro' } : { bundle_name: 'develop', source: options.prep }) }] : []),
+    ...(options.version ? [{ id: 'wi_293', slug: 'polyforge#293', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '发版 v2',
+      updatedAt: at, version: 'v2', source: 'schedule:release-ticket' }] : []),
     ...(options.parkedBlocker ? [{ id: 'wi_292', slug: 'polyforge#292', project: 'polyforge', profile: 'public', status: 'ready', goal: '接着做发布说明',
       bundle_name: 'develop', updatedAt: at, blockerParked: ['polyforge#290'] }] : [])];
   const preps: unknown[] = [];
@@ -208,6 +212,9 @@ async function mock(page: Page, options: {
     if (pathname === '/api/polyforge/prep' && request.method() === 'POST') {
       const input = request.postDataJSON();
       preps.push(input);
+      if (input.wi === 'wi_293' && options.version === 'refused') {
+        return send({ ok: false, outcome: 'refused', error: 'CORE-409: 发版门禁没有通过，什么都没有改', code: 'CORE-409' }, 409);
+      }
       const row = queue.find(item => item.id === input.wi);
       if (row) row.status = input.action === 'confirm' ? 'ready' : 'draft';
       if (row && input.bundle) Object.assign(row, { bundle_name: input.bundle, suggestLane: undefined, suggestedLane: undefined });
@@ -3139,4 +3146,26 @@ test.describe('手机上', () => {
     await expect(item.getByRole('status').getByText('已记录答复 · 尚未确认投递（已排队）')).toBeVisible();
     expect(answers).toEqual([{ wi: 'wi_286', profile: 'public', text: '1. 先做 Linux\n其余稍后' }]);
   });
+});
+
+test('版本票在等维护者确认发版：「确认发版」只发一次确认，主机按发版确认处理；拒绝时什么都没改', async ({ page }, testInfo) => {
+  const { preps } = await mock(page, { version: 'ok' });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#293/ }).click();
+  const box = detail(page).getByRole('group', { name: '确认发版' });
+  await expect(box).toContainText('版本 v2 在等维护者确认发版');
+  await expect(detail(page).getByRole('group', { name: '待人回答' })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('client-work-release-confirm-1440x980.png') });
+  await box.getByRole('button', { name: '确认发版' }).click();
+  await expect(page.getByText('已确认发版：版本 v2 转为就绪')).toBeVisible();
+  expect(preps).toEqual([{ wi: 'wi_293', profile: 'public', workspace: home, action: 'confirm' }]);
+});
+
+test('版本票的确认被主机拒绝时，按钮下给出统一的拒绝说明', async ({ page }) => {
+  await mock(page, { version: 'refused' });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#293/ }).click();
+  const box = detail(page).getByRole('group', { name: '确认发版' });
+  await box.getByRole('button', { name: '确认发版' }).click();
+  await expect(box.getByText('工单的状态已经变了，什么都没有改；请刷新后再看。')).toBeVisible();
 });
