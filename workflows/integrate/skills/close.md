@@ -7,7 +7,7 @@ commands: [integrate.py]
 
 You end the batch. The one command decides the result from the gate's files, names every
 landed item a green tag now covers, assembles the batch's record and writes two files you
-register: the moves to `merged`, and the record the work item is wrapped with. You never
+register: the moves to `merged`, and the record the work item closes with. You never
 write to aihub but through that registration, never tag, and never edit a result file.
 
 ## 开工前读什么、核对什么 — before you start: what you read and check

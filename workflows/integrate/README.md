@@ -24,7 +24,7 @@ lists no `## Acceptance` (there is no criterion to write — the gate is the che
 submit <batch>` submits it as is, with no `--allow-no-acceptance`. One batch at a time per
 project: the lane declares `exclusive: true`, so the daemon forwards its create to aihub
 exclusive, and aihub refuses it atomically while another work item of the project on this
-bundle is not wrapped, failed or canceled — across machines too. The refusal names the open
+bundle is not done, failed or canceled — across machines too. The refusal names the open
 batch and its status; one filed but never claimed is pointed at `pf submit` or `pf cancel`.
 
 A hold — a landed item a red batch blamed — is cleared only by a running batch: its collect

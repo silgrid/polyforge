@@ -47,6 +47,18 @@ run ends (a delivery lane's `merge` step lands it) or by a human's
 an execution ticket (it can be claimed and run); one without is a plain
 tracking ticket that never runs.
 
+Its status says where it stands, one of ten: in preparation — `draft`
+(being written), `needs_owner` (waits for the maintainer: an unconfirmed
+analysis, a gate), `ready` (claimable); held by a session — `running`,
+`paused`, `wrapping` (the run finished, its close still holds the
+session); `parked` (the run stopped and waits for a person, who resumes
+it for another round, sends it back to `draft` for a new direction, or
+cancels it); terminal — `done`, `canceled`, `failed`. One table
+(`conformance/tables/wi-status.json`) holds every legal move and the door
+that makes it; AIHub refuses any other. A work item also records where it
+came from (`source`: `human`, `ai` or `schedule:<name>`), and its
+relations name `fixes` and `follows_up` beside `blocks`.
+
 Big work splits on the owner's confirmation: the original ticket moves
 onto the epic lane (its goal and acceptance kept), and one sub-ticket
 per decomposition unit is filed `--parent` at it — each sub-ticket lands
@@ -304,11 +316,11 @@ execution-plane. One answer is reserved at every open question: `cancel`
 (the whole answer, any case). The driver states it in every question; the
 daemon first has the hub's cancel gate (reporter, maintainer or admin —
 the `pf cancel` rule for a running work item) authorize it, then the
-workflow parks blocked with a durable cancel intent, the session ends
-blocked, and the hub's existing blocked→canceled door ends the work item
-`canceled` — no new status, no running→canceled transition, no memory
-wrap. The holder basis widens only the blocked doors:
-once a work item is blocked, the current operator of the machine that
+workflow parks with a durable cancel intent, the session ends
+`parked`, and the hub's parked→canceled door ends the work item
+`canceled` — no running→canceled transition, no memory
+wrap. The holder basis widens only the parked doors:
+once a work item is parked, the current operator of the machine that
 last held it may also `pf resume` or `pf cancel` it as a project writer
 or maintainer; the probe of a running work item stays outside that
 widened set.
@@ -825,14 +837,14 @@ landed, repos: [{repo, pr, head, light_verified_head, merge_commit,
 accepted?}], merge_commits}` — as a wrap attr (`pf step hub wrap-attrs
 integration @artifacts/merge/landing.json`; the step declares
 `wrap_attrs: [integration]`, so its `done` is refused until it did), and the
-daemon's wrapped close merges it into the work item's attrs: one `repos`
+daemon's done close merges it into the work item's attrs: one `repos`
 entry per merge; `merge_commits` maps each repo to the commit set the
 change landed as, oldest first, each entry `{sha, merge}` naming the commit
 and whether it is a merge commit (`{repo: [{sha, merge}, …]}` — the lane's
 own merges are merge commits; a person's squash lands one plain commit and a
 rebase the replayed ones). The owner's waivers ride beside it in
 `attrs.waivers`, written by the daemon, never by the agent (aihub merges a
-wrapped session-end's `attrs`; no new work-item status).
+closing session-end's `attrs`; no new work-item status).
 The landing record carries no `waived`: the integration lane reads an
 item's waivers from `attrs.waivers` alone (an item that landed under an
 earlier release has none there, and its record's own `waived` is read
@@ -861,7 +873,7 @@ end of its run and wraps it `integration: {state: landed, repos,
 merge_commits, waived}`; this lane only gates what landed and marks it
 green. (A project that switches develop's `merge` off,
 `steps.<project>.merge.skip: true`, has its work items end after `publish`,
-wrapped `integration: {state: published, …}` with the PRs awaiting a human
+done with `integration: {state: published, …}` and the PRs awaiting a human
 review: the collect takes `landed` work items only, so they never enter a
 batch. A project that declares the merge done by a person,
 `steps.<project>.merge.by: human`, has its work items land through the
@@ -875,7 +887,7 @@ One unfinished batch per project is the lane's declaration, `exclusive:
 true`: the daemon forwards a create on the lane exclusive, and aihub refuses
 it atomically while another work item of the project on the lane is
 unfinished — of two people starting a batch at once, only one files. The
-refusal names the open batch and its status; a batch still queued that no
+refusal names the open batch and its status; a batch still in preparation that no
 machine ever claimed (its filer stopped between filing and submitting it)
 is named with `pf submit <batch>` to run it or `pf cancel <batch>` to drop
 it.
@@ -1061,13 +1073,14 @@ is a work item like any other (`pf watch <batch> --once`,
 
 ### Claim
 
-The act of taking a queued work item for execution: `pf submit <id>`
+The act of taking a `ready` work item for execution (`pf submit` moves one
+still in preparation to `ready` first): `pf submit <id>`
 asks the local daemon to claim it, which clones the capsule from
 aihub's revision chain, restores progress, and starts (or resumes) the
 driver. The claim runs the lane the work item's pin names (a public
 workflow's pinned version, fetched by hash if this machine lacks it);
 a machine that cannot carry it refuses the claim and the work item stays
-queued. One live session holds a work item at a time; a dead or stuck
+`ready`. One live session holds a work item at a time; a dead or stuck
 holder is fenced by ending its session, after which any machine claims
 the work item again with a plain submit.
 

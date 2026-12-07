@@ -89,7 +89,7 @@ pinned commit is ever cut. A new version needs a new green batch.
 
 The release step's resolver answers before the procedure runs, and every
 refusal is a `fail` hand-off whose `--reason` begins with its named code:
-`PF-RELEASE-NO_GREEN_BATCH` (no wrapped integrate batch of the project was judged
+`PF-RELEASE-NO_GREEN_BATCH` (no done integrate batch of the project was judged
 green - a release object is never invented), `PF-RELEASE-ALREADY_RELEASED` (the
 owner pin carries two or more release tags, or a release tag appeared on another
 commit after the pre-release list was recorded), `PF-RELEASE-PIN_OFF_DEFAULT` (a

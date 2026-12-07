@@ -82,7 +82,7 @@ There is no machine-level feed of decisions. "What needs me?" is one
 the question's id under QUESTION), then one `pf watch <wi> --once` for each
 work item it shows waiting — the snapshot carries the status, the pending
 question's id and text and the latest events. A work item that stopped
-(blocked, failed) is listed by `pf queue` with that status
+(parked, failed) is listed by `pf queue` with that status
 (`verbs/queue.md`). Show each question verbatim; never answer it yourself (`verbs/answer.md`
 takes only the human's own words). A `carrier_push_failed` event means the
 work item's commits in that task repo could not be saved to aihub, so a

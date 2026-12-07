@@ -228,14 +228,14 @@ file has no section, and becomes unbound when a write removes its last
 section (`pf config unset '[workspace."<path>"]'`): the running daemon
 closes the execution plane at once, and refuses the change (`DAEMON-409`
 naming the work, nothing applied) while the Cell holds work — a job record
-of any state (running, paused, waiting on a human, or a blocked close the
+of any state (running, paused, waiting on a human, or a parked close the
 hub has not taken), a queued or claiming submit, a submit or automatic
 claim still writing its queue entry, a running one-off task.
 The plane closes before that check, so a submit, resume or spawn arriving
 while the change applies is refused as on any closed Cell — a submit that
 passed its first check before the plane closed is refused when it queues
 (the plane is checked again in the same step) — and a refused change
-reopens it. A blocked work item holds nothing here: `pf resume`
+reopens it. A parked work item holds nothing here: `pf resume`
 claims it afresh and clones its capsule into the workspace its project
 maps to then. A section left with `projects = []` keeps its workspace
 mapped (the Cell is not unbound). Moving a project between two workspaces of one Cell is two
@@ -810,7 +810,7 @@ read, `pf doctor`, the candidate-precedence compose); there is no
 second parser. The daemon reads and validates it BEFORE the aihub
 claim: an invalid file refuses the work item with DAEMON-414 (`pf
 submit` shows it; auto-pull skips that project and logs once) and
-nothing is claimed, so the work item stays queued for other machines.
+nothing is claimed, so the work item stays `ready` for other machines.
 An edit takes effect at the next dispatch with no daemon restart: the file
 is read fresh at every dispatch — every step start, retry and resume — and
 the candidate list recomposed from it over the lane's own lists, read from
@@ -959,8 +959,8 @@ posture is published at once and holds on another machine's re-claim or
 The overlay has no capability tier any more (polyforge#316): `--tier`
 and `--clear-tier` are gone, and a tier an older release recorded in a
 capsule's overlay or in this daemon's pending record is dropped as the
-record is read — the step composes from its usual sources, as above. A
-**queued** ticket's model chain rides this daemon's local pending
+record is read — the step composes from its usual sources, as above. A ticket
+**in preparation** has its model chain ride this daemon's local pending
 override record, not an attrs key: the claim that follows on this
 machine inherits it (a claim on another machine does not; set it there
 instead).
@@ -982,14 +982,14 @@ step with a live dispatch or one that already ran refuses them. A
 **paused** ticket accepts chains for every step that has not finished —
 its frozen current step included, the change-before-wake window — and, as
 a running one, for a done step the lane can still dispatch again; and a
-**blocked** ticket's change rides the daemon's local pending record into
+**parked** ticket's change rides the daemon's local pending record into
 the fresh capsule of its next `pf resume` there (the sealed scene of the
-blocked close is never written). A parked (paused or blocked) ticket's
+parked close is never written). A paused or parked ticket's
 change **holds on this machine only**: it is not published (the answer
 and the `override_set`/`override_clear` event say `published: false`)
 until this machine's resume or claim publishes the capsule chain — a
 paused ticket's kept scene carries it into the resume's own publishes; a
-blocked ticket's claim merges the pending record into the fresh capsule,
+parked ticket's claim merges the pending record into the fresh capsule,
 publishes it at once and deletes the record only once that publish
 succeeded (a failed publish keeps it for a later claim here). The merge
 compares each aspect's time: a pending chain, clear or skip applies only
@@ -998,9 +998,9 @@ the capsule carries (a later paused or running write, a running clear —
 a clear records its own time) is never overwritten by an older pending
 record; `pf override` and `pf watch` show a pending aspect only where it
 would apply. A re-claim or `pf resume` on another machine does not see it;
-aihub refuses pushes while the ticket is not running. A blocked
+aihub refuses pushes while the ticket is not running or wrapping. A parked ticket's
 `--clear-models` also clears a chain the sealed scene carries (a pending
-clear the claim applies). A ticket in a terminal state (wrapped,
+clear the claim applies). A ticket in a terminal state (done,
 canceled, failed, …) refuses every override `DAEMON-409`. The pi candidates must exist in this Cell's step-agent
 `models.json` (`<provider>/<id>` or a globally unique bare id); claude
 candidates are not file-checked. The skip switch is the per-ticket
@@ -1063,7 +1063,7 @@ declare it on develop's and epic's `merge`.
   micro's `merge`, which declares no `skippable`, runs as usual.
 
 A develop work item whose project skips `merge` ends after `publish` with
-its PRs open, awaiting a human review, and is wrapped `integration: {state:
+its PRs open, awaiting a human review, and closes `done` with `integration: {state:
 published, …}`, never `landed` (`workflows/develop/README.md`, "Skipping
 merge"); `pf workflows --cwd` reports each step's `skippable` and the
 projects that skip it ([commands](commands.md)).
@@ -1219,13 +1219,13 @@ again where an audit is required.
 
 #### Queued work items — params before the claim (polyforge#79)
 
-A queued work item's per-ticket params ride the reserved `step_params`
+A work item in preparation has its per-ticket params ride the reserved `step_params`
 attrs key of the work item (one JSON document, one entry per param:
 `{"<step-id>": {"<param>": {"value": "<value>", "at": "<write time>"}}}`)
 — any machine and any Cell that claims the ticket sees them, an
 auto-claimed one included. The CLI face is
 the same: `pf override <id> --step <step-id> --param <name>=<value>` (or
-`--clear-param <name>`) on a queued work item writes the key through the
+`--clear-param <name>`) on a work item in preparation writes the key through the
 daemon's machine-signed attrs route, judged against the writing machine's
 lane set; `pf file create --attr step_params=…` is refused (the daemon is
 the one writer). At the claim the fresh capsule's own lane snapshot is the
@@ -1235,7 +1235,7 @@ writes the chain carries loses to them — a residue never resurrects;
 a value written after a re-queue wins), anything else is dropped with a
 line — never a refused claim — and the claim merges them into the
 capsule and clears the key once that publish succeeded. `pf params <id>` reads every
-declared param's final value and its source back, a queued work item
+declared param's final value and its source back, a work item in preparation
 included ([commands](commands.md)).
 
 ### `steps.<project>.task` — the one-shot task agent

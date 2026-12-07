@@ -67,7 +67,7 @@ function seqOf(w: api.WorkItem): bigint {
  * CORE-409 OPEN_ON_BUNDLE (the work item was filed exclusive and another of
  * the project's work items on the lane is unfinished): that refusal keeps
  * its code and extra and names the open work item and its status — one
- * still queued that no machine ever claimed says when it was filed and how
+ * still in preparation that no machine ever claimed says when it was filed and how
  * to run or drop it. When the open one cannot be read back, AIHub's own
  * refusal stands.
  */

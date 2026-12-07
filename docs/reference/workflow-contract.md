@@ -87,7 +87,7 @@ at once, each with its code, file, line and YAML path.
 | `description` | string, required, non-empty (`WFC-121`) |
 | `max_rewinds` | int ≥ 0; the lane's one automatic rewind budget across every gate; required when any step declares `on_fail` (`WFC-113`), refused when none does (`WFC-112`); `0` = every gate FAIL asks the owner first |
 | `uncounted_rewinds` | a map holding `reason_contains` and `max` ([uncounted_rewinds keys](#uncounted_rewinds-keys)): the lane-declared class of gate-FAIL rewinds charged to no budget — a gate FAIL whose one-line hand-off `--reason` carries `reason_contains` rewinds without spending `max_rewinds`, counted on its own toward `max` (the default 2 when the lane declares none; `0` = every matching FAIL asks the owner first, exactly like a spent `max_rewinds`); allowed only when a step declares `on_fail`, refused otherwise (`WFC-112`) |
-| `exclusive` | bool, default `false` ([Properties](#properties)): `true` holds the lane to one unfinished work item per project — a create on it reaches aihub exclusive, refused `CORE-409` `OPEN_ON_BUNDLE` while another work item of the project on the lane is not wrapped, failed or canceled; a built-in lane, a project's installed public lane and a user lane alike (the station's create proxy adds `"exclusive": true` for each); any other value is `WFC-112` |
+| `exclusive` | bool, default `false` ([Properties](#properties)): `true` holds the lane to one unfinished work item per project — a create on it reaches aihub exclusive, refused `CORE-409` `OPEN_ON_BUNDLE` while another work item of the project on the lane is not done, failed or canceled; a built-in lane, a project's installed public lane and a user lane alike (the station's create proxy adds `"exclusive": true` for each); any other value is `WFC-112` |
 | `acceptance` | `required` or `none`, default `required` ([Properties](#properties)): whether a work item on the lane must list an acceptance criterion (`## Acceptance` or `## 验收`) before it runs; `none` is a lane with no criterion to list — the shipped integrate and release lanes declare it, develop and micro do not; a built-in lane and a user lane alike; any other value is `WFC-112` |
 | `children_branch` | a branch-name template, one string (`WFC-112` any other shape): it must carry `{seq}` (the parent's seq — polyforge#1 → `epic/1`), may carry `{project}` (the parent's project name); the rest is literal and the substituted name must be a legal git branch ref ([Properties](#properties)). A sub-ticket of a work item whose parent runs on the lane has its task repos checked out on the substituted branch: the first claim fixes it into `runtime-state/target-branch.json`, every (re-)claim checks the fixed value out, and a claim that cannot read the parent or its lane is refused; a parent bound to no lane declares nothing the same way — the claim keeps the default branch |
 | `epic` | bool, default `false` ([Properties](#properties)): the lane's own work items are epics — each works on the children branch of its own seq (`children_branch`, which the lane must declare with the key, `WFC-112` otherwise) and merges into the origin's default branch; a built-in lane and a user lane alike; any other value is `WFC-112` |
@@ -242,6 +242,17 @@ never auto-answered, and a restart keeps the original T0.
 
 For example, the integrate lane's revert step: `hub: { verbs: [get, batch], attrs: [integration] }`.
 
+Three attrs keys are reserved and refused to every step whatever its
+`hub.attrs` says (`DAEMON-403`): `current_step` (the holding daemon writes
+`{step, since, machine}` as each step starts; AIHub clears it when the
+session ends), `parked_seal` (AIHub's own) and `claim_for`
+(`{user, reason: "fixes:<id>"}`, the user a fix ticket is to be claimed
+for) — `claim_for` alone is let through for a step of the `integrate` lane
+that lists it; AIHub checks its shape and clears it at the claim. A work
+item a step files (`pf step hub file`) is stamped `source: ai` — save an
+`integrate` step on a work item a schedule filed, whose filings keep that
+`schedule:<name>` — and starts `draft` like any other.
+
 ### access keys
 
 A step's `access` and the lane's `defaults.access` take the same three
@@ -322,11 +333,11 @@ refused for its version (`WFC-101`).
 
 | Property | Read by |
 |---|---|
-| `acceptance` | whether a work item on the lane must list an acceptance criterion (`## Acceptance` or `## 验收`) before it runs (absent = required; none = the lane has no criterion to list): pf submit refuses an item without one only on a lane that requires it, the daemon's auto claim skips such an item only there, pf queue marks it only there, and pf file create prints the carried-by hint only there; the pre-submit analysis check (a `## 分析` / `## Analysis` section with content) applies on the same lanes — refused by pf submit, skipped by the auto claim, marked 需要交互：未分析 by pf queue; a lane the reader cannot load counts as required; a queued or blocked execution ticket's analysis can be re-scheduled with `pf file analysis redo`, the old `## 分析` text kept verbatim in `## 历次分析` and the new draft unconfirmed again, with the strong guarantee local to that daemon |
+| `acceptance` | whether a work item on the lane must list an acceptance criterion (`## Acceptance` or `## 验收`) before it runs (absent = required; none = the lane has no criterion to list): pf submit refuses an item without one only on a lane that requires it, the daemon's auto claim skips such an item only there, pf queue marks it only there, and pf file create prints the carried-by hint only there; the pre-submit analysis check (a `## 分析` / `## Analysis` section with content) applies on the same lanes — refused by pf submit, skipped by the auto claim, marked 需要交互：未分析 by pf queue; a lane the reader cannot load counts as required; an execution ticket in preparation or parked has its analysis can be re-scheduled with `pf file analysis redo`, the old `## 分析` text kept verbatim in `## 历次分析` and the new draft unconfirmed again, with the strong guarantee local to that daemon |
 | `children_branch` | the branch-name template the daemon's claim of a sub-ticket reads from the PARENT's lane (the lane of the work item its `parent_id` names — never the sub-ticket's own): {seq} is the parent's seq and {project} its project name; the sub-ticket's first claim fixes the substituted branch into runtime-state/target-branch.json before the task repos are cloned, every (re-)claim checks the fixed value out (the carrier restore included) and the daemon creates the branch on each origin from the default branch tip with a non-forced push when the remote does not carry it; a claim that cannot read the parent or its lane is refused naming why; a parent whose lane declares none leaves the sub-ticket untouched |
 | `epic` | the lane's own work items are epics: the lane must also declare children_branch and resume_reset (the loader refuses the key without them, WFC-112); a first claim fixes the children branch substituted with the work item's own seq into runtime-state/target-branch.json as the record's checkout key — no target key, so every reader keeps its default-branch logic and the epic merges into the origin's default branch — and snapshots the item's children into runtime-state/children.json, which the driver re-checks against aihub before every dispatch; a sub-ticket's claim reads the parent's lane exactly as before |
 | `resume_reset` | the step id an owner-resumed epic's changed-children marker (runtime-state/epic-resume.json) resets the lane to — required when the lane declares epic and refused without it (WFC-112), and it must name a step of this lane: the runtime writes it into the marker and the driver lands it as one owner-class rewind, charged to no budget; the Go code names no step id (workflow contract ⑥) |
-| `exclusive` | one unfinished work item per project on the lane: the daemon's data-plane proxy reads it in the project's lane set (the built-in lanes, the project's installed public workflows, the workspace's user lanes) and forwards a work-item create on the lane (`pf file create --bundle <lane>`) to aihub exclusive, refused CORE-409 OPEN_ON_BUNDLE while another work item of the project on the lane is not wrapped, failed or canceled; nothing else reads it |
+| `exclusive` | one unfinished work item per project on the lane: the daemon's data-plane proxy reads it in the project's lane set (the built-in lanes, the project's installed public workflows, the workspace's user lanes) and forwards a work-item create on the lane (`pf file create --bundle <lane>`) to aihub exclusive, refused CORE-409 OPEN_ON_BUNDLE while another work item of the project on the lane is not done, failed or canceled; nothing else reads it |
 
 A property is a declaration the code reads, never a lane's name: nothing
 finds a lane by its name. The `integration: true` marker was removed
@@ -796,7 +807,7 @@ appended to the ledger. An `attrs` write names a work item filed by a
 pending `file` of the same round as `key:<k>` — as its target or as any
 string inside its value — resolved when the write is made. A round that ends `fail`, `blocked`, `cancel`, `waive` or `rewind`
 drops its pending writes (the ledger records each `dropped`; aihub sees
-nothing). A write that fails parks the work item blocked, kind
+nothing). A write that fails parks the work item (`parked`), kind
 `write_failed`; `pf resume` (or an owner message) replays the writes not
 yet done, each idempotent, then the lane goes on. A step-end process
 cleanup that cannot prove the step's processes gone parks the work item
@@ -885,9 +896,9 @@ with a reason not to change it says so in its body).
 
 | Event | The daemon |
 |---|---|
-| `handoff --status done` | makes the pending writes, marks the step done, dispatches the next; after the last step, wraps |
+| `handoff --status done` | makes the pending writes, marks the step done, dispatches the next; after the last step, wraps: after the seal push the work item moves to `wrapping` (the session kept) and then `done` |
 | `fail` (a gate) | appends a rewind event and rewinds to `on_fail.target`, charged to `max_rewinds` unless `--per-owner` or the reason falls in the lane's `uncounted_rewinds` class (charged to nothing, counted on its own); a gate with no `on_fail` (the release lane's three) ends the work item `failed_gate` |
-| `blocked` | parks the work item blocked |
+| `blocked` | parks the work item (hub status `parked`) |
 | `cancel` / `waive` / `rewind` | ends the work item canceled / accepts the gate as passed and goes on, recording the waiver / appends a rewind event and rewinds to `--to` (charged to nothing) |
 | `pf step ask` | releases the slot and resources and waits; the reply resumes the same session |
 | an owner message while the step runs | delivered into the session; the agent reads it and, for anything beyond its own step, hands off with `--per-owner` |
@@ -903,8 +914,8 @@ with a reason not to change it says so in its body).
 
 A wake opens the same aihub door `pf resume` opens, with the owner's own
 key, never the daemon's: `pf answer` first asks the daemon, which names
-the park and records nothing; the command then opens the door (a blocked
-work item's resume-blocked route, a paused one's `clean_pause` cleared);
+the park and records nothing; the command then opens the door (a parked
+work item's resume-parked route with `to: ready`, a paused one's `clean_pause` cleared);
 then the daemon records the message and claims the work item, and the
 step's next dispatch carries it. A park no agent can start is refused
 (`DAEMON-409`, reason `WAKE_CANNOT_START`), nothing recorded, naming why
@@ -919,11 +930,11 @@ step, which hands off with `--per-owner`.
 
 | What happened | The daemon |
 |---|---|
-| the process exited without `pf step handoff` | resumes the same session, reminding it to end with a hand-off; the third time in a row parks blocked |
-| a model error (an error, a missing model, too slow, stuck) | the next candidate; none left parks blocked |
+| the process exited without `pf step handoff` | resumes the same session, reminding it to end with a hand-off; the third time in a row parks the work item |
+| a model error (an error, a missing model, too slow, stuck) | the next candidate; none left parks the work item |
 | a transient upstream failure or rate limit | retries the same model after a backoff (1 s, then 2 s), charged to nothing; the third in a row on one model switches to the next candidate in a new conversation (the prompt names the switch); the last candidate keeps retrying, the backoff doubling to at most 3 min |
-| a timeout (the step's wall time, or one tool call hung) | resumes once with the limit doubled; a second timeout parks blocked |
-| any other exit | resumes once; a second failure parks blocked |
+| a timeout (the step's wall time, or one tool call hung) | resumes once with the limit doubled; a second timeout parks the work item |
+| any other exit | resumes once; a second failure parks the work item |
 
 The daemon does not park a rewound step whose tree did not change: the
 review skill judges that from the stamped commits, and `max_rewinds`
@@ -1053,7 +1064,7 @@ non-forced push when the remote does not carry it — its one outward
 write to the task repos' origin (a push another claim won loses to the
 remote's copy), so the branch exists before a sub-ticket opens a PR
 against it. A claim that cannot read the parent, or the parent's lane,
-is refused naming why (`DAEMON-507`, the blocked note carries the
+is refused naming why (`DAEMON-507`, the parked note carries the
 reason), never a silent fall-back to the default branch; a parent whose
 lane declares none leaves the sub-ticket untouched — a parent bound to
 no lane (a registry ticket used as the parent) declares nothing the same
@@ -1108,7 +1119,7 @@ own checkout branch, then the default branch), so the resumed lane
 judges a tree that contains them. The Go code names no step id
 (workflow contract ⑥): the lane declares the step, the runtime writes
 the declaration into the marker and the driver rewinds to it. The epic's merge registers the ONE landed
-record the work item is wrapped with: `state: landed` (the pool's own),
+record the work item is closed with: `state: landed` (the pool's own),
 its `merge_commits` the actual default-branch landing, and a `children`
 key carrying the claim's snapshot verbatim — the ONE record the
 integrate pool takes, each child's landed_on_target evidence riding it
@@ -1127,7 +1138,7 @@ with its source and staying on the child's own work item.
 | `WFC-120` | `name` malformed or not the lane's directory name |
 | `WFC-121` | `description` missing or empty |
 | `WFC-122` | a user lane named like a built-in lane of its lane set (it never shadows the built-in lane) |
-| `WFC-123` | (claim) the work item's lane is not in its workspace's lane set (the built-in lanes and that workspace's user lanes); the work item stays queued |
+| `WFC-123` | (claim) the work item's lane is not in its workspace's lane set (the built-in lanes and that workspace's user lanes); the work item stays `ready` |
 | `WFC-130` | step id malformed or duplicated |
 | `WFC-140` | `on_fail` on a non-gate step, or a target that is not an earlier step |
 | `WFC-190` | a step's definition file is missing |
@@ -1155,8 +1166,8 @@ and judged by every rule on this page.
 | the lane set | a work item's lane is resolved in its lane set: its project → the workspace this machine maps it to → the built-in lanes, the public workflows the project installed ([Pinned lanes](#pinned-lanes-and-public-workflows)) and that workspace's user lanes, a name resolving in that order. One daemon serving several workspaces resolves each work item in its own workspace's set |
 | no shadowing | a user lane may not carry a built-in lane's name (`WFC-122`); a user lane named like a public workflow its project installs is shadowed by the install — the install runs, the user lane never does (`pf doctor` warns) |
 | shared files | a definition is the lane's own `steps/<id>.md`, else the built-in `_shared/steps/<id>.md`; fragments come from the built-in `_shared/` alone; a skill is the lane's own, else the built-in shared one. A `.polyforge/workflows/_shared/` is not a lane and nothing resolves in it |
-| a missing lane | a work item whose lane set lacks its lane is refused at the claim and stays queued (`WFC-123`) |
-| the snapshot | the claim copies the resolved lane and the built-in `_shared/` into the capsule, less `_shared/scripts/tests/` (the scripts' own unit tests, which nothing at runtime reads), plus each step's rendered definition under `workflows/_rendered/` (its marker records `source: workspace` and the content hash); from then on the work item reads its snapshot alone. An explicit `pf resume` of a blocked work item is a re-claim and takes the lane its pin names as it is now (a user lane: the workspace's current content), except over a snapshot this pf cannot run as it stands — another contract version, or only keys this pf does not know ("When a lane is judged") |
+| a missing lane | a work item whose lane set lacks its lane is refused at the claim and stays `ready` (`WFC-123`) |
+| the snapshot | the claim copies the resolved lane and the built-in `_shared/` into the capsule, less `_shared/scripts/tests/` (the scripts' own unit tests, which nothing at runtime reads), plus each step's rendered definition under `workflows/_rendered/` (its marker records `source: workspace` and the content hash); from then on the work item reads its snapshot alone. An explicit `pf resume` of a parked work item is a re-claim and takes the lane its pin names as it is now (a user lane: the workspace's current content), except over a snapshot this pf cannot run as it stands — another contract version, or only keys this pf does not know ("When a lane is judged") |
 | a refused user lane | judged at the daemon's start and at every mapping change; a refused one is unavailable (one `user_lane_refused` event) and the daemon runs on |
 
 A user lane may grant any hub verb and use the same `pf step` interface as
@@ -1227,9 +1238,9 @@ registry. A work item runs the lane its pin names:
 | Rule | What holds |
 |---|---|
 | the pin | written when the work item is bound to a lane — a create or a re-bind through the station (`pf file create --bundle`, the page, `pf file edit --bundle`) and a step's `pf step hub file --lane`: `{source: builtin, name}`, `{source: public, name, version, hash}` (the project's installed version), or `{source: workspace, name, hash}` (the user lane's content hash then). A lane the binding station cannot resolve, or an AIHub without the registry, writes none: the work item's first claim then writes the pin its lane set resolves (AIHub keeps it only on that first claim) |
-| frozen | the first claim freezes the pin, as it freezes `bundle_name`; an upgrade of the install re-pins the project's unclaimed work items (by default, `--no-repin` keeps them) and never a claimed one; `pf resume <wi> --lane-version vN` moves a blocked work item's public pin explicitly (recorded as `lane_repinned`, old version to new) |
-| the claim | any host claims it by the pin: a built-in pin takes the claiming host's Bundle lane; a public pin takes its version by content hash — the host's lane cache, else AIHub (the archive is re-hashed before it is used: another hash refuses the claim); a workspace pin takes that workspace's lane as it stands, and a lane edited since the bind runs as it is now, recorded as a `lane_changed` event (bound hash → now). A host that cannot carry the pin (a public name its release ships a built-in lane of, a built-in lane its release lacks, no mapped workspace with the user lane) refuses the claim and the work item stays queued (`WFC-123`). A version AIHub answers "not found" to the claiming machine's credential (a project's workflow, read only for that project) ends the claim blocked with the reason, before any capsule exists |
-| looser access | a public version whose steps loosen an access key past the built-in default runs on a host only once that host's operator confirmed those keys (on the work item page, or by installing or cloning that version on that host); unconfirmed, the claim ends the work item blocked naming the keys (`<step>.<key>=<value>`), before any capsule exists — confirm, then `pf resume` |
+| frozen | the first claim freezes the pin, as it freezes `bundle_name`; an upgrade of the install re-pins the project's unclaimed work items (by default, `--no-repin` keeps them) and never a claimed one; `pf resume <wi> --lane-version vN` moves a parked work item's public pin explicitly (recorded as `lane_repinned`, old version to new) |
+| the claim | any host claims it by the pin: a built-in pin takes the claiming host's Bundle lane; a public pin takes its version by content hash — the host's lane cache, else AIHub (the archive is re-hashed before it is used: another hash refuses the claim); a workspace pin takes that workspace's lane as it stands, and a lane edited since the bind runs as it is now, recorded as a `lane_changed` event (bound hash → now). A host that cannot carry the pin (a public name its release ships a built-in lane of, a built-in lane its release lacks, no mapped workspace with the user lane) refuses the claim and the work item stays `ready` (`WFC-123`). A version AIHub answers "not found" to the claiming machine's credential (a project's workflow, read only for that project) parks the work item with the reason, before any capsule exists |
+| looser access | a public version whose steps loosen an access key past the built-in default runs on a host only once that host's operator confirmed those keys (on the work item page, or by installing or cloning that version on that host); unconfirmed, the claim parks the work item naming the keys (`<step>.<key>=<value>`), before any capsule exists — confirm, then `pf resume` |
 | a changed lane | a claim whose lane differs from the capsule's snapshot (another host Bundle, an edited user lane, an explicit re-pin) — or, on a first claim of a user lane, from the content the work item was bound to — records a `lane_changed` event in the station's events log naming both content hashes; a re-claim also appends an event section to `handoff.md` |
 | deleted | a workflow its author deleted stays runnable for the work items pinned to it (its versions stay readable by hash) and is no longer selectable for a new one |
 | the cache | `<data-dir>/lanes/<hex>/<name>/` on the claiming host, read-only, filled by the station with its Cell's credential (a step never reaches the registry); bounded at 256 MiB, least recently used first, never a version a local unfinished capsule pins; a download a kill -9 cut short leaves only a temporary directory, removed at the next start |
@@ -1239,11 +1250,11 @@ registry. A work item runs the lane its pin names:
 | When | What happens |
 |---|---|
 | `pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]` | the same loader over the given lanes or the workspace's lane set; every defect printed; any defect exits 1 |
-| `pf doctor` | the `workflow lanes` row: the built-in lanes load (fail), every mapped workspace's user lanes load (warn), a user lane shadowed by a public workflow its project installs is listed (warn), queued work items whose lane is missing — in no source, the project's installs included — are listed (warn, `WFC-123`) |
+| `pf doctor` | the `workflow lanes` row: the built-in lanes load (fail), every mapped workspace's user lanes load (warn), a user lane shadowed by a public workflow its project installs is listed (warn), work items in preparation whose lane is missing — in no source, the project's installs included — are listed (warn, `WFC-123`) |
 | daemon start | a refused built-in lane is a release defect: the daemon does not start; a refused user lane only makes itself unavailable |
-| claim | the lane the work item's pin names (none: the one its lane set resolves) must be one this host carries and must load here — a public version under this host's engine and `_shared/`; otherwise nothing is claimed and the work item stays queued. The claim materializes the bytes it judged and writes `handoff.md`'s opening |
-| a start, restart or resume | a snapshot of another contract version parks the work item blocked, kind `contract`, naming both versions and the docs/upgrade.md section; a resume parks it again — cancel it and file it anew |
-| a start, restart or resume over a newer pf's snapshot | a snapshot whose only defects are keys this pf does not know (`WFC-111`: a newer release claimed the work item, then the host went back to this one) parks the work item blocked, kind `contract`, naming the keys; a resume parks it again — upgrade pf, or cancel it and file it anew. A snapshot with any other defect is refused on its load as before |
+| claim | the lane the work item's pin names (none: the one its lane set resolves) must be one this host carries and must load here — a public version under this host's engine and `_shared/`; otherwise nothing is claimed and the work item stays `ready`. The claim materializes the bytes it judged and writes `handoff.md`'s opening |
+| a start, restart or resume | a snapshot of another contract version parks the work item, kind `contract`, naming both versions and the docs/upgrade.md section; a resume parks it again — cancel it and file it anew |
+| a start, restart or resume over a newer pf's snapshot | a snapshot whose only defects are keys this pf does not know (`WFC-111`: a newer release claimed the work item, then the host went back to this one) parks the work item, kind `contract`, naming the keys; a resume parks it again — upgrade pf, or cancel it and file it anew. A snapshot with any other defect is refused on its load as before |
 
 ## Versions and the drain
 
@@ -1285,8 +1296,8 @@ newer release may define it); a capsule whose snapshot carries such keys —
 a work item the newer release claimed, after the host went back — parks
 kind `contract` ("When a lane is judged"). A version is deployed by draining:
 stop claiming (`pf ops auto off`), let the work items in flight finish,
-deploy, then cancel and re-file whatever is left blocked with kind
-`contract`, and re-bind every queued work item whose lane the new release
+deploy, then cancel and re-file whatever is left parked with kind
+`contract`, and re-bind every work item in preparation whose lane the new release
 no longer installs (`WFC-123`).
 
 ## Names in the code

@@ -16,7 +16,7 @@ verify-children --> sync --> build --> review --> verification --> publish --> m
 
 - **verify-children** (skill `verify-children`) — the first preparation step: the
   claim's children snapshot (`runtime-state/children.json`) against the task
-  repos — every child wrapped and its landing record's merge commits actual
+  repos — every child done and its landing record's merge commits actual
   ancestors of the epic branch. An anomaly is a `blocked` hand-off to the
   owner, never a rewind; the preparation steps carry no `on_fail`.
 - **sync** (skill `sync`) — the closing-phase sync: the epic branch's own
@@ -49,7 +49,7 @@ verify-children --> sync --> build --> review --> verification --> publish --> m
   epic branch, its PR against the default branch, the delivery note carrying
   the total acceptance, the children's PR links and the seam resolutions.
 - **merge** (gate → sync, skill `merge`) — the PRs merged at the verified
-  heads, each real merge preceded by `pf step lock-check`, and the LANDING RECORD the epic is wrapped with: `state: landed`
+  heads, each real merge preceded by `pf step lock-check`, and the LANDING RECORD the epic closes with: `state: landed`
   (the epic enters the integration lane's pool as ONE record), its
   `merge_commits` the actual default-branch landing, its `children` the
   snapshot's landing records — the children keep their own

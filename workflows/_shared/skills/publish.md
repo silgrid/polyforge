@@ -110,7 +110,7 @@ the source and what did not hold (the lane goes back to the step that makes the 
    `{state: published, repos: [{repo, pr, head, light_verified_head}]}`.
    - **0** — register it for the wrap, exactly this line:
      `pf step hub wrap-attrs integration @artifacts/publish/integration.json` — the work
-     item is wrapped with it as its `integration` attr (`pf step handoff --status done` is
+     item closes with it as its `integration` attr (`pf step handoff --status done` is
      refused until the line was accepted; the integration lane never collects a published
      item). Then, as the lane's last step, write the wrap summary (the step header's Memory
      section), then hand off `done`.

@@ -23,7 +23,7 @@ this gate unless it breaks the epic's total acceptance or a seam.
 2. **The children snapshot and their PR bodies.**
    `runtime-state/children.json`: every child's id, slug, status and its
    landing record (`state: landed_on_target`, the epic branch, the merge
-   commits); a child not wrapped, or a record without landing commits, is a
+   commits); a child not done, or a record without landing commits, is a
    blocking `guarantee` finding (the verify-children step passed it — read
    its section too). Read each child's PR body with
    `gh pr view <url> --json title,body` (the PR links are the landing
