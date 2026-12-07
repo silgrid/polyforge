@@ -5,12 +5,15 @@ The flow-level contract of this lane (workflow contract 1); the `steps` array of
 `workflows/_archive/README.md`.
 
 ```
-build --> review --> sync --> verification --> publish --> merge ==> landed
-  ^         |                       |              |         |
-  +---------+-----------------------+--------------+         |  (a FAIL: back to build)
-                      ^                                      |
-                      +--------------------------------------+  (a PR that moved, the default branch moved since verification, or was refused at merge)
+build --> review --> (fixup) --> sync --> verification --> publish --> merge ==> landed
+  ^         |           |                      |              |         |
+  +---------+-----------+----------------------+--------------+         |  (a FAIL: back to build)
+                                 ^                                      |
+                                 +--------------------------------------+  (a PR that moved, the default branch moved since verification, or was refused at merge)
 ```
+
+`fixup` runs only after review's fixup verdict (`fixup_only`); after a merge verdict it is
+recorded skipped.
 
 A project may skip `merge` (below, **Skipping merge**): the lane then ends after `publish`
 with the PRs open, awaiting a human review — `published`, never `landed`. A project may also
@@ -125,26 +128,38 @@ The complete variable table is in [the workflow contract's Scripts environment s
   each owner decision with the owner's words and its reading. A round a FAIL opened
   changes the tree (or units.json), or states per point why not; `review` judges that.
   The session orchestrates fresh-context sub-agents (`workflows/_shared/build_subagents.md`; a pi build uses the daemon-owned worker when `pi_subagents` is on and records `main` when it is off). On pi the build session itself runs under the step guard (`docs/reference/workflow-contract.md`, "Environment"): a bash call that leaves a background job unwaited, or waits too long in one go, is blocked with the sanctioned shape, and a whole-suite test command the repository's own declaration runs in its full phase is blocked with the written fast-check form and the runner's name filter.
-- **review** (fresh, gate; skill `review`, heavy-run admission, tool window 20 minutes) —
-  the shared review (`workflows/_shared/steps/review.md`), on the facts of four
-  pre-written lines of the workflow's script `facts.py`: `plan-conformance`, `build
-  --replay --isolation host` (each unit's run replayed on the tree of its test commit
-  (or of the change's base for a unit declared `pre_existing_red`, whose red evidence
-  that replay is), on the host: it must be red), `carries` and `analysis` (the change
-  analysis's own close check — the same shared validator `verify.py --analysis` calls;
-  every entry it fails is in the hand-off gate's subset (non-blocking on its own, a gate
-  bypass is blocking `guarantee`), naming the entry). A
-  blocking finding names one of five classes: `bug`, `ac_gap`, `project_rule`,
-  `test_weakened`, `guarantee`; everything else is non-blocking. A unit that misses its
-  test-quality record (`workflows/_shared/test_quality.md`), or whose replayed red
-  contradicts the recorded reason, is `test_weakened`, and so is a test that asserts an
-  asynchronously settling state on one read right after the action instead of a bounded
-  poll (the bar's settle duty). On a later round it checks
-  the previous round's findings and, from the commits the daemon stamped, whether the build
-  changed anything at all — a build that changed nothing without a reason per finding fails
-  again.
+- **review** (fresh, gate; skill `review`, tool window 20 minutes; its heavy commands take a
+  slot of the heavy-run queue one by one through `pf step heavy`, the step itself takes
+  none) — the shared review (`workflows/_shared/steps/review.md`) judges the diff against
+  the brief `facts.py brief` writes (the acceptance criteria, the decided rulings, the
+  approved plan), on the facts of its pre-written lines of `facts.py`: `plan-conformance`,
+  `carries`, and under `pf step heavy` `build --replay --isolation host` (each unit's run
+  replayed on the tree of its test commit (or of the change's base for a unit declared
+  `pre_existing_red`, whose red evidence that replay is): it must be red) and `analysis`
+  (the change analysis's own close check — the same shared validator `verify.py
+  --analysis` calls). The hand-off gate's items among those facts are non-blocking unless
+  the gate was bypassed (`project_rule`). From the first round a blocking finding names one
+  of five classes — `bug`, `ac_gap`, `regression`, `ruling`, `project_rule` — and everything
+  else is non-blocking (the test-quality bar is the build's and its gate's). Every
+  acceptance criterion is run through `review.py run` to one of `pass`, `fail`,
+  `undetermined` (never a pass) or `unreachable` (the missing prerequisite named, left for a
+  person); every blocking finding carries its command, the recorded output and the expected
+  outcome, kept only when its run failed alike twice. The record `artifacts/review.json` is
+  checked by `review.py record` (the step's `record_proof`), which renders
+  `artifacts/review.md` and names the one status the daemon accepts: `done` (merge), `fixup`
+  (at most five blocking findings, none `ruling`, each with its fix scope) or `fail` (redo).
+  On a later round it checks the previous round's findings and, from the commits the daemon
+  stamped, whether the build changed anything at all — a build that changed nothing without
+  a reason per finding fails again.
+- **fixup** (gate, `fixup_only`; tool window 20 minutes) — after a fixup verdict only: one
+  round, finding by finding, a test committed red before its fix, the fix inside the
+  finding's declared scope, the test added to the change analysis (so verification runs
+  it). Its done needs the fast-check proof and `facts.py fixup` (every blocking finding has
+  its test-first fix unit, red before and listed and green at HEAD, nothing changed outside
+  the scope); a finding it cannot fix in place is its `fail`, back to build like a redo.
 - **sync** (no gate; skill `sync`, `sync.py`, `fast_checks.py`, tool window 20 minutes) — checks that each
-  task repo stands at the heads review judged (stamped on review's section), or at its own
+  task repo stands at the heads review judged (stamped on review's section) or, after a
+  fixup verdict, at the heads fixup's section stamps, or at its own
   earlier `after` when merge's FAIL sent the lane back here; then merges origin's default
   branch in place (never a rebase): the conflicts the default branch's
   `.polyforge/integrate.conf` makes mechanical resolved by the script, a real conflict
@@ -244,7 +259,7 @@ message (`--per-owner`); the daemon checks the message exists and never reads it
    true`, a missing or incomplete acceptance list: once, right after the plan. No daemon
    check enforces either stop: `review` judges a self-written list with no owner reply, or a
    first test commit older than the reply to a `confirm_plan` ticket, a blocking
-   `guarantee`.
+   `ruling`.
 2. **A machine that cannot run a step's command** — `facts.py`, `sync.py`, `fast_checks.py`, `verify.py` or
    `merge.py` exiting 2 after the skill's retries: the step hands off `blocked`; fix the
    machine, then write to the work item (or `pf resume`).
@@ -345,7 +360,7 @@ project's `steps.<project>.merge.by` never reaches it (the claim is refused).
 
 ## Rewinds
 
-Every FAIL of review, verification or publish rewinds to `build`, which resumes its
+Every FAIL of review (its redo), fixup, verification or publish rewinds to `build`, which resumes its
 previous session and reads the gate's section first; merge's FAIL rewinds to `sync`, which
 merges the default branch again. `sync` is no gate: a real conflict never rewinds. No sweep
 runs after a review PASS: its non-blocking findings, text-only ones included, reach the
@@ -358,8 +373,8 @@ asks instead.
 
 ## Budget
 
-`build` declares `budget.wall_minutes: 60`, `review` `wall_minutes: 30` with a tool window
-of 20 minutes (the replays), `verification` `wall_minutes: 150` with a tool window of 90
+`build` declares `budget.wall_minutes: 60`, `review` and `fixup` `wall_minutes: 30` with a
+tool window of 20 minutes (the replays; a wait for a heavy-run slot is not judged), `verification` `wall_minutes: 150` with a tool window of 90
 minutes (a window that fits the full bar an integration batch's fix ticket runs; a light run
 ends in its own time — the window is a bound, never a spend), `publish` `wall_minutes: 15`: the daemon's step bound T is the larger of its
 global default and three times the estimate. `sync` and `merge` declare a tool window only

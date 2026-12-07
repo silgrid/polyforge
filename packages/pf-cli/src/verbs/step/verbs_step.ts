@@ -3,14 +3,17 @@
 // verbs_step.go; recallTypeFilter and memoryShowWith are src/shared/
 // memory.ts). Every subcommand is one POST /step/call:
 //
-//	pf step handoff --status <done|fail|blocked|cancel|waive|rewind> --body @file
+//	pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file
 //	                [--evidence <path>]… [--to <step>] [--per-owner <at>] [--reason "<one line>"] [--park <kind>]
 //	pf step ask "<question>"
 //	pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
 //	pf step memory show <id>
 //	pf step remember --type experience.wrap --title S [--tags a,b] <content | - | @file>
 //	pf step lock-check --repo <claim repo name>
+//	pf step heavy [--] <command> [args]…
 //	pf step hub get|list|file|attrs|wrap-attrs|batch …
+//	pf step note --kind K --title T [--evidence E]... [<reason> | - | @file]
+//	pf step note list | pf step note mark <id> --as <mark> [--reason R]
 //
 // Outside a step (no PF_WI_ID + PF_DAEMON_ID) it refuses before any
 // request; inside one the station is the judge (the step token it gave the
@@ -19,12 +22,15 @@
 // recorded pending. `pf step` sits on every step's hot path: this module
 // imports only what the kernel already loaded, plus pf-core's stepmem.
 
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { constants as osConstants } from 'node:os';
 import { isAbsolute } from 'node:path';
 import { compact, decode, go, GoRawJSON, api, type GoType } from '@polyforge/pf-core/contract';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { check as stepmemCheck } from '@polyforge/pf-core/stepmem';
-import type { Verb } from '../../kernel/command.ts';
+import { ExitStatus, type Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import type { EngineTransport, RawJSON } from '../../kernel/op.ts';
@@ -52,24 +58,28 @@ async function call(cli: CliContext, verb: string, args: unknown): Promise<RawJS
 
 export const step: Verb = {
   usage:
-    'pf step handoff --status <done|fail|blocked|cancel|waive|rewind> --body @file [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"] [--park question|human-gate|approval|env]\n' +
+    'pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"] [--park question|human-gate|approval|env]\n' +
     '       pf step ask "<question>" | pf step ask - (stdin)\n' +
     '       pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>\n' +
     '       pf step memory show <id> [--max-bytes N]\n' +
     '       pf step remember --type experience.wrap --title S [--tags a,b] <content | - (stdin) | @file>\n' +
     '       pf step lock-check --repo <claim repo name>\n' +
+    '       pf step heavy [--] <command> [args]...\n' +
     '       pf step hub get <wi>\n' +
     '       pf step hub list [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]\n' +
     '       pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]...\n' +
     '       pf step hub attrs <wi | key:K> --set <key> <json | @file> [--if <path>=<value>]... [--per-owner <at>]\n' +
     '       pf step hub wrap-attrs <name> <json | @file>\n' +
-    '       pf step hub batch <@ops.json | - (stdin)>',
+    '       pf step hub batch <@ops.json | - (stdin)>\n' +
+    '       pf step note --kind <decision|question|notice|out-of-scope|risk> --title "<one line>" [--evidence "<command → exit, file:line>"]... [<reason> | - (stdin) | @file]\n' +
+    '       pf step note list\n' +
+    '       pf step note mark <id> --as <handled|pending|follow-up|dropped> [--reason "<one line>"]',
   setup() {},
   async run(cli, _fs, args) {
     if (cli.step === '') {
       throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set): it is a step's entry point into the daemon that started it`);
     }
-    if (args.length === 0) throw new Error('step: expected handoff, ask, recall, memory, remember or hub (see `pf help step`)');
+    if (args.length === 0) throw new Error('step: expected handoff, ask, recall, memory, remember, lock-check, heavy, hub or note (see `pf help step`)');
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
       case 'handoff':
@@ -87,6 +97,10 @@ export const step: Verb = {
         return stepLockCheck(cli, rest);
       case 'hub':
         return stepHub(cli, rest);
+      case 'heavy':
+        return stepHeavy(cli, rest);
+      case 'note':
+        return stepNote(cli, rest);
     }
     throw new Error(`step: unknown subcommand ${gostd.goQuote(sub)} (see \`pf help step\`)`);
   },
@@ -104,7 +118,7 @@ const HandoffAnswer: GoType<{ step?: string; round?: number | bigint; spawn?: nu
 
 async function stepHandoff(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'step handoff');
-  const status = f.string('status', '', 'done | fail | blocked | cancel | waive | rewind');
+  const status = f.string('status', '', 'done | fixup | fail | blocked | cancel | waive | rewind');
   const body = f.string('body', '', "the body: @file (or - for stdin), carrying the template's seven sections");
   const evidence = new StringList();
   f.var(evidence, 'evidence', 'an evidence file inside the capsule (repeatable)');
@@ -124,6 +138,115 @@ async function stepHandoff(cli: CliContext, args: string[]): Promise<void> {
   finishAs(cli, raw, HandoffAnswer, (r) => {
     cli.stdout.write(`handed off ${r.status ?? ''} (step ${r.step ?? ''}, round ${r.round ?? 0}, spawn ${r.spawn ?? 0}): the section is appended to ${r.path ?? ''} — now end your turn\n`);
   });
+}
+
+// ---- heavy -----------------------------------------------------------------
+
+/** EX_TEMPFAIL: still queued at the wait bound; the same line run again keeps its place. */
+export const HeavyStillQueuedExit = 75;
+/** The renew cadence while the command runs (the station drops a lease 90 s after its last call). */
+export const HeavyRenewMs = 30_000;
+/** One wait call's hold (the station caps it at 20 s). */
+const heavyWaitMs = 20_000;
+/** The longest the verb waits for a slot before it hands the wait back to the caller. */
+const heavyMaxWaitMs = 10 * 60_000;
+/** The command environment's variable an enclosing lease rides in: a nested `pf step heavy` re-enters it. */
+export const HeavyLeaseEnv = 'PF_HEAVY_LEASE';
+/** The call bounds of a step's shell (claude's Bash maximum, the station's tool window), both in ms. */
+const callBoundEnvs = ['BASH_MAX_TIMEOUT_MS', 'PF_TOOL_WINDOW_MS'] as const;
+
+const HeavyAnswer: GoType<{ lease?: string; granted?: boolean; reentrant?: boolean; position?: number | bigint; reason?: string }> = go.struct('cli.heavyAnswer', () => [
+  go.field('lease', go.string),
+  go.field('granted', go.bool),
+  go.field('reentrant', go.bool),
+  go.field('position', go.int),
+  go.field('reason', go.string),
+]);
+
+/** The tightest call bound the step's environment declares (0 = none). */
+function callBoundMs(env: Readonly<Record<string, string | undefined>>): number {
+  let bound = 0;
+  for (const name of callBoundEnvs) {
+    const n = Number((env[name] ?? '').trim());
+    if (Number.isInteger(n) && n > 0 && (bound === 0 || n < bound)) bound = n;
+  }
+  return bound;
+}
+
+/**
+ * `pf step heavy [--] <command> [args]…`: runs one heavy command (a test run, a replay) under a slot of the Host's
+ * heavy-run queue and exits with its status. The wait stays inside half the step's call bound: past it the verb
+ * exits 75 and the same line run again keeps its place. The command sees its call bounds shortened by the wait, so
+ * a script that derives its deadline from them still ends inside this call.
+ */
+async function stepHeavy(cli: CliContext, args: string[]): Promise<void> {
+  const argv = args[0] === '--' ? args.slice(1) : args;
+  if (argv.length === 0) throw new Error('step heavy: the command to run is required: pf step heavy [--] <command> [args]...');
+  const started = Date.now();
+  const bound = callBoundMs(cli.env);
+  const maxWait = bound > 0 ? Math.min(heavyMaxWaitMs, Math.floor(bound / 2)) : heavyMaxWaitMs;
+  const key = createHash('sha256').update(JSON.stringify([cli.cwd, ...argv])).digest('hex').slice(0, 32);
+  const answer = async (verb: string, a: unknown) => decode(HeavyAnswer, gostd.decodeGoString(await call(cli, verb, a))) ?? {};
+  let a = await answer('heavy.enter', { key, outer: cli.env[HeavyLeaseEnv] ?? '' });
+  const lease = a.lease ?? '';
+  let said = '';
+  while (!(a.granted ?? false)) {
+    const line = `pf step heavy: queued at position ${Number(a.position ?? 0)} (${a.reason ?? ''})`;
+    if (line !== said) cli.stderr.write(line + '\n');
+    said = line;
+    const left = maxWait - (Date.now() - started);
+    if (left <= 0) {
+      cli.stderr.write(`pf step heavy: still queued after ${Math.round(maxWait / 1000)} s; the place is kept for 90 s — run the same line again\n`);
+      throw new ExitStatus(HeavyStillQueuedExit);
+    }
+    a = await answer('heavy.wait', { lease, wait_ms: Math.min(heavyWaitMs, left) });
+  }
+  const waited = Date.now() - started;
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(cli.env)) if (v !== undefined) env[k] = v;
+  if (lease !== '') env[HeavyLeaseEnv] = lease;
+  for (const name of callBoundEnvs) {
+    const n = Number((env[name] ?? '').trim());
+    if (Number.isInteger(n) && n > 0) env[name] = String(Math.max(1, n - waited));
+  }
+  const renew = lease === '' ? null : setInterval(() => void call(cli, 'heavy.renew', { lease }).catch(() => {}), HeavyRenewMs);
+  let code: number;
+  try {
+    code = await runChild(cli, argv, env);
+  } finally {
+    if (renew !== null) clearInterval(renew);
+    if (lease !== '') await call(cli, 'heavy.release', { lease }).catch(() => {});
+  }
+  if (code !== 0) throw new ExitStatus(code);
+}
+
+/** Runs the command with its output relayed to the verb's own streams; answers its exit status (128+n on a signal). */
+function runChild(cli: CliContext, argv: string[], env: Record<string, string>): Promise<number> {
+  return new Promise((resolve) => {
+    const child = spawn(argv[0]!, argv.slice(1), { cwd: cli.cwd, env, stdio: ['inherit', 'pipe', 'pipe'] });
+    const forward = (sig: NodeJS.Signals) => () => void child.kill(sig);
+    const onTerm = forward('SIGTERM');
+    const onInt = forward('SIGINT');
+    process.on('SIGTERM', onTerm);
+    process.on('SIGINT', onInt);
+    child.stdout.on('data', (b: Buffer) => cli.stdout.write(b.toString()));
+    child.stderr.on('data', (b: Buffer) => cli.stderr.write(b.toString()));
+    const done = (n: number) => {
+      process.off('SIGTERM', onTerm);
+      process.off('SIGINT', onInt);
+      resolve(n);
+    };
+    child.on('error', (e) => {
+      cli.stderr.write(`pf step heavy: ${argv[0]}: ${e.message}\n`);
+      done(127);
+    });
+    child.on('close', (c, sig) => done(c ?? (sig ? 128 + (signalNumber(sig) ?? 0) : 1)));
+  });
+}
+
+/** The number of a signal name (os.constants.signals). */
+function signalNumber(sig: NodeJS.Signals): number | undefined {
+  return (osConstants.signals as Record<string, number>)[sig];
 }
 
 // ---- lock-check ------------------------------------------------------------
@@ -393,4 +516,52 @@ export function readJSONArg(cli: Pick<CliContext, 'stdin' | 'cwd'>, what: string
     throw new Error(`${what} is not valid JSON`);
   }
   return new GoRawJSON(text);
+}
+
+// ---- note ------------------------------------------------------------------
+
+const NoteAnswer: GoType<api.RunNote> = api.RunNote;
+
+/** One note as a line: id, kind, state, title. */
+function noteLine(n: api.RunNote): string {
+  return `${n.id}  ${n.kind}  ${n.state}  ${n.title}\n`;
+}
+
+/**
+ * `pf step note`: a note of the step's own work item (the daemon fills in the work item and the time), its list, and
+ * the wrap's mark on one. The kind and the mark also take their Chinese names.
+ */
+async function stepNote(cli: CliContext, args: string[]): Promise<void> {
+  if (args[0] === 'list') {
+    const f = subFlags(cli, 'step note list');
+    if (parseCommandArgs(f, args.slice(1)).length > 0) throw new Error('step note list: takes no argument (the work item is your own)');
+    const raw = await call(cli, 'note.list', {});
+    finishAs(cli, raw, api.RunNotesList, (l) => {
+      if ((l.notes ?? []).length === 0) cli.stdout.write('no notes\n');
+      for (const n of l.notes ?? []) cli.stdout.write(noteLine(n));
+    });
+    return;
+  }
+  if (args[0] === 'mark') {
+    const f = subFlags(cli, 'step note mark');
+    const as = f.string('as', '', 'handled | pending | follow-up | dropped (已处理 | 待确认 | 尾巴 | 不处理)');
+    const reason = f.string('reason', '', 'one line: why');
+    const pos = parseCommandArgs(f, args.slice(1));
+    if (pos.length !== 1) throw new Error('step note mark: expected exactly one note id (`pf step note list` shows them)');
+    const raw = await call(cli, 'note.mark', { id: pos[0], state: as.value, reason: reason.value });
+    finishAs(cli, raw, NoteAnswer, (n) => cli.stdout.write(`marked ${n.id} ${n.state}\n`));
+    return;
+  }
+  const f = subFlags(cli, 'step note');
+  const kind = f.string('kind', '', 'decision | question | notice | out-of-scope | risk (自行决定 | 待确认 | 注意点 | 范围外 | 风险)');
+  const title = f.string('title', '', 'one line: what you chose, doubted or noticed');
+  const evidence = new StringList();
+  f.var(evidence, 'evidence', 'what backs it: a command and its exit code, a file:line (repeatable)');
+  const rest = parseCommandArgs(f, args);
+  let body = '';
+  if (rest.length === 1 && (rest[0] === '-' || rest[0]!.startsWith('@'))) body = readAtArg(cli, 'step note', rest[0]!, true);
+  else if (rest.length >= 1) body = rest.join(' ');
+  if (kind.value === '') throw new Error('step note: --kind is required (decision, question, notice, out-of-scope, risk)');
+  const raw = await call(cli, 'note.add', { kind: kind.value, title: title.value, body, evidence: evidence.items.join('\n') });
+  finishAs(cli, raw, NoteAnswer, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) — go on with your work\n`));
 }

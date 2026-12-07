@@ -33,7 +33,9 @@ develop's `build`, micro's `fix`.
    really accepts that red — "ship it", "放行", "merge anyway" do; a question, a fix request
    or an "ok but …" does not.
 2. **The review passed.** Review's latest section is stamped `done`, and
-   `artifacts/review.md` gives the verdict pass. Review is never waived.
+   `artifacts/review.md` gives the verdict pass — or it is stamped `fixup` and the
+   `fixup` section after it is stamped `done` (the targeted fix the review asked for).
+   Review is never waived.
 3. **What the PR body needs.** `artifacts/sync/result.json`; `artifacts/review.md` (its
    non-blocking findings); on develop `artifacts/plan.md` (`## Acceptance`, `## Coverage`);
    the latest section of the step that makes the change (its 给下游与未决, for an

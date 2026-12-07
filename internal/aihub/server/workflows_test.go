@@ -68,7 +68,9 @@ func regPublishBody(files map[string]string, base int64) api.WorkflowPublishRequ
 type regEnv struct {
 	*srvEnv
 	alice, bob, aliceScoped, machine, carol string
-	aliceID, bobID                          string
+	// maint maintains alpha: the installer of its workflows.
+	maint, maintID string
+	aliceID, bobID string
 }
 
 func newRegEnv(t *testing.T) *regEnv {
@@ -96,6 +98,7 @@ func newRegEnv(t *testing.T) *regEnv {
 	r.bobID, r.bob = mk("bob", "human", "writer", "")
 	_, r.machine = mk("mach", "machine", "writer", "")
 	_, r.carol = mk("carol", "human", "viewer", "")
+	r.maintID, r.maint = mk("maint", "human", "maintainer", "")
 	k, err := e.admin.CreateAPIKey(r.aliceID, "alice-alpha", alphaID)
 	if err != nil {
 		t.Fatal(err)
@@ -358,7 +361,7 @@ func TestRegistryTombstone(t *testing.T) {
 	r := newRegEnv(t)
 	r.mustPublish(t, r.alice, "demo", regLane("v1"), 0)
 	v2 := r.mustPublish(t, r.alice, "demo", regLane("v2"), 1)
-	if code, body, _ := r.install(t, r.alice, "demo", api.WorkflowInstallRequest{}); code != http.StatusOK {
+	if code, body, _ := r.install(t, r.maint, "demo", api.WorkflowInstallRequest{}); code != http.StatusOK {
 		t.Fatalf("install: %d %s", code, body)
 	}
 	code, body, pinned := r.createPinned(t, r.alice, "demo", publicPin(v2))
@@ -401,7 +404,7 @@ func TestRegistryTombstone(t *testing.T) {
 		t.Fatalf("the install of a tombstone: %+v", list)
 	}
 	// no new install, no new pin, no new version, the name never reused
-	code, body, _ = r.install(t, r.alice, "demo", api.WorkflowInstallRequest{Version: 1})
+	code, body, _ = r.install(t, r.maint, "demo", api.WorkflowInstallRequest{Version: 1})
 	r.wantErr(t, "install a tombstone", code, body, api.ErrCoreConflict, api.ReasonWorkflowDeleted, http.StatusConflict)
 	code, body, _ = r.createPinned(t, r.alice, "demo", publicPin(v2))
 	r.wantErr(t, "pin a tombstone", code, body, api.ErrCoreConflict, api.ReasonWorkflowDeleted, http.StatusConflict)
@@ -414,16 +417,16 @@ func TestRegistryTombstone(t *testing.T) {
 func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 	r := newRegEnv(t)
 	v1 := r.mustPublish(t, r.alice, "demo", regLane("v1"), 0)
-	code, body, res := r.install(t, r.bob, "demo", api.WorkflowInstallRequest{Version: 1})
+	code, body, res := r.install(t, r.maint, "demo", api.WorkflowInstallRequest{Version: 1})
 	if code != http.StatusOK || res.Install.Version != 1 || res.Install.LatestVersion != 1 || res.Install.ContentHash != v1.ContentHash ||
 		res.Install.Status != api.WorkflowActive || len(res.Repinned) != 0 {
 		t.Fatalf("install v1: %d %+v %s", code, res, body)
 	}
 	code, body, _ = r.install(t, r.carol, "demo", api.WorkflowInstallRequest{})
 	r.wantErr(t, "a viewer installs", code, body, api.ErrAuthForbidden, "", http.StatusForbidden)
-	code, body, _ = r.install(t, r.bob, "demo", api.WorkflowInstallRequest{Version: 7})
+	code, body, _ = r.install(t, r.maint, "demo", api.WorkflowInstallRequest{Version: 7})
 	r.wantErr(t, "an unknown version", code, body, api.ErrCoreNotFound, "", http.StatusNotFound)
-	code, body, _ = r.install(t, r.bob, "nosuch", api.WorkflowInstallRequest{})
+	code, body, _ = r.install(t, r.maint, "nosuch", api.WorkflowInstallRequest{})
 	r.wantErr(t, "an unknown workflow", code, body, api.ErrCoreNotFound, "", http.StatusNotFound)
 
 	// three work items on v1: one unclaimed, one claimed, one on a builtin lane
@@ -440,7 +443,7 @@ func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 	if len(list.Installs) != 1 || list.Installs[0].Version != 1 || list.Installs[0].LatestVersion != 2 {
 		t.Fatalf("a newer version shows: %+v", list)
 	}
-	code, body, res = r.install(t, r.bob, "demo", api.WorkflowInstallRequest{RepinUnclaimed: true})
+	code, body, res = r.install(t, r.maint, "demo", api.WorkflowInstallRequest{RepinUnclaimed: true})
 	if code != http.StatusOK || res.Install.Version != 2 || len(res.Repinned) != 1 || res.Repinned[0] != queued.ID {
 		t.Fatalf("upgrade with repin: %d %+v %s", code, res, body)
 	}
@@ -464,12 +467,12 @@ func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 	}
 	r.do(t, "GET", "/api/v1/work-items/"+queued.ID+"?include=events", r.key, nil, &withEvents)
 	last := withEvents.Attrs.Events[len(withEvents.Attrs.Events)-1]
-	if last.Type != "lane_repinned" || last.Actor != r.bobID || !strings.Contains(string(last.Payload), `"by":"install"`) ||
+	if last.Type != "lane_repinned" || last.Actor != r.maintID || !strings.Contains(string(last.Payload), `"by":"install"`) ||
 		!strings.Contains(string(last.Payload), `"version":1`) || !strings.Contains(string(last.Payload), `"version":2`) {
 		t.Fatalf("the repin event: %+v", last)
 	}
 	// back to v1 without repin: nothing moves; a pin must be the install
-	code, body, res = r.install(t, r.bob, "demo", api.WorkflowInstallRequest{Version: 1})
+	code, body, res = r.install(t, r.maint, "demo", api.WorkflowInstallRequest{Version: 1})
 	if code != http.StatusOK || len(res.Repinned) != 0 || r.getWI(t, queued.ID).LanePin.Version != 2 {
 		t.Fatalf("a move without repin: %d %+v %s", code, res, body)
 	}
@@ -477,10 +480,10 @@ func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 	r.wantErr(t, "a pin that is not the install", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
 
 	var removed api.WorkflowInstall
-	if code, body := r.do(t, "DELETE", "/api/v1/projects/alpha/workflows/demo", r.bob, nil, &removed); code != http.StatusOK || removed.Version != 1 {
+	if code, body := r.do(t, "DELETE", "/api/v1/projects/alpha/workflows/demo", r.maint, nil, &removed); code != http.StatusOK || removed.Version != 1 {
 		t.Fatalf("uninstall: %d %s", code, body)
 	}
-	code, body = r.do(t, "DELETE", "/api/v1/projects/alpha/workflows/demo", r.bob, nil, nil)
+	code, body = r.do(t, "DELETE", "/api/v1/projects/alpha/workflows/demo", r.maint, nil, nil)
 	r.wantErr(t, "uninstall again", code, body, api.ErrCoreNotFound, "", http.StatusNotFound)
 	code, body, _ = r.createPinned(t, r.alice, "demo", publicPin(v1))
 	r.wantErr(t, "pin an uninstalled workflow", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
@@ -491,7 +494,7 @@ func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 	r := newRegEnv(t)
 	v1 := r.mustPublish(t, r.alice, "demo", regLane("v1"), 0)
-	r.install(t, r.alice, "demo", api.WorkflowInstallRequest{})
+	r.install(t, r.maint, "demo", api.WorkflowInstallRequest{})
 	hash := "sha256:" + strings.Repeat("c", 64)
 	for _, c := range []struct {
 		what   string
@@ -605,7 +608,7 @@ func TestRepinOnlyABlockedPublicPin(t *testing.T) {
 	r := newRegEnv(t)
 	v1 := r.mustPublish(t, r.alice, "demo", regLane("v1"), 0)
 	r.mustPublish(t, r.alice, "demo", regLane("v2"), 1)
-	r.install(t, r.alice, "demo", api.WorkflowInstallRequest{Version: 1})
+	r.install(t, r.maint, "demo", api.WorkflowInstallRequest{Version: 1})
 	_, _, wi := r.createPinned(t, r.alice, "demo", publicPin(v1))
 	repin := func(id string, v int64) (int, []byte, api.WorkItem) {
 		var out api.WorkItem

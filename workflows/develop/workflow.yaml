@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=../_schema/workflow-1.schema.json
 contract: 1
 name: develop
-description: The default development lane - build → review → sync → verification → publish → merge. One build session plans against the work item's acceptance criteria, writes each unit's test red before its implementation turns it green, records each unit's run in artifacts/build/units.json and reviews itself; review judges the change in a fresh context against five blocking classes on the facts the workflow's facts.py computes (the units' red runs replayed at their test commits); sync, verification, publish and merge are mechanical agent steps, each following a shared skill that runs one pre-written command (sync.py, verify.py, merge.py) and checking what the step before it handed off first - sync merges the default branch in and resolves a real conflict in place, verification runs the tier the work item's own attrs decide (the light tier, or the full bar on an integration batch's fix ticket) beside the change analysis's listed tests, add-only, publish pushes the branch and opens the PR, merge merges it into the default branch and registers the landing record, and the integration lane runs the full gate over what landed. No release slot.
+description: The default development lane - build → review → (fixup) → sync → verification → publish → merge. One build session plans against the work item's acceptance criteria, writes each unit's test red before its implementation turns it green, records each unit's run in artifacts/build/units.json and reviews itself; review judges the change in a fresh context against its brief (the acceptance criteria, the decided rulings, the approved plan) on five blocking classes, runs every criterion, backs every blocking finding with a reproduced run and ends in merge, fixup or redo - fixup runs the fixup step, a one-round targeted fix whose facts line checks every finding has a test-first fix inside its declared scope, and a fix it cannot target goes back to build; sync, verification, publish and merge are mechanical agent steps, each following a shared skill that runs one pre-written command (sync.py, verify.py, merge.py) and checking what the step before it handed off first - sync merges the default branch in and resolves a real conflict in place, verification runs the tier the work item's own attrs decide (the light tier, or the full bar on an integration batch's fix ticket) beside the change analysis's listed tests, add-only, publish pushes the branch and opens the PR, merge merges it into the default branch and registers the landing record, and the integration lane runs the full gate over what landed. No release slot.
 owner_asks: true
 max_rewinds: 2
 # the lane-declared uncounted rewind class (polyforge#67): merge's
@@ -51,14 +51,29 @@ steps:
     gate: true
     on_fail: { target: build }
     skill: review
-    resources: { admission: heavy }
     budget: { wall_minutes: 30, tool_minutes: 20 }
+    # the review record's check: its verdict decides the hand-off status
+    # (merge done, fixup fixup, redo fail) and the daemon refuses another
+    record_proof:
+      result: artifacts/review/record.json
+      command: '"$PF_PYTHON" "$PF_SHARED_DIR/scripts/review.py" record --fixup-max 5 --json --out artifacts/review/record.json'
     vars:
       rework_step: build
       scope_source: the work item's acceptance criteria (or the plan's owner-confirmed `## Acceptance` list)
     vars_files:
       intro: fragments/review-intro.md
       judge: fragments/review-judge.md
+  - id: fixup
+    gate: true
+    on_fail: { target: build }
+    fixup_only: true
+    budget: { wall_minutes: 30, tool_minutes: 20 }
+    fast_check_proof:
+      result: artifacts/fixup/fast-checks/{repo}.json
+      command: '"$PF_PYTHON" "$PF_SHARED_DIR/scripts/fast_checks.py" --repo {repo} --phase fast --json --out artifacts/fixup/fast-checks/{repo}.json'
+    facts_proof:
+      result: artifacts/fixup/facts/{repo}.json
+      command: 'pf step heavy -- "$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" fixup --json --out artifacts/fixup/facts/{repo}.json'
   - id: sync
     skill: sync
     budget: { tool_minutes: 20 }

@@ -26,6 +26,8 @@ const { compareGo, goQuote, trimSpace } = gostd;
 // The outcomes a scripted dispatch hands off.
 export const OutcomeDone = 'done';
 export const OutcomeFail = 'fail';
+/** a gate's pass with a targeted fix owed (the lane's fixup_only step after it runs) */
+export const OutcomeFixup = 'fixup';
 export const OutcomeBlocked = 'blocked';
 export const OutcomeAsk = 'ask';
 
@@ -173,12 +175,12 @@ function unmarshalProject(n: Node): Map<string, ProjectStep> | null {
   return out;
 }
 
-/** Go: (*Outcome).UnmarshalYAML — `done`, or a one-outcome mapping ({done|fail|blocked|ask: <text>}, ask's answer). */
+/** Go: (*Outcome).UnmarshalYAML — `done`, or a one-outcome mapping ({done|fixup|fail|blocked|ask: <text>}, ask's answer). */
 function unmarshalOutcome(n: Node): Outcome {
   const o: Outcome = { kind: '', text: '', answer: '', hasAnswer: false };
   if (n.kind === ScalarNode) {
     if (n.value !== OutcomeDone) {
-      throw new Error(`line ${n.line}: ${goQuote(n.value)} is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})`);
+      throw new Error(`line ${n.line}: ${goQuote(n.value)} is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})`);
     }
     o.kind = OutcomeDone;
     return o;
@@ -192,8 +194,8 @@ function unmarshalOutcome(n: Node): Outcome {
     if (keys.has(k.value)) throw new Error(`line ${k.line}: duplicate key ${k.value}`);
     keys.set(k.value, v.value);
   }
-  const kinds = [OutcomeDone, OutcomeFail, OutcomeBlocked, OutcomeAsk].filter((k) => keys.has(k));
-  if (kinds.length !== 1) throw new Error(`line ${n.line}: an outcome names exactly one of done, fail, blocked, ask (got ${sortedKeys(keys).join(', ')})`);
+  const kinds = [OutcomeDone, OutcomeFixup, OutcomeFail, OutcomeBlocked, OutcomeAsk].filter((k) => keys.has(k));
+  if (kinds.length !== 1) throw new Error(`line ${n.line}: an outcome names exactly one of done, fixup, fail, blocked, ask (got ${sortedKeys(keys).join(', ')})`);
   o.kind = kinds[0]!;
   o.text = keys.get(o.kind)!;
   const allowed = new Set([o.kind]);
@@ -286,8 +288,7 @@ export function loadDir(dir: string): string[] {
 
 /**
  * Go: (*Scenario).Validate — judges the scenario against the lane it runs on: every step it names is a step of the
- * lane, a fail is a gate's, an owner's word is one of waive, rewind and cancel on a gate with on_fail (waive on a
- * waivable one), skip is a skippable step's, by is human on a human-mergeable step, a param is one the step
+ * lane, a fail is a gate's, skip is a skippable step's, by is human on a human-mergeable step, a param is one the step
  * declares, and expect names steps of the lane and a known final state. It answers every problem.
  */
 export function validate(sc: Scenario, lane: Lane): string[] {

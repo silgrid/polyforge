@@ -140,3 +140,21 @@ test('step context: the token is the Bearer and no Cell is resolved or named; wi
     assert.equal(seen.length, n);
   });
 });
+
+test('pf step note: the note, its list and the wrap mark go to the station as note.*; the evidence lines join; no work item or time is sent', T, async () => {
+  const note = '{"id":"win_1","work_item_id":"wi_st","slug":"p#1","kind":"decision","title":"chose A","body":"","evidence":"","step":"build","round":1,"spawn":1,"machine_id":"m","noted_at":"t","created_at":"t","state":"open"}';
+  await inStep((verb) => ({ body: verb === 'note.list' ? `{"notes":[${note}],"tickets":[]}` : note }), async (env, seen) => {
+    let r = await runPf(['step', 'note', '--kind', '自行决定', '--title', 'chose A', '--evidence', 'npm test → 0', '--evidence', 'a.ts:3', 'it', 'is', 'cheaper'], env);
+    assert.deepEqual(r, { code: 0, stdout: 'noted win_1 (decision) — go on with your work\n', stderr: '' });
+    assert.deepEqual(JSON.parse(seen[0]!.body), { args: { body: 'it is cheaper', evidence: 'npm test → 0\na.ts:3', kind: '自行决定', title: 'chose A' }, verb: 'note.add' });
+    r = await runPf(['step', 'note', 'list'], env);
+    assert.deepEqual(r, { code: 0, stdout: 'win_1  decision  open  chose A\n', stderr: '' });
+    assert.deepEqual(JSON.parse(seen[1]!.body), { args: {}, verb: 'note.list' });
+    r = await runPf(['step', 'note', 'mark', 'win_1', '--as', 'follow-up', '--reason', 'later'], env);
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(JSON.parse(seen[2]!.body), { args: { id: 'win_1', reason: 'later', state: 'follow-up' }, verb: 'note.mark' });
+    assert.equal((await runPf(['step', 'note', '--title', 'x'], env)).code, 1, 'no --kind');
+    assert.equal((await runPf(['step', 'note', 'mark'], env)).code, 1, 'no id');
+    assert.equal(seen.length, 3);
+  });
+});

@@ -1,0 +1,93 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/RunNote.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "body": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "defer_milestone": {
+      "type": "string"
+    },
+    "defer_wi": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "string"
+    },
+    "followup_wi": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "machine_id": {
+      "type": "string"
+    },
+    "mark_reason": {
+      "type": "string"
+    },
+    "marked_at": {
+      "type": "string"
+    },
+    "noted_at": {
+      "type": "string"
+    },
+    "resolution_reason": {
+      "type": "string"
+    },
+    "resolved_at": {
+      "type": "string"
+    },
+    "resolved_basis": {
+      "type": "string"
+    },
+    "resolved_by": {
+      "type": "string"
+    },
+    "round": {
+      "type": "integer"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "spawn": {
+      "type": "integer"
+    },
+    "state": {
+      "type": "string"
+    },
+    "step": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "work_item_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "body",
+    "created_at",
+    "evidence",
+    "id",
+    "kind",
+    "machine_id",
+    "noted_at",
+    "round",
+    "slug",
+    "spawn",
+    "state",
+    "step",
+    "title",
+    "work_item_id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.RunNote",
+  "type": "object"
+}

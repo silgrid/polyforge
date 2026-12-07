@@ -127,6 +127,7 @@ when none) over the commands the step runs and the routes on each exit.
 | `waivable` | the gate may hand off waive on the owner's word |
 | `skippable` | a project may switch the step off (`skip: true`) |
 | `rewind_only` | the step runs only after a rewind covers it; a gate's rewind range must cover it |
+| `fixup_only` | the step runs only when the gate right before it hands off `fixup` (its pass with a targeted fix owed), else it is skipped; it and that gate both declare `on_fail` |
 | `human_mergeable` | a project may declare the step's work done by a person (`by: human`) |
 | `protected_stop` | the step's question stops for the owner alone: no automatic reply answers it |
 | `budget` | `{wall_minutes, tool_minutes}`: the step's time budget |
@@ -141,6 +142,7 @@ when none) over the commands the step runs and the routes on each exit.
 | `wrap_attrs` | the wrap attrs the step registers before it may hand off done |
 | `fast_check_proof` | `{result, command}`: the proof file the step's done needs for each repository it changed |
 | `facts_proof` | `{result, command}`: the facts summary the step's done needs for each repository it changed |
+| `record_proof` | `{result, command}`: the step's one record check (no `{repo}`), needed before its `done`, `fixup` and `fail`; its `details.status` must name the status handed off |
 | `access` | `{files, network, deny}`: what the step's tools may touch — `files: any\|workspace\|read-only` (read-only leaves the task repositories untouched, `artifacts/` stays writable), `network: open\|off` (open adds the web tools; the default is off), `deny`: actions refused, a class `push`, `destructive`, `install` or `cmd:<glob>`. Each key from the step, else `defaults.access`; `autonomy`, `confirm`, `enforce` are refused (a step runs unattended) |
 
 The contract's own errors (`WFC-*`, with file:line and the YAML path) come

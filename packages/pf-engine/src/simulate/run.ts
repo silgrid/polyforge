@@ -14,9 +14,9 @@ import {
 } from '../driver/state/index.ts';
 import { newDriver, run as runDriver, snapshot } from '../driver/loop/index.ts';
 import { EvAwaitingOwner, EvLeaseGranted, EvLeaseReleased } from '../driver/interact/index.ts';
-import { StatusBlocked, StatusCancel, StatusDone, StatusFail, StatusWaive, type Handoff } from '../stepcall/index.ts';
+import { StatusBlocked, StatusCancel, StatusDone, StatusFail, StatusFixup, StatusWaive, type Handoff } from '../stepcall/index.ts';
 import {
-  FinalAwaitingOwner, FinalBlocked, FinalCancelled, FinalCompleted, FinalFailedGate, FinalLimit, OutcomeAsk, OutcomeBlocked,
+  FinalAwaitingOwner, FinalBlocked, FinalCancelled, FinalCompleted, FinalFailedGate, FinalLimit, OutcomeAsk, OutcomeBlocked, OutcomeFixup,
   OutcomeDone, OutcomeFail, validate, type Expect, type Outcome, type Scenario,
 } from './scenario.ts';
 import { errorText } from '@polyforge/pf-core/errors';
@@ -548,6 +548,8 @@ class StubRun implements driver.StepRun {
     switch (o.kind) {
       case OutcomeFail:
         return this.#handoff({ status: StatusFail, reason: o.text });
+      case OutcomeFixup:
+        return this.#handoff({ status: StatusFixup, reason: o.text });
       case OutcomeBlocked:
         return this.#handoff({ status: StatusBlocked, reason: o.text });
       case OutcomeAsk:

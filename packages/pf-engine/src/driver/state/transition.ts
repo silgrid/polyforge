@@ -20,6 +20,7 @@ import { decode, go, GoRawJSON, marshal, marshalIndent } from '@polyforge/pf-cor
 import { asError, WrappedError } from '@polyforge/pf-core/errors';
 import type { driver } from '../../seams/index.ts';
 import type { ExecCommitted } from '../../supervise/index.ts';
+import { StatusFixup } from '../../stepcall/handoff.ts';
 import { setStep, stepOf, type DriverCore } from './core.ts';
 import { parseOutput, rewindActivated, rewindTargetCause, stamp, verdictFor, wakeLoopLocked, capsuleIDFor } from './driver.ts';
 import { pendingAdvance } from './candidates.ts';
@@ -451,6 +452,7 @@ function applyStepResultLocked(d: DriverCore, req: TransitionRequest, info: Appl
         ...(st.attempts ?? []),
         { cause: 'accepted', attempt_seq: nextAttemptSeq(st), started_at: st.step_started_at ?? '', archived_at: stamp(d) },
       ];
+      applyFixupFollowerLocked(d, id, res, info);
       return;
     case OutcomeGateFailed: {
       const handled = applyGateFailIntentLocked(d, id, st, out, res, req.ownerMessage ?? null, info);
@@ -465,6 +467,27 @@ function applyStepResultLocked(d: DriverCore, req: TransitionRequest, info: Appl
       applyIntentLocked(d, id, st, res, req.ownerMessage ?? null, info);
       return;
   }
+}
+
+/**
+ * applyFixupFollowerLocked settles the fixup_only step right after a step that passed, in the pass's own write: a
+ * fixup hand-off leaves it pending (from an earlier round's done or skipped too) so the next selection runs it, any
+ * other pass records it skipped. Deciding here, not at selection, keeps a restart between the two from guessing.
+ */
+function applyFixupFollowerLocked(d: DriverCore, id: string, res: StepResult, info: AppliedInfo): void {
+  const f = d.workflow.fixupFollower(id);
+  if (f === null) return;
+  let fst = stepOf(d.exec, f.id);
+  if (fst === null) {
+    fst = {};
+    setStep(d.exec, f.id, fst);
+  }
+  if ((res.handoff?.status ?? '') === StatusFixup) {
+    fst.status = capsule.StepPending;
+    return;
+  }
+  fst.status = capsule.StepSkipped;
+  info.extra.push({ kind: 'step_skipped', body: { spawn_n: d.spawnN, step: f.id } });
 }
 
 /**
@@ -771,6 +794,7 @@ export async function emitLocked(d: DriverCore, req: TransitionRequest, info: Ap
       switch (res.outcome) {
         case OutcomeCompleted:
           kind = 'step_done';
+          if ((res.handoff?.status ?? '') === StatusFixup) body['status'] = StatusFixup;
           break;
         case OutcomeGateFailed:
           kind = 'gate_verdict';

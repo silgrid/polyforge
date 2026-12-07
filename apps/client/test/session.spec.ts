@@ -98,12 +98,13 @@ test.describe('composer facts', () => {
     await emit({ type: 'context_usage', usedTokens: 1_000, contextWindow: 200_000 });
     await expect(meter).toHaveText('0.5%1,000 / 200,000');
     await emit({ type: 'queue_update', steeringCount: 1, followUpCount: 2, steering: ['先停一下\n第二行'], followUp: ['补充测试', '更新文档'] });
-    const queue = page.getByRole('list', { name: '等待投递的消息' });
-    await expect(queue.getByRole('listitem')).toHaveText(['引导 · 先停一下', '后续消息 · 补充测试', '后续消息 · 更新文档']);
-    await expect(page.getByText('等待投递 3 条')).toBeVisible();
+    // Queued from another page: the host lists them without request IDs, so they show as a count.
+    const queue = page.getByRole('region', { name: '待发送', exact: true });
+    await expect(queue).toContainText('另有 3 条来自其他页面');
+    await expect(queue.getByText('待发送 3 条')).toBeVisible();
     await page.locator('.session-dock').screenshot({ path: testInfo.outputPath('client-context-meter-queue.png') });
     expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
-    await expect(page.getByText(/等待投递/)).toHaveCount(0);
+    await expect(page.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
     // Switching tabs remounts the session; the lease restores the last usage.
     await page.getByRole('button', { name: 'Claude 历史' }).click();
     await expect(meter).toHaveText('—用量未报告');
@@ -373,11 +374,21 @@ test('foreground retry stops after three failed attempts and allows manual recov
   await page.getByLabel('消息', { exact: true }).fill('断线预算');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
+  // A slower host: each watch takes a while to be refused.
+  await page.route('**/api/stream/*/watch', async route => {
+    await new Promise(resolve => setTimeout(resolve, 400));
+    await route.fallback();
+  });
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 3 } });
   await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…');
-  const trace = await (await request.get('/__fixture/trace')).json();
-  expect(trace.filter((entry: { pathname: string }) => entry.pathname.endsWith('/watch'))).toHaveLength(4);
-  expect(trace.filter((entry: { type?: string }) => entry.type === 'prompt')).toHaveLength(1);
+  // The bar shows 3 s after the drop, whatever the pane's own tries (300, 900 and 1800 ms after each refusal) have
+  // reached by then: their count settles at three after the first watch, and no fourth try follows.
+  const trace = async () => (await (await request.get('/__fixture/trace')).json()) as { pathname: string; type?: string }[];
+  const watches = async () => (await trace()).filter(entry => entry.pathname.endsWith('/watch')).length;
+  await expect.poll(watches, { timeout: 15_000 }).toBe(4);
+  await page.waitForTimeout(3_000);
+  expect(await watches()).toBe(4);
+  expect((await trace()).filter(entry => entry.type === 'prompt')).toHaveLength(1);
   await pullHistory(page);
   await expect(page.locator('[data-streaming]')).toContainText('流式');
 });
@@ -764,7 +775,7 @@ test('a Harness being updated still starts new sessions: an update is no install
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('a session-list read lost to a proxy\'s 502 says it is the connection, and the next 5 s read that answers clears it', async ({ page, request }) => {
+test('a session-list read lost to a proxy\'s 502 leaves the sidebar quiet (the connection bar\'s to say), and the next 5 s read that answers takes the list', async ({ page, request }) => {
   await page.clock.install();
   await connect(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
@@ -778,11 +789,16 @@ test('a session-list read lost to a proxy\'s 502 says it is the connection, and 
   let failing = true;
   await page.route('**/api/sessions', route => route.request().method() === 'GET' && failing
     ? route.fulfill({ status: 502, body: '' }) : route.fallback());
+  const proxied = page.waitForResponse(item => item.url().endsWith('/api/sessions') && item.status() === 502);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
-  const note = page.getByRole('complementary', { name: '会话导航' }).getByRole('alert');
-  await expect(note).toHaveText('主机服务暂时连不上（HTTP 502，网络波动或主机正在重启），请稍后重试。');
-  // The host answers again: the list's own 5 s read clears the note.
+  await proxied;
+  const sidebar = page.getByRole('complementary', { name: '会话导航' });
+  await expect(sidebar.getByRole('alert')).toHaveCount(0);
+  await expect(sidebar).not.toContainText('主机服务暂时连不上');
+  // The host answers again: the list's own 5 s read takes it.
   failing = false;
+  const answered = page.waitForResponse(item => item.url().endsWith('/api/sessions') && item.status() === 200);
   await page.clock.fastForward(5_500);
-  await expect(note).toHaveCount(0);
+  await answered;
+  await expect(sidebar.getByRole('alert')).toHaveCount(0);
 });

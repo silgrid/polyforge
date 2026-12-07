@@ -107,7 +107,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | send it back to <step> with my reason / redo it from <step> / 打回重做 / 带说明打回到 <step> / 退回到某一步重来 | `verbs/answer.md` (tell the step in the human's own words, verbatim: its agent hands off `rewind --to <step>` citing the message; a parked work item is woken by it) | daemon |
 | let it through / waive the gate / accept the fail and continue / 放行 / 豁免这道闸 / 这个红是已知的，继续 | `verbs/answer.md` (tell the gate's step in the human's own words, verbatim: its agent hands off `waive` citing the message, a waivable gate only) | daemon |
 | wrap it up / we're done / mark it done / close this ticket / mark it failed / 收尾 / 完事了 / 判完成 / 关掉这张票 / 标记完成 / 判失败 | `verbs/wrap.md` (a running work item, or a ticket with no bundle — design, decision, tracking; "don't want it" stays `cancel`) | daemon; AIHub for a ticket with no bundle |
-| all unclaimed follow-ups / any follow-ups left / claim or dismiss a follow-up / 全部未认领 follow-up / 有没有遗留 / 处理这条 / 不修这个 | `verbs/followup.md` (the follow-up ledger in AIHub `doc.track` memories: ingest / present / claim / dismiss / dedupe; never auto-file) | AIHub (memories) + session |
+| all unclaimed follow-ups / any follow-ups left / claim or dismiss a follow-up / 全部未认领 follow-up / 有没有遗留 / 处理这条 / 不修这个 | `verbs/followup.md` (the follow-up ledger, an AIHub table: ingest / present / claim / dismiss, `pf file followup`; never auto-file) | AIHub + session |
 | ship it / deliver / push the branch / open the PR / merge it / 推上去 / 交付 | `verbs/ship.md` (delivery note: no verb; point at the workflow's `publish` and `merge` steps and `pf watch`) | — |
 | cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 | `verbs/file.md` (create, `--bundle release`) | AIHub |
 | daemon status / what's this machine running / what's happening / global state / 看看什么情况 / 全局状态 / auto-pull on/off / max concurrent jobs / the daemon is down / 升级前自检 / 自动领取开关 / 调并发 | `verbs/ops.md` (the workstation launcher runs the station: no verb starts or stops it) | daemon |
@@ -251,11 +251,11 @@ Nine standing rules, binding on every polyforge session:
    fixed categories (polyforge#121), no loose file at its top level:
    `scratch/raw/` for raw data (batch JSON, logs, downloaded archives,
    history exports), whoever writes it — one directory per run, named
-   `<UTC time>-<source id>-<unique suffix>`, kept 3 days;
+   `<yyyy-mm-dd-hhmmss>-<source id>-<unique suffix>` (UTC), kept 3 days;
    `scratch/tasks/` for a background task's other disposable output —
    one directory per task, kept 14 days; and `scratch/sessions/` for a
    session's other intermediate output — one directory per run, named
-   `<UTC time>-<id>`, its sub-agents under `agents/<id>/` inside it,
+   `<yyyy-mm-dd-hhmmss>-<id>` (UTC), its sub-agents under `agents/<id>/` inside it,
    kept 14 days. `pf doctor` reports every entry outside the categories
    and every batch past its retention; `--prune-scratch` removes only
    stale batches inside the categories. A dispatched background task is

@@ -1,6 +1,6 @@
 // G1 / trajectory (polyforge#286 dev.29 D2e; plan-test R3 ①, TS-SPLIT §4 D2e): the generated scenarios of the five
 // shipped lanes run through the TS driver give the timelines Go recorded under conformance/golden/workflows/simulate
-// (`pf --json workflows simulate workflows/<lane> --auto`, 40 scenarios) — every scenario entry byte for byte once
+// (`pf --json workflows simulate workflows/<lane> --auto`, 42 scenarios) — every scenario entry byte for byte once
 // the document is encoded as Go encodes it (the repository root written <repo>). The CLI's own byte-for-byte run of
 // the same goldens is pf-cli test/verbs-workflows/simulate.test.ts.
 import { test } from 'node:test';
@@ -70,6 +70,6 @@ for (const name of lanes) {
   });
 }
 
-test('G1 covers the 5 lanes, 40 scenarios and 864 events the goldens hold', { timeout: 10_000 }, () => {
-  assert.deepEqual(matched, { lanes: 5, scenarios: 40, events: 864 });
+test('G1 covers the 5 lanes, 42 scenarios and 1007 events the goldens hold', { timeout: 10_000 }, () => {
+  assert.deepEqual(matched, { lanes: 5, scenarios: 42, events: 1007 });
 });

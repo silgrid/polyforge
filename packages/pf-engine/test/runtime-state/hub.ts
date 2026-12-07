@@ -16,6 +16,8 @@ export function fakeHub(items: Record<string, api.WorkItem> = {}): seams.Aihub &
     sessionVerify: refuse,
     sessionEnd: refuse,
     listChildren: refuse,
+    workItemNotes: refuse,
+    markNote: refuse,
     async getWorkItem(id: string): Promise<api.WorkItem> {
       const it = items[id];
       if (!it) throw new Error(`fake hub: no work item ${id}`);

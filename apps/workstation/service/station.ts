@@ -36,7 +36,7 @@ import { createHostHealth } from './host-health.ts';
 import { createHostRemote } from './host-remote.ts';
 import { createHostImage } from './host-image.ts';
 import { createHostUpdate } from './host-update.ts';
-import { HttpError, json, readJson, refused, requestAborted } from './http.ts';
+import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { maxSessionCommandBytes, readImages } from './images.ts';
 import { importV02Sessions } from './import-v02-sessions.ts';
@@ -71,8 +71,10 @@ import { serveApp } from './static.ts';
 import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from './store.ts';
 import type { Harness, Session } from './store.ts';
 import { createTeamMessagesRoute } from './team-messages.ts';
+import { createAlertsRoute } from './alerts.ts';
 import { maxUploadBytes, storeUpload } from './uploads.ts';
 import { createWorkItemsRoute } from './work-items.ts';
+import { createRunNotesRoute } from './run-notes.ts';
 import { createWorkflows } from './workflows.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { createWorkspaces } from './workspaces.ts';
@@ -132,11 +134,13 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   } });
   // The data routes read pf for the (workspace, Cell, project) pairs the workspace registry allows.
   const routes: RouteHandler[] = [workspaces.handle, createMemoryRoute(pf, workspaces.scope),
-    createTeamMessagesRoute(pf, workspaces.scope), createWorkItemsRoute(pf, workspaces.scope),
+    createTeamMessagesRoute(pf, workspaces.scope), createWorkItemsRoute(pf, workspaces.scope), createRunNotesRoute(pf, workspaces.scope),
     // 设置 → 项目 reads and changes each Cell's AIHub projects, not a workspace's pairs; 设置 → 用户 an admin's users.
     createProjectsRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }), createUsersRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }),
     // The AIHub 大盘 reads one Cell's AIHub as its key may read it, not a workspace's pairs (dashboard.ts).
-    createDashboardRoute({ pf, cwd: workspace, scope: workspaces.scope, builtin: aihub.defaultCell })];
+    createDashboardRoute({ pf, cwd: workspace, scope: workspaces.scope, builtin: aihub.defaultCell }),
+    // A paired phone's poll for its alert notifications: every serving Cell's open alert records (alerts.ts).
+    createAlertsRoute({ pf, cwd: workspace })];
   const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
   // Paired phones (devices.ts): claim, device login and the host's own CA (host-ca.ts) run before the session check; the
   // rest are session routes. A removed device's streams, terminals and Claude logins end at once.
@@ -1091,7 +1095,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const before = contextRoute ? url.searchParams.get('before') : undefined;
       const tail = Number(url.searchParams.get('tail') ?? '50');
       if ((contextRoute && !validId(before)) || !Number.isInteger(tail) || tail < 1 || tail > 200) throw new HttpError(400, 'Invalid history page.');
-      return json(res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined) });
+      return compressedJson(req, res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined) });
     }
     if (agent) {
       const [, id, action] = agent;

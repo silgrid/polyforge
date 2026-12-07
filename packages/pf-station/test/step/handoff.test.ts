@@ -657,3 +657,68 @@ test('the header stamps the access the dispatch ran under, from its spawn-journa
   assert.equal(a.code, 200, a.body);
   assert.ok(!f.handoffDoc().slice(before.length).includes('授权'), 'an undeclared dispatch stamps no access row');
 });
+
+// ---------------------------------------------------------------------------
+// A gate's fixup pass and the record_proof check
+
+const fixupLane = `max_rewinds: 3
+steps:
+  - id: build
+  - id: review
+    gate: true
+    on_fail: { target: build }
+    record_proof:
+      result: artifacts/review/record.json
+      command: write-review-record --out artifacts/review/record.json
+  - id: fixup
+    gate: true
+    on_fail: { target: build }
+    fixup_only: true
+  - id: sync
+`;
+const writeRecord = (f: Fixture, verdict: string, heads: Record<string, string>, status: string) =>
+  writeResult(f.capDir, 'artifacts/review/record.json', verdict, heads, { command: 'review.py', summary: 'record', details: { status } });
+
+test('fixup is refused on a gate without a fixup_only step right after it', T, async (t) => {
+  const f = laneFixture('wi_fx1', c3Lane);
+  t.after(() => f.cleanup());
+  f.as('review', 1);
+  const before = f.handoffDoc();
+  const a = await f.call('handoff', { status: 'fixup', body: c4Body() });
+  assert.equal(a.code, 400, a.body);
+  assert.ok(a.body.includes('fixup is the pass of a gate with a fixup_only step right after it'), a.body);
+  assert.equal(f.handoffDoc(), before);
+});
+
+test('record_proof: done, fixup and fail each need a passing record at HEAD naming that status', T, async (t) => {
+  const f = laneFixture('wi_fx2', fixupLane);
+  t.after(() => f.cleanup());
+  f.as('review', 1);
+  const refused = async (status: string, words: string[]) => {
+    const before = f.handoffDoc();
+    const a = await f.call('handoff', { status, body: c4Body() });
+    assert.equal(a.code, 400, a.body);
+    for (const w of words) assert.ok(a.body.includes(w), `${w}: ${a.body}`);
+    assert.equal(f.handoffDoc(), before);
+  };
+  await refused('done', ['no record result at artifacts/review/record.json', 'write-review-record --out artifacts/review/record.json']);
+  writeRecord(f, 'pass', { app: f.c1 }, 'done');
+  await refused('done', ['but HEAD is ' + f.c2]);
+  writeRecord(f, 'fail', { app: f.c2 }, 'done');
+  await refused('done', ['verdict fail, not pass']);
+  writeRecord(f, 'pass', { app: f.c2 }, 'fixup');
+  await refused('done', ['records the status \\"fixup\\", not done']);
+  await refused('fail', ['records the status \\"fixup\\", not fail']);
+  const a = await f.call('handoff', { status: 'fixup', body: c4Body() });
+  assert.equal(a.code, 200, a.body);
+  assert.equal(stepcall.handoffOf(await f.ledger(), 'review', 1)?.handoff?.status, 'fixup');
+});
+
+test('record_proof: a fail citing the owner needs no record', T, async (t) => {
+  const f = laneFixture('wi_fx3', fixupLane);
+  t.after(() => f.cleanup());
+  f.as('review', 1);
+  await f.ownerSays('review', '2026-11-11T12:00:00.000000001Z', '退回重做。');
+  const a = await f.call('handoff', { status: 'fail', body: c4Body(), per_owner: '2026-11-11T12:00:00.000000001Z' });
+  assert.equal(a.code, 200, a.body);
+});

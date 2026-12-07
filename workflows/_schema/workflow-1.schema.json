@@ -240,6 +240,10 @@
             ],
             "type": "object"
           },
+          "fixup_only": {
+            "description": "bool (default false): the step runs only when the gate right before it hands off fixup (its pass with a targeted fix owed); any other pass of that gate records the step skipped without a dispatch. The step before it must be a gate declaring on_fail and the step itself a gate declaring on_fail (WFC-112 otherwise)",
+            "type": "boolean"
+          },
           "gate": {
             "description": "bool",
             "type": "boolean"
@@ -324,6 +328,27 @@
           "protected_stop": {
             "description": "bool (default false): the step's `pf step ask` question is a human stop the daemon's automatic reply never answers (polyforge#239) — for an owner-only stop a gate flag cannot express (a hold only the owner's word clears, an owner-ruled revert). A gate is protected without the key; a step of a lane this build cannot verify is protected too",
             "type": "boolean"
+          },
+          "record_proof": {
+            "additionalProperties": false,
+            "description": "map {result, command} (default none): the step's own record check, needed before its done, fixup and fail — one `pf-step-result/1` file with verdict pass whose heads carry every task repo at its current HEAD and whose details.status names the status handed off",
+            "properties": {
+              "command": {
+                "description": "string, required: one line: the command a refusal quotes to write a fresh result",
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "result": {
+                "description": "string, required: the result file's path relative to the capsule (one file for the step)",
+                "pattern": "\\S",
+                "type": "string"
+              }
+            },
+            "required": [
+              "command",
+              "result"
+            ],
+            "type": "object"
           },
           "resources": {
             "additionalProperties": false,

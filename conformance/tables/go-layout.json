@@ -728,6 +728,265 @@
         }
       ]
     },
+    "api/Followup.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.Followup",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "go": "Project",
+          "type": "string"
+        },
+        {
+          "name": "fp",
+          "go": "FP",
+          "type": "string"
+        },
+        {
+          "name": "title",
+          "go": "Title",
+          "type": "string"
+        },
+        {
+          "name": "body",
+          "go": "Body",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "area",
+          "go": "Area",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "severity",
+          "go": "Severity",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "go": "State",
+          "type": "string"
+        },
+        {
+          "name": "claim_wi",
+          "go": "ClaimWI",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "claim_slug",
+          "go": "ClaimSlug",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "reason",
+          "go": "Reason",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "occurrences",
+          "go": "Occurrences",
+          "type": "int"
+        },
+        {
+          "name": "sources",
+          "go": "Sources",
+          "type": "[]api.FollowupSource"
+        },
+        {
+          "name": "created_by",
+          "go": "CreatedBy",
+          "type": "string"
+        },
+        {
+          "name": "created_at",
+          "go": "CreatedAt",
+          "type": "string"
+        },
+        {
+          "name": "updated_at",
+          "go": "UpdatedAt",
+          "type": "string"
+        },
+        {
+          "name": "resolved_by",
+          "go": "ResolvedBy",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "resolved_at",
+          "go": "ResolvedAt",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/FollowupAdd.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.FollowupAdd",
+      "fields": [
+        {
+          "name": "work_item",
+          "go": "WorkItem",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "title",
+          "go": "Title",
+          "type": "string"
+        },
+        {
+          "name": "body",
+          "go": "Body",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "area",
+          "go": "Area",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "severity",
+          "go": "Severity",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "note_id",
+          "go": "NoteID",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "step",
+          "go": "Step",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "recurs",
+          "go": "Recurs",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "nonce",
+          "go": "Nonce",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/FollowupAddResult.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.FollowupAddResult",
+      "fields": [
+        {
+          "name": "followup",
+          "go": "Followup",
+          "type": "api.Followup"
+        },
+        {
+          "name": "created",
+          "go": "Created",
+          "type": "bool"
+        },
+        {
+          "name": "linked",
+          "go": "Linked",
+          "type": "bool"
+        }
+      ]
+    },
+    "api/FollowupClaim.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.FollowupClaim",
+      "fields": [
+        {
+          "name": "work_item",
+          "go": "WorkItem",
+          "type": "string"
+        }
+      ]
+    },
+    "api/FollowupDismiss.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.FollowupDismiss",
+      "fields": [
+        {
+          "name": "reason",
+          "go": "Reason",
+          "type": "string"
+        }
+      ]
+    },
+    "api/FollowupSource.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.FollowupSource",
+      "fields": [
+        {
+          "name": "work_item_id",
+          "go": "WorkItemID",
+          "type": "string"
+        },
+        {
+          "name": "slug",
+          "go": "Slug",
+          "type": "string"
+        },
+        {
+          "name": "note_id",
+          "go": "NoteID",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "step",
+          "go": "Step",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "machine_id",
+          "go": "MachineID",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "created_at",
+          "go": "CreatedAt",
+          "type": "string"
+        }
+      ]
+    },
+    "api/FollowupsList.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.FollowupsList",
+      "fields": [
+        {
+          "name": "followups",
+          "go": "Followups",
+          "type": "[]api.Followup"
+        },
+        {
+          "name": "total",
+          "go": "Total",
+          "type": "int"
+        },
+        {
+          "name": "next",
+          "go": "Next",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
     "api/ForceEndSessionRequest.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.ForceEndSessionRequest",
       "fields": [
@@ -1925,6 +2184,312 @@
         }
       ]
     },
+    "api/RunNote.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.RunNote",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "work_item_id",
+          "go": "WorkItemID",
+          "type": "string"
+        },
+        {
+          "name": "slug",
+          "go": "Slug",
+          "type": "string"
+        },
+        {
+          "name": "kind",
+          "go": "Kind",
+          "type": "string"
+        },
+        {
+          "name": "title",
+          "go": "Title",
+          "type": "string"
+        },
+        {
+          "name": "body",
+          "go": "Body",
+          "type": "string"
+        },
+        {
+          "name": "evidence",
+          "go": "Evidence",
+          "type": "string"
+        },
+        {
+          "name": "step",
+          "go": "Step",
+          "type": "string"
+        },
+        {
+          "name": "round",
+          "go": "Round",
+          "type": "int"
+        },
+        {
+          "name": "spawn",
+          "go": "Spawn",
+          "type": "int"
+        },
+        {
+          "name": "machine_id",
+          "go": "MachineID",
+          "type": "string"
+        },
+        {
+          "name": "noted_at",
+          "go": "NotedAt",
+          "type": "string"
+        },
+        {
+          "name": "created_at",
+          "go": "CreatedAt",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "go": "State",
+          "type": "string"
+        },
+        {
+          "name": "mark_reason",
+          "go": "MarkReason",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "marked_at",
+          "go": "MarkedAt",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "resolution_reason",
+          "go": "ResolutionReason",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "resolved_by",
+          "go": "ResolvedBy",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "resolved_at",
+          "go": "ResolvedAt",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "resolved_basis",
+          "go": "ResolvedBasis",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "followup_wi",
+          "go": "FollowupWI",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "defer_milestone",
+          "go": "DeferMilestone",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "defer_wi",
+          "go": "DeferWI",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/RunNoteAdd.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.RunNoteAdd",
+      "fields": [
+        {
+          "name": "kind",
+          "go": "Kind",
+          "type": "string"
+        },
+        {
+          "name": "title",
+          "go": "Title",
+          "type": "string"
+        },
+        {
+          "name": "body",
+          "go": "Body",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "evidence",
+          "go": "Evidence",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "step",
+          "go": "Step",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "round",
+          "go": "Round",
+          "type": "int",
+          "omitempty": true
+        },
+        {
+          "name": "spawn",
+          "go": "Spawn",
+          "type": "int",
+          "omitempty": true
+        },
+        {
+          "name": "noted_at",
+          "go": "NotedAt",
+          "type": "string"
+        },
+        {
+          "name": "dedup",
+          "go": "Dedup",
+          "type": "string"
+        }
+      ]
+    },
+    "api/RunNoteDisagree.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.RunNoteDisagree",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "go": "Reason",
+          "type": "string"
+        }
+      ]
+    },
+    "api/RunNoteMark.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.RunNoteMark",
+      "fields": [
+        {
+          "name": "state",
+          "go": "State",
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "go": "Reason",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "only_open",
+          "go": "OnlyOpen",
+          "type": "bool",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/RunNoteResolve.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.RunNoteResolve",
+      "fields": [
+        {
+          "name": "decision",
+          "go": "Decision",
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "go": "Reason",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "defer_milestone",
+          "go": "DeferMilestone",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "defer_wi",
+          "go": "DeferWI",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/RunNoteTicket.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.RunNoteTicket",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "slug",
+          "go": "Slug",
+          "type": "string"
+        },
+        {
+          "name": "goal",
+          "go": "Goal",
+          "type": "string"
+        },
+        {
+          "name": "status",
+          "go": "Status",
+          "type": "string"
+        },
+        {
+          "name": "milestone",
+          "go": "Milestone",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "reporter",
+          "go": "Reporter",
+          "type": "string"
+        }
+      ]
+    },
+    "api/RunNotesList.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.RunNotesList",
+      "fields": [
+        {
+          "name": "notes",
+          "go": "Notes",
+          "type": "[]api.RunNote"
+        },
+        {
+          "name": "tickets",
+          "go": "Tickets",
+          "type": "[]api.RunNoteTicket"
+        },
+        {
+          "name": "next_cursor",
+          "go": "NextCursor",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
     "api/SendMessage.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.SendMessage",
       "fields": [
@@ -2515,6 +3080,11 @@
           "type": "string"
         },
         {
+          "name": "kind",
+          "go": "Kind",
+          "type": "string"
+        },
+        {
           "name": "publisher_user_id",
           "go": "PublisherUserID",
           "type": "string"
@@ -2592,6 +3162,11 @@
       "title": "github.com/silgrid/polyforge/internal/common/api.WorkflowCatalog",
       "fields": [
         {
+          "name": "kind",
+          "go": "Kind",
+          "type": "string"
+        },
+        {
           "name": "workflows",
           "go": "Workflows",
           "type": "[]api.Workflow"
@@ -2629,6 +3204,11 @@
         {
           "name": "name",
           "go": "Name",
+          "type": "string"
+        },
+        {
+          "name": "kind",
+          "go": "Kind",
           "type": "string"
         },
         {
@@ -2699,6 +3279,11 @@
       "title": "github.com/silgrid/polyforge/internal/common/api.WorkflowInstallsList",
       "fields": [
         {
+          "name": "kind",
+          "go": "Kind",
+          "type": "string"
+        },
+        {
           "name": "installs",
           "go": "Installs",
           "type": "[]api.WorkflowInstall"
@@ -2712,6 +3297,12 @@
           "name": "base",
           "go": "Base",
           "type": "int64"
+        },
+        {
+          "name": "kind",
+          "go": "Kind",
+          "type": "string",
+          "omitempty": true
         },
         {
           "name": "scope",

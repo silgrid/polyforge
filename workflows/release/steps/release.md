@@ -1,12 +1,15 @@
 ---
 name: release
-description: Cut a release from the project's most recent green integrate batch by running the repo's own release procedure (.polyforge/release.sh), after precondition checks. A release WI without a procedure is an error, never a defer.
+description: Cut a release from the latest finished integrate batch of the default branch, when it is green and no known red is left unwaived, by running the repo's own release procedure (.polyforge/release.sh) after precondition checks. Anything that stops it before the version is claimed parks the work item; a failure after the claim fails it.
 ---
 
 # release
 
-This step releases the project's most recent **green integrate batch**: the
-batch's pinned commits are the release object, never a branch head. It is a
+This step releases the project's most recent **green integrate batch** — the
+latest finished batch of the default branch, taken only when it is green (or
+carries only known reds, every one waived) and no known red of the branch is
+left neither fixed nor validly waived: the batch's pinned commits are the
+release object, never a branch head. It is a
 **dispatcher plus preconditions**, not a procedure: the procedure belongs to
 the project's repository, and nothing here may be improvised or worked
 around. You run every command yourself — the checks, the git and gh calls,
@@ -15,10 +18,20 @@ file from there as `../../artifacts/...`), and you report what they printed.
 The daemon records no command: the next step does not trust this report and
 re-derives everything from the remote.
 
+This work item is its milestone's version ticket: a maintainer confirmed it
+after the release gate passed, and the version's rulings are its `## 已定`
+section. Nobody is asked anything while it runs. **Before the version is
+claimed** (its tag on the owner pin), anything that stops you — a refusal, a
+precondition, the machine, the procedure exiting before it claimed — is a
+`blocked` hand-off: nothing was published, and once a person has fixed the
+cause the same work item runs again from the top. **After the claim**, a
+failure is a `fail` hand-off: what was published needs a person's eyes.
+
 ## 开工前读什么、核对什么 — before you start: what you read and check
 
 - The opening of `artifacts/handoff.md` and `runtime-state/work-item.json`: the goal and
-  description, for the bump (section 4). You are the lane's first step: no upstream hand-off precedes you.
+  description, for the bump (section 4), and its `## 已定` section, for the documents
+  check (section 3, item 8). You are the lane's first step: no upstream hand-off precedes you.
 - An earlier `release` section of this work item (a dispatch that died and was resumed):
   what it claimed and published. Section 3 re-derives it from the remote either way.
 - Your capsule's `artifacts/pre-release-tags.txt`, when an earlier attempt recorded it
@@ -30,10 +43,10 @@ Scan the capsule's `repos/` directory (one level: `repos/<name>/`). A repo is th
 release-procedure owner when it carries `.polyforge/release.sh`. Classify the scan:
 
 - **Zero owners.** No repo carries the file. A release WI without a procedure is an
-  error, not a deferral: hand off `fail`, the body saying no repo in the capsule carries
+  error, not a deferral: hand off `blocked`, the body saying no repo in the capsule carries
   `.polyforge/release.sh`.
 - **One owner.** That repo is the release owner; continue.
-- **Two or more owners.** Stop - this is a loud failure, not a choice. Hand off `fail`
+- **Two or more owners.** Stop - this is a loud refusal, not a choice. Hand off `blocked`
   with a `--reason` that begins with `PF-RELEASE-AMBIGUOUS_OWNER` and a body that names
   EVERY candidate repo. Never pick one silently or merge procedures.
 
@@ -44,8 +57,8 @@ and this step hands the procedure the green batch's pins, so check up front, in 
 repo, that the procedure knows both (for example
 `grep -q -- '--verify' .polyforge/release.sh` and
 `.polyforge/release.sh --help | grep -q -- '--pins'`, or read its `--help` output). If it
-does not support `--verify`, hand off `fail` saying the procedure lacks `--verify`
-support. If its `--help` output does not declare `--pins`, hand off `fail` with a
+does not support `--verify`, hand off `blocked` saying the procedure lacks `--verify`
+support. If its `--help` output does not declare `--pins`, hand off `blocked` with a
 `--reason` that begins with `PF-RELEASE-PROCEDURE_CONTRACT`: an old convention script
 would read the pins file as a bump argument or ignore it and release a branch head -
 never hand it one. Do not release something the lane cannot verify, and never hand a
@@ -54,10 +67,11 @@ procedure a convention it does not declare.
 ## 3. Preconditions (the green batch, the pins, the owner repo at its pin)
 
 The release object is the project's most recent green integrate batch: the
-batch whose integrate close judged every gated repo green and pinned each
-repo's green head. The resolver reads the project's batches through the
-step's own hub (the read-only `get` and `list` are this step's hub
-whitelist) and validates the batch's pins against the capsule's clones.
+latest finished batch of the owner repo's default branch, whose close judged
+every gated repo and pinned each repo's head. The resolver reads the
+project's batches and the branch's known reds through the step's own hub
+(the read-only `get` and `list` are this step's hub whitelist) and validates
+the batch's pins against the capsule's clones.
 Run it once from the capsule root:
 
 ```
@@ -73,13 +87,16 @@ input in section 4:
 - **verdict pass, decision `resume`** - the owner pin already carries exactly
   one release tag `V`, whoever claimed it: section 3's item 6 resumes `V`.
 - **verdict fail** - the summary begins with a named code and a readable
-  reason (`PF-RELEASE-NO_GREEN_BATCH`, `PF-RELEASE-ALREADY_RELEASED`,
-  `PF-RELEASE-PIN_OFF_DEFAULT`, `PF-RELEASE-UNPINNED_OWNER`,
-  `PF-RELEASE-AMBIGUOUS_OWNER`): hand off `fail` with a `--reason` that
-  begins with that code, BEFORE any version is claimed. Nothing has run and
-  nothing was published; fixing the cause (running an integrate batch to a
-  green close, waiting for the default branch, a human deciding between
-  ambiguous owners) and filing the release again is cheap.
+  reason (`PF-RELEASE-NO_GREEN_BATCH`, `PF-RELEASE-BATCH_RUNNING`,
+  `PF-RELEASE-LATEST_NOT_GREEN`, `PF-RELEASE-KNOWN_RED`,
+  `PF-RELEASE-ALREADY_RELEASED`, `PF-RELEASE-PIN_OFF_DEFAULT`,
+  `PF-RELEASE-UNPINNED_OWNER`, `PF-RELEASE-AMBIGUOUS_OWNER`): hand off
+  `blocked` with a `--reason` that begins with that code, BEFORE any version
+  is claimed, and name in the body what the summary and details name (the
+  batch, each blocking known red and why). Nothing has run and nothing was
+  published; once the cause is gone (a batch finished green, a known red
+  fixed or waived, a human deciding between ambiguous owners) the same work
+  item resumes.
 - **verdict error (exit 2)** - the summary names an input the resolver could
   not read (the hub, a batch record, a clone, a default branch). Fix what it
   names and run the command once more; still not judged, hand off `blocked`
@@ -100,7 +117,7 @@ Then:
    nothing else), then `git status --porcelain` empty and `git rev-parse HEAD`
    equal to the pin. The resolver already checked the pin is on `origin/<default>`'s
    history - a pinned commit the default branch has moved past still releases; that
-   is the shape this lane exists for. Anything else: hand off `fail`.
+   is the shape this lane exists for. Anything else: hand off `blocked`.
 4. Record `origin_head` = `git rev-parse origin/<default>` (a record of the branch's
    tip at release time - the release object is the batch, not this head).
 5. **The deploy procedure's preflight.** When a repo in the capsule carries
@@ -109,10 +126,10 @@ Then:
    `.polyforge/deploy.sh --preflight` in that repo now, before anything below
    (under your own `PATH`, the command PATH the procedures run under):
    it is a read-only check of this machine and the deploy target, and it
-   reports every problem in one message. A nonzero exit is a `fail` hand-off with
+   reports every problem in one message. A nonzero exit is a `blocked` hand-off with
    a `--reason` that begins with `PF-RELEASE-PREFLIGHT` and a body that quotes that
-   message: nothing was published and no version was claimed, so the lane is
-   cheap to file again once the machine is fixed. A lane that released first
+   message: nothing was published and no version was claimed, so the same work
+   item resumes once the machine is fixed. A lane that released first
    would publish a version and then fail at its deploy.
 6. **Already released? Resume, never re-cut.** A version is claimed once and never
    burned. The resolver's decision answers it:
@@ -157,14 +174,13 @@ Then:
    with no earlier release tag, read the documents against the tree as it stands. Check
    that the repository's README, its install instructions and its upgrade notes agree
    with those changes and name no command or configuration key the range removed. Edit no
-   document. On any mismatch, `pf step ask` the owner once — per mismatch the document,
-   the line and the change it contradicts — offering to release as is or calling
-   the release off (`cancel`, citing the reply; the documents are then fixed by a work item of
-   their own and the release filed again). On the owner's go-ahead, start again at the resolver's
-   command above (the batch may have moved while you waited: its result and
-   `artifacts/release-pins.json` are re-derived, then item 3's checkout) and
-   ask only about a mismatch the owner has
-   not answered. No mismatch: go on.
+   document. A mismatch the work item's `## 已定` section already rules on — an entry
+   marked 【照发】 that names the document and the line — is released as is: name it in
+   your report. Any other mismatch stops the release before the claim: hand off
+   `blocked`, the body listing per mismatch the document, the line and the change it
+   contradicts. A person either fixes the documents through a work item of its own (it
+   lands and a batch finishes) or adds the 【照发】 ruling, and the same work item runs
+   again from the top. No mismatch left: go on.
 
 ## 4. Run the procedure
 
@@ -198,9 +214,13 @@ stop, a kill -9), the procedure dies with it and nothing is resumed for you: the
 dispatch of this step starts again from section 3 and judges what was published (the
 procedure resumes a claimed version).
 
-A nonzero exit is a release failure: hand off `fail`, never something to work around.
-Your body must say what the procedure printed and what (tag, image, release page) may
-already exist. Never delete, move or overwrite anything to "clean up".
+A nonzero exit is a release failure, never something to work around. Find out
+whether it claimed the version: run the resolver's command above once more (it only
+reads). Decision `fresh` — the owner pin still carries no release tag, the procedure
+stopped before its claim and published nothing: hand off `blocked`. Decision `resume`
+— the version is claimed: hand off `fail`. Either way your body must say what the
+procedure printed and what (tag, image, release page) may already exist. Never delete,
+move or overwrite anything to "clean up".
 
 On exit zero, parse the procedure's final output. It must carry the version string and
 the release commit (the contract is `version=<v>`, `commit=<sha>` and `notes=<location>`
@@ -238,11 +258,12 @@ from your hand-off body. Then hand off `done`.
 
 - **Status.** `done` when the resolver passed and the procedure ran to a zero exit on the
   batch's pinned commits and printed the version and commit you report (or a complete
-  resumed release was adopted); `fail` on every failure above (this gate has no `on_fail`:
-  a FAIL ends the work item). `cancel` only on the owner's word (`--per-owner`).
-- **结论**: the version and the release commit — or what failed, and exactly what (tag,
-  image, release page) was already published. The green batch's id and its red successors
-  (the resolver's details name them) belong here too.
+  resumed release was adopted); `blocked` on everything that stopped the release before
+  the version was claimed; `fail` on a failure after the claim (this gate has no
+  `on_fail`: a FAIL ends the work item).
+- **结论**: the version and the release commit — or what stopped or failed, and exactly
+  what (tag, image, release page) was already published. The batch's id and result, and
+  the waived known reds the resolver's details name, belong here too.
 - **做了什么**: the resolver's line and its verdict; the procedure line as run and its
   exit; whether the release was resumed; everything the procedure reported publishing
   (for a complete resumed release, what `gh release view V` lists) — never invented

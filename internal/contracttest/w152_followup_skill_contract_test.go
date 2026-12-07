@@ -4,7 +4,7 @@ package test
 // management fragment, skills/polyforge/verbs/followup.md.
 //
 // The fragment is the one source of the follow-up lifecycle (ingest,
-// present, claim, dismiss, dedupe) and of its AIHub doc.track ledger;
+// present, claim, dismiss) over the AIHub ledger table;
 // verbs/watch.md and verbs/wrap.md only point at it, SKILL.md routes the
 // follow-up intents to it, and the design docs name it. Red on the
 // pre-change tree: the fragment does not exist and watch/wrap carry the
@@ -13,12 +13,13 @@ package test
 // Honesty label: a skill is prose and no test executes the session agent.
 // The worked example's fixture outcomes (3 ingested rows with a source,
 // present lists only unclaimed rows, a claim back-link, a dismissal reason,
-// a dedupe pointer to the first record, a re-ingest that stores nothing)
+// a re-ingest that changes nothing, a recurrence that adds a source)
 // are pinned here as the contract the fragment states, by marker tokens
 // rather than prose; the live walkthrough on real deliveries is observed
 // after merge. The one mechanical part is the fingerprint: w152Fingerprint
 // implements the fragment's ordered rule, and the fixture fingerprints the
-// fragment states are computed by it, not hand-copied.
+// fragment states are computed by it and by AIHub's implementation, not
+// hand-copied.
 
 import (
 	"os"
@@ -27,6 +28,8 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+
+	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
 const w152Fragment = "skills/polyforge/verbs/followup.md"
@@ -62,14 +65,12 @@ func TestW152FollowUpFragmentContract(t *testing.T) {
 	frag := w152Read(t, w152Fragment)
 
 	sections := map[string][]string{
-		"Ingest":  {"artifacts/delivery.md", "never assume the list is empty", "unclaimed", "A re-ingest that adds no new row writes no record at all"},
-		"Present": {"--tags followup", "--sort updated", "--after", "updated_at", "`claimed` or `dismissed`", "severity"},
-		"Claim": {"Only when the owner names the item", "verbs/file.md", "state=claimed", "claim=<new slug>",
-			"the owning row's `claim`", "the crash window", "never a second ticket"},
-		"Dismiss": {"Only when the owner names the item", "state=dismissed", "no reason given"},
-		"Dedupe": {"--any", "dedupe→", "owning", "never to a pointer record",
-			"`follow-up ledger: <the very source>`) is not a dedupe hit", "never writes a pointer row to itself", "nothing is stored",
-			"already recorded in the ledger is existing, not new"},
+		"Ingest":  {"artifacts/delivery.md", "never assume the list is empty", "pf file followup add", "changes nothing", "--recurs"},
+		"Present": {"pf file followup list --project P", "--after", "--source", "severity"},
+		"Claim": {"Only when the owner names the item", "verbs/file.md", "pf file followup claim <fu_id> --ticket <new slug>",
+			"the crash window", "never a second ticket", "FOLLOWUP_CLAIMED"},
+		"Dismiss":               {"Only when the owner names the item", "pf file followup dismiss", "no reason given"},
+		"The old memory ledger": {"pf file followup import-memories --project P", "adds nothing", "Never write a new ledger memory"},
 	}
 	for name, wants := range sections {
 		body := w152Section(frag, name)
@@ -84,21 +85,19 @@ func TestW152FollowUpFragmentContract(t *testing.T) {
 		}
 	}
 
-	// the ledger schema: the carrier, its attribution and the row shape
+	// the ledger's row shape and its dedupe
 	for _, w := range []string{
-		"--type doc.track", "--work-item", "--tags followup", "--title 'follow-up ledger: <project>#<seq>'",
-		"| fp | item | severity | state | claim | note |",
-		"`unclaimed`, `claimed`, `dismissed`", "unrated", "appends a superseding record",
-		"`MEM-403`", "Never fall back silently",
+		"an AIHub table", "`unclaimed`, `claimed`, `dismissed`", "unrated", "same `fp` are the same item",
+		"never a second row", "reads as `unclaimed` again", "Never fall back silently",
 	} {
 		if !strings.Contains(frag, w) {
-			t.Errorf("%s does not carry the ledger schema marker %q", w152Fragment, w)
+			t.Errorf("%s does not carry the ledger marker %q", w152Fragment, w)
 		}
 	}
 
 	// the iron law survives the move
 	law := w152Section(frag, "The iron law")
-	for _, w := range []string{"Never auto-file", "never auto-claim", "never auto-dismiss", "A ledger memory is not a ticket"} {
+	for _, w := range []string{"Never auto-file", "never auto-claim", "never auto-dismiss", "A ledger row is not a ticket"} {
 		if !strings.Contains(law, w) {
 			t.Errorf("%s `## The iron law` does not state %q", w152Fragment, w)
 		}
@@ -111,12 +110,12 @@ func TestW152FollowUpFragmentContract(t *testing.T) {
 	}
 	for _, w := range []string{
 		"Fixtures, not real data",
-		"lists 3 items", "3 rows, each `unclaimed`", "`source: demo#41`", // ingest
-		"Present** shows 3 items",                                       // present
-		"`state=claimed`, `claim=demo#43`", "Present now shows 2 items", // claim + back-link
-		"`state=dismissed`, `note=the table is generated`", "Present now shows 1 item", // dismiss
-		"`dedupe→ mem_FIXTURE1`", "never a second row", // dedupe to the first record
-		"skipped as self-title", "no new row, no pointer row, nothing stored", // re-ingest
+		"lists 3 items", "each `unclaimed`", "source `demo#41`", // ingest
+		"Present** shows 3 items",                             // present
+		"`claimed` by `demo#43`", "Present now shows 2 items", // claim + back-link
+		"--reason 'the table is generated'", "Present now shows 1 item", // dismiss
+		"already reported by this work item", // re-ingest
+		"seen 2 times", "never a second row", // recurrence
 	} {
 		if !strings.Contains(ex, w) {
 			t.Errorf("%s worked example lacks the fixture outcome %q", w152Fragment, w)
@@ -147,6 +146,9 @@ func TestW152FollowUpFragmentContract(t *testing.T) {
 	for _, fx := range w152FingerprintFixtures {
 		if got := w152Fingerprint(fx.item); got != fx.fp {
 			t.Errorf("fingerprint(%q) = %q, fixture says %q", fx.item, got, fx.fp)
+		}
+		if got := core.FollowupFingerprint(fx.item); got != fx.fp {
+			t.Errorf("AIHub's fingerprint(%q) = %q, the fragment says %q", fx.item, got, fx.fp)
 		}
 		if want := "`" + fx.item + "` → `" + fx.fp + "`"; !strings.Contains(ex, want) {
 			t.Errorf("%s worked example does not state the fingerprint fixture %q", w152Fragment, want)

@@ -40,10 +40,10 @@ const ProofT = go.struct('workflow.FastCheckProof', () => [go.field('Result', S)
 const StepT = go.struct('workflow.Step', () => [
   go.field('ID', S), go.field('Gate', go.bool), go.field('OnFailTarget', S), go.field('WallMinutes', go.int),
   go.field('ModelCandidates', strs), go.field('Vars', go.map(S)), go.field('Waivable', go.bool), go.field('Skippable', go.bool),
-  go.field('RewindOnly', go.bool), go.field('HumanMergeable', go.bool), go.field('ProtectedStop', go.bool),
+  go.field('RewindOnly', go.bool), go.field('FixupOnly', go.bool), go.field('HumanMergeable', go.bool), go.field('ProtectedStop', go.bool),
   go.field('ToolMinutes', go.int), go.field('ModelTierDeclared', go.bool), go.field('Skill', S), go.field('Resources', go.ptr(ResourcesT)),
   go.field('Hub', strs), go.field('HubAttrs', strs), go.field('WrapAttrs', strs), go.field('FastCheckProof', go.ptr(ProofT)),
-  go.field('FactsProof', go.ptr(ProofT)), go.field('Params', go.map(S)), go.field('Access', go.ptr(AccessT), 'omitempty'),
+  go.field('FactsProof', go.ptr(ProofT)), go.field('RecordProof', go.ptr(ProofT)), go.field('Params', go.map(S)), go.field('Access', go.ptr(AccessT), 'omitempty'),
 ]);
 const LaneT = go.struct('workflow.Lane', () => [
   go.field('Dir', S), go.field('Shared', S), go.field('Contract', go.int), go.field('Name', S), go.field('Description', S),
@@ -55,12 +55,13 @@ const LaneT = go.struct('workflow.Lane', () => [
 function goStep(s: Step): unknown {
   return {
     ID: s.id, Gate: s.gate, OnFailTarget: s.onFailTarget, WallMinutes: s.wallMinutes, ModelCandidates: s.modelCandidates,
-    Vars: s.vars, Waivable: s.waivable, Skippable: s.skippable, RewindOnly: s.rewindOnly, HumanMergeable: s.humanMergeable,
+    Vars: s.vars, Waivable: s.waivable, Skippable: s.skippable, RewindOnly: s.rewindOnly, FixupOnly: s.fixupOnly, HumanMergeable: s.humanMergeable,
     ProtectedStop: s.protectedStop, ToolMinutes: s.toolMinutes, ModelTierDeclared: s.modelTierDeclared, Skill: s.skill,
     Resources: s.resources && { Admission: s.resources.admission, Locks: s.resources.locks },
     Hub: s.hub, HubAttrs: s.hubAttrs, WrapAttrs: s.wrapAttrs,
     FastCheckProof: s.fastCheckProof && { Result: s.fastCheckProof.result, Command: s.fastCheckProof.command },
     FactsProof: s.factsProof && { Result: s.factsProof.result, Command: s.factsProof.command },
+    RecordProof: s.recordProof && { Result: s.recordProof.result, Command: s.recordProof.command },
     Params: s.params, Access: goAccess(s.access),
   };
 }

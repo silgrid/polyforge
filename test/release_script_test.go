@@ -551,19 +551,16 @@ func (w *relWorld) run(extra []string, args ...string) (string, error) {
 	return string(out), err
 }
 
-// relPins writes the green batch's pins file - the owner repo's pin, any
-// extra repos of the group and the red batches that closed after it - and
-// answers its path (the release step's artifact, passed with --pins).
-func (w *relWorld) relPins(pin string, extra map[string]string, redAfter []string) string {
+// relPins writes the green batch's pins file - the owner repo's pin and any
+// extra repos of the group - and answers its path (the release step's
+// artifact, passed with --pins).
+func (w *relWorld) relPins(pin string, extra map[string]string) string {
 	w.t.Helper()
 	repos := map[string]string{"polyforge": pin}
 	for k, v := range extra {
 		repos[k] = v
 	}
 	doc := map[string]any{"batch": "wi_b", "repos": repos}
-	if len(redAfter) > 0 {
-		doc["red_batches_after"] = redAfter
-	}
 	b, err := json.Marshal(doc)
 	if err != nil {
 		w.t.Fatal(err)
@@ -577,7 +574,7 @@ func (w *relWorld) relPins(pin string, extra map[string]string, redAfter []strin
 // HEAD - the step's shape: the owner repo sits at its pinned commit, and
 // the pins file is the procedure's whole input.
 func (w *relWorld) runPinned(extra []string, args ...string) (string, error) {
-	p := w.relPins(relGit(w.t, w.work, "rev-parse", "HEAD"), nil, nil)
+	p := w.relPins(relGit(w.t, w.work, "rev-parse", "HEAD"), nil)
 	return w.run(extra, append(args, "--pins", p)...)
 }
 
@@ -1378,7 +1375,7 @@ func TestReleaseScriptReleasesThePinnedCommitBehindTheHead(t *testing.T) {
 	pin := w.landPR("pinned-change", "the batch's pinned commit")
 	head := w.landPR("after-the-batch", "landed after the batch closed")
 	relGit(t, w.work, "checkout", "-q", "--detach", pin) // the step sits the owner repo at its pin
-	p := w.relPins(pin, nil, nil)
+	p := w.relPins(pin, nil)
 	out, err := w.run(nil, "--pins", p)
 	if err != nil {
 		t.Fatalf("the pinned commit behind the head must release: %v\n%s", err, out)
@@ -1407,7 +1404,7 @@ func TestReleaseScriptReleasesThePinnedCommitBehindTheHead(t *testing.T) {
 func TestReleaseScriptRefusesAHeadNoPinNames(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	pin := relGit(t, w.work, "rev-parse", "HEAD~1")
-	p := w.relPins(pin, nil, nil)
+	p := w.relPins(pin, nil)
 	out, err := w.run(nil, "--pins", p)
 	if err == nil || !strings.Contains(out, "none of the pins") || !strings.Contains(out, "nothing built or published") {
 		t.Fatalf("a HEAD no pin names must refuse: %v\n%s", err, out)
@@ -1429,7 +1426,7 @@ func TestReleaseScriptRefusesAPinOffTheDefaultBranch(t *testing.T) {
 	relGit(t, w.work, "commit", "-q", "-m", "a commit no default branch carries")
 	off := relGit(t, w.work, "rev-parse", "HEAD")
 	relGit(t, w.work, "checkout", "-q", "--detach", off)
-	p := w.relPins(off, nil, nil)
+	p := w.relPins(off, nil)
 	out, err := w.run(nil, "--pins", p)
 	if err == nil || !strings.Contains(out, "not on the history of origin/main") || !strings.Contains(out, "nothing built or published") {
 		t.Fatalf("an off-branch pin must refuse: %v\n%s", err, out)
@@ -1480,12 +1477,11 @@ func TestReleaseScriptRefusesAMalformedPinsFile(t *testing.T) {
 // TestReleaseScriptPinsCarryTheWholeBatch: a multi-repo project's pins name
 // the whole group (only the owner repo is released here, the others' commits
 // ride the record), the release notes carry the integration batch section -
-// the batch's id, and the red batches that closed after it for the owner's
-// information - and no test-gate section any more.
+// the batch's id - and no test-gate section any more.
 func TestReleaseScriptPinsCarryTheWholeBatch(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	pin := relGit(t, w.work, "rev-parse", "HEAD")
-	p := w.relPins(pin, map[string]string{"lib": strings.Repeat("0", 39) + "1"}, []string{"wi_red1"})
+	p := w.relPins(pin, map[string]string{"lib": strings.Repeat("0", 39) + "1"})
 	out, err := w.run(nil, "--pins", p)
 	if err != nil {
 		t.Fatalf("a multi-repo pins file must release: %v\n%s", err, out)
@@ -1496,7 +1492,6 @@ func TestReleaseScriptPinsCarryTheWholeBatch(t *testing.T) {
 		"Released from the green integrate batch `wi_b`",
 		"full-gate run is the test evidence",
 		"no test gate of its own",
-		"Red batch(es) closed after it: wi_red1",
 	} {
 		if !strings.Contains(string(body), want) {
 			t.Fatalf("the notes' batch section lacks %q:\n%s", want, body)
@@ -1504,6 +1499,9 @@ func TestReleaseScriptPinsCarryTheWholeBatch(t *testing.T) {
 	}
 	if strings.Contains(string(body), "## Test gate") {
 		t.Fatalf("the notes still carry a test-gate section:\n%s", body)
+	}
+	if strings.Contains(string(body), "Red batch") {
+		t.Fatalf("the notes name red batches, which a release never follows any more:\n%s", body)
 	}
 }
 

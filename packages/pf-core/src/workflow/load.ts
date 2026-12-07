@@ -33,7 +33,7 @@ import {
   AcceptanceNone, AcceptanceRequired, AccessActionClasses, AccessCmdPrefix, AccessFilesScopes, AccessNetworkValues,
   AccessSessionOnlyHints, AdmissionHeavy, AdmissionNone, DefaultUncountedRewinds, HubVerbs, LockBar,
   LockBarRemovedHint, LockMerge, MaxToolMinutes, ParamName, ParamNameSrc, SkillsDir, accessKeys, budgetKeys, defKeys,
-  defaultsKeys, fastCheckProofKeys, hubKeys, idPattern, landingLockKeys, laneKeys, onFailKeys, removedKeys,
+  defaultsKeys, fastCheckProofKeys, hubKeys, recordProofKeys, idPattern, landingLockKeys, laneKeys, onFailKeys, removedKeys,
   resourcesKeys, stepKeys, uncountedRewindsKeys, wrapAttrName, wrapAttrNameSrc, type KeySpec,
 } from './registry.ts';
 import { childrenBranchDefect } from './childrenbranch.ts';
@@ -152,6 +152,8 @@ export class Step {
   waivable = false;
   skippable = false;
   rewindOnly = false;
+  /** `fixup_only`: runs only when the gate right before it hands off fixup */
+  fixupOnly = false;
   humanMergeable = false;
   protectedStop = false;
   /** budget.tool_minutes (0 = none declared) */
@@ -165,6 +167,8 @@ export class Step {
   wrapAttrs: string[] | null = null;
   fastCheckProof: FastCheckProof | null = null;
   factsProof: FastCheckProof | null = null;
+  /** `record_proof`: the step's own record check (one result, no {repo}) */
+  recordProof: FastCheckProof | null = null;
   params: Map<string, string> | null = null;
   /**
    * the composed `access` (undefined: no layer declares a key) — each key from the step's own map, else
@@ -749,7 +753,25 @@ export class Loader {
       out.push(s);
     });
     this.rewindOnlyCoverage(file, off, n, out);
+    this.fixupOnlyPlace(file, off, n, out);
     return out;
+  }
+
+  /**
+   * fixupOnlyPlace judges every fixup_only step's place: the gate right before it is the one whose fixup hand-off
+   * runs it, and its own fail must have somewhere to send the work back to, so both are gates declaring on_fail.
+   */
+  fixupOnlyPlace(file: string, off: number, n: Node, steps: Step[]): void {
+    steps.forEach((s, i) => {
+      if (!s.fixupOnly) return;
+      let why = '';
+      const prev = i > 0 ? steps[i - 1]! : null;
+      if (prev === null || !prev.gate || prev.onFailTarget === '') why = 'the step right before it is no gate declaring on_fail: nothing hands off fixup to run it';
+      else if (!s.gate || s.onFailTarget === '') why = 'the step itself is no gate declaring on_fail: a fix it cannot finish has nowhere to send the work back';
+      if (why === '') return;
+      this.at(CodeInvalidValue, file, off, mappingNode(n.content[i], 'fixup_only'), `steps[${i}](${s.id}).fixup_only`,
+        `step ${goQuote(s.id)} declares fixup_only, but ${why}`);
+    });
   }
 
   /** rewindOnlyCoverage judges every rewind_only step against the gates' rewind ranges. */
@@ -842,6 +864,8 @@ export class Loader {
     if (v !== undefined) s.skippable = this.boolValue(file, off, v, yjoin(path, 'skippable')) ?? false;
     v = keys.get('rewind_only');
     if (v !== undefined) s.rewindOnly = this.boolValue(file, off, v, yjoin(path, 'rewind_only')) ?? false;
+    v = keys.get('fixup_only');
+    if (v !== undefined) s.fixupOnly = this.boolValue(file, off, v, yjoin(path, 'fixup_only')) ?? false;
     v = keys.get('human_mergeable');
     if (v !== undefined) s.humanMergeable = this.boolValue(file, off, v, yjoin(path, 'human_mergeable')) ?? false;
     v = keys.get('protected_stop');
@@ -868,6 +892,8 @@ export class Loader {
     if (v !== undefined) s.fastCheckProof = this.proof(file, off, v, yjoin(path, 'fast_check_proof'), 'fast_check_proof');
     v = keys.get('facts_proof');
     if (v !== undefined) s.factsProof = this.proof(file, off, v, yjoin(path, 'facts_proof'), 'facts_proof');
+    v = keys.get('record_proof');
+    if (v !== undefined) s.recordProof = this.proof(file, off, v, yjoin(path, 'record_proof'), 'record_proof', false);
     v = keys.get('vars');
     if (v !== undefined) {
       s.vars = this.stringMap(file, off, v, yjoin(path, 'vars'));
@@ -1124,32 +1150,32 @@ export class Loader {
     return out;
   }
 
-  /** proof decodes one proof key's mapping (fast_check_proof, facts_proof). */
-  proof(file: string, off: number, n: Node, path: string, key: string): FastCheckProof {
-    const m = this.mapping(file, off, n, path, fastCheckProofKeys, undefined);
+  /** proof decodes one proof key's mapping: per repo (fast_check_proof, facts_proof, carrying {repo}) or one file (record_proof). */
+  proof(file: string, off: number, n: Node, path: string, key: string, perRepo = true): FastCheckProof {
+    const m = this.mapping(file, off, n, path, perRepo ? fastCheckProofKeys : recordProofKeys, undefined);
     const fp: FastCheckProof = { result: '', command: '' };
     const r = m.get('result');
     if (r === undefined) {
-      this.at(CodeMissingKey, file, off, n, yjoin(path, 'result'), `${key} declares no result (the result file's path template, carrying {repo})`);
+      this.at(CodeMissingKey, file, off, n, yjoin(path, 'result'), `${key} declares no result (${perRepo ? "the result file's path template, carrying {repo}" : "the result file's path"})`);
     } else {
       const s = this.stringValue(file, off, r, yjoin(path, 'result'));
       if (s !== null) {
         if (trimSpace(s) === '') this.at(CodeInvalidValue, file, off, r, yjoin(path, 'result'), 'the result path is empty');
         else if (isAbs(s)) this.at(CodeInvalidValue, file, off, r, yjoin(path, 'result'), 'the result path is absolute: it is relative to the capsule');
         else if (s.split('/').includes('..')) this.at(CodeInvalidValue, file, off, r, yjoin(path, 'result'), 'the result path carries a .. segment: it stays inside the capsule');
-        else if (!s.includes('{repo}')) this.at(CodeInvalidValue, file, off, r, yjoin(path, 'result'), 'the result path carries no {repo}: the daemon fills it with the task repo\'s name');
+        else if (perRepo && !s.includes('{repo}')) this.at(CodeInvalidValue, file, off, r, yjoin(path, 'result'), 'the result path carries no {repo}: the daemon fills it with the task repo\'s name');
         else fp.result = s;
       }
     }
     const c = m.get('command');
     if (c === undefined) {
-      this.at(CodeMissingKey, file, off, n, yjoin(path, 'command'), `${key} declares no command (the line that writes a fresh result, carrying {repo})`);
+      this.at(CodeMissingKey, file, off, n, yjoin(path, 'command'), `${key} declares no command (${perRepo ? 'the line that writes a fresh result, carrying {repo}' : 'the line that writes a fresh result'})`);
     } else {
       const s = this.stringValue(file, off, c, yjoin(path, 'command'));
       if (s !== null) {
         if (s.includes('\n') || s.includes('\r')) this.at(CodeInvalidValue, file, off, c, yjoin(path, 'command'), 'the command is more than one line');
-        else if (trimSpace(s) === '') this.at(CodeInvalidValue, file, off, c, yjoin(path, 'command'), 'the command is empty (it is one line carrying {repo})');
-        else if (!s.includes('{repo}')) this.at(CodeInvalidValue, file, off, c, yjoin(path, 'command'), 'the command carries no {repo}: the daemon fills it with the task repo\'s name');
+        else if (trimSpace(s) === '') this.at(CodeInvalidValue, file, off, c, yjoin(path, 'command'), `the command is empty (${perRepo ? 'it is one line carrying {repo}' : 'it is one line'})`);
+        else if (perRepo && !s.includes('{repo}')) this.at(CodeInvalidValue, file, off, c, yjoin(path, 'command'), 'the command carries no {repo}: the daemon fills it with the task repo\'s name');
         else fp.command = s;
       }
     }

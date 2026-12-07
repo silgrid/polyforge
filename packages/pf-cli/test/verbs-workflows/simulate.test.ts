@@ -1,6 +1,6 @@
 // simulate.test.ts — G1 / trajectory for `pf workflows simulate` (polyforge#286 dev.29 D2e; plan-test R3 ①): the
 // dev.28 goldens conformance/golden/workflows/simulate/<lane>.json (`pf --json workflows simulate workflows/<lane>
-// --auto`, the five shipped lanes: 40 scenarios, 864 timeline events) replayed against a bin/pf built from this tree
+// --auto`, the five shipped lanes: 42 scenarios, 1007 timeline events) replayed against a bin/pf built from this tree
 // the way test/conformance_workflows_test.go runs the pf under test: from the repository root, a hermetic --config
 // and home (a subprocess with a closed environment), the root written <repo>; exit, stdout and stderr byte for byte.
 
@@ -51,7 +51,7 @@ function runPf(cwd: string, args: string[]): Golden {
   return { argv: args, exit: r.status ?? -1, stdout: norm(r.stdout), stderr: norm(r.stderr) };
 }
 
-test('G1: `pf --json workflows simulate workflows/<lane> --auto` of the five shipped lanes (5/5, 40 scenarios, 864 events)', { timeout: 300_000 }, () => {
+test('G1: `pf --json workflows simulate workflows/<lane> --auto` of the five shipped lanes (5/5, 42 scenarios, 1007 events)', { timeout: 300_000 }, () => {
   const lanes = readdirSync(golden).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
   assert.deepEqual(lanes, ['develop', 'epic', 'integrate', 'micro', 'release']);
   let scenarios = 0;
@@ -68,7 +68,7 @@ test('G1: `pf --json workflows simulate workflows/<lane> --auto` of the five shi
     scenarios += doc.scenarios.length;
     for (const s of doc.scenarios) events += s.timeline.length;
   }
-  assert.deepEqual({ scenarios, events }, { scenarios: 40, events: 864 });
+  assert.deepEqual({ scenarios, events }, { scenarios: 42, events: 1007 });
   // the runs left no temporary capsule behind
   assert.deepEqual(readdirSync(join(dir, 'tmp')).filter((n) => n.startsWith('pf-simulate-')), []);
 });
