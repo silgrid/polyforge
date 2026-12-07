@@ -321,7 +321,11 @@ cost. With --csv it also writes `<csv>.metrics.csv`, one row per ticket.
                JSONL), windowed by noted_at and limited to the work items
                read: the notes ever marked pending, how long the resolved
                ones waited from marked_at to resolved_at, and the open ones
-               with the oldest mark.
+               with the oldest mark. L2: the work items whose attrs carry
+               integration_batch (the release gate's data-format name),
+               red over the judged results (green, known_red, red; empty
+               is not judged); with --freeze-at, the red batches closed at
+               or after it are the reds found after the freeze.
   session run  a session-driven run's ledgers: agents.tsv (agent, lane,
                ticket, kind, dispatched_utc, base, status), windowed by
                dispatched_utc (an unparsable time is excluded and named
@@ -3091,7 +3095,37 @@ def hub_replay(wi, new_model):
     return spans, state, since, created, claims, parked_notes
 
 
-def hub_metrics(d, notes_path, since, until, out):
+def batch_rows(wis, freeze_at):
+    """the L2 row and the reds-after-the-freeze row over the integrate batches among wis: a batch is a work item
+    whose attrs carry integration_batch (the data-format name the release gate reads), its result green,
+    known_red (only known reds failed), red or empty (nothing landed: not judged)."""
+    judged, results, after = [], {}, []
+    fz = parse_instant(freeze_at) if freeze_at else None
+    for w in wis:
+        b = (w.get('attrs') or {}).get('integration_batch')
+        if not isinstance(b, dict) or not isinstance(b.get('result'), str):
+            continue
+        r = b['result']
+        results[r] = results.get(r, 0) + 1
+        if r in ('green', 'known_red', 'red'):
+            judged.append(r)
+            closed = parse_instant(w.get('closed_at') or '')
+            if fz is not None and closed is not None and closed >= fz:
+                after.append(r)
+    if not results:
+        l2 = ('L2 red rate', 'n/a (no integrate batch in the set)', '', '', 'yes')
+    else:
+        extra = ', '.join(f'{k} {results[k]}' for k in sorted(results) if k not in ('green', 'red'))
+        l2 = ('L2 red rate', rate(judged.count('red'), len(judged)) + (f'; {extra}' if extra else ''), len(judged), '', 'yes')
+    if fz is None:
+        fr = ('reds found after the freeze', 'n/a (needs --freeze-at)', '', '', 'no')
+    else:
+        reds = after.count('red')
+        fr = ('reds found after the freeze', f'{reds}' + (f' (integrate red {reds})' if reds else ''), len(after), '', 'no')
+    return l2, fr
+
+
+def hub_metrics(d, notes_path, since, until, out, freeze_at=None):
     p = lambda s='': print(s, file=out)
     wis = []
     for f in sorted(os.listdir(d)):
@@ -3146,6 +3180,7 @@ def hub_metrics(d, notes_path, since, until, out):
     notes_row = ('notes pending', 'n/a (needs --notes)', '', '', 'no')
     if notes_path:
         notes_row = notes_metrics(notes_path, {w['id'] for w in wis}, since, until)
+    l2_row, fz_row = batch_rows(wis, freeze_at)
     p()
     p(f'== process metrics: AIHub history ({os.path.basename(os.path.normpath(d))}), {n} work items')
     p()
@@ -3160,10 +3195,10 @@ def hub_metrics(d, notes_path, since, until, out):
         ('ready->claim wait', rc, len(ready_waits), '', 'created->claim: yes'),
         ('phase durations', 'per state below (summed per ticket)', n, '', 'no'),
         ('L1 red rate', no_run, '', '', 'no'),
-        ('L2 red rate', 'n/a (no integrate batch record read)', '', '', 'yes'),
+        l2_row,
         ('L3 red rate', 'n/a (no rehearsal record read)', '', '', 'no'),
         ('freeze-check red rate', 'n/a (no freeze record read)', '', '', 'no'),
-        ('reds found after the freeze', 'n/a (no freeze record read)', '', '', 'no'),
+        fz_row,
         notes_row,
         ('tokens per ticket', no_run, '', '', 'no'),
     ], out)
@@ -3244,7 +3279,7 @@ def main(argv):
     ap.add_argument('--task-reports', help='--metrics: a task-reports directory (the analysis tasks\' tokens)')
     ap.add_argument('--session-run', help='--metrics: a session run directory (agents.tsv, gates/logs, pending-owner.md)')
     ap.add_argument('--transcripts', help='--metrics: where the session run\'s agent-<id>.jsonl transcripts are')
-    ap.add_argument('--freeze-at', help='--metrics: the session run\'s freeze instant (YYYY-MM-DDTHH:MMZ)')
+    ap.add_argument('--freeze-at', help='--metrics: the freeze instant (YYYY-MM-DDTHH:MMZ) for the reds found after it')
     ap.add_argument('--summaries', help='--metrics: a directory of run summaries (pf-run-summary/1, *.json or *.jsonl)')
     ap.add_argument('--hub', help='--metrics: a directory of work items with their AIHub event history (pf file show <id> --events --json)')
     ap.add_argument('--notes', help='--metrics with --hub: the AIHub\'s run notes list (GET /api/v1/notes answers)')
@@ -3365,7 +3400,7 @@ def metrics_main(caps_dir, rows, a):
             return 2
     if a.hub:
         try:
-            csv_rows += hub_metrics(a.hub, a.notes, a.since, a.until, sys.stdout)
+            csv_rows += hub_metrics(a.hub, a.notes, a.since, a.until, sys.stdout, a.freeze_at)
         except (OSError, ValueError) as e:
             print(f'review-firstpass: --hub {a.hub}: {e}', file=sys.stderr)
             return 2

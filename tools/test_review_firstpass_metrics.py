@@ -457,6 +457,18 @@ class HubMetrics(unittest.TestCase):
         for label in ('first-pass merge rate', 'tokens per ticket', 'L1 red rate'):
             self.assertTrue(_row(out, label)[2].startswith('n/a'), label)
 
+    def test_integrate_batches_give_l2_and_the_reds_after_the_freeze(self):
+        d = os.path.join(self.tmp.name, 'batches')
+        for i, (res, closed) in enumerate([('green', '05:00'), ('red', '06:00'), ('known_red', '07:00'), ('empty', '08:00')]):
+            w = _wi(f'wi_i{i}', [])
+            w['attrs']['integration_batch'] = {'branch': 'main', 'result': res}
+            w['closed_at'] = f'2026-12-10T{closed}:00Z'
+            _write(os.path.join(d, f'i{i}.json'), json.dumps(w))
+        code, out, err = _run(['--metrics', '--hub', d, '--freeze-at', '2026-12-10T05:30Z'])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(_row(out, 'L2 red rate')[2:4], ['1/3 (33%); empty 1, known_red 1', '3'])
+        self.assertEqual(_row(out, 'reds found after the freeze')[2:4], ['1 (integrate red 1)', '2'])
+
     def test_notes_need_their_file_and_old_history_keeps_created_to_claim(self):
         old = os.path.join(self.tmp.name, 'old')
         _write(os.path.join(old, 'o.json'), json.dumps(_wi('wi_o', [
