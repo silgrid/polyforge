@@ -114,7 +114,7 @@ async function mock(page: Page, options: {
   laneConfirm?: boolean;
   /** A work item wi_291 waiting on a person's answers (needs_owner), started by a person or an AI, or filed without a lane for its analysis to suggest one (micro). */
   prep?: 'human' | 'ai' | 'suggest';
-  /** A ready work item wi_292 whose dependency blocker polyforge#290 is parked for a person (前置被搁置). */
+  /** A ready work item wi_292 whose dependency blocker is parked for a person (前置被搁置). */
   parkedBlocker?: boolean;
   /** The body the host returns for a work item, by its wi_ ID. */
   bodies?: Record<string, string>;
