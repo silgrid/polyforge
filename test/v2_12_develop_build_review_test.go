@@ -18,21 +18,22 @@ package test
 //     commit, the weak one exits 0, the command exits 1, and review FAILs
 //     `test_weakened` naming it; TestV212ReviewReplaysOnTheHostWithoutAContainer
 //     is the same on a repo with no Dockerfile.verify;
-//   - TestV212SameTreeReviewAsks: a build round a FAIL opened completes on
-//     the unchanged tree; review's re-entry finds every task repo at the
-//     heads its last round judged (`last_review_round`) and asks the owner
-//     (`pf step ask`) instead of judging again — the skill's rule, which
-//     replaced the daemon's dispatch-time guard (A9: it keyed on the lane's
-//     build_step, which workflow contract 3 removed); no second rewind;
-//   - TestV212SameTreeVerificationAsks: verification FAILs a red, build
+//   - TestV212SameTreeReviewRedoes: a build round a FAIL opened completes
+//     on the unchanged tree; review's re-entry finds every task repo at the
+//     heads its last round judged and units.json unchanged, judges nothing
+//     again and redoes the finding that stands ("the build changed
+//     nothing") — the skill's rule, which replaced the daemon's
+//     dispatch-time guard; the redo is the second charged rewind;
+//   - TestV212SameTreeVerificationParks: verification FAILs a red, build
 //     completes on the unchanged tree, review (a new tree for it: sync's
 //     merge came after its last round) passes, sync brings nothing;
 //     verification finds the earlier round's failed result at the current
-//     HEAD and asks instead of running verify.py again;
-//   - TestV212NoAcceptanceBuildAsksOnce: a ticket submitted without an
+//     HEAD and parks the work item (`blocked --park question`) instead of
+//     running verify.py again;
+//   - TestV212NoAcceptanceBuildParksOnce: a ticket submitted without an
 //     acceptance section — build writes the plan with the list it
-//     proposes and asks once (`pf step ask`), the owner's free-text reply is
-//     relayed into the same dispatch, which builds and completes.
+//     proposes and parks once (`blocked --park question`); the owner's
+//     free text wakes it, and it builds and completes.
 //
 // Run (targeted): GOWORK=off go test ./test/ -run '^TestV212' -count=1 -v
 
@@ -45,6 +46,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
 // v212Docker is the verification container's fake engine: w404Docker with
@@ -91,9 +94,8 @@ const v212UnitsBoth = `. artifacts/u1.env && . artifacts/u2.env && mkdir -p arti
 // artifacts/handoff.md (workflow contract 4: a step never reads
 // execution.json) and units.json's sha256 with the line its last round
 // wrote in review.md; verification the heads of an earlier round's failed
-// result and the line heading report.md. The same
-// tree and units are asked about (`pf step ask`), anything else leaves a note
-// for the next command.
+// result and the line heading report.md. It writes which it found — the
+// same tree and units, or a new tree — for the agent's next move.
 const v212SameTree = `import hashlib, json, os, subprocess, sys
 step = sys.argv[1]
 heads, recorded = {}, ""
@@ -125,10 +127,7 @@ elif os.path.exists("artifacts/verify/result.json"):
         heads, recorded = r.get("heads") or {}, line_of("artifacts/verify/report.md")
 units = hashlib.sha256(open("artifacts/build/units.json", "rb").read()).hexdigest()
 same = bool(heads) and recorded == units and all(subprocess.check_output(["git", "-C", "repos/" + n, "rev-parse", "HEAD"]).decode().strip() == h for n, h in heads.items())
-if same:
-    subprocess.check_call(["pf", "step", "ask", "same tree: every task repo stands where the last %s round judged it (%s) - judge again, take your ruling, or cancel?" % (step, ", ".join(sorted(heads)))])
-else:
-    open("artifacts/same-tree-%s.txt" % step, "w").write("a new tree\n")
+open("artifacts/same-tree-%s.txt" % step, "w").write("same tree: %s\n" % ", ".join(sorted(heads)) if same else "a new tree\n")
 `
 
 // v212VerifyReport is the verify skill's report line: units.json's sha256
@@ -150,10 +149,10 @@ func (x *w374DevelopWorld) sameTree(step string) string {
 	return "python3 -I " + filepath.Join(x.scripts, "same-tree.py") + " " + step
 }
 
-// v212WaitAwaiting waits for the work item's first awaiting_owner event;
-// at the deadline it reports what the scripted agents ran (command, exit,
-// output tail) and the events, so a missed ask names its cause.
-func v212WaitAwaiting(t *testing.T, d *v1Daemon, wi, desc string) {
+// v212Wait waits for cond; at the deadline it reports what the scripted
+// agents ran (command, exit, output tail) and the events, so a missed
+// park or rewind names its cause.
+func v212Wait(t *testing.T, d *v1Daemon, wi, desc string, cond func() bool) {
 	t.Helper()
 	waitDeadline(t, 120*time.Second, func() string {
 		var b strings.Builder
@@ -169,7 +168,7 @@ func v212WaitAwaiting(t *testing.T, d *v1Daemon, wi, desc string) {
 		}
 		b.WriteString("\nevents: " + strings.Join(d.eventKinds(t, wi), ","))
 		return b.String()
-	}, func() bool { return len(v26cAwaiting(t, d.dataDir, wi)) > 0 })
+	}, cond)
 }
 
 // v212Rewinds answers the rewind events' bodies.
@@ -284,7 +283,7 @@ func v212ReplayScenario(t *testing.T, container bool) {
 	fmt.Println("PASS R2 the weakened unit is flagged test_weakened; one rewind")
 }
 
-func TestV212SameTreeReviewAsks(t *testing.T) {
+func TestV212SameTreeReviewRedoes(t *testing.T) {
 	x, wi, _ := v212World(t, w374TicketNoStop)
 	x.inst.setPlanFull(t, wi, []map[string]any{
 		buildAction(w374Build("u1 red then green", x.planFiles())),
@@ -292,33 +291,47 @@ func TestV212SameTreeReviewAsks(t *testing.T) {
 		x.reviewAction("fail:ac_gap:answer.txt states the number without its meaning"),
 		// build's round completes on the same tree (it changed nothing)
 		buildAction([]string{w374Output("u1; nothing changed")}),
-		// review's re-entry: the same tree — it asks instead of judging
-		{"do": "envelope", "id": "review", "end_turn": true, "run": []string{x.sameTree("review")}},
+		// review's re-entry: the same tree — it judges nothing again and
+		// redoes the finding that stands
+		{"do": "envelope", "id": "review", "outcome": "completed", "output_file": "artifacts/review-out.json", "no_started_at": true,
+			"run": []string{x.sameTree("review"), "python3 -I " + filepath.Join(x.scripts, "review-route.py") + " " +
+				shellQuote("fail:ac_gap:the build changed nothing: answer.txt states the number without its meaning")}},
+		// build's next round (the scenario ends at the redo)
+		{"do": "envelope", "id": "build", "park": true},
 	}, nil)
 	d := startDeliverDaemon(t, x.inst, x.w, wi)
-	v212WaitAwaiting(t, d, wi, "review's same-tree ask (awaiting_owner)")
 	capDir := d.capsuleDir(wi)
-	ev := v26cBody(v26cAwaiting(t, d.dataDir, wi)[0])
-	if ev["step"] != "review" || !strings.HasPrefix(fmt.Sprint(ev["question"]), "same tree: every task repo stands where the last review round judged it (demo)") {
-		t.Fatalf("SYMPTOM: review must ask on the same tree: %v", ev)
+	v212Wait(t, d, wi, "review's same-tree redo (the second rewind)", func() bool {
+		x1, err := readExecutionFile(capDir)
+		if err != nil {
+			return false
+		}
+		n, _ := x1.RewindStats["count"].(float64)
+		return n == 2
+	})
+	if got := v1ReadString(filepath.Join(capDir, "artifacts", "same-tree-review.txt")); got != "same tree: demo\n" {
+		t.Fatalf("SYMPTOM: review's re-entry must find the same tree: %q", got)
 	}
-	x2 := readExecution(t, capDir)
+	if x2 := readExecution(t, capDir); x2.CurrentStep != "build" {
+		t.Fatalf("the redo rewinds to build: current %s", x2.CurrentStep)
+	}
 	head := strings.TrimSpace(gitRun(t, filepath.Join(capDir, "repos", "demo"), "rev-parse", "HEAD"))
 	doc, _ := os.ReadFile(filepath.Join(capDir, "artifacts", "handoff.md"))
 	if !strings.Contains(string(doc), "## review · round 1") || !strings.Contains(string(doc), "` → `"+head+"`") {
 		t.Fatalf("the review section's stamped end commit must be the tree the first round judged, the current HEAD %s:\n%s", head, doc)
 	}
-	if n, _ := x2.RewindStats["count"].(float64); n != 1 || x2.CurrentStep != "review" {
-		t.Fatalf("the same tree spends no second rewind: %v, current %s", x2.RewindStats, x2.CurrentStep)
+	if rv := stepcall.StepHandoffs(w374Ledger(t, capDir), "review"); len(rv) != 2 || rv[1].Handoff.Status != stepcall.StatusFail || !strings.Contains(rv[1].Handoff.Reason, "the build changed nothing") {
+		t.Fatalf("review's re-entry redoes the standing finding naming the unchanged build: %+v", rv)
 	}
 	if exits := w374RunExits(t, capDir, w374FactsPlanLine); len(exits) != 1 {
 		t.Fatalf("the re-entry judged nothing again (facts.py ran once): %v", exits)
 	}
-	fmt.Println("PASS S1 review's same-tree re-entry asks the owner, no second rewind")
+	fmt.Println("PASS S1 review's same-tree re-entry judges nothing again and redoes the standing finding")
 }
 
-func TestV212SameTreeVerificationAsks(t *testing.T) {
+func TestV212SameTreeVerificationParks(t *testing.T) {
 	x, wi, _ := v212World(t, w374TicketNoStop)
+	const sameTreeQuestion = "same tree: every task repo stands where the last verification round judged it (demo) - run again, take your ruling, or cancel?"
 	// main gains a red check before sync: the sync merges it (a new tree
 	// for review's next round), verify.py is red on it
 	extra := x.mainMoves(map[string]string{
@@ -338,15 +351,19 @@ func TestV212SameTreeVerificationAsks(t *testing.T) {
 		{"do": "envelope", "id": "review", "outcome": "completed", "output_file": "artifacts/review-out.json", "no_started_at": true,
 			"run": []string{x.sameTree("review"), w374FactsPlanLine, w374FactsReplayLine, w374FactsCarriesLine, w374FactsAnalysisLine, "python3 -I " + filepath.Join(x.scripts, "review-route.py") + " facts"}},
 		x.syncAction(),
-		// verification's re-entry: the earlier round failed on this tree
-		{"do": "envelope", "id": "verification", "end_turn": true, "run": []string{x.sameTree("verification")}},
+		// verification's re-entry: the earlier round failed on this tree —
+		// it parks the work item
+		{"do": "envelope", "id": "verification", "outcome": "incomplete", "run": []string{x.sameTree("verification")},
+			"blocker": map[string]any{"reason": sameTreeQuestion, "park": "question"}},
 	}, nil)
 	d := startDeliverDaemon(t, x.inst, x.w, wi)
-	v212WaitAwaiting(t, d, wi, "verification's same-tree ask (awaiting_owner)")
 	capDir := d.capsuleDir(wi)
-	ev := v26cBody(v26cAwaiting(t, d.dataDir, wi)[0])
-	if ev["step"] != "verification" || !strings.HasPrefix(fmt.Sprint(ev["question"]), "same tree: every task repo stands where the last verification round judged it (demo)") {
-		t.Fatalf("SYMPTOM: verification must ask on the same tree: %v", ev)
+	v212Wait(t, d, wi, "verification's same-tree park", func() bool { x1, err := readExecutionFile(capDir); return err == nil && x1.WorkflowStatus == "blocked" })
+	if got := v1ReadString(filepath.Join(capDir, "artifacts", "same-tree-verification.txt")); got != "same tree: demo\n" {
+		t.Fatalf("SYMPTOM: verification's re-entry must find the same tree: %q", got)
+	}
+	if vs := stepcall.StepHandoffs(w374Ledger(t, capDir), "verification"); len(vs) != 2 || vs[1].Handoff.Status != stepcall.StatusBlocked || vs[1].Handoff.Park != "question" {
+		t.Fatalf("SYMPTOM: verification must park on the same tree: %+v", vs)
 	}
 	if _, err := os.Stat(filepath.Join(capDir, "artifacts", "same-tree-review.txt")); err != nil {
 		t.Fatalf("review's second round saw a new tree (sync merged after its first): %v", err)
@@ -362,19 +379,20 @@ func TestV212SameTreeVerificationAsks(t *testing.T) {
 	if n, _ := x2.RewindStats["count"].(float64); n != 1 || x2.CurrentStep != "verification" {
 		t.Fatalf("the same tree spends no second rewind: %v, current %s", x2.RewindStats, x2.CurrentStep)
 	}
-	fmt.Println("PASS S2 verification's same tree is asked about, not run again; the units ran in the verification")
+	fmt.Println("PASS S2 verification's same tree parks the work item, not run again; the units ran in the verification")
 }
 
-func TestV212NoAcceptanceBuildAsksOnce(t *testing.T) {
+func TestV212NoAcceptanceBuildParksOnce(t *testing.T) {
 	const ticket = "Make the answer 42.\n"
 	const question = "case (d): the ticket has no acceptance section. Proposed: AC1 tests/answer.sh passes: answer.txt carries 42. Build against it?"
 	const words = "按你的建议来，就这一条"
 	x, wi, _ := v212World(t, ticket)
 	x.inst.setPlanFull(t, wi, []map[string]any{
-		// the plan with the proposed list, one ask, the turn ends; the reply
-		// is relayed into this dispatch, which builds and completes
-		{"do": "envelope", "id": "build", "end_turn": true, "run": []string{x.planFiles(), "pf step ask " + shellQuote(question)},
-			"on_message": buildAction(w374Build("u1 red then green; asked (d) with the proposed AC1, the owner said " + words + ": read as AC1 alone is the judged list"))},
+		// the plan with the proposed list, one park; the owner's words wake
+		// build, which builds and completes
+		{"do": "envelope", "id": "build", "outcome": "incomplete", "run": []string{x.planFiles()},
+			"blocker": map[string]any{"reason": question, "park": "question"}},
+		buildAction(w374Build("u1 red then green; parked on (d) with the proposed AC1, the owner said " + words + ": read as AC1 alone is the judged list")),
 		// review (the scenario ends once build completed)
 		{"do": "envelope", "id": "review", "park": true},
 	}, nil)
@@ -383,43 +401,39 @@ func TestV212NoAcceptanceBuildAsksOnce(t *testing.T) {
 	t.Cleanup(func() { killOrphans(wi) })
 	// pf submit refuses such a ticket without the override
 	d.pf(t, "submit", wi, "--allow-no-acceptance")
-	v212WaitAwaiting(t, d, wi, "build's (d) ask (awaiting_owner)")
-	if ev := v26cBody(v26cAwaiting(t, d.dataDir, wi)[0]); ev["step"] != "build" || ev["question"] != question {
-		t.Fatalf("SYMPTOM: build must ask once with the proposed list: %v", ev)
-	}
-	if out := d.pf(t, "answer", wi, "--text", words, "--by", "usr_root"); !strings.Contains(out, "reply to ask") {
-		t.Fatalf("pf answer: %s", out)
-	}
 	capDir := d.capsuleDir(wi)
-	waitUntil(t, 120*time.Second, "build completed on the reply", func() bool {
+	v212Wait(t, d, wi, "build's (d) park", func() bool { x1, err := readExecutionFile(capDir); return err == nil && x1.WorkflowStatus == "blocked" })
+	if x0 := readExecution(t, capDir); x0.CurrentStep != "build" || !strings.Contains(x0.BlockedReason, question) {
+		t.Fatalf("SYMPTOM: build must park once with the proposed list: %+v", x0)
+	}
+	wakeParked(t, d, wi, words)
+	waitUntil(t, 120*time.Second, "build completed on the owner's words", func() bool {
 		st := readExecution(t, capDir).Steps["build"]
 		return st != nil && st.Status == "done"
 	})
-	var asks, replies int
+	var asks, messages int
 	for _, l := range v26dAsks(t, capDir) {
 		switch l.Kind {
 		case "ask":
 			asks++
-		case "reply":
-			replies++
+		case "message", "reply":
+			messages++
 		}
 	}
-	if asks != 1 || replies != 1 {
-		t.Fatalf("one ask, one reply: asks %d replies %d", asks, replies)
+	if asks != 0 || messages != 1 {
+		t.Fatalf("no ask, one owner message: asks %d messages %d", asks, messages)
 	}
-	if n := len(v26cAwaiting(t, d.dataDir, wi)); n != 1 {
-		t.Fatalf("build asked once: %d awaiting_owner events", n)
-	}
-	// the asking dispatch itself handed off done, its 结论 carrying the
-	// owner's words verbatim (the body build wrote, not the header's quote)
-	if ho := acceptedHandoff(t, capDir, "build", 1); ho.Handoff.Status != "done" {
-		t.Fatalf("build's dispatch 1 hands off done: %+v", *ho.Handoff)
+	// build parked once, then the woken dispatch handed off done, its 结论
+	// carrying the owner's words verbatim (the body build wrote, not the
+	// header's quote)
+	if got := strings.Join(v2mStatuses(t, capDir, "build"), ","); got != "blocked,done" {
+		t.Fatalf("build's hand-offs = %q, want blocked,done", got)
 	}
 	secs := w374Sections(t, capDir, "build")
-	if len(secs) != 1 || secs[0].status != "done" {
-		t.Fatalf("build's one section of artifacts/handoff.md is done: %+v", secs)
+	if len(secs) != 2 || secs[0].status != "blocked" || secs[1].status != "done" {
+		t.Fatalf("build's sections of artifacts/handoff.md: its park, then done: %+v", secs)
 	}
-	_, conclusion, _ := strings.Cut(secs[0].text, "### 结论\n")
+	_, conclusion, _ := strings.Cut(secs[1].text, "### 结论\n")
 	conclusion, _, _ = strings.Cut(conclusion, "\n### ")
 	if !strings.Contains(conclusion, words) {
 		t.Fatalf("build's 结论 carries the owner's words verbatim: %q", conclusion)
@@ -427,5 +441,5 @@ func TestV212NoAcceptanceBuildAsksOnce(t *testing.T) {
 	if plan := v1ReadString(filepath.Join(capDir, "artifacts", "plan.md")); !strings.Contains(plan, "## Acceptance") || !strings.Contains(plan, "- AC1") {
 		t.Fatalf("the plan carries the proposed list: %s", plan)
 	}
-	fmt.Println("PASS A1 a ticket without acceptance: build asks once at plan time, the reply completes it")
+	fmt.Println("PASS A1 a ticket without acceptance: build parks once at plan time, the owner's words complete it")
 }

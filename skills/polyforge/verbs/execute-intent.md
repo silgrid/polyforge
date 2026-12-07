@@ -105,9 +105,9 @@ it" of an existing work item → `verbs/submit.md`.
    `verbs/submit.md` (the analysis check there owns the 7-item report
    format, the boundary against grilling and the pre-submit confirmation
    rule). Then watch and answer needs_input (`verbs/answer.md`); the publish
-   step's owner-review question (its `pf step ask`) is human-only
-   (`verbs/ship.md`), and so are a develop build's stops (its `pf step ask`
-   after the plan: the owner answers in free text that the build reads).
+   step's owner-review park is human-only (`verbs/ship.md`), and so are a
+   develop build's parks (after the plan: the owner resumes it in free text
+   that the build reads).
 
 ## The discipline: routing, not executing
 

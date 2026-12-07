@@ -14,7 +14,7 @@ import { capsule, gostd } from '@polyforge/pf-core';
 import { ERROR_CODES, decode, go, marshal, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import * as taskrepo from '@polyforge/pf-engine/taskrepo';
-import type { StepSpec } from '@polyforge/pf-engine/driver/state';
+import { premisesDue, type StepSpec } from '@polyforge/pf-engine/driver/state';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerJSON } from '../routes/index.ts';
 import { decodeArgs } from './args.ts';
@@ -32,6 +32,7 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
   const to = a.to ?? '';
   const perOwnerAt = a.per_owner ?? '';
   const reason = a.reason ?? '';
+  const park = a.park ?? '';
   const j = sc.j;
   let lines: stepcall.Line[];
   try {
@@ -49,6 +50,8 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
   }
   if (!stepcall.isStatus(status)) return refuse(`--status ${q(status)} is none of ${stepcall.Statuses.join(', ')}`);
   if (/[\r\n]/.test(reason)) return refuse('--reason is one line');
+  if (park !== '' && status !== stepcall.StatusBlocked) return refuse('--park belongs to blocked only');
+  if (park !== '' && !stepcall.isStepParkKind(park)) return refuse(`--park ${q(park)} is none of ${stepcall.StepParkKinds.join(', ')}`);
   if (status === stepcall.StatusRewind && gostd.trimSpace(to) === '') {
     return refuse("rewind needs --to <step> (the step to run again; this step's own id re-runs it)");
   }
@@ -57,7 +60,7 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
     return refuse(`${status} carries out the owner's word: --per-owner <at> names the owner message it rests on (its stamp in runtime-state/asks.jsonl)`);
   }
   if (status !== stepcall.StatusBlocked && status !== stepcall.StatusCancel) {
-    const [why, readable] = await laneRefusal(sc, status, to, perOwnerAt, reason, lines);
+    const [why, readable] = await laneRefusal(sc, status, to, perOwnerAt, lines);
     if (!readable) {
       return answerError(ERROR_CODES.ErrDaemonInternal, "handoff: the capsule's lane snapshot is unreadable, so " + status + ' cannot be checked');
     }
@@ -90,6 +93,7 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
     return refuse((e as Error).message);
   }
   const [h, rec] = await stamp(sc, st, status, to, reason, evidence, owner, perOwner);
+  if (park !== '') rec.park = park;
   try {
     await stepcall.appendHandoff(j.capsuleDir, stepcall.renderSection(h, body));
   } catch (e) {
@@ -105,16 +109,15 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
 /**
  * Go laneRefusal: a status checked against the capsule's lane snapshot and the work item's record — done needs
  * every wrap attr the step declares registered in its round (and, without the owner's release, a passing proof of
- * each changed repo); fail is a gate's, and once the budget the FAIL's reason spends is spent a fail must cite the
- * owner; waive is a waivable gate's; rewind's --to a step of the lane at or before this one. why "" = the status
- * stands; readable false = the lane snapshot's workflow.yaml cannot be read. Only the step graph is read.
+ * each changed repo); fail is a gate's (on a spent budget the driver parks the work item); waive is a waivable
+ * gate's; rewind's --to a step of the lane at or before this one. why "" = the status stands; readable false = the
+ * lane snapshot's workflow.yaml cannot be read. Only the step graph is read.
  */
 async function laneRefusal(
   sc: StepCall,
   status: string,
   to: string,
   perOwner: string,
-  reason: string,
   lines: readonly stepcall.Line[],
 ): Promise<[why: string, readable: boolean]> {
   const wf = await sc.deps.driver.laneGraph(sc.j.capsuleDir);
@@ -147,19 +150,13 @@ async function laneRefusal(
       if (perOwner === '') {
         const why = (await fastCheckRefusal(sc, spec)) || (await recordRefusal(sc, spec, status));
         if (why !== '') return [why, true];
+        const prem = await premisesRefusal(sc);
+        if (prem !== '') return [prem, true];
       }
       break;
     }
     case stepcall.StatusFail: {
       if (!spec.gate) return [`fail is a gate's verdict and ${spec.id} is no gate: a step that cannot go on hands off blocked`, true];
-      const spent = sc.deps.driver.failRewindBudgetSpent(wf, sc.ex, reason);
-      if (perOwner === '' && spec.onFail != null && spent !== '') {
-        return [
-          spent +
-            ': a fail without the owner\'s word can rewind no more — ask the owner first (`pf step ask`: one more round, accepting the FAIL on a waivable gate, or cancelling the work item) and hand off as the reply says, citing it with --per-owner',
-          true,
-        ];
-      }
       if (perOwner === '') {
         const why = await recordRefusal(sc, spec, status);
         if (why !== '') return [why, true];
@@ -228,6 +225,37 @@ async function fastCheckRefusal(sc: StepCall, spec: StepSpec): Promise<string> {
   }
   if (problems.length === 0) return '';
   return `step ${spec.id} hands off done only with a passing check of each repo it changed (the lane's ${keys.join(', ')}): ${problems.join('; ')} — then hand off again`;
+}
+
+/** The premises file a second rework's round hands off done over (premises.py record). */
+export const PremisesResult = 'artifacts/rework/premises.json';
+
+const PremisesDoc: GoType<{ schema?: string; round?: string; verdict?: string | null }> = go.struct('', () => [
+  go.field('schema', go.string),
+  go.field('round', go.string),
+  go.field('verdict', go.ptr(go.string)),
+]);
+
+/**
+ * Why this round may not hand off done yet ("" when it may): the latest charged rework (the second or a later one)
+ * sent the work back to this step, and the round's premises are not a passing premises.py result of this round.
+ */
+async function premisesRefusal(sc: StepCall): Promise<string> {
+  if (!premisesDue(sc.ex, sc.j.step)) return '';
+  const round = String(stepRound(sc.ex, sc.j.step));
+  const how =
+    'before the rework, write down what the failed rounds both relied on and check each with `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/premises.py" run --id <ID> --premise "<one line>" -- <command>` (drop one no longer relied on with `premises.py drop --id <ID> --why "<one line>"`), then `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/premises.py" record --json --out ' +
+    PremisesResult +
+    '`; a premise that is broken and has no safe way around it is a person\'s decision: hand off blocked --park question';
+  let doc: { schema?: string; round?: string; verdict?: string | null } | null | undefined;
+  try {
+    doc = decode(PremisesDoc, await readFile(join(sc.j.capsuleDir, PremisesResult), 'utf8'));
+  } catch {
+    return `this is a second rework of the work item: ${how}`;
+  }
+  if (doc?.schema !== 'pf-step-result/1' || doc.round !== round) return `${PremisesResult} is not this round's (${round}) premises result: ${how}`;
+  if (doc.verdict !== 'pass') return `${PremisesResult} does not pass (${doc.verdict ?? 'no verdict'}): ${how}`;
+  return '';
 }
 
 /**

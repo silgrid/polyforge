@@ -62,12 +62,15 @@ const DEV29_ROWS = [
   'cell POST /task/analysis-write',
 ];
 
-/** The rows added since that table: this host's schedules (`pf ops schedules`). */
+/** The rows added since that table: this host's schedules (`pf ops schedules`) and the lane analysis. */
 const ADDED_ROWS = [
   'cell GET /ops/schedules',
   'cell POST /ops/schedules/enable',
   'cell POST /ops/schedules/disable',
   'cell POST /ops/schedules/run',
+  'cell POST /lane-analysis',
+  'cell GET /lane-analysis',
+  'cell GET /lane-analysis/{id}',
 ];
 
 /** The Cell copies dev.30 merged into their Host rows: only the Host's forward reached them. */
