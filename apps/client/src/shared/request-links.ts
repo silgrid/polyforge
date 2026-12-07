@@ -11,8 +11,11 @@ import type { ConnectionLink } from './connection-status.ts';
 export type Probe = () => Promise<boolean>;
 
 export const probeMs = [2_000, 4_000, 5_000];
-/** A probe's own time: long enough for a slow mobile link, short enough to try again soon. */
-export const probeTimeoutMs = 5_000;
+/**
+ * A probe's own time: long enough for a slow mobile link, and shorter than the gap to the next probe, so at most one is in
+ * flight and probes never fill HTTP/1.1's six connections to the host while it is down.
+ */
+export const probeTimeoutMs = 3_000;
 
 export type RequestReporter = {
   /** No answer from the host (`detail`: the cause as it came, for diagnosis). */
