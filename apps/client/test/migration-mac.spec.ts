@@ -254,7 +254,9 @@ test('this Mac\'s own Docker: the app lists the old container and its package, t
   const source = step(page, copy.steps.source);
   await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
   await expect(source.getByRole('radio', { name: copy.source.containerOption('polyforge-workstation', true, true) })).toBeChecked();
-  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+  // Nothing is chosen for the owner: the package is picked.
+  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).not.toBeChecked();
+  await source.getByRole('radio', { name: new RegExp(packageName) }).check();
   await source.getByRole('button', { name: copy.source.start, exact: true }).click();
   const transfer = step(page, copy.steps.transfer);
   await expect(transfer).toContainText(copy.transfer.macLocal);
@@ -278,7 +280,9 @@ test('the export tool into this Mac\'s Docker or this Mac itself goes through th
   const source = step(page, copy.steps.source);
   await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
   await expect(source.getByRole('radio', { name: copy.source.containerOption('polyforge-workstation', true, true) })).toBeChecked();
-  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+  // Nothing is chosen for the owner: the package is picked.
+  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).not.toBeChecked();
+  await source.getByRole('radio', { name: new RegExp(packageName) }).check();
   const kitRow = source.locator('.migration-kit-install');
   const install = kitRow.getByRole('button', { name: copy.kit.install, exact: true });
   await install.click();
@@ -318,20 +322,26 @@ test('the export tool into this Mac\'s Docker or this Mac itself goes through th
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await openPanel(page);
   await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
-  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+  // Nothing is chosen for the owner: the package is picked.
+  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).not.toBeChecked();
+  await source.getByRole('radio', { name: new RegExp(packageName) }).check();
   await expect(source.getByRole('button', { name: copy.kit.install })).toHaveCount(0);
   await expect(source.getByRole('button', { name: copy.kit.manual, exact: true })).toBeVisible();
   await panel(page).getByRole('button', { name: copy.history.toggle, exact: true }).click();
   const history = panel(page).getByRole('region', { name: copy.history.heading });
   await history.getByRole('listitem').filter({ hasText: copy.history.row('办公室 Linux', 'proj') })
     .getByRole('button', { name: copy.history.view, exact: true }).click();
-  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+  // Nothing is chosen for the owner: the package is picked.
+  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).not.toBeChecked();
+  await source.getByRole('radio', { name: new RegExp(packageName) }).check();
   await expect(source.getByRole('button', { name: copy.kit.install })).toHaveCount(0);
   await expect(source.getByRole('button', { name: copy.kit.manual, exact: true })).toBeVisible();
   await panel(page).getByRole('button', { name: copy.restart, exact: true }).click();
   await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.saved('办公室 Linux', 'root@10.0.0.5') });
   await source.getByRole('button', { name: copy.source.connect, exact: true }).click();
-  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+  // Nothing is chosen for the owner: the package is picked.
+  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).not.toBeChecked();
+  await source.getByRole('radio', { name: new RegExp(packageName) }).check();
   await expect(source.getByRole('button', { name: copy.kit.install, exact: true })).toBeEnabled();
 });
 
@@ -361,7 +371,9 @@ test('this Mac\'s Docker, as the service takes it: a package without its .sha256
   await openSignedIn(page, [local, office], { advance: 0 }, [], { noSha: true });
   const source = step(page, copy.steps.source);
   await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
-  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+  // Nothing is chosen for the owner: the package is picked.
+  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).not.toBeChecked();
+  await source.getByRole('radio', { name: new RegExp(packageName) }).check();
   await expect(source.getByRole('group', { name: copy.source.packages }).getByRole('alert')).toHaveText(copy.source.noSha);
   await expect(source.getByRole('button', { name: copy.source.start, exact: true })).toBeDisabled();
   expect((await requests(page)).filter(row => row.method === 'POST')).toEqual([]);
@@ -369,6 +381,7 @@ test('this Mac\'s Docker, as the service takes it: a package without its .sha256
   // With its .sha256: the job, its pump; the host fails it; 「重新传输」 starts the pump again.
   await openSignedIn(page, [local, office], { advance: 0 });
   await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
+  await source.getByRole('radio', { name: new RegExp(packageName) }).check();
   await source.getByRole('button', { name: copy.source.start, exact: true }).click();
   const transfer = step(page, copy.steps.transfer);
   await expect(transfer).toContainText(copy.transfer.macLocal);
@@ -381,6 +394,7 @@ test('this Mac\'s Docker, as the service takes it: a package without its .sha256
   // A package the host already holds: the job is importable at once and nothing is pumped.
   await openSignedIn(page, [local, office], { advance: 0, placed: true });
   await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
+  await source.getByRole('radio', { name: new RegExp(packageName) }).check();
   await source.getByRole('button', { name: copy.source.start, exact: true }).click();
   await expect(step(page, copy.steps.import).getByRole('button', { name: copy.import.run, exact: true })).toBeVisible();
   expect(await named(page, 'pumpLocal')).toEqual([]);
@@ -398,6 +412,7 @@ test('a new mac-local job whose answer never came (the host hashing a package in
   });
   const source = step(page, copy.steps.source);
   await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
+  await source.getByRole('radio', { name: new RegExp(packageName) }).check();
   await source.getByRole('button', { name: copy.source.start, exact: true }).click();
   await expect(step(page, copy.steps.transfer)).toContainText(copy.transfer.macLocal);
   expect(lost).toBe(1);

@@ -28,6 +28,11 @@
 .migration-options label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .migration-options label small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .migration-package-name { min-width: 0; overflow-wrap: anywhere; word-break: break-all; }
+.migration-package-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; flex: 1 1 0; min-width: 0; }
+.migration-package-main small { flex-basis: 100%; }
+.migration-package-mark { padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--green); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.migration-package-mark[data-kind='test'] { color: var(--muted); }
+.migration-tests { align-items: center; }
 .migration-oneliner { display: grid; gap: 8px; min-width: 0; }
 .migration-oneliner code { display: block; padding: 8px 10px; white-space: pre-wrap; }
 .migration-transfer { display: grid; gap: 6px; min-width: 0; }
