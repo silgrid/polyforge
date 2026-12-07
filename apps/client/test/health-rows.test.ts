@@ -217,6 +217,17 @@ test('the state volume\'s disk: above 70% 提醒, from 95% 需要处理; the con
   assert.deepEqual([fine.status, fine.action], ['pass', undefined]);
 });
 
+test('the umask row: 0022 is 正常 with the modes new files and folders get; one that hides them from other users is 提醒', () => {
+  const mask = (umask: string) => byId(healthRows({ umask }), 'umask')!;
+  assert.deepEqual([mask('0022').title, mask('0022').group, mask('0022').status, mask('0022').summary],
+    ['新建文件的权限', 'storage', 'pass', '新建的文件是 644、文件夹是 755，别的用户和容器读得到（umask 0022）。']);
+  assert.equal(mask('0002').status, 'pass');
+  assert.deepEqual([mask('0077').status, mask('0077').summary], ['warn',
+    '新建的文件是 600、文件夹是 700，别的用户和容器读不到（umask 0077）：在主机里构建镜像、打包，或把文件交给容器时可能失败。']);
+  assert.equal(mask('0027').status, 'warn');
+  assert.equal(byId(healthRows({}), 'umask'), undefined);
+});
+
 test('image, built-in AIHub, container engine, remote access and download origins', () => {
   const rows = healthRows({
     image: { image: { kind: 'base', version: '0.3.0-dev.30', level: 3, platform: 'linux/amd64', stage0: 2 }, host: { platform: 'linux', dataDir: '/d' },
@@ -250,7 +261,7 @@ test('every title, summary and label says no banned word', () => {
   for (const entry of Object.values(doctorTable)) texts.push(entry.title, ...Object.values(entry.fix ?? {}));
   const rows = healthRows({ doctor: { ok: false, checks: [...structuredClone(doctor).checks.filter(check => check.name !== 'host prerequisites'),
     structuredClone(prerequisites)] as never }, packages: { ...structuredClone(packages), unlisted: ['sl'] } as never,
-    disk: { path: '/s', totalBytes: 100, usedBytes: 99, availableBytes: 1 } });
+    disk: { path: '/s', totalBytes: 100, usedBytes: 99, availableBytes: 1 }, umask: '0077' });
   for (const row of rows) {
     texts.push(row.title, row.summary, row.detail ?? '', row.connection ?? '', row.action?.label ?? '');
     if (row.action?.kind === 'prune') texts.push(row.action.confirm);
@@ -259,19 +270,19 @@ test('every title, summary and label says no banned word', () => {
   for (const text of texts) for (const word of banned) assert.ok(!text.includes(word), `${word} in ${text}`);
 });
 
-test('the readers take the routes\' answers — items, disk, container network, unlisted — and refuse anything else', () => {
+test('the readers take the routes\' answers — items, disk, container network, umask, unlisted — and refuse anything else', () => {
   const run = healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1200, prune: 'scratch',
     doctor: { ...doctor, checks: [...doctor.checks, { ...prerequisites, items: [...prerequisites.items, { name: 'x', status: 'odd' }] }] },
     origins: [{ id: 'npm', host: 'registry.npmmirror.com', ok: true }],
     disk: { path: '/s', totalBytes: 100, usedBytes: 40, availableBytes: 60 },
-    containerNetwork: { status: 'fail', summary: 's', command: 'c', detail: 'd' } } });
+    containerNetwork: { status: 'fail', summary: 's', command: 'c', detail: 'd' }, umask: '0022' } });
   assert.equal(run?.doctor?.checks.length, doctor.checks.length + 1);
   assert.deepEqual(run?.doctor?.checks.at(-1)?.items, prerequisites.items);
-  assert.deepEqual([run?.prune, run?.disk, run?.containerNetwork], ['scratch', { path: '/s', totalBytes: 100, usedBytes: 40, availableBytes: 60 },
-    { status: 'fail', summary: 's', command: 'c', detail: 'd' }]);
+  assert.deepEqual([run?.prune, run?.disk, run?.containerNetwork, run?.umask], ['scratch', { path: '/s', totalBytes: 100, usedBytes: 40, availableBytes: 60 },
+    { status: 'fail', summary: 's', command: 'c', detail: 'd' }, '0022']);
   const plain = healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1, disk: { path: '/s' },
-    containerNetwork: { status: 'maybe' }, prune: 'all' } });
-  assert.deepEqual([plain?.disk, plain?.containerNetwork, plain?.prune], [undefined, undefined, undefined]);
+    containerNetwork: { status: 'maybe' }, prune: 'all', umask: '022' } });
+  assert.deepEqual([plain?.disk, plain?.containerNetwork, plain?.prune, plain?.umask], [undefined, undefined, undefined, undefined]);
   assert.equal(healthRunOf({}), undefined);
   assert.throws(() => healthRunOf({ run: { id: 'r', state: 'odd' } }), /无效/);
   const view = systemPackagesOf({ ...packages, unlisted: ['sl', 7] });

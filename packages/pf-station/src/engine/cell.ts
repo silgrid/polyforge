@@ -41,6 +41,8 @@ import { ExecRunner, Store, type Manager, type Slots } from '@polyforge/pf-engin
 import type { TokenRegistry } from '@polyforge/pf-engine/token';
 import { AnalysisFace, newTaskManager } from '../analysis/index.ts';
 import {
+  AlertLookEveryMs,
+  AlertPatrol,
   CellCore,
   beginAdmit,
   degradedReason,
@@ -273,6 +275,7 @@ export class CellEngine implements Cell {
       jobHeld: (wi) => this.q.isRunning(wi) || this.q.isPending(wi),
       log: (line) => host.log(line),
       now: () => host.now(),
+      roundHub: leaseHubOf(this.hub),
     });
   }
 
@@ -658,6 +661,10 @@ export class CellEngine implements Cell {
     this.#timers.push(setInterval(() => this.#tick(), dispatchTickMs));
     this.#timers.push(setInterval(() => void this.#wave(), drainIntervalMs));
     void heartbeatLoop(this.core, signal).catch((err) => log(`daemon: heartbeat loop: ${(err as Error).message}`));
+    const alerts = new AlertPatrol(this.hub, log);
+    this.#timers.push(setInterval(() => {
+      if (!this.modes.shuttingDown()) void alerts.look();
+    }, AlertLookEveryMs));
   }
 
   /** The Cell reached its serving point. */

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -236,6 +236,8 @@ test('settle keeps the store its own pf accepts and restores nothing', async t =
   assert.deepEqual([settled.code, settled.stdout, settled.last], [0, '', 'launcher settled']);
   assert.equal(await readFile(join(hub, 'data/aihub.db'), 'utf8'), 'store\nwritten under dev.3\n');
   assert.deepEqual(await readdir(hub), ['aihub.log', 'data', 'snapshots', 'state.json']);
+  // Under stage 1's umask 022 its log stays private (explicit mode).
+  assert.equal((await stat(join(hub, 'aihub.log'))).mode & 0o777, 0o600);
   assert.deepEqual(await readdir(join(hub, 'snapshots')), [name]);
   assert.deepEqual((await readFile(join(state, 'log.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line).migrate), ['check']);
 });

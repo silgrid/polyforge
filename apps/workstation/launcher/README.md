@@ -96,8 +96,8 @@ owner Q4：tailscaled 不跨切换保持。旧 release 停掉它，接下来运�
 | 命令 | 输出 | 退出码 |
 |---|---|---|
 | `check` | `{current, latest, upgradable, blocked, requiredBase, baseLevel}`。`blocked` 为 `null` 或 `'base-required'`（payload 的 `requires.base` 大于镜像的 `base.json.level`）；被阻止时 `upgradable:false`。`requiredBase` 恒为 payload 的整数；`baseLevel` 是 `PF_BOOT_BASE_LEVEL`（stage 0 总会给）。`current` 是 `PF_BOOT_VERSION`：stage 0 把 `check` 转发给正在运行的 release，试运行期间即候选，所以这段时间 `current` 是候选版本（CONTRACT 附录 A7）。**不经过监管进程**：直接读频道 | 0；失败 1，最后一行 stderr 为 `channel-invalid` / `channel-unavailable` / `signature-invalid` / `manifest-invalid` |
-| `upgrade <版本>` | **格式与 dev.25 相同**：`{status, version, reason?}`，`status` 仍只有 `upgraded`、`rolled-back`、`unchanged`、`recovery-required` 四种（没有新的 status）。切换期间 CLI 一直等待，从 `boot-state.json` 的 `lastOutcome` 读结果；回退时还要等旧 release 再次 READY，再把 `lastOutcome.notes` 里的 `aihub-restore-required` 作为 reason | 0；请求发出后连接出错：输出 `recovery-required`，exit 1 |
-| `revert --expect-current <uuid> --to <uuid>` | §I1.18.3：`{status:'reverted'\|'refused'\|'failed', mode:'online', reason, current}` | 0 / 3 / 5；参数错误 2 |
+| `upgrade <版本>` | `{status, version, reason?, detail?}`（`detail` 只随 `maintenance-busy`：station 拒绝维护租约时 409 的 `busy` 列表，逗号分隔，每项是挡住它的项名如 `containers`，或 `session:<会话 id>:<原因>+<原因>`；其余内容丢弃，最多 8 项），`status` 仍只有 `upgraded`、`rolled-back`、`unchanged`、`recovery-required` 四种（没有新的 status）。切换期间 CLI 一直等待，从 `boot-state.json` 的 `lastOutcome` 读结果；回退时还要等旧 release 再次 READY，再把 `lastOutcome.notes` 里的 `aihub-restore-required` 作为 reason | 0；请求发出后连接出错：输出 `recovery-required`，exit 1 |
+| `revert --expect-current <uuid> --to <uuid>` | §I1.18.3：`{status:'reverted'\|'refused'\|'failed', mode:'online', reason, detail?, current}`（`detail` 同 upgrade） | 0 / 3 / 5；参数错误 2 |
 | `aihub status\|start\|stop`、`aihub restore <快照>` | 与 dev.25 相同（见下文） | 0 / 1 |
 | `aihub delete`、`aihub purge <名字>…`（dev.31） | 状态对象；`delete` 与 `restore` 的回答另带 `aside`（数据挪进的隔离区条目）。`purge` 收 1–20 个名字（见下文「删除与清空」） | 0 / 1 |
 | `tailscale status\|start [hostname]\|stop\|restart` | 与 dev.25 相同（见下文） | 0 / 1 |

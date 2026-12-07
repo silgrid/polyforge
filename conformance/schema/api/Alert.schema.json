@@ -1,0 +1,44 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/Alert.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "cleared_at": {
+      "type": "string"
+    },
+    "cleared_by": {
+      "type": "string"
+    },
+    "detail": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "key": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "opened_at": {
+      "type": "string"
+    },
+    "opened_by": {
+      "type": "string"
+    },
+    "subject": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "detail",
+    "id",
+    "key",
+    "kind",
+    "opened_at",
+    "opened_by",
+    "subject"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.Alert",
+  "type": "object"
+}

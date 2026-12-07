@@ -138,6 +138,18 @@ test('the Bundle update asks before it closes running terminals, and shows why t
   await expect(panel(page).getByRole('alert')).toHaveText('主机未更新：pf 还有任务在运行。请等任务结束，或先暂停工单（pf pause）并等暂停完成，再重试。');
 });
 
+test('a host held off maintenance says what held it: the items its result names', async ({ page }) => {
+  await host(page, { post: () => ({ status: 202, json: running('downloading').json }),
+    gets: [{ json: { phase: 'idle' } }, running('downloading'), done({ status: 'unchanged', version: '0.3.0-dev.20',
+    reason: 'maintenance-busy', detail: 'containers,session:0c9e2d4a-1111-4222-8333-444455556666:runtimeBusy' })] });
+  await signIn(page);
+  await rail(page).locator('.shell-brand-button').click();
+  await panel(page).getByRole('button', { name: '更新到 0.3.0-dev.21', exact: true }).click();
+  await panel(page).getByRole('button', { name: '确认更新', exact: true }).click();
+  await expect(panel(page).getByRole('alert')).toHaveText('主机未更新：主机正忙：容器引擎的操作在进行、会话 0c9e2d4a（运行时报告忙）。' +
+    '请等它们结束后重试；「调试」面板里可以看到它们现在的状态。', { timeout: 10_000 });
+});
+
 test('an update another window started shows on opening; a rollback reloads the page and says the version stayed', async ({ page }) => {
   await host(page, { gets: [running('switching', 'other'), running('switching', 'other'), 'down',
     done({ status: 'rolled-back', version: '0.3.0-dev.20', reason: 'component-health-failed' }, 'other')] });

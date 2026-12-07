@@ -36,9 +36,13 @@ export const fileUsage =
   "old analysis (旧分析) is kept verbatim in the ticket's `## 历次分析` section; the\n" +
   'new draft stays unconfirmed until `pf file analysis confirm <id>`. A\n' +
   'claimed, running or terminal ticket, or one with a local execution job,\n' +
-  'a running analysis task or a pending analysis request, is refused. The\n' +
-  "strong guarantee covers this machine's daemon only; another machine\n" +
-  'relies on the unconfirmed marker.\n\n' +
+  'a running analysis task or a pending analysis request, is refused.\n' +
+  'Across the machines sharing one AIHub a ticket has at most one analysis\n' +
+  'round: a redo or a create-time analysis registers it before anything is\n' +
+  "queued or written, and a ticket another machine's round holds is refused\n" +
+  'naming that machine and round. A round whose machine stops renewing it\n' +
+  'lapses after 5 minutes, and its late writes are refused with the ticket\n' +
+  'unchanged. Upgrade the AIHub before the machines.\n\n' +
   'Dependencies are `blocks` edges inside one project: the blocked work\n' +
   'item is not claimed until every blocker is WRAPPED. A blocker must be\n' +
   'an execution ticket (bundle bound). A failed or canceled blocker keeps\n' +

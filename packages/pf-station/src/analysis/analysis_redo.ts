@@ -7,7 +7,9 @@
 //
 // Eligibility (owner rulings Q2=A, Q5=A): a queued or blocked execution ticket on a lane that requires acceptance,
 // with no local execution job, no running analysis task and no pending analysis request. Every refusal leaves the
-// ticket byte-identical.
+// ticket byte-identical. Across machines the round is registered at the AIHub (rounds.ts) before the request is
+// persisted or the ticket touched: a ticket another machine is analyzing is refused naming that machine and round, and
+// the marker's CAS carries the round as its fence.
 //
 // Locking: Go's drainGate covered the in-memory eligibility re-check and the registration only (never the hub reads,
 // the queue write or the PATCH). On one event loop that is the synchronous run between two awaits: the eligibility
@@ -19,6 +21,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { ERROR_CODES, formatTime, go, type GoType, type api } from '@polyforge/pf-core/contract';
+import { asPfError } from '@polyforge/pf-core/errors';
 import { AnalysisRedoPrefix, analysisRedoRequestID, analysisUnconfirmed, prepareAnalysisRedo, requiresAcceptance } from '@polyforge/pf-core/workflow';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { terminal } from '@polyforge/pf-engine/task';
@@ -122,8 +125,9 @@ function rfc3339(d: Date): string {
 }
 
 /**
- * Go analysisRedoRoute: POST /analysis/redo {work_item_id, project}. The round is registered in memory BEFORE the
- * ticket CAS and persisted before it too: a persist failure changes nothing, a CAS failure drops the request again.
+ * Go analysisRedoRoute: POST /analysis/redo {work_item_id, project}. The round is registered in memory, then at the
+ * AIHub, then persisted, all BEFORE the ticket CAS: a refusal or a persist failure changes nothing, a CAS failure drops
+ * the request and releases the round again.
  */
 export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
   const wi = decodeBody(RedoRequest, req.body).work_item_id ?? '';
@@ -135,7 +139,14 @@ export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): 
   if (code !== '') return answerError(code, detail);
   const requestID = newAnalysisRedoRequestID();
   face.beginRedoPrepare(item.id, requestID);
+  let kept = false;
   try {
+    try {
+      await face.rounds.register(item.id, requestID);
+    } catch (err) {
+      const ae = asPfError(err);
+      return answerError(ae?.code ?? ERROR_CODES.ErrDaemonConflict, 'analysis redo: ' + displayName(item.slug, item.id) + ': ' + (ae?.detail ?? (err as Error).message));
+    }
     const entry = { work_item_id: item.id, project: item.project, enqueued_at: formatTime(face.now()), retries: 0, redo_request_id: requestID };
     let added: boolean;
     try {
@@ -154,14 +165,20 @@ export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): 
       return answerError(ERROR_CODES.ErrDaemonConflict, 'analysis redo: ' + (err as Error).message);
     }
     try {
-      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + item.id, { content: marked, expected_updated_at: item.updated_at });
+      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + item.id, {
+        content: marked,
+        expected_updated_at: item.updated_at,
+        lease_fence: face.rounds.fence(item.id),
+      });
     } catch (err) {
       await face.queue.dropRequest(item.id, requestID);
       return answerErrorOf(err);
     }
     face.recordRedoStamp(item.id, item.updated_at);
+    kept = true;
   } finally {
     face.clearRedoPrepare(item.id, requestID);
+    if (!kept) await face.rounds.release(item.id, requestID);
   }
   await face.dispatchNow();
   const tk = await runningAnalysisTask(face, item.id);

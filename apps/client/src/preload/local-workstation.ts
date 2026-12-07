@@ -9,6 +9,7 @@ import type {
 import { isLocalWorkstationEntry, UPDATE_LOCAL_WORKSTATION } from '../shared/local-workstation-bridge.ts';
 import { EXPORT_LOCAL_DATA, LOCAL_EXPORT_PHASES, LOCAL_EXPORT_PROGRESS, REVEAL_LOCAL_EXPORT, REVEAL_LOCAL_WORKSPACE } from '../shared/local-workstation-bridge.ts';
 import { CHECK_APP_UPDATE, COPY_LOCAL_HOST_KEY, LOCAL_HOST_KEY, LOCAL_RESOURCES, RESTART_LOCAL, SET_LOCAL_RESOURCES, UPGRADE_LOCAL_IMAGE } from '../shared/local-workstation-bridge.ts';
+import { LOCAL_HOST_MODE, SET_LOCAL_HOST_MODE } from '../shared/local-workstation-bridge.ts';
 import type { LocalExportPhase, LocalWorkstationBridge } from '../shared/local-workstation-bridge.ts';
 import { exposedLocalUpdates } from '../main/local-update.ts';
 import { exposedWindowChrome, themeSourceSetter } from '../main/window-chrome.ts';
@@ -162,6 +163,9 @@ if (process.isMainFrame && isLocalWorkstationEntry(location.href)) {
     resources: () => ipcRenderer.invoke(LOCAL_RESOURCES),
     setResources: limits => ipcRenderer.invoke(SET_LOCAL_RESOURCES, limits),
     restartLocal: () => ipcRenderer.invoke(RESTART_LOCAL),
+    hostMode: () => ipcRenderer.invoke(LOCAL_HOST_MODE),
+    setHostMode: change => ipcRenderer.invoke(SET_LOCAL_HOST_MODE, change),
+    restartForMode: () => ipcRenderer.invoke(RESTART_LOCAL, 'mode'),
     hostKey: () => ipcRenderer.invoke(LOCAL_HOST_KEY),
     copyHostKey: () => ipcRenderer.invoke(COPY_LOCAL_HOST_KEY),
     checkAppUpdate: () => ipcRenderer.invoke(CHECK_APP_UPDATE),

@@ -202,6 +202,7 @@ test('reports a refused login and a failed git setup, which a retry fixes', asyn
   assert.equal(done.job?.error, 'GitHub 登录没有完成（gh 退出码 1）：error: access_denied: The user has denied your application access。');
   assert.match(done.job?.detail ?? '', /命令：gh auth login --hostname github\.com/);
   assert.deepEqual(done.account, { state: 'signed-out' });
+  assert.equal(github.busy, false, 'a refused login lets maintenance go');
 
   await rm(join(home, '.fake-gh', 'deny'));
   await ctl('setup-git-fails');
@@ -226,6 +227,7 @@ test('a login that is never authorized times out and leaves no gh running', asyn
   const done = await until(() => github.status(), ended);
   assert.equal(done.job?.state, 'failed');
   assert.equal(done.job?.error, '登录超过 1 秒没有完成，验证码已过期，已中止。请重新登录。');
+  assert.equal(github.busy, false, 'a login that timed out lets maintenance go');
   assert.equal(alive(pid), false);
   assert.equal(existsSync(join(state, 'github-login.json')), false);
 });
@@ -239,6 +241,7 @@ test('cancels a login and stops its gh', async t => {
   const cancelled = await github.act({ action: 'cancel' }, verify);
   assert.equal(cancelled.job?.state, 'cancelled');
   assert.equal(cancelled.job?.code, undefined);
+  assert.equal(github.busy, false, 'a cancelled login lets maintenance go');
   assert.equal(alive(pid), false);
 });
 

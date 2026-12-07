@@ -1,6 +1,6 @@
 // 设置 › 主机 › 健康检查 and 开发环境 › 系统软件包 as the page reads them: GET/POST /api/host/health (workstation/service/
 // host-health.ts: the last check, pf --json doctor's report with its rows' items, the download origins, the state volume's
-// disk and the container network; 清理 is a check with one of doctor's prunes) and GET/POST
+// disk, the container network and the host's umask; 清理 is a check with one of doctor's prunes) and GET/POST
 // /api/host/system-packages (system-packages.ts: the list, dpkg's verdict, the running or last job). The shapes are
 // those routes' answers, kept in step by the tests on each side (client/test/health-rows.test.ts and the two specs).
 import { hostJson } from '../host-login.ts';
@@ -24,6 +24,8 @@ export type HealthRun = {
   /** 清理: the doctor prune this check ran. */
   prune?: PruneTarget;
   doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk; containerNetwork?: ContainerNetwork;
+  /** The host's umask, four octal digits (host-health.ts). */
+  umask?: string;
   error?: string; detail?: string;
 };
 
@@ -105,6 +107,7 @@ export function healthRunOf(value: unknown): HealthRun | undefined {
     ...(network && itemStatuses.has(network.status as string) && text(network.summary)
       ? { containerNetwork: { status: network.status as ContainerNetwork['status'], summary: network.summary, ...optional(network, 'command', 'detail') } }
       : {}),
+    ...(typeof run.umask === 'string' && /^[0-7]{4}$/.test(run.umask) ? { umask: run.umask } : {}),
     ...optional(run, 'error', 'detail') };
 }
 

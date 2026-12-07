@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { backgroundId, matchWorkspace, nameProviders } from '@polyforge/shared';
+import type { DebugHolds, MaintenanceHold } from '@polyforge/shared';
 import { claudeTranscript } from './adapters/claude-fork.ts';
 import type { Adapter } from './adapters/types.ts';
 import { Auth, sameOrigin } from './auth.ts';
@@ -87,6 +88,16 @@ const remoteRetrySeconds = 2;
 const readOnlySession = '工作空间已删除，此会话只读：可以查看、复制，或另起新会话继续。';
 const agentRoute = /^\/api\/agent\/([A-Za-z0-9_-]{1,128})(\/lease)?$/;
 
+/** A maintenance hold in the refusal's own words: `containers`, `session <id> (turn+runtimeBusy)`. */
+const holdName = (hold: MaintenanceHold) => hold.item === 'session' ? `session ${hold.sessionId} (${hold.holds.join('+')})` : hold.item;
+
+/** A write's route for the 调试 panel: its first two segments after /api/, any other than a plain word read as `:id`. */
+function writeRoute(path: string): string {
+  const [, api, ...rest] = path.split('/');
+  if (api !== 'api') return 'other';
+  return ['/api', ...rest.slice(0, 2).map(part => /^[a-z][a-z0-9-]{0,31}$/.test(part) ? part : ':id')].join('/');
+}
+
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config)) {
   const startedAt = Date.now();
   const { state, workspace, web } = config;
@@ -142,7 +153,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // terminals once the page confirmed, and reports `switching` while the update holds the maintenance lease.
   // The Bundle layer of the page's two-layer update; the image layer is the next route.
   routes.push(createHostUpdate({ state, terminals: workspaceShell, bootstrap: config.bootstrap,
-    maintaining: () => checkingMaintenance || currentMaintenance() !== undefined }).handle);
+    maintaining: () => currentMaintenance() !== undefined }).handle);
   // GET /api/host/image and /api/host/image/check (host-image.ts): the image facts (base.json, a legacy image), the
   // channel's newest image and whether it is an image update; the Bundle check's requires.base gate rides along.
   routes.push(createHostImage({ host: { stateHost: config.stateHost, workspaceHost: config.workspaceHost },
@@ -293,15 +304,42 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // message time when this service first listed it, so only messages after that read as unread (nothing is written).
   const seenSince = new Map<string, number>();
   let closing = false;
-  let writes = 0;
-  let checkingMaintenance = false;
+  // The write requests admitted and not answered yet, each with its route (writeRoute) and start: they hold off maintenance.
+  const writes = new Set<{ route: string; since: number }>();
   let maintenance: { owner: string; expiresAt: number } | undefined;
+
+  /** Each host-wide hold's current value, read synchronously (the 调试 panel's and maintenance's). */
+  function hostHolds(): DebugHolds {
+    let oldest: { route: string; since: number } | null = null;
+    for (const write of writes) if (!oldest || write.since < oldest.since) oldest = write;
+    return {
+      writes: { count: writes.size, oldest: oldest && { ...oldest } },
+      harnesses: harnesses.busy, terminals: workspaceShell.busy, claudeAccount: claudeAccount.busy, github: github.busy,
+      remote: remote.busy, hostEnv: hostEnv.busy, containers: containers.busy, systemPackages: systemPackages.busy,
+      rebuild: rebuild.busy,
+    };
+  }
+
+  /** What holds off maintenance now: the host's holds, then each session host's (only the hosts already made). */
+  function maintenanceHolds(): MaintenanceHold[] {
+    const { writes: inFlight, ...flags } = hostHolds();
+    const held: MaintenanceHold[] = inFlight.count ? [{ item: 'writes' }] : [];
+    for (const [item, on] of Object.entries(flags) as [Exclude<MaintenanceHold['item'], 'session' | 'writes'>, boolean][]) {
+      if (on) held.push({ item });
+    }
+    for (const [sessionId, host] of hosts) {
+      const holds = host.holds();
+      if (holds.length) held.push({ item: 'session', sessionId, holds });
+    }
+    return held;
+  }
 
   // The 调试 panel's readers (debug-snapshot.ts): each reads, none changes what it reads — the lease is compared, never
   // dropped (currentMaintenance would), and only the hosts already made are listed (hostFor would make one).
   const debugSources: DebugSources = {
     startedAt,
-    maintenance: () => checkingMaintenance || (maintenance !== undefined && performance.now() < maintenance.expiresAt),
+    maintenance: () => maintenance !== undefined && performance.now() < maintenance.expiresAt,
+    holds: hostHolds,
     streams: (token, self) => events.debug(token, self),
     terminals: () => ({ running: workspaceShell.running, detached: workspaceShell.detached }),
     sessions: () => [...hosts.values()].map(host => host.debug()),
@@ -322,30 +360,15 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     }
     authorizeRequest(token);
     const lease = currentMaintenance();
-    if (checkingMaintenance || (lease && lease.owner !== token)) {
-      throw new HttpError(409, 'Workstation maintenance is already in progress.');
-    }
+    if (lease && lease.owner !== token) throw new HttpError(409, 'Workstation maintenance is already in progress.');
     if (input.action === 'leave') {
       maintenance = undefined;
       return json(res, 200, { maintenance: false });
     }
+    // From the holds read to the lease taken nothing awaits, so no write is admitted in between.
     if (!lease) {
-      const active = () => [...hosts.values()].some(host => {
-        const { running, awaitingInput } = host.status();
-        return running || awaitingInput;
-      });
-      if (writes || harnesses.busy || workspaceShell.busy || claudeAccount.busy || github.busy || remote.busy || hostEnv.busy || containers.busy || systemPackages.busy || rebuild.busy || active()) throw new HttpError(409, 'Workstation is busy.');
-      // Reserve write admission before observing hosts. Their lock snapshots also
-      // cover native activity and retiring or dispatching runtimes outside a turn.
-      checkingMaintenance = true;
-      try {
-        const options = await Promise.allSettled([...hosts.values()].map(host =>
-          host.harnessOptions(false, () => authorizeRequest(token))));
-        authorizeRequest(token);
-        if (options.some(result => result.status === 'rejected' || result.value.locked) || active()) {
-          throw new HttpError(409, 'Workstation is busy.');
-        }
-      } finally { checkingMaintenance = false; }
+      const busy = maintenanceHolds();
+      if (busy.length) throw new HttpError(409, `Workstation is busy: ${busy.map(holdName).join(', ')}.`, { busy });
     }
     maintenance = { owner: token, expiresAt: performance.now() + maintenanceLeaseMs };
     return json(res, 200, { maintenance: true });
@@ -598,17 +621,17 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     if (path === resourcesPath) return handleResources(req, res, url, token, authorizeRequest);
 
     const agent = method === 'POST' && path === '/api/agent/new' ? null : agentRoute.exec(path);
-    let writing = false;
+    let writing: { route: string; since: number } | undefined;
     const admitWrite = () => {
       try { authorizeRequest(token); } catch (error) {
         throw error instanceof HttpError ? refused(error.status, error.message, error.extra) : error;
       }
-      if (checkingMaintenance || currentMaintenance()) {
+      if (currentMaintenance()) {
         if (!req.complete) res.setHeader('connection', 'close');
         throw refused(409, '主机正在维护，请稍后再试。', { accepted: false });
       }
-      writing = true;
-      writes++;
+      writing ??= { route: writeRoute(path), since: Date.now() };
+      writes.add(writing);
     };
     try {
       // Agent POSTs also carry read-only lease/options queries. Admit their
@@ -619,7 +642,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         admitWrite();
       }
       return await handleApi(req, res, url, origin, token, agent, admitWrite);
-    } finally { if (writing) writes--; }
+    } finally { if (writing) writes.delete(writing); }
   }
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL, token: string,
@@ -1071,6 +1094,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         }
         case 'prompt': {
           const images = readImages(input.images);
+          // The page's request ID names the message it echoes (host.ts stamp); requestKey has checked it.
+          const header = req.headers['idempotency-key'];
+          const sendId = typeof header === 'string' && validId(header) ? header : undefined;
           if (typeof input.message !== 'string' || input.message.length > 100_000 || input.message.includes('\0') ||
               (!input.message.trim() && !images.length)) {
             throw new HttpError(400, 'Prompt is empty or invalid.', { accepted: false });
@@ -1078,10 +1104,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
           if (input.editOf !== undefined) {
             if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw new HttpError(400, 'Invalid message to edit from.', { accepted: false });
             const rowId = input.editOf;
-            await host.edit(input.message, images, rowId, () => rewindSession(store, session, rowId), () => authorizeRequest(token));
-          } else if (input.streamingBehavior === undefined) host.prompt(input.message, images);
+            await host.edit(input.message, images, rowId, () => rewindSession(store, session, rowId), () => authorizeRequest(token), sendId);
+          } else if (input.streamingBehavior === undefined) host.prompt(input.message, images, undefined, sendId);
           else if (input.streamingBehavior === 'steer' || input.streamingBehavior === 'followUp') {
-            await host.deliver(input.message, input.streamingBehavior, images);
+            await host.deliver(input.message, input.streamingBehavior, images, sendId);
           } else throw new HttpError(400, 'Invalid prompt delivery mode.', { accepted: false });
           break;
         }
