@@ -143,8 +143,8 @@ async function androidApp(page: Page) {
 
 type Native = { t?: string; id?: number; name?: string; mime?: string; size?: number; bytes?: number; base64?: string; [key: string]: unknown };
 const native = (page: Page) => page.evaluate(() => window.__native as Native[]);
-/** The file and clipboard messages (not the bridge's own hello, onBack and theme). */
-const transfers = async (page: Page) => (await native(page)).filter(m => !['hello', 'onBack', 'theme'].includes(m.t ?? ''));
+/** The file and clipboard messages (not the bridge's own hello, onBack, theme and edge). */
+const transfers = async (page: Page) => (await native(page)).filter(m => !['hello', 'onBack', 'theme', 'edge'].includes(m.t ?? ''));
 /** One transfer's bytes, put back together from its ArrayBuffer messages. */
 const joined = (messages: Native[]) => Buffer.concat(messages.filter(m => m.bytes !== undefined).map(m => Buffer.from(m.base64!, 'base64')));
 

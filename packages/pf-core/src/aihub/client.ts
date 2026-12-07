@@ -670,8 +670,8 @@ export class AihubClient {
     return this.#raw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, req));
   }
 
-  getWorkItemRaw(idOrSlug: string): Promise<Buffer | null> {
-    return this.#raw('GET', '/api/v1/work-items/' + wi(idOrSlug));
+  getWorkItemRaw(idOrSlug: string, events = false): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/work-items/' + wi(idOrSlug) + (events ? '?include=events' : ''));
   }
 
   /** PATCH the whitelisted fields (goal, content, labels, priority, milestone, waiting_on, clean_pause, bundle_name). */

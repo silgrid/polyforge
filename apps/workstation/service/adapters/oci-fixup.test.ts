@@ -400,11 +400,15 @@ test('another layout (not manifest.json + blobs/sha256): exit 3, nothing written
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('interrupted (SIGTERM, SIGINT): the partial OUT and the temporary file are removed, exit 143 / 130', T, async () => {
+// The signal comes the moment the output (OUT, or the stage directory for standard output) shows on disk, again and
+// again: while the output's open may still be in flight, and as early as the run makes anything at all.
+test('interrupted (SIGTERM, SIGINT): the partial OUT and the temporary file are removed, exit 143 / 130', { timeout: 180_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'oci-fixup-'));
+  const cases = [['SIGTERM', 143, 'out.tar'], ['SIGINT', 130, '-'], ['SIGTERM', 143, '-']] as const;
   try {
-    for (const [signal, code, out] of [['SIGTERM', 143, 'out.tar'], ['SIGINT', 130, '-'], ['SIGTERM', 143, '-']] as const) {
-      const tmp = join(dir, `tmp-${signal}-${out === '-' ? 'stdout' : 'file'}`);
+    for (let round = 0; round < 20 * cases.length; round++) {
+      const [signal, code, out] = cases[round % cases.length]!;
+      const tmp = join(dir, `tmp-${round}`);
       mkdirSync(tmp);
       const target = out === '-' ? '-' : join(dir, out);
       const child = spawn(process.execPath, [TOOL, '--quiet', '-', target], { env: { PATH: process.env.PATH ?? '', TMPDIR: tmp }, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -412,12 +416,13 @@ test('interrupted (SIGTERM, SIGINT): the partial OUT and the temporary file are 
       const input = kiriSave();
       child.stdin.write(input.subarray(0, 4096));   // half an archive: the tool waits for the rest
       const written = () => out === '-' ? readdirSync(tmp).length > 0 : existsSync(target);
-      for (let i = 0; i < 200 && !written(); i++) await delay(25);
+      const deadline = Date.now() + 20_000;
+      while (!written() && Date.now() < deadline) await new Promise(resolve => setImmediate(resolve));
       assert.ok(written(), 'the output was created');
       child.kill(signal);
-      assert.equal(await exited, code, `${signal} → ${code}`);
-      assert.equal(existsSync(join(dir, 'out.tar')), false);
-      assert.deepEqual(readdirSync(tmp), []);
+      assert.equal(await exited, code, `${signal} → ${code} (round ${round})`);
+      assert.equal(existsSync(join(dir, 'out.tar')), false, `round ${round}`);
+      assert.deepEqual(readdirSync(tmp), [], `round ${round}`);
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
