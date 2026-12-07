@@ -114,8 +114,9 @@ and `pf queue` marks them
 需要交互：未分析 (the pre-submit analysis — the daemon's analysis task, or
 a read-only errand in the session's own sub-agent whose report the session
 writes into the ticket's `## 分析` section — or the owner's dated 免分析). A ticket whose analysis
-the analysis task wrote is skipped too until the owner confirms it —
-`pf queue` marks it 需要交互：分析待确认 (`pf file analysis confirm <id>`).
+the analysis task wrote is skipped too while it runs or waits on the
+owner's answers — `pf queue` marks it 需要交互：分析待确认
+(`pf file analysis confirm <id>` or `pf file analysis answer <id>`).
 Or submit by hand
 (`verbs/submit.md`).
 

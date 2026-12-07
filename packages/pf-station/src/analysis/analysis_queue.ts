@@ -28,12 +28,13 @@ import { ERROR_CODES, decode, formatTime, go, marshal, marshalIndent, type GoTyp
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import { analysisItemCount, analysisUnconfirmed, hasAnalysis, requiresAcceptance } from '@polyforge/pf-core/workflow';
-import { ErrClosed, ErrLimit, ErrorCancelled, ErrorTransientCapped, StateCapped, StateFailed, StateInterrupted, type Task } from '@polyforge/pf-engine/task';
+import { ErrClosed, ErrLimit, ErrorCancelled, ErrorTransientCapped, StateCapped, StateCompleted, StateFailed, StateInterrupted, type Task } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { shuttingDownText } from '../resources/index.ts';
 import { answerError, answerJSON, type RouteRequest } from '../routes/index.ts';
 import { analysisComponentsSection } from './analysis_components.ts';
-import { AnalysisPrompt } from './analysis_prompt.ts';
+import { AnalysisPrompt, PlanReviewPrompt } from './analysis_prompt.ts';
+import { ModePlanReview, ModeUpdate, StatusDraft, applyDecision, decideTicket, onAnalysisCompleted } from './prep.ts';
 import { redoEntryNeeds, runningAnalysisTask } from './analysis_redo.ts';
 import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
@@ -54,6 +55,10 @@ export interface AnalysisEntry {
   enqueued_at: string;
   retries: number;
   redo_request_id?: string;
+  /** a round's later task: update (after answers or review notes) or plan_review; "" = a first analysis */
+  mode?: string;
+  /** the plan review's round */
+  round?: number;
 }
 export const AnalysisEntry: GoType<AnalysisEntry> = go.struct('daemon.analysisEntry', () => [
   go.field('work_item_id', go.string),
@@ -61,6 +66,8 @@ export const AnalysisEntry: GoType<AnalysisEntry> = go.struct('daemon.analysisEn
   go.field('enqueued_at', go.string),
   go.field('retries', go.int),
   go.field('redo_request_id', go.string, 'omitempty'),
+  go.field('mode', go.string, 'omitempty'),
+  go.field('round', go.int, 'omitempty'),
 ]);
 
 interface QueueFile {
@@ -302,13 +309,20 @@ export function analysisNeeds(face: AnalysisFace, item: api.WorkItem, retries: n
  * template, the component division (polyforge#89), then the ticket body (whose
  * `## 分析` section is the current draft — AC10).
  */
-export async function analysisPrompt(face: AnalysisFace, item: api.WorkItem): Promise<string> {
+export async function analysisPrompt(face: AnalysisFace, item: api.WorkItem, mode = ''): Promise<string> {
   const dir = taskWorkDir(face, item.project);
+  if (mode === ModePlanReview) return taskProhibitedActions(dir) + '\n' + conciseRule() + '\n' + PlanReviewPrompt + '\n\n---\n\n# 工单\n\n' + contentOf(item);
   let p = taskProhibitedActions(dir) + '\n' + conciseRule() + '\n' + AnalysisPrompt;
+  if (mode === ModeUpdate) p += '\n\n---\n\n' + updateRoundNote;
   const components = await analysisComponentsSection(face, item, dir);
   if (components !== '') p += '\n\n---\n\n' + components;
   return p + '\n\n---\n\n# 工单\n\n' + contentOf(item);
 }
+
+/** What an update round is told beside the template. */
+export const updateRoundNote =
+  '# 本轮：更新分析\n\n票的 `## 已定` 一节有人的回答，或 `## 方案审查` 一节有审查意见。在 `## 分析` 现有草稿上更新，不要从头重写：' +
+  '已回答的问题从第 8 项移进第 7 项（写明按谁的回答定）；按回答和审查意见修订验收、风险和方案；新的问题只在命中触发清单时才进第 8 项。\n';
 
 /**
  * Go analysisPromptFor (task.Config.PromptFor): an analysis task's every candidate is prompted from the ticket as it
@@ -319,7 +333,7 @@ export async function analysisPromptFor(face: AnalysisFace, t: Task): Promise<st
   const wi = t.spec.analysis_of ?? '';
   if (wi === '') return '';
   try {
-    return await analysisPrompt(face, await face.ports.hub.getWorkItem(wi));
+    return await analysisPrompt(face, await face.ports.hub.getWorkItem(wi), t.spec.analysis_mode ?? '');
   } catch {
     return t.spec.prompt ?? '';
   }
@@ -340,13 +354,16 @@ export async function analysisSpawn(face: AnalysisFace, item: api.WorkItem, retr
  * between the check and the call — the stop check and tasks.spawn. entry, when the spawn serves a queued entry, is
  * marked as being dispatched for the duration (see AnalysisQueue.add).
  */
-export async function spawnAnalysis(face: AnalysisFace, item: api.WorkItem, retries: number, entry: AnalysisEntry | null): Promise<Task> {
-  const prompt = await analysisPrompt(face, item);
+export async function spawnAnalysis(face: AnalysisFace, item: api.WorkItem, retries: number, entry: AnalysisEntry | null, mode = entry?.mode ?? '', round = entry?.round ?? 0): Promise<Task> {
+  const prompt = await analysisPrompt(face, item, mode);
   if (face.stopping()) throw new ErrStopping();
   const tasks = face.boundTasks();
   if (entry !== null) face.queue.markDispatching(entry, true);
   try {
-    return await tasks.spawn({ project: item.project, prompt, analysis_of: item.id, analysis_retries: retries });
+    return await tasks.spawn({
+      project: item.project, prompt, analysis_of: item.id, analysis_retries: retries,
+      ...(mode !== '' ? { analysis_mode: mode } : {}), ...(round > 0 ? { analysis_round: round } : {}),
+    });
   } catch (err) {
     if (entry !== null) face.queue.markDispatching(entry, false);
     throw err;
@@ -402,6 +419,23 @@ export async function walkAnalysis(face: AnalysisFace): Promise<void> {
       return;
     }
     if (face.stopping()) return;
+    if ((head.mode ?? '') !== '') {
+      // a round's later task: it stands while this station holds the round and the ticket still prepares
+      if (!face.rounds.has(head.work_item_id) || !roundEntryNeeds(item)) {
+        await q.drop(head, 'the round ended or the ticket moved on');
+        continue;
+      }
+      if (blocked) return;
+      const err = await settle(spawnAnalysis(face, item, head.retries, head));
+      if (err === null) {
+        await q.drop(head, head.mode + ' dispatched');
+        continue;
+      }
+      if (analysisRetryable(err)) return;
+      log(`daemon: ${head.mode ?? ''} task of ${head.work_item_id} dropped: ${(err as Error).message}`);
+      await q.drop(head, 'dropped: ' + (err as Error).message);
+      continue;
+    }
     if (redoID !== '') {
       if (!redoEntryNeeds(item, redoID)) {
         await dropReleasing(face, head, 'the redo round was confirmed or the ticket moved on');
@@ -478,6 +512,31 @@ async function entryRound(face: AnalysisFace, head: AnalysisEntry): Promise<'ok'
   }
 }
 
+/** Whether a round's later task still has a ticket to serve: an execution ticket still in draft. */
+function roundEntryNeeds(item: api.WorkItem): boolean {
+  return gostd.trimSpace(item.bundle_name ?? '') !== '' && item.status === wistatus.StatusDraft;
+}
+
+/**
+ * ContinueRound: the round's next task (a plan review or an update analysis) — spawned at once when the task lane
+ * takes it, else queued behind what waits; the round stays held either way.
+ */
+export async function continueRound(face: AnalysisFace, wi: string, project: string, mode: string, round: number): Promise<void> {
+  const entry: AnalysisEntry = { work_item_id: wi, project, enqueued_at: formatTime(face.now()), retries: 0, mode, ...(round > 0 ? { round } : {}) };
+  if (!face.queue.empty() || analysisLaneBlocked(face)) {
+    await face.queue.add(entry);
+    void face.dispatch();
+    return;
+  }
+  const item = await face.ports.hub.getWorkItem(wi);
+  try {
+    await spawnAnalysis(face, item, 0, null, mode, round);
+  } catch (err) {
+    if (!analysisRetryable(err)) throw err;
+    await face.queue.add(entry);
+  }
+}
+
 /** p's rejection (null when it fulfilled). */
 async function settle(p: Promise<unknown>): Promise<unknown> {
   try {
@@ -486,6 +545,13 @@ async function settle(p: Promise<unknown>): Promise<unknown> {
   } catch (err) {
     return err ?? new Error('rejected');
   }
+}
+
+/** The mode and round a re-queued later task of a round keeps. */
+function roundOf(t: Task): Partial<AnalysisEntry> {
+  const mode = t.spec.analysis_mode ?? '';
+  if (mode === '') return {};
+  return { mode, ...((t.spec.analysis_round ?? 0) > 0 ? { round: t.spec.analysis_round } : {}) };
 }
 
 /** Go analysisRequeueCap: ruling 13 — an interrupted analysis is re-queued at most twice; the third comments and stops. */
@@ -502,6 +568,10 @@ export const analysisRequeueCap = 2;
 export async function onAnalysisTaskTerminal(face: AnalysisFace, t: Task): Promise<void> {
   const wi = t.spec.analysis_of ?? '';
   if (wi === '') return;
+  if (t.state === StateCompleted) {
+    await onAnalysisCompleted(face, t);
+    return;
+  }
   if (t.state !== StateCapped && t.state !== StateFailed && t.state !== StateInterrupted) return;
   const cancelled = t.state === StateInterrupted && t.error === ErrorCancelled;
   let state = '截停';
@@ -521,7 +591,7 @@ export async function onAnalysisTaskTerminal(face: AnalysisFace, t: Task): Promi
     body += '截停原因：候选模型全部临时失败（限流或上游不可用），墙钟预算用完。';
     if ((t.spec.analysis_retries ?? 0) === 0) {
       try {
-        await face.queue.requeue({ work_item_id: wi, project: t.spec.project, enqueued_at: formatTime(face.now()), retries: 1 });
+        await face.queue.requeue({ work_item_id: wi, project: t.spec.project, enqueued_at: formatTime(face.now()), retries: 1, ...roundOf(t) });
       } catch (err) {
         face.ports.log(`daemon: analysis ${t.id} of ${wi}: the re-queue failed: ${(err as Error).message}`);
       }
@@ -535,7 +605,7 @@ export async function onAnalysisTaskTerminal(face: AnalysisFace, t: Task): Promi
     const n = (t.spec.analysis_retries ?? 0) + 1;
     if (n <= analysisRequeueCap) {
       try {
-        await face.queue.requeue({ work_item_id: wi, project: t.spec.project, enqueued_at: formatTime(face.now()), retries: n });
+        await face.queue.requeue({ work_item_id: wi, project: t.spec.project, enqueued_at: formatTime(face.now()), retries: n, ...roundOf(t) });
       } catch (err) {
         face.ports.log(`daemon: analysis ${t.id} of ${wi}: the re-queue failed: ${(err as Error).message}`);
       }
@@ -573,7 +643,10 @@ export async function analysisEnqueueRoute(face: AnalysisFace, req: RouteRequest
   } catch (err) {
     return answerState({ state: 'failed', detail: (err as Error).message });
   }
-  if (!analysisNeeds(face, item, 0)) return answerState({ state: 'not_needed' });
+  if (!analysisNeeds(face, item, 0)) {
+    if (analyzedByHand(face, item)) return decideHandWritten(face, item);
+    return answerState({ state: 'not_needed' });
+  }
   // the ticket's round first: one another machine holds leaves the ticket unscheduled, naming who holds it (a round
   // this station already holds — a request queued or a task running here — carries on as before)
   const round = face.rounds.has(item.id) ? '' : newAnalysisRoundID();
@@ -604,6 +677,37 @@ export async function analysisEnqueueRoute(face: AnalysisFace, req: RouteRequest
   }
   if (round !== '') await face.rounds.release(item.id, round);
   return answerState({ state: 'failed', detail: (err as Error).message });
+}
+
+/** A draft whose analysis a person or a session wrote itself (no analysis marker): decided as it is. */
+function analyzedByHand(face: AnalysisFace, item: api.WorkItem): boolean {
+  const bundle = item.bundle_name ?? '';
+  if (item.status !== StatusDraft || gostd.trimSpace(bundle) === '') return false;
+  const content = contentOf(item);
+  return hasAnalysis(content) && !analysisUnconfirmed(content) && requiresAcceptance(face.ports.laneOf(item.project, bundle, item.lane_pin ?? null));
+}
+
+/**
+ * The decision over an analysis written by hand: under a round of its own, as after an analysis task; a plan review
+ * it calls for carries the round on. Answers state decided with the outcome.
+ */
+async function decideHandWritten(face: AnalysisFace, item: api.WorkItem): Promise<EngineResponse> {
+  const round = newAnalysisRoundID();
+  try {
+    await face.rounds.register(item.id, round);
+  } catch (err) {
+    return answerState({ state: 'failed', detail: (err as Error).message });
+  }
+  let out;
+  try {
+    out = await applyDecision(face, item.id, (t) => decideTicket(face, t));
+    if (out.kind === 'plan_review') await face.continueRound(item.id, item.project, ModePlanReview, out.round);
+  } catch (err) {
+    await face.rounds.release(item.id, round);
+    return answerState({ state: 'failed', detail: (err as Error).message });
+  }
+  if (out.kind !== 'plan_review') await face.rounds.release(item.id, round);
+  return answerState({ state: 'decided', outcome: out.kind, ...(out.kind === 'skipped' ? { detail: out.why } : {}) });
 }
 
 /** The answer of an analysis route the closed face no longer takes (W72; Go writeAdmissionErr's DAEMON-410). */

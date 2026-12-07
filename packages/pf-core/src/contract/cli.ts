@@ -587,6 +587,8 @@ export interface TaskSpec {
   synchronous?: boolean; // Synchronous bool
   analysis_of?: string; // AnalysisOf string
   analysis_retries?: number; // AnalysisRetries int
+  analysis_mode?: string; // a round's later task: update, replan or plan_review ("" = a first analysis)
+  analysis_round?: number; // a plan review's round
 }
 export const TaskSpec: GoType<TaskSpec> = go.struct("task.Spec", () => [
   go.field("project", go.string),
@@ -600,6 +602,8 @@ export const TaskSpec: GoType<TaskSpec> = go.struct("task.Spec", () => [
   go.field("synchronous", go.bool, 'omitempty'),
   go.field("analysis_of", go.string, 'omitempty'),
   go.field("analysis_retries", go.int, 'omitempty'),
+  go.field("analysis_mode", go.string, 'omitempty'),
+  go.field("analysis_round", go.int, 'omitempty'),
 ]);
 
 /** task.Summary */
