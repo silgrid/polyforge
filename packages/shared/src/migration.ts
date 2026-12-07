@@ -75,7 +75,7 @@ export const TEST_MARK = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 /**
  * A parsed manifest.json's summary, the same for the host's search and the Mac app's: both package formats import
- * (import-v02.mjs FORMATS: v1 from the released export kits, v2 since rc.1); any other document is no package.
+ * (import-v02.mjs FORMATS: v1 from the released export kits, v2 from the current one); any other document is no package.
  */
 export function manifestSummary(manifest: unknown): ManifestSummary | undefined {
   const fieldsOf = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
