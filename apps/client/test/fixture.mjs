@@ -804,7 +804,7 @@ export function createFixture({ tls, assets } = {}) {
   let remote; // 设置 → 常规 → 对外访问 (createRemote)
   let migrations; // 数据迁移 (createMigrations)
   let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails, lagEcho;
-  let job, jobQuestion, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background;
+  let job, jobQuestion, jobMode, notes, notesMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it),
   // `{ dropSelf: true }` (the page's own stream missing from the answer) or `{ holds }` (host holds over the quiet ones;
@@ -913,6 +913,10 @@ export function createFixture({ tls, assets } = {}) {
       wi: 'wi_fixture1', slug: 'polyforge#999', profile: 'public', status: 'needs_input',
     };
     jobQuestion = { id: 'ask-1', step: 'build', question: '请确认下一步。', askedAt: '2026-11-29T12:00:00Z' };
+    // The run notes waiting for the owner (GET /api/polyforge/notes, the 「待确认」 tab), rows as the host answers them;
+    // `notesMode: 'refuse'` refuses every conclusion as the AIHub would a note already concluded.
+    notes = structuredClone(options.notes ?? []);
+    notesMode = options.notesMode;
     workItemPage = options.workItemPage ?? 50;
     debugOptions = options.debug ?? {};
     resourcesLayout = options.resources ?? 'linux';
@@ -1521,6 +1525,20 @@ export function createFixture({ tls, assets } = {}) {
         }
         if (pathname === '/api/polyforge/cards' && method === 'GET') {
           return json(response, { pfPresent: true, cards: job ? [{ job, goal: '验证桌面工单栏', currentStep: 'build' }] : [] });
+        }
+        if (pathname === '/api/polyforge/notes' && method === 'GET') {
+          return json(response, { notes, pairs: [] });
+        }
+        if (pathname === '/api/polyforge/notes/resolve' && method === 'POST') {
+          const at = notes.findIndex(row => row.id === input?.note && row.profile === input?.profile);
+          if (at < 0) return json(response, { ok: false, outcome: 'refused', error: '待确认条目或处理参数无效。' }, 400);
+          if (notesMode === 'refuse') {
+            return json(response, { ok: false, outcome: 'refused', code: 'CORE-409', error: 'CORE-409: run note is already agreed' }, 409);
+          }
+          const state = { agree: 'agreed', disagree: 'disagreed', defer: 'deferred' }[input.decision];
+          if (!state) return json(response, { ok: false, outcome: 'refused', error: '处理方式无效。' }, 400);
+          const [row] = notes.splice(at, 1);
+          return json(response, { ok: true, note: { id: row.id, state, resolvedBasis: 'admin' } });
         }
         if (pathname === '/api/polyforge/running' && method === 'GET') {
           return json(response, { running: job && ['running', 'needs_input'].includes(job.status) ? 1 : 0 });

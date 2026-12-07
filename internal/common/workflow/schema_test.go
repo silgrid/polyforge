@@ -27,7 +27,7 @@ var schemaPath = filepath.Join(shippedRoot, SchemaDir, SchemaFile(ContractVersio
 
 // TestLaneSchemaIsTheRegistry: the committed schema is what LaneSchema
 // renders now (regenerate: `go generate ./internal/common/workflow`), and
-// the schema directory holds it alone.
+// it is the schema directory's only lane schema.
 func TestLaneSchemaIsTheRegistry(t *testing.T) {
 	want, err := LaneSchema()
 	if err != nil {
@@ -44,12 +44,15 @@ func TestLaneSchemaIsTheRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ents) != 1 || ents[0].Name() != SchemaFile(ContractVersion) {
-		var names []string
-		for _, e := range ents {
+	// the schedule contract's schema lives beside it (schedule-<N>.schema.json): only lane schemas count here
+	var names []string
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), "workflow-") {
 			names = append(names, e.Name())
 		}
-		t.Fatalf("%s holds %v, want %s alone (a contract bump replaces the schema)", SchemaDir, names, SchemaFile(ContractVersion))
+	}
+	if len(names) != 1 || names[0] != SchemaFile(ContractVersion) {
+		t.Fatalf("%s holds the lane schemas %v, want %s alone (a contract bump replaces the schema)", SchemaDir, names, SchemaFile(ContractVersion))
 	}
 }
 
