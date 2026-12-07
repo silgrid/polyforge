@@ -1,10 +1,12 @@
-// carries: apps/client/src/renderer/migration/*, apps/client/src/shared/migration-copy.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/client-state.ts
+// carries: apps/client/src/renderer/migration/*, apps/client/src/shared/migration-copy.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/SessionPanes.tsx
 // The 「数据迁移」 page in a browser (no Mac bridge), against the fixture host's /api/migrations stub (test/fixture.mjs
 // createMigrations; design lanes/D29/MIGX-DESIGN/design.md appendix A.1): opened only from a workspace (its 「⋯ → 导入」,
 // or 添加工作空间's 「从旧环境导入数据」), never from the sidebar; the steps end to end (no separate export step since
 // polyforge#319: the export tool goes in from ① 数据从哪里来, the download only a fallback), every error sentence of §8,
 // the transfer's states and its cancel, the export tool into a container or the machine itself with the words per source,
-// a workspace whose directory is gone, and a reload picking the transfer up again. Desktop 1280 and 1440; a phone has no
+// a workspace whose directory is gone, and a reload picking the transfer up again. The page is a tab of the panes (one per
+// workspace): a session and back keeps what it chose, 「⋯ → 导入」 again only brings it forward, the import conversation
+// opens beside it, a reload keeps it; the package list tells packages apart. Desktop 1280 and 1440; a phone has no
 // way in (no workspace management, polyforge#318; mobile-scope.spec.ts). Screenshots go to PF_MIGX_SHOTS when it is set
 // (lanes/D29/MIGX-UI/shots).
 import { mkdirSync } from 'node:fs';
@@ -75,12 +77,19 @@ async function signInSource(page: Page, password = 'old-secret') {
 
 async function startTransfer(page: Page) {
   await signInSource(page);
-  await expect(sourceStep(page).getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+  // Nothing is chosen for the owner.
+  const choice = sourceStep(page).getByRole('radio', { name: new RegExp(packageName) });
+  await expect(choice).not.toBeChecked();
+  await choice.check();
   await sourceStep(page).getByRole('button', { name: copy.source.start, exact: true }).click();
 }
 
+const tabs = (page: Page) => page.locator('.conversation-pane').getByRole('tab');
+const migrationTab = (page: Page, workspace = 'work') => page.getByRole('tab', { name: `${copy.title} · ${workspace}`, exact: true });
+
 test.describe('desktop 1440', () => {
-  test.use({ viewport: { width: 1440, height: 1000 } });
+  // The package list's export times are read in UTC.
+  test.use({ viewport: { width: 1440, height: 1000 }, timezoneId: 'UTC' });
 
   test('a browser walks the steps: into the entry\'s workspace, the kit, a password login with the host key, the package, a same-machine copy, the import and its conversation', async ({ page }) => {
     await start(page);
@@ -116,7 +125,9 @@ test.describe('desktop 1440', () => {
     await expect(containers.getByRole('radio', { name: copy.source.containerOption('workstation-old', false, true) })).toBeVisible();
     await expect(containers.getByRole('radio', { name: copy.source.machineDir })).toBeVisible();
     const choice = sourceStep(page).getByRole('radio', { name: new RegExp(packageName) });
-    await expect(choice).toBeChecked();
+    await expect(choice).not.toBeChecked();
+    await expect(sourceStep(page).getByRole('button', { name: copy.source.start, exact: true })).toBeDisabled();
+    await choice.check();
     await expect(sourceStep(page).getByRole('group', { name: copy.source.packages })).toContainText('1.2 GB');
     await shoot(page, 'web-1440-03-package');
     await sourceStep(page).getByRole('button', { name: copy.source.start, exact: true }).click();
@@ -138,8 +149,9 @@ test.describe('desktop 1440', () => {
     await shoot(page, 'web-1440-05-imported');
     await plainWords(page);
     await importStep(page).getByRole('button', { name: copy.import.open, exact: true }).click();
+    // The conversation opens in a new tab right after the page's, which stays behind it.
     await expect(panel(page)).toHaveCount(0);
-    await expect(page.getByRole('main', { name: copy.title, exact: true })).toHaveCount(0);
+    await expect(tabs(page)).toHaveText([`${copy.title} · work`, title]);
     await expect(rail(page).getByRole('button', { name: new RegExp(title) })).toBeVisible();
     await expect(page.locator('.session-view').getByText('用 import-v02 skill 导入 /fixture/work/v02-import')).toBeVisible();
 
@@ -166,6 +178,116 @@ test.describe('desktop 1440', () => {
     await openPanel(page, 'work');
     await expect(targetStep(page)).toContainText(copy.target.chosen(copy.target.current, 'work'));
     await expect(targetStep(page)).not.toContainText('alpha');
+    // One tab per workspace.
+    await expect(tabs(page)).toHaveText([`${copy.title} · alpha`, `${copy.title} · work`]);
+  });
+
+  test('the page is a tab: a session and back keeps the source, container and package; 「⋯ → 导入」 again only brings it forward; 「重新开始」 starts over', async ({ page }) => {
+    await start(page);
+    await openPanel(page);
+    await signInSource(page);
+    const containers = sourceStep(page).getByRole('group', { name: copy.source.container });
+    await containers.getByRole('radio', { name: copy.source.machineDir }).check();
+    await containers.getByRole('radio', { name: copy.source.containerOption('workstation-1', true, true) }).check();
+    const choice = sourceStep(page).getByRole('radio', { name: new RegExp(packageName) });
+    await choice.check();
+    // A session in the same pane, then the page's tab again: nothing was lost, nothing asked again.
+    await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(page.locator('.session-view')).toBeVisible();
+    await migrationTab(page).click();
+    await expect(sourceStep(page)).toContainText(copy.source.signedIn('root@127.0.0.1'));
+    await expect(containers.getByRole('radio', { name: copy.source.containerOption('workstation-1', true, true) })).toBeChecked();
+    await expect(choice).toBeChecked();
+    // 「⋯ → 导入」 of the same workspace from a session: the tab comes forward as it was.
+    await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+    await openPanel(page);
+    await expect(choice).toBeChecked();
+    await expect(page.getByRole('tab', { name: new RegExp(`^${copy.title}`) })).toHaveCount(1);
+    expect((await requests(page)).filter(row => row.method === 'POST' && row.path === '/api/migrations')).toHaveLength(1);
+    // A transfer under way survives the switch too, its progress read again when the tab shows.
+    await control(page, { advance: 0 });
+    await sourceStep(page).getByRole('button', { name: copy.source.start, exact: true }).click();
+    await expect(transferStep(page)).toContainText('0%');
+    await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+    await control(page, { advance: 600_000_000 });
+    await migrationTab(page).click();
+    await expect(transferStep(page)).toContainText(/4[56]%/);
+    // 「重新开始」, the page's own: the job leaves the page (it stays in the history), the source is to choose again.
+    await panel(page).getByRole('button', { name: copy.restart, exact: true }).click();
+    await expect(transferStep(page)).toContainText(copy.transfer.idle);
+    await expect(sourceStep(page).getByLabel(copy.source.label)).toHaveValue('');
+    await expect(panel(page).getByRole('button', { name: copy.restart, exact: true })).toHaveCount(0);
+    // Choosing a source is enough to offer it.
+    await sourceStep(page).getByLabel(copy.source.label).selectOption({ label: copy.source.thisMachine });
+    await expect(panel(page).getByRole('button', { name: copy.restart, exact: true })).toBeVisible();
+  });
+
+  test('split, the page and its import conversation show side by side; closing the page\'s tab closes the page', async ({ page }) => {
+    test.setTimeout(60_000);
+    await start(page, { advance: 2_000_000_000 });
+    await openPanel(page);
+    await startTransfer(page);
+    await expect(importStep(page).getByRole('button', { name: copy.import.run, exact: true })).toBeVisible({ timeout: 10_000 });
+    const left = page.locator('.conversation-pane').first();
+    await left.locator('summary[aria-label="窗格布局"]').click();
+    await left.getByRole('button', { name: '左右分屏', exact: true }).click();
+    await expect(page.locator('.conversation-pane')).toHaveCount(2);
+    await importStep(page).getByRole('button', { name: copy.import.run, exact: true }).click();
+    await importStep(page).getByRole('button', { name: copy.import.open, exact: true }).click();
+    const right = page.locator('.conversation-pane').nth(1);
+    await expect(right.getByRole('tab', { name: '导入 v0.2 数据 · 1a2b3c4d' })).toBeVisible();
+    await expect(right.locator('.session-view').getByText('用 import-v02 skill 导入 /fixture/work/v02-import')).toBeVisible();
+    // Both in view: the page in the left pane, the conversation in the right one.
+    await expect(left.getByRole('main', { name: copy.title })).toBeVisible();
+    await expect(left.getByRole('tab')).toHaveText([`${copy.title} · work`]);
+    await shoot(page, 'web-1440-08-split');
+    await left.getByRole('button', { name: `关闭 ${copy.title} · work`, exact: true }).click();
+    await expect(panel(page)).toHaveCount(0);
+  });
+
+  test('the package list: one row per sha256 with every place, where each was exported, the imported one marked, test packages folded, none chosen', async ({ page }) => {
+    const real = { createdAt: '2026-12-06T07:22:00Z', environment: 'v0.2-workstation', workspace: '/workspace/demo-ws' };
+    const sha = (c: string) => c.repeat(64);
+    await start(page, { hosts: { self: { name: 'fixture-host', imported: [sha('a')] } }, source: { packages: {
+      c0ffee0000000001: [
+        { path: '/root/a/pf-v02-export-1.tar.gz', size: 10_485_760, mtime: Date.parse('2026-12-06T07:30:00Z'), sha256: sha('a'), manifest: real },
+        { path: '/root/w/migrate-e2e/local/pf-v02-export-2.tar.gz', size: 2_048, mtime: Date.parse('2026-12-07T01:00:00Z'), sha256: sha('b'),
+          manifest: { ...real, workspace: '/workspace', test: 'migrate-e2e' } },
+        { path: '/home/u/copy/pf-v02-export-1.tar.gz', size: 10_485_760, mtime: Date.parse('2026-12-06T08:00:00Z'), sha256: sha('a'), manifest: real },
+        { path: '/root/migx/pf-v02-export-3.tar.gz', size: 4_096, mtime: Date.parse('2026-12-05T00:00:00Z'), sha256: sha('c'),
+          manifest: { createdAt: '2026-12-05T00:00:00Z', environment: 'v0.2-workstation', workspace: '/workspace/demo', test: 'migx' } },
+        { path: '/srv/new/pf-v02-export-4.tar.gz', size: 20_971_520, mtime: Date.parse('2026-12-07T02:00:00Z'), sha256: sha('d'),
+          manifest: { createdAt: '2026-12-07T02:00:00Z', environment: 'v0.3-host', workspace: '/workspace/team' } },
+      ], c0ffee0000000002: [], machine: [] } } });
+    await openPanel(page);
+    await signInSource(page);
+    const list = sourceStep(page).getByRole('group', { name: copy.source.packages });
+    const radios = list.getByRole('radio');
+    await expect(radios).toHaveCount(2);
+    for (const radio of await radios.all()) await expect(radio).not.toBeChecked();
+    const rows = list.locator('label');
+    await expect(rows.nth(0)).toContainText(`team · ${copy.source.environments['v0.3-host']} · ${copy.source.exportedAt('12-07 02:00')}`);
+    await expect(rows.nth(1)).toContainText(`demo-ws · ${copy.source.environments['v0.2-workstation']} · ${copy.source.exportedAt('12-06 07:22')}`);
+    await expect(rows.nth(1)).toContainText(copy.source.importedMark);
+    await expect(rows.nth(1)).toContainText(copy.source.places(2));
+    await expect(rows.nth(1)).toHaveAttribute('title', '/root/a/pf-v02-export-1.tar.gz\n/home/u/copy/pf-v02-export-1.tar.gz');
+    await expect(rows.nth(0)).not.toContainText(copy.source.importedMark);
+    await expect(list).toContainText(copy.source.testsHidden(2));
+    await expect(sourceStep(page).getByRole('button', { name: copy.source.start, exact: true })).toBeDisabled();
+    await shoot(page, 'web-1440-09-packages');
+    // The test packages on demand, marked so.
+    await list.getByRole('button', { name: copy.source.showTests, exact: true }).click();
+    await expect(radios).toHaveCount(4);
+    await expect(rows.nth(2)).toContainText(copy.source.testMark);
+    await list.getByRole('button', { name: copy.source.hideTests, exact: true }).click();
+    await expect(radios).toHaveCount(2);
+    // The owner's pick goes, by its first place.
+    await rows.nth(1).getByRole('radio').check();
+    await sourceStep(page).getByRole('button', { name: copy.source.start, exact: true }).click();
+    const started = (await requests(page)).find(row => row.path.endsWith('/start'));
+    expect(started?.body).toEqual({ container: 'c0ffee0000000001', path: '/root/a/pf-v02-export-1.tar.gz' });
+    await plainWords(page);
   });
 
   test('添加工作空间 with 「从旧环境导入数据」: the new workspace\'s page opens with it chosen; without the box the dialog shows its result', async ({ page }) => {
@@ -235,8 +357,9 @@ test.describe('desktop 1440', () => {
     await startTransfer(page);
     await expect(transferStep(page)).toContainText(copy.transfer.sameHost);
     await page.reload();
-    await openPanel(page);
-    // The page picked the moving job up again by itself.
+    // The tab came back with the panes, and its page picked the moving job up again by itself.
+    await expect(panel(page)).toBeVisible();
+    await expect(migrationTab(page)).toHaveAttribute('aria-selected', 'true');
     await expect(transferStep(page)).toContainText(copy.transfer.sameHost);
     await expect(transferStep(page)).toContainText('0%');
     await control(page, { advance: 600_000_000 });
@@ -368,7 +491,7 @@ test.describe('desktop 1280', () => {
     await control(page, { source: { packages: { c0ffee0000000001: [{ path: packagePath, size: 1_288_490_188, mtime: Date.parse('2026-12-04T01:02:03Z'),
       sha256: '1a2b3c4d'.repeat(8) }], c0ffee0000000002: [], machine: [] } } });
     await sourceStep(page).getByRole('button', { name: copy.kit.research, exact: true }).click();
-    await expect(sourceStep(page).getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+    await sourceStep(page).getByRole('radio', { name: new RegExp(packageName) }).check();
     await expect(sourceStep(page).getByRole('button', { name: copy.source.start, exact: true })).toBeEnabled();
     const kitPosts = (await requests(page)).filter(row => row.method === 'POST' && row.path.endsWith('/kit'));
     expect(kitPosts.map(row => [row.path.replace(/[0-9a-f]{16}/, '<id>'), row.body]))
@@ -404,7 +527,7 @@ test.describe('desktop 1280', () => {
     await start(page, { hosts: { self: { name: 'fixture-host', kit: null } } });
     await openPanel(page);
     await signInSource(page);
-    await expect(sourceStep(page).getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+    await expect(sourceStep(page).getByRole('radio', { name: new RegExp(packageName) })).not.toBeChecked();
     await expect(sourceStep(page).getByRole('button', { name: copy.kit.install })).toHaveCount(0);
     await expect(sourceStep(page).getByRole('button', { name: copy.kit.manual })).toHaveCount(0);
     await expect(sourceStep(page).getByRole('alert')).toHaveText(copy.kit.missing);
@@ -426,6 +549,7 @@ test.describe('desktop 1280', () => {
     await openPanel(page);
     await control(page, { refuse: { start: { status: 409, code: 'workspace-dir-missing', error: copy.target.missingDir('work', '/fixture/work') } } });
     await signInSource(page);
+    await sourceStep(page).getByRole('radio', { name: new RegExp(packageName) }).check();
     await sourceStep(page).getByRole('button', { name: copy.source.start, exact: true }).click();
     await expect(targetStep(page).getByRole('alert')).toHaveText(copy.target.missingDir('work', '/fixture/work'));
   });
@@ -462,7 +586,7 @@ test.describe('desktop 1280', () => {
     // The host moves the job on by itself (here: to the Mac app's pump); a page that opens again picks it up.
     await control(page, { patch: { status: 'waiting-pump' } });
     await page.reload();
-    await openPanel(page);
+    await expect(panel(page)).toBeVisible();
     await expect(transferStep(page)).toContainText(copy.transfer.waitingPump);
     await control(page, { patch: { status: 'transferring' } });
     await expect(transferStep(page)).toContainText(copy.transfer.fallback('目标工作空间是命名卷'));

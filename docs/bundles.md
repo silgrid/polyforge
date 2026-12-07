@@ -90,6 +90,13 @@ branch's last batch and handing a red it does not repair over as urgent fix
 tickets with known reds; filed by a person with `pf file create --bundle
 integrate` and `pf submit`, one unfinished batch per branch;
 [concepts](concepts.md#the-integration-lane)),
+`rehearse` (the release rehearsal lane: one work item per rehearsal of a
+project's newest default-branch commit — `rehearse` → `settle` → `close`,
+three agent steps, none of which asks anyone: the repository's declared
+release procedure, stopped before anything is published, run at the pinned
+head; a red handed over like an integration batch's, as urgent fix tickets
+with known reds of source `l3`; one unfinished rehearsal per project;
+[workflow contract](reference/workflow-contract.md#release-rehearsal)),
 `micro` and `release` (the project-agnostic release flow). The four delivery
 lanes `develop` superseded were removed
 (`workflows/_archive/README.md`).

@@ -64,7 +64,15 @@ test('a browser on a real host walks the four steps: this machine over SSH with 
   const containers = source.getByRole('group', { name: copy.source.container });
   await expect(containers.getByRole('alert')).toHaveText(copy.source.dockerAbsent);
   await expect(containers.getByRole('radio', { name: copy.source.machineDir })).toBeChecked();
-  await expect(source.getByRole('radio', { name: new RegExp(pkg.name.replaceAll('.', '\\.')) })).toBeChecked({ timeout: 30_000 });
+  // The package is a test run's (package.mjs marks it): listed apart, none chosen; shown, then picked.
+  const packages = source.getByRole('group', { name: copy.source.packages });
+  await expect(packages).toContainText(copy.source.testsHidden(1), { timeout: 30_000 });
+  await expect(packages.getByRole('radio')).toHaveCount(0);
+  await packages.getByRole('button', { name: copy.source.showTests, exact: true }).click();
+  const choice = source.getByRole('radio', { name: new RegExp(pkg.name.replaceAll('.', '\\.')) });
+  await expect(choice).not.toBeChecked();
+  await expect(packages).toContainText(`demo · ${copy.source.environments['v0.2-workstation']}`);
+  await choice.check();
   await source.getByRole('button', { name: copy.source.start, exact: true }).click();
 
   // ② Same machine, but this host is no container: the network transfer, then the sha256 check.
@@ -81,7 +89,9 @@ test('a browser on a real host walks the four steps: this machine over SSH with 
   await expect(imported).toContainText(title);
   expect(await panel(page).textContent()).not.toMatch(/工作站|客户端|宿主机|Cell/);
   await imported.getByRole('button', { name: copy.import.open, exact: true }).click();
+  // The conversation opens in a tab beside the page's, which stays.
   await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: `${copy.title} · w1`, exact: true })).toBeVisible();
   await expect(rail(page).getByRole('button', { name: new RegExp(title) })).toBeVisible();
   await expect(page.locator('.session-view').getByText(/用 import-v02 skill 导入/).first()).toBeVisible();
   await expect(page.locator('.session-view').getByText(/^答/).first()).toBeVisible({ timeout: 60_000 });

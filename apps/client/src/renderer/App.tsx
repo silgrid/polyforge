@@ -41,7 +41,8 @@ import type { FileReveal, FilesWorkspace, OpenInFiles } from './open-in-files.ts
 import type { SidebarSide } from './SidebarResize.tsx';
 import { NewSessionMenu, SessionPicker } from './PanePicker.tsx';
 import { SessionPanes } from './SessionPanes.tsx';
-import { initialPaneLayout, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab, webTabId } from './pane-layout.ts';
+import { initialPaneLayout, isSessionTab, listPanes, pageTab, reducePanes, restorePaneLayout, savePaneLayout, webTab, webTabId } from './pane-layout.ts';
+import type { PageKind, PageTab, Pane } from './pane-layout.ts';
 import { usePoll } from './poll.ts';
 import { applyDocumentPreferences, mergePreferences, terminalPreferences } from './shell-preferences.ts';
 import { useHighDpi } from './screen-density.ts';
@@ -88,7 +89,7 @@ const listPollMs = 5_000;
  */
 const workspaceRetryMs = [1_000, 2_000, 4_000];
 
-type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub' | 'migration' | 'rebuild';
+type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
 /**
  * The workspace index of one connection; `index` stays while a reread runs or fails. `lost`: the last read got no answer
@@ -102,8 +103,7 @@ const deletedKey = (name: string) => `x:${name}`;
 const directoryKey = (cwd: string) => `d:${cwd}`;
 // The workstation keeps each page's side panel choice under its own key.
 const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel',
-  // 重建环境 follows 数据迁移 (an import ends there) and shares its choice.
-  aihub: 'dashboardPanel', migration: 'migrationPanel', rebuild: 'migrationPanel' } as const satisfies
+  aihub: 'dashboardPanel' } as const satisfies
   Record<CenterPage, keyof ClientState>;
 
 type Drawer = SidePanelChoice;
@@ -283,10 +283,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }>();
   const [teamUnread, setTeamUnread] = useState(0);
   const [created, setCreated] = useState<Session[]>([]);
-  // 「⋯ → 导入」 of a workspace: the 数据迁移 page opens on this host and it (`serial` makes each choice count).
-  const [migrationPreset, setMigrationPreset] = useState<{ workspace: string; serial: number }>();
-  // 「⋯ → 重建环境」 of a workspace (or 添加工作空间 that bound projects): the 重建环境 page shows it.
-  const [rebuildWorkspace, setRebuildWorkspace] = useState<string>();
   const createInFlight = useRef<symbol>(undefined);
   const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState('');
@@ -370,8 +366,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // Each center page remembers its own side panel; an unset page uses its default (see `panel`).
   const drawers: Partial<Record<CenterPage, Drawer>> = {
     conversation: clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
-    workflows: clientState.workflowsPanel, aihub: clientState.dashboardPanel, migration: clientState.migrationPanel,
-    rebuild: clientState.migrationPanel,
+    workflows: clientState.workflowsPanel, aihub: clientState.dashboardPanel,
   };
   const [centerPage, setCenterPage] = useState<CenterPage>('conversation');
   const conversations = useRef<HTMLDivElement>(null);
@@ -593,17 +588,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const workItemsOpen = centerPage === 'work-items';
   const workflowsOpen = centerPage === 'workflows';
   const aihubOpen = centerPage === 'aihub';
-  const migrationOpen = centerPage === 'migration';
-  const rebuildOpen = centerPage === 'rebuild';
-  // The 数据迁移 page stays mounted once opened (hidden elsewhere): what it was choosing survives a look at a conversation.
-  const [migrationMounted, setMigrationMounted] = useState(false);
-  useEffect(() => { if (migrationOpen) setMigrationMounted(true); }, [migrationOpen]);
   const conversationPanel = drawers.conversation ?? (viewport > 1000 ? 'jobs' : 'closed');
   // Until the memory page gets its own choice it keeps a wide non-jobs panel from the conversation page.
   const savedPanel: Drawer = onConversationPage ? conversationPanel
     : memoryOpen ? drawers.memory ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
       : workItemsOpen ? drawers['work-items'] ?? 'closed' : workflowsOpen ? drawers.workflows ?? 'closed'
-        : aihubOpen ? drawers.aihub ?? 'closed' : rebuildOpen ? drawers.rebuild ?? 'closed' : drawers.migration ?? 'closed';
+        : drawers.aihub ?? 'closed';
   // 调试 saved on a desktop is no panel at a phone's width (a phone's 调试 is a settings page).
   const panel = phoneShell() ? phonePanel : phone && savedPanel === 'debug' ? 'closed' : savedPanel;
   const panelOpen = panel !== 'closed';
@@ -624,6 +614,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const workspaceState = connection && workspaceRead?.key === connection.key ? workspaceRead : undefined;
   const workspaceIndex = workspaceState?.index;
   const registered = workspaceIndex?.workspaces ?? [];
+  // Page tabs restored (or opened) without their workspace's name take the sidebar's; a name already right changes nothing.
+  useEffect(() => {
+    if (!workspaceIndex) return;
+    dispatchPanes({ type: 'page-names', names: new Map(workspaceIndex.workspaces.map(item => [item.path, item.name])) });
+  }, [workspaceIndex, layout.tree]);
+
   // The workstation root: general conversations run there (GET /api/sessions defaultCwd).
   const root = connection?.list.defaultCwd || workspaceIndex?.root || '/workspace';
   const listed = connection?.list.sessions ?? [];
@@ -647,9 +643,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const all = [...created.filter(row => !sessionsById.has(row.id)).map(placed), ...listed];
   const panes = listPanes(layout.tree);
   const selected = panes.find(pane => pane.id === layout.selected);
-  // The selected pane's session; a 网页 tab (WebTab.tsx) shows none, so the session panels show nothing for it.
+  // The selected pane's session; a 网页 tab (WebTab.tsx) or a page tab shows none, so the session panels show nothing for it.
   const shownTab = selected?.tabs.find(row => row.id === selected.active);
-  const session = isWebTab(shownTab) ? undefined : shownTab;
+  const session = isSessionTab(shownTab) ? shownTab : undefined;
   const sessionPlace = session && placed(session);
   const running = new Set(connection?.list.running);
   const awaiting = new Set(connection?.list.awaiting);
@@ -781,7 +777,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       if (!place?.connected) return undefined;
       for (const pane of place.panes) {
         const row = pane.tabs.find(item => item.id === pane.active);
-        if (row && !isWebTab(row) && row.id === request.sessionId) return { pane: pane.id, row };
+        if (isSessionTab(row) && row.id === request.sessionId) return { pane: pane.id, row };
       }
     };
     const found = find();
@@ -1076,21 +1072,19 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }
 
   /**
-   * 数据迁移, opened only for a workspace (its 「⋯ → 导入」, or one 添加工作空间 just made with 「从旧环境导入数据」): a new
-   * migration into it on this host.
+   * A page tab of a workspace in the selected pane, or the open one brought forward: opening it again never starts it
+   * over (its page's own 「重新开始」 does).
    */
-  function showMigration(workspace: string) {
+  function showPage(page: PageKind, workspace: string) {
     setMobileNav(false);
-    setMigrationPreset(current => ({ workspace, serial: (current?.serial ?? 0) + 1 }));
-    setCenterPage('migration');
+    dispatchPanes({ type: 'open', row: pageTab(page, workspace, workspaceName(workspace)) });
+    setCenterPage('conversation');
   }
 
+  /** 数据迁移 into a workspace on this host: its 「⋯ → 导入」, or one 添加工作空间 just made with 「从旧环境导入数据」. */
+  const showMigration = (workspace: string) => showPage('migration', workspace);
   /** 重建环境 of a workspace: its repositories' declared environment, checked against this host and rebuilt. */
-  function showRebuild(workspace: string) {
-    setMobileNav(false);
-    setRebuildWorkspace(workspace);
-    setCenterPage('rebuild');
-  }
+  const showRebuild = (workspace: string) => showPage('rebuild', workspace);
 
   function resizeSidebar(side: SidebarSide, width: number) {
     const value = side === 'left' ? clamp(176, width, 340) : clamp(rightSidebarMin, width, rightMax);
@@ -1122,6 +1116,22 @@ export function App({ transport }: { transport: BrowserTransport }) {
   async function exportFrom(workspace: Workspace) {
     try { openStarted(await exportWorkspace(workspace.path), workspace.path); }
     catch (error) { toast(`未能开始导出：${errorText(error)}`, { tone: 'error' }); }
+  }
+
+  /**
+   * 数据迁移's import conversation, beside its tab, which stays: in another pane when the layout is split (both in view),
+   * else a new tab right after it. A layout is never split for it.
+   */
+  function openImport(session: StartedSession, tab: PageTab, owner: Pane) {
+    if (!connection) return;
+    const row: Session = sessionsById.get(session.id) ?? { ...session, archived: false, workspace: session.cwd, general: false };
+    setCreated(current => [row, ...current.filter(item => item.id !== row.id)]);
+    revealInNavigation(row);
+    const other = phone ? undefined : panes.find(pane => pane.id !== owner.id);
+    dispatchPanes(other ? { type: 'open', row, pane: other.id } : { type: 'open', row, pane: owner.id, after: tab.id });
+    setCenterPage('conversation');
+    setMobileNav(false);
+    void refresh(connection.key);
   }
 
   function openSession(row: Session, pane = layout.selected) {
@@ -1247,8 +1257,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setConnection(current => current?.key === key
       ? { ...current, list: { ...current.list, sessions: current.list.sessions.map(update) } } : current);
     setCreated(current => current.map(update));
-    const tab = panes.flatMap(pane => pane.tabs).find(row => row.id === id && !isWebTab(row));
-    if (tab && !isWebTab(tab) && !('seenAt' in change)) dispatchPanes({ type: 'refresh', rows: new Map([[id, update(tab)]]) });
+    const tab = panes.flatMap(pane => pane.tabs).find(row => row.id === id && isSessionTab(row));
+    if (isSessionTab(tab) && !('seenAt' in change)) dispatchPanes({ type: 'refresh', rows: new Map([[id, update(tab)]]) });
   }
 
   // The messages of a session in view are seen: the host records how far (`seenAt`), so the green dot stays off on
@@ -1365,7 +1375,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   function contextCwd(pane: number) {
     const owner = panes.find(item => item.id === pane);
     const active = owner?.tabs.find(tab => tab.id === owner.active);
-    const row = isWebTab(active) ? undefined : active;
+    const row = isSessionTab(active) ? active : undefined;
     const place = row && placed(row).workspace;
     // A disabled workspace takes no new session: the root does.
     return (place && !disabledPaths.has(place) && place) || root;
@@ -1707,6 +1717,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow || phone} phone={phone}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={pane => panes.length === 1 ? newSession(pane) : open('choose', pane)}
+            renderPage={(pane, tab, shown) => <div className="pane-page" hidden={!shown}>{tab.page === 'migration'
+              ? <MigrationPanel key={`${connection?.key ?? 'disconnected'}:${tab.id}`} hosts={hosts} station={station} localStation={localStation}
+                origin={origin} workspaces={registered.filter(item => !item.disabled)} hostRoot={workspaceIndex?.hostRoot ?? null}
+                workspace={tab.workspace} visible={shown && onConversationPage} blocked={dataBlocked}
+                onOpenSession={started => openImport(started, tab, pane)} />
+              : <RebuildPanel key={`${connection?.key ?? 'disconnected'}:${tab.id}`} workspace={tab.workspace}
+                name={workspaceName(tab.workspace)} visible={shown && onConversationPage} />}</div>}
             renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} transport={transport}
               // A deleted workspace's session is read-only history, shown as an archived one.
               session={placed(row).deletedWorkspace ? { ...row, archived: true } : row}
@@ -1795,16 +1812,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
             cells={workspaceIndex?.cells} cellsError={workspaceIndex ? undefined : workspaceState?.error} openSettings={openSettings}
             onAnswer={wi => { setRunningJobFocus({ wi }); setPanel('jobs', 'aihub'); }} onOpenWorkItem={openWorkItem}
             saved={clientState} save={patch => clientStore.update(patch)} />
-        </div>}
-        {(migrationOpen || migrationMounted) && <div className="shell-center-page" hidden={!migrationOpen}>
-          <MigrationPanel key={connection?.key ?? 'migration:disconnected'} hosts={hosts} station={station} localStation={localStation}
-            origin={origin} workspaces={registered.filter(item => !item.disabled)} hostRoot={workspaceIndex?.hostRoot ?? null}
-            preset={migrationPreset} visible={migrationOpen} blocked={dataBlocked}
-            onOpenSession={started => openStarted(started, started.cwd)} />
-        </div>}
-        {rebuildOpen && rebuildWorkspace && <div className="shell-center-page">
-          <RebuildPanel key={`${connection?.key ?? 'rebuild:disconnected'}:${rebuildWorkspace}`} workspace={rebuildWorkspace}
-            name={workspaceName(rebuildWorkspace)} visible={rebuildOpen} />
         </div>}
       </div>
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>

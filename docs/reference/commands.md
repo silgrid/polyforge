@@ -2708,6 +2708,15 @@ was judged), print `(schedule)`, `(built-in schedule)` or `(workspace
 schedule)` after the directory, and a defect exits 1 (`workflows validate:
 schedules with contract errors` when every lane is clean).
 
+A path ending in `rehearsal.json` — a repository's
+`.polyforge/rehearsal.json` — is judged as a release rehearsal declaration
+by the rehearsal loader, its defects with `RHS-*` codes and JSON paths
+([Release rehearsal](workflow-contract.md#release-rehearsal)). It reports
+under `rehearsals` in `--json` (the lane report's fields, the file as
+`dir`; absent when none was judged), prints `rehearsal` and the file, and a
+defect exits 1 (`workflows validate: rehearsal declarations with contract
+errors` when every lane and schedule is clean).
+
 ### `pf workflows show` — one lane as the loader read it
 
 `pf workflows show <lane> [--cwd <dir>]` prints one JSON document (with or
