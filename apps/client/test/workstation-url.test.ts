@@ -1,7 +1,7 @@
 // carries: apps/client/src/main/workstation-url.ts, apps/client/src/shared/client-app-bridge.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isExternalWebPage, isPageBlob, isPreviewPage, isTailscaleLoginPage, previewExit, workstationOrigin } from '../src/main/workstation-url.ts';
+import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isExternalWebPage, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from '../src/main/workstation-url.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 
 const { err } = WORKSTATION_COPY;
@@ -123,15 +123,33 @@ test('a page blob is a blob: URL its host\'s own page made: same scheme, host an
   ]) assert.equal(isPageBlob(origin, address), false, address);
 });
 
-test('a preview the Mac app opens in a window of its own: the host\'s own /preview/<port>/ pages only (dev.31 PREVIEW)', { timeout: 10_000 }, () => {
+test('a preview the Mac app opens in a window of its own: the host name\'s /preview/<port>/ pages only, its preview origin\'s too', { timeout: 10_000 }, () => {
   const origin = 'https://office.example.com:8443';
-  for (const address of [`${origin}/preview/5173/`, `${origin}/preview/5173/src/main.ts?t=1#x`, 'http://127.0.0.1:30141/preview/65535/']) {
+  for (const address of [`${origin}/preview/5173/`, `${origin}/preview/5173/src/main.ts?t=1#x`, 'http://127.0.0.1:30141/preview/65535/',
+    // The preview origin: the same scheme and name on another port.
+    'https://office.example.com:8444/preview/5173/', 'https://office.example.com/preview/5173/', 'http://127.0.0.1:30144/preview/5173/']) {
     assert.equal(isPreviewPage(address.startsWith('http://') ? 'http://127.0.0.1:30141' : origin, address), true, address);
   }
   for (const address of [`${origin}/preview/5173`, `${origin}/preview/0/`, `${origin}/preview/05173/`, `${origin}/preview/abc/`,
     `${origin}/app/`, `${origin}/api/preview/ports`, `${origin}/preview/5173%2f..%2fapp/`, 'https://evil.example.com:8443/preview/5173/',
-    'https://office.example.com/preview/5173/', `https://user@office.example.com:8443/preview/5173/`, `blob:${origin}/preview/5173/`]) {
+    'http://office.example.com:8444/preview/5173/', 'https://office.example.com.evil.example/preview/5173/',
+    `https://user@office.example.com:8443/preview/5173/`, `blob:${origin}/preview/5173/`]) {
     assert.equal(isPreviewPage(origin, address), false, address);
+  }
+});
+
+test('a host page\'s subframe goes only to its preview origin\'s frame page and previews: another origin than the page', { timeout: 10_000 }, () => {
+  const origin = 'http://127.0.0.1:30143';
+  for (const address of ['http://127.0.0.1:30144/frame/?to=%2Fpreview%2F5173%2F', 'http://127.0.0.1:30144/preview/5173/',
+    'http://127.0.0.1:30144/preview/5173/a?b#c']) {
+    assert.equal(isWebTabFrame(origin, address), true, address);
+  }
+  // The page's own origin never: a dev page in a frame of it would reach the app's bridges through `parent`.
+  for (const address of [`${origin}/preview/5173/`, `${origin}/frame/?to=%2Fpreview%2F5173%2F`, `${origin}/app/`,
+    'http://127.0.0.1:30144/app/', 'http://127.0.0.1:30144/api/sessions', 'http://127.0.0.1:30144/frame/x', 'http://127.0.0.1:30144/frame',
+    'http://localhost:30144/preview/5173/', 'https://127.0.0.1:30144/preview/5173/', 'http://u:p@127.0.0.1:30144/preview/5173/',
+    'https://example.com/', 'about:blank', 'javascript:alert(1)', 'not a url', '']) {
+    assert.equal(isWebTabFrame(origin, address), false, address);
   }
 });
 

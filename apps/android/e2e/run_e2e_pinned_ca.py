@@ -286,7 +286,8 @@ def caddy_up():
     CREATED.append(("container", CADDY))
     CREATED.append(("volume", CADDY_DATA))
     docker("run", "-d", "--name", CADDY, "--network", NET, "--ip", HOST_IP, "--add-host", f"station:{GW}",
-           "-e", f"WORKSTATION_HTTPS_HOST={HOST_IP}", "-v", f"{caddyfile()}:/etc/caddy/Caddyfile:ro",
+           "-e", f"WORKSTATION_HTTPS_HOST={HOST_IP}", "-e", f"WORKSTATION_PREVIEW_SITE={HOST_IP}:8443",
+           "-v", f"{caddyfile()}:/etc/caddy/Caddyfile:ro",
            "-v", f"{CADDY_DATA}:/data", args.caddy_image)
     for _ in range(40):
         if run(["docker", "exec", CADDY, "test", "-f", "/data/caddy/pki/authorities/local/root.crt"]).returncode == 0:

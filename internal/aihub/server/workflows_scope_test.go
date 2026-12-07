@@ -271,7 +271,7 @@ func TestScopeDeleteAndWiden(t *testing.T) {
 	}
 	code, body = e.do(t, "DELETE", "/api/v1/workflows/p4", e.pmaint, nil, nil)
 	e.wantErr(t, "the project maintainer deletes a widened workflow", code, body, api.ErrAuthForbidden, "", http.StatusForbidden)
-	if code, body := e.do(t, "PUT", "/api/v1/projects/beta/workflows/p4", e.mallory, api.WorkflowInstallRequest{}, nil); code != http.StatusOK {
+	if code, body := e.do(t, "PUT", "/api/v1/projects/beta/workflows/p4", e.key, api.WorkflowInstallRequest{}, nil); code != http.StatusOK {
 		t.Fatalf("install a widened workflow elsewhere: %d %s", code, body)
 	}
 	var list api.WorkflowInstallsList
@@ -297,12 +297,27 @@ func TestScopeInstallsInItsOwnProjectOnly(t *testing.T) {
 	e := newScopeEnv(t)
 	v1 := e.publishInto(t, e.alice, "pi", "alpha", regLane("pi"))
 	code, body, _ := e.install(t, e.bob, "pi", api.WorkflowInstallRequest{})
+	e.wantErr(t, "a writer of alpha installs it there", code, body, api.ErrAuthForbidden, "", http.StatusForbidden)
+	code, body, _ = e.install(t, e.pmaint, "pi", api.WorkflowInstallRequest{})
 	if code != http.StatusOK {
-		t.Fatalf("a writer of alpha re-installs it there: %d %s", code, body)
+		t.Fatalf("a maintainer of alpha re-installs it there: %d %s", code, body)
 	}
 	code, raw := e.do(t, "PUT", "/api/v1/projects/beta/workflows/pi", e.key, api.WorkflowInstallRequest{}, nil)
 	e.wantErr(t, "install into another project by one who sees it", code, raw, api.ErrCoreConflict, api.ReasonWorkflowProjectScoped, http.StatusConflict)
 	code, raw = e.do(t, "PUT", "/api/v1/projects/beta/workflows/pi", e.mallory, api.WorkflowInstallRequest{}, nil)
+	e.wantErr(t, "install by a writer of the other project", code, raw, api.ErrAuthForbidden, "", http.StatusForbidden)
+	bm, err := e.admin.CreateUser("bmaint", "bmaint@example.com", "writer", "human")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bk, err := e.admin.CreateAPIKey(bm.ID, "bmaint", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.admin.AddMember(e.adminProjectID(t, "beta"), bm.ID, "maintainer"); err != nil {
+		t.Fatal(err)
+	}
+	code, raw = e.do(t, "PUT", "/api/v1/projects/beta/workflows/pi", bk.Plain, api.WorkflowInstallRequest{}, nil)
 	e.wantErr(t, "install into another project by one who cannot see it", code, raw, api.ErrCoreNotFound, "", http.StatusNotFound)
 	if code, raw, wi := e.createPinned(t, e.alice, "pi", publicPin(v1)); code != http.StatusCreated || wi.LanePin == nil {
 		t.Fatalf("pin the project workflow in its project: %d %s", code, raw)
