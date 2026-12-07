@@ -91,7 +91,7 @@ async function main() {
       for (const r of body.repo_inventory ?? []) if (!state.projects[body.project].repos.some(p => p.name === r.name)) fail('CORE-400', `repo ${r.name}`);
       state.seq[body.project] = (state.seq[body.project] ?? 0) + 1;
       const wi = { id: id('wi_'), slug: `${body.project}#${state.seq[body.project]}`, project: body.project, goal: body.goal, content: body.content ?? null,
-        parent_id: body.parent_id ?? null, status: 'queued', priority: body.priority ?? 'normal', milestone: body.milestone ?? null, labels: body.labels ?? [],
+        parent_id: body.parent_id ?? null, status: body.bundle_name ? 'ready' : 'draft', priority: body.priority ?? 'normal', milestone: body.milestone ?? null, labels: body.labels ?? [],
         attrs: body.attrs ?? {}, reporter: state.me, assignee: null, bundle_name: body.bundle_name ?? null, repo_inventory: body.repo_inventory ?? null,
         session_fingerprint: null, created_at: now(), updated_at: now() };
       state.workItems.push(wi);
@@ -192,13 +192,13 @@ async function main() {
       // MIG-G1 `pf submit <id> --adopt-capsule <bundle>`; state.submit.mode picks the outcome:
       //   ok (default) | race (auto-pull claimed first: chain adopted, the CLI's claim answers DAEMON-409)
       //   elsewhere (DAEMON-409, and another machine holds it) | unfit | chain | damaged
-      //   blocked (claim accepted, then the adoption fails at claim: W' blocked, a submit_rejected event)
+      //   blocked (claim accepted, then the adoption fails at claim: W' parked, a submit_rejected event)
       //   slow (claim accepted, the adoption shows only after `reveal` watch calls) | queued (accepted, queued here)
       const sf = flags(rest.slice(1));
       const wi = findWi(sf._[0]);
       if (!wi) fail('CORE-404', `work item ${sf._[0]}`);
-      // G1 step 2: W' must still be queued and unknown to this daemon
-      if (wi.status !== 'queued' || wi.daemon) fail('DAEMON-409', `${wi.slug} is not queued`, { reason: 'ADOPT_NOT_IN_PREPARATION' });
+      // G1 step 2: W' must still be in preparation and unknown to this daemon
+      if (!['draft', 'needs_owner', 'ready'].includes(wi.status) || wi.daemon) fail('DAEMON-409', `${wi.slug} is not in preparation`, { reason: 'ADOPT_NOT_IN_PREPARATION' });
       const mode = state.submit?.mode ?? 'ok';
       const { spawnSync } = await import('node:child_process');
       const { mkdtempSync, rmSync } = await import('node:fs');
@@ -212,14 +212,14 @@ async function main() {
       if (mode === 'damaged') fail('DAEMON-400', 'bad capsule.json');
       if (mode === 'unfit') fail('DAEMON-409', `lane ${capsule.bundle_name} cannot resume this chain`, { reason: 'ADOPT_LANE_UNFIT', lane: capsule.bundle_name, missing_steps: ['x'] });
       wi.bundle_name = capsule.bundle_name;
-      if (mode === 'chain') { wi.status = 'blocked'; save(); fail('DAEMON-409', 'the chain already has history', { reason: 'ADOPT_CHAIN_NOT_EMPTY' }); }
+      if (mode === 'chain') { wi.status = 'parked'; save(); fail('DAEMON-409', 'the chain already has history', { reason: 'ADOPT_CHAIN_NOT_EMPTY' }); }
       if (mode === 'queued') {
         wi.daemon = { queued: true, events: [] };
         save();
         return out({ accepted: true, work_item_id: wi.id, state: 'queued', reason: 'slots full', adopt: { lane: capsule.bundle_name, current_step: execution.current_step } });
       }
       if (mode === 'blocked') {
-        wi.status = 'blocked';
+        wi.status = 'parked';
         wi.daemon = { job: null, events: [{ at: now(), kind: 'submit_rejected', work_item: wi.id,
           body: { error: 'adopt: publishing the adopted chain failed: Author identity unknown', code: 'GIT-500' } }] };
         save();

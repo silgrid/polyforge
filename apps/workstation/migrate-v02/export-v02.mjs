@@ -54,8 +54,18 @@ export const VERSION = '2.0.0';
 export const SNAPSHOT_FORMAT = 'pf-environment-snapshot/1';
 const SCRIPT = fileURLToPath(import.meta.url);
 
-const OPEN_STATUSES = ['queued', 'running', 'paused', 'blocked'];
-const CLOSED_STATUSES = ['wrapped', 'failed', 'canceled'];
+// A v0.2.4 AIHub and a v0.3.0-rc.1 one answer the old work-item status words, a later one the new: the store or hub
+// read takes both, the package carries the new (currentStatus).
+const OPEN_STATUSES = ['queued', 'running', 'paused', 'blocked', 'draft', 'needs_owner', 'ready', 'parked', 'wrapping'];
+const CLOSED_STATUSES = ['wrapped', 'done', 'failed', 'canceled'];
+
+/** A work item's status in the current words: queued is ready on a lane, else draft; blocked parked; wrapped done. */
+export function currentStatus(status, lane) {
+  if (status === 'queued') return lane ? 'ready' : 'draft';
+  if (status === 'blocked') return 'parked';
+  if (status === 'wrapped') return 'done';
+  return status;
+}
 // Daemon job states that hold no live run (v0.2.4 runtime/state.go): everything else counts as running.
 const SETTLED_JOB_STATES = new Set(['paused', 'done', 'end_pending']);
 const SCRATCH_CATEGORIES = ['raw', 'tasks', 'sessions'];
@@ -353,7 +363,8 @@ const QUEUE_LIMIT = 200;
 
 /**
  * External mode: the unfinished work items this machine worked on, as metadata for the import's resume candidates (no
- * goal, no content). Read-only pf only: the team AIHub's running/paused/blocked lists (`pf --json queue`), kept when
+ * goal, no content). Read-only pf only: the team AIHub's running/paused/parked lists (`pf --json queue`; an AIHub
+ * before the current words calls parked blocked, so both are asked and the one it does not know answers nothing), kept when
  * this daemon holds the session (its job or session_machine) or the workspace still has the capsule directory; the
  * current step from `pf --json watch <id> --once`. `hubQueried` is false when a list could not be read, or when one
  * project's list came back at pf's cap (it may hold more): the rows read still count, and stderr says which list.
@@ -366,9 +377,13 @@ export function externalWorkItems(ctx, daemon) {
   let hubQueried = true;
   const items = [];
   const seen = new Set();
-  for (const status of ['running', 'paused', 'blocked']) {
-    const answer = runPfJson(ctx, ['queue', '--status', status, '--limit', String(QUEUE_LIMIT)]);
-    if (!Array.isArray(answer?.items)) { hubQueried = false; continue; }
+  const answers = [['running'], ['paused'], ['parked', 'blocked']].flatMap(group => {
+    const got = group.map(status => ({ status, answer: runPfJson(ctx, ['queue', '--status', status, '--limit', String(QUEUE_LIMIT)]) }))
+      .filter(({ answer }) => Array.isArray(answer?.items));
+    if (!got.length) hubQueried = false;
+    return got;
+  });
+  for (const { status, answer } of answers) {
     const perProject = new Map();
     for (const row of answer.items) {
       const project = String(row?.project ?? row?.project_id ?? '');
@@ -386,7 +401,8 @@ export function externalWorkItems(ctx, daemon) {
       if (!heldHere && !(slug && capsuleDirs.has(slug.replace('#', '-')))) continue;
       seen.add(row.id);
       items.push({ workItemId: row.id, slug, project: typeof row.project === 'string' ? row.project : slug?.split('#')[0] ?? null,
-        status: String(row.status ?? status), lane: typeof row.bundle_name === 'string' ? row.bundle_name : null, step: null,
+        status: currentStatus(String(row.status ?? status), typeof row.bundle_name === 'string' ? row.bundle_name : null),
+        lane: typeof row.bundle_name === 'string' ? row.bundle_name : null, step: null,
         paused: row.status === 'paused', heldHere });
     }
   }
@@ -1280,7 +1296,7 @@ export function openWorkItems(db, project) {
   const mine = rows.filter(row => project === null || row.project === project);
   return {
     open: mine.map(row => ({
-      id: row.id, slug: `${row.project}#${row.seq}`, status: row.status, lane: row.bundle_name ?? null,
+      id: row.id, slug: `${row.project}#${row.seq}`, status: currentStatus(row.status, row.bundle_name ?? null), lane: row.bundle_name ?? null,
       step: step.get(row.id)?.step ?? null,
     })),
     otherProjectsOpen: rows.length - mine.length,
@@ -1310,7 +1326,7 @@ export const RECORD_FIELDS = {
     F('kind', 'string', false, 'human 或 machine')],
   workItems: [F('id', 'string', false, '原工单 id'), F('project', 'string', false, '所属项目名'), F('seq', 'integer', false, '项目内编号（slug = project#seq）'),
     F('goal', 'string', false, '目标（标题）'), F('content', 'string', true, '正文'), F('parent_id', 'string', true, '父工单 id'),
-    F('status', 'string', false, 'queued/running/paused/blocked/wrapped/failed/canceled'), F('priority', 'string', false, 'low/normal/high/urgent'),
+    F('status', 'string', false, 'the source AIHub\'s own word: draft/needs_owner/ready/running/paused/parked/wrapping/done/failed/canceled (queued/blocked/wrapped from an older one)'), F('priority', 'string', false, 'low/normal/high/urgent'),
     F('milestone', 'string', true, '里程碑'), F('labels', 'array', false, '标签'), F('attrs', 'object', false, '属性（嵌套对象）'),
     F('reporter', 'string', false, '创建者用户 id'), F('assignee', 'string', true, '指派用户 id'), F('waiting_on', 'string', true, '等待对象'),
     F('bundle_name', 'string', true, 'lane（执行方案）名；null = 登记工单'), F('repo_inventory', 'json', true, '创建时冻结的仓库清单；null = 不限'),
@@ -1979,11 +1995,11 @@ export async function build(context, opts) {
       rmSync(tmpSchema, { force: true });
       recordsBlock = { format: RECORDS_FORMAT, files, counts };
       const open = (records.workItems ?? []).filter(wi => OPEN_STATUSES.includes(wi.status) && (!s.source.project || wi.project === s.source.project))
-        .map(wi => ({ id: wi.id, slug: `${wi.project}#${wi.seq}`, status: wi.status, lane: wi.bundle_name ?? null }));
+        .map(wi => ({ id: wi.id, slug: `${wi.project}#${wi.seq}`, status: currentStatus(wi.status, wi.bundle_name ?? null), lane: wi.bundle_name ?? null }));
       const live = new Set(daemon.reachable ? daemon.jobs.filter(j => !SETTLED_JOB_STATES.has(j.status)).map(j => j.workItemId) : []);
       for (const wi of want.has('capsules') ? open : []) {
         const repo = capsuleRepo(ctx, wi.id);
-        if (wi.status === 'running' || live.has(wi.id)) { excluded.push({ path: repo, reason: 'capsule-running', count: null }); continue; }
+        if (wi.status === 'running' || wi.status === 'wrapping' || live.has(wi.id)) { excluded.push({ path: repo, reason: 'capsule-running', count: null }); continue; }
         if (!WI_ID.test(wi.id) || !lstatOrNull(repo)?.isDirectory()) { excluded.push({ path: repo, reason: 'capsule-missing', count: null }); continue; }
         const bundle = join(staging, `${wi.id}.bundle`);
         if (git(['--git-dir', repo, 'bundle', 'create', bundle, '--all'], { allowFail: true }) === null || !existsSync(bundle)) {

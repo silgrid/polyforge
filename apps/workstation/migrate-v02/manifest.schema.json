@@ -124,7 +124,7 @@
         "properties": {
           "workItemId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
           "slug": { "type": "string", "pattern": "^.+#[0-9]+$" },
-          "status": { "enum": ["queued", "paused", "blocked"] },
+          "status": { "enum": ["queued", "paused", "blocked", "draft", "needs_owner", "ready", "parked"] },
           "lane": { "type": ["string", "null"] },
           "path": { "type": "string", "pattern": "^capsules/[A-Za-z0-9_-]{1,128}\\.bundle$" },
           "refs": {

@@ -155,8 +155,8 @@ describe('local mode (built-in AIHub)', () => {
     assert.deepEqual(p.workItems.open.map(w => [w.slug, w.status, w.lane, w.step, w.capsule.exists, w.capsule.refs]), [
       ['workstation#1', 'paused', 'develop', 'build', true, 3],
       ['workstation#2', 'running', 'develop', null, true, 3],
-      ['workstation#3', 'queued', null, null, false, 0],
-      ['workstation#4', 'blocked', 'develop', null, true, 0],
+      ['workstation#3', 'draft', null, null, false, 0],
+      ['workstation#4', 'parked', 'develop', null, true, 0],
     ]);
     assert.equal(p.workItems.closed, 1);
     assert.equal(p.workItems.otherProjectsOpen, 1);
@@ -579,13 +579,13 @@ describe('external mode (team AIHub)', () => {
   it('lists the unfinished work items this machine worked on (metadata only, read-only pf) for the resume candidates', () => {
     const expected = { hubQueried: true, items: [
       { workItemId: 'wi_ext1', slug: 'team#7', project: 'team', status: 'paused', lane: 'develop', step: 'build', paused: true, heldHere: true },
-      { workItemId: 'wi_ext2', slug: 'team#9', project: 'team', status: 'blocked', lane: 'review', step: 'verify', paused: false, heldHere: false },
+      { workItemId: 'wi_ext2', slug: 'team#9', project: 'team', status: 'parked', lane: 'review', step: 'verify', paused: false, heldHere: false },
     ] };
     assert.deepEqual(manifest.externalWorkItems, expected);
     assert.ok(!pkg.tar.includes('secret goal') && !r.stdout.includes('secret goal'), 'no work item content travels');
     const probe = runExport(f, ['probe', ...locationFlags(f)]);
     assert.deepEqual(probe.json.externalWorkItems, expected);
-    assert.ok(pfCalls(f).every(call => /^--json (version|ops status|queue --status (running|paused|blocked) --limit 200|watch wi_ext[12] --once)$/.test(call)), 'read-only pf only');
+    assert.ok(pfCalls(f).every(call => /^--json (version|ops status|queue --status (running|paused|parked|blocked) --limit 200|watch wi_ext[12] --once)$/.test(call)), 'read-only pf only');
   });
 
   it('offers no database category: choosing one is refused, the selection records them as not offered', () => {

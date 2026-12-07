@@ -200,8 +200,8 @@ test('B6: 只看我的 is the AIHub\'s own filter (mine=any) on every status, qu
   // one summary read per status, mine=any, at most 200: no full rows, nothing filtered here
   const reads = f.hubCalls().filter(call => call.path.startsWith('/api/v1/work-items'));
   assert.deepEqual(reads.map(call => `${call.path}?${new URLSearchParams(Object.entries(call.query).sort()).toString()}`).sort(), [
-    '/api/v1/work-items/summary?limit=200&mine=any&status=blocked', '/api/v1/work-items/summary?limit=200&mine=any&status=paused',
-    '/api/v1/work-items/summary?limit=200&mine=any&status=queued', '/api/v1/work-items/summary?limit=200&mine=any&status=running']);
+    '/api/v1/work-items/summary?limit=200&mine=any&status=parked', '/api/v1/work-items/summary?limit=200&mine=any&status=paused',
+    '/api/v1/work-items/summary?limit=200&mine=any&status=ready', '/api/v1/work-items/summary?limit=200&mine=any&status=running']);
 
   for (const [status, expected] of [['running', [mine[4]!.slug, mine[1]!.slug, mine[0]!.slug]], ['paused', [mine[2]!.slug]],
     ['parked', [mine[3]!.slug]], ['ready', [mine[5]!.slug]]] as const) {
@@ -280,7 +280,7 @@ test('B7: 执行 asks AIHub for one page: status, bundle, after and limit=25, no
   await f.get('/api/dashboard/active?profile=public&status=paused&project=polyforge');
   assert.deepEqual(f.hubCalls().filter(call => call.path.startsWith('/api/v1/work-items')),
     [{ path: '/api/v1/work-items', query: { project: 'polyforge', status: 'paused', limit: '25' } }]);
-  const queued = (await f.get('/api/dashboard/active?profile=public&status=queued')).body;
+  const queued = (await f.get('/api/dashboard/active?profile=public&status=ready')).body;
   assert.equal(queued.items.length, 1);
   assert.equal(queued.items[0].bundle, 'develop');
   assert.deepEqual(f.hubCalls().filter(call => call.path.startsWith('/api/v1/work-items')),
@@ -295,8 +295,8 @@ test('B7: a count read stops at 200 work items and names its status capped (the 
   // one summary read per status, no project, at most 200
   const reads = f.hubCalls().filter(call => call.path.startsWith('/api/v1/work-items'));
   assert.deepEqual(reads.map(call => `${call.path}?${new URLSearchParams(Object.entries(call.query).sort()).toString()}`).sort(), [
-    '/api/v1/work-items/summary?limit=200&status=blocked', '/api/v1/work-items/summary?limit=200&status=paused',
-    '/api/v1/work-items/summary?limit=200&status=queued', '/api/v1/work-items/summary?limit=200&status=running']);
+    '/api/v1/work-items/summary?limit=200&status=parked', '/api/v1/work-items/summary?limit=200&status=paused',
+    '/api/v1/work-items/summary?limit=200&status=ready', '/api/v1/work-items/summary?limit=200&status=running']);
 });
 
 test('attention: one row per work item, every reason, 本机待答 > 持有机器失联 > 搁置 > 暂停; 8 shown, all counted', async t => {
@@ -425,7 +425,7 @@ test('a failed read leaves its count null and says why; a refused key or an old 
 
   const refused = refuse('AUTH-401', 'invalid api key');
   const rejected = await fixture(t, { me, projects: projects(), items: [], faults: { me: refused, projects: refused,
-    'summary:running': refused, 'summary:paused': refused, 'summary:blocked': refused, 'summary:queued': refused } });
+    'summary:running': refused, 'summary:paused': refused, 'summary:parked': refused, 'summary:ready': refused } });
   const answer = (await rejected.get('/api/dashboard?profile=public')).body;
   assert.equal(answer.issue.reason, 'keyRejected');
   assert.equal(answer.issue.code, 'AUTH-401');
@@ -434,9 +434,9 @@ test('a failed read leaves its count null and says why; a refused key or an old 
 
   const old = refuse('CORE-404', 'no route');
   const legacy = await fixture(t, { me, projects: projects(), items: [], faults: { 'summary:running': old, 'summary:paused': old,
-    'summary:blocked': old, 'summary:queued': old } });
+    'summary:parked': old, 'summary:ready': old } });
   assert.equal((await legacy.get('/api/dashboard?profile=public')).body.issue.reason, 'unsupported');
-  const page = (await legacy.get('/api/dashboard/active?profile=public&status=queued')).body;
+  const page = (await legacy.get('/api/dashboard/active?profile=public&status=ready')).body;
   assert.equal(page.issue.reason, 'unsupported');
 });
 
