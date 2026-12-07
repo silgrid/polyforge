@@ -62,12 +62,15 @@ const DEV29_ROWS = [
   'cell POST /task/analysis-write',
 ];
 
-/** The rows added since that table: this host's schedules (`pf ops schedules`) and the session claims (`pf submit --session`). */
+/** The rows added since that table: this host's schedules (`pf ops schedules`), the lane analysis and the session claims (`pf submit --session`). */
 const ADDED_ROWS = [
   'cell GET /ops/schedules',
   'cell POST /ops/schedules/enable',
   'cell POST /ops/schedules/disable',
   'cell POST /ops/schedules/run',
+  'cell POST /lane-analysis',
+  'cell GET /lane-analysis',
+  'cell GET /lane-analysis/{id}',
   'cell POST /jobs/{wi}/session-claim',
   'cell POST /jobs/{wi}/session-note',
   'cell GET /jobs/{wi}/session-notes',

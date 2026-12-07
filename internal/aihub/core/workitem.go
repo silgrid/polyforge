@@ -101,6 +101,13 @@ type CreateRequest struct {
 	// writes nothing (a schedule's runs on several hosts, a retry after a
 	// crash).
 	IdempotencyKey string `json:"idempotency_key"`
+	// OpenMax bounds a schedule's open work items: a create that files
+	// (no replay of its idempotency key) is refused CORE-409 OPEN_LIMIT
+	// while the project holds this many unfinished work items of the
+	// create's own source. The count runs after the replay check and in
+	// the create's transaction, so a rerun always finds its work item and
+	// two hosts never file past the bound. Only a schedule's create takes it.
+	OpenMax int `json:"open_max,omitempty"`
 }
 
 // Relation is one create-time edge: kind and the other work item (id or
@@ -329,6 +336,20 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, false, err
+		}
+	}
+	if req.OpenMax > 0 {
+		if !strings.HasPrefix(req.Source, api.SourceSchedulePrefix) {
+			return nil, false, Fail(api.ErrCoreBadInput, "", "open_max goes with a schedule's create (source %s)", req.Source)
+		}
+		var open int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM work_items WHERE project_id=?1 AND source=?2 AND status NOT IN (?3,?4,?5)`,
+			projectID, req.Source, api.StatusDone, api.StatusFailed, api.StatusCanceled).Scan(&open); err != nil {
+			return nil, false, err
+		}
+		if open >= req.OpenMax {
+			return nil, false, FailExtra(api.ErrCoreConflict, "OPEN_LIMIT", map[string]string{"open": strconv.Itoa(open), "max": strconv.Itoa(req.OpenMax)},
+				"%d work item(s) of %s are still open: its bound is %d", open, req.Source, req.OpenMax)
 		}
 	}
 	var one int
