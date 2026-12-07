@@ -20,7 +20,7 @@ export {
   analysisWanted, attrsFromFlags, carrierAdvisory, inferProjectFromCwd, laneFor, requiredProjectFlagError, requiredProjectFlagErrorIn, runCreate,
   stationWorkflowsDir,
 } from './create.ts';
-export { fileNoteList, fileNoteResolve, runNote, type FileNoteListInput, type FileNoteResolveInput } from './note.ts';
+export { fileNoteDisagree, fileNoteList, fileNoteResolve, followupOf, runNote, type FileNoteDisagreeResult, type FileNoteListInput, type FileNoteResolveInput } from './note.ts';
 export { DepsView, renderComment, renderDeps, renderWIDetail, type DepEdge } from './render.ts';
 // the shared pieces F1 calls with the ops (one copy: src/shared)
 export { checkPlacementProject, placementError, unboundProjectRequired } from '../../shared/placement.ts';

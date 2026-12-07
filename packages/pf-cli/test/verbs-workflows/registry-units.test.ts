@@ -4,11 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  derivedFromProblem, inProject, looserRefusal, parseRef, parseVersion, reasonOf, registryRefusal, REGISTRY_ABSENT, REGISTRY_NOT_MIGRATED,
-  REGISTRY_UNCONFIRMED, scopeText,
+  derivedFromProblem, looserRefusal, marketDerivation, parseRef, parseVersion, reasonOf, registryRefusal, REGISTRY_ABSENT, REGISTRY_NOT_MIGRATED,
+  REGISTRY_UNCONFIRMED,
 } from '../../src/verbs/workflows/registry.ts';
 import { AihubError, type AihubClient } from '@polyforge/pf-core/aihub';
-import { publishScopeProblem } from '../../src/verbs/workflows/publish.ts';
 import { renamed } from '../../src/verbs/workflows/clone.ts';
 import { diffFiles, unifiedPatch } from '../../src/verbs/workflows/diff.ts';
 
@@ -23,10 +22,15 @@ test('parseRef: name, name@vN and name@N; a bad name or version names the verb',
   assert.equal(parseVersion('v99999999999999999999'), null);
 });
 
-test('derivedFromProblem: builtin:<name>@<release>#sha256:<hex> or <name>@v<N>', T, () => {
+test('derivedFromProblem: builtin:<name>@<release>#sha256:<hex>, <name>@v<N> or market:<origin>/<name>@v<N>#sha256:<hex>', T, () => {
   const hex = 'a'.repeat(64);
-  for (const ok of [`builtin:develop@v0.3.0-dev.31#sha256:${hex}`, `builtin:develop@dev#sha256:${hex}`, 'alpha@v1']) assert.equal(derivedFromProblem(ok), null, ok);
-  for (const bad of ['alpha', 'alpha@1', `builtin:develop#sha256:${hex}`, `builtin:develop@v1#sha256:${hex.slice(1)}`, 'Alpha@v1', 'alpha@v0']) {
+  const market = marketDerivation('https://hub.example/', 'alpha', 3, `sha256:${hex}`);
+  assert.equal(market, `market:https://hub.example/alpha@v3#sha256:${hex}`);
+  for (const ok of [`builtin:develop@v0.3.0-dev.31#sha256:${hex}`, `builtin:develop@dev#sha256:${hex}`, 'alpha@v1', market, `market:http://hub.example:8080/alpha@v1#sha256:${hex}`]) {
+    assert.equal(derivedFromProblem(ok), null, ok);
+  }
+  for (const bad of ['alpha', 'alpha@1', `builtin:develop#sha256:${hex}`, `builtin:develop@v1#sha256:${hex.slice(1)}`, 'Alpha@v1', 'alpha@v0',
+    `market:hub.example/alpha@v1#sha256:${hex}`, `market:https://hub.example/alpha@v1`]) {
     assert.match(derivedFromProblem(bad) ?? '', /is no derivation record/, bad);
   }
 });
@@ -101,21 +105,4 @@ test('diffFiles: added, removed and modified files as unified hunks with three l
   ]);
   assert.deepEqual(diffFiles(new Map([['s', 'same\n']]), new Map([['s', 'same\n']])), []);
   assert.equal(unifiedPatch('a\n', 'a\n').patch, '');
-});
-
-test('publishScopeProblem: a new workflow names global or one project, never both; a new version may name none', T, () => {
-  assert.equal(publishScopeProblem(0, 'global', ''), null);
-  assert.equal(publishScopeProblem(0, 'project', 'proj'), null);
-  assert.match(publishScopeProblem(0, undefined, '') ?? '', /^a new workflow names its scope: --project <p>/);
-  assert.equal(publishScopeProblem(0, 'global', 'proj'), '--project and --global exclude each other');
-  assert.equal(publishScopeProblem(2, 'project', ''), 'a project scope names its project (--project <p>)');
-  assert.equal(publishScopeProblem(2, undefined, ''), null);
-  assert.equal(publishScopeProblem(2, undefined, 'proj'), 'a project goes with the project scope (scope project)');
-});
-
-test('scopeText and inProject: a project workflow by its project\'s name or id', T, () => {
-  assert.equal(scopeText({ scope: 'global' }), 'global');
-  assert.equal(scopeText({ scope: 'project', project: 'proj', project_id: 'prj_1' }), 'project proj');
-  assert.ok(inProject({ project: 'proj', project_id: 'prj_1' }, 'proj') && inProject({ project: 'proj', project_id: 'prj_1' }, 'prj_1'));
-  assert.ok(!inProject({ project: 'proj', project_id: 'prj_1' }, 'other') && !inProject({ project: 'proj' }, ''));
 });

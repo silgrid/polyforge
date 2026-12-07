@@ -35,7 +35,7 @@ export const fileUsage =
   'pf file analysis answer <id> --content TEXT [--approve]\n' +
   'pf file analysis redo <id>\n' +
   'pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]\n' +
-  'pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R]\n' +
+  'pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R] | --disagree "<one sentence>"\n' +
   followupUsage + '\n\n' +
   "A finished analysis is decided by the station: the ticket goes ready, or\n" +
   'waits on a person (needs_owner) with its questions in a comment.\n' +
@@ -70,8 +70,9 @@ export const fileUsage =
   'Run notes are what steps recorded while they ran — a choice, a doubt,\n' +
   'a finding — each kept on its work item. The wrap marks each one\n' +
   'handled, pending, follow_up or dropped; a pending one waits for the work\n' +
-  "item's reporter, a project maintainer or an admin to agree or defer it\n" +
-  '(to a milestone or a work item). --unresolved lists the pending ones and\n' +
+  "item's reporter, a project maintainer or an admin to agree, defer it\n" +
+  '(to a milestone or a work item) or disagree, which files a follow-up\n' +
+  'work item in the same step. --unresolved lists the pending ones and\n' +
   'the open ones of work items that stopped; with --milestone it also lists\n' +
   'the notes deferred to that milestone. --json carries every note with its\n' +
   'stamps, every page read.\n\n' +

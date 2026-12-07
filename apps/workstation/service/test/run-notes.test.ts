@@ -39,6 +39,16 @@ async function fixture(t: TestContext) {
     seen.push(`${req.profile} POST ${req.path} ${req.body}`);
     return resolveReply(req);
   });
+  station.hub('GET', '/api/v1/notes/{nid}', req => {
+    seen.push(`${req.profile} GET ${req.path}`);
+    return ok(note(req.path.split('/')[4]!, 'wi_1', 'polyforge#1', disagreed ? { state: 'disagreed', followup_wi: 'wi_f', resolved_basis: 'admin' } : {}));
+  });
+  station.hub('POST', '/api/v1/work-items', req => {
+    seen.push(`${req.profile} POST ${req.path} ${req.body}`);
+    disagreed = true;
+    return ok({ id: 'wi_f', slug: 'polyforge#2' }, 201);
+  });
+  let disagreed = false;
   const { scope } = stubScope([
     { workspace: a, profile: 'fixture-cell', project: 'polyforge' },
     { workspace: b, profile: 'second-cell', project: 'docs' },
@@ -96,4 +106,13 @@ test('resolve: agree and defer go to the note Cell; bad fields, two targets or n
   assert.equal(r.status, 409);
   assert.equal(r.body.outcome, 'refused');
   assert.match(r.body.error, /already agreed/);
+});
+
+test('resolve: a disagreement files the follow-up on the note Cell in one create and answers it', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const r = await f.raw('/api/polyforge/notes/resolve', { method: 'POST', body: { profile: 'fixture-cell', note: 'win_1', decision: 'disagree', reason: 'B is right' } });
+  assert.deepEqual(r, { status: 200, body: { ok: true, note: { id: 'win_1', state: 'disagreed', resolvedBasis: 'admin', followupWi: 'wi_f' } } });
+  const create = f.seen.find(line => line.startsWith('fixture-cell POST /api/v1/work-items '))!;
+  const body = JSON.parse(create.slice('fixture-cell POST /api/v1/work-items '.length));
+  assert.deepEqual([body.project, body.relations, body.resolves_note], ['polyforge', [{ kind: 'follows_up', from: 'wi_1' }], { id: 'win_1', reason: 'B is right' }]);
 });

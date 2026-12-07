@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/SettingsProjects.tsx, apps/client/src/renderer/settings/projects-client.ts, apps/client/src/renderer/settings/settings-projects.css, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/settings/ProjectWorkflows.tsx, apps/client/src/renderer/workflow-install.tsx
+// carries: apps/client/src/renderer/settings/SettingsProjects.tsx, apps/client/src/renderer/settings/projects-client.ts, apps/client/src/renderer/settings/settings-projects.css, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/workflow-install.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { aihubRows, aihubTab, goToSettings } from './settings-nav.ts';
@@ -472,50 +472,15 @@ test('fits at 390 wide with the repos and the add-repo group open', async ({ pag
   await page.screenshot({ path: info.outputPath('repos-390-add.png') });
 });
 
-// S13: an AIHub that refused the host's key offers 「更换密钥 ›」, straight to that AIHub's key field on 连接.
-const workflowsSection = (page: Page) => detail(page).getByRole('region', { name: /^工作流（\d+）$/ });
-async function workflowTrace(page: Page) {
-  const trace: Trace = await (await page.request.get('/__fixture/trace')).json();
-  return trace.filter(call => call.pathname.startsWith('/api/workflow-installs')).map(call => `${call.method} ${call.pathname}`);
-}
-
-test('the project\'s 工作流 section: its installs with a newer version or its author\'s delete; 升级 shows vN → vM and re-pins by default; 卸载 asks first', async ({ page }, info) => {
+// Lanes are installed for every project of an AIHub, on the 工作流 page: a project shows no installs of its own.
+test('a project has no 工作流 section: lanes are installed for every project, on the 工作流 page', async ({ page }) => {
   await openProject(page);
-  const section = workflowsSection(page);
-  await expect(section.getByRole('heading', { name: '工作流（2）' })).toBeVisible();
-  const rows = section.getByRole('list', { name: '已安装的工作流' }).getByRole('listitem');
-  await expect(rows).toHaveText([/^team-review v1有新版本 v2/, /^old-flow v1作者已删除，不再更新/]);
-  // A deleted workflow takes no upgrade; it can be uninstalled.
-  await expect(rows.nth(1).getByRole('button', { name: '升级…' })).toHaveCount(0);
-  await rows.first().getByRole('button', { name: '升级…' }).click();
-  const dialog = page.getByRole('dialog', { name: 'team-review：v1 → v2', exact: false });
-  await expect(dialog).toContainText('项目 polyforge');
-  await expect(dialog.getByRole('region', { name: '改动', exact: true })).toContainText('v1 → v2 的改动');
-  const repin = dialog.getByRole('checkbox', { name: /同时改钉本项目尚未认领的工单/ });
-  await expect(repin).toBeChecked();
-  await expect(dialog).toContainText('（最多 4 张，已认领过的不改）');
-  await page.screenshot({ path: info.outputPath('project-workflows-upgrade-1280.png') });
-  await dialog.getByRole('button', { name: '升级', exact: true }).click();
-  await expect(dialog).toBeHidden();
-  await expect(page.locator('.desktop-toast')).toHaveText('已升级 team-review v2 到项目 polyforge，改钉了 2 张工单');
-  await expect(rows.first()).toHaveText(/^team-review v2/);
-  await expect(rows.first().getByRole('button', { name: '升级…' })).toHaveCount(0);
-
-  await rows.nth(1).getByRole('button', { name: '卸载' }).click();
-  const confirm = page.getByRole('dialog', { name: '从项目 polyforge 卸载 old-flow？' });
-  await expect(confirm).toContainText('已钉住 old-flow 的工单照常执行；这个项目的新工单不能再选它。');
-  await confirm.getByRole('button', { name: '卸载', exact: true }).click();
-  await expect(confirm).toBeHidden();
-  await expect(section.getByRole('heading', { name: '工作流（1）' })).toBeVisible();
-  expect(await workflowTrace(page)).toEqual(['GET /api/workflow-installs', 'GET /api/workflow-installs/plan', 'PUT /api/workflow-installs',
-    'GET /api/workflow-installs', 'DELETE /api/workflow-installs', 'GET /api/workflow-installs']);
-
-  // A writer of another project (not its maintainer) changes its installs too: installing needs a writer, as filing a work item.
-  await projectRow(page, 'workbench').click();
-  await expect(sectionNote(workflowsSection(page))).toHaveText('安装决定这个项目的新工单能选哪些公共工作流、钉哪一版；在「工作流」页的公共目录里安装。');
-  await expect(workflowsSection(page)).toContainText('这个项目还没有安装公共工作流。');
+  await expect(detail(page).getByRole('region', { name: /^工作流/ })).toHaveCount(0);
+  const trace: Trace = await (await page.request.get('/__fixture/trace')).json();
+  expect(trace.filter(call => call.pathname.startsWith('/api/workflow-installs'))).toEqual([]);
 });
 
+// S13: an AIHub that refused the host's key offers 「更换密钥 ›」, straight to that AIHub's key field on 连接.
 test('a refused key offers 「更换密钥 ›」, which opens that AIHub\'s 详情 with the caret in its key', async ({ page }) => {
   const hub = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
     stepTimeout: null, stallWindow: null, workspaces: [] });

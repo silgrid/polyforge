@@ -11,7 +11,9 @@
 //     ticket comes from the task's record, never from the request); a plan review task's write goes to that ticket's
 //     `## 方案审查` section instead of its `## 分析`, nothing else;
 //   - GET /task/list, GET /task/show/{id}: any caller (reads);
-//   - GET /task/memories/search, GET /task/memories/{id}: a task token only, scoped to its running task's project.
+//   - GET /task/memories/search, GET /task/memories/{id}: a task token only, scoped to its running task's project;
+//   - POST /lane-analysis, GET /lane-analysis, GET /lane-analysis/{id}: the user face only — the guard refuses agents
+//     the POST; the GETs refuse them themselves (an analysis reads other work items' runs).
 // No route here hands an agent an AIHub credential: every hub call runs on the Cell's own client — the analysis
 // rounds' signed lease calls and the fenced ticket writes included (rounds.ts).
 
@@ -23,6 +25,7 @@ import { taskAnalysisWriteRoute } from './analysis_write.ts';
 import type { AnalysisDeps } from './deps.ts';
 import type { AnalysisFace } from './face.ts';
 import { taskCancelRoute, taskListRoute, taskMemoryRoute, taskSearchRoute, taskShowRoute } from './tasks.ts';
+import { laneAnalysisListRoute, laneAnalysisShowRoute, laneAnalysisStartRoute } from './lane_analysis.ts';
 
 export type { AnalysisDeps, AnalysisHub, AnalysisPorts, AnalysisTasks, TaskHooks, TaskManagerBase } from './deps.ts';
 export { AnalysisFace } from './face.ts';
@@ -43,6 +46,8 @@ export type { RoundHub, RoundFence } from './rounds.ts';
 export { analysisComponentsSection, analysisComponentsTimeoutMs, runAnalysisTool } from './analysis_components.ts';
 export { AnalysisPrompt, PlanReviewPrompt } from './analysis_prompt.ts';
 export { applyDecision, decideTicket, onAnalysisCompleted, readPrepTicket } from './prep.ts';
+export { LaneAnalysisPrompt } from './lane_analysis_prompt.ts';
+export type { LaneAnalysis, LaneAnalysisRequest } from './lane_analysis.ts';
 
 type Handler = (face: AnalysisFace, req: RouteRequest) => Promise<EngineResponse>;
 
@@ -59,7 +64,7 @@ function faceRoute(method: string, path: string, h: Handler): Route<AnalysisDeps
   };
 }
 
-/** The face's eight Cell rows (Go routes.go:189-213 — POST /task/spawn is cut, D10). */
+/** The face's Cell rows. */
 export const ANALYSIS_ROUTES: readonly Route<AnalysisDeps>[] = Object.freeze([
   faceRoute('GET', '/task/list', (face) => taskListRoute(face)),
   faceRoute('GET', '/task/show/{id}', taskShowRoute),
@@ -70,9 +75,12 @@ export const ANALYSIS_ROUTES: readonly Route<AnalysisDeps>[] = Object.freeze([
   faceRoute('POST', '/analysis/enqueue', (face, req) => face.serve('/analysis/enqueue', () => analysisEnqueueRoute(face, req))),
   faceRoute('POST', '/analysis/redo', (face, req) => face.serve('/analysis/redo', () => analysisRedoRoute(face, req))),
   faceRoute('POST', '/task/analysis-write', taskAnalysisWriteRoute),
+  faceRoute('POST', '/lane-analysis', (face, req) => face.serve('/lane-analysis', () => laneAnalysisStartRoute(face, req))),
+  faceRoute('GET', '/lane-analysis', laneAnalysisListRoute),
+  faceRoute('GET', '/lane-analysis/{id}', laneAnalysisShowRoute),
 ]);
 
-/** Attaches the eight rows (ANALYSIS_ROUTES). */
+/** Attaches the face's rows (ANALYSIS_ROUTES). */
 export function registerAnalysis(router: Pick<Router, 'registerRoute'>, deps: AnalysisDeps): void {
   for (const r of ANALYSIS_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(deps));
 }

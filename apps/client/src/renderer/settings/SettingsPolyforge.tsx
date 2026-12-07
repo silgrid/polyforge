@@ -20,6 +20,7 @@ import { AihubIntro } from './AihubIntro.tsx';
 import { AihubVersionSection } from './AihubUpgrade.tsx';
 import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
 import { hostLocation } from '../WorkspaceAdd.tsx';
+import { WorkflowMarketSettings } from './WorkflowMarketSettings.tsx';
 
 /** The AIHub pages (连接, 项目, 用户) and 工作空间: one mounted part while any of them shows (nav.tsx `mount`). */
 export type PolyforgeTab = 'cells' | 'projects' | 'users' | 'workspaces';
@@ -56,6 +57,7 @@ export function SettingsPolyforge({ props, tab, target, navigate }: {
         section={target.section} />
       : <Cells props={props} id={cell} select={selectCell} aihub={aihub} navigate={navigate}
         merged={merged ? { tab, project, selectProject, projects, target } : undefined} />}
+    {tab === 'cells' && props.workstation?.connected && <WorkflowMarketSettings />}
   </>;
 }
 
