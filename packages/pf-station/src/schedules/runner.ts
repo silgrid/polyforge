@@ -256,8 +256,8 @@ export async function runOnce(input: RunInput): Promise<RunRecord> {
       if (v !== undefined) env[k] = v;
     }
     env.PF_SCHEDULE = s.name;
-    env.PF_PROJECT = input.project;
-    env.PF_FIRE = rec.fire;
+    env.PF_SCHEDULE_PROJECT = input.project;
+    env.PF_SCHEDULE_FIRE = rec.fire;
     for (const [k, v] of Object.entries(s.params)) env['PF_PARAM_' + k.toUpperCase()] = v;
     const ans = await runCheck(checkCommand(s), input.cwd, env, s.checkTimeoutMs);
     if (ans.code === null) return done(RunCheckError, `the check ran past its ${s.checkTimeoutMs / 1000}s and was killed`);

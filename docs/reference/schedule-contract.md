@@ -108,8 +108,8 @@ half-written.
   the name, 120 s, renewed every 30 s while the run lasts, released after
   it; held elsewhere: `lock_busy`) → the check (under `/bin/sh` in its own
   process group, cwd the project's workspace, its environment only `PATH
-  HOME LANG LC_ALL TMPDIR USER TZ` plus `PF_SCHEDULE`, `PF_PROJECT`,
-  `PF_FIRE` and `PF_PARAM_<NAME>` — no AIHub key, no step token; killed
+  HOME LANG LC_ALL TMPDIR USER TZ` plus `PF_SCHEDULE`, `PF_SCHEDULE_PROJECT`,
+  `PF_SCHEDULE_FIRE` and `PF_PARAM_<NAME>` — no AIHub key, no step token; killed
   whole past its timeout; stdout at most 1 MiB) → every placeholder
   rendered → `per_run` and `open` → the actions. A file action sends
   `idempotency_key` = `schedule:<name>:<rendered key>` (`#<n>` appended
