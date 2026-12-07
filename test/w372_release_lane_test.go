@@ -988,7 +988,7 @@ func TestW372RepoGuardReadsPushURLAndFailsClosed(t *testing.T) {
 		return kept
 	}
 	run := func(w *relWorld, extra ...string) (string, error) {
-		c := exec.Command("sh", w.script, "--pins", w.relPins(relGit(t, w.work, "rev-parse", "HEAD"), nil, nil))
+		c := exec.Command("sh", w.script, "--pins", w.relPins(relGit(t, w.work, "rev-parse", "HEAD"), nil))
 		c.Dir = w.work
 		c.Env = append(without(w.env(), "RELEASE_REMOTE_IS"), extra...)
 		out, err := c.CombinedOutput()

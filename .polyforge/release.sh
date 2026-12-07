@@ -9,11 +9,11 @@
 #   sh .polyforge/release.sh --help
 #
 # The release object is the green integrate batch's pinned commits
-# (polyforge#154): the release lane resolves the project's most recent
-# green integrate batch and passes its pins with --pins - one JSON file,
+# (polyforge#154): the release lane resolves the latest finished integrate
+# batch of the default branch, releasable only when green with no known red
+# left unwaived, and passes its pins with --pins - one JSON file,
 # {"batch": "<batch id>", "repos": {"<repo>": "<sha>", ...}}, one entry per
-# repo the batch judged, plus "red_batches_after": [<batch id>, ...] when
-# red batches closed after it (the release notes name them). The repo this
+# repo the batch judged. The repo this
 # script runs in releases ITS pinned commit: the clone must sit at it (HEAD
 # is one of the pins' shas) and it must be on the origin default branch's
 # history (an ancestor-or-equal of origin/$BRANCH) - a pinned commit the
@@ -102,7 +102,7 @@
 # Release, in order (nothing is published before a check passes):
 #   1. refuse a dirty worktree; read and validate the pins (python3 parses
 #      the JSON: batch a non-empty string, repos a non-empty map of full
-#      commit ids, red_batches_after a list of ids); fetch origin; refuse
+#      commit ids); fetch origin; refuse
 #      unless HEAD is one of the pins' commits and on origin/$BRANCH's
 #      history; when the pinned commit already carries exactly one release
 #      tag on origin, RESUME that version instead of computing one (see
@@ -180,8 +180,7 @@
 # `make test`): a green tag is never read here (tools/green-tag stays, for
 # the integrate workflow) and a green
 # tag is never written here. The release notes say the same, in an
-# "## Integration batch" section naming the batch (and the red batches that
-# closed after it, for the owner's information) - that section replaces
+# "## Integration batch" section naming the batch - that section replaces
 # the old "## Test gate" one.
 # What the release still checks itself, before the claim: the pins
 # (step 1), the design-doc cross-reference gate (step 2), the PR-only
@@ -847,7 +846,7 @@ if [ -n "$DEV" ]; then
   _on=$(git for-each-ref --contains "$COMMIT" --format='%(refname:short)' "refs/remotes/$REMOTE/" | grep -v '/HEAD$' | tr '\n' ' ' | sed 's/ $//')
   [ -n "$_on" ] || die "commit $COMMIT is on no branch of $REMOTE: pushing tag $DEV_VERSION would upload an unpublished commit - push its branch first; nothing built or published"
   echo "release: dev channel: $DEV_VERSION from $COMMIT (on $_on)"
-  BATCH=""; RED_AFTER=""
+  BATCH=""
 else
 # 1. clean tree, the pins, HEAD on the pins' commit and on the default branch.
 [ -z "$(git status --porcelain)" ] || die "worktree is dirty; commit or stash first"
@@ -856,9 +855,8 @@ else
 # reports every tool together, but this one is needed before it can run).
 command -v python3 >/dev/null 2>&1 || die "python3 is not on PATH: the green batch's pins file (--pins) is parsed with it, and so are the default xrefs gate and the dependency audit's scope engine - install it and run again; nothing built or published, no version claimed"
 # The pins file is parsed and validated with python3: batch a non-empty
-# string, repos a non-empty map of full commit ids, red_batches_after (when
-# present) a list of ids. PINS_SHAS carries the shas one per line for the
-# HEAD membership check; BATCH the batch's id; RED_AFTER the after-batches.
+# string, repos a non-empty map of full commit ids. PINS_SHAS carries the
+# shas one per line for the HEAD membership check; BATCH the batch's id.
 PINS_EVAL=$(python3 -c '
 import json, sys
 try:
@@ -878,16 +876,11 @@ for name, sha in sorted(repos.items()):
     if not isinstance(sha, str) or len(sha) != 40 or sha.strip("0123456789abcdef") != "":
         sys.exit("the pins file: repo %s names %r, not a full commit id (40 lowercase hex)" % (name, sha))
     shas.append(sha)
-red = d.get("red_batches_after", [])
-if not isinstance(red, list) or any(not isinstance(x, str) or not x for x in red):
-    sys.exit("the pins file: red_batches_after must be a list of batch ids")
 print(b)
-print("RED_AFTER=" + ",".join(red))
 print("\n".join(shas))
 ' "$PINS" 2>&1) || die "${PINS_EVAL:-the pins file could not be read (is python3 on PATH? the preflight checks it too)} - the release object is the green batch's pins and nothing else may be invented; nothing built or published"
 BATCH=$(printf '%s\n' "$PINS_EVAL" | sed -n 1p)
-RED_AFTER=$(printf '%s\n' "$PINS_EVAL" | sed -n 's/^RED_AFTER=//p')
-PINS_SHAS=$(printf '%s\n' "$PINS_EVAL" | sed -n '3,$p')
+PINS_SHAS=$(printf '%s\n' "$PINS_EVAL" | sed -n '2,$p')
 git fetch "$REMOTE" >/dev/null 2>&1 || die "git fetch $REMOTE failed"
 COMMIT=$(git rev-parse HEAD)
 OMAIN=$(git rev-parse "refs/remotes/$REMOTE/$BRANCH" 2>/dev/null) || die "$REMOTE/$BRANCH not found"
@@ -1419,9 +1412,6 @@ if [ -z "$REL_EXISTS" ]; then
     printf '\n## Integration batch\n\n'
     # shellcheck disable=SC2016 # the backticks are Markdown, not a command
     printf 'Released from the green integrate batch `%s` - its pinned commits are the release object;\nits full-gate run is the test evidence (this procedure runs no test gate of its own).\n' "$BATCH"
-    if [ -n "$RED_AFTER" ]; then
-      printf '\nRed batch(es) closed after it: %s (for the information of the owner).\n' "$(printf '%s' "$RED_AFTER" | tr ',' ' ')"
-    fi
   } >>"$WORK/notes.md"
   fi
   if [ -n "$ALLOW_COMMITS" ] && [ -z "$DEV" ]; then
