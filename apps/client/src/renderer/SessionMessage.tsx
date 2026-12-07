@@ -276,7 +276,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   sessionId: string;
   /**
    * A reply that answers its ended turn keeps its actions row under it, with its time (pi-web: the time on the last reply
-   * of a turn); the replies before it, and those of a turn still running, float 复制 at their top right instead.
+   * of a turn); the replies before it, and those of a turn still running, keep 复制 alone in the row under their text.
    */
   final?: boolean;
   /** A phone's message close to the one before it (session-time.ts quietTimes): its time shows only while tapped. */

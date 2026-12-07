@@ -381,7 +381,8 @@
   font-size: inherit;
 }
 
-/* pi-web's message actions (MessageView.tsx): 复制 · 从此处编辑 · 新会话 under a prompt, 复制 under a turn's answer, shown on
+/* pi-web's message actions (MessageView.tsx): 复制 · 从此处编辑 · 新会话 under a prompt, 复制 under every reply (in a row of its
+   own, never over the text), shown on
    hover or focus (owner 2026-12-03); a phone has no hover: a tap on the message shows them, a second tap or a tap
    elsewhere hides them (owner 2026-12-04, SessionMessage.tsx). The time always shows, at the row's end. */
 .session-message-actions {
@@ -450,54 +451,13 @@
 
   /* At rest, on a phone (a touch tablet keeps its rows, as a computer), a row with no time takes no line (polyforge#318
      S-B1: a phone writes a time only ten minutes or more after the message before), nor the message's gap above it; its
-     buttons stay in the tab order, and a tap or the keyboard's focus shows the row, and the time, again. A reply before
-     its turn's answer floats its row already. */
-  .conversation-pane[data-phone] .session-message:not([data-intermediate], [data-actions-shown], :focus-visible, :has(:focus-visible))
+     buttons stay in the tab order, and a tap or the keyboard's focus shows the row, and the time, again. */
+  .conversation-pane[data-phone] .session-message:not([data-actions-shown], :focus-visible, :has(:focus-visible))
     > .session-message-actions:not(:has(> time, [data-active], [data-copied])) {
     height: 0;
     margin-block-start: -4px;
     overflow: hidden;
   }
-}
-
-/* A reply before its turn's answer, or in a turn still running, keeps no row for 复制: the button floats at the
-   reply's top right on hover or keyboard focus, or on a phone when the reply is tapped (and while it says 已复制), over
-   the text on the page's own surface. Hidden, it takes no pointer, so the text under it stays selectable; Tab still
-   reaches it and shows it. */
-.session-message[data-intermediate] {
-  position: relative;
-}
-
-.session-message[data-intermediate] > .session-message-actions {
-  position: absolute;
-  z-index: 1;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  padding-inline: 2px;
-  border-radius: 8px;
-  background: var(--surface);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .12s;
-}
-
-@media (hover: hover) {
-  .session-message[data-intermediate]:is(:hover, :focus-within) > .session-message-actions {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-
-@media (hover: none) {
-  .session-message[data-intermediate]:is([data-actions-shown], :focus-visible, :has(:focus-visible)) > .session-message-actions {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-
-.session-message[data-intermediate] > .session-message-actions:has([data-copied]) {
-  opacity: 1;
-  pointer-events: auto;
 }
 
 .session-message-actions .session-icon {
