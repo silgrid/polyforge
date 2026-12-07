@@ -251,7 +251,7 @@ message (`--per-owner`); the daemon checks the message exists and never reads it
    tree nor the sync's own earlier head.
 4. **A red bar nobody can place** — verification asks; the same question replaces a
    re-run when an earlier round failed on the same tree.
-5. **The rewind budget** — 3 rewinds in total (`max_rewinds: 3`, one budget across every
+5. **The rewind budget** — 2 rewinds in total (`max_rewinds: 2`, one budget across every
    gate, merge's FAIL back to sync included). Once it is spent, `pf step handoff` refuses
    a `fail` that cites no owner message: the gate asks the owner — one more round (a
    `fail` citing the reply, charged to nothing), accepting the red (verification only, the

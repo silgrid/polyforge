@@ -153,7 +153,7 @@ and YAML path, before a claim ever meets it. The keys:
 - `name`, `description` — the lane's identity: `name` is the lane's
   directory name.
 - `max_rewinds:` — ONE total rewind budget across every gate→target edge
-  (`max_rewinds: 3`); required when a step declares `on_fail`, refused when
+  (`max_rewinds: 2`); required when a step declares `on_fail`, refused when
   none does. Every automatic FAIL counts toward it; a FAIL the gate hands
   off citing the owner's message (`--per-owner`) counts toward nothing.
   `0` makes every gate FAIL an owner's call. With the budget spent a gate

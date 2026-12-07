@@ -370,8 +370,8 @@ A gate FAIL sending the run back to an earlier step to redo the work:
 review FAIL rewinds to the build step (fix/code) of its lane, running
 before verification so a quality failure never costs a full machine
 bar; verification FAIL rewinds to the build step too — `build` in
-develop (every develop gate rewinds there, within 3 rewinds in total);
-micro's gates rewind to its `fix` (merge's to `sync`), within 3 in total.
+develop (every develop gate rewinds there, within 2 rewinds in total);
+micro's gates rewind to its `fix` (merge's to `sync`), within 2 in total.
 The target is the gate's own `on_fail` declaration — never a later step.
 Rewinds are bounded per lane by `max_rewinds`: one total budget across
 every gate→target edge ([workflow
@@ -1132,8 +1132,8 @@ setting:
   once with the plan). The owner answers in free text,
   which `build` reads: its hand-off states each decision, the owner's words
   and its reading, and review checks the reading against the words; a defect it
-  cannot reproduce goes to the owner; once the lane's 3 rewinds
-  (`max_rewinds: 3`) are spent, `pf step handoff` refuses a gate's `fail`
+  cannot reproduce goes to the owner; once the lane's 2 rewinds
+  (`max_rewinds: 2`) are spent, `pf step handoff` refuses a gate's `fail`
   that cites no owner message, so the gate's agent asks the owner first (the
   declared uncounted class has its own cap: a FAIL whose reason falls in
   it spends that, not `max_rewinds`); sync blocks on

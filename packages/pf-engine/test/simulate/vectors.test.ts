@@ -8,7 +8,7 @@
 // the string escapes themselves are G1's — golden.test.ts — not this test's).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,12 +26,29 @@ const dir = mkdtempSync(join(tmpdir(), 'd2e-vec-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 const stampRe = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g;
 
+/** The shipped lanes' max_rewinds when the vectors were recorded, where the lane now declares another. */
+const recordedMaxRewinds: Record<string, number> = { develop: 3, epic: 3, micro: 3 };
+
+/** The shipped lane's directory, or a copy of it carrying the rewind budget the vectors were recorded with. */
+function shippedAsRecorded(name: string): string {
+  const src = join(repo, 'workflows', name);
+  const max = recordedMaxRewinds[name];
+  if (max === undefined) return src;
+  const root = join(dir, 'shipped', 'workflows');
+  if (!existsSync(join(root, SharedDir))) cpSync(join(repo, 'workflows', SharedDir), join(root, SharedDir), { recursive: true });
+  const dst = join(root, name);
+  cpSync(src, dst, { recursive: true });
+  const yaml = join(dst, 'workflow.yaml');
+  writeFileSync(yaml, readFileSync(yaml, 'utf8').replace(/^max_rewinds: \d+$/m, `max_rewinds: ${max}`));
+  return dst;
+}
+
 function lanes(): Map<string, Lane> {
   const root = join(dir, 'workflows');
   mkdirSync(join(root, SharedDir), { recursive: true });
   const out = new Map<string, Lane>();
   for (const [name, front] of Object.entries(table.lanes)) {
-    const { lane, errors } = loadLane(front === '' ? join(repo, 'workflows', name) : writeLane(root, name, front));
+    const { lane, errors } = loadLane(front === '' ? shippedAsRecorded(name) : writeLane(root, name, front));
     assert.deepEqual(errors, [], name);
     out.set(name, lane!);
   }

@@ -103,7 +103,7 @@ epic. The steps before `sync` (verify-children) run outside the interval.
   owner's; nothing rewinds into them but the merge gate's moved-base FAIL,
   which returns to sync to re-sync and re-run.
 
-- **The rewind budget** — 3 rewinds in total (`max_rewinds: 3`, one
+- **The rewind budget** — 2 rewinds in total (`max_rewinds: 2`, one
   budget across every gate after the fix build): once it is spent, a gate
   that would FAIL asks the owner first. The moved-base class spends none
   of it and counts on its own toward 2.

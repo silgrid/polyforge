@@ -135,7 +135,7 @@ change, nothing more, and changes no behavior.
 
 Every gate but `merge` declares `on_fail: {target: fix}`: `fix` is the only step that
 changes the tree; `merge`'s FAIL goes back to `sync`, which merges the default branch again.
-The lane has 3 rewinds in total (`max_rewinds: 3`, one budget across every gate). A FAIL
+The lane has 2 rewinds in total (`max_rewinds: 2`, one budget across every gate). A FAIL
 citing the owner (`--per-owner`) spends none. Once the budget is spent, `pf step handoff`
 refuses a `fail` that cites no owner message: the gate asks the owner — one more round,
 accepting the red (`evidence` only: the lane's one `waivable` gate), or cancel. A waived
