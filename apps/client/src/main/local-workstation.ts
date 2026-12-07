@@ -66,16 +66,26 @@ function childEnv() {
 export const LOCAL_HANDING = '正在把本机数据交给新的主机用户 root（只做一次，数据多时要几分钟）…';
 export const LOCAL_HAND_FAILED = '本机数据没能全部交给新的主机用户 root，本机没有启动。点「重试」会接着做完（已交接的不再重做）；' +
   '仍失败时请退出 Polyforge 后重新打开再试。';
+// A start that finds the host running (the background mode, or a crash) takes it over, or replaces it when the image or
+// its configuration changed (kiri/start.mjs hostContainer, which says which on stderr).
+export const LOCAL_ADOPTING = '正在接管后台运行的本机…';
+export const LOCAL_REPLACING = '本机正在后台运行，这个版本需要重启它，会话会短暂中断…';
+const kiriNotices = new Map([
+  ['kiri-start hand-volumes', LOCAL_HANDING],
+  ['kiri-start adopt', LOCAL_ADOPTING],
+  ['kiri-start replace-running', LOCAL_REPLACING],
+]);
 /** A start that stopped because the volumes could not be handed to root; its message is LOCAL_HAND_FAILED. */
 export class LocalHandError extends Error {
   constructor() { super(LOCAL_HAND_FAILED); }
 }
 
 /**
- * Runs start.mjs's startLocal(options) in Electron's Node and resolves its one-line JSON result. `handing` hears that
- * the volumes are being handed to root; a start that failed there rejects with LocalHandError.
+ * Runs start.mjs's startLocal(options) in Electron's Node and resolves its one-line JSON result. `notice` hears the
+ * container step's line for what start.mjs said it does (LOCAL_HANDING, LOCAL_ADOPTING, LOCAL_REPLACING); a start that
+ * failed handing the volumes to root rejects with LocalHandError.
  */
-export async function startKiri(directory: string, options: object, handing: () => void = () => {}): Promise<unknown> {
+export async function startKiri(directory: string, options: object, notice: (line: string) => void = () => {}): Promise<unknown> {
   const command = execute(process.execPath, ['--input-type=module', '--eval', runKiri,
     join(directory, 'start.mjs'), 'startLocal'], {
     cwd: directory, env: { ...childEnv(), ELECTRON_RUN_AS_NODE: '1' }, maxBuffer: 8192,
@@ -87,7 +97,8 @@ export async function startKiri(directory: string, options: object, handing: () 
     const lines = (partial + String(chunk)).split('\n');
     partial = lines.pop()!.slice(-256);
     for (const line of lines) {
-      if (line === 'kiri-start hand-volumes') handing();
+      const text = kiriNotices.get(line);
+      if (text) notice(text);
       else if (line === 'kiri-start hand-volumes-failed') handFailed = true;
     }
   });
@@ -297,7 +308,7 @@ export class LocalWorkstation {
       // built-in AIHub's administrator; it rides the Docker CLI's environment like the password.
       const live = liveId(await startKiri(this.directory,
         localStartOptions(this.hostBase.files(base), this.userData, runtime, launch.password, owner),
-        () => step('container', LOCAL_HANDING)));
+        line => step('container', line)));
       launch.id = live.id;
       this.image = live.image;
     });
