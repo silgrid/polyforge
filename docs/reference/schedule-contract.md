@@ -118,7 +118,10 @@ half-written.
   crash always finds its work item — and only a create that would file is
   refused at the bound (`CORE-409 OPEN_LIMIT`, the run `limit_reached`),
   counted in the create's own transaction over the work items of the
-  schedule's source that are not done, canceled or failed. Each run is recorded on the host
+  schedule's source that are not done, canceled or failed. The bound is
+  judged at each create: when a run files several work items and a later
+  one meets the bound, the ones already filed stay (the record lists them
+  under `filed`) and the run is `limit_reached` — nothing is undone. Each run is recorded on the host
   (`<data-dir>/schedules/runs.jsonl`): `fired`, `skipped`, `lock_busy`,
   `limit_reached`, `check_error` or `action_error`, with its detail.
 - The states of a definition: draft (a workspace directory) → published (a
