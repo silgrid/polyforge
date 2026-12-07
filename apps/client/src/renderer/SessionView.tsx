@@ -3,6 +3,7 @@ import type { CSSProperties, FormEvent } from 'react';
 import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/shared';
 import { connectionSnapshot, subscribeConnection } from '../shared/connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, errorText, harnessLabel, HostUnavailable, runtimeCapability, TurnRefused } from '../shared/contract.ts';
+import { TimedOut } from '../shared/pi-web.ts';
 import type {
   Answer, Connection, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp, Session, Transport,
 } from '../shared/contract.ts';
@@ -20,6 +21,8 @@ import { MessageLocks, MessageRow, StreamRate, StreamedReply, StreamingMessage }
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
 import { reuseHistory } from './history-reuse.ts';
+import { cachedHistory, keepHistory } from './history-cache.ts';
+import { HistoryFailure, HistorySkeleton } from './HistorySkeleton.tsx';
 import { SessionPermissionPicker, useSessionPermissions } from './SessionPermissions.tsx';
 import { AgentDetailContext, SessionTools } from './SessionTools.tsx';
 import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
@@ -59,6 +62,11 @@ const retryDelays = [300, 900, 1_800];
 // Container startup can outlast the short budget for an isolated SSE failure.
 const outageDelays = [1_000, 2_000, 4_000, 8_000, ...Array<number>(9).fill(10_000)];
 const stableStreamMs = 15_000;
+// The first read of a session shown from nothing holds fewer rows, so it shows sooner; the earlier ones follow as the
+// thread scrolls up, and later reads hold the host's default.
+const firstPage = 20;
+/** No answer from the host at all: the connection bar says why, so the place that read does not. */
+const connectionLost = (failure: unknown) => failure instanceof HostUnavailable || failure instanceof TimedOut;
 const messageKey = (message: Message, index: number) => message.entryId !== undefined ? `entry-${message.entryId}` : `index-${index}`;
 const emptyQueue = { steeringCount: 0, followUpCount: 0, steering: [] as string[], followUp: [] as string[] };
 
@@ -276,7 +284,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const { id } = session;
   const { key } = connection;
   const unavailable = runtimeCapability(session.harness, connection.claude);
-  const [history, setHistory] = useState<History>(empty);
+  // What this page showed of the session last time it was open: shown at once while the first read brings it up to date.
+  const [cached] = useState(() => cachedHistory(`${key}:${id}`));
+  const [history, setHistory] = useState<History>(cached ?? empty);
+  // The first read failed with nothing shown: why ('' when the connection is down), until a read succeeds.
+  const [readFailure, setReadFailure] = useState<string>();
   const [live, setLive] = useState<Message[]>([]);
   // The order live messages and calls reached this page: the turn in progress shows them interleaved as they happened.
   const arrival = useRef(0);
@@ -395,7 +407,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     if (anchor) {
       el.scrollTop = anchor.top + el.scrollHeight - anchor.height;
       beforePrepend.current = null;
-    } else if (saved && !loading) {
+    } else if (saved && (!loading || cached)) {
       // Return to the message that was at the top when this tab was last shown.
       restoring.current = undefined;
       const target = saved.anchor && [...el.querySelectorAll<HTMLElement>('[data-message-key]')]
@@ -434,8 +446,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     let current = idle;
     let serial = 0;
     let historyRead = 0;
-    let historyView = empty;
-    let paged = false;
+    let historyView = cached ?? empty;
+    // A remembered history may hold earlier pages, which a read of the latest rows keeps.
+    let paged = Boolean(cached);
+    let historyShown = Boolean(cached);
     let pagePending = false;
     let lastSync = 0;
     let streamFailed = false;
@@ -527,8 +541,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     async function readHistory(recovering = false) {
       const revision = ++historyRead;
       try {
-        const value = await call(transport, 'history', address);
+        const value = await call(transport, 'history', historyShown ? address : { ...address, tail: firstPage });
         if (closed || historyRead !== revision) return false;
+        historyShown = true;
+        setReadFailure(undefined);
         const loaded = paged ? keepLoadedHistory(historyView, value) : value;
         if (loaded === value) paged = false;
         // The rows it shows already keep their objects, so they do not render again (history-reuse.ts).
@@ -542,7 +558,12 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         adopt();
         return true;
       } catch (failure) {
-        if (historyRead === revision) outageOrError(failure, recovering);
+        if (historyRead !== revision) return false;
+        // With nothing shown the failure takes the thread's place, with its retry; the connection's is the bar's to say.
+        if (!historyShown) {
+          if (!closed) setReadFailure(connectionLost(failure) ? '' : errorText(failure));
+          if (recovering) outageOrError(failure, recovering);
+        } else outageOrError(failure, recovering);
         return false;
       } finally { if (!closed && historyRead === revision) setLoading(false); }
     }
@@ -1280,6 +1301,12 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     void refresh().finally(() => setRefreshing(false));
   }
   const historyPull = usePullRefresh(canRefresh, refreshHistory);
+  function retryHistory() {
+    setReadFailure(undefined);
+    setLoading(true);
+    void refresh();
+  }
+  useEffect(() => { if (history !== empty) keepHistory(`${key}:${id}`, history); }, [history, key, id]);
   // A lost live connection (streamError, set while the pane's own retries run and after they ran out) is the page's
   // connection bar's to say (ConnectionBar.tsx), not this pane's: the pane reports it as its `session` link, and the bar's
   // 「立即重试」 runs the pane's refresh — also between its own tries — unless the history is busy otherwise.
@@ -1352,7 +1379,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   // A tailnet host by its first label; the full name and the working directory in the title (owner 2026-12-03).
   const place = sessionPlace(location, session.cwd, harness);
   // Before the first message the Harness can still change: the conversation then starts in a session of the other one.
-  const unstarted = !loading && !history.hasMore && !messages.length && !streamed && !status.running && !status.awaiting && !pending;
+  const unstarted = !loading && readFailure === undefined && !history.hasMore && !messages.length && !streamed && !status.running && !status.awaiting && !pending;
   // While the chip moves this tab to another Harness, a send would start the session being left (and deleted).
   const switching = unstarted && Boolean(harnessChoice?.busy);
   const actions = <div className="session-send-group">
@@ -1526,7 +1553,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
             ? <button ref={setOlderSentinel} className="session-plain session-older" type="button" disabled={paging}
               onClick={() => void api.current?.older()}>{paging ? '正在读取更早记录…' : '加载更早记录'}</button>
             : <p className="history-note">仅显示最近历史，更早记录暂不可见。</p>)}
-          {loading ? <p className="history-note" role="status">正在读取历史…</p>
+          {readFailure !== undefined ? <HistoryFailure reason={readFailure} onRetry={retryHistory} />
+            : loading && !cached ? <HistorySkeleton />
+            : loading ? null
             : !messages.length && !streamed && (history.tools.length || history.hasMore
               ? <p className="history-note">暂无文本消息</p>
               : <p className="session-empty-note">开启一段新对话。</p>)}
