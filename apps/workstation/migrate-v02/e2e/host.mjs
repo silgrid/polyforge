@@ -16,7 +16,7 @@
 // <out>/checks.json and exits 1 if any check failed. Never prints a credential.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, closeSync, constants, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { userInfo } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -63,6 +63,18 @@ async function until(what, find, seconds = 120) {
 function startModels(log) {
   const child = spawn(process.execPath, [join(e2e, 'models.mjs'), '--port', '8080', '--host', '127.0.0.1', '--log', log], { stdio: 'ignore' });
   return child;
+}
+/**
+ * A command of this machine, as an absolute path: the first on PATH, else in $HOME/.local/bin (where a per-user install
+ * and a v0.3 host's container engine put it). Throws naming what is missing.
+ */
+function machineCommand(name) {
+  const dirs = [...(process.env.PATH ?? '').split(':').filter(dir => dir.startsWith('/')), ...(process.env.HOME ? [join(process.env.HOME, '.local', 'bin')] : [])];
+  for (const dir of dirs) {
+    const path = join(dir, name);
+    try { accessSync(path, constants.X_OK); if (statSync(path).isFile()) return path; } catch { /* not here */ }
+  }
+  throw new Error(`no ${name} on this machine: not on PATH nor in $HOME/.local/bin (${dirs.join(':')}); run.sh needs it`);
 }
 const modelTurns = log => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
 
@@ -117,12 +129,13 @@ class Host {
   }
 
   async launch() {
-    const claude = realpathSync('/root/.local/bin/claude');
+    const claude = realpathSync(machineCommand('claude'));
+    const pi = machineCommand('pi');
     const env = {
       ...this.pfEnv, PATH: `/usr/local/bin:/usr/bin:/bin`, LANG: 'C.UTF-8', IS_SANDBOX: '1', DISABLE_TELEMETRY: '1', DISABLE_AUTOUPDATER: '1',
       PF_BOOT_ABI: '1', PF_BOOT_MODE: 'normal', PF_BOOT_VERSION: '0.3.0-dev.28', PF_BOOT_RELEASE: this.id, PF_BOOT_RELEASE_DIR: this.rel,
       PF_STATION_LAUNCHER: 'm1', PF_STATION_STATE: this.state, PF_STATION_WORKSPACE: this.wsRoot, PF_STATION_ORIGIN: origin,
-      PF_STATION_PASSWORD: this.password, PF_STATION_OWNER_NAME: 'E2E', PF_STATION_PI: '/usr/bin/pi', PF_STATION_CLAUDE: claude,
+      PF_STATION_PASSWORD: this.password, PF_STATION_OWNER_NAME: 'E2E', PF_STATION_PI: pi, PF_STATION_CLAUDE: claude,
       ...(this.aihub ? { PF_STATION_AIHUB_DEFAULT: 'on' } : {}),
     };
     delete env.XDG_CONFIG_HOME; delete env.POLYFORGE_DATA_DIR; delete env.PF_DAEMON_SOCKET;
@@ -265,6 +278,13 @@ class Machine {
     // Nothing below may reach the real root's .ssh: the namespace's passwd must name the throwaway home.
     if (userInfo().homedir !== this.home) throw new Error(`root's home in this namespace is ${userInfo().homedir}, not ${this.home} (run.sh's /etc/passwd bind)`);
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    // The machine's docker where root's login finds it: on sshd's PATH, else (a v0.3 host's own container engine) in
+    // root's ~/.local/bin — this throwaway home's, linked to the docker this runs with.
+    const docker = machineCommand('docker');
+    if (!machinePath.split(':').includes(dirname(docker))) {
+      mkdirSync(join(this.home, '.local', 'bin'), { recursive: true });
+      if (!existsSync(join(this.home, '.local', 'bin', 'docker'))) symlinkSync(docker, join(this.home, '.local', 'bin', 'docker'));
+    }
     const key = join(this.dir, 'host_ed25519');
     if (!existsSync(key)) {
       const made = spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'mige-machine', '-f', key], { encoding: 'utf8' });
@@ -602,12 +622,20 @@ async function cmdV03() {
     writeFileSync(join(a.ws, 'v03-note.md'), 'v0.3 源主机的文件\n');
     const mem = a.pfJson(['--profile', 'default', 'remember', '--project', 'alpha', '--type', 'fact.e2e', '--title', 'v0.3 源记忆', 'v0.3 源主机的记忆 mige-v03-token']);
     check('v03 source: a memory on the source host', mem.status === 0, mem.stderr);
-    sourceSessions = (await a.sessions()).sessions.filter(s => s.cwd === a.ws);
     // 「⋯ → 导出」: the host opens the export conversation; its script runs in that conversation's workspace and env.
     const conversation = await a.exportConversation();
     const listed = (await a.sessions()).sessions.find(s => s.id === conversation.id);
     check('v03 source: 「⋯ → 导出」 opened the export conversation in the session list', listed && listed.name === '导出数据 · src' && listed.cwd === a.ws, listed);
-    const probe = a.run('export-v02', ['probe']);
+    // The export conversation is one of the workspace's sessions too: once it has answered (what the owner sees before
+    // the skill runs) and Pi has written its transcript, it travels in the package with the two above. Waiting for both
+    // keeps the export from racing Pi's first write.
+    await until('the export conversation\'s answer', async () => /答[^"]*export-v02/.test(JSON.stringify(await a.history(conversation.id))), 120);
+    let probe;
+    await until('the probe to list the export conversation', () => {
+      probe = a.run('export-v02', ['probe']);
+      return probe.data?.sessions?.pi === 2 && probe.data?.sessions?.claude === 1;
+    }, 60).catch(() => undefined);
+    sourceSessions = (await a.sessions()).sessions.filter(s => s.cwd === a.ws);
     save('v03-probe.json', probe.data ?? probe.stdout);
     check('v03 source: probe recognises a v0.3 host with its built-in AIHub', probe.data?.source?.environment === 'v0.3-host' && probe.data?.source?.mode === 'local', probe.data?.source ?? probe.stderr);
     const build = a.run('export-v02', ['build', '--expect-sha', probe.data?.exporter?.sha256 ?? '', '--categories', 'sessions,files,memories', '--scratch', 'none', '--harness', 'none']);
@@ -636,9 +664,10 @@ async function cmdV03() {
     save('v03-apply.json', applied.data ?? applied.stdout);
     check('v03 target: apply ok', applied.status === 0 && applied.data?.ok !== false, applied.data ?? applied.stderr);
     const imported = (await b.sessions()).sessions.filter(s => s.cwd === b.ws && s.id !== result.session?.id);
-    check('v03 target: the source host\'s sessions are in the list', imported.length === sourceSessions.length && imported.length >= 2,
-      { imported: imported.map(s => s.name), source: sourceSessions.map(s => s.name) });
-    const pi = imported.find(s => s.harness === 'pi');
+    const names = list => list.map(s => s.name).sort();
+    check('v03 target: the source host\'s sessions are in the list', imported.length === sourceSessions.length && imported.length >= 3
+      && JSON.stringify(names(imported)) === JSON.stringify(names(sourceSessions)), { imported: names(imported), source: names(sourceSessions) });
+    const pi = imported.find(s => s.harness === 'pi' && s.name === '甲一：v0.3 源主机的 Pi 会话');
     const turnsBefore = modelTurns(models).length;
     if (pi) await b.converse(pi.id, '甲二：在目标主机续聊');
     const sent = modelTurns(models).slice(turnsBefore).find(t => t.turns.at(-1) === 'user:甲二：在目标主机续聊');

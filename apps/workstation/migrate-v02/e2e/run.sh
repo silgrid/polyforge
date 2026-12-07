@@ -14,11 +14,12 @@
 #   v03       v0.3 → v0.3: 「⋯ → 导出」 on one host, 「数据迁移」 (the path typed by hand) on another
 # Docker resources are named ${MIGE_PREFIX}* (default pf-migrate-e2e-) and removed on exit unless --keep; v0.3 hosts
 # run in `unshare -n -m -p -f` (loopback only; their own /etc/hosts; an /etc/passwd whose root home is a throwaway
-# directory, so the sshd host.mjs starts as the old machine never reads or writes the real root's .ssh; Docker's own
+# directory, so the sshd host.mjs starts as the old machine never reads or writes the real root's .ssh; for an import,
+# /srv the v0.2.4 container's, the remote its repository was pushed to; Docker's own
 # /etc mounts of a container this runs in unmounted; /opt/polyforge/node/bin/node, the image's Node that the Bundle's
 # bin/pf names in its shebang, is this machine's node on a namespace-only /opt; their processes die with the phase).
 # Needs root, Docker with compose, Node 24, Go, git, unshare, sshd (openssh-server), pi (1.4.0+) and claude
-# (2.1.326+) on this machine.
+# (2.1.326+) on this machine; docker, pi and claude are taken from PATH, else from $HOME/.local/bin.
 # Usage: run.sh --g-repo DIR [--g-ref REF] [--work DIR] [--only PHASES] [--keep]
 #               [--pf-artifact DIR] [--web DIR] [--fakepi-v03 F] [--fakepi-v024 F] [--v024-image IMAGE]
 #   --g-ref     the G commit pf and the fake harness are built from (default HEAD); v0.2.4 always from tag v0.2.4
@@ -142,6 +143,10 @@ printf '127.0.0.1 localhost models.mige.test hub.mige.test\n::1 localhost\n' > "
 # shellcheck disable=SC2016
 ns_setup='for m in $(awk '"'"'$5 ~ /^\/etc\/(hostname|hosts|resolv\.conf)$/ && $4 ~ /\/(containers|kiri)\/[0-9a-f]{64}\// {print $5}'"'"' /proc/self/mountinfo); do umount "$m" || exit 1; done
 mount --bind "$1" /etc/hosts && mount --bind "$2" /etc/passwd && ip link set lo up || exit 1
+if [ -n "${MIGE_SRV:-}" ]; then
+  [ -d /srv ] || { echo "mige: no /srv on this machine to put the repository remote on" >&2; exit 1; }
+  mount --bind "$MIGE_SRV" /srv || exit 1
+fi
 if [ ! -e /opt/polyforge/node/bin/node ]; then
   [ ! -e /opt/polyforge ] || { echo "mige: /opt/polyforge on this machine has no node/bin/node" >&2; exit 1; }
   mount -t tmpfs -o mode=755 mige-opt "$3" || exit 1
@@ -156,6 +161,7 @@ if [ ! -e /opt/polyforge/node/bin/node ]; then
 fi
 shift 3
 exec node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$@"'
+srv=''  # a directory the namespace shows at /srv (the import phases' repository remote), or none
 netns() { # netns OUT-DIR COMMAND host.mjs-args...: one v0.3 phase in its own network, mount and pid namespace
   local out=$1 machine rc=0; shift
   # Root's home in the namespace (the old machine's, host.mjs Machine): a fresh directory, named by a copy of /etc/passwd.
@@ -163,7 +169,7 @@ netns() { # netns OUT-DIR COMMAND host.mjs-args...: one v0.3 phase in its own ne
   sed "s#^root:\([^:]*\):0:0:\([^:]*\):[^:]*:#root:\1:0:0:\2:$machine:#" /etc/passwd > "$machine.passwd"
   grep -q "^root:[^:]*:0:0:[^:]*:$machine:" "$machine.passwd" || { echo "FAIL $1: no root entry in /etc/passwd to point at $machine" | tee -a "$report" >&2; return 1; }
   mkdir -p "$short/opt"
-  unshare -n -m -p -f --mount-proc sh -c "$ns_setup" sh "$work/hosts" "$machine.passwd" "$short/opt" \
+  MIGE_SRV=$srv unshare -n -m -p -f --mount-proc sh -c "$ns_setup" sh "$work/hosts" "$machine.passwd" "$short/opt" \
     "$here/host.mjs" "$@" --release "$release" --fakepi "$fakepi3" --machine "$machine" --out "$out" 2> "$out.log" || rc=$?
   grep '^mige-host: \(PASS\|FAIL\|KNOWN\)' "$out.log" | sed 's/^mige-host: //' | tee -a "$report" >&2
   if ((rc != 0)) && ! grep -q '^mige-host: FAIL' "$out.log"; then
@@ -234,6 +240,10 @@ v024_phase() { # v024_phase local|external → <work>/<mode>/{facts.json,package
   [[ $mode == local ]] && cats=sessions,files,repos,work-items,memories,capsules
   docker exec -e MIGE_MODE="$mode" "$c" sh /opt/mige/v024.sh export "$cats" raw/20261201T000000Z-logs-ab12,sessions/20261202T000000Z-s1 > "$dir/export.txt" 2> "$dir/export.log"
   docker cp "$c:/opt/mige/probe.json" "$dir/probe.json"; docker cp "$c:/opt/mige/build.json" "$dir/build.json"
+  # The remote .repo/demo was pushed to (v024.sh seed: /srv/mige/demo.git in the container), for the v0.3 host to reach
+  # at the same path, as a team's git server stays reachable: package v2 clones a repository from its remote, then
+  # adds the unpushed commits from its bundle.
+  rm -rf "$dir/srv" && mkdir -p "$dir/srv" && docker cp "$c:/srv/mige" "$dir/srv/mige"
   local pkg; pkg=$(kv "$dir/export.txt" package)
   client probe-dir /workspace > "$dir/probe-dir-after.txt" 2>> "$dir/client.log"
   # Download the package and its .sha256 with Pi Web's file browser, where the export put them.
@@ -290,7 +300,9 @@ for mode in local external; do
     args=(import --mode "$mode" --facts "$work/$mode/facts.json" --work "$short/$mode")
     [[ $mode == external ]] && args+=(--hub-data "$work/$mode/hub-data" --hub-key "$work/$mode/hub-key/key")
     mkdir -p "$work/$mode/v03"
+    srv=$work/$mode/srv
     netns "$work/$mode/v03" "${args[@]}" || true
+    srv=''
   fi
   v024_down "$mode"
 done
