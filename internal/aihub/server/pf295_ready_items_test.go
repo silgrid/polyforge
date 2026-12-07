@@ -64,7 +64,7 @@ func TestPF295ReadyQueueItemsView(t *testing.T) {
 		}
 	}
 
-	// The items view: one segment, the same rows less content and attrs, plus content_facts, the view echoed.
+	// The items view: one segment, the same rows less content and attrs, plus content_facts and the claim fields, the view echoed.
 	var slim map[string]json.RawMessage
 	code, raw := e.do(t, "GET", "/api/v1/projects/alpha/ready-queue?view=items", e.key, nil, &slim)
 	if code != http.StatusOK {
@@ -127,8 +127,9 @@ func TestPF295ReadyQueueItemsView(t *testing.T) {
 				t.Fatalf("row %s field %s = %s, the default answer's %s", id, k, row[k], v)
 			}
 		}
-		if len(row) != len(fullItems[i])+1 {
-			t.Fatalf("row %s keys %s, the default row's %s plus content_facts", id, pf295Keys(row), pf295Keys(fullItems[i]))
+		// plus content_facts and the claim fields (waited_by, required_capabilities; claim_for only when set)
+		if len(row) != len(fullItems[i])+3 {
+			t.Fatalf("row %s keys %s, the default row's %s plus content_facts, waited_by and required_capabilities", id, pf295Keys(row), pf295Keys(fullItems[i]))
 		}
 	}
 	var byID = map[string]api.ContentFacts{}
