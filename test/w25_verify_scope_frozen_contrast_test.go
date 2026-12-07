@@ -287,7 +287,10 @@ func w111TestNames(src string) []string {
 // w111Conf reads the worktree conf's go_harness, exclude= and
 // scoped_command= lines (file order; a malformed scoped_command line is
 // dropped — its fail-closed divergence reds the contrast unmodelled).
-func w111Conf(t *testing.T, dir string) (harness string, excludes []string, scoped []struct{ glob, cmd string }) {
+func w111Conf(t *testing.T, dir string) (harness string, excludes []string, scoped []struct{ glob, cmd string }, release []struct {
+	globs []string
+	cmd   string
+}) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(dir, ".polyforge", "verify-scope.conf"))
 	if err != nil {
@@ -307,15 +310,24 @@ func w111Conf(t *testing.T, dir string) (harness string, excludes []string, scop
 			if ok && glob != "" && cmd != "" {
 				scoped = append(scoped, struct{ glob, cmd string }{glob, cmd})
 			}
+		} else if v, ok := strings.CutPrefix(line, "release_check="); ok {
+			parts := strings.SplitN(v, "|", 3)
+			if len(parts) == 3 && parts[0] != "" && parts[1] != "" && parts[2] != "" {
+				release = append(release, struct {
+					globs []string
+					cmd   string
+				}{strings.Split(parts[1], ","), parts[2]})
+			}
 		}
 	}
-	return harness, excludes, scoped
+	return harness, excludes, scoped, release
 }
 
 // w111SelectionAppended answers the line report the frozen seed's output
 // becomes with the two polyforge#111 selection rules applied: the harness
 // carries names merged into (or starting) the E2E_RUN command, then the
-// matched scoped_command commands appended in conf order. A full report is
+// matched scoped_command commands appended in conf order, then the matched
+// release_check commands in conf order. A full report is
 // returned unchanged (neither rule reaches the full tier).
 func w111SelectionAppended(t *testing.T, frozenOut, dir string) string {
 	t.Helper()
@@ -333,7 +345,7 @@ func w111SelectionAppended(t *testing.T, frozenOut, dir string) string {
 			t.Fatalf("frozen line %q is neither a path nor a command line", ln)
 		}
 	}
-	harness, excludes, scopedCmds := w111Conf(t, dir)
+	harness, excludes, scopedCmds, releaseChecks := w111Conf(t, dir)
 
 	// The harness directory's carries: declarations against the changed paths.
 	var carried []string
@@ -395,6 +407,24 @@ func w111SelectionAppended(t *testing.T, frozenOut, dir string) string {
 		}
 	}
 	cmds = append(cmds, added...)
+
+	// The conf's release_check lines after them, in file order: once each,
+	// when any not-excluded changed path matches any of its globs.
+	for _, rc := range releaseChecks {
+		hit := false
+		for _, p := range paths {
+			if slices.ContainsFunc(excludes, func(g string) bool { return w111CaseMatch(g, p) }) {
+				continue
+			}
+			if slices.ContainsFunc(rc.globs, func(g string) bool { return w111CaseMatch(g, p) }) {
+				hit = true
+				break
+			}
+		}
+		if hit {
+			cmds = append(cmds, rc.cmd)
+		}
+	}
 
 	out := "mode: scoped\n"
 	for _, p := range paths {

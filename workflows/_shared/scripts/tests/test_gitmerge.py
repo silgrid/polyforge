@@ -434,17 +434,16 @@ class HumanLandingTest(unittest.TestCase):
         self.assertEqual(landed, [])
         self.assertIn("not the verified head", refused)
 
-    def test_human_landing_rebase(self) -> None:
+    def test_a_rebase_landing_is_refused(self) -> None:
         w = World(self)
         w.branch("feat", "a-section")
         head = self.commit_file(w, "code.go", "package x\n\nfunc G() int { return 3 }\n", "second", "feat")
         merge = self.land_human(w, "rebase", "feat")
         landed, refused = self.judged(w, head, merge)
-        self.assertEqual(refused, "")
-        # the two replayed commits, oldest first, none a merge commit
-        self.assertEqual([l.sha for l in landed],
-                         [git(w.seed, "rev-parse", merge + "^"), merge])
-        self.assertEqual([l.merge for l in landed], [False, False])
+        # the change is recognised, and refused: only a merge commit lands one
+        self.assertEqual(landed, [])
+        self.assertIn("rebase landing", refused)
+        self.assertIn("only a merge commit", refused)
 
     def test_human_landing_rebase_mismatch(self) -> None:
         w = World(self)
@@ -455,14 +454,15 @@ class HumanLandingTest(unittest.TestCase):
         self.assertEqual(landed, [])
         self.assertIn("does not match the verified change", refused)
 
-    def test_human_landing_squash(self) -> None:
+    def test_a_squash_landing_is_refused(self) -> None:
         w = World(self)
         w.branch("feat", "a-section")
         head = self.commit_file(w, "code.go", "package x\n\nfunc G() int { return 3 }\n", "second", "feat")
         merge = self.land_human(w, "squash", "feat")
         landed, refused = self.judged(w, head, merge)
-        self.assertEqual(refused, "")
-        self.assertEqual(landed, [humanmerge.Landed(merge, False)])
+        self.assertEqual(landed, [])
+        self.assertIn("squash landing", refused)
+        self.assertIn("only a merge commit", refused)
 
     def test_human_landing_squash_mismatch(self) -> None:
         w = World(self)

@@ -96,8 +96,8 @@ PRUNE_NAMES=(node_modules out .cache test-results .build .swiftpm)
 PRUNE_PATHS=(apps/client/release)
 # The release integration gate (owner 12-04): precheck.sh --gates runs the verify step's checks (VERIFY_ITEMS,
 # lib/verify-items.sh) on an archive of HEAD and records the result here, GATE_RECORDS/<commit>.txt; the verify step
-# reuses a record whose fingerprint (commit, root lockfile, Node, npm, Go, Playwright) is its own and whose checks all
-# ended 0, else it runs them all.
+# reuses a check of a record whose fingerprint (root lockfile, Node, npm, Go, Playwright, the environment) is its own,
+# where it ended 0 and none of its inputs changed since (lib/verify-items.sh verify_plan), else it runs it.
 GATE_RECORDS=${RELEASE_GATE_RECORDS:-$CH/gate-records}
 # VERIFY_ITEMS, the checks' commands and inputs: lib/verify-items.sh (it needs no release config: lib/item-hits.sh
 # sources it alone)
@@ -1074,7 +1074,7 @@ exporter_registered() {
 # ---------------------------------------------------------------- the integration gate record (owner 12-04, 12-05)
 # gate_fingerprint COMMIT SRC: what a gate result holds for, one "key<TAB>value" line each: the commit, then the
 # toolchain (lib/toolchain-fingerprint.sh, its one definition: root lockfile, Node, npm, Go, Playwright and its
-# browsers under PLAYWRIGHT_BROWSERS_PATH). SRC is the installed snapshot's root. precheck.sh --gates records it; the
+# browsers under PLAYWRIGHT_BROWSERS_PATH) and the environment (its env.* lines). SRC is the installed snapshot's root. precheck.sh --gates records it; the
 # verify step computes its own; a check's earlier result is reused per check (lib/verify-items.sh verify_plan).
 gate_fingerprint() {
   printf 'commit\t%s\n' "$1"

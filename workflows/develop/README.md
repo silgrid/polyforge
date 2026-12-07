@@ -206,7 +206,14 @@ The complete variable table is in [the workflow contract's Scripts environment s
   tests, the e2e suites the change touched, the tests build's analysis listed under its
   supplement cap). Every ticket runs the light tier — an integration batch's fix ticket
   too: the red tests it fixes ride its change analysis, and the full bar is the next
-  batch's. Exit 0 passes; a red it can place on the change FAILs to `build`; a red it
+  batch's. The line also passes `--reuse artifacts/build/scoped-close`: a command the
+  build close ran green over the same head and working tree — the sync merged nothing —
+  in an equal environment (the umask, user, HOME, container engine and declared tools
+  `scripts/env-fingerprint` reads, the same isolation and image) passes as reused instead
+  of running again; any difference runs it. A check the repository registers with
+  `release_check=<name>|<paths>|<command>` (one it otherwise runs only for a release) runs
+  when the change touches its paths — on the host, never left to the build — and is red,
+  never skipped, where its declared prerequisite is missing. Exit 0 passes; a red it can place on the change FAILs to `build`; a red it
   cannot place is the owner's call — run again, have it fixed, or accept it (`waive`,
   citing the owner's message). The step's `audit` parameter (the dispatch's
   `PF_PARAM_AUDIT`, default `on`) turns the lane's dependency audit off
@@ -347,7 +354,8 @@ project's integrate and release batches — lanes with no `merge` step — claim
 For such a work item every step still runs, and `merge` waits for the person:
 
 - `publish` pushes the branch and opens the PR with the human-merge closing lines
-  (「此 PR 等待人工审查并由人合并，合并后请回复车道」 and the hint to enable GitHub's
+  (「此 PR 等待人工审查并由人合并，合并后请回复车道」, that only *Create a merge commit*
+  is accepted, and the hint to enable GitHub's
   *Require branches to be up to date before merging*, 合并前分支必须最新) — never the
   lane's own "do not merge it by hand";
 - `merge` begins with `pf step ask`, listing every repo's PR link and the head the lane
@@ -356,18 +364,21 @@ For such a work item every step still runs, and `merge` waits for the person:
   release every step has, so the waiting holds no step process and no budget;
 - the owner's revision request is carried to `build` as an owner rewind
   (`pf step handoff --status rewind --to build --per-owner <at>` — charged to nothing);
-- the person merges on GitHub with any of the three methods — **Create a merge commit,
-  Rebase and merge, Squash and merge** — and the owner's answer resumes the step:
-  `merge.py` never asks the forge to merge and never judges the default branch's
-  freshness (the person's landing is the integration lane's full gate to judge); it
-  takes the landing by the human landing rules — the patch-id fingerprint: a merge
-  commit must carry the verified head as its branch side, a rebase must replay every
-  commit of the branch, a squash must carry the branch's whole diff. What the person
-  merged lands on the merge rules and enters the next integration batch: the work
-  item is wrapped `integration: {state: landed, merge_commits: …}` naming, per repo,
-  the landed commit set — a rebase's replayed commits, a squash's one plain commit —
-  each with its merge flag, which the integration lane reads to name the work item a
+- the person merges on GitHub with **Create a merge commit** — the one method a
+  landing takes, since every landing on the default branch is a merge commit — and the
+  owner's answer resumes the step: `merge.py` never asks the forge to merge and never
+  judges the default branch's freshness (the person's landing is the integration lane's
+  full gate to judge); it takes the landing by the human landing rules: the merge
+  commit must carry the verified head as its branch side. What the person merged lands
+  on the merge rules and enters the next integration batch: the work item is wrapped
+  `integration: {state: landed, merge_commits: …}` naming, per repo, the landed merge
+  commit with its merge flag, which the integration lane reads to name the work item a
   landing commit belongs to;
+- a PR merged with **Rebase and merge** or **Squash and merge** is recognised by the
+  patch-id fingerprint (a rebase replays every commit of the branch, a squash carries
+  its whole diff) and refused by name — only a merge commit lands a change: `merge.py`
+  exits 3 and the step puts the refusal to the owner (revert it on the default branch
+  and merge the PR again with a merge commit), never `landed`;
 - a PR closed without merging, merged with content that does not match the verified
   change (a commit added to the branch, a content changed on the way), or still open
   is `merge.py`'s exit 3: the step asks the owner again with that reason — never a
