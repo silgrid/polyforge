@@ -1073,6 +1073,9 @@ export class AihubClient {
     const s = q.toString();
     return this.#raw('GET', '/api/v1/notes' + (s ? '?' + s : ''));
   }
+  note(noteID: string): Promise<api.RunNote> {
+    return this.#typed(api.RunNote, 'GET', '/api/v1/notes/' + p(noteID));
+  }
   /** A person agrees with, or defers, a note (a disagreement files its follow-up with resolves_note). */
   resolveNoteRaw(noteID: string, req: api.RunNoteResolve): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/notes/' + p(noteID) + '/resolve', new GoTypedBody(api.RunNoteResolve, req));

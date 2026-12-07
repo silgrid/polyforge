@@ -27,7 +27,7 @@ pf file dep add <blocking> <blocked> [--kind KIND]  # "A blocks B" = pf file dep
 pf file dep rm <blocking> <blocked> [--kind KIND]
 pf file dep list <id>
 pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]
-pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R]
+pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R] | --disagree "<one sentence>"
 ```
 
 `create` flags: `--project` (REQUIRED — there is no default project
@@ -325,8 +325,9 @@ only). The run's wrap marks each note `handled`, `pending`, `follow_up` or
 - `pf file note resolve <note> --agree`, or `--defer --milestone M` /
   `--defer --wi W` (exactly one target) with an optional `--reason`. Only
   the work item's reporter, a project maintainer or an admin concludes a
-  note; AIHub records the role. A disagreement files a follow-up work item
-  for the note (the host page's 「不同意」).
+  note; AIHub records the role. `--disagree "<one sentence>"` files the
+  follow-up work item (draft, a follows_up of the note's work item) and
+  concludes the note in the same create (the host page's 「不同意」).
 - Present a note by its kind, title, reason and evidence; never conclude one
   for the owner on your own reading.
 

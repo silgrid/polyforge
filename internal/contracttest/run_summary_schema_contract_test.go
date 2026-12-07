@@ -57,9 +57,11 @@ func TestRunSummaryExampleValidatesAndOffShapeIsRefused(t *testing.T) {
 		t.Fatalf("the example is off the schema: %v", err)
 	}
 	for name, mutate := range map[string]func(m map[string]any){
-		"another schema tag":     func(m map[string]any) { m["schema"] = "pf-run-summary/2" },
-		"an unknown field":       func(m map[string]any) { m["prompt"] = "x" },
-		"a verdict review lacks": func(m map[string]any) { m["review"].(map[string]any)["rounds"].([]any)[0].(map[string]any)["verdict"] = "pass" },
+		"another schema tag": func(m map[string]any) { m["schema"] = "pf-run-summary/2" },
+		"an unknown field":   func(m map[string]any) { m["prompt"] = "x" },
+		"a verdict review lacks": func(m map[string]any) {
+			m["review"].(map[string]any)["rounds"].([]any)[0].(map[string]any)["verdict"] = "pass"
+		},
 		"a status outside the session ends": func(m map[string]any) {
 			m["outcome"].(map[string]any)["status"] = "running"
 		},

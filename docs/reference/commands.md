@@ -572,6 +572,7 @@ web console are never compressed.
 pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]
 pf file note resolve <note> --agree [--reason R]
 pf file note resolve <note> --defer (--milestone M | --wi W) [--reason R]
+pf file note resolve <note> --disagree "<one sentence>"
 ```
 
 A run note is what a step recorded while it ran (`pf step note`, above in
@@ -598,7 +599,13 @@ milestone and a work item of the same project. It is the work item's
 reporter's, a project maintainer's or an admin's (else `AUTH-403`); aihub
 records who and in which role (`resolved_basis`: `admin`, else
 `maintainer`, else `reporter`), and repeating a conclusion answers the
-note unchanged. A note still open on a work item that will run again, a
+note unchanged. `--disagree` files the follow-up work item — draft, in the
+note's project, its goal `<slug> 不同意：<title>`, its body the sentence and
+the note quoted, a `follows_up` of the note's work item — and concludes the
+note `disagreed` in that same create (`resolves_note` on `POST
+/work-items`): both exist or neither; a retry finds the note concluded
+(`CORE-409 NOTE_RESOLVED` naming the follow-up) and prints that follow-up
+instead of filing a second. A note still open on a work item that will run again, a
 note marked handled, follow-up or dropped, or one already agreed or
 disagreed with is `CORE-409`. Inside a workflow step or a task agent the
 verb is refused `DAEMON-403` like every data-plane verb, and the station's

@@ -2,10 +2,10 @@ import { cellOutOfScope, cellsOf, isProfile, mapLimited, noPairs, scopePairs, sc
 import type { Cell } from './data-scope.ts';
 import { HttpError, json, readJson, record, refused, requestAborted, writeError } from './http.ts';
 import type { Data } from './http.ts';
-import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled } from './station-pf.ts';
+import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from './station-pf.ts';
 import type { Pf, ReadFailure } from './station-pf.ts';
-import type { api } from '@polyforge/pf-core/contract';
-import { fileNoteList, fileNoteResolve } from '@polyforge/pf-cli/verbs/file';
+import { api } from '@polyforge/pf-core/contract';
+import { fileNoteDisagree, fileNoteList, fileNoteResolve } from '@polyforge/pf-cli/verbs/file';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 // The 「待确认」 tab's data: the run notes waiting for the signed-in owner across the workspace scope's Cells, and the
@@ -81,12 +81,13 @@ export function createRunNotesRoute(pf: Pf, scope: WorkspaceScope): RouteHandler
   }
 
   async function resolve(cell: Cell, input: ReturnType<typeof resolveInput>, verify: () => void) {
-    if ('disagree' in input) {
-      // TODO(state-model): file the follow-up with relations follows_up and resolves_note in one create
-      throw refused(501, '「不同意」需要 AIHub 支持后续票关系，升级后可用。', { ok: false, outcome: 'refused' });
-    }
-    const result = await settled(pf.cell('file note resolve', { profile: cell.profile, cwd: cell.cwd },
-      async ctx => jsonOf(await fileNoteResolve(ctx, { note: input.note, req: input.req })), { timeoutMs: writeTimeout }));
+    const result = 'disagree' in input
+      ? await settled(pf.cell('file note resolve --disagree', { profile: cell.profile, cwd: cell.cwd }, async ctx => {
+        const r = await fileNoteDisagree(ctx, { note: input.note, reason: input.disagree });
+        return { ...record(wire(api.RunNote, r.note)), followup_wi: r.followup };
+      }, { timeoutMs: writeTimeout }))
+      : await settled(pf.cell('file note resolve', { profile: cell.profile, cwd: cell.cwd },
+        async ctx => jsonOf(await fileNoteResolve(ctx, { note: input.note, req: input.req })), { timeoutMs: writeTimeout }));
     verify();
     if (result instanceof PfRefusal) {
       if (result.declined && result.code) throw pfHttpError(result, result.reason() || '处理被拒绝。', { write: true });
@@ -94,7 +95,8 @@ export function createRunNotesRoute(pf: Pf, scope: WorkspaceScope): RouteHandler
     }
     const n = record(result);
     if (!n || n.id !== input.note || typeof n.state !== 'string') throw new HttpError(502, resolveUnknown, { ok: false, outcome: 'unknown' });
-    return { ok: true, note: { id: n.id, state: n.state, ...(typeof n.resolved_basis === 'string' ? { resolvedBasis: n.resolved_basis } : {}) } };
+    return { ok: true, note: { id: n.id, state: n.state, ...(typeof n.resolved_basis === 'string' ? { resolvedBasis: n.resolved_basis } : {}),
+      ...(typeof n.followup_wi === 'string' && n.followup_wi ? { followupWi: n.followup_wi } : {}) } };
   }
 
   return async (req, res, url, { verify }) => {
