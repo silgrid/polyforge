@@ -37,6 +37,7 @@ import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from './side
 import { OpenInFilesContext, openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from './open-in-files.ts';
 import type { FileReveal, FilesWorkspace, OpenInFiles } from './open-in-files.ts';
 import type { SidebarSide } from './SidebarResize.tsx';
+import { NewSessionMenu, SessionPicker } from './PanePicker.tsx';
 import { SessionPanes } from './SessionPanes.tsx';
 import { initialPaneLayout, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab, webTabId } from './pane-layout.ts';
 import { usePoll } from './poll.ts';
@@ -1634,11 +1635,18 @@ export function App({ transport }: { transport: BrowserTransport }) {
                 <span className="shell-empty-icon"><Icon name={connection ? 'session' : 'station'} /></span>
                 <h1>{connection ? (panes.length > 1 ? '在此窗格打开会话' : '选择会话') : '连接主机'}</h1>
                 {panes.length === 1 && restoring && <p role="status">正在检查主机登录状态…</p>}
-                <Button kind="primary" size="small" className="pane-empty-choose" icon={<Icon name={connection ? 'plus' : 'settings'} />}
-                  disabled={restoring || hosts?.signingIn || (connection && panes.length === 1 && !canCreate)}
-                  onClick={() => !connection ? signIn() : panes.length > 1 ? open('choose', pane.id) : newSession(pane.id)}>
-                  {connection ? (panes.length > 1 ? '选择会话' : '新建会话') : hosts ? WORKSTATION_COPY.expiredAction : '设置主机'}
-                </Button>
+                <div className="pane-empty-actions">
+                  <Button kind="primary" size="small" className="pane-empty-choose" icon={<Icon name={connection ? 'plus' : 'settings'} />}
+                    disabled={restoring || hosts?.signingIn || (connection && panes.length === 1 && !canCreate)}
+                    onClick={() => !connection ? signIn() : panes.length > 1 ? open('choose', pane.id) : newSession(pane.id)}>
+                    {connection ? (panes.length > 1 ? '选择会话' : '新建会话') : hosts ? WORKSTATION_COPY.expiredAction : '设置主机'}
+                  </Button>
+                  {/* A split pane's own 「新建会话」: in a workspace of this host, with its default Harness, in this pane. */}
+                  {connection && panes.length > 1 && <NewSessionMenu icon={Icon} disabled={!canCreate}
+                    workspaces={workspaceIndex && registered.filter(item => !item.disabled).map(item => ({
+                      path: item.path, name: item.name, projects: workspaceTags(item, workspaceIndex) }))}
+                    onCreate={path => newSession(pane.id, path)} onAddWorkspace={() => openSettings('workspaces')} />}
+                </div>
               </main>} />
           </OpenWebTabContext.Provider>
         </div>
@@ -1856,16 +1864,15 @@ export function App({ transport }: { transport: BrowserTransport }) {
       onClose={() => setDialog(undefined)} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>
-      <div className="pane-session-picker">
-        {pickable.length ? pickable.map(row => {
+      <SessionPicker rows={pickable} icon={Icon} describe={row => `${groupLabel(row)} · ${harnessLabel(row.harness)}`}
+        status={row => {
           const owner = panes.findIndex(pane => pane.tabs.some(tab => tab.id === row.id));
-          return <button type="button" className="shell-button" key={row.id} onClick={() => {
-            openSession(row, dialogPane.current);
-            setDialog(undefined);
-          }}><Icon name="session" /><span><strong>{row.title}</strong><small>{groupLabel(row)} · {harnessLabel(row.harness)}
-            {owner >= 0 && panes[owner].id !== dialogPane.current ? ` · 已在窗格 ${owner + 1} 打开` : ''}</small></span><Icon name="arrow" /></button>;
-        }) : <p className="muted">暂无会话</p>}
-      </div>
+          return owner >= 0 && panes[owner].id !== dialogPane.current ? `已在窗格 ${owner + 1} 打开` : undefined;
+        }}
+        onOpen={row => {
+          openSession(row, dialogPane.current);
+          setDialog(undefined);
+        }} />
     </Dialog>}
     {dialog === 'preview' && connection && <PreviewDialog key={connection.key} sessionTitle={sessionTitle} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-add' && connection && <WorkspaceAdd key="workspace-add" transport={transport} connectionKey={connection.key}
