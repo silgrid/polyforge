@@ -43,11 +43,12 @@ export function completeLength(fd: number): { size: number; complete: number } {
 }
 
 /**
- * Visits the file's complete lines from the last to the first, each without its newline and with the byte offset it
- * starts at, until `visit` answers false. Answers the length of the complete lines.
+ * Visits the complete lines that end before byte `end` (the file's size by default), from the last to the first, each
+ * without its newline and with the byte offset it starts at, until `visit` answers false. Answers where the complete
+ * lines end.
  */
-export function linesBackward(fd: number, visit: (line: Buffer, start: number) => boolean | void): number {
-  let position = fstatSync(fd).size;
+export function linesBackward(fd: number, visit: (line: Buffer, start: number) => boolean | void, end = fstatSync(fd).size): number {
+  let position = end;
   let complete: number | undefined;
   // The line being gathered, its parts in file order; a line may span several blocks.
   let pieces: Buffer[] = [];
@@ -55,35 +56,60 @@ export function linesBackward(fd: number, visit: (line: Buffer, start: number) =
     const start = Math.max(0, position - block);
     const buffer = readAt(fd, position - start, start);
     position = start;
-    let end = buffer.length;
-    while (end > 0) {
-      const newline = buffer.lastIndexOf(10, end - 1);
+    let until = buffer.length;
+    while (until > 0) {
+      const newline = buffer.lastIndexOf(10, until - 1);
       if (newline < 0) break;
       if (complete === undefined) complete = start + newline + 1;
-      else if (visit(Buffer.concat([buffer.subarray(newline + 1, end), ...pieces]), start + newline + 1) === false) return complete;
+      else if (visit(Buffer.concat([buffer.subarray(newline + 1, until), ...pieces]), start + newline + 1) === false) return complete;
       pieces = [];
-      end = newline;
+      until = newline;
     }
-    if (complete !== undefined && end > 0) pieces.unshift(buffer.subarray(0, end));
+    if (complete !== undefined && until > 0) pieces.unshift(buffer.subarray(0, until));
   }
   // The first line, which no newline precedes.
   if (complete !== undefined) visit(Buffer.concat(pieces), 0);
   return complete ?? 0;
 }
 
-/** Visits the complete lines that start at or after byte `from` (a line's start) and end before byte `to`, in order. */
-export function linesForward(fd: number, from: number, to: number, visit: (line: Buffer) => void): void {
+/**
+ * The offset of the last line before byte `end` (a line's end) that starts with `prefix`, found by searching the bytes,
+ * not by splitting them into lines; undefined when none does.
+ */
+export function lastLineStarting(fd: number, prefix: Buffer, end: number): number | undefined {
+  const needle = Buffer.concat([Buffer.from('\n'), prefix]);
+  for (let position = end; position > 0;) {
+    const start = Math.max(0, position - block);
+    // The blocks overlap by the needle's length, so a needle across two of them is found.
+    const buffer = readAt(fd, Math.min(end, position + needle.length) - start, start);
+    const found = buffer.lastIndexOf(needle);
+    if (found >= 0) return start + found + 1;
+    if (start === 0 && buffer.subarray(0, prefix.length).equals(prefix)) return 0;
+    position = start;
+  }
+  return undefined;
+}
+
+/**
+ * Visits, in order, the complete lines between byte `from` (a line's start) and byte `to` (a line's end) that contain
+ * `marker`, found by searching the bytes for it, not by splitting them into lines.
+ */
+export function linesWith(fd: number, from: number, to: number, marker: Buffer, visit: (line: Buffer) => void): void {
   let carry = Buffer.alloc(0);
   for (let position = from; position < to;) {
     const buffer = readAt(fd, Math.min(block, to - position), position);
     if (!buffer.length) return;
     position += buffer.length;
     const data = carry.length ? Buffer.concat([carry, buffer]) : buffer;
-    let start = 0;
-    for (let newline = data.indexOf(10); newline >= 0; newline = data.indexOf(10, start)) {
-      visit(data.subarray(start, newline));
-      start = newline + 1;
+    // Only whole lines: the part after the last newline waits for the next block.
+    const whole = data.lastIndexOf(10) + 1;
+    let at = data.indexOf(marker);
+    while (at >= 0 && at < whole) {
+      const start = data.lastIndexOf(10, at) + 1;
+      const end = data.indexOf(10, at);
+      visit(data.subarray(start, end));
+      at = data.indexOf(marker, end + 1);
     }
-    carry = Buffer.from(data.subarray(start));
+    carry = Buffer.from(data.subarray(whole));
   }
 }

@@ -6,7 +6,7 @@ import { contextUsage, readPicks, usageStats } from '@polyforge/shared';
 import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '@polyforge/shared';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
-import { completeLength, linesBackward, linesForward, withFile } from './history-tail.ts';
+import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
 import type { HistoryImage, OmittedImage, StoredImage } from './history-images.ts';
 import { matchesMime } from './images.ts';
@@ -183,16 +183,16 @@ const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'E
 const marked = (message: MessageProjection): MessageProjection =>
   ({ ...message, content: message.content.map(block => block.type === 'image' ? { type: 'image' } : block) });
 const parseRow = (line: Buffer) => JSON.parse(line.toString('utf8')) as Entry;
-// Every row is written by JSON.stringify with `id` its first key, which lets a cursor be found without parsing each row.
-const idPrefix = Buffer.from('{"id":"');
 const endedMark = Buffer.from('"ended":true');
-function rowId(line: Buffer): string {
-  if (line.subarray(0, idPrefix.length).equals(idPrefix)) {
-    const end = line.indexOf(34, idPrefix.length);
-    const id = end < 0 ? undefined : line.toString('utf8', idPrefix.length, end);
-    if (id !== undefined && !id.includes('\\')) return id;
-  }
-  return parseRow(line).id;
+const toolKeyMark = Buffer.from('"tool":{"type":"tool","toolKey":"');
+/** A tool row's key read from its bytes (host.ts writes `type` and `toolKey` first); undefined when it does not read so. */
+function toolKeyOf(line: Buffer): string | undefined {
+  const at = line.indexOf(toolKeyMark);
+  if (at < 0) return;
+  const start = at + toolKeyMark.length;
+  const end = line.indexOf(34, start);
+  const key = end < 0 ? undefined : line.toString('utf8', start, end);
+  return key === undefined || key.includes('\\') ? undefined : key;
 }
 /** The names of the kept images that history rows refer to. */
 const referencedImages = (rows: readonly Entry[]) => new Set(rows
@@ -545,24 +545,32 @@ export class SessionStore {
     const tools = new Map<string, ToolProjection>();
     withFile(this.historyFile(id), fd => {
       if (fd === undefined) return;
-      let after = 0;
-      const complete = linesBackward(fd, (line, start) => {
-        if (!found) {
-          if (rowId(line) === before) [found, after] = [true, start];
-          return;
-        }
+      const { complete } = completeLength(fd);
+      // Where the rows after the page begin: the cursor's row. Each row is written by JSON.stringify with `id` its first
+      // key, so its bytes find it; a row written otherwise is found by parsing each row.
+      let after = before === undefined ? complete : lastLineStarting(fd, Buffer.from(`{"id":${JSON.stringify(before)},`), complete);
+      if (after === undefined) {
+        linesBackward(fd, (line, start) => {
+          if (parseRow(line).id !== before) return;
+          after = start;
+          return false;
+        }, complete);
+      }
+      if (after === undefined) return;
+      found = true;
+      linesBackward(fd, line => {
         if (page.length === tail) {
           hasMore = true;
           return false;
         }
         page.push(parseRow(line));
-      });
+      }, after);
       page.reverse();
       for (const row of page) if ('tool' in row && (row.tool.ended || !tools.get(row.tool.toolKey)?.ended)) tools.set(row.tool.toolKey, row.tool);
-      if (!found || !tools.size || before === undefined) return;
-      const needles = [...tools.keys()].map(key => Buffer.from(`"toolKey":${JSON.stringify(key)}`));
-      linesForward(fd, after, complete, line => {
-        if (!line.includes(endedMark) || !needles.some(needle => line.includes(needle))) return;
+      if (!tools.size) return;
+      linesWith(fd, after, complete, endedMark, line => {
+        const key = toolKeyOf(line);
+        if (key !== undefined && !tools.has(key)) return;
         const row = parseRow(line);
         if ('tool' in row && row.tool.ended && tools.has(row.tool.toolKey)) tools.set(row.tool.toolKey, row.tool);
       });

@@ -102,6 +102,8 @@ test('every page reads as when the store parsed every row: outcomes after a page
   }
   // A key ended twice: the later outcome is the one shown.
   rows.push(call('again', 'key-0', { output: '第二次结果' }));
+  // A row whose id is not its first key is still a cursor.
+  rows.splice(30, 0, { message: { role: 'user', content: [{ type: 'text', text: '键序不同' }] }, id: 'odd-order' } as Row);
   await writeFile(file, rows.map(line).join(''));
 
   for (const tail of [1, 7, 50, 200]) {
