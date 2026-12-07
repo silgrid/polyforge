@@ -79,7 +79,7 @@ function world(opts: { have?: string[] | null } = {}) {
   const have = opts.have === undefined ? ['release-env'] : opts.have;
   const fire = rehearsalTrigger({
     dataDir: join(root, 'data'), workflowsDir, hub, workspaceFor: () => ws,
-    capabilities: () => ({ declared: new Set(['release-env']), have: have === null ? null : new Set(have) }),
+    capabilities: async () => ({ declared: new Set(['release-env']), have: have === null ? null : new Set(have) }),
     env: { PATH: process.env.PATH }, log: (l) => logs.push(l), now: () => now,
   });
   const start = (i: number) => (hub.creates[i]!.req.attrs as { rehearsal_start: { trigger: string; env_fingerprint: string; repo: string; head: string } }).rehearsal_start;

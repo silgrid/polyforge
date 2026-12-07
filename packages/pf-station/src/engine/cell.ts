@@ -342,7 +342,10 @@ export class CellEngine implements Cell {
           workflowsDir: cfg.workflowsDir,
           hub: this.hub,
           workspaceFor: (project) => this.#planOr((pl) => pl.workspaceFor(project), ''),
-          capabilities: (ws) => this.capabilities.facts(ws),
+          capabilities: async (ws) => {
+            if (this.capabilities.facts(ws).have === null) await this.capabilities.refresh(ws);
+            return this.capabilities.facts(ws);
+          },
           env: host.env,
           log: (line) => host.log(line),
           now: () => host.now(),

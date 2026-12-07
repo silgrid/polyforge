@@ -52,8 +52,8 @@ export interface RehearsalDeps {
   hub: RehearsalHub;
   /** the project's mapped workspace ('' when the Cell maps none): its `.repo/<name>` clones are the probe's tree */
   workspaceFor(project: string): string;
-  /** the capabilities this host has in a workspace (null: not checked yet) */
-  capabilities(ws: string): CapabilityFacts;
+  /** the capabilities this host has in a workspace, its first check awaited (null: still unknown) */
+  capabilities(ws: string): Promise<CapabilityFacts>;
   env: Readonly<Record<string, string | undefined>>;
   log(line: string): void;
   now(): Date;
@@ -179,7 +179,7 @@ export function rehearsalTrigger(d: RehearsalDeps): (r: BuiltinRun) => Promise<v
         continue;
       }
       const decl = loaded.rehearsal;
-      const caps = d.capabilities(ws);
+      const caps = await d.capabilities(ws);
       if (caps.have === null || !decl.requires.every((c) => caps.have!.has(c))) continue;
       const clone = join(ws, '.repo', repo.name);
       if (!existsSync(clone)) {
