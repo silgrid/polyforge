@@ -1210,6 +1210,12 @@ At every session end that leaves the capsule — `done` after the wrap,
 stamped hand-off sections, the execution record, the review record, the
 run notes, numbers only), before the end that clears the session; AIHub
 keeps one per session and outcome.
+`GET /api/v1/run-summaries?lane=<name>` reads one lane's summaries back,
+newest session end first, across the projects the key reads (or the one
+named by `project`), within `since`/`until` and a page (`limit`, at most
+200; `after` the previous page's `next_cursor`); each row carries its
+work item's slug and project and the summary as stored. A lane's
+analysis on the host page reads it; a step agent cannot.
 
 ## Error codes
 
