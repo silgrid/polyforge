@@ -147,8 +147,14 @@ on its `pf ops status --json` row) does not keep the Host busy
 **`pf ops schedules`.** `pf ops schedules [list]` lists the routed Cell's
 schedules ([schedule contract](schedule-contract.md)) — the Bundle's
 built-in ones (`pull-ready`, whose switch stays `pf ops auto`,
-`alerts-scan`, and `prep-cascade`, which moves a ready work item whose
-dependency blocker failed or was canceled to needs_owner), each mapped workspace's own (`.polyforge/schedules/`) and
+`alerts-scan`, `prep-cascade`, which moves a ready work item whose
+dependency blocker failed or was canceled to needs_owner,
+`integrate-trigger`, once per project: it files an
+integration batch ready on a branch once enough landings came after the
+branch's last batch, and is off on every host until `pf ops schedules
+enable integrate-trigger` there — switched on, a branch no batch ever
+covered gets one on its first look — and the release ones,
+`release-ticket` and `release-gate` — see `pf file release`), each mapped workspace's own (`.polyforge/schedules/`) and
 the schedules installed in its projects — each with its state (`active`,
 `unconfirmed`: not built in and not yet confirmed on this host at its
 current content, `disabled`, `invalid`), its project (`global` for a
@@ -621,6 +627,14 @@ keeps the notes you may conclude. The list reads every page aihub answers
 into one document; `--json` prints it (`{notes, tickets}`, each note with
 `noted_at`, `created_at`, `marked_at` and `resolved_at` where set).
 
+`pf watch <wi> --once` ends with the same work item's notes, one line
+each (id, kind, state, title) under `notes:` with how many are pending;
+nothing when it has none, and `notes: unavailable (<reason>)` when its
+AIHub cannot answer (an AIHub without run notes included) — the snapshot
+above it still stands and the exit is 0. `--json` prints the station's
+snapshot alone. The host page's work item detail lists them read-only
+under 「运行记录」.
+
 `resolve` concludes one note: `--agree`, or `--defer` to exactly one of a
 milestone and a work item of the same project. It is the work item's
 reporter's, a project maintainer's or an admin's (else `AUTH-403`); aihub
@@ -759,6 +773,84 @@ route answered 404: it predates them) — upgrade the AIHub`. Inside a
 workflow step or a task agent the verb is refused `DAEMON-403` like every
 data-plane verb. The ops are `alertsList` and `alertsConfig` in
 `@polyforge/pf-cli/verbs/fleet`.
+
+## `pf file release` — version tickets, the release gate, the confirmation
+
+```
+pf file release new --project P --milestone M [--branch B] [--cutoff T] [--next N]
+pf file release plan <id> [--branch B] [--cutoff T] [--next N]
+pf file release check <id>
+pf file release confirm <id>
+pf file release waive <fix-id> --reason R --until T
+pf file create … --milestone M [--after-cutoff]
+pf file edit <id> --milestone M [--after-cutoff]
+```
+
+A milestone is a version; its **version ticket** is the work item that
+releases it: attrs `release.milestone` (and `release.frozen_at`, the host's
+mark of when the milestone was first found finished), its scope in
+`## 范围`, its plan in `## 版本计划` (`- 主线分支：B` — `main` when unset;
+`- 加票截止：T`, RFC 3339 with a zone; `- 下一版：N`), its rulings in
+`## 已定`. It stays unbound — no create binds the release lane, and a PATCH
+binds it only together with the move `needs_owner` → `ready` by a project
+maintainer or an admin (`CORE-409 RELEASE_NEEDS_CONFIRM`, `AUTH-403`); once
+bound it never goes back to `draft` or `needs_owner` (`CORE-409
+RELEASE_BOUND`) and leaves `parked` only for `ready`, again a maintainer's.
+
+`new` files one (refused when the milestone has an open one); the host's
+built-in schedule `release-ticket` files one by itself, every ten minutes,
+for each milestone an open work item names and no version ticket covers
+yet (a finished or canceled one counts), in a project one of whose
+repositories carries `.polyforge/release.sh` in its local clone — once per
+milestone under the idempotency key `schedule:release-ticket:<milestone>`.
+`plan` rewrites the named entries of `## 版本计划` (an empty value clears
+one). Past the cutoff, `file create --milestone M` and `file edit
+--milestone M` file the work item into the plan's next milestone (none
+when the plan names none), saying so on stderr; `--after-cutoff` keeps M.
+The host page's create follows the same rule.
+
+The release gate — run by the built-in schedule `release-gate` on every
+version ticket in `draft` or `needs_owner` every ten minutes, and by
+`check` and `confirm` — judges five items, each to its details:
+
+1. every other work item of the milestone is done, canceled or failed (one
+   that is not is listed and, by the schedule, raised to `high` once);
+2. on the plan's branch no batch is unfinished, the latest finished batch is
+   green (or red with `new_red: false`), no known red of the branch is open
+   and every waived one has a reason, a signer and an end later than now, every
+   done milestone ticket that landed is in a finished batch, and after the
+   freeze every landing came through a lane (`how: record`; a landing's own
+   `at` decides, else its batch's close) — the same batch and known-red rules
+   as the release lane's `release.py`;
+3. the milestone has no unresolved run note (`pf file note list
+   --milestone M --unresolved`) other than the manual checks;
+4. every `## 已定` ruling is marked 【已落地 #N】 (N done), 【推迟 → M2 | #N】
+   (another milestone, an existing work item) or 【照发】;
+5. every acceptance item marked `[人工核对…]` on a done milestone ticket has
+   a run note titled `人工核对 AC<n>` that is concluded.
+
+Item 6 is the maintainer's confirmation. The schedule rewrites the
+ticket's `## 发版门禁` section when the findings change, moves `draft` →
+`needs_owner` when items 1–5 hold and back when they stop holding, writes
+`release.frozen_at` the first time item 1 holds, and keeps
+`release_gate: {pass, blockers, raised}` in the attrs. Hosts judging at
+once change a ticket once. `check` prints the judgement and exits 1 while
+it fails, writing nothing; `confirm` judges again and, when items 1–5 hold
+and the ticket is `needs_owner`, sends the binding PATCH.
+
+`waive` writes `known_red.waived = {reason, until, by, at}` on a fix ticket
+whose known red is open or already waived (`POST
+/api/v1/work-items/{id}/known-red/waive`; a project maintainer or an admin;
+`CORE-409 NO_KNOWN_RED` otherwise, an empty reason or a past end
+`CORE-400`); the red stays known, the waiver counts for a release only.
+It moves the record's state to `waived` (a fixed or not-fixed red is
+settled: a not-fixed one's test rides a new fix ticket). No other write sets the waiver: a create, an
+attrs write (a step's included) or a done session end whose `known_red`
+carries a `waived` other than the stored one is refused `CORE-400
+KNOWN_RED_WAIVER_RESERVED`, and a lane rewriting its known red keeps the
+stored waiver.
+Inside a workflow step or a task agent the verb is refused `DAEMON-403`
+like every data-plane verb.
 
 ## `pf file followup` — the follow-up ledger
 
@@ -1556,7 +1648,7 @@ pf step lock-check --repo <claim repo name>
 pf step heavy [--] <command> [args]...
 pf step hub get <wi>
 pf step hub list [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]
-pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]...
+pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]... [--relation KIND:ID]...
 pf step hub attrs <wi | key:K> --set <key> <json | @file> [--if <path>=<value>]... [--per-owner <at>]
 pf step hub wrap-attrs <name> <json | @file>
 pf step hub batch <@ops.json | ->
@@ -1564,7 +1656,27 @@ pf step note --kind <decision|question|notice|out-of-scope|risk> --title "<one l
              [--evidence "<command → exit code, file:line>"]... [<reason> | - | @file]
 pf step note list
 pf step note mark <id> --as <handled|pending|follow-up|dropped> [--reason "<one line>"]
+pf step followup --title "<one line>" [--area A] [--severity S] [--note <note id>]
+                 [--recurs <follow-up id>] [<text> | - | @file]
+pf step followup list [--mine] [--state <unclaimed|claimed|dismissed|all>] [--area A]
 ```
+
+`pf step followup` is the lane's wrap step's report of one item its work
+item leaves for later to the project's follow-up ledger (`pf file
+followup`): the daemon takes the work item from the token and reaches
+AIHub's signed report on its machine key; any other step is refused
+`DAEMON-403`, a work item, step or project named in the arguments
+`DAEMON-400`. It prints `reported`, `already in the ledger, now seen
+again` or `already reported`, the item's id and how often it was seen; an
+unclaimed item seen a second time files a draft work item to encode it as
+a check (source `ai`, following up this work item, claiming the item in
+the same create) and the line names it. `followup list` reads the
+project's items (`--mine`: those this work item reported). An AIHub
+without the ledger, or one that does not answer, is `DAEMON-503`.
+`pf step remember` stores one wrap summary per work item and step: a
+later dispatch of the same step (a retry, a restart, another machine's
+re-claim) gets the stored summary back, and a different body is refused
+`DAEMON-409`.
 
 `pf step lock-check --repo <name>` is the one before-merge check: the
 daemon renews the calling ticket's landing lease of that claim repository
@@ -1669,7 +1781,10 @@ command's face.
   called: they are recorded pending, to be written in order only when the
   dispatch hands off `done` (a `file` idempotent by its `--key`; `key:<K>`
   names the work item a `file` of the same dispatch files) and dropped on
-  any other status. `hub attrs` replaces one top-level attrs key of a work
+  any other status. Each `--relation KIND:ID` of a `file` (a batch write's
+  `relations: [{kind, from}]`) is an edge from work item ID (an id, a slug
+  or `key:<K>`) to the filed ticket, KIND `blocks`, `supersedes`,
+  `related`, `fixes` or `follows_up`, written with its create. `hub attrs` replaces one top-level attrs key of a work
   item whole with the JSON value (`null` deletes it); each `--if` fences it
   — the write is made only while the attr at the path is that string, else
   aihub refuses it `CORE-409` and nothing is written; `--per-owner` names

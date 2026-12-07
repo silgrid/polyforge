@@ -273,6 +273,9 @@ function hubAnswer(hubs, cell, method, path, query, body) {
   if (method === 'GET' && path === '/api/v1/conversations') return [200, { conversations: [] }];
   // Run notes: none waits for the owner on any Cell (the jobs panel's 「待确认」 tab and the top bar's mark read them).
   if (method === 'GET' && path === '/api/v1/notes') return [200, { notes: [], tickets: [] }];
+  // A work item's detail reads its own run notes: none on any of default's work items.
+  if (method === 'GET' && cell === 'default' && (match = /^\/api\/v1\/work-items\/([^/]+)\/notes$/.exec(path)) &&
+    hubs.items.some(item => item.id === match[1])) return [200, { notes: [], tickets: [] }];
   hubs.unexpected.push(`${cell} ${method} ${path}`);
   return [404, { code: 'CORE-404', detail: `fixture AIHub: no ${method} ${path}` }];
 }

@@ -359,6 +359,7 @@ function filterPath(base: string, f: WorkItemFilter): string {
     ['after', f.after],
     ['mine', f.mine],
     ['source', f.source],
+    ['milestone', f.milestone],
   ] as const) {
     if (v) q.set(k, v);
   }
@@ -961,6 +962,11 @@ export class AihubClient {
     return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/resume-parked', new GoTypedBody(api.ResumeParkedRequest, req));
   }
   /** The preparation door: draft, needs_owner and ready move among themselves, compare-and-set on req.from. */
+  /** A maintainer waives the known red the fix ticket carries, for a release, until an end. */
+  waiveKnownRed(idOrSlug: string, req: api.KnownRedWaive): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/known-red/waive', new GoTypedBody(api.KnownRedWaive, req));
+  }
+
   transitionWorkItem(idOrSlug: string, req: api.TransitionRequest): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/transition', new GoTypedBody(api.TransitionRequest, req));
   }
@@ -1079,6 +1085,14 @@ export class AihubClient {
   /** A person agrees with, or defers, a note (a disagreement files its follow-up with resolves_note). */
   resolveNoteRaw(noteID: string, req: api.RunNoteResolve): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/notes/' + p(noteID) + '/resolve', new GoTypedBody(api.RunNoteResolve, req));
+  }
+
+  // ---- run summaries (api/runsummaries.go) ----------------------------------
+
+  /** A session end's run summary, signed by the machine holding the session (the same end again replaces it). */
+  writeRunSummary(workItem: string, summary: unknown): Promise<api.RunSummaryRecord> {
+    return this.#signedTyped(api.RunSummaryRecord, 'PUT', '/api/v1/work-items/' + wi(workItem) + '/run-summary',
+      new GoTypedBody(api.RunSummaryWrite, { summary: new GoRawJSON(JSON.stringify(summary)), nonce: this.#nonce() }));
   }
 
   // ---- the follow-up ledger (api/followups.go) -------------------------------

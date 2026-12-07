@@ -46,6 +46,8 @@ export function InstallDialog({ profile, hub, name, version, workspace, onClose,
   const from = current?.from ?? null;
   const same = from !== null && from.version === current?.version;
   const upgrade = from !== null && !same;
+  // Back to an older version: the same install, read as going back.
+  const back = upgrade && from!.version > current!.version;
   const ready = Boolean(current) && !current!.blockers.length && (!current!.looser.length || confirmed) && !state.sending;
 
   async function install() {
@@ -54,7 +56,7 @@ export function InstallDialog({ profile, hub, name, version, workspace, onClose,
     try {
       const done = await installWorkflow({ profile, name, version: current.version, repinUnclaimed: upgrade ? repin : true, workspace,
         confirmRelaxations: current.looser.length > 0 && confirmed });
-      toast(`已${upgrade ? '升级' : '安装'} ${name} v${done.install.version}，所有项目都可以选它${done.repinned.length ? `，改钉了 ${done.repinned.length} 张工单` : ''}`);
+      toast(`已${back ? '换回' : upgrade ? '升级' : '安装'} ${name} v${done.install.version}，所有项目都可以选它${done.repinned.length ? `，改钉了 ${done.repinned.length} 张工单` : ''}`);
       if (!closed.current) onDone();
     } catch (error) {
       const words = writeRefused(error) ? `AIHub 拒绝安装，什么都没改：${error.message}` : `无法确认是否已安装，请刷新核对：${errorText(error)}`;
@@ -63,10 +65,10 @@ export function InstallDialog({ profile, hub, name, version, workspace, onClose,
     }
   }
 
-  const title = upgrade ? `升级 ${name}：v${from!.version} → v${current!.version}` : `安装 ${name} v${version}`;
+  const title = back ? `回到 ${name} v${current!.version}（当前 v${from!.version}）` : upgrade ? `升级 ${name}：v${from!.version} → v${current!.version}` : `安装 ${name} v${version}`;
   return <Dialog title={title} size="large" className="wf-install" onClose={onClose} footer={<>
     <Button onClick={onClose}>取消</Button>
-    <Button kind="primary" disabled={!ready || same} onClick={() => void install()}>{state.sending ? '正在安装…' : upgrade ? '升级' : '安装'}</Button>
+    <Button kind="primary" disabled={!ready || same} onClick={() => void install()}>{state.sending ? '正在安装…' : back ? '回到这一版' : upgrade ? '升级' : '安装'}</Button>
   </>}>
     <p className="wf-muted">{hub} 的公共工作流 <code>{name}</code>：安装后，这个 AIHub 上所有项目的新工单都可以选它，建单时钉住 v{version}；已认领的工单不受影响。</p>
     {plan?.key === key && plan.error ? <ErrorDetail>{`无法预览安装：${plan.error}`}</ErrorDetail>

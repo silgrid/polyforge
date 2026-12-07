@@ -12,7 +12,8 @@
 // unset, so a test that reaches tmux starts its own private server.
 //
 // Git configuration is hermetic too: GIT_CONFIG_GLOBAL names a scratch
-// global config carrying only a test identity, and GIT_CONFIG_NOSYSTEM
+// global config carrying only a test identity and git's automatic
+// housekeeping turned off, and GIT_CONFIG_NOSYSTEM
 // drops the system file, so no test reads (or, through
 // `git config --global`, WRITES) the operator's real ~/.gitconfig, and no
 // operator setting (core.hooksPath, url.insteadOf, ...) changes what a
@@ -68,6 +69,10 @@ const (
 	TestGitEmail = "pf-test@invalid"
 )
 
+// gitNoAutoHousekeeping turns off the gc and maintenance a git command may
+// start by itself after its work.
+const gitNoAutoHousekeeping = "[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n"
+
 // Main isolates the process environment, runs the package's tests and
 // exits. Use as: func TestMain(m *testing.M) { testenv.Main(m) }.
 //
@@ -114,10 +119,13 @@ func run(m *testing.M, atExit []func() error) (int, error) {
 	}
 	defer os.RemoveAll(tmp)
 
-	// Hermetic git: a scratch global config holding only the test
-	// identity (commits in test repos need one), and no system config.
+	// Hermetic git: a scratch global config holding the test identity
+	// (commits in test repos need one), and no system config. Automatic
+	// housekeeping is off: a commit in a clone of a repo past gc.auto's
+	// loose-object threshold starts a detached gc that outlives the test
+	// and its temp dir.
 	gitGlobal := filepath.Join(home, ".gitconfig")
-	ident := "[user]\n\tname = " + TestGitName + "\n\temail = " + TestGitEmail + "\n"
+	ident := "[user]\n\tname = " + TestGitName + "\n\temail = " + TestGitEmail + "\n" + gitNoAutoHousekeeping
 	if err := os.WriteFile(gitGlobal, []byte(ident), 0o600); err != nil {
 		return 0, err
 	}

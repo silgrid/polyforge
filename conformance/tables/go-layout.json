@@ -1035,6 +1035,21 @@
         }
       ]
     },
+    "api/KnownRedWaive.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.KnownRedWaive",
+      "fields": [
+        {
+          "name": "reason",
+          "go": "Reason",
+          "type": "string"
+        },
+        {
+          "name": "until",
+          "go": "Until",
+          "type": "string"
+        }
+      ]
+    },
     "api/LanePin.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.LanePin",
       "fields": [
@@ -2566,6 +2581,57 @@
         {
           "name": "next_cursor",
           "go": "NextCursor",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/RunSummaryRecord.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.RunSummaryRecord",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "work_item_id",
+          "go": "WorkItemID",
+          "type": "string"
+        },
+        {
+          "name": "capsule_id",
+          "go": "CapsuleID",
+          "type": "string"
+        },
+        {
+          "name": "outcome",
+          "go": "Outcome",
+          "type": "string"
+        },
+        {
+          "name": "written_at",
+          "go": "WrittenAt",
+          "type": "string"
+        },
+        {
+          "name": "created",
+          "go": "Created",
+          "type": "bool"
+        }
+      ]
+    },
+    "api/RunSummaryWrite.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.RunSummaryWrite",
+      "fields": [
+        {
+          "name": "summary",
+          "go": "Summary",
+          "type": "json.RawMessage"
+        },
+        {
+          "name": "nonce",
+          "go": "Nonce",
           "type": "string",
           "omitempty": true
         }

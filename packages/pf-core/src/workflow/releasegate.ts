@@ -25,6 +25,7 @@ export const ReleaseGateHeading = '## 发版门禁';
 /** A batch's record and a fix ticket's known red: data-format names, read whatever lane wrote them. */
 export const BatchAttr = 'integration_batch';
 export const KnownRedAttr = 'known_red';
+export const LandingRecordAttr = 'integration';
 
 export const TerminalStatuses: readonly string[] = wistatus.TerminalStatuses;
 export const DoneStatus = wistatus.StatusDone;
@@ -86,29 +87,111 @@ function nonEmpty(v: unknown): v is string {
 
 export interface ReleasePlan {
   milestone: string;
+  /** the mainline the release ships from (content, 主线分支; DefaultReleaseBranch when unset) */
+  branch: string;
+  /** after it, a ticket filed into the milestone goes to next (content, 加票截止) */
   cutoff_at?: string;
+  /** the milestone after this one (content, 下一版) */
   next?: string;
+  /** when the gate first found the milestone finished (attrs, written by the gate) */
   frozen_at?: string;
 }
 
-/** A version ticket's `release` attrs, checked; problems name each bad field (a ticket without the key is no version ticket). */
-export function releasePlanOf(attrs: Record<string, unknown> | null | undefined): { plan: ReleasePlan | null; problems: string[] } {
+/** The mainline a version ticket ships from when its plan names none. */
+export const DefaultReleaseBranch = 'main';
+/** The section of a version ticket's content its people plan in. */
+export const ReleasePlanHeading = '## 版本计划';
+
+const planHeadingRe = /^##[\t ]+版本计划[\t ]*$/;
+const planItemRe = /^ ?[-*+][\t ]+([^：:]+)[：:][\t ]*(.*)$/;
+const planKeys: Record<string, 'branch' | 'cutoff_at' | 'next'> = { 主线分支: 'branch', 加票截止: 'cutoff_at', 下一版: 'next' };
+
+/**
+ * A version ticket's plan: the milestone and the freeze from its `release`
+ * attrs, the branch, the cutoff and the next milestone from content's
+ * `## 版本计划` section (a list of `键：值`); problems name each bad entry. A
+ * ticket without the attrs key is no version ticket.
+ */
+export function releasePlanOf(attrs: Record<string, unknown> | null | undefined, content = ''): { plan: ReleasePlan | null; problems: string[] } {
   const raw = objectAt(attrs, ReleaseAttr);
   if (raw === null) return { plan: null, problems: attrs && ReleaseAttr in attrs ? [`${ReleaseAttr} is not an object`] : [] };
   const problems: string[] = [];
   if (!nonEmpty(raw.milestone)) problems.push(`${ReleaseAttr}.milestone is missing`);
-  const plan: ReleasePlan = { milestone: nonEmpty(raw.milestone) ? raw.milestone : '' };
-  for (const k of ['cutoff_at', 'frozen_at'] as const) {
-    if (raw[k] === undefined || raw[k] === null) continue;
-    if (stampOf(raw[k]) === null) problems.push(`${ReleaseAttr}.${k} is not an RFC 3339 time with a zone`);
-    else plan[k] = raw[k] as string;
+  const plan: ReleasePlan = { milestone: nonEmpty(raw.milestone) ? raw.milestone : '', branch: DefaultReleaseBranch };
+  if (raw.frozen_at !== undefined && raw.frozen_at !== null) {
+    if (stampOf(raw.frozen_at) === null) problems.push(`${ReleaseAttr}.frozen_at is not an RFC 3339 time with a zone`);
+    else plan.frozen_at = raw.frozen_at as string;
   }
-  if (raw.next !== undefined && raw.next !== null) {
-    if (!nonEmpty(raw.next)) problems.push(`${ReleaseAttr}.next is empty`);
-    else if (raw.next === plan.milestone) problems.push(`${ReleaseAttr}.next names the version's own milestone`);
-    else plan.next = raw.next;
+  const seen = new Set<string>();
+  let inSection = false;
+  for (const line of content.split('\n')) {
+    const t = trimSpace(line);
+    if (!inSection) {
+      inSection = planHeadingRe.test(t);
+      continue;
+    }
+    if (t.startsWith('# ') || t.startsWith('## ')) break;
+    const m = planItemRe.exec(line.replace(/[ \t\r]+$/, ''));
+    if (m === null) continue;
+    const name = trimSpace(m[1]!);
+    const value = trimSpace(m[2]!);
+    const key = planKeys[name];
+    if (key === undefined) {
+      problems.push(`${ReleasePlanHeading}：不认识「${name}」（只有 ${Object.keys(planKeys).join('、')}）`);
+      continue;
+    }
+    if (seen.has(key)) {
+      problems.push(`${ReleasePlanHeading}：「${name}」写了两次`);
+      continue;
+    }
+    seen.add(key);
+    if (value === '') continue;
+    if (key === 'cutoff_at') {
+      if (stampOf(value) === null) problems.push(`${ReleasePlanHeading}：加票截止「${value}」不是带时区的 RFC 3339 时间`);
+      else plan.cutoff_at = value;
+    } else if (key === 'next') {
+      if (value === plan.milestone) problems.push(`${ReleasePlanHeading}：下一版写的是本版本自己的里程碑`);
+      else plan.next = value;
+    } else {
+      plan.branch = value;
+    }
   }
   return { plan, problems };
+}
+
+/**
+ * content with the plan entries given set in its `## 版本计划` section (the section added before `## 已定`, or at
+ * the end, when absent); an entry given as '' is emptied. Other lines of the section stay as they are.
+ */
+export function setPlanEntries(content: string, set: { branch?: string; cutoff_at?: string; next?: string }): string {
+  const names: [keyof typeof set, string][] = [['branch', '主线分支'], ['cutoff_at', '加票截止'], ['next', '下一版']];
+  const lines = content.split('\n');
+  let i = lines.findIndex((l) => planHeadingRe.test(trimSpace(l)));
+  if (i < 0) {
+    const at = lines.findIndex((l) => /^##[\t ]+已定/.test(trimSpace(l)));
+    const block = [ReleasePlanHeading, '', ...names.map(([, n]) => `- ${n}：`), ''];
+    if (at < 0) {
+      while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+      lines.push('', ...block);
+    } else lines.splice(at, 0, ...block);
+    i = lines.findIndex((l) => planHeadingRe.test(trimSpace(l)));
+  }
+  let end = i + 1;
+  while (end < lines.length && !/^#{1,2} /.test(trimSpace(lines[end]!))) end++;
+  for (const [key, name] of names) {
+    const v = set[key];
+    if (v === undefined) continue;
+    const row = `- ${name}：${v}`;
+    const j = lines.slice(i + 1, end).findIndex((l) => { const m = planItemRe.exec(l); return m !== null && trimSpace(m[1]!) === name; });
+    if (j >= 0) lines[i + 1 + j] = row;
+    else {
+      let k = end;
+      while (k > i + 1 && trimSpace(lines[k - 1]!) === '') k--;
+      lines.splice(k, 0, row);
+      end++;
+    }
+  }
+  return lines.join('\n');
 }
 
 /** The draft of a milestone's version ticket: unbound (binding the release lane is the maintainer's confirmation). */
@@ -117,6 +200,7 @@ export function releaseTicketDraft(milestone: string): { goal: string; content: 
     goal: `发版 ${milestone}`,
     content:
       `## 范围\n\n里程碑 ${milestone} 的全部票。需要另外说明的范围写在这里。\n\n` +
+      `${ReleasePlanHeading}\n\n- 主线分支：${DefaultReleaseBranch}\n- 加票截止：\n- 下一版：\n\n` +
       `## 已定\n\n每条标【已落地 #N】或【推迟 → 里程碑 | #N】；发版门禁逐条核对。\n`,
     attrs: { [ReleaseAttr]: { milestone } },
   };
@@ -218,8 +302,9 @@ export interface KnownRedEntry {
 }
 
 /**
- * The branch's known reds against a release at `now`: a fixed one is gone; an
- * open or not-fixed one passes only under a waiver with a reason, a signer and
+ * The branch's known reds against a release at `now`: a settled one (fixed, or
+ * not fixed with a new fix ticket carrying the test on) is gone; an open one
+ * blocks; a waived one passes only under a waiver with a reason, a signer and
  * an end not yet reached. Any other shape blocks: a red the gate cannot read is
  * no red it may let through.
  */
@@ -230,15 +315,19 @@ export function knownRedVerdict(items: readonly GateWorkItem[], branch: string, 
     const kr = objectAt(it.attrs, KnownRedAttr);
     if (kr === null || kr.branch !== branch) continue;
     const state = typeof kr.state === 'string' ? kr.state : '';
-    if (state === 'fixed') continue;
+    if (state === 'fixed' || state === 'not_fixed') continue;
     const id = label(it);
-    if (state !== 'open' && state !== 'not_fixed') {
-      blocking.push({ wi: id, state, why: `state ${state || '(none)'} is none of open, not_fixed, fixed` });
+    if (state === 'open') {
+      blocking.push({ wi: id, state, why: 'not fixed and not waived' });
+      continue;
+    }
+    if (state !== 'waived') {
+      blocking.push({ wi: id, state, why: `state ${state || '(none)'} is none of open, waived, fixed, not_fixed` });
       continue;
     }
     const w = objectAt(kr, 'waived');
     if (w === null) {
-      blocking.push({ wi: id, state, why: 'not fixed and not waived' });
+      blocking.push({ wi: id, state, why: 'waived without a waiver' });
       continue;
     }
     const until = stampOf(w.until);
@@ -254,6 +343,91 @@ export function knownRedVerdict(items: readonly GateWorkItem[], branch: string, 
   }
   const byWi = (a: KnownRedEntry, b: KnownRedEntry) => (a.wi < b.wi ? -1 : a.wi > b.wi ? 1 : 0);
   return { ok: blocking.length === 0, blocking: blocking.sort(byWi), waived: waived.sort(byWi) };
+}
+
+// ---------------------------------------------------------------- the batches' landings
+
+interface BatchLanding {
+  sha: string;
+  tickets: string[];
+  how: string;
+  at: string;
+}
+
+/** The finished batches of branch with their landings; landings null when the record keeps none. */
+function finishedBatches(items: readonly GateWorkItem[], branch: string): { it: GateWorkItem; closedAt: number | null; landings: BatchLanding[] | null }[] {
+  const out: { it: GateWorkItem; closedAt: number | null; landings: BatchLanding[] | null }[] = [];
+  for (const it of items) {
+    const rec = objectAt(it.attrs, BatchAttr);
+    if (rec === null || rec.branch !== branch || it.status !== DoneStatus) continue;
+    let landings: BatchLanding[] | null = null;
+    if (Array.isArray(rec.landings)) {
+      landings = [];
+      for (const raw of rec.landings) {
+        if (raw === null || typeof raw !== 'object') continue;
+        const l = raw as Record<string, unknown>;
+        const tickets = new Set<string>();
+        if (typeof l.ticket === 'string' && l.ticket !== '') tickets.add(l.ticket);
+        if (Array.isArray(l.tickets)) for (const t of l.tickets) if (typeof t === 'string' && t !== '') tickets.add(t);
+        landings.push({ sha: typeof l.sha === 'string' ? l.sha : '', tickets: [...tickets], how: typeof l.how === 'string' ? l.how : '', at: typeof l.at === 'string' ? l.at : '' });
+      }
+    }
+    out.push({ it, closedAt: stampOf(rec.closed_at), landings });
+  }
+  return out;
+}
+
+/**
+ * The milestone's done tickets that landed (they carry a landing record) but
+ * that no finished batch of the branch took in: the release would not carry them.
+ */
+export function unbatchedLandings(milestoneItems: readonly GateWorkItem[], batches: readonly GateWorkItem[], branch: string): string[] {
+  const fin = finishedBatches(batches, branch);
+  const taken = new Set<string>();
+  let unknown = 0;
+  for (const b of fin) {
+    if (b.landings === null) unknown++;
+    else for (const l of b.landings) for (const t of l.tickets) taken.add(t);
+  }
+  const out: string[] = [];
+  for (const it of milestoneItems) {
+    if (it.status !== DoneStatus || objectAt(it.attrs, LandingRecordAttr) === null) continue;
+    const name = it.slug ?? '';
+    if (name !== '' && taken.has(name)) continue;
+    out.push(unknown > 0
+      ? `${label(it)}：落地是否进了批次判不了（${unknown} 个批次的记录没有落地清单）`
+      : `${label(it)}：落地了，但 ${branch} 上还没有一批包含它`);
+  }
+  return out.sort();
+}
+
+/**
+ * The landings on branch after frozenAt that did not come through a lane (how
+ * is not record). A landing's own time decides; a landing without one is
+ * judged by its batch's close, the conservative side.
+ */
+export function frozenLandings(batches: readonly GateWorkItem[], branch: string, frozenAt: number): string[] {
+  const out: string[] = [];
+  for (const b of finishedBatches(batches, branch)) {
+    if (b.landings === null) {
+      if (b.closedAt === null || b.closedAt > frozenAt) out.push(`${label(b.it)}：封版后的批次没有落地清单，判不了`);
+      continue;
+    }
+    for (const l of b.landings) {
+      let after: boolean;
+      if (l.at === '') after = b.closedAt === null || b.closedAt > frozenAt;
+      else {
+        const at = stampOf(l.at);
+        if (at === null) {
+          out.push(`${label(b.it)} ${l.sha.slice(0, 8)}：落地时间 ${l.at} 读不出来`);
+          continue;
+        }
+        after = at > frozenAt;
+      }
+      if (after && l.how !== 'record') out.push(`${label(b.it)} ${l.sha.slice(0, 8)}：封版后的落地没有经车道（${l.how || '无'}${l.tickets.length > 0 ? '，' + l.tickets.join(' ') : '，无票'}）`);
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- rulings
@@ -379,7 +553,7 @@ export interface GateResult {
  * Every item is judged even after a failure, so one report names everything.
  */
 export function evaluateReleaseGate(inp: GateInputs): GateResult {
-  const { plan, problems } = releasePlanOf(inp.release.attrs);
+  const { plan, problems } = releasePlanOf(inp.release.attrs, inp.release.content ?? '');
   const milestone = plan?.milestone ?? '';
   const items: GateItem[] = [];
 
@@ -409,6 +583,8 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
   if (!batch.ok) d2.push(`${batch.code}：${batch.reason}`);
   const kr = knownRedVerdict(inp.knownReds, inp.branch, inp.now);
   for (const b of kr.blocking) d2.push(`${RefuseKnownRed}：${b.wi}（${b.why}）`);
+  d2.push(...unbatchedLandings(inp.milestoneItems, inp.batches, inp.branch));
+  if (plan?.frozen_at !== undefined) d2.push(...frozenLandings(inp.batches, inp.branch, stampOf(plan.frozen_at)!));
   items.push({ id: '2', ok: d2.length === 0, title: `${inp.branch} 最新一批是绿的，已知红为空或豁免有效`, details: d2 });
 
   // 3 and 5 — the run notes

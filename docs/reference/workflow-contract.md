@@ -122,6 +122,7 @@ process runs.
 | `fixup_only` | bool, default false (`WFC-112` otherwise): the step runs only when the gate right before it hands off `fixup` — that gate's pass with a targeted fix owed. The gate's pass writes the decision in the same write: a `fixup` leaves the step pending (also when an earlier round had settled it), any other pass records it skipped (a `step_skipped` event, no dispatch). The loader refuses the key unless the step right before is a gate declaring `on_fail` and the step itself is a gate declaring `on_fail` (its own `fail` sends the work back like any gate FAIL, charged to `max_rewinds`) |
 | `human_mergeable` | bool, default false (`WFC-112` otherwise): a project may declare the step's work done by a person with `steps.<project>.<step>.by: human` in its workspace yaml ([config.md](config.md)); the declaration is fixed when the work item is first claimed, and a claim of a lane that does not declare the step `human_mergeable` is refused naming it — the mode never reaches a lane that does not ask for it |
 | `protected_stop` | bool, default false: the step's `pf step ask` question is a human stop the daemon's automatic reply never answers (polyforge#239) — for an owner-only stop that is not a gate. A gate is protected without the key; a step of a lane this build cannot verify is protected too |
+| `wrap` | bool, default false: the lane's wrap step. Before its dispatch the daemon marks the work item wrapping (the session stays this machine's); the step writes the run's conclusion (`wrap_attrs`), marks the run notes, reports the follow-ups and writes the wrap summary, and may hand off only `done` or `blocked` (a blocked wrap parks the work item; its resume runs the wrap step again). It must be the lane's last step, no gate and never skipped (`skippable`, `rewind_only`, `fixup_only`), and a lane has at most one (`WFC-112`). A lane without one wraps up when its last step ends; see [The wrap step](#the-wrap-step) |
 | `budget` | `{wall_minutes, tool_minutes}` |
 | `model_candidates` | the step's own candidates (`WFC-198`) |
 | `model_tier` | retired (polyforge#316): a string is accepted and never read (`WFC-112` when it is not a string); `pf workflows check` warns `WFL-172`. Delete the key; the step runs on its own `model_candidates`, else the workspace yaml's lists, else the host default chain |
@@ -255,7 +256,10 @@ checks its shape, takes it only on a work item in preparation and clears
 it at the claim. A work item a step files (`pf step hub file`) is stamped
 `source: ai` — save a step whose `hub.attrs` lists `claim_for` on a work
 item a schedule filed, whose filings keep that `schedule:<name>` — and
-starts `draft` like any other.
+starts `draft` like any other. Its `--relation KIND:ID` edges (`relations:
+[{kind, from}]` in a batch, `from` an id, a slug or `key:<K>`) are written
+with the create; a kind outside `blocks`, `supersedes`, `related`, `fixes`,
+`follows_up` or an empty work item refuses the call `DAEMON-400`.
 
 ### access keys
 
@@ -745,6 +749,7 @@ are wrong exits non-zero at once, naming why. The command's flags are
 | `pf step hub <verb> …` | reads sync; writes pending | below |
 | `pf step heavy [--] <command>…` | sync (`heavy.enter`, `heavy.wait`, `heavy.renew`, `heavy.release`) | takes one slot of the Host's heavy-run queue for the command — the queue `admission: heavy` waits in — and runs it once granted; a dispatch already holding a slot re-enters at once; the slot ends with the command, 90 s after a killed command's last renewal, or with the dispatch's accepted hand-off; nothing is judged while it waits, and past half the shell-call bound it exits 75 with its place kept ([commands.md](commands.md)) |
 | `pf step note --kind <k> --title "<line>" [--evidence "<…>"]… <why>` / `note list` / `note mark <id> --as <mark>` | sync, made at once | a run note on the step's own work item (any step, no `hub` declaration): a revocable choice (`decision`), a doubt passed on the safest default (`question`), something to watch (`notice`), a finding outside the work item (`out-of-scope`), a `risk`. The daemon takes the work item from the token and stamps the time; the note is kept whatever status the dispatch hands off with. When the lane wraps, every note still open gets its kind's default mark (`decision`, `question`, `risk` → `pending`, waiting for the owner; `notice`, `out-of-scope` → `follow_up`); `note mark` sets one earlier (`handled`, `pending`, `follow-up`, `dropped`) |
+| `pf step followup --title "<line>" [--area A] [--severity S] [--note <id>] [--recurs <fu id>] [<text>]` / `followup list [--mine]` | sync, made at once | the lane's wrap step only (any other step is `DAEMON-403`): one item its work item leaves for later, reported to the project's follow-up ledger through AIHub's signed report (the machine must hold the session while the work item wraps up). Items with the same fingerprint are one row; the same report again adds nothing; an unclaimed item reported a second time files a draft work item (source `ai`, following up this one, claiming the item) to encode it as a check, named in the answer. `followup list` reads the project's items (`--mine`: those this work item reported) |
 
 **Statuses.**
 
@@ -1164,6 +1169,56 @@ its `merge_commits` the actual default-branch landing, and a `children`
 key carrying the claim's snapshot verbatim — the ONE record that names
 the epic's default-branch landing, each child's landed_on_target evidence riding it
 with its source and staying on the child's own work item.
+
+## The wrap step
+
+A lane wraps its work item up after its last step. A lane may declare that
+wrap a step of its own — the step key `wrap: true` on its last step (no
+gate, never skipped, one per lane; `WFC-112` otherwise). The develop, micro,
+epic, integrate and release lanes end with the shared `wrap` step (`_shared/steps/wrap.md`, the `wrap`
+skill, `wrap_attrs: [wrap_report]`).
+
+- **The state.** Before the wrap step dispatches, the daemon tells AIHub the
+  work item is wrapping up (the session end `wrapping`, the session kept on
+  this machine); a redispatch, a restart or another machine's re-claim
+  repeats it. A transient failure is retried; a refusal parks the work
+  item, naming why, and the step never dispatches with the work item still
+  showing running.
+- **The step.** It reads the run's record — `handoff.md`, the run notes, the
+  delivery's leftovers — and writes `artifacts/wrap/wrap.json`
+  (`pf-wrap/1`: the conclusion and its evidence, a mark for every run note
+  still open, the follow-ups, the wrap summary). The script
+  `wrap.py` checks the record and carries it out through the daemon: the
+  note marks (only the notes still open), the follow-ups (`pf step
+  followup`), the summary (`pf step remember`, one per work item and step:
+  a later dispatch's call answers the stored one), and the report
+  `artifacts/wrap/report.json` registered as `wrap_report`. Every write is
+  repeatable, so a wrap cut off half-way — a crash, a lost machine whose
+  work item another machine claims again — is run again from the start and
+  comes to the same end.
+- **Its hand-offs.** `done` or `blocked` only: nothing sends work back from
+  wrapping, so `fail`, `rewind`, `cancel` and `waive` are refused
+  (`DAEMON-400`). A blocked wrap parks the work item; its resume runs the
+  wrap step again. An operator pause while the wrap step runs is refused
+  (`DAEMON-409`): let it finish, or close the work item with `pf wrap`.
+- **The close.** The wrap step's `done` closes the work item: the session
+  end `done` carries `wrap_report` with the other wrap attrs.
+- **A lane without a wrap step** wraps up when its last step ends: the close
+  marks the work item wrapping, gives each run note left open its kind's
+  default mark and ends `done`; its last step writes the wrap summary.
+
+At every session end that leaves the capsule — `done` after the wrap,
+`parked`, `failed` — the daemon writes the run's summary to AIHub
+(`pf-run-summary/1`, `conformance/tables/run-summary.schema.json`: the
+stamped hand-off sections, the execution record, the review record, the
+run notes, numbers only), before the end that clears the session; AIHub
+keeps one per session and outcome.
+`GET /api/v1/run-summaries?lane=<name>` reads one lane's summaries back,
+newest session end first, across the projects the key reads (or the one
+named by `project`), within `since`/`until` and a page (`limit`, at most
+200; `after` the previous page's `next_cursor`); each row carries its
+work item's slug and project and the summary as stored. A lane's
+analysis on the host page reads it; a step agent cannot.
 
 ## Error codes
 

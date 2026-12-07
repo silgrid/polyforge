@@ -148,4 +148,7 @@ export class FileHub implements seams.Aihub {
   async markNote(): Promise<api.RunNote> {
     throw new Error('file hub: no run notes');
   }
+  async writeRunSummary(): Promise<api.RunSummaryRecord> {
+    throw new Error('file hub: no run summaries');
+  }
 }
