@@ -188,6 +188,9 @@ test('resuming a paused session rereads the active point', async ({ page }) => {
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await expect(page.getByText('已暂停', { exact: true })).toBeVisible();
+  // A read reaches this route a while after the page sent it: wait for the stop's own (opening, turn start, stop), or
+  // it counts as one of the resume's.
+  await expect.poll(() => reads.length).toBe(3);
   const before = reads.length;
   await resume.click();
   await expect(permissions(page)).toHaveAccessibleName(/当前生效 按需确认/);
