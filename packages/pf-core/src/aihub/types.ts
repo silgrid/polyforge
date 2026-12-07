@@ -27,6 +27,8 @@ export interface CreateWorkItemRequest {
   lane_pin?: api.LanePin | null;
   /** follow-ups of the project the new work item claims in the same transaction; one not unclaimed refuses the create */
   claims_followups?: string[] | null;
+  /** files the work item once per (project, key): a later create with the key answers the earlier work item */
+  idempotency_key?: string;
 }
 export const CreateWorkItemRequest: GoType<CreateWorkItemRequest> = go.struct('aihubclient.CreateWorkItemRequest', () => [
   go.field('project', go.string),
@@ -43,6 +45,7 @@ export const CreateWorkItemRequest: GoType<CreateWorkItemRequest> = go.struct('a
   go.field('exclusive', go.bool, 'omitempty'),
   go.field('lane_pin', go.ptr(api.LanePin), 'omitempty'),
   go.field('claims_followups', go.slice(go.string), 'omitempty'),
+  go.field('idempotency_key', go.string, 'omitempty'),
 ]);
 
 /** One entry of a work item's event history (`?include=events`). */

@@ -559,6 +559,7 @@ export interface LeaseAcquire {
   key?: string; // Key string
   request_id: string; // RequestID string
   work_item: string; // WorkItem string
+  project?: string; // Project string
   nonce?: string; // Nonce string
 }
 export const LeaseAcquire: GoType<LeaseAcquire> = go.struct("api.LeaseAcquire", () => [
@@ -567,6 +568,7 @@ export const LeaseAcquire: GoType<LeaseAcquire> = go.struct("api.LeaseAcquire", 
   go.field("key", go.string, 'omitempty'),
   go.field("request_id", go.string),
   go.field("work_item", go.string),
+  go.field("project", go.string, 'omitempty'),
   go.field("nonce", go.string, 'omitempty'),
 ]);
 
@@ -629,6 +631,7 @@ export interface LeaseRelease {
   key: string; // Key string
   request_id: string; // RequestID string
   work_item: string; // WorkItem string
+  project?: string; // Project string
   token?: string; // Token string
   nonce?: string; // Nonce string
 }
@@ -636,6 +639,7 @@ export const LeaseRelease: GoType<LeaseRelease> = go.struct("api.LeaseRelease", 
   go.field("key", go.string),
   go.field("request_id", go.string),
   go.field("work_item", go.string),
+  go.field("project", go.string, 'omitempty'),
   go.field("token", go.string, 'omitempty'),
   go.field("nonce", go.string, 'omitempty'),
 ]);
@@ -645,6 +649,7 @@ export interface LeaseRenew {
   key: string; // Key string
   request_id: string; // RequestID string
   work_item: string; // WorkItem string
+  project?: string; // Project string
   token: string; // Token string
   nonce?: string; // Nonce string
 }
@@ -652,6 +657,7 @@ export const LeaseRenew: GoType<LeaseRenew> = go.struct("api.LeaseRenew", () => 
   go.field("key", go.string),
   go.field("request_id", go.string),
   go.field("work_item", go.string),
+  go.field("project", go.string, 'omitempty'),
   go.field("token", go.string),
   go.field("nonce", go.string, 'omitempty'),
 ]);

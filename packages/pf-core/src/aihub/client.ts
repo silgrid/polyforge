@@ -670,6 +670,27 @@ export class AihubClient {
     return this.#raw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, req));
   }
 
+  /**
+   * An idempotent create (req.idempotency_key set): the work item and whether it was filed now. An AIHub that does not
+   * echo the key (it predates idempotent creates and files every time) is refused IDEMPOTENCY_ABSENT — the work item
+   * it may just have filed is named in the refusal, so a caller never files twice in a loop.
+   */
+  async createWorkItemIdempotent(req: CreateWorkItemRequest): Promise<{ workItem: api.WorkItem; created: boolean }> {
+    if (!req.idempotency_key) throw new Error('createWorkItemIdempotent: the request carries no idempotency_key');
+    const h = this.#stamp();
+    hset(h, 'Content-Type', 'application/json');
+    const raw = Buffer.from(marshal(CreateWorkItemRequest, req));
+    const ans = await this.#roundTrip('POST', '/api/v1/work-items', raw, h);
+    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
+    const workItem = decodeAs(api.WorkItem, ans.body);
+    const echo = hget(ans.headers, 'x-pf-idempotency');
+    if (echo !== 'created' && echo !== 'replayed') {
+      throw new PfError(ERROR_CODES.ErrCoreConflict, `this AIHub keeps no idempotency keys (it filed ${workItem.slug || workItem.id} anyway): upgrade it`,
+        new GoRawJSON(JSON.stringify({ reason: IDEMPOTENCY_ABSENT, work_item: workItem.id })));
+    }
+    return { workItem, created: echo === 'created' };
+  }
+
   getWorkItemRaw(idOrSlug: string, events = false): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/work-items/' + wi(idOrSlug) + (events ? '?include=events' : ''));
   }
@@ -1140,6 +1161,9 @@ export class AihubClient {
     return this.#typed(api.WorkItem, 'POST', '/api/v1/work-items/' + wi(idOrSlug) + '/repin', new GoTypedBody(api.LaneRepinRequest, req));
   }
 }
+
+/** extra.reason of the refusal an AIHub that ignores a create's idempotency key earns. */
+export const IDEMPOTENCY_ABSENT = 'IDEMPOTENCY_ABSENT';
 
 /** extra.reason of the refusal an AIHub that keeps no schedules earns (its registry answers lanes only). */
 export const SCHEDULES_ABSENT = 'SCHEDULES_ABSENT';
