@@ -237,16 +237,21 @@ function workspaceTags(workspace: Workspace | undefined, index: WorkspaceIndex |
  * bridge (the host makes it on the first request and leaves it out of its session list, so only the host's answer makes
  * it a session the bridge knows), then shown by `children`. Each connection opens it anew.
  */
-function AuthorChat({ transport, connection, draftId, children }: {
+function AuthorChat({ transport, connection, draftId, onOpened, children }: {
   transport: Transport; connection: Connection; draftId: string; children: (session: Session) => ReactNode;
+  /** The session is open (each time the chat opens it). */
+  onOpened?: (session: Session) => void;
 }) {
   const [opened, setOpened] = useState<{ session?: Session; error?: string }>({});
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     setOpened({});
-    call(transport, 'authorSession', { key: connection.key, draftId }).then(session => { if (live) setOpened({ session }); },
-      failure => { if (live) setOpened({ error: errorText(failure) }); });
+    call(transport, 'authorSession', { key: connection.key, draftId }).then(session => {
+      if (!live) return;
+      onOpened?.(session);
+      setOpened({ session });
+    }, failure => { if (live) setOpened({ error: errorText(failure) }); });
     return () => { live = false; };
   }, [transport, connection.key, draftId, attempt]);
   if (opened.session) return children(opened.session);
@@ -257,6 +262,9 @@ function AuthorChat({ transport, connection, draftId, children }: {
     </> : <p className="wf-muted" role="status">正在准备对话…</p>}
   </div>;
 }
+
+/** The drafts whose opening text was put in their conversation's composer: once each, so text the owner cleared stays cleared. */
+const openingShown = new Set<string>();
 
 /** The page of the host that serves it, signed in with the browser's login cookie (browser-transport.ts). */
 export function App({ transport }: { transport: BrowserTransport }) {
@@ -1767,8 +1775,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
             // conversation reuses the regular session code); the host keeps it out of the session list (WFS §5), so
             // AuthorChat opens it through the bridge first. Its composer is kept here per session like a conversation
             // tab's, so unsent text outlives leaving the editor.
-            renderChat={connection ? ({ draftId, workspace, lane, onChange }) => <AuthorChat key={`${connection.key}:${draftId}`}
-              transport={transport} connection={connection} draftId={draftId}>{session => <SessionPanel
+            renderChat={connection ? ({ draftId, workspace, lane, onChange, opening }) => <AuthorChat key={`${connection.key}:${draftId}`}
+              transport={transport} connection={connection} draftId={draftId}
+              // The suggestions an analysis chose wait in the composer once per draft: the owner reads them and sends.
+              onOpened={opening ? session => {
+                if (openingShown.has(draftId)) return;
+                openingShown.add(draftId);
+                updateSessionComposer(connection.key, session.id, current => current.draft ? current : { ...current, draft: opening });
+              } : undefined}>{session => <SessionPanel
               transport={transport} connection={connection} sessionId={session.id} label="工作流编辑对话" showLocation={false}
               session={{ ...session, title: `编辑工作流 ${lane}`, workspace }}
               composer={composers?.sessions.get(session.id) ?? emptyComposer}
