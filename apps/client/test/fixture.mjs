@@ -823,6 +823,8 @@ export function createFixture({ tls, assets } = {}) {
   // previewPorts is the host's 404 page, as nothing listens there.
   let previewDown;
   let previewDenied;
+  // The host's preview origin the port list names (`previewOrigin`), where a 网页 tab loads; null by default.
+  let previewOrigin;
   // The history's pictures (workstation/service/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
   // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
   let historyImages;
@@ -919,6 +921,7 @@ export function createFixture({ tls, assets } = {}) {
     previewPorts = options.previewPorts ?? [];
     previewDown = new Set(options.previewDown ?? []);
     previewDenied = new Set(options.previewDenied ?? []);
+    previewOrigin = options.previewOrigin ?? null;
   }
   reset();
 
@@ -1253,7 +1256,7 @@ export function createFixture({ tls, assets } = {}) {
       if (pathname === '/__fixture/trace' && method === 'GET') return json(response, calls);
       // 端口: the ports, and a dev server's page under /preview/<port>/ (the host forwards it, preview.ts), or the host's
       // 502 page for a port in previewDown.
-      if (pathname === '/api/preview/ports' && method === 'GET') return json(response, { ports: previewPorts });
+      if (pathname === '/api/preview/ports' && method === 'GET') return json(response, { ports: previewPorts, origin: previewOrigin });
       const preview = /^\/preview\/([1-9][0-9]*)\//.exec(pathname);
       if (preview && method === 'GET') {
         const port = Number(preview[1]);
@@ -1379,6 +1382,12 @@ export function createFixture({ tls, assets } = {}) {
       if (pathname === '/__fixture/broadcast' && method === 'POST') {
         for (const page of streams.values()) event(page.response, input);
         return json(response, { ok: true, streams: streams.size });
+      }
+      // A watch that dies unseen: the session's channels stop getting its events, the page stream stays open and says
+      // nothing (a phone back from sleep with no visibility change).
+      if (pathname === '/__fixture/mute' && method === 'POST') {
+        for (const { page, name } of watchers(input?.id)) page.channels.delete(name);
+        return json(response, { ok: true });
       }
       if (pathname === '/__fixture/drop' && method === 'POST') {
         eventFailures = input?.failures ?? 0;

@@ -80,6 +80,14 @@ test('rate_limit: throttled at every look for the minutes opens; a missed look r
   for (const t of [0, 10, 20]) assert.deepEqual(evaluateAlerts(inputs({ settings: settings({ rate_limit_minutes: 0 }), live: throttled, nowMs: t * min }), off).open, []);
 });
 
+test('rate_limit: a job without its model is named by its harness, or as 未知模型', T, () => {
+  const mem = newAlertMemory();
+  const throttled = live([{ id: 'm1', jobs: [{ harness: 'pi', throttled: true }, { throttled: true, slug: 'p#2' }] }]);
+  evaluateAlerts(inputs({ live: throttled, nowMs: 0 }), mem);
+  const plan = evaluateAlerts(inputs({ live: throttled, nowMs: 5 * 60_000 }), mem);
+  assert.deepEqual(plan.open.map((o) => o.subject), ['pi', '未知模型']);
+});
+
 test('rate_limit: an open record clears after ten quiet minutes; throttling again restarts the quiet', T, () => {
   const mem = newAlertMemory();
   const open = [record('rate_limit', 'pi/glm-5.3')];

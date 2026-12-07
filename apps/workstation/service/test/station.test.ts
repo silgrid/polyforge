@@ -1457,7 +1457,9 @@ test('PiWeb exercises both harnesses without starting one on create, list, histo
   assert.equal(input.id, p.id);
   assert.equal(input.cwd, workspace);
   const projected = await readFile(join(input.stateDir, '..', 'history.jsonl'), 'utf8');
-  assert.doesNotMatch(projected, /not-in-projection|hidden/);
+  // An image's bytes stay out of the projection; the reply's thinking summary is kept with it.
+  assert.doesNotMatch(projected, /not-in-projection/);
+  assert.match(projected, /\{"type":"thinking","thinking":"hidden"\},\{"type":"text","text":"收到"\}/);
   const claudeEvents = await watch(api, c.id);
   assert.equal((await claudeEvents.next()).type, 'connected');
   await api.command(c.id, { type: 'prompt', message: 'Claude' });

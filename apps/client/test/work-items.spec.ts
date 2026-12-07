@@ -118,6 +118,8 @@ async function mock(page: Page, options: {
   bodies?: Record<string, string>;
   /** The review step's pending question, by default `question`. */
   questionText?: string;
+  /** The comments the host returns with a work item's detail, by its wi_ ID. */
+  comments?: Record<string, unknown[]>;
 } = {}) {
   /** The host's watch answer of a work item other than wi_286 (default `{ status: null }`); setWatch changes it. */
   const watches = new Map<string, unknown>();
@@ -339,7 +341,8 @@ async function mock(page: Page, options: {
       // The host reads a work item by its wi_ ID or its slug.
       const row = queue.find(item => item.id === id || item.slug === id);
       return row && row.profile === searchParams.get('profile') && inScope(searchParams, row)
-        ? send({ item: { ...row, content: options.bodies?.[row.id] ?? (options.longDetail ? longBody : '工单正文由主机返回。') } }) : send({}, 404);
+        ? send({ item: { ...row, content: options.bodies?.[row.id] ?? (options.longDetail ? longBody : '工单正文由主机返回。'),
+          ...(options.comments?.[row.id] ? { comments: options.comments[row.id] } : {}) } }) : send({}, 404);
     }
     if (pathname.startsWith('/api/polyforge/tasks/')) {
       const row = tasks.find(task => task.id === id);
@@ -2638,6 +2641,32 @@ test('工单正文里的票号可点：#123 指本项目、项目#123 指那个�
   await body.getByRole('button', { name: '#343', exact: true }).click();
   await expect(page.locator('.work-notice').getByRole('alert')).toHaveText('工作空间「polyforge」中没有工单 polyforge#343。');
   expect(requests.some(request => request.startsWith(`GET /api/polyforge/work-items/${encodeURIComponent('polyforge#343')}?`))).toBe(true);
+});
+
+test('工单评论按时间排、按 Markdown 显示，回复先引出所回的那条；评论里的票号同样可点', async ({ page }, testInfo) => {
+  await mock(page, { comments: { wi_280: [
+    { id: 'c_1', author: 'owner', body: '## 验收补充\n\n| 项 | 要求 |\n|---|---|\n| 截图 | 1440 与 390 |\n\n先看 #286。', createdAt: '2026-11-29T09:40:00Z' },
+    { id: 'c_2', author: '周遥', body: '同意，**今天**补上。', createdAt: '2026-11-29T09:45:00Z', replyTo: 'c_1' },
+    { id: 'c_3', author: 'owner', body: '旧讨论的结论照旧。', createdAt: '2026-11-29T09:50:00Z', replyTo: 'c_0' },
+  ] } });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#280/ }).click();
+  const thread = detail(page).getByRole('region', { name: '评论' });
+  await expect(thread.getByRole('heading', { name: '评论' })).toBeVisible();
+  const comments = thread.getByRole('listitem').filter({ has: page.locator('.work-comment-head') });
+  await expect(comments).toHaveCount(3);
+  await expect(comments.locator('.work-comment-head strong')).toHaveText(['owner', '周遥', 'owner']);
+  await expect(comments.nth(0).getByRole('heading', { name: '验收补充' })).toBeVisible();
+  await expect(comments.nth(0).getByRole('table')).toContainText('1440 与 390');
+  // A reply first names the comment it answers, then its own text.
+  await expect(comments.nth(1).locator('.work-comment-reply')).toHaveText(/^回复 owner（.+）：验收补充$/);
+  await expect(comments.nth(1).locator('.session-markdown strong')).toHaveText('今天');
+  await expect(comments.nth(2).locator('.work-comment-reply')).toHaveText('回复一条较早的评论');
+  await page.screenshot({ path: testInfo.outputPath('client-work-comments-1440x980.png') });
+  await comments.nth(0).getByRole('button', { name: '#286', exact: true }).click();
+  await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
+  // A work item without comments has no 评论 section.
+  await expect(detail(page).getByRole('region', { name: '评论' })).toHaveCount(0);
 });
 
 test('工单正文与问题卡的 Markdown 不执行脚本、不加载外部资源；问题卡与步骤结论同样按 Markdown 显示', async ({ page }, testInfo) => {

@@ -97,3 +97,33 @@ test('switched away and back while a reply streams, the page shows it whole and 
   await expect(thread(pane).getByText(`流式${'x'.repeat(400)}${'y'.repeat(40)}尾`, { exact: true })).toHaveCount(1);
   await expect(thread(pane).locator('.session-stream-rate')).toHaveCount(0);
 });
+
+// A refresh watches again (SessionView.tsx rewatch: the watch may look connected and be dead, as on a phone back from
+// sleep): on this host, which keeps the session's journal, the new watch catches up from where the old one stood, so the
+// reply shows whole and goes on, nothing streamed twice.
+test('a pull past the history\'s top while a reply streams watches again and keeps the reply whole', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { id } = await control(page, 'session', { name: '重连丙' }) as { id: string };
+  await page.goto(`${base}/app/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('conn-fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  const pane = await open(page, '重连丙');
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 重连');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await control(page, 'emit', { id, text: '甲段' });
+  await expect(streamingRow(pane)).toHaveText('甲段');
+
+  const before = (await hostLog(page)).length;
+  await thread(pane).evaluate(el => { el.scrollTop = 0; });
+  await thread(pane).hover();
+  await page.waitForTimeout(350);
+  await page.mouse.wheel(0, -120);
+  await expect.poll(async () => (await hostLog(page)).slice(before)
+    .filter(row => row.method === 'POST' && row.url.endsWith('/watch')).length).toBe(1);
+  await expect(pane.locator('.session-thread > .shell-pull')).not.toHaveAttribute('data-refreshing');
+  await control(page, 'emit', { id, text: '乙段' });
+  await expect(streamingRow(pane)).toHaveText('甲段乙段');
+  await control(page, 'settle', { id });
+  await expect(thread(pane).getByText('甲段乙段', { exact: true })).toHaveCount(1);
+});

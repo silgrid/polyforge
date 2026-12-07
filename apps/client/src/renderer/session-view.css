@@ -88,6 +88,48 @@
   overflow-anchor: none;
 }
 
+/* 「回到最新消息」 over the thread's foot, centred, so it stays above the dock (the queue and the composer). */
+.session-view .session-jump-latest {
+  position: absolute;
+  z-index: 2;
+  inset-block-end: 12px;
+  inset-inline-start: 50%;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--desktop-menu-shadow);
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+
+.session-jump-latest .session-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.session-jump-unseen {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-end: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
+@media (pointer: coarse) {
+  .session-view .session-jump-latest {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 .session-transcript {
   display: grid;
   justify-items: start;
@@ -294,7 +336,7 @@
 
 /* A sent message the host has not shown yet (polyforge#324, pending-send.ts): at the end of the conversation at once,
    its state under it — 正在发送… in the actions' muted type, a refusal in red with 重试 / 改后重发 beside it. */
-.session-message:is([data-pending='sending'], [data-pending='waiting'], [data-pending='queued']) .session-message-body {
+.session-message[data-pending='sending'] .session-message-body {
   opacity: 0.72;
 }
 
@@ -584,22 +626,145 @@
   gap: 16px;
 }
 
-/* Background work that ended and woke the agent: a line inside the turn it continues, in line with its tool rows. */
+/* Background work that ended and woke the agent: a one-line card inside the turn it continues, in line with its tool
+   rows, in the tool cards' look (a failed run red); open, the command and where its output is. */
 .session-notice-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
+  display: grid;
+  min-width: 0;
   margin: 0;
+}
+
+.session-notice-card {
+  --tool-line: var(--session-tool-line);
+  --tool-fill: var(--session-tool-fill);
+  --tool-divider: var(--session-tool-divider);
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--tool-line);
+  border-radius: 7px;
+  background: var(--tool-fill);
   color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-notice-card[data-state='failed'] {
+  --tool-line: rgb(248 113 113 / .45);
+  --tool-fill: rgb(248 113 113 / .05);
+  --tool-divider: rgb(248 113 113 / .25);
+}
+
+.session-notice-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.session-view .session-notice-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
   line-height: 1.5;
+  text-align: start;
+}
+
+.session-view .session-notice-toggle:not(:disabled):hover {
+  background: color-mix(in srgb, var(--tool-line) 30%, transparent);
+}
+
+.session-view .session-notice-toggle:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.session-notice-toggle .session-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.session-notice-toggle > .session-icon:last-child {
+  transition: transform .15s;
+}
+
+.session-notice-card[data-open] .session-notice-toggle > .session-icon:last-child {
+  transform: rotate(180deg);
+}
+
+.session-notice-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-notice-state,
+.session-notice-time {
+  flex: none;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.session-notice-card[data-state='completed'] .session-notice-state { color: var(--green); }
+.session-notice-card[data-state='failed'] .session-notice-state { color: #f87171; }
+.session-notice-card[data-state='stopped'] .session-notice-state { color: var(--amber); }
+
+.session-view .session-notice-locate {
+  flex: none;
+  min-height: 22px;
+  margin-inline-end: 6px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  white-space: nowrap;
+}
+
+.session-notice-body {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  padding: 6px 10px 8px;
+  border-block-start: 1px solid var(--tool-divider);
+  background: var(--session-subtle);
+  color: var(--dim);
   overflow-wrap: anywhere;
 }
 
-.session-notice-row .session-icon {
-  width: 13px;
-  height: 13px;
-  margin-block-start: 2px;
+.session-notice-body > p {
+  margin: 0;
+}
+
+.session-notice-command {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.session-notice-command > pre,
+.session-notice-more {
+  flex: 1;
+  min-width: 0;
+  max-height: 240px;
+  margin: 0;
+  overflow: auto;
+  font-family: var(--pf-font-mono);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 /* While a turn runs with nothing streaming and no tool running: a line that it is at work (design: undefined; plan §P1-4).
@@ -683,6 +848,64 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A reply's thinking summary above its text (pi-web ThinkingBlock): a muted line that opens the summary on a line in
+   the muted tone; open while the model thinks and no text has come. */
+.session-thinking {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  margin-block-end: 6px;
+}
+
+.session-view .session-thinking-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 1px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  text-align: start;
+}
+
+.session-view .session-thinking-toggle:not(:disabled):hover {
+  background: transparent;
+  color: var(--text);
+}
+
+.session-thinking-toggle > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  transition: transform .15s;
+}
+
+.session-thinking-toggle[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+
+.session-thinking[data-live] .session-thinking-toggle > span {
+  animation: session-working-pulse 1.6s ease-in-out infinite;
+}
+
+.session-thinking-body {
+  max-height: 320px;
+  overflow: auto;
+  padding: 2px 0 2px 10px;
+  border-inline-start: 2px solid var(--line);
+  color: var(--muted);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 /* A tool card is pi-web's ToolCallCard: a rounded card in the call's tone (green, red for a failed call), one header
@@ -1015,37 +1238,83 @@
   text-align: center;
 }
 
-.session-queue {
+.session-send-queue {
   display: grid;
   gap: 3px;
-  padding: 5px 8px;
+  padding: 5px 0;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--sub);
 }
 
-.session-queue strong {
+.session-send-queue:focus-visible {
+  outline: 2px solid var(--blue);
+}
+
+.session-send-queue > strong,
+.session-send-queue > p {
+  padding: 0 10px;
+  color: var(--muted);
+}
+
+.session-send-queue > strong {
   font-weight: var(--pf-ui-bold, 700);
 }
 
-.session-queue p {
-  color: var(--muted);
-}
-
-.session-queue ol {
+/* Only the rows scroll: a long queue does not push the composer off the screen (pi-web). */
+.session-send-queue ol {
   display: grid;
   gap: 2px;
-  max-height: 3.6em;
+  max-height: min(180px, 25dvh);
   margin: 0;
-  padding-left: 22px;
-  overflow: auto;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.session-send-queue li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 3px 10px;
+}
+
+.session-send-kind {
+  flex: none;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
   color: var(--muted);
 }
 
-.session-queue li {
+.session-send-queue li[data-kind='steer'] .session-send-kind {
+  border-color: color-mix(in srgb, var(--blue) 45%, transparent);
+  color: var(--blue);
+}
+
+.session-send-text {
+  flex: 1 1 8em;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.session-send-state {
+  color: var(--muted);
+}
+
+.session-send-queue li[data-state='failed'] .session-send-state,
+.session-send-queue li[data-state='unknown'] .session-send-state {
+  color: var(--red);
+}
+
+.session-send-actions {
+  display: flex;
+  gap: 8px;
 }
 
 /* Above the composer box: the place, the state and 总结 (owner 2026-12-03). */
@@ -1768,8 +2037,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .session-process-toggle > svg {
+  .session-process-toggle > svg,
+  .session-thinking-toggle > svg {
     transition: none;
+  }
+
+  .session-thinking[data-live] .session-thinking-toggle > span {
+    animation: none;
   }
 
   :is(.session-working-dots > i, .session-tool[data-state='running'] .session-tool-status::before) {

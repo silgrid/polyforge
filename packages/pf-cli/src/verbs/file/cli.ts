@@ -17,14 +17,14 @@ import { runCreate } from './create.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { displayName } from '../../shared/wi.ts';
 import { fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
-import { DepsView, renderComment, renderDeps, renderWIDetail } from './render.ts';
+import { DepsView, renderComment, renderDeps, renderEvents, renderWIDetail } from './render.ts';
 
 /** `pf help file` (Go cmdFile.Usage, byte for byte). */
 export const fileUsage =
   'pf file create --project P --goal G [--repo NAME]... [--after ID]... [flags] | --stdin\n' +
   'pf file edit <id> [flags] | --stdin\n' +
   'pf file comment <id> --body TEXT [--reply-to COMMENT]\n' +
-  'pf file show <id>\n' +
+  'pf file show <id> [--events]\n' +
   'pf file dep add <blocking> <blocked>\n' +
   'pf file dep rm <blocking> <blocked>\n' +
   'pf file dep list <id>\n' +
@@ -227,13 +227,18 @@ async function runComment(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-/** `pf file show <id>`: the detail record; the human face appends the dependency block, --json stays the verbatim body. */
+/**
+ * `pf file show <id> [--events]`: the detail record; the human face appends the dependency block (and the event list),
+ * --json stays the verbatim body. A step agent cannot run it: `pf file` is a data verb the step token is refused.
+ */
 async function runShow(cli: CliContext, args: string[]): Promise<void> {
-  const rest = parseCommandArgs(subFlags(cli, 'file show'), args);
+  const f = subFlags(cli, 'file show');
+  const events = f.bool('events', false, "also read AIHub's event history of the work item (attrs.events)");
+  const rest = parseCommandArgs(f, args);
   if (rest.length !== 1) throw new Error('file show: expected exactly one work item id');
   const ref = rest[0]!;
   cli.bindRef(ref);
-  const r = await fileShow(await cli.opContext(), { ref, deps: !cli.json });
+  const r = await fileShow(await cli.opContext(), { ref, deps: !cli.json, events: events.value });
   let deps: DepsView | null = null;
   if (r.deps !== null) {
     try {
@@ -246,6 +251,7 @@ async function runShow(cli: CliContext, args: string[]): Promise<void> {
     cli.stdout.write('\n');
     renderWIDetail(cli.stdout, wi);
     renderDeps(cli.stdout, deps);
+    if (events.value) renderEvents(cli.stdout, wi.attrs?.['events']);
   });
 }
 

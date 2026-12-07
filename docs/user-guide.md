@@ -410,7 +410,9 @@ The human moves, when a run is not simply going:
   over, 「【已恢复】…」 to the team group the admins chose; `pf fleet
   alerts` lists what is open and `pf fleet alerts config` shows or changes
   the group and the thresholds (an admin only). When every admin host is
-  down, no host can tell the team that a machine went silent.
+  down, no host can tell the team that a machine went silent. The Android
+  app notifies them too while it runs (in the background with 「后台保持连接」),
+  and its 设置 → 告警通知 mutes them on that phone.
 - **A suspicious machine**: `pf doctor` is the diagnostic first stop: config,
   mapping, connectivity. It reports; it writes only on
   an explicit flag (`--prune-scratch`, `--prune-capsules`, `--prune-rebuildables`).

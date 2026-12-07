@@ -2,7 +2,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { ClaudeForkError, claudeRewindPoint, forkClaudeSession, listClaudeForkEntries } from './adapters/claude-fork.ts';
 import { PiForkError, forkPiSession, forkPreview, listPiForkAnchors, rewindPiSession } from './adapters/pi-fork.ts';
 import { HttpError, record } from './http.ts';
-import { projectMessage } from './store.ts';
+import { projectMessage, spoken } from './store.ts';
 import type { MessageProjection, Session, SessionStore } from './store.ts';
 
 type Anchor = { entryId: string; text: string; imageCount: number };
@@ -44,7 +44,7 @@ async function nativePrompt(store: SessionStore, session: Session, rowId: string
   if (!prompts) throw anchorMissing();
   const anchors = await listForkAnchors(store, session);
   if (anchors.length < prompts.length || prompts.some((message, index) => {
-    const { text, imageCount } = forkPreview(message.content);
+    const { text, imageCount } = forkPreview(spoken(message));
     return anchors[index].text !== text || anchors[index].imageCount !== imageCount;
   })) throw anchorMissing();
   return anchors[prompts.length - 1].entryId;
@@ -83,7 +83,7 @@ export async function forkSession(store: SessionStore, session: Session, rowId: 
     if (session.harness === 'pi') {
       const { history: prefix, anchor } = forkPiSession(source, child, entryId);
       history = store.forkHistory(session.id, prefix, message => {
-        const { text, imageCount } = forkPreview(message.content);
+        const { text, imageCount } = forkPreview(spoken(message));
         return text === anchor.text && imageCount === anchor.imageCount;
       });
     } else {

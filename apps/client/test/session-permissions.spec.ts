@@ -148,7 +148,9 @@ test('running split pane locks permission writes and preserves its native approv
   await expect(followUp).toBeVisible();
   await pi.getByRole('textbox', { name: '消息' }).fill('下一轮处理');
   await followUp.click();
-  await expect(toast(page)).toHaveText('已接收后续消息');
+  // Taken in: the conversation shows it, and the send queue holds nothing.
+  await expect(pi.getByRole('article').filter({ hasText: '下一轮处理' })).toHaveCount(1);
+  await expect(pi.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('permission-running-split-1440x980.png'), animations: 'disabled' });
   const dialog = { id: 'pi-permission-confirm', method: 'confirm', title: '确认操作？', message: '测试原生确认' };
   expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog } })).ok()).toBe(true);

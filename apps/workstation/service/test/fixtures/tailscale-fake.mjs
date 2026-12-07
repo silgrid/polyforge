@@ -110,8 +110,9 @@ if (command === 'status') {
   process.stdout.write(`${JSON.stringify(state.serve ?? {}, null, 2)}\n`);
 } else if (command === 'serve') {
   const state = read();
-  const https = rest.includes('--https=443');
-  if (!rest.includes('--bg') || rest.at(-1) !== target || !(https || rest.includes('--http=80'))) process.exit(2);
+  const port = /^--https?=(443|8443|80|8080)$/.exec(rest.find(arg => arg.startsWith('--http')) ?? '')?.[1];
+  const https = rest.some(arg => arg.startsWith('--https='));
+  if (!rest.includes('--bg') || rest.at(-1) !== target || !port || https !== (port === '443' || port === '8443')) process.exit(2);
   if (has('serve-fails')) {
     process.stderr.write('error: fixture serve failure\n');
     process.exit(1);
@@ -124,10 +125,11 @@ if (command === 'status') {
     process.stdout.write('Success.\n');
   }
   if (has('serve-delay')) await sleep(Number(readFileSync(join(ctl, 'serve-delay'), 'utf8')));
-  const port = https ? '443' : '80';
-  state.serve = { TCP: { [port]: https ? { HTTPS: true } : { HTTP: true } }, Web: { [`${state.dns}:${port}`]: { Handlers: { '/': { Proxy: target } } } } };
+  // Each port is added beside the ones served already, as tailscale does.
+  state.serve = { TCP: { ...state.serve?.TCP, [port]: https ? { HTTPS: true } : { HTTP: true } },
+    Web: { ...state.serve?.Web, [`${state.dns}:${port}`]: { Handlers: { '/': { Proxy: target } } } } };
   write(state);
-  process.stdout.write(`Available within your tailnet:\n\n${https ? 'https' : 'http'}://${state.dns}/\n|-- proxy ${target}\n\nServe started and running in the background.\n`);
+  process.stdout.write(`Available within your tailnet:\n\n${https ? 'https' : 'http'}://${state.dns}${port === '443' || port === '80' ? '' : `:${port}`}/\n|-- proxy ${target}\n\nServe started and running in the background.\n`);
 } else if (command === 'logout') {
   if (has('logout-fails')) {
     process.stderr.write('error: fixture logout failure\n');
