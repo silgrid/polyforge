@@ -895,6 +895,31 @@ test('only the main session\'s background work is reported; an agent waiting on 
   await s.close();
 });
 
+test('a background agent waiting on its own background commands says so, with each command\'s state; it runs again, then ends', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('subagent waiting');
+  await s.event('agent_settled');
+  const deadline = Date.now() + 3_000;
+  const reports = () => s.events.filter(event => event.type === 'background_task' && event.taskId === 'wait-agent');
+  while (!reports().some(event => event.status === 'completed') && Date.now() < deadline) await pause(10);
+  const waiting = reports().map(event => event.waiting && { tasks: event.waiting.tasks.map((task: Frame) => [task.taskId, task.label, task.status]) });
+  // Running, then waiting on both commands (a command's description, else its command), one ended, the other failed; then
+  // running again with nothing waited for, and its end.
+  assert.deepEqual(waiting.filter(Boolean), [
+    { tasks: [['wait-g2', '跑 G2', 'running'], ['wait-g3', 'run-g.sh G3', 'running']] },
+    { tasks: [['wait-g2', '跑 G2', 'completed'], ['wait-g3', 'run-g.sh G3', 'running']] },
+    { tasks: [['wait-g2', '跑 G2', 'completed'], ['wait-g3', 'run-g.sh G3', 'failed']] },
+  ]);
+  const states = reports().map(event => `${event.status}${event.waiting ? ':waiting' : ''}`);
+  assert.deepEqual(states, ['running', 'running:waiting', 'running:waiting', 'running:waiting', 'running', 'completed']);
+  for (const event of reports().filter(item => item.waiting)) assert.ok(Number.isSafeInteger(event.waiting.since));
+  // Its commands stay its own: no background task and no notice of theirs in the main session.
+  assert.deepEqual(s.events.filter(event => event.type === 'background_task' && String(event.taskId).startsWith('wait-g')), []);
+  const notices = s.events.filter(event => event.type === 'message_end' && event.message.role === 'custom').map(event => event.message.content[0].text);
+  assert.ok(notices.every(text => !text.includes('wait-g')), notices.join('\n'));
+  await s.close();
+});
+
 test('a compaction leaves a notice row where a round of the turn starts (#328)', testOptions, async t => {
   const s = await (await environment(t)).launch();
   await s.runtime.prompt('compact boundary');

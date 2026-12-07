@@ -144,6 +144,27 @@ on its `pf ops status --json` row) does not keep the Host busy
 (polyforge#286); a pause whose `session-end(paused)` failed settles when
 `pf pause` is run again or at the next station restart, else drain with `--force`.
 
+**`pf ops schedules`.** `pf ops schedules [list]` lists the routed Cell's
+schedules ([schedule contract](schedule-contract.md)) — the Bundle's
+built-in ones (`pull-ready`, whose switch stays `pf ops auto`, and
+`alerts-scan`), each mapped workspace's own (`.polyforge/schedules/`) and
+the schedules installed in its projects — each with its state (`active`,
+`unconfirmed`: not built in and not yet confirmed on this host at its
+current content, `disabled`, `invalid`), its project (`global` for a
+global one), trigger and lock, and this host's last run.
+`enable <name>` confirms a schedule's exact content on this host (only
+then it runs; a changed file asks again) or switches a built-in one back
+on; `disable <name>` takes the confirmation back or switches a built-in
+one off; `run <name> [--project <p>]` runs an active one now and prints
+the run's result: `fired` (with the work items it filed, and those an
+earlier run had filed for the same idempotency key), `skipped` (the check
+exited 1), `lock_busy` (another host holds the schedule's lock),
+`limit_reached`, `check_error` or `action_error`. Every run is recorded on
+this host (`<data-dir>/schedules/runs.jsonl`, the newest 2000 kept). The
+schedule routes are the station's `GET /ops/schedules` and `POST
+/ops/schedules/{enable,disable,run}` ([routes](uds-routes.md)); a step or
+task agent reaches none of them.
+
 ## The verb index
 
 One row per group, exactly as `pf help` prints it:
@@ -1151,7 +1172,7 @@ text output is unchanged — `context` is a `--json` field. It is not
 lane's verification step runs from its lane snapshot as the verify skill
 writes it, `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/verify.py" --tier auto
 --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json
---json --out
+--reuse artifacts/build/scoped-close --json --out
 artifacts/verify/result.json` (docs/reference/workflow-contract.md,
 "Scripts"; `--help` is its full reference) — runs the light tier for every
 ticket, an integration batch's fix ticket too — over the
@@ -1188,7 +1209,21 @@ except that a sync's merge commits between its head and the verified HEAD
 leave it valid, the change's own tree being what it was computed at — and
 a record whose selection is not green or whose selected commands carry no
 green evidence fails its `<repo>:selected` check; the records are never
-subject to the supplement cap. (The
+subject to the supplement cap. `--reuse artifacts/build/scoped-close`
+names the build close's result files: a plan command the close itself ran
+green (not one it reused, confirmed whole, skipped or saw a unit fail in)
+is recorded passing with the close's log (`reused_from`) instead of running
+again, when the close was green, its `reuse_basis` names this HEAD and
+this working tree (the sync merged nothing and nothing was written since)
+and its environment equals the bar's — `scripts/env-fingerprint`'s lines
+(umask, user, HOME, container engine, the tools the repository declares
+with `env_tool=`) probed where the bar runs, the same isolation and image;
+each repo's `reuse` record in `result.json` names what was reused or why
+nothing was. A command the engine selected from a `release_check=`
+declaration runs on the host whatever the repo's isolation; a declared
+prerequisite missing there makes it red with the fixed mark
+`pf-release-check-unmet`, never a skip, and its red is not judged on the
+baseline. (The
 daemon's `verify` action, which ran the same bar in-process after fetching
 and merging the default branch itself, left with the daemon actions.)
 For each touched repo it asks the
@@ -1840,7 +1875,7 @@ killed step left ends by itself and is removed by the next script's start.
 ## Step scripts — `sync.py`, `merge.py`, `land.py`, `run.py`
 
 The workflow's own scripts sync, merge, land and run, and
-`published.py`
+`published.py` and `branch_push.py`
 (`workflows/_shared/scripts/<name>.py`; the conventions are
 the [workflow contract's Scripts section](workflow-contract.md#scripts)): a
 skill runs each as `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/<name>.py" --flag
@@ -1934,12 +1969,14 @@ the lane's own identity.
   modes, `runtime-state/step-modes.json`, name this step `human` — the
   project declared `steps.<project>.merge.by: human`) the script asks the
   forge for nothing and never judges the default branch's freshness: a
-  MERGED PR is taken by the human landing rules (the patch-id
-  fingerprint: a merge commit carrying the verified head as its branch
-  side, a rebase's replayed commits, a squash's whole diff) as `how:
-  merged_by_human`, the landed commit set; a PR closed without merging,
-  merged with content that does not match the verified change, or still
-  open is exit 3 — the step asks the owner, never a FAIL back to `sync`,
+  MERGED PR is taken by the human landing rules — only a merge commit
+  carrying the verified head as its branch side lands it, as `how:
+  merged_by_human`; a PR merged by rebase or squash (recognised by the
+  patch-id fingerprint: every commit of the branch replayed, or its whole
+  diff in one commit) is refused by name — only a merge commit lands a
+  change, the summary saying to revert it and merge again with a merge
+  commit — and it, a PR closed without merging, one merged with content
+  that does not match the verified change, or one still open is exit 3 — the step asks the owner, never a FAIL back to `sync`,
   and the landed set is not taken. Exit 0: every PR landed; 1 (never in
   the human mode): a PR moved, is closed or
   retargeted, was merged elsewhere off the verified head, the default
@@ -1955,10 +1992,9 @@ the lane's own identity.
   filter takes: the verified head as the head and the light-verified
   one; a `merged_elsewhere` repo's head its branch side, `accepted:
   true`) — `merge_commits` naming, per repo, the commit set the change
-  landed as, oldest first, each `{sha, merge}` (the lane's own merges are
-  merge commits; a person's rebase lands plain replayed commits and a
-  squash one plain commit; the integration lane reads it to name the work
-  item a landing commit belongs to) — which the merge skill registers with `pf step hub wrap-attrs
+  landed as, oldest first, each `{sha, merge}` (every landing it takes is
+  a merge commit; the integration lane reads it to name the work item a
+  landing commit belongs to) — which the merge skill registers with `pf step hub wrap-attrs
   integration`; on any other exit a stale one is removed.
 - `published.py --publish <publish.json> --verified <result.json>
   [--record-out <file>]` records the published PRs of a work item whose
@@ -1977,6 +2013,17 @@ the lane's own identity.
   `pf step hub wrap-attrs integration`; on any other exit a stale one is
   removed. A published work item has landed nothing, so no batch counts it
   until a person merges.
+- `branch_push.py [--unit <id>]` pushes the work item's feature branch
+  (`polyforge/<capsule directory name>`, the one publish opens its PR from)
+  at HEAD for every task repo carrying a commit no origin ref holds —
+  develop's build runs it after each verified unit and at its close. Origin
+  lacking the branch or holding an ancestor of HEAD: pushed; at HEAD already:
+  no push; anything else: nothing pushed, never forced. Each repo pushed or at
+  HEAD appends `{repo, branch, sha, unit, at}` to
+  `artifacts/build/pushes.jsonl`, the record `facts.py handoff` reads.
+  Details: `branch, unit, repos[{name, head, state, remote?, why?}]`. Exit 0:
+  every such repo on origin at HEAD; 1: an origin branch diverged; 2: not
+  judged (origin unreadable, a push failed).
 - `land.py --batch <batch.json> [--repair <repair-plan.json>]` lands an
   integration batch's repair branches: the batch is the collect step's
   result file (its `heads` the pins, its `details.gated` the gated repos,
@@ -2058,8 +2105,36 @@ hold no credential.
   supplement cap — while a touched repo carrying none is the build step's own rule to demand
   and review's to judge) and `micro-bounds
   --plan <evidence.json>` (every changed path inside the repo's
-  `micro_path=` at the change's base; the credential plan). Exit 0: the
-  facts hold; 1: a difference to class; 2: not judged.
+  `micro_path=` at the change's base; the credential plan), and `handoff`
+  (the mechanical facts develop's build `done` gate reads, `facts_proof`:
+  `build --replay`, `plan-conformance`, `carries` and `analysis` judged
+  in-process, then the close's own records and the change's added lines —
+  `artifacts/build/reconcile.json`'s acceptance table (every criterion of the
+  judged list once, with its check and a `pass`, or `manual` with a reason,
+  result; a behavior-changing one naming units the replay saw red) and its
+  behavior-change table (or `{"none": "<why>"}`, every changed `golden_path=`
+  file named); the plan's `## Pinned tests` (or a stated none), each one in the
+  change analysis; every unit's test-quality lines (`Observes:`, `Expected
+  from:`, `Catches:`, `Stays green on:`); a fixed wait added to an e2e suite; an
+  added test line that is not hermetic (a host home path, the real home
+  directory, a fixed port, a write under `/etc`, the default locale); an added
+  swallowed error or skipped prerequisite (`|| true`, `|| exit 0`, `set +e`, a
+  pipe in a shell file without `pipefail`, `command -v x || …`, an empty catch);
+  a relaxed gate — an added skip or xfail, a raised timeout or budget, a lint
+  suppression or downgrade, a removed check or loosened selection key of
+  `.polyforge/verify-scope.conf` (a removed `release_check`, `env_umask` or
+  `env_tool` line among them), an added line of a `relax_path=` file — or a
+  lint exception, each standing only on a `pf-relax: <reason>; until=<date>;
+  by=<approver>; approval=decided:<n>|note:<id>` line whose approval is a
+  decided ruling of the work item or a run note in state `agreed` (`pf step
+  note list`), every one listed in `details.relaxations`; the feature branch on
+  origin at HEAD with every unit's implementation commit inside a push
+  `branch_push.py` recorded; and each `handoff_check=` the repository declares,
+  run in the repo with `PF_CHANGE_BASE` set; a `handoff_exempt=` file takes no
+  added-line rule. A sub-item it cannot judge is a
+  hit; the rules and their conf keys are read at the change's base,
+  [config](config.md#polyforgeverify-scopeconf--the-verification-bar)). Exit 0: the
+  facts hold; 1: a difference to class (`handoff`: a hit); 2: not judged.
 - `integrate.py collect [--pool <file>]` pins each task repo's target
   branch (the batch's attrs `integrate.branch`, else each repo's default
   branch) and takes the range from the end of the branch's newest finished
@@ -2260,7 +2335,12 @@ full reference.
   container's own record in `details.container` when one ran), the
   per-unit `--repo` run always on the host; a container the close cannot
   build, start or keep is the run's error (exit 2, never a red of the
-  change's, never a host stand-in);
+  change's, never a host stand-in); a command a `release_check=`
+  declaration selected is never run by fast_checks.py in either mode
+  (verification runs it on the host; the close names what it left in
+  `details.release_checks_left`), and the close records
+  `details.reuse_basis` — the head and working tree its commands ran over
+  and the environment they ran in, the input of verification's `--reuse`;
   the close's order is fixed: the scoped selection green, then the facts,
   then the self-review, then the hand-off, and once the scoped selection
   has run a step that changes no code does not re-run it (the reuse key is

@@ -76,13 +76,15 @@ async function fixture(t: TestContext) {
   }
   /** An open request in the stored session's directory, or in the workspace root for null. */
   const opening = (session: string | null = 's1') => ({ type: 'open', ...(session !== null && { session: sessionId(session) }), ...start });
-  async function open(cookie: string, session: string | null = 's1', waitForSlot = false) {
+  /** `folder`: a folder below the session's directory to start in. */
+  async function open(cookie: string, session: string | null = 's1', waitForSlot = false, folder?: string) {
     const stream = await page(cookie);
-    let response = await stream.shell(opening(session));
+    const request = { ...opening(session), ...(folder !== undefined && { path: folder }) };
+    let response = await stream.shell(request);
     for (let i = 0; waitForSlot && response.status === 429 && i < 60; i++) {
       await response.body?.cancel();
       await new Promise(resolve => setTimeout(resolve, 25));
-      response = await stream.shell(opening(session));
+      response = await stream.shell(request);
     }
     assert.equal(response.status, 200, response.ok ? '' : await response.text());
     return terminalOn(stream, cookie);
@@ -163,6 +165,26 @@ test('owner and Origin checks, stored cwd, and login and stream isolation', opti
   await sibling.input('pwd\r');
   assert.ok((await terminal.until(/\r\n(\/[^\r\n]*\/one)\r\n/))[1] === f.cwd);
   assert.ok((await sibling.until(/\r\n(\/[^\r\n]*\/two)\r\n/))[1] === f.second);
+});
+
+test('a terminal opens in a folder below the session directory, never through a symlink or outside it', options, async t => {
+  const f = await fixture(t);
+  const owner = await f.login();
+  await mkdir(join(f.cwd, 'sub', 'inner'), { recursive: true });
+  await writeFile(join(f.cwd, 'sub', 'file.txt'), '');
+  await symlink(f.second, join(f.cwd, 'to-two'));
+  const stream = await f.page(owner);
+  const path = `/api/stream/${stream.id}/shell`;
+  let probes = 0;
+  const at = (folder: unknown, session: string | null = 's1') => f.post(path, { channel: `probe${++probes}`, ...f.opening(session), path: folder }, owner);
+  for (const folder of ['../two', '/etc', 'sub/../..', '', 7]) assert.equal((await at(folder)).status, 400, String(folder));
+  assert.equal((await at('sub', null)).status, 400);
+  for (const folder of ['to-two', 'to-two/x', 'sub/file.txt', 'missing']) assert.equal((await at(folder)).status, 404, folder);
+  const terminal = await f.open(owner, 's1', false, 'sub/inner');
+  await terminal.input('pwd\r');
+  assert.equal((await terminal.until(/\r\n(\/[^\r\n]*\/inner)\r\n/))[1], join(f.cwd, 'sub', 'inner'));
+  terminal.abort();
+  stream.abort();
 });
 
 test('a terminal starts in the workspace root unless the page names a session, HOME the service\'s; deleting the session leaves it running', options, async t => {

@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
-import { access, lstat, open, opendir, realpath, rename, unlink, type FileHandle } from 'node:fs/promises';
+import { access, lstat, mkdir, open, opendir, realpath, rename, rmdir, unlink, type FileHandle } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { ImageAttachment } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
-import { HttpError, json } from './http.ts';
+import { HttpError, json, readJson } from './http.ts';
 import { matchesMime } from './images.ts';
 import { matchWorkspace } from '@polyforge/shared';
 import type { RouteHandler } from './workspace-index.ts';
@@ -54,7 +54,7 @@ function queryPath(query: string): string {
 }
 
 /** Whether `path` is a relative path the file routes take: within their lengths and depth, no empty, `.` or `..` name. */
-function relativeNames(path: string): boolean {
+export function relativeNames(path: string): boolean {
   const segments = path.split('/');
   return Buffer.byteLength(path) <= maxPathBytes && segments.length <= maxPathDepth && segments.every(validName);
 }
@@ -679,5 +679,157 @@ export function sessionFileText(workspace: string, session: (id: string) => { cw
       if (!req.complete && !res.destroyed) res.setHeader('connection', 'close');
       throw error;
     }
+  };
+}
+
+const entryTaken = (name: string) => new HttpError(409, `已有同名的文件或文件夹：${name}`);
+const entryKinds = new Set(['file', 'directory']);
+
+/** The kind of `leaf` in `directory` as the tree lists it, never through a symlink; a symlink or a special file is 404. */
+async function entryKind(directory: FileHandle, leaf: string): Promise<'file' | 'directory'> {
+  const stats = await lstat(`${fdPath(directory)}/${leaf}`);
+  if (stats.isDirectory()) return 'directory';
+  if (stats.isFile()) return 'file';
+  throw notFound();
+}
+
+/**
+ * Empties and removes the folder `leaf` of `parent`. Each level is opened by its held parent with O_NOFOLLOW, so a
+ * symlink inside is unlinked as a name, never followed, and a folder swapped for a symlink meanwhile fails to open.
+ * Names stay raw bytes: a name that is not UTF-8 is removed too.
+ */
+async function removeTree(parent: FileHandle, leaf: Buffer, depth: number): Promise<void> {
+  if (depth > maxPathDepth) throw new HttpError(413, `文件夹层级超过 ${maxPathDepth} 层，不能在这里删除。`);
+  const under = (handle: FileHandle, name: Buffer) => Buffer.concat([Buffer.from(`${fdPath(handle)}/`), name]);
+  {
+    await using directory = await open(under(parent, leaf), directoryFlags);
+    const children: { name: Buffer; folder: boolean }[] = [];
+    {
+      await using reader = await opendir(fdPath(directory), { encoding: 'buffer' as BufferEncoding });
+      for (let entry; (entry = await reader.read());) children.push({ name: entry.name as unknown as Buffer, folder: entry.isDirectory() });
+    }
+    for (const { name, folder } of children) {
+      if (folder) await removeTree(directory, name, depth + 1);
+      else await unlink(under(directory, name)).catch(async (error: NodeJS.ErrnoException) => {
+        // A file system that gives no entry types lists a folder as neither.
+        if (error.code !== 'EISDIR') throw error;
+        await removeTree(directory, name, depth + 1);
+      });
+    }
+  }
+  await rmdir(under(parent, leaf));
+}
+
+type EntryRequest =
+  | { op: 'create'; parent: string; name: string; kind: 'file' | 'directory' }
+  | { op: 'rename'; path: string; name: string }
+  | { op: 'delete'; path: string };
+
+function parseEntryRequest(method: string | undefined, query: string, body: Record<string, unknown> | undefined): EntryRequest {
+  const name = (value: unknown) => {
+    if (typeof value !== 'string' || !validName(value)) throw new HttpError(400, '名称不能为空，也不能含有 / 或控制字符，不能是 . 或 ..。');
+    return value;
+  };
+  const path = (value: unknown, root: boolean) => {
+    if (typeof value !== 'string' || (value === '' ? !root : !relativeNames(value))) {
+      throw new HttpError(400, 'Expected a path relative to the session directory.');
+    }
+    return value;
+  };
+  if (method === 'DELETE') return { op: 'delete', path: path(queryPath(query), false) };
+  if (query) throw new HttpError(400, 'Expected the request in its body.');
+  if (method === 'POST') {
+    if (!entryKinds.has(body?.kind as string)) throw new HttpError(400, 'Expected kind file or directory.');
+    return { op: 'create', parent: path(body?.parent, true), name: name(body?.name), kind: body!.kind as 'file' | 'directory' };
+  }
+  if (method === 'PATCH') return { op: 'rename', path: path(body?.path, false), name: name(body?.name) };
+  throw new HttpError(405, 'Method not allowed.');
+}
+
+/**
+ * The file tree's row menu: creates, renames or deletes one entry under the session's working directory, found as the
+ * previews find theirs (inSessionDirectory). A name already taken is never replaced: a new entry is created
+ * exclusively, and a rename first claims the new name with an empty file or folder of its own and renames over that
+ * claim — a rename replaces only an empty folder or a file, so an entry someone put there meanwhile makes it fail.
+ */
+async function changeSessionEntry(workspace: string, cwd: string, request: EntryRequest, verify: () => void) {
+  const target = request.op === 'create' ? request.parent : request.path;
+  const segments = target ? target.split('/') : [];
+  const leaf = request.op === 'create' ? undefined : segments.pop()!;
+  return inSessionDirectory(workspace, cwd, segments, async (directory, _location, recheck) => {
+    const at = (name: string) => `${fdPath(directory)}/${name}`;
+    const parent = segments.join('/');
+    const joined = (name: string) => parent ? `${parent}/${name}` : name;
+    verify();
+    if (request.op === 'create') {
+      try {
+        if (request.kind === 'directory') await mkdir(at(request.name), 0o777);
+        else await (await open(at(request.name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o666)).close();
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw entryTaken(request.name);
+        throw error;
+      }
+      await recheck();
+      return { status: 201, body: { path: joined(request.name), kind: request.kind } };
+    }
+    const kind = await entryKind(directory, leaf!);
+    await recheck();
+    if (request.op === 'delete') {
+      if (kind === 'directory') await removeTree(directory, Buffer.from(leaf!), segments.length + 1);
+      else await unlink(at(leaf!));
+      return { status: 200, body: { path: request.path, kind } };
+    }
+    if (request.name === leaf) return { status: 200, body: { path: request.path, kind } };
+    try {
+      if (kind === 'directory') await mkdir(at(request.name), 0o700);
+      else await (await open(at(request.name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)).close();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw entryTaken(request.name);
+      throw error;
+    }
+    const claim = await lstat(at(request.name), { bigint: true });
+    try {
+      await rename(at(leaf!), at(request.name));
+    } catch (error) {
+      // Only the claim this rename made goes: an entry that took its place meanwhile is someone else's.
+      const now = await lstat(at(request.name), { bigint: true }).catch(() => undefined);
+      if (now?.ino === claim.ino && now.dev === claim.dev) await (kind === 'directory' ? rmdir : unlink)(at(request.name)).catch(() => undefined);
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (['EEXIST', 'ENOTEMPTY', 'EISDIR', 'ENOTDIR'].includes(code)) throw entryTaken(request.name);
+      throw error;
+    }
+    return { status: 200, body: { path: joined(request.name), kind } };
+  });
+}
+
+/**
+ * /api/sessions/<id>/file-entry: the file tree's 新建文件 / 新建文件夹 (POST {parent, name, kind}), 重命名 (PATCH
+ * {path, name}) and 删除 (DELETE ?path=, a folder with all inside it; nothing goes to a trash). It sits behind the host
+ * login like every route in the list, so a step agent, which holds no host login, gets 401. `readOnly` names why a
+ * session's files may not change (its workspace was deleted), 409.
+ */
+export function sessionFileEntry(workspace: string, session: (id: string) => { cwd: string } | undefined,
+  readOnly: (cwd: string) => string | undefined): RouteHandler {
+  return async (req, res, url, { verify }) => {
+    const route = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/file-entry$/.exec(url.pathname);
+    if (!route) return false;
+    const body = req.method === 'POST' || req.method === 'PATCH' ? await readJson(req, 16 * 1024) : undefined;
+    const request = parseEntryRequest(req.method, url.search, body);
+    const found = session(route[1]);
+    if (!found) throw new HttpError(404, 'Session not found.');
+    const refusal = readOnly(found.cwd);
+    if (refusal) throw new HttpError(409, refusal);
+    try {
+      const { status, body: answer } = await changeSessionEntry(workspace, found.cwd, request, verify);
+      json(res, status, answer);
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP') throw notFound();
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') throw new HttpError(403, '主机没有权限修改这个位置。');
+      if (code === 'ENAMETOOLONG') throw new HttpError(400, '名称太长。');
+      throw new HttpError(500, '文件操作失败。');
+    }
+    return true;
   };
 }

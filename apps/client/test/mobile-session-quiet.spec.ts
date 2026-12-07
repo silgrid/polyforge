@@ -1,6 +1,6 @@
 // carries: apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/SessionRunningList.tsx
 import { expect, test } from '@playwright/test';
-import { endedLabel, endedOrder, endTurn, fold, joinLastRound, order, runningLabel, runningOrder, runningSubagentsFold, thinkingTurn } from './session-quiet.ts';
+import { endedLabel, endedOrder, endTurn, fold, joinLastRound, order, runningLabel, runningOrder, runningSubagentsFold, subagentWaiting, thinkingTurn } from './session-quiet.ts';
 
 // #328 on a phone, once per phone width (playwright.config.ts phone-*): the turn woken 27 times reads as on a desktop —
 // running, only the round since the last wake open under one fold line; ended, folded as one with each round's last
@@ -37,4 +37,8 @@ for (const [id, detail] of [['seed-claude', true], ['seed-pi', false]] as const)
 
 test('on a phone a thinking summary streams open above its reply, folds once the text comes and stays in the history', async ({ page, request }) => {
   await thinkingTurn(page, request, 'seed-pi');
+});
+
+test('on a phone a sub-agent waiting on its own background commands is listed waiting; its panel lists them', async ({ page, request }) => {
+  await subagentWaiting(page, request);
 });

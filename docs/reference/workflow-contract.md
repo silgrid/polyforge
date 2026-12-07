@@ -535,7 +535,15 @@ re-run it (the reuse key is the command text, the root's subtree tree hash
 and the declared prerequisites — artifacts alone are no code change) while
 a changed tree re-runs only itself and on a host close reuses the untouched roots by `--reuse` (a boxed close consumes none), and a
 red is reported from the result file's own baseline record, never
-reproduced by hand on the base worktree.
+reproduced by hand on the base worktree. The close leaves a command a
+`release_check=` declaration selected to verification (which runs it on
+the host) and records its `reuse_basis` — head, working tree and
+environment — for verification's `--reuse`: a command the close ran green
+is not run again when the sync merged nothing and the environment
+(`_shared/scripts/env-fingerprint`, the one definition of the umask, user,
+HOME, container engine and declared tools a result holds for) is equal. The
+step runner applies the umask a repository declares with `env_umask=` to
+every command it runs.
 The plan's decided rulings are judged by the same entry:
 `facts.py plan-conformance` reads the work item's verbatim content
 (`runtime-state/work-item.json`) and requires every item of every section
@@ -761,13 +769,17 @@ are wrong exits non-zero at once, naming why. The command's flags are
 - a `done` from a step whose lane declares `facts_proof` is refused
   unless every task repo its round moved has a `pf-step-result/1` result at
   the declared path (verdict `pass`, `heads` carrying that repo at its
-  HEAD) — the mechanical facts summary `facts.py handoff` writes: the
-  deterministic items (a unit's commits and red-state replay, an undeclared
-  write, an unchanged coupled obligation, an unmapped decided ruling, an e2e
-  suite without `carries:`, a listed test that does not exist, a skip or a
-  `carries:` change after the test commit, and an existing test changed
-  outside the plan's write set) refuse the hand-off and are returned one
-  line each; the same exemptions as `fast_check_proof` apply, and
+  HEAD) — the mechanical facts summary `facts.py handoff` writes: its
+  items (a unit's commits and red-state replay, an undeclared write, an
+  unchanged coupled obligation, an unmapped decided ruling, an e2e suite
+  without `carries:`, a listed test that does not exist, a `carries:` change
+  after the test commit, an existing test changed outside the plan's write
+  set; the close's reconcile file, pinned tests and test-quality lines; an
+  added fixed wait, non-hermetic test line or swallowed error; a relaxed gate
+  without the sign-off its `pf-relax:` line cites; the branch not pushed at
+  HEAD after each unit; a failing `handoff_check=`; a sub-item not judged —
+  `docs/reference/commands.md`, facts.py) refuse the hand-off and are returned
+  one line each; the same exemptions as `fast_check_proof` apply, and
   `--per-owner` releases a red the change did not cause;
 - a `done` from a step whose lane declares `fast_check_proof` is refused
   unless every task repo its round moved has a `pf-step-result/1` result at

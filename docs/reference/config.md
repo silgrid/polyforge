@@ -1116,9 +1116,10 @@ the bundle-less keys is a load error, as a `skip` is.
 reaches the integration lane.** The lane's own merge (no `by`, no `skip`)
 lands the work item `landed`: its merge is a landing the next batch on the
 branch covers. The person's merge (`steps.<project>.merge.by: human`) lands
-it `landed` the same way — the person merges on GitHub with any of the
-three methods, **Create a merge commit**, **Rebase and merge** or **Squash
-and merge**, and the lane takes the landing by the patch-id fingerprint.
+it `landed` the same way — the person merges on GitHub with **Create a merge
+commit** (only a merge commit lands a change: a **Rebase and merge** or
+**Squash and merge** landing is recognised by the patch-id fingerprint and
+refused by name, and the step puts it to the owner).
 The skipped merge (`steps.<project>.merge.skip: true`) ends the work item
 `published` with the PRs open: nothing landed until a person merges
 ([workflows/develop/README.md](../../workflows/develop/README.md),
@@ -1322,7 +1323,9 @@ sourced or evaluated; an unknown key or a malformed line is diagnosed on
 stderr and contributes nothing — except the keys another tool owns
 (`not_runnable_rule=`, the replay judge's, and the epic-upgrade
 analysis's `component=`, `epic_components=`, `epic_units=` and
-`epic_files=`, the component tool's): the engine reads none of them, so
+`epic_files=`, the component tool's, and the hand-off gate's
+`handoff_rule=`, `handoff_rule_off=`, `relax_path=`, `golden_path=`,
+`handoff_check=` and `handoff_exempt=`): the engine reads none of them, so
 it accepts their lines without the diagnostic, and an engine that
 predates the keys diagnoses them as unknown and ignores them, so a conf
 may declare them before the release ships the engine.
@@ -1357,12 +1360,21 @@ may declare them before the release ships the engine.
 | `e2e_map` | `<glob>=<suite>` | Repeatable: declares `<glob>` as the coverage of the repository-relative `<suite>`, replacing that suite's `carries:` header outright (not merged); several lines for one suite union. A `<suite>` that is not a discovered suite forces the full tier. Echoed as `e2e_map`. |
 | `smoke_suite` | suite path | Repeatable: a repository-relative suite the full-tier e2e selection always runs. Declaring at least one is the repository's opt-in: full-tier verification (`--full`) of a non-empty diff then runs the fast gates plus the carries-selected suites union the smoke suites (only the smoke suites for a documentation-only diff), lists an uncovered non-documentation path instead of forcing the full tail, and runs the full tail on a forced-full match, a change to this conf or a structural diagnostic ([contributing's Carries](../contributing.md#carries--declaring-what-an-e2e-suite-covers)). The full-phase commands stay the carried full bar delivery re-runs. The scoped tier ignores the key. Echoed as `smoke_suite`; the selection as `e2e_selection`. |
 | `scoped_command` | `<glob>\|<command>` | Repeatable: one conditional command of the scoped selection (polyforge#111). A changed path an `exclude=` match has not removed that matches `<glob>` adds `<command>` to the scoped tier's report — once per declaration, in file order, after the analyzer's own scoped commands, reported as a scoped command of source `conf` (the light tier included); a nested engine root reads its own conf's lines, paths relative to itself. `--full`, `--micro` and no-analyzer reports never carry it. The value splits on its first `\|` (the command may carry more); a value without one, an empty glob or an empty command is diagnosed, naming the line, and fails the conf closed. The command is a bash command value like any other. Not echoed in the JSON report beyond the matched commands themselves. |
+| `release_check` | `<name>\|<glob>[,<glob>…]\|<command>` | Repeatable: a check the repository otherwise runs only for a release, registered by the paths that reach it. A changed path an `exclude=` match has not removed that matches one of its globs adds `<command>` to a scoped report (the light tier included) once, named `<name>`, phase `scoped`, source `release`, after the `scoped_command` lines; `--full`, `--micro` and no-analyzer reports never carry it. Every JSON report of a repository that declares one echoes the whole list as `release_checks: [{name, paths, cmd}]` — the checks a release's seal covers. `<name>` has the `check` name shape and no conf command shares it, so `check_requires_env`, `check_requires_cmd` and `check_timeout` bind to it. Verification runs it on the host whatever the repository's isolation and never skips it: a declared prerequisite missing there makes its check red (`pf-release-check-unmet`); the build's own checks never run it. A malformed or repeated declaration is diagnosed, naming the line, and fails the conf closed. |
+| `env_umask` | octal umask | The umask every check of the repository runs under — verification, the build's checks and the integration gate apply it to each command they run, and a repository's own release tooling may read it from `workflows/_shared/scripts/env-fingerprint --setting umask <root>`. Undeclared, each command keeps its caller's umask. A value that is not a 3- or 4-digit octal umask, or a second declaration, makes every command refused (named, never run). Read by `env-fingerprint`, never by the scope engine. |
+| `env_tool` | `<name>[ <name>…]` | Repeatable: tools whose resolved path enters the environment fingerprint a check result holds for (`env.tool.<name>`), beside the umask, user, HOME and container engine `env-fingerprint` always reads. Verification reuses a green run of the build close only under an equal fingerprint. A name outside letters, digits, `.`, `_`, `+`, `-` is refused. Read by `env-fingerprint`, never by the scope engine. |
 | `micro_path` | path pattern | Repeatable: a repository-relative path the `micro` lane may change. Declaring at least one is the repository's micro opt-in; a repository that declares none is refused by that lane. An absolute, `./`-prefixed, blank or `..`-escaping value is diagnosed and contributes nothing. Echoed as `micro_paths` (see the micro paragraph below). |
 | `micro_check` | command | Repeatable, ordered: an extra micro-lane evidence command, named `micro-<i>`, run after the fast phase only under `--micro`. Echoed as `micro_checks`. |
 | `component` | `<name>\|<path>[,<path>…]` | Repeatable: one named component of this repository for the epic-upgrade analysis. `<name>` has the `check` name shape; `<path>` is a repository-relative prefix — a declared path and everything under it, overlapping declarations taking the longest prefix. A malformed line (no `\|`, a bad name, an empty, absolute or `..`-escaping path), or a second line naming an already-declared component, is diagnosed and ignored. The engine reads none of the key (it accepts the line without the unknown-key diagnostic, like `not_runnable_rule`); the component tool `components.py` parses it, and the gate id hashes none of it. |
 | `epic_components` | positive integer | The epic-upgrade analysis's component-count threshold (rule ①'s "at least"); without a declaration 3 applies. A value that is not a positive integer, or a second declaration, is diagnosed and ignored — the first declaration wins. Like `component=`, the key is the component tool's: the engine reads none of it. These thresholds feed the pre-submit analysis's `### 升级 epic 建议`; the owner-confirmed split's filing steps are the routing skill's file verb's. |
 | `epic_units` | positive integer | The same for rule ①'s unit fallback ("more than"); without a declaration 8 applies. |
 | `epic_files` | positive integer | The same for rule ②'s single-repository file count ("more than"): above it the analysis marks a risk (at least one review rework round expected) and recommends a split only when the change has independent parts that can run in parallel; without a declaration 30 applies. |
+| `handoff_rule` | `<family>\|<name>\|<scope>\|<regex>` | Repeatable: a rule of the build hand-off gate's added-line checks (`facts.py handoff`), beside its defaults. `<family>` is `fixed_wait` (an e2e suite's fixed wait), `hermetic` (a test line that leans on the host), `swallow` (a swallowed error or skipped prerequisite) or `relax` (a relaxed gate, which stands only on a cited sign-off); `<scope>` is `tests`, `e2e`, `shell`, `all` or comma-separated globs; `<regex>` a Python regular expression searched in each line the change adds. Read from the root conf at the change's base, so a change never loosens the rules that judge it; a malformed line is reported in the result's `conf_problems` and contributes nothing. The engine reads none of these gate keys. |
+| `handoff_rule_off` | rule name | Repeatable: drops a default gate rule by its name (each named in the gate's hits). Adding one is itself a relaxed gate. |
+| `relax_path` | glob | Repeatable: every line a change adds to a matching file (an allowlist, an exemption list) is a relaxed gate. |
+| `golden_path` | glob | Repeatable: a golden file; one a change modifies must be named by a row of the build's behavior-change table (`artifacts/build/reconcile.json`). |
+| `handoff_exempt` | glob | Repeatable: no added-line rule of the gate (no lint, no relaxed-gate pattern) applies to a matching file — for the gate's own test fixtures, which spell what it refuses. Adding one is itself a relaxed gate. |
+| `handoff_check` | `<name>\|<command>` | Repeatable: a project check the gate runs in the repository with `sh -c`, `PF_CHANGE_BASE` naming the change's base commit; any exit but 0 is a hit naming the check and its last output lines. Removing one is itself a relaxed gate. |
 
 The epic-upgrade analysis's component definition, the one the component
 tool `workflows/_shared/scripts/components.py` divides a repository by
@@ -1381,7 +1393,7 @@ defaults 3 / 8 / 30 apply without declarations; a cross-repository ticket
 counts every repository as one component.
 
 Command values — `fast_gate`, `full_command`, the command of a `check`,
-`base_setup` and the command of a `scoped_command` — are bash: `--run` executes them with `bash -c` from the
+`base_setup`, the command of a `scoped_command` and of a `release_check` — are bash: `--run` executes them with `bash -c` from the
 repository root, and a value that begins with `$(` or a backtick is skipped
 with a lint diagnostic. A phase's conf lines, anonymous or named, replace the
 analyzer's default commands of that phase. A `<name>` is letters, digits,

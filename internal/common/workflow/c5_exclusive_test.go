@@ -37,14 +37,17 @@ func TestC5ExclusiveLaneKey(t *testing.T) {
 	}
 }
 
-func TestC5ShippedIntegrateIsExclusive(t *testing.T) {
+// TestC5NoShippedLaneIsExclusive: integrate batches run one at a time per
+// target branch, which the batch's collect step enforces; a per-project
+// exclusive would forbid two branches' batches side by side.
+func TestC5NoShippedLaneIsExclusive(t *testing.T) {
 	for _, name := range []string{"develop", "epic", "integrate", "micro", "release"} {
 		lane, errs := workflow.Load(filepath.Join(shippedLanes, name))
 		if len(errs) > 0 {
 			t.Fatalf("%s: %v", name, errs)
 		}
-		if lane.Exclusive != (name == "integrate") {
-			t.Errorf("%s: exclusive %v — integrate alone declares it", name, lane.Exclusive)
+		if lane.Exclusive {
+			t.Errorf("%s declares exclusive: no shipped lane does", name)
 		}
 	}
 }

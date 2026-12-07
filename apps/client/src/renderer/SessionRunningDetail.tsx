@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
+import { backgroundId } from '@polyforge/shared';
 import type { BackgroundTask, ToolArgs } from '@polyforge/shared';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, Transport } from '../shared/contract.ts';
@@ -122,8 +123,10 @@ const stepPage = 25;
  * A sub-agent's body as pi-web's (ClaudeSubagentBody): its task, its process — replies, calls in the session's own tool
  * cards, later prompts as 插话 — and, once it ended, its result. Its session is read now and re-read while it runs.
  */
-function AgentBody({ read, running, prompt, result, onProfile, onTranscript }: {
+function AgentBody({ read, running, prompt, result, waiting, onProfile, onTranscript }: {
   read: () => Promise<BackgroundTranscript>; running: boolean;
+  /** It ended its turn to wait on background commands of its own: they come first, by state only. */
+  waiting?: BackgroundTask['waiting'];
   /** The task as the starting call gave it, for a session whose first prompt the read left out. */
   prompt?: string;
   result?: string;
@@ -146,6 +149,7 @@ function AgentBody({ read, running, prompt, result, onProfile, onTranscript }: {
   const steps = rows.filter((_, index) => index !== first);
   const shown = all ? steps : steps.slice(0, stepPage);
   return <div className="session-running-detail-scroll" ref={view.box} onScroll={view.onScroll}>
+    {waiting && <WaitingTasks waiting={waiting} />}
     {task && <section className="session-running-detail-part" aria-label="任务">
       <h3>任务</h3>
       <pre className="session-running-detail-task" tabIndex={0}>{task}</pre>
@@ -175,6 +179,24 @@ function AgentBody({ read, running, prompt, result, onProfile, onTranscript }: {
   </div>;
 }
 
+const waitingState = { running: '运行中', completed: '已完成', failed: '失败', stopped: '已停止' } as const;
+
+/** The commands a waiting sub-agent waits on: what each runs, how long it has run, how it stands; never its output. */
+function WaitingTasks({ waiting }: { waiting: NonNullable<BackgroundTask['waiting']> }) {
+  const now = useNow(1_000, true);
+  const left = waiting.tasks.filter(task => task.status === 'running').length;
+  return <section className="session-running-detail-part" aria-label="等待的后台任务">
+    <h3>等待后台任务（{left}）· 已等 {elapsed(waiting.since, now)}</h3>
+    {waiting.tasks.length ? <ul className="session-running-detail-waiting">
+      {waiting.tasks.map(task => <li key={task.taskId} data-status={task.status}>
+        <span className="session-running-detail-waiting-label" title={task.label}>{task.label}</span>
+        <span className="session-running-detail-waiting-time">{elapsed(task.startedAt, now)}</span>
+        <span className="session-running-detail-waiting-state">{waitingState[task.status]}</span>
+      </li>)}
+    </ul> : <p className="session-running-detail-muted">主机还没看到它起的后台命令。</p>}
+  </section>;
+}
+
 /** Times a steer's text appears in the sub-agent's prompts (a replayed steer may share a prompt with others). */
 const promptsWith = (transcript: BackgroundTranscript | undefined, text: string) =>
   transcript?.rows.filter(row => row.kind === 'message' && row.message.role === 'user' && row.message.text.includes(text)).length ?? 0;
@@ -196,10 +218,12 @@ const steerLimit = 8 * 1024;
  * reads as 「已送达」 if it shows up in the session after all. Enter sends, Shift+Enter breaks the line. The box is the
  * panel's foot for any sub-agent, as pi-web's: one that takes no steer has it disabled, with why.
  */
-function SteerBox({ send, transcript, reason }: {
+function SteerBox({ send, transcript, reason, hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
   send: (message: string) => Promise<void>; transcript?: BackgroundTranscript;
   /** Why nothing can be sent now: the box shows it and stays disabled. */
   reason?: string;
+  /** How a sent text reaches the agent, on 发送. */
+  hint?: string;
 }) {
   const [draft, setDraft] = useState('');
   const phone = usePhone();
@@ -262,7 +286,7 @@ function SteerBox({ send, transcript, reason }: {
           }} />
         <div className="session-send-group"><div className="session-actions">
           <button type="submit" className="primary session-command session-send" aria-label="发送"
-            title={sending ? '上一条插话排队后可发送' : '当前这一步（含正在运行的命令）结束后送达，不会打断它'}
+            title={sending ? '上一条插话排队后可发送' : hint}
             disabled={Boolean(reason) || !text || tooLong || sending}><SessionIcon name="send" /></button>
         </div></div>
       </div>
@@ -358,7 +382,7 @@ function usePanelHeight(root: { current: HTMLElement | null }) {
  * drags its height (the arrow keys move it too; kept on this device). Non-modal: Esc or 「关闭」 closes it, and focus
  * returns to where it was.
  */
-export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, task, args, result, onClose, onOpenCard }: {
+export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, task, args, result, relay, onClose, onOpenCard }: {
   transport: Transport;
   connectionKey: string;
   sessionId: string;
@@ -368,6 +392,11 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   args?: ToolArgs;
   /** A sub-agent's result as its card has it. */
   result?: string;
+  /**
+   * 转话, for a Claude sub-agent (which takes no steer of the host's): hands `message` to the main session to pass on;
+   * answers why it could not, else nothing. `blocked`: why no text can go now.
+   */
+  relay?: { send: (message: string) => string | undefined; blocked?: string };
   onClose: () => void;
   /** Shows the call's card in the transcript. */
   onOpenCard?: (key: string) => void;
@@ -438,8 +467,14 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
 
   const kindProfile = profile ?? (typeof args?.subagent_type === 'string' && args.subagent_type ? args.subagent_type : args ? 'general-purpose' : undefined);
   const prompt = typeof args?.prompt === 'string' ? args.prompt : undefined;
-  const steerReason = !running ? '本次运行已结束，不能再发送消息。'
-    : task.steerable ? undefined : harness === 'claude' ? '暂不能从这里给 Claude 的子 Agent 发消息。' : '主机不能给这个子 Agent 发消息。';
+  // A Claude agent takes text through the main session (SendMessage), also once it ended (it runs again): it needs the
+  // agent id, which is its task's.
+  const relayed = harness === 'claude' && relay !== undefined;
+  const steerReason = relayed ? relay.blocked ?? (backgroundId(task.taskId) ? undefined : '还没拿到这个子 Agent 的 id，暂不能转话。')
+    : !running ? '本次运行已结束，不能再发送消息。'
+      : task.steerable ? undefined : harness === 'claude' ? '暂不能从这里给 Claude 的子 Agent 发消息。' : '主机不能给这个子 Agent 发消息。';
+  const relayText = (message: string) =>
+    `请用 SendMessage 把下面这段话原样转给 subagent ${task.taskId}（${task.label || task.taskId}），不要做别的：\n${message}`;
   const jump = task.toolKey && onOpenCard ? task.toolKey : undefined;
   // pi-web's panel head: the kind (a sub-agent's profile), the name, the status line — the state (pulsing while it runs),
   // the time, a task's 停止 and 定位 — and 关闭. A sub-agent's is one line; a task's status line goes under its command.
@@ -489,9 +524,15 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
       read={() => call(transport, 'subagentWorktree', target)} remove={() => call(transport, 'removeSubagentWorktree', target)} />}
     {agent
       ? <AgentBody read={() => call(transport, 'backgroundTranscript', target)} running={running} prompt={prompt} result={result}
+        waiting={running ? task.waiting : undefined}
         onProfile={setProfile} onTranscript={setTranscript} />
       : <TaskLog read={before => call(transport, 'backgroundOutput', before === undefined ? target : { ...target, before })} running={running} />}
-    {agent && <SteerBox transcript={transcript} reason={steerReason}
+    {agent && relayed && <SteerBox transcript={transcript} reason={steerReason} hint="交给主会话，由它用 SendMessage 转给这个子 Agent"
+      send={async message => {
+        const refused = relay.send(relayText(message));
+        if (refused) throw new Error(refused);
+      }} />}
+    {agent && !relayed && <SteerBox transcript={transcript} reason={steerReason}
       send={message => call(transport, 'steerBackground', { ...target, message })} />}
   </section>;
 }

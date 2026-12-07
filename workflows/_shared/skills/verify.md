@@ -46,7 +46,7 @@ call, and a pass is the command's, not yours.
    would fail the same way: `pf step ask` the owner with that round's red checks (run again /
    accept the red / cancel), then end your turn.
 2. **Run this line as written** — no argument added or removed, no Bash timeout:
-   `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/verify.py" --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --json --out artifacts/verify/result.json`
+   `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/verify.py" --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --reuse artifacts/build/scoped-close --json --out artifacts/verify/result.json`
    (a repo carrying `.polyforge/Dockerfile.verify` runs its bar in its verification
    container, any other on the host — unless the step's `image` parameter (or a hand run's `--image`) names a
    prepared image, which every touched repo's bar then runs in, Dockerfile or not; the result's `image` record
@@ -56,8 +56,14 @@ call, and a pass is the command's, not yours.
    whose red tests ride the change analysis's listed tests — the result names the requested
    tier, the effective one and why; under `--analysis` the change analysis's
    listed tests run beside the engine's plan, add-only, under its supplement cap — a listed
-   test that does not exist fails its check naming it; `--help` is the script's full
-   reference),
+   test that does not exist fails its check naming it; `--reuse` names the build close's
+   results: a command the close ran green over this same head and working tree, in an equal
+   environment (umask, user, HOME, container engine, declared tools, isolation), passes as
+   reused — its check says so — and each repo's `reuse` record says what was reused or why
+   nothing was; a check the repository registers with `release_check=` runs on the host and
+   is red, never skipped, where its prerequisite is missing (`pf-release-check-unmet`: the
+   machine lacks what releases need — a red you cannot place); `--help` is the script's
+   full reference),
    then write the lines `units.json sha256: <digest>` (`sha256sum artifacts/build/units.json`)
    and `change-analysis sha256: <digest>` (`sha256sum artifacts/build/change-analysis.json`)
    as the first lines of `artifacts/verify/report.md`, whatever the exit.

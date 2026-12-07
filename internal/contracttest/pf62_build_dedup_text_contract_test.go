@@ -61,11 +61,9 @@ func TestPF62BuildDedupTextContract(t *testing.T) {
 			r5,
 			r3,
 		}, stale: []string{"run the same command from the same directory"}},
-		"workflows/_shared/skills/build.md": {wants: []string{
+		buildStepSkill: {wants: []string{
 			r1,
-			"Implement until it is green, then commit the implementation (`impl_commit`): the tree is the one the green run saw (a bare commit changes no tree), so the command is not run again on it",
-			"beside it no manual worktree replay is made (the facts engine's replay is the record)",
-			"A flaky failure is re-run only in the suite that failed, once, by the written fast-check command itself — the same rules verification runs — never by hand: the check already contains that one re-run, and a failure still red after it is red.",
+			r2,
 			r4,
 			r5,
 			r6,
@@ -81,9 +79,9 @@ func TestPF62BuildDedupTextContract(t *testing.T) {
 			"the run is that unit's test alone (the test runner's own name filter; a suite without one is named in the task's answer and runs once, in the scoped command)",
 			"the red is taken once, at the test commit — the facts engine's replay is the record",
 			"a unit failing the check goes back once, then you build it",
-			"a flaky failure is re-run only in the suite that failed, once, by the written fast-check command itself — the same rules verification runs: the check already contains that one re-run, and a failure still red after it is red",
-			"a red-state run must exit non-zero within its limit — a unit self-reports `timeout` in units.json, else the default — and a run its limit kills is an evidence problem: the waiting inside it is bounded and an assertion failure exits at once",
-			"a long command writes its output to a log file with its exit code (`> log 2>&1; echo exit=$?`) and the log is searched after the run; piping it straight into grep, head or tail loses the failure detail and the exit code",
+			// the run rules are 3b's, which the implementer reads in the
+			// rendered step; the fragment points there rather than copying
+			"3b's four rules hold for every run it makes",
 		}},
 		"workflows/develop/README.md": {wants: []string{
 			"Each unit's targeted command runs only that unit's test (the test runner's own name filter; a suite that offers no filter is named in the hand-off and runs once, in the scoped command)",
