@@ -171,3 +171,52 @@ test('file edit of a running work item\'s acceptance says it goes back to draft 
     sc.cleanup();
   }
 });
+
+test('file create --suggest-lane: no lane, the attrs say the analysis suggests one, the station is asked; not with --bundle', T, async () => {
+  const sc = scratch();
+  const st = await startStation(sc.dir, {
+    'GET /profiles': noIndex,
+    'POST /aihub/api/v1/work-items': { status: 200, body: JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'draft', goal: 'g', updated_at: 't1' }) },
+    'POST /analysis/enqueue': { status: 200, body: '{"state":"scheduled","task_id":"task_5"}' },
+  });
+  try {
+    const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
+    const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--suggest-lane'], env);
+    assert.equal(r.code, 0, r.stderr);
+    const create = st.seen.find((s) => s.method === 'POST' && s.path === '/aihub/api/v1/work-items')!;
+    const body = JSON.parse(create.body);
+    assert.equal(body.bundle_name, undefined);
+    assert.deepEqual(body.attrs, { prep_lane: 'suggest' });
+    assert.ok(st.seen.some((s) => s.path === '/analysis/enqueue'), 'the analysis is asked for');
+    assert.ok(r.stderr.includes('分析已安排：task_5'), r.stderr);
+    const both = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--suggest-lane', '--bundle', 'develop'], env);
+    assert.equal(both.code, 1);
+    assert.ok(both.stderr.includes('does not go with --bundle'), both.stderr);
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});
+
+test('confirm on a ticket filed without a lane binds the suggested lane in the same write; --bundle names another', T, async () => {
+  const sc = scratch();
+  const suggested = JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'needs_owner', bundle_name: null, attrs: { prep_lane: 'suggest' }, updated_at: 't1',
+    content: '## 验收\n\n- AC1 x\n\n' + analysis + '\n### 9. 建议车道\n\n建议车道：develop\n\n改代码\n' });
+  for (const [args, want] of [[[], 'develop'], [['--bundle', 'micro'], 'micro']] as const) {
+    const st = await startStation(sc.dir, {
+      'GET /profiles': noIndex,
+      'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: suggested },
+      'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('ready') },
+    });
+    try {
+      const r = await runPf(['file', 'analysis', 'confirm', 'pf-42', ...args], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
+      assert.equal(r.code, 0, r.stderr);
+      const p = patchOf(st.seen);
+      assert.equal(p.bundle_name, want);
+      assert.deepEqual(p.transition, { from: 'needs_owner', to: 'ready' });
+    } finally {
+      await st.close();
+    }
+  }
+  sc.cleanup();
+});

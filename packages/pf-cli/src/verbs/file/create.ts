@@ -17,7 +17,7 @@ import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/p
 import { bundles, candidates, HostFileName, type CwdCandidate, type Plan } from '@polyforge/pf-core/config';
 import { cli as clic, decode, go, GoRawJSON, marshal, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
-import { hasAnalysis, LaneSet, requiresAcceptance, type InstalledLane, type Lane } from '@polyforge/pf-core/workflow';
+import { hasAnalysis, LaneSet, requiresAcceptance, SuggestLaneAttr, SuggestLaneValue, type InstalledLane, type Lane } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/context.ts';
 import { KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import { goList, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
@@ -243,8 +243,9 @@ const AnalysisNote: GoType<AnalysisNote> = go.struct('cli.analysisNote', () => [
  * only, either way).
  */
 export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, req: CreateWorkItemRequest, wiID: string, status: string, verb = 'file create'): Promise<void> {
-  if (wiID === '' || !req.bundle_name) return;
-  if (!analysisWanted(await laneOfCreate(cli, req.project ?? '', req.bundle_name), req)) {
+  const suggest = (req.attrs as Record<string, unknown> | undefined)?.[SuggestLaneAttr] === SuggestLaneValue;
+  if (wiID === '' || (!req.bundle_name && !suggest)) return;
+  if (req.bundle_name && !analysisWanted(await laneOfCreate(cli, req.project ?? '', req.bundle_name), req)) {
     try {
       await fileToReady(ctx, { ref: wiID, status });
     } catch (err) {
@@ -319,6 +320,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   const after = new StringList();
   const relations = new StringList();
   const useStdin = f.bool('stdin', false, 'read the full create-body JSON from stdin');
+  const suggestLane = f.bool('suggest-lane', false, "no lane yet: the pre-submit analysis suggests one, and a person confirms it (pf file analysis confirm); not with --bundle");
   f.var(repos, 'repo', 'project repo this work item works in (repeatable; only these are cloned at claim)');
   f.var(after, 'after', 'execution ticket (id or slug) that must be DONE before this one is claimed (repeatable; a blocks edge, written atomically with the create)');
   f.var(relations, 'relation', 'KIND:ID — an edge from work item ID (id or slug) to the new one, written atomically with the create (repeatable; KIND fixes, follows_up, supersedes, related or blocks)');
@@ -376,6 +378,10 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   if (after.items.length > 0) req.after = [...(req.after ?? []), ...after.items];
   if (rels.length > 0) req.relations = [...(req.relations ?? []), ...rels];
   if (attrs.items.length > 0) req.attrs = attrsFromFlags(attrs.items);
+  if (suggestLane.value) {
+    if (req.bundle_name) throw new Error('file create: --suggest-lane leaves the lane to the analysis; it does not go with --bundle');
+    req.attrs = { ...(req.attrs ?? {}), [SuggestLaneAttr]: SuggestLaneValue };
+  }
 
   if (req.bundle_name) {
     const advisory = carrierAdvisory(req.bundle_name, await laneOfCreate(cli, req.project, req.bundle_name));

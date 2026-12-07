@@ -31,8 +31,8 @@ export const fileUsage =
   'pf file dep add <blocking> <blocked> [--kind KIND]\n' +
   'pf file dep rm <blocking> <blocked> [--kind KIND]\n' +
   'pf file dep list <id>\n' +
-  'pf file analysis confirm <id> [--approve]\n' +
-  'pf file analysis answer <id> --content TEXT [--approve]\n' +
+  'pf file analysis confirm <id> [--bundle LANE] [--approve]\n' +
+  'pf file analysis answer <id> --content TEXT [--bundle LANE] [--approve]\n' +
   'pf file analysis redo <id>\n' +
   'pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]\n' +
   'pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R] | --disagree "<one sentence>"\n' +
@@ -43,7 +43,9 @@ export const fileUsage =
   '`## 已定`) and makes the ticket ready; `pf file analysis answer <id>`\n' +
   'records the answers in `## 已定`, sends the ticket back to draft and runs\n' +
   'an update round. An AI-started ticket needs --approve (a maintainer\'s,\n' +
-  'only when the owner has said so).\n\n' +
+  'only when the owner has said so). A ticket filed with --suggest-lane\n' +
+  "is bound to the analysis's suggested lane on confirm (--bundle names\n" +
+  'another).\n\n' +
   '`pf file analysis redo <id>` re-schedules a draft, needs_owner, ready or parked\n' +
   "execution ticket's pre-submit analysis for an analysis in the old format,\n" +
   'written against a stale base, or after a materially changed scope. The\n' +
@@ -101,6 +103,8 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
   const approve = action === 'redo' ? null : f.bool('approve', false, "a maintainer's approval of an AI-started ticket (only when the owner has said so)");
   const content = new OptString();
   if (action === 'answer') f.var(content, 'content', "the answers; '-' reads stdin, '@file' reads a file");
+  const lane = new OptString();
+  if (action !== 'redo') f.var(lane, 'bundle', "bind this lane in the same write (default for confirm: the analysis's suggestion when the ticket has none)");
   const rest = args.length === 0 ? [] : parseCommandArgs(f, args.slice(1));
   if (args.length === 0 || rest.length !== 1) {
     throw new Error("file analysis: expected `confirm <id>`, `answer <id> --content …` or `redo <id>` — accept the analysis as it stands, answer its questions, or re-schedule a stale one (see `pf help file`)");
@@ -109,7 +113,7 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
   cli.bindRef(ref);
   switch (action) {
     case 'confirm': {
-      const raw = await fileAnalysisConfirm(await cli.opContext(), { ref, approve: approve?.value === true });
+      const raw = await fileAnalysisConfirm(await cli.opContext(), { ref, approve: approve?.value === true, ...(lane.isSet ? { bundle: lane.val } : {}) });
       finishAs(cli, raw, clic.WIView, (v) => {
         cli.stdout.write(`已确认分析（按建议放行；推荐已写进 \`## 已定\`）：${displayName(v.slug, v.id)}\n`);
       });
@@ -118,7 +122,7 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
     case 'answer': {
       if (!content.isSet) throw new Error('file analysis answer: --content is required (text, @file or -)');
       const answer = await readValueOrStdin(cli, content.val);
-      const r = await fileAnalysisAnswer(await cli.opContext(), { ref, answer, approve: approve?.value === true });
+      const r = await fileAnalysisAnswer(await cli.opContext(), { ref, answer, approve: approve?.value === true, ...(lane.isSet ? { bundle: lane.val } : {}) });
       if (r.state === 'scheduled') cli.stdout.write(`已记下回答，票回到草稿；更新分析已安排：${r.taskID}\n`);
       else cli.stdout.write(`已记下回答，票回到草稿；更新分析已排队（daemon 会在有空位时派出）\n`);
       return;

@@ -12,7 +12,7 @@
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
-import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided } from '@polyforge/pf-core/workflow';
+import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, SuggestLaneAttr, SuggestLaneValue } from '@polyforge/pf-core/workflow';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { callEngine } from '../../transport/index.ts';
@@ -180,6 +180,9 @@ interface PrepFields {
   id: string;
   slug: string;
   project: string;
+  bundle: string;
+  /** the ticket was filed for the analysis to suggest its lane */
+  suggest: boolean;
   status: string;
   content: string;
   updated_at: string;
@@ -188,7 +191,7 @@ interface PrepFields {
 
 async function prepFields(hub: AihubClient, ref: string): Promise<PrepFields> {
   const wi = await hub.getWorkItem(ref);
-  return { id: wi.id ?? '', slug: wi.slug ?? '', project: wi.project ?? '', status: wi.status ?? '', content: wi.content ?? '', updated_at: wi.updated_at ?? '', source: wi.source ?? '' };
+  return { id: wi.id ?? '', slug: wi.slug ?? '', project: wi.project ?? '', bundle: wi.bundle_name ?? '', suggest: (wi.attrs as Record<string, unknown> | null | undefined)?.[SuggestLaneAttr] === SuggestLaneValue, status: wi.status ?? '', content: wi.content ?? '', updated_at: wi.updated_at ?? '', source: wi.source ?? '' };
 }
 
 /** The refusal of a person's decision on an AI-started ticket without the maintainer's approval flag. */
@@ -209,7 +212,7 @@ function who(ctx: { identity: { user: string } }): string {
  * (fenced by the content CAS). An AI-started ticket needs approve (a maintainer's).
  * No marker is a local refusal; nothing is written.
  */
-export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean }, RawJSON> = async (ctx, { ref, approve }) => {
+export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean; bundle?: string }, RawJSON> = async (ctx, { ref, approve, bundle }) => {
   const wi = await prepFields(ctx.hub, ref);
   const { content: stripped, changed } = confirmAnalysisSection(wi.content);
   // a ticket waiting on a person is confirmed whatever wrote its analysis (a session's report, a waiver, the cascade)
@@ -219,6 +222,10 @@ export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean }, RawJSON
   if (wi.source === 'ai' && approve !== true) throw approvalRefusal('confirm', wi);
   const decided = recommendationsAsDecided(parsePrepReport(wi.content), ctx.now().toISOString().slice(0, 10), who(ctx));
   const body: Record<string, unknown> = { content: appendDecided(stripped, decided), expected_updated_at: wi.updated_at };
+  // the lane: the one named, else (a ticket filed without one) the analysis's suggestion — bound in the same write
+  const lane = bundle !== undefined && bundle !== '' ? bundle : wi.bundle === '' && wi.suggest ? parsePrepReport(wi.content).lane : '';
+  if (wi.bundle === '' && wi.suggest && lane === '') throw new Error(`file analysis confirm ${displayName(wi.slug, wi.id)}: the ticket has no lane and its analysis suggests none — name one with --bundle`);
+  if (lane !== '' && lane !== wi.bundle) body['bundle_name'] = lane;
   if (wi.status === wistatus.StatusNeedsOwner) body['transition'] = { from: wistatus.StatusNeedsOwner, to: wistatus.StatusReady, ...(approve === true ? { approve: true } : {}) };
   return raw(await ctx.hub.patchWorkItem(wi.id, body));
 };
@@ -236,7 +243,7 @@ export interface FileAnalysisAnswerResult {
  * an update round over the analysis (POST /analysis/redo, mode update). A ticket not
  * waiting on answers is refused before anything is written.
  */
-export const fileAnalysisAnswer: Op<{ ref: string; answer: string; approve?: boolean }, FileAnalysisAnswerResult> = async (ctx, { ref, answer, approve }) => {
+export const fileAnalysisAnswer: Op<{ ref: string; answer: string; approve?: boolean; bundle?: string }, FileAnalysisAnswerResult> = async (ctx, { ref, answer, approve, bundle }) => {
   const wi = await prepFields(ctx.hub, ref);
   const display = displayName(wi.slug, wi.id);
   if (trimSpace(answer) === '') throw new Error(`file analysis answer ${display}: --content is required (text, @file or -)`);
@@ -247,6 +254,7 @@ export const fileAnalysisAnswer: Op<{ ref: string; answer: string; approve?: boo
   await ctx.hub.patchWorkItem(wi.id, {
     content: appendDecided(wi.content, lines.join('\n')),
     expected_updated_at: wi.updated_at,
+    ...(bundle !== undefined && bundle !== '' && bundle !== wi.bundle ? { bundle_name: bundle } : {}),
     transition: { from: wistatus.StatusNeedsOwner, to: wistatus.StatusDraft, ...(approve === true ? { approve: true } : {}) },
   });
   let out: Buffer;
