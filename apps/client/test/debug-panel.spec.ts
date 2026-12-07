@@ -131,7 +131,20 @@ test('a quiet page says 正常 with its three sections and no issue list; the pa
   // The session row: its sidebar title on the screen, marked as this page's.
   const host = panel(page).getByRole('region', { name: '主机', exact: true });
   await expect(host.getByRole('article', { name: 'Pi 历史' })).toContainText('本页');
+  // The session runs a turn: it would hold off a host update, by its title.
+  await expect(host).toContainText('维护阻挡1 项（这时主机更新会被拒绝）会话「Pi 历史」');
+  await expect(host.getByRole('article', { name: 'Pi 历史' })).toContainText('锁定运行时报告忙');
   if (shots) await page.screenshot({ path: `${shots}/desktop-1280-quiet.png` });
+});
+
+test('what would hold off a host update is listed: the write requests in flight, the jobs under way, then the locked sessions', async ({ page }) => {
+  await reset(page, { debug: { holds: { containers: true, writes: { count: 2, oldestAgeMs: 65_000 } } } });
+  await watching(page);
+  await icon(page).click();
+  const host = panel(page).getByRole('region', { name: '主机', exact: true });
+  await expect(host).toContainText('维护阻挡3 项（这时主机更新会被拒绝）有请求正在写入（2 个，最久 1 分 5 秒，/api/agent/:id）' +
+    '容器引擎的操作在进行会话「Pi 历史」');
+  await expect(verdict(page)).toHaveText('正常');
 });
 
 test("the page's stream missing on the host: 「主机上没有本页的事件流」", async ({ page }) => {
