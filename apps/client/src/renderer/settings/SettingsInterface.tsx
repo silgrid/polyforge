@@ -101,7 +101,8 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
           onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />
         <InlineRange label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。" {...range('paneMinWidth')} />
       </>}
-      <InlineSwitch label="紧凑列表" description="缩小侧栏的行高，一屏显示更多。" checked={prefs?.compact ?? false}
+      <InlineSwitch label="紧凑列表" description={phone ? '抽屉里的会话行缩到 44 px（触控下限），一屏显示更多。' : '缩小侧栏的行高，一屏显示更多。'}
+        checked={prefs?.compact ?? false}
         onChange={when('compact', (compact: boolean) => save!({ compact }))} />
     </Section>
   </>;
@@ -143,6 +144,8 @@ export function PreferencesPage({ props, navigate }: { props: SettingsViewProps;
       <InlineRadio label="发送快捷键" className="pf-settings-row" description="手机上回车总是换行，用发送按钮发送。"
         value={prefs?.chatSendKey} options={shortcuts}
         onChange={when('chatSendKey', (value: string) => save!({ chatSendKey: value as SettingsPreferences['chatSendKey'] }))} />
+      <InlineSwitch label="显示思考过程" description="在回复上方显示模型的思考摘要；关闭后只显示「思考中」。" checked={prefs?.chatShowThinking ?? true}
+        onChange={when('chatShowThinking', (chatShowThinking: boolean) => save!({ chatShowThinking }))} />
     </Section>
     {props.sessionFilter && <Section title="侧栏" scope="host">
       <SessionFilterRows filter={props.sessionFilter} onChange={props.onChangeSessionFilter} />

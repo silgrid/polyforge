@@ -7,6 +7,10 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   login → CookieManager → host page, the origin-restricted bridge (`platform`, `version`, `onBack`, `reauth`,
   `setThemeSource`: the page's canvas, 雾青's among them, colours the area behind the system bars while the page shows,
   icons by contrast, `SystemBars`), back button, file chooser, WebView policies, version gate, revoked/unauthorized handling.
+- **The page down to the screen's edge (rc.2, #366)**: a page that calls the bridge's `onBottomInset(listener)` says it
+  pads its own bottom; only then is the WebView laid under the navigation bar (padded by the keyboard alone), and the
+  page hears the bar's height in CSS pixels, 0 while the keyboard covers it (`PageEdge`). Each new document starts
+  undeclared, so an older host page keeps the WebView above the bar.
 - **Saving, sharing, the clipboard (dev.30 M-BRIDGE, owner Q3)**: the bridge's `saveFile` / `share` stream a file to
   the shell as a header, ArrayBuffer messages (≤ 256 KiB) and an end (`Transfers`, `SavePolicy.kt`); a host route
   (the active origin's `/api/` only) is read by the page itself, with its own login and way to the host, so the shell

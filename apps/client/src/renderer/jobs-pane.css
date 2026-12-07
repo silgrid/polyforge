@@ -109,7 +109,7 @@
   overflow: auto;
   overscroll-behavior-y: contain;
   margin: 0;
-  padding: 8px 10px max(8px, env(safe-area-inset-bottom));
+  padding: 8px 10px max(8px, var(--pf-safe-bottom));
   border-top: 1px solid var(--line);
   background: var(--surface);
   font-size: calc(12px * var(--pf-ui-scale, 1));

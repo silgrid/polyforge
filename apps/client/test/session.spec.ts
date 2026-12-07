@@ -98,12 +98,13 @@ test.describe('composer facts', () => {
     await emit({ type: 'context_usage', usedTokens: 1_000, contextWindow: 200_000 });
     await expect(meter).toHaveText('0.5%1,000 / 200,000');
     await emit({ type: 'queue_update', steeringCount: 1, followUpCount: 2, steering: ['先停一下\n第二行'], followUp: ['补充测试', '更新文档'] });
-    const queue = page.getByRole('list', { name: '等待投递的消息' });
-    await expect(queue.getByRole('listitem')).toHaveText(['引导 · 先停一下', '后续消息 · 补充测试', '后续消息 · 更新文档']);
-    await expect(page.getByText('等待投递 3 条')).toBeVisible();
+    // Queued from another page: the host lists them without request IDs, so they show as a count.
+    const queue = page.getByRole('region', { name: '待发送', exact: true });
+    await expect(queue).toContainText('另有 3 条来自其他页面');
+    await expect(queue.getByText('待发送 3 条')).toBeVisible();
     await page.locator('.session-dock').screenshot({ path: testInfo.outputPath('client-context-meter-queue.png') });
     expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
-    await expect(page.getByText(/等待投递/)).toHaveCount(0);
+    await expect(page.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
     // Switching tabs remounts the session; the lease restores the last usage.
     await page.getByRole('button', { name: 'Claude 历史' }).click();
     await expect(meter).toHaveText('—用量未报告');

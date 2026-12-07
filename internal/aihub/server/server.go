@@ -169,6 +169,14 @@ func (s *Server) routes() {
 	// daemon proxy, as a pending `pf step hub attrs` write the daemon makes
 	// when the step round hands off done.
 	m.HandleFunc("PATCH /api/v1/work-items/{id}/attrs", s.signedMachine(laneAttrs, s.hWriteAttrs))
+	// Run notes (notes.go): the session holder's signed writes, reached by
+	// a step only through its station; the reads and a person's
+	// conclusion take a member key, which no step holds.
+	m.HandleFunc("POST /api/v1/work-items/{id}/notes", s.signedMachine(laneNotes, s.hAddNote))
+	m.HandleFunc("POST /api/v1/work-items/{id}/notes/{nid}/mark", s.signedMachine(laneNotes, s.hMarkNote))
+	m.HandleFunc("GET /api/v1/work-items/{id}/notes", s.auth(s.hWorkItemNotes))
+	m.HandleFunc("GET /api/v1/notes", s.auth(s.hListNotes))
+	m.HandleFunc("POST /api/v1/notes/{nid}/resolve", s.auth(s.hResolveNote))
 	// The generic lease base (polyforge#245). Signed machine routes only:
 	// the machine's operator must write the ticket's project, and a kind
 	// that requires it (landing) the machine must hold the ticket's

@@ -1,12 +1,12 @@
-// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/send-queue.ts, apps/client/src/shared/page-stream.ts, apps/client/src/shared/workstation.ts, apps/client/src/shared/pi-web.ts, apps/workstation/service/event-stream.ts, apps/workstation/service/host.ts, apps/workstation/service/request-ids.ts, apps/workstation/service/station.ts
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/send-queue.ts, apps/client/src/renderer/SendQueueList.tsx, apps/client/src/renderer/ConnectionBar.tsx, apps/client/src/shared/page-stream.ts, apps/client/src/shared/workstation.ts, apps/client/src/shared/pi-web.ts, apps/workstation/service/event-stream.ts, apps/workstation/service/host.ts, apps/workstation/service/request-ids.ts, apps/workstation/service/station.ts
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// The page against a real host service behind a proxy that takes the network away (test/conn-host-server.mjs): a
-// message sent offline waits at the end of the conversation with its state under it (polyforge#324), survives a reload,
-// can be cancelled back into the composer, and goes once when the host is back; a send whose answer was lost goes again with its request ID and runs once; a stream cut mid-reply
+// The page against a real host service behind a proxy that takes the network away (test/conn-host-server.mjs): messages
+// sent offline wait in the send queue above the composer, survive a reload, can be recalled into the composer, and go
+// once each, in the order sent, when the host is back; a send whose answer was lost goes again with its request ID and runs once; a stream cut mid-reply
 // catches up with what it missed without reading the history again.
 
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 7;
@@ -50,52 +50,56 @@ async function open(page: Page, name: string) {
   return pane;
 }
 
-test('offline, a message waits at the end of the conversation, survives a reload, can be cancelled, and goes once when the host is back', async ({ page }) => {
+test('offline, messages wait in the send queue, survive a reload, can be recalled, and go once each, in order, when the host is back', async ({ page }) => {
   const { id } = await control(page, 'session', { name: '离线发送' }) as { id: string };
   await signIn(page);
   let pane = await open(page, '离线发送');
   const composer = () => pane.getByRole('textbox', { name: '消息', exact: true });
-  const notice = () => pane.getByRole('status').filter({ hasText: '网络已断开，恢复后自动发送。' });
+  const rows = () => pane.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem');
 
   await control(page, 'network', { offline: true });
-  await composer().fill('断网时写的消息');
-  await pane.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(notice()).toBeVisible();
-  // The state is the message's: the composer is free for the next one.
-  await expect(pane.getByRole('article').filter({ hasText: '断网时写的消息' })
-    .filter({ has: page.getByRole('status').filter({ hasText: '网络已断开，恢复后自动发送。' }) })).toHaveCount(1);
+  for (const text of ['断网时写的消息', '断网时第二条']) {
+    await composer().fill(text);
+    await pane.getByRole('button', { name: '发送', exact: true }).click();
+    await expect(rows().filter({ hasText: text }).getByRole('status')).toHaveText('离线 · 恢复后发送');
+  }
+  // The composer is free for the next one; the conversation does not show them yet.
   await expect(composer()).toHaveValue('');
   await expect(composer()).toHaveJSProperty('readOnly', false);
-  await expect(page.locator('.connection-bar')).toContainText('1 条消息待发送', { timeout: 10_000 });
+  await expect(pane.locator('article[data-role="user"]').filter({ hasText: '断网时' })).toHaveCount(0);
+  // The connection bar counts them; its count brings the list into view.
+  const count = page.locator('.connection-bar').getByRole('button', { name: '2 条消息待发送', exact: true });
+  await expect(count).toBeVisible({ timeout: 10_000 });
+  await count.click();
+  await expect(pane.getByRole('region', { name: '待发送', exact: true })).toBeFocused();
   expect(await sent(page, id)).toEqual([]);
 
-  // A reload keeps it: the queue is in the page's storage.
+  // A reload keeps them: the queue is in the page's storage.
   await page.reload();
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('polyforge.sendQueue.v1') ?? '[]').map((item: { text: string }) => item.text)))
-    .toEqual(['断网时写的消息']);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('polyforge.sendQueue.v2') ?? '[]').map((item: { text: string }) => item.text)))
+    .toEqual(['断网时写的消息', '断网时第二条']);
   await control(page, 'network', { offline: false });
   await page.reload();
   pane = page.locator('.conversation-pane[data-selected="true"]');
   if (!await composer().isVisible().catch(() => false)) pane = await open(page, '离线发送');
-  // Back online, it goes by itself, once, and shows once.
-  await expect(pane.getByText('回复：断网时写的消息', { exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(notice()).toHaveCount(0);
+  // Back online, they go by themselves, once each, in the order sent, and show once.
+  await expect(pane.getByText('回复：断网时第二条', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(pane.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
   await expect(pane.locator('article[data-role="user"]').filter({ hasText: '断网时写的消息' })).toHaveCount(1);
   await expect(composer()).toHaveValue('');
-  expect(await sent(page, id)).toEqual(['断网时写的消息']);
+  expect(await sent(page, id)).toEqual(['断网时写的消息', '断网时第二条']);
 
-  // Cancelled, it goes back into the composer and never goes.
+  // Recalled, it goes back into the composer and never goes.
   await control(page, 'network', { offline: true });
-  await composer().fill('取消的消息');
+  await composer().fill('撤回的消息');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(notice()).toBeVisible();
-  await pane.getByRole('button', { name: '取消发送', exact: true }).click();
-  await expect(notice()).toHaveCount(0);
-  await expect(pane.getByRole('article').filter({ hasText: '取消的消息' })).toHaveCount(0);
-  await expect(composer()).toHaveValue('取消的消息');
+  await expect(rows().filter({ hasText: '撤回的消息' })).toHaveCount(1);
+  await rows().filter({ hasText: '撤回的消息' }).getByRole('button', { name: '撤回', exact: true }).click();
+  await expect(pane.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
+  await expect(composer()).toHaveValue('撤回的消息');
   await control(page, 'network', { offline: false });
   await expect(page.locator('.connection-bar')).toHaveCount(0, { timeout: 20_000 });
-  expect(await sent(page, id)).toEqual(['断网时写的消息']);
+  expect(await sent(page, id)).toEqual(['断网时写的消息', '断网时第二条']);
 });
 
 test('a send whose answer was lost goes again with the same request ID once the connection is back, and runs once', async ({ page }) => {
