@@ -705,6 +705,11 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
     }
     return ResumeClosed;
   }
+  if (v.status === StatusWrapping && rec.state === StateSealing) {
+    // a done close cut between its two ends: the replayed seal repeats wrapping (the same verdict) and ends done
+    await finishSeal(r, j);
+    return ResumeClosed;
+  }
   if (v.status === StatusRunning && pausePending(rec)) {
     await replayPause(r, j, 'crash between the pause record persist and SessionEnd(paused); the pause replayed at restart');
     throw conflict(`${wi}: its pending operator pause was replayed; the record stays paused`);

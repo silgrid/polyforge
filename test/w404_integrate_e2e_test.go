@@ -1003,7 +1003,7 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 	}
 	fixRef := rin["fix_tickets"].([]any)[0].(string)
 	ticket, err := w.inst.client.GetWorkItem(fixRef)
-	if err != nil || ticket.Priority != "high" || ticket.BundleName == nil || *ticket.BundleName != "develop" || ticket.Status != api.StatusReady ||
+	if err != nil || ticket.Priority != "high" || ticket.BundleName == nil || *ticket.BundleName != "develop" || ticket.Status != api.StatusDraft || ticket.Source != api.SourceAI ||
 		ticket.Content == nil || !strings.Contains(*ticket.Content, prR) || !strings.Contains(*ticket.Content, "the tree carries broken") ||
 		!strings.Contains(*ticket.Content, "integration-ticket-key: "+b2+"/fix/"+r+"/0") {
 		t.Fatalf("the fix ticket: develop, high, not submitted, linking the source PR, carrying the excerpt and its stable key: %+v %v", ticket, err)
@@ -1091,9 +1091,9 @@ func TestW404IntegrateLaneEndToEnd(t *testing.T) {
 	}
 	newFix := fixes[1].(string)
 	nt, err := w.inst.client.GetWorkItem(newFix)
-	if err != nil || nt.Status != api.StatusReady || nt.Priority != "high" || nt.BundleName == nil || *nt.BundleName != "develop" || nt.Content == nil ||
+	if err != nil || nt.Status != api.StatusDraft || nt.Priority != "high" || nt.BundleName == nil || *nt.BundleName != "develop" || nt.Content == nil ||
 		!strings.Contains(*nt.Content, "integration-ticket-key: hold-fix/"+r+"/1") || !strings.Contains(*nt.Content, "## Acceptance\n- the full gate is green") {
-		t.Fatalf("the hold's fix ticket: develop, high, queued, its acceptance and its stable key: %+v %v", nt, err)
+		t.Fatalf("the hold's fix ticket: develop, high, draft, its acceptance and its stable key: %+v %v", nt, err)
 	}
 	if nt.Attrs["integration_fix"] != true {
 		t.Fatalf("the hold's fix ticket carries the integration_fix attr: %+v", nt.Attrs)

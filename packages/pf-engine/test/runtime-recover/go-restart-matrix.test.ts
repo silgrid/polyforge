@@ -272,6 +272,31 @@ test('TestRestartFinishesInterruptedSeal', { timeout: 20_000 }, async () => {
   }
 });
 
+test('a seal killed between its wrapping and its done ends done at the restart', { timeout: 20_000 }, async () => {
+  const hub = new FakeHub();
+  const rig = await newTestRuntime({}, hub);
+  try {
+    const wi = 'wi_sealwrapping';
+    const j = await seedJob(rig, wi);
+    const rec = matrixRecord(rig, wi, {
+      state: StateSealing, stop_reason: FinishWrapped, capsule_dir: j.capsuleDir, git_dir: j.git.gitDir,
+      remote_url: j.git.remoteURL, transcript: j.transcript,
+    });
+    // the first of the done close's two session ends landed: the hub holds the session in wrapping
+    hub.hold(wi, rec.session_id, 'wrapping');
+    await writeStateFile(rig, [rec]);
+    dropJob(rig.r, j);
+    await restartSettled(rig);
+    const msg = rig.toOB.drain()[0];
+    assert.deepEqual([msg?.kind, msg?.reason], [RTFinished, FinishWrapped], 'the interrupted seal finishes wrapped');
+    assert.deepEqual(hub.ends.map((e) => e.status), ['wrapping', 'done'], 'wrapping repeated (the same verdict), then done');
+    assert.deepEqual(await records(rig), [], 'the finished seal drops the record');
+    assert.equal(rig.engine.starts.length, 0, 'finishing a seal never revives the agent');
+  } finally {
+    await rig.cleanup();
+  }
+});
+
 test('TestRestartVerifyOutageKeepsRecordAndResumes', { timeout: 20_000 }, async () => {
   // partial: Go's capsule is a real git worktree whose unpushed local commit must survive (cat-file) and whose bare
   // remote must not move; the scene fake has no git — "nothing pushed" is the fake's push/commit log, "never
