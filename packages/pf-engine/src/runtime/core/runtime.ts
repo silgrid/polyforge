@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { AsksJSONL, DirSession, StepCallsJSONL, appendAsk, readAsks } from '@polyforge/pf-core/capsule';
 import { loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, GoTyped, go, api, protocol } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, GoTyped, go, api, protocol, runnotes } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
 import { PfError, WrappedError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
@@ -1254,6 +1254,12 @@ export async function sealNetwork(r: Runtime, j: JobCore, reason: string, note: 
   // task-repo uncommitted work: every close but wrapped snapshots it to refs/pf-wip; before SessionEnd, as the
   // session credential dies with it
   await r.lc.saveTaskWIP(j, finalReason !== FinishWrapped, chainOK);
+  // the marks need the session, which the wrapped close ends
+  // TODO(state-model): mark after the wrapping hop and before done
+  if (finalReason === FinishWrapped) {
+    await markOpenNotes(r.hub, j.wi);
+    at('seal.notes-marked');
+  }
   const req: api.SessionEndRequest = { session_id: j.sessionID, status: finalReason, note, attrs };
   if (finalReason === FinishBlocked) {
     try {
@@ -1264,6 +1270,28 @@ export async function sealNetwork(r: Runtime, j: JobCore, reason: string, note: 
   }
   await r.hub.sessionEnd(j.wi, req);
   return finalReason;
+}
+
+/**
+ * The wrap's default marks: every run note the run left open gets its kind's default (runnotes.DEFAULT_MARK); a
+ * note a step already marked keeps its mark (only_open), so a repeated seal marks nothing twice. Best effort: a
+ * note left open still counts as unresolved once the work item is done, so a failure only logs.
+ */
+export async function markOpenNotes(hub: Pick<seams.Aihub, 'workItemNotes' | 'markNote'>, wi: string): Promise<number> {
+  let marked = 0;
+  try {
+    const list = await hub.workItemNotes(wi);
+    for (const n of list.notes ?? []) {
+      if (n.state !== 'open') continue;
+      const kind = runnotes.kindOf(n.kind);
+      if (kind === null) continue;
+      await hub.markNote(wi, n.id, { state: runnotes.DEFAULT_MARK[kind], only_open: true });
+      marked++;
+    }
+  } catch (err) {
+    process.stderr.write(`runtime: ${wi}: the run notes left open keep no mark: ${errorText(err)}\n`);
+  }
+  return marked;
 }
 
 /** wrapAttrs (runtime.go:1764): the attrs a wrapped close carries (the wrap-attrs writes and the waivers); null when none; rejects an unreadable record. */

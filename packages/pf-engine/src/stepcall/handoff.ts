@@ -30,6 +30,13 @@ export const VerbRemember = 'remember';
 export const VerbLockCheck = 'lock-check';
 /** Prefixes the hub verbs: hub.get, hub.list, hub.file, hub.attrs, hub.wrap-attrs, hub.batch. */
 export const VerbHubPrefix = 'hub.';
+/**
+ * The run-note verbs: a note of the step's own work item, its list, the wrap's mark. Made at once (not pending): a
+ * note outlives a dispatch that fails or parks.
+ */
+export const VerbNoteAdd = 'note.add';
+export const VerbNoteList = 'note.list';
+export const VerbNoteMark = 'note.mark';
 
 // The statuses a dispatch hands off with.
 export const StatusDone = 'done';

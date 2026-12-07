@@ -124,10 +124,10 @@ test('error codes: the 41 of error-codes.json, DAEMON-* included', () => {
 
 test('crash points: the 31 the Go pf named, 21 the TS rewrite keeps (plan-test §1.3), and the TS-only ones since', () => {
   assert.equal(CRASH_ENV, 'PF_CRASH_AT');
-  assert.equal(CRASHPOINTS.length, 32);
+  assert.equal(CRASHPOINTS.length, 33);
   assert.equal(new Set(CRASHPOINTS.map((p) => p.point)).size, 32, 'no point twice');
-  // dev.31 REG-HOST: lanes.cache.staged (packages/pf-core/src/workflow/lanecache.ts)
-  assert.deepEqual(CRASHPOINTS.filter((p) => p.package.startsWith('packages/')).map((p) => p.point), ['lanes.cache.staged']);
+  // dev.31 REG-HOST: lanes.cache.staged (packages/pf-core/src/workflow/lanecache.ts); the run notes' seal.notes-marked
+  assert.deepEqual(CRASHPOINTS.filter((p) => p.package.startsWith('packages/')).map((p) => p.point), ['lanes.cache.staged', 'seal.notes-marked']);
   const ts = CRASHPOINTS.filter((p) => p.ts && !p.package.startsWith('packages/'));
   assert.equal(ts.length, 21);
   const by = (pre: string) => ts.filter((p) => p.package.endsWith(pre)).length;
