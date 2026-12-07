@@ -173,10 +173,12 @@ test('a request whose time runs out is said by the connection bar alone, and the
   await signIn(page);
   await expect(page.getByRole('button', { name: /^请求超时/ }).first()).toBeVisible();
   await control(page, 'stall', { on: true });
+  const opened = Date.now();
   const pane = await open(page, '请求超时');
-  // The page gives a request 25 s (shared/pi-web.ts); the bar shows 3 s after the first one ran out.
   await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…', { timeout: 45_000 });
-  await page.waitForTimeout(2_000);
+  // The page gives the pane's history read 25 s (shared/pi-web.ts): look once it has run out.
+  await page.waitForTimeout(Math.max(0, opened + 30_000 - Date.now()));
+  await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…');
   await expect(networkNotices(page)).toHaveCount(0);
   await expect(pane.locator('.session-notice')).toHaveCount(0);
   await control(page, 'stall', { on: false });

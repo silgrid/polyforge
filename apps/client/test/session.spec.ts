@@ -764,7 +764,7 @@ test('a Harness being updated still starts new sessions: an update is no install
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('a session-list read lost to a proxy\'s 502 says it is the connection, and the next 5 s read that answers clears it', async ({ page, request }) => {
+test('a session-list read lost to a proxy\'s 502 leaves the sidebar quiet (the connection bar\'s to say), and the next 5 s read that answers takes the list', async ({ page, request }) => {
   await page.clock.install();
   await connect(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
@@ -778,11 +778,16 @@ test('a session-list read lost to a proxy\'s 502 says it is the connection, and 
   let failing = true;
   await page.route('**/api/sessions', route => route.request().method() === 'GET' && failing
     ? route.fulfill({ status: 502, body: '' }) : route.fallback());
+  const proxied = page.waitForResponse(item => item.url().endsWith('/api/sessions') && item.status() === 502);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
-  const note = page.getByRole('complementary', { name: '会话导航' }).getByRole('alert');
-  await expect(note).toHaveText('主机服务暂时连不上（HTTP 502，网络波动或主机正在重启），请稍后重试。');
-  // The host answers again: the list's own 5 s read clears the note.
+  await proxied;
+  const sidebar = page.getByRole('complementary', { name: '会话导航' });
+  await expect(sidebar.getByRole('alert')).toHaveCount(0);
+  await expect(sidebar).not.toContainText('主机服务暂时连不上');
+  // The host answers again: the list's own 5 s read takes it.
   failing = false;
+  const answered = page.waitForResponse(item => item.url().endsWith('/api/sessions') && item.status() === 200);
   await page.clock.fastForward(5_500);
-  await expect(note).toHaveCount(0);
+  await answered;
+  await expect(sidebar.getByRole('alert')).toHaveCount(0);
 });
