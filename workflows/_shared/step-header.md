@@ -90,19 +90,22 @@ and context; files carry data.
 
 ## `pf step` — your one way to the owner and the daemon
 
-- `pf step ask "<question>"` — a question only the owner can answer. Run it, then end your
-  turn: the daemon frees your slot, and the owner's reply comes back into this
-  conversation as your next turn. Wait for that reply: an answer you did not receive is
-  not yours to supply.
 - `pf step recall [--any] '<keywords>'`, `pf step memory show <id>`, `pf step remember …`
   — the work item's project memory, through the daemon (a step holds no aihub access).
 - `pf step hub <verb> …` — the aihub reads and writes your skill names, and only those.
   A write is recorded pending: it is made only when you hand off `done`, and dropped by
   any other status.
 - `pf step note --kind <decision|question|notice|out-of-scope|risk> --title "<line>" '<why>'`
-  — a choice, a doubt passed on the safest default, a finding or a risk, kept on your
-  work item whatever you hand off (`pf help step`).
+  — kept on your work item whatever you hand off (`pf help step`).
 - `pf step handoff …` — the end of the dispatch (below).
+
+**Nobody answers a question while you work.** What the work raises, the first case that fits:
+1. a choice you can undo: make it, note it (`decision`);
+2. a doubt with a safe default: take it, note it (`question`);
+3. a finding outside your work, or a risk: note it (`notice`, `out-of-scope`, `risk`);
+4. else — no safe default and a person's call (a ruling, unasked behaviour, data loss, outside
+   writes, credentials, an interface or stored format, an unclear acceptance): hand off
+   `blocked --park question`, the question and your advice in the body.
 
 The owner may write to you while you work; the message arrives in this conversation.
 Read it and act on it. When it decides more than this step's own work — the work item
@@ -112,7 +115,7 @@ status below, citing that message.
 ## End with exactly one `pf step handoff`
 
 ```
-pf step handoff --status <status> --body @<file> [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"]
+pf step handoff --status <status> --body @<file> [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"] [--park <kind>]
 ```
 
 - **Once, last.** The daemon accepts one hand-off per dispatch; a refused call
@@ -127,8 +130,8 @@ pf step handoff --status <status> --body @<file> [--evidence <path>]... [--to <s
 | status | when |
 |---|---|
 | `done` | The step's work is complete — for a gate, a pass. Your pending hub writes are made now, then the next step runs. |
-| `fail` | A gate only: what you judged does not pass. The lane goes back along the gate's `on_fail` (a gate without one ends the work item) and spends one rewind of the lane's budget; with `--per-owner <at>` (the owner's words decided this FAIL) it spends none. Once the budget is spent the command refuses a `fail` without `--per-owner`: `pf step ask` the owner — one more round, accepting the FAIL (a `waivable` gate only), or cancel — and hand off as the reply says, citing it. |
-| `blocked` | You cannot go on and a person must act: the machine, a tool your skill's retries could not get past, an input that is not there. Not for a question — that is `pf step ask`. The work item stops; the owner's next message to it wakes you. |
+| `fail` | A gate only: what you judged does not pass. The lane goes back along the gate's `on_fail` (a gate without one ends the work item) and spends one rewind of the lane's budget; with `--per-owner <at>` (the owner's words decided this FAIL) it spends none. Past the budget the FAIL still sends the work back and the work item parks. |
+| `blocked` | You cannot go on: the machine, a tool your retries could not get past, a missing input (`env`), a person's checkpoint your skill names (`human-gate`), or case 4 (`question`). The work item parks; a person resumes it (their message wakes you), replans it or cancels it. |
 | `cancel` | The owner's word: the work item ends. `--per-owner` required. |
 | `waive` | A `waivable` gate only, on the owner's word: this FAIL is accepted and the lane goes on. `--per-owner` required. |
 | `rewind` | The owner's word: the work goes back to `--to <step>`, an earlier step — or this step's own id, to run this step again from the start. `--per-owner` required; spends no rewind. |

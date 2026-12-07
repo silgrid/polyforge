@@ -76,6 +76,7 @@ import {
   ensureLease,
   enterWrapping,
   markLeaseReentry,
+  markParkReentry,
   noteMessageResume,
   ownerWait,
   parkCleanupFailed,
@@ -83,7 +84,6 @@ import {
   refreshParkedAsk,
   releaseLease,
   releaseLeaseForAsk,
-  replayAutoAnswerAudit,
   repoHeads,
   settleHandoff,
   stepEndedSweep,
@@ -220,8 +220,6 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       throw new WrappedError('driver: execution init failed: ', err);
     }
   }
-  // polyforge#239: a restart rebuilds the auto_answered event/feed entry a crash after the append may have lost
-  await replayAutoAnswerAudit(d);
   let [collected, collectedN] = await unconsumedResult(d);
   // r2#1/r3#1: a resume from a cleanup_failed park re-runs the step-end sweep before anything dispatches; still
   // failing — re-park with the resumed park's own flavor and dispatch nothing (the kept hand-off flavor settles
@@ -276,7 +274,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
         bookCollectedWall(d, res);
         const [stop, err] = await stopOf(settle(d, signal, res.stepID, collectedN, res, null));
         if (stop) {
-          if (d.exec.workflow_status === StatusBlocked) await markLeaseReentry(d);
+          if (d.exec.workflow_status === StatusBlocked) await markParkReentry(d);
           if (err !== null) throw err;
           return;
         }
@@ -284,7 +282,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       }
       const [stop, stepID] = await plan(d, signal);
       if (stop) {
-        if (d.exec.workflow_status === StatusBlocked) await markLeaseReentry(d);
+        if (d.exec.workflow_status === StatusBlocked) await markParkReentry(d);
         return;
       }
 
@@ -454,7 +452,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       crashpoint.at('driver.collected:' + stepID);
       const [sstop, serr] = await stopOf(settle(d, signal, stepID, n, res!, stepRun));
       if (sstop) {
-        if (d.exec.workflow_status === StatusBlocked) await markLeaseReentry(d);
+        if (d.exec.workflow_status === StatusBlocked) await markParkReentry(d);
         if (serr !== null) throw serr;
         return;
       }

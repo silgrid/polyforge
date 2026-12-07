@@ -161,8 +161,6 @@ export interface StartConfig {
   ownerWait?: ((waiting: boolean) => void) | null;
   /** The live agent language (`[daemon] agent_language`), read at every dispatch and handoff.md section. */
   language?: (() => string) | null;
-  /** Whether the lane is one this build verifies: a lane it refuses keeps every stop human. */
-  laneVerifiable?: ((lane: string) => boolean) | null;
 }
 
 /**
@@ -238,7 +236,6 @@ export async function start(signal: AbortSignal, cfg: StartConfig): Promise<Hand
       ownerWait: cfg.ownerWait ?? null,
       hubWrites: cfg.hubWrites ?? null,
       language: cfg.language ?? null,
-      laneVerifiable: cfg.laneVerifiable ?? null,
     });
   } catch (err) {
     throw new WrappedError('driver: ', err);

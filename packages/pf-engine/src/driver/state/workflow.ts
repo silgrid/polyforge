@@ -63,6 +63,7 @@ export interface WorkflowInit {
   maxRewinds?: number;
   uncountedRewinds?: workflow.UncountedRewinds | null;
   lockInterval?: workflow.LeaseInterval | null;
+  ownerAsks?: boolean;
 }
 
 /**
@@ -73,12 +74,14 @@ export class Workflow {
   /** the lane's name (its directory's) */
   name: string;
   steps: StepSpec[];
-  /** `max_rewinds`: ONE total budget across every gate→target edge (0 is valid: every FAIL asks the owner) */
+  /** `max_rewinds`: ONE total budget across every gate→target edge (0 is valid: every FAIL parks the work item) */
   maxRewinds: number;
   /** `uncounted_rewinds`: the lane-declared class charged to no budget (null = none) */
   uncountedRewinds: workflow.UncountedRewinds | null;
   /** `landing_lock`: the lane's landing interval (null = none) */
   lockInterval: workflow.LeaseInterval | null;
+  /** `owner_asks`: a step of the lane may ask the owner at run time */
+  ownerAsks: boolean;
 
   constructor(init: WorkflowInit = {}) {
     this.name = init.name ?? '';
@@ -86,6 +89,7 @@ export class Workflow {
     this.maxRewinds = init.maxRewinds ?? 0;
     this.uncountedRewinds = init.uncountedRewinds ?? null;
     this.lockInterval = init.lockInterval ?? null;
+    this.ownerAsks = init.ownerAsks ?? false;
   }
 
   /**
@@ -190,6 +194,7 @@ export class Workflow {
         maxRewinds: this.maxRewinds,
         uncountedRewinds: this.uncountedRewinds,
         lockInterval: this.lockInterval,
+        ownerAsks: this.ownerAsks,
       });
       out.steps[i]!.skipped = true;
     }
@@ -342,6 +347,7 @@ export function workflowOf(lane: workflow.Lane): Workflow {
     maxRewinds: Number(lane.maxRewinds),
     uncountedRewinds: lane.uncountedRewinds,
     lockInterval: lane.leaseInterval,
+    ownerAsks: lane.ownerAsks,
     steps: lane.steps.map((s): StepSpec => {
       const step: StepSpec = {
         id: s.id,

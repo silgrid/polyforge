@@ -1,8 +1,9 @@
-// carries: packages/pf-engine/src/driver/interact/handoff.ts, packages/pf-engine/src/driver/interact/autoanswer.ts, packages/pf-engine/src/pendingwrites/*.ts, packages/pf-station/src/step/stephub.ts
+// carries: packages/pf-engine/src/driver/interact/handoff.ts, packages/pf-engine/src/driver/state/transition.ts, packages/pf-engine/src/pendingwrites/*.ts, packages/pf-station/src/step/stephub.ts
 
 package test
 
-// v5 kill -9 at the driver's two interaction crash points (R6), on the
+// v5 kill -9 at the driver's interaction crash point (R6) — the round's
+// writes and the spent-budget park — on the
 // real station: SIGKILLed at the exact point (PF_CRASH_AT), restarted on
 // the same data dir and workspace against the same aihub, the work item
 // converges — the write the dead station made is not made again and
@@ -10,19 +11,15 @@ package test
 //
 //   driver.writes:<step>             after the round's pending hub writes are
 //                                    made, before the step_result transition
-//   driver.autoanswer.reply:<step>   after the automatic reply's append,
-//                                    before its auto_answered event
 
 import (
 	"os"
 	"path/filepath"
-	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
-	"github.com/silgrid/polyforge/conformance/go/oracle/spawn"
 	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
@@ -131,73 +128,66 @@ func TestV5Kill9DriverWritesConverges(t *testing.T) {
 	}
 }
 
-// v5AutoAnswerCard is a question card the station answers by itself: one
-// strict four-column table, every row ★ or ★★.
-const v5AutoAnswerCard = "需要确认一处取舍：\n\n" +
-	"| 问题 | 推荐选项 | 理由 | 重点关注程度 |\n" +
-	"|---|---|---|---|\n" +
-	"| 修复走哪条路 | 精简方案 | 改动最小 | ★ |\n"
+// v5ZeroBudgetWorkflowsDir is the stripped workflows copy whose micro lane
+// declares max_rewinds: 0, so review's first FAIL finds the budget spent.
+func v5ZeroBudgetWorkflowsDir(t *testing.T) string {
+	t.Helper()
+	dir := strippedWorkflowsDir(t, filepath.Join(v1Root(t), "workflows"))
+	p := filepath.Join(dir, vehicleLane, "workflow.yaml")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := regexp.MustCompile(`(?m)^max_rewinds: \d+$`).ReplaceAllString(string(raw), "max_rewinds: 0")
+	if out == string(raw) {
+		t.Fatal("micro's max_rewinds line not found for the zero-budget copy")
+	}
+	if err := os.WriteFile(p, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
 
-// TestV5Kill9AutoAnswerReplyConverges: fix asks with a low-star card and
-// idles; past the Cell's ask_auto_reply_timeout the station appends its
-// automatic reply and dies before the auto_answered event. The restart
-// appends no second reply and rewrites nothing, rebuilds the lost event
-// once, delivers the reply once (a resume of fix's session carrying it in
-// its prompt) and the work item wraps.
-func TestV5Kill9AutoAnswerReplyConverges(t *testing.T) {
+// TestV5Kill9SpentBudgetParkConverges: review FAILs on a spent budget and
+// the station dies after accepting the hand-off, before the transition
+// that rewinds and parks. The restart settles the same hand-off from the
+// ledger: one rewind, one park on fix with the rework-exhausted reason,
+// nothing dispatched again; the owner then cancels it.
+func TestV5Kill9SpentBudgetParkConverges(t *testing.T) {
 	inst := newV1Install(t)
-	wi := inst.newWI(t, "v5 chaos: driver.autoanswer.reply", v26dResumePlan(v5AutoAnswerCard), nil)
+	inst.strippedWF = v5ZeroBudgetWorkflowsDir(t)
+	wi := inst.newWI(t, "v5 chaos: the spent-budget park", []map[string]any{
+		{"do": "envelope", "id": "fix", "outcome": "completed"},
+		{"do": "envelope", "id": "review", "outcome": "gate_failed", "output": map[string]any{"fail_reason": "the link is broken", "verdict": "fail"}},
+	}, nil)
 	t.Cleanup(func() { killOrphans(wi) })
-	d := armed(newV1Daemon(t, inst, optDaemonKeys(`ask_auto_reply_timeout = "2s"`), func(d *v1Daemon) {
-		d.extraArgs = append(d.extraArgs, "--ask-warm-window", "2m")
-	}), "driver.autoanswer.reply:fix")
+	d := armed(newV1Daemon(t, inst), "driver.writes:review")
 	d.start()
-	d.pf(t, "submit", wi)
+	d.pfAnyExit("submit", wi)
 	d.waitCrashed(90 * time.Second)
 
 	capDir := d.capsuleDir(wi)
-	before := v26dAsks(t, capDir)
-	if kinds := v26dKindsOf(t, capDir); !reflect.DeepEqual(kinds, []string{capsule.AskKindAsk, capsule.AskKindAwaiting, capsule.AskKindReply}) {
-		t.Fatalf("asks.jsonl before the restart: %v, want the ask, its wait and the automatic reply (%+v)", kinds, before)
+	if x := readExecution(t, capDir); x.WorkflowStatus == "blocked" || x.RewindStats["count"] != nil && x.RewindStats["count"].(float64) != 0 {
+		t.Fatalf("the transition landed before the kill: %+v", x)
 	}
-	ask, reply := before[0], before[2]
-	if ask.Text != strings.TrimSpace(v5AutoAnswerCard) || reply.By != capsule.AutoAnswerBy || reply.AskAt != ask.At || reply.Step != "fix" || !strings.Contains(reply.Text, "精简方案") {
-		t.Fatalf("the automatic reply to the card: %+v (ask %+v)", reply, ask)
-	}
-	if n := v5Events(t, d, wi, "auto_answered", ""); n != 0 {
-		t.Fatalf("%d auto_answered events before the restart: the station did not die between the append and the event", n)
+	if l := stepcall.HandoffOf(ledgerLines(t, capDir), "review", 2); l == nil || l.Handoff == nil || l.Handoff.Status != stepcall.StatusFail {
+		t.Fatalf("review's fail was not accepted before the kill: %+v", l)
 	}
 
-	d2 := restartSameDaemon(t, d, "daemon2.log") // the crash point is not armed again (env is not carried)
-	spawns := waitSpawnCount(t, d2, wi, 2, 90*time.Second)
-	if s := spawns[1]; s["resume"] != true || s["spawn_n"] != float64(2) {
-		t.Fatalf("the restart's dispatch: %v", s)
+	d2 := d.restarted()
+	d2.start()
+	waitWorkflowStatus(t, d2, wi, "blocked", 90*time.Second)
+	x := readExecution(t, capDir)
+	if !strings.HasPrefix(x.BlockedReason, "rework exhausted: ") || x.CurrentStep != "fix" {
+		t.Fatalf("the park after the restart: reason %q, current step %q", x.BlockedReason, x.CurrentStep)
 	}
-	v26dWaitDelivered(t, d2.dataDir, wi)
-	var prompt string
-	waitUntil(t, 30*time.Second, "the resumed dispatch's prompt carrying the automatic reply", func() bool {
-		raw, err := os.ReadFile(filepath.Join(capDir, "logs", "fakepi-prompt-2.txt"))
-		prompt = string(raw)
-		return err == nil && strings.Contains(prompt, spawn.MessageMarker(reply.At))
-	})
-	if n := strings.Count(prompt, spawn.MessageMarker(reply.At)); n != 1 || !strings.Contains(prompt, "精简方案") {
-		t.Fatalf("the resumed prompt carries the automatic reply %d times: %q", n, prompt)
+	if n := int(x.RewindStats["count"].(float64)); n != 1 {
+		t.Fatalf("rewind count %d across the kill, want one", n)
 	}
-	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	v26dResumedHandoff(t, capDir)
-	time.Sleep(time.Second)
-	after := v26dAsks(t, capDir)
-	if len(after) != 4 || !reflect.DeepEqual(after[:3], before) || after[3].Kind != capsule.AskKindDelivered || after[3].MsgAt != reply.At {
-		t.Fatalf("the restart rewrote the record (a second reply, a moved T0 or no one delivery): %+v, was %+v", after, before)
+	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
+	if n := len(spawnJournal(t, capDir)); n != 2 {
+		t.Fatalf("spawn journal has %d entries, want 2 (fix, review; nothing after the park)", n)
 	}
-	answered := v26dKind(v26cEvents(t, d2.dataDir, wi), "auto_answered")
-	if len(answered) != 1 || v26cBody(answered[0])["ask_at"] != ask.At || v26cBody(answered[0])["by"] != capsule.AutoAnswerBy {
-		t.Fatalf("auto_answered events after the restart: %+v, want the one the kill lost, rebuilt once", answered)
-	}
-	if n := v5Events(t, d2, wi, "delivered", ""); n != 1 {
-		t.Fatalf("%d delivered events, want one", n)
-	}
-	if got := waitSpawnCount(t, d2, wi, 3, 30*time.Second); len(got) != 3 {
-		t.Fatalf("spawn journal: %v, want fix, its resume and review", got)
-	}
+	d2.pf(t, "cancel", wi)
+	inst.waitWIStatus(t, wi, "canceled", 60*time.Second)
 }

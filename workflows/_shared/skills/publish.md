@@ -16,7 +16,7 @@ review (step 5). When the capsule's frozen step modes
 runs after you and merges the PRs — `human` (polyforge#36; your own step is
 never in that file), the
 project declared the merge done by a person: the merge step still runs after you, but it
-asks the owner instead of merging — the PR body's closing lines are the human-merge ones
+parks the work item for that person instead of merging — the PR body's closing lines are the human-merge ones
 (step 2). Either way you never merge anything, merge nothing into the branch and run
 no test. "The verifying
 gate" below is develop's `verification` (result file `artifacts/verify/result.json`),
@@ -92,12 +92,13 @@ the source and what did not hold (the lane goes back to the step that makes the 
    review."
 3. **Owner review.** An `owner-review: <paths> — <description>` line in `artifacts/plan.md`
    or in the latest hand-off of the step that makes the change holds the publication: once
-   the PRs are open, `pf step ask` the owner once — per repo the PR link, each line verbatim
-   and whether each path exists — then end your turn. 「过目通过」: continue. 「不通过: <what to
-   change>」: hand off `fail --per-owner <the reply's at>`, the instruction verbatim and the PR
-   links in the body (the owner answered, so it spends no rewind). Anything else: ask again.
-   The material is read-only — never edit, regenerate or commit it. No such line anywhere:
-   ask nothing; the note says "no owner-review declared".
+   the PRs are open, hand off `blocked --park human-gate` — per repo the PR link, each line
+   verbatim and whether each path exists. The owner's message that wakes you decides:
+   「过目通过」: continue. 「不通过: <what to change>」: hand off `fail --per-owner <its at>`, the
+   instruction verbatim and the PR links in the body (the owner's word, so it spends no
+   rewind). No such message (a resume without words): park again the same way. The material
+   is read-only — never edit, regenerate or commit it. No such line anywhere: park on
+   nothing; the note says "no owner-review declared".
 4. **Write** `artifacts/publish.json` — `{"repos": [{name, branch, pr_url, head,
    skipped_reason}]}`, `head` the sha you pushed (what the merge step matches) — and
    `artifacts/delivery.md` (the PR body's content plus the owner-review record).
@@ -128,7 +129,8 @@ the source and what did not hold (the lane goes back to the step that makes the 
 - **Status.** `done` once every repo with commits is pushed and its PR open (and the owner
   passed an owner-review; as the last step, once the `wrap-attrs` line was accepted); `fail` when a check before you started did not hold, or on the
   owner's 「不通过」 (`--per-owner`); `blocked` on a push identity, an origin or a `gh` that
-  is not there, or a branch moved outside the lane.
+  is not there, or a branch moved outside the lane (`--park env`), or on an owner-review
+  waiting for the owner's look (`--park human-gate`).
 - **回应上一轮** (a later round): what failed the earlier publication (a check, or the
   owner's 「不通过」), and what is different now.
 - **做了什么**: per repo the branch, the PR link and the head pushed (or why skipped).
@@ -146,6 +148,6 @@ verified result names; `--force`, `-f`, `--force-with-lease`, `--all`, `--mirror
 `--tags`, `--delete`, a `+` refspec, `--no-verify`, `-c core.hooksPath=…`, a push to the
 default branch (a fixed target branch alike) or without a refspec; writing or editing `artifacts/publish/record.json` or
 `artifacts/publish/integration.json`; any build, lint or test command; a publication while
-a check before you started does not hold; writing `runtime-state/asks.jsonl`; ending a turn
-that needs the owner without `pf step ask`; a command run in the background and polled, or
+a check before you started does not hold; writing `runtime-state/asks.jsonl`; waiting on a
+question (nobody answers it: park); a command run in the background and polled, or
 given a timeout or deadline of your own.

@@ -91,7 +91,7 @@ test('a snapshot whose only defects are unknown keys parks kind contract', { tim
     assert.ok(reason.includes(want), `the reason names ${want}: ${reason}`);
   }
   // an unknown key beside another defect is not a newer pf's lane: no park, the start fails on the load as before
-  const broken = await editedSnapshotCapsule(t, (y) => newerKeys(y).replace('max_rewinds: 3', 'max_rewinds: -1'));
+  const broken = await editedSnapshotCapsule(t, (y) => newerKeys(y).replace(/max_rewinds: \d+/, 'max_rewinds: -1'));
   assert.equal(await snapshotContractMismatch(broken), '');
   const { errors } = workflow.load(broken);
   assert.deepEqual([...new Set(errors.map((e) => e.code))].sort(), [workflow.CodeUnknownKey, workflow.CodeInvalidValue].sort());

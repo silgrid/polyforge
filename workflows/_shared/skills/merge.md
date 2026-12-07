@@ -1,6 +1,6 @@
 ---
 name: merge
-description: Merge the published PRs at the verified heads with one pre-written script and register the landing record it writes for the work item's wrap (pf step hub wrap-attrs integration); a PR that moved, the default branch gained commits after verification when the verified result records a base, closed or was refused is this gate's FAIL back to sync. In the human-merge mode (the capsule's frozen step modes name this step human) the script never merges — the step asks the owner over the PRs, takes the person's landing by the human landing rules and asks again (exit 3, never a FAIL back to sync) while the PRs are not landed.
+description: Merge the published PRs at the verified heads with one pre-written script and register the landing record it writes for the work item's wrap (pf step hub wrap-attrs integration); a PR that moved, the default branch gained commits after verification when the verified result records a base, closed or was refused is this gate's FAIL back to sync. In the human-merge mode (the capsule's frozen step modes name this step human) the script never merges — the step takes the person's landing by the human landing rules and parks the work item for that person (exit 3, never a FAIL back to sync) while the PRs are not landed.
 commands: [merge.py]
 ---
 # merge
@@ -20,8 +20,8 @@ modes the claim froze from `steps.<project>.merge.by: human`; when it names your
 never merges anything itself: the script asks the forge for nothing, the default branch's
 freshness is never judged (the person's landing is the integrate lane's full gate to
 judge), and a PR that is closed without merging, merged with content that does not match
-the verified change, or still open is the script's exit 3 — the step stops and 问 owner,
-never this gate's FAIL back to sync (and 不记 `landed`). The mode is the lane's to accept: only
+the verified change, or still open is the script's exit 3 — the step parks the work item for
+that person, never this gate's FAIL back to sync (and 不记 `landed`). The mode is the lane's to accept: only
 a lane declaring the step `human_mergeable` ever sees it (micro never does), so a step
 whose frozen modes name no mode runs the default of this skill unchanged.
 
@@ -33,8 +33,8 @@ whose frozen modes name no mode runs the default of this skill unchanged.
 ## 开工前读什么、核对什么 — before you start: what you read and check
 
 1. **The step's mode.** Read `runtime-state/step-modes.json`: when it names your step
-   `human`, the human-merge mode of this skill governs the whole dispatch (the ask first,
-   the exit-3 route, never a merge by this lane); a capsule whose modes name no mode for
+   `human`, the human-merge mode of this skill governs the whole dispatch (the exit-3 park,
+   never a merge by this lane); a capsule whose modes name no mode for
    the step (micro's claims, every pre-#36 work item) runs the default.
 2. **publish's hand-off against the verified heads.** Read publish's latest section and
    `artifacts/publish.json`. For every entry of `repos[]` without a `skipped_reason`: its
@@ -52,17 +52,12 @@ whose frozen modes name no mode runs the default of this skill unchanged.
 
 ## Procedure
 
-1. **The human-merge mode asks first.** When `runtime-state/step-modes.json` names your
-   step `human`, begin the dispatch with `pf step ask` — before any check of 2 below —
-   the question naming every repo's PR 链接 and the head the lane verified (of
-   `artifacts/publish.json` and the verified result file), e.g.
-   「本工单的 merge 步在等人合模式：请人工审查并合并以下 PR，合并完成后回复本车道；如需修改，请回复修改意见。<per repo>: <PR 链接>（验证过的 head <sha>）」 —
-   then end your turn. The owner's reply is your next turn: a revision request you carry
-   out with `pf step handoff --status rewind --to build --per-owner <at>` (the owner's
-   word, so it spends no rewind of the lane's budget — the build redoes the change, publish
-   re-opens the PRs); anything else continues at 2. While a question stands, the waiting is
-   the owner's — the ask releases the step's process and stops its clocks (the same ask
-   mechanism every step has).
+1. **The human-merge mode waits for the person by parking.** When `runtime-state/step-modes.json`
+   names your step `human`, the line of 3 never merges: it only reads whether the person
+   landed the PRs. A message that woke you asking for a revision you carry out with
+   `pf step handoff --status rewind --to build --per-owner <its at>` (the owner's word, so it
+   spends no rewind of the lane's budget — the build redoes the change, publish re-opens the
+   PRs); anything else, a resume without words included, continues at 2.
 2. **Reuse or run.** An `artifacts/merge/result.json` whose `round` equals `$PF_ROUND` and
    whose `verdict` is `pass`, with `artifacts/merge/landing.json` beside it, is this round's:
    go to 4. Otherwise 3 (a run that refused merges nothing; a re-run takes what landed by
@@ -80,15 +75,16 @@ whose frozen modes name no mode runs the default of this skill unchanged.
      declares `wrap_attrs: [integration]` and `pf step handoff --status done` is refused
      until the line was accepted. Then hand off `done` (the lane's wrap step, after you,
      writes the wrap summary).
-   - **3** (the human-merge mode only) — a PR is not landed and the owner is asked: it is
+   - **3** (the human-merge mode only) — a PR is not landed and the person is waited for: it is
      closed without merging, merged by rebase or squash (refused by name: only a merge
      commit lands a change — the summary says to revert it and merge again with a merge
      commit), merged with content that does not match the verified change (the person
-     added a commit to the branch or changed the content on the way), or still open. `pf step ask` the result's `summary` verbatim, then end your turn; the reply
-     routes as 1 does (a revision request is the owner rewind to build, a word that the
-     PRs are merged continues at 2). Never hand off `fail` over an exit 3: 不记 `landed`,
-     the lane stays on this step, and the summary is never the `uncounted_rewinds`
-     substring's to match.
+     added a commit to the branch or changed the content on the way), or still open. Hand
+     off `blocked --park human-gate`: every repo's PR link and the head the lane verified
+     (of `artifacts/publish.json` and the verified result file), and the result's `summary`
+     verbatim. The message that wakes you routes as 1 says. Never hand off `fail` over an
+     exit 3: 不记 `landed`, the lane stays on this step, and the summary is never the
+     `uncounted_rewinds` substring's to match.
    - **1** — a PR moved (its head is not the verified one), the default branch gained commits after verification when the verified result includes `details.repos[].base` (develop verification; micro evidence has no base and does not run this check), closed, retargeted, merged
      elsewhere off the verified head, or the forge refused the merge: hand off `fail`, the
      result's `summary` as `--reason` (the one-line reason is what a lane's declared
@@ -104,7 +100,8 @@ whose frozen modes name no mode runs the default of this skill unchanged.
 ## 交接要写什么 — what your hand-off carries
 
 - **Status.** `done` on exit 0 after the `wrap-attrs` line was accepted; `fail` on a
-  hand-off or verified result mismatch or exit 1; `blocked` on exit 2 after the retries.
+  hand-off or verified result mismatch or exit 1; `blocked` on exit 2 after the retries
+  (`--park env`), or on exit 3 in the human-merge mode (`--park human-gate`).
 - **回应上一轮** (a later round): what the forge refused in the earlier round, and whether
   it lands now.
 - **结论**: each repo's PR and merge commit, or why the merge was refused.
@@ -116,13 +113,13 @@ whose frozen modes name no mode runs the default of this skill unchanged.
 
 ## Never
 
-In the human-merge mode, execute the lane's merge line before the owner answered, or hand
-off `fail` over the script's exit 3 — the human mode never asks the forge to merge and
+In the human-merge mode, hand off `fail` over the script's exit 3 — the human mode never asks
+the forge to merge and
 never FAILs back to sync over an unlanded PR; run `gh pr merge`, `gh api`, `git merge`,
 `git push` or any history change yourself; write
 or edit `artifacts/merge/result.json` or `artifacts/merge/landing.json`; register any
 `wrap-attrs` but the line above; run any merge line but your lane's; resolve a conflict
 with the default branch here (that is
 `sync`'s); update the PR branch; pass a Bash timeout; run a command in the background and
-poll it, or give it a timeout or deadline of your own; end a turn that needs the owner
-without `pf step ask`.
+poll it, or give it a timeout or deadline of your own; wait on a question (nobody answers
+it: park).

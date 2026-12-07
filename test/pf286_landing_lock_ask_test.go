@@ -53,6 +53,8 @@ func pf286LockWorld(t *testing.T) (*v1Install, *v1Daemon, string, string) {
 	remote := newTaskRemote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "demo", URL: remote.url}})
 	inst.keepDeliver = true
+	// the scenario is the ask's own lock release: the lane copy takes it
+	inst.ownerAsks = []string{"develop"}
 	d := newV1Daemon(t, inst)
 	d.start()
 	asker := pf286File(t, inst, "develop", &pf286Scenario{sim: pf286SimResult{Name: "lock:asker"}, plan: pf286LockPlan(true)})

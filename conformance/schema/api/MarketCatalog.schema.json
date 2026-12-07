@@ -1,0 +1,20 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/MarketCatalog.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "workflows": {
+      "items": {
+        "$ref": "MarketWorkflow.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "workflows"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.MarketCatalog",
+  "type": "object"
+}

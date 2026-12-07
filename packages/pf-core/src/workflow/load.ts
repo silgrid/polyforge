@@ -239,6 +239,8 @@ export class Lane {
   childrenBranch = '';
   epic = false;
   resumeReset = '';
+  /** `owner_asks`: a step of the lane may ask the owner at run time (default false) */
+  ownerAsks = false;
   leaseInterval: LeaseInterval | null = null;
   defaults: Defaults | null = null;
   /** the steps (empty when the lane declares none: Go's nil) */
@@ -418,7 +420,7 @@ export class Loader {
     if (maxNode !== undefined) {
       const v = this.intValue(file, off, maxNode, 'max_rewinds');
       if (v !== null) {
-        if (v < 0) this.at(CodeInvalidValue, file, off, maxNode, 'max_rewinds', `${v} is negative (0 = every gate FAIL asks the owner)`);
+        if (v < 0) this.at(CodeInvalidValue, file, off, maxNode, 'max_rewinds', `${v} is negative (0 = every gate FAIL parks the work item)`);
         lane.maxRewinds = v;
       }
     }
@@ -443,6 +445,8 @@ export class Loader {
         if (msg !== '') this.at(CodeInvalidValue, file, off, cb, 'children_branch', msg);
       }
     }
+    const oa = keys.get('owner_asks');
+    if (oa !== undefined) lane.ownerAsks = this.boolValue(file, off, oa, 'owner_asks') ?? false;
     const ep = keys.get('epic');
     if (ep !== undefined) lane.epic = this.boolValue(file, off, ep, 'epic') ?? false;
     const rr = keys.get('resume_reset');
@@ -726,7 +730,7 @@ export class Loader {
     if (mn !== undefined) {
       const v = this.intValue(file, off, mn, 'uncounted_rewinds.max');
       if (v !== null) {
-        if (v < 0) this.at(CodeInvalidValue, file, off, mn, 'uncounted_rewinds.max', `${v} is negative (0 = every matching FAIL asks the owner)`);
+        if (v < 0) this.at(CodeInvalidValue, file, off, mn, 'uncounted_rewinds.max', `${v} is negative (0 = every matching FAIL parks the work item)`);
         else c.max = v;
       }
     }

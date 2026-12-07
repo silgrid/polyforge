@@ -2,7 +2,7 @@
 // its loop over the fake spawner (runkit.ts), checking what the interaction functions make of it. Gated on D2c's
 // implementation (still a frozen stub on the integration branch when written; checked locally against its branch).
 // Go: wake_test.go (TestWakeOfCompositionFailure, TestWakeOfBlockedStepResumesWithTheMessageAlone,
-// TestAskParkMessageResumeSurvivesRestart), autoanswer_review_test.go (TestAutoAnswerReplayRunsAtDriverStart).
+// TestAskParkMessageResumeSurvivesRestart).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
@@ -16,10 +16,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { StatusBlocked, Workflow, type DriverCore, type StepSpec } from '../../src/driver/state/index.ts';
 import {
-  EvAutoAnswered,
   EvAwaitingOwner,
   WakeCannotStart,
-  autoAnswerReplyText,
   EvDelivered,
   EvOwnerMessage,
   OwnerMessageError,
@@ -34,7 +32,7 @@ import { confirmedUser } from '../../src/driver/prompt/index.ts';
 import { DispositionQueued, DispositionStarted } from '../../src/spawn/index.ts';
 import { Link } from '../../src/supervise/index.ts';
 import { workflow } from '@polyforge/pf-core';
-import { EventLog, FixedClock, OwnerWaits, asks, gateSpec, autoReplies, needs, readExec, rfc, seedAutoAnswerCapsule, spec, tempDir, testLane, waitUntil } from './helpers.ts';
+import { EventLog, FixedClock, OwnerWaits, asks, gateSpec, needs, readExec, rfc, seedAskCapsule, spec, tempDir, testLane, waitUntil } from './helpers.ts';
 import { FakeSpawner, done, gateFAIL, piUserMessage, type FakeEntry } from './runkit.ts';
 
 const execFileP = promisify(execFile);
@@ -146,38 +144,6 @@ test('TestWakeOfCompositionFailure', { timeout: 30_000, skip: gate }, async (t) 
   assert.equal(x.workflow_status, StatusBlocked, 'blocked by the composition');
   const w = await wakeOf(dir, x);
   assert.equal(w.kind, WakeCannotStart, `wakeOf(${x.blocked_reason}) = ${JSON.stringify(w)}`);
-});
-
-test('TestAutoAnswerReplayRunsAtDriverStart', { timeout: 30_000, skip: gate }, async (t) => {
-  const dir = await tempDir(t);
-  const base = '2026-11-23T00:00:00Z';
-  const ask = await seedAutoAnswerCapsule(dir, 'fix', 1, base, true);
-  await capsule.appendAsk(dir, {
-    at: rfc(Date.parse(base) + 31 * 60_000),
-    step: 'fix',
-    spawn: 1,
-    kind: capsule.AskKindReply,
-    ask_at: ask.at,
-    by: capsule.AutoAnswerBy,
-    text: autoAnswerReplyText(['A：JSON'], 31 * 60_000),
-  });
-  const log = new EventLog();
-  const cfg: driver.Config = {
-    wi: { id: 'wi_run', capsuleDir: dir, bundleName: 'b' },
-    execPath: join(dir, capsule.ExecutionJSON),
-    workflow: testLane(4, spec('fix'), spec('review')),
-    spawner: new FakeSpawner([{ hold: true }]),
-    log: log.logger,
-    limits: { askWarmWindowMs: 150 },
-    askPollMs: 5,
-  };
-  const d = await newDriver(cfg);
-  const ac = new AbortController();
-  const running = run(d, ac.signal).catch(() => undefined);
-  await waitUntil('the replayed auto_answered event at Run start', () => log.count(EvAutoAnswered) === 1);
-  ac.abort();
-  await running;
-  assert.equal(autoReplies(await asks(dir), ask.at!).length, 1, 'the replay appended no reply');
 });
 
 // ---------------------------------------------------------------------------
@@ -370,13 +336,12 @@ test('TestRelayDeliversReplyIntoTheLiveProcess', { timeout: 30_000, skip: gate }
     [capsule.AskKindReply, ask.at, 'fix', 1, true, DispositionStarted],
   );
   const lines = await asks(dir);
-  assert.equal(lines.length, 4);
-  assert.deepEqual([lines[1]!.kind, lines[1]!.ask_at], [capsule.AskKindAwaiting, ask.at]);
+  assert.equal(lines.length, 3);
   assert.deepEqual(
-    [lines[2]!.kind, lines[2]!.ask_at, lines[2]!.step, Number(lines[2]!.spawn), lines[2]!.by, lines[2]!.text, lines[2]!.at],
+    [lines[1]!.kind, lines[1]!.ask_at, lines[1]!.step, Number(lines[1]!.spawn), lines[1]!.by, lines[1]!.text, lines[1]!.at],
     [capsule.AskKindReply, ask.at, 'fix', 1, 'usr_root', '/lean, keep the tests', ack.at],
   );
-  assert.deepEqual([lines[3]!.kind, lines[3]!.msg_at, Number(lines[3]!.spawn), lines[3]!.step, lines[3]!.text], [capsule.AskKindDelivered, ack.at, 1, 'fix', undefined]);
+  assert.deepEqual([lines[2]!.kind, lines[2]!.msg_at, Number(lines[2]!.spawn), lines[2]!.step, lines[2]!.text], [capsule.AskKindDelivered, ack.at, 1, 'fix', undefined]);
   assert.equal(capsule.openAsk(lines, 'fix', 1), null, 'the ask reads closed');
   const om = log.of(EvOwnerMessage);
   assert.equal(om.length, 1);
@@ -533,51 +498,7 @@ test('TestRelaySendFailureWhileAwaitingResumesAtOnce', { timeout: 30_000, skip: 
 });
 
 // ---------------------------------------------------------------------------
-// autoanswer_protected_driver_test.go, handoff_test.go
-
-test('TestAutoAnswerProtectedStopDrivesBehavior', { timeout: 60_000, skip: gate }, async (t) => {
-  const step = 'collect';
-  const base = '2026-11-23T00:00:00Z';
-  const cases: [name: string, s: StepSpec, verifiable: boolean, answered: boolean][] = [
-    ['protected_stop non-gate step', { id: step, protectedStop: true }, true, false],
-    ['an undeclared non-gate step is answered', { id: step }, true, true],
-    ['an unverifiable lane keeps every stop', { id: step }, false, false],
-  ];
-  for (const [name, s, verifiable, answered] of cases) {
-    await t.test(name, async (t) => {
-      const dir = await tempDir(t);
-      const ask = await seedAutoAnswerCapsule(dir, step, 1, base, true);
-      const clock = new FixedClock(base);
-      let checks = 0;
-      const d = await newDriver({
-        wi: { id: 'wi_run', capsuleDir: dir, bundleName: 'b' },
-        execPath: join(dir, capsule.ExecutionJSON),
-        workflow: new Workflow({ name: 'develop', maxRewinds: 4, steps: [s] }),
-        spawner: new FakeSpawner([{ hold: true }, { hold: true }]),
-        log: new EventLog().logger,
-        link: new Link('wi_run'),
-        limits: { askWarmWindowMs: 150 },
-        askPollMs: 5,
-        ownerWait: new OwnerWaits().set,
-        now: clock.now,
-        laneVerifiable: () => verifiable,
-        autoAnswerChecked: () => void checks++,
-      });
-      const ac = new AbortController();
-      const running = run(d, ac.signal).catch(() => undefined);
-      clock.advance(60 * 60_000);
-      if (answered) {
-        await waitUntil('the automatic reply', async () => autoReplies(await asks(dir), ask.at!).length === 1);
-      } else {
-        const n0 = checks;
-        await waitUntil('the due checks', () => checks >= n0 + 5);
-      }
-      ac.abort();
-      await running;
-      assert.equal(autoReplies(await asks(dir), ask.at!).length, answered ? 1 : 0);
-    });
-  }
-});
+// handoff_test.go
 
 /** Go: handoffEnv over newDriver — wi_ho, the zh-CN agent language, the work item's document. */
 async function runHandoffEnv(t: Parameters<typeof tempDir>[0], max: number, sp: FakeSpawner, ...steps: StepSpec[]) {

@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Implement the ticket's text change inside the paths the repository declares text-only, run the repository's micro evidence, write the evidence plan and judge its bounds with the pre-written facts.py micro-bounds (the micro-bounds skill) - out of bounds, ask the owner to re-file on develop and hand off `cancel` on the owner's word.
+description: Implement the ticket's text change inside the paths the repository declares text-only, run the repository's micro evidence, write the evidence plan and judge its bounds with the pre-written facts.py micro-bounds (the micro-bounds skill) - out of bounds, narrow the change when the acceptance still holds, else park the work item for the owner to re-plan it on develop.
 ---
 
 # fix
@@ -59,9 +59,9 @@ run script with `--isolation host`), and `review` judges it.
 
 1. **Every command** `verify-scope --micro --json` lists for a changed repo appears once in `artifacts/fix/evidence.json`, in the engine's order and exactly as written.
 2. **Every command of that list** exited 0 in this step's `verify-scope --micro --run`.
-3. **The bounds result** `artifacts/facts/micro-bounds.json` is pass — the paths, the declarations and the plan are the tool's to judge, and its red routes to the owner as the paragraph below says.
+3. **The bounds result** `artifacts/facts/micro-bounds.json` is pass — the paths, the declarations and the plan are the tool's to judge, and its red is handled as the paragraph below says.
 
-Out of bounds is not this lane's: ask the owner to re-file it on `develop` (`pf step ask`), end your turn, and act on the reply — `cancel`, citing it, when the owner agrees. You never hand off `done` out of bounds.
+Out of bounds is not this lane's: narrow the change when every acceptance criterion still holds (a noted choice), else park the work item (`blocked --park question`) so the owner re-plans it for `develop`. You never hand off `done` out of bounds.
 
 ## If you cannot finish
 

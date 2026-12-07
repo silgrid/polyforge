@@ -14,8 +14,11 @@ export const RunSummarySchemaTag = 'pf-run-summary/1';
 
 /** The reason prefixes the schema's x-reason-prefixes table names (the readers read the same table). */
 export const ReasonPrefixes: readonly { prefix: string; kind: string }[] = [
+  { prefix: 'rework exhausted: ', kind: 'rework_exhausted' },
+  { prefix: 'parked:rework-exhausted: ', kind: 'rework_exhausted' },
   { prefix: "the lane's rewind budget is spent:", kind: 'rework_exhausted' },
   { prefix: 'no usable model: ', kind: 'model_unavailable' },
+  { prefix: 'parked:', kind: 'parked' },
 ];
 
 const ReasonMax = 1000;

@@ -117,15 +117,6 @@ export interface Config {
   maxStepFailures?: number;
   /** Overrides the clock (tests). */
   now?: (() => Date) | null;
-  /**
-   * When set, answers whether the workflow's lane is one this build can verify: a lane it refuses keeps every
-   * stop human (polyforge#239). null = the lane is trusted (tests and an embedded driver).
-   */
-  laneVerifiable?: ((lane: string) => boolean) | null;
-  /** Test hook inside the automatic reply's serialized section, after its re-read and before its append. */
-  autoAnswerBeforeCommit?: (() => void) | null;
-  /** Test hook at every automatic-reply check. */
-  autoAnswerChecked?: (() => void) | null;
   /** Overrides the driver's waits (the D7 rate-limit backoff); null = a real timer cut short by the signal. */
   sleep?: ((signal: AbortSignal, ms: number) => Promise<void>) | null;
   /** The station's heavy-run admission queue (a step declaring `admission: heavy`); null = admitted at once. */

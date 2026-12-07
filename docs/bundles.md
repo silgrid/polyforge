@@ -112,9 +112,9 @@ repository opts in by declaring `micro_path=` lines (and optional
 the workflow's `facts.py micro-bounds` judges every changed path against the declaration at
 the diff base (`AGENTS.md`/`CLAUDE.md` never in bounds) — `fix` runs it
 before completing and `review` runs it again — and a diff that leaves it,
-or touches an undeclared repository, is not micro's: `fix` asks the owner
-to re-file the work on `develop` and cancels the work item on the owner's
-word.
+or touches an undeclared repository, is not micro's: `fix` narrows the change
+when every acceptance criterion still holds (a noted choice), else parks the
+work item for the owner to re-plan it on `develop`.
 Their own `README.md` files carry each lane's narrative. Every step of
 every lane is an agent step (the daemon runs no step
 itself); develop's verification runs `verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json` through its skill (the build's recorded unit runs ride along; every ticket runs the light tier, an integration batch's fix ticket too). The change analysis's listed tests run beside the plan, add-only, under its supplement cap. The line's `--reuse artifacts/build/scoped-close` reuses a command the build close ran green over the same head and working tree in an equal environment (`scripts/env-fingerprint`), and a check the repository registers with `release_check=` runs on the host when the change touches its paths — red, never skipped, where its prerequisite is missing. develop's `build` and `review`
@@ -161,19 +161,18 @@ and YAML path, before a claim ever meets it. The keys:
 - `name`, `description` — the lane's identity: `name` is the lane's
   directory name.
 - `max_rewinds:` — ONE total rewind budget across every gate→target edge
-  (`max_rewinds: 3`); required when a step declares `on_fail`, refused when
+  (`max_rewinds: 2`); required when a step declares `on_fail`, refused when
   none does. Every automatic FAIL counts toward it; a FAIL the gate hands
   off citing the owner's message (`--per-owner`) counts toward nothing.
-  `0` makes every gate FAIL an owner's call. With the budget spent a gate
-  cannot hand off a plain FAIL: it asks the owner first (`pf step ask`)
-  and hands off what the owner decided.
+  `0` parks the work item on its first gate FAIL. With the budget spent a
+  gate still hands off its FAIL: the FAIL still sends the work back to the gate's target, and the work item parks in the same step (`blocked` in the capsule, parked at the AIHub, its slot freed) until a person resumes it for one more round, sends it back to planning, or cancels it.
 - `uncounted_rewinds:` — the lane's declared class of FAILs charged to no
   budget (`{reason_contains, max}`, develop declares merge's
   default-branch-moved FAIL): a gate FAIL whose one-line hand-off reason
   carries `reason_contains` rewinds spending neither `max_rewinds` nor the
   owner's tally — it counts on its own toward `max` (the default 2), a
-  tally `pf watch` shows apart, and past it the same FAIL asks the owner
-  first exactly like a spent `max_rewinds`. Allowed only when a step
+  tally `pf watch` shows apart, and past it the same FAIL parks the work
+  item exactly like a spent `max_rewinds`. Allowed only when a step
   declares `on_fail`.
 - `exclusive:` — `true` holds the lane to one unfinished work item per
   project (no shipped lane declares it): the daemon forwards a
@@ -262,7 +261,7 @@ and YAML path, before a claim ever meets it. The keys:
     that result file (or the owner's waiver) first and pushes the head it
     names, and `merge`'s `merge.py` merges only a PR whose head is that
     verified head. A work item that declares an `owner-review:` artifact
-    makes publish ask the owner before merging, showing the declared
+    makes publish park the work item before merging, showing the declared
     material; 「过目通过」 lets the merge proceed and 「不通过: …」 rewinds
     to the build step.
   - `waivable: true` — a gate whose FAIL the owner may waive: its agent
@@ -561,10 +560,8 @@ expect:
 `done` (or `{done: <summary>}`), `{fixup: <reason>}` (a gate's pass that
 runs the `fixup_only` step after it), `{fail: <reason>}` (a gate's),
 `{blocked: <reason>}` or `{ask: <question>, answer: <reply>}`; past the
-list a step hands off done. A fail on a spent rewind budget asks the owner
-first; `owner: waive`, `rewind` or `cancel` beside it is the owner's word,
-and without one the run stops awaiting the owner, as an unanswered ask
-does. `project.steps.<step>` sets what a project's workspace yaml would:
+list a step hands off done. A fail on a spent rewind budget rewinds once
+more and stops the run `blocked`, as the work item would park. `project.steps.<step>` sets what a project's workspace yaml would:
 `skip: true` on a skippable step, `by: human` on a human-mergeable one,
 `params`. `expect` names what the run must come to — the steps started, in
 order (`steps`), the final state (`final`: `completed`, `failed_gate`,
@@ -587,22 +584,20 @@ draft copied from it is how it moves to AIHub.
 A workspace's user lane runs only on the hosts that map that workspace.
 To share a lane, publish it to AIHub's workflow registry: a published
 workflow has a name unique across the AIHub (the lane name rule, never a
-built-in lane's name), a **scope** — one project's (only that project's
-members see it, and it installs there only) or global (everyone on the
-AIHub sees it) — versions that never change once published, and an
-original publisher: only that user adds versions; anyone else clones it
-into a workflow of their own. The built-in lanes
-are not in the registry: they ship with the host Bundle, and a host runs
-its own.
+built-in lane's name) that everyone on the AIHub sees, versions that
+never change once published, and an original publisher: only that user
+adds versions; anyone else clones it into a workflow of their own. A
+lane is installed once for the whole AIHub: every project of it may then
+choose it. The built-in lanes are not in the registry: they ship with
+the host Bundle, and a host runs its own.
 
 ```
-pf workflows publish .polyforge/workflows/apidocs --project P  # the first version, apidocs@v1, P's only
+pf workflows publish .polyforge/workflows/apidocs --install    # the first version, apidocs@v1, installed at once
 pf workflows publish .polyforge/workflows/apidocs --base v1    # the next one, reviewed against v1
-pf workflows widen apidocs --yes                               # make it global (no way back)
 pf workflows clone develop --as my-develop --out .polyforge/workflows
 pf workflows clone apidocs@v1 --as my-apidocs --out .polyforge/workflows
-pf workflows install apidocs --project P                       # or apidocs@v2: install, upgrade, move
-pf workflows --project P                                       # the project's installs, newer versions
+pf workflows install apidocs                                   # or apidocs@v2: install, upgrade, move
+pf workflows --installs                                        # the AIHub's installs, newer versions
 ```
 
 - **Publish** judges the lane the way a claiming host will — the loader
@@ -610,34 +605,42 @@ pf workflows --project P                                       # the project's i
   lane's definitions, fragments and scripts fall back on the claiming
   host's Bundle), then `pf workflows check` — and prints the whole diff
   against the newest version and the review list before it uploads.
-  The name is the lane's name. The first version names the scope:
-  `--project <p>` (P's members only; AIHub installs it in P at once) or
-  `--global`. A new version keeps the scope and names the newest version
-  it was reviewed against (`--base v<N>`); a stale one is refused, so two
-  publishers never overwrite each other unseen. **Widen** (the publisher)
-  turns a project workflow global; a scope never narrows.
+  The name is the lane's name. The first version may carry `--install`
+  (an admin or a project maintainer): v1 is installed in the same step.
+  A new version names the newest version it was reviewed against
+  (`--base v<N>`); a stale one is refused, so two publishers never
+  overwrite each other unseen.
 - **Clone** derives a new workflow from a built-in lane of the host
   (its Bundle) or a public version (a deleted workflow's too, to take
   over its maintenance): the files land as `<dir>/<new-name>/` with
   their `name` changed, and clone prints the `publish` that creates the
-  new name with its derivation record (`--derived-from`); you add its
-  scope. Nothing is written to AIHub until that publish.
-- **Install** makes one version choosable by a project's new work items;
-  a work item pins the version when it binds its lane and keeps it from
-  its first claim on, so the host that claims it — any host — fetches
-  exactly that version by its content hash. Installing a newer version
-  is the upgrade: it re-pins the project's work items that were never
-  claimed (`--no-repin` keeps them), and nothing upgrades on its own.
-  A project workflow installs in its own project only.
-  **Uninstall** takes the choice away; pinned work items keep running.
+  new name with its derivation record (`--derived-from`). Nothing is
+  written to AIHub until that publish.
+- **Install** (an admin or a project maintainer) makes one version
+  choosable by every project's new work items; a work item pins the
+  version when it binds its lane and keeps it from its first claim on,
+  so the host that claims it — any host — fetches exactly that version
+  by its content hash. Installing a newer version is the upgrade: it
+  re-pins the work items that were never claimed (`--no-repin` keeps
+  them; a maintainer's re-pin reaches the projects it maintains), and
+  nothing upgrades on its own. **Uninstall** takes the choice away;
+  pinned work items keep running.
 - **Delete** (the publisher or an admin) retires a workflow for good: no
   new install or pin, the name never reused, every version still
   readable so a pinned work item still runs.
+- **The workflow market** (the host page's 工作流 › 工作流市场) lists every
+  lane of the AIHubs a workspace maps, and those of a public AIHub's
+  market (its admin opens it; the host's 设置 › AIHub names it, or turns
+  it off). A lane of the public market is copied into your AIHub as a new
+  workflow after the same review — its content hash and every script
+  confirmed one by one — and installed for every project; the copy
+  records where it came from (`market:<origin>/<name>@v<N>#<hash>`), so
+  work items never depend on the public AIHub.
 
 Clone and install judge the version on the host they run on and refuse
 access looser than the default unless it is confirmed (`--yes`). The
 commands' flags, documents and refusals are the [commands
-reference](reference/commands.md#pf-workflows-publishcloneinstalluninstallwidendelete--the-aihub-workflow-registry)'s.
+reference](reference/commands.md#pf-workflows-publishcloneinstalluninstalldeletemarket--the-aihub-workflow-registry)'s.
 
 ## Sedimenting a flow into a bundle
 

@@ -31,7 +31,7 @@ async function setup(registry: boolean) {
     hub: ({ path }) => {
       seen.push(path);
       if (path.endsWith('/ready-queue')) return { body: '{"items":[],"running":[],"paused":[]}' };
-      if (path === '/api/v1/projects/polyforge/workflows') {
+      if (path === '/api/v1/lane-installs') {
         return registry
           ? { body: JSON.stringify({ installs: [{ project_id: 'polyforge', name: 'pub', version: 1, content_hash: hash, installed_by: 'u', installed_at: 't', status: 'active', latest_version: 1 }] }) }
           : { status: 404, body: '404 page not found\n' };

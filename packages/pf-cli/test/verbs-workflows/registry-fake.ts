@@ -44,17 +44,14 @@ interface Wf {
   publisher_name: string;
   derived_from: string | null;
   status: 'active' | 'deleted';
-  /** global, or the project (by name) a project workflow belongs to */
-  scope: 'global' | 'project';
-  project?: string;
   created_at: string;
   deleted_at?: string;
   versions: Version[];
 }
 
 interface Install {
-  /** the project's id (AIHub answers its prj_ id, not the name the caller used) */
-  project_id: string;
+  /** a schedule's project id (AIHub answers its prj_ id, not the name the caller used); absent for a lane's */
+  project_id?: string;
   name: string;
   version: number;
   content_hash: string;
@@ -84,20 +81,23 @@ export class FakeRegistry {
    */
   fleetLive = 404;
   workflows = new Map<string, Wf>();
+  /** the lane installs by name (one per AIHub) */
+  laneInstalls = new Map<string, Install>();
+  /** the schedule installs by project/name */
   installs = new Map<string, Install>();
   items: PinnedItem[] = [];
-  /** the projects the caller reads (null: every one): a project workflow of another project answers like an unknown name */
-  readable: Set<string> | null = null;
+  /** null: an AIHub without the market (plain-text 404); false: closed; true: open */
+  market: boolean | null = false;
   /** an override answer for the next request matching (method, path prefix) */
   forced: { method: string; prefix: string; status: number; body: string }[] = [];
 
   /** seed: a published version straight into the store (archive bytes as encodeWorkflowArchive made them). */
-  seed(name: string, archive: Buffer, opts: { publisher?: string; derivedFrom?: string | null; policy?: unknown; project?: string; kind?: 'lane' | 'schedule' } = {}): number {
+  seed(name: string, archive: Buffer, opts: { publisher?: string; derivedFrom?: string | null; policy?: unknown; kind?: 'lane' | 'schedule' } = {}): number {
     let w = this.workflows.get(name);
     if (!w) {
       w = {
         name, kind: opts.kind ?? 'lane', publisher_user_id: opts.publisher ?? 'usr_owner', publisher_name: 'Owner', derived_from: opts.derivedFrom ?? null, status: 'active',
-        scope: opts.project ? 'project' : 'global', ...(opts.project ? { project: opts.project } : {}), created_at: T0, versions: [],
+        created_at: T0, versions: [],
       };
       this.workflows.set(name, w);
     }
@@ -119,19 +119,26 @@ export class FakeRegistry {
     const latest = w.versions[w.versions.length - 1];
     return {
       name: w.name, ...(this.kindAware ? { kind: w.kind } : {}), publisher_user_id: w.publisher_user_id, publisher_name: w.publisher_name, derived_from: w.derived_from, status: w.status,
-      scope: w.scope, ...(w.project ? { project_id: `prj_${w.project}`, project: w.project } : {}), created_at: w.created_at, ...(w.deleted_at ? { deleted_at: w.deleted_at, deleted_by: 'usr_owner' } : {}),
+      created_at: w.created_at, ...(w.deleted_at ? { deleted_at: w.deleted_at, deleted_by: 'usr_owner' } : {}),
       latest_version: latest?.version ?? 0, ...(latest ? { latest: this.meta(latest) } : {}), ...(versions ? { versions: w.versions.map((v) => this.meta(v)) } : {}),
     };
   }
 
-  /** visible: the caller sees w (global, or a project it reads) */
   private visible(w: Wf | undefined): w is Wf {
-    return w !== undefined && (w.scope === 'global' || this.readable === null || this.readable.has(w.project!));
+    return w !== undefined;
   }
 
   private installJSON(i: Install): Record<string, unknown> {
     const w = this.workflows.get(i.name)!;
     return { ...i, ...(this.kindAware ? { kind: w.kind } : {}), status: w.status, latest_version: w.versions.length };
+  }
+
+  private marketJSON(w: Wf, versions: boolean): Record<string, unknown> {
+    const latest = w.versions[w.versions.length - 1];
+    return {
+      name: w.name, publisher_name: w.publisher_name, created_at: w.created_at, latest_version: latest?.version ?? 0,
+      ...(latest ? { latest: this.meta(latest) } : {}), ...(versions ? { versions: w.versions.map((v) => this.meta(v)) } : {}),
+    };
   }
 
   /** handle: one request (path without /aihub) → status and body. */
@@ -152,22 +159,75 @@ export class FakeRegistry {
       if (this.fleetLive === 200) return ok({ as_of: T0, stale_after_seconds: 60, drop_after_seconds: 300, admin_view: false, machines: [] });
       return err(this.fleetLive, 'HTTP-' + this.fleetLive, 'fake failure');
     }
-    const registry = p.startsWith('/api/v1/workflows') || p.startsWith('/api/v1/workflow-archives/') || /^\/api\/v1\/projects\/[^/]+\/workflows/.test(p);
+    const registry = p.startsWith('/api/v1/workflows') || p.startsWith('/api/v1/workflow-archives/') || /^\/api\/v1\/projects\/[^/]+\/workflows/.test(p) ||
+      p.startsWith('/api/v1/lane-installs') || p.startsWith('/api/v1/market');
     if (!registry) return err(404, 'CORE-404', 'no such route in the fake');
     if (this.absent) return { status: 404, body: '404 page not found\n' };
     let m: RegExpExecArray | null;
+    if (p.startsWith('/api/v1/market')) {
+      if (this.market === null) return { status: 404, body: '404 page not found\n' };
+      if (r.method === 'GET' && p === '/api/v1/market') return ok({ open: this.market });
+      if (r.method === 'PUT' && p === '/api/v1/market') {
+        this.market = (JSON.parse(r.body) as { open: boolean }).open;
+        return ok({ open: this.market });
+      }
+      if (!this.market) return err(404, 'CORE-404', 'the market is closed', 'MARKET_CLOSED');
+      const listed = (w: Wf | undefined): w is Wf => w !== undefined && w.kind === 'lane' && w.status === 'active';
+      if (r.method === 'GET' && p === '/api/v1/market/workflows') {
+        return ok({ workflows: [...this.workflows.values()].filter(listed).sort((a, b) => (a.name < b.name ? -1 : 1)).map((w) => this.marketJSON(w, false)) });
+      }
+      if (r.method === 'GET' && (m = /^\/api\/v1\/market\/workflows\/([^/]+)$/.exec(p))) {
+        const w = this.workflows.get(m[1]!);
+        return listed(w) ? ok(this.marketJSON(w, true)) : err(404, 'CORE-404', `workflow "${m[1]}"`);
+      }
+      if (r.method === 'GET' && (m = /^\/api\/v1\/market\/workflows\/([^/]+)\/versions\/([^/]+)$/.exec(p))) {
+        const w = this.workflows.get(m[1]!);
+        const v = listed(w) ? w.versions.find((x) => String(x.version) === m![2]) : undefined;
+        return v ? ok(this.meta(v)) : err(404, 'CORE-404', 'version not found');
+      }
+      if (r.method === 'GET' && (m = /^\/api\/v1\/market\/archives\/([0-9a-f]{64})$/.exec(p))) {
+        for (const w of this.workflows.values()) for (const v of w.versions) if (listed(w) && v.content_hash === 'sha256:' + m[1]) return { status: 200, body: v.archive };
+        return err(404, 'CORE-404', 'archive not found');
+      }
+      return err(404, 'CORE-404', 'no such market route in the fake');
+    }
+    if (p === '/api/v1/lane-installs' && r.method === 'GET') {
+      return ok({ kind: 'lane', installs: [...this.laneInstalls.values()].sort((a, b) => (a.name < b.name ? -1 : 1)).map((i) => this.installJSON(i)) });
+    }
+    if ((m = /^\/api\/v1\/lane-installs\/([^/]+)$/.exec(p))) {
+      const name = m[1]!;
+      if (r.method === 'PUT') {
+        const req = (r.body === '' ? {} : JSON.parse(r.body)) as { version?: number; repin_unclaimed?: boolean };
+        const w = this.workflows.get(name);
+        if (!this.visible(w)) return err(404, 'CORE-404', `workflow "${name}"`);
+        if (w.kind !== 'lane') return err(409, 'CORE-409', `workflow ${name} is a ${w.kind}`, 'WORKFLOW_KIND_MISMATCH');
+        if (w.status === 'deleted') return err(409, 'CORE-409', `workflow ${name} is deleted`, 'WORKFLOW_DELETED');
+        const v = req.version ? w.versions.find((x) => x.version === req.version) : w.versions[w.versions.length - 1];
+        if (!v) return err(404, 'CORE-404', 'version not found');
+        const install: Install = { name, version: v.version, content_hash: v.content_hash, installed_by: 'usr_owner', installed_at: T0 };
+        this.laneInstalls.set(name, install);
+        const repinned: string[] = [];
+        if (req.repin_unclaimed) {
+          for (const it of this.items) {
+            if (it.name === name && it.version !== v.version && !it.claimed) {
+              it.version = v.version;
+              repinned.push(it.id);
+            }
+          }
+        }
+        return ok({ install: this.installJSON(install), repinned });
+      }
+      if (r.method === 'DELETE') {
+        const i = this.laneInstalls.get(name);
+        if (!i) return err(404, 'CORE-404', `lane ${name} is not installed`);
+        this.laneInstalls.delete(name);
+        return ok(this.installJSON(i));
+      }
+    }
     if (r.method === 'GET' && p === '/api/v1/workflows') {
       const all = url.searchParams.get('include_deleted') === '1';
       const kind = this.kindAware ? url.searchParams.get('kind') ?? 'lane' : 'lane';
       return ok({ ...(this.kindAware ? { kind } : {}), workflows: [...this.workflows.values()].filter((w) => this.visible(w) && w.kind === kind && (all || w.status === 'active')).sort((a, b) => (a.name < b.name ? -1 : 1)).map((w) => this.wfJSON(w, false)) });
-    }
-    if (r.method === 'POST' && (m = /^\/api\/v1\/workflows\/([^/]+)\/widen$/.exec(p))) {
-      const w = this.workflows.get(m[1]!);
-      if (!this.visible(w)) return err(404, 'CORE-404', `workflow "${m[1]}"`);
-      if (w.status === 'deleted') return err(409, 'CORE-409', `workflow ${m[1]} is deleted`, 'WORKFLOW_DELETED');
-      w.scope = 'global';
-      delete w.project;
-      return ok(this.wfJSON(w, false));
     }
     if ((m = /^\/api\/v1\/workflows\/([^/]+)$/.exec(p))) {
       const w = this.workflows.get(m[1]!);
@@ -192,8 +252,11 @@ export class FakeRegistry {
       return err(404, 'CORE-404', 'archive not found');
     }
     if (r.method === 'POST' && (m = /^\/api\/v1\/workflows\/([^/]+)\/versions$/.exec(p))) {
-      const req = JSON.parse(r.body) as { base: number; kind?: string; scope?: string; project?: string; derived_from?: string; contract: number; built_against?: string; content_hash: string; policy_summary?: unknown; archive: string };
-      if (req.base === 0 && !(req.scope === 'global' && !req.project) && !(req.scope === 'project' && req.project)) return err(400, 'CORE-400', 'a base-0 publish names its scope: global, or project with project');
+      const req = JSON.parse(r.body) as { base: number; kind?: string; install?: boolean; derived_from?: string; contract: number; built_against?: string; content_hash: string; policy_summary?: unknown; archive: string };
+      const known = new Set(['base', 'kind', 'install', 'derived_from', 'contract', 'built_against', 'content_hash', 'policy_summary', 'archive']);
+      const unknown = Object.keys(req).find((k) => !known.has(k));
+      if (unknown !== undefined) return err(400, 'CORE-400', `invalid JSON body: json: unknown field "${unknown}"`);
+      if (req.install && req.base !== 0) return err(400, 'CORE-400', 'install rides a new lane\'s first publish only');
       const archive = Buffer.from(req.archive, 'base64');
       const hash = 'sha256:' + createHash('sha256').update(archive).digest('hex');
       if (hash !== req.content_hash) return err(400, 'CORE-400', 'the archive does not hash to content_hash', 'WORKFLOW_HASH_MISMATCH');
@@ -201,21 +264,19 @@ export class FakeRegistry {
       if (req.base === 0 && w) return err(409, 'CORE-409', `workflow ${m[1]} exists`, 'WORKFLOW_NAME_TAKEN');
       if (req.base > 0 && !w) return err(404, 'CORE-404', `workflow ${m[1]} not found`);
       if (w && w.status === 'deleted') return err(409, 'CORE-409', `workflow ${m[1]} is deleted`, 'WORKFLOW_DELETED');
-      if (w && req.scope !== undefined && (req.scope !== w.scope || (req.project ?? '') !== (w.project ?? ''))) return err(400, 'CORE-400', `workflow ${m[1]} is ${w.scope}: a new version keeps its scope`);
       if (w && req.base !== w.versions.length) return err(409, 'CORE-409', `base ${req.base} is not the newest version ${w.versions.length}`, 'WORKFLOW_BASE_STALE');
       if (w && w.versions.some((v) => v.content_hash === hash)) return err(409, 'CORE-409', 'same content', 'WORKFLOW_SAME_CONTENT');
       if (w && req.kind && req.kind !== w.kind) return err(409, 'CORE-409', 'another kind', 'WORKFLOW_KIND_MISMATCH');
-      const n = this.seed(m[1]!, archive, { kind: req.kind === 'schedule' && this.kindAware ? 'schedule' : 'lane', derivedFrom: req.derived_from ?? null, policy: req.policy_summary, ...(req.scope === 'project' ? { project: req.project } : {}) });
+      const n = this.seed(m[1]!, archive, { kind: req.kind === 'schedule' && this.kindAware ? 'schedule' : 'lane', derivedFrom: req.derived_from ?? null, policy: req.policy_summary });
       const v = this.workflows.get(m[1]!)!.versions[n - 1]!;
-      if (n === 1 && req.scope === 'project') {
-        this.installs.set(`${req.project}/${m[1]}`, { project_id: `prj_${req.project}`, name: m[1]!, version: 1, content_hash: v.content_hash, installed_by: 'usr_owner', installed_at: T0 });
-      }
+      if (n === 1 && req.install) this.laneInstalls.set(m[1]!, { name: m[1]!, version: 1, content_hash: v.content_hash, installed_by: 'usr_owner', installed_at: T0 });
       if (req.built_against) v.built_against = req.built_against;
       else delete v.built_against;
       return ok(this.meta(v), 201);
     }
     if ((m = /^\/api\/v1\/projects\/([^/]+)\/workflows$/.exec(p)) && r.method === 'GET') {
       const kind = this.kindAware ? url.searchParams.get('kind') ?? 'lane' : 'lane';
+      if (this.kindAware && kind !== 'schedule') return err(400, 'CORE-400', 'a project installs schedules only');
       return ok({ ...(this.kindAware ? { kind } : {}), installs: [...this.installs.values()].filter((i) => i.project_id === `prj_${m![1]}` && this.workflows.get(i.name)!.kind === kind).sort((a, b) => (a.name < b.name ? -1 : 1)).map((i) => this.installJSON(i)) });
     }
     if ((m = /^\/api\/v1\/projects\/([^/]+)\/workflows\/([^/]+)$/.exec(p))) {
@@ -225,7 +286,7 @@ export class FakeRegistry {
         const req = (r.body === '' ? {} : JSON.parse(r.body)) as { version?: number; repin_unclaimed?: boolean };
         const w = this.workflows.get(name);
         if (!this.visible(w)) return err(404, 'CORE-404', `workflow "${name}"`);
-        if (w.scope === 'project' && w.project !== project) return err(409, 'CORE-409', `workflow ${name} belongs to project ${w.project}`, 'WORKFLOW_PROJECT_SCOPED');
+        if (w.kind === 'lane') return err(409, 'CORE-409', `workflow ${name} is a lane`, 'WORKFLOW_KIND_MISMATCH');
         if (w.status === 'deleted') return err(409, 'CORE-409', `workflow ${name} is deleted`, 'WORKFLOW_DELETED');
         const v = req.version ? w.versions.find((x) => x.version === req.version) : w.versions[w.versions.length - 1];
         if (!v) return err(404, 'CORE-404', 'version not found');

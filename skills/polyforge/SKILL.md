@@ -13,7 +13,7 @@ user's request, decide which of the 18 routing verbs it is, and run the
 `pf` CLI verb that carries it.
 Nothing else. The split between the target faces is fixed (the architecture's routing table):
 
-- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg send`/`list`/`members`/`group`/`ack`/`show`/`contacts`, `workflow` — the workflow registry's `pf workflows` publish/clone/install/uninstall/widen/delete, `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only, and `pf fleet alerts`, its alert records and settings): pure
+- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg send`/`list`/`members`/`group`/`ack`/`show`/`contacts`, `workflow` — the workflow registry's `pf workflows` publish/clone/install/uninstall/delete/market, `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only, and `pf fleet alerts`, its alert records and settings): pure
   Core data reads/writes that do not touch any execution scene. The `pf` CLI
   sends them to the local daemon, which forwards each one through the
   resolved Cell's configured AIHub connection (`ANY /aihub/…`, the Cell's
@@ -116,8 +116,8 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/doctor.md` (`pf workflows validate`) | CLI (the daemon's own loader) |
 | write a workflow / edit a custom lane / design a new bundle / 写工作流 / 改工作流 / 新建自定义工作流 | the host page's workflow editor (its Workflows view: an AI session drafts the lane, the checks gate every patch, a person reviews and publishes); a CLI user reads [docs/bundles.md](../../docs/bundles.md) and judges the draft with `pf workflows check` / `simulate` (`verbs/doctor.md`) | host page; CLI |
-| publish this workflow / publish a new version / clone that workflow / make my own copy of a lane / install it in the project / upgrade the installed workflow / uninstall it / make it global / delete my workflow / 发布工作流 / 发个新版本 / 克隆工作流 / 装到项目里 / 升级工作流 / 卸载工作流 / 放宽为全局 / 删掉我发布的工作流 | `verbs/workflow.md` (a data-plane write: only when the owner explicitly asks for that act — never choose the scope, or confirm looser access, a widen or a delete, for them) | AIHub (clone: local files) |
-| what workflows are there / what's installed in this project / is there a newer version / 有哪些工作流 / 这个项目装了哪些工作流 / 有没有新版本 | `verbs/workflow.md` (`pf workflows --public`, `pf workflows --project <p>`, `pf workflows show <name>@v<N>`) | AIHub |
+| publish this workflow / publish a new version / clone that workflow / make my own copy of a lane / install it / upgrade the installed workflow / uninstall it / delete my workflow / 发布工作流 / 发个新版本 / 克隆工作流 / 安装工作流 / 升级工作流 / 卸载工作流 / 删掉我发布的工作流 | `verbs/workflow.md` (a data-plane write: only when the owner explicitly asks for that act — never confirm looser access, an install or a delete for them) | AIHub (clone: local files) |
+| what workflows are there / what's installed / is there a newer version / 有哪些工作流 / 装了哪些工作流 / 有没有新版本 | `verbs/workflow.md` (`pf workflows --public`, `pf workflows --installs`, `pf workflows show <name>@v<N>`) | AIHub |
 | init / install / upgrade / machine setup / 装机 / 升级 | `verbs/init.md` (machine pointer) | CLI |
 | init this workspace / initialize the workspace / write the workspace yaml / 初始化工作区 / 生成工作区配置 | `verbs/init.md` (workspace init) | CLI |
 | help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |
@@ -145,7 +145,7 @@ reason note names the cause): fix the cause if any, then `resume`, or `cancel`.
 `wrap` (done), never to `cancel` (which only
 applies to WIs with no active execution — draft, needs_owner, ready, paused or parked). "Ship / deliver / push it / open the PR" has no
 verb: delivery is the workflow's own final `publish` and `merge` steps (`verbs/ship.md`) — never route it to
-`submit` (which starts execution), and never answer the publish step's owner-review question (its `pf step ask`) yourself: it is human-only, as are a develop build's stops (its `pf step ask` after the plan: the owner answers in free text that the build reads). A project that declares its develop merges done by a person (`steps.<project>.merge.by: human`) hands the PRs to the project's reviewer: the same is human-only — never merge its PRs in the session, and never answer the merge step's question (its `pf step ask` listing the PRs and the verified heads); the person merges on GitHub and answers the lane, which takes the landing itself.
+`submit` (which starts execution), and never resolve the publish step's owner-review park yourself: it is human-only, as are a develop build's parks (after the plan: the owner resumes it in free text that the build reads). A project that declares its develop merges done by a person (`steps.<project>.merge.by: human`) hands the PRs to the project's reviewer: the same is human-only — never merge its PRs in the session, and never resume the merge step's park (it lists the PRs and the verified heads); the person merges on GitHub and resumes the work item, which takes the landing itself.
 
 "Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — the bundle is required, a registration ticket runs nothing (CORE-409) — and submit it; never hand-execute the work in the session. "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release-bundle route (`file create --bundle release`).
 

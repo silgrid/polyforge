@@ -1,8 +1,7 @@
 // handoff (polyforge#286 dev.29 E1; Go: internal/polyforge/daemon/stephandoff_c2_test.go,
 // stephandoff_uncounted_test.go, c3_fast_check_proof_test.go, w241_facts_proof_test.go,
 // w501_handoff_language_test.go, usage_handoff_test.go): the rules `pf step handoff` takes from the lane and the
-// record — a gate's fail without the owner's word refused once the budget its reason spends is spent, a done
-// refused until its round registered every declared wrap attr and, on a step declaring fast_check_proof or
+// record — a done refused until its round registered every declared wrap attr and, on a step declaring fast_check_proof or
 // facts_proof, until each changed repo carries a passing pf-step-result/1 at HEAD; the hub whitelist being the
 // lane's; the stamp's start commits, language and usage being the station's own records.
 import { test } from 'node:test';
@@ -28,27 +27,63 @@ const withRewinds = (f: Fixture, steps: Record<string, capsule.Step>, rs: capsul
 // ---------------------------------------------------------------------------
 // stephandoff_c2_test.go
 
-test('TestStepHandoffFailRefusedOnceTheBudgetIsSpent: a fail without the owner refused once max_rewinds is spent', T, async (t) => {
+test('a gate fail on a spent max_rewinds is accepted: the driver parks the work item, the hand-off never asks first', T, async (t) => {
   const f = new Fixture('wi_c2b');
   t.after(() => f.cleanup());
   const steps = { review: { status: capsule.StepInProgress, round: 4 } };
-  withRewinds(f, steps, rewinds(capsule.RewindOwner, 3));
-  f.as('review', 1);
-  let a = await f.call('handoff', { status: 'fail', body: c4Body() });
-  assert.equal(a.code, 200, `owner rewinds spend no budget: ${a.body}`);
   withRewinds(f, steps, rewinds(capsule.RewindCharged, 3));
   f.as('review', 2);
-  const before = f.handoffDoc();
-  a = await f.call('handoff', { status: 'fail', body: reentry() });
-  assert.equal(a.code, 400, a.body);
-  for (const w of ['rewind budget is spent', '3 of max_rewinds 3', 'pf step ask', '--per-owner']) assert.ok(a.body.includes(w), `${w}: ${a.body}`);
-  assert.equal(f.handoffDoc(), before);
-  await f.ownerSays('review', '2026-11-11T12:00:00.000000001Z', '再给一轮。');
-  a = await f.call('handoff', { status: 'fail', body: reentry(), per_owner: '2026-11-11T12:00:00.000000001Z' });
+  const a = await f.call('handoff', { status: 'fail', body: reentry() });
   assert.equal(a.code, 200, a.body);
   const rec = stepcall.handoffOf(await f.ledger(), 'review', 2);
   assert.equal(rec?.handoff?.status, 'fail');
-  assert.ok(rec?.handoff?.per_owner);
+  assert.equal(rec?.handoff?.per_owner ?? '', '');
+});
+
+test('--park names why a blocked hand-off parks: blocked only, one of the step kinds, kept on the ledger', T, async (t) => {
+  const f = new Fixture('wi_park');
+  t.after(() => f.cleanup());
+  f.writeExec({ review: { status: capsule.StepInProgress, round: 1 } });
+  f.as('review', 1);
+  let a = await f.call('handoff', { status: 'done', body: c4Body(), park: 'question' });
+  assert.equal(a.code, 400, a.body);
+  assert.match(a.body, /--park belongs to blocked only/);
+  a = await f.call('handoff', { status: 'blocked', body: c4Body(), reason: 'x', park: 'later' });
+  assert.equal(a.code, 400, a.body);
+  assert.match(a.body, /--park \\"later\\" is none of question, human-gate, approval, env/);
+  a = await f.call('handoff', { status: 'blocked', body: c4Body(), reason: 'who decides the layout', park: 'question' });
+  assert.equal(a.code, 200, a.body);
+  assert.equal(stepcall.handoffOf(await f.ledger(), 'review', 1)?.handoff?.park, 'question');
+});
+
+test("the round a second rework opens hands off done only over its checked premises", T, async (t) => {
+  const f = new Fixture('wi_prem');
+  t.after(() => f.cleanup());
+  const steps = { build: { status: capsule.StepInProgress, round: 3 } };
+  const premises = (verdict: string, round: string) => {
+    mkdirSync(join(f.capDir, 'artifacts', 'rework'), { recursive: true });
+    writeFileSync(join(f.capDir, 'artifacts', 'rework', 'premises.json'), JSON.stringify({ schema: 'pf-step-result/1', round, verdict }));
+  };
+  // one charged rewind: nothing asked of the round
+  withRewinds(f, steps, rewinds(capsule.RewindCharged, 1));
+  f.as('build', 1);
+  let a = await f.call('handoff', { status: 'done', body: c4Body() });
+  assert.equal(a.code, 200, a.body);
+  // the second charged rewind sent the work back to build: its done needs the premises of this round
+  withRewinds(f, steps, rewinds(capsule.RewindCharged, 2));
+  f.as('build', 2);
+  a = await f.call('handoff', { status: 'done', body: reentry() });
+  assert.equal(a.code, 400, a.body);
+  assert.match(a.body, /premises\.py/);
+  premises('fail', '3');
+  a = await f.call('handoff', { status: 'done', body: reentry() });
+  assert.equal(a.code, 400, a.body);
+  premises('pass', '2');
+  a = await f.call('handoff', { status: 'done', body: reentry() });
+  assert.equal(a.code, 400, `an earlier round's premises do not count: ${a.body}`);
+  premises('pass', '3');
+  a = await f.call('handoff', { status: 'done', body: reentry() });
+  assert.equal(a.code, 200, a.body);
 });
 
 test('TestStepHandoffDoneNeedsTheDeclaredWrapAttrs: done waits for every declared wrap attr of its own round', T, async (t) => {
@@ -150,29 +185,15 @@ test('TestStepHandoffReadsOnlyTheStepGraph: a broken later definition refuses no
 
 const pf67MovedReason = 'the default branch moved since verification (verified aaa1111, now bbb2222); sync, verify and publish again';
 
-test("TestStepHandoffFailOverTheUncountedBudgetAsksTheOwner: a FAIL in the lane's uncounted class spends that class's cap", T, async (t) => {
+test("a FAIL in the lane's uncounted class past that class's cap is accepted the same way", T, async (t) => {
   const f = new Fixture('wi_pf67u');
   t.after(() => f.cleanup());
   const steps = { verification: { status: capsule.StepInProgress, round: 4 } };
   withRewinds(f, steps, [{ gate: 'verification', to_step: 'build', class: capsule.RewindUncounted }]);
   f.as('verification', 1);
-  const before = f.handoffDoc();
-  let a = await f.call('handoff', { status: 'fail', reason: pf67MovedReason, body: c4Body() });
-  assert.equal(a.code, 400, a.body);
-  for (const w of ['uncounted rewind budget is spent', '1 of uncounted_rewinds.max 1', 'pf step ask', '--per-owner']) assert.ok(a.body.includes(w), `${w}: ${a.body}`);
-  assert.equal(f.handoffDoc(), before);
-  await f.ownerSays('verification', '2026-11-16T05:00:00.000000001Z', '再给一轮。');
-  a = await f.call('handoff', { status: 'fail', reason: pf67MovedReason, body: reentry(), per_owner: '2026-11-16T05:00:00.000000001Z' });
+  const a = await f.call('handoff', { status: 'fail', reason: pf67MovedReason, body: c4Body() });
   assert.equal(a.code, 200, a.body);
-  withRewinds(f, steps, rewinds(capsule.RewindCharged, 3));
-  f.as('verification', 2);
-  a = await f.call('handoff', { status: 'fail', reason: pf67MovedReason, body: reentry() });
-  assert.equal(a.code, 200, a.body);
-  withRewinds(f, steps, rewinds(capsule.RewindCharged, 3));
-  f.as('verification', 3);
-  a = await f.call('handoff', { status: 'fail', reason: 'the demo is red', body: reentry() });
-  assert.equal(a.code, 400, a.body);
-  assert.match(a.body, /3 of max_rewinds 3/);
+  assert.equal(stepcall.handoffOf(await f.ledger(), 'verification', 1)?.handoff?.status, 'fail');
 });
 
 // ---------------------------------------------------------------------------
