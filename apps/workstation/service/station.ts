@@ -74,6 +74,7 @@ import { createTeamMessagesRoute } from './team-messages.ts';
 import { createAlertsRoute } from './alerts.ts';
 import { maxUploadBytes, storeUpload } from './uploads.ts';
 import { createWorkItemsRoute } from './work-items.ts';
+import { createRunNotesRoute } from './run-notes.ts';
 import { createWorkflows } from './workflows.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { createWorkspaces } from './workspaces.ts';
@@ -133,7 +134,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   } });
   // The data routes read pf for the (workspace, Cell, project) pairs the workspace registry allows.
   const routes: RouteHandler[] = [workspaces.handle, createMemoryRoute(pf, workspaces.scope),
-    createTeamMessagesRoute(pf, workspaces.scope), createWorkItemsRoute(pf, workspaces.scope),
+    createTeamMessagesRoute(pf, workspaces.scope), createWorkItemsRoute(pf, workspaces.scope), createRunNotesRoute(pf, workspaces.scope),
     // 设置 → 项目 reads and changes each Cell's AIHub projects, not a workspace's pairs; 设置 → 用户 an admin's users.
     createProjectsRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }), createUsersRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }),
     // The AIHub 大盘 reads one Cell's AIHub as its key may read it, not a workspace's pairs (dashboard.ts).

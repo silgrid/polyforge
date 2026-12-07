@@ -308,7 +308,7 @@ function normalize(v: unknown, side: string): unknown {
       .replaceAll(side + '/', '<root>/')
       .replace(/(\/\.[^/"\\]*\.)\d+(\.tmp)/g, '$1N$2')
       .replace(/(\.tmp-)\d+/g, '$1N')
-      .replace(/(\d{8}T\d{6}Z-[^/]*?-)[0-9a-f]{8}/g, '$1SSSSSSSS'),
+      .replace(/(\d{4}-\d{2}-\d{2}-\d{6}-[^/]*?-)[0-9a-f]{8}/g, '$1SSSSSSSS'),
   );
 }
 
@@ -330,7 +330,7 @@ function snapshot(root: string): string[] {
     }
   };
   walk(encodeGoString(root), '');
-  return out.map((s) => s.replace(/(\d{8}T\d{6}Z-[^/]*?-)[0-9a-f]{8}/g, '$1SSSSSSSS'));
+  return out.map((s) => s.replace(/(\d{4}-\d{2}-\d{2}-\d{6}-[^/]*?-)[0-9a-f]{8}/g, '$1SSSSSSSS'));
 }
 
 test('layout xval: TS against Go\'s frozen answers on the same fixtures', { timeout: 600_000 }, async (t: TestContext) => {

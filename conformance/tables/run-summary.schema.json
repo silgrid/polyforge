@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pf-run-summary/1",
+  "description": "One work item's run on one capsule, summed up mechanically by the host that holds its session and written to the AIHub at every session end that leaves the capsule: done (after the wrap step), parked and failed. A summary is cumulative over its capsule: a later summary of the same (work_item.id, capsule.id) supersedes the earlier one for every field but outcome, so a reader takes the latest per capsule for the counts and every summary's outcome for the parked history (a ticket parked, resumed and finished has two). A work item that went back to draft runs again on a new capsule; its capsules' latest summaries add up. Numbers only: no prompt, transcript, diff or note text is copied; the free texts are the engine's own reasons, capped. Every field's description names its source; the writer fills a field it cannot read with null (or the empty value its type allows) and never with an estimate. At most 64 KiB serialized.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "written_at", "work_item", "lane", "capsule", "outcome", "steps", "infra_failures", "rewinds", "review", "verification", "notes", "usage"],
+  "x-reason-prefixes": [
+    {"prefix": "the lane's rewind budget is spent:", "kind": "rework_exhausted"},
+    {"prefix": "no usable model: ", "kind": "model_unavailable"}
+  ],
+  "properties": {
+    "schema": {"description": "The schema tag.", "const": "pf-run-summary/1"},
+    "written_at": {"description": "Source: the writing host's clock when it builds the summary (RFC 3339, UTC).", "type": "string", "format": "date-time"},
+    "work_item": {
+      "description": "Source: runtime-state/work-item.json (the claim answer).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "slug", "project"],
+      "properties": {
+        "id": {"description": "work-item.json id.", "type": "string", "pattern": "^wi_"},
+        "slug": {"description": "work-item.json slug (\"\" when it has none).", "type": "string"},
+        "project": {"description": "work-item.json project.", "type": "string", "minLength": 1}
+      }
+    },
+    "lane": {
+      "description": "Source: the lane pin the first claim fixed (the work item's lane_pin, the same the capsule materialized), the capsule's sync/materialized.json content_hash for the hash, and the lane's max_rewinds from the pinned workflow.yaml.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "name", "version", "hash", "max_rewinds"],
+      "properties": {
+        "source": {"description": "lane_pin.source.", "enum": ["builtin", "workspace", "public"]},
+        "name": {"description": "lane_pin.name.", "type": "string", "minLength": 1},
+        "version": {"description": "lane_pin.version: the registry version of a public lane, null otherwise.", "type": ["integer", "null"], "minimum": 1},
+        "hash": {"description": "The content hash of the lane the capsule actually ran: lane_pin.hash for a public lane; a built-in or workspace lane's pin carries no hash, so the writer takes the capsule's sync/materialized.json content_hash (the hash of the lane snapshot it materialized) instead. Readers tell built-in lane versions apart by it; \"\" only when neither can be read.", "type": "string"},
+        "max_rewinds": {"description": "The pinned workflow.yaml's max_rewinds (the budget the charged rewinds count against).", "type": "integer", "minimum": 0}
+      }
+    },
+    "capsule": {
+      "description": "Source: capsule.json and the session this summary closes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "machine", "first_claim_at", "session_claimed_at", "session_ended_at"],
+      "properties": {
+        "id": {"description": "capsule.json capsule_id.", "type": "string", "minLength": 1},
+        "machine": {"description": "The writing host's machine id (it holds the session).", "type": "string", "minLength": 1},
+        "first_claim_at": {"description": "capsule.json created_at: the first claim created the capsule.", "type": "string", "format": "date-time"},
+        "session_claimed_at": {"description": "The claim (or re-claim after a resume) that opened the session this summary closes.", "type": "string", "format": "date-time"},
+        "session_ended_at": {"description": "The session end this summary accompanies (the writer's clock).", "type": "string", "format": "date-time"}
+      }
+    },
+    "outcome": {
+      "description": "Source: the engine's stop_reason as the session end maps it (wrapped → done, blocked → parked, failed → failed) and runtime-state/execution.json blocked_reason (the failure detail for failed).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reason", "reason_kind"],
+      "properties": {
+        "status": {"description": "The work item status the session end reports.", "enum": ["done", "parked", "failed"]},
+        "reason": {"description": "execution.json blocked_reason (parked) or the failure detail (failed), cut at 1000 characters; \"\" for done.", "type": "string", "maxLength": 1000},
+        "reason_kind": {"description": "\"\" for done; else the kind of the first x-reason-prefixes entry whose prefix outcome.reason starts with (writers and readers read the one table), other when none matches.", "enum": ["", "rework_exhausted", "model_unavailable", "other"]}
+      }
+    },
+    "steps": {
+      "description": "Source: the daemon-stamped sections of artifacts/handoff.md, one per handed-off dispatch, in document order, then one entry per step execution.json marks skipped. A dispatch that never handed off (an infra failure) is in infra_failures instead.",
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["step", "round", "dispatch", "status", "started_at", "ended_at", "duration_s", "model", "usage"],
+        "properties": {
+          "step": {"description": "Section row 步骤/Step.", "type": "string", "minLength": 1},
+          "round": {"description": "Section row 轮次/Round (0 for a skipped step).", "type": "integer", "minimum": 0},
+          "dispatch": {"description": "Section row 派发/Dispatch (0 for a skipped step).", "type": "integer", "minimum": 0},
+          "status": {"description": "Section row 状态/Status (the hand-off status); skipped for a step execution.json skipped.", "enum": ["done", "fail", "fixup", "blocked", "skipped"]},
+          "started_at": {"description": "Section row 开始/Started; null for a skipped step or when the row says unknown.", "type": ["string", "null"], "format": "date-time"},
+          "ended_at": {"description": "Section row 结束/Ended; null as started_at.", "type": ["string", "null"], "format": "date-time"},
+          "duration_s": {"description": "Section row 耗时/Duration in whole seconds; null when absent.", "type": ["integer", "null"], "minimum": 0},
+          "model": {"description": "Section row 模型/Model (\"\" when absent).", "type": "string"},
+          "usage": {"description": "Section row Token 用量/Token usage; null when it says unknown or the step was skipped.", "oneOf": [{"type": "null"}, {"$ref": "#/$defs/usage"}]}
+        }
+      }
+    },
+    "infra_failures": {
+      "description": "Source: execution.json steps[*].attempts whose cause is infra_failure: the dispatches that failed for the infrastructure (rate limit, model error, timeout) and were retried.",
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["step", "at", "failure_cause", "candidate"],
+        "properties": {
+          "step": {"description": "The step whose attempt it is.", "type": "string", "minLength": 1},
+          "at": {"description": "The attempt's started_at.", "type": ["string", "null"], "format": "date-time"},
+          "failure_cause": {"description": "The attempt's failure_cause.", "type": "string"},
+          "candidate": {"description": "The attempt's candidate (the model and harness it ran on).", "type": "string"}
+        }
+      }
+    },
+    "rewinds": {
+      "description": "Source: execution.json rewind_stats.rewinds, oldest first. Rework rounds are the charged ones.",
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["gate", "to_step", "class", "at", "reason"],
+        "properties": {
+          "gate": {"description": "rewinds[].gate: the gate whose fail rewound.", "type": "string"},
+          "to_step": {"description": "rewinds[].to_step.", "type": "string"},
+          "class": {"description": "rewinds[].class: charged counts against max_rewinds.", "enum": ["charged", "owner", "uncounted", "landing"]},
+          "at": {"description": "rewinds[].at.", "type": ["string", "null"], "format": "date-time"},
+          "reason": {"description": "rewinds[].reason, cut at 1000 characters.", "type": "string", "maxLength": 1000}
+        }
+      }
+    },
+    "review": {
+      "description": "Source: every review round's artifacts/review.json (pf-review/1; the capsule's git history keeps each round's version), and the stamped fixup sections. A capsule whose lane has no review step: rounds [], first_pass null.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rounds", "first_pass", "fixup"],
+      "properties": {
+        "rounds": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["round", "verdict", "blocking", "non_blocking", "classes", "acceptance"],
+            "properties": {
+              "round": {"description": "review.json round.", "type": "integer", "minimum": 1},
+              "verdict": {"description": "review.json verdict; when a round has no review.json, its stamped section's status read as done → merge, fixup → fixup, fail → redo.", "enum": ["merge", "fixup", "redo"]},
+              "blocking": {"description": "review.json findings with severity blocking (null without review.json).", "type": ["integer", "null"], "minimum": 0},
+              "non_blocking": {"description": "review.json findings with severity non-blocking (null without review.json).", "type": ["integer", "null"], "minimum": 0},
+              "classes": {"description": "The blocking findings per class (empty without review.json).", "type": "object", "additionalProperties": false,
+                "properties": {"bug": {"type": "integer"}, "ac_gap": {"type": "integer"}, "regression": {"type": "integer"}, "ruling": {"type": "integer"}, "project_rule": {"type": "integer"}}},
+              "acceptance": {"description": "review.json acceptance entries per result (empty without review.json).", "type": "object", "additionalProperties": false,
+                "properties": {"pass": {"type": "integer"}, "fail": {"type": "integer"}, "undetermined": {"type": "integer"}, "unreachable": {"type": "integer"}}}
+            }
+          }
+        },
+        "first_pass": {"description": "rounds[0].verdict == merge; null when there is no round.", "type": ["boolean", "null"]},
+        "fixup": {
+          "description": "The stamped fixup sections.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["runs", "done"],
+          "properties": {
+            "runs": {"description": "Fixup sections handed off.", "type": "integer", "minimum": 0},
+            "done": {"description": "Those with status done (a fail rewinds to build and is a charged rewind).", "type": "integer", "minimum": 0}
+          }
+        }
+      }
+    },
+    "verification": {
+      "description": "Source: the stamped verification sections, and each round's verification result details for the reused checks. A lane without a verification step: rounds [], first_red null.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rounds", "first_red"],
+      "properties": {
+        "rounds": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["round", "status", "ran", "reused"],
+            "properties": {
+              "round": {"description": "Section row 轮次/Round.", "type": "integer", "minimum": 1},
+              "status": {"description": "Section row 状态/Status.", "enum": ["done", "fail", "blocked"]},
+              "ran": {"description": "Checks the round ran (its result details); null when the result does not say.", "type": ["integer", "null"], "minimum": 0},
+              "reused": {"description": "Checks it reused from build's green results (reused_from in the result details); null when the result does not say.", "type": ["integer", "null"], "minimum": 0}
+            }
+          }
+        },
+        "first_red": {"description": "rounds[0].status == fail; null when there is no round.", "type": ["boolean", "null"]}
+      }
+    },
+    "notes": {
+      "description": "Source: the AIHub's run notes of the work item (GET /api/v1/work-items/{id}/notes) read when the summary is built, after the wrap's marks; null when they cannot be read.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["total", "by_kind", "by_state"],
+          "properties": {
+            "total": {"description": "Notes of the work item.", "type": "integer", "minimum": 0},
+            "by_kind": {"description": "Notes per kind.", "type": "object", "additionalProperties": false,
+              "properties": {"decision": {"type": "integer"}, "question": {"type": "integer"}, "notice": {"type": "integer"}, "out_of_scope": {"type": "integer"}, "risk": {"type": "integer"}}},
+            "by_state": {"description": "Notes per state.", "type": "object", "additionalProperties": false,
+              "properties": {"open": {"type": "integer"}, "handled": {"type": "integer"}, "pending": {"type": "integer"}, "follow_up": {"type": "integer"}, "dropped": {"type": "integer"}, "agreed": {"type": "integer"}, "disagreed": {"type": "integer"}, "deferred": {"type": "integer"}}}
+          }
+        }
+      ]
+    },
+    "usage": {
+      "description": "Source: the sums of steps[*].usage. A dispatch that ended without a hand-off (an ask, an infra failure) is never stamped and is not in the sums; the pre-claim analysis runs elsewhere and is not here either.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["known_dispatches", "unknown_dispatches", "total", "by_step", "by_model"],
+      "properties": {
+        "known_dispatches": {"description": "steps entries (not skipped) whose usage is known.", "type": "integer", "minimum": 0},
+        "unknown_dispatches": {"description": "steps entries (not skipped) whose usage is null.", "type": "integer", "minimum": 0},
+        "total": {"description": "The known usages summed.", "$ref": "#/$defs/usage"},
+        "by_step": {"description": "The known usages summed per step id.", "type": "object", "additionalProperties": {"$ref": "#/$defs/usage"}},
+        "by_model": {"description": "The known usages summed per model.", "type": "object", "additionalProperties": {"$ref": "#/$defs/usage"}}
+      }
+    }
+  },
+  "$defs": {
+    "usage": {
+      "description": "Token counts as the hand-off header stamps them (stepcall usage): numbers only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "cache_read", "cache_write", "output"],
+      "properties": {
+        "input": {"type": "integer", "minimum": 0},
+        "cache_read": {"type": "integer", "minimum": 0},
+        "cache_write": {"type": "integer", "minimum": 0},
+        "output": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}
