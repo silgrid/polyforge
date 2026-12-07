@@ -134,16 +134,16 @@ test('只看我的: mine only, my queue counted and listed too; the choice is sa
   await expect(dash(page).locator('.dash-banner')).toHaveCount(0);
   await expectLater(dash(page).locator('.dash-overview'), 'v0.4 M1 起提供：我的今日成本、我的失败（24 小时）', ['我的今日成本', '我的失败（24 小时）']);
   await expect(metric(page, '我的运行中').locator('.dash-metric-value')).toHaveText('40');
-  // 我的排队: a real count now (the AIHub filters the queue too), a way into 执行
-  await expect(metric(page, '我的排队').locator('.dash-metric-value')).toHaveText('8');
-  await expect(metric(page, '我的排队').locator('.dash-later-value')).toHaveCount(0);
+  // 我的就绪: a real count now (the AIHub filters the queue too), a way into 执行
+  await expect(metric(page, '我的就绪').locator('.dash-metric-value')).toHaveText('8');
+  await expect(metric(page, '我的就绪').locator('.dash-later-value')).toHaveCount(0);
   await expect(dash(page)).not.toContainText('摘要行不带提单人');
   await expect(dash(page).getByRole('region', { name: /^我的执行/ }).locator('.dash-row')).toHaveCount(8);
   expect(overviewReads(requests).at(-1)?.params.lens).toBe('mine');
-  // 执行's queue under 只看我的: my queued work items, listed.
-  await metric(page, '我的排队').locator('.dash-metric-value').click();
+  // 执行's queue under 只看我的: my ready work items, listed.
+  await metric(page, '我的就绪').locator('.dash-metric-value').click();
   await expect(tab(page, '执行')).toHaveAttribute('aria-current', 'page');
-  await expect(dash(page).getByRole('group', { name: '状态' }).getByRole('button', { name: /^排队/ })).toHaveText('排队（可执行） 8');
+  await expect(dash(page).getByRole('group', { name: '状态' }).getByRole('button', { name: /^就绪/ })).toHaveText('就绪（可执行） 8');
   await expect(listRows(page)).toHaveCount(8);
   await expect(dash(page).locator('.dash-pager span')).toHaveText('第 1–8 条，共 8 条');
   expect(requests.filter(call => call.path === '/api/dashboard/active').at(-1)?.params).toEqual({ profile: 'default', status: 'ready', lens: 'mine' });
@@ -169,7 +169,7 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
   const requests = await openDashboard(page);
   await tab(page, '执行').click();
   const status = dash(page).getByRole('group', { name: '状态' });
-  await expect(status.getByRole('button')).toHaveText(['运行中 112', '暂停 3', '受阻 6', '排队（可执行） 37']);
+  await expect(status.getByRole('button')).toHaveText(['运行中 112', '暂停 3', '搁置 6', '就绪（可执行） 37']);
   await expect(listRows(page)).toHaveCount(25);
   // R1: each filter says what it is by its own text (「全部机器」…), its field's name only its accessible name.
   const toolbar = dash(page).locator('.dash-toolbar');
@@ -221,7 +221,7 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
   // The queue: summary rows, what each waits for, paged at the host with its cursor passed back as is.
   await dash(page).getByRole('combobox', { name: '项目', exact: true }).selectOption('');
   await dash(page).getByRole('combobox', { name: '工作流' }).selectOption('');
-  await status.getByRole('button', { name: /^排队/ }).click();
+  await status.getByRole('button', { name: /^就绪/ }).click();
   await expect(pager.locator('span')).toHaveText('第 1–25 条，共 37 条');
   await pager.getByRole('button', { name: '下一页' }).click();
   await expect(pager.locator('span')).toHaveText('第 26–37 条，共 37 条');
@@ -251,9 +251,9 @@ test('one row where it fits: 执行\'s statuses and filters, 执行池\'s rows, 
   await tab(page, '执行').click();
   const status = dash(page).getByRole('group', { name: '状态' });
   const combo = (name: string) => dash(page).getByRole('combobox', { name, exact: true });
-  await status.getByRole('button', { name: /^排队/ }).click();
+  await status.getByRole('button', { name: /^就绪/ }).click();
   await expect(listRows(page)).toHaveCount(25);
-  // 排队 (and 暂停, 受阻): the statuses, 工作流 and 分组 on the one row.
+  // 就绪 (and 暂停, 搁置): the statuses, 工作流 and 分组 on the one row.
   expect(new Set(await middles([status, combo('工作流'), combo('分组')])).size).toBe(1);
   await page.screenshot({ path: info.outputPath('aihub-active-one-row.png') });
   // 运行中 adds four filters: they follow on the same row and wrap only where it runs out.
@@ -442,7 +442,7 @@ test('「去设置 ›」 opens 设置 where it says: the AIHub, a project, 工�
   await dash(page).getByRole('navigation', { name: '项目列表' }).getByRole('button', { name: /^polyforge/ }).click();
   const project = dash(page).getByRole('region', { name: '项目详情' });
   await expect(project).toContainText('我的角色 维护者 · 成员 3 · 仓库 2');
-  await expect(project).toContainText('现在：运行 38 · 排队 0 · 受阻 0');
+  await expect(project).toContainText('现在：运行 38 · 就绪 0 · 搁置 0');
   await expect(project).toContainText('本机绑定：/fixture/work');
   await expect(project.getByRole('region', { name: /^成员/ })).toContainText('林（我）');
   await project.getByRole('button', { name: '去设置 › 项目' }).click();
@@ -488,10 +488,10 @@ test('whole-read states: a refused key, an old AIHub, a failed read with 复制�
   await expect(dash(page).getByText('default：pf 返回 CORE-503：hub busy')).toBeVisible();
   await expect(dash(page).getByRole('button', { name: '复制详情' })).toBeVisible();
   state.issue = undefined;
-  state.gap = { unavailable: '无法读取受阻的工单。', reason: 'default：pf 返回 CORE-500', detail: 'queue --status blocked' };
+  state.gap = { unavailable: '无法读取搁置的工单。', reason: 'default：pf 返回 CORE-500', detail: 'queue --status parked' };
   await dash(page).getByRole('button', { name: '重试' }).click();
   await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
-  await expect(dash(page).getByRole('alert').filter({ hasText: '无法读取受阻的工单。' })).toBeVisible();
+  await expect(dash(page).getByRole('alert').filter({ hasText: '无法读取搁置的工单。' })).toBeVisible();
 });
 
 test('an AIHub this host cannot use now leaves the others readable; without any AIHub the page says so', async ({ page }) => {
