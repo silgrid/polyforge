@@ -367,7 +367,7 @@ ok 'step_title mac：应用不带镜像，配对频道的 base/arm64；不再说
 # A session Pi Web 0.1.14 started carries NODE_ENV=production (npm ci then skips devDependencies): the two entry points
 # drop it before their first command — a readlink that records its environment comes first on PATH.
 mkdir -p "$T/envbin"
-printf '#!/bin/sh\nenv > "%s/entry-env"\nexec /usr/bin/readlink "$@"\n' "$T" > "$T/envbin/readlink"
+printf '#!/bin/sh\nenv > "%s/entry-env"\numask > "%s/entry-umask"\nexec /usr/bin/readlink "$@"\n' "$T" "$T" > "$T/envbin/readlink"
 chmod +x "$T/envbin/readlink"
 entry_env_clean() {   # entry_env_clean SCRIPT ARGS...: the script's first command saw no NODE_ENV
   rm -f "$T/entry-env"
@@ -376,6 +376,12 @@ entry_env_clean() {   # entry_env_clean SCRIPT ARGS...: the script's first comma
 }
 ok 'dev-release.sh：NODE_ENV=production 进不了它的第一个命令' entry_env_clean "$KIT/dev-release.sh"
 ok 'precheck.sh：NODE_ENV=production 进不了它的第一个命令' entry_env_clean "$KIT/precheck.sh" --help
+# rc.1: the kit inherited the host shell's umask 077, so verify's fixtures (test-unit, service-test, site-test), the Mac ZIP
+# and the AIHub image came out 0700/0600 where the gates (run-g.sh, umask 022) and dev.31 had 0755/0644.
+for e in dev-release.sh precheck.sh; do
+  ok "$e：调用者 umask 077，它的第一个命令起就是 umask 022" bash -c '
+    rm -f "$2/entry-umask"; umask 077; PATH=$2/envbin:$PATH bash "$1" --help > /dev/null 2>&1; [[ $(cat "$2/entry-umask") == 0022 ]]' _ "$KIT/$e" "$T"
+done
 for m in bundle app image full; do
   SD=$(DRY=1 MODE=$m DIST_CHANNEL=dev DIST_KEY_NAME=dev DIST_PUBKEY=$T/test-public.pem DIST_KEY=$T/test-private.pem W=/w L=/l \
     VERSION=0.3.0-dev.27 TAG=dev27 PFX=x SECURITY=false bash "$LIB/steps/stage.sh" 2>&1)
@@ -572,8 +578,6 @@ ok 'mac（dry-run）：应用不带镜像（MACSPLIT：没有 export-base、PF_K
      $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-dev.26"* &&
      $1 != *PF_KIRI_UPDATE_CONFIG* && $1 != *PF_CLIENT_UPDATE_FEED_URL* && $1 != *export-seed* && $1 != *PF_KIRI_SEED_DIR* &&
      $1 != *rollback-to-previous* && $1 == *"Polyforge-0.3.0-dev.26-arm64.zip"* && $1 != *"/image/0.3.0-dev.26/arm64"* ]]' _ "$MC"
-ok 'mac（dry-run）：package:mac 的预检与打包在 umask 022 下（发布 shell 的 077 让 ZIP 里成了 0700 目录、0600 文件）' bash -c '
-  [[ $1 == *"$ umask 022"*"npm run package:mac -- --preflight)"*"npm run package:mac)"* ]]' _ "$MC"
 ok 'verify-mac.py：ZIP 每一项其他用户可读（目录可进），链接除外' bash -c '
   grep -qF "zipfile.ZipFile(zip_path)" "$1" && grep -qF "0o005 if item.is_dir() else 0o004" "$1" && grep -qF "stat.S_ISLNK(mode)" "$1"' _ "$LIB/smoke/verify-mac.py"
 MA=$(DRY=1 MODE=app VERSION=0.3.0-dev.29 TAG=dev29 PFX=pf286-dev29- W=/w L=/l DIST_CHANNEL=dev FULL_VERSION=0.3.0-dev.27 FULL_IMAGE_arm64=img:27 bash "$LIB/steps/mac.sh" 2>&1)
@@ -1696,7 +1700,7 @@ cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/v
 sed -i 's/^step_limits() {$/step_limits() {\n  [[ -z ${FK_LIMITS:-} || $1 != "${FK_LIMITS%% *}" ]] || { echo "${FK_LIMITS#* }"; return 0; }/' "$FKK/lib/common.sh"
 for s in $(plan_for bundle) handoff; do   # one stub per script
   read -r script _ <<< "$(step_script "$s")"
-  printf '#!/usr/bin/env bash\nstep=%s\necho "stub $step keep=${SMOKE_KEEP_GOING:-unset} only=${VERIFY_ONLY:-}"\n[[ $step != freeze ]] || git -C %s rev-parse HEAD > "$W/source-commit.txt"\n[[ ! -f %s/sleep/$step ]] || sleep 30\nexit "$(cat %s/rc/$step 2> /dev/null || echo 0)"\n' \
+  printf '#!/usr/bin/env bash\nstep=%s\necho "stub $step keep=${SMOKE_KEEP_GOING:-unset} only=${VERIFY_ONLY:-} umask=$(umask)"\n[[ $step != freeze ]] || git -C %s rev-parse HEAD > "$W/source-commit.txt"\n[[ ! -f %s/sleep/$step ]] || sleep 30\nexit "$(cat %s/rc/$step 2> /dev/null || echo 0)"\n' \
     "${script%.sh}" "$FKR" "$FK" "$FK" > "$FKK/lib/steps/$script"
 done
 echo one > "$FKR/apps/x"
@@ -1727,6 +1731,10 @@ ok 'dev-release.sh（假 kit）：卡住的步骤被看门狗停下（125），�
 rm -f "$FK/sleep/"*
 FK_RC=$(fk_run ok)
 ok 'dev-release.sh（假 kit）：全部 0 → 0' test "$FK_RC" = 0
+FK_RC=$(umask 077; fk_run um)
+ok 'dev-release.sh（假 kit）：调用者 umask 077 → 每个步骤 umask 0022，W 与 L 仍是 0700' bash -c '
+  [[ $1 == 0 ]] && ! grep -L "umask=0022" "$2"/r-um/*/steps/*.log | grep -q . && [[ $(grep -l "umask=0022" "$2"/r-um/*/steps/*.log | wc -l) -gt 5 ]] &&
+  [[ $(stat -c %a "$2"/s-um/*/) == 700 && $(stat -c %a "$2"/r-um/*/) == 700 ]]' _ "$FK_RC" "$FK"
 # RELFLOW2: --commit, --resume verify --only, a resume after HEAD moved.
 FK_C1=$(git -C "$FKR" rev-parse HEAD)
 eq 'dev-release.sh（假 kit）：冻结的提交 = kit 所在 checkout 的 HEAD' "$FK_C1" bash -c 'cat "$1"/s-ok/*/source-commit.txt' _ "$FK"
@@ -2068,7 +2076,8 @@ ok 'deps（dry-run）：仓库根 npm ci（不跑安装脚本），client 的 no
      $1 == *"(cd /w/source/apps/client && node node_modules/electron/install.js)"* && $1 != *"npm --prefix"* ]]' _ "$DPD"
 # rc.1: a release shell's umask 077 left node_modules 0700/0600, and images' in-image tests (node, 1000:1000, the
 # snapshot's node_modules mounted) could not resolve @polyforge/harness; a deps re-run kept the 0700 directory (npm ci
-# empties node_modules, it does not recreate it). The stub npm ci writes as npm does (umask, an existing directory
+# empties node_modules, it does not recreate it). The kit runs under umask 022 now (dev-release.sh, precheck.sh: the
+# entry cases below); snapshot_deps still starts from a clean tree. The stub npm ci writes as npm does (umask, an existing directory
 # kept); the stub node is electron's install.js (the binary under the root's node_modules/electron, through the link).
 SD=$T/sdeps
 mkdir -p "$SD/bin" "$SD/src/apps/client" "$SD/src/packages/harness"
@@ -2079,14 +2088,14 @@ chmod +x "$SD/bin/npm" "$SD/bin/node"
 # an earlier install under umask 077: the root's, a workspace's and the client's node_modules 0700, a stale entry
 (umask 077; mkdir -p "$SD/src/node_modules/stale" "$SD/src/packages/harness/node_modules/x" "$SD/src/apps/client/node_modules" &&
   ln -s ../../../node_modules/electron "$SD/src/apps/client/node_modules/electron")
-ok 'snapshot_deps：调用者 umask 077、之前 077 装过（node_modules 0700）也装成其他用户可读，调用者的 umask 不变' bash -c '
-  . "$1"; umask 077; PATH="$2/bin:$PATH" DRY=0 snapshot_deps "$2/src" "$2/deps" || exit 1
-  [[ $(umask) == 0077 && -z $(find "$2/src/node_modules" "$2/src/apps/client/node_modules" \( -type d ! -perm -o=rx -o ! -type d ! -type l ! -perm -o=r \) -print -quit) &&
+ok 'snapshot_deps：之前 077 装过（node_modules 0700），在发布工具的 umask 022 下重装成其他用户可读' bash -c '
+  . "$1"; umask 022; PATH="$2/bin:$PATH" DRY=0 snapshot_deps "$2/src" "$2/deps" || exit 1
+  [[ -z $(find "$2/src/node_modules" "$2/src/apps/client/node_modules" \( -type d ! -perm -o=rx -o ! -type d ! -type l ! -perm -o=r \) -print -quit) &&
      $(stat -c %a "$2/src/node_modules") == 755 && $(stat -c %a "$2/src/node_modules/@polyforge/harness/package.json") == 644 ]]' _ "$LIB/common.sh" "$SD"
 ok 'snapshot_deps：重装前清掉旧的 node_modules（根与各 workspace 的），Electron 二进制经 client 的链接就位' bash -c '
   [[ ! -e $1/src/node_modules/stale && ! -e $1/src/packages/harness/node_modules && -L $1/src/apps/client/node_modules/electron &&
      -x $1/src/apps/client/node_modules/electron/dist/electron ]]' _ "$SD"
-ok 'deps（dry-run）：umask 022 下先删掉 node_modules 再 npm ci' bash -c '[[ $1 == *"$ umask 022"*"$ rm -rf /w/source/node_modules"*"npm ci --include=dev"* ]]' _ "$DPD"
+ok 'deps（dry-run）：先删掉 node_modules 再 npm ci' bash -c '[[ $1 == *"$ rm -rf /w/source/node_modules"*"npm ci --include=dev"* ]]' _ "$DPD"
 PFD=$(DRY=1 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W=/w L=/l bash "$LIB/steps/pf.sh" 2>&1)
 ok 'pf（dry-run）：TS pf 由快照的 build.mjs 打一份给两种架构；每架构 make dev-build 出 aihub；workflows 与两个 skill 取自同一 tar' bash -c '
   [[ $1 == *"tar -x -C /w/pf-src -f /w/source.tar"* && $1 == *"node /w/source/packages/pf-cli/scripts/build.mjs --outfile /w/pf-artifact/pf.js --version v0.3.0-dev.29 --commit $2"* &&

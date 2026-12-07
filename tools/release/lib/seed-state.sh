@@ -30,7 +30,7 @@ for arch in "${ARCHES[@]}"; do
   manifest_verified "$PUBKEY" "$run/release/dev2/$arch" || die "$run/release/dev2/$arch 验签失败"
 done
 LAST_VERSION=$version LAST_MODE=$( (( full )) && echo full || echo bundle ) LAST_RUN=$(cd "$run" && pwd -P) LAST_COMMIT=$commit
-mkdir -p "$STATE_DIR"
+install -d -m 0700 "$STATE_DIR"
 env_write "$STATE_DIR/last-release.env" LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT
 if (( full )); then
   FULL_VERSION=$version FULL_RUN=$LAST_RUN FULL_INSTALLER=polyforge-host-installer-v$version.tar.gz

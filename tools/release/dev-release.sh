@@ -44,6 +44,12 @@ set -uo pipefail
 # test servers run in another mode. Dropped before this script runs its first command (lib/common.sh, which every step
 # sources, drops it too).
 unset NODE_ENV
+# Files the kit writes get the modes the gates and the released packages assume (dev.31's machine ran under 022): umask
+# 022 whatever the caller's. A host shell's 077 made test fixtures, packages and build contexts 0700/0600 (verify's
+# test-unit, service-test and site-test failed; the Mac ZIP, the AIHub image). What must stay private is made so
+# explicitly, not by the umask: W and L 0700 (below), the release state and the secret scan's cache 0700
+# (handoff.sh, seed-state.sh, gates.sh).
+umask 022
 # shellcheck source=lib/common.sh
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/common.sh"
 
@@ -142,7 +148,8 @@ else
     env_load "$STATE_DIR/last-full.env" || true
   fi
   if ! dry; then
-    mkdir -p "$W" "$L/steps" || die "建不了 $W 或 $L"
+    install -d -m 0700 "$W" "$L" || die "建不了 $W 或 $L"   # parents as they are; the run's own two private
+    mkdir -p "$L/steps" || die "建不了 $L/steps"
     env_write "$W/release.env" "${CONTEXT_VARS[@]}"
     printf '# step\trc\tstarted\tended\tlog\n' > "$W/steps.tsv"
   fi

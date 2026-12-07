@@ -41,8 +41,8 @@ dry || write_channel_json "$W/channel-config/channel.json" "$DIST_CHANNEL" "$PUB
 check "channel.json 的 keyId 是 $DEV_KEY_ID" test "$(dryval "$DEV_KEY_ID" jq -r .keyId "$W/channel-config/channel.json")" = "$DEV_KEY_ID"
 # What test-in-image.sh mounts into the image for its tests (node_modules, packages, workflows, test/fixtures/transcripts;
 # apps/ as /v, of which the tests copy workstation/ and client/src/shared/), read there as node (1000:1000): readable by
-# others, or the tests die on their first import. snapshot_deps installs under umask 022; a node_modules a deps step
-# left under the release shell's umask 077 is 0700/0600. The run directory W itself may stay 0700: a bind mount needs no
+# others, or the tests die on their first import. The kit runs under umask 022 (dev-release.sh); a node_modules a deps
+# step left under a shell's umask 077 is 0700/0600. The run directory W itself may stay 0700: a bind mount needs no
 # traversable parent.
 unreadable=$(dry || find "$W/source/node_modules" "$W/source/packages" "$W/source/workflows" "$W/source/test/fixtures/transcripts" \
   "$P/workstation" "$P/client/src/shared" \( -type d ! -perm -o=rx -o ! -type d ! -type l ! -perm -o=r \) -print -quit) ||

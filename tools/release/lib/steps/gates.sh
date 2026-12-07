@@ -55,7 +55,7 @@ fi
 secrets() {
   in_dry python3 -I "$LIB/gates/secret-scan.py" --self-test || { echo '扫描器自测失败'; return 1; }
   dry || [[ -f $DIST_KEY && ! -L $DIST_KEY ]] || { echo "签名私钥 $DIST_KEY 不是普通文件"; return 1; }
-  dry || mkdir -p "$STATE_DIR/scan-cache"
+  dry || install -d -m 0700 "$STATE_DIR" "$STATE_DIR/scan-cache"   # its entries name the hits
   local log=$out/gate1-scan.log
   scan_with_key "$log" --cache "$STATE_DIR/scan-cache" --allow "$LIB/gates/secret-allow.tsv" --expect-key-id "$want_id" \
     --jobs "$jobs" --hits "$out/secret-hits.tsv" "${files[@]}"
