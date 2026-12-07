@@ -8,9 +8,8 @@
 #   sh .polyforge/release.sh --verify <tag>          read-only audit of a release
 #   sh .polyforge/release.sh --help
 #
-# The release object is the green integrate batch's pinned commits
-# (polyforge#154): the release lane resolves the latest finished integrate
-# batch of the default branch, releasable only when green with no known red
+# The release object is the green integrate batch's pinned commits: the
+# release lane resolves the latest finished integrate batch of the default branch, releasable only when green with no known red
 # left unwaived, and passes its pins with --pins - one JSON file,
 # {"batch": "<batch id>", "repos": {"<repo>": "<sha>", ...}}, one entry per
 # repo the batch judged. The repo this
