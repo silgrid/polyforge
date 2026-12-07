@@ -46,6 +46,8 @@ function page(change: (value: PageDebug) => void = () => undefined): PageDebug {
     stream: { createdAt: now - 61_000, openedAt: now - 60_000, lastFrameAt: now - 1_000, frames: 30, heartbeats: 6, watches: 1,
       terminals: 0, id: streamId, ended: false },
     lastEnd: null,
+    streamEnds: { timeout: 0, host: 0, error: 0, page: 0 },
+    outages: [],
     workstation: { streamDown: false, reopenAttempt: 0, reopenDueAt: null, hasStream: true,
       watches: [{ id: 's1', ready: true, readyAt: now - 59_000 }], terminals: 0 },
     visibility: { hidden: false, trackingSince: now - 10_000, lastHiddenAt: null, hiddenCount: 0 },
@@ -284,4 +286,16 @@ test('the copy: a versioned object with the session ids, no title, no stream id,
   assert.deepEqual(copied.page.watching, { sessions: 1, ready: 1, terminals: 0 });
   assert.equal(copied.server?.sessions.rows[0].id, 's1');
   assert.deepEqual(Object.keys(copied.page.connection).sort(), ['down', 'pending', 'since', 'sources']);
+});
+
+test('the copy carries the page\'s latest outages (when, how long, which links) and its streams\' ends by reason', { timeout: 5_000 }, () => {
+  const input = quiet({
+    page: page(value => {
+      value.outages = [{ at: now - 60_000, ms: 12_000, sources: ['request', 'stream'] }, { at: now - 5_000, ms: null, sources: ['session'] }];
+      value.streamEnds = { timeout: 2, host: 0, error: 1, page: 0 };
+    }),
+  });
+  const copied = copyJson(input, {}, now);
+  assert.deepEqual(copied.page.outages, [{ at: now - 60_000, ms: 12_000, sources: ['request', 'stream'] }, { at: now - 5_000, ms: null, sources: ['session'] }]);
+  assert.deepEqual(copied.page.stream.ends, { timeout: 2, host: 0, error: 1, page: 0 });
 });

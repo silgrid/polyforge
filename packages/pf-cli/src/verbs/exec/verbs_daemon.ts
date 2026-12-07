@@ -41,10 +41,11 @@ const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.st
 // ---------------------------------------------------------------------------
 
 export const submitVerb: Verb = {
-  usage: 'pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--adopt-capsule <chain.bundle>]',
+  usage: 'pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--approve] [--adopt-capsule <chain.bundle>]',
   setup(fs) {
     fs.string('adopt-capsule', '', "continue the exported capsule chain <chain.bundle> (a git bundle create --all of a work item's hub repo) as this queued registration ticket: the local daemon stages it, the ticket is bound to the chain's lane when it has none, and the claim grafts the chain in and resumes where it stopped (the acceptance and analysis checks do not apply)");
     fs.bool('allow-no-acceptance', false, 'submit an execution ticket whose content lists no acceptance criterion (under `## Acceptance` or `## 验收`) on a lane that requires acceptance; without it such a ticket is refused');
+    fs.bool('approve', false, "record a maintainer's approval of an AI-started ticket (source ai) on its move to ready — only when the owner has said so");
     fs.bool('allow-no-analysis', false, 'submit an execution ticket whose content carries no analysis section (under `## 分析` or `## Analysis`) on a lane that requires acceptance; without it such a ticket is refused');
     fs.string('priority', 'normal', 'queue priority (low|normal|high|urgent)');
     fs.string('models', '', 'manual model candidates for EVERY step of this WI, comma-separated, in order; ' +
@@ -72,7 +73,7 @@ export const submitVerb: Verb = {
     const { name, wi } = await submitPrecheck(ctx.hub, id);
     if (wi !== null && !flagOn(fs, 'allow-no-acceptance')) await submitAcceptanceCheck(cli, wi, name);
     if (wi !== null && !flagOn(fs, 'allow-no-analysis')) await submitAnalysisCheck(cli, ctx.hub, wi, name);
-    await submitReady(ctx.hub, id, name);
+    await submitReady(ctx.hub, id, name, flagOn(fs, 'approve'));
     let raw: RawJSON;
     try {
       raw = await d.claim(ctx.engine, id, str(fs, 'priority'), models, ctx.identity.user);
@@ -194,7 +195,7 @@ function adoptLine(name: string, ad: Partial<cliT.AdoptResponse>): string {
  * submitReady: a submit is the owner's explicit go, so a draft or needs_owner work item is moved to ready (the claim
  * takes ready only) once the submit's own checks passed; a ready one is left as it is. Read with the caller's key.
  */
-export async function submitReady(hub: AihubClient, id: string, name: string): Promise<void> {
+export async function submitReady(hub: AihubClient, id: string, name: string, approve = false): Promise<void> {
   let wi: api.WorkItem | null;
   try {
     wi = await hub.getWorkItem(id);
@@ -204,7 +205,9 @@ export async function submitReady(hub: AihubClient, id: string, name: string): P
   const from = wi?.status ?? '';
   if (from !== wistatus.StatusDraft && from !== wistatus.StatusNeedsOwner) return;
   try {
-    await hub.transitionWorkItem(id, { from, to: wistatus.StatusReady, note: 'pf submit' });
+    // a maintainer's approval of an AI-started ticket rides the move (the PATCH door carries the approve flag)
+    if (approve) await hub.patchWorkItem(id, { transition: { from, to: wistatus.StatusReady, note: 'pf submit', approve: true } });
+    else await hub.transitionWorkItem(id, { from, to: wistatus.StatusReady, note: 'pf submit' });
   } catch (e) {
     throw new WrappedError(`submit: ${name} is ${from} and moving it to ready failed, so it was not submitted: `, e);
   }

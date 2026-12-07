@@ -42,6 +42,7 @@ import type { TokenRegistry } from '@polyforge/pf-engine/token';
 import { AnalysisFace, newTaskManager } from '../analysis/index.ts';
 import {
   AlertPatrol,
+  CascadePatrol,
   CellCore,
   beginAdmit,
   degradedReason,
@@ -87,7 +88,7 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { BuiltinAlertsScan, BuiltinLandingBatches, BuiltinPullReady, Scheduler, landingBatches } from '../schedules/index.ts';
+import { BuiltinAlertsScan, BuiltinLandingBatches, BuiltinPrepCascade, BuiltinPullReady, Scheduler, landingBatches } from '../schedules/index.ts';
 import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
@@ -160,6 +161,7 @@ export class CellEngine implements Cell {
   /** the Cell's schedules: the built-in pull-ready and alert patrol among them */
   readonly schedules: Scheduler;
   readonly #alerts: AlertPatrol;
+  readonly #cascade: CascadePatrol;
   /** the Cell's view of the AIHub workflow registry: the projects' installs and the pinned versions (dev.31 REG-HOST) */
   readonly publicLanes: PublicLanes;
   readonly runCtl = new AbortController();
@@ -278,6 +280,7 @@ export class CellEngine implements Cell {
       roundHub: leaseHubOf(this.hub),
     });
     this.#alerts = new AlertPatrol(this.hub, (line) => host.log(line));
+    this.#cascade = new CascadePatrol(this.hub, () => this.#planOr((pl) => pl.projects(), []), (line) => host.log(line));
     this.schedules = new Scheduler({
       dataDir: cfg.dataDir,
       workflowsDir: cfg.workflowsDir,
@@ -288,6 +291,9 @@ export class CellEngine implements Cell {
       builtins: {
         [BuiltinPullReady]: () => this.#wave(),
         [BuiltinAlertsScan]: () => this.#alerts.look(),
+        [BuiltinPrepCascade]: async () => {
+          await this.#cascade.look();
+        },
         [BuiltinLandingBatches]: landingBatches({
           dataDir: cfg.dataDir,
           workflowsDir: cfg.workflowsDir,

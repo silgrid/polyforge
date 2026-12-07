@@ -147,7 +147,9 @@ on its `pf ops status --json` row) does not keep the Host busy
 **`pf ops schedules`.** `pf ops schedules [list]` lists the routed Cell's
 schedules ([schedule contract](schedule-contract.md)) — the Bundle's
 built-in ones (`pull-ready`, whose switch stays `pf ops auto`,
-`alerts-scan`, and `integrate-trigger`, once per project: it files an
+`alerts-scan`, `prep-cascade`, which moves a ready work item whose
+dependency blocker failed or was canceled to needs_owner, and
+`integrate-trigger`, once per project: it files an
 integration batch ready on a branch once enough landings came after the
 branch's last batch, and is off on every host until `pf ops schedules
 enable integrate-trigger` there — switched on, a branch no batch ever
@@ -200,6 +202,12 @@ refusing with exit 1 and nothing claimed:
   a session lifecycle event or a resume — is past the check: the
   `pf ops end-session` takeover resubmits exactly such a ticket with a
   plain `pf submit`, which the check no longer blocks (polyforge#47).
+- **the approval** — `pf submit <id> --approve` records a maintainer's
+  approval of an AI-started ticket (source `ai`) on its move to ready,
+  only when the owner has said so. Submit itself does not refuse an
+  unapproved ticket: the preparation holds one in needs_owner until a
+  maintainer approves it (`pf file analysis confirm --approve`, or the
+  work item page).
 
 The daemon's auto-pull skips a ticket either check would refuse: it stays
 unclaimed, and `pf queue` marks it in the STATUS cell —
@@ -232,7 +240,10 @@ interrupted is re-queued at most twice, one the owner ended with
 read is dropped), or says 未安排分析 with the
 reason (no daemon reachable, or the daemon refused) — the ticket is filed
 either way. Only `pf file create` asks: a ticket a workflow step files
-(`pf step hub file`) gets no automatic analysis. The analysis task follows the 7-item report format and writes
+(`pf step hub file`) gets no automatic analysis. A content that already carries its
+`## 分析` (a session's report, or a dated 「免分析」 waiver) is decided at create
+instead (`POST /analysis/enqueue` answers `{"state":"decided","outcome":…}`; the create
+says 票里已有分析，主机判定：…). The analysis task follows the 8-item report format and writes
 its draft with `pf task analysis-write`
 (`pf task analysis-write --content <text|@file|->`), which replaces only
 the analyzed ticket's `## 分析` section (a compare-and-swap on the ticket's
@@ -242,19 +253,36 @@ trimmed, starts with `# ` or `## ` — a code-block comment included) is
 refused `DAEMON-400` and the ticket is unchanged: items use `###` headings. A task carries its idle and tool windows like
 a step: a silent or stuck candidate is killed and the next candidate model
 starts from the ticket as it stands; a stopped analysis leaves a comment
-naming the cause and the last item written. `pf file analysis confirm`
-(`pf file analysis confirm <id>`) strips the unconfirmed marker — the
-owner's word that the draft is the ticket's analysis — and the ticket
-becomes claimable. The prompt the task runs on carries the component
+naming the cause and the last item written. A finished analysis task is
+decided by the daemon, mechanically from the report (items 1, 2, 7 and 8):
+questions that name a trigger (与已有裁定冲突、改变产品行为、删除数据或对外写入、
+凭据或权限、验收写不清), an acceptance criterion with no command and observable
+result, a malformed report, a failed or canceled blocker,
+`confirm_plan: true`, or an AI-started ticket (source `ai`) no maintainer
+approved → draft → needs_owner, the marker kept, the questions in one
+comment; a change of more than 20 files or 3+ components → an independent
+plan review task over the same analysis round, which writes the ticket's
+`## 方案审查` section (`结论：通过|改后通过|退回`) through the same
+`pf task analysis-write`; not passed → an update round and a second review,
+then needs_owner; else → draft → ready with the marker stripped, in one
+write fenced by the round. `pf file analysis confirm`
+(`pf file analysis confirm <id> [--approve]`) strips the marker, writes each question's
+recommendation into `## 已定` and moves needs_owner → ready;
+`pf file analysis answer <id> --content <text|@file|-> [--approve]` writes
+the answers into `## 已定`, moves needs_owner → draft and asks the daemon
+for an update round (`POST /analysis/redo` with `"mode":"update"`: the
+draft is revised in place, nothing archived). On an AI-started ticket both
+refuse without `--approve` (a maintainer's approval, recorded by the
+AIHub); `pf submit --approve` records it on the submit's own move. The prompt the task runs on carries the component
 division of the ticket's repositories: the daemon runs
 `workflows/_shared/scripts/components.py` (the shared scripts of its
 lane checkout) over the repositories the ticket will clone — its frozen
 repo_inventory, else the project's every repository — at the mapped
 workspace's `.repo/<name>` clones, bounded, and attaches the tool's
-line report between the template and the ticket; a missing clone, a
-failing or stuck run answers one fallback line and the dispatch
-proceeds, the template's default thresholds applying without the
-division.
+line report between the template and the ticket — item 1 counts the
+components by it; a missing clone, a failing or stuck run answers one
+fallback line and the dispatch proceeds, the components then counted by
+top-level module.
 
 **Re-scheduling a stale analysis (polyforge#233).** `pf file analysis redo <id>`
 re-schedules the pre-submit analysis of an execution ticket in preparation or parked
@@ -265,9 +293,9 @@ active `## 分析` section verbatim (its heading included) into the ticket's
 active section with a pending redo marker in the same content CAS; the
 request is persisted before that CAS, so a restart continues the same round.
 The scheduled analysis task runs the same prompt a create-time analysis
-runs, writes through the existing narrow path, and its draft stays
-unconfirmed (auto-pull skips the ticket, `pf queue` marks
-`需要交互：分析待确认`) until `pf file analysis confirm <id>`. A running,
+runs, writes through the existing narrow path, and the ticket is decided
+again when it finishes (an earlier `## 方案审查` is dropped with the redo).
+A running,
 paused or terminal ticket, one with a local execution job, a running
 analysis task or a pending analysis request is refused with the reason and
 the ticket unchanged; a confirm before the task writes abandons that round,
