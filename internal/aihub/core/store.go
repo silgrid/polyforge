@@ -408,6 +408,26 @@ CREATE TABLE IF NOT EXISTS workflow_installs (
   FOREIGN KEY (name, version) REFERENCES workflow_versions(name, version)
 );
 
+-- Schedules in the registry and the idempotent create (deploy/sql/v0.3.5
+-- adds them to older databases). workflow_kinds: one row per workflow that
+-- is not a lane — a workflow without a row is a lane, so a store or a
+-- reader that predates schedules keeps reading lanes unchanged (no
+-- foreign key: v0.3.5's rollback deletes the workflows first).
+-- wi_idempotency: one row per (project, key) a create carried; the row is
+-- written in the create's own transaction, so a second create with the
+-- key answers the first work item instead of a new one.
+CREATE TABLE IF NOT EXISTS workflow_kinds (
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('schedule'))
+);
+CREATE TABLE IF NOT EXISTS wi_idempotency (
+  project_id   TEXT NOT NULL REFERENCES projects(id),
+  key          TEXT NOT NULL,
+  work_item_id TEXT NOT NULL REFERENCES work_items(id),
+  created_at   TEXT NOT NULL,
+  PRIMARY KEY (project_id, key)
+);
+
 -- Alert records and settings (deploy/sql/v0.3.3 adds them to older
 -- databases; core/alerts.go). alerts: one row per opened condition — its
 -- key (kind:subject), at most one open row per key (the partial unique

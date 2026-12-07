@@ -2515,6 +2515,11 @@
           "type": "string"
         },
         {
+          "name": "kind",
+          "go": "Kind",
+          "type": "string"
+        },
+        {
           "name": "publisher_user_id",
           "go": "PublisherUserID",
           "type": "string"
@@ -2592,6 +2597,11 @@
       "title": "github.com/silgrid/polyforge/internal/common/api.WorkflowCatalog",
       "fields": [
         {
+          "name": "kind",
+          "go": "Kind",
+          "type": "string"
+        },
+        {
           "name": "workflows",
           "go": "Workflows",
           "type": "[]api.Workflow"
@@ -2629,6 +2639,11 @@
         {
           "name": "name",
           "go": "Name",
+          "type": "string"
+        },
+        {
+          "name": "kind",
+          "go": "Kind",
           "type": "string"
         },
         {
@@ -2699,6 +2714,11 @@
       "title": "github.com/silgrid/polyforge/internal/common/api.WorkflowInstallsList",
       "fields": [
         {
+          "name": "kind",
+          "go": "Kind",
+          "type": "string"
+        },
+        {
           "name": "installs",
           "go": "Installs",
           "type": "[]api.WorkflowInstall"
@@ -2712,6 +2732,12 @@
           "name": "base",
           "go": "Base",
           "type": "int64"
+        },
+        {
+          "name": "kind",
+          "go": "Kind",
+          "type": "string",
+          "omitempty": true
         },
         {
           "name": "scope",

@@ -1269,6 +1269,7 @@ export const WorkItemSummary: GoType<WorkItemSummary> = go.struct("api.WorkItemS
 /** api.Workflow (conformance/schema/api/Workflow.schema.json) */
 export interface Workflow {
   name: string; // Name string
+  kind: string; // Kind string
   publisher_user_id: string; // PublisherUserID string
   publisher_name?: string; // PublisherName string
   derived_from: string | null; // DerivedFrom *string
@@ -1285,6 +1286,7 @@ export interface Workflow {
 }
 export const Workflow: GoType<Workflow> = go.struct("api.Workflow", () => [
   go.field("name", go.string),
+  go.field("kind", go.string),
   go.field("publisher_user_id", go.string),
   go.field("publisher_name", go.string, 'omitempty'),
   go.field("derived_from", go.ptr(go.string)),
@@ -1302,9 +1304,11 @@ export const Workflow: GoType<Workflow> = go.struct("api.Workflow", () => [
 
 /** api.WorkflowCatalog (conformance/schema/api/WorkflowCatalog.schema.json) */
 export interface WorkflowCatalog {
+  kind: string; // Kind string
   workflows: Workflow[] | null; // Workflows []api.Workflow
 }
 export const WorkflowCatalog: GoType<WorkflowCatalog> = go.struct("api.WorkflowCatalog", () => [
+  go.field("kind", go.string),
   go.field("workflows", go.slice(Workflow)),
 ]);
 
@@ -1324,6 +1328,7 @@ export const WorkflowFile: GoType<WorkflowFile> = go.struct("api.WorkflowFile", 
 export interface WorkflowInstall {
   project_id: string; // ProjectID string
   name: string; // Name string
+  kind: string; // Kind string
   version: number; // Version int64
   content_hash: string; // ContentHash string
   installed_by: string; // InstalledBy string
@@ -1334,6 +1339,7 @@ export interface WorkflowInstall {
 export const WorkflowInstall: GoType<WorkflowInstall> = go.struct("api.WorkflowInstall", () => [
   go.field("project_id", go.string),
   go.field("name", go.string),
+  go.field("kind", go.string),
   go.field("version", go.int),
   go.field("content_hash", go.string),
   go.field("installed_by", go.string),
@@ -1364,15 +1370,18 @@ export const WorkflowInstallResult: GoType<WorkflowInstallResult> = go.struct("a
 
 /** api.WorkflowInstallsList (conformance/schema/api/WorkflowInstallsList.schema.json) */
 export interface WorkflowInstallsList {
+  kind: string; // Kind string
   installs: WorkflowInstall[] | null; // Installs []api.WorkflowInstall
 }
 export const WorkflowInstallsList: GoType<WorkflowInstallsList> = go.struct("api.WorkflowInstallsList", () => [
+  go.field("kind", go.string),
   go.field("installs", go.slice(WorkflowInstall)),
 ]);
 
 /** api.WorkflowPublishRequest (conformance/schema/api/WorkflowPublishRequest.schema.json) */
 export interface WorkflowPublishRequest {
   base: number; // Base int64
+  kind?: string; // Kind string
   scope?: string; // Scope string
   project?: string; // Project string
   derived_from?: string | null; // DerivedFrom *string
@@ -1384,6 +1393,7 @@ export interface WorkflowPublishRequest {
 }
 export const WorkflowPublishRequest: GoType<WorkflowPublishRequest> = go.struct("api.WorkflowPublishRequest", () => [
   go.field("base", go.int),
+  go.field("kind", go.string, 'omitempty'),
   go.field("scope", go.string, 'omitempty'),
   go.field("project", go.string, 'omitempty'),
   go.field("derived_from", go.ptr(go.string), 'omitempty'),
