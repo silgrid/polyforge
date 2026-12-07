@@ -115,7 +115,11 @@ than the one holding its commits) and a pre_existing_red unit's change
 base — runs to completion before any replay: any failure among them
 exits before a replay is made, whatever other units are sound.
 Exit 0: every unit resolves, its commits are test-first and, when
-replayed, its run is red at the test commit. Exit 1: no unit is reported,
+replayed, its run is red at the test commit — or the ticket is docs-only
+and reports no unit (units.json `[]` or absent; details.docs_only): every
+criterion of the judged list covered `doc` in the plan's `## Coverage`,
+every changed path under docs/ or a *.md file. Exit 1: no unit is
+reported otherwise (the summary says why it is no docs-only ticket),
 a unit does not resolve, its commits are not test-first, or its replay
 exited 0 (for a pre_existing_red unit: on the tree of the change's base —
 the test was green before the change, so it was not already red) or was
@@ -2526,8 +2530,15 @@ def build(inv: Invocation, args: List[str], environ: Mapping[str, str], runtime:
     except ValueError as err:
         return inv.usage(str(err))
     inv.heads = c.heads()
+    units_path = c.path(ns.units, DEFAULT_UNITS)
+    if not os.path.exists(units_path):
+        docs, _ = docs_only_change(c)
+        if docs:
+            inv.details = {"units_file": rel_to(c.dir, units_path), "units": [], "test_weakened": [], "docs_only": True}
+            inv.summary = DOCS_ONLY_SUMMARY
+            return 0
     try:
-        decls_opt, units_file = c.units(c.path(ns.units, DEFAULT_UNITS), True)
+        decls_opt, units_file = c.units(units_path, True)
     except UnitsError as err:
         return inv.usage(str(err))
     decls = decls_opt or []
@@ -2579,7 +2590,12 @@ def build(inv: Invocation, args: List[str], environ: Mapping[str, str], runtime:
     weakened, _ = weakened_facts(c.repos_dir, resolved, ns.cite)
     d["test_weakened"] = weakened
     if not decls:
-        inv.summary = "no unit is reported in %s — a build without a red-then-green unit proves nothing" % units_file
+        docs, why = docs_only_change(c)
+        if docs:
+            d["docs_only"] = True
+            inv.summary = DOCS_ONLY_SUMMARY
+            return 0
+        inv.summary = "no unit is reported in %s — a build without a red-then-green unit proves nothing, and %s" % (units_file, why)
         return 1
     if problems:
         # every structural check is complete before any replay: one
@@ -2921,6 +2937,39 @@ def _handoff_child(kind: str, environ: Mapping[str, str]) -> Invocation:
     return Invocation(COMMAND, [kind], environ, stdout=io.StringIO(), stderr=io.StringIO())
 
 
+DOCS_ONLY_SUMMARY = "docs-only ticket, no unit: every criterion is covered `doc` and the change touches only docs/ or *.md files"
+
+
+def docs_only_change(c: "Capsule") -> Tuple[bool, str]:
+    """Whether the change is a docs-only ticket, which owes no unit: every
+    criterion of the judged list covered `doc` in the plan's `## Coverage`,
+    and every changed path under docs/ or a *.md file; else why not."""
+    changed, why = changed_files(c.repos_dir)
+    if changed is None:
+        return False, "its change cannot be read (%s)" % why
+    paths = [p for n in sorted(changed) for p in changed[n]]
+    if not paths:
+        return False, "it changes no file"
+    code = [p for p in paths if not (p.startswith("docs/") or p.endswith(".md"))]
+    if code:
+        return False, "it is no docs-only ticket: it changes %s outside docs/ and *.md" % list_or_none(code)
+    content, _, wi_why = work_item_content(c.dir)
+    if wi_why:
+        return False, "the work item is unreadable (%s)" % wi_why
+    try:
+        plan_md = read_text(c.path("", DEFAULT_PLAN))
+    except OSError as err:
+        return False, "the plan is unreadable (%s)" % gotext.os_error("open", err)
+    ids, _ = reconcile.judged_ids(content, plan_md)
+    if not ids:
+        return False, "it is no docs-only ticket: there is no judged acceptance list"
+    kinds = reconcile.coverage_kinds(plan_md)
+    other = [a for a in ids if kinds.get(a) != "doc"]
+    if other:
+        return False, "it is no docs-only ticket: %s not covered `doc` in the plan's ## Coverage" % ", ".join(other)
+    return True, ""
+
+
 def plan_write_paths(md: str) -> Set[str]:
     """The plan's `Touched files:` writes (repo-relative paths): D6's
     declared set — the units' test files are no declaration (owner Q5 A)."""
@@ -3072,7 +3121,7 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
         units = bd.get("units") or []
         d1_before = len(hits)
         if b_code == 1 and not units:
-            hits.append(_handoff_hit("D1", "no unit is reported: a build without a red-then-green unit proves nothing"))
+            hits.append(_handoff_hit("D1", b_inv.summary))
         for u in units:
             uid, repo = str(u.get("id", "")), str(u.get("repo", ""))
             # the unit dict carries a resolution's reason as `unresolved`
@@ -3248,6 +3297,9 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
         return 1
     inv.summary = "every mechanical fact passes (D1–D17; %d relaxation(s) approved, %d test_weakened hunk(s) left for review)" % (
         len(relaxations), len(weakened))
+    if bd.get("docs_only"):
+        d["docs_only"] = True
+        inv.summary += "; " + DOCS_ONLY_SUMMARY
     return 0
 
 def brief(inv: Invocation, args: List[str]) -> int:

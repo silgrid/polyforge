@@ -304,6 +304,24 @@ def check_quality(plan_md: str, unit_ids: Sequence[str]) -> List[Dict[str, Any]]
     return out
 
 
+def coverage_kinds(plan_md: str) -> Dict[str, str]:
+    """The plan's `## Coverage` table: criterion id -> its kind (`test`,
+    `existing` or `doc`, lower-cased), header and separator rows skipped."""
+    out: Dict[str, str] = {}
+    for line in section(plan_md, "## Coverage") or []:
+        t = line.strip()
+        if not t.startswith("|"):
+            continue
+        cells = [c.strip().strip("`*_ ") for c in t.strip("|").split("|")]
+        if len(cells) < 2 or not cells[0] or set(cells[0]) <= set("-: "):
+            continue
+        tok = _AC_TOKEN.match(cells[0])
+        if tok is None:
+            continue
+        out["AC" + str(int(tok.group(1)))] = cells[1].lower()
+    return out
+
+
 def golden_changes(changed: Mapping[str, Sequence[str]], globs: Mapping[str, Sequence[str]]) -> List[str]:
     """The changed paths a repo's `golden_path=` globs match (repo/path
     when the capsule has more than one repo)."""

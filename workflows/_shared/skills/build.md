@@ -100,7 +100,7 @@ skill says how.
 - **回应上一轮** (a later round): each point of the FAIL or the owner's words, numbered as there — the
   commit or `units.json` entry that answers it, or the evidence for leaving it.
 - **做了什么**: the plan's units, each with its `test_commit`, `impl_commit` and who built it (`main` or
-  `subagent`, and why a big plan's unit is `main`).
+  `subagent`, and why a big plan's unit is `main`); a docs-only ticket: 「文档票，无单元」.
 - **关键决定和理由**: every choice you noted (`pf step note`) and why; every owner message you acted on — its `at`, the words
   verbatim and how you read them (`review` checks your reading against the words the daemon quotes in your header); every change to a unit's test after its `test_commit`, with the finding
   that required it (`r<n>#<k>`); the memories you used.
