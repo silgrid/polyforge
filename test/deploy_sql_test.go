@@ -803,32 +803,99 @@ func realHeartbeatSQLDirs(t *testing.T) []string {
 	return out
 }
 
-// copyRealSQLTree copies the repo's whole deploy/sql tree into the deployer
-// repo (the working-tree fallback sql_fetch reads). The tree is taken as
-// is: the test must see the real dir names, not a renamed copy.
+// rc1SQLThrough is the newest deploy/sql dir of the tree the v0.3.0-rc.1
+// tag shipped. The worlds built on the real tree release every tag of
+// their scenario (versions up to rc.2) on that one tree, so a dir the
+// repository adds later must not join it: a target carrying it would take
+// it as its own schema, which no released tree of those versions does.
+const rc1SQLThrough = "v0.3.1"
+
+// copyRealSQLTree copies the repo's deploy/sql tree as rc.1 shipped it into
+// the deployer repo (the working-tree fallback sql_fetch reads): the real
+// dir names and files, the retired v2.x line whole, and of the current
+// line every dir up to rc1SQLThrough.
 func copyRealSQLTree(t *testing.T, d *deployWorld) {
 	t.Helper()
-	root := filepath.Join("..", "deploy", "sql")
-	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
+	copySQLTreeThrough(t, filepath.Join("..", "deploy", "sql"), filepath.Join(d.repo, "deploy", "sql"), rc1SQLThrough)
+}
+
+// sqlDirVersion parses a deploy/sql dir name vX.Y.Z (ok false otherwise).
+func sqlDirVersion(name string) (v [3]int, ok bool) {
+	parts := strings.Split(strings.TrimPrefix(name, "v"), ".")
+	if !strings.HasPrefix(name, "v") || len(parts) != 3 {
+		return v, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return v, false
 		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		dst := filepath.Join(d.repo, "deploy", "sql", rel)
-		if info.IsDir() {
-			return os.MkdirAll(dst, 0o755)
-		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(dst, raw, 0o644)
-	})
+		v[i] = n
+	}
+	return v, true
+}
+
+// copySQLTreeThrough copies the dirs of src into dst: every dir of the
+// retired v2.x line, and every other dir that is not after through.
+func copySQLTreeThrough(t *testing.T, src, dst, through string) {
+	t.Helper()
+	limit, ok := sqlDirVersion(through)
+	if !ok {
+		t.Fatalf("copySQLTreeThrough: %q is not a deploy/sql version", through)
+	}
+	entries, err := os.ReadDir(src)
 	if err != nil {
-		t.Fatalf("copy the real deploy/sql tree: %v", err)
+		t.Fatalf("read %s: %v", src, err)
+	}
+	for _, e := range entries {
+		v, ok := sqlDirVersion(e.Name())
+		if !e.IsDir() || !ok {
+			continue
+		}
+		after := v[0] > limit[0] || v[0] == limit[0] && (v[1] > limit[1] || v[1] == limit[1] && v[2] > limit[2])
+		if after && v[0] != 2 {
+			continue
+		}
+		files, err := os.ReadDir(filepath.Join(src, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(dst, e.Name()), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			raw, err := os.ReadFile(filepath.Join(src, e.Name(), f.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dst, e.Name(), f.Name()), raw, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// TestRealSQLTreeFixtureIsRc1sTree: the copy keeps the retired line and the
+// dirs up to rc1SQLThrough, and leaves out any dir a later release adds —
+// v0.3.2 to v0.3.9 or a later line — so a new dir never changes the worlds
+// built on the real tree.
+func TestRealSQLTreeFixtureIsRc1sTree(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	for _, v := range []string{"v2.4.0", "v2.20.8", "v0.2.4", "v0.3.0", "v0.3.1", "v0.3.2", "v0.3.5", "v0.3.9", "v0.3.10", "v0.4.0", "v1.0.0"} {
+		wf(t, filepath.Join(src, v, "upgrade.sql"), "SELECT 1;\n", 0o644)
+	}
+	wf(t, filepath.Join(src, "embed.go"), "package deploysql\n", 0o644)
+	copySQLTreeThrough(t, src, dst, rc1SQLThrough)
+	entries, err := os.ReadDir(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	if want := "v0.2.4 v0.3.0 v0.3.1 v2.20.8 v2.4.0"; strings.Join(got, " ") != want {
+		t.Fatalf("copied dirs = %v, want %s", got, want)
 	}
 }
 
