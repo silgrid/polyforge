@@ -182,7 +182,7 @@ function tsAnswer(fn: () => Answer): Answer {
   }
 }
 
-/** Members of Go's config dumps the TS config no longer carries: [summarize] (dev.30 D4) and the removed automatic-reply keys. */
+/** Members of Go's config dumps the TS config no longer carries: [summarize] and the removed automatic-reply keys. */
 const goneMembers = new Set(['summarize', 'ask_auto_reply_enabled', 'ask_auto_reply_timeout']);
 
 /** A Go answer without its config dumps' members the TS config no longer carries. */

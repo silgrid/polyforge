@@ -1,4 +1,4 @@
-// Gate G3 for the interaction lane (polyforge#286 dev.29 D2d, TS-SPLIT plan §4): each of the three crash-point
+// Gate G3 for the interaction lane: each of the three crash-point
 // families of handoff.go and relay.go kills a child driver once (PF_CRASH_AT, SIGKILL); the restart
 // then makes every write exactly once and answers exactly once.
 //
