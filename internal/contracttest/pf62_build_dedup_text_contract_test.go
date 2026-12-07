@@ -61,7 +61,7 @@ func TestPF62BuildDedupTextContract(t *testing.T) {
 			r5,
 			r3,
 		}, stale: []string{"run the same command from the same directory"}},
-		buildPrompt: {wants: []string{
+		buildStepSkill: {wants: []string{
 			r1,
 			r2,
 			r4,

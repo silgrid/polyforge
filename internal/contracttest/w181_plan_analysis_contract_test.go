@@ -38,7 +38,7 @@ func TestW181PlanMapsTheAnalysis(t *testing.T) {
 			// (2) no analysis: the section says none
 			"a ticket without `## 分析` writes `none` there",
 		},
-		buildPrompt: {
+		buildStepSkill: {
 			"A round that wrote the plan adds its `## 分析对照` section beside `## Units`",
 			"A round that keeps an inherited plan adds nothing to it",
 		},

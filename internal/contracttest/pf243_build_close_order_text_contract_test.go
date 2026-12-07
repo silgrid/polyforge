@@ -38,7 +38,7 @@ func TestPF243BuildCloseOrderText(t *testing.T) {
 	guard := "a whole-suite test command the repository's own declaration runs in its full phase is blocked with the written fast-check form and the runner's name filter"
 	for _, rel := range []string{
 		"workflows/develop/steps/build.md",
-		buildPrompt,
+		buildStepSkill,
 		"workflows/develop/README.md",
 	} {
 		flat := w68Flat(t, rel)

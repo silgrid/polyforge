@@ -20,7 +20,7 @@ import (
 
 func TestPf221PlanMapsTheDecidedRulings(t *testing.T) {
 	for rel, wants := range map[string][]string{
-		buildPrompt: {
+		buildStepSkill: {
 			// (1) every item of every ## 已定 section mapped, or reasoned
 			"in which every item of every such section is mapped to the unit that carries it, or carries `none — <reason>`",
 			"the rulings numbered across the sections in order of appearance; `none — <reason>` for docs-only, or a confirmation of the state as it stands",

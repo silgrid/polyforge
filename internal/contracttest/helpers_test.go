@@ -32,16 +32,16 @@ func v1Root(t *testing.T) string {
 	return root
 }
 
-// buildPrompt names, as a w68Flat path, the develop build step and the
+// buildStepSkill names, as a w68Flat path, the develop build step and the
 // build skill read as one text: each rule of the build prompt is stated
 // in exactly one of the two.
-const buildPrompt = "the build prompt (workflows/develop/steps/build.md + workflows/_shared/skills/build.md)"
+const buildStepSkill = "the build prompt (workflows/develop/steps/build.md + workflows/_shared/skills/build.md)"
 
 // w68Flat reads a repo file and collapses every whitespace run to one
 // space, so line wrapping cannot make the text assertions brittle.
 func w68Flat(t *testing.T, rel string) string {
 	t.Helper()
-	if rel == buildPrompt {
+	if rel == buildStepSkill {
 		return w68Flat(t, "workflows/develop/steps/build.md") + " " + w68Flat(t, "workflows/_shared/skills/build.md")
 	}
 	b, err := os.ReadFile(filepath.Join(v1Root(t), filepath.FromSlash(rel)))

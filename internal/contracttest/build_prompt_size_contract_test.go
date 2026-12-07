@@ -14,9 +14,9 @@ import (
 	"github.com/silgrid/polyforge/internal/common/workflow"
 )
 
-// buildPromptBaseline is the measure at the integration base the cut
+// buildTextsBaseline is the measure at the integration base the cut
 // started from (rendered definition 48209 + skill 22335 bytes).
-const buildPromptBaseline = 70544
+const buildTextsBaseline = 70544
 
 func TestBuildPromptIsAtMostSeventyPercentOfItsBaseline(t *testing.T) {
 	vars, params := testQualityStepVars(t, "develop", "build")
@@ -29,9 +29,9 @@ func TestBuildPromptIsAtMostSeventyPercentOfItsBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := len(def) + len(skill)
-	limit := buildPromptBaseline * 7 / 10
-	t.Logf("build prompt: definition %d + skill %d = %d bytes (limit %d, baseline %d)", len(def), len(skill), got, limit, buildPromptBaseline)
+	limit := buildTextsBaseline * 7 / 10
+	t.Logf("build prompt: definition %d + skill %d = %d bytes (limit %d, baseline %d)", len(def), len(skill), got, limit, buildTextsBaseline)
 	if got > limit {
-		t.Errorf("the build prompt is %d bytes, over %d (70%% of %d): cut a repeated rule, not a rule", got, limit, buildPromptBaseline)
+		t.Errorf("the build prompt is %d bytes, over %d (70%% of %d): cut a repeated rule, not a rule", got, limit, buildTextsBaseline)
 	}
 }
