@@ -149,11 +149,11 @@ forms.
   [execution section](design/polyforge-vnext/reference.md#7-execution-).
 - **Rewind** -- a gate FAIL sending the run back to an earlier step to redo;
   bounded per bundle by one total budget (`max_rewinds`), and past it the
-  gate asks you before it FAILs again — save for one class the bundle
+  next gate FAIL parks the work item for you — save for one class the bundle
   may declare uncounted (`uncounted_rewinds`): merge's
   default-branch-moved FAIL on develop, another lane's landing rather
   than the change's defect, rewinds on its own count (its own cap, past
-  which the same FAIL asks you) without spending `max_rewinds`. The rules are the [workflow
+  which the same FAIL parks it) without spending `max_rewinds`. The rules are the [workflow
   contract](reference/workflow-contract.md#the-daemons-reactions)'s.
 - **Capsule** -- the work item's private workspace directory (`artifacts/`,
   `repos/`, `runtime-state/`) that the daemon creates, drives, and commits to
@@ -177,17 +177,14 @@ The order the system actually runs:
 2. **Submit.** `pf submit <id>` claims it on this host's daemon, which
    drives it from there (the mechanism is the design docs' [execution
    section](design/polyforge-vnext/reference.md#7-execution-)'s subject).
-3. **Grill questions.** A lane's clarification checkpoint asks its questions
-   after submit, when the run reaches it, as one table
-   (`| 问题 | 推荐选项 | 理由 | 重点关注程度 |`: numbered question, recommended
-   option, rationale, attention grade `★~★★★★★` — ★ routine confirmation, ★★★★★
-   a directional ruling), followed by 预期效果 and 注意事项 lines.
-   `pf watch <id> --once` shows the question text verbatim, and
-   `pf ops status` lists the work item with the question it waits on.
-   The step asked with `pf step ask`; answer with no question id — `pf
-   answer <id> --text "<your words>"`, row by row in your words — and the
-   same command interjects into a running step, or wakes a parked one, at
-   any time; the words reach the step's own agent verbatim, and it reads
+3. **Parks and run notes.** A running step asks you nothing: its choices
+   and doubts are run notes (the 待确认 tab: agree, disagree, or later), and
+   it parks the work item only on a decision that is yours — the question,
+   its recommendation and evidence in the park. `pf watch <id> --once` shows
+   the park's reason, and `pf ops status` lists the work item with it.
+   Answer with `pf answer <id> --text "<your words>"` — it wakes the parked
+   step with your words — and the same command interjects into a running
+   step at any time; the words reach the step's own agent verbatim, and it reads
    them. Answers are the human's; a step agent never answers them. To
    abandon the work item, say so (the agent hands off the cancel, citing
    your words) or run `pf cancel <id>`.
@@ -210,17 +207,17 @@ The order the system actually runs:
    lane holds from the final sync to the merge, and lands
    the work item (its agent runs `merge.py`) — unless the project declared
    its develop merges done by a person (`steps.<project>.merge.by:
-   human`): the merge step then asks the owner over the open PRs and waits
-   for the person's GitHub merge, which it takes as the landing; the
+   human`): the merge step then parks the work item over the open PRs until
+   the person's GitHub merge, which it takes as the landing on the resume; the
    integration lane later
    runs the full gate over what landed. The PR merges at the head the
    verifying step ran over; a PR that moved or closed, a default branch that
    advanced after the verified version (with or without a conflict), or a
    merge the forge refused sends the run back to `sync`, which merges the
    default branch again before the lane verifies and publishes anew. When the work item declared an `owner-review:` artifact
-   (a screenshot matrix, a proof set), publish first shows it to you as a
-   question (a `pf step ask`) and the merge waits until you answer 「过目通过」; a work item
-   that declares none asks you nothing extra. Completion rides the merge; it
+   (a screenshot matrix, a proof set), publish first parks the work item to show it
+   to you and the merge waits until you resume it with 「过目通过」; a work item
+   that declares none parks on nothing extra. Completion rides the merge; it
    is never a verb you run.
 7. **Run notes.** What a step chose, doubted or noticed on its own it
    records as a run note of the work item (`pf step note`) and goes on. When
@@ -291,12 +288,15 @@ pf watch demo#7 --once
 The lane runs build, then review, sync, verification, publish and merge:
 
 - **build** plans against the acceptance criteria. It does not grill the
-  ticket (that happened in the session that filed it); it stops for you only
-  on a surprise, right after the plan — a dead end or contradiction the code
-  reveals, a plan that diverges from the ticket, a ticket carrying
-  `confirm_plan: true`, or a ticket without an acceptance list (its proposed
-  list, asked once with the plan). The question (build's `pf step ask`)
-  carries a recommended answer; read it and answer in your own words:
+  ticket (that happened in the session that filed it) and asks you nothing
+  while it runs: its choices and doubts are run notes you review afterwards
+  (the 待确认 tab), and it parks the work item only on a decision that is
+  yours, right after the plan — a dead end or contradiction no ruling
+  settles, a plan that changes behaviour the ticket does not ask for, a
+  ticket carrying `confirm_plan: true` with no approved plan, or a ticket
+  without an acceptance list (its proposed list in the park). The park
+  carries a recommended answer; read it and answer in your own words, which
+  resumes the work item:
   ```
   pf watch demo#7 --once
   pf answer demo#7 --text "Reproduce with 50 concurrent logins, the fix is in the session store"
@@ -310,13 +310,13 @@ The lane runs build, then review, sync, verification, publish and merge:
   at its test commit (or at the change's base for a unit declared `pre_existing_red`)
   among them; a FAIL rewinds the run to build.
 - **sync** merges the latest default branch into the branch (`sync.py`); its
-  agent resolves a real conflict in place, or asks you when it is not its to
-  resolve.
+  agent resolves a real conflict in place, or parks the work item for you when
+  it is not its to resolve.
 - **verification** runs the light tier (`verify.py`: the fast gates, the
   affected unit tests, the e2e suites the change added, changed or carries,
   and the change analysis's listed tests, add-only) — or, on an integration
   batch's fix ticket, the full bar; a red it can place on the change rewinds the run to build, one it
-  cannot is asked — you may waive it. The full bar runs once per batch, in
+  cannot parks the work item for you — you may waive it. The full bar runs once per batch, in
   the integration lane, over what landed.
 - **publish** pushes the branch and opens the PR; **merge** merges it into
   the default branch (`merge.py`). sync, verification, publish and merge are
@@ -331,7 +331,8 @@ the paths a repository declares with `micro_path=` -- may go on the micro lane
 instead: fix, then review, sync, the repository's fast evidence (fix's plan
 re-run by `run.py` on the host), publish and
 `merge.py`, with no verification step; a change outside the declared paths is
-not micro's — fix asks you to re-file it on develop. The [bundle's own
+not micro's — fix narrows it when the acceptance still holds, else parks the
+work item for you to re-plan it on develop. The [bundle's own
 README.md](../workflows/micro/README.md) owns the detail.
 
 ## Memory

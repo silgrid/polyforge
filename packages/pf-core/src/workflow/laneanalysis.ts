@@ -8,7 +8,7 @@
 export const RunSummarySchema = 'pf-run-summary/1';
 
 type Usage = { input: number; cache_read: number; cache_write: number; output: number };
-type ReasonKind = '' | 'rework_exhausted' | 'model_unavailable' | 'other';
+type ReasonKind = '' | 'rework_exhausted' | 'model_unavailable' | 'parked' | 'other';
 type ReviewClass = 'bug' | 'ac_gap' | 'regression' | 'ruling' | 'project_rule';
 
 /** The fields of a pf-run-summary/1 record this module reads (the schema is the full contract). */

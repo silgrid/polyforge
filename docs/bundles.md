@@ -107,9 +107,9 @@ repository opts in by declaring `micro_path=` lines (and optional
 the workflow's `facts.py micro-bounds` judges every changed path against the declaration at
 the diff base (`AGENTS.md`/`CLAUDE.md` never in bounds) — `fix` runs it
 before completing and `review` runs it again — and a diff that leaves it,
-or touches an undeclared repository, is not micro's: `fix` asks the owner
-to re-file the work on `develop` and cancels the work item on the owner's
-word.
+or touches an undeclared repository, is not micro's: `fix` narrows the change
+when every acceptance criterion still holds (a noted choice), else parks the
+work item for the owner to re-plan it on `develop`.
 Their own `README.md` files carry each lane's narrative. Every step of
 every lane is an agent step (the daemon runs no step
 itself); develop's verification runs `verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json` through its skill (the build's recorded unit runs ride along; every ticket runs the light tier, an integration batch's fix ticket too). The change analysis's listed tests run beside the plan, add-only, under its supplement cap. The line's `--reuse artifacts/build/scoped-close` reuses a command the build close ran green over the same head and working tree in an equal environment (`scripts/env-fingerprint`), and a check the repository registers with `release_check=` runs on the host when the change touches its paths — red, never skipped, where its prerequisite is missing. develop's `build` and `review`
@@ -156,19 +156,18 @@ and YAML path, before a claim ever meets it. The keys:
 - `name`, `description` — the lane's identity: `name` is the lane's
   directory name.
 - `max_rewinds:` — ONE total rewind budget across every gate→target edge
-  (`max_rewinds: 3`); required when a step declares `on_fail`, refused when
+  (`max_rewinds: 2`); required when a step declares `on_fail`, refused when
   none does. Every automatic FAIL counts toward it; a FAIL the gate hands
   off citing the owner's message (`--per-owner`) counts toward nothing.
-  `0` makes every gate FAIL an owner's call. With the budget spent a gate
-  cannot hand off a plain FAIL: it asks the owner first (`pf step ask`)
-  and hands off what the owner decided.
+  `0` parks the work item on its first gate FAIL. With the budget spent a
+  gate still hands off its FAIL: the FAIL still sends the work back to the gate's target, and the work item parks in the same step (`blocked` in the capsule, parked at the AIHub, its slot freed) until a person resumes it for one more round, sends it back to planning, or cancels it.
 - `uncounted_rewinds:` — the lane's declared class of FAILs charged to no
   budget (`{reason_contains, max}`, develop declares merge's
   default-branch-moved FAIL): a gate FAIL whose one-line hand-off reason
   carries `reason_contains` rewinds spending neither `max_rewinds` nor the
   owner's tally — it counts on its own toward `max` (the default 2), a
-  tally `pf watch` shows apart, and past it the same FAIL asks the owner
-  first exactly like a spent `max_rewinds`. Allowed only when a step
+  tally `pf watch` shows apart, and past it the same FAIL parks the work
+  item exactly like a spent `max_rewinds`. Allowed only when a step
   declares `on_fail`.
 - `exclusive:` — `true` holds the lane to one unfinished work item per
   project (no shipped lane declares it): the daemon forwards a
@@ -259,7 +258,7 @@ and YAML path, before a claim ever meets it. The keys:
     that result file (or the owner's waiver) first and pushes the head it
     names, and `merge`'s `merge.py` merges only a PR whose head is that
     verified head. A work item that declares an `owner-review:` artifact
-    makes publish ask the owner before merging, showing the declared
+    makes publish park the work item before merging, showing the declared
     material; 「过目通过」 lets the merge proceed and 「不通过: …」 rewinds
     to the build step.
   - `waivable: true` — a gate whose FAIL the owner may waive: its agent
@@ -555,10 +554,8 @@ expect:
 `done` (or `{done: <summary>}`), `{fixup: <reason>}` (a gate's pass that
 runs the `fixup_only` step after it), `{fail: <reason>}` (a gate's),
 `{blocked: <reason>}` or `{ask: <question>, answer: <reply>}`; past the
-list a step hands off done. A fail on a spent rewind budget asks the owner
-first; `owner: waive`, `rewind` or `cancel` beside it is the owner's word,
-and without one the run stops awaiting the owner, as an unanswered ask
-does. `project.steps.<step>` sets what a project's workspace yaml would:
+list a step hands off done. A fail on a spent rewind budget rewinds once
+more and stops the run `blocked`, as the work item would park. `project.steps.<step>` sets what a project's workspace yaml would:
 `skip: true` on a skippable step, `by: human` on a human-mergeable one,
 `params`. `expect` names what the run must come to — the steps started, in
 order (`steps`), the final state (`final`: `completed`, `failed_gate`,

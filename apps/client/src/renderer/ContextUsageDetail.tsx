@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import type { ContextUsage, UsageCategory } from '@polyforge/shared';
 import { harnessLabel } from '../shared/contract.ts';
 import type { Session } from '../shared/contract.ts';
+import { contextLevel } from './context-level.ts';
 
 const tokenCount = new Intl.NumberFormat('zh-CN');
 const share = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });
@@ -58,7 +59,7 @@ export function ContextUsageDetail({ usage, harness, titleId }: { usage?: Contex
           : contextWindow ? `${tokenCount.format(usedTokens)} / ${tokenCount.format(contextWindow)} tokens` : `${tokenCount.format(usedTokens)} tokens`}</strong>
         {ratio !== undefined && <span>{percentText(usedTokens! / contextWindow!)}</span>}
       </p>
-      {ratio !== undefined && <div className="session-context-bar" role="meter" aria-label="上下文用量" aria-valuemin={0}
+      {ratio !== undefined && <div className="session-context-bar" data-level={contextLevel(usedTokens! / contextWindow!)} role="meter" aria-label="上下文用量" aria-valuemin={0}
         aria-valuemax={contextWindow} aria-valuenow={Math.min(usedTokens!, contextWindow!)}
         style={{ '--context-used': `${ratio * 100}%`, ...(mark !== undefined ? { '--context-mark': `${mark * 100}%` } : {}) } as CSSProperties}>
         {mark !== undefined && <i title="自动压缩阈值" />}

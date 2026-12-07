@@ -187,8 +187,6 @@ export class CellEngine implements Cell {
   readonly #yamlRefused = new Map<string, string>();
   readonly #bundleRefused = new Map<string, string>();
   readonly #userLaneRefused = new Map<string, string>();
-  /** Go shippedLaneVerifier's set */
-  #shippedLanes = new Set<string>();
   #python = '';
   #ready = false;
 
@@ -206,8 +204,6 @@ export class CellEngine implements Cell {
     live.setModelErrorPatterns(f.daemon.modelErrorPatterns);
     live.setSlowModelMedianLatency(f.daemon.slowModelMedianLatency);
     live.setSlowModelP90Latency(f.daemon.slowModelP90Latency);
-    live.setAskAutoReplyEnabled(f.daemon.askAutoReplyEnabled);
-    live.setAskAutoReplyTimeout(f.daemon.askAutoReplyTimeout);
     if (cfg.profile !== DefaultProfile) live.setAgentLanguageFallback(() => host.defaultLive()?.getAgentLanguage() ?? '');
     live.setMemoryPolicy(f.memoryPolicy);
     live.setStepTiers(f.stepTiers);
@@ -333,7 +329,6 @@ export class CellEngine implements Cell {
     // the machine face's start state: the persisted role choice (E5's order: identity first, then the face)
     const d = new CellEngine(cfg, host, await readChosenRole(cfg.dataDir));
     d.#python = python;
-    d.#shippedLanes = await shippedLanes(cfg.workflowsDir);
     const rtCfg = d.rtCfg;
     fill(rtCfg);
     await syncStepAgentDir(rtCfg);
@@ -432,8 +427,6 @@ export class CellEngine implements Cell {
       driverStallMs: ms(this.live.getStallWindow()),
       modelErrorGraceMs: s.modelErrorGraceMs,
       askWarmWindowMs: s.askWarmWindowMs,
-      askAutoReplyEnabled: this.live.getAskAutoReplyEnabled(),
-      askAutoReplyTimeoutMs: ms(this.live.getAskAutoReplyTimeout()),
       slowModelMedianLatencyMs: ms(h.getSlowModelMedianLatency()),
       slowModelP90LatencyMs: ms(h.getSlowModelP90Latency()),
     };
@@ -643,7 +636,6 @@ export class CellEngine implements Cell {
       intervalLeases: intervalLeasesOf(this.leases),
       ownerWait: inp.ownerWait ?? null,
       language: () => this.live.getAgentLanguage(),
-      laneVerifiable: (lane) => this.#shippedLanes.has(lane),
     };
     return startDriver(signal, sc);
   }
@@ -1159,22 +1151,6 @@ export async function checkInstalledLanes(dir: string): Promise<void> {
   if (bad.length > 0) {
     throw new Error(`daemon: the installed lanes do not load under workflow contract ${workflow.ContractVersion} — a release defect; the daemon does not start (\`pf workflows validate\` prints the same report):\n${bad.join('\n')}`);
   }
-}
-
-/** Go shippedLaneVerifier's set: every lane name under workflowsDir that loads. */
-async function shippedLanes(workflowsDir: string): Promise<Set<string>> {
-  const out = new Set<string>();
-  let dirs: string[];
-  try {
-    dirs = workflow.laneDirs(workflowsDir);
-  } catch {
-    return out;
-  }
-  for (const dir of dirs) {
-    const { lane, errors } = workflow.load(dir);
-    if (errors.length === 0 && lane !== null) out.add(lane.name);
-  }
-  return out;
 }
 
 /** E2 claimRepoNames over a bare hub (the analysis face's port). */
