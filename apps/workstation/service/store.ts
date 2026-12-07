@@ -6,6 +6,7 @@ import { contextUsage, readPicks, usageStats } from '@polyforge/shared';
 import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '@polyforge/shared';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
+import { completeLength, linesBackward, linesForward, withFile } from './history-tail.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
 import type { HistoryImage, OmittedImage, StoredImage } from './history-images.ts';
 import { matchesMime } from './images.ts';
@@ -181,6 +182,18 @@ const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'E
 /** A message's content as the native transcripts (pi-fork.ts, claude-fork.ts) know it: an image by its marker alone. */
 const marked = (message: MessageProjection): MessageProjection =>
   ({ ...message, content: message.content.map(block => block.type === 'image' ? { type: 'image' } : block) });
+const parseRow = (line: Buffer) => JSON.parse(line.toString('utf8')) as Entry;
+// Every row is written by JSON.stringify with `id` its first key, which lets a cursor be found without parsing each row.
+const idPrefix = Buffer.from('{"id":"');
+const endedMark = Buffer.from('"ended":true');
+function rowId(line: Buffer): string {
+  if (line.subarray(0, idPrefix.length).equals(idPrefix)) {
+    const end = line.indexOf(34, idPrefix.length);
+    const id = end < 0 ? undefined : line.toString('utf8', idPrefix.length, end);
+    if (id !== undefined && !id.includes('\\')) return id;
+  }
+  return parseRow(line).id;
+}
 /** The names of the kept images that history rows refer to. */
 const referencedImages = (rows: readonly Entry[]) => new Set(rows
   .flatMap((row): readonly ({ type: string } | StoredImage)[] => 'message' in row ? row.message.content : row.tool.ended ? row.tool.images ?? [] : [])
@@ -315,7 +328,7 @@ export class SessionStore {
   /** A session nobody used: no message was sent to it and its history projection holds no row. */
   unused(session: Session): boolean {
     return session.firstMessage === undefined && !session.inFlight && session.contextUsage === undefined &&
-      session.usageStats === undefined && this.historyBytes(session.id).length === 0;
+      session.usageStats === undefined && withFile(this.historyFile(session.id), fd => fd === undefined || completeLength(fd).size === 0);
   }
 
   /**
@@ -352,10 +365,6 @@ export class SessionStore {
 
   private historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }
 
-  private historyBytes(id: string): Buffer {
-    try { return readFileSync(this.historyFile(id)); }
-    catch (error) { if (!missing(error)) throw error; return Buffer.alloc(0); }
-  }
 
   /** Appends a message or notice row under `entryId`; answers whether the history keeps anything of it. */
   append(id: string, input: unknown, entryId: string = randomUUID(), requestId?: string): boolean {
@@ -374,9 +383,8 @@ export class SessionStore {
   private appendEntry(id: string, entry: Entry): void {
     const path = this.historyFile(id);
     if (!this.prepared.has(id)) {
-      const existing = this.historyBytes(id);
-      const complete = existing.lastIndexOf(10) + 1;
-      if (complete !== existing.length) truncateSync(path, complete);
+      const { size, complete } = withFile(path, fd => fd === undefined ? { size: 0, complete: 0 } : completeLength(fd));
+      if (complete !== size) truncateSync(path, complete);
       this.prepared.add(id);
     }
     try { appendFileSync(path, `${JSON.stringify(entry)}\n`, { mode: 0o600 }); }
@@ -471,16 +479,29 @@ export class SessionStore {
     return nativePrefix.map(message => ({ id: randomUUID(), message }));
   }
 
+  /** Every row: for a fork or an edit, which work on the rows up to a cut anywhere in the history. */
   private historyRows(id: string): Entry[] {
-    const data = this.historyBytes(id);
+    let data: Buffer;
+    try { data = readFileSync(this.historyFile(id)); }
+    catch (error) { if (!missing(error)) throw error; return []; }
     const complete = data.lastIndexOf(10);
     return complete < 0 ? [] : data.subarray(0, complete).toString('utf8').split('\n').map(line => JSON.parse(line) as Entry);
   }
 
   /** The latest saved card of Claude sub-agent `agentId` (its `agent.agentId`), ended rows first: how it last ended. */
   agentTool(id: string, agentId: string): ToolProjection | undefined {
-    const tools = this.historyRows(id).flatMap(row => 'tool' in row && row.tool.agent?.agentId === agentId ? [row.tool] : []);
-    return tools.findLast(tool => tool.ended) ?? tools.at(-1);
+    const needle = Buffer.from(`"agentId":${JSON.stringify(agentId)}`);
+    let latest: ToolProjection | undefined;
+    let ended: ToolProjection | undefined;
+    withFile(this.historyFile(id), fd => fd !== undefined && linesBackward(fd, line => {
+      if (!line.includes(needle)) return;
+      const row = parseRow(line);
+      if (!('tool' in row) || row.tool.agent?.agentId !== agentId) return;
+      latest ??= row.tool;
+      if (row.tool.ended) ended = row.tool;
+      return !ended;
+    }));
+    return ended ?? latest;
   }
 
   /** The user messages up to and including history row `rowId`, which must be one (its native prompt is at the same position). */
@@ -511,25 +532,48 @@ export class SessionStore {
     return kept.some(row => 'message' in row && row.message.role === 'user');
   }
 
+  /**
+   * The `tail` rows before row `before` (the latest without one), read from the file's end: the latest page costs its own
+   * rows whatever the history's length, an older one also a scan without parsing of the rows after it.
+   */
   history(id: string, tail: number, before?: string) {
-    const rows = this.historyRows(id);
-    const end = before === undefined ? rows.length : rows.findIndex(row => row.id === before);
-    if (end < 0) throw new HttpError(404, 'History cursor was not found.');
-    const start = Math.max(0, end - tail);
-    const page = rows.slice(start, end);
-    // Both records keep their cursor. An older page can still show the confirmed outcome.
-    const tools = new Map(page.flatMap(row => 'tool' in row ? [[row.tool.toolKey, row.tool] as const] : []));
-    if (tools.size) {
-      for (const row of rows) {
+    const page: Entry[] = [];
+    let found = before === undefined;
+    let hasMore = false;
+    // Both records of a call keep their cursor, and each shows its confirmed outcome. An outcome is written after its
+    // start, so it is in the page or after it.
+    const tools = new Map<string, ToolProjection>();
+    withFile(this.historyFile(id), fd => {
+      if (fd === undefined) return;
+      let after = 0;
+      const complete = linesBackward(fd, (line, start) => {
+        if (!found) {
+          if (rowId(line) === before) [found, after] = [true, start];
+          return;
+        }
+        if (page.length === tail) {
+          hasMore = true;
+          return false;
+        }
+        page.push(parseRow(line));
+      });
+      page.reverse();
+      for (const row of page) if ('tool' in row && (row.tool.ended || !tools.get(row.tool.toolKey)?.ended)) tools.set(row.tool.toolKey, row.tool);
+      if (!found || !tools.size || before === undefined) return;
+      const needles = [...tools.keys()].map(key => Buffer.from(`"toolKey":${JSON.stringify(key)}`));
+      linesForward(fd, after, complete, line => {
+        if (!line.includes(endedMark) || !needles.some(needle => line.includes(needle))) return;
+        const row = parseRow(line);
         if ('tool' in row && row.tool.ended && tools.has(row.tool.toolKey)) tools.set(row.tool.toolKey, row.tool);
-      }
-    }
+      });
+    });
+    if (!found) throw new HttpError(404, 'History cursor was not found.');
     return {
       messages: page.map(row => 'message' in row
         ? { ...row.message, ...(row.at ? { timestamp: row.at } : {}), ...(row.requestId ? { requestId: row.requestId } : {}) }
         : tools.get(row.tool.toolKey) ?? row.tool),
       entryIds: page.map(row => row.id),
-      hasMore: start > 0, oldestEntryId: page[0]?.id,
+      hasMore, oldestEntryId: page[0]?.id,
     };
   }
 
