@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
@@ -37,10 +37,11 @@ export function readSmallFile(path: string, maxBytes: number): SmallFile {
 /**
  * Replaces `path` with `text`: a new 0600 file in the same directory, `.<file name>.<uuid>` unless `tempName` names it,
  * is written, fsynced and renamed over `path`; `beforeRename` runs between the fsync and the rename. On any failure
- * the temporary file, once created, is removed and the failure is rethrown as it was.
+ * the temporary file, once created, is removed and the failure is rethrown as it was. `mode` replaces 0600 exactly,
+ * whatever the umask.
  */
-export function writeFileAtomic(path: string, text: string, { tempName, beforeRename }: {
-  tempName?: string; beforeRename?: () => void;
+export function writeFileAtomic(path: string, text: string, { tempName, beforeRename, mode }: {
+  tempName?: string; beforeRename?: () => void; mode?: number;
 } = {}): void {
   const temp = join(dirname(path), tempName ?? `.${basename(path)}.${randomUUID()}`);
   let created = false;
@@ -48,6 +49,7 @@ export function writeFileAtomic(path: string, text: string, { tempName, beforeRe
     const fd = openSync(temp, 'wx', 0o600);
     created = true;
     try {
+      if (mode !== undefined) fchmodSync(fd, mode);
       writeFileSync(fd, text, 'utf8');
       fsyncSync(fd);
     } finally { closeSync(fd); }
