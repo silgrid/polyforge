@@ -5345,3 +5345,45 @@ Nothing to do on upgrade. A migration started on rc.1 and continued after
 rolling back to dev.31 runs `docker` by name again: on such a machine its
 container steps stop with an error saying docker was not found (start the
 migration again after the rollback); on other machines nothing changes.
+
+## v0.3.0, the Mac host can keep running in the background (polyforge#331, rc.2)
+
+设置 › 主机 › 此主机 › 资源与安装 on the Mac app gains 「运行方式」: 「前台（默认）」,
+which is the rc.1 behaviour, or 「后台持续运行」. The choice applies from the
+next start of this Mac's host; while it differs from the running host's
+mode the section says 「尚未生效」 and offers 「立即重启」, which restarts only the
+host container (the Kiri engine is left as it is) after asking.
+
+In the background mode:
+
+- The red button and ⌘W close the window only: the host pages close, the
+  Dock icon goes and Polyforge stays in the menu bar, the host running on.
+  The menu bar item shows the host's state (checked against Kiri every 30 s
+  and on wake) with 「打开 Polyforge」, 「停止本机并退出」 and 「退出 Polyforge（本机
+  继续运行）」.
+- ⌘Q, the Dock's 退出 and install-mac.sh's quit leave the host and the Kiri
+  engine running; phones and other machines stay connected. The next start
+  of Polyforge takes the container over when its configuration is the same,
+  or replaces it when a new image or setting needs that, and says which on
+  the start page's container step. The update dialog says the host keeps
+  running.
+- 「停止本机并退出」, and a shutdown or logout in either mode, stop the host
+  behind 「正在保存本机现场…」 first.
+- An optional 「登录 Mac 时自动打开 Polyforge 并启动本机」 adds macOS's own login
+  item; opened that way, Polyforge starts the host into the menu bar with no
+  window. macOS may ask for approval under 系统设置 › 通用 › 登录项.
+- The app does not keep the Mac awake: during sleep the host pauses and is
+  unreachable, and resumes on wake.
+
+The mode is `local-mode.json` in the app's data folder, written only for the
+background mode. The local page's new bridge members (`hostMode`,
+`setHostMode`, `restartForMode`; Electron IPC `local-workstation:host-mode`,
+`local-workstation:set-host-mode`, and `local-workstation:restart` with
+`'mode'`) answer only this Mac's own host page; no step agent can reach them.
+
+Nothing to do on a host or an AIHub. Rolling back to rc.1: rc.1 ignores
+`local-mode.json` and runs in the foreground; a container that rc.2 left
+running is taken over by rc.1's next start (same configuration) and stopped
+when rc.1 quits. A login item added by rc.2 stays and opens rc.1 at login
+in the foreground; remove it under 系统设置 › 通用 › 登录项 if unwanted.
+Nothing on the wire or in an AIHub changed.
