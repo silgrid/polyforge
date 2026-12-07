@@ -9,14 +9,13 @@ import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../ui/index.
 import { HostError } from '../host-login.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from './inline.tsx';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
-import { ProjectWorkflows } from './ProjectWorkflows.tsx';
 import type { HostAihubRead } from './aihub-client.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, Empty, failureDetail, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, useDetailLevel, useSettingsAction } from './ui.tsx';
 import './settings-projects.css';
 
-// 设置 › AIHub › 项目 (polyforge#286): each AIHub's projects I can see on the left, one project's members, repos and
-// installed public workflows (ProjectWorkflows.tsx) on the right. AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock)
+// 设置 › AIHub › 项目: each AIHub's projects I can see on the left, one project's members and repos on
+// the right (lanes are installed for every project, on the 工作流 page). AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock)
 // and shows a refusal in the host's words. Every change is made in place (inline.tsx); removing a member or a repo asks
 // first. A key the AIHub refused offers 「更换密钥 ›」, straight to that AIHub's key field on 连接 (S13).
 
@@ -287,9 +286,6 @@ function ProjectPanel({ cell, read, onRetry, onWrite, navigate }: {
       </InlineAdd>}
     </Section>
     <RepoSection data={data} role={role} hub={hub} onWrite={onWrite} />
-    {/* The public workflows this project installed (the AIHub workflow registry): installing needs the project's maintainer or an admin; AIHub refuses anyone else. */}
-    <ProjectWorkflows key={`${data.profile}:${project.name}`} profile={data.profile} project={project.name} hub={hub} read={data}
-      canWrite={project.status !== 'deactivated' && (project.myRole === 'writer' || project.myRole === 'maintainer' || cell?.me?.admin === true)} />
   </>;
 }
 

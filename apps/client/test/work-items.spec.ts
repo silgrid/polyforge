@@ -231,8 +231,8 @@ async function mock(page: Page, options: {
       return send({ workspace: searchParams.get('workspace'), workflowsDir: '/release/workflows',
         builtin: ['develop', 'epic', 'integrate', 'micro', 'release'].map(name => row(name, 'builtin')),
         local: [row('docs-review', 'workspace'), row('nope', 'workspace')], drafts: [], migration: [],
-        hubs: [{ profile: 'public', builtin: false, registry: 'ok', me: null, catalog: [], deleted: [], projects: [
-          { project: 'polyforge', installs: [install('team-review', 1, 2), install('old-flow', 2, 2, 'deleted')] }] }] });
+        hubs: [{ profile: 'public', builtin: false, registry: 'ok', me: null, catalog: [], deleted: [], projects: ['polyforge'], canInstall: false,
+          installs: [install('team-review', 1, 2), install('old-flow', 2, 2, 'deleted')] }] });
     }
     if (options.team && pathname === '/api/team-messages') return send({ owner: 'me', contacts: [{ id: 'zhou', name: '周遥' }],
       projects: [{ name: 'polyforge', members: ['zhou'] }], conversations: [{ id: 'conv-zhou', kind: 'direct', peer: 'zhou', name: '周遥', unread: 0 }] });
@@ -1074,18 +1074,19 @@ test('建工单：标题与目标必填，工作流默认不执行即「登记�
   const dialog = await openCreate(page);
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' })).toHaveValue(pairKey('public', 'polyforge'));
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' }).locator('option')).toHaveText(['public.polyforge', 'lab.sandbox']);
-  // 「工作流」 (formerly 执行方案, dev.28 WF design §6): built-in, the chosen project's installs (one its author deleted
-  // is not offered; a newer version is named), then the workspace's local lanes.
+  // 「工作流」: built-in, then the installed ones — the lanes installed on the chosen
+  // project's AIHub (one its author deleted is not offered; a newer version is named) and the workspace's local lanes.
   const lane = dialog.getByRole('combobox', { name: '工作流' });
   await expect(lane).toHaveValue('');
   await expect(lane.locator('option')).toHaveText(['不执行，只登记', 'develop', 'epic', 'integrate', 'micro', 'release',
     'team-review · v1（有新版本 v2）', 'docs-review · 本地', 'nope · 本地']);
-  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '本项目已安装', '本地']);
-  // A public workflow runs on any host: no hint. Another project has no installs here.
+  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '已安装']);
+  // A public workflow runs on any host: no hint. A project on another AIHub has none of these installs.
   await lane.selectOption('team-review');
   await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
   await dialog.getByRole('combobox', { name: 'AIHub · 项目' }).selectOption(pairKey('lab', 'sandbox'));
-  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '本地']);
+  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '已安装']);
+  await expect(lane.locator('optgroup[label="已安装"] option')).toHaveText(['docs-review · 本地', 'nope · 本地']);
   await dialog.getByRole('combobox', { name: 'AIHub · 项目' }).selectOption(pairKey('public', 'polyforge'));
   await lane.selectOption('');
   expect(requests).toContain(`GET /api/workflows?${new URLSearchParams({ workspace: home })}`);

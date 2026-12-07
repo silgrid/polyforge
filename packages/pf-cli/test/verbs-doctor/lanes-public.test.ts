@@ -29,7 +29,7 @@ async function station(root: string, registry: boolean) {
     status: () => JSON.stringify({ machine_id: 'm-l', workflows_dir: root, step_path: process.env.PATH, jobs: [], queue: {}, reload: {} }),
     hub: ({ path, query }) => {
       if (path.endsWith('/ready-queue')) return { body: '{"items":[],"running":[],"paused":[]}' };
-      if (path === '/api/v1/projects/polyforge/workflows') {
+      if (path === '/api/v1/lane-installs') {
         return registry ? { body: JSON.stringify({ installs: [install('pub-lane', 3), install('mine', 2)] }) } : { status: 404, body: '404 page not found\n' };
       }
       return query.get('status') === 'queued' ? { body: queued } : { body: '{"items":[]}' };

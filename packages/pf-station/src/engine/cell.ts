@@ -463,7 +463,7 @@ export class CellEngine implements Cell {
         return self.cfg.workflowsDir;
       },
       plan: () => this.plan(),
-      installedLanes: (project: string) => this.publicLanes.known(project),
+      installedLanes: () => this.publicLanes.known(),
       publicLaneDir: (name: string, hash: string) => this.publicLanes.cachedDir(name, hash),
       runSignal: () => this.runCtl.signal,
       shuttingDown: () => this.modes.shuttingDown(),
@@ -864,7 +864,7 @@ export class CellEngine implements Cell {
 
   /**
    * laneBinding (dev.31 REG-HOST, workflow-design §5.3 rule 1): what a bind of project's work item to lane carries —
-   * the lane set over the project's installs read now resolves its pin and its `exclusive` declaration. No pin when
+   * the lane set over the AIHub's installs read now resolves its pin and its `exclusive` declaration. No pin when
    * this host cannot resolve the lane, the read fails, or AIHub has no registry (it refuses a re-bind naming a pin) —
    * the bind then goes on as before, and its first claim backfills one where AIHub keeps pins.
    */
@@ -873,7 +873,7 @@ export class CellEngine implements Cell {
     if (this.cfg.workflowsDir === '' || lane === '') return none;
     let installed: workflow.InstalledLane[];
     try {
-      const read = await this.publicLanes.fresh(project);
+      const read = await this.publicLanes.fresh();
       if (!read.registry) return none;
       installed = read.lanes;
     } catch {

@@ -61,13 +61,12 @@ class FakeRegistry {
     this.archives.set(h, a);
     return h;
   }
-  install(project: string, name: string, version: number, hash: string): void {
-    const rows = (this.installs.get(project) ?? []).filter((r) => r.name !== name);
-    rows.push({ project_id: project, name, kind: 'lane', version, content_hash: hash, installed_by: 'u', installed_at: '', status: 'active', latest_version: version });
-    this.installs.set(project, rows);
+  /** project names the work items' project only: a lane installs for every project of the AIHub */
+  install(_project: string, name: string, version: number, hash: string): void {
+    this.installs.set(name, [{ name, kind: 'lane', version, content_hash: hash, installed_by: 'u', installed_at: '', status: 'active', latest_version: version }]);
   }
-  async projectWorkflows(project: string): Promise<api.WorkflowInstallsList> {
-    return { kind: 'lane', installs: this.installs.get(project) ?? null };
+  async laneInstalls(): Promise<api.WorkflowInstallsList> {
+    return { kind: 'lane', installs: [...this.installs.values()].flat() };
   }
   async workflowArchive(hash: string): Promise<Uint8Array> {
     this.fetched.push(hash);
@@ -340,18 +339,18 @@ test('the installs a synchronous reader sees are read at most once per TTL, a fa
     const dir = fs.mkdtempSync(join(tmpdir(), 'reghost-ttl-'));
     try {
       const pl = new PublicLanes({
-        hub: { projectWorkflows: async () => { reads++; throw fail; }, workflowArchive: async () => Buffer.alloc(0) },
+        hub: { laneInstalls: async () => { reads++; throw fail; }, workflowArchive: async () => Buffer.alloc(0) },
         cache: new LaneCache(join(dir, 'lanes')),
         dataDir: dir,
         now: () => now,
       });
       for (let i = 0; i < 20; i++) {
-        assert.deepEqual(pl.known('proj'), []);
+        assert.deepEqual(pl.known(), []);
         await new Promise((r) => setImmediate(r));
       }
       assert.equal(reads, 1, `${fail.message}: one read within the TTL`);
       now += 61_000;
-      pl.known('proj');
+      pl.known();
       await new Promise((r) => setImmediate(r));
       assert.equal(reads, 2, `${fail.message}: read again after the TTL`);
     } finally {

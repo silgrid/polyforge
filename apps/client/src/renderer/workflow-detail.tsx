@@ -4,8 +4,8 @@ import { usePhone } from './mobile-shell.ts';
 import { BackIcon } from './ui/icons.tsx';
 import { errorText } from '../shared/contract.ts';
 import { writeRefused } from './host-login.ts';
-import { Button, ConfirmActionDialog, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed, useConfirmAction } from './ui/index.ts';
-import { deletePublicWorkflow, hubName, readPublicWorkflow, readWorkflow, widenPublicWorkflow } from './workflow-client.ts';
+import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
+import { deletePublicWorkflow, hubName, readPublicWorkflow, readWorkflow } from './workflow-client.ts';
 import type { HubView, PublicDetail, WorkflowDetail as Detail, WorkflowRow } from './workflow-client.ts';
 import { WorkflowDag } from './workflow-dag.tsx';
 import { WorkflowHistory } from './workflow-history.tsx';
@@ -99,13 +99,11 @@ export function WorkflowDetail({ row, workspace, onBack, onCopy }: {
 }
 
 /**
- * A public workflow of an AIHub, read-only, at one version (the newest by default): its scope (global, or one project's),
- * its publisher, its versions (each readable, the diff to the newest), the projects of this workspace that installed it.
- * Actions (absent on a phone): 「克隆」 (a draft under a new name, its derivation recorded), 「编辑新版本」 (its publisher:
- * a draft of it under its name), 「改为全局」 (its publisher, a project workflow: widening only, never back), 「安装到项目」
- * (an AIHub that supports public workflows, a workflow not deleted; a project workflow into its own project only) and
- * 「删除」 (its publisher, an admin, or a project workflow's maintainer; the name typed). A deleted workflow keeps every
- * version readable and clonable.
+ * A public workflow of an AIHub, read-only, at one version (the newest by default): its publisher, its versions (each
+ * readable, the diff to the newest), whether the AIHub installed it. Actions (absent on a phone): 「克隆」 (a draft under
+ * a new name, its derivation recorded), 「编辑新版本」 (its publisher: a draft of it under its name), 「安装」 (for every
+ * project of the AIHub: one that supports public workflows, a workflow not deleted, a key that may install) and
+ * 「删除」 (its publisher or an admin; the name typed). A deleted workflow keeps every version readable and clonable.
  */
 export function PublicWorkflowDetail({ hub, name, workspace, onBack, onClone, onEdit, onInstall, onChanged }: {
   hub: HubView; name: string; workspace: string; onBack: () => void;
@@ -116,7 +114,6 @@ export function PublicWorkflowDetail({ hub, name, workspace, onBack, onClone, on
   const [read, setRead] = useState<Read<PublicDetail>>({ key });
   const [revision, setRevision] = useState(0);
   const [deleting, setDeleting] = useState(false);
-  const widening = useConfirmAction<string>();
   const current = read.key === key ? read : { key } as Read<PublicDetail>;
   useEffect(() => {
     const controller = new AbortController();
@@ -130,34 +127,31 @@ export function PublicWorkflowDetail({ hub, name, workspace, onBack, onClone, on
   const workflow = detail?.workflow;
   const deleted = workflow?.status === 'deleted';
   const shown = detail?.version ?? 0;
-  const installs = hub.projects.flatMap(project => project.installs.filter(item => item.name === name).map(item => ({ project: project.project, ...item })));
+  const install = hub.installs.find(item => item.name === name);
   const writable = hub.registry === 'ok';
-  const scoped = workflow?.scope === 'project' ? workflow.project : null;
-  const targets = hub.projects.map(project => project.project).filter(project => !scoped || project === scoped);
   return <section className="wf-detail" aria-label="工作流详情">
     <header className="wf-detail-head">
       <div>
         <DetailTitle name={name} onBack={onBack}>
-        <p>{`公共 · ${hubName(hub)}`}{workflow ? ` · ${scoped ? `项目 ${scoped}` : '全局'}` : ''}{shown ? ` · v${shown}` : ''}{workflow ? ` · 发布者 ${workflow.publisher || workflow.publisherId}` : ''}
+        <p>{`公共 · ${hubName(hub)}`}{shown ? ` · v${shown}` : ''}{workflow ? ` · 发布者 ${workflow.publisher || workflow.publisherId}` : ''}
           {deleted ? ' · 作者已删除，不再更新' : ''}{detail?.lane.description ? ` · ${detail.lane.description}` : ''}</p>
         </DetailTitle>
       </div>
       {workflow && <div className="wf-actions">
         {onClone && <Button onClick={() => onClone(shown)}>克隆</Button>}
         {onEdit && workflow.mine && !deleted && <Button onClick={() => onEdit(workflow.latest)}>编辑新版本</Button>}
-        {onChanged && workflow.mine && scoped && !deleted && <Button disabled={!writable} onClick={() => widening.ask(name)}>改为全局…</Button>}
-        {onInstall && !deleted && <Button kind="primary" disabled={!writable || !targets.length}
-          title={!writable ? hub.issue : !targets.length ? (scoped ? `项目工作流只能安装到项目 ${scoped}，这个工作空间没有映射它。` : '这个工作空间在该 AIHub 上没有映射项目。') : undefined}
-          onClick={() => onInstall(shown)}>安装到项目…</Button>}
+        {onInstall && !deleted && <Button kind="primary" disabled={!writable || !hub.canInstall || install?.version === shown}
+          title={!writable ? hub.issue : !hub.canInstall ? '安装工作流要 AIHub 管理员或项目维护者。' : undefined}
+          onClick={() => onInstall(shown)}>{!install ? '安装…' : install.version === shown ? '已安装' : install.version < shown ? '升级…' : '换成这个版本…'}</Button>}
         {onChanged && workflow.canDelete && <Button kind="danger" onClick={() => setDeleting(true)}>删除…</Button>}
       </div>}
     </header>
     {!writable && hub.issue && <p className="wf-muted" role="note">{hub.issue}</p>}
     {workflow?.derivedFrom && <p className="wf-muted">派生自 <code>{workflow.derivedFrom}</code></p>}
-    {installs.length > 0 && <ul className="wf-installed" aria-label="本工作空间的项目">{installs.map(item => <li key={item.project}>
-      <span>项目 {item.project}</span><small className="wf-badge" data-tone="green">已安装 v{item.version}</small>
-      {item.latest > item.version && !deleted && <small className="wf-badge" data-tone="amber">有新版本 v{item.latest}</small>}
-    </li>)}</ul>}
+    {install && <ul className="wf-installed" aria-label="安装"><li>
+      <span>所有项目</span><small className="wf-badge" data-tone="green">已安装 v{install.version}</small>
+      {install.latest > install.version && !deleted && <small className="wf-badge" data-tone="amber">有新版本 v{install.latest}</small>}
+    </li></ul>}
     {current.error ? <EmptyState tone="alert" actions={<Button onClick={() => setRevision(value => value + 1)}>重试</Button>}>
       无法读取公共工作流：{current.error}</EmptyState>
       : !detail ? <p className="wf-muted" role="status">正在读取公共工作流…</p> : <>
@@ -166,21 +160,14 @@ export function PublicWorkflowDetail({ hub, name, workspace, onBack, onClone, on
           onClone={onClone} />
         {shown !== detail.workflow.latest && <Button size="small" onClick={() => setVersion(undefined)}>查看最新版本</Button>}
       </>}
-    {scoped && <p className="wf-muted" role="note">项目工作流：只有项目 {scoped} 的成员看得到，也只能安装到这个项目。原发布者可以改为全局（只能放宽，不能改回）。</p>}
-    <ConfirmActionDialog action={widening} title={`把 ${name} 改为全局？`} confirmLabel="改为全局" danger={false}
-      points={[`改为全局后，${hubName(hub)} 上的所有人都看得到它，任何项目都可以安装。`, '只能放宽：改为全局后不能再改回项目范围。',
-        `项目 ${scoped ?? ''} 的维护者不再能删除它，只有你和管理员能删。`]}
-      result={`已把 ${name} 改为全局`}
-      onConfirm={async subject => { await widenPublicWorkflow(hub.profile, subject); }}
-      done={() => { setRevision(value => value + 1); onChanged?.(); }} />
-    {deleting && workflow && <DeletePublic hub={hub} name={name} latest={workflow.latest} installs={installs.length} onClose={() => setDeleting(false)}
+    {deleting && workflow && <DeletePublic hub={hub} name={name} latest={workflow.latest} installed={Boolean(install)} onClose={() => setDeleting(false)}
       onDone={() => { setDeleting(false); setRevision(value => value + 1); onChanged?.(); }} />}
   </section>;
 }
 
 /** 删除公共工作流: a tombstone, confirmed by typing the name; closing it while it runs lets it finish (a toast says how). */
-function DeletePublic({ hub, name, latest, installs, onClose, onDone }: {
-  hub: HubView; name: string; latest: number; installs: number; onClose: () => void; onDone: () => void;
+function DeletePublic({ hub, name, latest, installed, onClose, onDone }: {
+  hub: HubView; name: string; latest: number; installed: boolean; onClose: () => void; onDone: () => void;
 }) {
   const closed = useClosed();
   const [typed, setTyped] = useState('');
@@ -202,8 +189,8 @@ function DeletePublic({ hub, name, latest, installs, onClose, onDone }: {
       <Button onClick={onClose}>取消</Button>
       <Button kind="danger" type="submit" disabled={typed !== name || Boolean(state.sending)}>{state.sending ? '正在删除…' : '删除'}</Button>
     </>}>
-    <p>删除后它不再出现在 {hubName(hub)} 的公共目录里：不能再安装、新工单不能再选它，名字也不会再被使用。</p>
-    <p>它的 {latest} 个版本都保留，仍可查看和克隆；已钉住它的工单照常执行。{installs ? `这个工作空间有 ${installs} 个项目安装了它。` : ''}</p>
+    <p>删除后它不再出现在 {hubName(hub)} 的工作流市场里：不能再安装、新工单不能再选它，名字也不会再被使用。</p>
+    <p>它的 {latest} 个版本都保留，仍可查看和克隆；已钉住它的工单照常执行。{installed ? '它现在已安装，所有项目的新工单都不能再选它。' : ''}</p>
     <Field label={`输入 ${name} 确认`}><input aria-label="输入名字确认" value={typed} spellCheck={false} autoComplete="off" data-autofocus=""
       onChange={event => setTyped(event.target.value.trim())} /></Field>
     {state.error && <ErrorDetail detail={state.detail}>{state.error}</ErrorDetail>}

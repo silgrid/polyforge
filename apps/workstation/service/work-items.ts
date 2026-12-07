@@ -569,10 +569,10 @@ async function createWork(ctx: OpContext, cli: CliContext, input: { project: str
     try {
       const { plan } = await cli.routedCellMapping();
       lane = laneFor(dir, plan, project, bundle);
-      // A lane neither built-in nor the workspace's: the project's installed public workflows over this host's lane
-      // cache (dev.31; as pf file create reads it — a lane not cached here reads as missing, i.e. requiring acceptance).
+      // A lane neither built-in nor the workspace's: the AIHub's installed public workflows over this host's lane
+      // cache (as pf file create reads it — a lane not cached here reads as missing, i.e. requiring acceptance).
       if (lane === null) {
-        const rows = (await (await cli.aihub()).projectWorkflows(project).catch(() => null))?.installs ?? null;
+        const rows = (await (await cli.aihub()).laneInstalls().catch(() => null))?.installs ?? null;
         const installed = installedLanes(rows, laneCacheRoot(dataDir(userHomeDir())));
         if (installed.length) lane = laneFor(dir, plan, project, bundle, installed);
       }
