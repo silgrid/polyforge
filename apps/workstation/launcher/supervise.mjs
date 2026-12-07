@@ -1097,7 +1097,9 @@ async function supervise() {
 }
 
 async function main() {
-  process.umask(0o077);
+  // Set here, not taken from stage 0 (older images give 077): what the host's processes make is readable by others;
+  // private files are created with explicit modes (boot/CONTRACT.md 附录 G).
+  process.umask(0o022);
   if (!underStage0(self)) {
     process.stderr.write('stage0-required\n');
     process.exitCode = 2;

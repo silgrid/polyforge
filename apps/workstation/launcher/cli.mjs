@@ -60,7 +60,8 @@ async function revert(location, self, args) {
 }
 
 async function main(argv) {
-  process.umask(0o077);
+  // As supervise.mjs (boot/CONTRACT.md 附录 G).
+  process.umask(0o022);
   const location = paths();
   const self = bootRelease();
   const [command, ...args] = argv;

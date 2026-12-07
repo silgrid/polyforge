@@ -719,8 +719,8 @@ test('a store missing beside a staged one without a journal holds the hub at aih
 // CONTRACT 附录 D4: one station process with the engine inside, started with the launch flags `pf supervise` gave the
 // daemon, on the pf socket pfEnv names; no `pf supervise`. Its own PATH starts with the release's bin/ and carries no
 // mise shims (service/mise-shims.ts: the station keeps the image's PATH; the engine gives the step agents mise's
-// environment itself); PF_STATION_LAUNCHER passes, no PF_BOOT_* does.
-test('the station starts alone with the engine\'s launch flags, PF_STATION_LAUNCHER, the image\'s PATH and no PF_BOOT_*', async t => {
+// environment itself); PF_STATION_LAUNCHER passes, no PF_BOOT_* does. Its umask is 022 though stage 0 gave 077 (stage0.mjs).
+test('the station starts alone with the engine\'s launch flags, PF_STATION_LAUNCHER, the image\'s PATH, umask 022 and no PF_BOOT_*', async t => {
   const run = await hubRun(t, { env: { MISE_DATA_DIR: '/opt/mise-test/data' }, plan: [
     { do: 'start' }, { do: 'read', path: 'polyforge-data/station-launch.json' }, { do: 'stop' },
   ] });
@@ -728,7 +728,7 @@ test('the station starts alone with the engine\'s launch flags, PF_STATION_LAUNC
   const release = join(run.state, 'components/releases', run.selection.current.id);
   const { path, ...rest } = launch;
   assert.deepEqual(rest, { argv: ['--config', join(run.state, 'polyforge-config/polyforge/cli.toml'), '--data-dir', join(run.state, 'polyforge-data'),
-    '--workflows-dir', join(release, 'workflows')], cwd: join(release, 'station'), launcher: 'm1', boot: [],
+    '--workflows-dir', join(release, 'workflows')], cwd: join(release, 'station'), umask: '0022', launcher: 'm1', boot: [],
   socket: join(run.state, 'polyforge-data/daemon.sock'), password: true }, run.diagnostics);
   assert.equal(path.split(':')[0], join(release, 'bin'));
   assert.equal(path.split(':').includes('/opt/mise-test/data/shims'), false, path);
