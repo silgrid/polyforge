@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 110 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 110;
+/** The 111 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 111;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -507,9 +507,11 @@ export const FollowupsList: GoType<FollowupsList> = go.struct("api.FollowupsList
 /** api.ForceEndSessionRequest (conformance/schema/api/ForceEndSessionRequest.schema.json) */
 export interface ForceEndSessionRequest {
   reason: string; // Reason string
+  holder_offline?: HolderOffline | null; // HolderOffline *api.HolderOffline
 }
 export const ForceEndSessionRequest: GoType<ForceEndSessionRequest> = go.struct("api.ForceEndSessionRequest", () => [
   go.field("reason", go.string),
+  go.field("holder_offline", go.ptr(HolderOffline), 'omitempty'),
 ]);
 
 /** api.HolderInfo (conformance/schema/api/HolderInfo.schema.json) */
@@ -528,6 +530,16 @@ export const HolderInfo: GoType<HolderInfo> = go.struct("api.HolderInfo", () => 
   go.field("age_seconds", go.int, 'omitempty'),
   go.field("capability", go.ptr(CapabilityCard), 'omitempty'),
   go.field("deregistered", go.bool, 'omitempty'),
+]);
+
+/** api.HolderOffline (conformance/schema/api/HolderOffline.schema.json) */
+export interface HolderOffline {
+  expect_machine: string; // ExpectMachine string
+  session_fingerprint: string; // SessionFingerprint string
+}
+export const HolderOffline: GoType<HolderOffline> = go.struct("api.HolderOffline", () => [
+  go.field("expect_machine", go.string),
+  go.field("session_fingerprint", go.string),
 ]);
 
 /** api.KnownRedWaive (conformance/schema/api/KnownRedWaive.schema.json) */
