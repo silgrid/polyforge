@@ -266,6 +266,18 @@ class CapsuleMetrics(unittest.TestCase):
         self.assertIn('| wi_b | 1 | 2 | 3 | 5 | 11 | 0 |  |', out)
         self.assertIn('| by model m-b | 10 | 1100 | 0 | 30 | 1140 |', out)
 
+    def test_a_release_lane_run_is_a_freeze_check(self):
+        caps = os.path.join(self.tmp.name, 'rel-caps')
+        for name, statuses in (('r1', ('fail', 'done')), ('r2', ('done',))):
+            c = os.path.join(caps, name)
+            _write(os.path.join(c, 'capsule.json'), json.dumps({'work_item_id': 'wi_' + name, 'bundle_name': 'release',
+                                                                'created_at': '2026-12-10T00:00:00Z'}))
+            _write(os.path.join(c, 'artifacts', 'handoff.md'), '# 交接\n\n' + ''.join(
+                _section('release', i + 1, st, '5m0s', _usage(0, 0, 0, 1)) for i, st in enumerate(statuses)))
+        code, out, err = _run([caps, '--metrics'])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(_row(out, 'freeze-check red rate')[2:4], ['1/2 (50%)', '2'])
+
     def test_window_accepts_a_utc_instant(self):
         code, out, err = _run([self.caps, '--metrics', '--since', '2026-12-10T12:00Z'])
         self.assertEqual(code, 0, err)
@@ -353,7 +365,7 @@ class SummaryMetrics(unittest.TestCase):
         self.assertEqual(_row(out, 'rework rounds')[2:4], ['0: 2, 2: 1', '3'])
         self.assertEqual(_row(out, 'fix-up rate')[2:4], ['1/3 (33%); fixup runs 1, done 1', '3'])
         # s1 was parked once before it finished: every summary's outcome counts
-        self.assertEqual(_row(out, 'parked rate')[2:4], ['2/3 (67%); model_unavailable 1, rework_exhausted 1', '3'])
+        self.assertEqual(_row(out, 'parked rate')[2:4], ['2/3 (67%); model_unavailable 1, rework-exhausted 1', '3'])
         self.assertEqual(_row(out, 'L1 red rate')[2:4], ['1/2 (50%)', '2'])
         # ever pending: s1 pending 1 + agreed 1; s2 unreadable notes; s3 none
         self.assertEqual(_row(out, 'notes pending')[2:5], ['2 over 2 tickets; per ticket 0: 1, 2: 1', '2', '1'])
@@ -380,6 +392,24 @@ class SummaryMetrics(unittest.TestCase):
         self.assertEqual(_row(out, 'L1 red rate')[2:4], ['0/1 (0%)', '1'])
         self.assertEqual(_row(out, 'notes pending')[2:4], ['2 over 1 tickets; per ticket 2: 1', '1'])
         self.assertIn('partial: 1 of 9 dispatches unknown', out)
+
+    def test_hub_pages_the_release_lanes_freeze_check_and_park_kinds(self):
+        rel = lambda wi, statuses: dict(_summary(wi, '', 'c-' + wi, '2026-12-10T12:00:00Z', 'done'), steps=[
+            {'step': 'release', 'round': i + 1, 'dispatch': i + 1, 'status': st, 'started_at': None, 'ended_at': None,
+             'duration_s': 60, 'model': 'm', 'usage': None} for i, st in enumerate(statuses)],
+            lane={'source': 'builtin', 'name': 'release', 'version': None, 'hash': 'h', 'max_rewinds': 0})
+        q = _summary('wi_q', '', 'c-q', '2026-12-10T12:00:00Z', 'parked', 'parked:question: which layout?', 'parked')
+        page = {'items': [{'id': 'rs1', 'work_item_id': 'wi_r1', 'summary': rel('wi_r1', ['fail', 'done'])},
+                          {'id': 'rs2', 'work_item_id': 'wi_r2', 'summary': rel('wi_r2', ['done'])},
+                          {'id': 'rs3', 'work_item_id': 'wi_q', 'summary': q}], 'next_cursor': ''}
+        d = os.path.join(self.tmp.name, 'pages')
+        _write(os.path.join(d, 'page1.json'), json.dumps(page))
+        code, out, err = _run(['--metrics', '--summaries', d])
+        self.assertEqual(code, 0, err)
+        self.assertIn('== process metrics: run summaries (pages), 3 work items, 3 summaries', out)
+        # a release-lane run whose release step handed off fail or blocked once is a red freeze check
+        self.assertEqual(_row(out, 'freeze-check red rate')[2:4], ['1/2 (50%)', '2'])
+        self.assertEqual(_row(out, 'parked rate')[2:4], ['1/3 (33%); question 1', '3'])
 
     def test_capsules_a_summary_covers_are_left_out(self):
         caps, _ = capsule_fixture(self.tmp.name)
@@ -467,7 +497,43 @@ class HubMetrics(unittest.TestCase):
         code, out, err = _run(['--metrics', '--hub', d, '--freeze-at', '2026-12-10T05:30Z'])
         self.assertEqual(code, 0, err)
         self.assertEqual(_row(out, 'L2 red rate')[2:4], ['1/3 (33%); empty 1, known_red 1', '3'])
-        self.assertEqual(_row(out, 'reds found after the freeze')[2:4], ['1 (integrate red 1)', '2'])
+        self.assertEqual(_row(out, 'reds found after the freeze')[2:4],
+                         ['1 (integrate red 1); freeze 2026-12-10T05:30Z (--freeze-at)', '2'])
+
+    def test_rehearsals_batches_and_the_version_tickets_freeze(self):
+        d = os.path.join(self.tmp.name, 'l23')
+        batches = [('green', '05:00', None), ('red', '06:00', True), ('red', '06:30', False), ('empty', '07:00', None)]
+        for i, (res, closed, new) in enumerate(batches):
+            w = _wi(f'wi_b{i}', [])
+            w['attrs']['integration_batch'] = {'branch': 'main', 'result': res, 'closed_at': f'2026-12-10T{closed}:00Z'}
+            if new is not None:
+                w['attrs']['integration_batch']['new_red'] = new
+            _write(os.path.join(d, f'b{i}.json'), json.dumps(w))
+        for i, (res, closed) in enumerate([('green', '04:00'), ('red', '07:00'), ('error', '07:30'), ('none', '08:00')]):
+            w = _wi(f'wi_r{i}', [])
+            w['attrs']['rehearsal'] = {'result': res, 'branch': 'main', 'closed_at': f'2026-12-10T{closed}:00Z'}
+            _write(os.path.join(d, f'r{i}.json'), json.dumps(w))
+        v = _wi('wi_v', [])
+        v['attrs']['release'] = {'milestone': 'm1', 'frozen_at': '2026-12-10T05:30:00Z'}
+        _write(os.path.join(d, 'v.json'), json.dumps(v))
+        code, out, err = _run(['--metrics', '--hub', d])
+        self.assertEqual(code, 0, err)
+        # judged batches: green, red (new), red (known reds only); empty is not judged
+        self.assertEqual(_row(out, 'L2 red rate')[2:4], ['2/3 (67%); empty 1', '3'])
+        # judged rehearsals: green, red; error and none apart
+        self.assertEqual(_row(out, 'L3 red rate')[2:4], ['1/2 (50%); error 1, none 1', '2'])
+        # after the version ticket's freeze: the new-red batch and the red rehearsal; the known-red-only batch is no new red
+        self.assertEqual(_row(out, 'reds found after the freeze')[2:4],
+                         ['2 (integrate red 1, rehearsal red 1); freeze 2026-12-10T05:30:00Z (version ticket wi_v)', '3'])
+
+    def test_parked_notes_count_by_park_kind(self):
+        d = os.path.join(self.tmp.name, 'kinds')
+        _write(os.path.join(d, 'q.json'), json.dumps(_wi('wi_q', [
+            ('00:00', 'work_item_filed', None), ('00:10', 'session_claimed', None),
+            ('00:20', 'session_ended', {'status': 'parked', 'note': 'parked:question: which layout?'})])))
+        code, out, err = _run(['--metrics', '--hub', d])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(_row(out, 'parked rate')[2:4], ['1/1 (100%); question 1', '1'])
 
     def test_notes_need_their_file_and_old_history_keeps_created_to_claim(self):
         old = os.path.join(self.tmp.name, 'old')
@@ -483,6 +549,14 @@ class HubMetrics(unittest.TestCase):
 
 
 class ToolShape(unittest.TestCase):
+    def test_the_release_lane_names_it_reads_exist(self):
+        # the freeze check reads the built-in release lane's publishing step by name
+        lane = os.path.join(os.path.dirname(TOOL), '..', 'workflows', rf.RELEASE_LANE, 'workflow.yaml')
+        with open(lane) as f:
+            text = f.read()
+        self.assertIn('\nname: %s\n' % rf.RELEASE_LANE, text)
+        self.assertIn('\n  - id: %s\n' % rf.RELEASE_STEP, text)
+
     def test_no_top_level_name_is_defined_twice(self):
         # one script: a second def of a name silently replaces the first for every caller
         import ast

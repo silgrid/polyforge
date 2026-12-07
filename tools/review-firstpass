@@ -282,6 +282,9 @@ cost. With --csv it also writes `<csv>.metrics.csv`, one row per ticket.
                that ended in an ask is never stamped, so it is not in the
                sum), with --task-reports the analysis tasks' tokens_consumed
                (spec.analysis_of = the run's work item) in their own column.
+               A run of the built-in release lane whose release step
+               handed off fail or blocked at least once is a red freeze
+               check (the freeze-check red rate is over those runs).
                A run a --summaries document covers is left out of this
                block (the summary is read instead) and the header counts
                it; the fix-up rate is the runs whose first stamped review
@@ -300,8 +303,13 @@ cost. With --csv it also writes `<csv>.metrics.csv`, one row per ticket.
                unknown); notes pending the notes ever marked pending
                (pending, agreed, disagreed, deferred). The parked rate
                reads every summary's outcome: a ticket parked and later
-               finished counts, its reasons by outcome.reason_kind (else
-               the schema's x-reason-prefixes over outcome.reason).
+               finished counts, each park by its kind — the `parked:<kind>:`
+               the reason opens with (conformance/tables/park-kinds.json),
+               else outcome.reason_kind (else the schema's
+               x-reason-prefixes over the reason), rework_exhausted read as
+               rework-exhausted. The release lane's freeze checks read as
+               in the capsules. A directory may also hold pages of GET
+               /api/v1/run-summaries ({items: [{summary}]}).
   AIHub        --hub: one `pf file show <id> --events --json` answer per
                file, windowed by the work item's created_at. Its event
                history is replayed into states (status_changed, claim,
@@ -311,7 +319,7 @@ cost. With --csv it also writes `<csv>.metrics.csv`, one row per ticket.
                else ready, or queued when no work item in the set has a
                status_changed event). The parked rate is the claimed work
                items with a parked session end, their notes classified by
-               x-reason-prefixes; prep questions the entries into
+               the same park kinds; prep questions the entries into
                needs_owner; the answer wait each closed needs_owner span
                (open ones counted apart); ready->claim each ready span a
                claim ended, and created->claim the work item's created_at
@@ -324,8 +332,12 @@ cost. With --csv it also writes `<csv>.metrics.csv`, one row per ticket.
                with the oldest mark. L2: the work items whose attrs carry
                integration_batch (the release gate's data-format name),
                red over the judged results (green, known_red, red; empty
-               is not judged); with --freeze-at, the red batches closed at
-               or after it are the reds found after the freeze.
+               is not judged); L3 the same over attrs rehearsal (green,
+               red; error and none apart). The freeze is --freeze-at, else
+               the earliest attrs release.frozen_at of the version tickets
+               in the set; a red batch (unless new_red is false: only
+               known reds failed) or a red rehearsal closed at or after it
+               is a red found after the freeze.
   session run  a session-driven run's ledgers: agents.tsv (agent, lane,
                ticket, kind, dispatched_utc, base, status), windowed by
                dispatched_utc (an unparsable time is excluded and named
@@ -2485,6 +2497,7 @@ def capsule_metrics(caps_dir, rows, task_dir, covered, out):
     rows = [r for r in rows if wi_of(r) not in covered]
     first = [r for r in rows if r['first_review'] in ('PASS', 'FAIL')]
     fix_first = 0
+    freeze_checks = []
     rework, l1, steps, per_ticket, by_model, csv_rows = {}, [], {}, {}, {}, []
     rework_unknown = 0
     for r in rows:
@@ -2501,6 +2514,10 @@ def capsule_metrics(caps_dir, rows, task_dir, covered, out):
         else:
             rr = capsule_time_metrics(cap)['rewinds_counted']
             rework[rr] = rework.get(rr, 0) + 1
+        if r['lane'] == RELEASE_LANE:
+            rel = [s['status'] for s in secs if s['step'] == RELEASE_STEP]
+            if rel:
+                freeze_checks.append(any(st in ('fail', 'blocked') for st in rel))
         revs = [s for s in secs if s['step'] == 'review' and s['status'] in ('done', 'fail', 'fixup')]
         fix_first += bool(revs) and revs[0]['status'] == 'fixup'
         ver = [s for s in secs if s['step'] == 'verification' and s['status'] in ('done', 'fail')]
@@ -2546,7 +2563,8 @@ def capsule_metrics(caps_dir, rows, task_dir, covered, out):
         ('L1 red rate', rate(sum(l1), len(l1)), len(l1), '', 'no'),
         ('L2 red rate', 'n/a (no integrate batch record read)', '', '', 'yes'),
         ('L3 red rate', 'n/a (no rehearsal record read)', '', '', 'no'),
-        ('freeze-check red rate', 'n/a (no freeze record read)', '', '', 'no'),
+        ('freeze-check red rate', rate(sum(freeze_checks), len(freeze_checks)) if freeze_checks
+         else f'n/a (no {RELEASE_LANE} lane run in the set)', len(freeze_checks), '', 'no'),
         ('reds found after the freeze', 'n/a (no freeze record read)', '', '', 'no'),
         ('notes pending', 'n/a (needs the run notes)', '', '', 'no'),
         ('tokens per ticket', token_summary(per_ticket), len(per_ticket), tok_unknown, 'no'),
@@ -2859,6 +2877,9 @@ def session_metrics(run, transcripts, since, until, freeze_at, out):
 
 # ---- run summaries (conformance/tables/run-summary.schema.json)
 
+# the built-in release lane and its publishing step: their runs are the freeze checks
+RELEASE_LANE = 'release'
+RELEASE_STEP = 'release'
 SUMMARY_SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'conformance', 'tables',
                               'run-summary.schema.json')
 EVER_PENDING = ('pending', 'agreed', 'disagreed', 'deferred')
@@ -2871,6 +2892,26 @@ def reason_prefixes():
             if isinstance(e, dict) and e.get('prefix') and e.get('kind')]
 
 
+PARK_KINDS = os.path.join(os.path.dirname(SUMMARY_SCHEMA), 'park-kinds.json')
+
+
+def park_label(reason, kind, prefixes):
+    """what a park counts as: the park kind its note opens with (`parked:<kind>: `, the kinds of
+    conformance/tables/park-kinds.json), else the run summary's reason kind (rework_exhausted read as the
+    park kind rework-exhausted), else other."""
+    table = jload(PARK_KINDS) or {}
+    prefix = table.get('note_prefix') or 'parked:'
+    reason = reason or ''
+    if reason.startswith(prefix):
+        k = reason[len(prefix):].split(':', 1)[0]
+        if k in (table.get('kinds') or ()):
+            return k
+    k = kind or reason_kind(reason, prefixes)
+    if k == 'rework_exhausted':
+        return 'rework-exhausted'
+    return k if k not in ('', 'parked') else 'other'
+
+
 def reason_kind(reason, prefixes):
     for prefix, kind in prefixes:
         if (reason or '').startswith(prefix):
@@ -2879,7 +2920,8 @@ def reason_kind(reason, prefixes):
 
 
 def load_summaries(d):
-    """(docs, skipped): every pf-run-summary/1 document of d's *.json and *.jsonl files."""
+    """(docs, skipped): every pf-run-summary/1 document of d's *.json and *.jsonl files: a document itself,
+    or a page of GET /api/v1/run-summaries ({items: [{summary}], next_cursor}) carrying them."""
     docs, skipped = [], 0
     for f in sorted(os.listdir(d)):
         path = os.path.join(d, f)
@@ -2900,6 +2942,10 @@ def load_summaries(d):
                 items = [json.loads(text)]
             except ValueError:
                 items = [None]
+        pages = [it for it in items if isinstance(it, dict) and isinstance(it.get('items'), list)]
+        items = [it for it in items if it not in pages]
+        for pg in pages:
+            items += [x.get('summary') if isinstance(x, dict) else None for x in pg['items']]
         for it in items:
             if isinstance(it, dict) and it.get('schema') == 'pf-run-summary/1':
                 docs.append(it)
@@ -2941,6 +2987,7 @@ def summary_metrics(d, since, until, out):
     prefixes = reason_prefixes()
     first, fix_first, fix_runs, fix_done, rework, parked, kinds = [], 0, 0, 0, {}, 0, {}
     l1, notes_per, notes_unknown, steps, per_ticket, by_model, csv_rows = [], {}, 0, {}, {}, {}, []
+    freeze_checks = []
     for wi in sorted(tickets, key=lambda w: ticket_key(tickets[w]['name'])):
         t = tickets[wi]
         latest = t['latest']
@@ -2962,8 +3009,12 @@ def summary_metrics(d, since, until, out):
         parked += was_parked
         for o in outs:
             if o.get('status') == 'parked':
-                k = o.get('reason_kind') or reason_kind(o.get('reason'), prefixes)
+                k = park_label(o.get('reason'), o.get('reason_kind'), prefixes)
                 kinds[k] = kinds.get(k, 0) + 1
+        rel = [s.get('status') for doc in latest if (doc.get('lane') or {}).get('name') == RELEASE_LANE
+               for s in doc.get('steps') or () if s.get('step') == RELEASE_STEP and s.get('status') != 'skipped']
+        if rel:
+            freeze_checks.append(any(st in ('fail', 'blocked') for st in rel))
         red = (latest[0].get('verification') or {}).get('first_red')
         if red is not None:
             l1.append(bool(red))
@@ -3017,10 +3068,11 @@ def summary_metrics(d, since, until, out):
         ('ready->claim wait', no_hub, '', '', 'created->claim: yes'),
         ('phase durations', 'per step below (done dispatches)', sum(len(v) for v in steps.values()), '', 'step durations: yes'),
         ('L1 red rate', rate(sum(l1), len(l1)), len(l1), '', 'no'),
-        ('L2 red rate', no_rec.format('integrate batch'), '', '', 'yes'),
-        ('L3 red rate', no_rec.format('rehearsal'), '', '', 'no'),
-        ('freeze-check red rate', no_rec.format('freeze'), '', '', 'no'),
-        ('reds found after the freeze', no_rec.format('freeze'), '', '', 'no'),
+        ('L2 red rate', 'n/a (a run summary has no batch result; see --hub)', '', '', 'yes'),
+        ('L3 red rate', 'n/a (a run summary has no rehearsal result; see --hub)', '', '', 'no'),
+        ('freeze-check red rate', rate(sum(freeze_checks), len(freeze_checks)) if freeze_checks
+         else f'n/a (no {RELEASE_LANE} lane run in the set)', len(freeze_checks), '', 'no'),
+        ('reds found after the freeze', 'n/a (a run summary has no batch or rehearsal result; see --hub)', '', '', 'no'),
         ('notes pending', (f"{sum(k * v for k, v in notes_per.items())} over {sum(notes_per.values())} tickets; per ticket "
                            + dist_text(notes_per)) if notes_per else 'n/a (no readable notes)',
          sum(notes_per.values()), notes_unknown or '', 'no'),
@@ -3096,33 +3148,55 @@ def hub_replay(wi, new_model):
 
 
 def batch_rows(wis, freeze_at):
-    """the L2 row and the reds-after-the-freeze row over the integrate batches among wis: a batch is a work item
-    whose attrs carry integration_batch (the data-format name the release gate reads), its result green,
-    known_red (only known reds failed), red or empty (nothing landed: not judged)."""
-    judged, results, after = [], {}, []
-    fz = parse_instant(freeze_at) if freeze_at else None
-    for w in wis:
-        b = (w.get('attrs') or {}).get('integration_batch')
-        if not isinstance(b, dict) or not isinstance(b.get('result'), str):
-            continue
-        r = b['result']
-        results[r] = results.get(r, 0) + 1
-        if r in ('green', 'known_red', 'red'):
-            judged.append(r)
-            closed = parse_instant(w.get('closed_at') or '')
-            if fz is not None and closed is not None and closed >= fz:
-                after.append(r)
-    if not results:
-        l2 = ('L2 red rate', 'n/a (no integrate batch in the set)', '', '', 'yes')
-    else:
-        extra = ', '.join(f'{k} {results[k]}' for k in sorted(results) if k not in ('green', 'red'))
-        l2 = ('L2 red rate', rate(judged.count('red'), len(judged)) + (f'; {extra}' if extra else ''), len(judged), '', 'yes')
+    """the L2, L3 and reds-after-the-freeze rows over the work items' attrs: an integrate batch carries
+    integration_batch {result green|red|empty, new_red, closed_at}, a rehearsal rehearsal {result
+    green|red|error|none, closed_at} (the data-format names the release gate and the lanes write). A red
+    counts as found after the freeze when it closed at or after it and is new (a batch whose new_red is false
+    failed only on known reds). The freeze is --freeze-at, else the earliest frozen_at of the version tickets
+    (attrs release) among the work items."""
+    def closed(w, rec):
+        return parse_instant(rec.get('closed_at') or '') or parse_instant(w.get('closed_at') or '')
+
+    fz, fz_from = (parse_instant(freeze_at), '--freeze-at') if freeze_at else (None, '')
     if fz is None:
-        fr = ('reds found after the freeze', 'n/a (needs --freeze-at)', '', '', 'no')
+        for w in wis:
+            rel = (w.get('attrs') or {}).get('release')
+            at = parse_instant(rel.get('frozen_at') or '') if isinstance(rel, dict) else None
+            if at is not None and (fz is None or at < fz):
+                fz, fz_from = at, 'version ticket ' + (w.get('slug') or w['id'])
+    rows, after, reds = [], 0, {}
+    for key, label, judged_set, nov in (('integration_batch', 'L2 red rate', ('green', 'red', 'known_red'), 'yes'),
+                                         ('rehearsal', 'L3 red rate', ('green', 'red'), 'no')):
+        judged, results = [], {}
+        for w in wis:
+            rec = (w.get('attrs') or {}).get(key)
+            if not isinstance(rec, dict) or not isinstance(rec.get('result'), str):
+                continue
+            r = rec['result']
+            results[r] = results.get(r, 0) + 1
+            if r not in judged_set:
+                continue
+            judged.append(r)
+            at = closed(w, rec)
+            if fz is not None and at is not None and at >= fz:
+                after += 1
+                if r == 'red' and rec.get('new_red') is not False:
+                    name = 'integrate red' if key == 'integration_batch' else 'rehearsal red'
+                    reds[name] = reds.get(name, 0) + 1
+        if not results:
+            what = 'integrate batch' if key == 'integration_batch' else 'rehearsal'
+            rows.append((label, f'n/a (no {what} in the set)', '', '', nov))
+            continue
+        extra = ', '.join(f'{k} {results[k]}' for k in sorted(results) if k not in ('green', 'red'))
+        rows.append((label, rate(judged.count('red'), len(judged)) + (f'; {extra}' if extra else ''), len(judged), '', nov))
+    if fz is None:
+        fr = ('reds found after the freeze', 'n/a (needs --freeze-at or a version ticket with frozen_at)', '', '', 'no')
     else:
-        reds = after.count('red')
-        fr = ('reds found after the freeze', f'{reds}' + (f' (integrate red {reds})' if reds else ''), len(after), '', 'no')
-    return l2, fr
+        n = sum(reds.values())
+        detail = ' (' + ', '.join(f'{k} {reds[k]}' for k in sorted(reds)) + ')' if n else ''
+        stamp = freeze_at if freeze_at else fz.strftime('%Y-%m-%dT%H:%M:%SZ')
+        fr = ('reds found after the freeze', f'{n}{detail}; freeze {stamp} ({fz_from})', after, '', 'no')
+    return rows[0], rows[1], fr
 
 
 def hub_metrics(d, notes_path, since, until, out, freeze_at=None):
@@ -3141,7 +3215,7 @@ def hub_metrics(d, notes_path, since, until, out, freeze_at=None):
         claimed += bool(claims)
         parked += bool(notes)
         for n in notes:
-            k = reason_kind(n, prefixes)
+            k = park_label(n, '', prefixes)
             kinds[k] = kinds.get(k, 0) + 1
         k = sum(1 for e in (w.get('attrs') or {}).get('events') or ()
                 if e.get('type') == 'status_changed' and (e.get('payload') or {}).get('to') == 'needs_owner')
@@ -3180,7 +3254,7 @@ def hub_metrics(d, notes_path, since, until, out, freeze_at=None):
     notes_row = ('notes pending', 'n/a (needs --notes)', '', '', 'no')
     if notes_path:
         notes_row = notes_metrics(notes_path, {w['id'] for w in wis}, since, until)
-    l2_row, fz_row = batch_rows(wis, freeze_at)
+    l2_row, l3_row, fz_row = batch_rows(wis, freeze_at)
     p()
     p(f'== process metrics: AIHub history ({os.path.basename(os.path.normpath(d))}), {n} work items')
     p()
@@ -3196,8 +3270,8 @@ def hub_metrics(d, notes_path, since, until, out, freeze_at=None):
         ('phase durations', 'per state below (summed per ticket)', n, '', 'no'),
         ('L1 red rate', no_run, '', '', 'no'),
         l2_row,
-        ('L3 red rate', 'n/a (no rehearsal record read)', '', '', 'no'),
-        ('freeze-check red rate', 'n/a (no freeze record read)', '', '', 'no'),
+        l3_row,
+        ('freeze-check red rate', 'n/a (a freeze check is a release lane run; see the capsules or run summaries)', '', '', 'no'),
         fz_row,
         notes_row,
         ('tokens per ticket', no_run, '', '', 'no'),
