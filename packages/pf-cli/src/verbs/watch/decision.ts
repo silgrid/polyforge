@@ -8,14 +8,15 @@
 /**
  * statusRules' class per status (decision.go:84-95): the driver's
  * execution.json workflow_status (completed, failed_gate, blocked) and the
- * aihub status a manual close reports (wrapped, failed, canceled, paused,
- * blocked).
+ * aihub status a manual close reports (done, failed, canceled, paused,
+ * parked).
  */
 export const statusClass: ReadonlyMap<string, string> = new Map([
   ['completed', 'completed'],
   ['failed_gate', 'failed'],
   ['blocked', 'blocked'],
-  ['wrapped', 'completed'],
+  ['done', 'completed'],
+  ['parked', 'blocked'],
   ['failed', 'failed'],
   ['canceled', 'canceled'],
   ['paused', 'paused'],

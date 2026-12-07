@@ -22,7 +22,7 @@ func w446Exclusive(env *testEnv, project, bundle string) (*WIView, error) {
 	if bundle != "" {
 		req.BundleName = strPtrTest(bundle)
 	}
-	return env.WIs.Create(req)
+	return fileWI(env, req)
 }
 
 func w446Count(t *testing.T, env *testEnv) int {
@@ -51,7 +51,7 @@ func TestW446ExclusiveCreate(t *testing.T) {
 	if !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "OPEN_ON_BUNDLE" {
 		t.Fatalf("a second exclusive create is refused CORE-409 OPEN_ON_BUNDLE: %v", err)
 	}
-	if d := err.(*api.Error).Detail; !strings.Contains(d, first.Slug) || !strings.Contains(d, api.StatusQueued) {
+	if d := err.(*api.Error).Detail; !strings.Contains(d, first.Slug) || !strings.Contains(d, api.StatusReady) {
 		t.Fatalf("the refusal names the open work item %s and its status: %q", first.Slug, d)
 	}
 	if got := w446Count(t, env); got != before {
@@ -97,13 +97,13 @@ func TestW446ExclusiveCreate(t *testing.T) {
 	if _, err := w446Exclusive(env, "p", "integrate"); ErrorReason(err) != "OPEN_ON_BUNDLE" {
 		t.Fatalf("the new one holds the rule again: %v", err)
 	}
-	for i, end := range []string{api.StatusWrapped, api.StatusFailed} {
+	for i, end := range []string{api.StatusDone, api.StatusFailed} {
 		secret := strings.Repeat(string(rune('a'+i)), 32)
 		mustSessionClaim(t, sm, env, second.ID, secret)
 		if _, err := w446Exclusive(env, "p", "integrate"); ErrorReason(err) != "OPEN_ON_BUNDLE" {
 			t.Fatalf("a running work item holds the rule: %v", err)
 		}
-		if err := sm.End(second.ID, api.SessionEndRequest{SessionID: secret, Status: end}, env.UserID); err != nil {
+		if err := endAs(sm, second.ID, api.SessionEndRequest{SessionID: secret, Status: end}, env.UserID); err != nil {
 			t.Fatalf("end %s: %v", end, err)
 		}
 		next, err := w446Exclusive(env, "p", "integrate")

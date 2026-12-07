@@ -265,7 +265,7 @@ func TestPF353CapacityDrill(t *testing.T) {
 	}
 	bound := time.Duration(float64(items)*seconds*2+900) * time.Second
 	for _, wi := range wis {
-		inst.waitWIStatus(t, wi, "wrapped", bound-time.Since(began))
+		inst.waitWIStatus(t, wi, "done", bound-time.Since(began))
 	}
 	close(stop)
 	<-sampled

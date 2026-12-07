@@ -17,21 +17,21 @@ const row = (slug: string, project: string, status: string) =>
   `"reporter":"usr_lin","assignee":null,"bundle_name":"develop","created_at":"t","updated_at":"t","closed_at":null,` +
   `"content_facts":{"acceptance":true,"analysis":true,"analysis_unconfirmed":false}}`;
 const pageOf = (mine: string | null, project = 'polyforge') =>
-  `{"items":[${row(`${project}#3`, project, 'queued')}],"total":1,"next_cursor":""${mine === null ? '' : `,"mine":"${mine}"`}}`;
+  `{"items":[${row(`${project}#3`, project, 'ready')}],"total":1,"next_cursor":""${mine === null ? '' : `,"mine":"${mine}"`}}`;
 const refusal = (mine: string) =>
   `pf: queue --mine: this AIHub does not filter the list by owner (its answer does not echo mine=${mine}: the AIHub predates the filter) — upgrade the AIHub, or list without --mine\n`;
 
 test('queue --mine --json: each value goes to AIHub as ?mine= (--readable and --project), the echoed page as the server sent it', T, async () => {
   for (const mine of ['any', 'reported', 'assigned', 'ran']) {
     const sc = scratch();
-    const readable = `/aihub/api/v1/work-items/summary?mine=${mine}&status=queued`;
+    const readable = `/aihub/api/v1/work-items/summary?mine=${mine}&status=ready`;
     const project = `/aihub/api/v1/work-items?bundle=develop&mine=${mine}&project=polyforge`;
     const st = await startStation(sc.dir, {
       'GET /profiles': noIndex, [`GET ${readable}`]: { status: 200, body: pageOf(mine) }, [`GET ${project}`]: { status: 200, body: pageOf(mine) },
     });
     try {
       const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
-      assert.deepEqual(await runPf(['--json', 'queue', '--readable', '--summary', '--status', 'queued', '--mine', mine], env),
+      assert.deepEqual(await runPf(['--json', 'queue', '--readable', '--summary', '--status', 'ready', '--mine', mine], env),
         { code: 0, stdout: pageOf(mine) + '\n', stderr: '' }, mine);
       assert.deepEqual(await runPf(['--json', 'queue', '--project', 'polyforge', '--bundle', 'develop', `--mine=${mine}`], env),
         { code: 0, stdout: pageOf(mine) + '\n', stderr: '' }, mine);
@@ -55,7 +55,7 @@ test('queue --mine: the human table of the merged mapping, every mapped project\
     assert.equal(r.stderr, '');
     const lines = r.stdout.split('\n');
     assert.equal(lines[0], '1 work item(s)');
-    assert.match(lines[3]!, /^polyforge#3 +polyforge +queued +/);
+    assert.match(lines[3]!, /^polyforge#3 +polyforge +ready +/);
     assert.deepEqual(st.seen.map(route).filter((k) => k.includes('/work-items')), ['GET /aihub/api/v1/work-items?mine=assigned&project=polyforge']);
   } finally {
     await st.close();

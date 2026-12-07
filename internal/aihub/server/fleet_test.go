@@ -195,8 +195,8 @@ func TestFleetListMine(t *testing.T) {
 			}
 		}
 		// combined with another filter, and for another caller
-		if _, got, _, raw := fleetIDs(t, e, base+"?mine=any&status=queued", userKey); strings.Join(got, ",") != reported.ID {
-			t.Fatalf("%s?mine=any&status=queued: %v (%s)", base, got, raw)
+		if _, got, _, raw := fleetIDs(t, e, base+"?mine=any&status=ready", userKey); strings.Join(got, ",") != reported.ID {
+			t.Fatalf("%s?mine=any&status=ready: %v (%s)", base, got, raw)
 		}
 		if _, got, _, raw := fleetIDs(t, e, base+"?mine=assigned", e.key); strings.Join(got, ",") != strings.Join(sortedOf(others, ranOnly), ",") {
 			t.Fatalf("%s?mine=assigned as the admin: %v (%s)", base, got, raw)

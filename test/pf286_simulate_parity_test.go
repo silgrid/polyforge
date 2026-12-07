@@ -520,6 +520,7 @@ func pf286File(t *testing.T, inst *v1Install, lane string, sc *pf286Scenario) st
 	if err != nil {
 		t.Fatalf("create the %s work item of %s: %v", lane, sc.sim.Name, err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}

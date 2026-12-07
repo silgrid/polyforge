@@ -12,7 +12,7 @@
 // not answer. missingLanes, missingLanesText and projectLaneSets are
 // src/shared/lanes.ts.
 
-import { cli, decode, go, type GoType } from '@polyforge/pf-core/contract';
+import { cli, decode, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { ContractVersion, contractErrorText, LaneSet, SourcePublic, type SetLane } from '@polyforge/pf-core/workflow';
 import { hostLaneCache, installsReader, missingLanes, missingLanesText, projectLaneSets, type InstallsOf } from '../../shared/lanes.ts';
 import { proxyClient, type DoctorRun } from './ladder.ts';
@@ -83,9 +83,11 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
   const unread: string[] = [];
   for (const p of r.cfg.mapping.projects()) {
     try {
-      const raw = await client.listWorkItemsRaw(p, 'queued', 0);
-      const l = decode(WIList, (raw ?? Buffer.from('null')).toString('utf8'));
-      items.push(...(l?.items ?? []));
+      for (const st of wistatus.PrepStatuses) {
+        const raw = await client.listWorkItemsRaw(p, st, 0);
+        const l = decode(WIList, (raw ?? Buffer.from('null')).toString('utf8'));
+        items.push(...(l?.items ?? []));
+      }
     } catch (err) {
       unread.push(`${p} (${errorText(err)})`);
     }
@@ -93,8 +95,8 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
   const rows = await missingLanes(projectLaneSets(root, r.cfg.mapping), items, installs);
   if (rows !== null) warns.push(missingLanesText(rows));
   if (warns.length > 0) return ['warn', ok + '; ' + warns.join('; ')];
-  if (unread.length > 0) return ['pass', ok + '; no queued work item on a missing lane among the projects read — not read: ' + unread.join(', ')];
-  return ['pass', ok + '; no queued work item is bound to a missing lane'];
+  if (unread.length > 0) return ['pass', ok + '; no work item in preparation on a missing lane among the projects read — not read: ' + unread.join(', ')];
+  return ['pass', ok + '; no work item in preparation is bound to a missing lane'];
 }
 
 /**

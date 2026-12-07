@@ -1189,7 +1189,7 @@ func w348WaitTerminal(t *testing.T, h *w348Host, inst *v1Install, wi string, bou
 	last := ""
 	deadline := time.Now().Add(bound)
 	for time.Now().Before(deadline) {
-		if last = inst.wiStatus(t, wi); last == "wrapped" || last == "failed" {
+		if last = inst.wiStatus(t, wi); last == "done" || last == "failed" {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -2397,7 +2397,7 @@ func TestW348SharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 	}
 	w348WaitJobStatus(t, h, "alpha", wiAlpha, "parked", 30*time.Second)
 	w348WaitTerminal(t, h, def, wiDef, 60*time.Second)
-	if st := def.wiStatus(t, wiDef); st != "wrapped" {
+	if st := def.wiStatus(t, wiDef); st != "done" {
 		t.Fatalf("the default Cell's work item did not wrap: %s (log tail: %s)", st, h.logTail())
 	}
 	w348WantCapsule(t, def, shared, wiDef, "e2e")
@@ -2408,7 +2408,7 @@ func TestW348SharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 		t.Fatalf("answer %s from the shared directory: exit %d (%q)", slugAlpha, code, out)
 	}
 	w348WaitTerminal(t, h, alpha, wiAlpha, 60*time.Second)
-	if st := alpha.wiStatus(t, wiAlpha); st != "wrapped" {
+	if st := alpha.wiStatus(t, wiAlpha); st != "done" {
 		t.Fatalf("alpha's work item did not wrap after the answer: %s (log tail: %s)", st, h.logTail())
 	}
 	if aside := w348SetAside(t, shared); len(aside) != 0 {
@@ -2472,10 +2472,10 @@ func TestW348SharedDirectoryKill9RestoresBothCells(t *testing.T) {
 	}
 	w348WaitTerminal(t, h, def, wiDef, 60*time.Second)
 	w348WaitTerminal(t, h, alpha, wiAlpha, 60*time.Second)
-	if st := def.wiStatus(t, wiDef); st != "wrapped" {
+	if st := def.wiStatus(t, wiDef); st != "done" {
 		t.Fatalf("the default Cell's restored item did not wrap: %s (log tail: %s)", st, h.logTail())
 	}
-	if st := alpha.wiStatus(t, wiAlpha); st != "wrapped" {
+	if st := alpha.wiStatus(t, wiAlpha); st != "done" {
 		t.Fatalf("alpha's restored item did not wrap: %s (log tail: %s)", st, h.logTail())
 	}
 	if aside := w348SetAside(t, shared); len(aside) != 0 {

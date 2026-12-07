@@ -442,7 +442,7 @@ test('TestLandingLockStatusWatchFreshness', T, async () => {
   );
 
   // a terminal hub status clears the leftover waiting entry
-  items[0]!.status = 'wrapped';
+  items[0]!.status = 'done';
   fail(0);
   ll = (await watchSnapshot(ctx, wi, null, true, 0)).landing_lock;
   assert.ok(ll && ll.state === LeaseNone && (ll.keys?.length ?? 0) === 0, `terminal watch projection = ${JSON.stringify(ll)}`);
@@ -498,17 +498,17 @@ test('TestW262SlimmedCapsuleStillAnswersWatchAndArtifacts', T, async (t) => {
   writeJSON(join(dir, capsule.CapsuleJSON), `{"work_item_id":"${wi}"}`);
   writeJSON(join(dir, capsule.DirArtifacts, 'plan.md'), '# plan\n');
   const cell = fakeCell({
-    hub: fakeHub([workItem({ id: wi, slug, status: 'wrapped' })]),
+    hub: fakeHub([workItem({ id: wi, slug, status: 'done' })]),
     plan: () => ({ workspaceFor: () => ws }),
   });
   const snap = await watchGet(cell, wi);
-  assert.ok(snap.hub_status === 'wrapped' && snap.slug === slug, `watch snapshot: hub status ${snap.hub_status} slug ${snap.slug}`);
+  assert.ok(snap.hub_status === 'done' && snap.slug === slug, `watch snapshot: hub status ${snap.hub_status} slug ${snap.slug}`);
   assert.equal(snap.execution, undefined, 'a capsule without runtime-state/ reports no execution');
 
   const res = await station(cell).get(`/jobs/${wi}/artifact?path=${encodeURIComponent('plan.md')}`);
   assert.equal(res.status, 200, JSON.stringify(json(res)));
   const ans = json(res) as api.ArtifactAnswer;
-  assert.ok(ans.pointer === true && ans.status === 'wrapped' && ans.slug === slug && ans.path === 'plan.md', `artifact answer: ${JSON.stringify(ans)}, want the wrapped work item's pointer`);
+  assert.ok(ans.pointer === true && ans.status === 'done' && ans.slug === slug && ans.path === 'plan.md', `artifact answer: ${JSON.stringify(ans)}, want the wrapped work item's pointer`);
 
   const item = await cell.hub.getWorkItem(wi);
   assert.equal(capsuleDirOf(ctxOf(cell), wi, item), dir);
@@ -520,7 +520,7 @@ test('TestW509WatchSnapshotHasNoIntegrationFace', T, async () => {
   const item = workItem({
     id: 'wi_pub',
     slug: 'demo#1',
-    status: 'wrapped',
+    status: 'done',
     attrs: {
       integration: {
         state: 'landed',
@@ -532,7 +532,7 @@ test('TestW509WatchSnapshotHasNoIntegrationFace', T, async () => {
   const raw = marshal(protocol.WatchSnapshot, await watchSnapshot(ctxOf(fakeCell()), 'wi_pub', item, true, 0));
   const top = JSON.parse(raw) as Record<string, unknown>;
   // the snapshot read the record (its status), and nothing of its attrs
-  assert.ok(top['hub_status'] === 'wrapped' && top['slug'] === 'demo#1', `the snapshot did not read the work item's record: ${raw}`);
+  assert.ok(top['hub_status'] === 'done' && top['slug'] === 'demo#1', `the snapshot did not read the work item's record: ${raw}`);
   assert.ok(!Object.hasOwn(top, 'integration'), `the watch snapshot carries an integration block: ${raw}`);
 });
 

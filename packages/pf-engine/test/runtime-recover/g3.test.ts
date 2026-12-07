@@ -153,7 +153,7 @@ test('G3 bounded.closing: a blocked close killed between its push and SessionEnd
     assert.deepEqual(readHub(sc.dir).ends, [], 'the crash came before the SessionEnd');
     const second = await station(sc, 'restart', []);
     assert.equal(second.code, 0);
-    await assertExactlyOnce(sc, { [wi]: 'blocked' });
+    await assertExactlyOnce(sc, { [wi]: 'parked' });
   } finally {
     await teardown(sc);
   }
@@ -166,7 +166,7 @@ test('G3 claim.before-answer: the dead intention is dropped at restart; a later 
     assert.equal((await station(sc, 'start', [wi], { crashAt: 'claim.before-answer' })).signal, 'SIGKILL');
     assert.equal((await station(sc, 'restart', [])).code, 0);
     assert.deepEqual(readHub(sc.dir).claims, [], 'the hub never saw a claim');
-    assert.equal(readHub(sc.dir).items[wi]?.status, 'queued', 'still queued for the submit queue\'s replay');
+    assert.equal(readHub(sc.dir).items[wi]?.status, 'ready', 'still ready for the submit queue\'s replay');
     assert.equal((await station(sc, 'start', [wi])).code, 0);
     assert.equal(readHub(sc.dir).claims.length, 1);
     await assertExactlyOnce(sc);

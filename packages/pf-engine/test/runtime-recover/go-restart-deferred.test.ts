@@ -113,7 +113,7 @@ test('TestStartBehindAStaleJournalReplayClaims', { timeout: 20_000 }, async () =
     const wi = 'wi_stale_replay';
     const stale = fakeSession('never-landed:' + wi);
     await noteClaiming(rig.r, wi, stale, null);
-    hub.status.set(wi, 'queued');
+    hub.status.set(wi, 'ready');
     await restart(rig.r, new AbortController().signal);
     await start(rig.r, null, wi, {}); // queued behind the replay on the work item's actor
     const ji = jobInfo(rig.r, wi);
@@ -154,7 +154,7 @@ test('TestSealingBlockedCloseOfAGoneSessionReleasesWithTheHubStatus', { timeout:
     await mkdir(rec.capsule_dir, { recursive: true });
     await writeStateFile(rig, [rec]);
     hub.forceEnd(wi);
-    hub.status.set(wi, 'blocked');
+    hub.status.set(wi, 'parked');
     await restartSettled(rig.r);
     await waitFor(() => jobOf(rig.r, wi) === null, 5_000, 'the seal to finish');
     const m = rig.toOB.drain()[0];
@@ -190,7 +190,7 @@ test('TestRestartEndsEndingJournalEntry', { timeout: 30_000 }, async (t) => {
         if (landed) {
           assert.equal(jobOf(rig.r, x), null, 'the landed close kept the job');
           const e = hub.lastEnd();
-          assert.deepEqual([e?.status, e?.session_id, e?.note], ['blocked', sess, 'parked:engine: clone failed (scripted)'], 'restart close = blocked with the recorded note, its park kind first');
+          assert.deepEqual([e?.status, e?.session_id, e?.note], ['parked', sess, 'parked:engine: clone failed (scripted)'], 'restart close = parked with the recorded note, its park kind first');
           return;
         }
         const recs = await records(rig.r);
@@ -229,7 +229,7 @@ test('TestClaimEndRetryRefusesStart (restart half)', { timeout: 20_000 }, async 
     rig.scene.materializeErr.delete(bad);
     await waitFor(() => jobOf(rig.r, bad) === null, 10_000, 'the compensation retry to land');
     const last = hub.lastEnd();
-    assert.deepEqual([last?.status, last?.session_id], ['blocked', ji!.sessionID], 'the retried close is blocked under the claim\'s session');
+    assert.deepEqual([last?.status, last?.session_id], ['parked', ji!.sessionID], 'the retried close is parked under the claim\'s session');
     hub.forceEnd(bad); // the owner's resume of the blocked work item
     await start(rig.r, null, bad, {});
   } finally {
@@ -282,7 +282,7 @@ test('TestSealSessionEndBlipIsRetriedToDone (restart half)', { timeout: 20_000 }
     hub.end.delete(wi);
     await waitFor(() => jobOf(rig.r, wi) === null, 10_000, 'the retried close');
     await settleOps(rig.r, 5_000);
-    assert.equal(hub.lastEnd()?.status, FinishWrapped);
+    assert.equal(hub.lastEnd()?.status, 'done');
     assert.deepEqual(await records(rig.r), []);
   } finally {
     await rig.cleanup();
@@ -324,7 +324,7 @@ test('TestJournalReplayUnstartableCompensatesBlocked', { timeout: 20_000 }, asyn
     assert.equal(hub.claims[0]?.session_id, session, 'the replay must carry the journaled secret');
     assert.equal(hub.endCount(), 1, 'the failed replay must end the session exactly once');
     const end = hub.lastEnd();
-    assert.deepEqual([end?.status, end?.session_id], ['blocked', session], 'the compensation must be SessionEnd(blocked) on our secret');
+    assert.deepEqual([end?.status, end?.session_id], ['parked', session], 'the compensation must be SessionEnd(parked) on our secret');
     assert.equal((await loadClaiming(rig.r)).size, 0, 'claiming journal must be empty after the compensation');
     assert.equal(jobOf(rig.r, wi), null, 'the compensated start must leave no live job');
   } finally {

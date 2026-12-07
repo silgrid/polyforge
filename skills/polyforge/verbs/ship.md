@@ -24,7 +24,7 @@ the merge step parks the work item over the open PRs; the person merges on
 GitHub (any of the three methods) and resumes the work item, which
 takes the landing and wraps the work item `landed`. A project that skips
 `merge` (`steps.<project>.merge.skip: true`) never lands here either: its
-work items end after publish, wrapped `published`, out of the integration
+work items end after publish, done `published`, out of the integration
 lane. Otherwise the merge goes unattended once publish passes, which it
 does when the
 review passed, the verification (micro: the fast evidence) passed on the

@@ -56,7 +56,7 @@ window before the next cutover-grade release.** Any merge touching
 readings before the next cutover-grade release: a clean rig, ≥10 real
 tickets of mixed bundle types (including ≥1 exercising the changed
 surface), owner-resolved parks and run notes, and the readings (revision
-chain, recovery/blocked counts, orphan counts, the number of
+chain, recovery/parked counts, orphan counts, the number of
 verification runs that re-ran a bar the change had already made moot
 ("wasted verification runs"), and the distribution of review rounds per
 ticket) compared against the
@@ -73,7 +73,7 @@ driver reads both headings the same), and the session grills the acceptance in
 before submitting; `--allow-no-acceptance` submits it anyway, on the owner's
 explicit say-so. The daemon's auto-pull (the daemon: the station's
 execution engine on a host) skips such a ticket too: it stays
-queued and `pf queue` marks it 需要交互：缺验收 until its acceptance is
+unclaimed and `pf queue` marks it 需要交互：缺验收 until its acceptance is
 written in or it is submitted by hand. On the same lanes a pre-submit
 analysis rides (polyforge#27): `pf submit` also refuses an execution ticket
 whose content carries no `## 分析` (or `## Analysis`) section with content —
@@ -85,8 +85,8 @@ without the section, the daemon schedules an analysis task that writes its
 7-item report into the ticket's `## 分析` section itself
 (`pf task analysis-write`, the one write a task may make); the draft stays
 unconfirmed — auto-pull skips it, `pf queue` marks it 需要交互：分析待确认 —
-until the owner runs `pf file analysis confirm <id>`. A queued or blocked
-execution ticket whose analysis was written before the current format, or
+until the owner runs `pf file analysis confirm <id>` (the ticket waits
+`needs_owner` meanwhile). An execution ticket in preparation or parked whose analysis was written before the current format, or
 against a stale base, is re-scheduled with `pf file analysis redo <id>`: the
 old `## 分析` section is archived verbatim in `## 历次分析` and the new draft
 awaits the same confirm. The routing skill's

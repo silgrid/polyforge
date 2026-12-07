@@ -254,7 +254,7 @@ test('TestDoctorRebuildablesProtectsTheLive', T, async (tt) => {
   const src = rgcSrc('rebuild_dir=cache\n');
   rgcView(f, src, 'demo');
   const protectedCaps: [string, string, string][] = [
-    ['wi_active', 'demo-4', 'the work item is running'], ['wi_queued', 'demo-9', 'the work item is queued'], ['wi_blocked', 'demo-10', 'the work item is blocked'],
+    ['wi_active', 'demo-4', 'the work item is running'], ['wi_queued', 'demo-9', 'the work item is ready'], ['wi_blocked', 'demo-10', 'the work item is parked'],
     ['wi_paused', 'demo-11', 'the work item is paused'], ['wi_job', 'demo-5', 'held by a daemon job'],
   ];
   const snaps = new Map<string, [string, Record<string, string>]>();
@@ -351,7 +351,7 @@ async function w20Retention() {
       const m = /^\/api\/v1\/work-items\/(wi_.+)$/.exec(path);
       if (m) {
         reads[profile]?.push(m[1]!);
-        return { body: `{"id":"${m[1]}","status":"wrapped"}` };
+        return { body: `{"id":"${m[1]}","status":"done"}` };
       }
       if (path === '/api/v1/work-items' || path === '/api/v1/projects') return { body: '{"items":[]}' };
       return { body: '{"items":[]}' };

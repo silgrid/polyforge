@@ -47,7 +47,7 @@ function LaterLine({ entries }: { entries: readonly (readonly [string, Later])[]
 /** How many of 需要关注's rows a phone shows. */
 const phoneAttention = 10;
 
-const reasonTone = { awaiting: 'amber', stale: 'red', blocked: 'red', throttled: 'red', awaitingElsewhere: 'amber', paused: 'neutral' } as const;
+const reasonTone = { awaiting: 'amber', stale: 'red', parked: 'red', throttled: 'red', awaitingElsewhere: 'amber', paused: 'neutral' } as const;
 
 /** 需要关注: one row per work item with all its reasons; 本机待答 offers 「去答复 ›」. */
 function Attention({ overview, onItem, onAnswer, onMore, phone }: Pick<Props, 'overview' | 'onItem' | 'onAnswer' | 'phone'> & { onMore: () => void }) {
@@ -75,15 +75,15 @@ function Projects({ overview, aihub }: { overview: DashboardOverview; aihub: str
   return <section className="dash-card" aria-labelledby="dash-by-project">
     <h3 className="dash-card-head" id="dash-by-project">项目分布</h3>
     {names.length ? <table className="dash-table dash-compact" aria-labelledby="dash-by-project">
-      <thead><tr><th scope="col">项目</th><th scope="col">运行</th><th scope="col">排队</th><th scope="col">受阻</th><th scope="col">本机绑定</th></tr></thead>
+      <thead><tr><th scope="col">项目</th><th scope="col">运行</th><th scope="col">就绪</th><th scope="col">搁置</th><th scope="col">本机绑定</th></tr></thead>
       <tbody>{names.map(name => {
         const counts = overview.byProject[name];
         const row = project(name);
         return <tr key={name}>
           <th scope="row" data-label="项目">{name}{row?.status === 'deactivated' && <Tag>已停用</Tag>}</th>
           <td data-label="运行">{countText(counts?.running ?? 0)}</td>
-          <td data-label="排队">{countText(counts?.queued ?? 0)}</td>
-          <td data-label="受阻">{countText(counts?.blocked ?? 0)}</td>
+          <td data-label="就绪">{countText(counts?.ready ?? 0)}</td>
+          <td data-label="搁置">{countText(counts?.parked ?? 0)}</td>
           <td data-label="本机绑定">{!row || row.status === 'deactivated' ? '—' : row.bound.length
             ? <span className="dash-good" title={row.bound.join('\n')}>已绑定</span>
             : <span className="dash-bind"><span className="dash-warn">未绑定</span><SettingsJump jump={{ to: 'workspaces' }} /></span>}</td>
@@ -103,7 +103,7 @@ function Recent({ rows, now, onItem }: { rows: Row[]; now: number; onItem: (row:
           <small>{[row.project, machineLabel(row), sinceText(row.startedAt, now)].filter(Boolean).join(' · ')}</small></span>
         <span className="dash-row-tags"><Tag tone={row.status === 'running' ? 'blue' : 'neutral'}>{statusLabel(row.status)}</Tag></span>
       </button>
-    </li>)}</ul> : <p className="dash-empty">目前没有我的运行中、暂停或受阻的工单。</p>}
+    </li>)}</ul> : <p className="dash-empty">目前没有我的运行中、暂停或搁置的工单。</p>}
   </section>;
 }
 
@@ -128,16 +128,16 @@ export function OverviewPage({ phone = false, overview, aihub, now, onActive, on
       <div className="dash-metrics">
         <Metric label="我的运行中" value={countText(counts.running, capped('running'))} caption="我提的、指派给我的、我的机器跑的"
           to={() => onActive('running')} />
-        <Metric label="我的排队" value={countText(counts.queued, capped('queued'))} caption="可执行、等待认领" to={() => onActive('queued')} />
+        <Metric label="我的就绪" value={countText(counts.ready, capped('ready'))} caption="可执行、等待认领" to={() => onActive('ready')} />
         <Metric label="待我答复" value={countText(awaiting)} caption={awaitingCaption} tone={awaiting ? 'amber' : undefined} to={toAwaiting} />
-        {/* A phone's five (UI audit H-B5): running, queued, awaiting, lost and throttled; 受阻 · 暂停 is in 我的工单. */}
+        {/* A phone's five (UI audit H-B5): running, queued, awaiting, lost and throttled; 搁置 · 暂停 is in 我的工单. */}
         {phone ? <>
           <Metric label="失联" value={countText(stale?.items.length)} tone={stale?.items.length ? 'red' : undefined}
             caption={stale ? '机器心跳超时的工单' : '仅 AIHub 管理员可见'}
             to={stale?.items.length ? () => onActive('running', { kind: 'stale' }) : undefined} />
           {throttled}
-        </> : <Metric label="我的受阻 · 暂停" value={`${countText(counts.blocked, capped('blocked'))} · ${countText(counts.paused, capped('paused'))}`}
-          caption="需要我处理或续跑" to={() => onActive('blocked')} />}
+        </> : <Metric label="我的搁置 · 暂停" value={`${countText(counts.parked, capped('parked'))} · ${countText(counts.paused, capped('paused'))}`}
+          caption="需要我处理或续跑" to={() => onActive('parked')} />}
       </div>
       {!phone && <LaterLine entries={[['我的今日成本', later.cost], ['我的失败（24 小时）', later.failed]]} />}
       <div className="dash-columns">
@@ -152,9 +152,9 @@ export function OverviewPage({ phone = false, overview, aihub, now, onActive, on
         ? `已用 / 总槽位 ${slots.busy}/${slots.max}${slots.staleJobs ? ` · 失联机器另持有 ${slots.staleJobs} 张` : ''}`
         : `运行中的工单${unsupported ? `；槽位${liveMissing}` : ''}` : '运行中（你可读的项目）· 槽位仅 AIHub 管理员可见'}
         to={() => onActive('running')} />
-      <Metric label="排队深度" value={countText(counts.queued, capped('queued'))} caption="可执行、等待认领" to={() => onActive('queued')} />
+      <Metric label="排队深度" value={countText(counts.ready, capped('ready'))} caption="可执行、等待认领" to={() => onActive('ready')} />
       <Metric label="排队已等待" value={queueWait ? `p50 ${spanText(queueWait.p50)}` : '—'}
-        caption={queueWait ? `p95 ${spanText(queueWait.p95)} · 按进入排队的时间近似` : counts.queued === 0 ? '当前没有排队的工单' : undefined} />
+        caption={queueWait ? `p95 ${spanText(queueWait.p95)} · 按进入排队的时间近似` : counts.ready === 0 ? '当前没有排队的工单' : undefined} />
       <Metric label="等待答复" value={countText(awaiting)} caption={awaitingCaption} tone={awaiting ? 'amber' : undefined} to={toAwaiting} />
     </div>
     <LaterLine entries={[['每小时吞吐', later.throughput], ['成功率', later.successRate], ['今日 token', later.tokens], ['今日成本', later.cost]]} />

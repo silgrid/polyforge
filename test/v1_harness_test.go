@@ -687,6 +687,7 @@ func (u *v1Install) newWI(t *testing.T, goal string, actions, resumeActions []ma
 	if err != nil {
 		t.Fatalf("create work item: %v", err)
 	}
+	raw = handOver(t, u.client, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -696,6 +697,30 @@ func (u *v1Install) newWI(t *testing.T, goal string, actions, resumeActions []ma
 	u.setPlanFull(t, wi.ID, actions, resumeActions)
 	u.trackWI(wi.ID)
 	return wi.ID
+}
+
+// handOver moves a work item a raw create filed on a lane from draft to
+// ready, the hand-over `pf file create --bundle` makes: AIHub files draft
+// and claims ready only. An unbound or already-moved work item is
+// answered as it is; the answer is the work item as it stands after.
+func handOver(t *testing.T, c *aihubclient.Client, raw json.RawMessage) json.RawMessage {
+	t.Helper()
+	var wi struct {
+		ID         string  `json:"id"`
+		Status     string  `json:"status"`
+		BundleName *string `json:"bundle_name"`
+	}
+	if err := json.Unmarshal(raw, &wi); err != nil || wi.ID == "" {
+		t.Fatalf("hand over: the create answer %s: %v", raw, err)
+	}
+	if wi.Status != "draft" || wi.BundleName == nil || *wi.BundleName == "" {
+		return raw
+	}
+	moved, err := c.TransitionWorkItem(wi.ID, api.TransitionRequest{From: "draft", To: "ready"})
+	if err != nil {
+		t.Fatalf("hand over %s to ready: %v", wi.ID, err)
+	}
+	return moved
 }
 
 // setPlan (re)writes the plan file the fake agent reads at process start.
@@ -1407,7 +1432,7 @@ func waitUntil(t *testing.T, bound time.Duration, desc string, cond func() bool)
 // waitDeadline is waitUntil with the failure text built at the deadline: a
 // description that samples live state must report the state at the timeout,
 // not the one read before the first poll (six tickets read a
-// stale "queued" that way while the work item was already "blocked").
+// stale "queued" that way while the work item was already "blocked" — the old words).
 func waitDeadline(t *testing.T, bound time.Duration, desc func() string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(bound)
@@ -1430,7 +1455,7 @@ func (u *v1Install) waitWIStatus(t *testing.T, wi, status string, bound time.Dur
 			return fmt.Sprintf("work item %s never reached status %q (now %q)", wi, status, u.wiStatus(t, wi))
 		},
 		func() bool { return u.wiStatus(t, wi) == status })
-	if status == "wrapped" {
+	if status == "done" {
 		// the server-side wrap lands before the daemon's own terminal close
 		// (job release, monitor stop, final push) has drained: a scenario
 		// that returns right here races the teardown of the aihub data dir
@@ -2063,7 +2088,7 @@ func exhaustThenPark(t *testing.T, d *v1Daemon, wi, gate string, bound time.Dura
 		}
 	}
 	inst := d.inst
-	inst.waitWIStatus(t, wi, "blocked", 60*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
 	out := d.pf(t, "cancel", wi)
 	if !strings.Contains(out, "cancel") {
 		t.Fatalf("pf cancel: %q", out)
@@ -2076,7 +2101,7 @@ func exhaustThenPark(t *testing.T, d *v1Daemon, wi, gate string, bound time.Dura
 // — then wakes it with the owner's text through the real CLI.
 func wakeParked(t *testing.T, d *v1Daemon, wi, text string) {
 	t.Helper()
-	d.inst.waitWIStatus(t, wi, "blocked", 60*time.Second)
+	d.inst.waitWIStatus(t, wi, "parked", 60*time.Second)
 	waitUntil(t, 30*time.Second, "the parked claim of "+wi+" to leave the engine", func() bool {
 		st, _, err := engineStatus(d.sock)
 		if err != nil {

@@ -36,7 +36,7 @@ func TestDependencyEndpointsBySlug(t *testing.T) {
 	bID := createExecWIOverHTTP(t, e, "deps blocked")
 	a, b := slugOf(t, e, aID), slugOf(t, e, bID)
 
-	raw, err := c.AddBlocksDependency(a, b)
+	raw, err := c.AddDependency(a, b, "blocks")
 	if err != nil {
 		t.Fatalf("add by slug: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestDependencyEndpointsBySlug(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(deps.BlockedBy) != 1 || deps.BlockedBy[0].WI != aID || deps.BlockedBy[0].Slug != a ||
-		deps.BlockedBy[0].Status != api.StatusQueued || deps.BlockedBy[0].Kind != "blocks" {
+		deps.BlockedBy[0].Status != api.StatusReady || deps.BlockedBy[0].Kind != "blocks" {
 		t.Fatalf("blocked_by = %+v", deps.BlockedBy)
 	}
 	raw, err = c.DependenciesRaw(a)
@@ -63,7 +63,7 @@ func TestDependencyEndpointsBySlug(t *testing.T) {
 	// The WI view (detail and list) carries waiting_for.
 	var view core.WIView
 	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+url.PathEscape(b), e.key, nil, &view); code != 200 ||
-		len(view.WaitingFor) != 1 || view.WaitingFor[0].Slug != a || view.WaitingFor[0].Status != api.StatusQueued {
+		len(view.WaitingFor) != 1 || view.WaitingFor[0].Slug != a || view.WaitingFor[0].Status != api.StatusReady {
 		t.Fatalf("detail waiting_for: %d %s", code, raw)
 	}
 	var list struct {
@@ -90,11 +90,11 @@ func TestDependencyEndpointsBySlug(t *testing.T) {
 	}
 
 	// Cycle: CORE-409 DEPENDENCY_CYCLE.
-	if _, err := c.AddBlocksDependency(b, a); !isWire(err, "CORE-409", "DEPENDENCY_CYCLE") {
+	if _, err := c.AddDependency(b, a, "blocks"); !isWire(err, "CORE-409", "DEPENDENCY_CYCLE") {
 		t.Fatalf("cycle: %v", err)
 	}
 	// Unknown blocker slug: CORE-404.
-	if _, err := c.AddBlocksDependency("alpha#999", b); !isWire(err, "CORE-404", "") {
+	if _, err := c.AddDependency("alpha#999", b, "blocks"); !isWire(err, "CORE-404", "") {
 		t.Fatalf("unknown blocker: %v", err)
 	}
 	// Cross-project: CORE-400.
@@ -105,15 +105,15 @@ func TestDependencyEndpointsBySlug(t *testing.T) {
 		Slug string `json:"slug"`
 	}
 	e.do(t, "POST", "/api/v1/work-items", e.key, map[string]any{"project": "beta", "goal": "elsewhere"}, &other)
-	if _, err := c.AddBlocksDependency(other.Slug, b); !isWire(err, "CORE-400", "") {
+	if _, err := c.AddDependency(other.Slug, b, "blocks"); !isWire(err, "CORE-400", "") {
 		t.Fatalf("cross-project: %v", err)
 	}
 
 	// Remove by slug on both sides.
-	if _, err := c.RemoveBlocksDependency(a, b); err != nil {
+	if _, err := c.RemoveDependency(a, b, "blocks"); err != nil {
 		t.Fatalf("rm by slug: %v", err)
 	}
-	if _, err := c.RemoveBlocksDependency(a, b); !isWire(err, "CORE-404", "") {
+	if _, err := c.RemoveDependency(a, b, "blocks"); !isWire(err, "CORE-404", "") {
 		t.Fatalf("second rm: %v", err)
 	}
 	view = core.WIView{}
@@ -145,7 +145,7 @@ func TestDependencyDuplicateEdgeIdempotent(t *testing.T) {
 	a := createExecWIOverHTTP(t, e, "dup blocker")
 	b := createExecWIOverHTTP(t, e, "dup blocked")
 	for i := 0; i < 2; i++ {
-		raw, err := c.AddBlocksDependency(a, b)
+		raw, err := c.AddDependency(a, b, "blocks")
 		if err != nil {
 			t.Fatalf("add #%d: %v", i+1, err)
 		}
@@ -174,12 +174,12 @@ func TestDependencyBlockerMustBeExecutionTicket(t *testing.T) {
 	}
 	b := createExecWIOverHTTP(t, e, "after a registration ticket")
 	for _, blocker := range []string{reg.Slug, epic.Slug} {
-		if _, err := c.AddBlocksDependency(blocker, b); !isWire(err, "CORE-400", "BLOCKER_NOT_EXECUTABLE") {
+		if _, err := c.AddDependency(blocker, b, "blocks"); !isWire(err, "CORE-400", "BLOCKER_NOT_EXECUTABLE") {
 			t.Fatalf("blocker %s: %v", blocker, err)
 		}
 	}
 	// The child waiting on its own epic is the same refusal.
-	if _, err := c.AddBlocksDependency(epic.Slug, child.Slug); !isWire(err, "CORE-400", "BLOCKER_NOT_EXECUTABLE") {
+	if _, err := c.AddDependency(epic.Slug, child.Slug, "blocks"); !isWire(err, "CORE-400", "BLOCKER_NOT_EXECUTABLE") {
 		t.Fatalf("child after epic: %v", err)
 	}
 	// polyforge#77: a bundle-bound parent is an execution ticket, but it
@@ -195,7 +195,7 @@ func TestDependencyBlockerMustBeExecutionTicket(t *testing.T) {
 		"parent_id": bound.ID, "bundle_name": "demo-bundle"}, &boundChild); code != 201 {
 		t.Fatalf("child under bound parent: %d %s", code, raw)
 	}
-	if _, err := c.AddBlocksDependency(bound.Slug, boundChild.Slug); !isWire(err, "CORE-409", "DEPENDENCY_CYCLE") {
+	if _, err := c.AddDependency(bound.Slug, boundChild.Slug, "blocks"); !isWire(err, "CORE-409", "DEPENDENCY_CYCLE") {
 		t.Fatalf("child after its bound parent: %v", err)
 	}
 }
@@ -219,6 +219,14 @@ func TestCreateWithAfterAtomic(t *testing.T) {
 		BundleName: strPtrSrv("demo-bundle"), After: []string{aSlug, a}})
 	if err != nil {
 		t.Fatalf("create --after: %v", err)
+	}
+	var filed core.WIView
+	if err := json.Unmarshal(raw, &filed); err != nil {
+		t.Fatal(err)
+	}
+	// waiting_for rides a ready work item: filed on the lane
+	if raw, err = c.TransitionWorkItem(filed.ID, api.TransitionRequest{From: api.StatusDraft, To: api.StatusReady}); err != nil {
+		t.Fatalf("ready: %v", err)
 	}
 	var view core.WIView
 	if err := json.Unmarshal(raw, &view); err != nil || len(view.WaitingFor) != 1 || view.WaitingFor[0].Slug != aSlug {
@@ -287,8 +295,8 @@ func TestDependencyNoCrossProjectOracle(t *testing.T) {
 	}
 	unknown := strings.Replace(hidden.Slug, "beta#", "beta#9", 1)
 	for _, op := range []func(ref string) error{
-		func(ref string) error { _, err := c.AddBlocksDependency(ref, bSlug); return err },
-		func(ref string) error { _, err := c.RemoveBlocksDependency(ref, bSlug); return err },
+		func(ref string) error { _, err := c.AddDependency(ref, bSlug, "blocks"); return err },
+		func(ref string) error { _, err := c.RemoveDependency(ref, bSlug, "blocks"); return err },
 		func(ref string) error {
 			_, err := c.CreateWorkItem(aihubclient.CreateWorkItemRequest{Project: "alpha", Goal: "g", After: []string{ref}})
 			return err

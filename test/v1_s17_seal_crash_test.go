@@ -65,7 +65,7 @@ func TestV1S17SealCrashResume(t *testing.T) {
 
 	// The workflow ran to its terminal wrap on the surviving dispatches.
 	waitWorkflowStatus(t, d, wi, "completed", 90*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 
 	// The spawn journal holds exactly the two step dispatches (no
 	// re-derivation), the whole chain is done, and the only recovery

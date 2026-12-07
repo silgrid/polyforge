@@ -235,10 +235,10 @@ func Invoke(c *aihubclient.Client, call Call) Result {
 		return typed(c.WriteAttrs(a.str(0), req))
 	case "ReadyQueueRaw":
 		return raw(c.ReadyQueueRaw(a.str(0)))
-	case "AddBlocksDependency":
-		return raw(c.AddBlocksDependency(a.str(0), a.str(1)))
-	case "RemoveBlocksDependency":
-		return raw(c.RemoveBlocksDependency(a.str(0), a.str(1)))
+	case "AddDependency":
+		return raw(c.AddDependency(a.str(0), a.str(1), a.str(2)))
+	case "RemoveDependency":
+		return raw(c.RemoveDependency(a.str(0), a.str(1), a.str(2)))
 	case "DependenciesRaw":
 		return raw(c.DependenciesRaw(a.str(0)))
 	case "SearchMemories":
@@ -317,12 +317,14 @@ func Invoke(c *aihubclient.Client, call Call) Result {
 		var req api.SessionEndRequest
 		a.into(1, &req)
 		return only(c.SessionEnd(a.str(0), req))
-	case "ResumeBlockedWorkItem":
-		return raw(c.ResumeBlockedWorkItem(a.str(0)))
-	case "ResumeBlockedWorkItemWith":
-		var req api.ResumeBlockedRequest
+	case "ResumeParkedWorkItem":
+		var req api.ResumeParkedRequest
 		a.into(1, &req)
-		return raw(c.ResumeBlockedWorkItemWith(a.str(0), req))
+		return raw(c.ResumeParkedWorkItem(a.str(0), req))
+	case "TransitionWorkItem":
+		var req api.TransitionRequest
+		a.into(1, &req)
+		return raw(c.TransitionWorkItem(a.str(0), req))
 	case "Inbox":
 		return typed(c.Inbox(a.str(0), time.Duration(a.int64(1))*time.Millisecond))
 	case "AnswerQuery":

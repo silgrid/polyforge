@@ -62,7 +62,7 @@ func w30Terminal(t *testing.T, env *testEnv, goal, status string) {
 	}, env.UserID); err != nil {
 		t.Fatalf("claim %s: %v", id, err)
 	}
-	if err := NewSessionManager(env.DB).End(id, api.SessionEndRequest{
+	if err := endAs(NewSessionManager(env.DB), id, api.SessionEndRequest{
 		SessionID: sess, Status: status,
 	}, env.UserID); err != nil {
 		t.Fatalf("end %s as %s: %v", id, status, err)
@@ -93,7 +93,7 @@ func TestW30ProjectDeactivateNonTerminal(t *testing.T) {
 	execWI(t, env, "w30", "queued bundled ticket")
 	driveTo(t, env, "w30", "running bundled ticket", api.StatusRunning)
 	driveTo(t, env, "w30", "paused bundled ticket", api.StatusPaused)
-	driveTo(t, env, "w30", "blocked bundled ticket", api.StatusBlocked)
+	driveTo(t, env, "w30", "blocked bundled ticket", api.StatusParked)
 	if _, err := env.WIs.Create(CreateRequest{Project: "w30", Goal: "queued registry ticket", Reporter: env.UserID}); err != nil {
 		t.Fatalf("bundle-less create: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestW30ProjectDeactivateNonTerminal(t *testing.T) {
 // trip keeps the data intact throughout (AC5).
 func TestW30ProjectDeactivateRestore(t *testing.T) {
 	env := w30StatusEnv(t)
-	w30Terminal(t, env, "wrapped ticket", api.StatusWrapped)
+	w30Terminal(t, env, "wrapped ticket", api.StatusDone)
 	w30Terminal(t, env, "failed ticket", api.StatusFailed)
 	less, err := env.WIs.Create(CreateRequest{Project: "w30", Goal: "canceled registry ticket", Reporter: env.UserID})
 	if err != nil {

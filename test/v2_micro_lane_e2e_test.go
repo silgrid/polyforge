@@ -345,6 +345,7 @@ func newV2MicroWorld(t *testing.T) (*v2MicroWorld, string, string) {
 	if err != nil {
 		t.Fatalf("create work item: %v", err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var item struct {
 		ID string `json:"id"`
 	}
@@ -584,7 +585,7 @@ func TestV2MicroLaneEndToEnd(t *testing.T) {
 	d := x.start(t, wi)
 
 	waitWorkflowStatus(t, d, wi, "completed", 600*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 	x2 := readExecution(t, capDir)
 
@@ -801,7 +802,7 @@ func TestV2MicroEvidenceWaivedByIntent(t *testing.T) {
 	}
 	wakeParked(t, d, wi, "放行，这个红是 main 带进来的检查，与本票无关")
 	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
-	x.inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	x.inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 	x2 := readExecution(t, capDir)
 
@@ -894,7 +895,7 @@ func TestV2MicroSyncRewindToFixAborts(t *testing.T) {
 	}
 	wakeParked(t, d, wi, "对，退回 fix，按 main 的写法改")
 	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
-	x.inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	x.inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 	repo := filepath.Join(capDir, "repos", "demo")
 
@@ -969,7 +970,7 @@ func TestV2MicroEvidenceFailsOnASyncArgvMismatch(t *testing.T) {
 	}, nil)
 	d := x.start(t, wi)
 	waitWorkflowStatus(t, d, wi, "completed", 600*time.Second)
-	x.inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	x.inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 
 	if got := strings.Join(v2mStatuses(t, capDir, "evidence"), ","); got != "fail,done" {

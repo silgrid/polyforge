@@ -58,7 +58,7 @@ func hasQueuedID(ids []string, id string) bool {
 func TestReadyQueueSegments(t *testing.T) {
 	env := newEnv(t)
 	mk := func(goal string, bundle, parent *string) string {
-		wi, err := env.WIs.Create(CreateRequest{
+		wi, err := fileWI(env, CreateRequest{
 			Project: "alpha", Goal: goal, Reporter: env.UserID,
 			BundleName: bundle, ParentID: parent,
 		})
@@ -142,7 +142,7 @@ func TestReadyQueueSegments(t *testing.T) {
 func TestReadyQueueWaitingOnRetainedValueExclusion(t *testing.T) {
 	env := newEnv(t)
 	mk := func(goal string, bundle *string) string {
-		wi, err := env.WIs.Create(CreateRequest{
+		wi, err := fileWI(env, CreateRequest{
 			Project: "alpha", Goal: goal, Reporter: env.UserID,
 			BundleName: bundle,
 		})

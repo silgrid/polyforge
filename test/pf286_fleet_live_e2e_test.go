@@ -170,7 +170,7 @@ func TestPF286FleetLiveFollowsAJobWithinTenSeconds(t *testing.T) {
 			m := fleetMachineOf(l, d.machineID)
 			return m != nil && fleetJobOf(l, d.machineID, wi) == nil
 		})
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	// every dispatch end left one dispatch_ended event in the station's events log
 	kinds := d.eventKinds(t, wi)
 	if n, s := countOf(kinds, "dispatch_ended"), countOf(kinds, "step_started"); n != s || n == 0 {

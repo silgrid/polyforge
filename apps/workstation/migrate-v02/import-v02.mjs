@@ -67,7 +67,10 @@ const RATIO_FLOOR = 64 * 1024 * 1024;
 const MAX_MANIFEST = 64 * 1024 * 1024;
 const MAX_MEMORY = 1024 * 1024;
 const SPACE_MARGIN = 256 * 1024 * 1024;
-const OPEN = new Set(['queued', 'running', 'paused', 'blocked']);
+// A package from a v0.2.4 or v0.3.0-rc.1 AIHub carries the old work-item status words, a later one the new.
+const OPEN = new Set(['queued', 'running', 'paused', 'blocked', 'draft', 'needs_owner', 'ready', 'parked', 'wrapping']);
+/** Not started yet: queued in the old words, in preparation in the new. */
+const NOT_STARTED = new Set(['queued', 'draft', 'needs_owner', 'ready']);
 const ID_RE = /\b(?:wi|mem|wic)_[A-Za-z0-9]{12}\b/g;
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -1083,10 +1086,10 @@ function resumeCheck(ctx, entry, info, laneCache, repos) {
   return { resumable: true, lane, step, done, needRepos };
 }
 
-/** external mode: the target project's work items the v0.2 workstation left paused or blocked under this user. */
+/** external mode: the target project's work items the v0.2 workstation left paused or parked under this user. */
 function externalCandidates(ctx, target, me) {
   const rows = [];
-  for (const status of ['paused', 'blocked']) {
+  for (const status of ['paused', 'parked']) {
     // every page: pf takes --limit 1..200 and continues with --after the previous page's next_cursor ("" = the last)
     const seen = new Set();
     let after = '';
@@ -1153,7 +1156,7 @@ export async function inspect(ctx, decisionsPath) {
     for (const wi of plan.workItems) {
       const entry = plan.capsules.find(c => c.wi.id === wi.id)?.capsule;
       const check = entry ? resumeCheck(ctx, entry, infos.get(wi.id), laneCache, repos)
-        : { resumable: false, reason: wi.status === 'queued' ? 'v0.2 里还没开始执行，没有可续跑的进度' : '包里没有它的 capsule（导出前没有 pause）' };
+        : { resumable: false, reason: NOT_STARTED.has(wi.status) ? 'v0.2 里还没开始执行，没有可续跑的进度' : '包里没有它的 capsule（导出前没有 pause）' };
       resume.push({ slug: wi.slug, goal: wi.goal, status: wi.status, mode: 'adopt', ...check });
     }
     const missing = [...new Set(resume.flatMap(r => r.missingRepos ?? []))];
@@ -2027,7 +2030,7 @@ export async function apply(ctx, decisionsPath) {
       const entry = plan.capsules.find(c => c.wi.id === wi.id)?.capsule;
       const base = { slug: wi.slug, goal: wi.goal, newId: idmap.ids.get(wi.id), newSlug: idmap.slugs.get(wi.slug), mode: 'adopt' };
       if (!entry) {
-        resumeRows.push({ ...base, resumable: false, reason: wi.status === 'queued' ? 'v0.2 里还没开始执行，没有可续跑的进度' : '包里没有它的 capsule（导出前没有 pause）' });
+        resumeRows.push({ ...base, resumable: false, reason: NOT_STARTED.has(wi.status) ? 'v0.2 里还没开始执行，没有可续跑的进度' : '包里没有它的 capsule（导出前没有 pause）' });
         continue;
       }
       const rel = `capsules/${slugSafe(wi.slug)}/chain.bundle`;
@@ -2087,7 +2090,7 @@ function failureReason(snap, wi) {
 /**
  * Where the adoption of ROW's capsule stands, read only (`pf file show` + `pf watch --once`), with one rule for every
  * answer `pf submit --adopt-capsule` gave — accepted, DAEMON-409 because this machine's auto-pull claimed first, or
- * ADOPT_NOT_QUEUED on a retry (MIG-G1; MIG-E D4: an accepted claim is not yet an adoption):
+ * ADOPT_NOT_IN_PREPARATION on a retry (MIG-G1; MIG-E D4: an accepted claim is not yet an adoption):
  *   confirmed   — this machine holds W' with the chain's lane and the chain is the imported one (a capsule_adopted
  *                 event of the v0.2 work item, or the execution at the interrupted step / past the done ones);
  *   failed      — W' went blocked, failed or canceled (the claim's adoption failed): the reason the daemon recorded;
@@ -2103,7 +2106,7 @@ async function settleAdoption(ctx, row, target, { tries = 30, waitMs = 3000 } = 
     const watched = ctx.pf(['watch', row.id, '--once'], { profile: target.profile });
     if (watched.exit !== 0) return { state: 'unconfirmed', reason: `pf watch：${watched.code ?? ''} ${watched.detail}`.trim() };
     const snap = watched.json ?? {};
-    if (['blocked', 'failed', 'canceled'].includes(wi.status) || snap.execution?.workflow_status === 'blocked' || snap.execution?.blocked) {
+    if (['parked', 'failed', 'canceled'].includes(wi.status) || snap.execution?.workflow_status === 'blocked' || snap.execution?.blocked) {
       return { state: 'failed', reason: failureReason(snap, wi) };
     }
     if (row.lane && wi.bundle_name !== row.lane) return { state: 'unconfirmed', reason: `工单没有绑定 lane ${row.lane}（AIHub 状态 ${wi.status}）` };
@@ -2181,7 +2184,7 @@ export async function resume(ctx, ref) {
     if (run.code === 'DAEMON-400') stop('damaged', 'adopt-damaged', `${name} 的 capsule 损坏（${run.detail}），只能参考 work-items/ 下的记录重新做`);
     if (run.reason === 'ADOPT_LANE_MISMATCH') throw new Refusal('adopt-lane-mismatch', `${name} 已绑定了别的 lane（${run.detail}）：导入的登记工单不要手动绑 lane`, extra);
     if (run.code === 'DAEMON-507') throw new Refusal('repos-missing', `${name} 领取时缺仓库（${run.detail}），已进 blocked：补好仓库后 pf resume ${name}`, extra);
-    // the claim lost to this machine's auto-pull, or W' started already (ADOPT_NOT_QUEUED): the same settling rule
+    // the claim lost to this machine's auto-pull, or W' started already (ADOPT_NOT_IN_PREPARATION): the same settling rule
     if (run.code === 'DAEMON-409') return settled(run.detail);
     throw new Refusal('pf-failed', `pf submit --adopt-capsule (${name}): ${run.code ? `${run.code}: ` : ''}${run.detail}`, { pfCode: run.code ?? null, exit: run.exit });
   }, confirm);
@@ -2238,7 +2241,7 @@ function undoWorkItem(ctx, item, profile) {
   if (shown.exit !== 0) return shown.code?.endsWith('-404') ? { state: 'undone' } : { state: 'kept', reason: `读不到工单：${shown.code ?? ''} ${shown.detail}`.trim() };
   const wi = shown.json ?? {};
   if (wi.status === 'canceled') return { state: 'undone' };
-  if (wi.status !== 'queued' || wi.bundle_name || wi.session_fingerprint) return { state: 'kept', reason: '已开始续跑（绑定了 lane 或被领取过）' };
+  if (!NOT_STARTED.has(wi.status) || wi.bundle_name || wi.session_fingerprint) return { state: 'kept', reason: '已开始续跑（绑定了 lane 或被领取过）' };
   const canceled = ctx.pf(['cancel', item.newId], { profile });
   return canceled.exit === 0 ? { state: 'undone' } : { state: 'kept', reason: `取消失败：${canceled.code ?? ''} ${canceled.detail}`.trim() };
 }

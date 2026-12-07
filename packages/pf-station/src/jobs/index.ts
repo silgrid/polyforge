@@ -29,11 +29,11 @@ export {
   type SubmitWait,
 } from './deps.ts';
 export {
-  StatusQueued,
+  StatusReady,
   StatusRunning,
   StatusPaused,
-  StatusBlocked,
-  StatusWrapped,
+  StatusParked,
+  StatusDone,
   StatusFailed,
   StatusCanceled,
   resolveWI,
@@ -71,7 +71,7 @@ export {
   overrideWriteRoute,
 } from './overrides.ts';
 export {
-  ParkBlocked,
+  ParkParked,
   ParkPaused,
   WakeRefusedCannotStart,
   WakeRefusedContract,

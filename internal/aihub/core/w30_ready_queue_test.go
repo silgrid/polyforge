@@ -21,7 +21,7 @@ import (
 // is restored.
 func TestW30ReadyQueueExcludesDeactivated(t *testing.T) {
 	env := w30StatusEnv(t)
-	w30Terminal(t, env, "w30 wrapped history", api.StatusWrapped)
+	w30Terminal(t, env, "w30 wrapped history", api.StatusDone)
 	if _, err := env.Admin.DeactivateProject("w30"); err != nil {
 		t.Fatalf("deactivate w30: %v", err)
 	}
@@ -29,8 +29,8 @@ func TestW30ReadyQueueExcludesDeactivated(t *testing.T) {
 	// out); seeded directly so the executable segment has a candidate.
 	projID := projectIDOfTest(t, env, "w30")
 	queued := "wi_w30_rqueue"
-	if _, err := env.DB.Exec(`INSERT INTO work_items(id,seq,project_id,goal,reporter,bundle_name,created_at,updated_at)
-		VALUES(?1,2,?2,'w30 ready-queue candidate',?3,'demo-bundle',?4,?4)`,
+	if _, err := env.DB.Exec(`INSERT INTO work_items(id,seq,project_id,goal,reporter,bundle_name,status,created_at,updated_at)
+		VALUES(?1,2,?2,'w30 ready-queue candidate',?3,'demo-bundle','ready',?4,?4)`,
 		queued, projID, env.UserID, Now()); err != nil {
 		t.Fatalf("seed queued wi: %v", err)
 	}

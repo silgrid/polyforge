@@ -39,7 +39,7 @@ func TestV2LiveErrorTurnGoesThroughD7(t *testing.T) {
 	t.Cleanup(func() { killOrphans(wi) })
 	d.pf(t, "submit", wi)
 
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	vs := verdicts(t, d, wi)
 	if len(vs) != 1 || vs[0].Cause != "model_error" || !strings.Contains(vs[0].Evidence, errMsg) {
 		t.Fatalf("verdicts %+v, want one rule-1 model_error naming the live error turn", vs)

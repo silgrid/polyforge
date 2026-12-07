@@ -17,7 +17,7 @@ import (
 // pwChild files an execution child under parent.
 func pwChild(t *testing.T, env *testEnv, parent, goal string) string {
 	t.Helper()
-	wi, err := env.WIs.Create(CreateRequest{
+	wi, err := fileWI(env, CreateRequest{
 		Project: "alpha", Goal: goal, Reporter: env.UserID,
 		ParentID: strPtrTest(parent), BundleName: strPtrTest("demo-bundle"),
 	})
@@ -75,7 +75,7 @@ func pwInItems(t *testing.T, env *testEnv, id string) bool {
 func pwEnd(t *testing.T, m *SessionManager, env *testEnv, id, secret, status string) {
 	t.Helper()
 	mustSessionClaim(t, m, env, id, secret)
-	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: status}, env.UserID); err != nil {
+	if err := endAs(m, id, api.SessionEndRequest{SessionID: secret, Status: status}, env.UserID); err != nil {
 		t.Fatalf("end %s %s: %v", id, status, err)
 	}
 }
@@ -128,7 +128,7 @@ func TestBoundParentWaitsForChildren(t *testing.T) {
 	s1 := pwSlug(t, env, c1)
 	blocked("parent with one queued child", p, "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1")
 	pwWantWaiting(t, "one queued child", pwWaiting(t, env, p), map[string][2]string{
-		s1: {api.StatusQueued, "child"},
+		s1: {api.StatusReady, "child"},
 	})
 	if !pwInItems(t, env, c1) {
 		t.Fatalf("the child itself is not executable")
@@ -138,8 +138,8 @@ func TestBoundParentWaitsForChildren(t *testing.T) {
 	c2 := pwChild(t, env, p, "child two")
 	s2 := pwSlug(t, env, c2)
 	pwWantWaiting(t, "a later child", pwWaiting(t, env, p), map[string][2]string{
-		s1: {api.StatusQueued, "child"},
-		s2: {api.StatusQueued, "child"},
+		s1: {api.StatusReady, "child"},
+		s2: {api.StatusReady, "child"},
 	})
 
 	// Dependencies between children are ordinary `blocks` edges.
@@ -147,7 +147,7 @@ func TestBoundParentWaitsForChildren(t *testing.T) {
 		t.Fatalf("child-to-child edge: %v", err)
 	}
 	pwWantWaiting(t, "child behind a sibling", pwWaiting(t, env, c2), map[string][2]string{
-		s1: {api.StatusQueued, ""},
+		s1: {api.StatusReady, ""},
 	})
 	blocked("child behind a sibling", c2, "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2")
 	if w := pwWaiting(t, env, c1); len(w) != 0 {
@@ -155,9 +155,9 @@ func TestBoundParentWaitsForChildren(t *testing.T) {
 	}
 
 	// c1 wraps: c2 is released, the parent still waits on c2.
-	pwEnd(t, m, env, c1, "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3", api.StatusWrapped)
+	pwEnd(t, m, env, c1, "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3", api.StatusDone)
 	pwWantWaiting(t, "one child wrapped", pwWaiting(t, env, p), map[string][2]string{
-		s2: {api.StatusQueued, "child"},
+		s2: {api.StatusReady, "child"},
 	})
 	blocked("parent with one child left", p, "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4")
 
@@ -183,7 +183,7 @@ func TestBoundParentWaitsForChildren(t *testing.T) {
 	q := mustCreateExecWI(t, env, "bound parent released", nil, "")
 	d1 := pwChild(t, env, q, "released child")
 	blocked("parent before its child wraps", q, "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1")
-	pwEnd(t, m, env, d1, "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2", api.StatusWrapped)
+	pwEnd(t, m, env, d1, "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2", api.StatusDone)
 	if w := pwWaiting(t, env, q); len(w) != 0 {
 		t.Fatalf("all children wrapped: waiting_for = %v, want none", w)
 	}
@@ -243,7 +243,7 @@ func TestChildParentDependencyCycle(t *testing.T) {
 		t.Fatalf("refused edge landed: child blocked by %d", n)
 	}
 	before := count()
-	_, err := env.WIs.Create(CreateRequest{
+	_, err := fileWI(env, CreateRequest{
 		Project: "alpha", Goal: "child after its own parent", Reporter: env.UserID,
 		ParentID: strPtrTest(p), BundleName: strPtrTest("demo-bundle"), After: []string{p},
 	})
@@ -255,7 +255,7 @@ func TestChildParentDependencyCycle(t *testing.T) {
 		t.Fatalf("parent blocks an unrelated ticket: %v", err)
 	}
 	// ... so a child filed --after x would wait on x, which waits on the parent.
-	_, err = env.WIs.Create(CreateRequest{
+	_, err = fileWI(env, CreateRequest{
 		Project: "alpha", Goal: "child after the parent's dependent", Reporter: env.UserID,
 		ParentID: strPtrTest(p), BundleName: strPtrTest("demo-bundle"), After: []string{x},
 	})
@@ -282,7 +282,7 @@ func TestChildParentDependencyCycle(t *testing.T) {
 		t.Fatalf("child-to-child edge: %v", err)
 	}
 	z := mustCreateExecWI(t, env, "unrelated", nil, "")
-	if _, err := env.WIs.Create(CreateRequest{
+	if _, err := fileWI(env, CreateRequest{
 		Project: "alpha", Goal: "child after an unrelated ticket", Reporter: env.UserID,
 		ParentID: strPtrTest(p), BundleName: strPtrTest("demo-bundle"), After: []string{z},
 	}); err != nil {
@@ -352,7 +352,7 @@ func TestDetachChildFromParent(t *testing.T) {
 	}
 	pwWantWaiting(t, "failed child attached", pwWaiting(t, env, p), map[string][2]string{
 		pwSlug(t, env, c1): {api.StatusFailed, "child"},
-		pwSlug(t, env, c2): {api.StatusQueued, "child"},
+		pwSlug(t, env, c2): {api.StatusReady, "child"},
 	})
 	got, err := pwPatchParent(env, c1, `null`)
 	if err != nil {
@@ -378,7 +378,7 @@ func TestDetachChildFromParent(t *testing.T) {
 		}
 	}
 	pwWantWaiting(t, "failed child detached", pwWaiting(t, env, p), map[string][2]string{
-		pwSlug(t, env, c2): {api.StatusQueued, "child"},
+		pwSlug(t, env, c2): {api.StatusReady, "child"},
 	})
 
 	// The empty string clears too; the parent is released.
@@ -451,7 +451,7 @@ func TestParentBundleFrozenAfterChildClaim(t *testing.T) {
 	}
 
 	// The freeze outlives the claim: the child wrapped, still refused.
-	if err := m.End(c1, api.SessionEndRequest{SessionID: secret, Status: api.StatusWrapped}, env.UserID); err != nil {
+	if err := endDone(m, c1, api.SessionEndRequest{SessionID: secret, Status: api.StatusDone}, env.UserID); err != nil {
 		t.Fatalf("end: %v", err)
 	}
 	_, err = patchBundle(t, env, p, strPtrTest("lane-b"))

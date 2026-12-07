@@ -42,11 +42,11 @@ func TestC5WriteAttrReplacesOneKeyOnAnyStatus(t *testing.T) {
 	}
 	// a terminal work item is written too: a later lane moves its record on
 	mustSessionClaim(t, m, env, id, "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a")
-	if err := m.End(id, api.SessionEndRequest{SessionID: "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a", Status: api.StatusWrapped}, env.UserID); err != nil {
+	if err := endDone(m, id, api.SessionEndRequest{SessionID: "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a", Status: api.StatusDone}, env.UserID); err != nil {
 		t.Fatal(err)
 	}
 	wi, err = env.WIs.WriteAttr(id, attrsReq("note", `[1,"two",{"three":3}]`, nil), env.UserID, "m1")
-	if err != nil || wi.Status != api.StatusWrapped {
+	if err != nil || wi.Status != api.StatusDone {
 		t.Fatalf("a wrapped work item's attrs: %v (%v)", err, wi)
 	}
 	if got, _ := json.Marshal(wi.Attrs["note"]); string(got) != `[1,"two",{"three":3}]` {
@@ -205,7 +205,7 @@ func TestC5WriteAttrRefusals(t *testing.T) {
 		{"an upper-case key", attrsReq("Integration", `1`, nil), api.ErrCoreBadInput},
 		{"a dotted key", attrsReq("integration.state", `1`, nil), api.ErrCoreBadInput},
 		{"a key over 64", attrsReq("a"+strings.Repeat("b", 64), `1`, nil), api.ErrCoreBadInput},
-		{"the blocked seal", attrsReq("blocked_seal", `{}`, nil), api.ErrCoreBadInput},
+		{"the parked seal", attrsReq("parked_seal", `{}`, nil), api.ErrCoreBadInput},
 		{"no value", attrsReq("note", ``, nil), api.ErrCoreBadInput},
 		{"a value not JSON", attrsReq("note", `{`, nil), api.ErrCoreBadInput},
 		{"a malformed path", attrsReq("note", `1`, map[string]string{"a..b": `1`}), api.ErrCoreBadInput},

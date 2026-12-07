@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ERROR_CODES, type api, type protocol } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, type api, type protocol, wistatus } from '@polyforge/pf-core/contract';
 import { asPfError } from '@polyforge/pf-core/errors';
 import {
   FinishBlocked, FinishFailed, FinishPaused, FinishWrapped, RTFinished, close, newRuntime, stop, type Runtime,
@@ -110,9 +110,9 @@ test('TestRestartReplaysPendingFailedAndBlockedCloseOfRetainedPausedRecord', { t
     let s: Second | null = null;
     try {
       s = await restartOverHub(rig, wi, sess, 'paused', true, null);
-      assert.ok(replayed(s.hub2.ends, reason, sess),
+      assert.ok(replayed(s.hub2.ends, wistatus.closeStatus(reason), sess),
         `${reason}: the restart must replay the pending close on the record's session secret, got ends=${JSON.stringify(s.hub2.ends)} events=${s.events.join(' ')}`);
-      assert.equal(s.hub2.status.get(wi), reason, `${reason}: the hub must hold the terminal verdict after the replay`);
+      assert.equal(s.hub2.status.get(wi), wistatus.closeStatus(reason), `${reason}: the hub must hold the terminal verdict after the replay`);
       assert.deepEqual(await records(s.r2), [], `${reason}: the replayed close must drop the record`);
       assert.ok(s.events.includes(wi + '/pending_close_replay'), `${reason}: the replay must be surfaced as a diagnostic event`);
     } finally {
@@ -141,7 +141,7 @@ test('TestRestartPendingCloseReplayFailureKeepsRecordAndSurfaces', { timeout: 30
     // the retry is real: once the hub accepts SessionEnd again, the next restart completes the close
     s.hub2.end.delete(wi);
     await restartSettled(s.r2);
-    assert.ok(replayed(s.hub2.ends, 'wrapped', sess), `the retried restart must complete the pending wrap close, got ends=${JSON.stringify(s.hub2.ends)}`);
+    assert.ok(replayed(s.hub2.ends, 'done', sess), `the retried restart must complete the pending wrap close, got ends=${JSON.stringify(s.hub2.ends)}`);
     recs = await records(s.r2);
     assert.deepEqual(recs, [], 'the completed close must drop the record');
   } finally {
@@ -189,7 +189,7 @@ test('TestRestartReplaysPendingCloseWhateverTheHubSaysOfTheLiveSession', { timeo
         let s: Second | null = null;
         try {
           s = await restartOverHub(rig, wi, sess, h.status, h.clean, null);
-          assert.ok(replayed(s.hub2.ends, reason, sess) && s.hub2.status.get(wi) === reason,
+          assert.ok(replayed(s.hub2.ends, wistatus.closeStatus(reason), sess) && s.hub2.status.get(wi) === wistatus.closeStatus(reason),
             `${name}: the pending close must be replayed, got ends=${JSON.stringify(s.hub2.ends)} hub=${s.hub2.status.get(wi)} events=${s.events.join(' ')}`);
           assert.equal(s.engine2.starts.length, 0, `${name}: a work item with a pending ${reason} close must never be resumed`);
           assert.deepEqual(await records(s.r2), [], `${name}: the replayed close must drop the record`);
@@ -241,7 +241,7 @@ test('TestPausedCloseSessionEndFailureIsRetriedLive', { timeout: 20_000 }, async
     hub.end.delete(wi); // aihub is back
     let recs: jobRecord[] = [{} as jobRecord];
     const deadline = Date.now() + 5_000;
-    while (!(hub.status.get(wi) === FinishWrapped && recs.length === 0)) {
+    while (!(hub.status.get(wi) === 'done' && recs.length === 0)) {
       assert.ok(Date.now() < deadline, `the failed close was never retried: hub ${hub.status.get(wi)}, records ${JSON.stringify(recs)}`);
       await new Promise((resolve) => setTimeout(resolve, 10));
       recs = await records(rig.r);

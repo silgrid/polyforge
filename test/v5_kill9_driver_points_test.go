@@ -184,7 +184,7 @@ func TestV5Kill9SpentBudgetParkConverges(t *testing.T) {
 	if n := int(x.RewindStats["count"].(float64)); n != 1 {
 		t.Fatalf("rewind count %d across the kill, want one", n)
 	}
-	inst.waitWIStatus(t, wi, "blocked", 60*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
 	if n := len(spawnJournal(t, capDir)); n != 2 {
 		t.Fatalf("spawn journal has %d entries, want 2 (fix, review; nothing after the park)", n)
 	}

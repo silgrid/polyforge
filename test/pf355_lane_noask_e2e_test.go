@@ -50,7 +50,7 @@ func TestPF355FourCasesOnTheShippedMicroLane(t *testing.T) {
 	}, nil)
 	d := x.start(t, wi)
 	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
-	x.inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	x.inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 
 	// the ask: refused, naming the note and the park; nothing on the ask
@@ -110,7 +110,7 @@ func TestPF355ParkResumeAndCancel(t *testing.T) {
 
 	// resume: the env park, its kind on the hub's note, pf resume once fixed
 	d.pf(t, "submit", resumed)
-	inst.waitWIStatus(t, resumed, "blocked", 120*time.Second)
+	inst.waitWIStatus(t, resumed, "parked", 120*time.Second)
 	if x0 := readExecution(t, d.capsuleDir(resumed)); x0.CurrentStep != "fix" || !strings.Contains(x0.BlockedReason, envWhy) {
 		t.Fatalf("the park must be fix's, on its reason: %+v", x0)
 	}
@@ -133,7 +133,7 @@ func TestPF355ParkResumeAndCancel(t *testing.T) {
 		return true
 	})
 	d.pf(t, "resume", resumed)
-	inst.waitWIStatus(t, resumed, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, resumed, "done", 120*time.Second)
 	if got := strings.Join(v2mStatuses(t, d.capsuleDir(resumed), "fix"), ","); got != "blocked,done" {
 		t.Fatalf("fix's hand-offs = %q, want blocked,done", got)
 	}
@@ -141,7 +141,7 @@ func TestPF355ParkResumeAndCancel(t *testing.T) {
 
 	// cancel: the question park, called off by the owner
 	d.pf(t, "submit", cancelled)
-	inst.waitWIStatus(t, cancelled, "blocked", 120*time.Second)
+	inst.waitWIStatus(t, cancelled, "parked", 120*time.Second)
 	waitUntil(t, 30*time.Second, "the hub's blocked note carrying the park's kind", func() bool {
 		return strings.Contains(wiRawWithEvents(t, inst, cancelled), "parked:question: ")
 	})

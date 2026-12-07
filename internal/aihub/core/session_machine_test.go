@@ -79,7 +79,7 @@ func TestClaimRecordsOnlyCallerOwnedMachine(t *testing.T) {
 		if !IsCode(err, api.ErrAuthForbidden) {
 			t.Fatalf("%s foreign-machine claim: %v, want %s", caller, err, api.ErrAuthForbidden)
 		}
-		if status, hash, _, _, _, _ := rowSession(t, env, foreign); status != api.StatusQueued || hash != nil {
+		if status, hash, _, _, _, _ := rowSession(t, env, foreign); status != api.StatusReady || hash != nil {
 			t.Fatalf("%s rejected claim wrote the row: status=%s hash=%v", caller, status, hash)
 		}
 		var after int

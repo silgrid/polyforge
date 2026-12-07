@@ -82,7 +82,7 @@ func TestW174AttrShapeDocsContract(t *testing.T) {
 			t.Errorf("docs/design/polyforge-vnext/reference.md §2.3 must state %q — the create boundary of the one attrs shape (polyforge#174 AC4)", want)
 		}
 	}
-	create := pf118Bullet(t, refRaw, "| — → queued |")
+	create := pf118Bullet(t, refRaw, "| — → draft (— → ready) |")
 	if !strings.Contains(create, "CORE-400") || !strings.Contains(create, "carries a dot") {
 		t.Errorf("reference.md's create row must name the dotted-key CORE-400 refusal (polyforge#174 AC4): %s", create)
 	}

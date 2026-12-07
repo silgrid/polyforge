@@ -94,7 +94,7 @@ func TestSessionRoleGatesAndNormalFlows(t *testing.T) {
 		body         any
 	}{
 		{"session-attach", "/session-attach", map[string]any{"session_id": secret, "machine_id": "m-w74b"}},
-		{"session-end", "/session-end", map[string]any{"session_id": secret, "status": "wrapped"}},
+		{"session-end", "/session-end", map[string]any{"session_id": secret, "status": "done"}},
 	} {
 		code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+r.suffix, readerKey, r.body, nil)
 		if code != 403 {
@@ -135,7 +135,7 @@ func TestSessionRoleGatesAndNormalFlows(t *testing.T) {
 		t.Fatalf("writer attach: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+paused+"/session-end", writerKey,
-		map[string]string{"session_id": psecret, "status": "wrapped"}, nil); code != 200 {
+		map[string]string{"session_id": psecret, "status": "done"}, nil); code != 200 {
 		t.Fatalf("writer end: %d %s", code, raw)
 	}
 
@@ -192,10 +192,10 @@ func TestDeMemberedHolderStaysRunningUntilForceEnd(t *testing.T) {
 		Status string `json:"status"`
 	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/force-end-session", maintKey,
-		map[string]string{"reason": "operator left the project"}, &view); code != 200 || view.Status != api.StatusQueued {
+		map[string]string{"reason": "operator left the project"}, &view); code != 200 || view.Status != api.StatusReady {
 		t.Fatalf("maintainer force-end: %d %s %+v", code, raw, view)
 	}
-	if st3, hash3, _, _ := wibSession(t, e, id); st3 != api.StatusQueued || hash3 != "" {
+	if st3, hash3, _, _ := wibSession(t, e, id); st3 != api.StatusReady || hash3 != "" {
 		t.Fatalf("force-end left status %q session %q", st3, hash3)
 	}
 }

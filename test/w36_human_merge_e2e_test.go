@@ -226,7 +226,7 @@ func TestW36DevelopHumanMergeEndsLanded(t *testing.T) {
 	merged := w36HumanMerge(t, x, branch)
 	wakeParked(t, d, wi, "已合并（合并提交）")
 	waitWorkflowStatus(t, d, wi, "completed", 600*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 
 	// every pf step call of the run was accepted, and no rewind was spent
 	ledger := w374Ledger(t, capDir)

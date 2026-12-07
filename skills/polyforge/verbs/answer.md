@@ -16,7 +16,7 @@ off `rewind --to <step>`, `waive` or `cancel` itself, citing your message
 (there is no owner command for the first two). `pf cancel` (`cancel.md`)
 abandons a work item directly.
 
-A **parked** work item (blocked or paused) is answered too: the message wakes the step the park belongs to — its own
+A **parked** or **paused** work item is answered too: the message wakes the step the park belongs to — its own
 session after it handed off `blocked`, the step that timed out or kept
 exiting without a hand-off, the current step after a pause, a replay of
 failed hub writes, and after a `cleanup_failed` park the step-end

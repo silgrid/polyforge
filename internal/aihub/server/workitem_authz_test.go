@@ -5,7 +5,7 @@ package server
 // non-member with no retained reporter right, or an api key scoped to
 // another project — exactly as it answers a missing reference; a member
 // whose role is too low keeps the route's AUTH-403; a reporter who left
-// the project keeps cancel/wrap/resume-blocked; no refusal writes state.
+// the project keeps cancel/wrap/resume-parked; no refusal writes state.
 //
 // The file is self-contained against the pre-change tree (it uses only
 // helpers that already exist there), so the external oracle can run it
@@ -74,7 +74,7 @@ func TestWorkItemConcealmentMatrix(t *testing.T) {
 		{"wrap", "POST", "/wrap", body(map[string]any{})},
 		{"claim", "POST", "/claim", body(map[string]any{"session_id": sid, "machine_id": ""})},
 		{"force-end-session", "POST", "/force-end-session", body(map[string]any{"reason": "probe"})},
-		{"resume-blocked", "POST", "/resume-blocked", body(map[string]any{})},
+		{"resume-parked", "POST", "/resume-parked", body(map[string]any{})},
 		{"dependencies-get", "GET", "/dependencies", nil},
 		{"dependencies-add", "POST", "/dependencies", body(map[string]any{"blocking_wi_id": "wi_w74a_blocker", "kind": "blocks"})},
 		{"dependencies-delete", "DELETE", "/dependencies/wi_w74a_blocker/blocks", nil},
@@ -85,7 +85,7 @@ func TestWorkItemConcealmentMatrix(t *testing.T) {
 	var wi struct {
 		Status string `json:"status"`
 	}
-	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id, e.key, nil, &wi); code != 200 || wi.Status != api.StatusQueued {
+	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id, e.key, nil, &wi); code != 200 || wi.Status != api.StatusReady {
 		t.Fatalf("concealment probes changed the work item: %d %s %+v", code, raw, wi)
 	}
 
@@ -159,7 +159,7 @@ func TestWorkItemRoleGates(t *testing.T) {
 	var wi struct {
 		Status string `json:"status"`
 	}
-	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id, e.key, nil, &wi); code != 200 || wi.Status != api.StatusQueued {
+	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id, e.key, nil, &wi); code != 200 || wi.Status != api.StatusReady {
 		t.Fatalf("refused viewer writes changed the work item: %d %s %+v", code, raw, wi)
 	}
 
@@ -219,7 +219,7 @@ func TestRefusedWorkItemRequestLeavesState(t *testing.T) {
 		{"wrap", "POST", "/wrap", map[string]any{}},
 		{"claim", "POST", "/claim", map[string]any{"session_id": strings.Repeat("d4", 16), "machine_id": ""}},
 		{"force-end-session", "POST", "/force-end-session", map[string]any{"reason": "probe"}},
-		{"resume-blocked", "POST", "/resume-blocked", map[string]any{}},
+		{"resume-parked", "POST", "/resume-parked", map[string]any{}},
 		{"dependencies-add", "POST", "/dependencies", map[string]any{"blocking_wi_id": "wi_w74a_blocker", "kind": "blocks"}},
 		{"dependencies-delete", "DELETE", "/dependencies/wi_w74a_blocker/blocks", nil},
 	} {
@@ -246,7 +246,7 @@ func TestRefusedWorkItemRequestLeavesState(t *testing.T) {
 }
 
 // TestReporterRetainedAfterMembershipLoss: a reporter who left the
-// project keeps cancel, wrap and resume-blocked; an unrelated non-member
+// project keeps cancel, wrap and resume-parked; an unrelated non-member
 // gets the byte-identical missing-work-item answer on the same doors.
 func TestReporterRetainedAfterMembershipLoss(t *testing.T) {
 	e := newSrvEnv(t)
@@ -268,7 +268,7 @@ func TestReporterRetainedAfterMembershipLoss(t *testing.T) {
 		t.Fatalf("claim: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+exec.ID+"/session-end", e.key,
-		map[string]string{"session_id": strings.Repeat("e5", 16), "status": "blocked"}, nil); code != 200 {
+		map[string]string{"session_id": strings.Repeat("e5", 16), "status": "parked"}, nil); code != 200 {
 		t.Fatalf("block: %d %s", code, raw)
 	}
 	// The reporter leaves the project.
@@ -284,11 +284,11 @@ func TestReporterRetainedAfterMembershipLoss(t *testing.T) {
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+cancelID+"/cancel", repKey, map[string]any{}, &got); code != 200 || got.Status != api.StatusCanceled {
 		t.Fatalf("departed reporter cancel: %d %s %s", code, raw, got.Status)
 	}
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wrapID+"/wrap", repKey, map[string]any{}, &got); code != 200 || got.Status != api.StatusWrapped {
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wrapID+"/wrap", repKey, map[string]any{}, &got); code != 200 || got.Status != api.StatusDone {
 		t.Fatalf("departed reporter wrap: %d %s %s", code, raw, got.Status)
 	}
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+exec.ID+"/resume-blocked", repKey, map[string]any{}, &got); code != 200 || got.Status != api.StatusQueued {
-		t.Fatalf("departed reporter resume-blocked: %d %s %s", code, raw, got.Status)
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+exec.ID+"/resume-parked", repKey, map[string]any{"to": "ready"}, &got); code != 200 || got.Status != api.StatusReady {
+		t.Fatalf("departed reporter resume-parked: %d %s %s", code, raw, got.Status)
 	}
 
 	// An unrelated non-member is concealed on the same three doors —
@@ -301,7 +301,7 @@ func TestReporterRetainedAfterMembershipLoss(t *testing.T) {
 	}{
 		{"cancel", "/cancel", map[string]any{}},
 		{"wrap", "/wrap", map[string]any{}},
-		{"resume-blocked", "/resume-blocked", map[string]any{}},
+		{"resume-parked", "/resume-parked", map[string]any{}},
 	} {
 		wiaConcealed(t, e, outKey, stranger, "wi_w74a_missing_unrelated", r.name, "POST", r.suffix, r.body)
 	}

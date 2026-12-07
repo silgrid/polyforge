@@ -125,7 +125,7 @@ func TestPF349ReviewVerdictsEndToEnd(t *testing.T) {
 	}, nil)
 	d := startDeliverDaemon(t, inst, w, wi)
 	waitWorkflowStatus(t, d, wi, "completed", 600*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 
 	ledger := w374Ledger(t, capDir)
@@ -197,7 +197,7 @@ func TestPF349Kill9AfterFixupVerdictRunsTheFixup(t *testing.T) {
 	w.daemonEnv()(d2)
 	d2.start()
 	waitWorkflowStatus(t, d2, wi, "completed", 600*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d2.capsuleDir(wi)
 	ledger := w374Ledger(t, capDir)
 	if n := len(stepcall.StepHandoffs(ledger, "review")); n != 1 {

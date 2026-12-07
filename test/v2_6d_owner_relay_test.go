@@ -280,7 +280,7 @@ func TestV26dClaudeReplyDeliveredToLiveProcess(t *testing.T) {
 	// the same process answered with its hand-off: accepted as dispatch 1,
 	// the workflow goes on to completion
 	w113WaitCompleted(t, capDir, 120*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 	if ho := acceptedHandoff(t, capDir, "fix", 1); ho.Handoff.Status != stepcall.StatusDone {
 		t.Fatalf("the hand-off of dispatch 1: %+v", *ho.Handoff)
 	}
@@ -353,7 +353,7 @@ func TestV26dPiReplyDeliveredToLiveProcessAndV1QuestionRefused(t *testing.T) {
 		}
 		return second && onMessage
 	})
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if ho := acceptedHandoff(t, capDir, "fix", 1); ho.Handoff.Status != stepcall.StatusDone {
 		t.Fatalf("the hand-off of dispatch 1: %+v", *ho.Handoff)
 	}
@@ -372,7 +372,7 @@ func TestV26dPiReplyDeliveredToLiveProcessAndV1QuestionRefused(t *testing.T) {
 	}, nil)
 	t.Cleanup(func() { killOrphans(wi2) })
 	d.pf(t, "submit", wi2)
-	inst.waitWIStatus(t, wi2, "wrapped", 240*time.Second)
+	inst.waitWIStatus(t, wi2, "done", 240*time.Second)
 	cap2 := d.capsuleDir(wi2)
 	var refused []stepcall.Line
 	for _, l := range ledgerLines(t, cap2) {
@@ -458,7 +458,7 @@ func TestV26dClaudeReplyAfterWarmWindowResumesSession(t *testing.T) {
 		t.Fatalf("the resume prompt: %q", p)
 	}
 	w113WaitCompleted(t, capDir, 120*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 	v26dResumedHandoff(t, capDir)
 	x := readExecution(t, capDir)
 	if st := x.Steps["fix"]; st.Status != "done" || len(st.Attempts) != 1 || st.Attempts[0]["cause"] != "accepted" {
@@ -511,7 +511,7 @@ func TestV26dClaudeInterjectionMidTurn(t *testing.T) {
 		t.Fatal("an interjection parked the step")
 	}
 	w113WaitCompleted(t, capDir, 120*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 	if cl := w159Spawns(t, capDir, "fakeclaude.jsonl"); len(cl) != 1 {
 		t.Fatalf("claude spawns %v", cl)
 	}
@@ -560,7 +560,7 @@ func TestV26dPiInterjectionMidTurn(t *testing.T) {
 		}
 		return queued && delivered
 	})
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if spawns := spawnJournal(t, capDir); len(spawns) != 2 {
 		t.Fatalf("spawns: %v", spawns)
 	}
@@ -639,7 +639,7 @@ func TestV26dPiCrashBetweenReplyAndDeliveryReplaysOnce(t *testing.T) {
 	if p := string(prompt); strings.Count(p, spawn.MessageMarker(line.At)) != 1 || !strings.Contains(p, v26dReply) {
 		t.Fatalf("the restart's prompt carries the reply %d times: %q", strings.Count(p, spawn.MessageMarker(line.At)), p)
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	v26dResumedHandoff(t, capDir)
 	time.Sleep(time.Second)
 	// the restart appended the one delivery and rewrote nothing: the two

@@ -263,6 +263,21 @@ type CreateWorkItemRequest struct {
 	// OPEN_ON_BUNDLE while another work item of the project on the same
 	// bundle is unfinished (a lane's `exclusive: true`).
 	Exclusive bool `json:"exclusive,omitempty"`
+	// Status is the status filed: "" (draft) or ready, which aihub takes
+	// only from a schedule's create.
+	Status string `json:"status,omitempty"`
+	// Source is the station's stamp (human, ai, schedule:<name>); aihub
+	// reads it only off a create the station's machine key signed.
+	Source string `json:"source,omitempty"`
+	// Relations are the create-time edges {kind, from}: the new work item
+	// is the second side (`dep add from new --kind kind`).
+	Relations []Relation `json:"relations,omitempty"`
+}
+
+// Relation is one create-time edge.
+type Relation struct {
+	Kind string `json:"kind"`
+	From string `json:"from"`
 }
 
 // CreateWorkItem creates a work item and returns the raw detail record.
@@ -312,6 +327,8 @@ func (c *Client) ListWorkItemsRaw(project, status string, limit int) (json.RawMe
 // is that string; GET /work-items?attr=…, repeatable).
 type WorkItemFilter struct {
 	Project, Status, Bundle string
+	// Source narrows to human, ai, schedule or schedule:<name>.
+	Source string
 	// Parent narrows the page to one parent's children ("" = any;
 	// polyforge#117: the epic lane's daemon lists an epic's children).
 	Parent string
@@ -331,7 +348,7 @@ func (f WorkItemFilter) path() string {
 // pathAt is the filter's query on the list route base.
 func (f WorkItemFilter) pathAt(base string) string {
 	q := url.Values{}
-	for k, v := range map[string]string{"project": f.Project, "status": f.Status, "bundle": f.Bundle, "parent": f.Parent, "after": f.After} {
+	for k, v := range map[string]string{"project": f.Project, "status": f.Status, "source": f.Source, "bundle": f.Bundle, "parent": f.Parent, "after": f.After} {
 		if v != "" {
 			q.Set(k, v)
 		}
@@ -415,20 +432,21 @@ func (c *Client) ReadyQueueRaw(project string) (json.RawMessage, error) {
 	return c.raw("GET", "/api/v1/projects/"+url.PathEscape(project)+"/ready-queue", nil)
 }
 
-// AddBlocksDependency creates the `blocks` edge "blocking blocks
-// blocked" (POST /work-items/{blocked}/dependencies; both sides accept
-// an id or a slug). Only the `blocks` kind is exposed (polyforge#161).
-// Answers the raw two-sided dependency view of blocked.
-func (c *Client) AddBlocksDependency(blocking, blocked string) (json.RawMessage, error) {
+// AddDependency creates the edge (blocking, blocked, kind) — "blocking
+// blocks blocked" for blocks, "blocked fixes blocking" for fixes,
+// "blocked follows up blocking" for follows_up (POST
+// /work-items/{blocked}/dependencies; both sides accept an id or a
+// slug). Answers the raw two-sided dependency view of blocked.
+func (c *Client) AddDependency(blocking, blocked, kind string) (json.RawMessage, error) {
 	return c.raw("POST", "/api/v1/work-items/"+escapeWorkItemRef(blocked)+"/dependencies",
-		map[string]string{"blocking_wi_id": blocking, "kind": "blocks"})
+		map[string]string{"blocking_wi_id": blocking, "kind": kind})
 }
 
-// RemoveBlocksDependency deletes the `blocks` edge "blocking blocks
-// blocked". Answers the raw dependency view of blocked.
-func (c *Client) RemoveBlocksDependency(blocking, blocked string) (json.RawMessage, error) {
+// RemoveDependency deletes the edge (blocking, blocked, kind). Answers
+// the raw dependency view of blocked.
+func (c *Client) RemoveDependency(blocking, blocked, kind string) (json.RawMessage, error) {
 	return c.raw("DELETE", "/api/v1/work-items/"+escapeWorkItemRef(blocked)+"/dependencies/"+
-		escapeWorkItemRef(blocking)+"/blocks", nil)
+		escapeWorkItemRef(blocking)+"/"+url.PathEscape(kind), nil)
 }
 
 // DependenciesRaw reads a work item's two-sided dependency view.
@@ -703,21 +721,21 @@ func (c *Client) SessionEnd(wi string, req api.SessionEndRequest) error {
 	return c.Do("POST", "/api/v1/work-items/"+escapeWorkItemRef(wi)+"/session-end", req, nil)
 }
 
-// ResumeBlockedWorkItem is the §6.4 owner resume verdict's hub door
-// (polyforge#116): `pf resume` on a workflow parked blocked — status
-// blocked → queued for the owner's immediate re-claim; the daemon then
-// re-establishes execution over the parked capsule. Authorization is
-// server-side (the reporter, a project maintainer, an admin, or the
+// ResumeParkedWorkItem is the parked work item's hub door: to ready
+// (another round, the owner's immediate re-claim; the daemon then
+// re-establishes execution over the parked capsule) or to draft (a new
+// direction). AcceptLostWork also clears the parked seal. Authorization
+// is server-side (the reporter, a project maintainer, an admin, or the
 // current operator of the machine that last held the work item as a
 // project writer or maintainer).
-func (c *Client) ResumeBlockedWorkItem(idOrSlug string) (json.RawMessage, error) {
-	return c.ResumeBlockedWorkItemWith(idOrSlug, api.ResumeBlockedRequest{})
+func (c *Client) ResumeParkedWorkItem(idOrSlug string, req api.ResumeParkedRequest) (json.RawMessage, error) {
+	return c.raw("POST", "/api/v1/work-items/"+escapeWorkItemRef(idOrSlug)+"/resume-parked", req)
 }
 
-// ResumeBlockedWorkItemWith is ResumeBlockedWorkItem with the door's
-// options (AcceptLostWork also clears the blocked seal).
-func (c *Client) ResumeBlockedWorkItemWith(idOrSlug string, req api.ResumeBlockedRequest) (json.RawMessage, error) {
-	return c.raw("POST", "/api/v1/work-items/"+escapeWorkItemRef(idOrSlug)+"/resume-blocked", req)
+// TransitionWorkItem is the preparation door: draft, needs_owner and
+// ready move among themselves, compare-and-set on req.From.
+func (c *Client) TransitionWorkItem(idOrSlug string, req api.TransitionRequest) (json.RawMessage, error) {
+	return c.raw("POST", "/api/v1/work-items/"+escapeWorkItemRef(idOrSlug)+"/transition", req)
 }
 
 // ---------------------------------------------------------------------------

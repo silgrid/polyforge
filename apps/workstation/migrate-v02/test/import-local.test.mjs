@@ -586,7 +586,7 @@ test('a claim accepted whose adoption then fails at claim is reported as a failu
   assert.equal(first.code, 1, JSON.stringify(first.out));
   assert.equal(first.out.code, 'adopt-failed');
   assert.match(first.out.detail, /Author identity unknown/);
-  // asked again (cause not fixed): pf answers ADOPT_NOT_QUEUED, the same read-only check reports the same failure
+  // asked again (cause not fixed): pf answers ADOPT_NOT_IN_PREPARATION, the same read-only check reports the same failure
   const second = await runAsync(s, 'resume', 'workstation#2');
   assert.equal(second.out.code, 'adopt-failed');
   assert.notEqual(second.out.already, 'resumed');

@@ -298,7 +298,7 @@ func TestV26cPiAskReleasesSlotAndSurvivesRestart(t *testing.T) {
 	// starts and wraps while the first waits
 	wi2 := inst.newWI(t, "v2 6c slot taker", envelopeMicro(), nil)
 	d.pf(t, "submit", wi2)
-	inst.waitWIStatus(t, wi2, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi2, "done", 120*time.Second)
 	if questionIDOf(statusQuiet(d), wi) != ask.At {
 		t.Fatal("the first work item stopped waiting while the second ran")
 	}

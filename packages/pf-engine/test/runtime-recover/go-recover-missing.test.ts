@@ -49,10 +49,10 @@ async function assertBlocked(rig: Rig, rec: jobRecord, kind: string, wantInNote:
   assert.equal(rig.hub.endCount(), 1, 'exactly one SessionEnd(blocked) must fire');
   const end = rig.hub.lastEnd()!;
   assert.ok(
-    end.status === 'blocked' && end.session_id === rec.session_id && (end.note ?? '').includes(wantInNote),
+    end.status === 'parked' && end.session_id === rec.session_id && (end.note ?? '').includes(wantInNote),
     `SessionEnd must be blocked under the stored secret with a note naming ${JSON.stringify(wantInNote)}, got ${JSON.stringify(end)}`,
   );
-  assert.equal(rig.hub.status.get(wi), 'blocked', 'hub status');
+  assert.equal(rig.hub.status.get(wi), 'parked', 'hub status');
   assert.ok(rig.events.some((e) => e.kind === kind), `durable event ${kind} not emitted (got ${rig.events.map((e) => e.kind).join(',')})`);
   assert.equal(jobOf(rig.r, wi), null, 'nothing may stay parked locally (job)');
   assert.equal((await loadRecords(rig.r)).length, 0, 'nothing may stay parked locally (records)');
@@ -148,7 +148,7 @@ test('TestRestartMissingCapsuleBlockedCloseRetries', { timeout: 30_000 }, async 
     );
     hub.end.delete(wi);
     await waitFor(() => jobOf(rig.r, wi) === null, 5_000, 'the retry to land the blocked close');
-    assert.equal(hub.lastEnd()?.status, 'blocked', 'retry must send blocked');
+    assert.equal(hub.lastEnd()?.status, 'parked', 'retry must send blocked');
     const deadline = Date.now() + 5_000;
     while ((await loadRecords(rig.r)).length !== 0) {
       assert.ok(Date.now() < deadline, 'state.json to drop the record');
@@ -191,7 +191,7 @@ test('TestRecoverCoreMissingCapsuleBoundedFail', { timeout: 20_000 }, async () =
     assert.ok((msg.detail ?? '').includes(j.wi) && (msg.detail ?? '').includes(j.capsuleDir), `blocked detail must name the WI and the missing path, got ${msg.detail}`);
     const tapped = rig.events.filter((e) => e.kind === 'missing_midflight_capsule');
     assert.equal(tapped.length, 1, 'expected exactly one missing_midflight_capsule event');
-    assert.equal(rig.hub.status.get(j.wi), 'blocked', 'hub status (the surfaced verdict)');
+    assert.equal(rig.hub.status.get(j.wi), 'parked', 'hub status (the surfaced verdict)');
     await assertNothingMaterialized(rig, j.wi);
   } finally {
     await rig.cleanup();
@@ -218,7 +218,7 @@ test('TestRestartBlocksOnlyBadWI', { timeout: 30_000 }, async () => {
     for (const w of [`${RTRecovered}:${good.work_item_id}`, `${RTFinished}:${bad.work_item_id}`]) {
       assert.ok(kinds.includes(w), `expected RT message ${w}, got ${kinds.join(' ')}`);
     }
-    assert.equal(rig.hub.status.get(bad.work_item_id), 'blocked', 'only the bad WI is blocked (bad)');
+    assert.equal(rig.hub.status.get(bad.work_item_id), 'parked', 'only the bad WI is blocked (bad)');
     assert.equal(rig.hub.status.get(good.work_item_id), 'running', 'only the bad WI is blocked (good)');
     assert.equal(jobOf(rig.r, bad.work_item_id), null, 'the bad job must be released');
     assert.ok(jobOf(rig.r, good.work_item_id) !== null, 'the good job must be live');

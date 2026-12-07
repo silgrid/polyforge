@@ -389,6 +389,7 @@ func newW374World(t *testing.T, ticket string) (*w374DevelopWorld, string, strin
 	if err != nil {
 		t.Fatalf("create work item: %v", err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var item struct {
 		ID string `json:"id"`
 	}
@@ -666,7 +667,7 @@ func TestW374DevelopLaneEndToEnd(t *testing.T) {
 	fmt.Println("PASS D1 confirm_plan parked by build, resumed by the owner's free text")
 
 	waitWorkflowStatus(t, d, wi, "completed", 600*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 	x2 := readExecution(t, capDir)
 
@@ -962,7 +963,7 @@ func TestV2DevelopVerificationRedAskedThenWaived(t *testing.T) {
 
 	wakeParked(t, d, wi, "放行，这个红是 main 带进来的检查，与本票无关")
 	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
-	x.inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	x.inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	x2 := readExecution(t, capDir)
 
 	// the verification's hand-offs: its park, then waive, in the result's
@@ -1072,7 +1073,7 @@ func TestV2DevelopSyncRewindKeepsBuildsWork(t *testing.T) {
 	}
 	wakeParked(t, d, wi, "yes — send it back, build should adapt to main's answer")
 	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
-	x.inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
+	x.inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 	repo := filepath.Join(capDir, "repos", "demo")
 
