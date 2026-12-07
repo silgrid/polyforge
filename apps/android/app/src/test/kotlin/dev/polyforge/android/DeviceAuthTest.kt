@@ -262,4 +262,25 @@ class DeviceAuthTest {
         assertFalse("no Max-Age: not relied on", auth.holds(ts))
         assertTrue("the port cookie is other's alone", auth.holds(other))
     }
+
+    @Test fun theShellsOwnReadsUseTheLatestLoginAndLogInOnlyWhenItIsGone() = runBlocking {
+        FakeHost().use { h ->
+            val e = Env(tmp.newFolder())
+            val host = paired(e.auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket()))!!))
+            h.alerts = org.json.JSONObject("""{"cells":[]}""")
+            val logins = { h.seen.count { it.path == "/api/devices/login" } }
+            val first = e.auth.cookie(host.id)!!
+            assertTrue(first.startsWith("pi_web_session="))
+            assertEquals("the pairing's login serves, no new one", 0, logins())
+            assertTrue(HostApi(h.origin).alerts(first) is HostApi.Result.Ok)
+            val fresh = e.auth.cookie(host.id, fresh = true)!!
+            assertEquals("fresh logs in once", 1, logins())
+            assertTrue(fresh != first)
+            assertEquals("the WebView gets the new login too", 4, e.jar.events.size)
+            assertEquals(fresh, e.auth.cookie(host.id))
+            h.revokeAll()
+            assertNull("a revoked device has none", e.auth.cookie(host.id, fresh = true))
+            assertNull(e.auth.cookie("unknown"))
+        }
+    }
 }

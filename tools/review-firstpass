@@ -3,6 +3,7 @@
 
 Usage:
   python3 -I tools/review-firstpass <capsules-dir> [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--csv <file>] [--cohort <manifest.json>] [--events <events-dir>]
+  python3 -I tools/review-firstpass [<capsules-dir>] --metrics [--task-reports <dir>] [--session-run <run-dir> [--transcripts <dir>] [--freeze-at <UTC>]] [--since …] [--until …] [--csv <file>]
 
 Read-only over <capsules-dir> (a workspace's capsules/, one directory per work
 item run). It prints two tables and, with --csv, writes one row per run.
@@ -252,6 +253,57 @@ every number. Without
 fields are `unknown`; the infra, switch and estimate summary lines say
 `n/a (no events dir)`. The delivery block comes before the cohort / arm
 blocks.
+
+--since/--until also take a UTC instant (YYYY-MM-DDTHH:MM[:SS]Z): a date
+bound compares a stamp's date, as before; an instant bound the instant.
+
+--metrics appends the development-process metrics, one block per source,
+each a fixed table of the same fifteen rows (value, n, unknown, and whether
+the caliber matches the November workflow analysis): first-pass merge
+rate, rework rounds, fix-up rate, parked rate, prep questions per ticket,
+owner answer wait, ready->claim wait, phase durations, L1/L2/L3 red rates,
+the freeze check's red rate, reds found after the freeze, pending notes and
+tokens per ticket. A row a source keeps no record for says `n/a (<why>)`;
+numbers are summed only from records that exist — a ticket with some usage
+unknown is `partial` and names what is missing, never a whole figure.
+Tokens are numbers only (input, cache read, cache write, output), never a
+cost. With --csv it also writes `<csv>.metrics.csv`, one row per ticket.
+
+  capsules     the runs collected above (the same window). First pass is
+               the first review's verdict as read above; rework rounds the
+               counted rewinds per run (a run without artifacts/handoff.md
+               is unknown); L1 red rate the runs whose first verification
+               section says fail, over the runs with one; step durations
+               the stamped `done` sections (≈ the November analysis's
+               accepted attempts); tokens the stamped `Token 用量` /
+               `Token usage` rows summed per run and per model (a dispatch
+               that ended in an ask is never stamped, so it is not in the
+               sum), with --task-reports the analysis tasks' tokens_consumed
+               (spec.analysis_of = the run's work item) in their own column.
+  session run  a session-driven run's ledgers: agents.tsv (agent, lane,
+               ticket, kind, dispatched_utc, base, status), windowed by
+               dispatched_utc (an unparsable time is excluded and named
+               when a window is set). A review row (kind review) whose
+               status says 复审 is a re-review; every other review row is a
+               first-round review: 可合入 = merge, 修后合入 = fix-up (its
+               `,N` the blocking count), anything else unknown. Rework
+               rounds are the re-reviews per reviewed ticket. Prep
+               questions are pending-owner.md's Q rows, each on the first
+               #N of its question cell, else of the rest of its row
+               (answered = the state starts with 已答). The gate runs are
+               gates/logs/<UTC>-<gate>-*/summary.txt's `<gate> rc=` lines:
+               Q is L1, a G8 line in release mode the freeze check, every
+               other gate L2; a `复用自` line is a reused result and not a
+               run, a directory without a gate line is incomplete. Reds
+               found after the freeze are the red runs at or after
+               --freeze-at. With --transcripts, each agent's
+               agent-<id>.jsonl gives its token usage (assistant records,
+               deduplicated by message id — the usage numbers, ids and
+               timestamps are all that is read) and its span (first to
+               last timestamp) for the phase durations by kind; the
+               ticket key is the ledger's ticket cell as written
+               (`#327+#328` stays one key). The orchestrating session is
+               no ticket's and is not counted.
 """
 import argparse
 import csv
@@ -935,8 +987,9 @@ def collect(caps_dir, since, until):
             quarantined += 1
             continue
         cj = jload(os.path.join(cap, 'capsule.json')) or {}
-        created = (cj.get('created_at') or '')[:10]
-        if (since and (not created or created < since)) or (until and (not created or created > until)):
+        stamp = cj.get('created_at') or ''
+        created = stamp[:10]
+        if not in_window(stamp, since, until):
             continue
         lane = cj.get('bundle_name') or '?'
         reviews = runs_of(cap, 'review')
@@ -2233,6 +2286,526 @@ def cohort_report(rows, caps_dir, manifest, path, out=sys.stdout):
         p(f'missing from the input (counted, excluded): {", ".join(missing)} ({len(missing)})')
 
 
+# ---------------------------------------------------------------- process metrics
+# --metrics: the development-process metrics, one block per source, each on
+# its own caliber (the docstring states them). A metric a source has no
+# record for prints `n/a (<why>)`; a number is only ever summed from
+# records that exist, never estimated.
+
+INSTANT = re.compile(r'(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?Z?$')
+GATE_LINE = re.compile(r'^(G\d+|MX|Q) rc=(\S+)')
+GATE_DIR = re.compile(r'^(\d{8}T\d{6}Z)-([A-Za-z0-9]+)')
+TICKET_REF = re.compile(r'#\d+')
+SECTION_USAGE = re.compile(r'(?:输入|input) (\d+)[，,] ?(?:缓存读|cache read) (\d+)[，,] ?(?:缓存写|cache write) (\d+)[，,] ?(?:输出|output) (\d+)')
+FIXUP_COUNT = re.compile(r'修后合入[^,，)）]*[,，]\s*(\d+)')
+NO_HUB = 'n/a (needs the AIHub event history)'
+
+
+def parse_instant(s):
+    """`YYYY-MM-DDTHH:MM[:SS[.frac]][Z]` as a naive UTC datetime, else None."""
+    m = INSTANT.match((s or '').strip())
+    if not m:
+        return None
+    g = m.groups()
+    return datetime(*[int(x) for x in g[:5]], int(g[5] or 0))
+
+
+def window_ok(bound):
+    """a --since/--until value: a date (compared by its date, as before) or a UTC instant."""
+    return not bound or 'T' not in bound or parse_instant(bound) is not None
+
+
+def in_window(stamp, since, until):
+    """whether the RFC 3339 stamp lies in [since, until]; a date bound compares
+    the stamp's date, an instant bound the instant; no stamp is outside any
+    bound."""
+    for bound, later in ((since, True), (until, False)):
+        if not bound:
+            continue
+        if 'T' in bound:
+            t, b = parse_instant(stamp), parse_instant(bound)
+            if t is None or (t < b if later else t > b):
+                return False
+        else:
+            d = (stamp or '')[:10]
+            if not d or (d < bound if later else d > bound):
+                return False
+    return True
+
+
+def rate(k, n):
+    return f'{k}/{n} ({100 * k / n:.0f}%)' if n else 'n/a (no sample)'
+
+
+def fmin(x):
+    return f'{round(x, 1):g}'
+
+
+def dist_text(counts):
+    return ', '.join(f'{k}: {counts[k]}' for k in sorted(counts)) if counts else 'n/a (no sample)'
+
+
+def ticket_key(t):
+    m = re.search(r'\d+', t)
+    return (0 if m else 1, int(m.group()) if m else 0, t)
+
+
+def metrics_table(rows, out):
+    p = lambda s='': print(s, file=out)
+    p('| # | metric | value | n | unknown | nov-comparable |')
+    p('|---|---|---|---|---|---|')
+    for i, (label, value, n, unknown, nov) in enumerate(rows, 1):
+        p(f'| {i} | {label} | {value} | {n} | {unknown} | {nov} |')
+
+
+def duration_table(head, groups, out):
+    """| <head> | n | median | p90 | sum | in minutes, one row per group."""
+    p = lambda s='': print(s, file=out)
+    p(f'| {head} | n | median min | p90 min | sum min |')
+    p('|---|---|---|---|---|')
+    for name in sorted(groups):
+        v = groups[name]
+        p(f'| {name} | {len(v)} | {fmin(statistics.median(v))} | {fmin(nearest_p90(v))} | {fmin(sum(v))} |')
+
+
+def usage_cells(u):
+    return ' | '.join(str(x) for x in (*u, sum(u))) if u is not None else ' | '.join('-' * 5)
+
+
+def add_usage(a, b):
+    return tuple(x + y for x, y in zip(a, b)) if a is not None else tuple(b)
+
+
+def token_summary(per_ticket):
+    """the tokens row's value: the known sums, the partial tickets named by count."""
+    known = [u for u, partial, _ in per_ticket.values() if u is not None]
+    if not known:
+        return 'n/a (no usage record)'
+    tot = (0, 0, 0, 0)
+    for u in known:
+        tot = add_usage(tot, u)
+    partial = sum(1 for u, part, _ in per_ticket.values() if u is not None and part)
+    return (f'known sums over {len(per_ticket)} tickets ({partial} partial): input {tot[0]}, '
+            f'cache read {tot[1]}, cache write {tot[2]}, output {tot[3]}, total {sum(tot)}')
+
+
+# ---- capsules
+
+def stamped_sections(cap):
+    """the daemon-stamped sections of artifacts/handoff.md in document order:
+    step, round, status, duration (s), model and usage (input, cache read,
+    cache write, output) — None when the row is absent or says unknown."""
+    hb = os.path.join(cap, 'artifacts', 'handoff.md')
+    if not os.path.exists(hb):
+        return None
+    with open(hb, errors='replace') as f:
+        text = f.read()
+    out = []
+    for sec in [s for s in ('\n---\n' + text).split('\n---\n') if s.strip()]:
+        step = section_row(sec, ('步骤',)) or section_row(sec, ('Step',))
+        if not step:
+            continue
+        m = SECTION_USAGE.search(section_row(sec, ('Token 用量',)) or section_row(sec, ('Token usage',)))
+        out.append({
+            'step': step,
+            'status': section_row(sec, ('状态',)) or section_row(sec, ('Status',)),
+            'dur': parse_go_duration(section_row(sec, ('耗时',)) or section_row(sec, ('Duration',))),
+            'model': section_row(sec, ('模型',)) or section_row(sec, ('Model',)) or '?',
+            'usage': tuple(int(x) for x in m.groups()) if m else None,
+        })
+    return out
+
+
+def analysis_tokens(task_dir):
+    """work item id -> the tokens_consumed of its analysis tasks (task-reports/<id>.json)."""
+    out = {}
+    for f in sorted(glob.glob(os.path.join(task_dir, '*.json'))):
+        t = jload(f)
+        if not isinstance(t, dict):
+            continue
+        wi = (t.get('spec') or {}).get('analysis_of') if isinstance(t.get('spec'), dict) else None
+        n = t.get('tokens_consumed')
+        if wi and isinstance(n, int):
+            out[wi] = out.get(wi, 0) + n
+    return out
+
+
+def capsule_metrics(caps_dir, rows, task_dir, out):
+    p = lambda s='': print(s, file=out)
+    prep = analysis_tokens(task_dir) if task_dir else None
+    first = [r for r in rows if r['first_review'] in ('PASS', 'FAIL')]
+    rework, l1, steps, per_ticket, by_model, csv_rows = {}, [], {}, {}, {}, []
+    rework_unknown = 0
+    for r in rows:
+        cap = os.path.join(caps_dir, r['capsule'])
+        cj = jload(os.path.join(cap, 'capsule.json')) or {}
+        wi = cj.get('work_item_id') or r['capsule']
+        doc = jload(os.path.join(cap, 'runtime-state', 'work-item.json')) or {}
+        name = doc.get('slug') or wi
+        secs = stamped_sections(cap)
+        rr = None
+        if secs is None:
+            rework_unknown += 1
+            secs = []
+        else:
+            rr = capsule_time_metrics(cap)['rewinds_counted']
+            rework[rr] = rework.get(rr, 0) + 1
+        ver = [s for s in secs if s['step'] == 'verification' and s['status'] in ('done', 'fail')]
+        red = None
+        if ver:
+            red = ver[0]['status'] == 'fail'
+            l1.append(red)
+        u, unknown = None, 0
+        for s in secs:
+            if s['status'] == 'done':
+                steps.setdefault(s['step'], []).append(s['dur'] / 60)
+            if s['usage'] is None:
+                unknown += 1
+                continue
+            u = add_usage(u, s['usage'])
+            by_model[s['model']] = add_usage(by_model.get(s['model']), s['usage'])
+        note = f'partial: {unknown} of {len(secs)} sections unknown' if unknown and u is not None else \
+            ('unknown: no section usage' if u is None else '')
+        per_ticket[name] = (u, bool(unknown), note)
+        csv_rows.append({'source': 'capsules', 'ticket': name,
+                         'first_review': {'PASS': 'merge', 'FAIL': 'not-merge'}.get(r['first_review'], ''),
+                         'rework_rounds': '' if rr is None else rr, 'l1': '' if red is None else ('red' if red else 'green'),
+                         'prep_tokens': '' if prep is None else prep.get(wi, 0), 'questions': '',
+                         **token_csv(u, note)})
+        r['_name'], r['_wi'] = name, wi
+    ok = sum(1 for r in first if r['first_review'] == 'PASS')
+    p()
+    p(f'== process metrics: capsules ({os.path.basename(os.path.normpath(caps_dir))}), {len(rows)} runs')
+    p()
+    nsec = sum(len(v) for v in steps.values())
+    tok_unknown = sum(1 for u, _, _ in per_ticket.values() if u is None)
+    metrics_table([
+        ('first-pass merge rate', rate(ok, len(first)), len(first), len(rows) - len(first), 'yes'),
+        ('rework rounds', dist_text(rework), sum(rework.values()), rework_unknown or '', 'yes'),
+        ('fix-up rate', 'n/a (capsules carry no fix-up verdict)', '', '', 'no'),
+        ('parked rate', NO_HUB, '', '', 'no'),
+        ('prep questions per ticket', NO_HUB, '', '', 'no'),
+        ('owner answer wait', NO_HUB, '', '', 'no'),
+        ('ready->claim wait', NO_HUB, '', '', 'created->claim: yes'),
+        ('phase durations', 'per step below (done sections)', nsec, '', 'step durations: yes'),
+        ('L1 red rate', rate(sum(l1), len(l1)), len(l1), '', 'no'),
+        ('L2 red rate', 'n/a (no integrate batch record read)', '', '', 'yes'),
+        ('L3 red rate', 'n/a (no rehearsal record read)', '', '', 'no'),
+        ('freeze-check red rate', 'n/a (no freeze record read)', '', '', 'no'),
+        ('reds found after the freeze', 'n/a (no freeze record read)', '', '', 'no'),
+        ('notes pending', 'n/a (needs the run notes)', '', '', 'no'),
+        ('tokens per ticket', token_summary(per_ticket), len(per_ticket), tok_unknown, 'no'),
+    ], out)
+    if steps:
+        p()
+        duration_table('step', steps, out)
+    if per_ticket:
+        p()
+        p('| ticket | input | cache read | cache write | output | total | prep (analysis tasks) | note |')
+        p('|---|---|---|---|---|---|---|---|')
+        for r in rows:
+            u, _, note = per_ticket[r['_name']]
+            pt = '-' if prep is None else prep.get(r['_wi'], 0)
+            p(f"| {r['_name']} | {usage_cells(u)} | {pt} | {note} |")
+    if by_model:
+        p()
+        p('| by model | input | cache read | cache write | output | total |')
+        p('|---|---|---|---|---|---|')
+        for m in sorted(by_model):
+            p(f'| by model {m} | {usage_cells(by_model[m])} |')
+    return csv_rows
+
+
+def token_csv(u, note):
+    keys = ('tokens_input', 'tokens_cache_read', 'tokens_cache_write', 'tokens_output')
+    d = {k: ('' if u is None else v) for k, v in zip(keys, u or (0, 0, 0, 0))}
+    d['tokens_total'] = '' if u is None else sum(u)
+    d['tokens_note'] = note
+    return d
+
+
+# ---- session run
+
+def read_agents(run):
+    """the agents.tsv rows as dicts (agent, lane, ticket, kind, dispatched_utc, status)."""
+    with open(os.path.join(run, 'agents.tsv'), newline='', errors='replace') as f:
+        rd = csv.DictReader(f, delimiter='\t')
+        need = {'agent', 'ticket', 'kind', 'dispatched_utc', 'status'}
+        if not need <= set(rd.fieldnames or ()):
+            raise ValueError('agents.tsv lacks the columns ' + ', '.join(sorted(need - set(rd.fieldnames or ()))))
+        return [{k: (v or '').strip() for k, v in row.items() if k} for row in rd]
+
+
+def ledger_review_verdict(status):
+    """a review row's status: rereview | merge | fixup | unknown, and its blocking count."""
+    if '复审' in status:
+        return 'rereview', None
+    if '修后合入' in status:
+        m = FIXUP_COUNT.search(status)
+        return 'fixup', int(m.group(1)) if m else None
+    if '可合入' in status:
+        return 'merge', None
+    return 'unknown', None
+
+
+def owner_questions(run):
+    """[(ticket, answered)] of pending-owner.md's Q rows; the ticket is the
+    first #N of the question cell, else of the rest of the row."""
+    path = os.path.join(run, 'pending-owner.md')
+    if not os.path.exists(path):
+        return None
+    out = []
+    with open(path, errors='replace') as f:
+        for line in f:
+            cells = [c.strip() for c in line.strip().strip('|').split('|')]
+            if len(cells) < 4 or not re.fullmatch(r'Q\d+', cells[0]):
+                continue
+            ref = None
+            for c in cells[1:]:
+                m = TICKET_REF.search(c)
+                if m:
+                    ref = m.group()
+                    break
+            out.append((ref or '(no ticket)', cells[-1].startswith('已答')))
+    return out
+
+
+def gate_runs(run, since, until):
+    """[(level, name, time, state)] of gates/logs/<UTC>-<gate>-…: state red |
+    green | reused | incomplete; a release-mode G8 is the freeze check."""
+    out = []
+    for d in sorted(glob.glob(os.path.join(run, 'gates', 'logs', '*'))):
+        m = GATE_DIR.match(os.path.basename(d))
+        if not m or not os.path.isdir(d):
+            continue
+        t = datetime.strptime(m.group(1), '%Y%m%dT%H%M%SZ')
+        if not in_window(t.strftime('%Y-%m-%dT%H:%M:%SZ'), since, until):
+            continue
+        lines = []
+        try:
+            with open(os.path.join(d, 'summary.txt'), errors='replace') as f:
+                lines = [x for x in f.read().split('\n') if GATE_LINE.match(x)]
+        except OSError:
+            pass
+        if not lines:
+            tok = m.group(2)
+            out.append(('L1' if tok == 'Q' else 'freeze' if tok == 'G8rel' else 'L2', tok, t, 'incomplete'))
+            continue
+        for x in lines:
+            g, rc = GATE_LINE.match(x).groups()
+            freeze = g == 'G8' and 'release mode:' in x
+            level = 'L1' if g == 'Q' else 'freeze' if freeze else 'L2'
+            state = 'reused' if '复用自' in x else ('green' if rc.startswith('0') else 'red')
+            out.append((level, 'G8rel' if freeze else g, t, state))
+    return out
+
+
+def transcript_index(root):
+    """agent id -> transcript paths (`agent-<id>.jsonl` anywhere under root)."""
+    out = {}
+    for dp, _, files in os.walk(root):
+        for fn in files:
+            m = re.fullmatch(r'agent-([A-Za-z0-9]+)\.jsonl', fn)
+            if m:
+                out.setdefault(m.group(1), []).append(os.path.join(dp, fn))
+    return out
+
+
+def transcript_usage(paths):
+    """(usage, span minutes) of one agent's transcripts: usage summed over
+    the assistant records, deduplicated by message id as stepcall/usage
+    reads them; only the usage numbers, ids and timestamps are read."""
+    u, seen, first, last = (0, 0, 0, 0), set(), None, None
+    for path in sorted(paths):
+        try:
+            with open(path, errors='replace') as f:
+                lines = f.read().split('\n')
+        except OSError:
+            return None, None
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            ts = iso_ts(rec.get('timestamp'))
+            if ts is not None:
+                first = ts if first is None or ts < first else first
+                last = ts if last is None or ts > last else last
+            if rec.get('type') != 'assistant':
+                continue
+            msg = rec.get('message') if isinstance(rec.get('message'), dict) else {}
+            usage = msg.get('usage') if isinstance(msg.get('usage'), dict) else None
+            if usage is None:
+                continue
+            mid = msg.get('id')
+            if isinstance(mid, str) and mid:
+                if mid in seen:
+                    continue
+                seen.add(mid)
+            v = lambda k: usage.get(k) if isinstance(usage.get(k), int) else 0
+            u = add_usage(u, (v('input_tokens'), v('cache_read_input_tokens'),
+                              v('cache_creation_input_tokens'), v('output_tokens')))
+    span = (last - first).total_seconds() / 60 if first is not None else None
+    return u, span
+
+
+def session_metrics(run, transcripts, since, until, freeze_at, out):
+    p = lambda s='': print(s, file=out)
+    agents = read_agents(run)
+    windowed = bool(since or until)
+    picked, untimed = [], []
+    for a in agents:
+        t = parse_instant(a['dispatched_utc'])
+        if windowed and t is None:
+            untimed.append(a['agent'])
+            continue
+        if windowed and not in_window(t.strftime('%Y-%m-%dT%H:%M:%SZ'), since, until):
+            continue
+        a['_t'] = t
+        picked.append(a)
+    reviews = [a for a in picked if a['kind'] == 'review']
+    first, fixup_counts, rereviews = [], [], {}
+    for a in sorted(reviews, key=lambda a: (a['_t'] or datetime.max)):
+        v, cnt = ledger_review_verdict(a['status'])
+        rereviews.setdefault(a['ticket'], 0)
+        if v == 'rereview':
+            rereviews[a['ticket']] += 1
+            continue
+        first.append((a['ticket'], v))
+        if v == 'fixup' and cnt is not None:
+            fixup_counts.append(cnt)
+    decided = [v for _, v in first if v != 'unknown']
+    rework = {}
+    for n in rereviews.values():
+        rework[n] = rework.get(n, 0) + 1
+    fix_text = rate(decided.count('fixup'), len(decided))
+    if fixup_counts:
+        fix_text += f'; blocking median {statistics.median(fixup_counts):g}'
+    qs = owner_questions(run)
+    if qs is None:
+        q_row = ('prep questions per ticket', 'n/a (no pending-owner.md)', '', '', 'no')
+    else:
+        per = {}
+        for t, _ in qs:
+            per[t] = per.get(t, 0) + 1
+        names = sorted(per, key=lambda t: (t == '(no ticket)', ticket_key(t)))
+        q_row = ('prep questions per ticket',
+                 f"{len(qs)} (answered {sum(1 for _, a in qs if a)}); " + ', '.join(f'{t} {per[t]}' for t in names),
+                 len(qs), '', 'no')
+    gates = gate_runs(run, since, until)
+
+    def level_row(label, level):
+        rs = [g for g in gates if g[0] == level]
+        ran = [g for g in rs if g[3] in ('red', 'green')]
+        reused = sum(1 for g in rs if g[3] == 'reused')
+        inc = sum(1 for g in rs if g[3] == 'incomplete')
+        extra = ', '.join(x for x in (f'reused {reused}' if reused else '', f'incomplete {inc}' if inc else '') if x)
+        value = rate(sum(1 for g in ran if g[3] == 'red'), len(ran)) + (f'; {extra}' if extra else '')
+        return (label, value, len(ran), inc or '', 'no (per gate run, not per batch)' if level == 'L2' else 'no')
+    if freeze_at:
+        fz = parse_instant(freeze_at)
+        after = [g for g in gates if g[2] >= fz and g[3] in ('red', 'green')]
+        reds = {}
+        for g in after:
+            if g[3] == 'red':
+                reds[g[1]] = reds.get(g[1], 0) + 1
+        fz_row = ('reds found after the freeze',
+                  f"{sum(reds.values())}" + (' (' + ', '.join(f'{k} {reds[k]}' for k in sorted(reds)) + ')' if reds else ''),
+                  len(after), '', 'no')
+    else:
+        fz_row = ('reds found after the freeze', 'n/a (needs --freeze-at)', '', '', 'no')
+    tickets = sorted({a['ticket'] for a in picked}, key=ticket_key)
+    per_ticket, phases, tr_unknown = {}, {}, 0
+    usage_of = {}
+    if transcripts:
+        idx = transcript_index(transcripts)
+        for a in picked:
+            usage_of[a['agent']] = transcript_usage(idx[a['agent']]) if a['agent'] in idx else (None, None)
+        for a in picked:
+            u, span = usage_of[a['agent']]
+            if span is None:
+                tr_unknown += 1
+            else:
+                phases.setdefault(a['kind'], []).append(span)
+        for t in tickets:
+            mine = [a for a in picked if a['ticket'] == t]
+            missing = [a['agent'] for a in mine if usage_of[a['agent']][0] is None]
+            u = None
+            for a in mine:
+                if usage_of[a['agent']][0] is not None:
+                    u = add_usage(u, usage_of[a['agent']][0])
+            if u is None:
+                note = f"unknown: no transcript ({', '.join(missing)})"
+            elif missing:
+                note = f"partial: {len(missing)} of {len(mine)} agents without a transcript ({', '.join(missing)})"
+            else:
+                note = ''
+            per_ticket[t] = (u, bool(missing), note)
+        tok_row = ('tokens per ticket', token_summary(per_ticket), len(per_ticket),
+                   sum(1 for u, _, _ in per_ticket.values() if u is None), 'no')
+        ph_row = ('phase durations', 'per agent kind below (transcript spans)', len(picked) - tr_unknown, tr_unknown or '', 'no')
+    else:
+        tok_row = ('tokens per ticket', 'n/a (needs --transcripts)', '', '', 'no')
+        ph_row = ('phase durations', 'n/a (needs --transcripts)', '', '', 'no')
+    p()
+    p(f'== process metrics: session run ({os.path.basename(os.path.normpath(run))})')
+    head = f'agents in window {len(picked)} of {len(agents)}'
+    if untimed:
+        head += f" (dispatch time unknown, excluded: {', '.join(untimed)})"
+    p(head)
+    p()
+    no_state = 'n/a (a session run has no {} record)'
+    metrics_table([
+        ('first-pass merge rate', rate(decided.count('merge'), len(decided)), len(decided),
+         (len(first) - len(decided)) or '', 'yes'),
+        ('rework rounds', dist_text(rework), len(rereviews), '', 'yes'),
+        ('fix-up rate', fix_text, len(decided), (len(first) - len(decided)) or '', 'no'),
+        ('parked rate', no_state.format('parked'), '', '', 'no'),
+        q_row,
+        ('owner answer wait', 'n/a (pending-owner.md records no ask time)', '', '', 'no'),
+        ('ready->claim wait', no_state.format('ready'), '', '', 'no'),
+        ph_row,
+        level_row('L1 red rate', 'L1'),
+        level_row('L2 red rate', 'L2'),
+        ('L3 red rate', no_state.format('rehearsal'), '', '', 'no'),
+        level_row('freeze-check red rate', 'freeze'),
+        fz_row,
+        ('notes pending', no_state.format('run-note'), '', '', 'no'),
+        tok_row,
+    ], out)
+    if phases:
+        p()
+        duration_table('kind', phases, out)
+    if per_ticket:
+        p()
+        p('| ticket | input | cache read | cache write | output | total | note |')
+        p('|---|---|---|---|---|---|---|')
+        for t in tickets:
+            u, _, note = per_ticket[t]
+            p(f'| {t} | {usage_cells(u)} | {note} |')
+    csv_rows = []
+    first_of = {}
+    for t, v in first:
+        first_of.setdefault(t, v)
+    qper = {}
+    for t, _ in qs or ():
+        qper[t] = qper.get(t, 0) + 1
+    for t in tickets:
+        u, _, note = per_ticket.get(t, (None, False, ''))
+        csv_rows.append({'source': 'session-run', 'ticket': t, 'first_review': first_of.get(t, ''),
+                         'rework_rounds': rereviews.get(t, ''), 'l1': '', 'prep_tokens': '',
+                         'questions': qper.get(t, ''), **token_csv(u, note)})
+    return csv_rows
+
+
+METRICS_CSV = ('source', 'ticket', 'first_review', 'rework_rounds', 'l1', 'tokens_input', 'tokens_cache_read',
+               'tokens_cache_write', 'tokens_output', 'tokens_total', 'tokens_note', 'prep_tokens', 'questions')
+
+
 def receipt_fields(d):
     return {
         'approved_files': 'unknown' if d['approved'] is None else str(d['approved']),
@@ -2258,13 +2831,37 @@ def receipt_fields(d):
 
 def main(argv):
     ap = argparse.ArgumentParser(prog='review-firstpass', description=__doc__.split('\n')[0])
-    ap.add_argument('capsules_dir')
-    ap.add_argument('--since', help='first capsule.json created_at date (YYYY-MM-DD), inclusive')
-    ap.add_argument('--until', help='last capsule.json created_at date (YYYY-MM-DD), inclusive')
+    ap.add_argument('capsules_dir', nargs='?')
+    ap.add_argument('--since', help='first capsule.json created_at date (YYYY-MM-DD) or UTC instant (YYYY-MM-DDTHH:MMZ), inclusive')
+    ap.add_argument('--until', help='last capsule.json created_at date (YYYY-MM-DD) or UTC instant (YYYY-MM-DDTHH:MMZ), inclusive')
     ap.add_argument('--csv', help='write one row per run to this file')
     ap.add_argument('--cohort', help='an owner-confirmed cohort manifest (JSON): the split-comparison grouping')
     ap.add_argument('--events', help='a Cell\'s events directory: the delivery metrics (wall, rework, infra, throughput)')
+    ap.add_argument('--metrics', action='store_true', help='the development-process metrics block')
+    ap.add_argument('--task-reports', help='--metrics: a task-reports directory (the analysis tasks\' tokens)')
+    ap.add_argument('--session-run', help='--metrics: a session run directory (agents.tsv, gates/logs, pending-owner.md)')
+    ap.add_argument('--transcripts', help='--metrics: where the session run\'s agent-<id>.jsonl transcripts are')
+    ap.add_argument('--freeze-at', help='--metrics: the session run\'s freeze instant (YYYY-MM-DDTHH:MMZ)')
     a = ap.parse_args(argv)
+    err = lambda m: (print(f'review-firstpass: {m}', file=sys.stderr), 2)[1]
+    if not a.metrics and (a.task_reports or a.session_run or a.transcripts or a.freeze_at):
+        return err('--task-reports, --session-run, --transcripts and --freeze-at go with --metrics')
+    for name, v in (('--since', a.since), ('--until', a.until)):
+        if not window_ok(v):
+            return err(f'{name} {v}: a date YYYY-MM-DD or a UTC instant YYYY-MM-DDTHH:MM[:SS]Z')
+    if a.freeze_at and parse_instant(a.freeze_at) is None:
+        return err(f'--freeze-at {a.freeze_at}: a UTC instant YYYY-MM-DDTHH:MM[:SS]Z')
+    for name, v in (('--task-reports', a.task_reports), ('--session-run', a.session_run), ('--transcripts', a.transcripts)):
+        if v and not os.path.isdir(v):
+            return err(f'{name} {v} is not a directory')
+    if a.session_run and not os.path.exists(os.path.join(a.session_run, 'agents.tsv')):
+        return err(f'--session-run {a.session_run} has no agents.tsv')
+    if a.capsules_dir is None:
+        if not a.session_run:
+            return err('a capsules directory is needed (or --metrics --session-run)')
+        if a.events or a.cohort or a.task_reports:
+            return err('--events, --cohort and --task-reports read a capsules directory')
+        return metrics_main(None, None, a)
     if not os.path.isdir(a.capsules_dir):
         print(f'review-firstpass: {a.capsules_dir} is not a directory', file=sys.stderr)
         return 2
@@ -2335,6 +2932,26 @@ def main(argv):
     if manifest is not None:
         cohort_report(rows, a.capsules_dir, manifest, cohort_path)
         arms_report(a.capsules_dir, rows, manifest, a.events)
+    if a.metrics:
+        return metrics_main(a.capsules_dir, rows, a)
+    return 0
+
+
+def metrics_main(caps_dir, rows, a):
+    csv_rows = []
+    if caps_dir is not None:
+        csv_rows += capsule_metrics(caps_dir, rows, a.task_reports, sys.stdout)
+    if a.session_run:
+        try:
+            csv_rows += session_metrics(a.session_run, a.transcripts, a.since, a.until, a.freeze_at, sys.stdout)
+        except (OSError, ValueError) as e:
+            print(f'review-firstpass: --session-run {a.session_run}: {e}', file=sys.stderr)
+            return 2
+    if a.csv:
+        with open(a.csv + '.metrics.csv', 'w', newline='') as f:
+            w = csv.DictWriter(f, fieldnames=list(METRICS_CSV))
+            w.writeheader()
+            w.writerows(csv_rows)
     return 0
 
 

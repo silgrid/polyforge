@@ -106,7 +106,7 @@ test('docker save -o FILE: Kiri\'s CLI gets the command line unchanged, FILE is 
     const { names, index } = oci(s, file);
     assert.ok(names.includes('oci-layout') && names.includes('manifest.json'), names.join(' '));
     assert.equal(index.manifests.length, 1);
-    assert.equal(index.manifests[0].annotations['io.containerd.image.name'], 'pf-b1-ocifix-test:1');
+    assert.equal(index.manifests[0].annotations['io.containerd.image.name'], 'docker.io/library/pf-b1-ocifix-test:1');
   }
   assert.deepEqual(readdirSync(s.work).sort(), ['a.tar', 'b.tar', 'c.tar', 'd.tar', 'e.tar', 'f.tar']);
 });

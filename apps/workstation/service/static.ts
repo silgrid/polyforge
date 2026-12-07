@@ -8,7 +8,7 @@ import { brotliCompress, constants, gzip } from 'node:zlib';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { appWorker } from './app-worker.ts';
 import { contains } from './config.ts';
-import { HttpError } from './http.ts';
+import { accepts, HttpError } from './http.ts';
 
 const types: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -74,19 +74,6 @@ function pack(key: string, read: () => Promise<Buffer>, compress: boolean): Prom
     return result;
   })().then(resolve, reject);
   return packed;
-}
-
-/** Whether Accept-Encoding allows `coding` (q > 0, by name or by `*`). */
-function accepts(header: string | undefined, coding: 'br' | 'gzip'): boolean {
-  let any = false;
-  for (const part of (header ?? '').toLowerCase().split(',')) {
-    const [name, ...params] = part.split(';').map(item => item.trim());
-    const q = params.find(param => param.startsWith('q='));
-    const allowed = q === undefined || Number(q.slice(2)) > 0;
-    if (name === coding) return allowed;
-    if (name === '*') any = allowed;
-  }
-  return any;
 }
 
 /** If-None-Match against the ETag this answer would carry (weak comparison, RFC 9110 §13.1.2). */

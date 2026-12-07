@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { compareVersions } from '@polyforge/shared';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
+import { remotePreviewPort } from './origins.ts';
 import type { RemoteOrigin } from './origins.ts';
 import { writeFileAtomic } from './state-file.ts';
 import {
@@ -23,8 +24,9 @@ import type { InstallTimeouts, TailscaleRelease } from './tailscale-install.ts';
 // <state>/tailscale/remote.json `{enabled, hostname}`, which only it writes); this station installs the client on
 // demand (tailscale-install.ts), asks the launcher over its control socket (`{command:'tailscale', action}`), and drives
 // tailscaled only through its CLI on <state>/tailscale/tailscaled.sock — `status --json`, `up --json` (the login link),
-// `serve --bg --https=443 http://127.0.0.1:30141` (the ingress, so a Bundle switch stays hidden as it is locally),
-// `serve status --json` and `logout`. It never runs `funnel`.
+// `serve --bg --https=443 http://127.0.0.1:30141` (the ingress, so a Bundle switch stays hidden as it is locally) and
+// the same on 8443 for the tailnet name's preview origin (origins.ts remotePreviewPort), `serve status --json` and
+// `logout`. It never runs `funnel`.
 // GET /api/host/remote reports one state (RemoteState) and POST {action} changes it; both have /api/host/aihub's gates
 // (a host login cookie — step agents never hold one — an explicit Origin equal to the one this request's Host matched
 // for the POST, admitted as a write, only under the Bundle launcher). Every status read also sets the station's remote
@@ -189,13 +191,20 @@ export function tailscaleStatusFrom(value: unknown): TailscaleStatus | undefined
     ...(expiry && !Number.isNaN(Date.parse(expiry)) ? { keyExpiry: expiry } : {}), expired: self?.Expired === true };
 }
 
-/** Whether `serve status --json` publishes the ingress on `<dns>:443` over HTTPS (`:80` over HTTP for the e2e). */
+/** The ports serve publishes the ingress on: the host origin's and its preview origin's. */
+const servePorts = (http: boolean) => [http ? 80 : 443, remotePreviewPort(http)];
+
+/**
+ * Whether `serve status --json` publishes the ingress on `<dns>:443` and `<dns>:8443` over HTTPS (`:80` and `:8080` over
+ * HTTP for the e2e).
+ */
 export function serveReady(value: unknown, dns: string, http = false): boolean {
   const doc = record(value);
-  const port = http ? '80' : '443';
-  const tcp = record(record(doc?.TCP)?.[port]);
-  const handler = record(record(record(record(doc?.Web)?.[`${dns}:${port}`])?.Handlers)?.['/']);
-  return (http ? tcp?.HTTP === true : tcp?.HTTPS === true) && handler?.Proxy === remoteIngress;
+  return servePorts(http).every(port => {
+    const tcp = record(record(doc?.TCP)?.[port]);
+    const handler = record(record(record(record(doc?.Web)?.[`${dns}:${port}`])?.Handlers)?.['/']);
+    return (http ? tcp?.HTTP === true : tcp?.HTTPS === true) && handler?.Proxy === remoteIngress;
+  });
 }
 
 /** Every complete top-level JSON object in `text` (`up --json` prints indented objects one after another). */
@@ -608,11 +617,18 @@ export function createHostRemote({ state, origins, serveHttp = false, bootstrap 
     }
   }
 
-  /** `tailscale serve --bg --https=443 <ingress>`: waits while Tailscale's HTTPS-certificate enable link is open. */
+  /**
+   * `tailscale serve --bg --https=<port> <ingress>` for each of servePorts; the first waits while Tailscale's
+   * HTTPS-certificate enable link is open.
+   */
   async function serve(current: Job, version: string, dns: string): Promise<void> {
     current.kind = 'serve';
     current.step = 'serve';
-    const args = ['serve', '--bg', serveHttp ? '--http=80' : '--https=443', remoteIngress];
+    for (const port of servePorts(serveHttp)) await servePort(current, version, dns, port);
+  }
+
+  async function servePort(current: Job, version: string, dns: string, port: number): Promise<void> {
+    const args = ['serve', '--bg', `--${serveHttp ? 'http' : 'https'}=${port}`, remoteIngress];
     const ran = await runLong(version, args, current, (_stdout, output) => {
       // The control server's own text, then its enable link on a line of its own (serve_legacy.go
       // enableFeatureInteractive); the node's own address, printed once serve runs, is not one.
@@ -880,9 +896,10 @@ export function createHostRemote({ state, origins, serveHttp = false, bootstrap 
   function reconnecting(host: string): boolean {
     if (reading?.published || closing.signal.aborted) return false;
     const { address } = readRecord();
-    let known: string;
-    try { known = address ? new URL(address).host : ''; } catch { known = ''; }
-    if (!known || host.toLowerCase() !== known) return false;
+    let known: URL | undefined;
+    try { known = address ? new URL(address) : undefined; } catch { known = undefined; }
+    const asked = host.toLowerCase();
+    if (!known || (asked !== known.host && asked !== `${known.hostname}:${remotePreviewPort(serveHttp)}`)) return false;
     const last = reading;
     // Stage 1 listens on its control socket only once the station it started is healthy (launcher/supervise.mjs):
     // with the bootstrap there, not-supervised is a launcher still starting.

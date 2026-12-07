@@ -23,6 +23,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -1040,23 +1041,30 @@ func TestW3ConfigHandEditNeedsReload(t *testing.T) {
 	d.start()
 	pid := d.cmd.Process.Pid
 
+	// The unset cap is the host's resource default, which the station alone computes: read it rather than restate
+	// it, and edit to another value so the edit is observable.
+	before := w3Status(t, d.sock).Queue.MaxConcurrent
+	if before < 1 {
+		t.Fatalf("the station reports no job cap: %d", before)
+	}
+	want := before + 1
 	raw, err := os.ReadFile(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	edited := string(raw) + "\n[daemon]\nmax_concurrent_jobs = 6\n"
+	edited := string(raw) + fmt.Sprintf("\n[daemon]\nmax_concurrent_jobs = %d\n", want)
 	if err := os.WriteFile(cfg, []byte(edited), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	// The hand edit alone is inert: no watcher, no polling.
-	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != 4 {
-		t.Fatalf("a hand edit took effect without an explicit reload: cap %d, want the default 4", got)
+	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != before {
+		t.Fatalf("a hand edit took effect without an explicit reload: cap %d, want the default %d", got, before)
 	}
 
 	engineReloadOK(t, d.sock, "")
-	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != 6 {
-		t.Fatalf("the explicit reload did not apply the hand edit: cap %d, want 6", got)
+	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != want {
+		t.Fatalf("the explicit reload did not apply the hand edit: cap %d, want %d", got, want)
 	}
 	if d.cmd.Process.Pid != pid {
 		t.Fatalf("the daemon restarted across an explicit reload (%d -> %d)", pid, d.cmd.Process.Pid)

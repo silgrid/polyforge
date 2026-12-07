@@ -28,7 +28,7 @@ export const phoneReset = {
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'team', state: 'serving', configHash: 'sha-2' }] },
 };
 
-/** The Android app's native side: its saved hosts and a clipboard; then the app's own shim. */
+/** The Android app's native side: its saved hosts, a clipboard and its navigation bar; then the app's own shim. */
 async function androidApp(page: Page) {
   await page.addInitScript(() => {
     const hosts = () => [{ id: 'h1', name: '开发机', origin: location.origin, current: true, status: 'online' },
@@ -42,6 +42,11 @@ async function androidApp(page: Page) {
         if (m.t === 'call' && m.method === 'clipboard') answer({ text: '', truncated: false });
         if (m.t === 'call' && m.method === 'hosts') answer(hosts());
         if (m.t === 'switch') answer({ ok: true });
+        // The page pads its own bottom: the app answers with its navigation bar's height (a spec sets __pfNavInset).
+        if (m.t === 'edge') {
+          const bottom = (window as unknown as { __pfNavInset?: number }).__pfNavInset ?? 0;
+          setTimeout(() => port.onmessage?.({ data: JSON.stringify({ t: 'inset', bottom }) }));
+        }
       },
     };
     (window as unknown as Record<string, unknown>).polyforgeAndroid = port;

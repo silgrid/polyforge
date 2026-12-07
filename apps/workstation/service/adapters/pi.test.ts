@@ -874,7 +874,10 @@ test('a watch on the page event stream subscribes and only a POST prompt starts 
       if (event.type === 'prompt_done') break;
     }
     assert.equal(starts, 1);
-    assert.deepEqual(events.find(event => event.type === 'message_end')?.message, { role: 'user', content: text });
+    // The host names the history row it recorded the message under (host.ts stamp).
+    const echo = events.find(event => event.type === 'message_end')?.message as Record<string, unknown> | undefined;
+    assert.deepEqual(echo, { role: 'user', content: text, entryId: echo?.entryId });
+    assert.match(String(echo?.entryId), /^[0-9a-f-]{36}$/);
     assert.equal(events.at(-1)?.type, 'prompt_done');
     // The fixture cannot pass the Bundle extensions' self-check; once a start has run it, the Harness page's read says so
     // at once: its line changes without a page reload.
