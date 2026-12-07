@@ -219,9 +219,12 @@ export function processStat(pid: number): { state: string; start: string } | und
   } catch { return; }
 }
 
-/** Signals the child's process group (its own: spawned detached), else the child alone; nothing once it has ended. */
-export function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
-  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+/**
+ * Signals the child's process group (its own: spawned detached), else the child alone, while `open`: by default while the
+ * child runs. Nothing after (its pid may be reused); a group outlives its leader only while a member is alive, which keeps the id.
+ */
+export function signalGroup(child: ChildProcess, signal: NodeJS.Signals, open = child.exitCode === null && child.signalCode === null): void {
+  if (!child.pid || !open) return;
   try { process.kill(-child.pid, signal); }
   catch {
     try { child.kill(signal); } catch { /* already gone */ }
@@ -252,7 +255,10 @@ export type Long = { code: number | null; signal?: string | null; error?: string
 
 export type LongOptions = {
   env: NodeJS.ProcessEnv;
-  /** Cancels the command (SIGTERM to its group, SIGKILL two seconds later). */
+  /**
+   * Cancels the command: SIGTERM to its group, SIGKILL two seconds later, whether or not its first process still runs; a second
+   * after that it no longer waits for its output to close.
+   */
   signal: AbortSignal;
   timeoutMs: number;
   /** Output beyond this many characters stops the command. */
@@ -273,9 +279,13 @@ export async function runLong(file: string, args: string[], { env, signal, timeo
   cwd = '/' }: LongOptions): Promise<Long> {
   signal.throwIfAborted();
   const child = spawn(file, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  let closed = false;
   const exited = new Promise<{ code: number | null; signal?: string | null; error?: string }>(resolve => {
     child.once('error', error => resolve({ code: null, error: messageOf(error) }));
-    child.once('close', (code, end) => resolve({ code, signal: end }));
+    child.once('close', (code, end) => {
+      closed = true;
+      resolve({ code, signal: end });
+    });
   });
   const start = child.pid ? processStat(child.pid)?.start : undefined;
   if (start) {
@@ -287,9 +297,18 @@ export async function runLong(file: string, args: string[], { env, signal, timeo
   let overflow = false;
   let timedOut = false;
   let killTimer: NodeJS.Timeout | undefined;
+  let releaseTimer: NodeJS.Timeout | undefined;
+  // Until close, not only the first process's exit: what it left running in the group may still hold the output open.
   const stop = () => {
-    signalGroup(child, 'SIGTERM');
-    killTimer ??= setTimeout(() => signalGroup(child, 'SIGKILL'), 2000);
+    signalGroup(child, 'SIGTERM', !closed);
+    killTimer ??= setTimeout(() => {
+      signalGroup(child, 'SIGKILL', !closed);
+      // A process that left the group (setsid) is out of reach and may hold the pipes for as long as it lives.
+      releaseTimer = setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      }, 1000);
+    }, 2000);
   };
   const take = (out: boolean) => (chunk: string) => {
     if (output.length + chunk.length > maxOutput) {
@@ -311,6 +330,7 @@ export async function runLong(file: string, args: string[], { env, signal, timeo
   } finally {
     clearTimeout(limit);
     clearTimeout(killTimer);
+    clearTimeout(releaseTimer);
     signal.removeEventListener('abort', stop);
     rmSync(pidFile, { force: true });
   }
