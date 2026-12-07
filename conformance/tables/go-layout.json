@@ -722,6 +722,12 @@
           "omitempty": true
         },
         {
+          "name": "capabilities",
+          "go": "Capabilities",
+          "type": "[]string",
+          "omitempty": true
+        },
+        {
           "name": "jobs",
           "go": "Jobs",
           "type": "[]api.FleetLiveJob"
@@ -1469,6 +1475,12 @@
           "name": "jobs",
           "go": "Jobs",
           "type": "[]api.MachineLiveJob"
+        },
+        {
+          "name": "capabilities",
+          "go": "Capabilities",
+          "type": "[]string",
+          "omitempty": true
         }
       ]
     },

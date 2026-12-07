@@ -19,7 +19,7 @@ import { Plan, configOf, tempDir } from '../cells/harness.ts';
 
 const T = { timeout: 30_000 };
 
-function engine(t: TestContext): { e: CellEngine; unbind: () => Promise<unknown> } {
+function engine(t: TestContext, clock: { now: number } = { now: Date.now() }): { e: CellEngine; unbind: () => Promise<unknown> } {
   const dir = tempDir(t, 'pf305-wave-');
   const ws = join(dir, 'ws');
   const dataDir = join(dir, 'cells', 'default');
@@ -49,7 +49,7 @@ function engine(t: TestContext): { e: CellEngine; unbind: () => Promise<unknown>
     crossCellConflict: () => '',
     pinnedHashes: async () => [],
     log: () => {},
-    now: () => new Date(),
+    now: () => new Date(clock.now),
   } as unknown as HostServices;
   const Ctor = CellEngine as unknown as new (cfg: CellConfig, host: HostServices, role: string) => CellEngine;
   const e = new Ctor(cfg, host, '');
@@ -67,9 +67,13 @@ function engine(t: TestContext): { e: CellEngine; unbind: () => Promise<unknown>
   return { e, unbind };
 }
 
-const ready = (id: string) => ({
-  item: { id, slug: `proj#${id}`, project: 'proj', status: 'queued', priority: 'normal', bundle_name: 'develop', updated_at: '2026-12-06T10:00:00Z' },
+const ready = (id: string, over: { priority?: string; reporter?: string; waitedBy?: number; capabilities?: string[]; claimFor?: string; createdAt?: string } = {}) => ({
+  item: {
+    id, slug: `proj#${id}`, project: 'proj', status: 'ready', priority: over.priority ?? 'normal', bundle_name: 'develop', updated_at: '2026-12-06T10:00:00Z',
+    created_at: over.createdAt ?? '2026-12-06T09:00:00Z', reporter: over.reporter ?? '',
+  },
   facts: { acceptance: true, analysis: true, analysis_unconfirmed: false },
+  claim: { waitedBy: over.waitedBy ?? 0, capabilities: over.capabilities ?? [], claimFor: over.claimFor ?? '' },
 });
 
 test('TestPF305AutoWaveEnqueuesNothingOnAPlaneClosedWhileItAwaitsTheHub (B8)', T, async (t) => {
@@ -101,4 +105,43 @@ test('TestPF305AutoWaveOnAnOpenPlaneEnqueues (B8 control)', T, async (t) => {
   (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => [ready('wi_auto2')];
   await e.fetchAutoWave();
   assert.equal(e.q.isPending('wi_auto2'), true, 'the control wave did not enqueue');
+});
+
+test('the pull claims in the ready order: the waited-on first, within the free slots', T, async (t) => {
+  const { e } = engine(t);
+  (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => [
+    ready('wi_urgent', { priority: 'urgent', createdAt: '2026-12-06T08:00:00Z' }),
+    ready('wi_waited', { priority: 'low', waitedBy: 2 }),
+    ready('wi_normal'),
+  ];
+  await e.fetchAutoWave();
+  assert.deepEqual(['wi_waited', 'wi_urgent', 'wi_normal'].map((id) => e.q.isPending(id)), [true, true, false], 'two slots: the waited-on and the urgent');
+});
+
+test('another user\'s work item waits out the head start; the operator\'s own and an unknown operator\'s go at once', T, async (t) => {
+  const clock = { now: Date.parse('2026-12-07T12:00:00Z') };
+  const { e } = engine(t, clock);
+  e.core.hb.operator = 'usr_me';
+  (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => [
+    ready('wi_theirs', { reporter: 'usr_other' }),
+    ready('wi_fix', { reporter: 'usr_me', claimFor: 'usr_culprit' }),
+  ];
+  await e.fetchAutoWave();
+  assert.equal(e.q.isPending('wi_theirs'), false, 'another user\'s work item was claimed before the head start passed');
+  assert.equal(e.q.isPending('wi_fix'), false, 'a work item claim_for names another user was claimed at once');
+  clock.now += 9 * 60_000;
+  await e.fetchAutoWave();
+  assert.equal(e.q.isPending('wi_theirs'), false);
+  clock.now += 60_000;
+  await e.fetchAutoWave();
+  assert.equal(e.q.isPending('wi_theirs'), true, 'ten minutes after this host first saw it, it claims');
+  assert.equal(e.q.isPending('wi_fix'), true);
+});
+
+test('a work item needing a capability nobody declares is never claimed here', T, async (t) => {
+  const { e } = engine(t);
+  e.core.hb.operator = 'usr_me';
+  (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => [ready('wi_gui', { reporter: 'usr_me', capabilities: ['gui'] })];
+  await e.fetchAutoWave();
+  assert.equal(e.q.isPending('wi_gui'), false);
 });

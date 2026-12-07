@@ -87,7 +87,7 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { BuiltinAlertsScan, BuiltinPullReady, Scheduler } from '../schedules/index.ts';
+import { BuiltinAlertsScan, BuiltinPullReady, HostCapabilities, Scheduler } from '../schedules/index.ts';
 import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
@@ -102,6 +102,9 @@ const JobNeedsInput = 'needs_input';
 export const wipLimitMs = 30_000;
 /** Go obsDrainLimit: the shutdown's wait for the observe lane. */
 export const obsDrainLimitMs = 10_000;
+/** How long another host leaves a ready work item to its claimant's host when the Bundle's pull-ready names no head start. */
+export const DefaultReporterGraceMinutes = 10;
+
 /** Go Config.fill: the dispatcher tick, the auto-pull wave period, the observe poll. */
 export const dispatchTickMs = 200;
 export const drainIntervalMs = 5_000;
@@ -159,6 +162,11 @@ export class CellEngine implements Cell {
   readonly analysis: AnalysisFace;
   /** the Cell's schedules: the built-in pull-ready and alert patrol among them */
   readonly schedules: Scheduler;
+  /** the capabilities this host has, per mapped workspace (the pull's judgement and the heartbeat's) */
+  readonly capabilities: HostCapabilities;
+  /** when this Cell first saw each ready work item (the claimant's head start runs from it) */
+  readonly #firstSeen = new Map<string, number>();
+  readonly #claimHeld = new Map<string, string>();
   readonly #alerts: AlertPatrol;
   /** the Cell's view of the AIHub workflow registry: the projects' installs and the pinned versions (dev.31 REG-HOST) */
   readonly publicLanes: PublicLanes;
@@ -278,6 +286,7 @@ export class CellEngine implements Cell {
       roundHub: leaseHubOf(this.hub),
     });
     this.#alerts = new AlertPatrol(this.hub, (line) => host.log(line));
+    this.capabilities = new HostCapabilities(host.env, (line) => host.log(line), () => host.now().getTime());
     this.schedules = new Scheduler({
       dataDir: cfg.dataDir,
       workflowsDir: cfg.workflowsDir,
@@ -571,6 +580,7 @@ export class CellEngine implements Cell {
       laneBinding: (project, bundle) => this.laneBinding(project, bundle),
       liveJobs: () => this.liveJobs(),
       liveSlots: () => this.liveSlots(),
+      liveCapabilities: () => this.capabilities.all(),
       startQueries: () => {
         if (this.#queryLoop === null && !this.runCtl.signal.aborted) this.#queryLoop = queryLoop(this.jobsCell, this.runCtl.signal).catch(() => {});
       },
@@ -851,7 +861,35 @@ export class CellEngine implements Cell {
       badBundles = await this.facade.refusedBundles(pairs);
     }
     for (const key of [...this.#bundleRefused.keys()]) if (!badBundles.has(key)) this.#bundleRefused.delete(key);
-    for (const { item: it, facts } of items) {
+    const now = this.host.now().getTime();
+    const present = new Set(items.map((x) => x.item.id));
+    for (const id of [...this.#firstSeen.keys()]) if (!present.has(id)) this.#firstSeen.delete(id);
+    for (const id of [...this.#claimHeld.keys()]) if (!present.has(id)) this.#claimHeld.delete(id);
+    const graceText = this.schedules.builtinParam(BuiltinPullReady, 'reporter_grace_minutes');
+    const graceMin = graceText === '' ? NaN : Number(graceText);
+    const graceMs = (Number.isFinite(graceMin) && graceMin >= 0 ? graceMin : DefaultReporterGraceMinutes) * 60_000;
+    const ordered = workflow.readyOrder(items, (x) => ({ waitedBy: x.claim.waitedBy, priority: x.item.priority, createdAt: x.item.created_at }));
+    for (const { item: it, facts, claim } of ordered) {
+      if (!this.#firstSeen.has(it.id)) this.#firstSeen.set(it.id, now);
+      let ws = '';
+      try {
+        ws = this.plan().workspaceFor(it.project);
+      } catch {
+        ws = '';
+      }
+      const caps = this.capabilities.facts(ws);
+      const j = workflow.claimJudgement({
+        operator: this.core.hb.operator, reporter: it.reporter ?? '', claimFor: claim.claimFor, firstSeenMs: this.#firstSeen.get(it.id)!, nowMs: now,
+        graceMs, required: claim.capabilities, declared: caps.declared, have: caps.have,
+      });
+      if (!j.claim) {
+        // a capability reason is said once per work item; the head start passes by itself
+        if (claim.capabilities.length > 0 && this.#claimHeld.get(it.id) !== j.reason && !j.reason.startsWith('left to')) {
+          this.#claimHeld.set(it.id, j.reason);
+          log(`daemon: auto-pull leaves ${it.slug || it.id} to another host: ${j.reason}`);
+        }
+        continue;
+      }
       if (budget === 0) break;
       const bundle = it.bundle_name;
       if (!bundle) continue; // registration tickets never execute

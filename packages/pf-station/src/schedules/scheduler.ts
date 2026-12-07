@@ -129,6 +129,11 @@ export class Scheduler {
     return this.#entries;
   }
 
+  /** builtinParam: a built-in schedule's parameter as the Bundle declares it ('' when absent). */
+  builtinParam(name: string, key: string): string {
+    return this.#entries.find((e) => e.source === SourceBuiltin && e.name === name)?.schedule?.params[key] ?? '';
+  }
+
   lastRun(key: string): RunRecord | null {
     return this.#clocks.get(key)?.last ?? null;
   }

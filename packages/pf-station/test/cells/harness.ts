@@ -160,6 +160,7 @@ export function fakePorts(hub: CellHub, live: LiveState, rt: FakeRuntime, newHub
       return rt.liveJobs.map((j) => ({ ...j }));
     },
     liveSlots: async () => ({ ...rt.liveSlots }),
+    liveCapabilities: () => [],
     reverifyHeld: async () => {
       rt.reverifies++;
       if (rt.reverifyFail !== null) throw rt.reverifyFail;

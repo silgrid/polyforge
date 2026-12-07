@@ -8,6 +8,15 @@
     "as_of": {
       "type": "string"
     },
+    "capabilities": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "drain": {
       "type": "string"
     },
