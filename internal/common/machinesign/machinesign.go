@@ -133,13 +133,14 @@ func ValidNonce(n string) bool {
 }
 
 // ReplayKey is a verified request's anti-replay cache entry: its nonce,
-// else (the five-line form) its signature. The prefixes keep the two
-// kinds apart.
+// else (the five-line form) its signature in lowercase hex — Verify
+// accepts any case and surrounding space, so every spelling of one
+// signature must be one entry. The prefixes keep the two kinds apart.
 func ReplayKey(signatureHex, nonce string) string {
 	if nonce != "" {
 		return "nonce:" + nonce
 	}
-	return "sig:" + signatureHex
+	return "sig:" + strings.ToLower(strings.TrimSpace(signatureHex))
 }
 
 // VerifyTimestamp answers whether ts is inside the ±Window of now.

@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -88,6 +89,26 @@ func TestNonceSeparatesSameSecondRequests(t *testing.T) {
 	}
 	if Verify(pub, now, "POST", "/api/v1/work-items", body, ts, "m1", "", l1, cache) {
 		t.Fatal("a same-second five-line repeat was accepted")
+	}
+}
+
+// A five-line signature's other hex spellings decode to the same bytes and
+// verify, so they are the same cache entry.
+func TestFiveLineReplayIgnoresHexSpelling(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	now := time.Unix(1_700_000_000, 0)
+	sig := Sign(priv, "POST", "/p", []byte("x"), now.Unix(), "m1", "")
+	cache := NewReplayCache()
+	if !Verify(pub, now, "POST", "/p", []byte("x"), now.Unix(), "m1", "", sig, cache) {
+		t.Fatal("the signature was refused")
+	}
+	for _, spelled := range []string{strings.ToUpper(sig), " " + sig + "\t", sig[:10] + strings.ToUpper(sig[10:])} {
+		if Verify(pub, now, "POST", "/p", []byte("x"), now.Unix(), "m1", "", spelled, cache) {
+			t.Fatalf("the signature respelled %q was accepted again", spelled)
+		}
+	}
+	if ReplayKey(strings.ToUpper(sig), "") != ReplayKey(sig, "") {
+		t.Fatal("ReplayKey depends on the hex case")
 	}
 }
 
