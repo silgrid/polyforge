@@ -52,6 +52,14 @@ function persistMessage(role, content) {
 }
 
 const send = event => process.stdout.write(JSON.stringify(event) + '\r\n');
+// A held fixture run waits for a release marker file in the working directory.
+const released = async name => {
+  while (!existsSync(join(process.cwd(), name))) {
+    // Never released: the workstation closed the session.
+    if (process.stdin.readableEnded || process.stdin.destroyed) process.exit(0);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+};
 const models = [
   { provider: 'fixture', id: 'pi-standard', name: 'Pi Standard', reasoning: true, thinkingLevelMap: { xhigh: 'extra' } },
   { provider: 'fixture', id: 'pi-fast', name: 'Pi Fast', reasoning: false },
@@ -66,7 +74,8 @@ let steerId;
 // running totals. get_state reports the compaction switch when PF_STATION_PI_FIXTURE_COMPACTION is on or off.
 let contextUsage;
 let sessionTotals;
-// The id of a manual compaction held until a stop ('hold'), which then cancels it as Pi does (abortCompaction).
+// The id of a manual compaction held until a stop ('hold'), which cancels it as Pi does (abortCompaction), or until
+// the release marker ends it normally.
 let compacting;
 const compaction = process.env.PF_STATION_PI_FIXTURE_COMPACTION;
 for await (const line of lines(process.stdin)) {
@@ -78,7 +87,8 @@ for await (const line of lines(process.stdin)) {
   switch (command.type) {
     case 'get_state':
       respond({ sessionId, sessionFile: basename(process.cwd()) === 'wrong' ? join(process.cwd(), 'native.jsonl') : sessionFile,
-        model, thinkingLevel, isStreaming: holding, ...(compaction ? { autoCompactionEnabled: compaction === 'on' } : {}) });
+        model, thinkingLevel, isStreaming: holding, isCompacting: compacting !== undefined,
+        ...(compaction ? { autoCompactionEnabled: compaction === 'on' } : {}) });
       break;
     case 'get_available_models': respond({ models }); break;
     case 'set_model': {
@@ -121,13 +131,6 @@ for await (const line of lines(process.stdin)) {
         // A reply as Pi's RPC streams it (modes/json-event.js: updates without the partial message): a thinking block,
         // then its text at index 1, stopped mid-stream until `.fixture-release` is in the working directory; it ends, a
         // read call follows, and the run holds again until `.fixture-release-2`. A test joins the session at each point.
-        const released = async name => {
-          while (!existsSync(join(process.cwd(), name))) {
-            // Never released: the workstation closed the session.
-            if (process.stdin.readableEnded || process.stdin.destroyed) process.exit(0);
-            await new Promise(resolve => setTimeout(resolve, 10));
-          }
-        };
         const usage = { input: 10, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
         const reply = { role: 'assistant', content: [], api: 'openai-completions', provider: model.provider, model: model.id, usage,
           stopReason: 'stop', timestamp: Date.now() };
@@ -347,7 +350,7 @@ for await (const line of lines(process.stdin)) {
       ] });
       break;
     // Manual compaction, as Pi reports it: its start and end, then the response; 'refuse' is a session too small, 'hold'
-    // runs until a stop.
+    // runs until a stop or the release marker (a stop still cancels it as Pi's abortCompaction does).
     case 'compact':
       if (process.env.PF_STATION_PI_FIXTURE_ARGS) {
         appendFileSync(process.env.PF_STATION_PI_FIXTURE_ARGS, `${JSON.stringify({ compact: command.customInstructions ?? null })}\n`);
@@ -355,6 +358,14 @@ for await (const line of lines(process.stdin)) {
       send({ type: 'compaction_start', reason: 'manual' });
       if (command.customInstructions === 'hold') {
         compacting = command.id;
+        void (async () => {
+          await released('.fixture-compact-release');
+          // A stop answered the request first: the compaction was cancelled.
+          if (compacting !== command.id) return;
+          compacting = undefined;
+          send({ type: 'compaction_end', reason: 'manual', aborted: false, willRetry: false, result: { summary: 'fixture summary', tokensBefore: 1000 } });
+          respond({ summary: 'fixture summary', tokensBefore: 1000 });
+        })();
         break;
       }
       if (command.customInstructions === 'refuse') {
