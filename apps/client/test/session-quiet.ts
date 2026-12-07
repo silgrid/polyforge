@@ -227,16 +227,18 @@ export async function thinkingTurn(page: Page, request: APIRequestContext, id: '
   await expect(thread(page).getByRole('article').filter({ hasText: '先读清单。' })).toBeVisible();
   // Its text came: the summary folds to one line.
   if (shown) await expect(toggles).toHaveAttribute('aria-expanded', 'false');
-  const first = { role: 'assistant', content: [thinking('先看清单，再核对第三项。', 2400), say('assistant', '先读清单。').content[0]], timestamp: at };
+  const first = { role: 'assistant', content: [thinking('先看清单，再核对第三项。', 2400), say('assistant', '先读清单。').content[0]], timestamp: at,
+    entryId: 'a1' };
   await emit(request, id, { type: 'message_end', message: first });
   if (shown) await expect(thread(page).getByRole('button', { name: '思考过程 · 已思考 2 秒' })).toHaveAttribute('aria-expanded', 'false');
-  // Thinking before a call, with no text: a reply of its own.
-  const quiet = { role: 'assistant', content: [thinking('要读 checklist.md。')], timestamp: at + 1 };
+  // Thinking before a call, with no text: a reply of its own. Each live reply names its history row, as the host stamps it.
+  const quiet = { role: 'assistant', content: [thinking('要读 checklist.md。')], timestamp: at + 1, entryId: 'a2' };
   await emit(request, id, { type: 'message_end', message: quiet });
   const read = { toolCallId: 'think-read', toolName: 'read', toolKey: '00000000-0000-4000-8000-000000000369' };
   await emit(request, id, { type: 'tool_execution_start', ...read, args: { path: 'checklist.md' } });
   await emit(request, id, { type: 'tool_execution_end', ...read, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } });
-  const answer = { role: 'assistant', content: [thinking('第三项缺签字。', 1000), say('assistant', '第三项缺少签字。').content[0]], timestamp: at + 2 };
+  const answer = { role: 'assistant', content: [thinking('第三项缺签字。', 1000), say('assistant', '第三项缺少签字。').content[0]], timestamp: at + 2,
+    entryId: 'a3' };
   rows.now = [['u1', ask], ['a1', first], ['a2', quiet],
     ['read', { type: 'tool', toolKey: read.toolKey, toolName: 'read', args: { path: 'checklist.md' }, ended: true, isError: false, output: 'ok' }],
     ['a3', answer]];
