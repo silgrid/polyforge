@@ -13,7 +13,7 @@ import { AihubError } from '../aihub/client.ts';
 import type { WorkItemFilter } from '../aihub/types.ts';
 import { trimSpace } from '../gostd/text.ts';
 import {
-  ReleaseAttr, ReleaseGateAttr, ReleaseGateHeading, TerminalStatuses, evaluateReleaseGate, manualChecksOf,
+  BatchAttr, KnownRedAttr, ReleaseAttr, ReleaseGateAttr, ReleaseGateHeading, TerminalStatuses, evaluateReleaseGate, manualChecksOf,
   releasePlanOf, releaseTicketDraft, renderGateSection, replaceGateSection, rulingsOf,
   type GateNote, type GateResult, type GateWorkItem, type ReleasePlan,
 } from '../workflow/releasegate.ts';
@@ -81,8 +81,8 @@ export async function checkVersionTicket(hub: ReleaseHub, ref: string, now: numb
   const milestone = plan?.milestone ?? '';
   const branch = plan?.branch ?? '';
   const milestoneItems = milestone === '' ? [] : await listAll(hub, { project, milestone });
-  const batches = branch === '' ? [] : await listAll(hub, { project, attrs: [`integration_batch.branch:${branch}`] });
-  const knownReds = branch === '' ? [] : await listAll(hub, { project, attrs: [`known_red.branch:${branch}`] });
+  const batches = branch === '' ? [] : await listAll(hub, { project, attrs: [`${BatchAttr}.branch:${branch}`] });
+  const knownReds = branch === '' ? [] : await listAll(hub, { project, attrs: [`${KnownRedAttr}.branch:${branch}`] });
   let notes: GateNote[] | null = null;
   try {
     notes = milestone === '' ? [] : await unresolvedNotes(hub, project, milestone);
