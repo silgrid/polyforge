@@ -52,6 +52,16 @@ test('a package from an export script the Bundle does not know is refused', t =>
   refused(t, { manifest: { exporter: { name: 'export-v02.mjs', version: '1.0.0', sha256: 'f'.repeat(64), node: 'v24.0.0' } } }, 'pkg-exporter');
 });
 
+test('a package the rc.1 export kit wrote (its export-v02.mjs digest in the manifest) imports', t => {
+  const rc1 = '948c1446754565e320cc3e82d0b521027e9994d047ff2b948a9d9681f376fa0d';
+  const s = scene(t, { mode: 'external', files: [file('files/a.txt', 'a')],
+    manifest: { format: 'pf-v02-export/2', exporter: { name: 'export-v02.mjs', version: '1.0.0', sha256: rc1, node: 'v24.22.2' } } });
+  const { code, out } = run(s, 'inspect');
+  assert.equal(code, 0, JSON.stringify(out));
+  assert.equal(out.package.exporter.sha256, rc1);
+  assert.equal(out.counts.files, 1);
+});
+
 test('a symlink member is refused', t => {
   refused(t, { files: [file('files/a.txt', 'a')], tamper: members => [...members, { path: 'files/link', data: Buffer.alloc(0), type: '2', linkname: '/etc/passwd' }] }, 'pkg-unsafe-member');
 });
@@ -154,11 +164,12 @@ test('topoOrder puts related items first and reports the edge that closes a cycl
 test('the exporter registry holds the released export kits (MIG-EXP increment 5 build)', () => {
   // registered, so packages from these kits still import once a later Bundle ships another export-v02.mjs:
   // 452bef50… is the dev.28 kit, 82dde525… the one dev.29 and dev.30 shipped (dev.31 changed export-v02.mjs), b06a09ad… dev.31's
-  // (rc.1's package v2 changed export-v02.mjs)
+  // (rc.1's package v2 changed export-v02.mjs), 948c1446… rc.1's (rc.2 changed export-v02.mjs)
   assert.deepEqual(KNOWN_EXPORTER_SHAS, [
     '452bef50c5a81a5c69a227ba364ca656e2aa9559c86f086bfc0ce2b43cf6cf72',
     '82dde5254e8a7a7826045054d9782c0b48afcaa1f07881f5606a6c022bd07aac',
     'b06a09adf9214ee509195ca5cdb54ccda2c50e6f31eb769858190300d2e14d9a',
+    '948c1446754565e320cc3e82d0b521027e9994d047ff2b948a9d9681f376fa0d',
   ]);
   for (const sha of KNOWN_EXPORTER_SHAS) assert.ok(acceptedExporters().has(sha));
 });

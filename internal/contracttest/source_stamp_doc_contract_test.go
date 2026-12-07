@@ -2,7 +2,7 @@ package test
 
 // source_stamp_doc_contract_test.go: the station stamps a work item's
 // `source`, and two sections state the rule to readers — the upgrade
-// fragment's "Where a work item came from" entry and the reference
+// notes' "Where a work item came from" entry and the reference
 // page's `pf queue --source` entry. A create the page makes never
 // crosses the proxy and is filed `human`; a create through the
 // station's `/aihub` proxy is `ai` whatever its body says, because the
@@ -12,13 +12,13 @@ package test
 // state that and must not reverse it.
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/silgrid/polyforge/internal/docfrag"
 )
 
-// sourceStampDocs: the two sections that state the source stamp, the
+// sourceStampDocs: the two documents that state the source stamp, the
 // phrases each must carry — the page's create `human`, a proxied create
 // `ai` with the terminal `pf file create` named — and the reversed
 // claim each once made and must never carry again. Phrases are matched
@@ -30,7 +30,7 @@ var sourceStampDocs = []struct {
 	mustNot []string
 }{
 	{
-		path: "docs/upgrade.d/346.md",
+		path: "docs/upgrade.md",
 		must: []string{
 			"a create the page makes is `human`",
 			"a create through the station's `/aihub` proxy is `ai`",
@@ -59,7 +59,9 @@ func TestSourceStampDocsMatchTheCode(t *testing.T) {
 	root := v1Root(t)
 	for _, d := range sourceStampDocs {
 		t.Run(d.path, func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join(root, d.path))
+			// the upgrade notes are read as a release assembles them, so the
+			// check holds before and after the fragments are appended
+			raw, err := docfrag.Compose(root, d.path)
 			if err != nil {
 				t.Fatalf("the source-stamp sections live in %s: %v", d.path, err)
 			}

@@ -5,11 +5,12 @@ package stepscripts
 // polyforge#36) — the mode the develop lane's merge step runs in when
 // the project declares `steps.<project>.merge.by: human`. The script
 // then never merges anything itself: a PR the person merged is taken by
-// the human landing rules (each of GitHub's three merge methods lands
-// the verified change, as the commit set with its merge flags), and a
-// PR that did not land — closed without merging, merged with content
-// that does not match the verified change, still open (the default
-// branch's freshness is never judged in this mode) — is exit 3, the
+// the human landing rules (a merge commit lands the verified change, as
+// the commit set with its merge flags; a rebase or squash landing is
+// refused by name), and a PR that did not land — closed without
+// merging, merged with content that does not match the verified change
+// or by a rebase or a squash, still open (the default branch's freshness
+// is never judged in this mode) — is exit 3, the
 // verdict partial: the step asks the owner, never a FAIL back to sync,
 // and the summary never carries the lane's uncounted-rewind substring.
 // The landing record merge_commits carries each landed commit with its
@@ -146,8 +147,41 @@ func w36Landing(t *testing.T, out string) *landingRecord {
 	return &rec
 }
 
-func TestW36HumanMergeTakesAllThreeMethods(t *testing.T) {
-	for _, method := range []string{"merge", "rebase", "squash"} {
+// TestW36HumanMergeTakesOnlyAMergeCommit: of GitHub's three merge
+// methods only a merge commit lands; a rebase or a squash landing asks
+// the owner to revert it and merge again with a merge commit.
+func TestW36HumanMergeTakesOnlyAMergeCommit(t *testing.T) {
+	for _, method := range []string{"rebase", "squash"} {
+		t.Run(method, func(t *testing.T) {
+			w := newGitWorld(t, "app")
+			_, _, publish, verified, out := w36Inputs(t, w, "app", "b-section")
+			w36ModeFile(t, w)
+			w36HumanLands(t, w, "app", method, nil)
+			exit, res, d, errb := w36RunMerge(t, w, publish, verified, out)
+			if exit != 3 || res.Verdict != "partial" {
+				t.Fatalf("exit %d, %+v\n%s", exit, res, errb)
+			}
+			r := mergeRepoOf(t, d, "app")
+			if r.How != "" || r.MergeCommit != "" || !strings.Contains(r.Why, "is a "+method+" landing") ||
+				!strings.Contains(r.Why, "only a merge commit lands a change") {
+				t.Fatalf("the %s landing is refused by name: %+v", method, r)
+			}
+			if got := d.MergeCommits["app"]; len(got) != 0 {
+				t.Fatalf("a refused landing records no merge commits: %v", got)
+			}
+			if strings.Contains(res.Summary, "the default branch moved since verification") {
+				t.Fatalf("the ask never carries the uncounted-rewind substring: %q", res.Summary)
+			}
+			if rec := w36Landing(t, out); rec != nil {
+				t.Fatalf("a refused landing left a landing record: %+v", rec)
+			}
+			if calls := countLines(t, filepath.Join(w.ghState, "calls.log"), "gh pr merge"); calls != 0 {
+				t.Fatalf("the human mode never asks the forge to merge: %d call(s)", calls)
+			}
+		})
+	}
+	{
+		method := "merge"
 		t.Run(method, func(t *testing.T) {
 			w := newGitWorld(t, "app")
 			e, head, publish, verified, out := w36Inputs(t, w, "app", "b-section")
