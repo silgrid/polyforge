@@ -429,8 +429,17 @@ func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 	code, body, _ = r.install(t, r.maint, "nosuch", api.WorkflowInstallRequest{})
 	r.wantErr(t, "an unknown workflow", code, body, api.ErrCoreNotFound, "", http.StatusNotFound)
 
-	// three work items on v1: one unclaimed, one claimed, one on a builtin lane
+	// work items on v1: unclaimed ones in each preparation status (ready,
+	// draft, needs_owner), one claimed, one on a builtin lane
 	_, _, queued := r.createPinned(t, r.alice, "demo", publicPin(v1))
+	_, _, drafted := r.createPinned(t, r.alice, "demo", publicPin(v1))
+	_, _, asking := r.createPinned(t, r.alice, "demo", publicPin(v1))
+	for wi, to := range map[string]string{drafted.ID: api.StatusDraft, asking.ID: api.StatusNeedsOwner} {
+		if code, body := r.do(t, "POST", "/api/v1/work-items/"+wi+"/transition", r.key,
+			api.TransitionRequest{From: api.StatusReady, To: to}, nil); code != http.StatusOK {
+			t.Fatalf("to %s: %d %s", to, code, body)
+		}
+	}
 	_, _, claimed := r.createPinned(t, r.alice, "demo", publicPin(v1))
 	_, _, builtin := r.createPinned(t, r.alice, "develop", &api.LanePin{Source: api.LaneSourceBuiltin, Name: "develop"})
 	if code, body := r.do(t, "POST", "/api/v1/work-items/"+claimed.ID+"/claim", r.key,
@@ -444,8 +453,12 @@ func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 		t.Fatalf("a newer version shows: %+v", list)
 	}
 	code, body, res = r.install(t, r.maint, "demo", api.WorkflowInstallRequest{RepinUnclaimed: true})
-	if code != http.StatusOK || res.Install.Version != 2 || len(res.Repinned) != 1 || res.Repinned[0] != queued.ID {
-		t.Fatalf("upgrade with repin: %d %+v %s", code, res, body)
+	repinned := map[string]bool{}
+	for _, id := range res.Repinned {
+		repinned[id] = true
+	}
+	if code != http.StatusOK || res.Install.Version != 2 || len(res.Repinned) != 3 || !repinned[queued.ID] || !repinned[drafted.ID] || !repinned[asking.ID] {
+		t.Fatalf("upgrade with repin (every never-claimed work item in preparation): %d %+v %s", code, res, body)
 	}
 	if got := r.getWI(t, queued.ID); got.LanePin == nil || *got.LanePin != *publicPin(v2) {
 		t.Fatalf("the unclaimed work item's pin: %+v", got.LanePin)
