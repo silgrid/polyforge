@@ -484,6 +484,7 @@ CREATE TABLE IF NOT EXISTS wi_notes (
   resolution_reason TEXT,
   resolved_by       TEXT REFERENCES users(id),
   resolved_at       TEXT,
+  resolved_basis    TEXT CHECK (resolved_basis IN ('reporter','maintainer','admin')),
   followup_wi_id    TEXT REFERENCES work_items(id),
   defer_milestone   TEXT,
   defer_wi_id       TEXT REFERENCES work_items(id),

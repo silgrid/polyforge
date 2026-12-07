@@ -13,6 +13,8 @@ import { call } from './transport.ts';
 import { useAfterOutage } from './after-outage.ts';
 import { connectionLost } from './host-login.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
+import { noteKey, RunNotesList } from './RunNotes.tsx';
+import type { NotesRead } from './RunNotes.tsx';
 import { candidateLabel, statusLabel, stepLabel, StepProgress, stepsDoneText, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
 import type { DispatchClient } from './WorkStepPreview.tsx';
 
@@ -43,13 +45,16 @@ type Props = {
   workspaceRevision?: number;
   /** Opens Settings → AIHub, from the empty state shown while no workspace links an AIHub · 项目; no button without it. */
   onOpenAIHubSettings?: () => void;
+  /** A run note was concluded here: the top bar reads its count again. */
+  onNotesResolved?: () => void;
 };
 
 const jobKey = ({ wi, profile }: JobRow) => JSON.stringify([wi, profile]);
 
-type PaneTab = 'jobs' | 'tasks';
+type PaneTab = 'jobs' | 'tasks' | 'notes';
 /** The panel lists only what is running, so its tabs need not say so (UI-COPY R2). */
-const tabLabels: Record<PaneTab, string> = { jobs: '工单', tasks: '任务' };
+const tabLabels: Record<PaneTab, string> = { jobs: '工单', tasks: '任务', notes: '待确认' };
+const paneTabs: readonly PaneTab[] = ['jobs', 'tasks', 'notes'];
 const taskTitle = (task: TaskRow) => task.goal.split('\n').map(line => line.trim()).find(Boolean) ?? task.id;
 const displayRef = (slug: string) => slug.match(/#\d+$/)?.[0] ?? slug;
 const titleOf = (row: Pick<JobRow, 'slug' | 'goal'>) => row.goal ? `${displayRef(row.slug)} ${row.goal}` : row.slug;
@@ -153,11 +158,15 @@ function TaskList({ read, onOpenTask, onOpenSettings }: {
 }
 
 export function JobsPane({ connectionKey, transport, open, onClose, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, modelScope, icon,
-  closeIcon, workspaceRevision, onOpenAIHubSettings }: Props) {
+  closeIcon, workspaceRevision, onOpenAIHubSettings, onNotesResolved }: Props) {
   const [tab, setTab] = useState<PaneTab>('jobs');
   const panelId = useId();
   const [taskRevision, setTaskRevision] = useState(0);
   const [taskRead, setTaskRead] = useState<ListRead<TaskRow>>();
+  const [notesRevision, setNotesRevision] = useState(0);
+  const [notesRead, setNotesRead] = useState<NotesRead>();
+  /** The notes concluded since the list was read: their cards stay, the counts leave them out. */
+  const [concluded, setConcluded] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState(open);
   // Reopening the pane reads the dispatch settings again: they may have changed while it was closed.
   const [openings, setOpenings] = useState(0);
@@ -225,6 +234,23 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
     );
     return () => { active = false; };
   }, [connectionKey, taskRevision, shouldRead, transport, workspaceRevision, outage.again]);
+
+  // The notes are read with the other tabs when the panel opens, and again by their refresh button.
+  useEffect(() => {
+    if (!connectionKey || !shouldRead) return;
+    let active = true;
+    void call(transport, 'notes', { key: connectionKey }).then(
+      result => {
+        if (!active) return;
+        setConcluded(new Set());
+        setNotesRead(result.notes === null
+          ? { revision: notesRevision, error: result.reason ?? '', failure: result.failure }
+          : { revision: notesRevision, value: { rows: result.notes, reason: result.reason, unconfigured: result.unconfigured }, failure: result.failure });
+      },
+      error => { if (active) setNotesRead({ revision: notesRevision, error: errorText(error) }); },
+    );
+    return () => { active = false; };
+  }, [connectionKey, notesRevision, shouldRead, transport, workspaceRevision, openings]);
 
   useEffect(() => {
     if (!connectionKey || !selected) return;
@@ -304,9 +330,15 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
   function refresh() { setRevision(++revisionRef.current); }
   const tasksRefreshing = taskRead?.revision !== taskRevision;
   const taskCount = taskRead?.value?.rows.filter(row => runningTask(row.status)).length;
-  const tabs = (['jobs', 'tasks'] as const).map(id => {
-    const count = id === 'jobs' ? list?.value?.rows.length : taskCount;
-    return { id, label: tabLabels[id], badge: count !== undefined ? <span className="side-tab-count">{count}</span> : undefined };
+  const notesRefreshing = notesRead?.revision !== notesRevision;
+  const notesCount = notesRead?.value?.rows.filter(row => !concluded.has(noteKey(row))).length;
+  const tabs = paneTabs.map(id => {
+    const count = id === 'jobs' ? list?.value?.rows.length : id === 'tasks' ? taskCount : notesCount;
+    return { id, label: tabLabels[id], ...(id === 'notes' && notesCount ? { title: `${notesCount} 条待确认` } : {}),
+      badge: count === undefined ? undefined : <>
+        {id === 'notes' && count > 0 && <span className="notes-attention" aria-hidden="true" />}
+        <span className="side-tab-count">{count}</span>
+      </> };
   });
 
   function select(row: JobRow | undefined) {
@@ -326,11 +358,21 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
       actions={tab === 'jobs'
         ? <button type="button" ref={refreshButton} className="shell-button shell-icon-button jobs-refresh" aria-label="刷新工单" title="刷新工单"
           aria-disabled={refreshing || undefined} onClick={() => { if (!refreshing) refresh(); }} disabled={!connectionKey}><PaneIcon name="refresh" /></button>
+        : tab === 'notes'
+        ? <button type="button" className="shell-button shell-icon-button jobs-refresh" aria-label="刷新待确认" title="刷新待确认"
+          aria-disabled={notesRefreshing || undefined} onClick={() => { if (!notesRefreshing) setNotesRevision(value => value + 1); }}
+          disabled={!connectionKey}><PaneIcon name="refresh" /></button>
         : <button type="button" className="shell-button shell-icon-button jobs-refresh" aria-label="刷新任务" title="刷新任务"
           aria-disabled={tasksRefreshing || undefined} onClick={() => { if (!tasksRefreshing) setTaskRevision(value => value + 1); }}
           disabled={!connectionKey}><PaneIcon name="refresh" /></button>} />
-    <div id={panelId} className="jobs-panel" role="tabpanel" aria-labelledby={sidePanelTabId(panelId, tab === 'jobs' ? 0 : 1)}>
-    {!connectionKey ? <PaneNote>未连接主机</PaneNote> : tab === 'tasks'
+    <div id={panelId} className="jobs-panel" role="tabpanel" aria-labelledby={sidePanelTabId(panelId, paneTabs.indexOf(tab))}>
+    {!connectionKey ? <PaneNote>未连接主机</PaneNote> : tab === 'notes'
+      ? <RunNotesList read={notesRead} transport={transport} connectionKey={connectionKey} onOpenWorkItem={onOpenWorkItem}
+        onOpenSettings={onOpenAIHubSettings} onResolved={key => {
+          setConcluded(keys => new Set([...keys, key]));
+          onNotesResolved?.();
+        }} />
+      : tab === 'tasks'
       ? <TaskList read={taskRead} onOpenTask={onOpenTask} onOpenSettings={onOpenAIHubSettings} /> : selected ? <>
       <div className="jobs-body">
         <div className="jobs-detail">
