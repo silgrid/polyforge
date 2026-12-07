@@ -730,6 +730,14 @@ are wrong exits non-zero at once, naming why. The command's flags are
 
 - one hand-off per dispatch; the process should end after it;
 - `--park` belongs to `blocked` only and names one of its four kinds;
+- from the lane's second charged rework on, a `done` from the step the
+  latest charged rework sent the work back to is refused (unless it cites
+  the owner) until `artifacts/rework/premises.json` is a passing
+  `pf-step-result/1` of this round: the shared script `premises.py` runs
+  each premise's check itself (`run --id <ID> --premise "<line>" --
+  <command>`, `drop --id <ID> --why "<line>"`) and `record` writes the
+  file — passing when one premise holds and none still relied on is
+  broken;
 - `--per-owner <at>` names a message of `runtime-state/asks.jsonl` sent to
   this step in this round; the daemon checks that it exists, never what it
   says, and copies it verbatim into the section's header;

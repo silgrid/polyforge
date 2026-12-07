@@ -14,7 +14,7 @@ import { capsule, gostd } from '@polyforge/pf-core';
 import { ERROR_CODES, decode, go, marshal, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import * as taskrepo from '@polyforge/pf-engine/taskrepo';
-import type { StepSpec } from '@polyforge/pf-engine/driver/state';
+import { premisesDue, type StepSpec } from '@polyforge/pf-engine/driver/state';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerJSON } from '../routes/index.ts';
 import { decodeArgs } from './args.ts';
@@ -143,6 +143,8 @@ async function laneRefusal(
       if (perOwner === '') {
         const why = await fastCheckRefusal(sc, spec);
         if (why !== '') return [why, true];
+        const prem = await premisesRefusal(sc);
+        if (prem !== '') return [prem, true];
       }
       break;
     }
@@ -212,6 +214,37 @@ async function fastCheckRefusal(sc: StepCall, spec: StepSpec): Promise<string> {
   }
   if (problems.length === 0) return '';
   return `step ${spec.id} hands off done only with a passing check of each repo it changed (the lane's ${keys.join(', ')}): ${problems.join('; ')} — then hand off again`;
+}
+
+/** The premises file a second rework's round hands off done over (premises.py record). */
+export const PremisesResult = 'artifacts/rework/premises.json';
+
+const PremisesDoc: GoType<{ schema?: string; round?: string; verdict?: string | null }> = go.struct('', () => [
+  go.field('schema', go.string),
+  go.field('round', go.string),
+  go.field('verdict', go.ptr(go.string)),
+]);
+
+/**
+ * Why this round may not hand off done yet ("" when it may): the latest charged rework (the second or a later one)
+ * sent the work back to this step, and the round's premises are not a passing premises.py result of this round.
+ */
+async function premisesRefusal(sc: StepCall): Promise<string> {
+  if (!premisesDue(sc.ex, sc.j.step)) return '';
+  const round = String(stepRound(sc.ex, sc.j.step));
+  const how =
+    'before the rework, write down what the failed rounds both relied on and check each with `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/premises.py" run --id <ID> --premise "<one line>" -- <command>` (drop one no longer relied on with `premises.py drop --id <ID> --why "<one line>"`), then `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/premises.py" record --json --out ' +
+    PremisesResult +
+    '`; a premise that is broken and has no safe way around it is a person\'s decision: hand off blocked --park question';
+  let doc: { schema?: string; round?: string; verdict?: string | null } | null | undefined;
+  try {
+    doc = decode(PremisesDoc, await readFile(join(sc.j.capsuleDir, PremisesResult), 'utf8'));
+  } catch {
+    return `this is a second rework of the work item: ${how}`;
+  }
+  if (doc?.schema !== 'pf-step-result/1' || doc.round !== round) return `${PremisesResult} is not this round's (${round}) premises result: ${how}`;
+  if (doc.verdict !== 'pass') return `${PremisesResult} does not pass (${doc.verdict ?? 'no verdict'}): ${how}`;
+  return '';
 }
 
 /** A pf-step-result/1 file as the done gate reads it. */

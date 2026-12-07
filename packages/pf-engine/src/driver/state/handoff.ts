@@ -2,7 +2,7 @@
 // (polyforge#286 dev.29 D2a; interface.md §2): the step park's blocked reason the incomplete transition writes,
 // and the rewind budget the gate FAIL's hand-off is held to. The hand-off routing itself is D2d's.
 
-import { type capsule, gostd } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { ReworkExhaustedPrefix, StepBlockedPrefix } from '../../stepcall/index.ts';
 import { agentRewindCount } from './ownerrewind.ts';
 import type { Workflow } from './workflow.ts';
@@ -50,4 +50,20 @@ export function reworkExhaustedReason(gate: string, target: string, spent: strin
 /** Whether a blocked reason is a park on a spent rework budget. */
 export function reworkExhausted(reason: string): boolean {
   return reason.startsWith(reworkExhaustedPrefix);
+}
+
+/** The charged rework a round must check its premises after: the second, and every one after it. */
+export const PremisesFromRework = 2;
+
+/**
+ * Whether step's round must check its premises before it hands off done: the lane has charged its second rework
+ * (or a later one) and the latest charged rework sent the work back to this step.
+ */
+export function premisesDue(ex: capsule.Execution | null, step: string): boolean {
+  const recs = ex?.rewind_stats?.rewinds ?? [];
+  if (agentRewindCount(recs) < PremisesFromRework) return false;
+  for (let i = recs.length - 1; i >= 0; i--) {
+    if (recs[i]!.class === capsule.RewindCharged) return recs[i]!.to_step === step;
+  }
+  return false;
 }

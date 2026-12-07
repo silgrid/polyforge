@@ -56,6 +56,36 @@ test('--park names why a blocked hand-off parks: blocked only, one of the step k
   assert.equal(stepcall.handoffOf(await f.ledger(), 'review', 1)?.handoff?.park, 'question');
 });
 
+test("the round a second rework opens hands off done only over its checked premises", T, async (t) => {
+  const f = new Fixture('wi_prem');
+  t.after(() => f.cleanup());
+  const steps = { build: { status: capsule.StepInProgress, round: 3 } };
+  const premises = (verdict: string, round: string) => {
+    mkdirSync(join(f.capDir, 'artifacts', 'rework'), { recursive: true });
+    writeFileSync(join(f.capDir, 'artifacts', 'rework', 'premises.json'), JSON.stringify({ schema: 'pf-step-result/1', round, verdict }));
+  };
+  // one charged rewind: nothing asked of the round
+  withRewinds(f, steps, rewinds(capsule.RewindCharged, 1));
+  f.as('build', 1);
+  let a = await f.call('handoff', { status: 'done', body: c4Body() });
+  assert.equal(a.code, 200, a.body);
+  // the second charged rewind sent the work back to build: its done needs the premises of this round
+  withRewinds(f, steps, rewinds(capsule.RewindCharged, 2));
+  f.as('build', 2);
+  a = await f.call('handoff', { status: 'done', body: reentry() });
+  assert.equal(a.code, 400, a.body);
+  assert.match(a.body, /premises\.py/);
+  premises('fail', '3');
+  a = await f.call('handoff', { status: 'done', body: reentry() });
+  assert.equal(a.code, 400, a.body);
+  premises('pass', '2');
+  a = await f.call('handoff', { status: 'done', body: reentry() });
+  assert.equal(a.code, 400, `an earlier round's premises do not count: ${a.body}`);
+  premises('pass', '3');
+  a = await f.call('handoff', { status: 'done', body: reentry() });
+  assert.equal(a.code, 200, a.body);
+});
+
 test('TestStepHandoffDoneNeedsTheDeclaredWrapAttrs: done waits for every declared wrap attr of its own round', T, async (t) => {
   const f = new Fixture('wi_c2w');
   t.after(() => f.cleanup());

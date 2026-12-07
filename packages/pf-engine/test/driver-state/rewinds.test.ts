@@ -21,6 +21,7 @@ import {
   FailExitOther,
   IntentCancel,
   loadWorkflow,
+  premisesDue,
   rewindBudgetSpent,
   reworkExhausted,
   StatusBlocked,
@@ -121,6 +122,18 @@ test('the uncounted class past its own cap parks the same way', T, async () => {
     assert.ok(reworkExhausted(x.blocked_reason ?? ''), x.blocked_reason);
     assert.match(x.blocked_reason ?? '', /uncounted_rewinds\.max 1/);
   });
+});
+
+test('premisesDue: from the second charged rework on, for the step the latest one sent the work back to', T, () => {
+  const ex = (rs: capsule.RewindRecord[]): capsule.Execution => ({ work_item_id: 'wi', rewind_stats: { count: rs.length, rewinds: rs } });
+  const charged = (to: string): capsule.RewindRecord => ({ gate: 'review', to_step: to, class: capsule.RewindCharged });
+  const owner = (to: string): capsule.RewindRecord => ({ gate: 'review', to_step: to, class: capsule.RewindOwner });
+  assert.equal(premisesDue(ex([charged('build')]), 'build'), false, 'the first rework');
+  assert.equal(premisesDue(ex([charged('build'), charged('build')]), 'build'), true);
+  assert.equal(premisesDue(ex([charged('build'), charged('build')]), 'review'), false, 'another step');
+  assert.equal(premisesDue(ex([charged('build'), owner('build')]), 'build'), false, "an owner's rework is not charged");
+  assert.equal(premisesDue(ex([charged('build'), charged('sync'), charged('build')]), 'build'), true, 'every rework after the second');
+  assert.equal(premisesDue(null, 'build'), false);
 });
 
 test('TestMaxRewindsHasNoEdgeBound', T, async () => {
