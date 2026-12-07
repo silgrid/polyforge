@@ -193,6 +193,24 @@ class HandoffTest(RehearsalWorld):
         self.assertTrue(reruns, "the red is re-run")
         self.assertLessEqual(len(reruns), 4, "a bisect over three landings: the head again, the start, at most two more")
 
+    def test_re_runs_beyond_the_tool_window_go_on_from_their_kept_answers(self) -> None:
+        _, culprit, fake, hub = self.red_world()
+        self.call("run", hub, runner=fake)
+        self.env["PF_TOOL_WINDOW_MS"] = str(6 * 60 * 1000)
+        res = self.call("handoff", hub, "--run", self.path("run.json"), "--ops-out", self.path("ops.json"),
+                        "--decision-out", self.path("decision.json"), runner=fake)
+        self.assertEqual(res["exit"], 3, res.get("summary"))
+        self.assertFalse(os.path.exists(self.path("ops.json")))
+        first = len([c for c in fake.calls if "--rerun" in c[0]])
+        self.assertEqual(first, 1, "one re-run, then the rest would not fit")
+        self.env["PF_TOOL_WINDOW_MS"] = str(600 * 60 * 1000)
+        res, ops, decision = self.handoff(hub, fake)
+        self.assertEqual((res["exit"], decision["result"]), (0, "red"))
+        commits = [c[1] for c in fake.calls if "--rerun" in c[0]]
+        self.assertEqual(len(commits), len(set(commits)), "no commit is re-run twice")
+        rec = next(o for o in ops if o["verb"] == "attrs" and o["name"] == "known_red")["value"]
+        self.assertEqual(rec["culprit"]["commit"], culprit)
+
     def test_a_red_that_passes_alone_at_the_head_is_flaky_once(self) -> None:
         _, _, fake, hub = self.red_world(red_after={}, flaky=["smoke-local"])
         self.call("run", hub, runner=fake)

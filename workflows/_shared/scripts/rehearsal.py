@@ -49,7 +49,9 @@ culprit's reporter), one for a red no landing is blamed for (pre_existing:
 the start already failed or there is no start) and one for an error
 (env_or_flaky); the active known reds a judged run settles (fixed,
 not_fixed with a new fix ticket to the same person). Exit 0: --ops-out
-holds the hub writes ([] when none), --decision-out {round, result}; 2: an
+holds the hub writes ([] when none), --decision-out {round, result}; 3:
+the re-runs left do not fit the step's tool window — every answer so far
+is kept (artifacts/rehearse/reruns.json) and the same line goes on; 2: an
 input unreadable.
 
 close assembles the wrap attr ``rehearsal``: {result, branch, trigger,
@@ -70,6 +72,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import hashlib  # noqa: E402
 import json  # noqa: E402
+import time  # noqa: E402
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple  # noqa: E402
 
 import integrate  # noqa: E402
@@ -350,7 +353,8 @@ def run(inv: Invocation, args: List[str], environ: Mapping[str, str], hubrun: Hu
         out_path = os.path.join(art, repo + "-result.json")
         log = os.path.join(art, repo + "-run.log")
         inv.say("%s: rehearsing %s at %s (up to %d min)" % (repo, branch, short(head), contract["timeout_minutes"]))
-        code, text = runner(contract["run"], dr, rehearsal_env(environ, head, out_path), contract["timeout_minutes"] * 60.0, log)
+        bound = min(contract["timeout_minutes"] * 60.0, inv.deadline(0) / 1e9)
+        code, text = runner(contract["run"], dr, rehearsal_env(environ, head, out_path), bound, log)
         rr = result_of(text, code)
         entry.update({"result": rr["status"], "assembled_commit": rr["assembled_commit"], "version": rr["version"],
                       "reason": rr["reason"], "checks": rr["checks"], "log": os.path.relpath(log, root)})
@@ -552,24 +556,54 @@ def bisect(base: str, commits: Sequence[str], fails: Callable[[str], bool]) -> i
     return hi
 
 
+class NeedMore(Exception):
+    """The re-runs left do not fit this invocation's deadline: the answers so
+    far are kept, and the same command line goes on from them."""
+
+
+RERUNS = "reruns.json"
+
+
 def rerun_fails(root: str, environ: Mapping[str, str], contracts: Mapping[str, Mapping[str, Any]],
-                runner: Runner) -> Fails:
-    """fails(repo, commit, checks): the contract's rerun of checks at commit."""
+                runner: Runner, deadline_s: float, clock: Callable[[], float]) -> Fails:
+    """fails(repo, commit, checks): the contract's rerun of checks at commit.
+    Every answer is kept in artifacts/rehearse/reruns.json, so a killed or
+    deadline-bound handoff never re-runs what it already knows; a re-run
+    that would not fit before the deadline after another one in this
+    invocation raises NeedMore."""
     art = os.path.join(root, "artifacts", "rehearse")
-    n = [0]
+    cache_path = os.path.join(art, RERUNS)
+    try:
+        cache: Dict[str, Dict[str, bool]] = obj(loads(read_text(cache_path)))
+    except (OSError, ValueError):
+        cache = {}
+    end = clock() + deadline_s
+    ran = [0]
 
     def fails(repo: str, commit: str, checks: Sequence[str]) -> Dict[str, bool]:
-        n[0] += 1
+        key = "%s %s %s" % (repo, commit, ",".join(checks))
+        if isinstance(cache.get(key), dict):
+            return dict(cache[key])
         con = contracts[repo]
-        out_path = os.path.join(art, "%s-rerun-%d.json" % (repo, n[0]))
-        log = os.path.join(art, "%s-rerun-%d.log" % (repo, n[0]))
+        budget = con["timeout_minutes"] * 60.0
+        left = end - clock()
+        if ran[0] > 0 and left < budget:
+            raise NeedMore("%d re-run(s) done in this invocation" % ran[0])
+        ran[0] += 1
+        n = len(cache) + 1
+        out_path = os.path.join(art, "%s-rerun-%d.json" % (repo, n))
+        log = os.path.join(art, "%s-rerun-%d.log" % (repo, n))
         code, text = runner(list(con["rerun"]) + [",".join(checks)], os.path.join(root, "repos", repo),
-                            rehearsal_env(environ, commit, out_path), con["timeout_minutes"] * 60.0, log)
+                            rehearsal_env(environ, commit, out_path), max(60.0, min(budget, left)), log)
         rr = result_of(text, code)
         if rr["status"] == ERROR:
-            return {c: True for c in checks}
-        status = {str(c["name"]): c["status"] for c in rr["checks"]}
-        return {c: status.get(c) != PASS for c in checks}
+            got = {c: True for c in checks}
+        else:
+            status = {str(c["name"]): c["status"] for c in rr["checks"]}
+            got = {c: status.get(c) != PASS for c in checks}
+        cache[key] = got
+        atomic.write(cache_path, jsonout.dumps(cache).encode("utf-8"), 0o644)
+        return got
 
     return fails
 
@@ -610,8 +644,12 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str], hubrun
         except ContractError:
             contracts[repo] = {}
     rerun_argv = {repo: list(c.get("rerun") or []) for repo, c in contracts.items()}
-    fails = rerun_fails(root, environ, contracts, runner)
-    ops, details = settle_run(rd, fails, rerun_argv, me, ns.lane, now_stamp())
+    fails = rerun_fails(root, environ, contracts, runner, inv.deadline(0) / 1e9, time.monotonic)
+    try:
+        ops, details = settle_run(rd, fails, rerun_argv, me, ns.lane, now_stamp())
+    except NeedMore as more:
+        inv.summary = "more re-runs to do (%s): run the same line again" % more
+        return 3
     inv.details = details
     inv.heads = {repo: str(e.get("head") or "") for repo, e in (rd.get("repos") or {}).items() if isinstance(e, dict)}
     rnd = environ.get(stepenv.ENV_ROUND, "")
