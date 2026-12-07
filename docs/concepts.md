@@ -45,7 +45,9 @@ and a human-readable slug such as `polyforge#140`. Filed with
 run ends (a delivery lane's `merge` step lands it) or by a human's
 `pf wrap`. A work item with a bundle is
 an execution ticket (it can be claimed and run); one without is a plain
-tracking ticket that never runs.
+tracking ticket that never runs — once it is `ready` with children that
+all finished, none failed, a host's built-in schedule `parent-wrap`
+closes it, summing its children up in the close's note.
 
 Its status says where it stands, one of ten: in preparation — `draft`
 (being written), `needs_owner` (waits for the maintainer: an unconfirmed
@@ -124,7 +126,10 @@ lane's wrap step (in a lane without one, its last step) writes the work
 item's one wrap-summary memory under the project's memory policy. The items a delivery leaves for later are not
 memories: they are rows of the follow-up ledger, an AIHub table read and
 written with `pf file followup` (one row per item of a project, every work
-item that reported it a source).
+item that reported it a source). Once a project holds 50 unclaimed items,
+a host's built-in schedule `followup-sweep` files one draft sweep ticket
+claiming them, split by area in its preparation into tickets a maintainer
+consents to.
 
 ### Step
 

@@ -158,7 +158,10 @@ under its lock: it returns to ready a running or wrapping work item whose
 holding host has sent no heartbeat for 10 minutes — `stall-local`, which
 resumes a work item this host parked because no model of its step was
 usable, after a wait that grows with each automatic resume — and the release ones,
-`release-ticket` and `release-gate` — see `pf file release`), each mapped workspace's own (`.polyforge/schedules/`) and
+`release-ticket` and `release-gate` — see `pf file release` — and, once
+per project, `followup-sweep`, which files one sweep ticket once the
+follow-up ledger holds 50 unclaimed items, and `parent-wrap`, which
+closes a planning ticket whose children all finished), each mapped workspace's own (`.polyforge/schedules/`) and
 the schedules installed in its projects — each with its state (`active`,
 `unconfirmed`: not built in and not yet confirmed on this host at its
 current content, `disabled`, `invalid`), its project (`global` for a

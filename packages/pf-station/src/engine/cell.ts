@@ -90,8 +90,8 @@ import {
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
 import {
-  BuiltinAlertsScan, BuiltinBranchSweep, BuiltinLandingBatches, BuiltinPrepCascade, BuiltinPullReady, BuiltinRehearsal, BuiltinStallLocal, BuiltinStallWatch,
-  HostCapabilities, Scheduler, landingBatches, rehearsalTrigger, stallLocal, stallWatch,
+  BuiltinAlertsScan, BuiltinBranchSweep, BuiltinFollowupSweep, BuiltinLandingBatches, BuiltinParentWrap, BuiltinPrepCascade, BuiltinPullReady, BuiltinRehearsal,
+  BuiltinStallLocal, BuiltinStallWatch, HostCapabilities, Scheduler, followupSweep, landingBatches, parentWrap, rehearsalTrigger, stallLocal, stallWatch,
 } from '../schedules/index.ts';
 import { BuiltinReleaseGate, BuiltinReleaseTicket, ReleasePatrol } from '../release/patrol.ts';
 import { BranchSweep } from '../schedules/branchsweep.ts';
@@ -342,6 +342,8 @@ export class CellEngine implements Cell {
           epicLanes: (project) => laneSet(this.rt, project).runnable().lanes.filter((l) => l.epic && l.childrenBranch !== ''),
           log: (line) => host.log(line),
         }),
+        [BuiltinFollowupSweep]: followupSweep({ hub: this.hub, log: (line) => host.log(line) }),
+        [BuiltinParentWrap]: parentWrap({ hub: this.hub, log: (line) => host.log(line) }),
         [BuiltinRehearsal]: rehearsalTrigger({
           dataDir: cfg.dataDir,
           workflowsDir: cfg.workflowsDir,

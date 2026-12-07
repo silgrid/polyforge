@@ -5,11 +5,16 @@ package test
 // dispatches, the step's script marks the run notes, reports the follow-up
 // to the ledger, stores the summary and registers wrap_report, and the work
 // item closes done carrying it; a station killed after the wrap step handed
-// off, before the close, finishes it on restart with nothing written twice.
+// off, before the close, finishes it on restart with nothing written twice,
+// and one killed for good there leaves it to another host, whose stall-watch
+// returns it to ready and which finishes it the same way.
 
 import (
 	"encoding/json"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -185,4 +190,96 @@ func TestPF357WrapStepKill9AfterItsHandOff(t *testing.T) {
 	d2.start()
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	wrapStepChecks(t, inst, wi)
+}
+
+// pf357TakeoverSetup readies inst for a host's death mid-wrap and answers
+// the options of the host that takes over: the AIHub restarts with its
+// machines staleness threshold cut to 3 s, the Bundle's stall-watch looks
+// every 2 s with an 8 s threshold, and the second host runs on a project
+// writer's key (another operator than the first host's).
+func pf357TakeoverSetup(t *testing.T, inst *v1Install) []daemonOpt {
+	t.Helper()
+	sched := filepath.Join(inst.workflowsPath(), "_schedules", "stall-watch", "schedule.yaml")
+	raw, err := os.ReadFile(sched)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, s := range []string{"every: 60s", "offline_after: 10m"} {
+		if !strings.Contains(text, s) {
+			t.Fatalf("the shipped stall-watch no longer says %q:\n%s", s, text)
+		}
+	}
+	text = strings.Replace(strings.Replace(text, "every: 60s", "every: 2s", 1), "offline_after: 10m", "offline_after: 8s", 1)
+	if err := os.WriteFile(sched, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inst.stopAihub()
+	pf352StaleAihub(t, inst, "3s")
+	return []daemonOpt{optMachineID("m-b"), optAuto(), optAPIKey(memberKey(t, inst, "pf357-takeover-writer"))}
+}
+
+// TestPF357WrapStepFinishedOnAnotherHost: host A is killed -9 in the wrap
+// step, after it wrote the ledger, the run note marks and the summary and
+// before the close; B's stall-watch returns the work item, wrapping on a
+// silent host, to ready on the holder_offline evidence, B claims it, runs
+// the wrap step again from the chain and closes it done — one ledger item,
+// one summary, the notes marked once.
+func TestPF357WrapStepFinishedOnAnotherHost(t *testing.T) {
+	inst := newV1Install(t)
+	inst.keepWrap = true
+	optsB := pf357TakeoverSetup(t, inst)
+	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
+	hostKeys := optDaemonKeys("command_path = " + strconv.Quote(commandPath))
+	dA := armed(newV1Daemon(t, inst, hostKeys, optHostChain(), optMachineID("m-a")), "driver.collected:wrap")
+	dA.start()
+	wi := wrapStepWI(t, inst, "pf357: a host dies in the wrap step")
+	t.Cleanup(func() { killOrphans(wi) })
+	runNotesDump(t, dA, wi)
+	dA.pfAnyExit("submit", wi)
+	dA.waitCrashed(120 * time.Second)
+	killOrphans(wi)
+	if st := inst.wiStatus(t, wi); st != "wrapping" {
+		t.Fatalf("work item %s at the crash, want wrapping", st)
+	}
+	plan := []map[string]any{
+		{"do": "envelope", "id": "fix", "outcome": "completed"},
+		{"do": "envelope", "id": "review", "outcome": "completed"},
+		{"do": "envelope", "id": "wrap", "run": []string{wrapStepScript}},
+	}
+	inst.setPlanFull(t, wi, append(plan, plan[2]), nil)
+	dB := newV1Daemon(t, inst, append(optsB, hostKeys, optHostChain())...)
+	dB.start()
+	runNotesDump(t, dB, wi)
+	inst.waitWIStatus(t, wi, "done", 150*time.Second)
+	wrapStepChecks(t, inst, wi)
+
+	db := w11DB(t, inst)
+	defer db.Close()
+	var claimer string
+	if err := db.QueryRow(`SELECT COALESCE(json_extract(payload,'$.machine_id'),'') FROM wi_events WHERE work_item_id=?1
+		AND event_type='session_claimed' ORDER BY id DESC LIMIT 1`, wi).Scan(&claimer); err != nil || claimer != "m-b" {
+		t.Fatalf("the last claim was machine %q (%v), want m-b", claimer, err)
+	}
+	var wrapping, summaries int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM wi_events WHERE work_item_id=?1 AND event_type='session_wrapping'`, wi).Scan(&wrapping); err != nil {
+		t.Fatal(err)
+	}
+	if wrapping != 2 {
+		t.Fatalf("%d wrapping marks, want 2 (one per host)", wrapping)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM run_summaries WHERE work_item_id=?1 AND outcome='done'`, wi).Scan(&summaries); err != nil {
+		t.Fatal(err)
+	}
+	if summaries != 1 {
+		t.Fatalf("%d done run summaries, want 1", summaries)
+	}
+	var basis, machine string
+	if err := db.QueryRow(`SELECT COALESCE(json_extract(payload,'$.basis'),''), COALESCE(json_extract(payload,'$.evidence.machine_id'),'')
+		FROM wi_events WHERE work_item_id=?1 AND event_type='session_superseded'`, wi).Scan(&basis, &machine); err != nil {
+		t.Fatalf("no session_superseded event: %v\n%s", err, dB.logTail())
+	}
+	if basis != "holder_offline" || machine != "m-a" {
+		t.Fatalf("session_superseded basis %q machine %q", basis, machine)
+	}
 }
