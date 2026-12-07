@@ -58,12 +58,16 @@ The complete variable table is in [the workflow contract's Scripts environment s
   and review judges by the same line), each `## Units` entry
   recording the behaviour its test observes, how its expected values are derived
   independently of the implementation and the change it
-  catches (`workflows/_shared/test_quality.md`)); per unit, a test — a
+  catches (`workflows/_shared/test_quality.md`) — its `Observes:`, `Expected from:`,
+  `Catches:` and `Stays green on:` lines — and its `## Pinned tests`
+  the existing tests that already pin what the change touches, or `none — <why>`); per unit, a test — a
   unit-level test, or an e2e scenario whose suite declares `carries:` — committed red
   before the implementation that turns it green, both runs the session's own, recorded in
   `artifacts/build/units.json` (`[{id, pre_existing_red?, timeout?, test_commit?, impl_commit,
   run{repo, cwd, argv}, marker}]`; a unit whose reproduction test already exists red
-  before the change declares `pre_existing_red: true` and carries no `test_commit`). Each
+  before the change declares `pre_existing_red: true` and carries no `test_commit`), then the
+  feature branch pushed at HEAD (`branch_push.py --unit <id>`: fast-forward only, never forced,
+  each push recorded in `artifacts/build/pushes.jsonl`), so another host can take the work up. Each
   unit's targeted command runs only that unit's test (the test runner's own name filter; a suite
   that offers no filter is named in the hand-off and runs once, in the scoped command); a result
   already in hand for its key — the same command text, the same working-tree hash of the root it
@@ -84,11 +88,27 @@ The complete variable table is in [the workflow contract's Scripts environment s
   the hand-off gate compares against HEAD; a repo the change touched without
   that pass at HEAD has its `done` refused. The close's order is fixed: the scoped selection green, then the facts, then the self-review, then the hand-off. The mechanical facts gate
   (`facts_proof`, `facts.py handoff`) refuses `done` while the result lists
-  a deterministic hit — a unit's commits or red-state replay, an undeclared
+  a hit — a unit's commits or red-state replay, an undeclared
   write, an existing test changed outside the plan's write set, an e2e
-  suite without `carries:`, a listed test that does not exist, a skip after
-  the test commit — so review reads a tree whose mechanical facts are
-  already green. Per-unit
+  suite without `carries:`, a listed test that does not exist; the close's
+  reconcile file (`artifacts/build/reconcile.json`: every criterion with its
+  check and a pass or manual result, a behavior-changing one with the units
+  whose red replay shows it can fail, the behavior-change table naming every
+  changed `golden_path=` file); the plan's pinned tests (each one in the change
+  analysis) and every unit's test-quality lines; a fixed wait added to an e2e
+  suite, an added test line that is not hermetic (a host path or port, the real
+  home, `/etc`, the locale), an added swallowed error or skipped prerequisite
+  (`|| true`, a pipe without `pipefail`, `command -v x || exit 0`); a relaxed gate
+  (a skip or xfail, a raised timeout or budget, a lint suppression or downgrade, a
+  loosened selection rule, an added line of a `relax_path=` file) or a lint
+  exception whose `pf-relax:` line cites no sign-off — a decided ruling of the
+  ticket, or a run note a maintainer agreed to (with none the build records the
+  question and hands off `blocked`, which parks the work item); the branch not
+  pushed at HEAD, or a unit no recorded push holds; a `handoff_check=` the
+  repository declares that fails — and a sub-item it cannot judge, so review reads
+  a tree whose mechanical facts are already green. The rules are the gate's defaults
+  plus the repository's own conf keys, read at the change's base
+  (`docs/reference/config.md`). Per-unit
   fast checks narrowed to the roots the unit's written `Touched files` reach (`--phase fast
   --root`, the green runs whose key is unchanged reused) plus every new test; the close's scoped selection — `fast_checks.py --close-scoped`,
   the same light-tier selection verification plans, for a work item whose verification runs the
@@ -101,13 +121,11 @@ The complete variable table is in [the workflow contract's Scripts environment s
   run's baseline triage records `pre_existing` excepted: not this change's, the close hands
   off citing the result file — and a green or pre-existing result's `details.selected` merged
   into the change analysis — before the close's
-  facts checks — `facts.py build --replay --isolation host` (each
-  unit's run replayed red at its test commit), `plan-conformance` and
-  `carries`, the same engine and the same lines review judges with, a
-  red naming the unit, the plan's undeclared or lapsed obligation, or
-  the repo, suite and reason and fixed before the hand-off (an exit 2
-  that stays 2 after its retries is disclosed in the hand-off, for
-  review to re-run). Once the close's scoped selection has run, a step that changes no code does not re-run it — the reuse key is the command text, the root's subtree tree hash and the declared prerequisites, so changing artifacts alone is not a code change; a step that does change code re-runs the selection only on the new tree, and on a host close the roots it did not touch are reused by `--reuse` (a boxed close consumes none). A red the scoped selection reports is reported from the result file's own baseline record (`details.baseline` and its `reds[]` classification); never reproduce it by hand on the base worktree. The change analysis's close check (`facts.py analysis` — the
+  facts, run once through the gate's own line: `facts.py handoff` judges
+  `build --replay --isolation host` (each unit's run replayed red at its test
+  commit), `plan-conformance`, `carries` and the change analysis in-process, the
+  same engine review judges with, a red naming the unit, the plan's undeclared or
+  lapsed obligation, or the repo, suite and reason and fixed before the hand-off. Once the close's scoped selection has run, a step that changes no code does not re-run it — the reuse key is the command text, the root's subtree tree hash and the declared prerequisites, so changing artifacts alone is not a code change; a step that does change code re-runs the selection only on the new tree, and on a host close the roots it did not touch are reused by `--reuse` (a boxed close consumes none). A red the scoped selection reports is reported from the result file's own baseline record (`details.baseline` and its `reds[]` classification); never reproduce it by hand on the base worktree. The change analysis's close check (the gate's `analysis` sub-item — the
   same shared validator `verify.py --analysis` calls; a red names the entry and the rule it
   violates and must be fixed before the hand-off); a self-review against review's five
   blocking classes and its doc-impact check, item by item — each document compared, its

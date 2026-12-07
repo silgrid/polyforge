@@ -1689,7 +1689,7 @@ killed step left ends by itself and is removed by the next script's start.
 ## Step scripts — `sync.py`, `merge.py`, `revert.py`, `run.py`
 
 The workflow's own scripts sync, merge, revert and run, and
-`published.py`
+`published.py` and `branch_push.py`
 (`workflows/_shared/scripts/<name>.py`; the conventions are
 the [workflow contract's Scripts section](workflow-contract.md#scripts)): a
 skill runs each as `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/<name>.py" --flag
@@ -1826,6 +1826,17 @@ the lane's own identity.
   `pf step hub wrap-attrs integration`; on any other exit a stale one is
   removed. The integration lane's collect takes `landed` records only, so
   a published work item never enters a batch.
+- `branch_push.py [--unit <id>]` pushes the work item's feature branch
+  (`polyforge/<capsule directory name>`, the one publish opens its PR from)
+  at HEAD for every task repo carrying a commit no origin ref holds —
+  develop's build runs it after each verified unit and at its close. Origin
+  lacking the branch or holding an ancestor of HEAD: pushed; at HEAD already:
+  no push; anything else: nothing pushed, never forced. Each repo pushed or at
+  HEAD appends `{repo, branch, sha, unit, at}` to
+  `artifacts/build/pushes.jsonl`, the record `facts.py handoff` reads.
+  Details: `branch, unit, repos[{name, head, state, remote?, why?}]`. Exit 0:
+  every such repo on origin at HEAD; 1: an origin branch diverged; 2: not
+  judged (origin unreadable, a push failed).
 - `revert.py --batch <batch.json> [--item <wi>]... [--ops-out <file>]`
   reverts items of an
   integration batch: the batch is the collect step's result file (its
@@ -1925,8 +1936,34 @@ hold no credential.
   supplement cap — while a touched repo carrying none is the build step's own rule to demand
   and review's to judge) and `micro-bounds
   --plan <evidence.json>` (every changed path inside the repo's
-  `micro_path=` at the change's base; the credential plan). Exit 0: the
-  facts hold; 1: a difference to class; 2: not judged.
+  `micro_path=` at the change's base; the credential plan), and `handoff`
+  (the mechanical facts develop's build `done` gate reads, `facts_proof`:
+  `build --replay`, `plan-conformance`, `carries` and `analysis` judged
+  in-process, then the close's own records and the change's added lines —
+  `artifacts/build/reconcile.json`'s acceptance table (every criterion of the
+  judged list once, with its check and a `pass`, or `manual` with a reason,
+  result; a behavior-changing one naming units the replay saw red) and its
+  behavior-change table (or `{"none": "<why>"}`, every changed `golden_path=`
+  file named); the plan's `## Pinned tests` (or a stated none), each one in the
+  change analysis; every unit's test-quality lines (`Observes:`, `Expected
+  from:`, `Catches:`, `Stays green on:`); a fixed wait added to an e2e suite; an
+  added test line that is not hermetic (a host home path, the real home
+  directory, a fixed port, a write under `/etc`, the default locale); an added
+  swallowed error or skipped prerequisite (`|| true`, `|| exit 0`, `set +e`, a
+  pipe in a shell file without `pipefail`, `command -v x || …`, an empty catch);
+  a relaxed gate — an added skip or xfail, a raised timeout or budget, a lint
+  suppression or downgrade, a removed check or loosened selection key of
+  `.polyforge/verify-scope.conf`, an added line of a `relax_path=` file — or a
+  lint exception, each standing only on a `pf-relax: <reason>; until=<date>;
+  by=<approver>; approval=decided:<n>|note:<id>` line whose approval is a
+  decided ruling of the work item or a run note in state `agreed` (`pf step
+  note list`), every one listed in `details.relaxations`; the feature branch on
+  origin at HEAD with every unit's implementation commit inside a push
+  `branch_push.py` recorded; and each `handoff_check=` the repository declares,
+  run in the repo with `PF_CHANGE_BASE` set. A sub-item it cannot judge is a
+  hit; the rules and their conf keys are read at the change's base,
+  [config](config.md#polyforgeverify-scopeconf--the-verification-bar)). Exit 0: the
+  facts hold; 1: a difference to class (`handoff`: a hit); 2: not judged.
 - `integrate.py collect` pins each task repo's default branch and takes
   the integration batch over the pins (a repo gated when its head is new
   and carries a landed merge no green tag covers; the batch is the landed

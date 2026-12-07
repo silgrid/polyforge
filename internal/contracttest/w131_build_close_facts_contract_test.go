@@ -65,13 +65,13 @@ func TestW131BuildCloseFactsTexts(t *testing.T) {
 			carriesLine,
 		},
 		"workflows/develop/README.md": {
-			"the close's facts checks — `facts.py build --replay --isolation host` (each unit's run replayed red at its test commit), `plan-conformance` and `carries`, the same engine and the same lines review judges with, a red naming the unit, the plan's undeclared or lapsed obligation, or the repo, suite and reason and fixed before the hand-off (an exit 2 that stays 2 after its retries is disclosed in the hand-off, for review to re-run)",
+			"facts, run once through the gate's own line: `facts.py handoff` judges `build --replay --isolation host` (each unit's run replayed red at its test commit), `plan-conformance`, `carries` and the change analysis in-process, the same engine review judges with, a red naming the unit, the plan's undeclared or lapsed obligation, or the repo, suite and reason and fixed before the hand-off",
 		},
 		"docs/concepts.md": {
-			"Its close runs the same facts first — `plan-conformance`, `build` with the replay (each unit's run red at its test commit) and `carries` — and hands off only on green.",
+			"Its close runs the same facts first, in one line — `facts.py handoff` judges `plan-conformance`, `build` with the replay (each unit's run red at its test commit) and `carries` in-process, beside the gate's own items — and hands off only on green.",
 		},
 		"docs/bundles.md": {
-			"its close running the `build` replay, `plan-conformance` and `carries` facts first",
+			"its close running the `build` replay, `plan-conformance` and `carries` facts first, in the hand-off gate's one `facts.py handoff` line",
 		},
 	} {
 		flat := w68Flat(t, rel)
