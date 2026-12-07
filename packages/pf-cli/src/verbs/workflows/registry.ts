@@ -1,7 +1,8 @@
 // registry.ts — what the `pf workflows` registry subcommands share, and their plain reads and writes
 // (polyforge#286 dev.31 REG-CLI; design inv/dev31/workflow-design.md §5.2, §5.3, §5.8; the wire contract
-// internal/common/api/workflows.go). AIHub keeps the public workflows users publish: a global name, immutable
-// versions, per-project installs; the built-in lanes never enter it (they ship with the host Bundle). Every
+// internal/common/api/workflows.go). AIHub keeps the public workflows users publish: a global name every key sees,
+// immutable versions, one lane install for every project, schedule installs per project; the built-in lanes never
+// enter it (they ship with the host Bundle). Every
 // registry request goes through the routed Cell's AIHub client — the station's /aihub proxy for the CLI, the
 // station's own link for the host service, which calls these functions in its process.
 //
@@ -92,11 +93,8 @@ export async function onRegistry<T>(hub: AihubClient, p: Promise<T>): Promise<T>
   }
 }
 
-/** The registry's statuses, scopes and refusal reasons (api/workflows.go; every code an existing one). */
+/** The registry's statuses and refusal reasons (api/workflows.go; every code an existing one). */
 export const WorkflowDeleted = 'deleted';
-export const WorkflowScopeGlobal = 'global';
-export const WorkflowScopeProject = 'project';
-export const ReasonWorkflowProjectScoped = 'WORKFLOW_PROJECT_SCOPED';
 export const ReasonWorkflowBaseStale = 'WORKFLOW_BASE_STALE';
 export const ReasonWorkflowNameTaken = 'WORKFLOW_NAME_TAKEN';
 export const ReasonWorkflowDeleted = 'WORKFLOW_DELETED';
@@ -176,24 +174,23 @@ export function refText(name: string, version: number): string {
   return `${name}@v${version}`;
 }
 
-/** scopeText: a workflow's scope as one phrase ("global", "project P"). */
-export function scopeText(w: Pick<api.Workflow, 'scope' | 'project' | 'project_id'>): string {
-  return w.scope === WorkflowScopeProject ? `project ${w.project || w.project_id || '?'}` : w.scope || WorkflowScopeGlobal;
-}
-
-/** inProject: the project-scoped workflow w belongs to project p (named by its name or its id). */
-export function inProject(w: Pick<api.Workflow, 'project' | 'project_id'>, p: string): boolean {
-  return p !== '' && (p === w.project || p === w.project_id);
-}
-
-/** A clone's derivation record: builtin:<name>@<release>#sha256:<hex> (a built-in lane) or <name>@v<N> (a public version). */
+/**
+ * A clone's derivation record: builtin:<name>@<release>#sha256:<hex> (a built-in lane), <name>@v<N> (a public version)
+ * or market:<origin>/<name>@v<N>#sha256:<hex> (a copy of another AIHub's market lane, its origin the market's base URL).
+ */
 const derivedBuiltinRe = /^builtin:[a-z][a-z0-9-]{0,39}@[^\s@#]+#sha256:[0-9a-f]{64}$/;
 const derivedPublicRe = /^[a-z][a-z0-9-]{0,39}@v[1-9][0-9]*$/;
+const derivedMarketRe = /^market:https?:\/\/[^\s/@#]+\/[a-z][a-z0-9-]{0,39}@v[1-9][0-9]*#sha256:[0-9a-f]{64}$/;
 
 /** derivedFromProblem: why s is no derivation record (null when it is one); AIHub judges whether its source exists. */
 export function derivedFromProblem(s: string): string | null {
-  if (derivedBuiltinRe.test(s) || derivedPublicRe.test(s)) return null;
-  return `${JSON.stringify(s)} is no derivation record (builtin:<name>@<release>#sha256:<hex>, or <name>@v<N>; \`pf workflows clone\` prints it)`;
+  if (derivedBuiltinRe.test(s) || derivedPublicRe.test(s) || derivedMarketRe.test(s)) return null;
+  return `${JSON.stringify(s)} is no derivation record (builtin:<name>@<release>#sha256:<hex>, <name>@v<N>, or market:<origin>/<name>@v<N>#sha256:<hex>; \`pf workflows clone\` prints it)`;
+}
+
+/** marketDerivation: the derivation record of a copy of market lane name@vN (content hash) read from origin. */
+export function marketDerivation(origin: string, name: string, version: number, hash: string): string {
+  return `market:${new URL(origin).origin}/${name}@v${version}#${hash}`;
 }
 
 // ---- the host's built-in lanes ---------------------------------------------------
@@ -370,17 +367,28 @@ export async function workflowsCatalog(cli: CliContext, input: { includeDeleted?
   return onRegistry(hub, hub.workflowCatalog(input.includeDeleted ?? false));
 }
 
-/** workflowsInstalls: one project's installs (each with its workflow's status and newest version). */
-export async function workflowsInstalls(cli: CliContext, input: { project: string }): Promise<api.WorkflowInstallsList> {
-  const hub = await hubFor(cli, input.project);
-  return onRegistry(hub, hub.projectWorkflows(input.project));
+/** workflowsInstalls: the AIHub's lane installs (each with its workflow's status and newest version). */
+export async function workflowsInstalls(cli: CliContext): Promise<api.WorkflowInstallsList> {
+  const hub = await hubFor(cli);
+  return onRegistry(hub, hub.laneInstalls());
 }
 
-/** workflowsUninstall: removes one workflow from a project; answers the removed install. Work items pinned to it keep their pin. */
-export async function workflowsUninstall(cli: CliContext, input: { project: string; name: string }): Promise<api.WorkflowInstall> {
+/**
+ * workflowsUninstall: removes one lane's install (project absent) or one schedule's from a project; answers the removed
+ * install. Work items pinned to a lane keep their pin.
+ */
+export async function workflowsUninstall(cli: CliContext, input: { project?: string; name: string }): Promise<api.WorkflowInstall> {
   if (!WORKFLOW_NAME_RE.test(input.name)) throw new Error(`workflows uninstall: ${JSON.stringify(input.name)} is not a workflow name`);
-  const hub = await hubFor(cli, input.project);
-  return onRegistry(hub, hub.uninstallWorkflow(input.project, input.name));
+  const project = input.project ?? '';
+  const hub = await hubFor(cli, project);
+  try {
+    return await onRegistry(hub, project === '' ? hub.uninstallLane(input.name) : hub.uninstallWorkflow(project, input.name));
+  } catch (e) {
+    if (asPfError(e)?.code === 'AUTH-403') {
+      throw withHint(e, project === '' ? 'a lane is uninstalled for every project by an admin or a project maintainer, with an unscoped key' : 'a schedule is uninstalled by the project\'s maintainer or an admin');
+    }
+    throw e;
+  }
 }
 
 /**
@@ -393,42 +401,9 @@ export async function workflowsDelete(cli: CliContext, input: { name: string }):
   try {
     return await onRegistry(hub, hub.deleteWorkflow(input.name));
   } catch (e) {
-    if (asPfError(e)?.code === 'AUTH-403') throw withHint(e, 'only its publisher or an admin deletes a workflow (a project workflow also that project\'s maintainer), with an unscoped key');
+    if (asPfError(e)?.code === 'AUTH-403') throw withHint(e, 'only its publisher or an admin deletes a workflow, with an unscoped key');
     throw e;
   }
-}
-
-/**
- * workflowsWiden: makes a project workflow global (its original publisher only; owner 12-05): every key sees it and
- * any project may install it. A scope only widens — there is no way back; an already global workflow answers as it is.
- */
-export async function workflowsWiden(cli: CliContext, input: { name: string }): Promise<api.Workflow> {
-  if (!WORKFLOW_NAME_RE.test(input.name)) throw new Error(`workflows widen: ${JSON.stringify(input.name)} is not a workflow name`);
-  const hub = await hubFor(cli);
-  try {
-    return await onRegistry(hub, hub.widenWorkflow(input.name));
-  } catch (e) {
-    if (asPfError(e)?.code === 'AUTH-403') throw withHint(e, 'only its original publisher widens a workflow, with an unscoped key');
-    throw e;
-  }
-}
-
-// ---- `pf workflows widen` --------------------------------------------------------------
-
-/** runWorkflowsWiden: `pf workflows widen <name> --yes` (args: what follows `widen`). */
-export async function runWorkflowsWiden(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
-  const pos = parseCommandArgs(fs, args);
-  onlyFlags(fs, 'workflows widen', 'yes');
-  if (pos.length !== 1) throw new Error(`workflows widen: name one workflow, got ${pos.length} argument(s)`);
-  const ref = parseRef(pos[0]!, 'workflows widen');
-  if (ref.version !== null) throw new Error('workflows widen: a scope belongs to the workflow, not a version (no @v<N>)');
-  if (fs.lookup('yes')!.value.string() !== 'true') {
-    throw new Error(`workflows widen: widening ${ref.name} to global lets every key of the AIHub see it and any project install it, and a scope never narrows again; re-run with --yes`);
-  }
-  registryCli(cli);
-  const w = await workflowsWiden(cli, { name: ref.name });
-  if (cli.json) emitJSON(cli, api.Workflow, w);
-  else cli.stdout.write(`${w.name} is global: every key sees it and any project may install it\n`);
 }
 
 // ---- `pf workflows delete` ------------------------------------------------------------

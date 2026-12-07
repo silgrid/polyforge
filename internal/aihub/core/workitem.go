@@ -74,7 +74,7 @@ type CreateRequest struct {
 	Exclusive bool `json:"exclusive"`
 	// LanePin (polyforge#286 dev.31, the workflow registry) pins the
 	// work item's lane at create: it names bundle_name, and a public pin
-	// is the project's current install (checkLanePinTx). Ignored on a
+	// is the AIHub's current install (checkLanePinTx). Ignored on a
 	// store without the registry's schema (RegistryPresent), as an older
 	// AIHub ignores the unknown key.
 	LanePin *api.LanePin `json:"lane_pin"`
@@ -493,7 +493,7 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		pin = nil
 	}
 	if pin != nil {
-		if err := checkLanePinTx(tx, projectID, bundleName, pin); err != nil {
+		if err := checkLanePinTx(tx, bundleName, pin); err != nil {
 			return nil, false, err
 		}
 	}
@@ -1197,7 +1197,7 @@ func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, ac
 		if pin == nil {
 			sets = append(sets, "lane_pin=NULL")
 		} else {
-			if err := checkLanePinTx(tx, projectID, bundle, pin); err != nil {
+			if err := checkLanePinTx(tx, bundle, pin); err != nil {
 				return nil, err
 			}
 			raw, _ := json.Marshal(pin)

@@ -107,7 +107,7 @@ export async function materializeBundle(r: RuntimeCore, host: SceneHost, j: JobC
     // a journal replay: the claim answer's pin
     const pin = j.item?.lane_pin ?? null;
     try {
-      if (pin === null) await host.refreshInstalls(j.project);
+      if (pin === null) await host.refreshInstalls();
       stage = await stageLane(host, j.project, j.bundleName, pin);
     } catch (err) {
       throw new WrappedError(`runtime: ${j.wi}: `, err);
@@ -263,7 +263,7 @@ export async function stageCheckedLane(
   pin: api.LanePin | null = null,
 ): Promise<laneStage | null> {
   // a work item with no pin resolves by name over the project's installs as they stand now
-  if (pin === null && bundle !== '' && bundle !== SharedDir) await host.refreshInstalls(project);
+  if (pin === null && bundle !== '' && bundle !== SharedDir) await host.refreshInstalls();
   await host.checkBundle(wi, project, bundle, pin);
   if (bundle === '' || (r.cfg.workflowsDir ?? '') === '') return null;
   const refuse = (err: unknown): PfError => new PfError(ERROR_CODES.ErrDaemonWorkspaceYaml,
