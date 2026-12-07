@@ -25,10 +25,10 @@ export LC_ALL=C
 usage() {
   printf '%s\n' 'Usage: install-workstation.sh --scheme https|http --host HOST --port PORT' \
     '       --data-dir /PATH --workspace-dir /PATH (--key KEY | --key-stdin)' \
-    '       [--bind IP] [--image REF] [--offline]' \
+    '       [--bind IP] [--preview-port PORT] [--image REF] [--offline]' \
     '       [--cpus N] [--memory MIB | Nm | Ng] [--aihub] [--aihub-owner NAME]' \
     '   or: install-workstation.sh --upgrade --data-dir /PATH (--key KEY | --key-stdin)' \
-    '       [--offline] [--cpus N] [--memory MIB | Nm | Ng] [--aihub] [--aihub-owner NAME]' \
+    '       [--offline] [--preview-port PORT] [--cpus N] [--memory MIB | Nm | Ng] [--aihub] [--aihub-owner NAME]' \
     'HOST is a DNS name, an IPv4 literal or an IPv6 literal (brackets optional); --bind an IPv4 or IPv6 literal.' \
     'A host published on a non-loopback address is HTTPS only (Caddy in front, with its internal CA). HTTP is for a' \
     '  loopback bind (127.0.0.0/8, ::1), where an outer proxy on this server terminates TLS: it sends the key in clear text.' \
@@ -40,6 +40,10 @@ usage() {
     '--upgrade takes the scheme, host, port, bind address and workspace directory from the earlier install in' \
     '  --data-dir; an earlier HTTP install on a non-loopback address moves to HTTPS on the same host and port. A host' \
     '  that does not become healthy on a new image goes back to its previous one (exit 10).' \
+    '--preview-port is the host'"'"'s preview port, where the page'"'"'s 网页 tab loads dev servers'"'"' pages (another origin than' \
+    '  the host page): by default 8443 for --port 443, else --port + 1; --upgrade keeps the earlier one. Published on the' \
+    '  same address as --port; a firewall, an outer proxy or an SSH tunnel must pass it too. A port another container' \
+    '  or program holds refuses an install; --upgrade then goes on without one (the page opens a dev page in a page of its own).' \
     'Without --cpus or --memory the host keeps its container'"'"'s current limit, else gets 70 % of the server.' \
     'The host runs as root, so the installer runs as root (or under sudo); its HOME is /root, the data directory'"'"'s' \
     '  station/home (README: 主机用户).' \
@@ -50,10 +54,10 @@ usage() {
 
 die() { printf 'install-workstation: %s\n' "$1" >&2; exit 1; }
 
-unset key PF_STATION_PASSWORD PF_STATION_ORIGIN WORKSTATION_IMAGE WORKSTATION_HTTPS_HOST DOCKER_CONTEXT
+unset key PF_STATION_PASSWORD PF_STATION_ORIGIN WORKSTATION_IMAGE WORKSTATION_HTTPS_HOST WORKSTATION_PREVIEW_SITE DOCKER_CONTEXT
 for var in ${!COMPOSE_@}; do unset "$var"; done
 
-key='' scheme='' host='' port='' data_dir='' workspace_dir='' image='' offline=0 bind_override='' upgrade=0
+key='' scheme='' host='' port='' data_dir='' workspace_dir='' image='' offline=0 bind_override='' upgrade=0 preview_arg=''
 cpus_arg='' memory_arg='' aihub=0 aihub_owner=''
 declare -A seen=()
 while (($#)); do
@@ -62,7 +66,7 @@ while (($#)); do
     # Part of the volume migration's transition code below: deleted with it.
     --mount) die '--mount was removed: put each directory under --workspace-dir (README: 迁移)' ;;
     --offline|--key-stdin|--aihub|--upgrade) ;;
-    --scheme|--host|--port|--data-dir|--workspace-dir|--key|--image|--bind|--cpus|--memory|--aihub-owner)
+    --scheme|--host|--port|--data-dir|--workspace-dir|--key|--image|--bind|--cpus|--memory|--aihub-owner|--preview-port)
       if (($# < 2)) || [[ $2 == --* ]]; then die "missing value for $1"; fi
       ;;
     *) die 'unknown argument (see --help)' ;;
@@ -78,6 +82,7 @@ while (($#)); do
     --scheme) scheme=$2 ;;
     --host) host=$2 ;;
     --port) port=$2 ;;
+    --preview-port) preview_arg=$2 ;;
     --bind) bind_override=$2 ;;
     --data-dir) data_dir=$2 ;;
     --workspace-dir) workspace_dir=$2 ;;
@@ -238,6 +243,9 @@ if ((upgrade)); then
   seen[--bind]=1
   workspace_dir=$(override_value PF_STATION_WORKSPACE_HOST "$earlier/install.override.yaml") ||
     die '--upgrade cannot read the workspace directory of the earlier install; run the full install command'
+  # The earlier preview port, when it had one (an install before the preview port gets the default below).
+  earlier_preview=$(override_value PF_STATION_PREVIEW_ORIGIN "$earlier/install.override.yaml") || earlier_preview=''
+  [[ $earlier_preview =~ :([0-9]{1,5})$ ]] && earlier_preview=${BASH_REMATCH[1]} || earlier_preview=''
   printf 'Upgrading the host of %s (%s, workspace %s).\n' "$REPLY" "$earlier_origin" "$workspace_dir"
 fi
 
@@ -283,6 +291,25 @@ default_port=443
 origin=$scheme://$host
 ((ipv6 == 0)) || origin="$scheme://[$host]"
 ((port == default_port)) || origin+=":$port"
+# The preview port (README: 网页标签与预览端口): the host's name on another port, published to the same container
+# port beside --port, where the station serves dev pages as an origin of their own (PF_STATION_PREVIEW_ORIGIN). An
+# --upgrade without --preview-port only asks for it (preview_soft): one that is taken is left out, not an error.
+preview_port='' preview_soft=0
+if [[ ${seen[--preview-port]+yes} ]]; then
+  if [[ ! $preview_arg =~ ^[0-9]{1,5}$ ]] || ((10#$preview_arg < 1 || 10#$preview_arg > 65535)); then
+    die '--preview-port must be between 1 and 65535'
+  fi
+  preview_port=$((10#$preview_arg))
+  ((preview_port != port)) || die '--preview-port must differ from --port'
+  ((preview_port != default_port)) || die "--preview-port must not be $default_port, the scheme's default port"
+else
+  ((upgrade)) && preview_soft=1
+  if [[ -n ${earlier_preview:-} ]]; then preview_port=$((10#$earlier_preview))
+  elif ((port == 443)); then preview_port=8443
+  elif ((port < 65535)); then preview_port=$((port + 1))
+  fi
+  if [[ -n $preview_port ]] && ((preview_port == port || preview_port == default_port)); then preview_port=''; fi
+fi
 if [[ -n $earlier_origin && $origin != "$earlier_origin" ]]; then
   printf 'Moving the host from %s to %s: a host published on %s is HTTPS only (Caddy in front).\n' "$earlier_origin" "$origin" "$bind_ip"
 fi
@@ -427,21 +454,43 @@ project=${name_prefix}pf-station-${project_hash:0:24}
 # all. Transition code: that exclusion goes with the retirement, when v0.3.0 is formally released. Chinese, like the
 # resource messages: the SSH install shows it as it is.
 port_ids=$("${docker_cli[@]}" ps -aq 2>/dev/null) || die '无法列出现有的容器，检查不了端口是否被占用。'
-own_port=0
+port_bindings=''
 if [[ -n $port_ids ]]; then
   # A container gone between the two calls only drops out of the answer.
   # shellcheck disable=SC2016,SC2086 # a Go template; one container ID per word
   port_bindings=$("${docker_cli[@]}" container inspect --format \
     '{{index .Config.Labels "com.docker.compose.project"}}|{{.Name}}|{{range $p, $b := .HostConfig.PortBindings}}{{range $b}} {{.HostPort}}{{end}}{{end}} ' \
     $port_ids 2>/dev/null) || true
-  while IFS='|' read -r owner name ports; do
-    [[ $ports == *" $port "* && $owner != pf-ws-* ]] || continue
-    if [[ $owner == "$project" ]]; then own_port=1; continue; fi
-    die "端口 $port 已被${owner:+ Compose 项目 $owner 的}容器 ${name#/} 占用（不论它是否在运行），请换一个 --port。这次没有改动任何东西。"
-  done <<< "$port_bindings"
 fi
-if ((!own_port)) && command -v ss >/dev/null && [[ -n $(ss -tln "sport = :$port" 2>/dev/null | tail -n +2) ]]; then
-  die "端口 $port 已有程序在监听（用 ss -tlnp 'sport = :$port' 查看），请换一个 --port。这次没有改动任何东西。"
+# taken PORT: whether PORT is another's to publish — another project's container or, unless this project's own
+# container holds it, a listener ss reports — with the reason in REPLY.
+taken() {
+  local owner name ports own=0
+  REPLY=''
+  while IFS='|' read -r owner name ports; do
+    [[ $ports == *" $1 "* && $owner != pf-ws-* ]] || continue
+    if [[ $owner == "$project" ]]; then own=1; continue; fi
+    REPLY="已被${owner:+ Compose 项目 $owner 的}容器 ${name#/} 占用（不论它是否在运行）"
+    return 0
+  done <<< "$port_bindings"
+  if ((!own)) && command -v ss >/dev/null && [[ -n $(ss -tln "sport = :$1" 2>/dev/null | tail -n +2) ]]; then
+    REPLY="已有程序在监听（用 ss -tlnp 'sport = :$1' 查看）"
+    return 0
+  fi
+  return 1
+}
+if taken "$port"; then die "端口 $port $REPLY，请换一个 --port。这次没有改动任何东西。"; fi
+if [[ -n $preview_port ]] && taken "$preview_port"; then
+  ((preview_soft)) || die "预览端口 $preview_port $REPLY，请用 --preview-port 换一个（或换一个 --port）。这次没有改动任何东西。"
+  printf '预览端口 %s %s：这次升级不发布预览端口，网页标签改为在新页面打开开发页；要用网页标签，换一个空闲端口重跑 --upgrade --preview-port <端口>。\n' \
+    "$preview_port" "$REPLY"
+  preview_port=''
+fi
+preview_origin=''
+if [[ -n $preview_port ]]; then
+  preview_origin=$scheme://$host
+  ((ipv6 == 0)) || preview_origin="$scheme://[$host]"
+  preview_origin+=":$preview_port"
 fi
 
 mkdir -p -- "$data_dir" 2>/dev/null || die 'cannot create the data directory'
@@ -689,8 +738,13 @@ local home_binds=1
   # (/var/lib/polyforge/station/home), so paths written either way keep working. Only home is bound there, not all of
   # station/ (the AIHub's data, the container engine's, the host's components stay out of ~).
   if ((home_binds)); then printf '      HOME: /root\n'; fi
+  if [[ -n $preview_origin ]]; then printf '      PF_STATION_PREVIEW_ORIGIN: %s\n' "$(yaml_path "$preview_origin")"; fi
   for name in "${proxy_names[@]}"; do printf '      %s: %s\n' "$name" "$(yaml_path "${!name}")"; done
-  if [[ $scheme == http ]]; then printf '    ports:\n      - "%s:%s:30141"\n' "$published_ip" "$port"; fi
+  # The host's port first: an older installer's --upgrade reads the first published port as the host's.
+  if [[ $scheme == http ]]; then
+    printf '    ports:\n      - "%s:%s:30141"\n' "$published_ip" "$port"
+    if [[ -n $preview_port ]]; then printf '      - "%s:%s:30141"\n' "$published_ip" "$preview_port"; fi
+  fi
   printf '%s\n' '    volumes:'
   local -a override_binds=("$station_dir:/var/lib/polyforge/station")
   if ((home_binds)); then override_binds+=("$station_dir/home:/root"); fi
@@ -704,6 +758,7 @@ local home_binds=1
     printf '%s\n' '  caddy:' "    image: $1" '    platform: linux/amd64' '    labels:'
     printf '      io.polyforge.station.caddyfile-sha256: "%s"\n' "${caddy_sum%% *}"
     printf '    ports:\n      - "%s:%s:443"\n' "$published_ip" "$port"
+    if [[ -n $preview_port ]]; then printf '      - "%s:%s:8443"\n' "$published_ip" "$preview_port"; fi
   fi
 } > "$stage/install.override.yaml"
 }
@@ -712,7 +767,9 @@ write_override "$caddy_id"
 printf '%s\n' "$origin" > "$stage/origin"
 files+=(install.override.yaml origin)
 
-export WORKSTATION_IMAGE="$image_id" PF_STATION_ORIGIN="$origin" WORKSTATION_HTTPS_HOST="$host"
+preview_site=$host:8443
+((ipv6 == 0)) || preview_site="[$host]:8443"
+export WORKSTATION_IMAGE="$image_id" PF_STATION_ORIGIN="$origin" WORKSTATION_HTTPS_HOST="$host" WORKSTATION_PREVIEW_SITE="$preview_site"
 profiles=()
 services=(station)
 if [[ $scheme == https ]]; then
@@ -1360,6 +1417,7 @@ collect_garbage "$image_id" "$base_previous" "$caddy_current" "$caddy_previous"
 if [[ -n $bundle_version ]]; then printf 'Bundle: %s\n' "$bundle_version"; fi
 printf 'Workstation available at %s/app/ (Compose project %s)\n' "$origin" "$project"
 printf 'Data directory: %s\nWorkspace directory: %s\n' "$data_dir" "$workspace_dir"
+if [[ -n $preview_origin ]]; then printf 'Preview origin (网页 tab): %s\n' "$preview_origin"; fi
 # The old volumes stay until their owner removes them.
 if [[ -e $migrated ]]; then
   kept=()
