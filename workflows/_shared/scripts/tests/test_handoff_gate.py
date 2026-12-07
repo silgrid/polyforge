@@ -181,6 +181,13 @@ class LintTest(GateCase):
         cap, _ = self.build("d13-port", extra={"test/port_test.sh": 'curl http://127.0.0.1:8080/health\n'})
         self.refused(cap, "D13", "test/port_test.sh")
 
+    def test_an_exempt_path_skips_the_lints_but_not_the_relaxations(self) -> None:
+        base = {"app.go": "package app\n", ".polyforge/verify-scope.conf": "handoff_exempt=test/lint_fixture_test.sh\n"}
+        cap, _ = self.build("exempt", base=base, extra={"test/lint_fixture_test.sh": "make build || true\n"})
+        self.passes(cap)
+        cap, _ = self.build("exempt-skip", base=base, extra={"test/lint_fixture_test.sh": "t.Skip(\"x\")\n"})
+        self.refused(cap, "D15", "test/lint_fixture_test.sh")
+
     def test_d14_or_true_is_a_hit(self) -> None:
         cap, _ = self.build("d14", extra={"scripts/setup.sh": "#!/bin/sh\nmake build || true\n"})
         self.refused(cap, "D14", "scripts/setup.sh")
@@ -312,7 +319,7 @@ class EngineAcceptsTheGateKeysTest(GitCase):
     def test_no_unknown_key_diagnostic(self) -> None:
         conf = ("stack=none\nfast_gate=true\nhandoff_rule=hermetic|no-tmp|tests|/tmp/fixed\n"
                 "handoff_rule_off=locale-default\nrelax_path=allow.txt\ngolden_path=golden/*\n"
-                "handoff_check=lint|true\n")
+                "handoff_check=lint|true\nhandoff_exempt=fixtures/*\n")
         d = os.path.join(self.tmp, "engine")
         Repo(d, {".polyforge/verify-scope.conf": conf, "a.txt": "a\n"})
         engine = os.path.join(os.path.dirname(hw.HERE), "verify-scope")
@@ -321,7 +328,7 @@ class EngineAcceptsTheGateKeysTest(GitCase):
         self.assertEqual(c.returncode, 0, c.stderr)
         doc = json.loads(c.stdout)
         for line in (c.stderr + "\n" + "\n".join(doc["diagnostics"])).splitlines():
-            self.assertNotRegex(line, "handoff_|relax_path|golden_path")
+            self.assertNotRegex(line, "handoff_|relax_path|golden_path")  # handoff_exempt included
 
 
 if __name__ == "__main__":
