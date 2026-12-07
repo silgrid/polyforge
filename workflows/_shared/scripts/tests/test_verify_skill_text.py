@@ -49,7 +49,7 @@ class VerifySkillTextTest(unittest.TestCase):
         skill = folded(VERIFY_SKILL)
         for want in (
             "`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/verify.py\" --tier auto --unit-runs"
-            " artifacts/build/units.json --analysis artifacts/build/change-analysis.json"
+            " artifacts/build/units.json --analysis artifacts/build/change-analysis.json --reuse artifacts/build/scoped-close"
             " --json --out artifacts/verify/result.json`",
             "`--tier auto` runs the light tier for every ticket — an integration batch's fix ticket too,"
             " whose red tests ride the change analysis's listed tests",

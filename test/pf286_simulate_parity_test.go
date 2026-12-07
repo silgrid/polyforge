@@ -652,15 +652,19 @@ func pf286Parity(t *testing.T, laneName string) {
 		if r.sc.kind != "rewinds-exhausted" || r.got.Final != "awaiting_owner" {
 			continue
 		}
+		// fakepi journals a call before making it and a failed line only when it fails (the ask may end the
+		// process before anything after it is written): the ask after the refusal succeeded when it has no failed line
 		refused, asked := false, false
 		for _, e := range fakeJournal(t, r.capDir) {
 			out, _ := e["output"].(string)
 			code, _ := e["exit_code"].(float64)
 			switch e["type"] {
-			case "step_handoff":
+			case "step_handoff_failed":
 				refused = refused || (code != 0 && strings.Contains(out, "can rewind no more"))
 			case "step_ask_on_refusal":
-				asked = asked || (refused && code == 0)
+				asked = asked || refused
+			case "step_ask_on_refusal_failed":
+				asked = false
 			}
 		}
 		if !refused || !asked {

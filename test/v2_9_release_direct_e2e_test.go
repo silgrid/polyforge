@@ -471,19 +471,26 @@ func TestV29ReleaseStepHoldsTheHeavyAdmission(t *testing.T) {
 		inst.waitWIStatus(t, wi, "done", 240*time.Second)
 		d.settleClose(wi)
 	}
-	var firstEnvelope string
-	for _, e := range fakeJournal(t, d.capsuleDir(first)) {
-		if e["type"] == "envelope" && e["step"] == "release" {
-			firstEnvelope, _ = e["at"].(string)
+	// The first's release hand-off as the station accepted it (its call ledger), not fakepi's own journal line: that
+	// line is written after `pf step handoff` returns, and the daemon may end the process before it lands.
+	var firstHandoff string
+	for _, l := range w374Ledger(t, d.capsuleDir(first)) {
+		if l.Kind == stepcall.KindResult && l.Verb == "handoff" && l.Step == "release" && l.Outcome == stepcall.OutcomeOK {
+			firstHandoff = l.At
 		}
 	}
 	spawns := spawnJournal(t, d.capsuleDir(second))
-	if len(spawns) == 0 || firstEnvelope == "" {
-		t.Fatalf("no spawn of the second (%d) or no release envelope of the first (%q)", len(spawns), firstEnvelope)
+	if len(spawns) == 0 || firstHandoff == "" {
+		t.Fatalf("no spawn of the second (%d) or no accepted release hand-off of the first (%q)", len(spawns), firstHandoff)
 	}
-	secondStart, _ := spawns[0]["at"].(string)
-	if secondStart <= firstEnvelope {
-		t.Fatalf("the second release process started at %s, before the first's release envelope at %s: the slot was not held for the dispatch", secondStart, firstEnvelope)
+	secondAt, _ := spawns[0]["at"].(string)
+	secondStart, err1 := time.Parse(time.RFC3339Nano, secondAt)
+	handedOff, err2 := time.Parse(time.RFC3339Nano, firstHandoff)
+	if err1 != nil || err2 != nil {
+		t.Fatalf("unreadable times: the second's spawn %q (%v), the first's hand-off %q (%v)", secondAt, err1, firstHandoff, err2)
+	}
+	if !secondStart.After(handedOff) {
+		t.Fatalf("the second release process started at %s, before the first's release hand-off at %s: the slot was not held for the dispatch", secondAt, firstHandoff)
 	}
 	for _, wi := range []string{first, second} {
 		x := readExecution(t, d.capsuleDir(wi))

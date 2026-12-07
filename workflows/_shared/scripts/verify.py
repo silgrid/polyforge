@@ -2,7 +2,8 @@
 step left them (develop's verification step).
 
     "$PF_PYTHON" "$PF_SHARED_DIR/scripts/verify.py" --tier auto|light|full \\
-        [--unit-runs FILE] [--analysis FILE] [--capsule DIR] [--engine PATH] [--deadline D] [--log-dir DIR] [--json] [--out PATH]
+        [--unit-runs FILE] [--analysis FILE] [--reuse DIR] [--capsule DIR] [--engine PATH] [--deadline D]
+        [--log-dir DIR] [--json] [--out PATH]
 
 Each task repo's tree is verified at its HEAD: no fetch, no merge (a merge in
 progress makes the run not judged); the base, and the baseline a still-red
@@ -84,6 +85,25 @@ judged by its marker under ``--unit-runs``' own rules;
 a listed test that does not exist fails its check naming it. A missing or
 malformed analysis file is the invocation's (exit 2).
 
+``--reuse`` names the directory of the build close's result files
+(``fast_checks.py --close-scoped``, one ``<repo>.json`` each): a plan
+command the close itself ran green — not one it reused, confirmed whole,
+skipped or saw a unit fail in — is not run again but recorded passing with
+the close's log (``reused_from``), when the close was green, recorded at
+this HEAD over this working tree (the sync merged nothing and nothing was
+written since: its ``reuse_basis``) and its environment equals this bar's —
+``scripts/env-fingerprint``'s lines probed where the bar runs, the same
+isolation and image. A repo whose close fails any of them runs its whole
+plan; each repo's ``reuse`` record names what was reused or why nothing was.
+The unit runs and the analysis's supplements always run.
+
+A command the engine selected from a ``release_check=`` declaration (source
+``release``) is verification's alone — the build's checks leave it — and
+runs on the host whatever the repo's isolation (it checks the environment
+releases run in); a declared prerequisite it lacks there makes it red with
+the fixed mark ``pf-release-check-unmet``, never a skip, and its red is
+never judged on the baseline or confirmed whole.
+
 ``--unit-runs`` names the build's units.json (``[{id, [pre_existing_red,] [timeout,]
 [test_commit,] impl_commit, run{repo, cwd, argv}, marker}]``): every unit's green run is run
 again as written beside the plan, each its own check
@@ -147,7 +167,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pfstep  # noqa: E402
-from pfstep import container, duration, git, gotext, jsonout, result, runner, stepenv, tmpdir  # noqa: E402
+from pfstep import container, duration, envprint, git, gotext, jsonout, result, runner, stepenv, tmpdir  # noqa: E402
 from pfstep import progress  # noqa: E402
 from pfstep import scoped_plan  # noqa: E402
 from pfstep.scoped_plan import append_new, base_branch_of, engine_argv, fallback_reasons, plan_light  # noqa: E402
@@ -157,7 +177,7 @@ from pfstep.audit import AUDIT_OFF_NOTE, AUDIT_INVALID_MARK, AuditParamError, re
 from pfstep.carries import file_carries, glob_match  # noqa: E402
 from pfstep.completion import completion_proof, harness_command, read_go_harness  # noqa: E402
 from pfstep.deadline import default_deadline_for  # noqa: E402
-from pfstep.engine import TIER_FULL, TIER_LIGHT, EngineCommand, EngineReport, ReportError, choose, decode_report  # noqa: E402
+from pfstep.engine import SOURCE_RELEASE, TIER_FULL, TIER_LIGHT, EngineCommand, EngineReport, ReportError, choose, decode_report  # noqa: E402
 from pfstep.engine import default_engine  # noqa: E402
 from pfstep.flaky import RerunRun, rerun_flaky  # noqa: E402
 from pfstep.junit import ReportRead, merge_reported, read_declared_report, snapshot_report  # noqa: E402
@@ -233,6 +253,9 @@ BASELINE_MERGE_BASE = "merge-base"
 
 VERIFY_DIR = "runtime-state/verify"
 VERIFY_GITIGNORE = "# pf verify-run: command logs are local, never capsule chain content\n*\n"
+
+# the fixed mark of a release check that could not run where releases run
+RELEASE_UNMET_MARK = "pf-release-check-unmet"
 
 FAILURE_BROWSER_CRASH = "browser_crash"
 FAILURE_ASSERTION = "assertion"
@@ -319,6 +342,10 @@ class CmdRun:
     dir: str = ""
     inner: str = ""
     tmp_dir: str = ""  # its first run's private TMPDIR, the real path
+    # on_host: a release check, run on the host whatever the repo's isolation
+    on_host: bool = False
+    # reused_from: the build close's log of the green run this one stands on
+    reused_from: str = ""
 
     def spec(self) -> CommandSpec:
         return CommandSpec(cmd=self.cmd, timeout=self.timeout, rerun_tmpl=self.rerun_tmpl, dir=self.dir, inner=self.inner)
@@ -380,6 +407,10 @@ class RepoRun:
     untracked_before: UntrackedScan = field(default_factory=UntrackedScan)
     untracked_after: UntrackedScan = field(default_factory=UntrackedScan)
     box: Optional[container.Box] = None
+    # the build close's green runs this repo may stand on, keyed (root,
+    # phase, command), and the reuse record (None = --reuse not given)
+    reusable: Dict[Tuple[str, str, str], str] = field(default_factory=dict)
+    reuse: Optional[Dict[str, Any]] = None
 
     def is_harness(self, cmd: str) -> bool:
         """Whether cmd runs the declared Go harness directly (the one
@@ -471,8 +502,11 @@ class Verification:
         image: str = "",
         image_source: str = "",
         audit: str = "on",
+        reuse_dir: str = "",
     ) -> None:
         self.capsule = capsule
+        # the build close's result files (<repo>.json), "" = reuse nothing
+        self.reuse_dir = reuse_dir
         self.engine = engine
         self.deadline = deadline  # ns: the whole run's
         # the tier as resolved: light (the default) or full (asked by
@@ -596,11 +630,12 @@ class Verification:
 
     def exec(self, rr: RepoRun, argv: List[str], directory: str, cwd: str, timeout: float,
              private_tmp: bool = False, boxed: bool = False, capture: bool = False,
-             box: Optional[container.Box] = None, log_path: str = "") -> runner.ExecResult:
+             box: Optional[container.Box] = None, log_path: str = "", host: bool = False) -> runner.ExecResult:
         """One command in rr's container (box overrides it, for a group's;
-        log_path overrides the next numbered log, for a run that reserved the
-        plan's names up front)."""
-        b = rr.box if (boxed and box is None) else box
+        host runs it on the host whatever the repo's isolation; log_path
+        overrides the next numbered log, for a run that reserved the plan's
+        names up front)."""
+        b = None if host else (rr.box if (boxed and box is None) else box)
         spec = runner.ExecSpec(argv=argv, dir=directory, cwd=cwd, timeout=timeout, private_tmp=private_tmp,
                                capture=capture)
         if not log_path:
@@ -612,9 +647,9 @@ class Verification:
         return self.r.exec_to(spec, log_path, b)
 
     def exec_bash(self, rr: RepoRun, cmd: str, directory: str, cwd: str, timeout_ns: int,
-                  box: Optional[container.Box] = None) -> runner.ExecResult:
+                  box: Optional[container.Box] = None, host: bool = False) -> runner.ExecResult:
         return self.exec(rr, runner.bash_argv(cmd), directory, cwd, timeout_ns / duration.SECOND, private_tmp=True,
-                         boxed=True, box=box)
+                         boxed=True, box=box, host=host)
 
     # -- the phases
 
@@ -637,6 +672,7 @@ class Verification:
                     for rr in repos:
                         if rr.merge is not None and rr.touched:
                             self.plan_repo(rr)
+                            self.load_reuse(rr)
                     # 3. bars and the build's unit runs, one repo after another
                     for rr in repos:
                         self.run_bar(rr)
@@ -830,6 +866,68 @@ class Verification:
                      nested_full=lp.nested_full)
         rr.plan = p
 
+    # -- the build close's green runs
+
+    def reuse_key(self, rr: RepoRun, c: EngineCommand) -> Tuple[str, str, str]:
+        """The close records a command by its root (capsule-relative, a
+        nested root's directory appended), its phase and its text."""
+        root = rr.cwd_rel + (("/" + c.dir) if c.dir else "")
+        return root, c.phase, c.cmd
+
+    def load_reuse(self, rr: RepoRun) -> None:
+        """The close's green runs rr may stand on (rr.reusable) and the
+        record of the decision (rr.reuse). All of: a close result that is
+        green; recorded at this HEAD over this working tree (the sync
+        merged nothing, nothing was written since); an equal environment
+        probed where this bar runs. Then each command the close itself ran
+        green — never one it reused, confirmed whole or skipped."""
+        if not self.reuse_dir:
+            return
+        path = os.path.join(self.reuse_dir, rr.name + ".json")
+        rec: Dict[str, Any] = {"from": self.rel(path), "reused": []}
+        rr.reuse = rec
+
+        def no(why: str) -> None:
+            rec["why_not"] = why
+            self.say("repos/%s: the build close's runs are not reused: %s" % (rr.name, why))
+        try:
+            with open(path, encoding="utf-8") as f:
+                doc = json.load(f)
+        except OSError:
+            return no("no build close result at %s" % self.rel(path))
+        except ValueError as err:
+            return no("the build close result %s is unreadable: %s" % (self.rel(path), err))
+        d = doc.get("details") if isinstance(doc, dict) else None
+        sel = (d.get("selected") or {}).get(rr.name) if isinstance(d, dict) else None
+        rb = d.get("reuse_basis") if isinstance(d, dict) else None
+        if not isinstance(sel, dict) or not isinstance(rb, dict):
+            return no("the build close result records no selection or reuse basis for repos/%s" % rr.name)
+        if doc.get("exit_code") != 0 or sel.get("status") != "green":
+            return no("the build close was not green (status %s)" % sel.get("status"))
+        head = rr.merge.head if rr.merge is not None else ""
+        if rb.get("head") != head:
+            return no("the head moved since the close (%s, now %s)" % (short(str(rb.get("head", ""))), short(head)))
+        try:
+            worktree = git.worktree_tree(rr.dir, timeout=GIT_TIMEOUT)
+        except git.GitError as err:
+            return no("the working tree's hash is unreadable: %s" % err)
+        if rb.get("worktree") != worktree:
+            return no("the working tree changed since the close")
+        lines, why = envprint.probe(self.r, rr.dir, os.path.join(rr.log_dir, "env.log"), rr.box)
+        if why:
+            return no(why)
+        now = envprint.basis(lines, "container" if rr.box is not None else "host", envprint.image_of(rr.box))
+        diff = envprint.differs(rb, now)
+        if diff:
+            return no("the environment differs from the close's: %s" % diff)
+        for e in sel.get("commands") or []:
+            if (isinstance(e, dict) and e.get("exit_code") == 0 and isinstance(e.get("exit_code"), int)
+                    and not isinstance(e.get("exit_code"), bool) and not e.get("reused") and not e.get("skipped")
+                    and not e.get("timed_out") and not e.get("not_started") and not e.get("confirmed")
+                    and not e.get("complete") and isinstance(e.get("log"), str) and e["log"]
+                    and not any(not isinstance(u, dict) or u.get("status") != "pass" for u in e.get("units") or [])):
+                rr.reusable[(str(e.get("root", "")), str(e.get("phase", "")), str(e.get("cmd", "")))] = e["log"]
+
     # -- the bar
 
     def timeout_of(self, c: EngineCommand) -> int:
@@ -838,6 +936,34 @@ class Verification:
         except ValueError:
             return COMMAND_TIMEOUT
         return d if d > 0 else COMMAND_TIMEOUT
+
+    def before_run(self, rr: RepoRun, c: EngineCommand, cr: CmdRun, at: str,
+                   box: Optional[container.Box] = None) -> bool:
+        """Whether cr is settled before it runs: reused from the build
+        close's green run, skipped for an unmet precondition, or — a
+        release check, judged on the host where it runs — red for one."""
+        if c.source == SOURCE_RELEASE:
+            cr.on_host = True
+            why = self.r.unmet(c.requires_env, c.requires_cmd, rr.dir, None)
+            if why:
+                cr.exit, cr.not_started = -1, ("not run: %s — a release check runs where releases run and never"
+                                               " skips (%s)" % (why, RELEASE_UNMET_MARK))
+                self.say_whole("%s not started - %s" % (at, cr.not_started))
+                return True
+            return False
+        log = rr.reusable.get(self.reuse_key(rr, c))
+        if log:
+            cr.reused_from = log
+            if rr.reuse is not None:
+                rr.reuse["reused"].append(c.name)
+            self.say_whole("%s PASS - reused from the build close's green run (log %s)" % (at, log))
+            return True
+        why = self.unmet(c, rr, box)
+        if why:
+            cr.skipped = why
+            self.say_whole("%s SKIP - %s" % (at, why))
+            return True
+        return False
 
     def run_bar(self, rr: RepoRun) -> None:
         if rr.merge is None:
@@ -855,11 +981,7 @@ class Verification:
                         origin=ORIGIN_PLAN, timeout=self.timeout_of(c), report=c.report, rerun_tmpl=c.rerun,
                         dir=c.dir, inner=c.inner)
             self.say("%s (%s): %s" % (at, c.phase, c.cmd))
-            why = self.unmet(c, rr)
-            if why:
-                cr.skipped = why
-                self.say("%s SKIP - %s" % (at, why))
-            else:
+            if not self.before_run(rr, c, cr, at):
                 self.run_command(rr, cr)
                 self.say(bar_end_line(at, cr))
             rr.runs.append(cr)
@@ -915,10 +1037,7 @@ class Verification:
                 cr.not_started = "the bar stopped before it could start"
                 return
             self.say_whole("%s (%s): %s" % (at, c.phase, c.cmd))
-            why = self.unmet(c, rr, box)
-            if why:
-                cr.skipped = why
-                self.say_whole("%s SKIP - %s" % (at, why))
+            if self.before_run(rr, c, cr, at, box):
                 return
             try:
                 self.run_command(rr, cr, box=box, log_path=log_paths[i])
@@ -1040,9 +1159,9 @@ class Verification:
         return path_is_protected(p, self.protected)
 
     def rerun_runner(self, rr: RepoRun, timeout: int,
-                     box: Optional[container.Box] = None) -> Callable[[str], RerunRun]:
+                     box: Optional[container.Box] = None, host: bool = False) -> Callable[[str], RerunRun]:
         def run(cmd: str) -> RerunRun:
-            er = self.exec_bash(rr, cmd, rr.dir, rr.cwd_rel, timeout, box=box)
+            er = self.exec_bash(rr, cmd, rr.dir, rr.cwd_rel, timeout, box=box, host=host)
             dur = er.evidence.duration_ms / 1000.0 if er.evidence is not None else 0.0
             return RerunRun(not_started=er.not_started, exit=er.exit, log_path=er.log_path, tmp_dir=er.tmp_dir, duration=dur)
         return run
@@ -1054,7 +1173,7 @@ class Verification:
         numbered one or log_path (the grouped bar's reserved name)."""
         before = snapshot_report(rr.dir, cr.report) if cr.report is not None else {}
         er = self.exec(rr, runner.bash_argv(cr.cmd), rr.dir, rr.cwd_rel, cr.timeout / duration.SECOND,
-                       private_tmp=True, boxed=True, box=box, log_path=log_path)
+                       private_tmp=True, boxed=True, box=box, log_path=log_path, host=cr.on_host)
         if er.not_started:
             cr.exit, cr.not_started = -1, "not started: " + self.r.deadline_note() + " had passed"
             return
@@ -1095,7 +1214,7 @@ class Verification:
                 us.carries = file_carries(rr.dir, us.file)
         report_note = cr.report_read.note if cr.report_read is not None else ""
         for us in [u for u in cr.units if u.failed]:
-            rerun_flaky(us, RERUNS, rr.dir, self.rerun_runner(rr, cr.timeout, box), self.budget_left, self.budget_note(),
+            rerun_flaky(us, RERUNS, rr.dir, self.rerun_runner(rr, cr.timeout, box, cr.on_host), self.budget_left, self.budget_note(),
                         self.r.deadline_note(), report_note)
 
     # -- the build's unit runs and the analysis's supplements
@@ -1230,7 +1349,9 @@ class Verification:
         verify's own executors and ns→s timeout handed in: the wording and
         the record on each unit are byte-identical to the phase this
         replaces, the class and the observation summary beside them."""
-        cands = candidates(u for cr in rr.runs for u in cr.units)
+        # a release check's red is never judged on the baseline: it checks
+        # the release environment, which the base worktree does not change
+        cands = candidates(u for cr in rr.runs if not cr.on_host for u in cr.units)
         if not cands:
             return
         base = base_name = ""
@@ -1265,7 +1386,7 @@ class Verification:
         excluded), or its suite's completion proven; anything else leaves a
         residual whole-command failure."""
         for cr in rr.runs:
-            if cr.skipped or cr.not_started or cr.exit == 0 or cr.timed_out:
+            if cr.skipped or cr.not_started or cr.exit == 0 or cr.timed_out or cr.on_host:
                 continue
             explained, pre = True, False
             for u in cr.units:
@@ -1412,6 +1533,8 @@ class Verification:
                         light_repos += 1
                 if rr.box is not None:
                     rep["container"] = rr.box.report.as_dict()
+                if rr.reuse is not None:
+                    rep["reuse"] = rr.reuse
                 for cr in rr.runs:
                     ck = command_check(cr)
                     checks.append(ck)
@@ -1420,6 +1543,7 @@ class Verification:
                         "status": ck["status"], "exit_code": cr.exit, "timed_out": cr.timed_out, "skipped": cr.skipped,
                         "not_started": cr.not_started, "log_path": self.rel(cr.log_path), "tmp_dir": cr.tmp_dir,
                         "report": cr.report_read.as_dict() if cr.report_read is not None else None,
+                        "reused_from": cr.reused_from, "on_host": cr.on_host,
                     }, keep=("check", "name", "phase", "origin", "command", "status", "exit_code")))
                     for u in cr.units:
                         units.append(unit_report(rr.name, cr, u))
@@ -1666,6 +1790,9 @@ def skip_form(cr: CmdRun) -> Tuple[str, str]:
 
 def command_check(cr: CmdRun) -> Dict[str, Any]:
     """One bar command's check entry."""
+    if cr.reused_from:
+        return check(cr.check, "pass", "`%s` exit 0, reused from the build close's green run over this tree in this"
+                                       " environment (log %s)" % (cr.cmd, cr.reused_from))
     if cr.skipped:
         return check(cr.check, "skipped", "`%s` not run: %s" % (cr.cmd, cr.skipped))
     if cr.not_started:
@@ -1993,6 +2120,10 @@ def parser() -> argparse.ArgumentParser:
                    " runtime-state/verify/<n>)")
     p.add_argument("--json", action="store_true", help="print the result as one JSON object on stdout")
     p.add_argument("--out", default="", help="write the result file there (atomically)")
+    p.add_argument("--reuse", default="", metavar="DIR",
+                   help="the build close's result files (<repo>.json, fast_checks.py --close-scoped): a command the"
+                   " close ran green over this same head and working tree, in an equal environment, is reused, not"
+                   " run again")
     p.add_argument("--image", default="", help="the prepared image every touched repo's bar runs in (default: each"
                    " repo by its own .polyforge/Dockerfile.verify); a step dispatch's PF_PARAM_IMAGE names it too —"
                    " --image wins, and the result records which one did")
@@ -2112,7 +2243,8 @@ def run(
         tier, tier_reason = resolve_tier(capsule, a.tier)
         v = Verification(capsule, eng, window, logs, decls, cmd_env, say, co, analysis=analysis,
                          tier=tier, tier_requested=a.tier, tier_reason=tier_reason,
-                         image=image, image_source=image_source, audit=audit)
+                         image=image, image_source=image_source, audit=audit,
+                         reuse_dir=os.path.abspath(a.reuse) if a.reuse else "")
     except OSError as err:
         res.summary = "the verification could not run: %s" % err
         return 2

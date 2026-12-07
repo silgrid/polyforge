@@ -152,7 +152,7 @@ const w374BuildOut = "artifacts/build-out.json"
 const (
 	w374SyncLine     = `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/sync.py" --json --out artifacts/sync/result.json`
 	w374SyncContinue = `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/sync.py" --continue --json --out artifacts/sync/result.json`
-	w374VerifyLine   = `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/verify.py" --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --json --out artifacts/verify/result.json`
+	w374VerifyLine   = `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/verify.py" --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json --reuse artifacts/build/scoped-close --json --out artifacts/verify/result.json`
 	w374MergeLine    = `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/merge.py" --publish artifacts/publish.json --verified artifacts/verify/result.json --landing-out artifacts/merge/landing.json --json --out artifacts/merge/result.json`
 	// the merge skill's registration of the landing record merge.py wrote
 	// (merge declares wrap_attrs: [integration]: its done is refused

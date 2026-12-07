@@ -16,11 +16,11 @@ runs as (``PF_STEP``) ``human``: the project declared the merge done by
 a person. In that mode it never asks the forge to merge anything and
 never judges the default branch's freshness (the person's landing is the
 integrate lane's full gate to judge): a MERGED PR is taken by the HUMAN
-landing rules only — the landed commit set with each commit's merge
-flag, by the patch-id fingerprint (a merge commit carrying the verified
-head as its branch side, a rebase's replays, a squash's whole diff);
-anything else — a PR closed without merging, merged with content that
-does not match the verified change, or still open — is exit 3, the
+landing rules only — a merge commit carrying the verified head as its
+branch side lands it; a rebase or squash landing is refused by name (only
+a merge commit lands a change); anything else — a PR closed without
+merging, merged with content that does not match the verified change, or
+still open — is exit 3, the
 verdict partial: the step asks the owner, never a FAIL back to sync (its
 summary never carries a lane's uncounted-rewind substring). A capsule
 without the mode (micro's claims, every pre-#36 work item) runs the
@@ -70,9 +70,8 @@ The result's details::
 
 ``merge_commits`` — of the details and the landing record alike — names,
 per repo, the commit set the change landed as, oldest first, each
-``{"sha": ..., "merge": true|false}`` (the default mode's lane merges
-and merges taken elsewhere are merge commits; a human rebase landing
-replays plain commits and a squash lands one).
+``{"sha": ..., "merge": true|false}`` (every landing this script takes
+is a merge commit).
 
 ``--landing-out`` (the merge skill registers it with ``pf step hub
 wrap-attrs integration``) is written atomically on exit 0 — the landing
@@ -96,8 +95,8 @@ Exit 0: every published PR is landed. Exit 1 (never in the human mode): a
 PR moved (its head is not the verified one), is closed or retargeted, was
 merged elsewhere off the verified head, or the forge refused the merge.
 Exit 3 (the human mode only): a PR is not landed and the owner is asked —
-closed without merging, merged with content that does not match the
-verified change, or still open. Exit 2: not judged — an unreadable
+closed without merging, merged by rebase or squash, merged with content
+that does not match the verified change, or still open. Exit 2: not judged — an unreadable
 publish or verified file, a missing verified head, a task repo missing,
 gh or git unreachable, the deadline — or the invocation unusable.
 """

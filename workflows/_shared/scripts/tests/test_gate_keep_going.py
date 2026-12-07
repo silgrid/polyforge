@@ -34,7 +34,7 @@ TRIAGE_LINE = ("`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/gate.py\" --isolation c
                " --batch artifacts/integrate/batch.json --mark-green"
                " --summary \"integration batch $PF_WI_ID\" --json --out artifacts/integrate/triage.json`")
 VERIFY_LINE = ("`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/verify.py\" --tier auto --unit-runs"
-               " artifacts/build/units.json --analysis artifacts/build/change-analysis.json"
+               " artifacts/build/units.json --analysis artifacts/build/change-analysis.json --reuse artifacts/build/scoped-close"
                " --json --out artifacts/verify/result.json`")
 EVIDENCE_LINE = ("`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/run.py\" --isolation host --plan-from"
                  " artifacts/fix/evidence.json --json --out artifacts/run/result.json`")
