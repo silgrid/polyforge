@@ -66,3 +66,27 @@ export type ExportGuide = { format: string; title: string; intro: string; sha256
 export function fillExportGuide(text: string, guide: Pick<ExportGuide, 'sha256'>, kit?: { file?: string; sha256?: string } | null): string {
   return text.replaceAll('{file}', kit?.file || EXPORT_KIT_FILE).replaceAll('{sha256}', kit?.sha256 || guide.sha256);
 }
+
+/** What a package's manifest says, shown beside it in the package list: where and when it was exported, its size. */
+export type ManifestSummary = { exportId?: string; createdAt?: string; environment?: string; workspace?: string; entries?: number; bytes?: number; test?: string };
+
+/** The label a test run gives the packages it makes (export-v02.mjs --test-mark): the page lists those apart. */
+export const TEST_MARK = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/**
+ * A parsed manifest.json's summary, the same for the host's search and the Mac app's: both package formats import
+ * (import-v02.mjs FORMATS: v1 from the released export kits, v2 since rc.1); any other document is no package.
+ */
+export function manifestSummary(manifest: unknown): ManifestSummary | undefined {
+  const fieldsOf = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+  const doc = fieldsOf(manifest);
+  if (doc?.format !== 'pf-v02-export/1' && doc?.format !== 'pf-v02-export/2') return undefined;
+  const source = fieldsOf(doc.source);
+  const totals = fieldsOf(doc.totals);
+  const text = (value: unknown) => typeof value === 'string' ? value.slice(0, 4096) : undefined;
+  const number = (value: unknown) => Number.isSafeInteger(value) ? value as number : undefined;
+  const fields: ManifestSummary = { exportId: text(doc.exportId), createdAt: text(doc.createdAt), environment: text(source?.environment),
+    workspace: text(source?.workspace), entries: number(totals?.entries), bytes: number(totals?.bytes),
+    ...(typeof doc.test === 'string' && TEST_MARK.test(doc.test) && { test: doc.test }) };
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+}
