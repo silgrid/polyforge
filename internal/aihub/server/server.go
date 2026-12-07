@@ -45,6 +45,8 @@ type Server struct {
 	// Registry is the workflow registry (polyforge#286 dev.31,
 	// workflows.go): its routes exist only on a store with its schema.
 	Registry *core.RegistryManager
+	// Alerts keeps the alert records and settings (alerts.go).
+	Alerts *core.AlertManager
 
 	// StaleAfter is the machines liveness threshold used by the machines
 	// read face: a machine whose last_heartbeat_at is older than this is
@@ -87,6 +89,7 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		Leases:   core.NewLeaseManager(db),
 		Repos:    core.NewRepoIdentities(db),
 		Registry: core.NewRegistryManager(db),
+		Alerts:   core.NewAlertManager(db),
 		pending:  newQueryRegistry(),
 		relay:    newRelayBudget(relayHolderQuota, relayMemberQuota, relayWindow),
 		replay:   machinesign.NewReplayCache(),
@@ -187,6 +190,15 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/conversations/{id}/messages", s.auth(s.hListMessages))
 	m.HandleFunc("POST /api/v1/conversations/{id}/members", s.auth(s.hAddGroupMembers))
 	m.HandleFunc("POST /api/v1/conversations/{id}/leave", s.auth(s.hLeaveGroup))
+	// Alert records and settings (alerts.go): reads for any key, writes
+	// for an admin. Reachability: a step agent cannot reach them — a step
+	// process holds no aihub key and the station's /aihub proxy refuses a
+	// step or task agent.
+	m.HandleFunc("GET /api/v1/alerts", s.auth(s.hListAlerts))
+	m.HandleFunc("POST /api/v1/alerts", s.authAdmin(s.hOpenAlert))
+	m.HandleFunc("POST /api/v1/alerts/{id}/clear", s.authAdmin(s.hClearAlert))
+	m.HandleFunc("GET /api/v1/alerts/settings", s.auth(s.hAlertSettings))
+	m.HandleFunc("PUT /api/v1/alerts/settings", s.authAdmin(s.hPutAlertSettings))
 
 	// Memory face.
 	m.HandleFunc("POST /api/v1/memories", s.auth(s.hCreateMemory))

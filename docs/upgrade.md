@@ -5345,3 +5345,93 @@ Nothing to do on upgrade. A migration started on rc.1 and continued after
 rolling back to dev.31 runs `docker` by name again: on such a machine its
 container steps stop with an error saying docker was not found (start the
 migration again after the rollback); on other machines nothing changes.
+
+## v0.3.0, alerts for a silent host and a rate-limiting model, as AIHub team messages (polyforge#296, rc.2)
+
+A host whose operator is an AIHub admin now patrols its AIHub every 60 s
+(each Cell's station, on its own AIHub) and raises two alerts:
+
+- **主机失联** (`machine_lost`): a machine whose last heartbeat is at
+  least 10 minutes old and whose last heartbeat held a work item (a
+  machine that went quiet with nothing in hand — a closed laptop — is not
+  a loss). It clears at the machine's next heartbeat.
+- **模型限流** (`rate_limit`): a harness and model with at least one job
+  in a rate-limit backoff (`throttled` in the fleet's live view) at every
+  patrol for 5 minutes. It clears after 10 minutes without one.
+
+AIHub judges nothing: it keeps the records and the settings. A key
+(`<kind>:<subject>`) has at most one open record, an open is atomic and a
+clear is conditional, so when several admin hosts patrol at once exactly
+one of them opens or clears a record, and only that request posts the
+record's team message — 「【告警】…」 or 「【已恢复】…」 — to the group
+conversation the settings name, inside the same transaction. No group
+set, a group deleted, or a patrolling admin who is not in it: the record
+still changes and lists, and no message goes. A cleared record is kept 30
+days.
+
+`pf fleet alerts [--all] [--json]` lists the open records (`--all`: the
+cleared ones kept too); every key sees the rate-limit records and a
+machine-lost record shows only to admins and the machine's operator.
+`pf fleet alerts config [--group G] [--machine-lost-minutes N]
+[--rate-limit-minutes N] [--json]` shows the settings and, with a flag,
+writes them (an admin only): the group by id or by the name of a group you
+are in (`--group ""` stops the messages), machine-lost 3–1440 minutes,
+rate-limit 1–120, and 0 turns a kind off. The routes are `GET
+/api/v1/alerts[?state=open|all]` and `GET /api/v1/alerts/settings` (any
+key), `POST /api/v1/alerts`, `POST /api/v1/alerts/{id}/clear` and `PUT
+/api/v1/alerts/settings` (an admin). A step agent reaches none of them: a
+step process holds no AIHub key and the station's `/aihub` proxy refuses
+a step or task agent.
+
+Known limits: the patrol runs on the admins' hosts, so when every admin
+host is down — or a team's only host is the one that went silent — no
+host raises the machine-lost alert. A host whose operator is not an admin
+does not patrol (it checks again every hour), and neither does one whose
+AIHub predates the routes. A patrolling host keeps the 5-minute and
+10-minute windows in memory: a station restart starts them again.
+
+The tables ship as `deploy/sql/v0.3.3` (purely additive, one transaction,
+run-once by its probe — `0` once both tables and the open-key index
+exist; a binary carrying the version that opened the store first already
+created them):
+
+```sql
+-- deploy/sql/v0.3.3/upgrade.sql — alert records and settings (polyforge#296).
+CREATE TABLE IF NOT EXISTS alerts (
+  id          TEXT PRIMARY KEY,
+  key         TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  subject     TEXT NOT NULL,
+  operator_id TEXT,
+  detail      TEXT NOT NULL DEFAULT '',
+  opened_at   TEXT NOT NULL,
+  opened_by   TEXT NOT NULL REFERENCES users(id),
+  cleared_at  TEXT,
+  cleared_by  TEXT REFERENCES users(id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_open_key ON alerts(key) WHERE cleared_at IS NULL;
+CREATE TABLE IF NOT EXISTS alert_settings (
+  id                   INTEGER PRIMARY KEY CHECK (id = 1),
+  group_id             TEXT,
+  machine_lost_minutes INTEGER NOT NULL,
+  rate_limit_minutes   INTEGER NOT NULL,
+  updated_by           TEXT NOT NULL REFERENCES users(id),
+  updated_at           TEXT NOT NULL
+);
+```
+
+Rolling back:
+
+- A shared AIHub whose deploy fails after the switch runs the version's
+  `rollback.sql` in the same window: both tables go, and with them the
+  records and settings written in the failed window (alert history only;
+  the hosts judge the conditions again). A later downgrade across v0.3.3
+  is refused by `deploy.sh`.
+- A host's built-in AIHub going back to rc.1: the rc.1 `pf` does not embed
+  v0.3.3, refuses the store as `aihub-schema-newer`, and the launcher
+  restores the snapshot taken before the upgrade (the alert records and
+  settings written since stay in the quarantined store).
+- An rc.1 host on an rc.2 AIHub never patrols and never calls the routes.
+  An rc.2 host on an older AIHub finds no alert route: its patrol stops
+  for an hour at a time with one log line, and `pf fleet alerts` fails
+  naming the AIHub as too old.

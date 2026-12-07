@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 83 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 83;
+/** The 89 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 89;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -56,6 +56,92 @@ export interface AddMembers {
 }
 export const AddMembers: GoType<AddMembers> = go.struct("api.AddMembers", () => [
   go.field("members", go.slice(go.string)),
+]);
+
+/** api.Alert (conformance/schema/api/Alert.schema.json) */
+export interface Alert {
+  id: string; // ID string
+  key: string; // Key string
+  kind: string; // Kind string
+  subject: string; // Subject string
+  detail: string; // Detail string
+  opened_at: string; // OpenedAt string
+  opened_by: string; // OpenedBy string
+  cleared_at?: string; // ClearedAt string
+  cleared_by?: string; // ClearedBy string
+}
+export const Alert: GoType<Alert> = go.struct("api.Alert", () => [
+  go.field("id", go.string),
+  go.field("key", go.string),
+  go.field("kind", go.string),
+  go.field("subject", go.string),
+  go.field("detail", go.string),
+  go.field("opened_at", go.string),
+  go.field("opened_by", go.string),
+  go.field("cleared_at", go.string, 'omitempty'),
+  go.field("cleared_by", go.string, 'omitempty'),
+]);
+
+/** api.AlertChange (conformance/schema/api/AlertChange.schema.json) */
+export interface AlertChange {
+  alert: Alert; // Alert api.Alert
+  changed: boolean; // Changed bool
+  message_id?: string; // MessageID string
+  message_skipped?: string; // MessageSkipped string
+}
+export const AlertChange: GoType<AlertChange> = go.struct("api.AlertChange", () => [
+  go.field("alert", Alert),
+  go.field("changed", go.bool),
+  go.field("message_id", go.string, 'omitempty'),
+  go.field("message_skipped", go.string, 'omitempty'),
+]);
+
+/** api.AlertClear (conformance/schema/api/AlertClear.schema.json) */
+export interface AlertClear {
+  message?: string; // Message string
+}
+export const AlertClear: GoType<AlertClear> = go.struct("api.AlertClear", () => [
+  go.field("message", go.string, 'omitempty'),
+]);
+
+/** api.AlertOpen (conformance/schema/api/AlertOpen.schema.json) */
+export interface AlertOpen {
+  kind: string; // Kind string
+  subject: string; // Subject string
+  detail: string; // Detail string
+  message?: string; // Message string
+}
+export const AlertOpen: GoType<AlertOpen> = go.struct("api.AlertOpen", () => [
+  go.field("kind", go.string),
+  go.field("subject", go.string),
+  go.field("detail", go.string),
+  go.field("message", go.string, 'omitempty'),
+]);
+
+/** api.AlertSettings (conformance/schema/api/AlertSettings.schema.json) */
+export interface AlertSettings {
+  group_id: string; // GroupID string
+  group_name?: string; // GroupName string
+  machine_lost_minutes: number; // MachineLostMinutes int
+  rate_limit_minutes: number; // RateLimitMinutes int
+  updated_by?: string; // UpdatedBy string
+  updated_at?: string; // UpdatedAt string
+}
+export const AlertSettings: GoType<AlertSettings> = go.struct("api.AlertSettings", () => [
+  go.field("group_id", go.string),
+  go.field("group_name", go.string, 'omitempty'),
+  go.field("machine_lost_minutes", go.int),
+  go.field("rate_limit_minutes", go.int),
+  go.field("updated_by", go.string, 'omitempty'),
+  go.field("updated_at", go.string, 'omitempty'),
+]);
+
+/** api.AlertsList (conformance/schema/api/AlertsList.schema.json) */
+export interface AlertsList {
+  alerts: Alert[] | null; // Alerts []api.Alert
+}
+export const AlertsList: GoType<AlertsList> = go.struct("api.AlertsList", () => [
+  go.field("alerts", go.slice(Alert)),
 ]);
 
 /** api.AnalyzeResult (conformance/schema/api/AnalyzeResult.schema.json) */
