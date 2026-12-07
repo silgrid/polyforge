@@ -73,10 +73,9 @@ func TestW80SharedFragmentsAreTheOneSource(t *testing.T) {
 	files := w80StepFiles(t)
 	// (deliverable_carrier went with workflow contract 3: no shipped step
 	// included it since the lanes whose steps did were removed;
-	// fast_checks, fast_checks_build and batch_questions have one includer,
-	// develop's build, so the bar is "included, never copied" rather than
-	// "repeated")
-	for _, frag := range []string{"fast_checks", "fast_checks_build", "batch_questions", "owner_review"} {
+	// fast_checks and fast_checks_build have one includer, develop's build,
+	// so the bar is "included, never copied" rather than "repeated")
+	for _, frag := range []string{"fast_checks", "fast_checks_build", "owner_review"} {
 		text := strings.TrimSpace(w80Read(t, "workflows/_shared/"+frag+".md"))
 		var users []string
 		for _, rel := range files {

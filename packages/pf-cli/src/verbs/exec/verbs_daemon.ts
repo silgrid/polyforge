@@ -526,7 +526,7 @@ async function patchCleanPause(hub: AihubClient, wi: string, value: boolean): Pr
 }
 
 // ---------------------------------------------------------------------------
-// resume — one verb, two doors (polyforge#116): a PARKED work item gets the
+// resume — one verb, two doors: a PARKED work item gets the
 // §6.4 owner move (the hub's resume-parked door with the human's key — to
 // ready, then the station's claim; or with --replan to draft, nothing
 // claimed); any other status clears clean_pause at the hub and tells the

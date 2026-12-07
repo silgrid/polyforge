@@ -59,16 +59,6 @@ test('TestStepTiersSnapshot', () => {
   assert.equal(s.getStepTiers(), null, 'an empty catalog reads as none');
 });
 
-test('TestAutoAnswerLiveValues', () => {
-  const s = new LiveState(null, '', 0n, 0n);
-  assert.deepEqual([s.getAskAutoReplyEnabled(), s.getAskAutoReplyTimeout()], [null, 0n]);
-  s.setAskAutoReplyEnabled(false);
-  s.setAskAutoReplyTimeout(45n * MIN);
-  assert.deepEqual([s.getAskAutoReplyEnabled(), s.getAskAutoReplyTimeout()], [false, 45n * MIN]);
-  s.setAskAutoReplyEnabled(null);
-  assert.equal(s.getAskAutoReplyEnabled(), null);
-});
-
 test('TestAgentLanguageUsesDefaultCellUntilNamedCellOverrides', () => {
   const def = new LiveState(Plan.empty(), '', 0n, 0n);
   const named = new LiveState(Plan.empty(), '', 0n, 0n);

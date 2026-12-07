@@ -305,8 +305,7 @@ func upgradeStatements(block string) []string {
 // sqlVer031 adds the workflow registry's tables and work_items.lane_pin
 // (polyforge#286 dev.31).
 // sqlVer032 rebuilds work_items and wi_dependencies for the work-item
-// main states, the source column and the fixes / follows_up kinds
-// (polyforge#346).
+// main states, the source column and the fixes / follows_up kinds.
 // sqlVer033 adds the alert records and settings.
 // sqlVer034 adds the run notes.
 // sqlVer035 adds schedules' kind rows and the idempotent create's keys.
