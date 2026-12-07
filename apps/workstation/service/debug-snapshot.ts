@@ -1,13 +1,14 @@
 // The host page's 调试 panel (polyforge#286 dev.31; README「调试快照」; shape in @polyforge/shared debug.ts):
 // GET /api/workstation/debug[?stream=<the page's stream id>] answers what this host holds in memory now — its event
-// streams, terminals and session hosts — as states, counts and times. Built in one synchronous pass from read-only
-// readers, field by field: no I/O, no pf, no supervisor, no session host made, no runtime or adapter asked, and nothing
+// streams, terminals, session hosts and what holds off maintenance — as states, counts and times. Built in one
+// synchronous pass from read-only readers, field by field: no I/O, no pf, no supervisor, no session host made, no adapter
+// asked and of a runtime only its in-memory options(), and nothing
 // it reads changes (README lists each guarantee and debug-snapshot.test.ts checks them). A reader that throws leaves its
 // part empty and the rest is answered; nothing is logged (a panel reads every 2 s). Reach: the host login only — a step
 // or task agent's process has none.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { debugSessionRowsMax, debugSnapshotVersion } from '@polyforge/shared';
-import type { DebugSessionRow, DebugSnapshot } from '@polyforge/shared';
+import type { DebugHolds, DebugSessionRow, DebugSnapshot } from '@polyforge/shared';
 import { heartbeatMs, maxBufferedBytes, maxStreams } from './event-stream.ts';
 import type { StreamsDebug } from './event-stream.ts';
 import { HttpError, json } from './http.ts';
@@ -21,6 +22,8 @@ export type DebugSources = {
   startedAt: number;
   /** A maintenance lease held or being taken, read without dropping an expired lease. */
   maintenance(): boolean;
+  /** Each host-wide hold's current value (station.ts hostHolds). */
+  holds(): DebugHolds;
   streams(token: string, self: string | undefined): StreamsDebug;
   terminals(): { running: number; detached: number };
   /** The session hosts already made (used since the service started); never one made for this. */
@@ -40,6 +43,7 @@ const busyRow = (row: DebugSessionRow) => row.turn !== 'idle' || row.awaitingInp
 export function debugSnapshot(sources: DebugSources, token: string, self: string | undefined): DebugSnapshot {
   const streams = attempt(() => sources.streams(token, self), { total: 0, others: 0, opened: 0, refused: 0, cut: 0, mine: [], watched: [] });
   const terminals = attempt(() => sources.terminals(), { running: 0, detached: 0 });
+  const holds = attempt(() => sources.holds(), undefined);
   const watched = new Set(streams.watched);
   const rows = attempt(() => [...sources.sessions()], []).sort((a, b) =>
     Number(watched.has(b.id)) - Number(watched.has(a.id)) || Number(busyRow(b)) - Number(busyRow(a)) ||
@@ -48,6 +52,7 @@ export function debugSnapshot(sources: DebugSources, token: string, self: string
     version: debugSnapshotVersion,
     now: Date.now(),
     service: { startedAt: sources.startedAt, maintenance: attempt(() => sources.maintenance(), false) },
+    holds: holdsOf(holds),
     streams: {
       max: maxStreams, heartbeatMs, maxQueuedBytes: maxBufferedBytes,
       total: streams.total, others: streams.others, opened: streams.opened, refused: streams.refused, cut: streams.cut,
@@ -59,6 +64,17 @@ export function debugSnapshot(sources: DebugSources, token: string, self: string
   };
 }
 
+/** The holds again, field by field; a reader that threw reads as nothing held. */
+function holdsOf(holds: DebugHolds | undefined): DebugHolds {
+  const oldest = holds?.writes.oldest;
+  return {
+    writes: { count: holds?.writes.count ?? 0, oldest: oldest ? { route: oldest.route, since: oldest.since } : null },
+    harnesses: holds?.harnesses ?? false, terminals: holds?.terminals ?? false, claudeAccount: holds?.claudeAccount ?? false,
+    github: holds?.github ?? false, remote: holds?.remote ?? false, hostEnv: holds?.hostEnv ?? false,
+    containers: holds?.containers ?? false, systemPackages: holds?.systemPackages ?? false, rebuild: holds?.rebuild ?? false,
+  };
+}
+
 /** A row again, field by field: what a host's debug() gains later never rides along. */
 function debugRow(row: DebugSessionRow): DebugSessionRow {
   const { busy, journal, lastEvent, lastExit } = row;
@@ -67,6 +83,7 @@ function debugRow(row: DebugSessionRow): DebugSessionRow {
     turn: row.turn, turnSince: row.turnSince, abortRequested: row.abortRequested, queued: row.queued, tools: row.tools,
     awaitingInput: row.awaitingInput, background: row.background, watchers: row.watchers,
     busy: { dispatching: busy.dispatching, delivering: busy.delivering, controlling: busy.controlling, forking: busy.forking },
+    runtimeBusy: row.runtimeBusy, locked: row.locked,
     journal: { head: journal.head, kept: journal.kept, bytes: journal.bytes },
     lastEvent: lastEvent && { type: lastEvent.type, at: lastEvent.at },
     lastExit: lastExit && { at: lastExit.at, killed: lastExit.killed },

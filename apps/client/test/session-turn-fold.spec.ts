@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { chooseTheme } from './theme-mist-fixture.ts';
 import { fontSize, fontWeight, screens } from './screens.ts';
+import { runningSubagentsFold } from './session-quiet.ts';
 
 // A finished turn folds its process — the replies and tool calls before its final answer — under one line, as pi-web
 // does; the turn in progress stays flat. Tool cards carry the design's header band, turns sit 25px apart, and running
@@ -244,6 +245,12 @@ test('running sub-agents list above the composer with their time, open their car
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await expect(list).toHaveCount(0);
 });
+
+for (const [id, detail] of [['seed-claude', true], ['seed-pi', false]] as const) {
+  test(`${id}: running sub-agents of an answered turn fold with its calls, the running list shows each card in the fold`, async ({ page, request }) => {
+    await runningSubagentsFold(page, request, id, detail);
+  });
+}
 
 test('background work lists as a task with its reported start; after a reload the replayed start still counts from then', async ({ page, request }) => {
   await openPi(page);

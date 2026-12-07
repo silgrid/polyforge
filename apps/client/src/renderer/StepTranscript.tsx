@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { TranscriptEntry, TranscriptPage, TranscriptRead } from '../shared/jobs-wire.ts';
 import { whenShown } from './poll.ts';
+import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { Button, ErrorDetail } from './ui/index.ts';
 import './step-transcript.css';
 
@@ -76,7 +77,7 @@ function Entry({ entry }: { entry: TranscriptEntry }) {
   }
   return <li className="step-transcript-entry" data-kind={kind} data-role={role}>
     <div className="step-transcript-head"><strong>{kind === 'error' ? '错误' : roleLabels[role]}</strong><When at={entry.at} /></div>
-    <p>{text}</p>
+    {role === 'assistant' && kind === 'text' ? <SafeSessionMarkdown text={text} /> : <p>{text}</p>}
     <Cut entry={entry} />
   </li>;
 }
