@@ -622,6 +622,64 @@ workflow step or a task agent the verb is refused `DAEMON-403` like every
 data-plane verb. The ops are `alertsList` and `alertsConfig` in
 `@polyforge/pf-cli/verbs/fleet`.
 
+## `pf file followup` — the follow-up ledger
+
+The follow-up ledger (polyforge#357) is an AIHub table of the items
+delivered work items leave for later, one row per item of a project:
+items whose title has the same fingerprint (the ordered rule in
+`skills/polyforge/verbs/followup.md`) are one item, and every work item
+that reported it is one of its sources. A row is `unclaimed`, `claimed`
+by a work item of its project, or `dismissed` with a reason; a claim whose
+work item was canceled or failed reads as `unclaimed`, and an item
+reported again after its claiming work item finished goes back to
+`unclaimed`. Every action goes through the station's `/aihub` proxy:
+
+- `pf file followup list --project P [--state unclaimed|claimed|dismissed|all]
+  [--area A] [--source <id>] [--limit N] [--after <fu_id>]` — `GET
+  /api/v1/followups`, any reader of the project; `unclaimed` by default,
+  oldest first, 50 a page (at most 200). The human face is one row per
+  item (`ID STATE AREA SEVERITY SEEN SOURCE CLAIM TITLE`), then `<n> of
+  <total>` and `next: --after <fu_id>` while more pages remain, or `no
+  follow-up`; `--json` prints AIHub's answer as is (`{followups, total,
+  next?}`, each item with its `sources` and `occurrences`).
+- `pf file followup add <id> --title T [--body TEXT|-|@file] [--area A]
+  [--severity S] [--note <note id>] [--recurs <fu_id>]` — `POST
+  /api/v1/followups`: reports an item for work item `<id>`, which you must
+  be able to decide on (its reporter, a project maintainer or an admin;
+  `AUTH-403` otherwise). The title is one line of at most 200 bytes with at
+  least one word to fingerprint (`CORE-400`); `--recurs` names an existing
+  item this one is judged the same as. It prints `added`, `already in the
+  ledger: added this work item as a source` or `already reported by this
+  work item`, then the item.
+- `pf file followup claim <fu_id> --ticket <id>` — a project writer ties
+  the item to a work item of its project; the same claim again changes
+  nothing; an item another work item claimed is `CORE-409`
+  `FOLLOWUP_CLAIMED`, a dismissed one `FOLLOWUP_DISMISSED`.
+- `pf file followup dismiss <fu_id> --reason TEXT` — a reporter of one of
+  the item's source work items, a project maintainer or an admin; a claimed
+  item is `CORE-409` `FOLLOWUP_CLAIMED`; a dismissed one answers as it
+  stands.
+- `pf file followup import-memories --project P [--dry-run]` — copies the
+  memory ledger kept before the table (`doc.track` memories tagged
+  `followup`, titled `follow-up ledger: <project>#<seq>`; each title's
+  newest record) into the table: owning rows with their state, claim and
+  dismissal reason first, then pointer rows as one more source of the item
+  they point to. Running it again adds nothing; the memories are not
+  changed. A row it cannot write is named on stderr (`not imported: …`)
+  and the command exits 1 after writing the rest. It goes with the v0.3.0
+  release.
+
+A work item create may claim items in its own transaction
+(`claims_followups` in `POST /api/v1/work-items`): one that is not
+unclaimed refuses the whole create. A workflow step reports through the
+station only (`POST /api/v1/work-items/{id}/followups`, signed by the
+machine holding the work item's session while it wraps up; `CORE-409`
+`NOT_SESSION_MACHINE` / `NOT_WRAPPING` otherwise). An AIHub that predates
+the ledger answers the router's 404 and the verb fails `HTTP-404: file
+followup <action>: this AIHub has no follow-up ledger (its route answered
+404: it predates it) — upgrade the AIHub`. Inside a workflow step or a task
+agent the verb is refused `DAEMON-403` like every data-plane verb.
+
 ## `pf msg` — user-to-user messages
 
 `pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]`
