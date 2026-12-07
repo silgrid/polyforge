@@ -400,6 +400,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const follow = useRef(restoring.current?.follow ?? true);
   const savePosition = useRef(0);
   const beforePrepend = useRef<{ height: number; top: number } | null>(null);
+  // The streaming row grew since the size observer last ran (followReply).
+  const streamGrew = useRef(false);
   useLayoutEffect(() => { notify.current = { onSettled, onActivity, onToolEnd }; }, [onSettled, onActivity, onToolEnd]);
   useLayoutEffect(() => { composerUpdate.current = updateComposer; }, [updateComposer]);
   useLayoutEffect(() => {
@@ -421,19 +423,29 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       if (saved.follow) el.scrollTop = el.scrollHeight;
       else el.scrollTop = target ? el.scrollTop + target.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.anchor!.offset : saved.top;
     } else if (follow.current) el.scrollTop = el.scrollHeight;
+    streamGrew.current = false;
     // `status`: the line that a running turn is at work comes and goes with it.
   }, [history, live, streaming, tools, loading, status]);
   // The streaming row grows on its own chunks (the view does not render for them): a reader scrolled up hears of it.
   // Following them is the transcript's size observer's, after the frame's layout: a read of scrollHeight here, in a
   // layout effect, would lay the whole transcript out once more for every chunk.
-  const followReply = useCallback(() => { if (thread.current && !follow.current) setUnseen(true); }, []);
+  const followReply = useCallback(() => {
+    if (!thread.current) return;
+    if (follow.current) streamGrew.current = true;
+    else setUnseen(true);
+  }, []);
   useEffect(() => () => cancelAnimationFrame(savePosition.current), []);
   useLayoutEffect(() => {
     const el = thread.current;
     if (!el) return;
-    // The thread's own box and its content's: after a layout, a following thread takes its new tail into view.
-    const observer = new ResizeObserver(() => {
-      if (follow.current && !beforePrepend.current && !restoring.current) el.scrollTop = el.scrollHeight;
+    // After a layout a following thread takes its new tail into view: always when its own box changed, but for its
+    // content only when the streaming row grew. Content that changes on its own (a diagram drawn late, a card the
+    // reader opens or swaps to its code) is not followed: the control just clicked stays under the pointer.
+    const observer = new ResizeObserver(entries => {
+      const grew = streamGrew.current;
+      streamGrew.current = false;
+      if (!follow.current || beforePrepend.current || restoring.current) return;
+      if (grew || entries.some(entry => entry.target === el)) el.scrollTop = el.scrollHeight;
     });
     observer.observe(el);
     const content = el.querySelector(':scope > .session-transcript');

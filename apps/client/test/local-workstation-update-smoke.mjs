@@ -282,8 +282,8 @@ try {
   }, menuId), { label: '检查主机更新…', visible: true, enabled: true, accelerator: 'CommandOrControl+Shift+U' });
   assert.equal(await launcher.evaluate(() => typeof window.polyforgeLocalWorkstation), 'undefined');
   assert.deepEqual(await ownedPage.evaluate(() => Object.keys(window.polyforgeLocalWorkstation).sort()),
-    ['checkAppUpdate', 'copyHostKey', 'exportData', 'hostKey', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal',
-      'revealExport', 'revealWorkspace', 'setResources', 'update', 'upgradeImage']);
+    ['checkAppUpdate', 'copyHostKey', 'exportData', 'hostKey', 'hostMode', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources',
+      'restartForMode', 'restartLocal', 'revealExport', 'revealWorkspace', 'setHostMode', 'setResources', 'update', 'upgradeImage']);
   assert.equal(await ownedPage.evaluate(() => {
     const frame = document.body.appendChild(document.createElement('iframe'));
     try { return typeof frame.contentWindow.polyforgeLocalWorkstation; }
