@@ -34,6 +34,7 @@ type signVec struct {
 	BodyB64      string `json:"body_b64"`
 	Timestamp    int64  `json:"timestamp,string"`
 	MachineID    string `json:"machine_id"`
+	Nonce        string `json:"nonce,omitempty"`
 	CanonicalB64 string `json:"canonical_b64"`
 	Signature    string `json:"signature"`
 }
@@ -47,6 +48,7 @@ type verifyVec struct {
 	BodyB64   string `json:"body_b64"`
 	Timestamp int64  `json:"timestamp,string"`
 	MachineID string `json:"machine_id"`
+	Nonce     string `json:"nonce,omitempty"`
 	Signature string `json:"signature"`
 	Want      bool   `json:"want"`
 }
@@ -75,6 +77,8 @@ type constants struct {
 	HeaderMachineID  string `json:"header_machine_id"`
 	HeaderTimestamp  string `json:"header_timestamp"`
 	HeaderSignature  string `json:"header_signature"`
+	HeaderNonce      string `json:"header_nonce"`
+	NonceLen         int    `json:"nonce_len"`
 	Window           int    `json:"window"`
 	ReplayQuota      int    `json:"replay_quota"`
 	ReplayTTLSeconds int    `json:"replay_ttl_seconds"`
@@ -106,6 +110,7 @@ type req struct {
 	body         []byte
 	ts           int64
 	machineID    string
+	nonce        string
 }
 
 func requests() []req {
@@ -115,17 +120,21 @@ func requests() []req {
 		bin[i] = byte(i)
 	}
 	return []req{
-		{"POST", "/api/v1/machines/heartbeat", []byte(`{"machine_id":"m1"}`), 1_700_000_000, "m1"},
-		{"GET", "/api/v1/machines/inbox", nil, 1_700_000_001, "m1"},
-		{"GET", "/api/v1/machines/inbox", []byte{}, 1_700_000_001, "m1"},
-		{"PATCH", "/api/v1/work-items/task#1/attrs", []byte(`{"key":"landing","value":{"a":1}}`), 1_764_800_000, "mach_7f3a"},
-		{"POST", "/api/v1/leases/landing/acquire", big, 1_764_800_123, "m-é-ü"},
-		{"DELETE", "/api/v1/x y/%zz", bin, 0, ""},
-		{"POST", "/p", []byte("\n"), -1, "m"},
-		{"POST", "/p", []byte("x"), 9_007_199_254_740_993, "m"},
-		{"POST", "/p", []byte("x"), -9_223_372_036_854_775_808, "m"},
-		{"get", "/中文/路径", []byte("😀"), 42, "机器"},
-		{"POST", "/bytes/\xff\xfe", []byte("\xff"), 7, "m"},
+		{"POST", "/api/v1/machines/heartbeat", []byte(`{"machine_id":"m1"}`), 1_700_000_000, "m1", ""},
+		{"GET", "/api/v1/machines/inbox", nil, 1_700_000_001, "m1", ""},
+		{"GET", "/api/v1/machines/inbox", []byte{}, 1_700_000_001, "m1", ""},
+		{"PATCH", "/api/v1/work-items/task#1/attrs", []byte(`{"key":"landing","value":{"a":1}}`), 1_764_800_000, "mach_7f3a", ""},
+		{"POST", "/api/v1/leases/landing/acquire", big, 1_764_800_123, "m-é-ü", ""},
+		{"DELETE", "/api/v1/x y/%zz", bin, 0, "", ""},
+		{"POST", "/p", []byte("\n"), -1, "m", ""},
+		{"POST", "/p", []byte("x"), 9_007_199_254_740_993, "m", ""},
+		{"POST", "/p", []byte("x"), -9_223_372_036_854_775_808, "m", ""},
+		{"get", "/中文/路径", []byte("😀"), 42, "机器", ""},
+		{"POST", "/bytes/\xff\xfe", []byte("\xff"), 7, "m", ""},
+		{"POST", "/api/v1/machines/heartbeat", []byte(`{"machine_id":"m1"}`), 1_700_000_000, "m1", "00112233445566778899aabbccddeeff"},
+		{"POST", "/api/v1/work-items", []byte(`{"goal":"same"}`), 1_764_800_000, "mach_7f3a", "0123456789abcdef0123456789abcdef"},
+		{"POST", "/api/v1/work-items", []byte(`{"goal":"same"}`), 1_764_800_000, "mach_7f3a", "fedcba9876543210fedcba9876543210"},
+		{"GET", "/api/v1/machines/inbox", nil, 1_764_800_001, "m-é-ü", "ffffffffffffffffffffffffffffffff"},
 	}
 }
 
@@ -134,7 +143,8 @@ func TestMachinesignVectorsAreCurrent(t *testing.T) {
 		Comment: "internal/common/machinesign over fixed Ed25519 seeds; times are unix milliseconds, int64s are strings; " + regen,
 		Constants: constants{
 			HeaderMachineID: machinesign.HeaderMachineID, HeaderTimestamp: machinesign.HeaderTimestamp,
-			HeaderSignature: machinesign.HeaderSignature, Window: machinesign.Window,
+			HeaderSignature: machinesign.HeaderSignature, HeaderNonce: machinesign.HeaderNonce,
+			NonceLen: machinesign.NonceLen, Window: machinesign.Window,
 			ReplayQuota: machinesign.ReplayQuota, ReplayTTLSeconds: int(machinesign.ReplayTTL / time.Second),
 			ReplayFresh: int(machinesign.ReplayFresh), ReplayDuplicate: int(machinesign.ReplayDuplicate),
 			ReplayOverQuota: int(machinesign.ReplayOverQuota),
@@ -146,9 +156,9 @@ func TestMachinesignVectorsAreCurrent(t *testing.T) {
 		pub := priv.Public().(ed25519.PublicKey)
 		f.Sign = append(f.Sign, signVec{
 			SeedHex: hex.EncodeToString(priv.Seed()), PublicHex: hex.EncodeToString(pub), PublicB64: b64(pub),
-			Method: r.method, PathB64: b64([]byte(r.path)), BodyB64: b64(r.body), Timestamp: r.ts, MachineID: r.machineID,
-			CanonicalB64: b64([]byte(machinesign.Canonical(r.method, r.path, r.body, r.ts, r.machineID))),
-			Signature:    machinesign.Sign(priv, r.method, r.path, r.body, r.ts, r.machineID),
+			Method: r.method, PathB64: b64([]byte(r.path)), BodyB64: b64(r.body), Timestamp: r.ts, MachineID: r.machineID, Nonce: r.nonce,
+			CanonicalB64: b64([]byte(machinesign.Canonical(r.method, r.path, r.body, r.ts, r.machineID, r.nonce))),
+			Signature:    machinesign.Sign(priv, r.method, r.path, r.body, r.ts, r.machineID, r.nonce),
 		})
 	}
 
@@ -158,14 +168,17 @@ func TestMachinesignVectorsAreCurrent(t *testing.T) {
 	other := ed25519.NewKeyFromSeed(seed("b")).Public().(ed25519.PublicKey)
 	const ts = int64(1_764_800_000)
 	body := []byte(`{"k":"v"}`)
-	sig := machinesign.Sign(priv, "POST", "/api/v1/x", body, ts, "m1")
+	sig := machinesign.Sign(priv, "POST", "/api/v1/x", body, ts, "m1", "")
 	nowMs := func(d int64) int64 { return (ts+d)*1000 + 0 }
-	add := func(name string, key ed25519.PublicKey, now int64, method, path string, body []byte, ts int64, mid, sig string) {
+	addN := func(name string, key ed25519.PublicKey, now int64, method, path string, body []byte, ts int64, mid, nonce, sig string) {
 		f.Verify = append(f.Verify, verifyVec{
 			Name: name, PublicHex: hex.EncodeToString(key), NowMs: now, Method: method, PathB64: b64([]byte(path)),
-			BodyB64: b64(body), Timestamp: ts, MachineID: mid, Signature: sig,
-			Want: machinesign.Verify(key, time.UnixMilli(now), method, path, body, ts, mid, sig, nil),
+			BodyB64: b64(body), Timestamp: ts, MachineID: mid, Nonce: nonce, Signature: sig,
+			Want: machinesign.Verify(key, time.UnixMilli(now), method, path, body, ts, mid, nonce, sig, nil),
 		})
+	}
+	add := func(name string, key ed25519.PublicKey, now int64, method, path string, body []byte, ts int64, mid, sig string) {
+		addN(name, key, now, method, path, body, ts, mid, "", sig)
 	}
 	add("valid", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", sig)
 	add("window edge past", pub, nowMs(300), "POST", "/api/v1/x", body, ts, "m1", sig)
@@ -199,6 +212,18 @@ func TestMachinesignVectorsAreCurrent(t *testing.T) {
 		bitflip[10] = '0'
 	}
 	add("bit flipped", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", string(bitflip))
+	const nonce = "0123456789abcdef0123456789abcdef"
+	nsig := machinesign.Sign(priv, "POST", "/api/v1/x", body, ts, "m1", nonce)
+	addN("nonce valid", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", nonce, nsig)
+	addN("nonce other", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", "fedcba9876543210fedcba9876543210", nsig)
+	add("nonce signature without its nonce", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", nsig)
+	addN("five-line signature with a nonce", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", nonce, sig)
+	upper := strings.ToUpper(nonce)
+	addN("nonce upper-case", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", upper,
+		machinesign.Sign(priv, "POST", "/api/v1/x", body, ts, "m1", upper))
+	addN("nonce short", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", nonce[:31],
+		machinesign.Sign(priv, "POST", "/api/v1/x", body, ts, "m1", nonce[:31]))
+	addN("nonce window past 301", pub, nowMs(301), "POST", "/api/v1/x", body, ts, "m1", nonce, nsig)
 
 	for _, c := range []struct{ now, ts int64 }{
 		{1_000_000, 1_000}, {1_000_000, 700}, {1_000_000, 699}, {1_000_000, 1_300}, {1_000_000, 1_301},
@@ -269,6 +294,7 @@ type tsSigned struct {
 	BodyB64      string `json:"body_b64"`
 	Timestamp    string `json:"timestamp"`
 	MachineID    string `json:"machine_id"`
+	Nonce        string `json:"nonce"`
 	CanonicalB64 string `json:"canonical_b64"`
 	Signature    string `json:"signature"`
 }
@@ -312,13 +338,13 @@ func TestTSSignedVectorsVerifyInGo(t *testing.T) {
 			t.Fatalf("#%d: timestamp %q", i, v.Timestamp)
 		}
 		path, body := string(dec(v.PathB64)), dec(v.BodyB64)
-		if got := machinesign.Canonical(v.Method, path, body, ts, v.MachineID); got != string(dec(v.CanonicalB64)) {
+		if got := machinesign.Canonical(v.Method, path, body, ts, v.MachineID, v.Nonce); got != string(dec(v.CanonicalB64)) {
 			t.Errorf("#%d: canonical differs:\n go %q\n ts %q", i, got, dec(v.CanonicalB64))
 		}
-		if !machinesign.Verify(pub, time.Unix(ts, 0), v.Method, path, body, ts, v.MachineID, v.Signature, nil) {
+		if !machinesign.Verify(pub, time.Unix(ts, 0), v.Method, path, body, ts, v.MachineID, v.Nonce, v.Signature, nil) {
 			t.Errorf("#%d: Go refuses the TS signature %s", i, v.Signature)
 		}
-		if got := machinesign.Sign(priv, v.Method, path, body, ts, v.MachineID); got != v.Signature {
+		if got := machinesign.Sign(priv, v.Method, path, body, ts, v.MachineID, v.Nonce); got != v.Signature {
 			t.Errorf("#%d: Go signs %s, TS signed %s", i, got, v.Signature)
 		}
 	}

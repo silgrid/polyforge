@@ -1,9 +1,10 @@
 // Package machinesign is the one signing scheme of the cross-machine
 // machine face: Ed25519 over
 //
-//	METHOD\nPATH\nsha256hex(body)\nTIMESTAMP\nMACHINE_ID
+//	METHOD\nPATH\nsha256hex(body)\nTIMESTAMP\nMACHINE_ID\nNONCE
 //
-// with the three X-PF-* headers, a ±300 s clock window and a
+// with the four X-PF-* headers (NONCE: X-PF-Nonce, 32 lowercase hex
+// characters, fresh per request), a ±300 s clock window and a
 // bounded anti-replay cache (512 live entries per bucket, 600 s TTL;
 // aihub keys one bucket per machine id per signed-route lane —
 // A2; no global eviction — every check sweeps
@@ -12,12 +13,20 @@
 // (verify) and the daemon (sign) use this package, so the canonical
 // string cannot drift.
 //
+// The nonce makes two identical requests in one second sign different
+// bytes (Ed25519 is deterministic), so the cache records the nonce, not
+// the second. A request with no X-PF-Nonce is the earlier five-line form
+// (no trailing newline): it still verifies, and its cache entry is the
+// signature itself, so a same-second repeat of it is still a replay. That
+// form stays only while hosts older than their AIHub may sign with it.
+//
 // Note: PATH is the URL path only; query parameters are NOT covered by the
 // signature (the inbox faces/wait parameters are unsigned today).
 package machinesign
 
 import (
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -32,7 +41,11 @@ const (
 	HeaderMachineID = "X-PF-Machine-ID"
 	HeaderTimestamp = "X-PF-Timestamp"
 	HeaderSignature = "X-PF-Signature"
+	HeaderNonce     = "X-PF-Nonce"
 )
+
+// NonceLen is the nonce's length in lowercase hex characters (16 bytes).
+const NonceLen = 32
 
 // Window is the accepted clock skew (seconds, either direction).
 const Window = 300
@@ -77,16 +90,57 @@ const (
 	ReplayTTL   = 600 * time.Second
 )
 
-// Canonical builds the signed string.
-func Canonical(method, path string, body []byte, timestamp int64, machineID string) string {
+// Canonical builds the signed string; an empty nonce builds the five-line
+// form a request without X-PF-Nonce was signed over.
+func Canonical(method, path string, body []byte, timestamp int64, machineID, nonce string) string {
 	sum := sha256.Sum256(body)
-	return method + "\n" + path + "\n" + hex.EncodeToString(sum[:]) + "\n" +
+	s := method + "\n" + path + "\n" + hex.EncodeToString(sum[:]) + "\n" +
 		strconv.FormatInt(timestamp, 10) + "\n" + machineID
+	if nonce != "" {
+		s += "\n" + nonce
+	}
+	return s
 }
 
 // Sign answers the hex signature of the canonical string.
-func Sign(key ed25519.PrivateKey, method, path string, body []byte, timestamp int64, machineID string) string {
-	return hex.EncodeToString(ed25519.Sign(key, []byte(Canonical(method, path, body, timestamp, machineID))))
+func Sign(key ed25519.PrivateKey, method, path string, body []byte, timestamp int64, machineID, nonce string) string {
+	return hex.EncodeToString(ed25519.Sign(key, []byte(Canonical(method, path, body, timestamp, machineID, nonce))))
+}
+
+// NewNonce answers a fresh random nonce.
+func NewNonce() string {
+	var b [NonceLen / 2]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic("machinesign: no randomness: " + err.Error())
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// ValidNonce answers whether n is a nonce's one spelling: exactly NonceLen
+// lowercase hex characters. One spelling per value keeps the cache key
+// exact.
+func ValidNonce(n string) bool {
+	if len(n) != NonceLen {
+		return false
+	}
+	for i := 0; i < len(n); i++ {
+		c := n[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// ReplayKey is a verified request's anti-replay cache entry: its nonce,
+// else (the five-line form) its signature in lowercase hex — Verify
+// accepts any case and surrounding space, so every spelling of one
+// signature must be one entry. The prefixes keep the two kinds apart.
+func ReplayKey(signatureHex, nonce string) string {
+	if nonce != "" {
+		return "nonce:" + nonce
+	}
+	return "sig:" + strings.ToLower(strings.TrimSpace(signatureHex))
 }
 
 // VerifyTimestamp answers whether ts is inside the ±Window of now.
@@ -98,24 +152,27 @@ func VerifyTimestamp(now time.Time, timestamp int64) bool {
 	return delta <= Window
 }
 
-// Verify checks the signature, the timestamp window and the replay cache.
-// It answers (accepted, error). A replay is a valid signature seen before
-// (machine + signature hex); nothing takes effect on a refused signature.
+// Verify checks the nonce's spelling, the signature, the timestamp window
+// and the replay cache. A replay is a valid request whose ReplayKey was
+// seen before; nothing takes effect on a refused signature.
 // A non-nil replay is checked in the bucket named by the machine id
 // itself; aihub passes nil and records each signature in its machine ×
 // lane bucket only after authorization (server/machineface.go).
-func Verify(publicKey ed25519.PublicKey, now time.Time, method, path string, body []byte, timestamp int64, machineID, signatureHex string, replay *ReplayCache) bool {
+func Verify(publicKey ed25519.PublicKey, now time.Time, method, path string, body []byte, timestamp int64, machineID, nonce, signatureHex string, replay *ReplayCache) bool {
 	if !VerifyTimestamp(now, timestamp) {
+		return false
+	}
+	if nonce != "" && !ValidNonce(nonce) {
 		return false
 	}
 	sig, err := hex.DecodeString(strings.TrimSpace(signatureHex))
 	if err != nil || len(sig) != ed25519.SignatureSize {
 		return false
 	}
-	if !ed25519.Verify(publicKey, []byte(Canonical(method, path, body, timestamp, machineID)), sig) {
+	if !ed25519.Verify(publicKey, []byte(Canonical(method, path, body, timestamp, machineID, nonce)), sig) {
 		return false
 	}
-	if replay != nil && replay.Check(now, machineID, signatureHex) != ReplayFresh {
+	if replay != nil && replay.Check(now, machineID, ReplayKey(signatureHex, nonce)) != ReplayFresh {
 		return false
 	}
 	return true
@@ -159,8 +216,8 @@ func newReplayCache(quota int, ttl time.Duration) *ReplayCache {
 	return &ReplayCache{seen: map[string]map[string]time.Time{}, quota: quota, ttl: ttl}
 }
 
-// Check answers the signature's verdict in bucket (one machine id × route
-// lane) and records it when fresh. Only entries older than the TTL are
+// Check answers the verdict of a request's ReplayKey in bucket (one
+// machine id × route lane) and records it when fresh. Only entries older than the TTL are
 // pruned — an unexpired entry is NEVER evicted, whatever else the cache
 // holds. Every check prunes the caller's own bucket (bounded by its quota);
 // the other buckets are swept at most once per TTL, amortized inside Check,
@@ -172,7 +229,7 @@ func newReplayCache(quota int, ttl time.Duration) *ReplayCache {
 // ReplayDuplicate; a bucket at its quota answers ReplayOverQuota for its own
 // signatures only (the verdict is per bucket, and an over-quota answer
 // records nothing).
-func (c *ReplayCache) Check(now time.Time, bucket, signatureHex string) ReplayVerdict {
+func (c *ReplayCache) Check(now time.Time, bucket, key string) ReplayVerdict {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	cutoff := now.Add(-c.ttl)
@@ -185,7 +242,7 @@ func (c *ReplayCache) Check(now time.Time, bucket, signatureHex string) ReplayVe
 		c.pruneLocked(bucket, cutoff)
 	}
 	entries := c.seen[bucket]
-	if _, ok := entries[signatureHex]; ok {
+	if _, ok := entries[key]; ok {
 		return ReplayDuplicate
 	}
 	if len(entries) >= c.quota {
@@ -195,7 +252,7 @@ func (c *ReplayCache) Check(now time.Time, bucket, signatureHex string) ReplayVe
 		entries = map[string]time.Time{}
 		c.seen[bucket] = entries
 	}
-	entries[signatureHex] = now
+	entries[key] = now
 	return ReplayFresh
 }
 

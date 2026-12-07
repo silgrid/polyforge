@@ -56,6 +56,7 @@ export interface Ticket {
   waitingFor?: { slug: string; status: string; via?: string }[];
   /** the status_changed events the fake records for every transition */
   events?: { type: string; payload: unknown }[];
+  attrs?: Record<string, unknown>;
 }
 
 /** One exchange the fake AIHub saw. */
@@ -331,7 +332,7 @@ function ticketJSON(t: Ticket): string {
     priority: 'normal',
     milestone: null,
     labels: null,
-    attrs: null,
+    attrs: t.attrs ?? null,
     reporter: 'usr_1',
     assignee: null,
     waiting_on: null,
@@ -713,6 +714,7 @@ export class World {
         return self.ws;
       },
       laneOf: (project, bundle) => laneOf(self.wf, project === 'proj' ? self.ws : '', bundle),
+      lanesOf: (project) => LaneSet.forWorkspace(self.wf, project === 'proj' ? self.ws : '').runnable().lanes,
       claimRepoNames: async (wi, project) => {
         const t = self.hub.tickets.get(wi);
         if (t?.repoInventory !== undefined && t.repoInventory.length > 0) return [...t.repoInventory];

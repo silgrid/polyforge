@@ -28,8 +28,8 @@ import {
 } from '../../spawn/index.ts';
 import { EnvStepToken, type TokenIssuer } from '../../token/index.ts';
 import {
-  groupProvableOurs, killGroup, ownerEnv, processStartStamp, rootIdentityHolds, stepEnv, stepEnvAdditions, stepTMPDir,
-  stepToolWindowMs, type StepEnvParams,
+  groupProvableOurs, killGroup, linkStepTMP, ownerEnv, processStartStamp, rootIdentityHolds, stepEnv, stepEnvAdditions, stepTMPDir,
+  stepTMPLink, stepToolWindowMs, type StepEnvParams,
 } from '../proc/index.ts';
 import type { Config } from '../state/index.ts';
 import { PiDispatchError, PiReasonInvalidParam, PiReasonResources, piCheckRefusal } from './picompat.ts';
@@ -333,6 +333,7 @@ export async function startHarness<F extends Stdio>(
     } catch (err) {
       throw new WrappedError('runtime: create step TMPDIR: ', err);
     }
+    if (cmd.env.TMPDIR === stepTMPLink(p.capsuleDir) && !(await linkStepTMP(p.capsuleDir))) cmd.env.TMPDIR = stepTMPDir(p.capsuleDir);
   }
   // setsid (detached): the child leads its own session and process group — the cleanup layers collect a step and
   // its command children by the group — and has no controlling terminal (a step inheriting the station's pty hung on

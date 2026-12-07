@@ -113,8 +113,9 @@ export function DiffView({ files, empty = '没有改动。', label = '文件改�
   </div>;
 }
 
+// A run that ends blocked parks its work item: the page calls it 搁置, as the work item's status.
 const finalLabels: Record<string, string> = {
-  completed: '完成', failed_gate: '门禁失败结束', cancelled: '取消', blocked: '阻塞', awaiting_owner: '等待负责人', limit: '超出上限', '': '未运行',
+  completed: '完成', failed_gate: '门禁失败结束', cancelled: '取消', blocked: '搁置', awaiting_owner: '等待负责人', limit: '超出上限', '': '未运行',
 };
 export const finalLabel = (final: string) => finalLabels[final] ?? final;
 const statusLabels: Record<string, string> = { done: '完成', fail: '未通过', blocked: '阻塞', waive: '豁免', rewind: '负责人回退', cancel: '取消' };

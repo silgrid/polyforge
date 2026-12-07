@@ -34,6 +34,9 @@ export const CodePlaceholder = 'WFC-195';
 export const CodeModelCandidate = 'WFC-198';
 export const CodeSkill = 'WFC-200';
 
+/** SessionStepID: the current step a work item shows while a session holds it by hand; no lane step may take it. */
+export const SessionStepID = 'session';
+
 /** Codes: the meaning of every code in force (the registry's error-code table). */
 export const Codes: ReadonlyMap<string, string> = new Map([
   [CodeContractMissing, '`contract` missing'],

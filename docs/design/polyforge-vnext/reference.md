@@ -88,7 +88,7 @@ work items only, and restoring it makes every door work again at once.
 | Transition | Door (route → function) | Guard / effect |
 |---|---|---|
 | — → draft (— → ready) | `POST /work-items` → `WIManager.Create` | writer on the project; files `draft`; `status: ready` only with `source` `schedule:<name>` (`CORE-400 READY_NEEDS_SCHEDULE`) and a bundle (`READY_NEEDS_BUNDLE`); `source` (`human`, `ai`, `schedule:<name>`) is read from the body only on a machine-signed create (the station stamps it), else `human`; `relations: [{kind, from}]` are written in the create's transaction (a bad one creates nothing); `repo_inventory` frozen at create (names only, must be project repos — `core/inventory.go`); `attrs`: a top-level key that carries a dot is `CORE-400` (the nested path it names is the one accepted shape — the CLI nests dotted `--attr` paths, `detail` shows the object); `exclusive: true` (needs `bundle_name`, else `CORE-400`) refuses the create `CORE-409 OPEN_ON_BUNDLE`, naming the open work item and its status, while another work item of the same project on the same bundle is not done/failed/canceled — checked inside the create transaction, so racing creators never both commit (the integration lane's one open batch per project) |
-| draft ⇄ needs_owner ⇄ ready | `POST …/transition` `{from, to, note}` → `Transition` (or a PATCH's `transition` field) | writer on the project; compare-and-set on `from` (`CORE-409 STATUS_CHANGED`); event `status_changed` `{from, to, note}` |
+| draft ⇄ needs_owner ⇄ ready | `POST …/transition` `{from, to, note, approve}` → `Transition` (or a PATCH's `transition` field) | writer on the project; leaving `needs_owner` the work item's reporter, a project maintainer or an admin; `approve: true` (a maintainer's approval) a project maintainer or an admin (`AUTH-403` else; `conformance/tables/wi-roles.json`); compare-and-set on `from` (`CORE-409 STATUS_CHANGED`); event `status_changed` `{from, to, note, basis, approved}` — `basis` what the caller's right rested on (`admin`, `maintainer`, `reporter`, `writer`) |
 | the release lane bound, needs_owner → ready | `PATCH …` `{bundle_name: "release", transition: {from: needs_owner, to: ready}}` (`server/release.go`) | the release confirmation: a project maintainer or admin (`AUTH-403` else); no create binds the release lane, a PATCH binds it only with this transition (`CORE-409 RELEASE_NEEDS_CONFIRM`); a bound work item reaches `ready` again only from `parked` (maintainer or admin) and never goes back to `draft` or `needs_owner` (`CORE-409 RELEASE_BOUND`) |
 | ready → running | `POST …/claim` → `core/session.go` `Claim` | §3.2; `ready` only, a bundle bound; clears `attrs.claim_for` |
 | running → paused | `POST …/session-end` `status=paused` → `Pause` | must be running (`ILLEGAL_TRANSITION`; a `wrapping` one cannot be paused); session kept; `clean_pause` set atomically; event `session_paused` |
@@ -262,7 +262,7 @@ health route. All paths under `/api/v1` except `/git/` and the read-only web con
 | POST | `/work-items/{id}/session-attach`, `/session-end` | writer + secret | §3.3 |
 | POST | `/work-items/{id}/force-end-session` | admin/maintainer | §2.1 |
 | POST | `/work-items/{id}/resume-parked` | reporter/maintainer/admin, or the holder operator (writer/maintainer) | §2.1 |
-| POST | `/work-items/{id}/transition` | writer on the project | §2.1 (the preparation door) |
+| POST | `/work-items/{id}/transition` | writer on the project; leaving `needs_owner`: reporter, maintainer or admin; `approve`: maintainer or admin | §2.1 (the preparation door) |
 | POST | `/work-items/{id}/known-red/waive` | admin/maintainer | `{reason, until}` → `known_red.waived {reason, until, by, at}` on a work item whose known red is open or not fixed (`CORE-409 NO_KNOWN_RED` else; an empty reason or an end not later than now `CORE-400`); event `known_red_waived`. Reach: no step agent (no AIHub key) |
 | POST, GET | `/work-items/{id}/dependencies` | add: writer; list: read | add / list edges; an unreadable blocker is `CORE-404` |
 | DELETE | `/work-items/{id}/dependencies/{blocking}/{kind}` | writer | physical delete |
@@ -376,11 +376,17 @@ table; `POST /machines/{id}/rekey` (admin) overwrites the binding.
   is `AUTH-403` and writes nothing.
 - A refresh needs the row operator's Bearer plus a signature by the row's
   bound key, using the machine face's existing scheme
-  (`internal/common/machinesign`: `METHOD\nPATH\nsha256hex(body)\nTS\nMACHINE_ID`
-  in the three `X-PF-*` headers, ±300 s). Another Bearer is `AUTH-403`; an
-  absent, invalid, stale or replayed signature is `AUTH-401`, and no field
-  changes. A signature is recorded in the anti-replay cache when an accepted
-  beat writes, so a refused beat never burns it. The cache is in memory,
+  (`internal/common/machinesign`: `METHOD\nPATH\nsha256hex(body)\nTS\nMACHINE_ID\nNONCE`
+  in the four `X-PF-*` headers, ±300 s; the nonce, `X-PF-Nonce`, is 32
+  lowercase hex characters drawn fresh per request, so a host restarted
+  within the second of its last beat signs different bytes). Another
+  Bearer is `AUTH-403`; an absent, invalid, stale or replayed signature —
+  a malformed nonce included — is `AUTH-401`, and no field changes. A
+  request's nonce is recorded in the anti-replay cache when an accepted
+  beat writes, so a refused beat never burns it and a nonce seen again is
+  a replay whatever it signs. A request without `X-PF-Nonce` is the
+  five-line form a host older than its AIHub signs: still verified, its
+  signature recorded instead, so its same-second repeat stays a replay. The cache is in memory,
   one bucket per machine id per signed-route lane (512 live entries per
   bucket / 600 s TTL, lanes): the heartbeat,
   the inbox long-poll, the relay answer and the outgoing progress/artifact

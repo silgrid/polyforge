@@ -13,7 +13,7 @@ opening ``## 已定``. The approved plan is the analysis section
 and the ``## 方案`` / ``## Plan`` section."""
 
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 # The headings a section opens with (a level-two heading starting with
 # the text: `## 已定（补充）` is a decided section too).
@@ -27,12 +27,12 @@ _ITEM = re.compile(r"^(?:[-*+]|\d{1,9}[.)])\s+(.+)$")
 _AC_ID = re.compile(r"^\**\s*(AC\d+)\b[\s:：.)\]*-]*", re.IGNORECASE)
 
 
-def _is_heading(line: str, heads: tuple) -> bool:
+def _is_heading(line: str, heads: Tuple[str, ...]) -> bool:
     low = line.strip().lower()
     return any(low.startswith(h) for h in heads)
 
 
-def sections(content: str, heads: tuple) -> List[List[str]]:
+def sections(content: str, heads: Tuple[str, ...]) -> List[List[str]]:
     """The lines of every section opening one of heads, each up to the
     next level-one or level-two heading."""
     out: List[List[str]] = []

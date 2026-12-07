@@ -1,0 +1,8 @@
+contract: 1
+name: branch-sweep
+description: Lists, and where a repository allows it deletes, the ticket branches its delivery lanes pushed once they are of no more use — the work item landed (done, its branch's head in the target branch) or was canceled the configured days ago with nothing pushed since. A repository's .polyforge/branch-sweep.conf on its target branch turns deletion on (delete=true) and sets the days (canceled_days, 7 unless set); without it nothing is deleted and the list is kept on the host. Each project is swept by one host at a time.
+scope: global
+trigger:
+  every: 30m
+run:
+  builtin: branch-sweep

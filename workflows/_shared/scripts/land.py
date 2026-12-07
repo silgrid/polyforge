@@ -397,8 +397,8 @@ def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
     lander = Lander(inv, Git(ctx, inv.env), ctx)
     batch_id = gotext.or_text(inv.getenv("PF_WI_ID"), NAME)
     try:
-        for f in details.fixes:
-            code = lander.land(capsule, plan, f, batch.branches.get(f.name, ""), batch_id)
+        for fix in details.fixes:
+            code = lander.land(capsule, plan, fix, batch.branches.get(fix.name, ""), batch_id)
             if code != 0:
                 return code
         landed = [f.name for f in details.fixes if f.merge]

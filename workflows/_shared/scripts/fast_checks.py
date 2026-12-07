@@ -1734,7 +1734,7 @@ class CloseRun(CheckRun):
         # full answer is its declared bar (a `stack=none` pin: the conf's
         # own commands are its whole selection), which runs as complete
         root_full = plan.report is not None and plan.mode != TIER_LIGHT and not scoped_plan.declared_full(plan.report)
-        reasons = ((scoped_plan.fallback_reasons(plan.report) if root_full else [])
+        reasons = ((scoped_plan.fallback_reasons(plan.report) if root_full and plan.report is not None else [])
                    + [r for r in plan.nested_full if r not in plan.nested_declared])
         if reasons:
             status, reason = "incomplete", "; ".join(reasons)

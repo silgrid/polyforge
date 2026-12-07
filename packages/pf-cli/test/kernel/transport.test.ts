@@ -207,11 +207,14 @@ test('transport: every B3 AIHub client vector, through the station socket, puts 
       const header: Record<string, string[]> = {};
       for (const [k, x] of v.client.header ?? []) (header[k] ??= []).push(x);
       const ts = v.requests.flatMap((r) => r.headers).find(([k]) => k === 'x-pf-timestamp')?.[1];
-      const nonce = v.requests.map((r) => /"nonce":"([0-9a-f]{32})"/.exec(r.body.text ?? '')?.[1]).find(Boolean);
+      // the vector's nonces in the order the client draws them: a body nonce (the lease verbs) before the signing one
+      const nonces = v.requests
+        .flatMap((r) => [/"nonce":"([0-9a-f]{32})"/.exec(r.body.text ?? '')?.[1], r.headers.find(([k]) => k === 'x-pf-nonce')?.[1]])
+        .filter((x): x is string => x !== undefined);
       const c = new AihubClient(origin + (v.client.base_path ?? ''), v.client.api_key, {
         header,
         now: ts ? () => Number(ts) * 1000 + 250 : undefined,
-        nonce: nonce ? () => nonce : undefined,
+        nonce: nonces.length > 0 ? () => nonces.shift() ?? 'f'.repeat(32) : undefined,
         transport: udsHubTransport({ socket: srv.sock }),
       });
       if (v.client.seed_hex) c.setMachineIdentity(v.client.machine_id ?? '', privateKeyFromSeed(Buffer.from(v.client.seed_hex, 'hex')));

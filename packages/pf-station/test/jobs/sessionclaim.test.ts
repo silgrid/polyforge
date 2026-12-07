@@ -1,0 +1,237 @@
+// sessionclaim: a work item a session works by hand — taken to running through the hub's claim, held by this host
+// with no lane run, paused and resumed in place, wrapped through wrapping to done; what a crash leaves half done is
+// finished by the next start. The hub is a fake that records every call.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { AihubError, AihubTransportError } from '@polyforge/pf-core/aihub';
+import {
+  ClaimClaiming, ClaimHeld, ClaimPaused, ClaimWrapping, SessionClaims, SessionClaimsFile, SessionStep, type SessionHub,
+} from '../../src/jobs/sessionclaim.ts';
+
+const T = { timeout: 10_000 };
+
+interface Call {
+  op: string;
+  arg: any;
+}
+
+class FakeHub {
+  calls: Call[] = [];
+  status = 'ready';
+  /** the hash the hub holds the session under ('' = none) */
+  held = '';
+  notes: { id: string; kind: string; state: string }[] = [];
+  /** op -> error to throw once */
+  fail = new Map<string, Error>();
+
+  #maybeFail(op: string): void {
+    const e = this.fail.get(op);
+    if (e !== undefined) {
+      this.fail.delete(op);
+      throw e;
+    }
+  }
+
+  async getWorkItem(id: string): Promise<any> {
+    this.calls.push({ op: 'get', arg: id });
+    return { id: 'wi_1', slug: 'alpha#1', project: 'alpha', status: this.status };
+  }
+  async transitionWorkItem(id: string, req: any): Promise<Buffer | null> {
+    this.calls.push({ op: 'transition', arg: { id, ...req } });
+    this.status = req.to;
+    return null;
+  }
+  async patchWorkItem(id: string, body: any): Promise<Buffer | null> {
+    this.calls.push({ op: 'patch', arg: { id, ...body } });
+    if (body.transition) this.status = body.transition.to;
+    return null;
+  }
+  async sessionClaim(req: any): Promise<any> {
+    this.calls.push({ op: 'claim', arg: req });
+    this.#maybeFail('claim-before');
+    if (this.status !== 'ready') throw new AihubError('CORE-409', `not claimable (${this.status})`);
+    this.status = 'running';
+    this.held = req.session_id;
+    this.#maybeFail('claim');
+    return { claim: {}, work_item: {} };
+  }
+  async sessionVerify(_wi: string, sid: string): Promise<any> {
+    this.calls.push({ op: 'verify', arg: sid });
+    return { matches: this.held !== '' && this.held === sid };
+  }
+  async sessionEnd(wi: string, req: any): Promise<void> {
+    this.calls.push({ op: 'end:' + req.status, arg: { wi, ...req } });
+    if (this.held === '' || req.session_id !== this.held) throw new AihubError('CORE-409', 'session changed');
+    this.#maybeFail('end:' + req.status);
+    this.status = req.status;
+    if (req.status === 'done') this.held = '';
+  }
+  async sessionAttach(wi: string, req: any): Promise<any> {
+    this.calls.push({ op: 'attach', arg: { wi, ...req } });
+    if (this.status !== 'paused' || req.session_id !== this.held) throw new AihubError('CORE-409', 'not paused');
+    this.status = 'running';
+    return { claim: {}, work_item: {} };
+  }
+  async writeAttrs(id: string, req: any): Promise<any> {
+    this.calls.push({ op: 'attrs', arg: { id, key: req.key, value: JSON.parse(req.value.text) } });
+    return {};
+  }
+  async addNote(id: string, req: any): Promise<any> {
+    this.calls.push({ op: 'note', arg: { id, ...req } });
+    const n = { id: 'win_' + (this.notes.length + 1), kind: req.kind, state: 'open' };
+    this.notes.push(n);
+    return n;
+  }
+  async workItemNotes(_id: string): Promise<any> {
+    return { notes: this.notes };
+  }
+  async markNote(_id: string, nid: string, req: any): Promise<any> {
+    this.calls.push({ op: 'mark', arg: { nid, ...req } });
+    const n = this.notes.find((x) => x.id === nid)!;
+    n.state = req.state;
+    return n;
+  }
+  ops(): string[] {
+    return this.calls.map((c) => c.op);
+  }
+}
+
+async function setup(t: any): Promise<{ dir: string; hub: FakeHub; make: () => SessionClaims; logs: string[] }> {
+  const dir = await mkdtemp(join(tmpdir(), 'pf-sessionclaim-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const hub = new FakeHub();
+  const logs: string[] = [];
+  const make = (): SessionClaims =>
+    new SessionClaims({ dataDir: dir, hub: hub as unknown as SessionHub, machineID: () => 'mach_a', log: (l) => logs.push(l), now: () => new Date('2026-12-07T10:00:00Z') });
+  return { dir, hub, make, logs };
+}
+
+async function onDisk(dir: string): Promise<any[]> {
+  return JSON.parse(await readFile(join(dir, SessionClaimsFile), 'utf8')).claims;
+}
+
+const settle = () => new Promise((r) => setImmediate(r));
+
+test('a ready work item is claimed for the session: held here, the secret on disk 0600, the current step marked "session"', T, async (t) => {
+  const { dir, hub, make } = await setup(t);
+  const s = make();
+  const c = await s.claim('alpha#1');
+  await settle();
+  assert.equal(c.state, ClaimHeld);
+  assert.equal(hub.status, 'running');
+  assert.ok(!hub.ops().includes('transition'), 'a ready work item needs no move');
+  const claim = hub.calls.find((x) => x.op === 'claim')!.arg;
+  assert.deepEqual([claim.work_item_id, claim.machine_id], ['wi_1', 'mach_a']);
+  assert.equal(claim.session_id.length, 64);
+  assert.equal((await stat(join(dir, SessionClaimsFile))).mode & 0o777, 0o600);
+  assert.deepEqual((await onDisk(dir)).map((x) => [x.work_item_id, x.state, x.session_id === claim.session_id]), [['wi_1', ClaimHeld, true]]);
+  const mark = hub.calls.find((x) => x.op === 'attrs')!.arg;
+  assert.deepEqual([mark.key, mark.value.step, mark.value.machine], ['current_step', SessionStep, 'mach_a']);
+  assert.ok(s.taking('wi_1') && s.holds('wi_1'));
+  assert.equal((await s.claim('wi_1')).session_id, c.session_id, 'claiming a held one again answers the same claim');
+});
+
+test('a draft is moved to ready first, an approval on the same move; a refused claim leaves nothing behind', T, async (t) => {
+  const { dir, hub, make } = await setup(t);
+  hub.status = 'draft';
+  await make().claim('alpha#1');
+  assert.deepEqual(hub.calls.find((x) => x.op === 'transition')!.arg, { id: 'wi_1', from: 'draft', to: 'ready', note: 'pf submit --session' });
+  const h3 = await setup(t);
+  h3.hub.status = 'needs_owner';
+  await h3.make().claim('alpha#1', true);
+  assert.deepEqual(h3.hub.calls.find((x) => x.op === 'patch')!.arg.transition, { from: 'needs_owner', to: 'ready', note: 'pf submit --session', approve: true });
+  assert.ok(!h3.hub.ops().includes('transition'), 'an approval rides the PATCH door');
+  const h2 = await setup(t);
+  h2.hub.status = 'running';
+  const s = h2.make();
+  await assert.rejects(s.claim('alpha#1'), /CORE-409/);
+  assert.equal(s.holds('wi_1'), false);
+  assert.deepEqual(await onDisk(h2.dir), []);
+  void dir;
+});
+
+test('a claim whose answer was lost is kept as claiming and the next start confirms it — or drops it when the hub never took it', T, async (t) => {
+  const { dir, hub, make } = await setup(t);
+  hub.fail.set('claim', new AihubTransportError('connection reset'));
+  await assert.rejects(make().claim('alpha#1'), /DAEMON-503.*answer was lost/);
+  assert.deepEqual((await onDisk(dir)).map((x) => x.state), [ClaimClaiming]);
+  const restarted = make();
+  await restarted.load();
+  await restarted.reconcile();
+  assert.deepEqual((await onDisk(dir)).map((x) => x.state), [ClaimHeld]);
+
+  const h2 = await setup(t);
+  h2.hub.fail.set('claim-before', new AihubTransportError('connection reset'));
+  await assert.rejects(h2.make().claim('alpha#1'), /answer was lost/);
+  const r2 = h2.make();
+  await r2.load();
+  await r2.reconcile();
+  assert.deepEqual(await onDisk(h2.dir), []);
+  assert.match(h2.logs.join('\n'), /no longer holds it/);
+});
+
+test('wrap: wrapping, the open notes marked, done — and the claim is gone', T, async (t) => {
+  const { dir, hub, make } = await setup(t);
+  const s = make();
+  await s.claim('alpha#1');
+  await s.note('wi_1', { kind: '待确认', title: 'kept the old flag', body: 'why', evidence: 'go test → 0' });
+  const note = hub.calls.find((x) => x.op === 'note')!.arg;
+  assert.deepEqual([note.kind, note.step, note.round, note.noted_at], ['question', SessionStep, 0, '2026-12-07T10:00:00Z']);
+  await s.wrap('wi_1');
+  const ends = hub.ops().filter((o) => o.startsWith('end:') || o === 'mark');
+  assert.deepEqual(ends, ['end:wrapping', 'mark', 'end:done']);
+  assert.equal(hub.status, 'done');
+  assert.equal(s.holds('wi_1'), false);
+  assert.deepEqual(await onDisk(dir), []);
+});
+
+test('a crash between wrapping and done is finished by the next start', T, async (t) => {
+  const { dir, hub, make } = await setup(t);
+  const s = make();
+  await s.claim('alpha#1');
+  hub.fail.set('end:done', new AihubTransportError('connection reset'));
+  await assert.rejects(s.wrap('wi_1'), /connection reset/);
+  assert.equal(hub.status, 'wrapping');
+  assert.deepEqual((await onDisk(dir)).map((x) => x.state), [ClaimWrapping]);
+  const restarted = make();
+  await restarted.load();
+  await restarted.reconcile();
+  assert.equal(hub.status, 'done');
+  assert.deepEqual(await onDisk(dir), []);
+});
+
+test('pause keeps the session (clean_pause); a paused claim does not wrap; resume attaches it again', T, async (t) => {
+  const { hub, make } = await setup(t);
+  const s = make();
+  await s.claim('alpha#1');
+  const p = await s.pause('wi_1');
+  assert.equal(p.state, ClaimPaused);
+  assert.equal(hub.calls.find((x) => x.op === 'end:paused')!.arg.clean_pause, true);
+  await assert.rejects(s.wrap('wi_1'), /DAEMON-409.*resume it first/);
+  assert.equal((await s.pause('wi_1')).state, ClaimPaused, 'a second pause is the same answer');
+  assert.equal((await s.resume('wi_1')).state, ClaimHeld);
+  assert.equal(hub.status, 'running');
+});
+
+test('a claim the hub no longer holds (force-ended) is dropped and said so on the next move', T, async (t) => {
+  const { dir, hub, make } = await setup(t);
+  const s = make();
+  await s.claim('alpha#1');
+  hub.held = '';
+  hub.status = 'ready';
+  await assert.rejects(s.wrap('wi_1'), /DAEMON-409.*no longer holds this session claim/);
+  assert.equal(s.holds('wi_1'), false);
+  assert.deepEqual(await onDisk(dir), []);
+});
+
+test('a note needs a session claim of this host, a known kind and a one-line title', T, async (t) => {
+  const { make } = await setup(t);
+  const s = make();
+  await assert.rejects(s.note('wi_1', { kind: 'decision', title: 't', body: '', evidence: '' }), /DAEMON-404.*no session claim/);
+  await s.claim('alpha#1');
+  await assert.rejects(s.note('wi_1', { kind: 'guess', title: 't', body: '', evidence: '' }), /DAEMON-400.*--kind/);
+  await assert.rejects(s.note('wi_1', { kind: 'risk', title: 'two\nlines', body: '', evidence: '' }), /one non-empty line/);
+});

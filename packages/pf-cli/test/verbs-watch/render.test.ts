@@ -70,6 +70,22 @@ test('TestOnceStripsControlCharsFromQuestionText', T, () => {
   assert.ok(out.includes('Which[2J database?\n  second line31m'), out);
 });
 
+test('the status line speaks the work item state words the queue shows: done and parked, never completed or blocked', T, () => {
+  const snap = running('wi_1', 'merge');
+  for (const [ws, want] of [['completed', 'done'], ['blocked', 'parked'], ['failed_gate', 'failed']]) {
+    snap.execution!.workflow_status = ws;
+    assert.equal(stateLabel(snap), want, ws);
+    assert.match(formatOnce(snap, now, 0), new RegExp(`^status: {5}${want}$`, 'm'));
+    // the workflow line is execution.json's own word
+    assert.match(formatOnce(snap, now, 0), new RegExp(`^workflow: {3}${ws}$`, 'm'));
+  }
+  snap.execution!.workflow_status = 'running';
+  for (const [hub, want] of [['done', 'done'], ['parked', 'parked'], ['failed', 'failed'], ['canceled', 'canceled'], ['paused', 'paused']]) {
+    snap.hub_status = hub;
+    assert.equal(stateLabel(snap), want, hub);
+  }
+});
+
 test('TestHubStatusOutranksAStaleExecution', T, () => {
   const snap = running('wi_1', 's1');
   snap.hub_status = 'canceled';
