@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -45,6 +46,16 @@ func IsHubWrite(verb string) bool {
 // is made.
 const KeyRefPrefix = "key:"
 
+// relationKinds are the kinds a file's relation may name, in AIHub's order.
+var relationKinds = []string{api.KindBlocks, api.KindSupersedes, api.KindRelated, api.KindFixes, api.KindFollowsUp}
+
+// Relation is one edge a file writes with its create: its kind and the
+// work item it is from.
+type Relation struct {
+	Kind string `json:"kind"`
+	From string `json:"from"`
+}
+
 // Op is one pending hub write: its id on the ledger, its verb and the
 // verb's fields.
 type Op struct {
@@ -64,6 +75,9 @@ type Op struct {
 	Content  string   `json:"content,omitempty"`
 	Priority string   `json:"priority,omitempty"`
 	Labels   []string `json:"labels,omitempty"`
+	// file: the edges written with the create, each from its work item
+	// (an id, a slug or key:<K>) to the new one.
+	Relations []Relation `json:"relations,omitempty"`
 	// attrs: the work item written (an id, a slug or key:<K>); the
 	// top-level attrs key it writes whole is Name and its value Value;
 	// If fences the write (each attrs path must hold its JSON value, an
@@ -111,6 +125,11 @@ func CheckOp(op Op) error {
 		case strings.TrimSpace(op.Content) == "":
 			return errors.New("file: --content is required")
 		}
+		for _, r := range op.Relations {
+			if !slices.Contains(relationKinds, r.Kind) || strings.TrimSpace(r.From) == "" {
+				return fmt.Errorf("file: the relation %q is not KIND:ID with KIND one of %s", r.Kind+":"+r.From, strings.Join(relationKinds, ", "))
+			}
+		}
 	case HubAttrs:
 		switch {
 		case strings.TrimSpace(op.Target) == "":
@@ -149,6 +168,9 @@ func KeyRefs(op Op) []string {
 		}
 	}
 	add(op.Target)
+	for _, r := range op.Relations {
+		add(r.From)
+	}
 	if op.Verb == HubAttrs {
 		var v any
 		if json.Unmarshal(op.Value, &v) == nil {
@@ -176,6 +198,13 @@ func ResolveRefs(op Op, refs map[string]string) (Op, error) {
 		return s
 	}
 	op.Target = resolve(op.Target)
+	if op.Relations != nil {
+		rels := make([]Relation, len(op.Relations))
+		for i, r := range op.Relations {
+			rels[i] = Relation{Kind: r.Kind, From: resolve(r.From)}
+		}
+		op.Relations = rels
+	}
 	if op.Verb == HubAttrs {
 		var v any
 		if err := json.Unmarshal(op.Value, &v); err != nil {

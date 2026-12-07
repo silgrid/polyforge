@@ -16,7 +16,8 @@ import { dataDir, userHomeDir } from '@polyforge/pf-core/config';
 import { protocol, wistatus } from '@polyforge/pf-core/contract';
 import { installedLanes, laneCacheRoot } from '@polyforge/pf-core/workflow';
 import { answer as answerOp, opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
-import { analysisEnqueue, analysisWanted, checkPlacementProject, fileCreate, fileShow, laneFor, stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
+import { analysisEnqueue, analysisWanted, checkPlacementProject, fileAnalysisAnswer, fileAnalysisConfirm, fileCreate, fileShow, fileToReady, laneFor,
+  stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
 import { queue } from '@polyforge/pf-cli/verbs/queue';
 import { watchOnce, watchTranscript } from '@polyforge/pf-cli/verbs/watch';
 import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
@@ -232,9 +233,12 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   const createdAt = moment(row.created_at);
   // A summary row's child_count (polyforge#286): a work item with children is an epic. An AIHub before it sends none.
   const children = count(row.child_count);
+  // Who started it (human, ai, schedule:<name>); an AIHub before the field sends none.
+  const source = line(row.source, 80);
   return { id: row.id, slug: row.slug, project: pair.project, profile: pair.profile,
     status, goal: cappedText(row.goal, 16_000) ?? '', ...(bundle ? { bundle_name: bundle } : {}),
-    ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}) };
+    ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}),
+    ...(source ? { source } : {}) };
 }
 type WorkRow = NonNullable<ReturnType<typeof workRow>>;
 
@@ -578,7 +582,9 @@ async function createWork(ctx: OpContext, cli: CliContext, input: { project: str
       }
     } catch { lane = null; }
   }
+  // a lane that needs no preparation readies the draft at once; one that needs it leaves that to the station
   if (analysisWanted(lane, req)) await analysisEnqueue(ctx, { wiID: id, project });
+  else await fileToReady(ctx, { ref: id, status: typeof record(created)?.status === 'string' ? record(created)!.status as string : undefined }).catch(() => undefined);
   return created;
 }
 
@@ -1146,7 +1152,36 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     return cell;
   }
 
+  /**
+   * A person's decision on a work item waiting on its answers (`pf file analysis confirm|answer` in process): confirm
+   * accepts every recommendation, answer records the text and starts an update round; approve is the maintainer's
+   * approval of an AI-started ticket (the AIHub decides who may give it).
+   */
+  async function prep(cell: Cell, input: Data, verify: Verify) {
+    const { wi, action, text, approve } = input as { wi: string; action: 'confirm' | 'answer'; text?: string; approve?: boolean };
+    await writable(cell, wi, verify);
+    const result = action === 'confirm'
+      ? await run(cell, 'file analysis confirm', async ctx => jsonOf(await fileAnalysisConfirm(ctx, { ref: wi, approve: approve === true })), writeTimeout)
+      : await run(cell, 'file analysis answer', async ctx => {
+        const r = await fileAnalysisAnswer(ctx, { ref: wi, answer: text ?? '', approve: approve === true });
+        return { state: r.state, ...(r.taskID ? { task_id: r.taskID } : {}) };
+      }, writeTimeout);
+    verifyWritten(verify);
+    if (result instanceof PfRefusal) throw pfHttpError(result, pfMessage(result) ?? '准备期操作被拒绝。', { write: true });
+    return { ok: true, action };
+  }
+
   async function write(kind: string, input: Data, verify: Verify) {
+    if (kind === 'prep') {
+      const { wi, action, text, approve } = input;
+      if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'action', 'text', 'approve'].includes(key)) || !matches(wi, workItemId) ||
+          (action !== 'confirm' && action !== 'answer') || (approve !== undefined && typeof approve !== 'boolean') ||
+          (action === 'answer' && (typeof text !== 'string' || text.length > 16_000 || !text.isWellFormed() || !text.trim() || textControls.test(text))) ||
+          (action === 'confirm' && text !== undefined)) {
+        throw refused(400, '工单 ID、操作或回答正文无效。');
+      }
+      return prep(await cellFor(input.profile, workspaceParam(input.workspace), verify), input, verify);
+    }
     if (kind === 'answer') {
       const { wi, profile, text } = input;
       if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'text'].includes(key)) || !matches(wi, workItemId) ||
@@ -1182,19 +1217,19 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
   }
 
   const handle: RouteHandler = async (req, res, url, { verify }) => {
-    const route = /^\/api\/polyforge\/(work-items|tasks|cards|running|watch|answer|override|transcript)(?:\/([^/]+))?$/.exec(url.pathname);
+    const route = /^\/api\/polyforge\/(work-items|tasks|cards|running|watch|answer|prep|override|transcript)(?:\/([^/]+))?$/.exec(url.pathname);
     if (!route) return false;
     const [, kind, id] = route;
     if (id && kind !== 'work-items' && kind !== 'tasks') return false;
-    const writing = req.method === 'POST' && (kind === 'answer' || kind === 'override' || (kind === 'work-items' && !id));
-    if (!writing && (req.method !== 'GET' || kind === 'answer')) throw new HttpError(405, 'Method not allowed.');
+    const writing = req.method === 'POST' && (kind === 'answer' || kind === 'prep' || kind === 'override' || (kind === 'work-items' && !id));
+    if (!writing && (req.method !== 'GET' || kind === 'answer' || kind === 'prep')) throw new HttpError(405, 'Method not allowed.');
     const query = url.searchParams;
     if (writing) {
       let answered: Data;
       try {
         verify();
         if ([...query.keys()].length) throw new HttpError(400, '查询参数无效。');
-        const input = await readJson(req, kind === 'answer' ? answerBodyCap : kind === 'override' ? 4096 : createBodyCap);
+        const input = await readJson(req, kind === 'answer' || kind === 'prep' ? answerBodyCap : kind === 'override' ? 4096 : createBodyCap);
         verify();
         answered = await write(kind, input, verify);
       } catch (error) { throw writeError(error); }

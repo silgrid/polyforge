@@ -17,7 +17,7 @@ submit as usual.
 ## Command
 
 ```
-pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--adopt-capsule <chain.bundle>] [--session]
+pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--approve] [--adopt-capsule <chain.bundle>] [--session]
 ```
 
 AIHub claims only a `ready` work item. A ticket still in preparation
@@ -144,44 +144,65 @@ such a ticket with a plain `pf submit` (polyforge#47).
   make: `pf task analysis-write --content <text|@file|->`, which replaces
   only the analyzed ticket's `## 分析` section; everything else a task
   writes is still refused. The section the mechanism writes carries the
-  unconfirmed marker until the owner confirms: until
-  `pf file analysis confirm <id>` runs, the daemon's auto-pull skips the
-  ticket and `pf queue` marks it 需要交互：分析待确认. A stopped analysis leaves a
-  comment on the ticket; what it wrote stays. If no analysis was scheduled
+  unconfirmed marker while the analysis runs. When the task finishes, the
+  daemon decides the ticket mechanically from the report — no per-ticket
+  confirmation: a question list naming a trigger, an acceptance criterion
+  without a command and an observable result, a blocker that failed or was
+  canceled, `confirm_plan: true`, or an AI-started ticket no maintainer
+  approved → the ticket waits on a person (needs_owner; the questions in a
+  comment, the marker kept, so the auto-pull skips it and `pf queue` marks it
+  需要交互：分析待确认); a change of more than 20 files or 3+ components →
+  an independent plan review task first (its verdict in `## 方案审查`, at
+  most two rounds, then a person); else → ready, the marker stripped.
+  The person answers a waiting ticket with `pf file analysis confirm <id>`
+  (every recommendation accepted into `## 已定`, ready) or
+  `pf file analysis answer <id> --content <answers>` (answers into `## 已定`,
+  back to draft, an update round over the same draft). An AI-started ticket
+  needs `--approve` on either — a maintainer's, only when the owner has said
+  so in this session; otherwise the owner approves it on the work item page.
+  A stopped analysis leaves a comment on the ticket; what it wrote stays. If no analysis was scheduled
   (the create's notice said 未安排分析), the fallback is the session's own
   errand — a read-only sub-agent of the session over the ticket and the code it
   touches, the session writing its report with
   `pf file edit <id> --content @file` — and on the owner's explicit skip
   the dated line below.
-- **The report's fixed format — 7 items, defined here and here only** (the
-  filing, task and execute-intent fragments reference this list):
+- **The report's fixed format — 8 items, defined here and here only** (the
+  filing, task and execute-intent fragments reference this list; the daemon's
+  decision parses items 1, 2, 7 and 8):
   1. 改动范围（文件 / 模块）；末尾每个仓库一行估算：估算行单独成行、不加列表符号、不加反引号，格式
-     `估算：<仓库> 新增 N 个文件、修改 M 个文件、单元 K 个`（N、M、K 写整数，拿不准时取上限并在第 6 项说明）。
-  2. 每条验收的证明命令和运行目录；同一行给出测试用例：测试名与所在文件、输入、独立推导的期望值
-     （从需求推出，不照抄实现的输出）、至少一个反例或边界用例。
+     `估算：<仓库> 新增 N 个文件、修改 M 个文件、单元 K 个`（N、M、K 写整数，拿不准时取上限并在第 6 项说明）；
+     其后单独一行 `组件：N 个（<组件名>、…）`。
+  2. 验收：每条以 `AC<n>` 开头，写成「动作 + 精确命令 + 可观察结果」
+     `- AC<n> <动作> (proof: <命令>, run in <运行目录>; expect: <可观察的结果>)`，改变行为的加 `[能失败]`，
+     不能自动检查的写 `[人工核对: <步骤>]`，要特殊主机能力的加 `[需要能力: <名>]`；同一行给出测试用例：
+     测试名与所在文件、输入、独立推导的期望值（从需求推出，不照抄实现的输出）、至少一个反例或边界用例。
   3. 断言旧行为的已有测试与文档（需要同步修改的义务）；
   4. 与其他未完成票的依赖或冲突；
   5. 相关记忆（`pf recall` 命中）；
   6. 风险；
-  7. 待决问题（每条给选项和推荐，不拍板；分析中发现的新歧义同样列出）。
+  7. 已定（原型验证）：跑一次就能回答的问题在 scratch 目录里跑小原型，命令、输出、结论写在这里；
+     没有命中触发清单、按推荐定下的点也写在这里；
+  8. 问人清单：只放命中触发清单的问题，每条 `- [<触发>] <问题>；选项：…；推荐：…`，不拍板；
+     触发清单：与已有裁定冲突、改变产品行为、删除数据或对外写入、凭据或权限、验收写不清。
+     规模不是问人的理由：超过 20 个文件或 3 个以上组件时另写 `### 方案`，由独立审查代理审。
 - **Decidable, and when to hand back**: every acceptance and recommendation
   states its boundary cases and what to do when it cannot be carried out
-  (可判定、边界情况、做不到时怎么办). After the 7 items, a separate section
+  (可判定、边界情况、做不到时怎么办). After the 8 items, a separate section
   `### 何时必须交回` names when build must stop and ask or hand back rather than
   improvise: 分析与代码对不上、测试用例看起来不对、需要改动分析没提到的接口.
 - **Writing it in**: the auto-scheduled analysis task writes the report
   into the ticket's `## 分析` section itself (`pf task analysis-write`);
-  the owner then confirms it with `pf file analysis confirm`
-  (`pf file analysis confirm <id>`; it moves the ticket from `needs_owner` to
-  `ready`). A ticket in preparation or parked has its analysis
+  the daemon then decides the ticket (above), and a waiting ticket is
+  answered with `pf file analysis confirm`
+  (`pf file analysis confirm <id>`) or `pf file analysis answer`. The analysis of a ticket in preparation or parked
   is re-scheduled with `pf file analysis redo <id>` when it is in the old
   format, written against a stale base, or after a materially changed scope; the
   old `## 分析` section is archived verbatim in `## 历次分析`, the new task
-  runs the same create-time prompt, and its draft stays unconfirmed until the
-  owner confirms it. A session errand writes with
+  runs the same create-time prompt, and its draft is decided again when it
+  finishes. A session errand writes with
   `pf file edit` (`pf file edit <id> --content @file`); on the owner's
   explicit skip, one dated line 「免分析（<date>，<who>）」 goes in that
-  section. Then submit.
+  section (the daemon decides such a ticket without a report). Then submit.
 - **The boundary against grilling**: the analysis only establishes facts —
   what the code does, what memory answers, which existing tests and docs
   assert the old behavior — and lists the open questions with a

@@ -29,6 +29,8 @@ export interface StepSpec {
   toolMinutes?: number;
   waivable?: boolean;
   protectedStop?: boolean;
+  /** the lane's wrap step: the work item wraps up from its dispatch on */
+  wrap?: boolean;
   skippable?: boolean;
   /** set by withSkipped: skippable and named by the work item's skip set */
   skipped?: boolean;
@@ -113,6 +115,11 @@ export class Workflow {
     return this.step(id)?.wrapAttrs ?? null;
   }
 
+  /** Whether step id is the lane's wrap step. */
+  isWrap(id: string): boolean {
+    return this.step(id)?.wrap === true;
+  }
+
   /** Go: ProtectedStop — whether step id declares `protected_stop: true` (polyforge#239). */
   protectedStop(id: string): boolean {
     return this.step(id)?.protectedStop === true;
@@ -142,12 +149,12 @@ export class Workflow {
   }
 
   /**
-   * Go: lastAgentStep — id is the workflow's last step not skipped: the step that owes the work item's wrap
-   * summary, and the delivery a waiver cannot skip.
+   * Go: lastAgentStep — id is the workflow's last step not skipped, the lane's wrap step aside: the step that owes
+   * the delivery a waiver cannot skip (and, in a lane without a wrap step, the work item's wrap summary).
    */
   lastAgentStep(id: string): boolean {
     for (let i = this.steps.length - 1; i >= 0; i--) {
-      if (this.steps[i]!.skipped !== true) return this.steps[i]!.id === id;
+      if (this.steps[i]!.skipped !== true && this.steps[i]!.wrap !== true) return this.steps[i]!.id === id;
     }
     return false;
   }
@@ -192,13 +199,16 @@ export class Workflow {
       out.steps[i]!.skipped = true;
     }
     if (out === null) return this;
-    let last = out.steps.length - 1;
+    // the lane's wrap step runs after the delivery whatever is skipped: the tail is the steps before it
+    let end = out.steps.length;
+    if (end > 0 && out.steps[end - 1]!.wrap === true) end--;
+    let last = end - 1;
     while (last >= 0 && out.steps[last]!.skipped === true) last--;
     if (last < 0) return out;
     const lastSpec = out.steps[last]!;
     const moved = [...(lastSpec.wrapAttrs ?? [])];
     const has = new Set(moved);
-    for (const s of out.steps.slice(last + 1)) {
+    for (const s of out.steps.slice(last + 1, end)) {
       for (const name of s.wrapAttrs ?? []) {
         if (!has.has(name)) {
           has.add(name);
@@ -346,6 +356,7 @@ export function workflowOf(lane: workflow.Lane): Workflow {
         toolMinutes: Number(s.toolMinutes),
         waivable: s.waivable,
         protectedStop: s.protectedStop,
+        wrap: s.wrap,
         skippable: s.skippable,
         rewindOnly: s.rewindOnly,
         fixupOnly: s.fixupOnly,

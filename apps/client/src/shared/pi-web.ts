@@ -1,8 +1,8 @@
 import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '@polyforge/shared';
 import type { InitResult, SessionCommands, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex } from '@polyforge/shared';
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from './contract.ts';
-import { connectionLink } from './connection-status.ts';
-import type { ConnectionLink } from './connection-status.ts';
+import { probeTimeoutMs, requestAnswered, requestReporter } from './request-links.ts';
+import type { RequestReporter } from './request-links.ts';
 import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, NoteDecision, NoteResolveResult, Output, Session, SessionList } from './contract.ts';
 import { trackedFetch } from './page-debug.ts';
 import { jobAck, jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
@@ -139,8 +139,8 @@ export class PiWeb {
   private readonly mode: boolean | 'browser';
   private readonly fetchImpl: typeof fetch;
   private readonly relogin?: Relogin;
-  // The `request` link of the connection bar (connection-status.ts): down while requests get no answer.
-  private link?: ConnectionLink;
+  // Its `request` link of the connection bar (request-links.ts): down while requests get no answer.
+  private link?: RequestReporter;
 
   constructor(origin: string, mode: boolean | 'browser' = false, fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis), relogin?: Relogin) {
     this.origin = origin;
@@ -157,13 +157,11 @@ export class PiWeb {
     this.link = undefined;
   }
 
-  /** No answer: the request link goes down; its retry asks the host something cheap, so an idle page notices the way back. */
+  /** No answer: the request link goes down; its probe asks the host something cheap, so an idle page notices the way back. */
   private unanswered(detail: string) {
     if (this.lifetime.signal.aborted) return;
-    this.link ??= connectionLink('request', () => {
-      void this.request('/api/web-auth', 'GET', undefined, () => AbortSignal.timeout(10_000))
-        .then(response => response.body?.cancel(), () => undefined);
-    });
+    this.link ??= requestReporter(() => this.request('/api/web-auth', 'GET', undefined, () => AbortSignal.timeout(probeTimeoutMs))
+      .then(response => { void response.body?.cancel(); return true; }, () => false));
     this.link.down(detail);
   }
 
@@ -198,7 +196,7 @@ export class PiWeb {
     }
     const unavailable = (response.status === 502 || response.status === 503 || response.status === 504) &&
       !(response.headers.get('content-type') ?? '').startsWith('application/json');
-    if (!unavailable) this.link?.up();
+    if (!unavailable) requestAnswered();
     const contentType = response.headers.get('content-type') ?? '';
     if (response.ok && contentType.startsWith(stream ? 'text/event-stream' : 'application/json')) return response;
     const result = contentType.startsWith('application/json') ? record(await response.json().catch(() => null)) : {};
@@ -657,7 +655,7 @@ export class PiWeb {
   }
 
   /** Pi background work by the host's task id (`BackgroundTask.detail`): `/api/sessions/<id>/background/<taskId>/…`. */
-  private backgroundPath(id: string, taskId: string, part: 'output' | 'stop' | 'steer' | 'transcript' | 'worktree') {
+  private backgroundPath(id: string, taskId: string, part: 'output' | 'stop' | 'detach' | 'steer' | 'transcript' | 'worktree') {
     return `/api/sessions/${id}/background/${encodeURIComponent(taskId)}/${part}`;
   }
 
@@ -678,6 +676,18 @@ export class PiWeb {
       throw writeFailure(error, '停止结果未知，请稍后查看任务状态。');
     }
     if (response.ok !== true) throw new CommandOutcomeUnknown('主机未确认停止请求，请稍后查看任务状态。');
+  }
+
+  /** Claude answers whether it moved the sub-agent; a host without the route answers a Claude session's detach 404. */
+  async detachAgent(id: string, taskId: string): Promise<void> {
+    let response: Record<string, unknown>;
+    try {
+      response = await this.json(this.backgroundPath(id, taskId, 'detach'), 'POST', undefined, 15_000);
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) throw new WriteRefused('此主机版本不能转话前台运行的子 Agent，请先升级主机。');
+      throw writeFailure(error, '转到后台的结果未知，没有转话。');
+    }
+    if (response.ok !== true) throw new CommandOutcomeUnknown('主机未确认转到后台，没有转话。');
   }
 
   /** The host hands the steer to the sub-agent's Pi and answers once it is queued (at most ~5 s). */

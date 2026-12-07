@@ -71,8 +71,8 @@ export function claim(engine: EngineTransport, wi: string, priority: string, mod
 }
 
 /** `pf submit --session`: this host takes wi to running for a session that works it by hand (no lane runs it). */
-export function sessionClaim(engine: EngineTransport, wi: string, user: string): Promise<RawJSON> {
-  return callEngine(engine, 'POST', job(wi, 'session-claim'), { body: withOrigin({}, user) });
+export function sessionClaim(engine: EngineTransport, wi: string, user: string, approve: boolean): Promise<RawJSON> {
+  return callEngine(engine, 'POST', job(wi, 'session-claim'), { body: withOrigin(approve ? { approve: true } : {}, user) });
 }
 
 /** `pf step note --wi`: a run note of a work item a session claim of this host holds. */

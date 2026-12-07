@@ -6,7 +6,10 @@
 // before any of these handlers.
 
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { ERROR_CODES, api, cli, go, marshal, type GoType, wistatus } from '@polyforge/pf-core/contract';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { capsule } from '@polyforge/pf-core';
+import { ERROR_CODES, api, cli, decode, go, marshal, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { normalizeModels } from '@polyforge/pf-core/config';
 import { asPfError, errorText, PfError } from '@polyforge/pf-core/errors';
 import { ErrClaimClosed, FinishFailed, FinishPaused, FinishWrapped } from '@polyforge/pf-engine/runtime/core';
@@ -15,6 +18,7 @@ import { AdoptNotInPreparation, adoptRefusal } from '@polyforge/pf-engine/runtim
 import { StatePaused } from '@polyforge/pf-engine/runtime/state';
 import { shuttingDownText } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
+import { capsuleLaneGraph } from '../step/lanegraph.ts';
 import { decodeBody } from './body.ts';
 import { StatusParked, canonWI, isError, mapCloseErr, resolveWI, terminalStatus } from './daemon.ts';
 import { ctxOf, type JobsCtx, type JobsDeps, type SubmitWait } from './deps.ts';
@@ -247,6 +251,10 @@ const SessionClaimAnswer: GoType<SessionClaimAnswer> = go.struct('daemon.session
   go.field('claimed_at', go.string),
   go.field('machine_id', go.string),
 ]);
+const SessionClaimBody: GoType<{ origin?: ReqOrigin | null; approve?: boolean }> = go.struct('', () => [
+  go.field('origin', go.ptr(ReqOrigin), 'omitempty'),
+  go.field('approve', go.bool, 'omitempty'),
+]);
 const SessionNoteBody: GoType<{ kind?: string; title?: string; body?: string; evidence?: string }> = go.struct('', () => [
   go.field('kind', go.string),
   go.field('title', go.string),
@@ -266,7 +274,7 @@ function sessionsOf(cell: JobsCtx['cell']): SessionClaims {
 export function sessionClaimRoute(deps: JobsDeps): RouteHandler {
   return async (req) => {
     const { cell } = ctxOf(deps, req);
-    decodeBody(OriginBody, req.body);
+    const body = decodeBody(SessionClaimBody, req.body);
     if (cell.shuttingDown()) return admissionRefusal();
     const drain = cell.drainRefusal();
     if (drain !== null) return answerErrorOf(drain);
@@ -276,7 +284,7 @@ export function sessionClaimRoute(deps: JobsDeps): RouteHandler {
     if (cell.rt.info(canonical) !== null || cell.queue.isPending(canonical)) {
       return answerError(ERROR_CODES.ErrDaemonConflict, `${canonical} is already a lane run on this daemon (running or queued): a session claim takes a work item no lane runs`);
     }
-    const c = await sessionsOf(cell).claim(canonical);
+    const c = await sessionsOf(cell).claim(canonical, body.approve === true);
     return answerTyped(200, SessionClaimAnswer, { work_item_id: c.work_item_id, slug: c.slug, project: c.project, state: c.state, claimed_at: c.claimed_at, machine_id: cell.machineID });
   };
 }
@@ -443,6 +451,12 @@ async function closeJob(ctx: JobsCtx, signal: AbortSignal, spelled: string, reas
   const alreadyPaused = (): EngineResponse =>
     answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji!.slug, outcome: 'already_paused', status: StatePaused });
   if (repeatPause && ji.pauseSettled) return alreadyPaused();
+  if (reason === reasonPaused && ji !== null && ji.state !== StatePaused && (await inWrapStep(ji.capsuleDir))) {
+    return answerError(
+      ERROR_CODES.ErrDaemonConflict,
+      `${ji.slug || wi} is wrapping up (its wrap step runs): a wrap step is never paused half-way — let it finish, or close the work item now with \`pf wrap ${ji.slug || wi}\``,
+    );
+  }
   // the agent's death in this close is expected: the monitor's suppression is armed before the teardown starts
   ctx.cell.obs?.markClosing(wi);
   try {
@@ -456,6 +470,17 @@ async function closeJob(ctx: JobsCtx, signal: AbortSignal, spelled: string, reas
   }
   if (repeatPause) return alreadyPaused();
   return answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji?.slug ?? '', outcome: 'sealed', reason });
+}
+
+/** Whether the capsule's current step is its lane's wrap step (the hub takes no pause while it wraps up). */
+async function inWrapStep(capsuleDir: string): Promise<boolean> {
+  let current = '';
+  try {
+    current = (decode(capsule.Execution, await readFile(join(capsuleDir, capsule.ExecutionJSON), 'utf8')) ?? {}).current_step ?? '';
+  } catch {
+    return false;
+  }
+  return current !== '' && ((await capsuleLaneGraph(capsuleDir))?.isWrap(current) ?? false);
 }
 
 /** POST /jobs/{wi}/pause: the operator pause close. */

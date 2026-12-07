@@ -48,7 +48,7 @@ export function publicClaim(c: SessionClaim): Omit<SessionClaim, 'session_id'> {
 
 export type SessionHub = Pick<
   AihubClient,
-  'getWorkItem' | 'transitionWorkItem' | 'sessionClaim' | 'sessionAttach' | 'sessionEnd' | 'sessionVerify' | 'writeAttrs' | 'addNote' | 'workItemNotes' | 'markNote'
+  'getWorkItem' | 'transitionWorkItem' | 'patchWorkItem' | 'sessionClaim' | 'sessionAttach' | 'sessionEnd' | 'sessionVerify' | 'writeAttrs' | 'addNote' | 'workItemNotes' | 'markNote'
 >;
 
 export interface SessionClaimsOpts {
@@ -176,9 +176,10 @@ export class SessionClaims {
 
   /**
    * claim: wi taken to running for a session. A work item still in preparation is first moved to ready, as `pf
-   * submit` does; the claim is the hub's (ready and on a lane only). Answers the claim (already held: the same).
+   * submit` does — with approve, as a maintainer's approval; the claim is the hub's (ready and on a lane only).
+   * Answers the claim (already held: the same).
    */
-  async claim(spelled: string): Promise<SessionClaim> {
+  async claim(spelled: string, approve = false): Promise<SessionClaim> {
     const wi = await this.#o.hub.getWorkItem(spelled);
     const id = wi.id;
     return this.#turn(id, async () => {
@@ -192,7 +193,9 @@ export class SessionClaims {
         const cur = await this.#o.hub.getWorkItem(id);
         const from = cur.status ?? '';
         if (from === wistatus.StatusDraft || from === wistatus.StatusNeedsOwner) {
-          await this.#o.hub.transitionWorkItem(id, { from, to: wistatus.StatusReady, note: 'pf submit --session' });
+          const move = { from, to: wistatus.StatusReady, note: 'pf submit --session' };
+          if (approve) await this.#o.hub.patchWorkItem(id, { transition: { ...move, approve: true } });
+          else await this.#o.hub.transitionWorkItem(id, move);
         }
         const c: SessionClaim = {
           work_item_id: id, slug: cur.slug ?? '', project: cur.project ?? '', session_id: randomBytes(32).toString('hex'),

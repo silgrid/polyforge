@@ -30,7 +30,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -145,10 +146,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 18,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 19,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 20,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -261,7 +275,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -362,10 +377,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -393,7 +421,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -508,10 +537,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 18,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 19,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 20,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -652,7 +694,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -753,10 +796,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -785,7 +841,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 1,
@@ -921,10 +978,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 21,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 22,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 23,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -960,7 +1030,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 4,
@@ -1220,10 +1291,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 38,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 39,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 40,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -1804,7 +1888,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 3,
@@ -2028,10 +2113,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 33,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 34,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 35,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -2059,7 +2157,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -2187,10 +2286,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 20,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 21,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 22,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -2397,7 +2509,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -2498,10 +2611,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -2529,7 +2655,8 @@
      "verification",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -2657,10 +2784,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 20,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 21,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 22,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -2895,7 +3035,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -2996,10 +3137,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -3030,7 +3184,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 1,
@@ -3211,10 +3366,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 28,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 29,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 30,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -3258,7 +3426,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 4,
@@ -3711,10 +3880,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 68,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 69,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 70,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -4143,7 +4325,8 @@
      "verification",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 3,
@@ -4516,10 +4699,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 56,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 57,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 58,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -5307,7 +5503,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 3,
@@ -5679,10 +5876,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 56,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 57,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 58,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -5710,7 +5920,8 @@
      "verification",
      "publish",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -5838,10 +6049,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 20,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 21,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 22,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -6104,7 +6328,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -6205,10 +6430,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -6240,7 +6478,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 1,
@@ -6434,10 +6673,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 30,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 31,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 32,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -6485,7 +6737,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 4,
@@ -6990,10 +7243,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 76,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 77,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 78,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -8341,7 +8607,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 3,
@@ -8752,10 +9019,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 62,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 63,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 64,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -8783,7 +9063,8 @@
      "verification",
      "publish",
      "merge",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -8911,10 +9192,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 20,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 21,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 22,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -9205,7 +9499,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -9306,10 +9601,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -9340,7 +9648,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 1,
@@ -9502,10 +9811,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 25,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 26,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 27,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -9549,7 +9871,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 4,
@@ -9926,10 +10249,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 56,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 57,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 58,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -11019,7 +11355,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 3,
@@ -11334,10 +11671,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 47,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 48,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 49,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -11363,7 +11713,8 @@
      "review",
      "sync",
      "verification",
-     "publish"
+     "publish",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -11456,10 +11807,23 @@
       "kind": "landing_lock",
       "step": "publish",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 15,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 16,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 17,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -11487,7 +11851,8 @@
      "verification",
      "publish",
      "merge",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -11615,10 +11980,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 20,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 21,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 22,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -11645,7 +12023,8 @@
      "sync",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -11745,10 +12124,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -11763,7 +12155,7 @@
      "rewinds": 9
     },
     "mismatches": [
-     "steps: want [build], got [build review sync verification publish merge]",
+     "steps: want [build], got [build review sync verification publish merge wrap]",
      "final: want blocked, got completed",
      "asks: want 9, got 0",
      "rewinds: want 9, got 0"
@@ -11921,7 +12313,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -12036,10 +12429,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 18,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 19,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 20,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -12152,7 +12558,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -12253,10 +12660,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -12284,7 +12704,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -12412,10 +12833,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 20,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 21,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 22,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -12582,7 +13016,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -12683,10 +13118,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -12713,7 +13161,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -12813,10 +13262,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -12843,7 +13305,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -12943,10 +13406,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -12973,7 +13449,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -13073,10 +13550,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -13103,7 +13593,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -13203,10 +13694,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -13234,7 +13738,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -13362,10 +13867,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 20,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 21,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 22,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -13572,7 +14090,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -13673,10 +14192,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -13705,7 +14237,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 1,
@@ -13841,10 +14374,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 21,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 22,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 23,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -13880,7 +14426,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 4,
@@ -14153,10 +14700,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 40,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 41,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 42,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -14862,7 +15422,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 3,
@@ -15099,10 +15660,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 35,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 36,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 37,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -15130,7 +15704,8 @@
      "verification",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -15258,10 +15833,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 20,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 21,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 22,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -15496,7 +16084,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -15597,10 +16186,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -15630,7 +16232,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 1,
@@ -15779,10 +16382,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 23,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 24,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 25,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -15822,7 +16438,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 4,
@@ -16147,10 +16764,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 48,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 49,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 50,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -16477,7 +17107,8 @@
      "verification",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 3,
@@ -16754,10 +17385,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 41,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 42,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 43,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -17344,7 +17988,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 3,
@@ -17620,10 +18265,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 41,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 42,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 43,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -17651,7 +18309,8 @@
      "verification",
      "publish",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -17779,10 +18438,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 20,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 21,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 22,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -18045,7 +18717,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -18146,10 +18819,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -18180,7 +18866,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 1,
@@ -18342,10 +19029,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 25,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 26,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 27,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -18389,7 +19089,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 4,
@@ -18766,10 +19467,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 56,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 57,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 58,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -19817,7 +20531,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 3,
@@ -20132,10 +20847,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 47,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 48,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 49,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -20163,7 +20891,8 @@
      "verification",
      "publish",
      "merge",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -20291,10 +21020,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 20,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 21,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 22,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -20585,7 +21327,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -20686,10 +21429,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -20722,7 +21478,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 1,
@@ -20910,10 +21667,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 29,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 30,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 31,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -20965,7 +21735,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 4,
@@ -21446,10 +22217,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 72,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 73,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 74,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -22797,7 +23581,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 3,
@@ -23190,10 +23975,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 59,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 60,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 61,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -23219,7 +24017,8 @@
      "sync",
      "review",
      "verification",
-     "publish"
+     "publish",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -23312,10 +24111,23 @@
       "kind": "landing_lock",
       "step": "publish",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 15,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 16,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 17,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -23343,7 +24155,8 @@
      "verification",
      "publish",
      "merge",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -23471,10 +24284,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 20,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 21,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 22,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -23501,7 +24327,8 @@
      "review",
      "verification",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -23601,10 +24428,23 @@
       "kind": "landing_lock",
       "step": "merge",
       "action": "exit",
-      "reason": "workflow completed"
+      "reason": "left the landing-lock interval"
      },
      {
       "seq": 16,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 17,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 18,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -23619,7 +24459,7 @@
      "rewinds": 9
     },
     "mismatches": [
-     "steps: want [verify-children], got [verify-children sync review verification publish merge]",
+     "steps: want [verify-children], got [verify-children sync review verification publish merge wrap]",
      "final: want blocked, got completed",
      "asks: want 9, got 0",
      "rewinds: want 9, got 0"
@@ -23788,7 +24628,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -23874,6 +24715,19 @@
      },
      {
       "seq": 13,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 14,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 15,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -23984,7 +24838,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -24056,6 +24911,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -24080,7 +24948,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -24151,6 +25020,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -24175,7 +25057,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -24246,6 +25129,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -24270,7 +25166,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -24341,6 +25238,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -24365,7 +25275,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -24436,6 +25347,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -24460,7 +25384,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -24531,6 +25456,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -24555,7 +25493,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -24626,6 +25565,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -24650,7 +25602,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -24721,6 +25674,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -24745,7 +25711,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -24816,6 +25783,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -24840,7 +25820,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -24911,6 +25892,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -24935,7 +25929,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -25006,6 +26001,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -25030,7 +26038,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -25101,6 +26110,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -25125,7 +26147,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -25196,6 +26219,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -25221,7 +26257,8 @@
      "land",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -25307,6 +26344,19 @@
      },
      {
       "seq": 13,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 14,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 15,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -25469,7 +26519,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -25541,6 +26592,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -25566,7 +26630,8 @@
      "land",
      "full-gate",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -25652,6 +26717,19 @@
      },
      {
       "seq": 13,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 14,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 15,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -25842,7 +26920,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -25914,6 +26993,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -25942,7 +27034,8 @@
      "review",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 1,
@@ -26075,6 +27168,19 @@
      },
      {
       "seq": 20,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 21,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 22,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -26116,7 +27222,8 @@
      "review",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 4,
@@ -26451,6 +27558,19 @@
      },
      {
       "seq": 49,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 50,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 51,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -27138,7 +28258,8 @@
      "land",
      "full-gate",
      "close",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -27224,6 +28345,19 @@
      },
      {
       "seq": 13,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 14,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 15,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -27442,7 +28576,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -27514,6 +28649,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -27538,7 +28686,8 @@
      "collect",
      "land",
      "full-gate",
-     "close"
+     "close",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -27609,6 +28758,19 @@
      },
      {
       "seq": 11,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 12,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 13,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -27623,7 +28785,7 @@
      "rewinds": 9
     },
     "mismatches": [
-     "steps: want [collect], got [collect land full-gate close]",
+     "steps: want [collect], got [collect land full-gate close wrap]",
      "final: want blocked, got completed",
      "asks: want 9, got 0",
      "rewinds: want 9, got 0"
@@ -27786,7 +28948,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -27886,6 +29049,19 @@
      },
      {
       "seq": 15,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 16,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 17,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -27998,7 +29174,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -28084,6 +29261,19 @@
      },
      {
       "seq": 13,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 14,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 15,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -28111,7 +29301,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -28211,6 +29402,19 @@
      },
      {
       "seq": 15,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 16,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 17,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -28351,7 +29555,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -28437,6 +29642,19 @@
      },
      {
       "seq": 13,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 14,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 15,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -28465,7 +29683,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 1,
@@ -28586,6 +29805,19 @@
      },
      {
       "seq": 18,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 19,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 20,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -28621,7 +29853,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 4,
@@ -28866,6 +30099,19 @@
      },
      {
       "seq": 35,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 36,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 37,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -29307,7 +30553,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -29407,6 +30654,19 @@
      },
      {
       "seq": 15,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 16,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 17,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -29575,7 +30835,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -29661,6 +30922,19 @@
      },
      {
       "seq": 13,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 14,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 15,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -29688,7 +30962,8 @@
      "evidence",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -29788,6 +31063,19 @@
      },
      {
       "seq": 15,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 16,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 17,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -29984,7 +31272,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -30070,6 +31359,19 @@
      },
      {
       "seq": 13,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 14,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 15,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -30100,7 +31402,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 1,
@@ -30247,6 +31550,19 @@
      },
      {
       "seq": 22,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 23,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 24,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -30290,7 +31606,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 4,
@@ -30639,6 +31956,19 @@
      },
      {
       "seq": 51,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 52,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 53,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -30978,7 +32308,8 @@
      "evidence",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 3,
@@ -31266,6 +32597,19 @@
      },
      {
       "seq": 42,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 43,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 44,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -31659,7 +33003,8 @@
      "evidence",
      "publish",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -31759,6 +33104,19 @@
      },
      {
       "seq": 15,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 16,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 17,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -31983,7 +33341,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -32069,6 +33428,19 @@
      },
      {
       "seq": 13,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 14,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 15,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -32100,7 +33472,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 1,
@@ -32260,6 +33633,19 @@
      },
      {
       "seq": 24,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 25,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 26,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -32307,7 +33693,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 4,
@@ -32708,6 +34095,19 @@
      },
      {
       "seq": 59,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 60,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 61,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -33527,7 +34927,8 @@
      "evidence",
      "publish",
      "merge",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -33627,6 +35028,19 @@
      },
      {
       "seq": 15,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 16,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 17,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -33879,7 +35293,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -33965,6 +35380,19 @@
      },
      {
       "seq": 13,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 14,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 15,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -33995,7 +35423,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 1,
@@ -34142,6 +35571,19 @@
      },
      {
       "seq": 22,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 23,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 24,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -34185,7 +35627,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 4,
@@ -34534,6 +35977,19 @@
      },
      {
       "seq": 51,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 52,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 53,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -35282,7 +36738,8 @@
      "sync",
      "evidence",
      "publish",
-     "merge"
+     "merge",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -35367,6 +36824,19 @@
      },
      {
       "seq": 13,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 14,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 15,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -35381,7 +36851,7 @@
      "rewinds": 9
     },
     "mismatches": [
-     "steps: want [fix], got [fix review sync evidence publish merge]",
+     "steps: want [fix], got [fix review sync evidence publish merge wrap]",
      "final: want blocked, got completed",
      "asks: want 9, got 0",
      "rewinds: want 9, got 0"
@@ -35517,7 +36987,8 @@
      "release",
      "release",
      "verify",
-     "deploy"
+     "deploy",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -35578,6 +37049,19 @@
      },
      {
       "seq": 9,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 10,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 11,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -35687,7 +37171,8 @@
     "steps": [
      "release",
      "verify",
-     "deploy"
+     "deploy",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -35734,6 +37219,19 @@
      },
      {
       "seq": 7,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 8,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 9,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -35800,7 +37298,8 @@
      "release",
      "verify",
      "verify",
-     "deploy"
+     "deploy",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -35861,6 +37360,19 @@
      },
      {
       "seq": 9,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 10,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 11,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -35998,7 +37510,8 @@
     "steps": [
      "release",
      "verify",
-     "deploy"
+     "deploy",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -36045,6 +37558,19 @@
      },
      {
       "seq": 7,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 8,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 9,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -36125,7 +37651,8 @@
      "release",
      "verify",
      "deploy",
-     "deploy"
+     "deploy",
+     "wrap"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -36186,6 +37713,19 @@
      },
      {
       "seq": 9,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 10,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 11,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -36351,7 +37891,8 @@
     "steps": [
      "release",
      "verify",
-     "deploy"
+     "deploy",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -36398,6 +37939,19 @@
      },
      {
       "seq": 7,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 8,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 9,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -36491,7 +38045,8 @@
     "steps": [
      "release",
      "verify",
-     "deploy"
+     "deploy",
+     "wrap"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -36537,6 +38092,19 @@
      },
      {
       "seq": 7,
+      "kind": "step_start",
+      "step": "wrap",
+      "round": 1,
+      "resume": false
+     },
+     {
+      "seq": 8,
+      "kind": "handoff",
+      "step": "wrap",
+      "status": "done"
+     },
+     {
+      "seq": 9,
       "kind": "wrap",
       "step": "",
       "status": "completed"
@@ -36551,7 +38119,7 @@
      "rewinds": 9
     },
     "mismatches": [
-     "steps: want [release], got [release verify deploy]",
+     "steps: want [release], got [release verify deploy wrap]",
      "final: want blocked, got completed",
      "asks: want 9, got 0",
      "rewinds: want 9, got 0"
@@ -36610,9 +38178,9 @@
     "name": "bounded",
     "file": "<dir>/s.yaml",
     "auto": "",
-    "ok": true,
-    "error": "",
-    "final": "completed",
+    "ok": false,
+    "error": "the run reached 3 dispatches without a stop",
+    "final": "limit",
     "steps": [
      "release",
      "verify",
@@ -36662,9 +38230,10 @@
      },
      {
       "seq": 7,
-      "kind": "wrap",
-      "step": "",
-      "status": "completed"
+      "kind": "stop",
+      "step": "wrap",
+      "status": "limit",
+      "reason": "the run reached 3 dispatches without a stop"
      }
     ],
     "expect": null,

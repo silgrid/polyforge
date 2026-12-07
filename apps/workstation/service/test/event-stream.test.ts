@@ -292,8 +292,8 @@ test('a call\'s progress reaches the page as its latest frame per stretch, never
   page.abort();
 });
 
-test('the host sends a heartbeat every 10 s', () => {
-  assert.equal(heartbeatMs, 10_000);
+test('the host sends a heartbeat every 5 s', () => {
+  assert.equal(heartbeatMs, 5_000);
 });
 
 test('each session event carries its seq; a watch naming the last seq it saw gets only the events it missed, then live ones', async t => {

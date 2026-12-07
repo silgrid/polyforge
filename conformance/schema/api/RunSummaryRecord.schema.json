@@ -1,0 +1,34 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/RunSummaryRecord.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "capsule_id": {
+      "type": "string"
+    },
+    "created": {
+      "type": "boolean"
+    },
+    "id": {
+      "type": "string"
+    },
+    "outcome": {
+      "type": "string"
+    },
+    "work_item_id": {
+      "type": "string"
+    },
+    "written_at": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "capsule_id",
+    "created",
+    "id",
+    "outcome",
+    "work_item_id",
+    "written_at"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.RunSummaryRecord",
+  "type": "object"
+}

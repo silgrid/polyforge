@@ -33,10 +33,9 @@ to aihub otherwise, never tag, never edit a result file and ask no one.
    - **0** — register the record, exactly this line:
      `pf step hub wrap-attrs integration_batch @artifacts/integrate/integration-batch.json`
      (the step declares `wrap_attrs: [integration_batch]`, so `pf step handoff --status
-     done` is refused until this line was accepted). Then, as the lane's last step, write
-     the wrap summary (the step header's Memory section) — a red batch names its culprits
-     and fix tickets, a batch whose record carries `fixes` the landings its repairs
-     answered — then hand off `done`.
+     done` is refused until this line was accepted). Then hand off `done`; your body — a
+     red batch names its culprits and fix tickets, a batch whose record carries `fixes`
+     the landings its repairs answered — is what the lane's wrap step, after you, sums up.
    - **2** — not judged (an input unreadable, every judged repo passed but one carries no
      tag, the gate decision contradicting the gate files): run 2 again at once, at most
      twice more; still 2 → hand off `blocked` with the command's `summary`. A passed batch

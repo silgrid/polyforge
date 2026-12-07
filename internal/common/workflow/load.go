@@ -287,6 +287,9 @@ type Step struct {
 	// question is a human stop the daemon's automatic reply never answers
 	// (polyforge#239) — an owner-only stop the gate flag cannot express.
 	ProtectedStop bool
+	// Wrap is `wrap` (default false): the lane's wrap step, run while the
+	// work item wraps up.
+	Wrap bool
 	// ToolMinutes is `budget.tool_minutes` (0 = none declared).
 	ToolMinutes int
 	// ModelTierDeclared is whether the step declares the retired
@@ -878,7 +881,41 @@ func (l *loader) steps(file string, off int, n *yaml.Node) []Step {
 	}
 	l.rewindOnlyCoverage(file, off, n, out)
 	l.fixupOnlyPlace(file, off, n, out)
+	l.wrapPlace(file, off, n, out)
 	return out
+}
+
+// wrapPlace judges the wrap step: the work item is wrapping up from its
+// dispatch on, and nothing sends work back from wrapping, so it is the
+// lane's one last step, no gate, never skipped and never run only by a
+// rewind.
+func (l *loader) wrapPlace(file string, off int, n *yaml.Node, steps []Step) {
+	first := -1
+	for i, s := range steps {
+		if !s.Wrap {
+			continue
+		}
+		why := ""
+		switch {
+		case first >= 0:
+			why = fmt.Sprintf("step %q is already the lane's wrap step: a lane has one", steps[first].ID)
+		case i != len(steps)-1:
+			why = "it is not the lane's last step: the steps after it would run while the work item wraps up"
+		case s.Gate:
+			why = "it is a gate: nothing rewinds from wrapping"
+		case s.Skippable || s.RewindOnly || s.FixupOnly:
+			why = "it may be skipped: every run wraps up through it"
+		}
+		if first < 0 {
+			first = i
+		}
+		if why == "" {
+			continue
+		}
+		l.at(CodeInvalidValue, file, off, mappingNode(n.Content[i], "wrap"),
+			fmt.Sprintf("steps[%d](%s).wrap", i, s.ID),
+			"step %q declares wrap, but %s", s.ID, why)
+	}
 }
 
 // fixupOnlyPlace judges every fixup_only step's place: the gate right
@@ -1029,6 +1066,9 @@ func (l *loader) step(file string, off int, n *yaml.Node, path string, seen map[
 	}
 	if v, ok := keys["protected_stop"]; ok {
 		s.ProtectedStop, _ = l.boolValue(file, off, v, join(path, "protected_stop"))
+	}
+	if v, ok := keys["wrap"]; ok {
+		s.Wrap, _ = l.boolValue(file, off, v, join(path, "wrap"))
 	}
 	if v, ok := keys["model_candidates"]; ok {
 		s.ModelCandidates = l.candidates(file, off, v, join(path, "model_candidates"))

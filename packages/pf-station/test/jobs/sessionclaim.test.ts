@@ -44,6 +44,11 @@ class FakeHub {
     this.status = req.to;
     return null;
   }
+  async patchWorkItem(id: string, body: any): Promise<Buffer | null> {
+    this.calls.push({ op: 'patch', arg: { id, ...body } });
+    if (body.transition) this.status = body.transition.to;
+    return null;
+  }
   async sessionClaim(req: any): Promise<any> {
     this.calls.push({ op: 'claim', arg: req });
     this.#maybeFail('claim-before');
@@ -129,11 +134,16 @@ test('a ready work item is claimed for the session: held here, the secret on dis
   assert.equal((await s.claim('wi_1')).session_id, c.session_id, 'claiming a held one again answers the same claim');
 });
 
-test('a draft is moved to ready first; a refused claim leaves nothing behind', T, async (t) => {
+test('a draft is moved to ready first, an approval on the same move; a refused claim leaves nothing behind', T, async (t) => {
   const { dir, hub, make } = await setup(t);
   hub.status = 'draft';
   await make().claim('alpha#1');
   assert.deepEqual(hub.calls.find((x) => x.op === 'transition')!.arg, { id: 'wi_1', from: 'draft', to: 'ready', note: 'pf submit --session' });
+  const h3 = await setup(t);
+  h3.hub.status = 'needs_owner';
+  await h3.make().claim('alpha#1', true);
+  assert.deepEqual(h3.hub.calls.find((x) => x.op === 'patch')!.arg.transition, { from: 'needs_owner', to: 'ready', note: 'pf submit --session', approve: true });
+  assert.ok(!h3.hub.ops().includes('transition'), 'an approval rides the PATCH door');
   const h2 = await setup(t);
   h2.hub.status = 'running';
   const s = h2.make();

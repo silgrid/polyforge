@@ -98,11 +98,12 @@ it" of an existing work item → `verbs/submit.md`.
    X": machine + workspace), and submit only after the owner agrees.
    Before that submit, the ticket needs its pre-submit analysis — on
    `pf file create` the daemon schedules an analysis task that writes the
-   ticket's `## 分析` section itself, and the owner confirms the draft
-   (`pf file analysis confirm <id>`); when the create said 未安排分析, a
+   ticket's `## 分析` section itself, and the daemon decides the ticket when
+   it finishes (ready, or waiting on the owner's
+   `pf file analysis confirm <id>` / `pf file analysis answer <id>`); when the create said 未安排分析, a
    read-only errand in the session's own sub-agent whose report the session writes in; or
    the owner's dated 「免分析」 — and the acceptance and analysis checks of
-   `verbs/submit.md` (the analysis check there owns the 7-item report
+   `verbs/submit.md` (the analysis check there owns the 8-item report
    format, the boundary against grilling and the pre-submit confirmation
    rule). Then watch and answer needs_input (`verbs/answer.md`); the publish
    step's owner-review park is human-only (`verbs/ship.md`), and so are a

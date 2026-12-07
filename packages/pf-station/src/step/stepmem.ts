@@ -169,7 +169,9 @@ export async function stepRememberAs(cell: StepCell, j: StepJob, req: StepRememb
     title: gostd.trimSpace(title),
     content,
     tags: req.Tags ?? null,
-    idempotency_key: stepmem.idempotencyKey(j.wi, j.step, j.attempt),
+    // keyed by work item and step, not dispatch: a wrap step dispatched again — retried, restarted, re-claimed on
+    // another machine — answers the summary its first dispatch stored instead of storing a second
+    idempotency_key: stepmem.idempotencyKey(j.wi, j.step, 0),
     writer_kind: 'step',
     writer_details: { work_item: j.wi, step: j.step, attempt: j.attempt, model: model === '' ? null : model },
   };
@@ -199,7 +201,7 @@ export async function stepRememberAs(cell: StepCell, j: StepJob, req: StepRememb
       prev = null;
     }
     if (prev !== null && gostd.trimSpace(gostd.decodeGoString(prev)) !== gostd.trimSpace(content)) {
-      return answerError(ERROR_CODES.ErrDaemonConflict, `this step already stored its summary ${id}; summaries are not edited — put corrections into the one call`);
+      return answerError(ERROR_CODES.ErrDaemonConflict, `this work item's ${j.step} step already stored its summary ${id}; summaries are not edited — put corrections into the one call`);
     }
   }
   return answerRawJSON(stored);
