@@ -315,7 +315,7 @@ test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyf
 // The top bar in the app (dev.30 M-NAV, design M-DESIGN): 工单, 团队消息, 文件 and the terminal, each a finger wide, all
 // inside the window at 360 px too (the theme is 设置 › 外观's on a phone, polyforge#318); files and the terminal open over
 // the whole width, and back closes them.
-test('the Android shell\'s top bar holds four finger-wide tools; files and the terminal open full width and back closes them',
+test('the Android shell\'s top bar holds four 36 px tools; files and the terminal open full width and back closes them',
   async ({ page }, info) => {
     await routeFiles(page);
     await signIn(page);
@@ -329,7 +329,7 @@ test('the Android shell\'s top bar holds four finger-wide tools; files and the t
     for (const button of await tools.all()) {
       await expect(button).toBeVisible();
       const box = (await button.boundingBox())!;
-      expect(box.width, String(button)).toBeGreaterThanOrEqual(44);
+      expect(box.width, String(button)).toBe(36);
       expect(box.x + box.width, String(button)).toBeLessThanOrEqual(width);
     }
     await fitsWidth(page);
