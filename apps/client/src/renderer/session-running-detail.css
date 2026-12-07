@@ -101,11 +101,15 @@
   outline-offset: -2px;
 }
 
+/* pi-web's panel head: one line — kind or profile, name, state, time, 跳到启动处, a task's stop, 关闭. A pane too narrow
+   for it wraps after the name, the buttons kept at the right edge. */
 .session-running-detail-head {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 10px 8px 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  min-width: 0;
+  padding: 10px 8px 6px 12px;
 }
 
 .session-running-detail-kind {
@@ -113,7 +117,6 @@
   flex: none;
   align-items: center;
   gap: 4px;
-  margin-block-start: 1px;
   padding: 0 6px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--session-kind) 14%, transparent);
@@ -123,32 +126,80 @@
   line-height: 18px;
 }
 
+code.session-running-detail-kind {
+  font-family: var(--pf-font-mono);
+}
+
 .session-running-detail-kind .session-icon {
   width: 12px;
   height: 12px;
 }
 
 .session-running-detail-head h2 {
-  flex: 1;
+  flex: 1 1 8em;
   min-width: 0;
-  max-height: 4.5em;
   margin: 0;
-  overflow: auto;
-  font-size: calc(14px * var(--pf-ui-scale, 1));
-  font-weight: 650;
+  overflow: hidden;
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 600);
   line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A task's command keeps its whole text, up to three lines that scroll (pi-web's task panel). */
+.session-running-detail-head h2.session-running-detail-command {
+  max-height: 4.5em;
+  overflow: auto;
+  font-family: var(--pf-font-mono);
+  font-size: calc(12.5px * var(--pf-ui-scale, 1));
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.session-running-detail-head h2.session-running-detail-command {
-  font-family: var(--pf-font-mono);
-  font-size: calc(12.5px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 600);
-  white-space: pre-wrap;
+.session-running-detail:has(.session-running-detail-command) .session-running-detail-head {
+  align-items: flex-start;
 }
 
-/* Over `.session-view :is(button)`'s frame: a bare icon button. */
-.session-running-detail .session-running-detail-close {
+.session-running-detail-status,
+.session-running-detail-time {
+  flex: none;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+  line-height: 26px;
+}
+
+.session-running-detail-status[data-status='running'] {
+  color: var(--session-kind);
+  animation: session-running-pulse 1.5s ease-in-out infinite;
+}
+
+.session-running-detail-status[data-status='completed'] { color: var(--green); }
+.session-running-detail-status[data-status='failed'] { color: var(--red); }
+.session-running-detail-status[data-status='stopped'] { color: var(--amber); }
+
+@keyframes session-running-pulse {
+  50% { opacity: .5; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-running-detail-status[data-status='running'] { animation: none; }
+}
+
+.session-running-detail .session-running-detail-jump {
+  flex: none;
+  margin-inline-start: auto;
+  min-height: 24px;
+  padding: 1px 8px;
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  white-space: nowrap;
+}
+
+/* Over `.session-view :is(button)`'s frame: a bare icon button (a task's stop, 关闭). */
+.session-running-detail .session-running-detail-icon {
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -160,64 +211,14 @@
   color: var(--muted);
 }
 
-.session-running-detail-close .session-icon {
+.session-running-detail-icon .session-icon {
   width: 14px;
   height: 14px;
 }
 
-.session-running-detail-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: 0;
-  padding: 0 14px 8px;
-}
-
-.session-running-detail-meta > div {
-  display: flex;
-  gap: 6px;
-  min-width: 0;
-}
-
-.session-running-detail-meta dt {
-  color: var(--muted);
-}
-
-.session-running-detail-meta dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.session-running-detail-meta [data-status='running'] { color: var(--session-kind); font-weight: var(--pf-ui-medium, 620); }
-.session-running-detail-meta [data-status='completed'] { color: var(--green); font-weight: var(--pf-ui-medium, 620); }
-.session-running-detail-meta [data-status='failed'] { color: var(--red); font-weight: var(--pf-ui-medium, 620); }
-.session-running-detail-meta [data-status='stopped'] { color: var(--amber); font-weight: var(--pf-ui-medium, 620); }
-
-.session-running-detail-meta code {
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-}
-
-.session-running-detail-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 0 14px 10px;
-}
-
-.session-running-detail-actions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 26px;
-  padding: 2px 9px;
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 600);
-}
-
-.session-running-detail-actions .session-icon {
-  width: 12px;
-  height: 12px;
+/* A failed run's left edge is red (pi-web's SubagentPanelFrame). */
+.session-running-detail[data-status='failed'] {
+  border-inline-start-color: var(--red);
 }
 
 .session-running-detail-confirm {
@@ -225,6 +226,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  padding: 0 12px 8px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-running-detail-confirm button {
+  min-height: 26px;
+  padding: 2px 9px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
 .session-running-detail .session-running-detail-danger {
@@ -239,7 +248,7 @@
 
 .session-running-detail-note {
   margin: 0;
-  padding: 0 14px 8px;
+  padding: 0 12px 8px;
 }
 
 .session-running-detail-scroll {
@@ -290,25 +299,51 @@
 }
 
 .session-running-detail-part + .session-running-detail-part {
-  margin-block-start: 14px;
+  margin-block-start: 12px;
 }
 
 .session-running-detail-part h3 {
-  margin: 0 0 6px;
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 600);
+}
+
+/* The task: the prompt it was given, scrolling past 200px (pi-web's prompt block). */
+.session-running-detail-task {
+  max-height: 200px;
+  margin: 0;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: var(--sub);
   color: var(--dim);
+  font: inherit;
   font-size: calc(12px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-bold, 700);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* The process: the session's own tool cards and replies on a line in the run's colour (pi-web's timeline). */
+.session-running-detail-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid color-mix(in srgb, var(--session-kind) 25%, transparent);
+}
+
+.session-running-detail-steps > .session-link {
+  align-self: flex-start;
 }
 
 .session-running-detail-message {
   display: grid;
   gap: 2px;
   min-width: 0;
-  padding: 6px 0;
-}
-
-.session-running-detail-message + .session-running-detail-message {
-  border-block-start: 1px solid var(--line);
+  padding: 2px 0;
 }
 
 .session-running-detail-message > span {
@@ -324,46 +359,28 @@
   user-select: text;
 }
 
-/* 「插话」 at the foot of a running sub-agent's panel (SteerBox). */
+.session-running-detail-result {
+  max-height: 320px;
+  overflow: auto;
+}
+
+/* 「插话」 at the foot of a sub-agent's panel (SteerBox): the main composer's box, its reason over it. */
 .session-running-steer {
   display: grid;
-  gap: 6px;
-  padding: 10px 14px 12px;
-  border-block-start: 1px solid var(--line);
-}
-
-.session-running-steer textarea {
-  width: 100%;
-  min-height: 3.2em;
-  max-height: 10em;
-  box-sizing: border-box;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--sub);
-  color: var(--text);
-  font: inherit;
-  resize: vertical;
-}
-
-.session-running-steer textarea:focus-visible {
-  outline: 2px solid var(--session-kind);
-  outline-offset: -1px;
-}
-
-.session-running-steer-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.session-running-steer-row button {
   flex: none;
-  min-height: 26px;
-  padding: 2px 12px;
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 600);
+  gap: 4px;
+  padding: 6px 8px 8px;
+  border-block-start: 1px solid color-mix(in srgb, var(--session-kind) 20%, var(--line));
+}
+
+.session-running-steer .session-composer-box {
+  padding: 4px 4px 4px 9px;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.session-running-steer .session-composer-box:has(textarea:disabled) {
+  background: var(--sub);
 }
 
 .session-running-steer-sent {

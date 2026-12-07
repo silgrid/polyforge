@@ -1,8 +1,8 @@
 // carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkstationMenu.tsx, apps/client/src/renderer/SessionPanes.tsx, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/dashboard/*, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/settings/SettingsGitHub.tsx, apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/WorkflowsView.tsx, apps/client/src/renderer/settings/SettingsHealth.tsx, apps/client/test/phone-fixture.ts
 // The phone keeps the main things (polyforge#318, the UI audit's scope table, owner 12-06): a desktop-only entry is not
-// on a phone at all — the drawer's workspace management, the top bar's theme menu and the session tab bar, 「下次派发设置」,
-// AIHub's ops view and its management, and 设置's desktop pages and rows. The session's name sits in the top bar, and
-// a message's time shows only ten minutes or more after the last time shown (session-time.ts quietTimes).
+// on a phone at all — the drawer's workspace management, the top bar's theme menu, 「下次派发设置」, AIHub's ops view and
+// its management, and 设置's desktop pages and rows. Sessions open as tabs in one pane (no split), the top bar names
+// none, and a message's time shows only ten minutes or more after the last time shown (session-time.ts quietTimes).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { drawer, fromDrawer, openPhoneApp, phoneReset, tool } from './phone-fixture.ts';
@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }, info) => {
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const settingsNav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
 
-test('the top bar: four tools and the session\'s name, no theme menu; no tab bar; the drawer manages no workspace', async ({ page }) => {
+test('the top bar: the host, four tools, no session name, no theme menu; tabs open, switch and close; the drawer manages no workspace', async ({ page }) => {
   const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
   expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual(['工单', '团队消息', '文件', '终端']);
   await expect(page.getByRole('button', { name: /^主题/ })).toHaveCount(0);
@@ -25,19 +25,35 @@ test('the top bar: four tools and the session\'s name, no theme menu; no tab bar
   await expect(page.locator('.shell-station-menu summary .shell-station-dot')).toHaveAttribute('data-state', 'on');
 
   await fromDrawer(page, 'Pi 历史', true);
-  await expect(page.getByRole('tablist', { name: '会话标签' })).toHaveCount(0);
-  // The pane is the session alone: its message box at the screen's foot.
+  await fromDrawer(page, 'Claude 历史', true);
+  // No session name squeezes the host: it keeps its full button between the menu button and the tools.
+  await expect(page.getByRole('banner').getByRole('button', { name: /^切换会话：/ })).toHaveCount(0);
+  const host = (await page.locator('.shell-station-menu summary').boundingBox())!;
+  const nav = (await page.getByRole('button', { name: '会话导航', exact: true }).boundingBox())!;
+  const first = (await tools.first().boundingBox())!;
+  expect(host.width).toBeGreaterThanOrEqual(40);
+  expect(host.x).toBeGreaterThanOrEqual(nav.x + nav.width);
+  expect(host.x + host.width).toBeLessThanOrEqual(first.x);
+  // Each session opened is a tab; a tap switches, 「×」 closes. One pane: no switcher, split or 关闭窗格.
+  const tabs = page.getByRole('tablist', { name: '会话标签' });
+  await expect(tabs.getByRole('tab')).toHaveText(['Pi 历史', 'Claude 历史']);
+  await expect(tabs.getByRole('tab', { name: 'Claude 历史', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await tabs.getByRole('tab', { name: 'Pi 历史', exact: true }).click();
+  await expect(tabs.getByRole('tab', { name: 'Pi 历史', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('region', { name: '会话历史' }).getByText('第 12 答')).toBeVisible();
+  await page.getByRole('button', { name: '关闭 Claude 历史', exact: true }).click();
+  await expect(tabs.getByRole('tab')).toHaveText(['Pi 历史']);
+  await expect(page.locator('.pane-tabbar :is(summary[aria-label="窗格布局"], summary[aria-label="切换会话窗格"], .pane-close)')).toHaveCount(0);
+  // The pane is the session under its tab: its message box at the screen's foot.
   const box = (await page.getByRole('textbox', { name: '消息', exact: true }).first().boundingBox())!;
   expect(box.y + box.height).toBeGreaterThan(page.viewportSize()!.height * 0.8);
-  const title = page.getByRole('banner').getByRole('button', { name: '切换会话：Pi 历史', exact: true });
-  await expect(title).toBeVisible();
   // Of the thread's turns a minute or so apart (minutes 1 to 17), the first says its time, then 第 6 问 ten minutes on.
   const times = page.locator('.conversation-pane[data-selected="true"] .session-message').filter({ has: page.locator('time:visible') });
   await expect(times).toHaveCount(2);
   await expect(times.first()).toContainText('第一问');
   await expect(times.last()).toContainText('第 6 问');
-  // The session's name opens the drawer, where sessions are switched.
-  await title.click();
+  // The drawer, where sessions are opened.
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await expect(page.locator('#session-navigation')).toHaveClass(/is-open/);
   await expect(drawer(page).locator('summary[aria-label$="工作空间菜单"]')).toHaveCount(0);
   await expect(drawer(page).getByRole('button', { name: '添加工作空间', exact: true })).toHaveCount(0);
@@ -114,17 +130,16 @@ test('no workspace: 记忆 and 工作流 say to add one on a computer or a table
   }
 });
 
-// The phone app wider than a phone (turned sideways, a tablet): still a phone — no tab bar, the session's name on top —
-// while the rail stays beside the page above 760 px and a saved split shows only its selected pane.
-test('wide, sideways: the session\'s name moves the focus to the rail beside it; the session stays usable', async ({ page }, info) => {
+// The phone app wider than a phone (turned sideways, a tablet): still a phone — one pane under its tab bar — while the
+// rail stays beside the page above 760 px and a saved split shows only its selected pane.
+test('wide, sideways: the rail beside the session, the session under its tab and usable', async ({ page }, info) => {
   test.skip(info.project.name !== 'phone-390', 'one size');
   await page.setViewportSize({ width: 844, height: 390 });
   await openPhoneApp(page);
   await drawer(page).getByTitle('Pi 历史', { exact: true }).click();
-  const title = page.getByRole('banner').getByRole('button', { name: '切换会话：Pi 历史', exact: true });
-  await title.click();
+  await expect(page.getByRole('tablist', { name: '会话标签' }).getByRole('tab', { name: 'Pi 历史', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(drawer(page)).toBeVisible();
   await expect(page.locator('.shell-center')).not.toHaveAttribute('inert');
-  await expect(drawer(page).locator('.shell-session-row[aria-current]')).toBeFocused();
   const box = page.getByRole('textbox', { name: '消息', exact: true }).first();
   await box.click({ timeout: 5_000 });
   await expect(box).toBeFocused();
@@ -138,5 +153,7 @@ test('wide, a tablet: a split the host saved shows its selected pane alone', asy
   selected: 1, nextId: 3 };
   await openPhoneApp(page, { ...phoneReset, clientState: { paneLayout: split } }, page => page.locator('.conversation-pane').first());
   await expect(page.locator('.conversation-pane:visible')).toHaveCount(1);
-  await expect(page.getByRole('banner').getByRole('button', { name: /^切换会话：/ })).toHaveAccessibleName('切换会话：Claude 历史');
+  const tabs = page.locator('.conversation-pane:visible').getByRole('tablist', { name: '会话标签' });
+  await expect(tabs.getByRole('tab')).toHaveText(['Claude 历史']);
+  await expect(page.locator('.pane-tabbar:visible :is(summary[aria-label="窗格布局"], summary[aria-label="切换会话窗格"], .pane-close)')).toHaveCount(0);
 });
