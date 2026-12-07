@@ -15,6 +15,7 @@ never loosens the rules that judge it:
     relax_path=<glob>                               every added line there relaxes a gate
     golden_path=<glob>                              a golden file (reconcile's behavior table)
     handoff_check=<name>|<command>                  run in the repo, PF_CHANGE_BASE set; exit 1 refuses
+    handoff_exempt=<glob>                           no added-line rule there (the gate's own fixtures)
 
 A hit is excepted only by an exception on its line (or the comment line
 right above it, or — for a removal — an added line of its hunk):
@@ -56,7 +57,7 @@ LOOP_WINDOW = 5
 GATE_KEYS_REMOVED = ("fast_gate", "full_command", "scoped_command", "check", "check_requires_env",
                      "check_requires_cmd", "forced_full", "e2e_map", "suite_glob", "test_glob", "smoke_suite",
                      "handoff_rule", "handoff_check", "golden_path", "relax_path", "micro_check")
-GATE_KEYS_ADDED = ("micro_path", "handoff_rule_off", "not_runnable_rule")
+GATE_KEYS_ADDED = ("micro_path", "handoff_rule_off", "handoff_exempt", "not_runnable_rule")
 
 _DURATION_KEY = r"(\w*(?:timeout|budget|deadline|wall_minutes|tool_minutes|max_?duration)\w*)"
 _NUMBER = re.compile(_DURATION_KEY + r"""["']?\s*[:=]\s*["']?([0-9]+(?:\.[0-9]+)?)\s*(ms|s|m|h|min)?\b""",
@@ -124,6 +125,7 @@ class Conf(NamedTuple):
     golden_paths: List[str]
     checks: List[Tuple[str, str]]
     problems: List[str]
+    exempt: List[str]
 
 
 def read_conf(text: str) -> Conf:
@@ -133,6 +135,7 @@ def read_conf(text: str) -> Conf:
     golden: List[str] = []
     checks: List[Tuple[str, str]] = []
     problems: List[str] = []
+    exempt: List[str] = []
     for n, raw in enumerate(text.split("\n"), 1):
         line = raw.lstrip(" \t")
         if not line or line.startswith("#"):
@@ -156,13 +159,15 @@ def read_conf(text: str) -> Conf:
             relax.append(val)
         elif key == "golden_path" and val:
             golden.append(val)
+        elif key == "handoff_exempt" and val:
+            exempt.append(val)
         elif key == "handoff_check":
             name, bar, cmd = val.partition("|")
             if not bar or not name.strip() or not cmd.strip():
                 problems.append("%s:%d: handoff_check wants <name>|<command>" % (CONF, n))
                 continue
             checks.append((name.strip(), cmd.strip()))
-    return Conf([r for r in rules if r.name not in off], relax, golden, checks, problems)
+    return Conf([r for r in rules if r.name not in off], relax, golden, checks, problems, exempt)
 
 
 class Hunk(NamedTuple):
@@ -275,6 +280,8 @@ def lint(ch: Change, conf: Conf, is_test: Callable[[str], bool], is_suite: Calla
     out: List[Finding] = []
     for path in sorted(ch.files):
         hunks = ch.files[path]
+        if any(goglob.case_match(g, path) for g in conf.exempt):
+            continue  # declaring the exemption was the relaxation, signed off then
         rules = [r for r in conf.rules if in_scope(r.scope, path, is_test, is_suite)]
         lacks: Dict[str, bool] = {}
         relax_file = any(goglob.case_match(g, path) for g in conf.relax_paths)

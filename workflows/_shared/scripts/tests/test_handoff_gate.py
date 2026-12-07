@@ -181,12 +181,20 @@ class LintTest(GateCase):
         cap, _ = self.build("d13-port", extra={"test/port_test.sh": 'curl http://127.0.0.1:8080/health\n'})
         self.refused(cap, "D13", "test/port_test.sh")
 
-    def test_an_exempt_path_skips_the_lints_but_not_the_relaxations(self) -> None:
+    def test_an_exempt_path_skips_the_added_line_rules(self) -> None:
+        # the gate's own fixtures spell what it refuses; exempting them is
+        # itself a relaxed gate (judged when the exemption is added)
         base = {"app.go": "package app\n", ".polyforge/verify-scope.conf": "handoff_exempt=test/lint_fixture_test.sh\n"}
-        cap, _ = self.build("exempt", base=base, extra={"test/lint_fixture_test.sh": "make build || true\n"})
+        cap, _ = self.build("exempt", base=base, extra={"test/lint_fixture_test.sh": "make build || true\nt.Skip(\"x\")\n"})
         self.passes(cap)
-        cap, _ = self.build("exempt-skip", base=base, extra={"test/lint_fixture_test.sh": "t.Skip(\"x\")\n"})
-        self.refused(cap, "D15", "test/lint_fixture_test.sh")
+        cap, _ = self.build("exempt-other", base=base, extra={"test/other_test.sh": "make build || true\n"})
+        self.refused(cap, "D14", "test/other_test.sh")
+
+    def test_adding_an_exemption_is_a_relaxed_gate(self) -> None:
+        base = {"app.go": "package app\n", ".polyforge/verify-scope.conf": "stack=none\n"}
+        cap, _ = self.build("exempt-added", base=base,
+                            extra={".polyforge/verify-scope.conf": "stack=none\nhandoff_exempt=test/*\n"})
+        self.refused(cap, "D15", ".polyforge/verify-scope.conf")
 
     def test_d14_or_true_is_a_hit(self) -> None:
         cap, _ = self.build("d14", extra={"scripts/setup.sh": "#!/bin/sh\nmake build || true\n"})

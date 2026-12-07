@@ -1323,8 +1323,8 @@ stderr and contributes nothing — except the keys another tool owns
 (`not_runnable_rule=`, the replay judge's, and the epic-upgrade
 analysis's `component=`, `epic_components=`, `epic_units=` and
 `epic_files=`, the component tool's, and the hand-off gate's
-`handoff_rule=`, `handoff_rule_off=`, `relax_path=`, `golden_path=` and
-`handoff_check=`): the engine reads none of them, so
+`handoff_rule=`, `handoff_rule_off=`, `relax_path=`, `golden_path=`,
+`handoff_check=` and `handoff_exempt=`): the engine reads none of them, so
 it accepts their lines without the diagnostic, and an engine that
 predates the keys diagnoses them as unknown and ignores them, so a conf
 may declare them before the release ships the engine.
@@ -1369,6 +1369,7 @@ may declare them before the release ships the engine.
 | `handoff_rule_off` | rule name | Repeatable: drops a default gate rule by its name (each named in the gate's hits). Adding one is itself a relaxed gate. |
 | `relax_path` | glob | Repeatable: every line a change adds to a matching file (an allowlist, an exemption list) is a relaxed gate. |
 | `golden_path` | glob | Repeatable: a golden file; one a change modifies must be named by a row of the build's behavior-change table (`artifacts/build/reconcile.json`). |
+| `handoff_exempt` | glob | Repeatable: no added-line rule of the gate (no lint, no relaxed-gate pattern) applies to a matching file — for the gate's own test fixtures, which spell what it refuses. Adding one is itself a relaxed gate. |
 | `handoff_check` | `<name>\|<command>` | Repeatable: a project check the gate runs in the repository with `sh -c`, `PF_CHANGE_BASE` naming the change's base commit; any exit but 0 is a hit naming the check and its last output lines. Removing one is itself a relaxed gate. |
 
 The epic-upgrade analysis's component definition, the one the component

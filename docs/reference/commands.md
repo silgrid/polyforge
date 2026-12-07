@@ -1960,7 +1960,8 @@ hold no credential.
   note list`), every one listed in `details.relaxations`; the feature branch on
   origin at HEAD with every unit's implementation commit inside a push
   `branch_push.py` recorded; and each `handoff_check=` the repository declares,
-  run in the repo with `PF_CHANGE_BASE` set. A sub-item it cannot judge is a
+  run in the repo with `PF_CHANGE_BASE` set; a `handoff_exempt=` file takes no
+  added-line rule. A sub-item it cannot judge is a
   hit; the rules and their conf keys are read at the change's base,
   [config](config.md#polyforgeverify-scopeconf--the-verification-bar)). Exit 0: the
   facts hold; 1: a difference to class (`handoff`: a hit); 2: not judged.
