@@ -4,8 +4,7 @@
 // (`<name>@vN`, else the newest; a deleted workflow's versions included, so a dropped workflow can be taken over).
 // The clone is written as the lane directory <out>/<new>/ with workflow.yaml's name changed to <new>; nothing is
 // written to AIHub — the new name is created by the first `pf workflows publish`, which carries the derivation record
-// (builtin:<name>@<release>#sha256:<hex>, or <name>@v<N>) clone prints in the next command, and its own scope (the
-// cloner's choice: --project <p> or --global). A project workflow is cloned only by who can see it.
+// (builtin:<name>@<release>#sha256:<hex>, or <name>@v<N>) clone prints in the next command.
 //
 // The clone is judged by the one lane loader the way a claiming host reads a public lane (a user lane over this
 // host's built-in shared tree) and its access summary recomputed here, never trusted from AIHub: a clone looser than
@@ -83,7 +82,7 @@ export interface CloneResult {
   derived_from: string;
   files: number;
   looser: LooserKey[];
-  /** the next command: the publish carrying the derivation record (its scope, --project <p> or --global, is the cloner's choice) */
+  /** the next command: the publish carrying the derivation record */
   publish: string;
 }
 
@@ -173,7 +172,7 @@ export async function runWorkflowsClone(cli: CliContext, fs: FlagSet, args: stri
   if (await cloneIsSchedule(cli, source)) {
     const r = await scheduleClone(cli, { source, as, out });
     if (cli.json) emitJSON(cli, ScheduleCloneResultT, r);
-    else cli.stdout.write(`cloned ${r.source} as the schedule ${r.name} into ${r.dir} (${r.files} file(s)); nothing is published yet\nnext, after editing: ${r.publish} with its scope, --project <p> or --global\n`);
+    else cli.stdout.write(`cloned ${r.source} as the schedule ${r.name} into ${r.dir} (${r.files} file(s)); nothing is published yet\nnext, after editing: ${r.publish}\n`);
     return;
   }
   const r = await workflowsClone(cli, { source, as, out, confirmRelaxations: fs.lookup('yes')!.value.string() === 'true' });
@@ -183,6 +182,6 @@ export async function runWorkflowsClone(cli: CliContext, fs: FlagSet, args: stri
   }
   let b = `cloned ${r.source} as ${r.name} into ${r.dir} (${r.files} file(s)); nothing is published yet\n`;
   if (r.looser.length > 0) b += `confirmed looser access: ${looserText(r.looser)}\n`;
-  b += `next, after editing: ${r.publish} with its scope, --project <p> or --global\n`;
+  b += `next, after editing: ${r.publish}\n`;
   cli.stdout.write(b);
 }

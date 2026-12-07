@@ -74,7 +74,7 @@ type CreateRequest struct {
 	Exclusive bool `json:"exclusive"`
 	// LanePin (polyforge#286 dev.31, the workflow registry) pins the
 	// work item's lane at create: it names bundle_name, and a public pin
-	// is the project's current install (checkLanePinTx). Ignored on a
+	// is the AIHub's current install (checkLanePinTx). Ignored on a
 	// store without the registry's schema (RegistryPresent), as an older
 	// AIHub ignores the unknown key.
 	LanePin *api.LanePin `json:"lane_pin"`
@@ -108,6 +108,13 @@ type CreateRequest struct {
 	// the create's transaction, so a rerun always finds its work item and
 	// two hosts never file past the bound. Only a schedule's create takes it.
 	OpenMax int `json:"open_max,omitempty"`
+	// ResolvesNote makes the new work item the follow-up of a person's
+	// disagreement with a run note: the note is concluded disagreed in the
+	// create transaction, and the create must carry a follows_up relation
+	// to the note's work item. ResolvesNoteBasis is the role the server
+	// authorized the caller in, never read from the body.
+	ResolvesNote      *api.RunNoteDisagree `json:"resolves_note"`
+	ResolvesNoteBasis string               `json:"-"`
 }
 
 // Relation is one create-time edge: kind and the other work item (id or
@@ -446,6 +453,17 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		}
 	}
 
+	if req.ResolvesNote != nil {
+		noteWI, err := noteWorkItemTx(tx, req.ResolvesNote.ID)
+		if err != nil {
+			return nil, false, err
+		}
+		if !seenRel[relTarget{api.KindFollowsUp, noteWI}] {
+			return nil, false, Fail(api.ErrCoreBadInput, "NOTE_FOLLOWUP_RELATION",
+				"resolves_note needs a follows_up relation from the note's work item %s", noteWI)
+		}
+	}
+
 	// Repo inventory (reference.md §2.1): resolved INSIDE the create transaction
 	// against the project's repos, so a refused create persists nothing.
 	projectRepos, err := projectReposTx(tx, projectID)
@@ -493,7 +511,7 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		pin = nil
 	}
 	if pin != nil {
-		if err := checkLanePinTx(tx, projectID, bundleName, pin); err != nil {
+		if err := checkLanePinTx(tx, bundleName, pin); err != nil {
 			return nil, false, err
 		}
 	}
@@ -543,6 +561,11 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 	for _, rt := range relTargets {
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO wi_dependencies(blocking_wi_id, blocked_wi_id, kind, created_at)
 			VALUES (?1,?2,?3,?4)`, rt.id, id, rt.kind, now); err != nil {
+			return nil, false, err
+		}
+	}
+	if req.ResolvesNote != nil {
+		if err := disagreeNote(tx, *req.ResolvesNote, id, req.Reporter, req.ResolvesNoteBasis); err != nil {
 			return nil, false, err
 		}
 	}
@@ -1204,7 +1227,7 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 		if pin == nil {
 			sets = append(sets, "lane_pin=NULL")
 		} else {
-			if err := checkLanePinTx(tx, projectID, bundle, pin); err != nil {
+			if err := checkLanePinTx(tx, bundle, pin); err != nil {
 				return nil, err
 			}
 			raw, _ := json.Marshal(pin)

@@ -14,12 +14,16 @@ export interface StepMarkHub {
   writeAttrs(id: string, req: { key: string; value: GoRawJSON }): Promise<unknown>;
 }
 
+/** How long a step waits for its mark before it goes on without it (the write itself is not cancelled). */
+export const StepMarkWaitMs = 5_000;
+
 /**
  * stepMarkLog: the driver's event log `log` with each step_started event also marked on the hub for machine; a
- * failed mark goes to logLine.
+ * failed mark goes to logLine. The append waits for the mark (at most waitMs): a mark left running beside the
+ * step's own hub calls would hold one more connection to the hub than the run needs.
  */
 export function stepMarkLog(log: driver.EventLogger, hub: StepMarkHub, machine: () => string, logLine: (line: string) => void,
-  now: () => Date = () => new Date()): driver.EventLogger {
+  now: () => Date = () => new Date(), waitMs: number = StepMarkWaitMs): driver.EventLogger {
   return {
     async append(wi: string, kind: string, body?: unknown): Promise<void> {
       await log.append(wi, kind, body);
@@ -27,9 +31,12 @@ export function stepMarkLog(log: driver.EventLogger, hub: StepMarkHub, machine: 
       const step = typeof (body as { step?: unknown } | null)?.step === 'string' ? (body as { step: string }).step : '';
       if (step === '') return;
       const value = { step, since: now().toISOString().replace(/\.\d{3}Z$/, 'Z'), machine: machine() };
-      void hub.writeAttrs(wi, { key: wistatus.CurrentStepKey, value: new GoRawJSON(marshal(go.any, value)) }).catch((err: unknown) => {
+      const mark = hub.writeAttrs(wi, { key: wistatus.CurrentStepKey, value: new GoRawJSON(marshal(go.any, value)) }).then(() => {}, (err: unknown) => {
         logLine(`daemon: ${wi}: the current step ${step} was not marked at the hub (best effort): ${err instanceof Error ? err.message : String(err)}`);
       });
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([mark, new Promise<void>((r) => { timer = setTimeout(r, waitMs); })]);
+      clearTimeout(timer);
     },
   };
 }

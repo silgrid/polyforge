@@ -243,3 +243,13 @@
   .wf-steps td:has(> [data-empty]) { display: none; }
   .wf-table-wrap { overflow: visible; }
 }
+
+/* The page head's actions (工作流市场, 新建工作流) and the market dialog: one tab per source, a row per lane. */
+.work-page-head > .wf-head-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 8px; }
+.wf-market-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.wf-market-tab { padding: 6px 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.wf-market-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text); font-weight: 600; }
+.wf-market-rows { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.wf-market-rows > li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.wf-market-rows .wf-row-text { flex: 1 1 auto; min-width: 0; display: grid; }
+.wf-market-rows .wf-row-meta { display: flex; flex-wrap: wrap; gap: 4px; }

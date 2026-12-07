@@ -90,6 +90,13 @@ branch's last batch and handing a red it does not repair over as urgent fix
 tickets with known reds; filed by a person with `pf file create --bundle
 integrate` and `pf submit`, one unfinished batch per branch;
 [concepts](concepts.md#the-integration-lane)),
+`rehearse` (the release rehearsal lane: one work item per rehearsal of a
+project's newest default-branch commit — `rehearse` → `settle` → `close`,
+three agent steps, none of which asks anyone: the repository's declared
+release procedure, stopped before anything is published, run at the pinned
+head; a red handed over like an integration batch's, as urgent fix tickets
+with known reds of source `l3`; one unfinished rehearsal per project;
+[workflow contract](reference/workflow-contract.md#release-rehearsal)),
 `micro` and `release` (the project-agnostic release flow). The four delivery
 lanes `develop` superseded were removed
 (`workflows/_archive/README.md`).
@@ -576,22 +583,20 @@ draft copied from it is how it moves to AIHub.
 A workspace's user lane runs only on the hosts that map that workspace.
 To share a lane, publish it to AIHub's workflow registry: a published
 workflow has a name unique across the AIHub (the lane name rule, never a
-built-in lane's name), a **scope** — one project's (only that project's
-members see it, and it installs there only) or global (everyone on the
-AIHub sees it) — versions that never change once published, and an
-original publisher: only that user adds versions; anyone else clones it
-into a workflow of their own. The built-in lanes
-are not in the registry: they ship with the host Bundle, and a host runs
-its own.
+built-in lane's name) that everyone on the AIHub sees, versions that
+never change once published, and an original publisher: only that user
+adds versions; anyone else clones it into a workflow of their own. A
+lane is installed once for the whole AIHub: every project of it may then
+choose it. The built-in lanes are not in the registry: they ship with
+the host Bundle, and a host runs its own.
 
 ```
-pf workflows publish .polyforge/workflows/apidocs --project P  # the first version, apidocs@v1, P's only
+pf workflows publish .polyforge/workflows/apidocs --install    # the first version, apidocs@v1, installed at once
 pf workflows publish .polyforge/workflows/apidocs --base v1    # the next one, reviewed against v1
-pf workflows widen apidocs --yes                               # make it global (no way back)
 pf workflows clone develop --as my-develop --out .polyforge/workflows
 pf workflows clone apidocs@v1 --as my-apidocs --out .polyforge/workflows
-pf workflows install apidocs --project P                       # or apidocs@v2: install, upgrade, move
-pf workflows --project P                                       # the project's installs, newer versions
+pf workflows install apidocs                                   # or apidocs@v2: install, upgrade, move
+pf workflows --installs                                        # the AIHub's installs, newer versions
 ```
 
 - **Publish** judges the lane the way a claiming host will — the loader
@@ -599,34 +604,42 @@ pf workflows --project P                                       # the project's i
   lane's definitions, fragments and scripts fall back on the claiming
   host's Bundle), then `pf workflows check` — and prints the whole diff
   against the newest version and the review list before it uploads.
-  The name is the lane's name. The first version names the scope:
-  `--project <p>` (P's members only; AIHub installs it in P at once) or
-  `--global`. A new version keeps the scope and names the newest version
-  it was reviewed against (`--base v<N>`); a stale one is refused, so two
-  publishers never overwrite each other unseen. **Widen** (the publisher)
-  turns a project workflow global; a scope never narrows.
+  The name is the lane's name. The first version may carry `--install`
+  (an admin or a project maintainer): v1 is installed in the same step.
+  A new version names the newest version it was reviewed against
+  (`--base v<N>`); a stale one is refused, so two publishers never
+  overwrite each other unseen.
 - **Clone** derives a new workflow from a built-in lane of the host
   (its Bundle) or a public version (a deleted workflow's too, to take
   over its maintenance): the files land as `<dir>/<new-name>/` with
   their `name` changed, and clone prints the `publish` that creates the
-  new name with its derivation record (`--derived-from`); you add its
-  scope. Nothing is written to AIHub until that publish.
-- **Install** makes one version choosable by a project's new work items;
-  a work item pins the version when it binds its lane and keeps it from
-  its first claim on, so the host that claims it — any host — fetches
-  exactly that version by its content hash. Installing a newer version
-  is the upgrade: it re-pins the project's work items that were never
-  claimed (`--no-repin` keeps them), and nothing upgrades on its own.
-  A project workflow installs in its own project only.
-  **Uninstall** takes the choice away; pinned work items keep running.
+  new name with its derivation record (`--derived-from`). Nothing is
+  written to AIHub until that publish.
+- **Install** (an admin or a project maintainer) makes one version
+  choosable by every project's new work items; a work item pins the
+  version when it binds its lane and keeps it from its first claim on,
+  so the host that claims it — any host — fetches exactly that version
+  by its content hash. Installing a newer version is the upgrade: it
+  re-pins the work items that were never claimed (`--no-repin` keeps
+  them; a maintainer's re-pin reaches the projects it maintains), and
+  nothing upgrades on its own. **Uninstall** takes the choice away;
+  pinned work items keep running.
 - **Delete** (the publisher or an admin) retires a workflow for good: no
   new install or pin, the name never reused, every version still
   readable so a pinned work item still runs.
+- **The workflow market** (the host page's 工作流 › 工作流市场) lists every
+  lane of the AIHubs a workspace maps, and those of a public AIHub's
+  market (its admin opens it; the host's 设置 › AIHub names it, or turns
+  it off). A lane of the public market is copied into your AIHub as a new
+  workflow after the same review — its content hash and every script
+  confirmed one by one — and installed for every project; the copy
+  records where it came from (`market:<origin>/<name>@v<N>#<hash>`), so
+  work items never depend on the public AIHub.
 
 Clone and install judge the version on the host they run on and refuse
 access looser than the default unless it is confirmed (`--yes`). The
 commands' flags, documents and refusals are the [commands
-reference](reference/commands.md#pf-workflows-publishcloneinstalluninstallwidendelete--the-aihub-workflow-registry)'s.
+reference](reference/commands.md#pf-workflows-publishcloneinstalluninstalldeletemarket--the-aihub-workflow-registry)'s.
 
 ## Sedimenting a flow into a bundle
 
