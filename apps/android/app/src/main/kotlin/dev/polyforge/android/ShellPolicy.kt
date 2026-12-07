@@ -121,6 +121,10 @@ object QrImage {
  * Host switching (owner 12-05 「乙」): `listHosts` answers the app's saved hosts (HostSwitch.list), `switchHost` logs
  * the device in to another one first and only then replaces the page (a failure leaves the page as it is, with its
  * reason), `openHostList` goes back to the app's own list (adding a host stays there).
+ *
+ * `onBottomInset` is a page's word that it pads its own bottom: only then does the WebView reach under the navigation
+ * bar, and the page hears that bar's height (PageEdge); a page that never says it (an older host) keeps the padded
+ * WebView.
  */
 object Bridge {
     const val OBJECT = "polyforgeAndroid"
@@ -134,7 +138,7 @@ object Bridge {
   if (window.top !== window || window.polyforgeClient) return;
   const port = window.$OBJECT;
   if (!port) return;
-  let seq = 0, back = null, connection = null, down;
+  let seq = 0, back = null, connection = null, down, inset = null, bottom;
   const pending = new Map();
   const send = (m) => port.postMessage(JSON.stringify(m));
   port.onmessage = (event) => {
@@ -150,6 +154,9 @@ object Bridge {
     } else if (m.t === 'connection') {
       down = m.down === true;
       if (connection) { try { connection(down); } catch (e) {} }
+    } else if (m.t === 'inset') {
+      bottom = typeof m.bottom === 'number' && m.bottom >= 0 ? m.bottom : 0;
+      if (inset) { try { inset(bottom); } catch (e) {} }
     }
   };
   const answer = (id) => new Promise((resolve) => pending.set(id, resolve));
@@ -245,6 +252,12 @@ object Bridge {
       return () => { if (connection === listener) connection = null; };
     },
     retryConnection() { send({ t: 'retry' }); },
+    onBottomInset(listener) {
+      inset = listener;
+      if (bottom !== undefined) { try { listener(bottom); } catch (e) {} }
+      send({ t: 'edge' });
+      return () => { if (inset === listener) inset = null; };
+    },
     readClipboard() {
       return call('clipboard').then((v) => v && typeof v.text === 'string' ? { text: v.text, truncated: v.truncated === true } : null);
     },
@@ -283,6 +296,8 @@ object Bridge {
         data class Switch(val id: Int, val host: String) : Message()
         /** openHostList: back to the app's own host list. */
         object HostList : Message()
+        /** onBottomInset: the page pads its own bottom, so the WebView may reach under the navigation bar. */
+        object Edge : Message()
     }
 
     private val callable = setOf("reauth", "clipboard", "hosts")
@@ -310,6 +325,7 @@ object Bridge {
             "end" -> if (o.has("id") && o.has("size")) Message.End(o.optInt("id"), o.optLong("size", -1), o.optBoolean("abort")) else null
             "switch" -> (o.opt("host") as? String)?.takeIf { o.has("id") && it.length <= 64 }?.let { Message.Switch(o.optInt("id"), it) }
             "hostList" -> Message.HostList
+            "edge" -> Message.Edge
             else -> null
         }
     }
@@ -319,6 +335,8 @@ object Bridge {
     fun reply(id: Int, value: Any?) = JSONObject().put("t", "reply").put("id", id).put("value", value ?: JSONObject.NULL).toString()
     fun backRequest(id: Int) = JSONObject().put("t", "back").put("id", id).toString()
     fun connection(down: Boolean) = """{"t":"connection","down":$down}"""
+    /** The navigation bar's height the page pads, in CSS pixels. */
+    fun bottomInset(px: Int) = """{"t":"inset","bottom":$px}"""
     /** The DownloadListener's call into the page (evaluateJavascript). */
     fun saveCall(url: String, name: String, mime: String) =
         "window.$SAVE_FUNCTION && window.$SAVE_FUNCTION(${JSONObject.quote(url)}, ${JSONObject.quote(name)}, ${JSONObject.quote(mime)})"
@@ -338,4 +356,32 @@ class PageConnection(private val post: (String) -> Unit) {
     }
 
     fun hello() = post(Bridge.connection(down))
+}
+
+/**
+ * The page under the navigation bar: a document that declared it pads its own bottom (onBottomInset) hears the bar's
+ * height, each change once; a new document (hello) is undeclared until it says so, and keeps the padded WebView.
+ */
+class PageEdge(private val post: (String) -> Unit) {
+    var declared = false; private set
+    private var bottom = 0
+
+    fun declare() {
+        declared = true
+        post(Bridge.bottomInset(bottom))
+    }
+
+    fun set(px: Int) {
+        if (px == bottom) return
+        bottom = px
+        if (declared) post(Bridge.bottomInset(px))
+    }
+
+    fun hello() { declared = false }
+
+    companion object {
+        /** The navigation bar a keyboard does not cover, in dp (a CSS pixel of the page): the keyboard pads the WebView itself. */
+        fun pageBottom(navPx: Int, imePx: Int, density: Float): Int =
+            if (density <= 0f) 0 else Math.round((navPx - imePx).coerceAtLeast(0) / density)
+    }
 }

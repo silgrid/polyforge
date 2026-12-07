@@ -45,7 +45,6 @@ steps:
     gate: true
     on_fail: { target: build }
     skill: review
-    resources: { admission: heavy }
     budget: { wall_minutes: 30, tool_minutes: 20 }
   - id: verification
     gate: true

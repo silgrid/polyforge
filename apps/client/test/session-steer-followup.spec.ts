@@ -1,7 +1,7 @@
-// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/pending-send.ts
 // 「引导」 and 「后续消息」 (owner 2026-12-03, pi-web ChatInput's steer / follow-up): in the composer box next to 停止, only
-// while a turn runs. Pi takes both (adapters/pi.ts deliver); Claude takes a steer only (adapters/claude.ts:1076), so its
-// 后续消息 is there but disabled, saying why.
+// while a turn runs, for both Harnesses. Pi queues a follow-up itself (adapters/pi.ts deliver); Claude has no queue for
+// one (adapters/claude.ts deliver), so the page holds it and sends it once the turn ends.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
@@ -61,19 +61,29 @@ test('a running Pi turn offers 引导 and 后续消息 beside 停止; an idle se
   await expect(followUp(page)).toHaveCount(0);
 });
 
-test('a running Claude turn takes 引导; 后续消息 is shown disabled with the reason', async ({ page, request }) => {
+test('a running Claude turn takes 引导 into the turn, and 后续消息 once the turn ends', async ({ page, request }) => {
   await open(page, /^Claude 历史/);
   await message(page).fill('开始');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await message(page).fill('顺便看下日志');
   await expect(steer(page)).toBeEnabled();
-  await expect(followUp(page)).toBeDisabled();
-  await expect(followUp(page)).toHaveAttribute('title', 'Claude Code 不支持后续消息；可用「引导」在当前回复后送达');
+  await expect(followUp(page)).toBeEnabled();
+  await expect(followUp(page)).toHaveAttribute('title', '这一轮结束后发送（Alt+Enter）');
   const sent = nextPrompt(page);
   await steer(page).click();
   expect(await sent).toMatchObject({ message: '顺便看下日志', streamingBehavior: 'steer' });
+  // The follow-up waits in the page for the turn's end, then goes as the next message.
+  await message(page).fill('结束后再总结');
+  await followUp(page).click();
+  const queued = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '结束后再总结' });
+  await expect(queued.getByRole('status')).toHaveText('本轮结束后发送');
+  const after = nextPrompt(page);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
+  expect(await after).toEqual({ type: 'prompt', message: '结束后再总结' });
+  await expect(queued).toHaveCount(0);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
   await expect(steer(page)).toHaveCount(0);
   await expect(followUp(page)).toHaveCount(0);
 });

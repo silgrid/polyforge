@@ -14,25 +14,27 @@ import { goQuote } from '@polyforge/pf-core/gostd';
 import type { RawJSON } from '../../kernel/op.ts';
 import { finishAs } from '../../render/index.ts';
 import { runCreate } from './create.ts';
+import { followupUsage, runFollowup } from './followup.ts';
 import { runNote } from './note.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { displayName } from '../../shared/wi.ts';
 import { fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
-import { DepsView, renderComment, renderDeps, renderWIDetail } from './render.ts';
+import { DepsView, renderComment, renderDeps, renderEvents, renderWIDetail } from './render.ts';
 
 /** `pf help file` (Go cmdFile.Usage, byte for byte). */
 export const fileUsage =
   'pf file create --project P --goal G [--repo NAME]... [--after ID]... [flags] | --stdin\n' +
   'pf file edit <id> [flags] | --stdin\n' +
   'pf file comment <id> --body TEXT [--reply-to COMMENT]\n' +
-  'pf file show <id>\n' +
+  'pf file show <id> [--events]\n' +
   'pf file dep add <blocking> <blocked>\n' +
   'pf file dep rm <blocking> <blocked>\n' +
   'pf file dep list <id>\n' +
   'pf file analysis confirm <id>\n' +
   'pf file analysis redo <id>\n' +
   'pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]\n' +
-  'pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R]\n\n' +
+  'pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R]\n' +
+  followupUsage + '\n\n' +
   '`pf file analysis redo <id>` re-schedules a queued or blocked\n' +
   "execution ticket's pre-submit analysis for an analysis in the old format,\n" +
   'written against a stale base, or after a materially changed scope. The\n' +
@@ -60,7 +62,16 @@ export const fileUsage =
   '(to a milestone or a work item). --unresolved lists the pending ones and\n' +
   'the open ones of work items that stopped; with --milestone it also lists\n' +
   'the notes deferred to that milestone. --json carries every note with its\n' +
-  'stamps, every page read.';
+  'stamps, every page read.\n\n' +
+  'followup reads and writes the follow-up ledger: one row per item of a\n' +
+  'project (the same fingerprint is the same item), every work item that\n' +
+  'reported it a source. list shows the unclaimed ones by default; add\n' +
+  'reports an item for a work item you may decide on; claim ties it to a\n' +
+  'work item of its project (a project writer); dismiss records why it will\n' +
+  'not be done (a reporter of a source, a maintainer or an admin); a claim\n' +
+  'whose work item was canceled or failed reads as unclaimed again.\n' +
+  'import-memories copies the memory ledger (doc.track memories titled\n' +
+  '`follow-up ledger: …`) into the table once; running it again adds nothing.';
 
 /** The human face of a work-item answer: a blank line, then the detail record. */
 function renderDetail(cli: CliContext, raw: RawJSON): void {
@@ -216,13 +227,18 @@ async function runComment(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-/** `pf file show <id>`: the detail record; the human face appends the dependency block, --json stays the verbatim body. */
+/**
+ * `pf file show <id> [--events]`: the detail record; the human face appends the dependency block (and the event list),
+ * --json stays the verbatim body. A step agent cannot run it: `pf file` is a data verb the step token is refused.
+ */
 async function runShow(cli: CliContext, args: string[]): Promise<void> {
-  const rest = parseCommandArgs(subFlags(cli, 'file show'), args);
+  const f = subFlags(cli, 'file show');
+  const events = f.bool('events', false, "also read AIHub's event history of the work item (attrs.events)");
+  const rest = parseCommandArgs(f, args);
   if (rest.length !== 1) throw new Error('file show: expected exactly one work item id');
   const ref = rest[0]!;
   cli.bindRef(ref);
-  const r = await fileShow(await cli.opContext(), { ref, deps: !cli.json });
+  const r = await fileShow(await cli.opContext(), { ref, deps: !cli.json, events: events.value });
   let deps: DepsView | null = null;
   if (r.deps !== null) {
     try {
@@ -235,6 +251,7 @@ async function runShow(cli: CliContext, args: string[]): Promise<void> {
     cli.stdout.write('\n');
     renderWIDetail(cli.stdout, wi);
     renderDeps(cli.stdout, deps);
+    if (events.value) renderEvents(cli.stdout, wi.attrs?.['events']);
   });
 }
 
@@ -258,6 +275,8 @@ export const fileVerb: Verb = {
         return runDep(cli, rest);
       case 'analysis':
         return runAnalysis(cli, rest);
+      case 'followup':
+        return runFollowup(cli, rest);
       case 'note':
         return runNote(cli, rest);
       default:

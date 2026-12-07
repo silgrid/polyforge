@@ -246,5 +246,9 @@ export function installMobileShell(win: Window = window) {
   platform = shellPlatform(app, win.navigator.userAgent);
   if (platform) root.dataset.shell = platform;
   if (typeof app?.onBack === 'function') app.onBack(() => handleBack(win.document, win));
+  // The navigation bar under the page is one more bottom safe area (--pf-safe-bottom, style.css).
+  if (typeof app?.onBottomInset === 'function') {
+    app.onBottomInset(px => root.style.setProperty('--pf-app-inset-bottom', `${Number.isFinite(px) && px > 0 ? Math.round(px) : 0}px`));
+  }
   watchKeyboard(win, root, platform === 'ios');
 }

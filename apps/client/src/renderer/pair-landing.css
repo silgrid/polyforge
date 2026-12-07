@@ -2,7 +2,7 @@
    client's tokens (light and dark), clear of the status bar and the home indicator (index.html viewport-fit=cover). */
 .pf-pair-landing { display: grid; justify-items: center; align-content: start; min-height: 100dvh; background: var(--sub);
   padding: max(32px, calc(env(safe-area-inset-top, 0px) + 16px)) max(16px, env(safe-area-inset-right, 0px))
-    max(32px, calc(env(safe-area-inset-bottom, 0px) + 16px)) max(16px, env(safe-area-inset-left, 0px)); }
+    max(32px, calc(var(--pf-safe-bottom) + 16px)) max(16px, env(safe-area-inset-left, 0px)); }
 .pf-pair-card { display: grid; gap: 12px; width: min(100%, 480px); padding: 20px; border: 1px solid var(--line); border-radius: 12px;
   background: var(--surface); color: var(--text); line-height: 1.55; }
 .pf-pair-card h1 { margin: 0; font-size: calc(20px * var(--pf-ui-scale, 1)); }

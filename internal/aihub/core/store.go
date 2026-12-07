@@ -471,6 +471,45 @@ CREATE TABLE IF NOT EXISTS wi_notes (
   UNIQUE (work_item_id, dedup)
 );
 CREATE INDEX IF NOT EXISTS idx_wi_notes_state ON wi_notes(state, work_item_id);
+
+-- The follow-up ledger (deploy/sql/v0.3.6 adds it to older databases;
+-- core/followups.go). followups: one row per item and project — the
+-- fingerprint is the item's identity — with its state, the work item
+-- that claimed it, a dismissal's reason. followup_sources: every work
+-- item that reported it (the run note, step and machine of a workflow
+-- step's report); the number of sources is the item's occurrences.
+-- note_id names a run note without a foreign key, so either table can
+-- be rolled back on its own.
+CREATE TABLE IF NOT EXISTS followups (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL REFERENCES projects(id),
+  fp          TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  body        TEXT NOT NULL DEFAULT '',
+  area        TEXT NOT NULL DEFAULT '',
+  severity    TEXT NOT NULL DEFAULT 'unrated',
+  state       TEXT NOT NULL DEFAULT 'unclaimed' CHECK (state IN ('unclaimed','claimed','dismissed')),
+  claim_wi_id TEXT REFERENCES work_items(id),
+  reason      TEXT NOT NULL DEFAULT '',
+  created_by  TEXT NOT NULL REFERENCES users(id),
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL,
+  resolved_by TEXT REFERENCES users(id),
+  resolved_at TEXT,
+  UNIQUE (project_id, fp)
+);
+CREATE INDEX IF NOT EXISTS idx_followups_state ON followups(project_id, state, area);
+CREATE TABLE IF NOT EXISTS followup_sources (
+  followup_id  TEXT NOT NULL REFERENCES followups(id),
+  work_item_id TEXT NOT NULL REFERENCES work_items(id),
+  note_id      TEXT NOT NULL DEFAULT '',
+  step         TEXT NOT NULL DEFAULT '',
+  machine_id   TEXT NOT NULL DEFAULT '',
+  created_by   TEXT NOT NULL REFERENCES users(id),
+  created_at   TEXT NOT NULL,
+  PRIMARY KEY (followup_id, work_item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_followup_sources_wi ON followup_sources(work_item_id);
 `
 
 // Open opens (creating if needed) the Core database at

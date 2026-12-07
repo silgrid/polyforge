@@ -3,7 +3,7 @@
 //
 //	POST /step/call   {verb, args}
 //
-// verb: handoff | ask | recall | memory.show | remember | lock-check | hub.<verb> | note.add | note.list | note.mark.
+// verb: handoff | ask | recall | memory.show | remember | lock-check | hub.<verb> | heavy.<verb> | note.add | note.list | note.mark.
 //
 // The call is appended to the capsule's call ledger (runtime-state/step-calls.jsonl, @polyforge/pf-engine/stepcall)
 // BEFORE it runs — a ledger that cannot be written runs nothing — and what it came to (ok, refused, failed; an
@@ -26,6 +26,7 @@ import { answerError, answerErrorOf, answerJSON, type RouteHandler, type RouteRe
 import { readCapsuleExecution } from './lanegraph.ts';
 import { decodeArgs } from './args.ts';
 import { handoffVerb } from './stephandoff.ts';
+import { heavyVerb } from './stepheavy.ts';
 import { hubVerb } from './stephub.ts';
 import { noteVerb } from './stepnote.ts';
 import { forwardMemoryRead, forwardMemorySearchQuery, stepCaller, stepRememberAs, StepRememberRequest } from './stepmem.ts';
@@ -203,6 +204,7 @@ export function stepCallHandler(given: StepDeps): RouteHandler {
       if (res.outcome === stepcall.OutcomeOK && sc.handoff !== null && req.identity.kind === 'step') {
         const c = req.identity.claims;
         deps.tokens.revokeDispatch(c.wi, c.step, c.spawnN);
+        cell?.heavy?.releaseDispatch(c.wi, c.step, c.spawnN);
       }
       return ans;
     } finally {
@@ -231,12 +233,14 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON | undefined): P
       return stepRememberAs(sc.cell, sc.j, decodeArgs(StepRememberRequest, args));
     case verb.startsWith(stepcall.VerbHubPrefix):
       return hubVerb(sc, verb.slice(stepcall.VerbHubPrefix.length), args);
+    case verb.startsWith(stepcall.VerbHeavyPrefix):
+      return heavyVerb(sc, verb.slice(stepcall.VerbHeavyPrefix.length), args);
     case verb === stepcall.VerbNoteAdd || verb === stepcall.VerbNoteList || verb === stepcall.VerbNoteMark:
       return noteVerb(sc, verb, args);
   }
   return answerError(
     ERROR_CODES.ErrDaemonBadInput,
-    `no pf step verb ${gostd.goQuote(verb)} (the verbs: handoff, ask, recall, memory.show, remember, lock-check, hub.<verb>, note.add, note.list, note.mark)`,
+    `no pf step verb ${gostd.goQuote(verb)} (the verbs: handoff, ask, recall, memory.show, remember, lock-check, hub.<verb>, heavy.<verb>, note.add, note.list, note.mark)`,
   );
 }
 

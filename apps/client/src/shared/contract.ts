@@ -99,11 +99,12 @@ export type HistoryImage = { sha256: string; mimeType: 'image/png' | 'image/jpeg
 /** `images`: a message's pictures the host kept (its text then holds no 「[图片]」 for them). */
 /**
  * `entryId`: the history row the host recorded the message under, on a live message as on a read one. `requestId`: on a
- * user message, the request ID of the page's send it echoes.
+ * user message, the request ID of the page's send it echoes. `thinking`: a reply's thinking summary (its blocks joined),
+ * and `thinkingMs` how long the model thought, when it said.
  */
 export type Message = {
   role: 'user' | 'assistant'; text: string; images?: HistoryImage[]; entryId?: string; requestId?: string; timestamp?: number;
-  model?: string; provider?: string;
+  model?: string; provider?: string; thinking?: string; thinkingMs?: number;
 };
 /**
  * A history row that is neither prompt nor reply: background work (`background_task`) or a background sub-agent
@@ -250,9 +251,11 @@ export type Event =
   // Each report replaces the task's last one; a watch that joins later gets the running ones first.
   | { type: 'background'; task: BackgroundTask }
   // A reply's start (and a live snapshot of it): `reply` is its stamp, when its message carries a time.
-  | { type: 'snapshot'; blocks: Record<number, string>; reply?: ReplyStamp }
+  | { type: 'snapshot'; blocks: Record<number, string>; thinking?: Record<number, string>; reply?: ReplyStamp }
   | { type: 'message'; message: Message }
   | { type: 'delta' | 'text-end'; index: number; text: string }
+  // A piece of the reply's thinking summary at its content index.
+  | { type: 'thinking-delta'; index: number; text: string }
   // What the reply is at while it shows no text (workstation/service/adapters/call-progress.ts): a thinking block, or a
   // call whose arguments are being written, `bytes` of them so far; `activity-end` when that part of the reply is done.
   | { type: 'activity'; index: number; kind: 'thinking' }
@@ -290,7 +293,8 @@ type Operations = {
   jobAnswer: [{ key: string; wi: string; profile: string; expected: JobQuestion; text: string }, JobAnswerResult];
   jobDispatch: [{ key: string; wi: string; profile: string }, JobDispatchView];
   jobOverride: [{ key: string; wi: string; profile: string; step: string; change: JobDispatchChange }, JobDispatchResult];
-  history: [{ key: string; id: string; before?: string }, History];
+  /** `tail`: how many rows the page holds (the host's default without it). */
+  history: [{ key: string; id: string; before?: string; tail?: number }, History];
   create: [{ key: string; harness: Harness; cwd: string }, Session];
   /**
    * The workflow draft's workflow-author session (POST /api/sessions {kind: 'workflow-author', draftId}): the host's one
