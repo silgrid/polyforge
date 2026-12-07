@@ -1,14 +1,16 @@
 // The page's short requests to its host — the transport's (pi-web.ts) and the pages' own (renderer/host-login.ts hostJson,
 // file routes) — report through here: each reporter has its own `request` link, and an answer to any of them brings them
 // all up, since the host answered. While one is down the host is asked something cheap at once on 「立即重试」, the
-// system's network or the page coming back, and by itself after `probeMs` (the last repeating).
+// system's network or the page coming back, and by itself on `probeMs` (the last repeating) from each probe's start, not
+// its end: after a long outage a probe sent during it can sit in TCP's retransmit backoff well past the path's return,
+// and only a fresh one notices that soon.
 import { connectionLink } from './connection-status.ts';
 import type { ConnectionLink } from './connection-status.ts';
 
 /** Asks the host something cheap; resolves whether it answered (the probe's own request reports as any other). */
 export type Probe = () => Promise<boolean>;
 
-export const probeMs = [2_000, 4_000, 8_000, 15_000];
+export const probeMs = [2_000, 4_000, 5_000];
 /** A probe's own time: long enough for a slow mobile link, short enough to try again soon. */
 export const probeTimeoutMs = 5_000;
 
@@ -27,7 +29,6 @@ export class RequestLinks {
   private readonly timers: Timers;
   private timer: unknown;
   private tries = 0;
-  private probing = false;
 
   constructor(link: (retry: () => void) => ConnectionLink, timers: Timers) {
     this.link = link;
@@ -63,17 +64,13 @@ export class RequestLinks {
     this.stop();
   }
 
-  /** Asks the host now, while some reporter is down (the links' retry, the page coming back). */
+  /** Asks the host now, while some reporter is down (the links' retry, the page coming back); the next one is scheduled. */
   probeNow() {
     this.stop();
     const entry = [...this.reporters].reverse().find(item => item.down);
-    if (!entry || this.probing) return;
-    this.probing = true;
-    entry.probe().then(answered => answered, () => false).then(answered => {
-      this.probing = false;
-      if (answered) this.answered();
-      else this.schedule();
-    });
+    if (!entry) return;
+    this.schedule();
+    entry.probe().then(answered => answered, () => false).then(answered => { if (answered) this.answered(); });
   }
 
   private anyDown() {
@@ -82,7 +79,7 @@ export class RequestLinks {
   }
 
   private schedule() {
-    if (this.timer !== undefined || this.probing || !this.anyDown()) return;
+    if (this.timer !== undefined || !this.anyDown()) return;
     this.timer = this.timers.set(() => {
       this.timer = undefined;
       this.probeNow();

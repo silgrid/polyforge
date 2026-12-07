@@ -39,20 +39,21 @@ test('an answer to any short request brings every request link up', { timeout: 5
   assert.equal(store.snapshot().down, false, 'a reporter gone no longer counts');
 });
 
-test('while down the host is asked after 2, 4, 8, then every 15 s; an answer stops it, 立即重试 asks at once', { timeout: 5_000 }, async () => {
+test('while down the host is asked after 2, 4, then every 5 s from each probe\'s start; an answer stops it, 立即重试 asks at once', { timeout: 5_000 }, async () => {
   const store = new ConnectionStatus(() => 1);
   const clock = manualTimers();
   let answer = false;
   let probes = 0;
+  // Probes that never settle (sent into an outage): the next is asked anyway.
   const links = new RequestLinks(retry => store.link('request', retry), clock.timers);
-  links.reporter(async () => { probes++; return answer; }).down('x');
+  links.reporter(() => { probes++; return answer ? Promise.resolve(true) : new Promise<boolean>(() => undefined); }).down('x');
   const waits: (number | undefined)[] = [];
   for (let i = 0; i < 5; i++) {
     waits.push(clock.run());
     await tick();
   }
-  assert.deepEqual(waits, [probeMs[0], probeMs[1], probeMs[2], probeMs[3], probeMs[3]]);
-  assert.equal(probes, 5);
+  assert.deepEqual(waits, [probeMs[0], probeMs[1], probeMs[2], probeMs[2], probeMs[2]]);
+  assert.equal(probes, 5, 'none waited for the one before it to settle');
   store.retry();
   await tick();
   assert.equal(probes, 6, 'the retry asks now');
