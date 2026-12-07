@@ -25,10 +25,10 @@ func TestReleaseBatchContract(t *testing.T) {
 		"the project's most recent **green integrate batch**",
 		"verdict pass, decision `fresh`",
 		"verdict pass, decision `resume`",
-		"hand off `fail` with a `--reason` that begins with that code, BEFORE any version is claimed",
+		"`blocked` with a `--reason` that begins with that code, BEFORE any version is claimed",
 		"verdict error (exit 2)",
 		"never guess a release object the resolver refused to resolve",
-		"reads the project's batches through the step's own hub",
+		"project's batches and the branch's known reds through the step's own hub",
 	} {
 		if !strings.Contains(rel, want) {
 			t.Errorf("release.md must state %q", want)
@@ -36,7 +36,7 @@ func TestReleaseBatchContract(t *testing.T) {
 	}
 	// the named refusals come before the procedure runs
 	codes := strings.Index(rel, "`PF-RELEASE-NO_GREEN_BATCH`")
-	for _, want := range []string{"`PF-RELEASE-ALREADY_RELEASED`", "`PF-RELEASE-PIN_OFF_DEFAULT`", "`PF-RELEASE-UNPINNED_OWNER`", "`PF-RELEASE-AMBIGUOUS_OWNER`"} {
+	for _, want := range []string{"`PF-RELEASE-BATCH_RUNNING`", "`PF-RELEASE-LATEST_NOT_GREEN`", "`PF-RELEASE-KNOWN_RED`", "`PF-RELEASE-ALREADY_RELEASED`", "`PF-RELEASE-PIN_OFF_DEFAULT`", "`PF-RELEASE-UNPINNED_OWNER`", "`PF-RELEASE-AMBIGUOUS_OWNER`"} {
 		if !strings.Contains(rel, want) {
 			t.Errorf("release.md must name the refusal code %q", want)
 		}
@@ -113,14 +113,14 @@ func TestReleaseBatchContract(t *testing.T) {
 	if !strings.Contains(wf, "hub: { verbs: [get, list] }") {
 		t.Error("the release step must declare its read-only hub verbs (the resolver lists the project's batches through the step's hub)")
 	}
-	if !strings.Contains(wf, "most recent green integrate batch") {
-		t.Error("the workflow's description must name the release object (the most recent green integrate batch)")
+	if !strings.Contains(wf, "latest finished integrate batch of the default branch") {
+		t.Error("the workflow's description must name the release object (the latest finished integrate batch of the default branch)")
 	}
 
 	// the lane README: the refusals and the new procedure contract
 	readme := w68Flat(t, "workflows/release/README.md")
 	for _, want := range []string{
-		"### What the lane refuses before any version is claimed (polyforge#154)",
+		"### What the lane refuses before any version is claimed",
 		"`.polyforge/release.sh [bump] --pins <file>`",
 		"a script whose `--help` does not is refused `PF-RELEASE-PROCEDURE_CONTRACT` before it runs",
 		"no second version of one pinned commit is ever cut",

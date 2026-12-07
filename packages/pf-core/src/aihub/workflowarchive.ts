@@ -40,28 +40,40 @@ export const WORKFLOW_LAYOUT: readonly RegExp[] = [
   new RegExp(`^scripts/${fileName}\\.py$`),
 ];
 
+/** A schedule's layout: its definition, a README and its check scripts. */
+export const SCHEDULE_LAYOUT: readonly RegExp[] = [
+  /^schedule\.yaml$/,
+  /^README\.md$/,
+  new RegExp(`^scripts/${fileName}\.(py|sh)$`),
+];
+
 /** One file of a version: its lane-relative slash path and bytes. */
 export interface WorkflowArchiveFile {
   path: string;
   bytes: Uint8Array;
 }
 
-/** checkWorkflowFiles: the first reason files cannot be one version (layout, workflow.yaml, duplicates, limits), null when they can. */
-export function checkWorkflowFiles(files: readonly WorkflowArchiveFile[]): string | null {
+/**
+ * checkWorkflowFiles: the first reason files cannot be one version of kind (layout, its definition file, duplicates,
+ * limits), null when they can.
+ */
+export function checkWorkflowFiles(files: readonly WorkflowArchiveFile[], kind: 'lane' | 'schedule' = 'lane'): string | null {
+  const layout = kind === 'schedule' ? SCHEDULE_LAYOUT : WORKFLOW_LAYOUT;
+  const def = kind === 'schedule' ? 'schedule.yaml' : 'workflow.yaml';
+  const layoutText = kind === 'schedule' ? 'schedule.yaml, README.md, scripts/<file>.py|.sh'
+    : 'workflow.yaml, README.md, steps|skills|fragments/<file>.md, tests/<file>.yaml, scripts/<file>.py';
   if (files.length > WORKFLOW_MAX_FILES) return `${files.length} files: a version carries at most ${WORKFLOW_MAX_FILES}`;
   const seen = new Set<string>();
   let total = 0;
   for (const f of files) {
-    if (!WORKFLOW_LAYOUT.some((re) => re.test(f.path))) {
-      return `${JSON.stringify(f.path)} is outside the authoring layout (workflow.yaml, README.md, steps|skills|fragments/<file>.md, tests/<file>.yaml, scripts/<file>.py)`;
-    }
+    if (!layout.some((re) => re.test(f.path))) return `${JSON.stringify(f.path)} is outside the authoring layout (${layoutText})`;
     if (seen.has(f.path)) return `${JSON.stringify(f.path)} appears twice`;
     seen.add(f.path);
     if (f.bytes.length > WORKFLOW_MAX_FILE_BYTES) return `${f.path} is ${f.bytes.length} bytes: one file carries at most ${WORKFLOW_MAX_FILE_BYTES}`;
     total += f.bytes.length;
   }
   if (total > WORKFLOW_MAX_BYTES) return `the files sum to ${total} bytes: a version carries at most ${WORKFLOW_MAX_BYTES}`;
-  if (!seen.has('workflow.yaml')) return 'workflow.yaml is missing';
+  if (!seen.has(def)) return `${def} is missing`;
   return null;
 }
 

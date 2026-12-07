@@ -61,7 +61,7 @@ func w121RunWithoutGHRepo(t *testing.T, w *relWorld, extra []string, args ...str
 	argv := append([]string{w.script}, args...)
 	pinned := len(args) == 0 || (args[0] != "--verify" && args[0] != "--help" && args[0] != "-h")
 	if pinned {
-		argv = append(argv, "--pins", w.relPins(relGit(t, w.work, "rev-parse", "HEAD"), nil, nil))
+		argv = append(argv, "--pins", w.relPins(relGit(t, w.work, "rev-parse", "HEAD"), nil))
 	}
 	c := exec.Command("sh", argv...)
 	c.Dir = w.work

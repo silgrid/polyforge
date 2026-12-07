@@ -366,6 +366,16 @@ happens on whichever host claims it, which fetches the pinned version by
 its content hash. The built-in lanes stay in the host Bundle: a host runs
 its own ([bundles: publishing and installing](bundles.md#publishing-and-installing-a-workflow)).
 
+The registry also keeps **schedules**: a timed job a host runs on its own
+clock — a deterministic check, and on a fire the data plane's actions
+(file, submit, comment, message), never a model. A schedule is defined
+like a lane (`<name>/schedule.yaml`: a workspace's own under
+`.polyforge/schedules/`, the built-in ones in the Bundle's
+`workflows/_schedules/`), published, cloned and installed with the same
+`pf workflows` subcommands, and runs on a host only once that host's
+operator confirmed its exact content ([schedule
+contract](reference/schedule-contract.md)).
+
 polyforge#228 adds no new concept (`none`): the pi build's worker reuses the
 daemon-owned step agent directory (`agents/worker.md` plus the embedded
 `extensions/subagent`), the existing bundle format and the subagent tool's
@@ -376,7 +386,10 @@ learn.
 
 A step that can FAIL the whole run: the delivery lanes' gates rewind it
 to an earlier step, the release lane's gates end it (published
-releases are immutable — no `on_fail`, no rewind into a re-release).
+releases are immutable — no `on_fail`, no rewind into a re-release); a
+release lane step that stops before anything is published hands off
+`blocked` instead, and the parked work item runs again once the cause is
+fixed.
 Which steps are gates is the lane's own choice — micro gates review,
 evidence, publish and merge (its `sync` is no gate), each rewinding to its build step `fix` — merge's to `sync`; develop gates review, fixup, verification, publish and merge (its `sync` is no gate: a real conflict is the sync agent's to resolve in place), each rewinding to its one
 build step `build` — merge's to `sync`; the release lane's release, verify and deploy steps are all gates. A

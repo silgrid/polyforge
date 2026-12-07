@@ -1,0 +1,266 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "A schedule's schedule.yaml under schedule contract 1, generated from the schedule key sets: each key's own value. The rules across keys (exactly one trigger, check with action or a built-in run, placeholders) are the schedule loader's (`pf workflows validate`); docs/reference/schedule-contract.md.",
+  "properties": {
+    "action": {
+      "description": "[]map with exactly one of file|submit|comment|msg, 1-10 entries: required with check",
+      "items": {
+        "additionalProperties": false,
+        "maxProperties": 1,
+        "minProperties": 1,
+        "properties": {
+          "comment": {
+            "additionalProperties": false,
+            "properties": {
+              "body": {
+                "description": "template, required: the comment",
+                "type": "string"
+              },
+              "wi": {
+                "description": "template, required: the work item the comment goes on",
+                "type": "string"
+              }
+            },
+            "required": [
+              "body",
+              "wi"
+            ],
+            "type": "object"
+          },
+          "file": {
+            "additionalProperties": false,
+            "properties": {
+              "bundle": {
+                "description": "lane name: the lane it binds (required with ready)",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "type": "string"
+              },
+              "content": {
+                "description": "template: its body",
+                "type": "string"
+              },
+              "goal": {
+                "description": "template, required: the new work item's goal",
+                "type": "string"
+              },
+              "labels": {
+                "description": "[]string, at most 20",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              "priority": {
+                "description": "low|normal|high|urgent (default normal)",
+                "enum": [
+                  "low",
+                  "normal",
+                  "high",
+                  "urgent"
+                ]
+              },
+              "ready": {
+                "description": "bool (default false): file it ready (it needs a bundle); otherwise it is a draft the preparation analyses",
+                "type": "boolean"
+              },
+              "relations": {
+                "description": "[]map {kind, from}: relations written in the same transaction as the work item",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "from": {
+                      "description": "template, required: the other work item (id or slug); the filed one is the relation's second end",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "description": "blocks|supersedes|related|fixes|follows_up, required",
+                      "enum": [
+                        "blocks",
+                        "supersedes",
+                        "related",
+                        "fixes",
+                        "follows_up"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "kind"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "goal"
+            ],
+            "type": "object"
+          },
+          "msg": {
+            "additionalProperties": false,
+            "properties": {
+              "body": {
+                "description": "template, required: the message",
+                "type": "string"
+              },
+              "to": {
+                "description": "template, required: the conversation the message goes to (a user or a group)",
+                "type": "string"
+              }
+            },
+            "required": [
+              "body",
+              "to"
+            ],
+            "type": "object"
+          },
+          "submit": {
+            "additionalProperties": false,
+            "properties": {
+              "wi": {
+                "description": "template, required: the work item to submit (often {{filed}})",
+                "type": "string"
+              }
+            },
+            "required": [
+              "wi"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "type": "array"
+    },
+    "check": {
+      "additionalProperties": false,
+      "description": "map {run, timeout}: required unless run",
+      "properties": {
+        "run": {
+          "description": "string, required, one line: the command the host runs in the project's workspace (a path under scripts/ is the schedule's own file); exit 0 fires, 1 skips, any other is a check error; stdout is one JSON object",
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "timeout": {
+          "description": "duration <n>s|m|h, at most 10m (default 60s): the check is killed past it (a check error)",
+          "pattern": "^[1-9][0-9]{0,6}(s|m|h)$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "type": "object"
+    },
+    "contract": {
+      "const": 1,
+      "description": "int, required, == 1"
+    },
+    "description": {
+      "description": "string, required, non-empty",
+      "pattern": "\\S",
+      "type": "string"
+    },
+    "idempotency_key": {
+      "description": "template, required when an action files: two runs rendering the same key file one work item",
+      "type": "string"
+    },
+    "limits": {
+      "additionalProperties": false,
+      "description": "map {per_run, per_day, open}",
+      "properties": {
+        "open": {
+          "description": "int 0-1000 (default 1; 0 = no bound): no file while this many work items the schedule filed are still open",
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "per_day": {
+          "description": "int 1-1000 (default 24): the runs that fire per UTC day on one host",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "per_run": {
+          "description": "int 1-20 (default 1): the work items one run may file",
+          "maximum": 20,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "lock": {
+      "description": "bool (default false): run under the AIHub lease of the schedule (per project, or global): a host that finds it held skips the run",
+      "type": "boolean"
+    },
+    "name": {
+      "description": "string, required, ^[a-z][a-z0-9-]{0,39}$, == directory name",
+      "pattern": "^[a-z][a-z0-9-]{0,39}$",
+      "type": "string"
+    },
+    "params": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "map <name> -> one-line string (at most 256 bytes): {{params.<name>}}; a project overrides one in its workspace yaml",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "run": {
+      "additionalProperties": false,
+      "description": "map {builtin}: a built-in schedule's station handler, instead of check and action (the Bundle's _schedules only)",
+      "properties": {
+        "builtin": {
+          "description": "handler name, required: the station handler a built-in schedule runs (the Bundle's _schedules only)",
+          "pattern": "^[a-z][a-z0-9-]{0,39}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "builtin"
+      ],
+      "type": "object"
+    },
+    "scope": {
+      "description": "project|global (default project): once per project the host serves, or once per host (built-in only)",
+      "enum": [
+        "project",
+        "global"
+      ]
+    },
+    "trigger": {
+      "additionalProperties": false,
+      "description": "map {every | cron}, required: exactly one of them",
+      "properties": {
+        "cron": {
+          "description": "five fields (minute hour day-of-month month day-of-week), evaluated in UTC; `*`, values, ranges, lists and /steps",
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "every": {
+          "description": "duration <n>s|m|h, 30s (1s for a built-in) to 24h: fire every interval, the first one interval after the host starts the schedule",
+          "pattern": "^[1-9][0-9]{0,6}(s|m|h)$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "contract",
+    "description",
+    "name",
+    "trigger"
+  ],
+  "title": "schedule.yaml (schedule contract 1)",
+  "type": "object"
+}

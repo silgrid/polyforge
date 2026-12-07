@@ -107,7 +107,13 @@ const usage =
   'a project workflow installs in its own project only. uninstall: removes the\n' +
   'project\'s install. widen: makes a project workflow global (its publisher; no\n' +
   'way back). delete: tombstones a workflow (its publisher or an admin); versions\n' +
-  'stay readable, pinned work items still run.';
+  'stay readable, pinned work items still run.\n' +
+  'Schedules: a directory holding a schedule.yaml (schedule contract 1) takes the\n' +
+  'same validate, publish, clone and install — validate judges it with SCH-* codes\n' +
+  '(with no directory: the built-in schedules and the workspace\'s own,\n' +
+  '.polyforge/schedules/<name>/, beside the lanes); its install prints what its\n' +
+  'check runs and takes --yes, and a host runs it once it confirmed it (pf ops\n' +
+  'schedules).';
 
 export const workflowsVerb: Verb = {
   usage,
