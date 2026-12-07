@@ -1,4 +1,5 @@
 import { retryConnections } from './connection-status.ts';
+import { probeRequests } from './request-links.ts';
 import { errorText } from './contract.ts';
 import type { Event } from './contract.ts';
 import { notePageStream, noteStreamEnd } from './page-debug.ts';
@@ -16,19 +17,39 @@ export type ChannelListener = {
 
 const closedText = '事件流已关闭。可刷新历史并重新连接会话。';
 export const openTimeoutMs = 25_000;
-/** Three of the host's heartbeats (every 10 s, workstation/service/event-stream.ts heartbeatMs) without a frame: dropped. */
-export const idleTimeoutMs = 30_000;
+/** Three of the host's heartbeats (every 5 s, workstation/service/event-stream.ts heartbeatMs) without a frame: dropped. */
+export const idleTimeoutMs = 15_000;
 
 /** What the stream's owner hears: its first frame came (`opened`); it ended (`lost`: by itself, with channels still on it). */
 export type StreamHooks = { opened(): void; ended(lost?: string): void };
 
-// A change of the system's network (Wi-Fi to cellular, say) reconnects every link that is down at once.
+/**
+ * Longer than one heartbeat missed: a stream this quiet when the page comes back or the network changes has likely died
+ * without a close (a phone's network switched or slept), so it is not left to the 15 s watchdog.
+ */
+export const wakeStaleMs = 8_000;
+const liveStreams = new Set<PageStream>();
+
+/**
+ * The page came back (visible again), the system went online or its network changed (Wi-Fi to cellular, say): a stream
+ * gone quiet ends now, and every link that is down reconnects at once.
+ */
+export function wakeStreams(now = Date.now()) {
+  for (const stream of [...liveStreams]) stream.expireIfQuiet(now);
+  retryConnections();
+  probeRequests();
+}
+
 let networkWatched = false;
 function watchNetwork() {
   if (networkWatched) return;
   networkWatched = true;
   const connection = (globalThis.navigator as { connection?: EventTarget } | undefined)?.connection;
-  connection?.addEventListener?.('change', () => retryConnections());
+  connection?.addEventListener?.('change', () => wakeStreams());
+  const page = globalThis as { addEventListener?: (type: string, listener: () => void) => void;
+    document?: { visibilityState: string; addEventListener(type: string, listener: () => void): void } };
+  page.addEventListener?.('online', () => wakeStreams());
+  page.document?.addEventListener('visibilitychange', () => { if (page.document?.visibilityState === 'visible') wakeStreams(); });
 }
 
 // The page's newest stream and its first frame's `mine`, until that stream ends (loginStreams).
@@ -85,6 +106,8 @@ export class PageStream {
   private readonly closing = new Set<Promise<void>>();
   private readonly id = Promise.withResolvers<string>();
   private ended = false;
+  // Ended by wakeStreams, as its watchdog would have.
+  private expired = false;
   private readonly api: PiWeb;
   private readonly hooks: StreamHooks;
   // The 调试 panel's (debug(), page-debug.ts): only assigned as the stream goes. Each channel's action, by its listener.
@@ -101,8 +124,16 @@ export class PageStream {
     this.hooks = hooks;
     this.id.promise.catch(() => undefined);
     watchNetwork();
+    liveStreams.add(this);
     notePageStream(this);
     void this.read();
+  }
+
+  /** Ends the stream as timed out when its last frame is older than wakeStaleMs (wakeStreams). */
+  expireIfQuiet(now: number) {
+    if (this.ended || this.lastFrameAt === undefined || now - this.lastFrameAt <= wakeStaleMs) return;
+    this.expired = true;
+    this.controller.abort();
   }
 
   /** What the 调试 panel reads (page-debug.ts); `id` only for its `?stream=`. */
@@ -213,8 +244,8 @@ export class PageStream {
         }
       }
     } catch (error) {
-      text = timedOut ? '等待主机事件超时。' : errorText(error);
-      reason = timedOut ? 'timeout' : 'error';
+      text = timedOut || this.expired ? '等待主机事件超时。' : errorText(error);
+      reason = timedOut || this.expired ? 'timeout' : 'error';
     } finally {
       clearTimeout(timer);
       this.finish(text, true, reason);
@@ -224,6 +255,7 @@ export class PageStream {
   private finish(text: string, unexpected: boolean, reason: StreamEnd) {
     if (this.ended) return;
     this.ended = true;
+    liveStreams.delete(this);
     noteStreamEnd(reason);
     if (counted?.stream === this) countLoginStreams(undefined);
     this.id.reject(new Error(text));

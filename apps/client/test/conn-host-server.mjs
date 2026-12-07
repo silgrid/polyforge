@@ -12,7 +12,7 @@
 //   POST /__conn/cut                  drops every connection once (the page's event stream with it)
 //   POST /__conn/lose {path}          the next POST to `path` runs on the host, and its answer is dropped
 //   POST /__conn/stall {on}           on: every new /api/ request is held unanswered (the page's own timeout ends it); off:
-//                                     the held ones are dropped and requests flow again
+//                                     the held ones go on to the host, late, and requests flow again (a radio fade)
 //   POST /__conn/refuse {path, status, error}  the next /api/ request to `path` gets the host's JSON refusal `error`
 //   POST /__conn/emit {id, text}      the held turn of session `id` streams `text`
 //   POST /__conn/settle {id}          the held turn ends with the reply it streamed
@@ -101,7 +101,7 @@ const log = [];
 let offline = false;
 let lose;
 let stalled = false;
-const stalls = new Set();
+let stalls = [];
 let refusal;
 // The page's send reaches the runtime a moment after the page shows it.
 async function heldTurn(id) {
@@ -136,8 +136,11 @@ async function control(req, res, url) {
       return answer(res, 200, { ok: true });
     case '/__conn/stall':
       stalled = input.on === true;
-      if (!stalled) for (const socket of stalls) socket.destroy();
-      stalls.clear();
+      if (!stalled) {
+        const held = stalls;
+        stalls = [];
+        for (const go of held) go();
+      }
       return answer(res, 200, { ok: true });
     case '/__conn/refuse':
       refusal = { path: input.path, status: input.status, error: input.error };
@@ -201,7 +204,7 @@ const proxy = (req, res) => {
   }
   const api = url.pathname.startsWith('/api/');
   if (offline && api) { req.socket.destroy(); return; }
-  if (stalled && api) { stalls.add(req.socket); return; }
+  if (stalled && api) { stalls.push(() => proxy(req, res)); return; }
   if (api && refusal?.path === url.pathname) {
     const { status, error } = refusal;
     refusal = undefined;
