@@ -16,7 +16,8 @@
 //      station's own environment carries PF_STATION_PASSWORD (A1 H3). Any other name (PATH, TMPDIR,
 //      the harness's own switches) is the spawner's to set.
 
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { lstat, mkdir, readdir, readlink, rename, rm, stat, symlink } from 'node:fs/promises';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { DirDownloads } from '@polyforge/pf-core/capsule';
 import { PfError } from '@polyforge/pf-core/errors';
@@ -210,9 +211,57 @@ export function joinPath(...paths: string[]): string {
   return out.join(delimiter);
 }
 
-/** A step's TMPDIR: <capsule>/artifacts/downloads/tmp (stepenv.go:302 stepTMPDir). */
+/** Where a step's temporary files live: <capsule>/artifacts/downloads/tmp. */
 export function stepTMPDir(capsuleDir: string): string {
   return join(capsuleDir, DirDownloads, 'tmp');
+}
+
+/** The directory holding the steps' short TMPDIR links: fixed, never the station's own $TMPDIR, which may be long. */
+export const StepTMPLinkRoot = '/tmp';
+
+/**
+ * The TMPDIR a step is given: a short link to stepTMPDir, /tmp/pf-<uid>/<12 hex of the capsule path>. A unix socket
+ * path must fit sun_path (107 bytes); under a capsule's own path a test's socket does not. The files stay in the
+ * capsule; the link is made by linkStepTMP before the step starts.
+ */
+export function stepTMPLink(capsuleDir: string, root = StepTMPLinkRoot): string {
+  const id = createHash('sha256').update(capsuleDir).digest('hex').slice(0, 12);
+  return join(root, `pf-${process.getuid?.() ?? 'u'}`, id);
+}
+
+/**
+ * Points stepTMPLink(capsuleDir) at stepTMPDir(capsuleDir), which must exist, and drops the links whose capsule is
+ * gone. Answers false when no link is safe to use — the root is not this user's own 0700 directory (it sits in the
+ * shared /tmp), or a write failed; the step then gets stepTMPDir itself.
+ */
+export async function linkStepTMP(capsuleDir: string, linkRoot = StepTMPLinkRoot): Promise<boolean> {
+  const uid = process.getuid?.();
+  if (uid === undefined) return false;
+  const link = stepTMPLink(capsuleDir, linkRoot);
+  const root = dirname(link);
+  const target = stepTMPDir(capsuleDir);
+  try {
+    await mkdir(root, { mode: 0o700 }).catch((err: NodeJS.ErrnoException) => {
+      if (err.code !== 'EEXIST') throw err;
+    });
+    const st = await lstat(root);
+    if (!st.isDirectory() || st.uid !== uid || (st.mode & 0o077) !== 0) return false;
+    if (await readlink(link).catch(() => '') !== target) {
+      const tmp = `${link}.${randomBytes(4).toString('hex')}`;
+      await symlink(target, tmp);
+      await rename(tmp, link).catch(async (err: unknown) => {
+        await rm(tmp, { force: true });
+        throw err;
+      });
+    }
+    for (const name of await readdir(root)) {
+      const p = join(root, name);
+      if (p !== link && (await stat(p).then(() => false, () => true))) await rm(p, { force: true });
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** The part of the runtime Config stepEnvAdditions and stepToolWindowMs read (D1a core.ts Config). */
@@ -249,7 +298,7 @@ export async function stepEnvAdditions(
     if (composed !== '') out.PATH = composed;
   }
   if (p.capsuleDir) {
-    out.TMPDIR = stepTMPDir(p.capsuleDir);
+    out.TMPDIR = stepTMPLink(p.capsuleDir);
     out[EnvCapsule] = p.capsuleDir;
   }
   if (p.laneDir) {
