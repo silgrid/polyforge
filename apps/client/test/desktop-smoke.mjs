@@ -924,8 +924,11 @@ try {
   const plainPage = await plainOpening;
   await expect(plainPage.getByText('已登录')).toBeVisible();
   await expect.poll(() => visible(app)).toEqual([plainApp]);
-  // Through the system proxy by default: the sign-in and the page went through it.
-  assert.ok(proxied.includes(`127.0.0.1:${plain.port}`), proxied.join(' '));
+  // Through the system proxy by default: the sign-in and the page went through it. Only this host's requests are counted
+  // here: Chromium's own background ones go through the same proxy (on Linux the spell checker downloads its dictionary
+  // from gvt1.com; a Mac uses the system's and downloads none).
+  const plainProxied = () => proxied.filter(target => target === `127.0.0.1:${plain.port}`).length;
+  assert.ok(plainProxied() > 0, proxied.join(' '));
   const [plainRow] = await client(plainPage, 'list()');
   assert.deepEqual([plainRow.name, plainRow.proxy, plainRow.ca], ['直连测试', 'system', undefined]);
   const pageFetch = target => target.evaluate(() => fetch('/api/web-auth', { cache: 'no-store' }).then(response => response.status, error => String(error)));
@@ -933,14 +936,14 @@ try {
   assert.deepEqual(await client(plainPage, `update(${JSON.stringify(plainRow.id)}, { proxy: 'direct' })`), { ok: true });
   assert.equal((await client(plainPage, 'list()'))[0].proxy, 'direct');
   assert.deepEqual(JSON.parse(await readFile(join(netData, 'remote-workstations.json'), 'utf8')).workstations.map(row => row.proxy), ['direct']);
-  let through = proxied.length;
+  const [logged, through] = [proxied.length, plainProxied()];
   assert.equal(await pageFetch(plainPage), 200);
   assert.equal(await client(plainPage, `test(${JSON.stringify({ origin: plain.origin, id: plainRow.id })})`).then(result => result.ok), true);
-  assert.equal(proxied.length, through, proxied.slice(through).join(' '));
+  assert.equal(plainProxied(), through, proxied.slice(logged).join(' '));
   assert.deepEqual(await client(plainPage, `update(${JSON.stringify(plainRow.id)}, { proxy: 'system' })`), { ok: true });
-  through = proxied.length;
+  const direct = plainProxied();
   assert.equal(await pageFetch(plainPage), 200);
-  assert.ok(proxied.length > through);
+  assert.ok(plainProxied() > direct, proxied.join(' '));
   assert.equal((await client(plainPage, `update(${JSON.stringify(plainRow.id)}, { proxy: 'pac' })`)).code, 'invalid');
   // Not trusted by this Mac: added by address and key, the HTTPS host is refused.
   assert.equal((await client(plainPage, `test(${JSON.stringify({ origin: vault.origin, key: vault.key })})`)).code, 'tls');
