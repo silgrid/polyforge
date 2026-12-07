@@ -9,8 +9,11 @@ package core
 import (
 	"bytes"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -151,4 +154,104 @@ func (m *RunSummaryManager) Write(wiID, machineID string, raw json.RawMessage) (
 		return nil, err
 	}
 	return rec, tx.Commit()
+}
+
+// RunSummaryFilter selects one lane's summaries. Projects nil reads every
+// project; an empty non-nil list reads none. Since and Until bound the
+// session end (inclusive, RFC 3339 text). After is a previous page's
+// cursor.
+type RunSummaryFilter struct {
+	Lane         string
+	Projects     []string
+	Since, Until string
+	After        string
+	Limit        int
+}
+
+// RunSummaryRow is one stored summary with its work item's slug and
+// project name; Summary is the document as the host sent it.
+type RunSummaryRow struct {
+	ID         string          `json:"id"`
+	WorkItemID string          `json:"work_item_id"`
+	Slug       string          `json:"slug"`
+	Project    string          `json:"project"`
+	CapsuleID  string          `json:"capsule_id"`
+	WrittenAt  string          `json:"written_at"`
+	Summary    json.RawMessage `json:"summary"`
+}
+
+// RunSummaryPageMax bounds one page.
+const RunSummaryPageMax = 200
+
+// List answers one page of the lane's summaries, newest session end first
+// (ties by id), and the next page's cursor ("" on the last page).
+func (m *RunSummaryManager) List(f RunSummaryFilter) ([]RunSummaryRow, string, error) {
+	out := []RunSummaryRow{}
+	if f.Projects != nil && len(f.Projects) == 0 {
+		return out, "", nil
+	}
+	if f.Limit <= 0 || f.Limit > RunSummaryPageMax {
+		f.Limit = RunSummaryPageMax
+	}
+	where := []string{"r.lane_name=?"}
+	args := []any{f.Lane}
+	if f.Since != "" {
+		where, args = append(where, "r.session_ended_at>=?"), append(args, f.Since)
+	}
+	if f.Until != "" {
+		where, args = append(where, "r.session_ended_at<=?"), append(args, f.Until)
+	}
+	if f.Projects != nil {
+		where = append(where, "r.project_id IN (?"+strings.Repeat(",?", len(f.Projects)-1)+")")
+		for _, p := range f.Projects {
+			args = append(args, p)
+		}
+	}
+	if f.After != "" {
+		ended, id, err := runSummaryCursor(f.After)
+		if err != nil {
+			return nil, "", err
+		}
+		where = append(where, "(r.session_ended_at<? OR (r.session_ended_at=? AND r.id<?))")
+		args = append(args, ended, ended, id)
+	}
+	rows, err := m.db.Query(`SELECT r.id, r.work_item_id, p.name, w.seq, r.capsule_id, r.written_at, r.session_ended_at, r.summary
+		FROM run_summaries r JOIN work_items w ON w.id=r.work_item_id JOIN projects p ON p.id=r.project_id
+		WHERE `+strings.Join(where, " AND ")+` ORDER BY r.session_ended_at DESC, r.id DESC LIMIT ?`, append(args, f.Limit+1)...)
+	if err != nil {
+		return nil, "", err
+	}
+	defer rows.Close()
+	var ended []string
+	for rows.Next() {
+		var row RunSummaryRow
+		var seq int64
+		var at, summary string
+		if err := rows.Scan(&row.ID, &row.WorkItemID, &row.Project, &seq, &row.CapsuleID, &row.WrittenAt, &at, &summary); err != nil {
+			return nil, "", err
+		}
+		ended = append(ended, at)
+		row.Slug = row.Project + "#" + strconv.FormatInt(seq, 10)
+		row.Summary = json.RawMessage(summary)
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	if len(out) <= f.Limit {
+		return out, "", nil
+	}
+	out = out[:f.Limit]
+	last := f.Limit - 1
+	return out, base64.RawURLEncoding.EncodeToString([]byte(ended[last] + "\n" + out[last].ID)), nil
+}
+
+// runSummaryCursor reads a cursor List made; anything else is CORE-400.
+func runSummaryCursor(c string) (string, string, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(c)
+	ended, id, ok := strings.Cut(string(raw), "\n")
+	if err != nil || !ok || ended == "" || id == "" {
+		return "", "", Fail(api.ErrCoreBadInput, "", "after %q is not a cursor this list made", c)
+	}
+	return ended, id, nil
 }

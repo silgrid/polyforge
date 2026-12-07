@@ -206,6 +206,7 @@ func (s *Server) routes() {
 	// A session end's run summary: the session holder's signed write, never
 	// a step's (runsummaries.go).
 	m.HandleFunc("PUT /api/v1/work-items/{id}/run-summary", s.signedMachine(laneRunSummary, s.hWriteRunSummary))
+	m.HandleFunc("GET /api/v1/run-summaries", s.auth(s.hListRunSummaries))
 	// The generic lease base (polyforge#245). Signed machine routes only:
 	// the machine's operator must write the ticket's project, and a kind
 	// that requires it (landing) the machine must hold the ticket's
