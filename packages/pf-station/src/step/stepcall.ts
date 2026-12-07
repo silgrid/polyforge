@@ -3,7 +3,8 @@
 //
 //	POST /step/call   {verb, args}
 //
-// verb: handoff | ask | recall | memory.show | remember | lock-check | hub.<verb> | heavy.<verb> | note.add | note.list | note.mark.
+// verb: handoff | ask | recall | memory.show | remember | lock-check | hub.<verb> | heavy.<verb> | note.add | note.list | note.mark |
+// followup.add | followup.list.
 //
 // The call is appended to the capsule's call ledger (runtime-state/step-calls.jsonl, @polyforge/pf-engine/stepcall)
 // BEFORE it runs — a ledger that cannot be written runs nothing — and what it came to (ok, refused, failed; an
@@ -28,6 +29,7 @@ import { decodeArgs } from './args.ts';
 import { handoffVerb } from './stephandoff.ts';
 import { heavyVerb } from './stepheavy.ts';
 import { hubVerb } from './stephub.ts';
+import { followupVerb } from './stepfollowup.ts';
 import { noteVerb } from './stepnote.ts';
 import { forwardMemoryRead, forwardMemorySearchQuery, stepCaller, stepRememberAs, StepRememberRequest } from './stepmem.ts';
 import { defaultDriverReadings } from './driver.ts';
@@ -237,10 +239,12 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON | undefined): P
       return heavyVerb(sc, verb.slice(stepcall.VerbHeavyPrefix.length), args);
     case verb === stepcall.VerbNoteAdd || verb === stepcall.VerbNoteList || verb === stepcall.VerbNoteMark:
       return noteVerb(sc, verb, args);
+    case verb === stepcall.VerbFollowupAdd || verb === stepcall.VerbFollowupList:
+      return followupVerb(sc, verb, args);
   }
   return answerError(
     ERROR_CODES.ErrDaemonBadInput,
-    `no pf step verb ${gostd.goQuote(verb)} (the verbs: handoff, ask, recall, memory.show, remember, lock-check, hub.<verb>, heavy.<verb>, note.add, note.list, note.mark)`,
+    `no pf step verb ${gostd.goQuote(verb)} (the verbs: handoff, ask, recall, memory.show, remember, lock-check, hub.<verb>, heavy.<verb>, note.add, note.list, note.mark, followup.add, followup.list)`,
   );
 }
 

@@ -617,6 +617,7 @@ export class CellEngine implements Cell {
       spawner: inp.spawner ?? null,
       compose: inp.compose ?? null,
       epicChildren: inp.epicChildren ?? null,
+      enterWrapping: inp.enterWrapping ?? null,
       params: inp.params ?? null,
       interrupted: interruptedFromCause(inp.interruptedCause ?? ''),
       stepEnded: inp.stepEnded ?? null,

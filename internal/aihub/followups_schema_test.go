@@ -1,6 +1,6 @@
 package aihub
 
-// followups_schema_test.go — deploy/sql/v0.3.6 (the follow-up ledger)
+// followups_schema_test.go — deploy/sql/v0.3.6 (the follow-up ledger and the run summaries)
 // through the built-in AIHub's executor: a store from
 // before it migrates with `pf aihub migrate`, and a store that records it
 // is refused as aihub-schema-newer by a pf that does not embed it (rc.1's)
@@ -24,7 +24,8 @@ func TestV036BuiltinStoreMigratesAndAnOlderPfRefusesIt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, stmt := range []string{`DROP INDEX idx_followup_sources_wi`, `DROP TABLE followup_sources`, `DROP INDEX idx_followups_state`, `DROP TABLE followups`} {
+		for _, stmt := range []string{`DROP INDEX idx_run_summaries_wi`, `DROP INDEX idx_run_summaries_lane`, `DROP TABLE run_summaries`,
+			`DROP INDEX idx_followup_sources_wi`, `DROP TABLE followup_sources`, `DROP INDEX idx_followups_state`, `DROP TABLE followups`} {
 			if _, err := db.Exec(stmt); err != nil {
 				t.Fatalf("%s: %v", stmt, err)
 			}

@@ -259,6 +259,9 @@ type v1Install struct {
 	// keepDeliver keeps the delivery bundles' `deliver` step in the
 	// daemons' workflows copy (stripped by default: see workflowsPath).
 	keepDeliver bool
+	// keepWrap keeps the lanes' wrap step in the daemons' workflows copy
+	// (stripped by default: see workflowsPath).
+	keepWrap bool
 	// ownerAsks names the lanes whose workflows copy declares
 	// `owner_asks: true`: the shipped lanes take no question at run time,
 	// so a scenario about `pf step ask` itself opts its lane back in.
@@ -864,7 +867,7 @@ type v1Daemon struct {
 	// every state read goes through the pf CLI (engine_host_test.go).
 	up         bool
 	waitedExit chan error
-	serverURL  string // --server override (optServerURL)
+	serverURL  string   // --server override (optServerURL)
 	projects   []string // the projects its workspace maps (optProjects); none = v1Project alone
 }
 
