@@ -100,7 +100,7 @@ export function PreviewDialog({ onClose, sessionTitle }: { onClose: () => void; 
 }
 
 /**
- * The desktop rail's 「端口 N」 and its popover above it. `onOpen` opens a row in a 网页 tab; without it (the Mac app,
+ * The desktop rail's 端口 icon, the listening ports' count on its corner, and its popover above it. `onOpen` opens a row in a 网页 tab; without it (the Mac app,
  * whose bridges a dev page must not reach) a row opens a page of its own, the app's preview window.
  */
 export function PortsPopover({ disabled, sessionTitle, onOpen, icon }: {
@@ -152,8 +152,9 @@ export function PortsPopover({ disabled, sessionTitle, onOpen, icon }: {
 
   return <>
     <button ref={trigger} type="button" className="shell-button shell-preview-nav" disabled={disabled} popoverTarget={id}
-      aria-haspopup="dialog" aria-expanded={open} aria-controls={id}
-      aria-label={count === undefined ? '端口' : `端口，${count} 个在监听`}>{icon}端口{count ? <span className="shell-preview-count">{count}</span> : null}</button>
+      aria-haspopup="dialog" aria-expanded={open} aria-controls={id} aria-label="端口" title="端口"
+      aria-description={count === undefined ? undefined : `${count} 个在监听`}>
+      {icon}{count ? <span className="shell-preview-count" aria-hidden="true">{count}</span> : null}</button>
     <div ref={popup} id={id} className="ports-popover" popover="auto" role="dialog" aria-labelledby={`${id}-title`} tabIndex={-1}
       onBeforeToggle={event => {
         if (event.newState !== 'open') return;

@@ -190,7 +190,7 @@ test('the drawer\'s brand shows the app icon beside the name, centred on it', as
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
   await rail(page).evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished)));
-  await expectBrandMark(rail(page).locator('.shell-brand'), { height: 52 });
+  await expectBrandMark(rail(page).locator('.shell-brand'), { height: 52, size: 30 });
   await fitsWidth(page);
   await shot(page, info, 'brand');
 });

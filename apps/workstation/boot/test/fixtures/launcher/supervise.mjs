@@ -35,7 +35,7 @@ for (const line of existsSync(live) ? readFileSync(live, 'utf8').trim().split('\
 appendFileSync(live, `${process.pid}\n`);
 
 record('runs.jsonl', {
-  pid: process.pid, pgid: Number(stat[2]), sid: Number(stat[3]), uid: process.getuid(), argv: process.argv,
+  pid: process.pid, pgid: Number(stat[2]), sid: Number(stat[3]), uid: process.getuid(), umask: /^Umask:\s*(\d+)$/m.exec(readFileSync('/proc/self/status', 'utf8'))[1], argv: process.argv,
   execArgv: process.execArgv, cwd: process.cwd(), fd0: readlinkSync('/proc/self/fd/0'), fd3socket: fstatSync(3).isSocket(),
   env: Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith('PF_BOOT_') || /^PF_\w*TEST/.test(k) || k === 'PF_STATION_LAUNCHER' || k === 'PF_STATION_PASSWORD')),
 });

@@ -55,7 +55,8 @@
   margin-inline: auto;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--session-kind) 35%, var(--line));
-  border-inline-start: 3px solid var(--session-kind);
+  /* A thin, soft accent on the left (pi-web's SubagentPanelFrame), quiet in both themes. */
+  border-inline-start: 2px solid color-mix(in srgb, var(--session-kind) 45%, transparent);
   border-radius: 8px;
   background: var(--surface);
   box-shadow: var(--desktop-menu-shadow);
@@ -101,8 +102,9 @@
   outline-offset: -2px;
 }
 
-/* pi-web's panel head: one line — kind or profile, name, state, time, 跳到启动处, a task's stop, 关闭. A pane too narrow
-   for it wraps after the name, the buttons kept at the right edge. */
+/* pi-web's panel head: kind or profile, name, the status line (state, time, a task's 停止 and 定位), 关闭. A sub-agent's is
+   one line, wrapping after the name in a narrow pane; a task's status line takes the line under its command, its actions
+   at the right, wrapping under it right-aligned when the line is too narrow. */
 .session-running-detail-head {
   display: flex;
   flex-wrap: wrap;
@@ -187,9 +189,36 @@ code.session-running-detail-kind {
   .session-running-detail-status[data-status='running'] { animation: none; }
 }
 
-.session-running-detail .session-running-detail-jump {
+.session-running-detail-state {
+  display: flex;
   flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  min-width: 0;
+}
+
+.session-running-detail:not([data-kind='agent']) .session-running-detail-state {
+  flex: 1 0 100%;
+  order: 3;
+}
+
+.session-running-detail:not([data-kind='agent']) .session-running-detail-head > .session-running-detail-icon {
+  order: 2;
+}
+
+.session-running-detail-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
   margin-inline-start: auto;
+}
+
+.session-running-detail .session-running-detail-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
   min-height: 24px;
   padding: 1px 8px;
   border-radius: 5px;
@@ -216,9 +245,14 @@ code.session-running-detail-kind {
   height: 14px;
 }
 
-/* A failed run's left edge is red (pi-web's SubagentPanelFrame). */
+/* A failed run's left edge is red, as thin (pi-web's SubagentPanelFrame). */
 .session-running-detail[data-status='failed'] {
   border-inline-start-color: var(--red);
+}
+
+.session-running-detail-action .session-icon {
+  width: 12px;
+  height: 12px;
 }
 
 .session-running-detail-confirm {
