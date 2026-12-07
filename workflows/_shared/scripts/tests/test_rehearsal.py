@@ -110,9 +110,16 @@ class ContractTest(World):
         self.assertEqual(c["probe"], [])
         for bad in ({"contract": 2}, {"contract": 1, "run": {"command": ["x"]}},
                     {"contract": 1, "run": {"command": []}, "rerun": {"command": ["x"]}},
-                    {"contract": 1, "run": {"command": ["x"], "timeout_minutes": 0}, "rerun": {"command": ["x"]}}):
+                    {"contract": 1, "run": {"command": ["x"], "timeout_minutes": 0}, "rerun": {"command": ["x"]}},
+                    {"contract": 1, "run": {"command": ["x"], "timeout_minutes": 181}, "rerun": {"command": ["x"]}}):
             with self.assertRaises(rehearsal.ContractError):
                 rehearsal.contract_of(json.dumps(bad))
+
+    def test_the_repositorys_own_declaration_parses(self) -> None:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(rehearsal.__file__)))))
+        with open(os.path.join(root, ".polyforge", "rehearsal.json"), encoding="utf-8") as f:
+            c = rehearsal.contract_of(f.read())
+        self.assertLessEqual(c["timeout_minutes"], rehearsal.MAX_TIMEOUT_MINUTES)
 
     def test_a_result_its_exit_code_contradicts_is_an_error(self) -> None:
         ok = {"schema": "pf-rehearsal-result/1", "commit": "c", "status": "green", "checks": [{"name": "a", "status": "pass"}]}

@@ -19,7 +19,7 @@ default branch (the rehearsal contract: docs/reference/workflow-contract.md,
                        PF_REHEARSAL_COMMIT (the commit to rehearse) and
                        PF_REHEARSAL_OUT (where it writes its result);
                        exit 0 green, 1 red, anything else an error
-  run.timeout_minutes  the bound (default 300)
+  run.timeout_minutes  the bound (default 170, at most 180: one tool window)
   rerun.command        argv; the comma-joined check names are appended as
                        its last argument; the same environment and exits
 
@@ -100,8 +100,9 @@ PASS = "pass"
 FAIL = "fail"
 NOT_RUN = "not-run"
 
-DEFAULT_TIMEOUT_MINUTES = 300
-MAX_TIMEOUT_MINUTES = 1440
+DEFAULT_TIMEOUT_MINUTES = 170
+# a run must fit one step tool window (the workflow contract bounds tool_minutes at 180)
+MAX_TIMEOUT_MINUTES = 180
 REHEARSALS_LIMIT = 200
 TRIGGERS = ("daily", "release_paths", "environment", "fix_landed", "manual")
 
