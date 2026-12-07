@@ -198,7 +198,8 @@ test('a refusal the host answered is still shown in place, and the connection ba
   await signIn(page);
   await control(page, 'refuse', { path: `/api/sessions/${id}`, status: 403, error: '主机不允许读取这个会话。' });
   const pane = await open(page, '主机拒绝');
-  await expect(pane.locator('.session-notice[role="alert"]')).toContainText('主机不允许读取这个会话。');
+  // A first read that fails takes the thread's place, with the host's reason and its retry.
+  await expect(pane.getByText(/主机不允许读取这个会话。/)).toBeVisible();
   await page.waitForTimeout(3_500);
   await expect(page.locator('.connection-bar')).toHaveCount(0);
 });
