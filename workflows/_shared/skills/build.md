@@ -11,7 +11,7 @@ skill says how.
 
 ## 开工前读什么、核对什么 — before you start: what you read and check
 
-1. **The ticket's acceptance.** `runtime-state/work-item.json`: its acceptance section is the judged
+1. **The ticket's acceptance.** `artifacts/brief.md` (the step's brief line writes it): its acceptance is the judged
    list. None, or an incomplete one (a criterion nothing could check, a bug ticket with no criterion
    on the reported failure, an integration fix ticket naming no red check), is case (d) below.
 2. **A round a rewind opened.** When `artifacts/handoff.md` carries an earlier `build` section: read

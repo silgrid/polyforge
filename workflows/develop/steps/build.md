@@ -24,8 +24,8 @@ lives in one of the two.
 Item 2, and reproducing and locating a reported defect, are the analysis sub-agent's (`## Sub-agents`);
 without sub-agents, do it all.
 
-1. Read the work item (`runtime-state/work-item.json`). It was settled before it was filed: its
-   background carries the decisions, and its acceptance section (`## Acceptance` or `## 验收`) is the
+1. Write and read the brief — `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" brief --json --out artifacts/facts/brief.json`:
+   `artifacts/brief.md`, the ticket's goal, decided rulings and approved plan, the same one review judges with. It was settled before it was filed, and its acceptance section (`## Acceptance` or `## 验收`) is the
    judged list — each list item one criterion, its id the item's leading `AC<n>` token, else `AC<n>` by
    1-based position. Do not grill it again: no clarity checklist, no batched round of questions; what
    the ticket, the code and recalled memory settle, you decide and record.

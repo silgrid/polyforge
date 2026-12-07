@@ -53,7 +53,8 @@ The complete variable table is in [the workflow contract's Scripts environment s
 ## What each step owes
 
 - **build** (fresh session; skill `build`) — one session, four segments
-  (`steps/build.md`): a plan against the work item's acceptance criteria
+  (`steps/build.md`): from the brief review judges with (`facts.py brief`,
+  `artifacts/brief.md`), a plan against the work item's acceptance criteria
   (`artifacts/plan.md`, its `## Coverage` the criterion → test table, its `## 分析对照` section
   mapping the ticket's `## 分析` items to units or stated reasons, its `## 已定对照` section
   mapping every item of the ticket's `## 已定` sections to a unit or a stated reason (a
@@ -158,7 +159,9 @@ The complete variable table is in [the workflow contract's Scripts environment s
   --analysis` calls). The hand-off gate's items among those facts are non-blocking unless
   the gate was bypassed (`project_rule`). From the first round a blocking finding names one
   of five classes — `bug`, `ac_gap`, `regression`, `ruling`, `project_rule` — and everything
-  else is non-blocking (the test-quality bar is the build's and its gate's). Every
+  else is non-blocking (the test-quality bar is the build's and its gate's); each relaxed
+  gate the hand-off gate lists (`details.relaxations`) gets its own line judging its reason,
+  the sign-off staying the maintainer's. Every
   acceptance criterion is run through `review.py run` to one of `pass`, `fail`,
   `undetermined` (never a pass) or `unreachable` (the missing prerequisite named, left for a
   person); every blocking finding carries its command, the recorded output and the expected
