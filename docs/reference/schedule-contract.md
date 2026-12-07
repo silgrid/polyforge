@@ -99,6 +99,23 @@ half-written.
   changed file is a new hash and needs a new confirmation. The record
   stays on the host (`<data-dir>/schedule-confirmations.json`), never in
   AIHub.
+- Every host runs each Cell's schedule clock (ticking every second): an
+  interval fires one interval after the schedule entered the host's
+  catalog and then every interval after its last start, a cron at each
+  matching UTC minute; a run still going skips the next fire. A run: the
+  `per_day` count (this host's runs that fired today, UTC) → the lock
+  (`lock: true`: the AIHub lease kind `schedule`, keyed by the project and
+  the name, 120 s, renewed every 30 s while the run lasts, released after
+  it; held elsewhere: `lock_busy`) → the check (under `/bin/sh` in its own
+  process group, cwd the project's workspace, its environment only `PATH
+  HOME LANG LC_ALL TMPDIR USER TZ` plus `PF_SCHEDULE`, `PF_PROJECT`,
+  `PF_FIRE` and `PF_PARAM_<NAME>` — no AIHub key, no step token; killed
+  whole past its timeout; stdout at most 1 MiB) → every placeholder
+  rendered → `per_run` and `open` → the actions. A file action sends
+  `idempotency_key` = `schedule:<name>:<rendered key>` (`#<n>` appended
+  for the run's n-th further file). Each run is recorded on the host
+  (`<data-dir>/schedules/runs.jsonl`): `fired`, `skipped`, `lock_busy`,
+  `limit_reached`, `check_error` or `action_error`, with its detail.
 - The states of a definition: draft (a workspace directory) → published (a
   registry version) → installed (a project's install, confirmed on a host)
   → switched off (`pf ops schedules disable`, or uninstalled).
