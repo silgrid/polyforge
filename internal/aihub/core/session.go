@@ -689,6 +689,9 @@ func mergeAttrsTx(tx txExecer, wiID string, set map[string]any) error {
 			delete(attrs, k)
 			continue
 		}
+		if k == knownRedKey {
+			v = keepKnownRedWaiver(attrs, v)
+		}
 		attrs[k] = v
 	}
 	blob, err := json.Marshal(attrs)

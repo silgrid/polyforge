@@ -16,6 +16,37 @@ import (
 
 const knownRedKey = "known_red"
 
+// knownRedWaiverKey is the part of a known red only WaiveKnownRed writes:
+// a waiver lets a release past the red, so no other write may plant or
+// change it — a step's attrs, a machine's, a create or a session end.
+const knownRedWaiverKey = "waived"
+
+// checkKnownRedWaiver refuses attrs whose known_red carries a waiver.
+func checkKnownRedWaiver(attrs map[string]any) error {
+	if kr, ok := attrs[knownRedKey].(map[string]any); ok {
+		if _, has := kr[knownRedWaiverKey]; has {
+			return Fail(api.ErrCoreBadInput, "KNOWN_RED_WAIVER_RESERVED",
+				"attrs %s.%s is written by a maintainer's waiver only (POST /work-items/{id}/known-red/waive)", knownRedKey, knownRedWaiverKey)
+		}
+	}
+	return nil
+}
+
+// keepKnownRedWaiver carries the stored waiver into a rewrite of the known
+// red (its state moving on), so a lane's own record update never drops it.
+func keepKnownRedWaiver(stored map[string]any, value any) any {
+	next, ok := value.(map[string]any)
+	if !ok {
+		return value
+	}
+	if prev, ok := stored[knownRedKey].(map[string]any); ok {
+		if w, has := prev[knownRedWaiverKey]; has {
+			next[knownRedWaiverKey] = w
+		}
+	}
+	return next
+}
+
 // WaiveKnownRed writes known_red.waived = {reason, until, by, at} on the
 // work item, which must carry a known red that is open or not fixed.
 func (m *WIManager) WaiveKnownRed(idOrSlug, actor string, req api.KnownRedWaive) (*WIView, error) {

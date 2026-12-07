@@ -9,7 +9,8 @@ maintainer or an admin; a bound one never goes back to `draft` or
 `needs_owner` (`RELEASE_BOUND`). `pf file create --bundle release` no
 longer files a release: use `pf file release new`, then `pf file release
 confirm <id>` once the gate holds. A maintainer waives a known red for a
-release with `pf file release waive <fix-id> --reason R --until T`.
+release with `pf file release waive <fix-id> --reason R --until T`; no other
+write sets `known_red.waived` (`CORE-400 KNOWN_RED_WAIVER_RESERVED`).
 
 Two built-in schedules run on every host: `release-ticket` files the
 version ticket of every milestone an open work item names (only in a

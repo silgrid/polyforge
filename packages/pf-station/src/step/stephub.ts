@@ -40,6 +40,19 @@ import type { DriverReadings, StepHub, StepJob } from './types.ts';
  */
 const reservedAttrKeys: readonly string[] = [wistatus.CurrentStepKey, 'parked_seal'];
 
+/** Whether a known_red value carries a waiver (AIHub refuses it too; this answers the step at once). */
+function knownRedWaived(value: unknown): boolean {
+  let v: unknown = value;
+  if (v !== null && typeof v === 'object' && 'text' in v && typeof (v as { text: unknown }).text === 'string') {
+    try {
+      v = JSON.parse((v as { text: string }).text);
+    } catch {
+      return false;
+    }
+  }
+  return v !== null && typeof v === 'object' && !Array.isArray(v) && 'waived' in v;
+}
+
 /** Go laneHubAllow: the production whitelist — the calling step's hub verbs in the capsule's lane snapshot. */
 export async function laneHubAllow(driver: Pick<DriverReadings, 'laneGraph'>, j: StepJob): Promise<string[] | null> {
   return (await driver.laneGraph(j.capsuleDir))?.hubAllowed(j.step) ?? null;
@@ -224,6 +237,12 @@ async function recordWrites(sc: StepCall, ops: stepcall.Op[], allowed: ReadonlyS
       return answerError(
         ERROR_CODES.ErrDaemonForbidden,
         `hub: ${at}attrs refused: ${gostd.goQuote(op.name ?? '')} is a reserved attrs key the daemon or AIHub writes itself, never a step (whatever the lane's hub.attrs says)`,
+      );
+    }
+    if (op.verb === stepcall.HubAttrs && op.name === 'known_red' && knownRedWaived(op.value)) {
+      return answerError(
+        ERROR_CODES.ErrDaemonForbidden,
+        `hub: ${at}attrs refused: known_red.waived is a maintainer's waiver (pf file release waive), never a step's`,
       );
     }
     if (op.verb === stepcall.HubAttrs) {

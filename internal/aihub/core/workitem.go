@@ -183,7 +183,7 @@ func checkAttrs(attrs map[string]any) error {
 				"attrs key %s is reserved: written by Core or the holding daemon only", k)
 		}
 	}
-	return nil
+	return checkKnownRedWaiver(attrs)
 }
 
 // checkCreateAttrs is checkAttrs for the create path: it also refuses the
