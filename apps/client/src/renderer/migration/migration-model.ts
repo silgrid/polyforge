@@ -3,7 +3,52 @@
 import { MIGRATION_COPY as copy } from '../../shared/migration-copy.ts';
 import { formatBytes } from '../format.ts';
 import { MigrationError } from './migration-api.ts';
-import type { JobStatus, MigrationJob, MacLocalSource } from './migration-api.ts';
+import type { JobStatus, MigrationJob, MacLocalSource, MigrationPackage } from './migration-api.ts';
+
+/**
+ * A package as the list shows it: every place one sha256 was found (`path` the first, the one a transfer takes), where it
+ * was exported (none without a readable manifest), and whether this host imported it.
+ */
+export type PackageRow = {
+  path: string; paths: string[]; size: number; mtime: number; sha256?: string;
+  workspace?: string; environment?: string; createdAt?: number; test?: string; imported: boolean;
+};
+
+const millis = (value: number | string | undefined) => typeof value === 'number' ? value : value === undefined ? undefined : Date.parse(value);
+
+/**
+ * The packages found, one row per sha256 (a package without its .sha256 cannot be matched, so each copy is a row), newest
+ * export first; those a test run made apart, so they never pass for the owner's data.
+ */
+export function packageRows(found: readonly MigrationPackage[], imported: readonly string[]): { rows: PackageRow[]; tests: PackageRow[] } {
+  const done = new Set(imported);
+  const bySha = new Map<string, PackageRow>();
+  const all: PackageRow[] = [];
+  for (const item of found) {
+    const known = item.sha256 ? bySha.get(item.sha256) : undefined;
+    if (known) {
+      known.paths.push(item.path);
+      continue;
+    }
+    const summary = item.manifest;
+    const created = millis(summary?.createdAt);
+    const environment = summary?.environment;
+    const row: PackageRow = {
+      path: item.path, paths: [item.path], size: item.size, mtime: millis(item.mtime) ?? 0,
+      ...(item.sha256 && { sha256: item.sha256 }),
+      ...(summary?.workspace && { workspace: summary.workspace.split('/').filter(Boolean).at(-1) ?? summary.workspace }),
+      ...(environment && { environment: copy.source.environments[environment] ?? environment }),
+      ...(created !== undefined && !Number.isNaN(created) && { createdAt: created }),
+      ...(summary?.test && { test: summary.test }),
+      imported: Boolean(item.sha256 && done.has(item.sha256)),
+    };
+    if (item.sha256) bySha.set(item.sha256, row);
+    all.push(row);
+  }
+  const ordered = all.map((row, index) => ({ row, index }))
+    .sort((a, b) => (b.row.createdAt ?? b.row.mtime) - (a.row.createdAt ?? a.row.mtime) || a.index - b.index).map(({ row }) => row);
+  return { rows: ordered.filter(row => !row.test), tests: ordered.filter(row => row.test) };
+}
 
 /** '42 秒', '3 分钟', '2 小时 1 分钟': rounded up, at least 1 秒. */
 export function duration(seconds: number): string {

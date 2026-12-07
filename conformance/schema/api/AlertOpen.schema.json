@@ -1,0 +1,25 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/AlertOpen.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "detail": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    },
+    "subject": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "detail",
+    "kind",
+    "subject"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.AlertOpen",
+  "type": "object"
+}
