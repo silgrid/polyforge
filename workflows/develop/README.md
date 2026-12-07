@@ -47,7 +47,7 @@ and `artifacts/merge/landing.json`. The daemon orchestrates; it judges no conten
 
 ## Step process environment
 
-The daemon gives every pi and Claude step process its capsule facts and a capsule private temporary directory. `TMPDIR` is a short path that links to `<capsule>/artifacts/downloads/tmp/`, so a unix socket under it fits the 107-byte limit; the daemon creates it before spawning the harness, and the value is different for concurrent capsules. A harness configuration or tool that deliberately overwrites `TMPDIR` is outside this guarantee. A background process started by a step shell ends with that tool call, so a later call must not wait for it; run long commands in the foreground and put temporary files under `$TMPDIR` or `artifacts/downloads/`, never a fixed `/tmp/<name>`.
+The daemon gives every pi and Claude step process its capsule facts and a capsule private temporary directory. `TMPDIR` is `<capsule>/artifacts/downloads/tmp/`; the daemon creates it before spawning the harness, and the value is different for concurrent capsules. A harness configuration or tool that deliberately overwrites `TMPDIR` is outside this guarantee. A background process started by a step shell ends with that tool call, so a later call must not wait for it; run long commands in the foreground and put temporary files under `$TMPDIR` or `artifacts/downloads/`, never a fixed `/tmp/<name>`.
 
 The complete variable table is in [the workflow contract's Scripts environment section](../../docs/reference/workflow-contract.md#scripts). Its Environment section describes inheritance and `PATH`; the lane's step processes are resident across turns, but a shell tool invocation does not provide cross-invocation process lifetime.
 
@@ -240,8 +240,8 @@ The complete variable table is in [the workflow contract's Scripts environment s
   header notes it so; the opening of `artifacts/handoff.md` is the claim-time copy): the PR
   body says "This lane does not merge this PR —
   it awaits a human review.", the step runs `published.py`, registers its record —
-  `pf step hub wrap-attrs integration @artifacts/publish/integration.json` (below,
-  **Skipping merge**).
+  `pf step hub wrap-attrs integration @artifacts/publish/integration.json` — and writes the
+  wrap summary (below, **Skipping merge**).
 - **merge** (gate, `skippable: true`, `human_mergeable: true`; skill `merge`, `merge.py`,
   the end of the lane's landing interval,
   tool window 10 minutes; wrap attrs `integration`) — checks publish's heads against the verified heads, then
@@ -255,14 +255,8 @@ The complete variable table is in [the workflow contract's Scripts environment s
   the work item closes with the attrs `integration` (the daemon adds the owner's
   waivers as `waivers`), awaiting the integration lane's full gate. The step declares
   `wrap_attrs: [integration]`: `pf step handoff --status done` is refused until that
-  record is registered.
-- **wrap** (the lane's wrap step, `wrap: true`; skill `wrap`, `wrap.py`, 20 minutes; wrap
-  attrs `wrap_report`) — runs while the work item is wrapping up (the daemon marks it so
-  before the dispatch): writes `artifacts/wrap/wrap.json` — the run's conclusion and
-  evidence, a mark for every run note still open, the follow-ups, the wrap summary — and
-  its script carries it out (the note marks, `pf step followup`, `pf step remember`,
-  `pf step hub wrap-attrs wrap_report`). It hands off `done` or `blocked` only; a pause
-  while it runs is refused.
+  record is registered. As the lane's last
+  step it writes the work item's wrap summary.
 
 ## The landing interval
 
@@ -334,7 +328,7 @@ verification → publish and ends:
 - `merge` is never dispatched — its execution record says `skipped` and the event log
   carries `step_skipped`; nothing merges the PRs, they stay open and await a human review
   (the PR body says so);
-- `publish` is the lane's last step before `wrap`: the step order of its dispatch header notes it as the
+- `publish` is the lane's last step: the step order of its dispatch header notes it as the
   last step and `merge` as skipped (the opening of
   `artifacts/handoff.md` carries the claim-time copy; a mid-run `pf override --skip` of
   `merge` updates the dispatch header's order, never the opening), and merge's
