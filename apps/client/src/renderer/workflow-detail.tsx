@@ -59,8 +59,10 @@ function DetailTitle({ name, onBack, children }: { name: string; onBack: () => v
   </>;
 }
 
-export function WorkflowDetail({ row, workspace, onBack, onCopy }: {
+export function WorkflowDetail({ row, workspace, onBack, onCopy, onAnalyze }: {
   row: WorkflowRow; workspace: string; onBack: () => void; onCopy?: () => void;
+  /** 分析: the lane's runs and suggestions (absent: no AIHub to read them from). */
+  onAnalyze?: () => void;
 }) {
   const key = JSON.stringify([row.source, row.name, workspace]);
   const [read, setRead] = useState<Read<Detail>>({ key });
@@ -91,6 +93,7 @@ export function WorkflowDetail({ row, workspace, onBack, onCopy }: {
         </DetailTitle>
       </div>
       <div className="wf-actions">
+        {onAnalyze && <Button onClick={onAnalyze}>分析</Button>}
         {onCopy && <Button onClick={onCopy}>{local ? '复制为草稿' : '克隆'}</Button>}
       </div>
     </header>
@@ -112,9 +115,11 @@ export function WorkflowDetail({ row, workspace, onBack, onCopy }: {
  * project of the AIHub: one that supports public workflows, a workflow not deleted, a key that may install) and
  * 「删除」 (its publisher or an admin; the name typed). A deleted workflow keeps every version readable and clonable.
  */
-export function PublicWorkflowDetail({ hub, name, workspace, onBack, onClone, onEdit, onInstall, onChanged }: {
+export function PublicWorkflowDetail({ hub, name, workspace, onBack, onClone, onEdit, onInstall, onChanged, onAnalyze }: {
   hub: HubView; name: string; workspace: string; onBack: () => void;
   onClone?: (version: number) => void; onEdit?: (version: number) => void; onInstall?: (version: number) => void; onChanged?: () => void;
+  /** 分析 an installed lane: whose it is decides whether 改进 continues it or copies it. */
+  onAnalyze?: (workflow: { mine: boolean; latest: number; publisher: string }) => void;
 }) {
   const [version, setVersion] = useState<number>();
   const key = JSON.stringify([hub.profile, name, version ?? 0]);
@@ -151,11 +156,15 @@ export function PublicWorkflowDetail({ hub, name, workspace, onBack, onClone, on
         </DetailTitle>
       </div>
       {workflow && <div className="wf-actions">
+        {onAnalyze && install && <Button onClick={() => onAnalyze({ mine: workflow.mine, latest: workflow.latest, publisher: workflow.publisher })}>分析</Button>}
         {onClone && <Button onClick={() => onClone(shown)}>克隆</Button>}
         {onEdit && workflow.mine && !deleted && <Button onClick={() => onEdit(workflow.latest)}>编辑新版本</Button>}
         {onInstall && !deleted && <Button kind="primary" disabled={!writable || !hub.canInstall || install?.version === shown}
           title={!writable ? hub.issue : !hub.canInstall ? '安装工作流要 AIHub 管理员或项目维护者。' : undefined}
           onClick={() => onInstall(shown)}>{!install ? '安装…' : install.version === shown ? '已安装' : install.version < shown ? '升级…' : '换成这个版本…'}</Button>}
+        {onInstall && install && install.version > 1 && !deleted && <Button disabled={!writable || !hub.canInstall}
+          title={!writable ? hub.issue : !hub.canInstall ? '安装工作流要 AIHub 管理员或项目维护者。' : undefined}
+          onClick={() => onInstall(install.version - 1)}>回到上一版 v{install.version - 1}…</Button>}
         {onChanged && workflow.canDelete && <Button kind="danger" onClick={() => setDeleting(true)}>删除…</Button>}
       </div>}
     </header>

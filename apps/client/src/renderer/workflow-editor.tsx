@@ -19,7 +19,7 @@ import { useAfterOutage, useReadAgain } from './after-outage.ts';
  * The editor's chat: App opens the draft's workflow-author session through the shell's session bridge (the host makes it
  * on the first request and leaves it out of its session list) and renders the shell's session component for it.
  */
-export type RenderChat = (chat: { draftId: string; workspace: string; lane: string; onChange: () => void }) => ReactNode;
+export type RenderChat = (chat: { draftId: string; workspace: string; lane: string; onChange: () => void; opening?: string }) => ReactNode;
 type Tab = 'diff' | 'checks' | 'tests' | 'docs' | 'files';
 const tabs: [Tab, string][] = [['diff', '改动'], ['checks', '校验'], ['tests', '测试案例'], ['docs', '文档'], ['files', '手动编辑']];
 const authors = { import: '导入', owner: '手动', ai: 'AI' };
@@ -32,9 +32,11 @@ const authors = { import: '导入', owner: '手动', ai: 'AI' };
  * editor is one column, the conversation above the preview and foldable. `readOnly` (a phone, owner 12-04 Q4) shows the
  * draft without the conversation, editing or publishing.
  */
-export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderChat, readOnly, publishBlocked }: {
-  draftId: string; onBack: () => void; onGone: () => void; onPublished: (lane: string, profile: string) => void;
+export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderChat, readOnly, publishBlocked, opening }: {
+  draftId: string; onBack: () => void; onGone: () => void; onPublished: (lane: string, profile: string, version: number) => void;
   renderChat?: RenderChat; readOnly: boolean;
+  /** What the conversation starts with (the suggestions an analysis chose): it opens at once, the text in its composer, and a new lane's first publish installs it by default. */
+  opening?: string;
   /** Why nothing can be published from this workspace (no AIHub mapped, or none supports public workflows); publishing is greyed out. */
   publishBlocked?: string;
 }) {
@@ -43,7 +45,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
   const [tab, setTab] = useState<Tab>('diff');
   const [selected, setSelected] = useState<string>();
   const [scenario, setScenario] = useState<string>();
-  const [chatOpen, setChatOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(Boolean(opening));
   // One column (narrower than 900 px): the conversation folds away so the preview has the page.
   const [chatFolded, setChatFolded] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -152,7 +154,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
         {/* Folded, the conversation stays mounted: its stream and unsent text go on. */}
         <div className="wf-chat-body" hidden={chatFolded}>
           {chatShown && renderChat ? <ToolCardContext.Provider value={toolCard}>
-            {renderChat({ draftId: draft.id, workspace: draft.workspace, lane: draft.lane, onChange: reload })}</ToolCardContext.Provider>
+            {renderChat({ draftId: draft.id, workspace: draft.workspace, lane: draft.lane, onChange: reload, ...opening ? { opening } : {} })}</ToolCardContext.Provider>
             : <div className="wf-chat-start">
               <h3>与 AI 一起编辑</h3>
               <p className="wf-muted">AI 只能用专用工具读写这份草稿：每次修改都先经过校验，通过才成为新版本，不能运行命令、联网或发布到 AIHub。</p>
@@ -195,10 +197,10 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
         </details>
       </div>
     </div>
-    {publishing && <PublishReview draft={draft} onClose={() => setPublishing(false)} onPublished={(name, version, profile, installed) => {
+    {publishing && <PublishReview draft={draft} installByDefault={Boolean(opening)} onClose={() => setPublishing(false)} onPublished={(name, version, profile, installed) => {
       setPublishing(false);
       toast(`已发布 ${name} v${version}${installed}`);
-      onPublished(name, profile);
+      onPublished(name, profile, version);
     }} />}
     {discarding && <ConfirmDialog title="放弃草稿？" danger confirmLabel="放弃" busy={discarding.busy}
       onCancel={() => setDiscarding(undefined)} onConfirm={() => void discard()}

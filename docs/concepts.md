@@ -414,6 +414,20 @@ AIHub then reads its active lanes without a key, and another AIHub's
 host copies one into its own AIHub as a new workflow (its source
 recorded) after reviewing it — the host page's 工作流市场.
 
+A lane's **analysis** (the host page's 分析 on a lane) reads the run
+summaries every host wrote to the AIHub when its work items left their
+capsules, counts them per ticket and per version (first-pass rate,
+rework rounds, parks and failures, the failing steps, durations, tokens)
+and numbers what recurs as findings, each with its tickets. Only when
+there are findings does the station of the workspace's AIHub ask a model
+(one task on the project's task models) for suggestions; a suggestion
+that names no finding is dropped, and the evidence shown is always the
+finding's. **改进** opens the editor with the chosen suggestions in the
+conversation's composer: the owner's own lane continues as its next
+version, anything else (a built-in lane, someone else's) as a copy, a
+local lane as a draft of it; publishing then offers the install that
+makes new work items use it, and 回到上一版 installs the version before.
+
 The registry also keeps **schedules**: a timed job a host runs on its own
 clock — a deterministic check, and on a fire the data plane's actions
 (file, submit, comment, message), never a model. A schedule is defined

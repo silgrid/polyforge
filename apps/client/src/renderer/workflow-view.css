@@ -256,3 +256,13 @@
 .wf-market-rows > li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .wf-market-rows .wf-row-text { flex: 1 1 auto; min-width: 0; display: grid; }
 .wf-market-rows .wf-row-meta { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* 分析: the controls in one wrapping row, the findings and suggestions as plain lists. */
+.wf-analysis-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+.wf-analysis-controls .desktop-field { min-width: 140px; }
+.wf-analysis-verdict { font-weight: var(--pf-ui-medium, 600); }
+.wf-analysis-findings, .wf-analysis-suggestions { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.wf-analysis-findings small, .wf-analysis-suggestions small { display: block; color: var(--muted); }
+.wf-analysis-suggestions li { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.wf-analysis-suggestions label { display: flex; gap: 8px; align-items: baseline; }
+.wf-analysis-suggestions p { margin: 4px 0; }
