@@ -129,17 +129,15 @@ discovery); it checks the coverage table names every criterion once (the judged 
 the ticket's acceptance section, else the plan's `## Acceptance` the owner replied to),
 the summary's decisions against the owner's own words, and a `confirm_plan` reply
 before the first test commit. Verification runs each unit's recorded run again on the
-final tree (`verify.py --unit-runs`). Review blocks only on five classes — `bug`,
-`ac_gap`, `project_rule`, `test_weakened`, `guarantee` (defined once in
-`workflows/_shared/steps/review.md`, the schema's enum; an owner reply the change
-ignores is `ac_gap`, a deviation or a self-written acceptance list without an owner
-reply, or a reading of the owner's reply its words do not support, is `guarantee`, a
-unit whose replay is not red, a unit without its test-quality record or whose replayed
-red contradicts the recorded reason, a test that only asserts source text exists, a test
-that asserts an asynchronously settling state on one read right after the action instead
-of a bounded poll (the test-quality bar's settle duty), an e2e
-scenario timed by a fixed delay, measuring before
-its state settles or carrying a wrong `carries:` is `test_weakened`). Every other
+final tree (`verify.py --unit-runs`). Review blocks, from its first round, only on five
+classes — `bug`, `ac_gap`, `regression`, `ruling`, `project_rule` (defined once in
+`workflows/_shared/steps/review.md`; a deviation or a self-written acceptance list without
+an owner reply, or a reading of the owner's reply its words do not support, is `ruling`; a
+test relaxed so it no longer catches what it caught is `regression`; the test-quality bar —
+a unit's test-quality record, the settle duty, an e2e scenario timed by a fixed delay — is
+the build's and its hand-off gate's). Every acceptance criterion is run to `pass`, `fail`,
+`undetermined` or `unreachable`, a blocking finding is kept only with a reproduced run, and
+the verdict is merge, fixup (a targeted fix step) or redo. Every other
 finding is non-blocking, listed in the PR body for the owner to ticket or drop; no
 sweep runs.
 
@@ -241,10 +239,7 @@ defaults. The report of a diff and the commands to run:
 
 **The light tier (develop).** The develop lane's
 verification runs `verify.py --tier auto` — the light tier over every
-ticket but an integration batch's fix (its attrs carry the
-`integration_fix` marker the batch's full-gate writes; such a ticket runs
-the full bar, the engine planning `--full`, everything the light tier runs
-and the rest):
+ticket, an integration batch's fix ticket too:
 `workflows/_shared/scripts/verify-scope --light` in each touched repo and in every nested engine root the diff
 reaches (a subdirectory with its own tracked `.polyforge/verify-scope.conf`;
 its commands run behind `cd <root> &&`), so the bar is
@@ -272,8 +267,8 @@ command declares one), and a unit still red runs once on the baseline — the
 default branch's commit the tested tree carries, `merge-base HEAD
 origin/<default>` (the develop lane's `sync` merged the default branch
 before it). The forced-full paths
-stay the full gate's: the integration lane runs the full bar over the work
-items that merged.
+stay the full gate's: the integration lane runs the full bar over what
+landed.
 
 - **Report.** stdout carries exactly one `mode: full|scoped` line, then one
   `path: <repo-relative path>` line per affected path (sorted, unique), then
@@ -851,7 +846,7 @@ declaration.
   the paths the build touched under the suite's project root that are not
   test, documentation or forced-full paths, and a suite it only edits whose
   `carries:` is missing or malformed (a test-only change owes only the
-  declaration) — a blocking `test_weakened` finding. The workflow's
+  declaration) — the hand-off gate's item, refused at build's done. The workflow's
   readiness check, `workflows/_shared/scripts/scope_ready.py --repo
   <clone>`, names a repository's undeclared suites.
 

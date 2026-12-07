@@ -1,17 +1,19 @@
 # carries: workflows/_shared/scripts/release.py, workflows/_shared/scripts/tests/test_release.py
-"""release.py as the release step runs it: the green-batch resolver's
-decisions on real git clones and a fake hub (polyforge#154, AC1/AC2/AC3
-and AC6's lane-side scenarios). Expected values are derived from the
-ticket's settled answers and the owner's ruling of 2026-11-19, never from
-the implementation: the latest green batch is the one with the newest
-``closed_at`` (Q4 B), a pinned commit behind the default branch's head is
-still the release object, a single ``v*`` tag on the owner pin means the
-same release resumed — whoever claimed it — and only two or more tags (or
-a version a second cut would make) refuse ``PF-RELEASE-ALREADY_RELEASED``
-; every batch pin must be on the default branch's history, the owner repo
-must be covered (Q5 B), a capsule repo the batch does not cover is not
-part of the release, and no green batch refuses
-``PF-RELEASE-NO_GREEN_BATCH`` (Q7 A: never an invented release object)."""
+"""release.py as the release step runs it: the release-object resolver's
+decisions on real git clones and a fake hub. Expected values come from
+the release rules, never from the implementation: the release object is
+the latest finished batch of the owner repo's default branch (the newest
+``closed_at``), and only when it is green (or ``known_red`` with every
+known red waived) and no batch of the branch is unfinished; a known red
+blocks until it is fixed or waived with a reason, a signer and an end not
+yet reached (the shared vectors, conformance/tables/release-gate.json); a
+pinned commit behind the default branch's head is still the release
+object, a single ``v*`` tag on the owner pin means the same release
+resumed — whoever claimed it — and only two or more tags refuse
+``PF-RELEASE-ALREADY_RELEASED``; every batch pin must be on the default
+branch's history, the owner repo must be covered, a capsule repo the
+batch does not cover is not part of the release, and no finished batch
+refuses ``PF-RELEASE-NO_GREEN_BATCH`` (never an invented release object)."""
 
 import json
 import os
@@ -25,24 +27,55 @@ from . import schemacheck
 from .gitworld import GitCase, git, write
 
 
-def batch(wid: str, result: str, main: Dict[str, str], closed_at: str, seq: int = 1) -> Dict[str, Any]:
-    """A wrapped integrate batch work item as the hub list answers it."""
-    return {"id": wid, "slug": "", "seq": seq, "status": "wrapped", "closed_at": closed_at,
-            "updated_at": closed_at, "attrs": {"integration_batch": {"result": result, "main": main, "closed_at": closed_at}}}
+def batch(wid: str, result: str, main: Dict[str, str], closed_at: str, seq: int = 1,
+          status: str = "done", branch: str = "main", new_red: Optional[bool] = None) -> Dict[str, Any]:
+    """An integrate batch work item as the hub list answers it."""
+    rec: Dict[str, Any] = {"branch": branch, "result": result, "main": main, "closed_at": closed_at}
+    if new_red is not None:
+        rec["new_red"] = new_red
+    return {"id": wid, "slug": "", "seq": seq, "status": status, "closed_at": closed_at,
+            "updated_at": closed_at, "attrs": {"integration_batch": rec}}
+
+
+def red(wid: str, state: str = "open", waived: Optional[Dict[str, str]] = None, branch: str = "main") -> Dict[str, Any]:
+    """A fix ticket carrying a known red of branch."""
+    kr: Dict[str, Any] = {"branch": branch, "state": state, "tests": [{"repo": "app", "command": "make test", "unit": "t1"}]}
+    if waived is not None:
+        kr["waived"] = waived
+    return {"id": wid, "slug": "", "status": "ready", "attrs": {"known_red": kr}}
+
+
+LIST_BATCHES = "list --bundle integrate --limit 1000"
+LIST_REDS = "list --attr known_red.branch=main --limit 1000"
 
 
 class FakeHub:
-    """``pf --json step hub list`` answered from a fixed page; every call kept."""
+    """``pf --json step hub list`` answered from fixed pages (the batches
+    and the known reds); every call kept."""
 
-    def __init__(self, items: List[Dict[str, Any]], fail: Optional[Exception] = None) -> None:
-        self.items, self.fail = items, fail
+    def __init__(self, items: List[Dict[str, Any]], fail: Optional[Exception] = None,
+                 reds: Optional[List[Dict[str, Any]]] = None) -> None:
+        self.items, self.fail, self.reds = items, fail, reds or []
         self.calls: List[str] = []
 
     def __call__(self, args: List[str]) -> bytes:
         self.calls.append(" ".join(args))
         if self.fail is not None:
             raise self.fail
-        return json.dumps({"items": self.items}).encode("utf-8")
+        page = self.reds if "--attr" in args else self.items
+        return json.dumps({"items": page}).encode("utf-8")
+
+
+class RawHub(FakeHub):
+    """A hub whose every list answers the same raw bytes."""
+
+    def __init__(self, raw: bytes) -> None:
+        super().__init__([])
+        self.raw = raw
+
+    def __call__(self, args: List[str]) -> bytes:
+        self.calls.append(" ".join(args))
+        return self.raw
 
 
 def read_json(path: str) -> Dict[str, Any]:
@@ -114,7 +147,7 @@ class ReleaseBatchTest(GitCase):
         if pre_release:
             argv += ["--pre-release", pre_release]
         argv += args or []
-        code = release.main(argv, self.env, batches_read=hub)
+        code = release.main(argv, self.env, hub_read=hub)
         res = read_json(out)
         pinsdoc: Optional[Dict[str, Any]] = None
         if os.path.exists(pins):
@@ -147,35 +180,98 @@ class ReleaseBatchTest(GitCase):
         code, res, pins = self.resolve(hub)
         self.assertEqual(code, 0, res["summary"])
         self.assertEqual(res["verdict"], "pass")
-        self.assertEqual(self.calls, ["list --status wrapped --bundle integrate --limit 1000"])
+        self.assertEqual(self.calls, [LIST_BATCHES, LIST_REDS])
         self.assertEqual(pins, {"batch": "wi_b2", "repos": {"app": heads["second"]}})
         d = res["details"]
         self.assertEqual((d["batch"], d["decision"], d["owner"], d["owner_pin"]),
                          ("wi_b2", "fresh", "app", heads["second"]))
         self.assertEqual(res["heads"], {"app": heads["second"]})
-        if pins is not None:
-            self.assertNotIn("red_batches_after", pins, "the red batch predates the green one")
+        self.assertEqual((d["branch"], d["batch_result"], d["known_red_waived"]), ("main", "green", []))
         self.assertNotIn("version", d)
 
-    def test_red_batches_after_the_green_one_are_reported(self) -> None:
+    def test_a_red_batch_after_the_green_one_refuses(self) -> None:
         _, heads = self.owner_world()
         hub = FakeHub([
             batch("wi_r2", "red", {"app": heads["second"]}, "2026-11-19T08:00:00Z", seq=3),
             batch("wi_g", "green", {"app": heads["second"]}, "2026-11-18T08:00:00Z", seq=1),
-            batch("wi_r1", "red", {"app": heads["first"]}, "2026-11-17T08:00:00Z", seq=2),
         ])
         code, res, pins = self.resolve(hub)
+        self.assertEqual(code, 1, res["summary"])
+        self.assertEqual(res["verdict"], "fail")
+        self.assertTrue(res["summary"].startswith("PF-RELEASE-LATEST_NOT_GREEN"), res["summary"])
+        self.assertIn("wi_r2", res["summary"])
+        self.assertIsNone(pins)
+
+    def test_an_unfinished_batch_of_the_branch_refuses(self) -> None:
+        _, heads = self.owner_world()
+        hub = FakeHub([
+            batch("wi_g", "green", {"app": heads["second"]}, "2026-11-18T08:00:00Z", seq=1),
+            batch("wi_n", "green", {}, "2026-11-19T08:00:00Z", seq=2, status="running"),
+            batch("wi_e", "red", {}, "2026-11-19T08:00:00Z", seq=3, status="running", branch="epic/4"),
+        ])
+        code, res, pins = self.resolve(hub)
+        self.assertEqual(code, 1, res["summary"])
+        self.assertTrue(res["summary"].startswith("PF-RELEASE-BATCH_RUNNING"), res["summary"])
+        self.assertIn("wi_n", res["summary"])
+        self.assertNotIn("wi_e", res["summary"], "another branch's batch is not this release's")
+        self.assertIsNone(pins)
+
+    # -- 1b. known reds: fixed or validly waived, else refuse ----------------
+
+    def test_known_reds_block_until_fixed_or_waived(self) -> None:
+        _, heads = self.owner_world()
+        g = [batch("wi_g", "green", {"app": heads["second"]}, "2026-11-18T08:00:00Z")]
+        now = ["--now", "2026-12-07T12:00:00Z"]
+        later = {"reason": "only on one CI host", "until": "2026-12-08T00:00:00Z", "by": "usr_m"}
+        ended = dict(later, until="2026-12-07T11:00:00Z")
+        for name, reds, want in (
+            ("an open red", [red("wi_f")], 1),
+            ("an expired waiver", [red("wi_f", waived=ended)], 1),
+            ("a waiver without a reason", [red("wi_f", waived=dict(later, reason=""))], 1),
+            ("a fixed red", [red("wi_f", state="fixed")], 0),
+            ("a valid waiver", [red("wi_f", state="not_fixed", waived=later)], 0),
+            ("another branch's red", [red("wi_f", branch="epic/4")], 0),
+        ):
+            with self.subTest(name):
+                code, res, pins = self.resolve(FakeHub(g, reds=reds), args=now)
+                self.assertEqual(code, want, res["summary"])
+                if want:
+                    self.assertTrue(res["summary"].startswith("PF-RELEASE-KNOWN_RED"), res["summary"])
+                    self.assertIn("wi_f", res["summary"])
+                    self.assertEqual([e["wi"] for e in res["details"]["known_red_blocking"]], ["wi_f"])
+                    self.assertIsNone(pins)
+                else:
+                    self.assertEqual(pins, {"batch": "wi_g", "repos": {"app": heads["second"]}})
+
+    def test_a_known_red_batch_releases_only_with_every_red_waived(self) -> None:
+        _, heads = self.owner_world()
+        kb = [batch("wi_k", "red", {"app": heads["second"]}, "2026-11-18T08:00:00Z", new_red=False)]
+        later = {"reason": "only on one CI host", "until": "2026-12-08T00:00:00Z", "by": "usr_m"}
+        code, res, _ = self.resolve(FakeHub(kb, reds=[red("wi_f")]), args=["--now", "2026-12-07T12:00:00Z"])
+        self.assertEqual(code, 1, res["summary"])
+        self.assertTrue(res["summary"].startswith("PF-RELEASE-KNOWN_RED"), res["summary"])
+        code, res, pins = self.resolve(FakeHub(kb, reds=[red("wi_f", waived=later)]), args=["--now", "2026-12-07T12:00:00Z"])
         self.assertEqual(code, 0, res["summary"])
-        self.assertEqual(pins, {"batch": "wi_g", "repos": {"app": heads["second"]},
-                                "red_batches_after": ["wi_r2"]})
+        self.assertEqual(pins, {"batch": "wi_k", "repos": {"app": heads["second"]}})
+        self.assertEqual(res["details"]["batch_result"], "red")
+        self.assertEqual([e["wi"] for e in res["details"]["known_red_waived"]], ["wi_f"])
+        self.assertIn("1 known red waived", res["summary"])
 
-    # -- 2. no green batch: refuse ------------------------------------------
-
-    def test_no_green_batch_refuses(self) -> None:
+    def test_a_bad_now_is_a_usage_error(self) -> None:
         self.owner_world()
+        code = release.main(["--capsule", self.cap, "--now", "2026-12-07T12:00:00"], self.env, hub_read=FakeHub([]))
+        self.assertEqual(code, 2)
+
+    # -- 2. no finished batch: refuse ---------------------------------------
+
+    def test_no_finished_batch_refuses(self) -> None:
+        self.owner_world()
+        old = batch("wi_o", "green", {"app": "0" * 40}, "2026-11-18T08:00:00Z")
+        del old["attrs"]["integration_batch"]["branch"]
         for name, items in (
-            ("only red and empty", [batch("wi_r", "red", {"app": "0" * 40}, "2026-11-18T08:00:00Z"),
-                                    batch("wi_e", "empty", {}, "2026-11-18T09:00:00Z")]),
+            ("only empty", [batch("wi_e", "empty", {}, "2026-11-18T09:00:00Z")]),
+            ("a record from before branch lines", [old]),
+            ("a done integrate item without a record", [{"id": "wi_g", "status": "done", "attrs": {}}]),
             ("nothing at all", []),
         ):
             with self.subTest(name):
@@ -184,6 +280,30 @@ class ReleaseBatchTest(GitCase):
                 self.assertEqual(res["verdict"], "fail")
                 self.assertTrue(res["summary"].startswith("PF-RELEASE-NO_GREEN_BATCH"), res["summary"])
                 self.assertIsNone(pins)
+
+    def test_the_shared_vectors(self) -> None:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(release.__file__)))))
+        with open(os.path.join(root, "conformance", "tables", "release-gate.json"), encoding="utf-8") as f:
+            vec = json.load(f)
+        self.assertGreaterEqual(len(vec["batch_selection"]), 10)
+        for v in vec["batch_selection"]:
+            with self.subTest(v["name"]):
+                got = release.latest_batch(v["items"], v["branch"])
+                self.assertEqual(got["ok"], v["want"]["ok"])
+                if v["want"]["ok"]:
+                    self.assertEqual((got["batch"], got["result"], got["main"]),
+                                     (v["want"]["batch"], v["want"]["result"], v["want"]["main"]))
+                else:
+                    self.assertEqual(got["code"], v["want"]["code"])
+        self.assertGreaterEqual(len(vec["known_red"]), 10)
+        for v in vec["known_red"]:
+            with self.subTest(v["name"]):
+                now = release.stamp_of(v["now"])
+                assert now is not None
+                got = release.known_red_verdict(v["items"], v["branch"], now)
+                self.assertEqual(got["ok"], v["want"]["ok"])
+                self.assertEqual([e["wi"] for e in got["blocking"]], v["want"]["blocking"])
+                self.assertEqual([e["wi"] for e in got["waived"]], v["want"]["waived"])
 
     # -- 3. the owner pin already carries its release tag -------------------
 
@@ -292,12 +412,12 @@ class ReleaseBatchTest(GitCase):
         _, heads = self.owner_world()
         cases: List[Tuple[str, Any, str]] = [
             ("the hub", FakeHub([], fail=RuntimeError("pf step hub list: exit status 1: DAEMON-403")), "hub"),
-            ("an empty main", FakeHub([batch("wi_g", "green", {}, "2026-11-18T08:00:00Z")]), "main"),
-            ("a missing closed_at", FakeHub([{"id": "wi_g", "status": "wrapped",
-                                              "attrs": {"integration_batch": {"result": "green", "main": {"app": heads["second"]}}}}]), "closed_at"),
+            ("a missing closed_at", FakeHub([{"id": "wi_g", "status": "done",
+                                              "attrs": {"integration_batch": {"branch": "main", "result": "green", "main": {"app": heads["second"]}}}}]), "closed_at"),
             ("a short sha", FakeHub([batch("wi_g", "green", {"app": "deadbeef"}, "2026-11-18T08:00:00Z")]), "full commit id"),
             ("a repo no clone is of", FakeHub([batch("wi_g", "green", {"ghost": "0" * 40}, "2026-11-18T08:00:00Z")]), "ghost"),
-            ("an unreadable batch record", FakeHub([{"id": "wi_g", "status": "wrapped", "attrs": {}}]), "integration_batch"),
+            ("an answer that is no list", RawHub(b'{"items": 3}'), "no work item list"),
+            ("an answer that is no JSON", RawHub(b"DAEMON-500"), "not JSON"),
         ]
         for name, hub, want in cases:
             with self.subTest(name):
@@ -323,7 +443,9 @@ class ReleaseBatchTest(GitCase):
         snap = os.path.join(self.cap, "batches.json")
         write(os.path.dirname(snap), {"batches.json": json.dumps(
             {"items": [batch("wi_g", "green", {"app": heads["second"]}, "2026-11-18T08:00:00Z")]})})
-        code, res, pins = self.resolve(None, batches_file=snap)
+        reds = os.path.join(self.cap, "reds.json")
+        write(os.path.dirname(reds), {"reds.json": json.dumps({"items": [red("wi_f", state="fixed")]})})
+        code, res, pins = self.resolve(None, batches_file=snap, args=["--known-red", reds])
         self.assertEqual(code, 0, res["summary"])
         self.assertEqual(pins, {"batch": "wi_g", "repos": {"app": heads["second"]}})
         self.assertEqual(res["command"], "release.py")
@@ -336,7 +458,7 @@ class ReleaseBatchTest(GitCase):
         # the snapshot file may also be a bare array
         write(os.path.dirname(snap), {"batches.json": json.dumps(
             [batch("wi_g", "green", {"app": heads["second"]}, "2026-11-18T08:00:00Z")])})
-        code, res, pins = self.resolve(None, batches_file=snap)
+        code, res, pins = self.resolve(None, batches_file=snap, args=["--known-red", reds])
         self.assertEqual(code, 0, res["summary"])
         self.assertEqual(pins, {"batch": "wi_g", "repos": {"app": heads["second"]}})
 

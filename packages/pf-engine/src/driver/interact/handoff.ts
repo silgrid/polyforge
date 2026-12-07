@@ -21,6 +21,8 @@ import {
   StatusCancel,
   StatusDone,
   StatusFail,
+  StatusFixup,
+  isPass,
   StatusRewind,
   StatusWaive,
   appendHandoff,
@@ -163,7 +165,8 @@ export function stepBlockedParts(reason: string): [why: string, evidence: string
 }
 
 /**
- * Go: handoffShape — shapes res.handoff into the result the transitions route (in place): done → completed; fail →
+ * Go: handoffShape — shapes res.handoff into the result the transitions route (in place): done and fixup → completed
+ * (the transition reads the status to run or skip a fixup_only successor); fail →
  * gate_failed; blocked → incomplete (its reason as the blocker, unless res carries one); cancel → the cancel intent;
  * waive → gate_failed with the waive intent; rewind → the rewind intent, or the retry intent naming the step itself.
  */
@@ -179,6 +182,7 @@ export function handoffShape(res: driver.StepResult): void {
   const perOwner = h.per_owner ?? '';
   switch (h.status) {
     case StatusDone:
+    case StatusFixup:
       res.outcome = OutcomeCompleted;
       break;
     case StatusFail:
@@ -232,14 +236,14 @@ export async function settleHandoff(
     }
   }
   const round = stepRound(d, stepID);
-  if (h.status === StatusDone) {
+  if (isPass(h.status)) {
     try {
       await execute(signal, d.wi.capsuleDir, stepID, round, (d.cfg.hubWrites ?? null) as Sink | null);
     } catch (werr) {
       if (signal.aborted) throw signal.reason;
       const reason =
         writeFailedPrefix +
-        `step ${stepID} handed off done and the daemon could not make its pending hub writes — ${errText(werr)}; the writes not made stay pending on the call ledger: ${WriteFailedRequiredAction}`;
+        `step ${stepID} handed off ${h.status} and the daemon could not make its pending hub writes — ${errText(werr)}; the writes not made stay pending on the call ledger: ${WriteFailedRequiredAction}`;
       await blockHandoff(d, stepID, n, reason);
       await emit(d, 'blocked', { step: stepID, reason, kind: BlockerKindWriteFailed, report: false });
       return true;

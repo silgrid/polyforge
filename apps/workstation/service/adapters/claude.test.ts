@@ -21,7 +21,7 @@ const fixture = new URL('./fixtures/claude.mjs', import.meta.url);
 const recordings = new URL('../../../../test/fixtures/transcripts/claude-2.1.319/', import.meta.url);
 const tinyGif = { type: 'image', mimeType: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' } as const;
 
-async function environment(t: TestContext, replay = '', permission = '') {
+async function environment(t: TestContext, replay = '', permission = '', thinking = '') {
   const root = await mkdtemp(join(tmpdir(), 'pf-station-claude-'));
   const cwd = join(root, 'working tree');
   // The adapter and the fixture read Claude's default ~/.claude under HOME; a stale variable must not reach the child.
@@ -35,6 +35,7 @@ async function environment(t: TestContext, replay = '', permission = '') {
     PF_STATION_CLAUDE_FIXTURE_RECORDINGS: fileURLToPath(recordings),
     PF_STATION_CLAUDE_FIXTURE_REPLAY: replay,
     PF_STATION_CLAUDE_FIXTURE_PERMISSION: permission,
+    PF_STATION_CLAUDE_FIXTURE_THINKING: thinking,
     PF_STATION_PASSWORD: 'fixture-workstation-password',
     HOME: home,
     CLAUDE_CONFIG_DIR: join(root, 'stale config'),
@@ -640,6 +641,51 @@ test('a thinking block and a call whose arguments are still being written reach 
   await s.close();
 });
 
+test('a session asks Claude for thinking summaries before its first prompt; each summary streams and stays with its reply', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  await s.runtime.prompt('thinking summary');
+  await s.event('agent_settled');
+  // The request goes once, before the first prompt, on every point (this one is 全部放行's default launch).
+  const records = await h.records();
+  const asked = records.filter(row => row.kind === 'thinking');
+  assert.deepEqual(asked.map(row => row.frame.request), [{ subtype: 'set_max_thinking_tokens', thinking_display: 'summarized' }]);
+  assert.ok(records.indexOf(asked[0]) < records.findIndex(row => row.kind === 'stdin' && row.frame.type === 'user'));
+  // Live: the summary's deltas, as Pi streams its thinking, after the reply's start.
+  const deltas = s.events.filter(event => event.assistantMessageEvent?.type === 'thinking_delta').map(event => event.assistantMessageEvent);
+  assert.deepEqual(deltas, [
+    { type: 'thinking_delta', contentIndex: 0, delta: '先看清单，' }, { type: 'thinking_delta', contentIndex: 0, delta: '再核对第三项。' },
+    { type: 'thinking_delta', contentIndex: 0, delta: '要读 checklist.md。' },
+  ]);
+  const order = s.events.map(event => event.assistantMessageEvent?.type ?? event.type);
+  assert.ok(order.indexOf('message_start') < order.indexOf('thinking_delta'));
+  // Kept: the reply with its thinking before its text; thinking before a call with no text is a reply of its own, before
+  // the call.
+  const replies = s.events.filter(event => event.type === 'message_end' && event.message.role === 'assistant').map(event => event.message.content);
+  assert.deepEqual(replies, [
+    [{ type: 'thinking', thinking: '先看清单，再核对第三项。', durationMs: 2400 }, { type: 'text', text: '先读清单。' }],
+    [{ type: 'thinking', thinking: '要读 checklist.md。', durationMs: 800 }],
+  ]);
+  const thought = s.events.findIndex(event => event.type === 'message_end' && event.message.content?.[0]?.thinking === '要读 checklist.md。');
+  assert.ok(thought < s.events.findIndex(event => event.type === 'tool_execution_start'));
+  // The page reads them so.
+  assert.deepEqual(agentEvent(s.events.find(event => event.assistantMessageEvent?.type === 'thinking_delta'), 'session'),
+    { type: 'thinking-delta', index: 0, text: '先看清单，' });
+  const first = agentEvent(s.events.find(event => event.type === 'message_end' && event.message.role === 'assistant'), 'session');
+  assert.equal(first?.type === 'message' && first.message.thinking, '先看清单，再核对第三项。');
+  assert.equal(first?.type === 'message' && first.message.thinkingMs, 2400);
+  assert.equal(first?.type === 'message' && first.message.text, '先读清单。');
+  await s.close();
+});
+
+test('a Claude that refuses the thinking request still starts and runs its turns', testOptions, async t => {
+  const s = await (await environment(t, '', '', 'refuse')).launch();
+  await s.runtime.prompt('thinking summary');
+  await s.event('agent_settled');
+  assert.ok(s.events.some(event => event.type === 'message_end' && event.message.role === 'assistant'));
+  await s.close();
+});
+
 test('a background Bash or Monitor is reported as background work while it runs; a foreground Bash is not', testOptions, async t => {
   const s = await (await environment(t)).launch();
   await s.runtime.prompt('background shell');
@@ -846,6 +892,31 @@ test('only the main session\'s background work is reported; an agent waiting on 
   const notices = s.events.slice(s.events.indexOf(start)).filter(event => event.type === 'message_end' && event.message.role === 'custom')
     .map(event => event.message.content[0].text.replace(/ · duration \d+\.\ds$/, ''));
   assert.deepEqual(notices, ['Background agent `noise-agent` completed: 复核', 'Background task `noise-bash` completed\ncommand: make check']);
+  await s.close();
+});
+
+test('a background agent waiting on its own background commands says so, with each command\'s state; it runs again, then ends', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('subagent waiting');
+  await s.event('agent_settled');
+  const deadline = Date.now() + 3_000;
+  const reports = () => s.events.filter(event => event.type === 'background_task' && event.taskId === 'wait-agent');
+  while (!reports().some(event => event.status === 'completed') && Date.now() < deadline) await pause(10);
+  const waiting = reports().map(event => event.waiting && { tasks: event.waiting.tasks.map((task: Frame) => [task.taskId, task.label, task.status]) });
+  // Running, then waiting on both commands (a command's description, else its command), one ended, the other failed; then
+  // running again with nothing waited for, and its end.
+  assert.deepEqual(waiting.filter(Boolean), [
+    { tasks: [['wait-g2', '跑 G2', 'running'], ['wait-g3', 'run-g.sh G3', 'running']] },
+    { tasks: [['wait-g2', '跑 G2', 'completed'], ['wait-g3', 'run-g.sh G3', 'running']] },
+    { tasks: [['wait-g2', '跑 G2', 'completed'], ['wait-g3', 'run-g.sh G3', 'failed']] },
+  ]);
+  const states = reports().map(event => `${event.status}${event.waiting ? ':waiting' : ''}`);
+  assert.deepEqual(states, ['running', 'running:waiting', 'running:waiting', 'running:waiting', 'running', 'completed']);
+  for (const event of reports().filter(item => item.waiting)) assert.ok(Number.isSafeInteger(event.waiting.since));
+  // Its commands stay its own: no background task and no notice of theirs in the main session.
+  assert.deepEqual(s.events.filter(event => event.type === 'background_task' && String(event.taskId).startsWith('wait-g')), []);
+  const notices = s.events.filter(event => event.type === 'message_end' && event.message.role === 'custom').map(event => event.message.content[0].text);
+  assert.ok(notices.every(text => !text.includes('wait-g')), notices.join('\n'));
   await s.close();
 });
 

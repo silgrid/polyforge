@@ -28,8 +28,19 @@ export const VerbRemember = 'remember';
  * (polyforge#245, decided Q6).
  */
 export const VerbLockCheck = 'lock-check';
+/**
+ * Prefixes the heavy-run lease verbs of `pf step heavy`: heavy.enter, heavy.wait, heavy.renew, heavy.release.
+ */
+export const VerbHeavyPrefix = 'heavy.';
 /** Prefixes the hub verbs: hub.get, hub.list, hub.file, hub.attrs, hub.wrap-attrs, hub.batch. */
 export const VerbHubPrefix = 'hub.';
+/**
+ * The run-note verbs: a note of the step's own work item, its list, the wrap's mark. Made at once (not pending): a
+ * note outlives a dispatch that fails or parks.
+ */
+export const VerbNoteAdd = 'note.add';
+export const VerbNoteList = 'note.list';
+export const VerbNoteMark = 'note.mark';
 
 // The statuses a dispatch hands off with.
 export const StatusDone = 'done';
@@ -38,13 +49,20 @@ export const StatusBlocked = 'blocked';
 export const StatusCancel = 'cancel';
 export const StatusWaive = 'waive';
 export const StatusRewind = 'rewind';
+/** A gate's pass with a targeted fix owed: the lane's fixup_only step after it runs before the lane goes on. */
+export const StatusFixup = 'fixup';
 
 /** The closed status set, in the design's order. */
-export const Statuses: readonly string[] = Object.freeze([StatusDone, StatusFail, StatusBlocked, StatusCancel, StatusWaive, StatusRewind]);
+export const Statuses: readonly string[] = Object.freeze([StatusDone, StatusFixup, StatusFail, StatusBlocked, StatusCancel, StatusWaive, StatusRewind]);
 
 /** Whether s is one of Statuses. */
 export function isStatus(s: string): boolean {
   return Statuses.includes(s);
+}
+
+/** Whether status is a pass (done, or a gate's fixup): the round's pending hub writes are made. */
+export function isPass(status: string): boolean {
+  return status === StatusDone || status === StatusFixup;
 }
 
 /** Whether status carries out an owner's word and so must cite the owner's message (--per-owner). */

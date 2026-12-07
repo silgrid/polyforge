@@ -1,5 +1,5 @@
-import { backgroundId, contextUsage, subagentWorktree } from '@polyforge/shared';
-import type { BackgroundTask, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff } from '@polyforge/shared';
+import { backgroundId, contextUsage, subagentWorktree, waitingTaskLimit } from '@polyforge/shared';
+import type { BackgroundTask, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, WaitingTask } from '@polyforge/shared';
 import type { Dialog, Event, HistoryImage, HistoryNotice, HistoryTool, Message, ToolDetail } from './contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, TranscriptRow } from './contract.ts';
 import type { SubagentWorktreeState, WorktreeChanges } from './contract.ts';
@@ -64,16 +64,33 @@ export function textBlocks(value: unknown, images?: HistoryImage[]): Record<numb
   return blocks;
 }
 
+/** A reply's thinking blocks with words by content index, and how long they took where the harness said. */
+export function thinkingBlocks(value: unknown): { blocks: Record<number, string>; ms: number } {
+  const blocks: Record<number, string> = {};
+  let ms = 0;
+  if (!Array.isArray(value)) return { blocks, ms };
+  value.forEach((item, index) => {
+    const block = record(item);
+    if (block.type !== 'thinking' || typeof block.thinking !== 'string' || !block.thinking.trim()) return;
+    blocks[index] = block.thinking;
+    if (typeof block.durationMs === 'number' && Number.isSafeInteger(block.durationMs) && block.durationMs > 0) ms += block.durationMs;
+  });
+  return { blocks, ms };
+}
+
 export function message(value: unknown): Message | null {
   const source = record(value);
   if (source.role !== 'user' && source.role !== 'assistant') return null;
   const images: HistoryImage[] = [];
   const text = Object.values(textBlocks(source.content, images)).join('\n');
-  if (!text && !images.length) return null;
+  const thought = source.role === 'assistant' ? thinkingBlocks(source.content) : undefined;
+  const thinking = thought ? Object.values(thought.blocks).join('\n\n') : '';
+  if (!text && !images.length && !thinking) return null;
   const { timestamp, model, provider, entryId, requestId } = source;
   return {
     role: source.role, text, ...(images.length ? { images } : {}), ...(epochMs(timestamp) ? { timestamp } : {}),
     ...(rowId(entryId) ? { entryId } : {}), ...(source.role === 'user' && rowId(requestId) ? { requestId } : {}),
+    ...(thinking ? { thinking } : {}), ...(thought?.ms ? { thinkingMs: thought.ms } : {}),
     // The model that wrote a reply, as the workstation keeps it per message.
     ...(source.role === 'assistant' && modelName(model) ? { model } : {}),
     ...(source.role === 'assistant' && modelName(provider) ? { provider } : {}),
@@ -191,7 +208,19 @@ export function backgroundTask(value: unknown): BackgroundTask | undefined {
     ...(event.detail === 'output' || event.detail === 'transcript' ? { detail: event.detail } : {}),
     ...(event.steerable === true && event.kind === 'agent' && event.status === 'running' ? { steerable: true as const } : {}),
     ...withWorktree(event.kind === 'agent' ? subagentWorktree(event.worktree) : undefined),
+    ...(event.kind === 'agent' && event.status === 'running' ? waitingOf(event.waiting) : {}),
   };
+}
+
+/** A waiting sub-agent's commands as the host reports them (BackgroundTask.waiting), bounded. */
+function waitingOf(value: unknown): { waiting?: BackgroundTask['waiting'] } {
+  const { since, tasks } = record(value);
+  if (!epochMs(since) || !Array.isArray(tasks)) return {};
+  return { waiting: { since, tasks: tasks.slice(0, waitingTaskLimit).flatMap((item): WaitingTask[] => {
+    const { taskId, label, startedAt, status } = record(item);
+    if (!backgroundId(taskId) || typeof label !== 'string' || !taskStates.has(status as string)) return [];
+    return [{ taskId, label: label.slice(0, 500), status: status as WaitingTask['status'], ...(epochMs(startedAt) ? { startedAt } : {}) }];
+  }) } };
 }
 
 /**
@@ -216,6 +245,8 @@ export function backgroundTranscript(value: unknown, agentId: string): Backgroun
   const rows: TranscriptRow[] = [];
   for (const item of context.messages.slice(-200)) {
     const text = message(item);
+    // A sub-agent's thinking is not shown: a reply of thinking alone leaves no row.
+    if (text && !text.text && !text.images) continue;
     if (text) {
       rows.push({ kind: 'message', message: { ...text, text: text.text.slice(0, 16_000) } });
       continue;
@@ -338,7 +369,8 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
       const { timestamp, provider, model } = source;
       const reply = epochMs(timestamp)
         ? { timestamp, ...(modelName(provider) ? { provider } : {}), ...(modelName(model) ? { model } : {}) } : undefined;
-      return { type: 'snapshot', blocks: textBlocks(source.content), ...(reply ? { reply } : {}) };
+      const thinking = thinkingBlocks(source.content).blocks;
+      return { type: 'snapshot', blocks: textBlocks(source.content), ...(Object.keys(thinking).length ? { thinking } : {}), ...(reply ? { reply } : {}) };
     }
     case 'message_end': {
       const result = message(event.message);
@@ -351,6 +383,7 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
       if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > 10_000) return;
       if (update.type === 'text_delta' && typeof update.delta === 'string') return { type: 'delta', index, text: update.delta };
       if (update.type === 'text_end' && typeof update.content === 'string') return { type: 'text-end', index, text: update.content };
+      if (update.type === 'thinking_delta' && typeof update.delta === 'string') return update.delta ? { type: 'thinking-delta', index, text: update.delta } : undefined;
       if (update.type === 'thinking_start') return { type: 'activity', index, kind: 'thinking' };
       if (update.type === 'toolcall_start' || update.type === 'toolcall_delta') {
         // A call's name and id as the harness wrote them, bounded; its size so far (none yet at its start).

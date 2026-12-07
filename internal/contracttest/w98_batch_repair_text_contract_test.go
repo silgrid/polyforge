@@ -1,17 +1,16 @@
-// carries: workflows/integrate/workflow.yaml, workflows/integrate/steps/repair.md, workflows/integrate/steps/review.md, workflows/integrate/skills/repair.md, internal/contracttest/w98_batch_repair_text_contract_test.go
+// carries: workflows/integrate/workflow.yaml, workflows/integrate/steps/repair.md, workflows/integrate/steps/review.md, workflows/integrate/skills/repair.md, workflows/integrate/skills/full-gate.md, workflows/integrate/skills/land.md, workflows/_shared/scripts/land.py, internal/contracttest/w98_batch_repair_text_contract_test.go
 
 package test
 
 // w98_batch_repair_text_contract_test.go (polyforge#98): the integration
 // lane's in-batch repair. The lane's `steps:` list is the only execution
 // order, so the shape is pinned where it lives: two `rewind_only` steps
-// (the repair step and its review) sit between collect and the reverts,
-// the review gates the repair (its FAIL rewinds there), and the full
-// gate's on_fail target is the repair step — the gate's red, once every
-// red unit is attributed and fixable by touching only tests or
-// documentation, hands the batch back there instead of filing a fix
-// ticket, and the fix lands as a PR the revert step merges under the
-// merge lock. The step id is never `fix` (a workspace's per-step model
+// (the repair step and its review) sit between collect and land, the
+// review gates the repair (its FAIL rewinds there), and the full gate's
+// on_fail target is the repair step — the gate's red, once every new red
+// unit is attributed and fixable by touching only tests or documentation,
+// hands the batch back there instead of filing a fix ticket, and the fix
+// lands as a PR the land step merges under the merge lock. The step id is never `fix` (a workspace's per-step model
 // key of that name governs another lane's bounds step), and the new
 // step definition and skill texts name no project, component, lane or
 // ticket (workflows/ stays project-neutral, the pf62 rule). The texts
@@ -64,8 +63,8 @@ func w98Lane(t *testing.T) (steps []w98Step, maxRewinds int) {
 }
 
 // TestW98BatchRepairLaneShape: the lane's own steps list carries the
-// repair route — collect, the repair step, its review, the reverts, the
-// full gate, close — with the two new steps rewind_only, the review a
+// repair route — collect, the repair step, its review, land, the full
+// gate, close — with the two new steps rewind_only, the review a
 // gate over the repair, and the full gate's FAIL rewinding to the repair
 // step; no step id is `fix`; the lane's one rewind budget stays 3.
 func TestW98BatchRepairLaneShape(t *testing.T) {
@@ -76,13 +75,13 @@ func TestW98BatchRepairLaneShape(t *testing.T) {
 		order = append(order, s.Id)
 		by[s.Id] = s
 	}
-	if got := strings.Join(order, ","); got != "collect,repair,review,revert,full-gate,close" {
-		t.Fatalf("the lane's order must be collect → repair → review → revert → full-gate → close, got %v", got)
+	if got := strings.Join(order, ","); got != "collect,repair,review,land,full-gate,close" {
+		t.Fatalf("the lane's order must be collect → repair → review → land → full-gate → close, got %v", got)
 	}
 	if maxRewinds != 3 {
 		t.Errorf("max_rewinds %d, want 3 (the repair rounds share the lane's one budget)", maxRewinds)
 	}
-	for _, id := range []string{"repair", "review", "revert", "full-gate", "close"} {
+	for _, id := range []string{"repair", "review", "land", "full-gate", "close"} {
 		if strings.Contains(id, "fix") {
 			t.Fatalf("the step id %q is the bounds step's name another lane's model key governs", id)
 		}
@@ -95,7 +94,7 @@ func TestW98BatchRepairLaneShape(t *testing.T) {
 		t.Errorf("repair declares no rewind_only: its first round must be skipped — it runs only after the gate's FAIL covers it")
 	}
 	if r.Gate || r.OnFail != nil {
-		t.Errorf("repair is no gate (it hands off done, or asks the owner): gate %v on_fail %+v", r.Gate, r.OnFail)
+		t.Errorf("repair is no gate (it hands off done): gate %v on_fail %+v", r.Gate, r.OnFail)
 	}
 	if r.Skill != "repair" {
 		t.Errorf("repair declares skill %q, want repair (the lane's own skill)", r.Skill)
@@ -170,33 +169,20 @@ func w98Flat(t *testing.T, rel string) string {
 	return strings.Join(strings.Fields(string(raw)), " ")
 }
 
-// TestW98FullGateRepairRouteText (AC1, AC2, AC5, AC6): the gate's own
-// routing text — the red it hands back to the repair step (the brief's
-// schema, the charged FAIL, the human-merge read that switches the route
-// off, the refused repair it reads back), and the owner's revert
-// rewinding to the revert step by name. Whitespace-flattened, so a
-// rewrap keeps them pinned.
+// TestW98FullGateRepairRouteText: the gate's own routing text — the red
+// it hands back to the repair step (the brief's schema, the charged FAIL,
+// the human-merge read that switches the route off, the hand-back it reads
+// back). Whitespace-flattened, so a rewrap keeps them pinned.
 func TestW98FullGateRepairRouteText(t *testing.T) {
 	flat := w98Flat(t, "workflows/integrate/skills/full-gate.md")
 	for _, want := range []string{
-		// the route's conditions: every red unit attributed, no source
-		// past two fix rounds, and the fix of every unit touching only
-		// tests or documentation
-		"the fix of every unit touches only tests or documentation",
-		// a project whose PRs await a person merges none by machine: the
-		// frozen merge mode switches the route off (AC6)
+		"the fix of every one touches only tests or documentation",
 		"the frozen step modes (`runtime-state/step-modes.json`) name `merge` `human`",
-		"a project whose PRs await a person merges none by machine: the fix tickets it is",
-		// the brief's schema, written before the FAIL
+		"a project whose PRs await a person merges none by machine",
 		"`artifacts/integrate/repair.json`: `{\"round\": <$PF_ROUND, a number>, \"heads\": {\"<repo>\": \"<sha>\"}, \"units\": [{\"repo\", \"unit\", \"item\", \"file\", \"log\", \"excerpt\", \"rerun\"}]}`",
-		// the charged FAIL — never the owner's
-		"hand off `--status fail` — charged, never `--per-owner`",
-		// the owner's revert names the revert step: the gate's own FAIL
-		// would rewind to the repair step (AC5)
-		"hand off `--status rewind --to revert --per-owner <the reply's at>`",
-		// a repair the owner refused is never taken again: the next round
-		// files the fix tickets (AC2)
-		"`artifacts/integrate/repair-refused.json`",
+		"hand off `--status fail` — charged",
+		"`land.json`'s `details.fixes` names a repair that did not land",
+		"a red the dependency audit raised",
 	} {
 		if !strings.Contains(flat, strings.Join(strings.Fields(want), " ")) {
 			t.Errorf("workflows/integrate/skills/full-gate.md must state %q", want)
@@ -204,38 +190,28 @@ func TestW98FullGateRepairRouteText(t *testing.T) {
 	}
 }
 
-// TestW98RepairFreshnessAndWaysOut (review round 1, #1 and #3): the
-// repair route's freshness never compares a file's round with a step's
-// own — rounds are per step, so the brief carries the gate's round and
-// the plan and the refusal carry the brief round they answer — and the
-// repair's out-of-scope ways out are shapes the daemon accepts: the
-// owner-ruled revert rides the gate decision's reverts with a plain
-// done (a rewind to a later step the call always refuses), and a refused
-// or reverted brief leaves no plan behind to land.
-func TestW98RepairFreshnessAndWaysOut(t *testing.T) {
+// TestW98RepairFreshnessAndHandBack: the repair route's freshness never
+// compares a file's round with a step's own — the brief carries the gate's
+// round and the plan and the hand-back carry the brief round they answer —
+// and a fix out of the tests-or-documentation scope is handed back with a
+// plain done and no plan left to land.
+func TestW98RepairFreshnessAndHandBack(t *testing.T) {
 	repair := w98Flat(t, "workflows/integrate/skills/repair.md")
 	for _, want := range []string{
-		// #1: the freshness keys on the brief's round, never the step's
-		// own (a review FAIL or an owner's rewind-to-revert shifts the
-		// steps' rounds apart)
 		"The brief's `round` is the gate's, never yours — no comparison with your own round decides anything",
-		// the plan and the refusal answer a brief, not a step round
 		"`\"brief_round\": <the brief's round>`",
 		"an existing plan answering this very brief is kept: check its branch out as it stands (never `checkout -B`, never rewritten history)",
-		// #3: the owner-ruled revert rides the decision and a plain done
-		"write the item into `artifacts/integrate/gate-decision.json`'s `reverts`",
+		"hand the units back: write `artifacts/integrate/repair-refused.json`",
 		"remove the repair plan file",
-		"then hand off `done`",
+		"hand off `done`",
 	} {
 		if !strings.Contains(repair, strings.Join(strings.Fields(want), " ")) {
 			t.Errorf("workflows/integrate/skills/repair.md must state %q", want)
 		}
 	}
 	if strings.Contains(repair, "--status rewind") {
-		t.Errorf("workflows/integrate/skills/repair.md hands off a rewind — to the later step the daemon always refuses it (review r1 #3)")
+		t.Errorf("workflows/integrate/skills/repair.md hands off a rewind — to the later step the daemon always refuses it")
 	}
-	// the review judges the plan answering the brief, and passes with
-	// nothing that does
 	review := w98Flat(t, "workflows/integrate/steps/review.md")
 	for _, want := range []string{
 		"whose `brief_round` equals the brief's `round`",
@@ -245,73 +221,42 @@ func TestW98RepairFreshnessAndWaysOut(t *testing.T) {
 			t.Errorf("workflows/integrate/steps/review.md must state %q", want)
 		}
 	}
-	// the revert step reads the reverts the repair step's ruling wrote
-	// beside the gate's
-	revertSkill := w98Flat(t, "workflows/integrate/skills/revert.md")
-	if !strings.Contains(revertSkill, "the repair step's owner-ruled revert of a source the batch cannot fix in place") {
-		t.Errorf("workflows/integrate/skills/revert.md must name the repair step's reverts as a source of its list")
-	}
-	// #N5: a red the dependency audit raised is never the batch's
-	fg := w98Flat(t, "workflows/integrate/skills/full-gate.md")
-	if !strings.Contains(fg, "a red the dependency audit raised is never the batch's") {
-		t.Errorf("workflows/integrate/skills/full-gate.md must exclude the audit red from the repair route")
-	}
 }
 
-// TestW98RevertDescribesThePlanItLands (review round 2, #2): the revert
-// step's own texts describe the plan the round-decoupled repair writes —
-// the shape keyed by brief_round, never a step round — and the landing
-// semantics u8 gave it: a merged PR counts as landed only when the
-// branch head it names is in its merge.
-func TestW98RevertDescribesThePlanItLands(t *testing.T) {
-	skill := w98Flat(t, "workflows/integrate/skills/revert.md")
+// TestW98LandDescribesThePlanItLands: the land step's script describes the
+// plan the round-decoupled repair writes — keyed by brief_round — and the
+// landing semantics: a merged PR counts as landed only when the branch head
+// it names is in its merge.
+func TestW98LandDescribesThePlanItLands(t *testing.T) {
+	doc := w98Flat(t, "workflows/_shared/scripts/land.py")
 	for _, want := range []string{
-		"parses as `{\"brief_round\": <the brief's round>, \"repos\": [{\"name\", \"branch\", \"base\", \"head\", \"units\", \"items\"}]}`",
-		"the plan the review passed — none is a repair whose brief the owner refused or reverted",
-	} {
-		if !strings.Contains(skill, strings.Join(strings.Fields(want), " ")) {
-			t.Errorf("workflows/integrate/skills/revert.md must state %q", want)
-		}
-	}
-	if strings.Contains(skill, `{"round", "repos"`) || strings.Contains(skill, "this round, parses") {
-		t.Errorf("workflows/integrate/skills/revert.md still describes the plan by a step round (review r2 #2)")
-	}
-	// the script's own docstring follows the same shape and semantics
-	doc := w98Flat(t, "workflows/_shared/scripts/revert.py")
-	for _, want := range []string{
-		"{\"brief_round\": <the brief's round>, \"repos\": [{\"name\", \"branch\", \"base\", \"head\", \"units\", \"items\"}]",
-		"a merged PR counts as this round's landing only when the branch head it names is already in its merge",
+		"{\"brief_round\": <the brief's round>, \"repos\": [{\"name\", \"branch\", \"base\", \"head\", \"units\", \"items\"}]}",
+		"A merged PR counts as this round's landing only when the branch head it names is already in its merge",
 	} {
 		if !strings.Contains(doc, strings.Join(strings.Fields(want), " ")) {
-			t.Errorf("workflows/_shared/scripts/revert.py must state %q", want)
+			t.Errorf("workflows/_shared/scripts/land.py must state %q", want)
 		}
 	}
-	if strings.Contains(doc, "{round, repos") {
-		t.Errorf("workflows/_shared/scripts/revert.py still describes the plan by a step round (review r2 #2)")
+	skill := w98Flat(t, "workflows/integrate/skills/land.md")
+	if !strings.Contains(skill, "its `brief_round` equals `artifacts/integrate/repair.json`'s `round`") {
+		t.Errorf("workflows/integrate/skills/land.md must take this round's plan by its brief_round")
 	}
 }
 
-// TestW98FullGateHonorsTheHandBack (review round 3, #1): the owner's
-// hand-back is honored on the gate's next run — the refusal the repair
-// wrote is read unconditionally, because it always answers an earlier
-// run's brief (the refusal exists only after the owner ruled the units
-// out of the batch, and this gate's next round is that earlier round's
-// successor): this round files the fix tickets as before and writes no
-// new brief. A refusal scoped to "this brief", or dismissed as an older
-// brief's history, would send the batch around the repair route again
-// until the rewind budget is spent — never honoring the ruling.
+// TestW98FullGateHonorsTheHandBack: the repair's hand-back is honored on
+// the gate's next run — the hand-back always answers an earlier run's
+// brief, so this round hands the red over and writes no new brief. A
+// hand-back scoped to "this brief" would send the batch around the repair
+// route again until the rewind budget is spent.
 func TestW98FullGateHonorsTheHandBack(t *testing.T) {
 	flat := w98Flat(t, "workflows/integrate/skills/full-gate.md")
-	want := "never take the repair route over an `artifacts/integrate/repair-refused.json`: the refusal always answers an earlier run's brief — the owner ruled those units out of the batch, so this round files the fix tickets as it did before and writes no new brief"
+	want := "never take the repair route over an `artifacts/integrate/repair-refused.json`: the hand-back always answers an earlier run's brief — the repair found those units out of the tests-or-documentation scope, so this round hands the red over and writes no new brief"
 	if !strings.Contains(flat, strings.Join(strings.Fields(want), " ")) {
 		t.Errorf("workflows/integrate/skills/full-gate.md must state %q", want)
 	}
-	for _, banned := range []string{
-		"whose `brief_round` names this brief",
-		"A refusal of an older brief is history",
-	} {
+	for _, banned := range []string{"answers this round's brief", "A refusal of an older brief is history"} {
 		if strings.Contains(flat, strings.Join(strings.Fields(banned), " ")) {
-			t.Errorf("workflows/integrate/skills/full-gate.md must not scope the refusal to this brief or dismiss an older refusal as history (review r3 #1): %q", banned)
+			t.Errorf("workflows/integrate/skills/full-gate.md must not scope the hand-back to this brief: %q", banned)
 		}
 	}
 }

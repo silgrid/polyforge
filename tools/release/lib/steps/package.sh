@@ -28,11 +28,11 @@ for arch in "${ARCHES[@]}"; do
   dry || [[ ${#digest} == 64 ]] || die "取不到 $arch/aihub 的 sha256"
   sign_bundle "$L/package.log" "$P/workstation/bundle/package.mjs" --version "$VERSION" --channel "$DIST_CHANNEL" \
     --arch "$arch" --pf-artifact "$W/pf-artifact/$arch" --aihub-sha256 "$digest" --web "$W/web" --out "$W/bundle" \
-    --published "$PUBLISHED" --requires-base "$BUNDLE_REQUIRES_BASE" --stage0 "$STAGE0" --security "$SECURITY" --key-name "$DIST_KEY_NAME" --expect-key-id "$DEV_KEY_ID" \
+    --published "$PUBLISHED" --requires-base "$BUNDLE_REQUIRES_BASE" --stage0 "$STAGE0" --security "$SECURITY" --key-name "$DIST_KEY_NAME" --expect-key-id "$DIST_KEY_ID" \
     --launcher "$P/workstation/launcher" || die "package.mjs $arch 失败（见 $L/package.log）"
   out=$W/bundle/$arch
   check "$arch 的 Bundle 信封用公钥验签（kind bundle、频道、版本）" node "$P/workstation/channel/envelope.mjs" verify \
-    --public-key "$PUBKEY" --key-id "$DEV_KEY_ID" --channel "$DIST_CHANNEL" "$out/manifest-$VERSION.json"
+    --public-key "$DIST_PUBKEY" --key-id "$DIST_KEY_ID" --channel "$DIST_CHANNEL" "$out/manifest-$VERSION.json"
 done
 if ! dry; then
   for arch in "${ARCHES[@]}"; do

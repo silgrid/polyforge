@@ -1,11 +1,13 @@
-"""release.py — the release lane's green-batch resolver (polyforge#154).
+"""release.py — the release lane's release-object resolver.
 
-The release step's one pre-written command: it finds the project's most
-recent green integrate batch and decides what the lane releases — its
-pinned commits, never a branch head. It reads the batches through the
-step's hub (``pf --json step hub list``, held to the step's ``hub``
-verbs), validates the batch's pins against the capsule's clones and the
-owner pin's release tags, and answers one of:
+The release step's one pre-written command: it decides what the lane
+releases — the pinned commits of the latest finished integrate batch on
+the owner repo's default branch, never a branch head — and refuses while
+that batch is not releasable. It reads the project's integrate batches and
+the branch's known reds through the step's hub (``pf --json step hub
+list``, held to the step's ``hub`` verbs), validates the batch's pins
+against the capsule's clones and the owner pin's release tags, and answers
+one of:
 
 - exit 0, verdict pass, decision ``fresh``: the owner pin carries no
   release tag; the step records the pre-release list and runs the
@@ -14,29 +16,37 @@ owner pin's release tags, and answers one of:
   exactly one release tag ``V`` — the same release resumed, whoever
   claimed it (a version is claimed once and never burned; never a second
   version of one commit);
-- exit 1, verdict fail: a named refusal — ``PF-RELEASE-NO_GREEN_BATCH``,
-  ``PF-RELEASE-ALREADY_RELEASED``, ``PF-RELEASE-PIN_OFF_DEFAULT``,
-  ``PF-RELEASE-UNPINNED_OWNER``, ``PF-RELEASE-AMBIGUOUS_OWNER`` — the
-  summary begins with the code;
+- exit 1, verdict fail: a named refusal — ``PF-RELEASE-NO_GREEN_BATCH``
+  (no batch of the branch ever finished), ``PF-RELEASE-BATCH_RUNNING`` (a
+  batch of the branch is not finished), ``PF-RELEASE-LATEST_NOT_GREEN``
+  (the latest finished batch is red), ``PF-RELEASE-KNOWN_RED`` (a known
+  red of the branch is neither fixed nor under a waiver with a reason, a
+  signer and an end not yet reached), ``PF-RELEASE-ALREADY_RELEASED``,
+  ``PF-RELEASE-PIN_OFF_DEFAULT``, ``PF-RELEASE-UNPINNED_OWNER``,
+  ``PF-RELEASE-AMBIGUOUS_OWNER`` — the summary begins with the code;
 - exit 2, not judged: an unreadable input (the hub, a batch record, a
   clone), never a refusal.
 
+The batch and known-red rules are the release gate's too: both replay
+conformance/tables/release-gate.json. A red batch whose record says
+``new_red: false`` (only reds already known failed) is releasable exactly
+when every known red of the branch is fixed or validly waived.
+
 On a pass it writes the pins file (``--pins-out``), the procedure's whole
-input: ``{"batch": "<batch id>", "repos": {"<repo>": "<sha>", ...}}``
-plus ``"red_batches_after": [<batch id>, ...]`` when red batches closed
-after the green one (the release notes name them, Q4 B). A repo of the
-capsule the batch does not cover is not part of the release (named in the
-details); the owner repo must be covered (Q5 B).
+input: ``{"batch": "<batch id>", "repos": {"<repo>": "<sha>", ...}}``. A
+repo of the capsule the batch does not cover is not part of the release
+(named in the details); the owner repo must be covered.
 
 Usage (from the capsule root)::
 
     "$PF_PYTHON" "$PF_SHARED_DIR/scripts/release.py" --capsule <dir> \\
-        [--batches <file>] [--pre-release <file>] [--pins-out <file>] \\
-        [--deadline D] [--json] [--out <file>]
+        [--batches <file>] [--known-red <file>] [--now <RFC 3339>] \\
+        [--pre-release <file>] [--pins-out <file>] [--json] [--out <file>]
 
-``--batches`` names a snapshot file (the hub list's answer: a JSON
-object ``{"items": [...]}`` or a bare array) instead of the hub — the
-tests' and a re-run's input. ``--pre-release`` defaults to
+``--batches`` and ``--known-red`` name snapshot files (a hub list's
+answer: a JSON object ``{"items": [...]}`` or a bare array) instead of the
+hub — the tests' and a re-run's input; ``--now`` replaces the clock a
+waiver's end is compared with. ``--pre-release`` defaults to
 ``<capsule>/artifacts/pre-release-tags.txt`` and is only read: a release
 tag that file lacks, on a commit that is not the owner pin, is someone
 else's new claim — the guard that refuses it lives here.
@@ -59,8 +69,20 @@ from pfstep.git import GitError, git as ggit, run as grun  # noqa: E402
 
 COMMAND = "release.py"
 
-# The one hub read: every wrapped batch of the integrate lane.
-LIST_ARGS = ["list", "--status", "wrapped", "--bundle", "integrate", "--limit", "1000"]
+# The hub reads: every integrate batch of the project (any status: an
+# unfinished one refuses), and the work items carrying a known red of a branch.
+LIST_ARGS = ["list", "--bundle", "integrate", "--limit", "1000"]
+
+
+def known_red_args(branch: str) -> List[str]:
+    return ["list", "--attr", "known_red.branch=" + branch, "--limit", "1000"]
+
+
+# Statuses a work item never leaves; a batch is finished only when done.
+TERMINAL = ("done", "canceled", "failed")
+DONE = "done"
+
+RFC3339_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$")
 
 # A pin is one full commit id: 40 lowercase hex digits.
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -71,7 +93,7 @@ RELEASE_TAG_RE = re.compile(r"^v[0-9]")
 # The hub's runner: one `pf --json step hub <args>` call answered as stdout.
 HubRunner = Callable[[List[str]], bytes]
 
-GREEN, RED = "green", "red"
+GREEN, RED, EMPTY = "green", "red", "empty"
 
 
 class Refusal(Exception):
@@ -90,16 +112,15 @@ class NotJudged(Exception):
         self.message = message
 
 
-def stamp_of(text: str) -> datetime.datetime:
-    """A batch's closed_at as a comparable UTC time; NotJudged when not
-    an RFC 3339 stamp (a record that cannot be ordered cannot pick the
-    latest batch)."""
+def stamp_of(text: Any) -> Optional[datetime.datetime]:
+    """An RFC 3339 stamp with a zone as a UTC time; None for anything else
+    (a stamp without a zone is no instant)."""
+    if not isinstance(text, str) or not RFC3339_RE.match(text):
+        return None
     try:
         t = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
-        raise NotJudged("%s is not an RFC 3339 stamp" % text) from None
-    if t.tzinfo is None:
-        raise NotJudged("%s carries no zone" % text)
+        return None
     return t.astimezone(datetime.timezone.utc)
 
 
@@ -108,88 +129,137 @@ def owner_among(root: str, repos: Sequence[str]) -> List[str]:
     return [r for r in repos if os.path.isfile(os.path.join(root, "repos", r, ".polyforge", "release.sh"))]
 
 
-def read_batches(reader: HubRunner) -> List[Mapping[str, Any]]:
-    """The wrapped integrate batches through the step's hub."""
-    raw = reader(list(LIST_ARGS))
+def items_of(doc: Any, what: str) -> List[Mapping[str, Any]]:
+    """A hub list's answer (``{"items": [...]}`` or a bare array) as its items."""
+    if isinstance(doc, dict):
+        doc = doc.get("items")
+    if not isinstance(doc, list):
+        raise NotJudged("%s is no work item list" % what)
+    return [it for it in doc if isinstance(it, dict)]
+
+
+def read_list(reader: HubRunner, args: List[str]) -> List[Mapping[str, Any]]:
+    """One list through the step's hub."""
+    raw = reader(list(args))
     try:
         doc = json.loads(raw.decode("utf-8", "replace"))
     except ValueError as err:
         raise NotJudged("the hub list's answer is not JSON: %s" % err) from None
-    if isinstance(doc, dict):
-        doc = doc.get("items")
-    if not isinstance(doc, list):
-        raise NotJudged("the hub list's answer is no work item list")
-    return [it for it in doc if isinstance(it, dict)]
+    return items_of(doc, "the hub list's answer")
 
 
-def read_batches_file(path: str) -> List[Mapping[str, Any]]:
-    """The batches from a snapshot file (--batches): the hub list's answer
-    as a JSON object ``{"items": [...]}`` or a bare array."""
+def read_list_file(path: str) -> List[Mapping[str, Any]]:
+    """A list snapshot file (--batches, --known-red)."""
     try:
         with open(path, encoding="utf-8") as f:
             doc = json.load(f)
     except (OSError, ValueError) as err:
-        raise NotJudged("the batches file %s: %s" % (path, err)) from None
-    if isinstance(doc, dict):
-        doc = doc.get("items")
-    if not isinstance(doc, list):
-        raise NotJudged("the batches file %s is no work item list" % path)
-    return [it for it in doc if isinstance(it, dict)]
+        raise NotJudged("the snapshot file %s: %s" % (path, err)) from None
+    return items_of(doc, "the snapshot file %s" % path)
 
 
-def batch_of(item: Mapping[str, Any]) -> Tuple[str, str, Dict[str, str], str, int]:
-    """One wrapped item's batch record: (id, result, main, closed_at, seq);
-    NotJudged when the record is unreadable — a shape the resolver cannot
-    read never silently selects or skips a batch."""
-    wid = item.get("id")
-    if not isinstance(wid, str) or not wid:
-        raise NotJudged("a wrapped integrate item carries no id")
-    attrs = item.get("attrs")
-    attrs = attrs if isinstance(attrs, dict) else {}
-    rec = attrs.get("integration_batch")
-    if not isinstance(rec, dict):
-        raise NotJudged("wrapped integrate item %s carries no integration_batch record" % wid)
-    result = rec.get("result")
-    # empty is a closed batch that gated nothing: it selects nothing; a
-    # result this resolver does not know refuses rather than guesses
-    if not isinstance(result, str) or result not in (GREEN, RED, "empty"):
-        raise NotJudged("batch %s's record: result %r is none of green, red, empty" % (wid, result))
-    main: Dict[str, str] = {}
-    raw_main = rec.get("main")
-    if result == "empty":
-        # an empty batch gated nothing: its main is empty and pins nothing
-        raw_main = raw_main if isinstance(raw_main, dict) else {}
-    elif not isinstance(raw_main, dict) or not raw_main:
-        raise NotJudged("batch %s's record: main is empty or no map" % wid)
-    for repo, sha in raw_main.items():
-        if not isinstance(sha, str) or not SHA_RE.match(sha):
-            raise NotJudged("batch %s's record: %s is not a full commit id (40 lowercase hex): %r" % (wid, repo, sha))
-        main[str(repo)] = sha
-    closed_at = rec.get("closed_at")
-    if not isinstance(closed_at, str) or not closed_at:
-        raise NotJudged("batch %s's record: closed_at is missing" % wid)
-    stamp_of(closed_at)
-    seq = item.get("seq", 0)
-    seq = seq if isinstance(seq, int) else 0
-    return wid, result, main, closed_at, seq
+def label(item: Mapping[str, Any]) -> str:
+    slug = item.get("slug")
+    return slug if isinstance(slug, str) and slug else str(item.get("id", ""))
 
 
-def classify(items: Sequence[Mapping[str, Any]]) -> Tuple[List[Tuple[datetime.datetime, int, str, Dict[str, str], str]], List[Tuple[datetime.datetime, int, str]]]:
-    """The wrapped batches as (greens, reds): a green is (closed_at, seq,
-    id, main, closed_at text) orderable latest-first, a red (closed_at,
-    seq, id). Results that are neither green nor red select nothing."""
-    greens: List[Tuple[datetime.datetime, int, str, Dict[str, str], str]] = []
-    reds: List[Tuple[datetime.datetime, int, str]] = []
+def _obj(m: Any, key: str) -> Optional[Mapping[str, Any]]:
+    v = m.get(key) if isinstance(m, dict) else None
+    return v if isinstance(v, dict) else None
+
+
+def _nonempty(v: Any) -> bool:
+    return isinstance(v, str) and v.strip() != ""
+
+
+def latest_batch(items: Sequence[Mapping[str, Any]], branch: str) -> Dict[str, Any]:
+    """The branch's latest finished integrate batch, judged: refused while
+    a batch of the branch is unfinished, when none ever finished, or when
+    the latest is red with a new red; a red batch with ``new_red: false``
+    passes here and leaves the verdict to the known reds. Batches without a branch predate branch lines and count
+    for none. NotJudged when a finished batch's closed_at is unreadable (a
+    record that cannot be ordered cannot pick the latest)."""
+    none: Dict[str, Any] = {"batch": "", "result": "", "main": {}, "closed_at": ""}
+    running: List[str] = []
+    best: Optional[Tuple[datetime.datetime, int, Mapping[str, Any], Mapping[str, Any]]] = None
     for it in items:
-        wid, result, main, closed_at, seq = batch_of(it)
-        when = stamp_of(closed_at)
-        if result == GREEN:
-            greens.append((when, seq, wid, main, closed_at))
-        else:
-            reds.append((when, seq, wid))
-    greens.sort(key=lambda g: (g[0], g[1]), reverse=True)
-    reds.sort(key=lambda r: (r[0], r[1]), reverse=True)
-    return greens, reds
+        rec = _obj(it.get("attrs"), "integration_batch")
+        if rec is None or rec.get("branch") != branch:
+            continue
+        status = it.get("status")
+        if status not in TERMINAL:
+            running.append(label(it))
+            continue
+        if status != DONE or rec.get("result") == EMPTY:
+            continue
+        at = stamp_of(rec.get("closed_at"))
+        if at is None:
+            raise NotJudged("batch %s's record: closed_at %r is not an RFC 3339 time with a zone" % (label(it), rec.get("closed_at")))
+        raw_seq = it.get("seq")
+        seq = raw_seq if isinstance(raw_seq, int) else 0
+        if best is None or (at, seq) > (best[0], best[1]):
+            best = (at, seq, it, rec)
+    if running:
+        return dict(none, ok=False, code="PF-RELEASE-BATCH_RUNNING",
+                    reason="integrate batch %s on %s is not finished" % (", ".join(sorted(running)), branch))
+    if best is None:
+        return dict(none, ok=False, code="PF-RELEASE-NO_GREEN_BATCH",
+                    reason="no integrate batch on %s has finished" % branch)
+    _, _, it, rec = best
+    result = rec.get("result") if isinstance(rec.get("result"), str) else ""
+    raw_main = _obj(rec, "main") or {}
+    main = {str(k): v for k, v in raw_main.items() if isinstance(v, str)}
+    closed = rec.get("closed_at")
+    got: Dict[str, Any] = {"batch": it.get("id"), "result": result, "main": main, "closed_at": closed}
+    if not (result == GREEN or (result == RED and rec.get("new_red") is False)):
+        return dict(got, ok=False, code="PF-RELEASE-LATEST_NOT_GREEN",
+                    reason="the latest batch on %s, %s (closed %s), is %s" % (branch, label(it), closed, result or "unjudged"))
+    if not main:
+        return dict(got, ok=False, code="PF-RELEASE-LATEST_NOT_GREEN",
+                    reason="the latest batch on %s, %s, pins no commit" % (branch, label(it)))
+    return dict(got, ok=True, code="", reason="")
+
+
+def known_red_verdict(items: Sequence[Mapping[str, Any]], branch: str, now: datetime.datetime) -> Dict[str, Any]:
+    """The branch's known reds against a release at now: a fixed one is
+    gone; an open or not-fixed one passes only under a waiver with a
+    reason, a signer and an end not yet reached; any other shape blocks."""
+    blocking: List[Dict[str, str]] = []
+    waived: List[Dict[str, str]] = []
+    for it in items:
+        kr = _obj(it.get("attrs"), "known_red")
+        if kr is None or kr.get("branch") != branch:
+            continue
+        raw_state = kr.get("state")
+        state = raw_state if isinstance(raw_state, str) else ""
+        if state == "fixed":
+            continue
+        wid = label(it)
+        if state not in ("open", "not_fixed"):
+            blocking.append({"wi": wid, "state": state, "why": "state %s is none of open, not_fixed, fixed" % (state or "(none)")})
+            continue
+        w = _obj(kr, "waived")
+        if w is None:
+            blocking.append({"wi": wid, "state": state, "why": "not fixed and not waived"})
+            continue
+        until = stamp_of(w.get("until"))
+        if not _nonempty(w.get("reason")) or not _nonempty(w.get("by")) or until is None:
+            blocking.append({"wi": wid, "state": state, "why": "the waiver lacks a reason, a signer or a readable end"})
+            continue
+        if until <= now:
+            blocking.append({"wi": wid, "state": state, "why": "the waiver ended at %s" % w.get("until")})
+            continue
+        waived.append({"wi": wid, "state": state, "why": "waived until %s: %s" % (w.get("until"), str(w.get("reason")).strip())})
+    blocking.sort(key=lambda e: e["wi"])
+    waived.sort(key=lambda e: e["wi"])
+    return {"ok": not blocking, "blocking": blocking, "waived": waived}
+
+
+def check_main(wid: str, main: Mapping[str, str]) -> None:
+    """NotJudged unless every pin is a full commit id."""
+    for repo, sha in main.items():
+        if not SHA_RE.match(sha):
+            raise NotJudged("batch %s's record: %s is not a full commit id (40 lowercase hex): %r" % (wid, repo, sha))
 
 
 def default_branch(clone: str, repo: str, env: Mapping[str, str]) -> str:
@@ -257,6 +327,8 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog=COMMAND, add_help=False)
     p.add_argument("--capsule", default="")
     p.add_argument("--batches", default="")
+    p.add_argument("--known-red", default="")
+    p.add_argument("--now", default="")
     p.add_argument("--pre-release", default="")
     p.add_argument("--pins-out", default="")
     p.add_argument("--json", action="store_true")
@@ -264,10 +336,12 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
-def _run(inv: invoke.Invocation, ns: argparse.Namespace, batches: Sequence[Mapping[str, Any]],
+# A list read: the hub's (args) or a snapshot's.
+Lister = Callable[[List[str], str], List[Mapping[str, Any]]]
+
+
+def _run(inv: invoke.Invocation, ns: argparse.Namespace, lister: Lister, now: datetime.datetime,
          env: Mapping[str, str]) -> int:
-    if not ns.capsule:
-        return inv.usage("--capsule <dir> is required")
     root = ns.capsule
     try:
         repos = layout.task_repos(root)[1]
@@ -282,20 +356,28 @@ def _run(inv: invoke.Invocation, ns: argparse.Namespace, batches: Sequence[Mappi
         inv.summary = "PF-RELEASE-AMBIGUOUS_OWNER: %s all carry .polyforge/release.sh — the release owner is not unique, a human decides" % named
         return 1
     owner = owners[0]
+    clone = os.path.join(root, "repos", owner)
+    branch = default_branch(clone, owner, env)
 
-    greens, reds = classify(batches)
-    if not greens:
-        inv.summary = "PF-RELEASE-NO_GREEN_BATCH: the project has no wrapped integrate batch judged green — there is nothing to release (a release object is never invented; run an integrate batch to a green close first)"
+    chosen = latest_batch(lister(LIST_ARGS, ns.batches), branch)
+    if not chosen["ok"]:
+        inv.summary = "%s: %s — a release takes the latest finished batch of %s only when it is green" % (chosen["code"], chosen["reason"], branch)
         return 1
-    green_when, green_seq, wid, main, closed_at = greens[0]
-    red_after = sorted(rid for (when, seq, rid) in reds if (when, seq) > (green_when, green_seq))
+    reds = known_red_verdict(lister(known_red_args(branch), ns.known_red), branch, now)
+    if not reds["ok"]:
+        inv.summary = "PF-RELEASE-KNOWN_RED: %s — a known red blocks a release until it is fixed or waived with a reason and an end" % "; ".join(
+            "%s (%s)" % (e["wi"], e["why"]) for e in reds["blocking"])
+        inv.details = {"branch": branch, "batch": chosen["batch"], "known_red_blocking": reds["blocking"], "known_red_waived": reds["waived"]}
+        return 1
+    wid, main, closed_at, result = chosen["batch"], chosen["main"], chosen["closed_at"], chosen["result"]
+    check_main(wid, main)
 
     for repo in main:
         if repo not in repos:
             inv.summary = "batch %s's record: main names repo '%s', no clone of it is in the capsule — the batch and the capsule do not agree" % (wid, repo)
             return 2
     if owner not in main:
-        inv.summary = "PF-RELEASE-UNPINNED_OWNER: green batch %s's main names no commit for the owner repo %s — the batch did not judge the repo whose procedure releases" % (wid, owner)
+        inv.summary = "PF-RELEASE-UNPINNED_OWNER: batch %s's main names no commit for the owner repo %s — the batch did not judge the repo whose procedure releases" % (wid, owner)
         return 1
     excluded = [r for r in repos if r not in main]
 
@@ -304,7 +386,6 @@ def _run(inv: invoke.Invocation, ns: argparse.Namespace, batches: Sequence[Mappi
         branches[repo] = pin_is_on_default(os.path.join(root, "repos", repo), repo, main[repo], env)
 
     owner_pin = main[owner]
-    clone = os.path.join(root, "repos", owner)
     tags, lines = release_tags(clone, env)
     on_pin = sorted(t for t, sha in tags.items() if sha == owner_pin)
     pre_path = ns.pre_release or os.path.join(root, "artifacts", "pre-release-tags.txt")
@@ -332,8 +413,6 @@ def _run(inv: invoke.Invocation, ns: argparse.Namespace, batches: Sequence[Mappi
 
     if ns.pins_out:
         doc: Dict[str, Any] = {"batch": wid, "repos": {r: main[r] for r in sorted(main)}}
-        if red_after:
-            doc["red_batches_after"] = red_after
         try:
             atomic.write(ns.pins_out, (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode("utf-8"), 0o644)
         except OSError as err:
@@ -342,15 +421,18 @@ def _run(inv: invoke.Invocation, ns: argparse.Namespace, batches: Sequence[Mappi
 
     inv.heads = {r: main[r] for r in sorted(main)}
     n = len(main)
+    head = "%s batch %s on %s (closed %s): owner %s at %s, %d repo%s pinned" % (
+        result, wid, branch, closed_at, owner, short(owner_pin), n, "" if n == 1 else "s")
+    if reds["waived"]:
+        head += ", %d known red%s waived" % (len(reds["waived"]), "" if len(reds["waived"]) == 1 else "s")
     if decision == "resume":
-        inv.summary = "green batch %s (closed %s): owner %s at %s, %d repo%s pinned; the owner pin carries %s — resume %s, the same release (never a second version of one commit)" % (
-            wid, closed_at, owner, short(owner_pin), n, "" if n == 1 else "s", version, version)
+        inv.summary = "%s; the owner pin carries %s — resume %s, the same release (never a second version of one commit)" % (head, version, version)
     else:
-        inv.summary = "green batch %s (closed %s): owner %s at %s, %d repo%s pinned; the owner pin carries no release tag — a fresh release" % (
-            wid, closed_at, owner, short(owner_pin), n, "" if n == 1 else "s")
-    details: Dict[str, Any] = {"owner": owner, "owner_pin": owner_pin, "batch": wid, "batch_closed_at": closed_at,
+        inv.summary = "%s; the owner pin carries no release tag — a fresh release" % head
+    details: Dict[str, Any] = {"owner": owner, "owner_pin": owner_pin, "branch": branch, "batch": wid,
+                               "batch_result": result, "batch_closed_at": closed_at,
                                "pins": dict(inv.heads), "decision": decision,
-                               "red_batches_after": red_after, "default_branches": branches}
+                               "known_red_waived": reds["waived"], "default_branches": branches}
     if excluded:
         details["excluded_repos"] = excluded
     if version:
@@ -360,9 +442,9 @@ def _run(inv: invoke.Invocation, ns: argparse.Namespace, batches: Sequence[Mappi
 
 
 def main(argv: Optional[List[str]] = None, environ: Optional[Mapping[str, str]] = None,
-         batches_read: Optional[HubRunner] = None) -> int:
-    """The script: argv without the program name; environ and batches_read
-    are a test's (default: the process's, `pf --json step hub list`)."""
+         hub_read: Optional[HubRunner] = None) -> int:
+    """The script: argv without the program name; environ and hub_read are
+    a test's (default: the process's, `pf --json step hub list`)."""
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] in ("-h", "--help", "help"):
         print(__doc__)
@@ -373,17 +455,27 @@ def main(argv: Optional[List[str]] = None, environ: Optional[Mapping[str, str]] 
     inv.out, inv.json = ns.out, ns.json
     if not ns.capsule:
         return inv.usage("--capsule <dir> is required")
-    try:
+    if ns.now:
+        now = stamp_of(ns.now)
+        if now is None:
+            return inv.usage("--now wants an RFC 3339 time with a zone, not %r" % ns.now)
+    else:
+        now = datetime.datetime.now(datetime.timezone.utc)
+    reader = hub_read
+
+    def lister(list_args: List[str], snapshot: str) -> List[Mapping[str, Any]]:
+        nonlocal reader
+        if snapshot:
+            return read_list_file(snapshot)
+        if reader is None:
+            reader = hub.runner(env)
         try:
-            if ns.batches:
-                batches = read_batches_file(ns.batches)
-            elif batches_read is not None:
-                batches = read_batches(batches_read)
-            else:
-                batches = read_batches(hub.runner(env))
+            return read_list(reader, list_args)
         except (RuntimeError, hub.HubError) as err:
-            raise NotJudged("the batches could not be read through the step's hub: %s" % err) from None
-        code = _run(inv, ns, batches, env)
+            raise NotJudged("%s could not be read through the step's hub: %s" % (" ".join(list_args), err)) from None
+
+    try:
+        code = _run(inv, ns, lister, now, env)
     except Refusal as r:
         inv.summary = r.message
         code = 1

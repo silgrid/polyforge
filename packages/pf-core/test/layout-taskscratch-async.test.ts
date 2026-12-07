@@ -36,7 +36,7 @@ test('taskScratch: async, no sync fs call, the two dirs made', { timeout: 10_000
     assert.deepEqual(calls, []);
     assert.equal(r.taskDir, join(ws, 'scratch', 'tasks', 'tk_1'));
     assert.ok(fs.statSync(r.taskDir).isDirectory() && fs.statSync(r.rawDir).isDirectory());
-    assert.match(r.rawDir, /\/scratch\/raw\/20231114T221320Z-tk_1-[0-9a-f]{8}$/);
+    assert.match(r.rawDir, /\/scratch\/raw\/2023-11-14-221320-tk_1-[0-9a-f]{8}$/);
   } finally {
     for (const [name, orig] of saved) mod[name] = orig;
     syncBuiltinESMExports();

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
-import { HostError, writeRefused } from './host-login.ts';
+import { connectionLost, HostError, writeRefused } from './host-login.ts';
 import { onHostNotice } from '../shared/page-stream.ts';
 import { dateMinute } from './format.ts';
 import { ToolCardContext } from './SessionTools.tsx';
@@ -13,6 +13,7 @@ import { simulationTrace } from './workflow-model.ts';
 import { DiffView, finalLabel, Findings, LaneDocs, scenarioLabel, StepInspector, TimelineView } from './workflow-parts.tsx';
 import { patchCards } from './workflow-patch.tsx';
 import { PublishReview } from './workflow-publish.tsx';
+import { useAfterOutage, useReadAgain } from './after-outage.ts';
 
 /**
  * The editor's chat: App opens the draft's workflow-author session through the shell's session bridge (the host makes it
@@ -66,6 +67,8 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
   }, []);
   const toolCard = useMemo(() => patchCards(draftId, showStep), [draftId, showStep]);
 
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const lost = useReadAgain(() => reload());
   const reload = useCallback(() => {
     reading.current?.abort();
     const controller = new AbortController();
@@ -77,6 +80,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
     }, failure => {
       if (controller.signal.aborted) return;
       if (failure instanceof HostError && failure.code === 'not-found') onGone();
+      else if (connectionLost(failure)) lost();
       else setError(errorText(failure));
     });
   }, [draftId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -210,12 +214,18 @@ function DraftDiff({ draft }: { draft: Draft }) {
   const [from, setFrom] = useState<'published' | 'previous'>('published');
   const [read, setRead] = useState<{ key: string; files?: FileDiff[]; error?: string }>();
   const key = JSON.stringify([draft.id, draft.head, from]);
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => {
     let live = true;
     draftDiff(draft.id, from === 'previous' ? Math.max(1, draft.head - 1) : 'published').then(
-      files => { if (live) setRead({ key, files }); }, error => { if (live) setRead({ key, error: errorText(error) }); });
+      files => { if (live) setRead({ key, files }); }, error => {
+        if (!live) return;
+        if (connectionLost(error)) outage.lost();
+        else setRead({ key, error: errorText(error) });
+      });
     return () => { live = false; };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, outage.again]); // eslint-disable-line react-hooks/exhaustive-deps
   const current = read?.key === key ? read : undefined;
   return <section className="wf-diff-tab" aria-label="改动">
     <div className="work-segments" role="group" aria-label="对比对象">

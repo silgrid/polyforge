@@ -738,15 +738,17 @@ test.describe('work item references', () => {
   });
 });
 
-test('a read the network or the host breaks says so in Chinese, never the browser\'s English', async ({ page }) => {
+test('a read the host never answers is the connection bar\'s to say; one the host answers wrongly says so in Chinese', async ({ page }) => {
   await page.route(url => url.pathname === endpoint, route => route.abort('internetdisconnected'));
   await signIn(page);
   await toggle(page).click();
-  await expect(panel(page).getByRole('alert')).toHaveText('无法连接主机，请稍后重试。');
+  await page.waitForTimeout(1_000);
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  await expect(panel(page)).not.toContainText('无法连接主机');
+  // The host answers again (wrongly): the panel reads by itself once the connection is back, and says what it got.
   await page.unroute(url => url.pathname === endpoint);
   await page.route(url => url.pathname === endpoint, route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"owner":' }));
-  await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
-  await expect(panel(page).getByRole('alert')).toHaveText('主机返回了无效的响应。');
+  await expect(panel(page).getByRole('alert')).toHaveText('主机返回了无效的响应。', { timeout: 20_000 });
 });
 
 test('the inbox reads again every 15 seconds while the page is visible: a new message shows without 刷新', async ({ page }) => {

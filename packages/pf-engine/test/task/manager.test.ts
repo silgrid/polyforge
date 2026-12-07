@@ -447,7 +447,7 @@ test('TestW121TaskScratchDirs', opts, async (t) => {
   assert.ok((await stat(taskDir)).isDirectory());
   const raw = await readdir(join(ws, ScratchDir, ScratchRawDir));
   assert.equal(raw.length, 1);
-  assert.match(raw[0]!, new RegExp(`^\\d{8}T\\d{6}Z-${tk.id}-[0-9a-f]+$`));
+  assert.match(raw[0]!, new RegExp(`^\\d{4}-\\d{2}-\\d{2}-\\d{6}-${tk.id}-[0-9a-f]+$`));
   const rawDir = join(ws, ScratchDir, ScratchRawDir, raw[0]!);
   assert.equal(spec.scratchRawDir, rawDir);
   assert.ok(spec.prompt.startsWith(taskProhibitedActions(ws)));

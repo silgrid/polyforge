@@ -312,6 +312,49 @@ function backgroundNoise() {
   }, 50);
 }
 
+// A background Agent that starts two background commands of its own and stops to wait on them (claude 2.1.x): its own
+// Bash calls in its frames, their tasks at the top level naming those calls, its `completed` saying it waits, the level
+// of live tasks without it; one command ends, then the agent runs again (task_started, frames), and ends.
+function subagentWaiting() {
+  const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
+  const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...more });
+  const agent = { type: 'tool_use', id: 'toolu_wait_agent', name: 'Agent', input: { description: '跑门禁', prompt: 'Run the gates.', run_in_background: true } };
+  const started = { type: 'system', subtype: 'task_started', task_id: 'wait-agent', tool_use_id: agent.id, task_type: 'local_agent',
+    description: '跑门禁', is_backgrounded: true };
+  const level = tasks => emit({ type: 'system', subtype: 'background_tasks_changed', tasks });
+  assistant([agent]);
+  emit(started);
+  user([{ type: 'tool_result', tool_use_id: agent.id, content: 'Async agent launched successfully.\nagentId: wait-agent' }]);
+  finish('已派出门禁');
+  setTimeout(() => {
+    const child = { parent_tool_use_id: agent.id };
+    const g2 = { type: 'tool_use', id: 'toolu_wait_g2', name: 'Bash', input: { command: 'run-g.sh G2', description: '跑 G2', run_in_background: true } };
+    const g3 = { type: 'tool_use', id: 'toolu_wait_g3', name: 'Bash', input: { command: 'run-g.sh G3', run_in_background: true } };
+    assistant([g2, g3], child);
+    emit({ type: 'system', subtype: 'task_started', task_id: 'wait-g2', tool_use_id: g2.id, task_type: 'local_bash', description: 'run-g.sh G2', is_backgrounded: true });
+    emit({ type: 'system', subtype: 'task_started', task_id: 'wait-g3', tool_use_id: g3.id, task_type: 'local_bash', description: 'run-g.sh G3', is_backgrounded: true });
+    user([{ type: 'tool_result', tool_use_id: g2.id, content: 'Command running in background with ID: wait-g2' },
+      { type: 'tool_result', tool_use_id: g3.id, content: 'Command running in background with ID: wait-g3' }], child);
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'wait-agent', tool_use_id: agent.id, status: 'completed',
+      summary: 'Agent "跑门禁" is waiting on its own background work' });
+    level([{ task_id: 'wait-g2', task_type: 'local_bash' }, { task_id: 'wait-g3', task_type: 'local_bash' }]);
+    setTimeout(() => {
+      emit({ type: 'system', subtype: 'task_notification', task_id: 'wait-g2', tool_use_id: g2.id, status: 'completed', summary: 'run-g.sh G2' });
+      level([{ task_id: 'wait-g3', task_type: 'local_bash' }]);
+      setTimeout(() => {
+        emit({ type: 'system', subtype: 'task_notification', task_id: 'wait-g3', tool_use_id: g3.id, status: 'failed', summary: 'run-g.sh G3' });
+        level([]);
+        emit(started);
+        assistant([textFrame('G2 过了，G3 红了')], child);
+        emit({ type: 'system', subtype: 'task_notification', task_id: 'wait-agent', tool_use_id: agent.id, status: 'completed', summary: 'Agent "跑门禁" finished' });
+        emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+        assistant([textFrame('门禁跑完了')]);
+        emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
+      }, 60);
+    }, 60);
+  }, 50);
+}
+
 // A background Agent outlives the turn that launched it (claude 2.1.337 stream-json): its launch receipt ends the call,
 // the turn ends, then — between turns — its own frames (parent_tool_use_id), a task_progress, its task_notification and
 // the level of live background tasks (background_tasks_changed, REPLACE semantics) come, and Claude follows it up with a
@@ -517,6 +560,34 @@ async function toolInputStream() {
   emit({ type: 'result', subtype: 'success' });
 }
 
+// `thinking summary`: two requests as claude 2.1.337 streams them with display summarized — a thinking summary (two
+// deltas and its signature, then its whole assistant frame with thinking_duration_ms) before the reply's text; then
+// thinking before a Read call, with no text between.
+function thinkingSummary() {
+  const frameOf = (content, extra = {}) => ({ type: 'assistant', parent_tool_use_id: null, ...extra,
+    message: { role: 'assistant', model: activeModel, content } });
+  stream({ type: 'message_start', message: { model: activeModel } });
+  stream({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } });
+  stream({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '先看清单，' } });
+  stream({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '再核对第三项。' } });
+  stream({ type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'c2ln' } });
+  emit(frameOf([{ type: 'thinking', thinking: '先看清单，再核对第三项。', signature: 'c2ln' }], { thinking_duration_ms: 2400, thinking_display: 'summarized' }));
+  stream({ type: 'content_block_stop', index: 0 });
+  stream({ type: 'content_block_start', index: 1, content_block: textFrame('') });
+  stream({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '先读清单。' } });
+  emit(frameOf([textFrame('先读清单。')]));
+  stream({ type: 'content_block_stop', index: 1 });
+  stream({ type: 'message_start', message: { model: activeModel } });
+  stream({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } });
+  stream({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '要读 checklist.md。' } });
+  emit(frameOf([{ type: 'thinking', thinking: '要读 checklist.md。', signature: 'c2ln' }], { thinking_duration_ms: 800, thinking_display: 'summarized' }));
+  stream({ type: 'content_block_stop', index: 0 });
+  const read = { type: 'tool_use', id: 'toolu_think', name: 'Read', input: { file_path: 'checklist.md' } };
+  emit(frameOf([read]));
+  emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: read.id, content: 'ok' }] }, parent_tool_use_id: null });
+  emit({ type: 'result', subtype: 'success' });
+}
+
 // `stream held`: a reply (a thinking block, then its text at index 1) stops mid-stream until `.fixture-release` appears;
 // it ends, a Read call follows, and the turn holds again until `.fixture-release-2`. A test joins the session at each point.
 async function streamHeld() {
@@ -637,7 +708,9 @@ function toolSequence() {
 
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   const frame = JSON.parse(line);
-  log({ kind: 'stdin', frame });
+  // The session's one thinking request goes in a record of its own: the tests that compare the stdin frames compare the
+  // turns' frames.
+  log({ kind: frame.request?.subtype === 'set_max_thinking_tokens' ? 'thinking' : 'stdin', frame });
   if (frame.type === 'user') {
     assert.equal(frame.message.role, 'user');
     assert.match(frame.uuid, /^[\da-f-]{36}$/i);
@@ -702,6 +775,14 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     }
     if (prompt === 'tool input stream') {
       void toolInputStream();
+      continue;
+    }
+    if (prompt === 'subagent waiting') {
+      subagentWaiting();
+      continue;
+    }
+    if (prompt === 'thinking summary') {
+      thinkingSummary();
       continue;
     }
     if (prompt === 'stream held') {
@@ -890,6 +971,16 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       emit({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id } });
       emit({ type: 'system', subtype: 'task_updated', task_id: taskId, patch: { status: 'killed', end_time: Date.now() } });
       emit({ type: 'system', subtype: 'task_notification', task_id: taskId, tool_use_id: 'toolu_out_bash', status: 'stopped', output_file: '', summary: '' });
+      continue;
+    }
+    // The session's thinking display, as claude 2.1.337 takes it (set_max_thinking_tokens with only thinking_display);
+    // PF_STATION_CLAUDE_FIXTURE_THINKING=refuse answers as a release that does not know the request.
+    if (frame.request.subtype === 'set_max_thinking_tokens') {
+      assert.deepEqual(frame.request, { subtype: 'set_max_thinking_tokens', thinking_display: 'summarized' });
+      const refused = process.env.PF_STATION_CLAUDE_FIXTURE_THINKING === 'refuse';
+      emit({ type: 'control_response', response: refused
+        ? { subtype: 'error', request_id: frame.request_id, error: 'Unsupported control request subtype: set_max_thinking_tokens' }
+        : { subtype: 'success', request_id: frame.request_id } });
       continue;
     }
     if (frame.request.subtype === 'apply_flag_settings') {

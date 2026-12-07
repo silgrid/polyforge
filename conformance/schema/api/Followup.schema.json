@@ -1,0 +1,81 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/Followup.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "area": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    },
+    "claim_slug": {
+      "type": "string"
+    },
+    "claim_wi": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "fp": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "occurrences": {
+      "type": "integer"
+    },
+    "project": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "resolved_at": {
+      "type": "string"
+    },
+    "resolved_by": {
+      "type": "string"
+    },
+    "severity": {
+      "type": "string"
+    },
+    "sources": {
+      "items": {
+        "$ref": "FollowupSource.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "state": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "created_at",
+    "created_by",
+    "fp",
+    "id",
+    "occurrences",
+    "project",
+    "severity",
+    "sources",
+    "state",
+    "title",
+    "updated_at"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.Followup",
+  "type": "object"
+}

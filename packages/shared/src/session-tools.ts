@@ -44,7 +44,15 @@ export type BackgroundTask = {
   steerable?: true;
   /** An isolated Pi sub-agent's worktree (`…/background/<taskId>/worktree`). */
   worktree?: SubagentWorktree;
+  /**
+   * A running sub-agent that ended its turn to wait on background commands of its own: since when, and each command as
+   * it stands (at most waitingTaskLimit). It runs again when they report.
+   */
+  waiting?: { since: number; tasks: WaitingTask[] };
 };
+/** A background command a waiting sub-agent started: what it runs (its description, else its command) and how it stands. */
+export type WaitingTask = { taskId: string; label: string; startedAt?: number; status: 'running' | 'completed' | 'failed' | 'stopped' };
+export const waitingTaskLimit = 16;
 /** One row of Claude's estimated context breakdown (`/context`); `kind` decides how it is shown, `name` is Claude's. */
 export type UsageCategory = { id: string; name: string; tokens: number; kind: 'used' | 'free' | 'buffer' | 'deferred' };
 /**

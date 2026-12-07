@@ -6,7 +6,7 @@ import { copyText } from '../clipboard.ts';
 import { countdown, formatDuration } from '../format.ts';
 import { ConfirmDialog, toast } from '../ui/index.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
-import { HostError } from '../host-login.ts';
+import { connectionLost, HostError } from '../host-login.ts';
 import { usePoll } from '../poll.ts';
 import { useNow } from '../session-time.ts';
 import { changeGitHub, readGitHub } from './github-client.ts';
@@ -17,6 +17,7 @@ import { GitIdentitySection } from './SettingsGitIdentity.tsx';
 import { Button, DownloadBar, Empty, Help, Icon, installStepText, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import './settings-github.css';
+import { useReadAgain } from '../after-outage.ts';
 
 const installSteps = new Set(['resolve', 'download', 'verify', 'extract', 'check']);
 
@@ -74,6 +75,8 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
     return () => { alive.current = false; clearTimeout(savedTimer.current); };
   }, []);
 
+  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
+  const lost = useReadAgain(() => void load(false));
   async function load(fresh: boolean, signal?: AbortSignal) {
     setReading(true);
     setReadError('');
@@ -81,7 +84,9 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
       const next = await readGitHub(fresh, signal);
       if (!signal?.aborted) accept(next);
     } catch (error) {
-      if (!signal?.aborted) setReadError(errorText(error));
+      if (signal?.aborted) return;
+      if (connectionLost(error)) lost();
+      else setReadError(errorText(error));
     } finally {
       if (!signal?.aborted) setReading(false);
     }

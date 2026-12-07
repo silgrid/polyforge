@@ -67,6 +67,8 @@ export type SettingsPreferences = {
   /** Whole px in 10 px steps (../shell-preferences.ts rangePreferences), kept as its digits as the presets were. */
   paneMinWidth?: `${number}`;
   compact?: boolean;
+  /** 显示思考过程: a reply's thinking summary above its text; off, only 「思考中」 while the model thinks. */
+  chatShowThinking?: boolean;
   /** The Shell panel's terminals (../shell-preferences.ts): lines each keeps, its cursor, its font and its colours. */
   terminalScrollback?: number;
   terminalCursorStyle?: 'block' | 'bar' | 'underline';

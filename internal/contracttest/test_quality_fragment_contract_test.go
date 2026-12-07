@@ -10,8 +10,9 @@ package test
 // the reasonable production-code change it would catch; a test that only
 // asserts source text exists is not a behaviour test; a first red says
 // why — lives once in workflows/_shared/test_quality.md, and the steps
-// that write or judge tests include it: develop's build, micro's fix and
-// the shared review step. The placeholder render inserts a fragment
+// that write tests include it: develop's build and micro's fix (the
+// review judges five blocking classes and leaves the bar to the build and
+// its hand-off gate, so the shared review step never includes it). The placeholder render inserts a fragment
 // verbatim and never re-scans it, so the include lives in the step
 // definition files themselves (never in a vars_files fragment or a skill
 // body), and each including step renders the fragment's operative lines
@@ -119,25 +120,11 @@ func TestTestQualityFragmentReachesItsSteps(t *testing.T) {
 		}
 		testQualityOnce(t, rel, string(out))
 	}
-	// the shared review step renders with the lane's own vars (its
-	// intro/judge fragments arrive as vars_files values)
-	lane, errs := workflow.Load(filepath.Join(v1Root(t), "workflows", "develop"))
-	if len(errs) > 0 || lane == nil {
-		t.Fatalf("the develop lane does not load: %v", errs)
-	}
-	s := lane.Step("review")
-	if s == nil {
-		t.Fatal("the develop lane declares no review step")
-	}
+	// the review renders no copy: the bar is the build's and its gate's
 	rel := "workflows/_shared/steps/review.md"
-	if n := strings.Count(w149CarrierRead(t, rel), "{{test_quality}}"); n != 1 {
-		t.Errorf("%s includes {{test_quality}} %d times, want exactly 1", rel, n)
+	if strings.Contains(w149CarrierRead(t, rel), "{{test_quality}}") {
+		t.Errorf("%s includes {{test_quality}}: the review judges five blocking classes, not the bar", rel)
 	}
-	out, err := workflow.RenderDefinition(filepath.Join(v1Root(t), "workflows", "develop"), "review", s.Vars, s.Params)
-	if err != nil {
-		t.Fatalf("render %s: %v", rel, err)
-	}
-	testQualityOnce(t, rel, string(out))
 }
 
 func TestBuildPlanUnitsCarryTheTestQualityRecord(t *testing.T) {
@@ -166,43 +153,10 @@ func TestBuildPlanUnitsCarryTheTestQualityRecord(t *testing.T) {
 	}
 }
 
-func TestReviewBlocksOnTestQualityViolations(t *testing.T) {
-	// the shared review's test_weakened class names the missing or
-	// contradicted record (polyforge#28: review reads the same bar)
-	review := w68Flat(t, "workflows/_shared/steps/review.md")
-	if !strings.Contains(review, "a unit that misses or contradicts its test-quality record") {
-		t.Error("the shared review's test_weakened class must name the missing-or-contradicted test-quality record")
-	}
-	// the develop judgment carries the three blocking conditions against
-	// the same fragment: no record, text existence only, a red that is
-	// not the recorded one
-	judge := w68Flat(t, "workflows/develop/fragments/review-judge.md")
-	for _, want := range []string{
-		"The shared test-quality bar (`workflows/_shared/test_quality.md`, included in this step's definition)",
-		"blocking `test_weakened` too — a unit whose plan entry carries no test-quality record",
-		"a test that only asserts that some source text exists (unless the acceptance is itself that text or document)",
-		"a unit whose replayed red fails for another reason than its record states",
-	} {
-		if !strings.Contains(judge, want) {
-			t.Errorf("the develop review's judgment must state %q", want)
-		}
-	}
-	// the documents that describe review's blocking classes say it too
-	for rel, want := range map[string]string{
-		"docs/concepts.md":            "and so are a unit without its test-quality record",
-		"docs/contributing.md":        "a unit without its test-quality record or whose replayed red contradicts the recorded reason",
-		"workflows/develop/README.md": "A unit that misses its test-quality record",
-	} {
-		if !strings.Contains(w68Flat(t, rel), want) {
-			t.Errorf("%s must state %q", rel, want)
-		}
-	}
-}
-
 // asyncSettleLines are the operative lines of the bar's settle duty
 // (polyforge#33): a state that settles asynchronously is asserted only
 // after a bounded poll reaches the expected state; one read right after
-// the action is a race and test_weakened; the fix is never a relaxed
+// the action is a race, a weakened test; the fix is never a relaxed
 // assertion or an "at least". Each lives in the fragment and renders
 // exactly once in every step that includes it — a second copy written
 // into a step definition or a review fragment counts twice.
@@ -210,7 +164,7 @@ var asyncSettleLines = []string{
 	"Three duties follow, for every test a step writes:",
 	"**Await the settled state before asserting it.**",
 	"A state that settles asynchronously — the effect of a UI action, a streamed update, a background task — is asserted only after a bounded poll has reached the expected state the test names.",
-	"Reading it once right after the action and asserting on that read is a race with the settling, and is `test_weakened`.",
+	"Reading it once right after the action and asserting on that read is a race with the settling: a weakened test.",
 	"Such a test is fixed by polling, never by relaxing the assertion or weakening an exact expectation to \"at least\".",
 }
 
@@ -265,19 +219,6 @@ func TestW132SettleDutyPollsTheAssertedValue(t *testing.T) {
 		}
 		renders["workflows/"+bs[0]+"/steps/"+bs[1]+".md"] = string(out)
 	}
-	lane, errs := workflow.Load(filepath.Join(v1Root(t), "workflows", "develop"))
-	if len(errs) > 0 || lane == nil {
-		t.Fatalf("the develop lane does not load: %v", errs)
-	}
-	s := lane.Step("review")
-	if s == nil {
-		t.Fatal("the develop lane declares no review step")
-	}
-	out, err := workflow.RenderDefinition(filepath.Join(v1Root(t), "workflows", "develop"), "review", s.Vars, s.Params)
-	if err != nil {
-		t.Fatalf("render review: %v", err)
-	}
-	renders["workflows/_shared/steps/review.md"] = string(out)
 	for rel, def := range renders {
 		f := testQualityFlat(def)
 		for _, line := range w132ExampleLines {
@@ -304,19 +245,6 @@ func TestAsyncSettleDutyReachesItsSteps(t *testing.T) {
 		}
 		renders["workflows/"+bs[0]+"/steps/"+bs[1]+".md"] = string(out)
 	}
-	lane, errs := workflow.Load(filepath.Join(v1Root(t), "workflows", "develop"))
-	if len(errs) > 0 || lane == nil {
-		t.Fatalf("the develop lane does not load: %v", errs)
-	}
-	s := lane.Step("review")
-	if s == nil {
-		t.Fatal("the develop lane declares no review step")
-	}
-	out, err := workflow.RenderDefinition(filepath.Join(v1Root(t), "workflows", "develop"), "review", s.Vars, s.Params)
-	if err != nil {
-		t.Fatalf("render review: %v", err)
-	}
-	renders["workflows/_shared/steps/review.md"] = string(out)
 	for rel, def := range renders {
 		f := testQualityFlat(def)
 		for _, line := range asyncSettleLines {

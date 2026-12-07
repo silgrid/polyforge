@@ -126,19 +126,26 @@ async function laneRefusal(
   if (self < 0) return [`step ${sc.j.step} is no step of lane ${wf.name}`, true];
   const spec = wf.steps[self]!;
   switch (status) {
-    case stepcall.StatusDone: {
+    case stepcall.StatusDone:
+    case stepcall.StatusFixup: {
+      if (status === stepcall.StatusFixup) {
+        const next = wf.steps[self + 1];
+        if (!spec.gate || next === undefined || next.fixupOnly !== true) {
+          return [`fixup is the pass of a gate with a fixup_only step right after it, and ${spec.id} is not one in lane ${wf.name}: hand off done or fail`, true];
+        }
+      }
       const registered = new Set<string>();
       for (const op of stepcall.pendingOps(lines, spec.id, sc.call.round ?? 0)) if (op.verb === stepcall.HubWrapAttrs) registered.add(op.name ?? '');
       const missing = (spec.wrapAttrs ?? []).filter((n) => !registered.has(n));
       if (missing.length > 0) {
         return [
-          `step ${spec.id} registers the wrap attr(s) ${missing.join(', ')} before it hands off done (the lane's wrap_attrs): run \`pf step hub wrap-attrs <name> @<file>\` for each, then hand off again`,
+          `step ${spec.id} registers the wrap attr(s) ${missing.join(', ')} before it hands off ${status} (the lane's wrap_attrs): run \`pf step hub wrap-attrs <name> @<file>\` for each, then hand off again`,
           true,
         ];
       }
       // the owner's explicit release: a done citing an owner message of this round skips the proof gate
       if (perOwner === '') {
-        const why = await fastCheckRefusal(sc, spec);
+        const why = (await fastCheckRefusal(sc, spec)) || (await recordRefusal(sc, spec, status));
         if (why !== '') return [why, true];
       }
       break;
@@ -152,6 +159,10 @@ async function laneRefusal(
             ': a fail without the owner\'s word can rewind no more — ask the owner first (`pf step ask`: one more round, accepting the FAIL on a waivable gate, or cancelling the work item) and hand off as the reply says, citing it with --per-owner',
           true,
         ];
+      }
+      if (perOwner === '') {
+        const why = await recordRefusal(sc, spec, status);
+        if (why !== '') return [why, true];
       }
       break;
     }
@@ -219,13 +230,60 @@ async function fastCheckRefusal(sc: StepCall, spec: StepSpec): Promise<string> {
   return `step ${spec.id} hands off done only with a passing check of each repo it changed (the lane's ${keys.join(', ')}): ${problems.join('; ')} — then hand off again`;
 }
 
+/**
+ * recordRefusal: why a step declaring `record_proof` may not hand off status ("" when it may) — its one result
+ * file must be a passing pf-step-result/1 whose heads carry every task repo at its current HEAD and whose
+ * details.status is the status handed off, so the record and the hand-off cannot say two different things.
+ */
+async function recordRefusal(sc: StepCall, spec: StepSpec, status: string): Promise<string> {
+  const pr = spec.recordProof ?? null;
+  if (pr === null) return '';
+  const rel = pr.result;
+  const abs = join(sc.j.capsuleDir, rel);
+  const run = `run \`${pr.command}\` from the capsule root, then hand off again`;
+  const lead = `step ${spec.id} hands off ${status} only with its record check (the lane's record_proof)`;
+  const notResult = (why: string) => `${lead}: ${rel} is not a pf-step-result/1 result (${why}); ${run}`;
+  if (!insideCapsule(sc.j.capsuleDir, abs)) return notResult('the path leaves the capsule');
+  let real: string;
+  try {
+    real = await realpath(abs);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return `${lead}: no record result at ${rel}; ${run}`;
+    return notResult('unreadable path: ' + gostd.fsError('lstat', abs, e).message);
+  }
+  if (!insideCapsule(sc.j.capsuleDir, real)) return notResult('the path leaves the capsule');
+  let r: ProofResult;
+  try {
+    r = decode(ProofResult, gostd.decodeGoString(await readFile(real))) ?? {};
+  } catch (e) {
+    return notResult((e as Error).message);
+  }
+  if ((r.schema ?? '') !== 'pf-step-result/1') return notResult(`schema ${q(r.schema ?? '')}`);
+  if (r.heads == null) return notResult('no heads');
+  const reposDir = join(sc.j.capsuleDir, capsule.DirRepos);
+  for (const name of await taskrepo.names(reposDir)) {
+    const head = await repoHead(join(reposDir, name));
+    if (head === '') continue;
+    if (r.heads[name] !== head) return `${lead}: ${rel} ran at ${r.heads[name] ?? 'no head'} of repos/${name}, but HEAD is ${head}; ${run}`;
+  }
+  if (r.verdict !== 'pass') {
+    let msg = `${lead}: ${rel} has verdict ${r.verdict ?? 'none'}, not pass (${resultSummary(r.summary ?? '')})`;
+    const hits = hitLines(r.details?.hits ?? null);
+    if (hits !== '') msg += '; hits: ' + hits;
+    return `${msg}; fix it, then ${run}`;
+  }
+  const want = r.details?.status ?? '';
+  if (want !== status) return `${lead}: ${rel} records the status ${q(want)}, not ${status}: hand off what the record says, or fix the record; ${run}`;
+  return '';
+}
+
 /** A pf-step-result/1 file as the done gate reads it. */
 interface ProofResult {
   schema?: string;
   verdict?: string | null;
   heads?: Record<string, string> | null;
   summary?: string;
-  details?: { hits?: ProofHit[] | null };
+  details?: { hits?: ProofHit[] | null; status?: string };
 }
 /** Go proofHit: one deterministic hit a facts.py result carries in details.hits. */
 interface ProofHit {
@@ -247,7 +305,7 @@ const ProofResult: GoType<ProofResult> = go.struct('', () => [
   go.field('verdict', go.ptr(go.string)),
   go.field('heads', go.ptr(go.map(go.string))),
   go.field('summary', go.string),
-  go.field('details', go.struct('', () => [go.field('hits', go.slice(ProofHit))])),
+  go.field('details', go.struct('', () => [go.field('hits', go.slice(ProofHit)), go.field('status', go.string)])),
 ]);
 
 /** Go proofProblem: the failing check of one changed repo ("" when its result is a passing pf-step-result/1 at HEAD). */

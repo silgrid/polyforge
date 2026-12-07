@@ -4,8 +4,10 @@
 // shell (Android, iPhone) logs the device in again with its credential (bridge `reauth`); a browser holds neither, so the page asks for
 // the key once (LoginRenewal.tsx). The pages that fetch on their own go through fetchWithLogin, by the same rules, and
 // read their host's JSON through hostJson, whose failures are one HostError in the page's words.
-import { CommandOutcomeUnknown, errorText, WriteRefused } from '../shared/contract.ts';
-import { hostUnavailableText, untouched } from '../shared/pi-web.ts';
+import { connectionLink } from '../shared/connection-status.ts';
+import type { ConnectionLink } from '../shared/connection-status.ts';
+import { CommandOutcomeUnknown, errorText, HostUnavailable, WriteRefused } from '../shared/contract.ts';
+import { hostUnavailableText, TimedOut, untouched } from '../shared/pi-web.ts';
 import type { Method } from '../shared/pi-web.ts';
 import { trackedFetch } from '../shared/page-debug.ts';
 import { isRecord, record } from '../shared/wire.ts';
@@ -252,7 +254,8 @@ export type HostOutcome = 'refused' | 'unknown';
 /**
  * A request to the page's host (hostJson) without the answer it asked for; `message` is the page's sentence. `status`:
  * the HTTP status, none without an answer. `code`, `detail`: the host's fixed code and its longer words (the 「详情」
- * fold). `outcome`: a write's only. `body`: the host's JSON as it came ({} without one).
+ * fold). `outcome`: a write's only. `body`: the host's JSON as it came ({} without one). `unreachable`: a read that got
+ * no answer from the host service (connectionLost).
  */
 export class HostError extends Error {
   readonly status?: number;
@@ -260,9 +263,11 @@ export class HostError extends Error {
   readonly detail?: string;
   readonly outcome?: HostOutcome;
   readonly body: Record<string, unknown>;
+  readonly unreachable: boolean;
 
-  constructor(message: string, { status, code, detail, outcome, body = {}, cause }: {
+  constructor(message: string, { status, code, detail, outcome, body = {}, cause, unreachable = false }: {
     status?: number; code?: string; detail?: string; outcome?: HostOutcome; body?: Record<string, unknown>; cause?: unknown;
+    unreachable?: boolean;
   } = {}) {
     super(message, cause === undefined ? undefined : { cause });
     this.status = status;
@@ -270,11 +275,13 @@ export class HostError extends Error {
     this.detail = detail;
     this.outcome = outcome;
     this.body = body;
+    this.unreachable = unreachable;
   }
 
   /** The same failure in the page's own sentence (for a refusal's code), with `detail` under it. */
   reworded(message: string, detail = this.detail): HostError {
-    return new HostError(message, { status: this.status, code: this.code, detail, outcome: this.outcome, body: this.body, cause: this });
+    return new HostError(message, { status: this.status, code: this.code, detail, outcome: this.outcome, body: this.body, cause: this,
+      unreachable: this.unreachable });
   }
 }
 
@@ -284,6 +291,29 @@ export const writeRefused = (error: unknown): error is Error =>
 /** A write that may have taken effect: hostJson's unknown outcome, or the transport's (CommandOutcomeUnknown). */
 export const outcomeUnknown = (error: unknown): error is Error =>
   error instanceof CommandOutcomeUnknown || (error instanceof HostError && error.outcome === 'unknown');
+
+/**
+ * A read that got no answer from the host service: no connection, its own time ran out, or a proxy in front of the host
+ * that could not reach it. The page's one connection bar says that (connection-status.ts), so the place that read shows
+ * nothing of it and reads again once the connection is back (connectionRecoveries). A refusal the host answered, a lost
+ * login and a write whose outcome is unknown are not this: they stay where they happened.
+ */
+export const connectionLost = (error: unknown): boolean =>
+  error instanceof HostUnavailable || error instanceof TimedOut || (error instanceof HostError && error.unreachable);
+
+/**
+ * A page's own request outside hostJson that got no answer from the host service (no connection, a proxy's bare
+ * 502/503/504): the connection bar hears it, and the read fails as connectionLost.
+ */
+export function unanswered(cause: unknown, detail = errorText(cause)): HostError {
+  pageRequests.down(detail);
+  return new HostError(hostText.offline, { cause, unreachable: true });
+}
+/** The host service answered such a request. */
+export const answered = () => pageRequests.up();
+
+/** A failure's sentence for the place that met it: none when it is the connection bar's (connectionLost). */
+export const placeError = (error: unknown): string => connectionLost(error) ? '' : errorText(error);
 
 export type HostJsonInit = {
   method?: Method;
@@ -302,9 +332,11 @@ const nonempty = (value: unknown) => typeof value === 'string' && value.trim() ?
 /**
  * The pages' JSON request to their host through `send` (fetchWithLogin: a lost login renews once): the page's own
  * login, no redirect, no cache. Answers the host's JSON object; anything else is a HostError. A 401 says the host's
- * words — after a renewal that failed, the renewal's reason; the caller's abort rejects with its reason.
+ * words — after a renewal that failed, the renewal's reason; the caller's abort rejects with its reason. `link` hears
+ * whether the host service answered (the page's connection bar).
  */
-export function hostJsonFrom(send: (path: string, init: RequestInit & { timeoutMs?: number }) => Promise<Response>) {
+export function hostJsonFrom(send: (path: string, init: RequestInit & { timeoutMs?: number }) => Promise<Response>,
+  link?: Pick<ConnectionLink, 'down' | 'up'>) {
   return async (path: string, { method = 'GET', body, signal, timeoutMs, requestId }: HostJsonInit = {}): Promise<Record<string, unknown>> => {
     const write = method !== 'GET';
     const headers: Record<string, string> = {};
@@ -316,7 +348,8 @@ export function hostJsonFrom(send: (path: string, init: RequestInit & { timeoutM
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     } catch (cause) {
       if (signal?.aborted) throw cause;
-      throw write ? new HostError(hostText.unknown, { outcome: 'unknown', cause }) : new HostError(hostText.offline, { cause });
+      link?.down(errorText(cause));
+      throw write ? new HostError(hostText.unknown, { outcome: 'unknown', cause }) : new HostError(hostText.offline, { cause, unreachable: true });
     }
     const { status } = response;
     const parsed: unknown = await response.json().catch(() => undefined);
@@ -329,13 +362,56 @@ export function hostJsonFrom(send: (path: string, init: RequestInit & { timeoutM
     const fields = { status, code: nonempty(data?.code), detail: nonempty(data?.detail), body: data ?? {} };
     // A proxy that could not reach the host service: a read may go again; a write may have reached it.
     if (!said && (status === 502 || status === 503 || status === 504)) {
-      throw write ? new HostError(hostText.unknown, { ...fields, outcome: 'unknown' }) : new HostError(hostUnavailableText(status), fields);
+      link?.down(hostUnavailableText(status));
+      throw write ? new HostError(hostText.unknown, { ...fields, outcome: 'unknown' })
+        : new HostError(hostUnavailableText(status), { ...fields, unreachable: true });
     }
+    link?.up();
     const outcome = !write ? undefined : data?.outcome === 'refused' ? 'refused'
       : data?.outcome === 'unknown' || status === 408 || (status >= 500 && !said) ? 'unknown' : undefined;
     throw new HostError(said ?? (status === 401 ? hostText.expired : hostText.failed(status)), { ...fields, outcome });
   };
 }
 
-/** The page's JSON request to its own host (hostJsonFrom with fetchWithLogin). */
-export const hostJson = hostJsonFrom(fetchWithLogin);
+/**
+ * The `request` link of the pages' own requests (connection-status.ts), made at their first failure. While it is down it
+ * asks the host something cheap, at once on 「立即重试」 and by itself after these waits (the last repeating): a page that
+ * only reads now and then would otherwise stay 「正在重连」 after the host is back.
+ */
+const pageProbeMs = [2_000, 4_000, 8_000, 15_000];
+let pageLink: ConnectionLink | undefined;
+let pageDown = false;
+let pageProbes = 0;
+let pageTimer: ReturnType<typeof setTimeout> | undefined;
+function probePage() {
+  clearTimeout(pageTimer);
+  pageTimer = undefined;
+  void fetchWithLogin('/api/web-auth', { credentials: 'same-origin', cache: 'no-store', redirect: 'error', timeoutMs: 10_000 })
+    .then(response => {
+      void response.body?.cancel().catch(() => undefined);
+      if (response.status < 502 || response.status > 504) pageRequests.up();
+      else schedulePageProbe();
+    }, schedulePageProbe);
+}
+function schedulePageProbe() {
+  if (!pageDown || pageTimer !== undefined) return;
+  pageTimer = setTimeout(probePage, pageProbeMs[Math.min(pageProbes++, pageProbeMs.length - 1)]);
+}
+const pageRequests: Pick<ConnectionLink, 'down' | 'up'> = {
+  down(detail) {
+    pageLink ??= connectionLink('request', probePage);
+    pageDown = true;
+    pageLink.down(detail);
+    schedulePageProbe();
+  },
+  up() {
+    pageDown = false;
+    pageProbes = 0;
+    clearTimeout(pageTimer);
+    pageTimer = undefined;
+    pageLink?.up();
+  },
+};
+
+/** The page's JSON request to its own host (hostJsonFrom with fetchWithLogin); the connection bar hears whether it answered. */
+export const hostJson = hostJsonFrom(fetchWithLogin, pageRequests);

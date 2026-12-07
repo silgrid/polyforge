@@ -18,7 +18,7 @@ import { createDevices } from './devices.ts';
 import { hostCaReader } from './host-ca.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
-import { readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, sessionFileText, workspacePlaceId } from './files.ts';
+import { readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, sessionFileEntry, sessionFileText, workspacePlaceId } from './files.ts';
 import type { WorkspacePlace } from './files.ts';
 import { sessionImageRoute } from './history-images.ts';
 import { forkSession, rewindSession } from './fork.ts';
@@ -36,7 +36,7 @@ import { createHostHealth } from './host-health.ts';
 import { createHostRemote } from './host-remote.ts';
 import { createHostImage } from './host-image.ts';
 import { createHostUpdate } from './host-update.ts';
-import { HttpError, json, readJson, refused, requestAborted } from './http.ts';
+import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { maxSessionCommandBytes, readImages } from './images.ts';
 import { importV02Sessions } from './import-v02-sessions.ts';
@@ -74,6 +74,7 @@ import { createTeamMessagesRoute } from './team-messages.ts';
 import { createAlertsRoute } from './alerts.ts';
 import { maxUploadBytes, storeUpload } from './uploads.ts';
 import { createWorkItemsRoute } from './work-items.ts';
+import { createRunNotesRoute } from './run-notes.ts';
 import { createWorkflows } from './workflows.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { createWorkspaces } from './workspaces.ts';
@@ -133,7 +134,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   } });
   // The data routes read pf for the (workspace, Cell, project) pairs the workspace registry allows.
   const routes: RouteHandler[] = [workspaces.handle, createMemoryRoute(pf, workspaces.scope),
-    createTeamMessagesRoute(pf, workspaces.scope), createWorkItemsRoute(pf, workspaces.scope),
+    createTeamMessagesRoute(pf, workspaces.scope), createWorkItemsRoute(pf, workspaces.scope), createRunNotesRoute(pf, workspaces.scope),
     // 设置 → 项目 reads and changes each Cell's AIHub projects, not a workspace's pairs; 设置 → 用户 an admin's users.
     createProjectsRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }), createUsersRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }),
     // The AIHub 大盘 reads one Cell's AIHub as its key may read it, not a workspace's pairs (dashboard.ts).
@@ -291,6 +292,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   routes.push(sessionFileDownload(workspace, filePlace)); // 文件栏「下载」(files.ts)
   // 文件栏「保存」(files.ts): a deleted workspace's sessions are read-only history.
   routes.push(sessionFileText(workspace, filePlace, cwd => workspaces.deletedAt(cwd) ? readOnlySession : undefined));
+  // 文件树的新建、重命名、删除 (files.ts): the host login only, so a step agent (no login) gets 401.
+  routes.push(sessionFileEntry(workspace, filePlace, cwd => workspaces.deletedAt(cwd) ? readOnlySession : undefined));
   routes.push(sessionImageRoute((id, name) => store.imagePath(id, name))); // 历史里的图片 (history-images.ts)
   // An OOM kill in the host's cgroup tells every open page (host-memory.ts).
   const hostMemory = watchHostMemory(frame => events.broadcast(frame));
@@ -1094,7 +1097,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const before = contextRoute ? url.searchParams.get('before') : undefined;
       const tail = Number(url.searchParams.get('tail') ?? '50');
       if ((contextRoute && !validId(before)) || !Number.isInteger(tail) || tail < 1 || tail > 200) throw new HttpError(400, 'Invalid history page.');
-      return json(res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined) });
+      return compressedJson(req, res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined) });
     }
     if (agent) {
       const [, id, action] = agent;
