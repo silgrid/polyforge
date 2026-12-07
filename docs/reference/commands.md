@@ -1513,6 +1513,7 @@ tag's `runner` is `gate.py`, its `runner_version` `2`.
 ```
 pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file
                 [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"]
+                [--park question|human-gate|approval|env]
 pf step ask "<question>" | pf step ask - (stdin)
 pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
 pf step memory show <id>
@@ -1796,11 +1797,10 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   you wrote. The `owner_message` event (`at`, `step`, `spawn_n`, `kind`,
   `ask_at`, `by`, `text` — the words verbatim) follows the line. `--by`
   defaults to the configured user. `--by daemon:auto-recommendation` is
-  refused DAEMON-400 and nothing is recorded: that author is the daemon's
-  own automatic reply to a low-star question card (every row ★/★★, after
-  the Cell's `ask_auto_reply_timeout`), and no `pf answer` may impersonate
-  it. The automatic line is delivered like a reply but is never an owner
-  authorization (`--per-owner`, waive/rewind/force-fail, attrs reject it).
+  refused DAEMON-400 and nothing is recorded: that author is reserved for
+  the automatic replies older capsules may carry (the daemon no longer
+  writes any), which are delivered like a reply but are never an owner
+  authorization (`--per-owner`, waive/rewind/force-fail, attrs reject them).
 - **Delivered next.** The step process is alive — idle after its ask
   (inside the warm window), or mid-turn: the message goes into that
   process through its harness's own channel (claude: a stream-json user
@@ -1879,7 +1879,7 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   (`DAEMON-409`).
 - **The question stays the agent's.** The daemon never judges whether
   your words answered it: the agent reads them in its next turn and goes
-  on, asks again (`pf step ask`), or hands off what you asked for — a
+  on, parks again, or hands off what you asked for — a
   cancel, a waiver or a send-back, citing your message (`--per-owner`).
   `pf watch <wi> --once` lists
   `owner_message` and `delivered` among the events.
@@ -2022,7 +2022,7 @@ the lane's own identity.
   diff in one commit) is refused by name — only a merge commit lands a
   change, the summary saying to revert it and merge again with a merge
   commit — and it, a PR closed without merging, one merged with content
-  that does not match the verified change, or one still open is exit 3 — the step asks the owner, never a FAIL back to `sync`,
+  that does not match the verified change, or one still open is exit 3 — the step parks the work item, never a FAIL back to `sync`,
   and the landed set is not taken. Exit 0: every PR landed; 1 (never in
   the human mode): a PR moved, is closed or
   retargeted, was merged elsewhere off the verified head, the default
@@ -2547,7 +2547,6 @@ edit, say) is refused `DAEMON-409` and applies nothing:
 
 The running station applies live keys on the write (`max_concurrent_jobs`,
 `cell_max_concurrent_jobs`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`,
-`ask_auto_reply_enabled`, `ask_auto_reply_timeout`,
 the host default chain — reported `applied` as one `[step_tiers]`
 outcome; the Host's reload swaps the live snapshot every dispatch's
 composition reads, so the next dispatch takes it, polyforge#286), takes the
@@ -2819,15 +2818,14 @@ lane that does not load exits 1 with no document) and prints one JSON
 document (with or without `--json`). `--scenario` names a scenario file
 or a directory of them (`*.yaml`, by name); `--auto` adds the generated
 scenarios — all green, each gate failing once, each gate with `on_fail`
-failing until the rewind budget is spent (the owner is asked and does not
-answer), each skippable step skipped, each human-mergeable step done by a
+failing until the rewind budget is spent (the fail parks the work item), each skippable step skipped, each human-mergeable step done by a
 person (`by: human`); at least one of the two is required. Each scenario
 runs through the real execution driver over in-process stub steps in a
 temporary capsule removed afterwards: no daemon starts, no aihub is
 reached, no repository is touched, and no lane script, proof or command
 runs — a step's result is the scenario's word, done when it says nothing.
 The `pf step handoff` rules the daemon applies are kept: a fail is a
-gate's, a fail on a spent rewind budget asks the owner first, a waive is a
+gate's, a fail on a spent rewind budget parks the run (`blocked`), a waive is a
 waivable gate's. The document is `{ok, contract, lane, dir, source,
 scenarios: [{name, file, auto, ok, error, final, steps, asks, rewinds,
 timeline, expect, mismatches}]}`: `final` is `completed`, `failed_gate`,
@@ -2836,10 +2834,10 @@ without a stop); `timeline` is the run's record — `step_start`, `handoff`,
 `rewind`, `ask`, `protected_stop`, `landing_lock`, `skipped`, `wrap`,
 `stop`. A person answers after the step went idle, so an ask inside the
 landing-lock interval releases the lock: a gate resumes in place, any
-other step re-enters the interval at its enter step. A scenario is
-invalid when it names a step the lane lacks, a fail on a non-gate, an
-owner's waive on a non-waivable gate, a skip, `by` or param the step does
-not declare, or an unknown key. A scenario that is invalid, hits a bound
+other step re-enters the interval at its enter step. A fail on a spent
+rewind budget rewinds once more and stops the run `blocked`. A scenario is
+invalid when it names a step the lane lacks, a fail on a non-gate, a skip,
+`by` or param the step does not declare, or an unknown key. A scenario that is invalid, hits a bound
 or whose `expect` does not hold fails, and the verb exits 1 with the
 document printed. The scenario format is the [bundle-authoring
 chapter](../bundles.md#checking-and-simulating-a-custom-lane)'s. It adds

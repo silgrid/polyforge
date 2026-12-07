@@ -25,11 +25,11 @@ import { setStep, stepOf, type DriverCore } from './core.ts';
 import { parseOutput, rewindActivated, rewindTargetCause, stamp, verdictFor, wakeLoopLocked, capsuleIDFor } from './driver.ts';
 import { pendingAdvance } from './candidates.ts';
 import { applyEpicResumeLocked } from './epicguard.ts';
-import { stepBlockedReason } from './handoff.ts';
+import { reworkExhaustedReason, stepBlockedReason } from './handoff.ts';
 import { applyGateFailIntentLocked, applyIntentLocked } from './intent.ts';
 import { leaseInterval } from './landing.ts';
 import { parkedAskLocked } from './ask.ts';
-import { uncountedFail } from './uncountedrewind.ts';
+import { failRewindBudgetSpent, uncountedFail } from './uncountedrewind.ts';
 import { OutcomeCompleted, OutcomeGateFailed, OutcomeIncomplete, OutcomeIntent, type StepResult } from './result.ts';
 import { applyStepFailedLocked, disposition, emit, FailDaemonRestart, FailDriverRelaunch, type FailureDecision, type StepFailure } from './supervision.ts';
 
@@ -507,8 +507,15 @@ function applyGateFailLocked(d: DriverCore, gate: string, v: GateVerdict, out: R
   let klass = capsule.RewindCharged;
   if (v.perOwner) klass = capsule.RewindOwner;
   else if (uncountedFail(d.workflow, v.failReason)) klass = capsule.RewindUncounted;
+  // A FAIL on a spent budget still rewinds, so the resume reworks from the target instead of judging the same
+  // tree again; the park lands in this same write, so a crash can never leave the rewind without it.
+  const spent = klass === capsule.RewindOwner ? '' : failRewindBudgetSpent(d.workflow, d.exec, v.failReason);
   applyRewindRangeLocked(d, tIdx, gIdx, target, gate, CauseGateFailRewind, klass, info);
   closeGateRoundLocked(d, gate, out, 'FAIL verdict rewound the workflow to ' + target);
+  if (spent !== '') {
+    d.exec.workflow_status = StatusBlocked;
+    d.exec.blocked_reason = reworkExhaustedReason(gate, target, spent, v.failReason);
+  }
 }
 
 /**

@@ -8,7 +8,7 @@
 export const RunSummarySchema = 'pf-run-summary/1';
 
 type Usage = { input: number; cache_read: number; cache_write: number; output: number };
-type ReasonKind = '' | 'rework_exhausted' | 'model_unavailable' | 'other';
+type ReasonKind = '' | 'rework_exhausted' | 'model_unavailable' | 'parked' | 'other';
 type ReviewClass = 'bug' | 'ac_gap' | 'regression' | 'ruling' | 'project_rule';
 
 /** The fields of a pf-run-summary/1 record this module reads (the schema is the full contract). */
@@ -257,6 +257,12 @@ export function laneStats(rows: readonly RunSummary[]): LaneStats {
     tickets: tickets.length, skipped, versions, overall: block(tickets),
     by_version: Object.fromEntries(versions.map(v => [v, block(groups.get(v)!)])),
   };
+}
+
+/** The summaries of the tickets laneStats counts under `version` (the version of each ticket's latest capsule). */
+export function versionRows(rows: readonly RunSummary[], version: string): RunSummary[] {
+  const keep = new Set(ticketsOf(rows).tickets.filter(t => versionKey(t.capsules.at(-1)!) === version).map(t => t.capsules[0]!.work_item.id));
+  return rows.filter(s => s?.schema === RunSummarySchema && keep.has(s.work_item.id));
 }
 
 /** The metric a suggestion expects to move: a fixed set, so a comparison across versions can read it. */

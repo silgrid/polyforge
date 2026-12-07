@@ -9,7 +9,7 @@
 import { gostd } from '@polyforge/pf-core';
 import type { driver } from '../../seams/index.ts';
 import { currentSpawnN, fact, snapshot } from '../loop/index.ts';
-import { TransLeaseMark, TransLeaseReentry, emit, leaseInterval, now, transition, type DriverCore } from '../state/index.ts';
+import { TransLeaseMark, TransLeaseReentry, emit, leaseInterval, now, stepBlockedPrefix, transition, type DriverCore } from '../state/index.ts';
 import { parkedAsk } from './ask.ts';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { sleepFor } from './internal.ts';
@@ -111,6 +111,22 @@ export async function releaseLeaseForAsk(d: DriverCore, stepID: string): Promise
     }
     await releaseLease(d, 'ask');
   }
+}
+
+/**
+ * Whether the park keeps its gate in place inside the interval: the gate handed off blocked itself (a person's
+ * merge or review, a red only a person can settle), so its resume must not re-run sync over work a person may
+ * already have landed.
+ */
+export function parkKeepsGate(d: DriverCore): boolean {
+  const spec = d.workflow.step(snapshot(d).current_step ?? '');
+  return spec !== null && spec.gate === true && (snapshot(d).blocked_reason ?? '').startsWith(stepBlockedPrefix);
+}
+
+/** Marks the interval's re-entry for a blocked workflow, unless the park keeps its gate in place. */
+export async function markParkReentry(d: DriverCore): Promise<void> {
+  if (parkKeepsGate(d)) return;
+  await markLeaseReentry(d);
 }
 
 /**

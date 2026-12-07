@@ -94,3 +94,48 @@ func TestIdempotentCreateFilesOnce(t *testing.T) {
 		t.Fatal("a refused create wrote a row")
 	}
 }
+
+// TestOpenMaxCountsAfterTheReplay: a schedule's create with open_max replays
+// its key whatever the count (a rerun on another host or after a crash
+// finds its work item); a new key is refused OPEN_LIMIT at the bound and
+// writes nothing; a finished work item no longer counts; only a
+// schedule's create takes the bound.
+func TestOpenMaxCountsAfterTheReplay(t *testing.T) {
+	env := newEnv(t)
+	req := func(key string) CreateRequest {
+		return CreateRequest{Project: "alpha", Goal: "sweep " + key, Reporter: env.UserID, IdempotencyKey: key,
+			Source: "schedule:sweep", OpenMax: 1}
+	}
+	first, created, err := env.WIs.CreateIdempotent(req("b1"))
+	if err != nil || !created {
+		t.Fatalf("the first create: %v %v", created, err)
+	}
+	again, created, err := env.WIs.CreateIdempotent(req("b1"))
+	if err != nil || created || again.ID != first.ID {
+		t.Fatalf("the rerun with the same key must replay %s past the bound: %v %v", first.ID, created, err)
+	}
+	n := idemCount(t, env)
+	_, _, err = env.WIs.CreateIdempotent(req("b2"))
+	if !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "OPEN_LIMIT" {
+		t.Fatalf("a new key at the bound: %v, want CORE-409 OPEN_LIMIT", err)
+	}
+	if idemCount(t, env) != n {
+		t.Fatal("a create refused at the bound wrote a row")
+	}
+	other := req("o1")
+	other.Source = "schedule:other"
+	if _, created, err := env.WIs.CreateIdempotent(other); err != nil || !created {
+		t.Fatalf("another schedule's bound is its own: %v %v", created, err)
+	}
+	if _, err := env.DB.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, api.StatusCanceled, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, created, err := env.WIs.CreateIdempotent(req("b2")); err != nil || !created {
+		t.Fatalf("a finished work item no longer counts: %v %v", created, err)
+	}
+	human := req("h1")
+	human.Source = api.SourceHuman
+	if _, _, err := env.WIs.CreateIdempotent(human); !IsCode(err, api.ErrCoreBadInput) {
+		t.Fatalf("open_max on a human's create: %v, want CORE-400", err)
+	}
+}

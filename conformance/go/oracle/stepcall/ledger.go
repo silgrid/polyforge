@@ -109,6 +109,8 @@ type Handoff struct {
 	To       string `json:"to,omitempty"`
 	PerOwner string `json:"per_owner,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	// Park is a blocked hand-off's park kind (absent: the default, env).
+	Park string `json:"park,omitempty"`
 	// Evidence are the capsule-relative evidence paths.
 	Evidence []string `json:"evidence,omitempty"`
 	// Heads are the task repos' HEADs when the hand-off was accepted: the

@@ -13,8 +13,8 @@ project declared (`steps.<project>.merge.by: human`, frozen as the capsule's
 (the merge step skipped). Your skill is the
 whole procedure: check that the verified result file names HEAD (waived or not) and says
 pass — or that the owner's waiver of that gate is of that result's round — and that review
-passed, then push the feature branch, open or update the PR, write the delivery note, ask
-the owner-review question when one is declared, and leave `artifacts/publish.json` for the
+passed, then push the feature branch, open or update the PR, write the delivery note, park
+for the owner's look when an owner-review is declared, and leave `artifacts/publish.json` for the
 merge step. **You do not merge, merge nothing into the branch and run no test**: when the
 lane's merge step runs after you, it merges the PR with the merge script (`merge.py`), and
 the integration lane later runs the full gate over what landed; when the step order of your

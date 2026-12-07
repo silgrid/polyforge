@@ -26,23 +26,16 @@ export interface Defaults {
   modelErrorGraceMs?: number;
   /** How long a step process that asked the owner is kept resident for the reply (default DefaultAskWarmWindow). */
   askWarmWindowMs?: number;
-  /** The Cell's automatic-reply switch for a low-star question card (polyforge#239); null/absent = unset (on). */
-  askAutoReplyEnabled?: boolean | null;
-  /** How long a low-star card may wait before the daemon answers it (default 30m; non-positive = the default). */
-  askAutoReplyTimeoutMs?: number;
   /** The slow-model judgement's single-call bounds (polyforge#51; 0 = the documented defaults). */
   slowModelMedianLatencyMs?: number;
   slowModelP90LatencyMs?: number;
 }
 
-/** Defaults after fillDefaults: every key present; silenceMs may stay 0 and askAutoReplyEnabled null. */
+/** Defaults after fillDefaults: every key present; silenceMs may stay 0. */
 export type FilledDefaults = Required<Defaults>;
 
 /** The documented warm window of a step awaiting the owner: ~15 minutes (owner ruling Q9). ms. */
 export const DefaultAskWarmWindow = 15 * 60_000;
-
-/** The documented wait after which a low-star question card is answered (polyforge#239). ms. */
-export const DefaultAskAutoReplyTimeout = 30 * 60_000;
 
 /** Rule 4's single-call latency bounds (polyforge#51), the [daemon] keys' documented defaults. ms. */
 export const DefaultSlowModelMedianLatency = 60_000;
@@ -56,8 +49,7 @@ export const MinSlowModelCalls = 5;
 
 /**
  * Go: Defaults.Fill — the defaults with every zero field replaced (silenceMs
- * stays 0: it is resolved per harness by silenceFor; askAutoReplyEnabled stays
- * as given).
+ * stays 0: it is resolved per harness by silenceFor).
  */
 export function fillDefaults(d: Defaults): FilledDefaults {
   const pos = (v: number | undefined, def: number): number => (v !== undefined && v > 0 ? v : def);
@@ -68,8 +60,6 @@ export function fillDefaults(d: Defaults): FilledDefaults {
     driverStallMs: pos(d.driverStallMs, 10 * 60_000),
     modelErrorGraceMs: pos(d.modelErrorGraceMs, DefaultModelErrorGrace),
     askWarmWindowMs: pos(d.askWarmWindowMs, DefaultAskWarmWindow),
-    askAutoReplyEnabled: d.askAutoReplyEnabled ?? null,
-    askAutoReplyTimeoutMs: pos(d.askAutoReplyTimeoutMs, DefaultAskAutoReplyTimeout),
     slowModelMedianLatencyMs: pos(d.slowModelMedianLatencyMs, DefaultSlowModelMedianLatency),
     slowModelP90LatencyMs: pos(d.slowModelP90LatencyMs, DefaultSlowModelP90Latency),
   };

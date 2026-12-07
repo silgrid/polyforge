@@ -89,6 +89,9 @@ type Lane struct {
 	// it must name a step of this lane (the runtime writes it into the
 	// marker, the driver rewinds to it; polyforge#117 r4).
 	ResumeReset string
+	// OwnerAsks is the lane's `owner_asks`: a step of the lane may ask
+	// the owner at run time (false when undeclared).
+	OwnerAsks bool
 	// LeaseInterval is the lane's `landing_lock`: the closed step interval
 	// (enter..exit, inclusive) in which the daemon holds the server
 	// landing lease of the ticket's repositories at its target branch
@@ -190,10 +193,10 @@ type UncountedRewinds struct {
 	// failing step's script summary; the rest of the line varies).
 	ReasonContains string
 	// Max is the class's own budget: once the class's uncounted rewinds
-	// reach it, a matching FAIL without the owner's word is refused, so
-	// the gate asks the owner first — exactly like a spent max_rewinds.
-	// The loader fills DefaultUncountedRewinds when the lane declares
-	// no max; 0 is a valid budget: every matching FAIL asks the owner.
+	// reach it, a matching FAIL parks the work item — exactly like a
+	// spent max_rewinds. The loader fills DefaultUncountedRewinds when the
+	// lane declares no max; 0 is a valid budget: every matching FAIL
+	// parks it.
 	Max int
 }
 
@@ -469,7 +472,7 @@ func (l *loader) load() *Lane {
 	if hasMax {
 		if v, ok := l.intValue(file, off, maxNode, "max_rewinds"); ok {
 			if v < 0 {
-				l.at(CodeInvalidValue, file, off, maxNode, "max_rewinds", "%d is negative (0 = every gate FAIL asks the owner)", v)
+				l.at(CodeInvalidValue, file, off, maxNode, "max_rewinds", "%d is negative (0 = every gate FAIL parks the work item)", v)
 			}
 			lane.MaxRewinds = v
 		}
@@ -497,6 +500,9 @@ func (l *loader) load() *Lane {
 				l.at(CodeInvalidValue, file, off, n, "children_branch", "%s", msg)
 			}
 		}
+	}
+	if n, ok := keys["owner_asks"]; ok {
+		lane.OwnerAsks, _ = l.boolValue(file, off, n, "owner_asks")
 	}
 	if n, ok := keys["epic"]; ok {
 		lane.Epic, _ = l.boolValue(file, off, n, "epic")
@@ -841,7 +847,7 @@ func (l *loader) uncountedRewinds(file string, off int, n *yaml.Node) *Uncounted
 	if mn, ok := keys["max"]; ok {
 		if v, good := l.intValue(file, off, mn, "uncounted_rewinds.max"); good {
 			if v < 0 {
-				l.at(CodeInvalidValue, file, off, mn, "uncounted_rewinds.max", "%d is negative (0 = every matching FAIL asks the owner)", v)
+				l.at(CodeInvalidValue, file, off, mn, "uncounted_rewinds.max", "%d is negative (0 = every matching FAIL parks the work item)", v)
 			} else {
 				c.Max = v
 			}

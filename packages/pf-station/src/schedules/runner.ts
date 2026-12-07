@@ -56,7 +56,6 @@ export interface RunHub {
   createWorkItemIdempotent(req: CreateWorkItemRequest, source?: string): Promise<{ workItem: api.WorkItem; created: boolean }>;
   addComment(id: string, req: api.AddCommentRequest): Promise<unknown>;
   sendMessage(req: api.SendMessage): Promise<unknown>;
-  listWorkItemsFilteredRaw(f: { project?: string; status?: string; limit?: number; source?: string }): Promise<Buffer | null>;
 }
 
 /** What one run reads besides the schedule. */
@@ -202,18 +201,6 @@ function renderActions(s: Schedule, ctx: Record<string, unknown>, project: strin
   });
 }
 
-/**
- * openFiled: how many work items the schedule filed in the project are still open, or null when this AIHub cannot
- * tell (its answer carries no source: the bound is then not applied, and the log says so once per run).
- */
-async function openFiled(hub: RunHub, project: string, name: string): Promise<number | null> {
-  const raw = await hub.listWorkItemsFilteredRaw({ project, source: `schedule:${name}`, limit: 1000 });
-  const doc = raw === null ? null : (JSON.parse(raw.toString('utf8')) as { items?: Record<string, unknown>[] } | Record<string, unknown>[]);
-  const items = Array.isArray(doc) ? doc : (doc?.items ?? []);
-  if (items.some((it) => !Object.hasOwn(it, 'source'))) return null;
-  return items.filter((it) => it.source === wistatus.SourceSchedulePrefix + name && !wistatus.isTerminal(String(it.status))).length;
-}
-
 /** runOnce: the whole run; never rejects (a failure is the record's result and detail). */
 export async function runOnce(input: RunInput): Promise<RunRecord> {
   const t0 = input.now();
@@ -281,11 +268,6 @@ export async function runOnce(input: RunInput): Promise<RunRecord> {
     if (key !== '') rec.key = key;
     const files = actions.filter((a) => a.verb === 'file').length;
     if (files > s.perRun) return done(RunLimitReached, `the run would file ${files} work items: per_run is ${s.perRun}`);
-    if (files > 0 && s.open > 0) {
-      const open = await openFiled(input.hub, input.project, s.name).catch(() => null);
-      if (open === null) input.log(`daemon: schedule ${s.name} (${input.project}): this AIHub does not tell a work item's source, so the open bound (${s.open}) is not applied`);
-      else if (open >= s.open) return done(RunLimitReached, `${open} work item(s) it filed are still open: open is ${s.open}`);
-    }
     rec.filed = [];
     rec.replayed = [];
     let filed = '';
@@ -294,7 +276,8 @@ export async function runOnce(input: RunInput): Promise<RunRecord> {
         const fill = (t: string): string => t.split(FiledMarker).join(filed);
         switch (a.verb) {
           case 'file': {
-            const req = { ...a.req, goal: fill(a.req.goal ?? ''), ...(a.req.content ? { content: fill(a.req.content) } : {}) };
+            // the open bound is the AIHub's, judged after the key's replay: a rerun always finds its work item
+            const req = { ...a.req, goal: fill(a.req.goal ?? ''), ...(a.req.content ? { content: fill(a.req.content) } : {}), ...(s.open > 0 ? { open_max: s.open } : {}) };
             if (a.req.relations) req.relations = a.req.relations.map((x) => ({ kind: x.kind, from: fill(x.from) }));
             const r = await input.hub.createWorkItemIdempotent(req, wistatus.SourceSchedulePrefix + s.name);
             filed = r.workItem.slug || r.workItem.id;
@@ -316,6 +299,7 @@ export async function runOnce(input: RunInput): Promise<RunRecord> {
         }
       }
     } catch (err) {
+      if (reason(err) === 'OPEN_LIMIT') return done(RunLimitReached, `${extraOf(err, 'open') || '?'} work item(s) it filed are still open: open is ${s.open}`);
       return done(RunActionError, `an action failed: ${errorText(err)}`);
     }
     const what = [rec.filed.length > 0 ? `filed ${rec.filed.join(', ')}` : '', rec.replayed.length > 0 ? `already filed ${rec.replayed.join(', ')}` : ''].filter((x) => x !== '');

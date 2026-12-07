@@ -224,9 +224,9 @@ export function asks(dir: string): Promise<capsule.AskLine[]> {
 }
 
 // ---------------------------------------------------------------------------
-// The ask tests' fixtures (ask_test.go, autoanswer_commit_test.go).
+// The ask tests' fixtures (ask_test.go).
 
-/** Go: autoAnswerClock — a clock standing still until advanced. */
+/** A clock standing still until advanced. */
 export class FixedClock {
   #at: number;
   constructor(at: string) {
@@ -259,14 +259,14 @@ export async function waitUntil(what: string, cond: () => boolean | Promise<bool
   throw new Error(`timed out waiting for ${what}`);
 }
 
-/** Go: autoAnswerCardTwoRows. */
-export const autoAnswerCardTwoRows =
+/** A question card's text. */
+export const askCardText =
   '| 问题 | 推荐选项 | 理由 | 重点关注程度 |\n' +
   '|---|---|---|---|\n' +
   '| 1. 格式 | A：JSON | 可审计 | ★ |\n' +
   '| 2. 重试 | B：两次 | 有界 | ★★ |\n';
 
-/** Go: writeAutoAnswerWorkItem — runtime-state/work-item.json with content. */
+/** runtime-state/work-item.json with content. */
 export async function writeWorkItem(dir: string, content: string, extra: Partial<capsule.WorkItemDoc> = {}): Promise<void> {
   const doc: capsule.WorkItemDoc = { id: 'wi_run', project: 'proj', goal: 'g', content, ...extra };
   const path = join(dir, capsule.WorkItemJSON);
@@ -274,13 +274,12 @@ export async function writeWorkItem(dir: string, content: string, extra: Partial
   await writeFile(path, marshal(capsule.WorkItemDoc, doc));
 }
 
-/** Go: seedAutoAnswerCapsule — the work item, an execution with step in progress under n, its ask (base-1m) and, withAwaiting, its T0 line at base. */
-export async function seedAutoAnswerCapsule(
+/** The work item, an execution with step in progress under n and its ask at base-1m. */
+export async function seedAskCapsule(
   dir: string,
   step: string,
   n: number,
   base: string,
-  withAwaiting: boolean,
   content = 'ordinary ticket',
 ): Promise<capsule.AskLine> {
   await writeWorkItem(dir, content);
@@ -294,20 +293,14 @@ export async function seedAutoAnswerCapsule(
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, marshal(capsule.Execution, ex));
   const b = Date.parse(base);
-  const ask: capsule.AskLine = { at: rfc(b - 60_000), step, spawn: n, kind: capsule.AskKindAsk, text: autoAnswerCardTwoRows };
+  const ask: capsule.AskLine = { at: rfc(b - 60_000), step, spawn: n, kind: capsule.AskKindAsk, text: askCardText };
   await capsule.appendAsk(dir, ask);
-  if (withAwaiting) await capsule.appendAsk(dir, { at: rfc(b), step, spawn: n, kind: capsule.AskKindAwaiting, ask_at: ask.at });
   return ask;
 }
 
 /** time.Time.UTC().Format(time.RFC3339Nano) of epoch milliseconds. */
 export function rfc(ms: number): string {
   return gostd.formatRFC3339NanoUTC(BigInt(ms) * 1_000_000n);
-}
-
-/** Go: autoReplies — the automatic replies to askAt. */
-export function autoReplies(lines: readonly capsule.AskLine[], askAt: string): capsule.AskLine[] {
-  return lines.filter((l) => l.kind === capsule.AskKindReply && l.ask_at === askAt && l.by === capsule.AutoAnswerBy);
 }
 
 export interface AskEnv extends TestEnv {
