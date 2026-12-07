@@ -6,6 +6,7 @@ import { SCHEDULE_ROUTES, type ScheduleRoutesDeps } from './routes.ts';
 export * from './runner.ts';
 export * from './runlog.ts';
 export * from './scheduler.ts';
+export * from './landingbatches.ts';
 export { PullReady, ScheduleListT, ScheduleRowT, ScheduleRunAnswerT, SCHEDULE_ROUTES, rowOf, type ScheduleRow, type ScheduleRoutesDeps } from './routes.ts';
 
 /** Attaches the four schedule rows (SCHEDULE_ROUTES). */

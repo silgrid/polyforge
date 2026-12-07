@@ -62,6 +62,11 @@ var microFixOutputs = regexp.MustCompile(`(?m)^    outputs:\n      artifacts: \[
 // artifacts (the micro-bounds re-run), which leave with them.
 var microReviewVerifies = regexp.MustCompile(`(?m)^    verifies:\n(?:      - \{ artifact: artifacts/(?:fix|facts)/[^\n]*\n)+`)
 
+// wrapStepBlock matches the shipped lanes' wrap step (its block runs to the
+// file's end): a scenario that does not script it runs the lane without it,
+// wrapping up as a lane without a wrap step does (the close's own marks).
+var wrapStepBlock = regexp.MustCompile(`(?m)^  - id: wrap\n(?:(?:    [^\n]*)?\n?)*`)
+
 // stepWallBudget matches one step-level `budget: { wall_minutes: N }`
 // override (the flow-map holds ONLY wall_minutes): an entry of a
 // one-line step, or the whole `budget:` line of a block-form step.
@@ -78,6 +83,9 @@ func (u *v1Install) workflowsPath() string {
 	}
 	if u.strippedWF == "" {
 		u.strippedWF = copyWorkflowsDir(u.t, shipped, !u.keepDeliver)
+		if !u.keepWrap {
+			stripWrapSteps(u.t, u.strippedWF)
+		}
 		if n := u.microMaxRewinds; n != 0 {
 			setMicroMaxRewinds(u.t, u.strippedWF, n)
 		}
@@ -187,11 +195,13 @@ func reviewStepListWorkflowsDir(t *testing.T) string {
 }
 
 // strippedWorkflowsDir copies the shipped workflows tree into a test temp
-// dir with the delivery steps removed from every workflow.yaml, for daemons
+// dir with the delivery and wrap steps removed from every workflow.yaml, for daemons
 // started by harnesses other than v1Install (w113/w079, v3).
 func strippedWorkflowsDir(t testing.TB, shipped string) string {
 	t.Helper()
-	return copyWorkflowsDir(t, shipped, true)
+	dir := copyWorkflowsDir(t, shipped, true)
+	stripWrapSteps(t, dir)
+	return dir
 }
 
 // TestStrippedCopiesLoad pins the file's own rule — "Every copy is a lane
@@ -261,6 +271,25 @@ func copyWorkflowsTrees(t testing.TB, rewrite func([]byte) []byte, trees ...stri
 		}
 	}
 	return dst
+}
+
+// stripWrapSteps removes the wrap step from every workflow.yaml of an
+// already-copied workflows tree.
+func stripWrapSteps(t testing.TB, dir string) {
+	t.Helper()
+	err := filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || filepath.Base(p) != workflow.WorkflowFile {
+			return err
+		}
+		raw, rerr := os.ReadFile(p)
+		if rerr != nil {
+			return rerr
+		}
+		return os.WriteFile(p, wrapStepBlock.ReplaceAll(raw, nil), info.Mode().Perm())
+	})
+	if err != nil {
+		t.Fatalf("strip the wrap steps of %s: %v", dir, err)
+	}
 }
 
 // stripStepWallBudgets removes the step-level wall_minutes overrides from

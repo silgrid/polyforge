@@ -6,7 +6,8 @@
 // declaration order once the dispatch hands off done. The checks here are
 // shape only — what is written is the step's.
 
-import { go, marshal, GoRawJSON, type GoType, api } from '@polyforge/pf-core/contract';
+import { go, marshal, GoRawJSON, type GoType, api, wistatus } from '@polyforge/pf-core/contract';
+import { Relation } from '@polyforge/pf-core/aihub';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { jsonValid, unmarshalAny } from '../sessionjsonl/goio.ts';
 import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';
@@ -54,6 +55,8 @@ export interface Op {
   content?: string;
   priority?: string;
   labels?: string[] | null;
+  /** file: the edges written with the create, each from its work item (an id, a slug or key:<K>) to the new one */
+  relations?: Relation[] | null;
   /** attrs: the work item written (an id, a slug or key:<K>) */
   target?: string;
   /** attrs: the fence (each attrs path must hold its JSON value; map[string]any) */
@@ -77,6 +80,7 @@ export const Op: GoType<Op> = go.struct('stepcall.Op', () => [
   go.field('content', go.string, 'omitempty'),
   go.field('priority', go.string, 'omitempty'),
   go.field('labels', go.slice(go.string), 'omitempty'),
+  go.field('relations', go.slice(Relation), 'omitempty'),
   go.field('target', go.string, 'omitempty'),
   go.field('if', go.map(go.any), 'omitempty'),
   go.field('per_owner', go.string, 'omitempty'),
@@ -94,7 +98,8 @@ const attrPathSrc = '^[a-z0-9_]+(\\.[a-z0-9_]+)*$';
 
 /**
  * Checks one write's shape: a known write verb and the verb's fields. A file
- * needs its key, lane, goal and content; an attrs write its target, a key, a
+ * needs its key, lane, goal and content, and each relation a known kind and
+ * a work item; an attrs write its target, a key, a
  * JSON value and attrs paths in its if; a wrap attr a name and a JSON value.
  * Answers the defect, null when the write is well-formed.
  */
@@ -107,6 +112,11 @@ export function checkOp(op: Op): Error | null {
       if (blank(op.lane)) return new Error('file: --lane is required');
       if (blank(op.goal)) return new Error('file: --goal is required');
       if (blank(op.content)) return new Error('file: --content is required');
+      for (const r of op.relations ?? []) {
+        if (!(wistatus.DependencyKinds as readonly string[]).includes(r.kind) || blank(r.from)) {
+          return new Error(`file: the relation ${goQuote(r.kind + ':' + r.from)} is not KIND:ID with KIND one of ${wistatus.DependencyKinds.join(', ')}`);
+        }
+      }
       break;
     case HubAttrs:
       if (blank(op.target)) return new Error('attrs: the work item is required');
@@ -132,8 +142,8 @@ function rawValid(v: GoRawJSON | undefined): boolean {
 }
 
 /**
- * The keys op references (key:<K> as its target or, an attrs write's, as any
- * string inside its value), in order of appearance, each once. (Go walks a
+ * The keys op references (key:<K> as its target, a file's as a relation's
+ * work item or, an attrs write's, as any string inside its value), in order of appearance, each once. (Go walks a
  * JSON object in map order, which is random; TS walks it in the text's order.)
  */
 export function keyRefs(op: Op): string[] {
@@ -146,6 +156,7 @@ export function keyRefs(op: Op): string[] {
     return s;
   };
   add(op.target ?? '');
+  for (const r of op.relations ?? []) add(r.from);
   if (op.verb === HubAttrs) {
     let v: unknown;
     let ok = true;
@@ -177,6 +188,7 @@ export function resolveRefs(op: Op, refs: ReadonlyMap<string, string>): Op {
   };
   const out: Op = { ...op };
   if (out.target) out.target = resolve(out.target);
+  if (out.relations) out.relations = out.relations.map((r) => ({ kind: r.kind, from: resolve(r.from) }));
   if (out.verb === HubAttrs) {
     let v: unknown;
     try {

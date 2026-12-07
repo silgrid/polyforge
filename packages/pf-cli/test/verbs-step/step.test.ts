@@ -158,3 +158,16 @@ test('pf step note: the note, its list and the wrap mark go to the station as no
     assert.equal(seen.length, 3);
   });
 });
+
+test('pf step followup: the report and the project list go to the station as followup.*; an encode-check work item is said', T, async () => {
+  const item = '{"id":"fu_1","project":"p","fp":"x","title":"retry budget","severity":"unrated","state":"unclaimed","occurrences":2,"sources":[],"created_by":"u","created_at":"t","updated_at":"t"}';
+  await inStep((verb) => ({ body: verb === 'followup.list' ? `{"followups":[${item}],"total":1}` : `{"followup":${item},"created":false,"linked":true,"encode_check":"p#9"}` }), async (env, seen) => {
+    let r = await runPf(['step', 'followup', '--title', 'retry budget', '--area', 'core', '--note', 'win_1', 'seen', 'twice'], env);
+    assert.deepEqual(r, { code: 0, stdout: 'already in the ledger, now seen again: fu_1 (seen 2)\nseen more than once: p#9 was filed to encode it as a check\n', stderr: '' });
+    assert.deepEqual(JSON.parse(seen[0]!.body), { args: { area: 'core', body: 'seen twice', note: 'win_1', recurs: '', severity: '', title: 'retry budget' }, verb: 'followup.add' });
+    r = await runPf(['step', 'followup', 'list', '--mine'], env);
+    assert.deepEqual(r, { code: 0, stdout: 'fu_1  unclaimed  seen 2  retry budget\n', stderr: '' });
+    assert.deepEqual(JSON.parse(seen[1]!.body), { args: { area: '', mine: true, state: 'all' }, verb: 'followup.list' });
+    assert.equal((await runPf(['step', 'followup', 'x'], env)).code, 1, 'no --title');
+  });
+});

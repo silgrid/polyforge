@@ -109,8 +109,8 @@ reviews, pitfalls, experience. Written with `pf remember`, searched with
 `pf recall`. Memories are non-binding history — a decision or authoring
 step (its skill runs `pf step recall`) recalls them for context,
 never as instructions; the gates and the release steps do not recall. The
-last step of a workflow writes the work item's one wrap-summary memory under
-the project's memory policy. The items a delivery leaves for later are not
+lane's wrap step (in a lane without one, its last step) writes the work
+item's one wrap-summary memory under the project's memory policy. The items a delivery leaves for later are not
 memories: they are rows of the follow-up ledger, an AIHub table read and
 written with `pf file followup` (one row per item of a project, every work
 item that reported it a source).
@@ -960,10 +960,17 @@ their landings enter the batch like the lane's own merges do.)
 — its attrs `integrate.branch` (none: each repo's default branch). The
 default branch and every open epic's children branch each carry their own
 line of batches: one unfinished batch per branch, branches side by side.
-A person files a batch (`pf file create --bundle integrate --project <p>
---goal <text>`, then `pf submit <batch>`); `integrate.py count` tells
-whether a branch has seen enough landings since its last batch (three by
-default; one once the branch is frozen).
+The built-in schedule `integrate-trigger` files the batches once a host's
+operator switched it on there (`pf ops schedules enable integrate-trigger`;
+it is off on a fresh or upgraded host, since a batch tags the repositories
+and runs the gate): every minute, for each branch with no unfinished batch, it counts the landings since the
+branch's last batch (`integrate.py count`, over the host's own bare copies
+of the repos) and at three (one once the default branch is frozen for a
+release; one when no batch covered the branch yet) files a batch ready on
+the lane, stamped `schedule:integrate-trigger`, once per branch and
+previous batch whichever host looks first. A person may still file one
+(`pf file create --bundle integrate --project <p> --goal <text>`, then
+`pf submit <batch>`).
 
 **A landing** is any first-parent commit of the branch
 (`workflows/_shared/scripts/pfstep/landings.py`): it belongs to the work

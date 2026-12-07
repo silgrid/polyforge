@@ -21,7 +21,7 @@ import (
 
 // followupStepStatuses are the statuses in which a workflow step may
 // report an item: its work item is wrapping up.
-var followupStepStatuses = map[string]bool{api.StatusRunning: true}
+var followupStepStatuses = map[string]bool{api.StatusWrapping: true}
 
 // FollowupManager owns the followups and followup_sources tables.
 type FollowupManager struct{ db *DB }

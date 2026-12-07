@@ -147,8 +147,13 @@ on its `pf ops status --json` row) does not keep the Host busy
 **`pf ops schedules`.** `pf ops schedules [list]` lists the routed Cell's
 schedules ([schedule contract](schedule-contract.md)) — the Bundle's
 built-in ones (`pull-ready`, whose switch stays `pf ops auto`,
-`alerts-scan`, and `prep-cascade`, which moves a ready work item whose
-dependency blocker failed or was canceled to needs_owner), each mapped workspace's own (`.polyforge/schedules/`) and
+`alerts-scan`, `prep-cascade`, which moves a ready work item whose
+dependency blocker failed or was canceled to needs_owner, and
+`integrate-trigger`, once per project: it files an
+integration batch ready on a branch once enough landings came after the
+branch's last batch, and is off on every host until `pf ops schedules
+enable integrate-trigger` there — switched on, a branch no batch ever
+covered gets one on its first look), each mapped workspace's own (`.polyforge/schedules/`) and
 the schedules installed in its projects — each with its state (`active`,
 `unconfirmed`: not built in and not yet confirmed on this host at its
 current content, `disabled`, `invalid`), its project (`global` for a
@@ -1556,7 +1561,7 @@ pf step lock-check --repo <claim repo name>
 pf step heavy [--] <command> [args]...
 pf step hub get <wi>
 pf step hub list [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]
-pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]...
+pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]... [--relation KIND:ID]...
 pf step hub attrs <wi | key:K> --set <key> <json | @file> [--if <path>=<value>]... [--per-owner <at>]
 pf step hub wrap-attrs <name> <json | @file>
 pf step hub batch <@ops.json | ->
@@ -1564,7 +1569,27 @@ pf step note --kind <decision|question|notice|out-of-scope|risk> --title "<one l
              [--evidence "<command → exit code, file:line>"]... [<reason> | - | @file]
 pf step note list
 pf step note mark <id> --as <handled|pending|follow-up|dropped> [--reason "<one line>"]
+pf step followup --title "<one line>" [--area A] [--severity S] [--note <note id>]
+                 [--recurs <follow-up id>] [<text> | - | @file]
+pf step followup list [--mine] [--state <unclaimed|claimed|dismissed|all>] [--area A]
 ```
+
+`pf step followup` is the lane's wrap step's report of one item its work
+item leaves for later to the project's follow-up ledger (`pf file
+followup`): the daemon takes the work item from the token and reaches
+AIHub's signed report on its machine key; any other step is refused
+`DAEMON-403`, a work item, step or project named in the arguments
+`DAEMON-400`. It prints `reported`, `already in the ledger, now seen
+again` or `already reported`, the item's id and how often it was seen; an
+unclaimed item seen a second time files a draft work item to encode it as
+a check (source `ai`, following up this work item, claiming the item in
+the same create) and the line names it. `followup list` reads the
+project's items (`--mine`: those this work item reported). An AIHub
+without the ledger, or one that does not answer, is `DAEMON-503`.
+`pf step remember` stores one wrap summary per work item and step: a
+later dispatch of the same step (a retry, a restart, another machine's
+re-claim) gets the stored summary back, and a different body is refused
+`DAEMON-409`.
 
 `pf step lock-check --repo <name>` is the one before-merge check: the
 daemon renews the calling ticket's landing lease of that claim repository
@@ -1669,7 +1694,10 @@ command's face.
   called: they are recorded pending, to be written in order only when the
   dispatch hands off `done` (a `file` idempotent by its `--key`; `key:<K>`
   names the work item a `file` of the same dispatch files) and dropped on
-  any other status. `hub attrs` replaces one top-level attrs key of a work
+  any other status. Each `--relation KIND:ID` of a `file` (a batch write's
+  `relations: [{kind, from}]`) is an edge from work item ID (an id, a slug
+  or `key:<K>`) to the filed ticket, KIND `blocks`, `supersedes`,
+  `related`, `fixes` or `follows_up`, written with its create. `hub attrs` replaces one top-level attrs key of a work
   item whole with the JSON value (`null` deletes it); each `--if` fences it
   — the write is made only while the attr at the path is that string, else
   aihub refuses it `CORE-409` and nothing is written; `--per-owner` names

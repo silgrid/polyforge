@@ -101,6 +101,7 @@ func pf25WorkflowsDir(t *testing.T) string {
 			return raw
 		}
 		out := step.ReplaceAll(raw, nil)
+		out = wrapStepBlock.ReplaceAll(out, nil)
 		out = microFixOutputs.ReplaceAll(out, nil)
 		out = microReviewVerifies.ReplaceAll(out, nil)
 		// merge's on_fail named sync, which left with the other delivery

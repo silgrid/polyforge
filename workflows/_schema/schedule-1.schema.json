@@ -217,12 +217,16 @@
     },
     "run": {
       "additionalProperties": false,
-      "description": "map {builtin}: a built-in schedule's station handler, instead of check and action (the Bundle's _schedules only)",
+      "description": "map {builtin, opt_in}: a built-in schedule's station handler, instead of check and action (the Bundle's _schedules only)",
       "properties": {
         "builtin": {
           "description": "handler name, required: the station handler a built-in schedule runs (the Bundle's _schedules only)",
           "pattern": "^[a-z][a-z0-9-]{0,39}$",
           "type": "string"
+        },
+        "opt_in": {
+          "description": "bool (default false): the schedule is off on every host until that host's operator switches it on (pf ops schedules enable <name>)",
+          "type": "boolean"
         }
       },
       "required": [

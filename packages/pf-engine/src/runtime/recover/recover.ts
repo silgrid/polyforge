@@ -22,7 +22,7 @@ import {
   pathFor as workspaceYAMLPath, type WorkspaceConfig,
 } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, decode } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, decode, wistatus } from '@polyforge/pf-core/contract';
 import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import { WorkflowFile, asLoadError, load as loadLane, paramValueProblem, type Lane } from '@polyforge/pf-core/workflow';
 import { clearIndexLocks, commitPush, head, push, pushTaskWIP, type Opts as GitOpts } from '../../gitops/index.ts';
@@ -276,6 +276,7 @@ export async function startEngine(r: Runtime, signal: AbortSignal, j: JobCore, i
     compose: composeFor(r, j.wi, j.capsuleDir, project, bundle, manual),
     params: paramsFor(r, j.capsuleDir, project, bundle),
     epicChildren: await epicChildrenProvider(r, j),
+    enterWrapping: () => r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status: wistatus.StatusWrapping }),
     interruptedCause,
     ownerWait: (waiting: boolean) => {
       j.ownerWait = waiting;
