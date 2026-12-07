@@ -4,7 +4,7 @@ import { errorText } from '../shared/contract.ts';
 import {
   jobDispatchResult, jobDispatchView, jobExecution, jobTranscript, runningTask, taskElapsed, validWorkItem, workflowSteps, workListing, workRow,
 } from '../shared/jobs-wire.ts';
-import type { JobExecution, WorkListing, WorkRow } from '../shared/jobs-wire.ts';
+import type { JobExecution, WorkComment, WorkListing, WorkRow } from '../shared/jobs-wire.ts';
 import { dateMinute, formatDuration } from './format.ts';
 import { JobAnswerForm, JobAnswerHistory, useShellJobAnswers } from './JobAnswer.tsx';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
@@ -294,6 +294,30 @@ function WorkBody({ content }: { content: string }) {
   </div>;
 }
 
+/** The start of a comment a reply answers, as one plain line. */
+function excerpt(body: string) {
+  const first = body.split('\n').map(text => text.replace(/^[#>*\-+\s|`]+|[*_`|]+/g, '').trim()).find(Boolean) ?? '';
+  return first.length > 80 ? `${first.slice(0, 79)}…` : first;
+}
+
+/** A work item's comments in time order, each as Markdown; a reply first quotes the comment it answers. */
+function WorkComments({ comments }: { comments: readonly WorkComment[] }) {
+  const byId = new Map(comments.map(comment => [comment.id, comment]));
+  return <section className="work-card work-comments" aria-label="评论">
+    <header><h2>评论</h2><small>{comments.length}</small></header>
+    <ol>{comments.map(comment => {
+      const target = comment.replyTo !== undefined ? byId.get(comment.replyTo) : undefined;
+      return <li key={comment.id} className="work-comment" aria-label={`${comment.author || '未署名'}的评论`}>
+        <div className="work-comment-head"><strong>{comment.author || '未署名'}</strong>
+          <time dateTime={comment.createdAt}>{dateMinute(comment.createdAt)}</time></div>
+        {comment.replyTo !== undefined && <p className="work-comment-reply">{target
+          ? <>回复 <strong>{target.author || '未署名'}</strong>（{dateMinute(target.createdAt)}）：{excerpt(target.body)}</>
+          : '回复一条较早的评论'}</p>}
+        <SafeSessionMarkdown text={comment.body} />
+      </li>;
+    })}</ol>
+  </section>;
+}
 
 function rowMeta(row: Row, task: boolean) {
   if (task) {
@@ -395,6 +419,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
                   dispatch={dispatch} models={models} transcript={transcript} refresh={execution.version} variant="page" shownStatus={status} />
               </div> : <Note>暂无执行步骤</Note>}
     </section>}
+    {!task && item.comments && <WorkComments comments={item.comments} />}
     {!task && <footer className="work-job-answer" id="work-job-reply">
       <JobAnswerHistory answers={answers} target={target} question={question} />
       {showQuestion && question && (canAnswer && execution.startedAt !== undefined

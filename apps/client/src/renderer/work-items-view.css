@@ -162,7 +162,7 @@
 .work-execution-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .work-execution-actions:empty { display: none; }
 .work-execution-actions .work-link { min-height: 28px; padding-block: 2px; }
-.work-execution h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+.work-execution > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 .work-job-answer {
   position: sticky;
   bottom: 0;
@@ -180,6 +180,20 @@
 .work-job-answer .jobs-earlier + .jobs-question { margin-top: 8px; }
 .work-job-answer .work-callout small { display: block; margin-top: 6px; color: var(--muted); }
 .work-execution-body { display: grid; gap: 16px; padding: 16px; }
+/* Comments: a thread under the steps, each comment's head (author, time), the comment a reply answers, then its text. */
+.work-comments > header { display: flex; align-items: baseline; gap: 8px; min-height: 42px; padding: 9px 11px; border-bottom: 1px solid var(--line);
+  background: var(--sub); border-radius: 4px 4px 0 0; }
+.work-comments > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+.work-comments > header small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.work-comments ol { display: grid; margin: 0; padding: 0; list-style: none; }
+.work-comment { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; }
+.work-comment + .work-comment { border-top: 1px solid var(--line); }
+.work-comment-head { display: flex; align-items: baseline; gap: 8px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.work-comment-head strong { font-weight: var(--pf-ui-medium, 500); }
+.work-comment-head time { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.work-comment-reply { margin: 0; padding: 4px 10px; border-inline-start: 2px solid var(--line); color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+.work-comment-reply strong { font-weight: var(--pf-ui-medium, 500); }
 
 /* Two columns: the page head, the filter row and the search stay put; the list and the detail each scroll on their own
    (owner 2026-12-01). The list card is only as tall as its rows, up to the column's height. One column (below) keeps the
@@ -241,7 +255,7 @@
   .work-detail-title h2 { font-size: calc(17px * var(--pf-ui-scale, 1)); }
   .work-execution { border: 0; background: transparent; }
   .work-execution > header { min-height: 0; padding: 4px 0; border: 0; background: transparent; }
-  .work-execution h2 { font-size: calc(15px * var(--pf-ui-scale, 1)); }
+  .work-execution > header h2 { font-size: calc(15px * var(--pf-ui-scale, 1)); }
   .work-execution-actions .work-link { padding-inline: 3px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
   .work-execution-body { gap: 8px; padding: 0; }
   .work-job-answer { padding-block-end: max(6px, env(safe-area-inset-bottom)); }
