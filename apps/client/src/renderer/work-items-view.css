@@ -124,6 +124,8 @@
 .work-detail-title h2 { font-size: calc(20px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 29px; }
 .work-detail-title h2:focus { outline: 0; }
 .work-content .work-detail-back { display: none; }
+.work-detail-title > h2 { margin-inline-end: auto; }
+.work-detail-close { flex: none; }
 .work-fields {
   display: grid;
   width: 100%;
@@ -189,15 +191,35 @@
     .work-detail { align-content: start; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   }
 }
+/* One column, the detail in the list's place: the 工作流 page and a phone. */
 @media (max-width: 900px) {
-  .work-columns { grid-template-columns: minmax(0, 1fr); }
-  .work-columns.has-selection > .work-list-pane, .work-columns:not(.has-selection) > .work-detail { display: none; }
-  .work-content .work-detail-back { display: inline-flex; }
+  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns) { grid-template-columns: minmax(0, 1fr); }
+  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns).has-selection > .work-list-pane,
+  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns):not(.has-selection) > .work-detail { display: none; }
+  .work-workspace[data-phone] .work-content .work-detail-back { display: inline-flex; }
 }
 @container (max-width: 650px) {
-  .work-columns { grid-template-columns: minmax(0, 1fr); }
-  .work-columns.has-selection > .work-list-pane, .work-columns:not(.has-selection) > .work-detail { display: none; }
+  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns) { grid-template-columns: minmax(0, 1fr); }
+  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns).has-selection > .work-list-pane,
+  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns):not(.has-selection) > .work-detail { display: none; }
+  .work-workspace[data-phone] .work-content .work-detail-back { display: inline-flex; }
+}
+/* The work page off a phone keeps the list and the detail side by side down to a 500px page — a window with the right
+   panel open (1280 wide: about 510px) included — the list at least 220px or 42% of the row; below that the detail takes
+   the list's place until 返回列表. A detail beside the list closes with 关闭详情 instead. */
+.work-items-columns { grid-template-columns: minmax(min(220px, 42%), .68fr) minmax(0, 1.42fr); }
+@container (width >= 500px) {
+  .work-workspace:not([data-phone]) > .work-content:has(> .work-items-columns) { display: flex; flex-direction: column; height: 100%; }
+  .work-workspace:not([data-phone]) > .work-content > .work-items-columns { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .work-workspace:not([data-phone]) .work-items-columns > .work-list-pane { grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+  .work-workspace:not([data-phone]) .work-items-columns .work-list { align-self: start; max-height: 100%; overflow: auto; overscroll-behavior: contain; }
+  .work-workspace:not([data-phone]) .work-items-columns > .work-detail { align-content: start; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+}
+@container (width < 500px) {
+  .work-items-columns { grid-template-columns: minmax(0, 1fr); }
+  .work-items-columns.has-selection > .work-list-pane, .work-items-columns:not(.has-selection) > .work-detail { display: none; }
   .work-content .work-detail-back { display: inline-flex; }
+  .work-content .work-detail-close { display: none; }
 }
 @media (max-width: 700px) {
   .work-content { padding: 8px 12px 20px; background: transparent; }

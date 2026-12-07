@@ -13,7 +13,7 @@ import { FailureReason, ListNote } from './ReadFailure.tsx';
 import type { ListNoteProps } from './ReadFailure.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
-import { BackIcon, NextIcon } from './ui/icons.tsx';
+import { BackIcon, CloseIcon, NextIcon } from './ui/icons.tsx';
 import { usePhone } from './mobile-shell.ts';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
@@ -289,7 +289,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
   answers: ReturnType<typeof useShellJobAnswers>; models?: DispatchModels;
 }) {
   const [selectedStep, setSelectedStep] = useState<string>();
-  // A phone's detail replaces the page's head: 「← #10 标题」 is its one title row (polyforge#318 W-B2).
+  // A phone's detail replaces the page's head: 「← #10 标题」 is its one title row (polyforge#318 W-B2). Off a phone the
+  // detail beside the list has 关闭详情, one in the list's place (a narrow page) 返回列表; the stylesheet shows one of them.
   const phone = usePhone();
   const path = `${api}/${section}/${encodeURIComponent(row.id)}?${new URLSearchParams({ profile: row.profile, ...(workspace ? { workspace } : {}) })}`;
   const { read, retry } = useRead(path, readDetail);
@@ -329,7 +330,9 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
       {!phone && <button type="button" className="shell-button work-link work-detail-back" data-back-action onClick={onList}><BackIcon />返回列表</button>}
       <div className="work-detail-title">{phone && <button type="button" className="shell-button shell-icon-button work-detail-back"
         data-back-action aria-label="返回列表" title="返回列表" onClick={onList}><BackIcon /></button>}<h2 tabIndex={-1}>{task || !item.goal ? titleOf(item) : `${displayRef(item)} ${item.goal}`}</h2>
-        <WorkStatus value={status} /></div>
+        <WorkStatus value={status} />
+        {!phone && <button type="button" className="shell-button shell-icon-button work-detail-close" aria-label="关闭详情" title="关闭详情"
+          onClick={onList}><CloseIcon /></button>}</div>
       {!task && item.content?.trim() && <WorkBody content={item.content} />}
       <dl className="work-fields">
         <dt>项目</dt><dd>{item.project || '未指定'}</dd>
@@ -587,7 +590,12 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   useLayoutEffect(() => { if (listPane.current) listPane.current.scrollTop = 0; }, [path]);
   useLayoutEffect(() => {
     if (detailRef.current) detailRef.current.scrollTop = 0;
-    if (selection) detailRef.current?.querySelector('h2')?.focus();
+    if (selection) {
+      // A link's work item may lie further down the list: its row comes into view beside the detail.
+      const row = Array.from(listRef.current?.querySelectorAll<HTMLElement>('button[data-id]') ?? []).find(button => button.dataset.id === selection.id);
+      if (row?.checkVisibility()) row.scrollIntoView({ block: 'nearest' });
+      detailRef.current?.querySelector('h2')?.focus();
+    }
     else if (returnFocus.current) {
       const row = Array.from(listRef.current?.querySelectorAll('button') ?? []).find(button => button.dataset.id === returnFocus.current);
       row?.focus();
@@ -671,7 +679,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       <EmptyState tone="alert" actions={listing.failure && <FailureReason failure={listing.failure} />}>
         {listing.unavailable || `${label}列表暂不可用。`}
       </EmptyState>
-    </> : <div className={`work-columns${selection ? ' has-selection' : ''}`}>
+    </> : <div className={`work-columns work-items-columns${selection ? ' has-selection' : ''}`}>
       <div className="work-list-pane">
         {/* The filter row heads the list column only, so the detail column starts level with it (design work.js:141).
             One row, the dropdowns first (owner 2026-12-02): 项目, 类型, 状态, then search in the remaining width, a magnifier

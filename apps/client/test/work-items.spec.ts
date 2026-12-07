@@ -446,9 +446,12 @@ test('任务报告、项目搜索和紧凑布局按设计切换列表详情', as
   expect(detailRect.y).toBe(toolbarRect.y);
   expect(listRect.y - toolbarRect.y).toBe(46);
   await page.screenshot({ path: testInfo.outputPath('client-task-detail-1440x980.png') });
-  await page.setViewportSize({ width: 901, height: 844 });
-  await expect(list(page, '任务')).toBeVisible();
+  // Two columns while the page is at least 500px wide, whatever the window; below it one.
   await page.setViewportSize({ width: 900, height: 844 });
+  await expect(list(page, '任务')).toBeVisible();
+  await page.setViewportSize({ width: 520, height: 844 });
+  await expect(list(page, '任务')).toBeVisible();
+  await page.setViewportSize({ width: 499, height: 844 });
   await expect(list(page, '任务')).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(list(page, '任务')).toBeHidden();
@@ -2335,6 +2338,75 @@ test('工单页左右两栏各自滚动：页头与筛选不动，切换选中�
   expect(await workspace.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(500);
   expect(await listPane.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
   await noOverflow(page, '.work-workspace');
+});
+
+test('桌面工单详情在右边详情栏：列表留在左边，切换只换右边，可关闭详情栏；筛选、分页与滚动位置不变，链接打开时定位到那一行', async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
+  await mock(page, { pane: true, more: 60 });
+  // The Mac app's default window with the right panel open: the work page is about 510 px wide.
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto(url + '?answers=1');
+  await page.getByRole('button', { name: '工单入口' }).click();
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '工单', exact: true }).click();
+  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
+  await expect(jobs).toBeVisible();
+  expect((await box(page, '.work-workspace')).width).toBeLessThan(560);
+  await pickStatuses(page, ['排队中']);
+  await expect(workRows(page)).toHaveCount(50);
+  await scrollToEnd(list(page));
+  await expect(workRows(page)).toHaveCount(61);
+  const first = workRows(page).nth(30);
+  const second = workRows(page).nth(31);
+  await first.scrollIntoViewIfNeeded();
+  const scrolled = await list(page).evaluate(element => element.scrollTop);
+  expect(scrolled).toBeGreaterThan(200);
+  await first.click();
+  await expect(detail(page).getByRole('heading', { name: /批量工单 971/ })).toBeVisible();
+  // Both columns show: the list where it was, the detail to its right.
+  await expect(list(page)).toBeVisible();
+  const [listRect, detailRect] = await Promise.all([box(page, '.work-list'), box(page, '.work-detail')]);
+  expect(detailRect.x).toBeGreaterThanOrEqual(listRect.x + listRect.width);
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).getByRole('button', { name: '返回列表' })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '关闭详情' })).toBeVisible();
+  expect(await list(page).evaluate(element => element.scrollTop)).toBe(scrolled);
+  await page.screenshot({ path: testInfo.outputPath('client-work-detail-pane-1280x840-panel.png') });
+  // Another row changes only the detail.
+  await second.click();
+  await expect(detail(page).getByRole('heading', { name: /批量工单 970/ })).toBeVisible();
+  await expect(first).toHaveAttribute('aria-pressed', 'false');
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  expect(await list(page).evaluate(element => element.scrollTop)).toBe(scrolled);
+  await expect(workRows(page)).toHaveCount(61);
+  await expect(statusButton(page)).toHaveText('排队中');
+  // Closing the detail pane leaves the list as it was, the row focused.
+  await detail(page).getByRole('button', { name: '关闭详情' }).click();
+  await expect(detail(page)).toContainText('从左侧选择一张工单。');
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute('aria-pressed', 'false');
+  expect(await list(page).evaluate(element => element.scrollTop)).toBe(scrolled);
+  await expect(workRows(page)).toHaveCount(61);
+  // A link (the right panel's 「完整工单」) selects its row in the list, scrolled into view, and shows it on the right.
+  await pickPreset(page, '全部');
+  await expect(workRows(page)).toHaveCount(50);
+  await scrollToEnd(list(page));
+  await expect(workRows(page)).toHaveCount(64);
+  await jobs.getByRole('button', { name: /polyforge#286/ }).click();
+  await jobs.getByRole('button', { name: '完整工单' }).click();
+  await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
+  const linked = list(page).getByRole('button', { name: /#286/ });
+  await expect(linked).toHaveAttribute('aria-pressed', 'true');
+  await expect(linked).toBeInViewport();
+  await expect(list(page)).toBeVisible();
+  await expect(workRows(page)).toHaveCount(64);
+  // Too narrow for two columns, the detail takes the list's place until 返回列表 (no 关闭详情 there).
+  await jobs.getByRole('button', { name: '关闭工单栏' }).click();
+  await page.setViewportSize({ width: 480, height: 840 });
+  await expect(list(page)).toBeHidden();
+  await expect(detail(page).getByRole('button', { name: '关闭详情' })).toHaveCount(0);
+  await detail(page).getByRole('button', { name: '返回列表' }).click();
+  await expect(list(page)).toBeVisible();
+  await expect(linked).toBeFocused();
 });
 
 test('记忆页左右两栏各自滚动，列表滚到底自动加载下一页，切换记忆时详情回到顶部', async ({ page }, testInfo) => {

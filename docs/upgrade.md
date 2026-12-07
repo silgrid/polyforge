@@ -5345,3 +5345,22 @@ Nothing to do on upgrade. A migration started on rc.1 and continued after
 rolling back to dev.31 runs `docker` by name again: on such a machine its
 container steps stop with an error saying docker was not found (start the
 migration again after the rollback); on other machines nothing changes.
+
+## v0.3.0, a work item's detail opens beside the list on a narrower page (polyforge#362, rc.2)
+
+The 工单 page put a work item's detail in the list's place whenever the
+window was 900 px or narrower or the page 650 px or narrower — the Mac
+app's default 1280 px window with the right panel open leaves the page
+about 510 px, so the list disappeared there. Off a phone the list and the
+detail now stay side by side down to a 500 px page, the list at least
+220 px or 42 % of the row: opening another row changes only the detail,
+and the list keeps its filters, the pages read and its scroll position.
+The detail beside the list closes with a new 「关闭详情」 (×) at the end of
+its title row instead of 「返回列表」; a link (a team message, the right
+panel's 「完整工单」) also scrolls the work item's row into view. Below
+500 px the detail takes the list's place with 「返回列表」 as before; a
+phone, the memory page and the 工作流 page are unchanged.
+
+Nothing to do on upgrade. Scripts that clicked 「返回列表」 on a wide 工单
+page click 「关闭详情」 there. Rolling back to rc.1 brings the old
+breakpoints back; no stored data changes.
