@@ -5345,3 +5345,2831 @@ Nothing to do on upgrade. A migration started on rc.1 and continued after
 rolling back to dev.31 runs `docker` by name again: on such a machine its
 container steps stop with an error saying docker was not found (start the
 migration again after the rollback); on other machines nothing changes.
+
+## v0.3.0, one analysis round per ticket across machines (polyforge#246, rc.2)
+
+Until now `pf file analysis redo` and the create-time analysis only
+refused a second round on the same machine: two machines sharing one AIHub
+could each start a round on the same ticket and overwrite each other's
+`## 分析`. The round now lives at the AIHub, as the ticket's lease of the new
+`analysis` kind (one holder per ticket, 300 s on the AIHub's clock, renewed
+every 60 s while the ticket has a request queued, a redo being prepared or
+an analysis task running on the holding machine):
+
+- a redo or a create-time analysis registers the round before anything is
+  queued, spawned or written; a ticket another machine's round holds is
+  refused (`DAEMON-409`, the AIHub's `CORE-409 LEASE_HELD`) naming that
+  machine, the round and its expiry — the redo leaves the ticket unchanged,
+  the create says 未安排分析;
+- the redo marker and every draft write carry the round as the PATCH's new
+  optional `lease_fence`; a round that lapsed, was released or was taken
+  over is refused (`CORE-409 LEASE_LOST`) with the ticket byte-identical;
+- a machine that crashes holding a round blocks the others for at most 5
+  minutes; a restarted machine releases its old rounds and registers its
+  replayed requests again.
+
+Upgrade order: the AIHub first, then every machine. A machine on this
+release refuses redo and the create-time analysis against an older AIHub,
+with an answer saying the AIHub must be upgraded first (the older AIHub
+does not serve the `analysis` kind). A machine still on the previous
+release keeps working against the new AIHub but registers no round and
+fences no write, so the one-round guarantee holds once every machine runs
+this release.
+
+No table changes and no `deploy/sql` step: a round is a row of the
+existing `leases` table. Rolling the AIHub back to rc.1 leaves any
+`analysis` rows unread (rc.1 only reads the `landing` kind) and they lapse
+harmlessly; roll the machines back first, since an rc.2 machine refuses
+analyses against the rc.1 AIHub. The machine's new
+`<data-dir>/analysis-leases.json` (request ids only, no token) is ignored
+by rc.1.
+
+## v0.3.0, alerts for a silent host and a rate-limiting model, as AIHub team messages (polyforge#296, rc.2)
+
+A host whose operator is an AIHub admin now patrols its AIHub every 60 s
+(each Cell's station, on its own AIHub) and raises two alerts:
+
+- **主机失联** (`machine_lost`): a machine whose last heartbeat is at
+  least 10 minutes old and whose last heartbeat held a work item (a
+  machine that went quiet with nothing in hand — a closed laptop — is not
+  a loss). It clears at the machine's next heartbeat.
+- **模型限流** (`rate_limit`): a harness and model with at least one job
+  in a rate-limit backoff (`throttled` in the fleet's live view) at every
+  patrol for 5 minutes. It clears after 10 minutes without one.
+
+AIHub judges nothing: it keeps the records and the settings. A key
+(`<kind>:<subject>`) has at most one open record, an open is atomic and a
+clear is conditional, so when several admin hosts patrol at once exactly
+one of them opens or clears a record, and only that request posts the
+record's team message — 「【告警】…」 or 「【已恢复】…」 — to the group
+conversation the settings name, inside the same transaction. No group
+set, a group deleted, or a patrolling admin who is not in it: the record
+still changes and lists, and no message goes. A cleared record is kept 30
+days.
+
+`pf fleet alerts [--all] [--json]` lists the open records (`--all`: the
+cleared ones kept too); every key sees the rate-limit records and a
+machine-lost record shows only to admins and the machine's operator.
+`pf fleet alerts config [--group G] [--machine-lost-minutes N]
+[--rate-limit-minutes N] [--json]` shows the settings and, with a flag,
+writes them (an admin only): the group by id or by the name of a group you
+are in (`--group ""` stops the messages), machine-lost 3–1440 minutes,
+rate-limit 1–120, and 0 turns a kind off. The routes are `GET
+/api/v1/alerts[?state=open|all]` and `GET /api/v1/alerts/settings` (any
+key), `POST /api/v1/alerts`, `POST /api/v1/alerts/{id}/clear` and `PUT
+/api/v1/alerts/settings` (an admin). A step agent reaches none of them: a
+step process holds no AIHub key and the station's `/aihub` proxy refuses
+a step or task agent.
+
+Known limits: the patrol runs on the admins' hosts, so when every admin
+host is down — or a team's only host is the one that went silent — no
+host raises the machine-lost alert. A host whose operator is not an admin
+does not patrol (it checks again every hour), and neither does one whose
+AIHub predates the routes. A patrolling host keeps the 5-minute and
+10-minute windows in memory: a station restart starts them again.
+
+The tables ship as `deploy/sql/v0.3.3` (purely additive, one transaction,
+run-once by its probe — `0` once both tables and the open-key index
+exist; a binary carrying the version that opened the store first already
+created them):
+
+```sql
+-- deploy/sql/v0.3.3/upgrade.sql — alert records and settings (polyforge#296).
+CREATE TABLE IF NOT EXISTS alerts (
+  id          TEXT PRIMARY KEY,
+  key         TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  subject     TEXT NOT NULL,
+  operator_id TEXT,
+  detail      TEXT NOT NULL DEFAULT '',
+  opened_at   TEXT NOT NULL,
+  opened_by   TEXT NOT NULL REFERENCES users(id),
+  cleared_at  TEXT,
+  cleared_by  TEXT REFERENCES users(id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_open_key ON alerts(key) WHERE cleared_at IS NULL;
+CREATE TABLE IF NOT EXISTS alert_settings (
+  id                   INTEGER PRIMARY KEY CHECK (id = 1),
+  group_id             TEXT,
+  machine_lost_minutes INTEGER NOT NULL,
+  rate_limit_minutes   INTEGER NOT NULL,
+  updated_by           TEXT NOT NULL REFERENCES users(id),
+  updated_at           TEXT NOT NULL
+);
+```
+
+Rolling back:
+
+- A shared AIHub whose deploy fails after the switch runs the version's
+  `rollback.sql` in the same window: both tables go, and with them the
+  records and settings written in the failed window (alert history only;
+  the hosts judge the conditions again). A later downgrade across v0.3.3
+  is refused by `deploy.sh`.
+- A host's built-in AIHub going back to rc.1: the rc.1 `pf` does not embed
+  v0.3.3, refuses the store as `aihub-schema-newer`, and the launcher
+  restores the snapshot taken before the upgrade (the alert records and
+  settings written since stay in the quarantined store).
+- An rc.1 host on an rc.2 AIHub never patrols and never calls the routes.
+  An rc.2 host on an older AIHub finds no alert route: its patrol stops
+  for an hour at a time with one log line, and `pf fleet alerts` fails
+  naming the AIHub as too old.
+
+## v0.3.0, the Android app notifies the paired hosts' alerts, and a throttled job names its model between dispatches (polyforge#296, rc.2)
+
+The host has a new read, `GET /api/alerts`: the open alert records of
+every serving Cell's AIHub, each Cell's `alerts` (`id`, `kind`,
+`subject`, `detail`, `openedAt`), or `unsupported` for an AIHub before
+alerts, or `error` when the read failed. The host login only — a
+browser's or a paired phone's; a step or task agent has none and gets
+401.
+
+The Android app (0.3.0-rc.2, versionCode 9) reads it from every paired
+host once a minute while it runs — in the foreground, or in the
+background while 「后台保持连接」 keeps it — and posts 「主机失联 · …」 /
+「模型限流 · …」 on the new channel 「告警」; when a record is no longer
+open its notification is replaced by a quiet 「已恢复 · …」 (channel
+「告警已恢复」, gone after an hour). 设置 → 告警通知 turns them off or
+mutes them for 1 or 8 hours on this phone; when the mute ends, what is
+still open is notified. The app asks for the notification permission
+once (Android 13+). It has no push service: with the app's process gone,
+nothing is notified until it runs again. Its own reads use the latest
+device login (a new one only when that is gone, shared with the page),
+so the page is never logged out by them.
+
+The fleet's live summary (`pf fleet live`, the AIHub's live view) now
+names the harness and model of a job waiting out a rate-limit backoff:
+the step's candidate, or `pi` alone for pi's default model. Before, such
+a job had neither between dispatches, so a rate-limit alert could not
+say which model it was about.
+
+Nothing to do on upgrade. Back on rc.1: the rc.1 host has no `/api/alerts`
+— the rc.2 app reads its 404 as "this host has no alerts" and notifies
+nothing for it; an rc.1 app never asks. The two notification channels
+stay on a phone that goes back to the rc.1 app, unused.
+
+## v0.3.0, a host restarted within a second is no longer refused by its AIHub (polyforge#298, rc.2)
+
+A host signs every request it sends its AIHub with the machine key. The
+signature covered the request and its second only, so two identical
+requests in one second carried the same signature and the AIHub refused
+the second one as a replay (`AUTH-401 machine signature replayed`). A
+host restarted within a second of its last heartbeat was refused and
+waited two minutes before it reconnected; a scheduled job re-run right
+after a crash could be refused the same way.
+
+Every signed request now carries a fresh random nonce in a new
+`X-PF-Nonce` header, and the signature covers it. The AIHub remembers
+nonces instead of signatures: two identical requests in one second both
+pass, the same nonce sent again is still refused.
+
+Upgrade the AIHub first, then the hosts, as every release does. The new
+AIHub still accepts the old signature (no `X-PF-Nonce`) from a host not
+upgraded yet and treats it as before, so the hosts keep working while
+they wait. Nothing stored changes.
+
+Rolling back to rc.1: roll the hosts back first, then the AIHub. An rc.1
+AIHub does not know the nonce and refuses every request an rc.2 host
+signs (`AUTH-401 machine signature is missing, invalid, or out of the
+±300 s window`); the host shows its AIHub as unreachable until one of
+the two matches the other again.
+
+## v0.3.0, the Mac host can keep running in the background (polyforge#331, rc.2)
+
+设置 › 主机 › 此主机 › 资源与安装 on the Mac app gains 「运行方式」: 「前台（默认）」,
+which is the rc.1 behaviour, or 「后台持续运行」. The choice applies from the
+next start of this Mac's host; while it differs from the running host's
+mode the section says 「尚未生效」 and offers 「立即重启」, which restarts only the
+host container (the Kiri engine is left as it is) after asking.
+
+In the background mode:
+
+- The red button and ⌘W close the window only: the host pages close, the
+  Dock icon goes and Polyforge stays in the menu bar, the host running on.
+  The menu bar item shows the host's state (checked against Kiri every 30 s
+  and on wake) with 「打开 Polyforge」, 「停止本机并退出」 and 「退出 Polyforge（本机
+  继续运行）」.
+- ⌘Q, the Dock's 退出 and install-mac.sh's quit leave the host and the Kiri
+  engine running; phones and other machines stay connected. The next start
+  of Polyforge takes the container over when its configuration is the same,
+  or replaces it when a new image or setting needs that, and says which on
+  the start page's container step. The update dialog says the host keeps
+  running.
+- 「停止本机并退出」, and a shutdown or logout in either mode, stop the host
+  behind 「正在保存本机现场…」 first.
+- An optional 「登录 Mac 时自动打开 Polyforge 并启动本机」 adds macOS's own login
+  item; opened that way, Polyforge starts the host into the menu bar with no
+  window. macOS may ask for approval under 系统设置 › 通用 › 登录项.
+- The app does not keep the Mac awake: during sleep the host pauses and is
+  unreachable, and resumes on wake.
+
+The mode is `local-mode.json` in the app's data folder, written only for the
+background mode. The local page's new bridge members (`hostMode`,
+`setHostMode`, `restartForMode`; Electron IPC `local-workstation:host-mode`,
+`local-workstation:set-host-mode`, and `local-workstation:restart` with
+`'mode'`) answer only this Mac's own host page; no step agent can reach them.
+
+Nothing to do on a host or an AIHub. Rolling back to rc.1: rc.1 ignores
+`local-mode.json` and runs in the foreground; a container that rc.2 left
+running is taken over by rc.1's next start (same configuration) and stopped
+when rc.1 quits. A login item added by rc.2 stays and opens rc.1 at login
+in the foreground; remove it under 系统设置 › 通用 › 登录项 if unwanted.
+Nothing on the wire or in an AIHub changed.
+
+## v0.3.0, 网页 tabs load dev pages from a preview port of their own, the Mac app's too (polyforge#333, rc.2)
+
+A host now has a **preview origin**: its own name on another port, where the
+station serves dev servers' pages (`/preview/<port>/`) and the 网页 tab's
+frame page (`/frame/`) and nothing else. The 网页 tab loads a port from
+there, so a dev page is of another origin than the host page: its scripts
+can no longer reach the host page's window (in the Mac app, the app's
+bridges on it: the host key, adding hosts, SSH installs) nor call the
+host's `/api` with the owner's login. With that the Mac app opens 网页 tabs
+again (a port's row, a reply's link; ⌘-click opens its preview window), and
+a browser's 网页 tab, 新窗口 and ⌘-click open the preview origin's address.
+The host's own `/preview/` stays for phones and pasted links but is never
+framed (403). `GET /api/preview/ports` names the origin (`origin`), and the
+page under `/app/` carries `Content-Security-Policy: frame-src <it>`.
+
+Where it is, by how the host is reached:
+
+- Mac app, local host: `http://127.0.0.1:30144` beside `30143`. The app's
+  first start after the upgrade recreates the host container with the
+  second port (its configuration changed); nothing to do.
+- Linux host: the installer publishes `--preview-port` (default 8443 when
+  `--port` is 443, else `--port` + 1) on the host's address, to the
+  station's port over HTTP or to a second Caddy site on 8443 over HTTPS,
+  and writes `PF_STATION_PREVIEW_ORIGIN` into the override. A host
+  installed before gets it with `install-workstation.sh --upgrade` (the Mac
+  app's 「升级镜像」 runs it). Open the port in a firewall or security group
+  as you did the host's port.
+- Until a Linux host has run the new installer it names no preview origin:
+  a desktop browser then opens no 网页 tab either (rc.1's same-origin tab is
+  gone) and a port opens in a page of its own.
+- `--upgrade` without `--preview-port` whose default port another container
+  or program holds goes on without one and prints why; rerun it with
+  `--upgrade --preview-port <free port>`. A fresh install refuses a taken
+  one before changing anything.
+- Through an SSH tunnel or an outer proxy, forward the preview port too,
+  on the same port number as on the server (the browser's Host must match
+  `PF_STATION_PREVIEW_ORIGIN`, as for the host's own port), e.g.
+  `ssh -L 3027:127.0.0.1:3027 -L 3028:127.0.0.1:3028 server`. Without it
+  the tab says the preview port does not answer and offers 在新窗口打开.
+- 对外访问 (ts.net): `https://<name>:8443`, which the host serves beside 443
+  by itself (`tailscale serve --https=8443`); a host already connected gets
+  it on its next serve self-heal.
+
+Rolling back to rc.1: rc.1's station reads no `PF_STATION_PREVIEW_ORIGIN`,
+so a request to the preview port (the published port, Caddy's 8443 site,
+the tailnet's :8443) names no origin of it and is refused with 403 「请求的
+Host 地址不属于此主机。」; rc.1's installer `--upgrade` reads the host's port
+from the first published line, which stays the host's, and drops the
+preview port; the rc.1 Mac app recreates its container with one port.
+`client-state.json`, `auth-sessions.json`, the station socket and AIHub data
+do not change.
+
+## v0.3.0, each Harness edits its AGENTS.md in Settings (polyforge#334, rc.2)
+
+设置 › Harness › Pi / Claude Code has a sixth tab, 「AGENTS.md」: the
+Harness's global instructions file in a text area. Claude Code's is
+`~/.claude/CLAUDE.md`; Pi's is the one file Pi reads in `~/.pi/agent`
+(the first of `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`,
+`CLAUDE.md`, `CLAUDE.MD` that exists, else `AGENTS.md`). A missing file
+shows blank and the first save creates it (0600); a save replaces the
+file atomically, keeps an existing file's permissions, writes through a
+symlink, and is refused when the file changed elsewhere since the page
+read it. The native sessions the host starts read the file when they
+start, so a save reaches the next new session; work-item steps and tasks
+and the 项目内隔离 / 只读隔离 sessions do not read it, as before. A phone
+only says 「AGENTS.md 请在电脑上编辑。」. The route takes the host login, so
+a step agent cannot reach it.
+
+Nothing to do on upgrade. Rolling back to rc.1 removes the tab; the
+files stay where the Harnesses have always read them, so what was saved
+keeps applying.
+
+## v0.3.0, the phone drawer's page links sit closer (polyforge#335, rc.2)
+
+On a phone's touch screen, the drawer's page links (工单, 记忆, 工作流,
+AIHub) were 45 px apart: 44 px rows with 1 px between them. They are
+now 36 px rows with no gap, below the 44 px touch target (the owner
+accepted that for this group). The group's foot is 2 px above its line
+instead of 3. 工作空间 and the session list start 36 px higher (the
+first session row moves from y 331 to 295). The icons and the text keep
+their sizes; 设置 and 端口 at the drawer's foot stay 44 px. A desktop is
+unchanged.
+
+Nothing to do on upgrade. Rolling back to rc.1 brings back the 44 px
+rows and their 1 px gaps.
+
+## v0.3.0, a phone refreshes a session by pulling up at its newest end, and a refresh reconnects a silent watch (polyforge#336, rc.2)
+
+A session's newest messages are at the bottom, and its top already
+loads older ones. On a phone (the Android or iPhone app, or a touch
+browser up to 700 px), the history now refreshes from the bottom: when
+it is already at its newest end, pull up and let go past 64 px. A thin
+note at the foot reads 「继续上拉刷新」, then 「松开刷新」, then
+「正在刷新…」. A pull let go short does nothing. A desktop still
+refreshes by pulling past the top, as before.
+
+A refresh now also drops the session's watch and watches again, besides
+reading the history and the status. This covers a watch that still
+looks connected but no longer gets events, as after a phone slept or
+changed networks without a visibility change. A host that keeps the
+session's journal resumes the watch where it stood, so a streaming reply
+stays whole; otherwise the new watch joins the reply as it stands. The
+page also watches again by itself on `pageshow` from the back-forward
+cache and on `online`, and on `focus` or becoming visible after 20 s or
+more away.
+
+Nothing to do on upgrade. Rolling back to rc.1 brings back the pull at
+the top on a phone and refreshes without watching again.
+## v0.3.0, 建工单 can open a session that files the work item (polyforge#339, rc.2)
+
+建工单 had only its form, and many work items need a conversation before
+their scope and acceptance can be written down. Off a phone the dialog
+now has 「在会话里建」 beside the form's own button, usable once an
+AIHub·项目 is chosen. It reads this host's workspaces again and opens a
+new session, with the default Harness, in the one that maps that
+project — several are offered to pick from, and none says to bind the
+project in 设置 › 工作空间 first and opens nothing. The session's message
+box holds the opening words (the project, how to file it with the
+polyforge skill and `pf file create`, then 「想做的事：」 and what the form
+held), for the owner to finish and send. A session reply's
+`project#N` now opens that work item on the work page, as a team
+message's link does; a bare `#N` in a session stays text.
+
+Nothing to do on upgrade. A phone keeps the form only. Rolling back to
+rc.1 takes the button and the reply links away; no stored data changes.
+
+## v0.3.0, files a host makes are readable by other users (umask 022) (polyforge#340, rc.2)
+
+A host used to run everything under umask 077: files made in a terminal,
+by a session, by a work item's step or by a tool install came out 600 and
+folders 700. Anything that hands files to another user or to a container
+then failed to read them — an image build reading a `node_modules` that
+`npm ci` made, an archive packed for someone else, a mount a container
+reads as its own user. The host now runs under umask 022, as most machines
+do: new files are 644 and folders 755.
+
+What holds credentials and the host's state stays private by its own
+explicit modes, not by the umask: the state directory and HOME are 0700,
+and the station's and the launcher's state files, model connection keys,
+pf's configuration files and the sockets are 0600.
+
+设置 › 主机 › 健康检查 has a new row, 新建文件的权限 (under 磁盘与清理):
+it shows the umask the host's terminals, sessions and steps get, 正常 at
+0022 and a reminder when the group or other users cannot read new files.
+
+Nothing to do on upgrade: the Bundle update brings it (the launcher sets
+the umask itself, whatever image the host runs); `pf` run with
+`docker exec` gets it once the host image is updated too. Files made
+before keep their modes; to open up an existing tree, run
+`chmod -R go+rX <folder>` in a terminal. Rolling back to rc.1 brings back
+umask 077 for new files; files made meanwhile stay as they are.
+
+## v0.3.0, a saved image runs by its name after a load into another Docker; how containers on a host differ from Docker (polyforge#341, rc.2)
+
+The host's `docker save` (the wrapper that completes Kiri's archive into
+an OCI layout) wrote the image's short name into `index.json`
+(`busybox:1.37`). Docker 29's containerd image store loads such an
+archive and lists the image, but looks images up by their normalized
+name, so `docker run busybox:1.37` in, for example, a Docker-in-Docker
+container said the image was not there and tried to pull it. The name is
+now written as Docker's own save writes it, `docker.io/library/busybox:1.37`;
+the archive's members, the image ID and the manifest digest are unchanged.
+
+The host README has a new list, 「在主机里用容器：和 Docker 的差异」, of the
+ways Kiri behaves unlike Docker, each with what to write instead: a new
+network's bridge comes up only with its first container, `ps` shows the
+host's own engine, a user namespace that maps only uid 0 cannot enter a
+workspace directory a non-root user owns, `--init` runs `kiri-init`, and
+`docker build` runs BuildKit in a container `docker ps -a` lists.
+`apps/workstation/kiri/compat-probe.sh` probes each of them on a machine.
+
+Nothing to do on upgrade: the Bundle update rewrites the wrapper's helper.
+Archives saved before keep the short name; load them by image ID and tag
+them again (`docker tag <ID> <name>`) where a Docker 29 store must find
+them by name. Rolling back to rc.1 brings back the short name.
+
+## v0.3.0, a message sent into Claude's own turn waits for it and goes once (polyforge#342, rc.2)
+
+When background work woke Claude and it ran a turn by itself, a message
+sent into that turn was refused (Claude takes no steer into its own turn)
+and the page kept it under the message as 「未送达：这一轮由 Claude 自行发起，
+暂不能插话；请等它结束后再发。」 with 「重试」 and 「改后重发」. The red line
+stayed after the turn ended and the session read 「空闲」, until the user
+acted on it.
+
+The page now queues such a message instead: it waits in the session's send
+queue above the composer with 「本轮结束后发送」 (polyforge#381 describes the
+queue), and once the session is idle again it goes as the next prompt and
+the row goes. It keeps the request ID minted when it was queued, so a
+reload, a reconnect or a lost answer sends it once; if another turn starts
+before it goes, it waits for that one too. Desktop and phone behave the
+same. The host service is unchanged: the queue lives in the page, so a page
+closed when the turn ends sends the message the next time it is open.
+
+Nothing to do on upgrade. Rolling back to rc.1: see polyforge#381 — a
+message still waiting in the queue is not sent by rc.1.
+
+## v0.3.0, work items have ten main states and new doors move them (polyforge#346, rc.2)
+
+A work item's status now says where it stands without reading anything
+else. The seven old words become ten:
+
+| status | meaning | old word |
+|---|---|---|
+| `draft` | being written; no lane, or not handed over yet | `queued` (no lane) |
+| `needs_owner` | waits for the maintainer (an unconfirmed analysis, a gate) | `queued` (unconfirmed analysis) |
+| `ready` | may be claimed | `queued` (lane bound) |
+| `running` | a session holds it | `running` |
+| `paused` | a session holds it, stopped | `paused` |
+| `parked` | the run stopped and waits for a person | `blocked` |
+| `wrapping` | the run finished; its wrap-up still holds the session | none |
+| `done` | finished | `wrapped` |
+| `canceled`, `failed` | unchanged | unchanged |
+
+What changes for a user and a script:
+
+- **One judge of every move.** The legal pairs and the door that owns each
+  live in `conformance/tables/wi-status.json`; AIHub refuses any other
+  move with `CORE-409` reason `ILLEGAL_TRANSITION`, naming both statuses
+  and the door. Claims take `ready` only: a `draft` or `needs_owner` work
+  item is not claimable, even with a lane bound.
+- **The preparation door.** `POST /api/v1/work-items/{id}/transition`
+  `{from, to, note}` moves among `draft`, `needs_owner` and `ready`,
+  compare-and-set on `from` (`CORE-409 STATUS_CHANGED` when the status
+  moved first). A content `PATCH` may carry the same move as its
+  `transition` field, in the write's own transaction. `pf file create
+  --bundle` and `pf file edit --bundle` still hand the work item over
+  (draft → ready), an analysis written with the unconfirmed marker moves
+  it to `needs_owner`, `pf file analysis confirm` moves it to `ready`,
+  and `pf submit` moves a prepared one to `ready` before claiming:
+  binding a lane is still enough to submit.
+- **A session's end.** A finished run moves to `wrapping` first (its
+  session kept, repeatable) and then to `done`;
+  a session end can no longer write `done` straight from `running`.
+  `failed`, `parked` and back to `draft` clear the session. An operator's
+  pause never goes to `wrapping`; only a daemon replaying a run that had
+  already finished does. `pf ops end-session` (force-end) also takes a
+  `wrapping` work item back to `ready`.
+- **Parked.** `resume-blocked` is gone; `POST
+  /api/v1/work-items/{id}/resume-parked` `{to: ready|draft,
+  accept_lost_work}` takes its place: `ready` keeps the seal for another
+  round on the same branch, `draft` clears it for a new direction. The
+  seal key in attrs is now `parked_seal`. `pf resume` opens it (`--replan`
+  for back to draft). A parked work item waits on `owner`, as a
+  `needs_owner` one does.
+- **Cancel and wrap.** Cancel takes `draft`, `needs_owner`, `ready`,
+  `paused` and `parked`; a `running` or `wrapping` work item is paused or
+  force-ended first. `pf wrap` closes a prepared or parked work item as
+  `done`; `pf wrap --fail` is gone (a failure is the run's own verdict).
+- **Where a work item came from.** A new `source` column: `human`, `ai`
+  or `schedule:<name>`. AIHub trusts a body's `source` only on a
+  machine-signed create; the station stamps it (a create the page makes
+  is `human`; a create through the station's `/aihub` proxy is `ai` — a
+  `pf file create` too, run by a person in a terminal, a session agent
+  or a script; a step's filing `ai`, a step whose `hub.attrs` lists
+  `claim_for` keeps its scheduled work item's `schedule:<name>`). Only a
+  `schedule:<name>` create with a lane may be filed straight as `ready`.
+  `pf queue --source human|ai|schedule|schedule:<name>` filters by it.
+- **Relations.** Dependencies take two more kinds, `fixes` and
+  `follows_up`, which hold nothing back; a create may carry
+  `relations: [{kind, from}]`, written in the same transaction (`pf file
+  create --relation KIND:ID`, `pf file dep add --kind`).
+- **Reserved attrs.** `current_step` (`{step, since, machine}`) is written
+  by the daemon holding the session as each step starts and cleared when
+  the session ends; `claim_for` (`{user, reason: "fixes:<id>"}`) is written
+  only by a step whose `hub.attrs` lists it, through the station, and
+  cleared by the claim. A create and a plain attrs write refuse both, and
+  `pf step hub attrs` refuses `current_step` whatever the lane lists.
+- **Old words are refused.** `pf queue --status queued` (and `blocked`,
+  `wrapped`) is `CORE-400`; the lanes, scripts and pages use the new
+  words. Error reason `ADOPT_NOT_QUEUED` is now `ADOPT_NOT_IN_PREPARATION`
+  and `NOT_BLOCKED` is `NOT_PARKED`.
+
+The store change ships as `deploy/sql/v0.3.2`: one transaction that
+rebuilds `work_items` (the new status CHECK, the `source` column) and
+`wi_dependencies` (the two new kinds), creates every index on them again
+and fails when a rebuilt table breaks a foreign key. A `queued` row whose
+first analysis section holds the unconfirmed auto-analysis marker (the
+same test as `pf file analysis`'s) becomes `needs_owner` and waits on
+`owner`; another `queued` row becomes `ready` with a lane bound and
+`draft` without; `blocked` becomes `parked`, `wrapped` becomes `done`,
+`blocked_seal` moves to `parked_seal`, every row's `source` is `human`.
+`updated_at` and the event history are not touched. Its probe answers `0`
+once `work_items` carries the new CHECK and the column and
+`wi_dependencies` admits `follows_up`:
+
+```sql
+-- deploy/sql/v0.3.2/upgrade.sql — the work-item main states.
+--
+-- Applied by .polyforge/deploy.sh INSIDE the switch window, and by
+-- `pf aihub migrate` to a host's built-in AIHub, as ONE SQLite transaction
+-- (see docs/upgrade.md). SQLite cannot change a CHECK in place, so
+-- work_items and wi_dependencies are rebuilt (create, copy, drop, rename, with
+-- the runner's connection having foreign_keys OFF, as for v0.3.0) and every
+-- index on them is created again. The rows keep their bytes except:
+--   status  queued with an unconfirmed auto-analysis marker in its
+--           analysis section -> needs_owner (waiting_on owner when it
+--           had none); other queued -> ready when a lane is bound, else
+--           draft; blocked -> parked; wrapped -> done.
+--   source  new column, 'human' on every existing row.
+--   attrs   the blocked_seal key moves to parked_seal.
+--   kind    wi_dependencies admits fixes and follows_up.
+-- updated_at and wi_events are not touched. The marker test is the same
+-- as AnalysisUnconfirmed (internal/common/workflow/analysis.go): the
+-- first `## Analysis` / `## 分析` section, up to the next level-one or
+-- level-two heading, holds a line that trims to
+-- `<!--\s*pf:auto-analysis\s+\S+\s+unconfirmed\s*-->`;
+-- upgrade_v032_test.go holds the two equal. The last two statements fail
+-- the transaction when a rebuilt table breaks a foreign key.
+CREATE TEMP TABLE v032_section (id TEXT NOT NULL, line TEXT NOT NULL);
+INSERT INTO v032_section (id, line)
+WITH RECURSIVE walk(id, rest, line, st, body) AS (
+  SELECT id, content || char(10), '', 0, 0 FROM work_items
+   WHERE status = 'queued' AND content IS NOT NULL
+  UNION ALL
+  SELECT id,
+         substr(rest, instr(rest, char(10)) + 1),
+         trim(substr(rest, 1, instr(rest, char(10)) - 1), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)),
+         CASE WHEN st = 0 THEN (CASE WHEN (substr(trim(substr(rest, 1, instr(rest, char(10)) - 1), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)), 1, 2) = '##' AND length(substr(trim(substr(rest, 1, instr(rest, char(10)) - 1), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)), 3)) > length(ltrim(substr(trim(substr(rest, 1, instr(rest, char(10)) - 1), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)), 3), char(9,10,12,13,32))) AND ((substr(lower(replace(ltrim(substr(trim(substr(rest, 1, instr(rest, char(10)) - 1), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)), 3), char(9,10,12,13,32)), 'ſ', 's')), 1, 8) = 'analysis' AND (length(lower(replace(ltrim(substr(trim(substr(rest, 1, instr(rest, char(10)) - 1), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)), 3), char(9,10,12,13,32)), 'ſ', 's'))) = 8 OR substr(lower(replace(ltrim(substr(trim(substr(rest, 1, instr(rest, char(10)) - 1), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)), 3), char(9,10,12,13,32)), 'ſ', 's')), 9, 1) NOT GLOB '[A-Za-z0-9_]')) OR substr(ltrim(substr(trim(substr(rest, 1, instr(rest, char(10)) - 1), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)), 3), char(9,10,12,13,32)), 1, 2) = '分析')) THEN 1 ELSE 0 END)
+              WHEN (substr(trim(substr(rest, 1, instr(rest, char(10)) - 1), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)), 1, 2) = '# ' OR substr(trim(substr(rest, 1, instr(rest, char(10)) - 1), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)), 1, 3) = '## ') THEN 2 ELSE 1 END,
+         CASE WHEN st = 1 AND NOT (substr(trim(substr(rest, 1, instr(rest, char(10)) - 1), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)), 1, 2) = '# ' OR substr(trim(substr(rest, 1, instr(rest, char(10)) - 1), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)), 1, 3) = '## ') THEN 1 ELSE 0 END
+    FROM walk WHERE rest <> '' AND st < 2
+)
+SELECT id, replace(replace(replace(replace(line, char(9), ' '), char(10), ' '), char(12), ' '), char(13), ' ')
+  FROM walk WHERE body = 1;
+CREATE TEMP TABLE v032_unconfirmed (id TEXT PRIMARY KEY);
+INSERT OR IGNORE INTO v032_unconfirmed (id)
+SELECT id FROM (
+  SELECT id, ltrim(substr(b1, instr(b1, ' ')), ' ') AS c, instr(b1, ' ') AS sp FROM (
+    SELECT id, ltrim(substr(a1, 17), ' ') AS b1, a1 FROM (
+      SELECT id, ltrim(substr(line, 5), ' ') AS a1 FROM v032_section WHERE line GLOB '<!' || char(45, 45) || '*'
+    ) WHERE a1 GLOB 'pf:auto-analysis *'
+  )
+) WHERE sp > 1 AND c GLOB 'unconfirmed*' AND ltrim(substr(c, 12), ' ') GLOB char(45, 45, 62) || '*';
+CREATE TABLE work_items_v032 (
+  id           TEXT PRIMARY KEY,
+  seq          INTEGER NOT NULL,
+  project_id   TEXT NOT NULL REFERENCES projects(id),
+  goal         TEXT NOT NULL,
+  content      TEXT,
+  parent_id    TEXT REFERENCES work_items(id),
+  status       TEXT NOT NULL DEFAULT 'draft'
+               CHECK (status IN ('draft','needs_owner','ready','running','paused',
+                                 'parked','wrapping','done','canceled','failed')),
+  priority     TEXT NOT NULL DEFAULT 'normal'
+               CHECK (priority IN ('low','normal','high','urgent')),
+  milestone    TEXT,
+  labels       TEXT NOT NULL DEFAULT '[]',
+  attrs        TEXT NOT NULL DEFAULT '{}',
+  reporter     TEXT NOT NULL REFERENCES users(id),
+  assignee     TEXT REFERENCES users(id),
+  waiting_on   TEXT,
+  bundle_name  TEXT,
+  source       TEXT NOT NULL DEFAULT 'human'
+               CHECK (source IN ('human','ai') OR source GLOB 'schedule:[a-z]*'),
+  repo_inventory TEXT,
+  lane_pin     TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL,
+  closed_at    TEXT,
+  session_hash        TEXT,
+  session_fingerprint TEXT,
+  session_machine     TEXT,
+  session_started_at  TEXT,
+  clean_pause         INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (project_id, seq)
+);
+INSERT INTO work_items_v032 (id, seq, project_id, goal, content, parent_id, status, priority,
+  milestone, labels, attrs, reporter, assignee, waiting_on, bundle_name, source, repo_inventory,
+  lane_pin, created_at, updated_at, closed_at, session_hash, session_fingerprint, session_machine,
+  session_started_at, clean_pause)
+SELECT id, seq, project_id, goal, content, parent_id,
+       CASE
+         WHEN status = 'queued' AND id IN (SELECT id FROM v032_unconfirmed) THEN 'needs_owner'
+         WHEN status = 'queued' AND bundle_name IS NOT NULL AND bundle_name <> '' THEN 'ready'
+         WHEN status = 'queued' THEN 'draft'
+         WHEN status = 'blocked' THEN 'parked'
+         WHEN status = 'wrapped' THEN 'done'
+         ELSE status
+       END,
+       priority, milestone, labels,
+       CASE WHEN json_type(attrs, '$.blocked_seal') IS NOT NULL
+            THEN json_set(json_remove(attrs, '$.blocked_seal'), '$.parked_seal', json(json_extract(attrs, '$.blocked_seal')))
+            ELSE attrs END,
+       reporter, assignee,
+       CASE WHEN status = 'queued' AND id IN (SELECT id FROM v032_unconfirmed) AND waiting_on IS NULL
+            THEN 'owner' ELSE waiting_on END,
+       bundle_name, 'human', repo_inventory, lane_pin, created_at, updated_at, closed_at,
+       session_hash, session_fingerprint, session_machine, session_started_at, clean_pause
+  FROM work_items;
+DROP TABLE work_items;
+ALTER TABLE work_items_v032 RENAME TO work_items;
+CREATE INDEX idx_wi_status     ON work_items(status, priority DESC, created_at);
+CREATE INDEX idx_wi_assignee   ON work_items(assignee) WHERE status IN ('running','paused','parked','wrapping');
+CREATE INDEX idx_wi_waiting_on ON work_items(waiting_on) WHERE waiting_on IS NOT NULL;
+CREATE INDEX idx_wi_parent     ON work_items(parent_id) WHERE parent_id IS NOT NULL;
+CREATE INDEX idx_wi_milestone  ON work_items(project_id, milestone) WHERE milestone IS NOT NULL;
+CREATE TABLE wi_dependencies_v032 (
+  blocking_wi_id TEXT NOT NULL REFERENCES work_items(id),
+  blocked_wi_id  TEXT NOT NULL REFERENCES work_items(id),
+  kind           TEXT NOT NULL CHECK (kind IN ('blocks','supersedes','related','fixes','follows_up')),
+  created_at     TEXT NOT NULL,
+  PRIMARY KEY (blocking_wi_id, blocked_wi_id, kind),
+  CHECK (blocking_wi_id <> blocked_wi_id)
+);
+INSERT INTO wi_dependencies_v032 (blocking_wi_id, blocked_wi_id, kind, created_at)
+SELECT blocking_wi_id, blocked_wi_id, kind, created_at FROM wi_dependencies;
+DROP TABLE wi_dependencies;
+ALTER TABLE wi_dependencies_v032 RENAME TO wi_dependencies;
+CREATE INDEX idx_dep_blocked ON wi_dependencies(blocked_wi_id, kind);
+DROP TABLE v032_section;
+DROP TABLE v032_unconfirmed;
+CREATE TEMP TABLE v032_fk_check (violations INTEGER NOT NULL CHECK (violations = 0));
+INSERT INTO v032_fk_check (violations)
+SELECT (SELECT COUNT(*) FROM pragma_foreign_key_check('work_items'))
+     + (SELECT COUNT(*) FROM pragma_foreign_key_check('wi_dependencies'));
+DROP TABLE v032_fk_check;
+```
+
+Upgrading:
+
+- **A host's built-in AIHub** takes the version through the Bundle's
+  transaction (`pf aihub migrate`) before the same release's station
+  starts; nothing to do by hand.
+- **A shared AIHub** (`.polyforge/deploy.sh`) applies it in the switch
+  window. A shared AIHub has no `schema.json`, so it runs this probe as it
+  starts and refuses to start (`aihub-schema-pending`) on a store that has
+  not taken it. An rc.1 host on an rc.2 AIHub fails clearly rather than
+  quietly: its session end's old words get `CORE-400` (the end stays queued
+  for a retry) and it claims nothing. So before the shared AIHub's window,
+  run `pf ops drain --upgrade` on every host using it, upgrade the AIHub,
+  then the hosts right after.
+- The built-in lanes carry no version in their pin, so a work item on
+  one runs the new scripts (`integrate.py`, `release.py` and `gate.py` now
+  read `done`). A user lane or a published version that copied those
+  scripts, or any script that passes a status word to `pf step hub list`,
+  still says `wrapped`, `queued` or `blocked` and is refused with
+  `CORE-400`: change the words and publish a new version; `pf workflows
+  install` re-pins the work items never claimed, and a parked one moves
+  with `pf resume <id> --lane-version v<M>`.
+
+Rolling back: `deploy/sql/v0.3.2/rollback.sql` is the reverse (deploy.sh
+runs it for a window that fails; by hand, with the service stopped,
+before deploying an older AIHub). It loses the `fixes` and `follows_up`
+dependencies, the `source` column, and which `queued` work item was
+`draft`, `needs_owner` or `ready` (a `needs_owner` row's owner wait is
+cleared); `wrapping` goes back to `running` with its session, `parked` to
+`blocked`, `done` to `wrapped`, and `parked_seal` back to `blocked_seal`.
+A built-in AIHub restores its snapshot instead.
+
+## v0.3.0, run notes: a step records what it chose, doubted or noticed, and a person concludes the pending ones (polyforge#347, rc.2)
+
+A running step no longer has to stop for a person. What it would have
+asked, a revocable choice it made, a doubt it went past on the safest
+default, something to watch, a finding outside the work item, a risk —
+it records as a **run note** of its own work item and goes on. Each note
+carries its kind (`decision`, `question`, `notice`, `out_of_scope`,
+`risk`), a one-line title, the reason, the evidence, the step, round and
+dispatch that wrote it, the session's machine and the host's stamp of the
+call (`noted_at`; the agent supplies no time).
+
+A note's `state` holds its three stages: `open` when written; the run's
+wrap marks it `handled`, `pending` (a person should look), `follow_up` or
+`dropped`; a person concludes a pending note — `agreed`, `disagreed`
+(which files a follow-up work item) or `deferred` to a milestone or a
+work item. Nothing about notes is stored on the work item: the pending
+count and what blocks a release are read from the notes when asked.
+**Unresolved** is a pending note, or an open one whose work item stopped
+(parked, done, failed, canceled) without its wrap marking it; with a
+milestone it also takes the notes deferred to that milestone.
+
+AIHub routes:
+
+- `POST /api/v1/work-items/{id}/notes` and `POST
+  /api/v1/work-items/{id}/notes/{nid}/mark` — signed machine requests:
+  only the machine holding the work item's current session writes and
+  marks its notes, while that session runs. A note carries a `dedup`;
+  the same dedup answers the stored note instead of a second one. A work
+  item carries at most 200 notes; a note's text that looks like a secret
+  is refused (`CORE-422`) and never stored.
+- `GET /api/v1/work-items/{id}/notes` (whoever reads the work item) and
+  `GET /api/v1/notes[?project=P][&milestone=M][&state=unresolved|<state>][&related=1]`
+  — the notes the key's projects hold, oldest first, with the work items
+  they belong to; `related=1` keeps the ones the caller may conclude.
+- `POST /api/v1/notes/{nid}/resolve` `{decision: agree|defer, reason,
+  defer_milestone | defer_wi}` — the work item's reporter, a project
+  maintainer or an admin; a deferral names exactly one target. The note
+  records who concluded it and in which role (`resolved_basis`: `admin`,
+  else `maintainer`, else `reporter` — the strongest that holds).
+- `GET /api/v1/notes/{nid}` (whoever reads its work item) reads one note;
+  `POST /api/v1/work-items` takes `resolves_note: {id, reason}` with a
+  `follows_up` relation to the note's work item: the new work item is the
+  follow-up of a person's disagreement, and the note is concluded
+  `disagreed` in the same transaction (the same people may do it; a note
+  already concluded refuses the create `CORE-409 NOTE_RESOLVED`, naming
+  its follow-up).
+
+A step agent reaches the write routes only through its station, which
+fills in the work item from the step's own token: a step holds no AIHub
+key, and the station's `/aihub` proxy refuses a step or task agent.
+
+Commands:
+
+- `pf step note --kind <decision|question|notice|out-of-scope|risk>
+  --title "<one line>" [--evidence "<…>"]... <reason>` (the kinds also as
+  自行决定, 待确认, 注意点, 范围外, 风险), `pf step note list` and `pf step
+  note mark <id> --as <handled|pending|follow-up|dropped>` — inside a
+  workflow step, any step, no lane declaration. The station takes the work
+  item from the step's token and the time from the call ledger's stamp,
+  refuses args naming either (`DAEMON-400`), and makes the note at once on
+  its machine key, kept whatever status the dispatch hands off with. An
+  AIHub without the routes, or one that does not answer, is `DAEMON-503`.
+  Every step's prompt header now names the command.
+- When a lane wraps, the daemon gives every note still open its kind's
+  default mark before it ends the session: `decision`, `question`, `risk`
+  → `pending`; `notice`, `out_of_scope` → `follow_up`. A mark it cannot
+  make only logs (the note then counts as unresolved).
+- `pf file note list [<id>] [--project P] [--milestone M] [--state S |
+  --unresolved] [--related] [--json]` reads every page into one document;
+  `pf file note resolve <note> --agree | --defer (--milestone M | --wi W)
+  [--reason R] | --disagree "<one sentence>"` concludes one.
+
+The table ships as `deploy/sql/v0.3.4` (purely additive, one transaction,
+run-once by its probe — `0` once the table and its state index exist; a
+binary carrying the version that opened the store first already created
+them):
+
+```sql
+CREATE TABLE IF NOT EXISTS wi_notes (
+  id                TEXT PRIMARY KEY,
+  work_item_id      TEXT NOT NULL REFERENCES work_items(id),
+  kind              TEXT NOT NULL CHECK (kind IN ('decision','question','notice','out_of_scope','risk')),
+  title             TEXT NOT NULL,
+  body              TEXT NOT NULL DEFAULT '',
+  evidence          TEXT NOT NULL DEFAULT '',
+  step              TEXT NOT NULL DEFAULT '',
+  round             INTEGER NOT NULL DEFAULT 0,
+  spawn             INTEGER NOT NULL DEFAULT 0,
+  machine_id        TEXT NOT NULL,
+  dedup             TEXT NOT NULL,
+  noted_at          TEXT NOT NULL,
+  created_at        TEXT NOT NULL,
+  state             TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','handled','pending','follow_up','dropped','agreed','disagreed','deferred')),
+  mark_reason       TEXT,
+  marked_at         TEXT,
+  resolution_reason TEXT,
+  resolved_by       TEXT REFERENCES users(id),
+  resolved_at       TEXT,
+  resolved_basis    TEXT CHECK (resolved_basis IN ('reporter','maintainer','admin')),
+  followup_wi_id    TEXT REFERENCES work_items(id),
+  defer_milestone   TEXT,
+  defer_wi_id       TEXT REFERENCES work_items(id),
+  UNIQUE (work_item_id, dedup)
+);
+CREATE INDEX IF NOT EXISTS idx_wi_notes_state ON wi_notes(state, work_item_id);
+```
+
+Rolling back:
+
+- A shared AIHub whose deploy fails after the switch runs the version's
+  `rollback.sql` in the same window: the table goes, and every note with
+  it — marks and conclusions included; the follow-up work items a
+  disagreement filed stay. Run by hand before deploying rc.1, it goes
+  before the rollback of `deploy/sql/v0.3.2` (the notes reference work
+  items). A later downgrade across v0.3.4 is refused by `deploy.sh`.
+- A host's built-in AIHub going back to rc.1: the rc.1 `pf` does not embed
+  v0.3.4, refuses the store as `aihub-schema-newer`, and the launcher
+  restores the snapshot taken before the upgrade (the notes written since
+  stay in the quarantined store).
+- An rc.1 host never calls the routes. An rc.2 host on an older AIHub
+  finds none: a step's note fails naming the AIHub as too old, and the
+  wrap's marking only logs.
+
+## v0.3.0, the station decides a finished analysis: ready, waiting on a person, or a reviewed plan first (polyforge#348, rc.2)
+
+Until now every auto-scheduled analysis waited for the owner's
+`pf file analysis confirm` before the auto-pull would take its ticket. The
+analysis is now the ticket's preparation, and the station decides it
+mechanically when the analysis task finishes:
+
+- the report has eight fixed items: scope with the estimate line and a new
+  `组件：N 个（…）` line; each acceptance criterion as an action, an exact
+  command and an observable result
+  (`(proof: <command>, run in <dir>; expect: <result>)`, `[能失败]`,
+  `[人工核对: …]`, `[需要能力: …]`); old tests and documents; dependencies;
+  memory; risks; `### 7. 已定（原型验证）` (what a small prototype in the
+  task's scratch directory settled, and the points decided on the
+  recommendation); `### 8. 问人清单` (only questions naming a trigger:
+  与已有裁定冲突、改变产品行为、删除数据或对外写入、凭据或权限、验收写不清).
+  The 「升级 epic 建议」 section is gone: size no longer recommends an epic.
+- questions, an unclear acceptance, a malformed report, a failed or
+  canceled blocker, `confirm_plan: true`, or an AI-started ticket no
+  maintainer approved → the ticket waits on a person (needs_owner), its
+  questions in one comment; a change of more than 20 files or 3+ components
+  → an independent plan review task first (`## 方案审查`, at most two
+  rounds); otherwise → ready. A body that carries its own analysis, or the
+  owner's dated 「免分析」, is decided at `pf file create`.
+- the analysis task's drafts no longer move the ticket: it stays draft
+  until the task has ended and the station decides it, and
+  `pf file analysis confirm` refuses a draft (an analysis still running
+  or not decided), so a half-written analysis cannot be confirmed.
+- a person answers a waiting ticket with `pf file analysis confirm <id>`
+  (every recommendation into `## 已定`, ready) or
+  `pf file analysis answer <id> --content <answers>` (answers into
+  `## 已定`, back to draft, an update round). An AI-started ticket needs a
+  maintainer's approval: the work item page, or `--approve` on either
+  command when the owner says so. The preparation is what holds an
+  unapproved AI-started ticket (it waits in needs_owner): `pf submit`
+  does not refuse one, and `pf submit --approve` only records the
+  approval on its move to ready. Every ticket filed through the `pf` CLI
+  counts as AI-started.
+- the AIHub records the approval on the move out of needs_owner (the
+  transition's approve flag, granted to a maintainer only) and the next
+  analysis round reads it, so an approved ticket is not asked again.
+- every host, through the built-in schedule `prep-cascade`, lists its
+  projects' ready work items once a minute and moves
+  one whose dependency blocker failed or was canceled to needs_owner, with
+  a comment naming the three ways on (remove the edge and confirm, cancel,
+  or answer with a new plan).
+
+The decision, the transitions and the approval ride the work item states
+and the transition entry of the same release; upgrade the AIHub first, then
+every host. A ticket analyzed before this release keeps its old 7-item
+section: the auto-pull still skips it while it carries the unconfirmed
+marker, and `pf file analysis redo <id>` re-analyzes it in the new format.
+
+Rolling back to rc.1: the station's analysis queue file and task records
+gain optional fields an rc.1 station ignores; a plan review task an rc.1
+station finds is an ordinary task whose write it refuses. Nothing else is
+stored.
+
+## v0.3.0, a running work item whose goal or acceptance changes goes back to draft (polyforge#348, rc.2)
+
+A running work item now notices an edit of its goal or of its acceptance
+section at its next step boundary (blank lines and trailing spaces do
+not count): no further step runs, a landing in progress gives up its
+lock, the lane is rewound to its first step and the session closes to
+`draft`. The station that ran it schedules a replan analysis round —
+the old analysis archived in `## 历次分析`, the task told the branch is
+the new plan's input — and the next claim runs the lane from its first
+step on the kept branch. `pf resume <id> --replan` on a parked work item
+does the same: it asks this machine's station for the replan round, and
+the next claim starts over. `pf file edit` says so on stderr when it
+changes a running work item's goal or acceptance; priority, labels and
+milestone still take effect at once.
+
+Rolling back to rc.1: a station that crashed while closing such a run
+recorded the close as `draft`, which an rc.1 station does not know: it
+finishes that close blocked for a person instead. A capsule rewound for a
+replan reads as a blocked workflow whose current step is the first one,
+which an rc.1 claim resumes there.
+
+## v0.3.0, a lane declares what it fits, and the analysis may suggest the lane (polyforge#348, rc.2)
+
+A lane may now declare the machine-checkable part of what it fits under
+`fits:` in its `workflow.yaml`: `conf_paths` (a `.polyforge/verify-scope.conf`
+key whose paths every touched repository declares), `paths` (globs of its
+own) and `max_files`. The shipped `micro` declares `conf_paths: micro_path`.
+The analysis report gains `涉及路径：<repo>:<path>` lines under item 1
+(missing ones make the report incomplete) and a ninth item,
+`### 9. 建议车道` (`建议车道：<lane>` and a short reason). When the
+expected paths or the file count break a bound lane's `fits`, the ticket
+waits on a person instead of going ready.
+
+`pf file create --suggest-lane` (the page: 工作流 「由分析建议」) files a
+ticket without a lane for the analysis to suggest one, from the built-in
+lanes and the lanes installed on the project's AIHub (a workspace's own
+lanes count as installed). Such a ticket always waits on a person:
+`pf file analysis confirm <id>` binds the suggested lane, `--bundle <lane>`
+another, in the same write that moves it to ready; the page's 待人回答
+box preselects the suggestion. Moving a ticket on from waiting on a person
+is refused to anyone but its reporter, a project maintainer or an admin;
+the CLI and the page now say so, and say when the ticket moved on
+meanwhile, instead of printing the bare refusal.
+
+A lane without `fits` behaves as before. Rolling back to rc.1: an rc.1
+loader refuses a `workflow.yaml` carrying `fits` (unknown key), so roll the
+lanes back with the release; a ticket filed with `--suggest-lane` is a
+registration ticket to rc.1 (no lane) until a lane is bound with
+`pf file edit --bundle`.
+
+## v0.3.0, the work item page lists the questions and marks a parked blocker (polyforge#348, rc.2)
+
+A work item waiting on a person now lists the analysis's questions, each
+with the trigger it names, above 按建议放行 and 回答并重新分析 (the
+station's own questions — a failed blocker, the approval — stay in the
+comment). A work item whose dependency blocker is parked for a person is
+marked 前置被搁置 in the list and its detail, and `pf queue` adds
+`(前置被搁置)` to its STATUS cell (`"blocker_parked": true` in the merged
+`--json`); it is only a mark, the work item moves on once the blocker
+finishes.
+
+Rolling back to rc.1: nothing is stored; the page and `pf queue` simply
+stop showing them.
+
+## v0.3.0, the review ends in merge, fixup or redo, and heavy commands take a slot one by one (polyforge#349, rc.2)
+
+The develop lane's review judges the diff against the work item's brief —
+its acceptance criteria, its `## 已定` rulings and its approved plan, which
+`facts.py brief` writes to `artifacts/brief.md` — and blocks, from its
+first round, only on five classes: `bug`, `ac_gap`, `regression`, `ruling`
+and `project_rule` (`test_weakened` and `guarantee` are gone; the
+test-quality bar is the build's and its hand-off gate's). It runs every
+acceptance criterion through `review.py run` to `pass`, `fail`,
+`undetermined` or `unreachable` (the missing prerequisite named), keeps a
+blocking finding only when its run failed alike twice, and writes its
+record to `artifacts/review.json`. `review.py record` — the review step's
+new `record_proof` — checks the record, renders `artifacts/review.md` and
+names the one hand-off status the daemon accepts: `done` (merge), the new
+`fixup`, or `fail` (redo).
+
+`fixup` runs the lane's new `fixup` step (`fixup_only: true`): one round,
+finding by finding, a test committed red before its fix, the fix inside
+the scope the review declared, the test added to the change analysis.
+`facts.py fixup` is its `facts_proof`; a finding it cannot fix in place is
+its `fail`, back to build like a redo. After any other review pass the step
+is recorded skipped. `sync` starts from the fixup step's heads when it ran.
+
+The review no longer takes the heavy-run admission for its whole dispatch
+(develop's and epic's): its replay and analysis lines run under the new
+`pf step heavy -- <command>`, which takes one slot of the same Host queue
+for one command (the same slots, load gate, order and `pf watch` position;
+a dispatch already holding a slot re-enters at once). While it waits the
+supervisor judges nothing; past half the step's shell-call bound it exits
+75 and the same line keeps its place for 90 s.
+
+Rolling back to rc.1: a capsule whose lane snapshot carries `fixup_only`
+or `record_proof` is a lane rc.1 does not know, and rc.1 parks it with
+kind `contract` instead of resuming it; finish or cancel such work items
+before the rollback. rc.1's station answers `pf step heavy` and a `fixup`
+hand-off as unknown. No AIHub data changes.
+
+## v0.3.0, 纯文档票交接不再要求单元 (polyforge#350, rc.2)
+
+A develop build of a docs-only ticket now hands off with no unit. When
+every criterion of the judged list is covered `doc` in the plan's
+`## Coverage` and the change touches only files under `docs/` or `*.md`
+files, `facts.py build` and the hand-off gate's D1 take an empty (or
+absent) `artifacts/build/units.json` as docs-only (`details.docs_only`)
+instead of refusing it, and the build's hand-off says 「文档票，无单元」.
+Any other change with no unit is still refused, its summary saying which
+path or criterion makes it no docs-only ticket. Nothing on disk outside a
+capsule, no station protocol and no AIHub data changed.
+
+## v0.3.0, build 交接门扩项、逐单元推送与提示瘦身 (polyforge#350, rc.2)
+
+The develop lane's build hands off `done` only when its mechanical gate
+(`facts.py handoff`, the lane's `facts_proof`) has nothing to say about
+more than before. Next to the unit replays, the plan's conformance, the
+e2e `carries:` headers and the change analysis, it now also refuses:
+
+- a missing or incomplete `artifacts/build/reconcile.json` — every
+  acceptance criterion once, with its check and a `pass` (or `manual` with
+  a reason) result, a behavior-changing one naming the units whose red
+  replay shows it can fail, and a behavior-change table (or a stated
+  `none`) that names every changed `golden_path=` file;
+- a plan without `## Pinned tests` (the existing tests that pin the
+  change, each listed in the change analysis), or a unit without its
+  test-quality lines (`Observes:`, `Expected from:`, `Catches:`,
+  `Stays green on:`);
+- an added fixed wait in an e2e suite, an added test line that leans on
+  the host (a home path, the real home directory, a fixed port, `/etc`,
+  the default locale), and an added swallowed error or skipped
+  prerequisite (`|| true`, `set +e`, a pipe without `pipefail`,
+  `command -v x || exit 0`);
+- a relaxed gate — a new skip or xfail, a raised timeout or budget, a lint
+  suppression or downgrade, a removed check or loosened selection key, a
+  new line in a `relax_path=` file — and every lint exception, unless its
+  line carries `pf-relax: <reason>; until=YYYY-MM-DD; by=<approver>;
+  approval=decided:<n>|note:<id>` citing a decided ruling of the ticket or
+  a run note a maintainer agreed to. Without one the build records the
+  question and hands off `blocked`, which parks the work item;
+- the feature branch not on origin at HEAD, or a unit whose verified
+  commits no recorded push holds: the build now pushes
+  `polyforge/<capsule>` after every verified unit (`branch_push.py`,
+  fast-forward only, never forced), so another host can continue it;
+- a failing `handoff_check=` the repository declares;
+- a sub-item the gate cannot judge — it is no longer let through.
+
+A skip added after a unit's test commit is now a relaxed gate (D15)
+rather than D5's marker, and a cited finding no longer exempts it.
+
+New `.polyforge/verify-scope.conf` keys, read at the change's base and
+ignored by the verification-scope engine: `handoff_rule=`,
+`handoff_rule_off=`, `relax_path=`, `golden_path=`, `handoff_check=`,
+`handoff_exempt=`
+([config](reference/config.md#polyforgeverify-scopeconf--the-verification-bar)).
+An older engine diagnoses them as unknown keys and ignores them.
+
+The build starts from the same brief review judges with (`facts.py brief`,
+`artifacts/brief.md`), and review records its own judgment of each listed
+relaxation's reason. The build step and its skill now state each rule once (the build prompt
+is 30 % smaller); the close runs the facts in the gate's one line instead
+of four. The epic fix build keeps its own lines. Nothing on disk outside
+a capsule, no station protocol and no AIHub data changed: rolling back to
+rc.1 only brings the old gate back.
+
+## v0.3.0, verification reuses the build close under the same environment; release checks by path; merge commits only (polyforge#351, rc.2)
+
+- **Environment settings and fingerprint.** A repository may declare
+  `env_umask=<octal>` and `env_tool=<name>…` in
+  `.polyforge/verify-scope.conf`. `workflows/_shared/scripts/env-fingerprint`
+  reads them: it prints the `env.*` lines a check result holds for (umask,
+  user, HOME, container engine, the declared tools' resolved paths) and the
+  declared umask. Verification, the build's checks and the integration gate
+  run every command under the declared umask; without a declaration nothing
+  changes. A malformed declaration refuses every command, naming the line.
+- **Verification reuses the build close.** The develop lane's verify line
+  now passes `--reuse artifacts/build/scoped-close`. A command the build
+  close ran green is not run again when the close was green, the sync merged
+  nothing (same head, same working tree) and the environment probed where
+  the bar runs equals the close's (same fingerprint, isolation and image).
+  The result's per-repo `reuse` record says what was reused or why nothing
+  was. The close's result gains `details.reuse_basis` and, when it left
+  any, `details.release_checks_left`.
+- **Release checks by path.** `release_check=<name>|<glob>[,<glob>…]|<command>`
+  registers a check otherwise run only for a release. A light or scoped
+  report selects it when a change touches one of its paths (source
+  `release`); the full tier never carries it; every JSON report echoes the
+  whole list as `release_checks` for the release's seal. Verification runs
+  it on the host, never skips it — a missing declared prerequisite is a red
+  marked `pf-release-check-unmet` the owner may waive — and the build's
+  checks leave it to verification. polyforge declares the desktop smoke,
+  the local host smoke and the release kit's self-test.
+- **A person's merge lands only as a merge commit.** With
+  `steps.<project>.merge.by: human`, a PR merged with *Rebase and merge* or
+  *Squash and merge* is recognised and refused by name (exit 3, the step
+  puts it to the owner: revert it and merge again with *Create a merge
+  commit*); it is no longer wrapped `landed`.
+- **Release kit (this repository).** `dev-release.sh` and `precheck.sh` take
+  their umask from the declaration (`tools/release/lib/env-settings.sh`)
+  instead of a hard-coded 022; the gate records' fingerprint carries the
+  `env.*` lines, so a record made under another umask, user, HOME, engine or
+  tool path is reused for nothing, and `--resume verify --only` refuses a
+  changed environment. Records written before this change carry no `env.*`
+  lines and are never reused. `tools/release/lib/run-check.sh <check>` runs
+  one of the release verify's checks on a checkout, as a `release_check`
+  does.
+- **Rollback to rc.1.** No AIHub data, station protocol or capsule format an
+  rc.1 reader depends on changes. An rc.1 scope engine diagnoses the new
+  conf keys as unknown and ignores them (no release check runs there); an
+  rc.1 verify line passes no `--reuse` and ignores the close's new fields.
+  An rc.1 release kit reads only its five toolchain lines of a gate record
+  and hard-codes umask 022, as before.
+
+## v0.3.0, a silent host's work items go back to ready by themselves (polyforge#352, rc.2)
+
+The built-in schedule `stall-watch` runs once a minute per project, on one
+host at a time (it holds the schedule's lock): a `running` or `wrapping`
+work item whose holding host has sent no heartbeat for 10 minutes goes
+back to `ready`, and any host claims it and continues from its last push.
+A `paused` work item and one a session claimed are left alone. Nothing to
+configure; switch it off on a host with `pf ops schedules disable
+stall-watch`.
+
+`POST /api/v1/work-items/{id}/force-end-session` (`pf ops end-session`)
+now admits two more callers besides an admin or a project maintainer: the
+current operator of the machine holding the session (a project writer),
+and any project writer whose request names the holder in
+`holder_offline: {expect_machine, session_fingerprint}` — AIHub admits
+that one only when the session and machine are still those
+(`CORE-409 SESSION_CHANGED`) and its own record of the machine's last
+heartbeat is at least its machines staleness threshold old (`--stale-after`,
+default 5 minutes; `CORE-409 HOLDER_NOT_OFFLINE`). The `session_superseded`
+event records the caller's `basis` and, with `holder_offline`, the
+evidence. No data changes. An rc.1 AIHub ignores the new field and keeps
+its admin-or-maintainer rule, so a host's `stall-watch` against it is
+refused (`AUTH-403`) and changes nothing.
+
+A built-in schedule that declares `lock: true` now runs only while it
+holds the schedule's lease.
+
+## v0.3.0, a work item parked for want of a usable model resumes by itself (polyforge#352, rc.2)
+
+The built-in schedule `stall-local` runs once a minute on every host: a
+work item the host parked because no model of its step was usable (`no
+usable model: …`) is resumed by itself after 5, 10, 20, 40 and then every
+60 minutes — the next wait instead while a job on the same model is still
+rate-limited — through the same door and claim as `pf resume`, on the
+same host. Each automatic resume's `wi_resumed` event carries the note
+`自动续跑：模型不可用，第 n 次`; the count and the next time are kept in
+`<data-dir>/schedules/model-wait.json`. Switch it off on a host with `pf
+ops schedules disable stall-local`.
+
+`POST /api/v1/work-items/{id}/resume-parked` takes an optional `note` (at
+most 500 characters), recorded on `wi_resumed`. An rc.1 AIHub refuses a
+body carrying it (`CORE-400`, unknown field) and changes nothing; an rc.2
+host never talks to an rc.1 AIHub.
+
+## v0.3.0, schedules: a contract, the workflow registry and the host scheduler (polyforge#352, rc.2)
+
+A schedule is a timed job a host runs on its own clock, defined the way a
+lane is: a directory `<name>/schedule.yaml` (with its `scripts/`) under
+schedule contract 1. A workspace's own schedules live in
+`.polyforge/schedules/<name>/` (`pf doctor` accepts the directory); the
+built-in ones ship in the host Bundle under `workflows/_schedules/`. The
+contract is in `docs/reference/schedule-contract.md`, its JSON Schema in
+`workflows/_schema/schedule-1.schema.json`, and `pf workflows validate
+<dir>` judges a schedule directory with SCH-* codes (file:line, YAML
+path), as it judges a lane with WFC-* codes.
+
+The AIHub workflow registry keeps schedules beside lanes: one name space,
+the same routes and the same `pf workflows publish | clone | install |
+uninstall | widen | delete`, the kind read from the directory
+(`schedule.yaml` or `workflow.yaml`). Every registry read answers one
+kind — `GET /api/v1/workflows` and `GET /api/v1/projects/{id}/workflows`
+answer lanes unless asked `?kind=schedule` — and echoes it (`"kind"`), so
+a reader that knows only lanes never meets a schedule, and a pf that asks
+for schedules refuses an AIHub whose answer carries no echo (it keeps no
+schedules). A name keeps its kind: a later version of another kind, a
+work item pinned to a schedule, or re-pinning on a schedule's install is
+refused `CORE-409 WORKFLOW_KIND_MISMATCH`.
+
+Every host now runs a schedule clock per Cell. It reads its catalog — the
+Bundle's built-in schedules, each mapped workspace's own and the
+schedules installed in each project it serves (fetched by content hash
+into `<data-dir>/schedules/cache/`) — and runs a built-in one unless
+switched off, any other only at the exact content its operator confirmed
+on this host (`<data-dir>/schedule-confirmations.json`; `pf workflows
+install … --yes` confirms on the installing host, `pf ops schedules enable
+<name>` on any host). The ready-queue pull is now the built-in schedule
+`pull-ready` (every 5 s, as before; `pf ops auto` stays its switch) and
+the alert patrol the built-in `alerts-scan` (every 60 s); the Cell's two
+timers are gone. `pf ops schedules [list] | enable | disable | run` reads
+and drives them; each run is recorded in `<data-dir>/schedules/runs.jsonl`.
+
+A locked schedule holds the AIHub lease kind `schedule` (keyed by the
+project and the schedule's name, 120 s, renewed while it runs, refused at
+once while another host holds it: the run is `lock_busy`). A work-item
+create may carry `idempotency_key`: the first one with a key in the
+project files the work item (`201`, `X-Pf-Idempotency: created`), any later
+one answers it unchanged (`200`, `replayed`) — a schedule's file action
+always sends one, so two hosts or a retry after a crash file once. A
+schedule's `limits.open` rides the same create as `open_max`: the AIHub
+judges it after the key's replay and in the create's transaction, so a
+rerun always finds its work item and two hosts never file past the bound. A host
+whose AIHub answers no such header refuses the action
+(`IDEMPOTENCY_ABSENT`) rather than filing on every fire.
+
+The ready queue's executable segment now puts the most waited-on work
+item first (the unfinished work items waiting on it through `blocks`
+edges, directly or not), then priority and age; its `?view=items` rows
+add `waited_by`, `required_capabilities` and `claim_for`. The built-in
+`pull-ready` claims in that order, leaves a work item to its claimant's
+host (`claim_for`, else its reporter) for 10 minutes when that user operates a host that is up, and claims one that
+lists `required_capabilities` only on a host whose checks found them —
+capabilities a repository declares in `.polyforge/capabilities.json`
+(`pf-capabilities/1`). A host's live summary carries the capabilities it
+has. `pf queue` lists in the new order.
+
+The registry's schedule rows and the idempotent work-item create's keys
+ship as `deploy/sql/v0.3.5` (purely additive, one transaction, run-once
+by its probe — `0` once both tables exist; a binary carrying the version
+that opened the store first already created them):
+
+```sql
+-- deploy/sql/v0.3.5/upgrade.sql — schedules in the registry and the idempotent create (polyforge#352).
+CREATE TABLE IF NOT EXISTS workflow_kinds (
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('schedule'))
+);
+CREATE TABLE IF NOT EXISTS wi_idempotency (
+  project_id   TEXT NOT NULL REFERENCES projects(id),
+  key          TEXT NOT NULL,
+  work_item_id TEXT NOT NULL REFERENCES work_items(id),
+  created_at   TEXT NOT NULL,
+  PRIMARY KEY (project_id, key)
+);
+```
+
+Rolling back:
+
+- A shared AIHub whose deploy fails after the switch runs the version's
+  `rollback.sql` in the same window: every schedule leaves the registry
+  (its installs, versions and name) and the idempotency keys go; every
+  lane and every work item stays. A later downgrade across v0.3.5 is
+  refused by `deploy.sh`.
+- A host's built-in AIHub going back to rc.1: the rc.1 `pf` does not embed
+  v0.3.5, refuses the store as `aihub-schema-newer`, and the launcher
+  restores the snapshot taken before the upgrade.
+- An rc.1 binary on a store that still carries schedules (no rollback
+  run) lists them as lanes; a host that tries to run one refuses it (no
+  `workflow.yaml`), so nothing runs.
+- The lease rows of kind `schedule` are short-lived and read by kind: an
+  rc.1 AIHub on the same store never reads them, and they lapse within
+  120 s. The run log, the confirmations and the cache stay on the host;
+  rc.1 reads none of them, and its station runs the ready-queue pull and
+  the alert patrol from its own timers again.
+
+## v0.3.0, 默认并发按主机资源计算 (polyforge#353, rc.2)
+
+A host that never set them now sizes its capacity from its own CPUs and
+memory instead of fixed numbers. The CPUs are the ones the station may use
+(a container's or VM's CPU quota counts), the memory its limit when one is
+set, else the machine's:
+
+- `max_concurrent_jobs` (work items running at once): CPUs − 2, at most one
+  per 2.5 GiB of memory, at least 1 — was 4. A 22-CPU, 58 GiB host now runs
+  20; the Mac app's default VM (70 % of a 10-core, 16 GiB Mac) still runs 4.
+- `max_concurrent_bars` (heavy runs at once: the verification, the
+  integration gate, the release steps): one per 16 CPUs, at least 1 — was 2.
+  A host under 32 CPUs now runs one heavy run at a time.
+- `bar_load_threshold` keeps its default (CPUs − 4). A further heavy run
+  beside a running one now also waits 60 s after the last one started,
+  since the 1-minute load average shows a new run's load only after about a
+  minute; its queue reason reads `load settling after the last start`.
+
+设置 › 此主机 ›「运行容量」 shows the three values and their defaults and
+edits them in place; a blank field removes the key so the default applies
+again. `pf config get <key> --host` prints the default too.
+
+Nothing to do on upgrade: a value already in `cli.toml` is kept. To keep the
+old behaviour, set `max_concurrent_jobs = 4` and `max_concurrent_bars = 2`.
+Rolling back to rc.1 reads the same keys: a value set here is kept, an
+unset key returns to rc.1's defaults (4, 2, CPUs − 4); no file format
+changes.
+
+## v0.3.0, one owner release of a set of reds holds for the whole work item (polyforge#355, rc.2)
+
+- **Released once, honoured after.** A red the change did not cause — the
+  base already red on a check — is released by the owner once per work
+  item. The step that parks for it (`blocked --park approval`) hands off on
+  the owner's word with the new `pf step handoff --accepts <result file>…`
+  beside `--per-owner <at>` (on `done` or `waive`); the daemon records the
+  released reds (`runtime-state/accepted-reds.jsonl`). A later step red on
+  exactly the same checks cites that message (`waive --per-owner <at>
+  --accepts artifacts/verify/result.json`) instead of parking again; the
+  develop lane's build and verification and the micro lane's evidence say
+  so in their texts.
+- **A different red asks again.** The daemon compares the checks and
+  failure signatures the later step's result names with the released ones;
+  any red added or gone is refused `DAEMON-400`, naming them, and the step
+  parks to ask the owner about the new set.
+- **Visible on the work item.** The done close writes every release into
+  the new `attrs.released_reds` (the step, the owner's words, who wrote
+  them, the message's stamp, the reds), and a waiver resting on an earlier
+  release names that step in `attrs.waivers[].accepted_from`. The ledger's
+  hand-off records `accepts` and `accepted_from`; an older station reads
+  both as absent. No AIHub data changes.
+
+## v0.3.0, the develop, micro and epic lanes ask nothing at run time (polyforge#355, rc.2)
+
+- **No automatic reply.** The daemon no longer answers a step's question by
+  itself (the low-star card rule is gone). The `[daemon]` keys
+  `ask_auto_reply_enabled` and `ask_auto_reply_timeout` are removed: a
+  config file that still sets either is refused at load with
+  `[daemon] <key>: removed: the daemon no longer answers a step's question by itself; delete this line`
+  — delete the line before upgrading the station. The daemon writes no
+  `awaiting` line to `runtime-state/asks.jsonl` any more; a reply an older
+  capsule recorded under `daemon:auto-recommendation` is still delivered
+  and still never counts as the owner's word.
+- **Two rewinds.** The develop, micro and epic lanes declare
+  `max_rewinds: 2` (was 3): a gate FAIL past the second automatic rewind
+  no longer rewinds by itself.
+- **A lane takes run-time questions only when it says so.** The new lane
+  key `owner_asks` (bool, default false): `pf step ask` from a step of a
+  lane that does not declare `owner_asks: true` is refused `DAEMON-400`
+  (`ask: this lane takes no questions at run time: …`) and nothing is
+  recorded. A workspace lane whose steps ask the owner must add
+  `owner_asks: true`; no shipped lane declares it.
+- **A spent rework budget parks the work item.** A gate's `fail` on a
+  spent budget (`max_rewinds`, or the lane's `uncounted_rewinds` cap) is
+  no longer refused at `pf step handoff`: the FAIL sends the work back to
+  the gate's `on_fail` target as before, and the same write parks the work
+  item with a reason starting `rework exhausted:` — its slot freed. A
+  resume continues from that target (one more round; a message given with
+  it rides into that step); otherwise rewrite the plan or cancel. This
+  holds on every lane, integrate included. The simulate scenario key
+  `owner:` on a fail outcome is removed (a run on a spent budget now stops
+  `blocked`), and `max_rewinds: 0` / `uncounted_rewinds.max: 0` mean every
+  such FAIL parks.
+- **A gate that parks itself resumes in place.** A gate step's own
+  `blocked` hand-off inside a lane's `landing_lock` interval no longer
+  marks the interval's re-entry: the resume dispatches that gate again
+  (as a gate's ask always did), so a person's merge or review is not
+  followed by another sync and verification round.
+- **Parks say why.** `pf step handoff --status blocked` takes `--park
+  question|human-gate|approval|env` (default `env`; any other status
+  refuses it), kept on the call ledger. The note every park sends the
+  AIHub now opens with `parked:<kind>: ` — the four step kinds,
+  `rework-exhausted`, or `engine` for the daemon's own parks
+  (`conformance/tables/park-kinds.json`). An older station reads the
+  ledger's new `park` field as absent.
+- **The second rework checks its premises first.** Once charged rewinds
+  have sent the work back to the same step twice (and the latest one did),
+  that step hands off `done` only once `artifacts/rework/premises.json` is a passing
+  result of its round, written by the new shared script `premises.py`
+  (`run` checks one premise with a command it runs itself, `drop`
+  retires one, `record` writes the file). Without it the hand-off is
+  refused naming the commands; `--per-owner` releases it.
+- **The shipped lanes ask no one.** No step of develop, micro or epic
+  calls `pf step ask` any more, and no question card appears while they
+  run. A step records what it chose (`pf step note --kind decision`), a
+  doubt it went past on the safest reading (`question`) or a finding
+  (`notice`, `out-of-scope`) and goes on — the wrap marks a decision or a
+  question pending for you, a finding a follow-up (`pf file note list
+  --unresolved`). A decision only a person can take parks the work item
+  instead (`blocked --park question|human-gate|approval|env`), its slot
+  freed: `pf answer <wi> --text …` wakes it with your words (a gate wakes
+  in place), `pf resume <wi>` continues an `env` park once fixed, and
+  `pf cancel <wi>` calls it off. What used to be a question is now: build's
+  `confirm_plan` stop and a ticket without acceptance — a `question` park
+  right after the plan; a merge done by a person (`steps.<p>.merge.by:
+  human`) — a `human-gate` park naming each PR and the verified head, the
+  person's merge reported with `pf answer`; a red verification or micro
+  evidence cannot place — an `approval` park (`waive` or `fail` on your
+  word); a sync conflict it doubts, micro out of bounds (after narrowing
+  fails), an epic's big problem (its fix ticket drafted) — a `question`
+  park. Review on a tree and units.json its last round judged redoes the
+  findings that stand instead of asking; verification on a tree an
+  earlier round failed parks.
+
+## v0.3.0, integration batches start themselves; a step's filed ticket carries its relations (polyforge#356, rc.2)
+
+A new built-in schedule, `integrate-trigger` (its handler `landing-batches`),
+files integration batches by itself. It is **off on every host** after a
+fresh install or this upgrade, because a batch writes where others see it
+(it tags the project's repositories and runs the gate): nothing changes
+until a host's operator runs `pf ops schedules enable integrate-trigger`
+there (`pf ops schedules disable integrate-trigger` switches it off again;
+the switch is recorded in `<data-dir>/schedule-confirmations.json` under
+`enabled`). A built-in schedule declares this with `run: {opt_in: true}`.
+
+Switched on, it runs once a minute for each project the host serves. For
+the default branch and each open epic's children branch with no unfinished
+integration batch, it counts the landings since that branch's last done
+batch over the host's own bare copies of the project's repositories
+(`<data-dir>/landing-cache/<project>/<repo>.git`, fetched from the
+project's repository URLs with the operator's git credentials) and, at
+three landings, files a batch `ready` on the `integrate` lane, stamped
+`schedule:integrate-trigger`, with attrs `integrate: {branch (an epic's
+only), trigger: {landings, frozen, heads}}`. While an open version ticket
+records `release.frozen_at`, one landing on the default branch is enough.
+A branch no batch ever covered gets one batch on the first look — so a
+project whose default branch has landings and has never run a batch gets
+its first batch within a minute of switching it on. Several hosts file one
+batch between them: the create's idempotency key is
+`integrate-trigger:<branch>:after:<previous batch | none>`. A batch filed
+this way is claimed like any ready work item (`pf ops auto on`, or `pf
+submit`).
+
+A step's `pf step hub file` takes `--relation KIND:ID` (repeatable; in a
+`pf step hub batch` write, `relations: [{kind, from}]`), each an edge from
+work item ID — an id, a slug or `key:<K>` of a ticket the same step round
+files — to the filed ticket, written in its create. The integration lane's
+fix tickets now carry theirs: `fixes` to the culprit's work item and, for a
+fix that did not hold, `follows_up` to the earlier fix ticket.
+
+Rollback to rc.1: the cache directory and the batches already filed stay
+and are read by nobody new (rc.1 keeps the record's `enabled` list only
+until it next writes the record); rc.1 has no `integrate-trigger` and refuses a
+step's `relations` field (`DAEMON-400`), which only this release's lane
+sends.
+
+## v0.3.0, 小批量合入按分支计落地、已知红与修红票 (polyforge#356, rc.2)
+
+The integration lane gates a target branch over every landing since the
+branch's last batch — a lane's merge, a session's, a person's: each
+first-parent commit, attributed by `pfstep/landings.py` — instead of a
+pool of develop work items. A batch names its branch in attrs
+`integrate.branch` (none: each repo's default branch); the default branch
+and every open epic's children branch each carry their own line of
+batches, one unfinished batch per branch. The lane no longer declares
+`exclusive: true`: a second batch on the same branch refuses itself at
+`collect`.
+
+No step of the lane asks anyone. The holds (`red_rounds`, `fix_tickets`,
+`hold_cleared` on a develop work item's `integration` record), the revert
+step, `revert.py` and the `reverted` state are gone, and so are the moves
+of a landed record to `merged`: a develop work item's `integration` record
+stays as its merge step wrote it. A red the batch does not repair in place
+is handed over by `integrate.py handoff`: one urgent fix ticket per culprit
+landing on the develop lane (relation `fixes` to the culprit's work item,
+attrs `claim_for` its reporter), one for the reds no landing is blamed for,
+each carrying its reds as attrs `known_red`. Later batches on the branch
+still run a known red's test but leave it out of their verdict until a
+batch sees it pass (`fixed`) or sees its fix ticket landed with the test
+still red (`not_fixed`, the next ticket to the same person). A unit is
+flaky only when three isolated re-runs and a re-run of its whole command
+under the gate's parallelism pass, and never twice on one branch. The
+step `revert` is now `land` (`land.py`): it lands the batch's repair
+branches under the merge lock and writes the gate's pins.
+
+A fix ticket's verification runs the light tier like any ticket's — the
+`integration_fix` marker is gone; the red tests it fixes ride its change
+analysis. The batch record `integration_batch` gains `branch`, `from`,
+`landings` (`{repo, sha, ticket, tickets, how, at}`), `landing_count`,
+`new_red`, `culprits`, `known_red` and `flaky`; `main` is the batch's end in
+every repo (the next batch's start); a red batch whose only failures are
+known reds says `new_red: false`; and `waived`, `green_items`,
+`hold_rulings` and `reverts` are gone. The release lane
+releases only a `green` batch of the default branch: a batch recorded
+before this release names no branch and is no release object — run a new
+batch before the next release.
+
+Nothing is migrated and no table changes. Rolling back to rc.1: rc.1's
+`release.py` reads the batch record's result and `main` as before (a batch
+recorded by rc.2 names every repo in `main`); rc.1 ignores `known_red` and
+`claim_for` on fix tickets
+and verifies a fix ticket on the light tier (its marker is gone); a batch
+filed by rc.2 is drained before the downgrade like any running work.
+
+## v0.3.0, the follow-up ledger moves into an AIHub table (polyforge#357, rc.2)
+
+The follow-up ledger — the items a delivered work item leaves for later —
+is an AIHub table now instead of `doc.track` memories tagged `followup`.
+One row stands for one item of a project: items whose text has the same
+fingerprint (the ledger's 7-step rule, unchanged) are the same item, and
+every work item that reported it is one of its sources, so a recurrence
+adds a source and never a second row. A row is `unclaimed`, `claimed` by
+a work item of its project, or `dismissed` with a reason; a claim whose
+work item was canceled or failed reads as unclaimed again, and an item
+reported again after its claiming work item finished goes back to
+unclaimed.
+
+- `pf file followup list|add|claim|dismiss` reads and writes it (see
+  `docs/reference/commands.md`); `pf file followup import-memories`
+  copies the old memory ledger into the table once (below).
+- A project writer claims; a reporter of a work item that reported the
+  item, a project maintainer or an admin dismisses; a work item's
+  reporter, a project maintainer or an admin reports for it. A work item
+  create may claim items in the same transaction (`claims_followups`):
+  one that is not unclaimed refuses the whole create.
+- A workflow step reports only through the station, on the machine that
+  holds its work item's session while the work item wraps up.
+
+The same version adds `run_summaries`: the host holding a work item's
+session writes one run summary (`pf-run-summary/1`,
+`conformance/tables/run-summary.schema.json`) at every session end that
+leaves the capsule — done after the wrap step, parked, failed — through
+`PUT /api/v1/work-items/{id}/run-summary`, signed by that machine. The
+same session and outcome written again replace their row, so a parked
+and resumed work item keeps one row per end.
+
+The tables ship as `deploy/sql/v0.3.6` (purely additive, one transaction,
+run-once by its probe — `0` once all three tables and four indexes exist;
+a binary carrying the version that opened the store first already
+created them):
+
+```sql
+-- deploy/sql/v0.3.6/upgrade.sql — the follow-up ledger and the run summaries (polyforge#357).
+CREATE TABLE IF NOT EXISTS followups (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL REFERENCES projects(id),
+  fp          TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  body        TEXT NOT NULL DEFAULT '',
+  area        TEXT NOT NULL DEFAULT '',
+  severity    TEXT NOT NULL DEFAULT 'unrated',
+  state       TEXT NOT NULL DEFAULT 'unclaimed' CHECK (state IN ('unclaimed','claimed','dismissed')),
+  claim_wi_id TEXT REFERENCES work_items(id),
+  reason      TEXT NOT NULL DEFAULT '',
+  created_by  TEXT NOT NULL REFERENCES users(id),
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL,
+  resolved_by TEXT REFERENCES users(id),
+  resolved_at TEXT,
+  UNIQUE (project_id, fp)
+);
+CREATE INDEX IF NOT EXISTS idx_followups_state ON followups(project_id, state, area);
+CREATE TABLE IF NOT EXISTS followup_sources (
+  followup_id  TEXT NOT NULL REFERENCES followups(id),
+  work_item_id TEXT NOT NULL REFERENCES work_items(id),
+  note_id      TEXT NOT NULL DEFAULT '',
+  step         TEXT NOT NULL DEFAULT '',
+  machine_id   TEXT NOT NULL DEFAULT '',
+  created_by   TEXT NOT NULL REFERENCES users(id),
+  created_at   TEXT NOT NULL,
+  PRIMARY KEY (followup_id, work_item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_followup_sources_wi ON followup_sources(work_item_id);
+CREATE TABLE IF NOT EXISTS run_summaries (
+  id                  TEXT PRIMARY KEY,
+  work_item_id        TEXT NOT NULL REFERENCES work_items(id),
+  project_id          TEXT NOT NULL REFERENCES projects(id),
+  capsule_id          TEXT NOT NULL,
+  session_fingerprint TEXT NOT NULL,
+  outcome             TEXT NOT NULL CHECK (outcome IN ('done','parked','failed')),
+  lane_name           TEXT NOT NULL,
+  lane_source         TEXT NOT NULL,
+  lane_version        INTEGER,
+  lane_hash           TEXT NOT NULL DEFAULT '',
+  session_ended_at    TEXT NOT NULL,
+  written_at          TEXT NOT NULL,
+  machine_id          TEXT NOT NULL,
+  summary             TEXT NOT NULL,
+  created_at          TEXT NOT NULL,
+  updated_at          TEXT NOT NULL,
+  UNIQUE (work_item_id, session_fingerprint, outcome)
+);
+CREATE INDEX IF NOT EXISTS idx_run_summaries_lane ON run_summaries(lane_name, session_ended_at);
+CREATE INDEX IF NOT EXISTS idx_run_summaries_wi ON run_summaries(work_item_id, capsule_id);
+```
+
+After the AIHub is upgraded, copy the old ledger once, per project:
+`pf file followup import-memories --project <P>` reads every
+`follow-up ledger: …` memory (`doc.track`, tag `followup`), takes each
+title's newest record, and reports its rows — an owning row with its
+state, claim and dismissal reason, a pointer row as one more source of
+the item it points to. Running it again adds nothing. The memories are
+not changed or deleted. The command goes with the v0.3.0 release, once
+every ledger has been copied.
+
+Rolling back:
+
+- A shared AIHub whose deploy fails after the switch runs the version's
+  `rollback.sql` in the same window, before the rollback of any older
+  version of the release: all three tables go, and with them every item
+  reported, claimed or dismissed and every run summary written since the
+  upgrade. The old memory
+  ledger is still there, as it was before the import; a later downgrade
+  across v0.3.6 is refused by `deploy.sh`.
+- A host's built-in AIHub going back to rc.1: the rc.1 `pf` does not
+  embed v0.3.6, refuses the store as `aihub-schema-newer`, and the
+  launcher restores the snapshot taken before the upgrade.
+- An rc.1 host never calls the ledger routes. An rc.2 host on an older
+  AIHub finds no ledger route: `pf file followup` fails naming the AIHub
+  as too old.
+
+## v0.3.0, the shipped delivery, epic, integration and release lanes end with a wrap step (polyforge#357, rc.2)
+
+The shipped lanes develop, micro, epic, integrate and release end with
+a new step, `wrap`, declared with the new step key `wrap: true` (the lane's
+last step, no gate, never skipped, one per lane). The work item shows
+**wrapping** (收尾中) while it runs: the daemon marks it so before the
+step dispatches. The step writes the run's conclusion and evidence
+(registered as the `wrap_report` attr the work item closes with), marks
+every run note still open, reports what the delivery leaves for later to
+the project's follow-up ledger (`pf step followup`, the wrap step's
+only), and writes the work item's wrap summary — all through one script,
+`wrap.py`, whose every write is repeatable: a wrap cut off half-way, or
+taken over by another machine after its host went silent, runs again to
+the same end. The steps that used to end a lane (`merge`, `publish` when
+merge is skipped, `close`, `deploy`) no longer write the wrap summary.
+
+- A follow-up reported a second time (by another work item, or judged the
+  same as an existing item) files a draft work item, source `ai`, to
+  encode it as a check — a test, a lint or a gate — claiming the item, so
+  a third report files nothing. It waits for a maintainer's approval like
+  any work item an agent files.
+- The wrap step hands off `done` or `blocked` only; a blocked wrap parks
+  the work item (`pf resume` runs the wrap again). An operator
+  `pf pause` while it runs is refused `DAEMON-409`; `pf wrap` closes the
+  work item at once.
+- The wrap summary is stored once per work item and step: a retried,
+  restarted or re-claimed wrap step gets the stored summary back.
+- At every session end that leaves the capsule (done, parked, failed) the
+  host writes the run summary (above) before the end.
+- A lane of your own without the `wrap` key wraps up as before.
+
+Rolling back to rc.1: a capsule or a work item pinned to an rc.2 shipped
+lane carries the `wrap` key, which rc.1 does not know — its loader
+refuses the lane snapshot (`WFC-111`, "a newer release may define it")
+and parks the work item as a contract park, dispatching nothing. Finish or
+cancel such work items before going back.
+
+## v0.3.0, two built-in schedules sweep the follow-up ledger and close finished planning tickets (polyforge#357, rc.2)
+
+Every host runs two more built-in schedules, once per project and one
+host at a time (each under its schedule lock):
+
+- `followup-sweep` (every 6 hours): once the project's follow-up ledger
+  holds 50 unclaimed items (`params.threshold`), it files one sweep
+  ticket — a draft with no lane, source `schedule:followup-sweep`, its
+  body the items by area — that claims them (at most 500; the rest wait
+  for the next one) as it is filed. While it is open no second one is
+  filed. Its preparation splits the work into tickets by area, each
+  waiting for a maintainer's consent.
+- `parent-wrap` (every 10 minutes): a `ready` work item with no lane whose
+  children all finished, none failed, is closed `done` through the hub's
+  wrap door, the close's note one line per child (goal, end status, the
+  first line of its wrap conclusion). A failed child, or a host operator
+  who is not the reporter, a maintainer or an admin, leaves it to a
+  person.
+
+`pf ops schedules disable followup-sweep` (or `parent-wrap`) switches one
+off on a host. The wrap step's `wrap_report` now counts the work item's
+run notes by state and lists every follow-up its wrap step reported, an
+earlier run's included, so a wrap taken over by another host closes with
+the same report; and AIHub replays a step memory's idempotency key for the
+host that took the work item over even when another operator runs it, so
+the wrap summary stays one (before, that host's summary was refused
+`MEM-409 IDEMPOTENCY_KEY_REUSED` and missing from its report).
+
+Rolling back to rc.1: its Bundle carries neither schedule, so nothing
+more is filed or closed; a sweep ticket already filed stays a draft
+holding its claims, and a closed planning ticket stays done.
+
+## v0.3.0, 会话认领纳入流程 (polyforge#358, rc.2)
+
+A work item the owner works by hand in a session now goes through the same
+lifecycle as one a lane runs: `pf submit <id> --session` runs the submit
+checks, moves a ticket in preparation to `ready` and claims it at AIHub
+for the session — `running`, its current step `session`, no capsule and
+no lane run, skipped by the host's auto-pull. `pf step note --wi <id>`
+records its run notes; `pf pause` / `pf resume` keep the claim; `pf wrap
+<id>` takes it through `wrapping` (the notes marked) to `done`. The claim
+is kept in the Cell's data directory as `session-claims.json` (0600; it
+holds the session secret); a restart finishes a lost claim or a wrap past
+`wrapping`.
+
+A lane may no longer name a step `session` (`WFC-130`): that is the
+current step a session claim shows. No built-in lane does; a user lane
+that did is refused until the step is renamed.
+
+Rolling back to an rc.1 host: an rc.1 station does not read
+`session-claims.json`, so wrap or pause every session claim before the
+downgrade; one left `running` stays so until a maintainer ends it (`pf ops
+end-session <id> --reason …`). An rc.1 station has no session-claim
+route: `pf submit --session` against it fails with that station's 404 and
+claims nothing.
+
+The preparation door (`POST /work-items/{id}/transition`, and a PATCH's
+`transition`) takes `approve: true`, a maintainer's approval (an AI-filed
+work item allowed to start, a release confirmed): only a project
+maintainer or an admin may send it (`AUTH-403` else). Every
+`status_changed` event of the door now records `basis` — what the
+caller's right rested on (`admin`, `maintainer`, `reporter`, `writer`) —
+and `approved: true` on an approval, so a gate reading it never re-derives
+a role. An rc.1 hub has no such door.
+
+A new built-in schedule, `branch-sweep`, judges each project repository's
+ticket branches (`polyforge/<project>-<seq>`) every 30 minutes: a landed
+work item's (done, its head in the default branch) and one canceled 7 days
+ago with nothing pushed since. It deletes nothing until the repository
+opts in with `delete=true` in `.polyforge/branch-sweep.conf` on its
+default branch (`docs/reference/config.md`); until then the list is kept
+in `<data-dir>/branch-sweep/<project>.json`. A deletion is compare-and-set
+on the judged head and leaves a comment with the head to push it back.
+`pf ops schedules disable branch-sweep` stops it on a host. Rolling back
+to rc.1: its station has no such schedule; branches already deleted stay
+deleted (each comment names its head).
+
+## v0.3.0, 提出人与维护者的权限 (polyforge#358, rc.2)
+
+Installing, upgrading and uninstalling a project's public workflow (a
+lane, a schedule) is now a maintainer's or an admin's: a project writer
+gets `AUTH-403` "workflow install requires admin or project maintainer"
+from `pf workflows install` / `uninstall` and from the page. A
+one-person project changes nothing — its creator is its maintainer. A
+team that let writers install: make the installer a maintainer
+(`pf projects members set-role <project> --user <user> --role maintainer`).
+
+The full matrix of who may do what on a work item — the reporter, a
+writer, a maintainer, an admin, a viewer, a non-member and a reporter
+who left the project, door by door — is
+`conformance/tables/wi-roles.json`, and AIHub is tested against it cell
+by cell. Nothing is migrated and nothing changes on disk; an rc.1 hub
+keeps its own rule (a writer installs).
+
+Landings — commits on a target branch's first-parent chain — are judged
+by one rule, `workflows/_shared/scripts/pfstep/landings.py`: a landing
+record's work items, else the `<project>#<seq>` its message names, else
+its author, marked unticketed (counted all the same). A repository may
+declare more subject patterns in an optional `.polyforge/landings.conf`
+(`ref=<regexp>` with one group, the work item number;
+`docs/reference/config.md`). This repository declares the session lanes'
+`(#N … LANE-TAG)` subject form.
+
+## v0.3.0, version tickets, the release gate and the maintainer's confirmation (polyforge#359, rc.2)
+
+A release is now its milestone's version ticket, and only a maintainer's
+confirmation binds the release lane. AIHub refuses a work item filed on
+the release lane (`CORE-409 RELEASE_NEEDS_CONFIRM`) and binds it only by
+one PATCH carrying the move `needs_owner` → `ready`, from a project
+maintainer or an admin; a bound one never goes back to `draft` or
+`needs_owner` (`RELEASE_BOUND`). `pf file create --bundle release` no
+longer files a release: use `pf file release new`, then `pf file release
+confirm <id>` once the gate holds. A maintainer waives a known red for a
+release with `pf file release waive <fix-id> --reason R --until T`; no other
+write sets `known_red.waived` (`CORE-400 KNOWN_RED_WAIVER_RESERVED`).
+
+Two built-in schedules run on every host: `release-ticket` files the
+version ticket of every milestone an open work item names (only in a
+project whose repository carries `.polyforge/release.sh` in its local
+clone) and `release-gate` judges the version tickets in preparation every
+ten minutes, writes `## 发版门禁` into them, raises the work items holding a
+release back to `high` once, and moves a ticket whose items 1–5 hold to
+`needs_owner`. Switch either off on a host with `pf ops schedules disable
+<name>`. Past a version's cutoff (`## 版本计划`, `pf file release plan`),
+`pf file create`/`edit --milestone M` and the host page's create file the
+work item into the next milestone; `--after-cutoff` keeps M.
+
+After the upgrade the hosts file a version ticket for each milestone that
+has open work items and none yet: cancel the ones you do not release this
+way. Rolling back to rc.1: a version ticket not yet confirmed is an
+unbound work item there and nothing runs it; a confirmed one (bound,
+ready) is one rc.1 would claim and release by its own rules — finish or
+cancel confirmed version tickets before rolling back. The waiver and the
+version-ticket attrs (`release`, `release_gate`, `known_red.waived`) are
+attrs rc.1 ignores; no table or column changed.
+
+## v0.3.0, a release takes the latest batch only when it is green and asks nobody (polyforge#359, rc.2)
+
+The release lane's object is now the latest finished integrate batch of
+the owner repo's default branch, and only while it is releasable:
+`release.py` refuses `PF-RELEASE-BATCH_RUNNING` while a batch of the
+branch is unfinished, `PF-RELEASE-LATEST_NOT_GREEN` when the latest one
+is red, and `PF-RELEASE-KNOWN_RED` while a known red of the branch is
+neither fixed nor waived with a reason, a signer and an end later than
+now. It no longer falls back to an older green batch, a batch record
+without a `branch` counts for none, and the pins file no longer carries
+`red_batches_after` (`.polyforge/release.sh` stops reading it).
+
+The lane asks nobody. Everything that stops it before the version is
+claimed — a refusal, the deploy preflight, a procedure that exits before
+its claim, a deploy procedure that refuses before touching production —
+hands off `blocked`: the work item is parked, nothing was published, and
+the same work item runs again once the cause is fixed. A failure after the
+claim still fails it. A README, install or upgrade document out of step
+with the changes since the last release passes only when the work item's
+`## 已定` carries a 【照发】 ruling naming it; otherwise the release parks
+with the mismatches listed.
+
+Nothing to do on upgrade. A release run right after it needs a batch
+closed by this release's integrate lane (one with a `branch`). Rolling
+back to rc.1 brings the old lane text back with its host Bundle; a pins
+file without `red_batches_after` is one rc.1's procedure reads as before.
+## v0.3.0, release rehearsals run as their own lane and hold a release on their red (polyforge#360, rc.2)
+
+A repository may now declare its release rehearsal in
+`.polyforge/rehearsal.json` (rehearsal contract 1: the procedure, its
+re-run of named checks, the release paths, the capability a host needs,
+an environment probe and the daily time; `pf workflows validate
+<path>/rehearsal.json` judges it). The new built-in lane `rehearse` runs
+the procedure on the newest default-branch commit — `rehearse` →
+`settle` → `close`, asking no one — and records the commit it ran as the
+wrap attr `rehearsal`. A red rehearsal is handed over like a red
+integration batch: the culprit landing is found by bisecting with the
+declared re-run, and urgent fix tickets carry the checks as known reds of
+source `l3`, which hold a release back until they are fixed or waived; one
+isolated re-run at the head is the flaky standard. Nothing changes for a
+repository that declares no rehearsal.
+
+The built-in schedule `l3-rehearsal` files those rehearsals: every 10
+minutes on a host that has every capability the declaration requires
+(`.polyforge/capabilities.json`), at once when the host's environment
+fingerprint changed since the last rehearsal, a landing touched a release
+path or a fix for a rehearsal's red landed, else once a day after the
+declared time when something landed. It is off on every host until its
+operator runs `pf ops schedules enable l3-rehearsal` there; polyforge
+declares the capability `release-env` (the host holding the release
+config).
+
+polyforge declares its own: `.polyforge/rehearse.sh` runs the release kit's
+new `dev-release.sh full --rehearsal` — every step through `rehearse` on
+the `test` channel, signed with a key made for the run (the release's
+private key is never read), the distribution VM never asked, Docker back to
+its baseline and the key deleted afterwards, release state and artifacts
+read through copies — after assembling the upgrade-note fragments in a
+throwaway worktree as a release does. `RELEASE_RUN_LOCK_WAIT` lets a run
+wait for the one-release-at-a-time lock.
+
+Rolling back to rc.1: rc.1 hosts do not know the `rehearse` lane and cannot
+claim its work items (rc.1 claims no `ready` work item); the `rehearsal`
+attr and the `l3` known reds are plain attrs an rc.1 AIHub keeps and rc.1
+never reads. No AIHub table, route or data shape changes.
+
+## v0.3.0, review-firstpass metrics read L3, the freeze check and park kinds (polyforge#361, rc.2)
+
+`tools/review-firstpass --metrics` fills the rows that waited for their
+records:
+
+- `--hub` reads the rehearsals among the work items (attrs `rehearsal`)
+  for the L3 red rate (red over green and red; error and none counted
+  apart), and an integrate batch's own `closed_at` and `new_red`: a batch
+  that failed only on known reds is no new red. Without `--freeze-at` the
+  freeze is the earliest `frozen_at` of the version tickets (attrs
+  `release`) in the set; the reds found after the freeze are the new red
+  batches and the red rehearsals closed at or after it, and the row names
+  the freeze it used.
+- A run of the built-in `release` lane (capsule or run summary) whose
+  `release` step handed off `fail` or `blocked` at least once is a red
+  freeze check: the freeze-check red rate.
+- Parks count by the park kind their note opens with (`parked:<kind>:`,
+  `conformance/tables/park-kinds.json`) in the run summaries and the AIHub
+  history; `rework_exhausted` now prints as `rework-exhausted`.
+- `--summaries` also reads pages of `GET /api/v1/run-summaries`
+  (`{items: [{summary}], next_cursor}`) saved as files.
+
+## v0.3.0, development-process metrics in review-firstpass and `pf file show --events` (polyforge#361, rc.2)
+
+`tools/review-firstpass --metrics` appends the development-process
+metrics: first-pass merge rate, rework rounds, fix-up rate, parked rate,
+prep questions per ticket, owner answer wait, ready-to-claim wait, phase
+durations, L1/L2/L3 red rates, the freeze check's red rate, reds found
+after the freeze, pending notes and tokens per ticket. Each source prints
+its own block on its own caliber (the tool's docstring states them): the
+capsules directory (with `--task-reports <dir>` the analysis tasks'
+tokens), and with `--session-run <run-dir>` a session-driven run's ledgers
+(`agents.tsv`, the gate logs' summary lines, `pending-owner.md`; with
+`--transcripts <dir>` the sub-agents' token usage and spans; with
+`--freeze-at <UTC>` the reds found after the freeze). A metric a source
+keeps no record for prints `n/a (<why>)`; tokens are numbers only, summed
+from the records that exist, and a ticket with some usage unknown is
+marked `partial`. `--since` and `--until` also take a UTC instant
+(`YYYY-MM-DDTHH:MMZ`); `--csv` adds `<csv>.metrics.csv`, one row per
+ticket. Without `--metrics` the report is unchanged, and the capsules
+directory may be left out when `--session-run`, `--summaries` or `--hub`
+is given.
+
+Two more sources: `--summaries <dir>` reads run summaries — the shape
+`conformance/tables/run-summary.schema.json` (`pf-run-summary/1`, with an
+example beside it) that the host holding a work item writes at each
+session end — and a capsule a summary covers is read from the summary
+instead; `--hub <dir>` reads `pf file show <id> --events --json` answers
+and replays each work item's states for the parked rate, the entries into
+`needs_owner`, the answer wait, the ready-to-claim and created-to-claim
+waits and the time in each state, with `--notes <file>` (the AIHub's
+`GET /api/v1/notes` answers) for the pending notes and how long they
+waited; the integrate batches among those work items (`integration_batch`
+attrs) give the L2 red rate, and with `--freeze-at` the red batches closed
+after the freeze.
+
+`pf file show <id> --events` also reads the work item's AIHub event
+history (`?include=events`): `--json` prints it in `attrs.events`, the
+human face lists one line per event. A step agent cannot run it. An older
+`pf` refuses the flag as unknown.
+## v0.3.0, a work item's detail opens beside the list on a narrower page (polyforge#362, rc.2)
+
+The 工单 page put a work item's detail in the list's place whenever the
+window was 900 px or narrower or the page 650 px or narrower — the Mac
+app's default 1280 px window with the right panel open leaves the page
+about 510 px, so the list disappeared there. Off a phone the list and the
+detail now stay side by side down to a 500 px page, the list at least
+220 px or 42 % of the row: opening another row changes only the detail,
+and the list keeps its filters, the pages read and its scroll position.
+The detail beside the list closes with a new 「关闭详情」 (×) at the end of
+its title row instead of 「返回列表」; a link (a team message, the right
+panel's 「完整工单」) also scrolls the work item's row into view. Below
+500 px the detail takes the list's place with 「返回列表」 as before; a
+phone, the memory page and the 工作流 page are unchanged.
+
+Nothing to do on upgrade. Scripts that clicked 「返回列表」 on a wide 工单
+page click 「关闭详情」 there. Rolling back to rc.1 brings the old
+breakpoints back; no stored data changes.
+## v0.3.0, a work item's body, questions and step replies read as Markdown (polyforge#363, rc.2)
+
+The 工单 page showed a work item's body as plain text, folded under
+「工单正文」 when long, so tables, headings, lists, code blocks and the
+```svg diagrams many bodies carry read as raw source. The body, its
+comments, the pending question (on the work page and in the right panel's question
+card, and the earlier questions' drafts) and the step agent's replies in
+a step's conversation now render with the same Markdown component as a
+session's replies, under the same rules: raw HTML stays text, only data
+images show, an SVG loses scripts, event attributes and references
+outside the picture, and nothing external is loaded. A long body shows its
+first screen or so (less on a narrow screen, so a phone still sees the
+steps first) fading out, with 「展开全文」 and 「收起正文」 instead of the
+「工单正文」 fold. On the work page, `#123` (the work item's own project)
+and `project#123` in that text are buttons that open the work item there,
+as a team message's link does. The comments — which the page did not show
+before — come with the detail (the host passes the AIHub's thread on,
+the latest 200) under the steps in time order, each with its author and
+time; a reply first quotes a line of the comment it answers.
+
+Nothing to do on upgrade. Scripts that opened the 「工单正文」 fold click
+「展开全文」. Rolling back to rc.1 shows the text plain again and the
+comments go (an rc.1 host does not send them, an rc.1 page ignores them);
+no stored data changes.
+
+## v0.3.0, a refused host update says what held the host (polyforge#364, rc.2)
+
+An update the host refused with 「主机正忙」 never said what was busy, and
+the 调试 panel did not show most of what can refuse it, so the only way
+out was restarting the host service. Now:
+
+- The station's maintenance refusal (409 on
+  `/api/workstation/maintenance`) carries `busy`: each item that held it
+  — a write request in flight, a Settings job (Harness install, terminal,
+  Claude login, GitHub, remote access, host environment, container
+  engine, system packages, 重建环境) or a session with what holds it
+  (its turn, an input request, the runtime's own busy report, a start or
+  retirement under way, a command in progress).
+- The Bundle runtime's `upgrade` (and the online `revert`) puts them in
+  the result as `detail` beside `reason: maintenance-busy`; the page and
+  the Mac app's update say 「主机正忙：<items>。请等它们结束后重试…」
+  instead of the general sentence.
+- The 调试 panel's 主机 section lists them under 「维护阻挡」, and each
+  session row shows 「锁定」 and 「运行时报告忙」. The debug snapshot is
+  `version: 2` with `holds`, and each row has `locked` and `runtimeBusy`.
+- A session whose directory was removed after it ran no longer holds
+  maintenance: its idle host used to count as busy until the service
+  restarted, which is how an update kept failing on an idle host.
+
+Nothing to do on upgrade. After rolling back to rc.1: rc.1's page reads a
+rc.2 host's debug snapshot (version 2) as 「主机的应答不是调试快照」 and
+rc.2's page reads rc.1's the same way — the panel's page sections still
+show; rc.1's runtime and pages ignore `busy` and `detail` and show the
+general 「主机正忙」 sentence.
+
+## v0.3.0, a phone's page reaches the screen's bottom edge (polyforge#366, rc.2)
+
+Under a session's composer, a phone showed a band in another colour: in
+the Android app, the app's own background behind the navigation bar; in
+the iPhone app and an installed PWA, the page's canvas in the bottom
+safe area. Now the strip under the page takes the colour of what ends
+above it: the composer's (or an open side panel's) surface, or the
+canvas on the data pages.
+
+- The Android app (0.3.0-rc.2, versionCode 9) lays its WebView under the
+  navigation bar once the page says it pads its own bottom (the bridge's
+  new `onBottomInset`), and tells the page the bar's height (0 while the
+  keyboard covers it). A page that never says so keeps the WebView above
+  the bar, as before.
+- The page reads one bottom safe area, the browser's or the app's
+  (`--pf-safe-bottom`), for every bottom padding it had for the iPhone's
+  home indicator, so the drawer, panels, dialogs and the image viewer
+  keep clear of the Android navigation bar as they do of the indicator.
+
+Nothing to do on upgrade; install the new Android app to get it there.
+Rolling back: an rc.1 host page in the new app never calls
+`onBottomInset`, so the app keeps the WebView above the bar; the rc.2
+page in an rc.1 app finds no `onBottomInset` and gets no inset, which
+is the old look with the band.
+
+## v0.3.0, the phone's session tabs are back and its top bar and composer row are slimmer (polyforge#366, rc.2)
+
+On a phone (the Android or iPhone app, or a touch browser up to 700 px):
+
+- The session tab bar is back. Each session opened from the drawer
+  opens a tab; a tap switches tabs, 「×」 closes one and 「＋」 opens a
+  new session. A tab is at most 140 px wide and shows the session's
+  status mark. There is still only one pane: no pane switcher, no split
+  and no 「关闭窗格」. A split saved on a desktop shows its selected pane
+  and that pane's tabs. This overturns rc.1's 「no tab bar on a phone」.
+- The top bar no longer names the open session, so the host button
+  (its icon and status dot) always shows. The four tools (工单, 团队消息,
+  文件, 终端) are 36 px wide instead of 44.
+- The row under the message box (添加附件, model, Effort, 权限, the
+  context use) is 32 px tall instead of 39. Its buttons are 30 px tall,
+  and the model and Effort buttons are still at least 44 px wide.
+
+The tabs are the same layout the host already keeps (`paneLayout` in
+the client state). A phone writes it as before, now also when a tab is
+closed.
+
+Nothing to do on upgrade. Rolling back to rc.1 brings back the session
+name in the top bar and hides the tab bar again; the saved layout reads
+the same.
+
+## v0.3.0, a session shows the model's thinking summary above each reply (polyforge#369, rc.2)
+
+A reply's thinking now shows above its text as a fold 「思考过程」. It
+is open and streams while the model thinks; once the reply's text
+starts, or the reply ends, it folds to one line
+「思考过程 · 已思考 N 秒」. Before, a session showed only 「思考中 N 秒」
+and never the thinking.
+
+- Claude: the host asks each Claude session for thinking summaries
+  (a control request when it starts; Claude Code in this mode sends
+  none otherwise). Summaries cost nothing more. A Claude Code release
+  that refuses the request runs on as before, without them.
+- Pi already asked for summaries; the host and the page used to drop
+  them.
+- A reply that only thinks before it calls a tool is a row of its own
+  with just its 「思考过程」. It folds with the turn's process and counts
+  as no message.
+- The summaries are kept in the session's history, each block up to
+  64 KB, so a reload shows them. Replies written before this version
+  have none.
+- 设置 › 界面 › 使用偏好 › 「显示思考过程」 (on by default) turns the
+  display off; then only 「思考中」 shows while the model thinks. The
+  host keeps asking for summaries either way.
+- Work item steps are unchanged.
+
+Rolling back to rc.1 keeps every session. rc.1 reads the history rows
+with thinking and shows their text without the thinking; a row of
+thinking alone does not show. Claude goes back to sending no thinking
+text. Nothing else stored changed.
+
+## v0.3.0, a running sub-agent folds with its turn's other calls; the running list is its one live place (polyforge#370, rc.2)
+
+A turn that started sub-agents and answered while they still run no
+longer shows them as a 「子 Agent」 group between its fold line and its
+answer. They fold with the turn's other calls and count among them
+(「1 条消息 · 15 次工具调用」); the running list above the composer,
+which already listed each of them, is where they show while they run.
+Before, fifteen background sub-agents filled a screen with cards, the
+list over the composer naming the same fifteen.
+
+- An item of the running list opens the fold that holds its card and
+  brings the card into view, opened, as before for a card in a fold. An
+  item with a detail panel (a background sub-agent, Claude's or Pi's)
+  still opens the panel; its 「定位」 does the same.
+- A sub-agent that ends leaves the list; its card, in the fold, says how
+  it ended. The turn's answer shows under the fold as before.
+- The same on a phone, and for a Pi session's background work.
+
+Rolling back to rc.1 keeps every session: nothing stored changed, and
+rc.1's page shows a running sub-agent outside the fold again.
+
+## v0.3.0, a sent message shows once, whichever way it went (polyforge#371, rc.2)
+
+A message sent while the turn before it still ran could show twice in the
+session page — once inside the earlier turn, above its answer, and once at
+the end — until the page was refreshed. The page matched the live copies of
+messages to the history it read by comparing the history's last rows with
+its live ones in order: when the page's event stream ran behind the history
+(a proxy buffering it), a read already held a row the stream had not
+delivered yet, nothing matched, and every live message stayed beside its
+history copy. Its own optimistic copy was matched by text or by which user
+row came first.
+
+The host now names, on each live `message_end` it records, the history row
+it is recorded under (`entryId`), and on a user message the page's request
+ID of the send it echoes (`requestId`, the `Idempotency-Key`); the history
+row keeps that request ID. The page drops a live copy whose row a read holds
+and takes the user message carrying its own request ID as its sent
+message's echo, so a plain send, a steer, a message queued for the end of
+Claude's own turn and one with a picture each show once, after the answer
+before it, before and after a refresh.
+
+Nothing to do on upgrade. Rolling back to rc.1: rc.1 reads the history rows
+rc.2 wrote and ignores the `requestId` kept beside a user message; its page
+matches messages as before, so the duplicate can show again.
+
+## v0.3.0, a sub-agent's detail panel reads like pi-web's: one head line, its task, its process, its result (polyforge#372, rc.2)
+
+The panel a running list item opens over the foot of the conversation
+now has pi-web's layout. Before, it had a head, a separate row of
+状态 / 耗时 / Profile, a separate 「定位到卡片」 button and a numbered list
+of cut command lines; the task and the result did not show.
+
+- One head line: the sub-agent's profile (a task's 「任务」 badge), its
+  name, its state (pulsing while it runs), the time, 「定位」 (it
+  opens the fold that holds the card and shows the card), a task's stop
+  and ×. A pane too narrow for it wraps after the name.
+- A sub-agent's body: 「任务」, the prompt it was given; 「过程」, its
+  replies and its calls as the conversation's own tool cards on a line,
+  the first 25 shown and 「再显示 N 条」 for the rest; once it ended,
+  「结果」, its card's result as Markdown, or 「没有结果」.
+- Its foot is the main composer's box. A running Pi sub-agent the host
+  can steer takes text there as before (Enter sends, on a phone the send
+  button). A Claude sub-agent takes it too, as pi-web's relay: the text
+  goes to the main session as its own message (a steer while a turn
+  runs, else its next prompt) asking it to pass the text on with
+  SendMessage, also to an agent that ended, which then runs again (a
+  foreground one still running is first moved to the background:
+  polyforge#399), and one whose agent id is not known yet cannot take it
+  at all — the box says why, as for any other sub-agent that takes no
+  text. A failed run's left edge
+  is red.
+- A task's panel keeps its log and its stop (still asked first).
+
+Rolling back to rc.1 keeps everything: nothing stored or sent changed;
+the panel reads as before there.
+
+## v0.3.0, 数据迁移 and 重建环境 open as tabs that keep their progress (polyforge#373, rc.2)
+
+A workspace's 「⋯ → 导入」 and 「⋯ → 重建环境」 now open a tab in the
+selected pane, `数据迁移 · <workspace>` or `重建环境 · <workspace>`,
+instead of a page that covered the sessions. There is one of each per
+workspace: opening it again brings the tab forward and keeps what it was
+choosing (the old page started over each time). Switching to a session
+and back keeps the chosen source, container, package and progress. The
+page's 「重新开始」 (it was 「新的迁移」) starts over, and it shows as soon
+as a source is chosen. The import step's 「打开对话」 opens the conversation
+in another pane when the layout is split, else in a new tab right after
+the migration tab, which stays open. The client never splits the
+layout for it.
+
+The tabs are saved with the panes in the host's interface state, as
+`migration:<path>` and `rebuild:<path>` entries, so a reload or a
+restart brings them back. A transfer under way is picked up from the
+target host's job as before, but choices made before a transfer started
+are not kept. The key `migrationPanel` (the side panel the old page
+kept) is no longer written or read. On a phone these tabs show in the
+tab bar, but only a computer can open them.
+
+The package list now shows one row per sha256, with every place it was
+found in the row's tooltip. Each row says where the package was exported
+(workspace, environment, export time) and marks the ones this host
+imported. Test packages are folded under 「另有 N 个测试数据包」 and
+nothing is chosen until the owner picks a package.
+
+Rolling back to rc.1: rc.1's page skips the saved `migration:`/`rebuild:`
+entries like a session that is gone and keeps the other tabs; it opens
+the old full page again.
+
+## v0.3.0, the 数据迁移 package list tells packages apart, and the export asks for a pruning fetch (polyforge#373, rc.2)
+
+The export skill now asks to run `git fetch --prune` in each repository
+before an export (it said `git fetch`). A plain fetch keeps the record of
+a branch the remote has deleted, so the export counted the commits that
+are only on that branch as pushed and left them out of the package; the
+import then could not build the branch and only said so in a note. The
+export itself still never fetches.
+
+`export-v02.mjs build` takes `--test-mark <label>` (a lowercase label of
+up to 32 characters) for test runs only: the manifest gets a top-level
+`test` field, which `manifest.schema.json` allows and the import ignores.
+The release's `migrate-e2e` step marks its exports `migrate-e2e` and the
+migx e2e marks its packages `migx`, so test packages left on a machine
+are listed apart by the new host's 数据迁移 page. Packages that earlier
+releases' tests left behind carry no mark; delete them by hand if they
+are in the way.
+
+`GET /api/migrations` gains `imported`: the sha256 of every package this
+host imported (`<state>/imports/<sha256>/import-state.json` with status
+`done`; an undone import is not listed). A found package's `manifest`
+summary gains `test`.
+
+Rolling back to rc.1: rc.1's page ignores both new fields and lists test
+packages like any other; rc.1's import reads a marked package as usual.
+
+## v0.3.0, Settings shows a Harness's plain environment variables (polyforge#374, rc.2)
+
+设置 › Harness › 环境变量 now shows each variable's value in place and
+edits it in plain text, with no 「显示」. A variable whose name looks like
+a secret — TOKEN, KEY, SECRET, PASSWORD, PASSWD, CREDENTIAL or AUTH
+anywhere in it, in any case — stays masked as before: the host leaves its
+value out of the list and sends it only on 「显示」, and its input is
+masked. Adding a variable types the value in plain text and masks it as
+soon as the name looks like a secret. The gateway's pair and the sign-in
+variables stay read only with no value; a phone still only says to edit
+them on a computer. Pi and Claude Code behave the same.
+
+Nothing to do on upgrade. The list's rows gain a `value` for plain
+variables; an rc.1 page ignores it and keeps masking every value, and
+this page on an rc.1 host, which sends no values, masks them all and
+offers 「显示」 as before. Nothing on disk changes.
+
+## v0.3.0, the sidebar folds to a strip of icons; its foot is icons only (polyforge#375, rc.2)
+
+On a desktop the sidebar's brand icon is 15% larger (34.5 px); the name
+and version keep their size. The foot of the sidebar is three icons on
+one line at any width: 设置, 端口 (the count of listening ports sits on
+the icon's top right corner; its accessible name is 「端口」, the count
+its description) and, at the end, 「收起侧栏」. That button folds the
+sidebar to a 52 px strip: the brand icon, the icons of 工单, 记忆, 工作流
+and AIHub, and the foot's three buttons, the last one now 「展开侧栏」;
+the workspaces, the sessions and the width handle are hidden, and every
+icon in the strip has a tooltip. The fold is this device's own choice,
+kept in the page's localStorage (`polyforge.rail-collapsed`), not in the
+host's interface state, so it survives a reload and leaves other devices
+alone. A window 760 px wide or narrower, where the sidebar is a drawer,
+never folds. A phone's drawer is unchanged.
+
+Nothing to do on upgrade. Rolling back to rc.1 brings back the labelled
+foot and an unfolded sidebar; the stored key is left unread.
+
+## v0.3.0, the task and sub-agent panels: actions on the status line, a thin edge, a press outside closes them (polyforge#376, rc.2)
+
+The panel a running list item opens is quieter and gets out of the way.
+
+- A task's 「停止」 and 「定位」 sit at the right of its status line (state
+  and time) instead of a row of their own; 「定位到卡片」 and a sub-agent
+  panel's 「跳到启动处」 are both 「定位」 now. A line too narrow for them
+  wraps them under it, right-aligned.
+- The left edge is a 2 px soft accent, in the light and the dark theme;
+  a failed run's is red, as thin. Before, it was a thick, saturated line.
+- A press outside the panel (the conversation, the composer, the side
+  bar) or a Tab out of it closes it; the focus stays where you put it.
+  A running list item switches it to that item; typing, dragging its top
+  edge or selecting text in it keeps it, and so does a stop waiting for
+  its confirmation. Esc and × close it as before.
+
+Rolling back to rc.1 keeps everything: nothing stored or sent changed.
+
+## v0.3.0, a lost connection is said once, by the connection bar (polyforge#377, rc.2)
+
+When the page gets no answer from the host (no connection, a request that
+runs out of time, a proxy in front of the host that cannot reach it),
+only the bar at the top says so: 「网络断开，正在重连…」 with 「立即重试」, and
+「n 条消息待发送」 while messages wait to go.
+
+- The red 「主机请求超时或已取消。」 above the composer is gone, and so are
+  the sidebar's 「无法读取工作空间：…」, the side panel's 「无法读取工单列表，
+  请检查连接。」 and the work and memory pages' 「无法连接主机」 for a read
+  that got no answer. Those places keep what they showed and read again
+  by themselves once the host answers.
+- A message sent meanwhile waits in the send queue and goes once when the
+  connection is back, as before.
+- A refusal the host answered, a lost login and an action whose outcome
+  is unknown still say so where they happened.
+- The same holds on the settings pages, in team messages, on the workflow
+  pages, in the file panel and preview, and in a running task's or
+  sub-agent's detail.
+
+Rolling back to rc.1 keeps everything: nothing stored or sent changed.
+
+## v0.3.0, a phone on a mobile network loses the connection less often and gets it back sooner (polyforge#378, rc.2)
+
+Measured on a simulated mobile path (a carrier NAT, radio fades, a
+network switch, a page in the background), the page now:
+
+- shows the connection bar after 10 s, not 3 s, while only short
+  requests go unanswered and the event stream carries on (a stall of a
+  few seconds on a mobile link no longer flashes 「网络断开，正在重连…」);
+- treats an answer to any short request as the host being back, for
+  all of them, and asks the host itself after 2 s, 4 s, then every 5 s
+  while they are down (3 s per try, a fresh one each time), at once when
+  the page comes back, the system goes online or the network changes;
+  once the host answers again, an event stream still stuck from the
+  outage is replaced at once;
+- hears the host's heartbeat every 5 s instead of 10 s and counts a
+  stream silent for 15 s (not 30 s) as dropped; coming back or after a
+  network change, a stream silent for 8 s is reopened at once;
+- keeps a reply that was streaming when the connection dropped on screen
+  until what replaces it arrives (the live reply, or the history once the
+  turn has ended): it no longer goes blank for a moment on the way back;
+- keeps its latest 20 outages (when, how long, which links) and its
+  streams' ends by reason in the 调试 panel's 「复制 JSON」.
+
+The Android app's 「复制诊断」 now says how its built-in Tailscale reaches
+each host (`paths`: direct, through a peer relay or through DERP and its
+region, online, the last handshake, bytes each way; never an address).
+This takes the next APK; the app's routing is unchanged.
+
+Rolling back to rc.1 keeps everything: the page comes from its own host,
+so the two always match; nothing stored changed.
+
+## v0.3.0, opening a session shows its shape at once and reads only its latest rows (polyforge#379, rc.2)
+
+Opening a session left the page blank but for a small 「正在读取历史…」
+until the history arrived, and a first read that failed showed the session
+as empty (「开启一段新对话。」). The host read the whole `history.jsonl`
+into memory and parsed every row for each page, so a page's cost grew with
+the session's length, and the answer went uncompressed.
+
+The page now shows the conversation's shape while the history is read,
+says how long it has waited once that passes 2 seconds, and on a failed
+first read says why (a lost connection is the connection bar's to say)
+with a 「重试」. A session opened from nothing reads its latest 20 rows
+first; earlier ones follow as the thread scrolls up, 50 at a time. A
+session the page showed before (the last eight, in memory) shows at once
+when opened again while a read brings it up to date. The host reads a page
+from the end of `history.jsonl`, and the two history routes answer
+gzip-compressed to a request that accepts it.
+
+Nothing to do on upgrade. Rolling back to rc.1: the history file is
+unchanged, and rc.1's page and host read and answer it as before; an rc.1
+page asks for 50 rows, which an rc.2 host answers, and an rc.2 page's
+request for 20 is within what an rc.1 host accepts.
+
+## v0.3.0, 紧凑列表 takes effect on a phone too (polyforge#380, rc.2)
+
+设置 › 界面 › 外观 ›「紧凑列表」 used to change nothing on a phone: its
+styles only applied above 700 px. On a phone's touch screen it now
+brings the drawer's workspace rows (44 px without it) and session rows
+(48 px without it) down to 36 px, below the 44 px touch target (the
+owner accepted that), with their lines closer; a row's 「＋」 and 「⋯」
+keep their width. At the phones' real heights (780, 844 and 915 px) the
+drawer's first screen holds 3 more sessions with it on. On a phone the
+switch's description says so. A desktop's compact rows are unchanged.
+
+Nothing to do on upgrade. Rolling back to rc.1 makes the switch do
+nothing on a phone again; the saved choice stays.
+
+## v0.3.0, one send queue above the composer: what cannot go at once waits there, in order (polyforge#381, rc.2)
+
+The session page had three separate ways of holding a message back: a
+message sent while one was still on its way was not allowed (the send
+button waited), a message sent offline waited at the end of the
+conversation (one per session), and a message refused by Claude's own
+turn waited there too. A steer the host had taken disappeared from the page
+until the runtime started on it, which for Claude could take minutes.
+
+Now each session has one send queue above the composer. A message to an
+idle session, with nothing waiting and the connection up, still goes at
+once and shows at the end of the conversation. Anything else joins the
+queue, one row each, and goes to the host strictly in the order it was
+sent: offline (「离线 · 恢复后发送」), behind the one before
+(「等前一条发出」), for the end of the running turn (「本轮结束后发送」:
+a message sent while idle, a Claude follow-up, a staged edit, and a steer
+the runtime takes no message for yet — Claude's own turn, Claude not ready,
+Pi compacting), or taken by the host and waiting for the runtime
+(「已收到，等待处理」, 「后续消息 · 等本轮结束」). A row leaves when the
+conversation shows the message (by its request ID). A row not yet at the
+host can be recalled into the composer or cancelled; one the host holds
+cannot. A failed or unknown row holds the ones after it. A running Claude
+session now offers 「后续消息」 too: the page keeps it until the turn ends.
+The connection bar's 「N 条消息待发送」 opens the session whose message
+waits longest. Desktop and phone behave the same.
+
+The queue lives in the page's localStorage under a new key,
+`polyforge.sendQueue.v2`; the earlier one-per-session queue
+(`polyforge.sendQueue.v1`) is read into it once and removed. Nothing to do
+on upgrade.
+
+Rolling back to rc.1: rc.1 does not read the new key, so messages still
+waiting in a page's queue when the host goes back to rc.1 are not sent and
+not shown — they are lost (accepted). Nothing is sent twice.
+
+## v0.3.0, a session read back offers a way to its newest message (polyforge#382, rc.2)
+
+When a session's history is scrolled back more than about a quarter of a
+screen from its newest message, a round 「↓」 button shows at the foot of
+the history, centred, above the composer and the queue. Screen readers
+name it 「回到最新消息」. It is 36 px on a desktop and 44 px on a touch
+screen. A click, a tap or Enter scrolls smoothly to the newest message,
+and the button goes. New rows or a streaming reply that arrive while the
+history is scrolled back put a blue dot on it, described as 「有新消息」.
+On a phone the button is gone at the newest end, so a pull up there
+still refreshes (polyforge#336).
+
+Nothing to do on upgrade. Rolling back to rc.1 removes the button.
+
+## v0.3.0, from 发送 to the reply's first words the session always says where the turn is (polyforge#383, rc.2)
+
+After a message is sent, the end of the conversation always has a line
+saying where the turn is: 「正在发送…」 under the message, then, once the
+host took it, 「已送达，等待模型… N 秒」 under it, counting from then.
+The model's first sign (thinking, a call's arguments, text, a call, a
+permission question) turns it into that state. Past 20 seconds of
+silence it reads 「模型响应较慢，仍在等待…」; nothing is judged failed.
+
+Before, from the host taking the message until the Harness echoed it
+(the seconds a runtime takes to start) nothing showed under the message,
+and 「正在处理」 stood above it. A message still in the send queue shows
+no wait line.
+
+Rolling back to rc.1 keeps everything: only the page changed.
+
+## v0.3.0, a notice of background work that ended is a one-line card (polyforge#384, rc.2)
+
+A background command, a background sub-agent or a compaction that ends
+now shows in the conversation as a one-line card in the tool cards'
+look. It shows what the work was (the description of the call that
+started it, else the start of its command), how it ended (已完成,
+失败 with the exit code, 已停止) and how long it took, written as
+「8 分 36 秒」. 「定位」 shows the card of the call that started it. Opened,
+the card shows the whole command, which can be copied, and where its
+output is. Before, the notice's raw words filled several lines: the
+whole command and 「duration 516.9s」.
+
+- Words the page cannot read stay on one line until opened.
+- Rows saved before this version read the same way: the page reads
+  the words they already hold.
+
+Rolling back to rc.1 keeps everything: only the page changed.
+
+## v0.3.0, a reply's 复制 no longer covers its text (polyforge#385, rc.2)
+
+Every reply keeps 复制 in the row under its text, as a turn's answer
+does; only the answer shows its time there. Before, a reply before the
+answer floated 复制 over its first line, covering the line's last
+words. The button still shows on hover or keyboard focus, or when the
+reply is tapped on a phone, and keeps its name. On a phone a reply's row
+takes no line until it is tapped, as before.
+
+Rolling back to rc.1 keeps everything: only the page changed.
+
+## v0.3.0, the run summaries read back by lane (polyforge#388, rc.2)
+
+AIHub answers `GET /api/v1/run-summaries?lane=<name>` (`project`,
+`since`, `until`, `after`, `limit` optional): one lane's run summaries,
+newest session end first, across the projects the key reads, at most 200
+a page, each with its work item's slug and project. A lane's analysis
+reads it through the station's own key; no table or column changes. An
+older AIHub answers its router's plain 404, which the analysis reports as
+an AIHub that predates run summaries.
+
+## v0.3.0, a lane's analysis and 改进 on the 工作流 page (polyforge#388, rc.2)
+
+The 工作流 page gains 分析 on a built-in, local or installed lane. The
+station of the workspace's AIHub reads the lane's run summaries
+(`GET /api/v1/run-summaries` on the AIHub, newest first, at most 2000, the
+last 90 days unless chosen; every host's work items count), counts the
+statistics per ticket and per version, numbers the recurring problems as
+findings with their tickets, and only then spawns one ordinary task on the
+project's task models for suggestions; a suggestion that names no finding
+is dropped and the evidence shown is the finding's. Fewer than three
+tickets, or no finding, is said without a model. New station routes
+`POST /lane-analysis`, `GET /lane-analysis`, `GET /lane-analysis/{id}`
+(the user face only; records under `<data dir>/lane-analyses/`, the newest
+20 per project and lane) and host routes `/api/workflow-analyses`; no
+`pf` verb changes.
+
+An AIHub without the run-summary route answers the analysis `DAEMON-503`
+(the page says the AIHub predates run summaries); nothing is recorded.
+
+改进 hands the chosen suggestions to a draft: the owner's own public lane
+continues as its next version, someone else's and a built-in lane become a
+copy named `<lane>-<project>` (the page says their upstream updates will
+not reach it), a local lane becomes a draft of it. The editor opens with
+the suggestions in the conversation's composer. Publishing the next
+version of an installed lane offers its install at once (unclaimed work
+items re-pinned by default; claimed ones keep their version), and an
+installed lane's detail offers 回到上一版 vN−1, the same install of the
+version before.
+
+Rolling a host back to rc.1 leaves `<data dir>/lane-analyses/` unread; no
+AIHub data or wire shape changes here.
+
+## v0.3.0, scratch directories are named by a readable UTC time (polyforge#389, rc.2)
+
+A run's scratch directory now starts with its UTC time written as
+`yyyy-mm-dd-hhmmss`: a session's is `scratch/sessions/<yyyy-mm-dd-hhmmss>-<id>/`
+(for example `2026-12-07-080424-rc2-main`), a raw batch
+`scratch/raw/<yyyy-mm-dd-hhmmss>-<source id>-<unique suffix>/`. Background
+tasks get their raw batch under the new name; the workspace layout section
+`pf init` writes, the polyforge skill and the command reference say the same.
+
+- An existing workspace's layout section still names the old shape
+  (`<UTC time>-<id>`), so `pf doctor` reports it outdated: run
+  `pf init <workspace>` once to refresh it. Nothing else in the notes file
+  changes.
+- Existing directories keep their names. Retention goes by the files'
+  modification times, never by the name, so `pf doctor` and
+  `--prune-scratch` judge old and new names alike.
+- Rolling back to rc.1: rc.1's `pf doctor` reports the refreshed section
+  outdated in the same way, and its `pf init` writes the old text back;
+  directories made under either name stay valid.
+
+## v0.3.0, the file tree creates, renames and deletes from a row's menu (polyforge#390, rc.2)
+
+A right click on a row of the files panel's tree (a two-finger press on
+a Mac trackpad), or the row's 「⋯」 — shown under the pointer, with
+keyboard focus in the row, and always on a touch screen — opens one
+menu: 新建文件, 新建文件夹, 重命名, 删除, 复制路径, 在终端打开. A new name
+is typed in place, and so is a rename within the same folder; a name
+already taken is refused where it was typed and nothing is replaced.
+A delete asks first, naming the path and, for a folder, that everything
+in it goes; nothing goes to a trash. 在终端打开 starts a terminal in that
+folder of the session's directory. A row lights up whole under the
+pointer, with focus in it or its menu open, as a sidebar row does.
+
+The host takes these through `POST`, `PATCH` and `DELETE
+/api/sessions/<id>/file-entry`, below the session's directory only, each
+level opened without following a symlink, as the file reads do; a
+terminal's open takes an optional `path`, a folder below the session's
+directory, walked the same way. Both need the host login, so a step
+agent cannot reach them.
+
+Nothing to do on upgrade. Rolling back to rc.1 removes the menu: an rc.1
+host answers the route 404 and refuses a terminal open with `path`
+(400), and the page says why.
+
+## v0.3.0, lanes install for the whole AIHub, and a workflow market (polyforge#391, rc.2)
+
+A lane is installed once per AIHub, and every project of that AIHub may
+choose it: `PUT /api/v1/lane-installs/{name}` (`pf workflows install
+<name>`, no `--project`) installs, upgrades or moves it, `DELETE`
+uninstalls it, `GET /api/v1/lane-installs` lists them. A work item's
+public `lane_pin` names the AIHub's current install of its lane. An
+admin or the maintainer of any project installs and uninstalls a lane,
+with a key not scoped to one project; an upgrade's re-pin of unclaimed
+work items covers every project for an admin and the projects a
+maintainer maintains otherwise. A schedule still installs per project
+(`/api/v1/projects/{id}/workflows/{name}`, which now answers schedules
+only: a lane there is `CORE-409 WORKFLOW_KIND_MISMATCH`, a listing
+without `?kind=schedule` is `CORE-400`).
+
+Workflows have no project scope any more: every workflow is visible to
+every key of the AIHub, a publish names no `scope` or `project` (a body
+that still does is `CORE-400`), `POST /api/v1/workflows/{name}/widen` is
+gone, and a delete is the original publisher's or an admin's. A first
+publish may carry `install: true` to install the new lane at once, under
+the lane install's right.
+
+On the hosts: `pf workflows install <name>` and `pf workflows uninstall
+<name>` take no `--project` for a lane (a schedule still names one),
+`pf workflows publish` takes `--install` instead of `--project|--global`,
+`pf workflows widen` is gone, and the listing's `--project <p>` became
+`--installs`. The host page's 工作流 lists 内置 and 已安装 (the AIHub's
+installs, then the workspace's local lanes marked 本地) above the drafts;
+its 工作流市场 lists every lane of the AIHubs the workspace maps and of a
+public AIHub's market, and a project's settings no longer have a 工作流
+section. The public AIHub is a product default (`DEFAULT_MARKET_URL`),
+changed or turned off under 设置 › AIHub › 工作流市场 and kept in the host
+service's `<state>/workflow-market.json`; an http address is marked
+未加密连接. A lane copied from it becomes a new workflow of your AIHub
+after its review (the content hash and every script confirmed one by
+one), installed for every project, its source recorded as
+`market:<origin>/<name>@v<N>#<hash>`.
+
+The market: an admin opens it with `pf workflows market --open` (`PUT
+/api/v1/market {"open":true}`);
+while it is open, anyone who reaches the AIHub reads its active lanes
+without a key (`GET /api/v1/market`, `/api/v1/market/workflows[/{name}
+[/versions/{n}]]`, `/api/v1/market/archives/{hash}`); while it is closed
+those reads answer `CORE-404` with `extra.reason` `MARKET_CLOSED`.
+
+Nothing is migrated: the per-project lane installs and the project
+scopes an rc.1 store carries stay as rows that nothing reads, so every
+lane is installed again after the upgrade. The two tables ship as
+`deploy/sql/v0.3.11` (purely additive, one transaction, run-once by its
+probe — `0` once both tables exist; a binary carrying the version that
+opened the store first already created them):
+
+```sql
+-- deploy/sql/v0.3.11/upgrade.sql — lanes installed AIHub-wide and the workflow market's switch (polyforge#391).
+CREATE TABLE IF NOT EXISTS lane_installs (
+  name         TEXT PRIMARY KEY,
+  version      INTEGER NOT NULL,
+  installed_by TEXT NOT NULL REFERENCES users(id),
+  installed_at TEXT NOT NULL,
+  FOREIGN KEY (name, version) REFERENCES workflow_versions(name, version)
+);
+CREATE TABLE IF NOT EXISTS workflow_market (
+  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  open       INTEGER NOT NULL CHECK (open IN (0, 1)),
+  changed_by TEXT NOT NULL REFERENCES users(id),
+  changed_at TEXT NOT NULL
+);
+```
+
+Rolling back:
+
+- A shared AIHub whose deploy fails after the switch runs the version's
+  `rollback.sql` in the same window: both tables go with the installs and
+  the switch written there; nothing is restored. The rc.1 binary reads
+  its own per-project installs and scopes, which the upgrade left as they
+  were.
+- A host's built-in AIHub going back to rc.1: the rc.1 `pf` does not embed
+  v0.3.11, refuses the store as `aihub-schema-newer`, and the launcher
+  restores the snapshot taken before the upgrade.
+
+## v0.3.0, 连接已有主机 can find the host over SSH (polyforge#392, rc.2)
+
+The Mac app's 「添加远程主机 › 连接已有主机」 offers two ways: 「地址 + 密钥」, as
+before, and 「通过 SSH」. The latter takes a name and the same SSH login as
+「新建 Docker 主机」 (server, port, root, the app key or a one-time password,
+the fingerprint check), lists the Polyforge hosts already on that server
+and connects to the one chosen (or starts it first): the app reads the
+host's address and key over SSH, as the install wizard's 「直接连接」 does,
+and remembers the SSH target for 「升级镜像」. The key never reaches the
+page or a log. A server without hosts says so and offers 「新建 Docker
+主机」. When this Mac cannot reach the host's address, a host published on
+its server's loopback gets the SSH tunnel command to run, and another one
+the firewall hint or the container logs, with 对外访问 as the way around a
+closed port. Phones keep 「地址 + 密钥」 only.
+
+Nothing to do on a host or an AIHub; nothing on disk or on the wire
+changed. Rolling back to rc.1 removes 「通过 SSH」; hosts added this way stay
+as ordinary saved remote hosts with their SSH targets.
+
+## v0.3.0, a shared AIHub can be served at a domain over HTTPS, with certificates Caddy gets and renews (polyforge#393, rc.2)
+
+`.polyforge/deploy.sh` reads an optional `AIHUB_DOMAIN` from the deploy
+configuration. Set (for example `AIHUB_DOMAIN=aihub.example.com`, with the
+domain's DNS `A` record pointing at the server), the command line deploy
+keeps a Caddy front before the AIHub — the compose service `aihub-https`
+on 80, 443 and 443/udp, with a Let's Encrypt certificate Caddy gets and
+renews, proxying to the AIHub; its Caddyfile and certificate dirs persist
+beside the compose file. Step 0, the dry-run included, refuses unless the
+domain resolves to the server and 80 and 443 reach it from the deploying
+machine, naming the cause. The plain `:8080` stays published
+(`AIHUB_PLAIN_PORT=open`) until `AIHUB_PLAIN_PORT=local` binds it to the
+server's loopback address only, which is refused while no front answers
+for the domain.
+[release.md](reference/release.md), "Domain and HTTPS", has the details.
+
+Nothing to do on upgrade: without `AIHUB_DOMAIN` the deploy's output and
+compose edit are byte for byte as before. To serve a domain, add its DNS
+record, set `AIHUB_DOMAIN` and deploy; after `https://<domain>/` works and
+the hosts use it, set `AIHUB_PLAIN_PORT=local` and deploy again. Rolling
+back to rc.1's deploy.sh: it leaves the `aihub-https` block, the Caddyfile
+and the certificates in place and edits only the AIHub service, so the
+front keeps serving; it does not change it any more, and it publishes no
+port the compose file does not already name (a `local` binding stays).
+
+## v0.3.0, a sub-agent waiting on its own background commands stays in the running list (polyforge#394, rc.2)
+
+A Claude background sub-agent that ends its turn to wait on background
+commands it started itself now stays in the running list above the
+composer: 「<名称> · 等待后台任务（N）」, N the commands still running, the
+time counted from when it began to wait, a shade lighter than a running
+one. Its panel lists those commands (what each runs, how long it has
+run, its state), never their output. When they report, the agent runs
+again and its item reads 运行中; when it ends, the item leaves. Before,
+Claude stopped listing such an agent among its live tasks and the page
+dropped it: it looked stopped while it still worked.
+
+- The commands' notices still never reach the conversation.
+- A Pi sub-agent has no background commands of its own: nothing
+  changes there.
+
+Rolling back to rc.1 keeps everything: the field is only on the event
+stream, which rc.1's page ignores; nothing stored changed.
+
+## v0.3.0, the composer's context use is green, yellow or red by how full the window is (polyforge#396, rc.2)
+
+The ring and the percent beside the composer, and the bar in the usage
+detail, now take a colour by the share of the context window used:
+green under 70%, yellow from 70% to 90% (both ends included), red over
+90%. A use the host has not reported keeps the neutral colour. The
+colours are the theme's own green, amber and red, in the light and the
+dark theme alike. Before, the ring was always blue and the percent
+grey, so a nearly full window did not stand out.
+
+Rolling back to rc.1 keeps everything: only the page changed.
+
+## v0.3.0, session page: streaming follows without forced layouts, background work listed after a switch (polyforge#398, rc.2)
+
+- While a reply streams, the transcript keeps its tail in view from a size
+  observer after the browser's own layout, instead of reading `scrollHeight`
+  after every chunk. In a session of about 500 messages the page's scripts
+  forced about one extra layout of the whole transcript per chunk; now none.
+- The session lease (`POST /api/agent/<id>/lease`) carries `background`, the
+  number of background tasks and sub-agents still running, when there is any.
+  A page opening or switching back to an idle session with such work now
+  watches it, so the running list above the composer shows that work at once
+  instead of only after the next turn starts.
+
+Rolling back to rc.1: nothing on disk or in AIHub changes. An rc.1 page ignores
+`background` in the lease and lists the work only once a turn runs, as before.
+
+## v0.3.0, session page follow-ups: steers, refusals, opening, edits, approvals (polyforge#398, rc.2)
+
+- A steer the host has taken shows in the send queue as 「已收到，等待处理」 until
+  the runtime starts on it (Claude may take minutes while a tool step runs).
+- When the host cannot take a steer or follow-up at that moment it now says
+  why (`reason` on the 409: `turn-ended`, `turn-starting`, `turn-stopping`,
+  `turn-busy`). The page then keeps the message for the end of the turn and
+  sends it as the next prompt, instead of marking it 「未送达」.
+- Opening a session reads its status beside the history, so the composer's
+  model and permission show at once. Messages queued in the page still wait
+  for the first history read before they go.
+- 「从此处编辑」 on an idle session no longer fails with "Session is busy"
+  because the runtime is still starting (恢复, the 「/」 palette) or still
+  going (a stop, a permission change): the host waits for it. A session that
+  really cannot be edited is refused with a Chinese reason (`turn-running`,
+  `awaiting-input`, `session-busy`, `background-work`), and the page shows that
+  reason without the HTTP status. While background work runs, the button is
+  disabled and its tooltip says why. The host's other busy refusals read
+  「会话正在处理另一条命令，请稍后再试。」 (`reason: session-busy`).
+- Approval and question cards name who asks: 「会话「<名称>」」, and for a
+  Claude sub-agent also 「子 Agent「<名称>」」 (the dialog event's new `agent`
+  field).
+- The keyboard focus ring in the sidebar's session list is drawn inside its
+  control, so the list no longer clips it.
+- A report from a background sub-agent of an earlier turn the page has not
+  loaded (or never saw start) no longer adds an untitled 「Agent」 card to the
+  end of the turn in progress; the running list still shows it. Such cards
+  had folded that turn's answer into 「1 条消息 · N 次工具调用」.
+- Background sub-agents that end after their turn: the host now saves a
+  card's sub-agent as soon as its id is known, and saves its end when it is
+  reported later, so the card reads 已完成 / 失败 after a reload. Cards saved
+  as running by earlier versions take their end from the end's notice in the
+  history instead of 「结果未知」.
+
+Rolling back to rc.1: AIHub data does not change. A session's history may
+hold one more tool row per background sub-agent (a card saved while it runs,
+the shape rc.1 writes too), which rc.1 reads as before. An rc.1 page ignores
+the new `reason` values and the dialog's `agent` field and shows the
+refusals as before.
+
+## v0.3.0, a Claude sub-agent running in the foreground takes a 转话 too (polyforge#399, rc.2)
+
+A Claude sub-agent's detail panel relays text through the main session
+(SendMessage), and Claude takes a SendMessage to a sub-agent only from
+the background. A foreground one still running could not take it until
+it ended. Now, as in pi-web, sending first asks the host to move it to
+the background — Claude's own `background_tasks` request naming the
+`Agent` call, the TUI's Ctrl+B: the call returns at once, the main
+agent no longer waits for its result (the send button's hint says so),
+and the sub-agent runs on and reports as a background one — and then
+relays the text. The move goes only once the main session could send;
+when the host or Claude does not move it, or the relay does not go
+after the move, the text stays in 「已发送的插话」 with the reason in red,
+to retry or edit.
+
+New host route: `POST /api/sessions/<id>/background/<agentId>/detach`
+(Claude sessions; host login only, so a step agent cannot reach it).
+
+Nothing to do on upgrade. Rolling back to rc.1: the rc.1 host has no
+such route and answers 404, which this page shows as
+「此主机版本不能转话前台运行的子 Agent，请先升级主机。」 with nothing relayed;
+nothing stored changed.
+
+## v0.3.0, the migration export carries every instructions file Pi reads (polyforge#399, rc.2)
+
+Pi reads its global instructions from the first of `AGENTS.override.md`,
+`AGENTS.md`, `CLAUDE.md` (and their upper-case `.MD` spellings) that
+exists in `~/.pi/agent`. The export offered only `pi/AGENTS.md`, so a
+machine whose Pi read `AGENTS.override.md` or `CLAUDE.md` lost those
+instructions on migration. The export now also offers
+`pi/AGENTS.override.md` and `pi/CLAUDE.md` (harness-rules entries, chosen
+item by item like the others), and the import places them in
+`~/.pi/agent`. The import treats Pi's files as one set: when the new host
+already has instructions of its own under any of the names Pi reads (a
+file identical to one in the package does not count), every Pi
+instructions file from the package lands beside as `<name>.v02`, so Pi
+keeps reading the host's own; otherwise each is placed under its name.
+Undo removes what the import placed, `.v02` copies included.
+
+Nothing to do on upgrade. An older import (rc.1) skips the two new
+entries without an error; re-export with this release's kit, or import
+with this release, to carry them.
+
+## v0.3.0, run notes on the work item detail, in pf watch and in migration packages; packages on this Mac show where they came from (polyforge#400, rc.2)
+
+The host page's work item detail lists the work item's run notes under
+「运行记录」, above the comments: each note's kind, title and state, the
+step, round and time, its text and evidence, then the wrap's mark and a
+person's conclusion (a follow-up work item or where it was deferred).
+Read-only; a pending note is still concluded in the 「待确认」 tab. The
+detail route (`GET /api/polyforge/work-items/<ref>`) reads them with an
+in-process `pf file note list <id>` once the work item is known to be in
+scope, and answers them as `notes`, or `notesError` with the reason when
+they cannot be read (an AIHub without run notes says so); the rest of the
+detail stands either way. A step agent still cannot read this route: it
+takes the host login.
+
+`pf watch <wi> --once` ends with a `notes:` block — how many, how many are
+pending, then one line per note (id, kind, state, title) — read from the
+work item's AIHub. A work item without notes prints nothing more; an
+AIHub that cannot answer prints `notes: unavailable (<reason>)` and the
+exit stays 0. `--json` is the station's snapshot alone, as before.
+
+The Mac app now reads each package's manifest when 数据迁移 lists the
+packages in a container of this Mac's Docker, or a path typed for this
+Mac's own files, the way the host's own search already did: a package
+row names the workspace, the environment and the time it was exported
+instead of 来源未知, and a test run's package is listed apart. A file of
+the package's name that holds no export manifest is no longer listed (the
+host's search already left it out). The head read grows from 256 KiB up
+to 16 MiB while a manifest runs past it; past that the package is listed
+without its summary. The summary rule (`manifestSummary`) now lives in
+`@polyforge/shared`, used by the host and the Mac app alike.
+
+A migration export (`export-v02.mjs`, the work-items category) now
+carries the AIHub's run notes as `records/notes.jsonl` (every column of
+`wi_notes`, oldest first; `records.files.notes` and `records.counts.notes`
+in the manifest, which `manifest.schema.json` allows). A store from before
+run notes has no such table and its package no such file. The import does
+not write them back as run notes — only the machine running a step may
+add one — but copies them: each imported work item gets one comment
+holding its notes (kind, title, state, where and when, text, evidence, the
+wrap's mark and a person's conclusion), marked `[v02-notes:<old id>]` so a
+retry writes no second, and every work item's reference file under
+`v02-import/<pkg8>/work-items/` gains a 「运行记录」 section. **Imported
+notes do not appear in the 「待确认」 tab**: a pending one is handled in
+its comment. `inspect` counts them as `notes`, the apply report as
+`noteComments`; undo leaves the comment with the canceled work item like
+every other imported comment.
+
+Rolling back to rc.1: rc.1's page and pf do not read run notes and show
+neither block; an rc.1 Mac app lists those packages without their source,
+as before; rc.1's import skips a record file it does not know, so it
+imports a package with run notes as before, without them. Nothing on the
+wire or in AIHub changes.
+
+## v0.3.0, pf watch speaks the queue's state words (polyforge#401, rc.2)
+
+`pf watch <wi> --once` headed its snapshot `status: completed` or
+`status: blocked` while `pf queue` showed the same work item as done or
+parked. The status line now says `done` and `parked` (and `failed`,
+`canceled`, `paused` as before); the `workflow:` line under it is still
+`execution.json`'s own word (`completed`, `blocked`). A script that read
+the old words from the status line reads the new ones.
+
+## v0.3.0, a step's TMPDIR is a short link into its capsule (polyforge#401, rc.2)
+
+A step's `TMPDIR` was `<capsule>/artifacts/downloads/tmp/`. Under a real
+workspace path a unix socket below it (a test's `mkdtemp`, then a socket
+name) passed the 107-byte limit and failed `listen EINVAL`. A step now gets
+`/tmp/pf-<uid>/<12 hex>`, a link to that same capsule directory made before
+the harness starts, so the files still live in the capsule. When
+`/tmp/pf-<uid>` is not the station user's own `0700` directory the step
+keeps the capsule path. Nothing to do on upgrade.
+
+## v0.3.0, the landing lock takes a file:// repository (polyforge#401, rc.2)
+
+A project could declare a `file://` repository with `pf projects patch`,
+and the AIHub's landing lock then refused it `LEASE_REPO_INVALID`. A file
+URL on this machine (empty host or `localhost`) now keys the lock as
+`file/<path>`; one naming another host is still refused. Nothing to do on
+upgrade.
+
+## v0.3.0, a revoked machine key is reported, not idled on (polyforge#401, rc.2)
+
+A degraded Cell skipped its auto-pull waves whole, so after
+its key was revoked the heartbeat usually met the 401 first and the
+`queue_fetch_denied` event never came: the Cell went silently idle. A Cell
+degraded only by a failed AIHub round trip now still reads its projects'
+ready queues every wave (every 5 s) and claims nothing, so a refused key is
+reported once as `queue_fetch_denied`; nothing to do on upgrade.
+
+## v0.3.0, a file tree's rename no longer overwrites an entry that took the new name (polyforge#402, rc.2)
+
+The file tree's 重命名 could silently overwrite a file that appeared at the new name in the microseconds between the service's check and its rename. A rename now never covers what holds the new name: a taken name answers 409 「已有同名的文件或文件夹：<名>」 and the entry someone put there keeps its content. Rolling back to rc.1 brings the window back.
+
+## v0.3.0, a Pi session's options unlock as soon as its compaction ends (polyforge#402, rc.2)
+
+During a compaction the host still refuses to change a Pi session's model
+or effort. Before, the session stayed busy after the compaction ended,
+until the end of the next round, so a change kept being refused and the
+maintenance lease stayed held. The session now reports idle as soon as
+the compaction ends. Rolling back to rc.1 brings the stuck busy back.
+
+## v0.3.0, the running pane reads again on its own (polyforge#403, rc.2)
+
+The right-hand 工单 pane reads its 工单, 任务 and 待确认 tabs whenever you
+open the pane, and reads a tab again each time you switch to it. While the
+pane is open and the page is in view, the tab on screen is also read again
+every 15 seconds as long as at least one job or task is running. Before
+this, a job or task that started after the pane's first read only appeared
+after a click on 刷新 or a page reload. When the pane is collapsed, the page
+is in the background, or nothing is running, no timed reads happen; 刷新
+works as before.
+
+This changes only the page. It needs no host, AIHub or data change and has
+nothing to migrate. Going back to rc.1 restores the old behaviour: the
+pane reads once, then only on 刷新.
