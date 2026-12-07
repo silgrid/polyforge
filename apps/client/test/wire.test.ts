@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { effectiveClaude, runtimeCapability, WriteRefused } from '../src/shared/contract.ts';
+import { effectiveClaude, runtimeCapability, TurnRefused, WriteRefused } from '../src/shared/contract.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { agentEvent, historyTool, message, randomUuid, sse } from '../src/shared/wire.ts';
 import { Workstation } from '../src/shared/workstation.ts';
+import { call } from '../src/renderer/transport.ts';
+import type { Transport } from '../src/shared/contract.ts';
 
 test('capability defaults', () => {
   assert.equal(runtimeCapability('pi', 'unknown'), null);
@@ -145,10 +147,19 @@ test('a lost login on the jobs, the tasks, the running count or an answer is the
 });
 
 test('a steer the runtime refuses before writing reads as its reason: Claude\'s own turn, Claude not ready yet, a Pi compaction', async () => {
-  for (const [reason, text] of [['claude-self-started', '这一轮由 Claude 自行发起，暂不能插话；请等它结束后再发。'],
-    ['claude-steer-not-ready', 'Claude 还没准备好接收插话，请稍后再发。'], ['pi-compacting', '正在压缩上下文，压缩结束后再发。']]) {
+  for (const [reason, text, afterTurn] of [['claude-self-started', '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。', true],
+    ['claude-steer-not-ready', 'Claude 还没准备好接收插话，请稍后再发。', false], ['pi-compacting', '正在压缩上下文，压缩结束后再发。', false]] as const) {
     const api = new PiWeb('https://work.example', false, async () => Response.json({ accepted: false, reason }, { status: 409 }));
     await assert.rejects(api.command('s1', { type: 'prompt', message: '插话', streamingBehavior: 'steer' }),
-      (error: Error) => error instanceof WriteRefused && error.message === text);
+      (error: Error) => error instanceof WriteRefused && error.message === text && (error instanceof TurnRefused) === afterTurn);
   }
+});
+
+test('a refusal until the turn ends crosses the page\'s transport as one', { timeout: 5_000 }, async () => {
+  const replying = (reply: object) => ({ call: async () => reply }) as unknown as Transport;
+  const send = { key: 'k', id: 's1', watch: 'w', text: '插话', images: [] };
+  await assert.rejects(call(replying({ ok: false, error: '等这一轮', outcome: 'refused', afterTurn: true }), 'send', send),
+    (error: Error) => error instanceof TurnRefused && error.message === '等这一轮');
+  await assert.rejects(call(replying({ ok: false, error: '拒绝', outcome: 'refused' }), 'send', send),
+    (error: Error) => error instanceof WriteRefused && !(error instanceof TurnRefused));
 });

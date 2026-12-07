@@ -11,10 +11,12 @@ import type { MemoryReference } from './SessionView.tsx';
  * - `waiting`: the connection is down; it waits in the page's send queue (send-queue.ts) and goes once it is back.
  *   `unknown` there: it went once and its answer was lost; it goes again with the same request ID.
  * - `unknown`: the host's answer could not be read; whether it ran is read back from the history (刷新核对).
+ * - `queued`: the runtime takes no message into the turn it started by itself; it waits in the send queue and goes as the
+ *   next prompt once that turn ended (send-queue.ts `afterTurn`).
  * - `failed`: it did not go (refused, or the runtime ended the turn without taking it in); `error` says why.
  * One per session: the next message goes once this one is echoed, cancelled or put back in the composer.
  */
-export type PendingPhase = 'sending' | 'sent' | 'waiting' | 'unknown' | 'failed';
+export type PendingPhase = 'sending' | 'sent' | 'waiting' | 'queued' | 'unknown' | 'failed';
 
 /** What the composer held when it went, for 改后重发 and 取消发送. */
 export type PendingDraft = { draft: string; attachments: ComposerAttachment[]; references: MemoryReference[]; editing?: string };
@@ -55,7 +57,8 @@ export function echoedIn(history: Pick<History, 'messages'>, before: readonly st
 /** A message the send queue kept across a reload: back as what it was, its pictures as the composer's own. */
 export function fromQueued(entry: QueuedMessage, before?: readonly string[]): PendingSend {
   return {
-    requestId: entry.requestId, text: entry.text, images: entry.images, phase: 'waiting', ...(before && { before: [...before] }),
+    requestId: entry.requestId, text: entry.text, images: entry.images, phase: entry.afterTurn && !entry.unknown ? 'queued' : 'waiting',
+    ...(before && { before: [...before] }),
     ...(entry.delivery && { delivery: entry.delivery }), ...(entry.editOf !== undefined && { editOf: entry.editOf }),
     ...(entry.unknown && { unknown: true as const }),
     restore: {
@@ -75,6 +78,7 @@ export function pendingStatus(pending: Pick<PendingSend, 'phase' | 'unknown' | '
     case 'sent': return;
     case 'waiting': return {
       text: pending.unknown ? '网络中断，发送结果未知；恢复后自动重发，不会重复。' : '网络已断开，恢复后自动发送。', alert: false };
+    case 'queued': return { text: '这一轮结束后自动发送。', alert: false };
     case 'unknown': return { text: '发送结果未知，刷新历史核对后再决定是否重发。', alert: true };
     case 'failed': return { text: `未送达：${pending.error || '主机没有收下这条消息。'}`, alert: true };
   }

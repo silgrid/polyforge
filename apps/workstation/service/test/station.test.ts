@@ -1800,7 +1800,7 @@ test('a steer the runtime refuses before writing is a typed 409 the page reads a
   assert.deepEqual(await jsonOf(refused), {
     error: 'Claude started this turn by itself; it takes no message until it ends.', accepted: false, reason: 'claude-self-started' });
   await assert.rejects(api.command(id, { type: 'prompt', message: 'self-started', streamingBehavior: 'steer' }),
-    (error: unknown) => error instanceof WriteRefused && error.message === '这一轮由 Claude 自行发起，暂不能插话；请等它结束后再发。');
+    (error: unknown) => error instanceof WriteRefused && error.message === '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。');
   // The turn runs on, and a steer the runtime takes is accepted as before.
   assert.deepEqual(await api.status(id), { running: true, awaiting: false });
   await api.command(id, { type: 'prompt', message: '顺便看下日志', streamingBehavior: 'steer' });

@@ -360,10 +360,11 @@ export type Action = keyof Operations;
 export type Input<A extends Action> = Operations[A][0];
 export type Output<A extends Action> = Operations[A][1];
 /**
- * `outcome`: `refused` — the workstation refused the write and wrote nothing; `unknown` — it may have taken effect (`answerLost`:
- * because its answer never came, AnswerLost); `unavailable`: the request never got the host service's answer (HostUnavailable).
+ * `outcome`: `refused` — the workstation refused the write and wrote nothing (`afterTurn`: until the running turn ends,
+ * TurnRefused); `unknown` — it may have taken effect (`answerLost`: because its answer never came, AnswerLost);
+ * `unavailable`: the request never got the host service's answer (HostUnavailable).
  */
-export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcome?: 'unknown' | 'refused'; answerLost?: true; unavailable?: true };
+export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcome?: 'unknown' | 'refused'; answerLost?: true; afterTurn?: true; unavailable?: true };
 export class CommandOutcomeUnknown extends Error {}
 /**
  * A write whose answer never came (no connection, a proxy that could not reach the host, a timeout): it may have run. Sent
@@ -372,6 +373,8 @@ export class CommandOutcomeUnknown extends Error {}
 export class AnswerLost extends CommandOutcomeUnknown {}
 /** A write the workstation refused (`outcome: 'refused'`): nothing was written; the message is its reason. */
 export class WriteRefused extends Error {}
+/** A message the runtime takes no message into until its current turn ends (`afterTurn`): it can go once that turn ended. */
+export class TurnRefused extends WriteRefused {}
 /**
  * No answer from the host service itself: the connection was refused or reset, or a proxy in front of the host (Caddy,
  * tailscale serve) answered 502/503/504 without the host's JSON — the network, or the host restarting. A read may go

@@ -299,15 +299,15 @@ test('Claude: a turn Claude starts by itself after background work continues the
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', head,
     'say:后台任务已经启动', 'notice:Background task', 'say:再读一下输出', 'tool:读取 /tmp/b7x2k9.output', 'working']);
   await expect(heads(page)).toHaveCount(2);
-  // A steer into a turn Claude started by itself is refused in one line, not 「结果未知」, its text kept under the reason
-  // (polyforge#324) and back in the composer by 改后重发; Claude takes no 后续消息 (Pi's alone): the button is there,
-  // disabled, and says why.
+  // A steer into a turn Claude started by itself is refused, not 「结果未知」: its text waits under 「这一轮结束后自动发送」
+  // (session-self-turn.spec.ts) and 取消发送 puts it back in the composer; Claude takes no 后续消息 (Pi's alone): the
+  // button is there, disabled, and says why.
   const composer = page.getByLabel('消息', { exact: true });
   await composer.fill('顺便看下日志');
   await page.getByRole('button', { name: '引导', exact: true }).click();
   const steer = thread(page).locator('article[data-pending]').filter({ hasText: '顺便看下日志' });
-  await expect(steer.getByRole('alert')).toContainText('未送达：这一轮由 Claude 自行发起，暂不能插话；请等它结束后再发。');
-  await steer.getByRole('button', { name: '改后重发', exact: true }).click();
+  await expect(steer.getByRole('status')).toHaveText(/这一轮结束后自动发送/);
+  await steer.getByRole('button', { name: '取消发送', exact: true }).click();
   await expect(steer).toHaveCount(0);
   await expect(composer).toHaveValue('顺便看下日志');
   await expect(page.getByRole('button', { name: '后续消息', exact: true })).toBeDisabled();

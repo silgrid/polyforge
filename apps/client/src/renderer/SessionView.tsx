@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, us
 import type { CSSProperties, FormEvent } from 'react';
 import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/shared';
 import { connectionSnapshot, subscribeConnection } from '../shared/connection-status.ts';
-import { AnswerLost, CommandOutcomeUnknown, errorText, harnessLabel, HostUnavailable, runtimeCapability } from '../shared/contract.ts';
+import { AnswerLost, CommandOutcomeUnknown, errorText, harnessLabel, HostUnavailable, runtimeCapability, TurnRefused } from '../shared/contract.ts';
 import type {
   Answer, Connection, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp, Session, Transport,
 } from '../shared/contract.ts';
@@ -130,8 +130,16 @@ export const emptyComposer: ComposerState = { draft: '', attachments: [], refere
 function heldBy(pending: PendingSend | undefined, queued: QueuedMessage | undefined) {
   if (!pending) return queued ? '上一条消息待发送，发出或取消后可发送' : undefined;
   if (pending.phase === 'failed' || pending.phase === 'unknown') return '先处理上一条消息（重试、改后重发或刷新核对）';
-  if (pending.phase === 'waiting') return '上一条消息待发送，发出或取消后可发送';
+  if (pending.phase === 'waiting' || pending.phase === 'queued') return '上一条消息待发送，发出或取消后可发送';
   return '上一条消息送达后可发送';
+}
+
+/**
+ * A message refused during a turn the runtime started by itself, queued for the turn's end: it goes as a prompt, under a
+ * request ID minted now and kept with it, so a reload or a lost answer cannot send it twice.
+ */
+function queuedAfterTurn({ session, text, images }: Pick<QueuedMessage, 'session' | 'text' | 'images'>): QueuedMessage {
+  return { session, requestId: randomUuid(), text, images, queuedAt: Date.now(), afterTurn: true };
 }
 
 /**
@@ -454,6 +462,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     let lastNotice = '';
     // The view's first history read answered: a queued message shown before it takes that read as what it held.
     let historyLoaded = false;
+    // A status read or a watch reported whether the session runs: until then a message queued for a turn's end waits.
+    let leased = false;
     const outbox = sendQueue();
     const address = { key, id };
     const showError = (failure: unknown) => { if (!closed) setError(errorText(failure)); };
@@ -475,7 +485,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
      */
     function heard(value?: History, echo?: Message) {
       const sent = pendingNow.current;
-      if (!sent || (sent.phase === 'failed' && !sent.checked) || (sent.phase === 'waiting' && !sent.unknown)) return;
+      if (!sent || sent.phase === 'queued' || (sent.phase === 'failed' && !sent.checked) || (sent.phase === 'waiting' && !sent.unknown)) return;
       const requestId = sent.requestId;
       const same = (message: Message) => message.text.trim() === sent.text.trim();
       const users = value?.messages.filter(message => message.role === 'user') ?? [];
@@ -571,6 +581,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     }
 
     function report(value: Lease) {
+      leased = true;
       const changed = value.running !== current.running || value.awaiting !== current.awaiting;
       current = value;
       if (changed) notify.current.onActivity?.();
@@ -887,8 +898,12 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       if (!entry || closed || flushing || streamFailed || retryInFlight || unavailable) return;
       const requestId = entry.requestId;
       if (echoed.has(requestId)) return outbox.remove(id, requestId);
+      // Queued for the turn's end, it goes once the session is idle; a resend of a lost answer goes as any other.
+      if (entry.afterTurn && !entry.unknown && (!leased || current.running || current.awaiting)) return;
       flushing = true;
-      mark(requestId, { phase: 'sending', ...(entry.unknown && { resent: true as const }) }, entry);
+      // The turn it waited for added rows of its own: its echo is a user row the conversation does not hold now.
+      const fresh = entry.afterTurn && historyLoaded ? { before: historyView.entryIds } : {};
+      mark(requestId, { phase: 'sending', ...fresh, ...(entry.unknown && { resent: true as const }) }, entry);
       try {
         await send(entry.text, entry.images, entry.delivery, entry.editOf, { id: requestId, ...(entry.unknown && { retry: true as const }) });
         outbox.remove(id, requestId);
@@ -899,11 +914,24 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           if (!entry.unknown && outbox.get(id)?.requestId === requestId) outbox.put({ ...entry, unknown: true });
           mark(requestId, { phase: 'waiting', unknown: true });
         } else if (failure instanceof HostUnavailable || streamFailed || closed) mark(requestId, { phase: 'waiting' });
-        else {
+        else if (failure instanceof TurnRefused || (entry.afterTurn && !(failure instanceof CommandOutcomeUnknown) && await busy())) {
+          // A turn started again before it went (the runtime's own, or one from elsewhere): it waits for that one's end.
+          // Nothing ran under its request ID, which it keeps.
+          const { unknown: _lost, ...kept } = entry;
+          const next: QueuedMessage = entry.afterTurn ? kept : queuedAfterTurn(entry);
+          if (outbox.get(id)?.requestId === requestId) outbox.put(next);
+          mark(requestId, { requestId: next.requestId, phase: 'queued', delivery: undefined, editOf: undefined, resent: undefined });
+        } else {
           outbox.remove(id, requestId);
           mark(requestId, failure instanceof CommandOutcomeUnknown ? { phase: 'unknown' } : { phase: 'failed', error: errorText(failure) });
         }
       } finally { flushing = false; }
+    }
+
+    /** Whether the session runs a turn or waits for input now, read from the host. */
+    async function busy() {
+      const lease = await sync(false);
+      return Boolean(lease?.running || lease?.awaiting || current.running || current.awaiting);
     }
 
     /**
@@ -1147,7 +1175,12 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         mark({ phase: 'waiting', ...(unknown && { unknown: true as const }) });
       // Whether it ran is read back from the history (刷新核对).
       } else if (failure instanceof CommandOutcomeUnknown) mark({ phase: 'unknown' });
-      else mark({ phase: 'failed', error: errorText(failure) });
+      // The runtime takes no message into the turn it started by itself: it goes once that turn ended.
+      else if (failure instanceof TurnRefused) {
+        const next = queuedAfterTurn(queued);
+        outbox.put(next);
+        mark({ requestId: next.requestId, phase: 'queued', delivery: undefined, editOf: undefined });
+      } else mark({ phase: 'failed', error: errorText(failure) });
     }
   }
 
@@ -1443,7 +1476,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       {sent.phase === 'unknown' && <button type="button" className="session-link" disabled={!canRefresh} onClick={refreshHistory}>刷新核对</button>}
       {sent.phase === 'failed' && <button type="button" className="session-link" disabled={!canRetry} onClick={retry}>重试</button>}
       {settled && <button type="button" className="session-link" onClick={restore}>改后重发</button>}
-      {sent.phase === 'waiting' && <button type="button" className="session-link" onClick={restore}>取消发送</button>}
+      {(sent.phase === 'waiting' || sent.phase === 'queued') && <button type="button" className="session-link" onClick={restore}>取消发送</button>}
     </div>;
   }
 
