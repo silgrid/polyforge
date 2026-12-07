@@ -24,16 +24,36 @@ export function allowsAppNavigation(origin: string, address: string): boolean {
   return url.pathname.startsWith('/app/') && !/%(?:2f|5c)/i.test(url.pathname);
 }
 
+/** Whether `url` is on the scheme and host name of `origin` on any port, over HTTP or HTTPS, without credentials. */
+function onHostName(origin: string, url: URL): boolean {
+  const home = URL.parse(origin);
+  return !!home && url.protocol === home.protocol && url.hostname === home.hostname && !url.username && !url.password &&
+    (url.protocol === 'https:' || url.protocol === 'http:');
+}
+
+/** A /preview/<port>/ path: a port 1–65535 written plainly, no encoded separator. */
+const previewPath = (url: URL) =>
+  /^\/preview\/[1-9][0-9]{0,4}\//.test(url.pathname) && Number(url.pathname.split('/')[2]) <= 65_535 && !/%(?:2f|5c)/i.test(url.pathname);
+
 /**
  * Whether `address` is a preview of the host at `origin` (polyforge#286 dev.31 PREVIEW, workstation/service/preview.ts):
- * its own origin's /preview/<port>/ pages, over HTTP or HTTPS, no credentials, no encoded separator. The Mac app opens
- * one in a window of its own with the host page's login (index.ts openPreview).
+ * the /preview/<port>/ pages of its scheme and host name on any port — its own origin's, or its preview origin's (the
+ * same name on another port, workstation/service/origins.ts). The Mac app opens one in a window of its own with the
+ * host page's login (index.ts openPreview).
  */
 export function isPreviewPage(origin: string, address: string): boolean {
   const url = URL.parse(address);
-  if (!url || url.origin !== origin || url.username || url.password) return false;
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
-  return /^\/preview\/[1-9][0-9]{0,4}\//.test(url.pathname) && Number(url.pathname.split('/')[2]) <= 65_535 && !/%(?:2f|5c)/i.test(url.pathname);
+  return !!url && onHostName(origin, url) && previewPath(url);
+}
+
+/**
+ * Whether a subframe of the host page at `origin` may show `address`: the 网页 tab (renderer WebTab.tsx) — its preview
+ * origin's frame page (/frame/) or previews, on the host's scheme and name but another port. Never the page's own
+ * origin: a dev page in a frame of it would reach the app's bridges on the page's window through `parent`.
+ */
+export function isWebTabFrame(origin: string, address: string): boolean {
+  const url = URL.parse(address);
+  return !!url && url.origin !== origin && onHostName(origin, url) && (url.pathname === '/frame/' || previewPath(url));
 }
 
 /**
