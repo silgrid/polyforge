@@ -194,7 +194,7 @@ async function upgradeBundle(runtime: Runtime, id: string, version: string): Pro
     // A rollback the built-in AIHub caused names it (its snapshot, integrity or restore), as the host page does.
     return { status: 'rolled-back', message: `本机更新失败，已恢复更新前的版本。${rollbackReason(result.reason) ?? ''}` };
   }
-  if (result.status === 'unchanged') return refusedUpdate(result.reason, '本机未更新，请稍后重试。');
+  if (result.status === 'unchanged') return refusedUpdate(result.reason, '本机未更新，请稍后重试。', result.detail);
   throw new Error('Unconfirmed Bundle upgrade.');
 }
 
@@ -202,9 +202,9 @@ async function upgradeBundle(runtime: Runtime, id: string, version: string): Pro
  * The outcome of an update the host declined, by the reason the Bundle runtime reported (the sentences are shared with
  * a page's own host update: shared/bundle-update-reasons.ts); `fallback` for a reason without its own sentence.
  */
-export function refusedUpdate(reason: unknown, fallback: string): UpdateResult {
+export function refusedUpdate(reason: unknown, fallback: string, detail?: unknown): UpdateResult {
   if (reason === 'version-not-newer') return { status: 'unchanged', message: '本机已是最新版本。' };
-  return { status: 'failed', message: updateRefusal(reason, '本机') ?? fallback };
+  return { status: 'failed', message: updateRefusal(reason, '本机', detail) ?? fallback };
 }
 
 const cancelled: UpdateResult = { status: 'cancelled', message: '' };

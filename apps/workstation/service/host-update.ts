@@ -24,6 +24,10 @@ import { processStat } from './tool-install.ts';
 export const hostUpdateRoute = '/api/host/update';
 /** The bootstrap's reasons are fixed codes (launcher/common.mjs Failure); anything else is not passed on. */
 const reasonPattern = /^[a-z][a-z0-9-]{0,63}$/;
+const hold = '[a-z][a-zA-Z]{0,31}';
+const detailItem = `(?:${hold}|session:[A-Za-z0-9_-]{1,128}:${hold}(?:\\+${hold}){0,8})`;
+/** What held the host off maintenance, as the bootstrap words it (launcher/common.mjs busyDetail); anything else is dropped. */
+const detailPattern = new RegExp(`^${detailItem}(?:,${detailItem}){0,7}$`);
 const outcomes = new Set(['upgraded', 'rolled-back', 'unchanged', 'recovery-required']);
 const logLines = 20;
 const logTail = 16 * 1024;
@@ -34,6 +38,8 @@ type HostUpdateResult = {
   /** The version the host runs after it, as the bootstrap reported it. */
   version: string | null;
   reason?: string;
+  /** With `maintenance-busy`: the items that held the host (`containers`, `session:<id>:turn+runtimeBusy`), comma-separated. */
+  detail?: string;
 };
 
 export type HostUpdateStatus =
@@ -102,9 +108,11 @@ export function createHostUpdate({ state, terminals, maintaining, bootstrap = bu
     const status = value?.status;
     const version = value?.version;
     const reason = value?.reason;
+    const detail = value?.detail;
     if (typeof status === 'string' && outcomes.has(status) && (version === null || (typeof version === 'string' && versionPattern.test(version))) &&
         (reason === undefined || (typeof reason === 'string' && reasonPattern.test(reason)))) {
-      return { status: status as HostUpdateResult['status'], version, ...(reason !== undefined && { reason }) };
+      return { status: status as HostUpdateResult['status'], version, ...(reason !== undefined && { reason }),
+        ...(typeof detail === 'string' && detailPattern.test(detail) && { detail }) };
     }
     // No outcome: the command was killed, or the bootstrap refused before it had one (its last line is the code).
     const code = lines.slice(1).at(-1);

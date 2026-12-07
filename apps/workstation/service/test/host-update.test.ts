@@ -218,6 +218,23 @@ test('reports a refusal, a rollback, a bootstrap failure, a lost runner and the 
   assert.deepEqual(lost.result, { status: 'unknown', version: null, reason: 'runner-lost' });
 });
 
+test('a maintenance refusal carries what held the host as the bootstrap words it; any other detail is dropped', linux, async t => {
+  const f = await supervisedState(t);
+  const route = await serveRoute(t, f.state);
+  const outcome = async (plan: Plan) => {
+    await f.plan(plan);
+    assert.equal((await route.post({ version: '0.3.0-dev.24' })).status, 202);
+    return await until(route.get, done) as Extract<HostUpdateStatus, { phase: 'done' }>;
+  };
+  const detail = 'writes,session:0c9e2d4a-1111-4222-8333-444455556666:turn+runtimeBusy,containers';
+  assert.deepEqual((await outcome({ stdout: { status: 'unchanged', version: '0.3.0-dev.23', reason: 'maintenance-busy', detail } })).result,
+    { status: 'unchanged', version: '0.3.0-dev.23', reason: 'maintenance-busy', detail });
+  for (const odd of ['session:x y:turn', 'containers,', 'Containers', 'session:abc:', `${'writes,'.repeat(8)}writes`, 'a'.repeat(33)]) {
+    assert.deepEqual((await outcome({ stdout: { status: 'unchanged', version: '0.3.0-dev.23', reason: 'maintenance-busy', detail: odd } })).result,
+      { status: 'unchanged', version: '0.3.0-dev.23', reason: 'maintenance-busy' }, odd);
+  }
+});
+
 test('a start that gets no process leaves the last update\'s outcome and log as they were', linux, async t => {
   const f = await supervisedState(t);
   const route = await serveRoute(t, f.state);
