@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { JobDetail, JobRow, ListFailure, TaskRow, Transport } from '../shared/contract.ts';
@@ -55,11 +55,24 @@ type PaneTab = 'jobs' | 'tasks' | 'notes';
 /** The panel lists only what is running, so its tabs need not say so (UI-COPY R2). */
 const tabLabels: Record<PaneTab, string> = { jobs: '工单', tasks: '任务', notes: '待确认' };
 const paneTabs: readonly PaneTab[] = ['jobs', 'tasks', 'notes'];
+/** How often the shown tab is read again while the pane is in view and a job or task runs. */
+const pollMs = 15_000;
 const taskTitle = (task: TaskRow) => task.goal.split('\n').map(line => line.trim()).find(Boolean) ?? task.id;
 const displayRef = (slug: string) => slug.match(/#\d+$/)?.[0] ?? slug;
 const titleOf = (row: Pick<JobRow, 'slug' | 'goal'>) => row.goal ? `${displayRef(row.slug)} ${row.goal}` : row.slug;
 const projectOf = (slug: string) => slug.match(/^(.+)#\d+$/)?.[1];
 
+
+/** Whether the page is in view: a page in the background reads nothing on a timer. */
+function usePageVisible(): boolean {
+  const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
+  useEffect(() => {
+    const update = () => setVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+  return visible;
+}
 
 function PaneIcon({ name }: { name: 'refresh' | 'task' }) {
   const paths = {
@@ -167,9 +180,12 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
   const [notesRead, setNotesRead] = useState<NotesRead>();
   /** The notes concluded since the list was read: their cards stay, the counts leave them out. */
   const [concluded, setConcluded] = useState<ReadonlySet<string>>(new Set());
-  const [opened, setOpened] = useState(open);
-  // Reopening the pane reads the dispatch settings again: they may have changed while it was closed.
+  // Each opening reads every tab and the dispatch settings again: they may have changed while the pane was closed.
   const [openings, setOpenings] = useState(0);
+  /** Reads of one tab that keep its last answer on screen (showing the tab, the timer), apart from its 刷新. */
+  const [polls, setPolls] = useState<Readonly<Record<PaneTab, number>>>({ jobs: 0, tasks: 0, notes: 0 });
+  const readAgain = useCallback((id: PaneTab) => setPolls(value => ({ ...value, [id]: value[id] + 1 })), []);
+  const pageVisible = usePageVisible();
   const models = useDispatchModels(modelScope);
   const [revision, setRevision] = useState(0);
   const revisionRef = useRef(0);
@@ -185,13 +201,12 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
   const listElement = useRef<HTMLUListElement>(null);
   const returnFocus = useRef<string | undefined>(undefined);
   const consumedFocus = useRef<Props['focusRequest']>(undefined);
-  const shouldRead = open || opened;
+  const shouldRead = openings > 0;
   // A read that got no answer leaves what the pane shows; it reads again once the connection is back.
   const outage = useAfterOutage();
 
   useEffect(() => {
     if (!open) return;
-    setOpened(true);
     setOpenings(value => value + 1);
   }, [open]);
 
@@ -212,9 +227,9 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
       },
     );
     return () => { active = false; };
-  }, [connectionKey, revision, shouldRead, transport, workspaceRevision, outage.again]);
+  }, [connectionKey, revision, shouldRead, transport, workspaceRevision, outage.again, openings, polls.jobs]);
 
-  // Both tabs' counts are read once when the panel opens; the refresh button reads the shown tab again.
+  // Every tab is read when the pane opens, a tab again when it is shown, by its 刷新 and on the timer.
   useEffect(() => {
     if (!connectionKey || !shouldRead) return;
     let active = true;
@@ -233,9 +248,8 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
       },
     );
     return () => { active = false; };
-  }, [connectionKey, taskRevision, shouldRead, transport, workspaceRevision, outage.again]);
+  }, [connectionKey, taskRevision, shouldRead, transport, workspaceRevision, outage.again, openings, polls.tasks]);
 
-  // The notes are read with the other tabs when the panel opens, and again by their refresh button.
   useEffect(() => {
     if (!connectionKey || !shouldRead) return;
     let active = true;
@@ -250,7 +264,14 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
       error => { if (active) setNotesRead({ revision: notesRevision, error: errorText(error) }); },
     );
     return () => { active = false; };
-  }, [connectionKey, notesRevision, shouldRead, transport, workspaceRevision, openings]);
+  }, [connectionKey, notesRevision, shouldRead, transport, workspaceRevision, openings, polls.notes]);
+
+  const busy = Boolean(listRead?.value?.rows.length || taskRead?.value?.rows.some(row => runningTask(row.status)));
+  useEffect(() => {
+    if (!connectionKey || !open || !pageVisible || !busy) return;
+    const timer = setInterval(() => readAgain(tab), pollMs);
+    return () => clearInterval(timer);
+  }, [connectionKey, open, pageVisible, busy, tab, readAgain]);
 
   useEffect(() => {
     if (!connectionKey || !selected) return;
@@ -352,7 +373,10 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
     question={question} readStartedAt={detail.startedAt} enabled={open} canSubmit={() => revision === revisionRef.current}
     onResult={result => { if (result.kind === 'changed' || result.kind === 'ack') refresh(); }} />;
   return <aside ref={pane} className="shell-sidepanel jobs-pane" aria-label="工单" hidden={!open} data-phone={phone || undefined}>
-    <SidePanelTabs label="工单" tabs={tabs} active={tab} panelId={panelId} onSelect={id => setTab(id as PaneTab)}
+    <SidePanelTabs label="工单" tabs={tabs} active={tab} panelId={panelId} onSelect={id => {
+      setTab(id as PaneTab);
+      readAgain(id as PaneTab);
+    }}
       closeIcon={closeIcon} collapseLabel="关闭工单栏" onCollapse={onClose}
       // A refresh in flight only marks its button: a disabled one would drop the focus to the page.
       actions={tab === 'jobs'

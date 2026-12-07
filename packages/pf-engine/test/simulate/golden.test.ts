@@ -70,6 +70,6 @@ for (const name of lanes) {
   });
 }
 
-test('G1 covers the 5 lanes, 42 scenarios and 912 events the goldens hold', { timeout: 10_000 }, () => {
-  assert.deepEqual(matched, { lanes: 5, scenarios: 42, events: 912 });
+test('G1 covers the 5 lanes, 42 scenarios and 964 events the goldens hold', { timeout: 10_000 }, () => {
+  assert.deepEqual(matched, { lanes: 5, scenarios: 42, events: 964 });
 });

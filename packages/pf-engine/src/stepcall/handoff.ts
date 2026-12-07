@@ -41,6 +41,8 @@ export const VerbHubPrefix = 'hub.';
 export const VerbNoteAdd = 'note.add';
 export const VerbNoteList = 'note.list';
 export const VerbNoteMark = 'note.mark';
+export const VerbFollowupAdd = 'followup.add';
+export const VerbFollowupList = 'followup.list';
 
 // The statuses a dispatch hands off with.
 export const StatusDone = 'done';

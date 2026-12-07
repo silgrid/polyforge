@@ -19,7 +19,7 @@ import { workflow } from '@polyforge/pf-core';
 import { classifyExitFacts, start as startDriver, type StartConfig } from '@polyforge/pf-engine/driver/loop';
 import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvUserLaneRefused, type Handle as ObserveHandle, type Observe } from '@polyforge/pf-engine/observe';
 import { sweepAskpass, sweepCarrierTemps } from '@polyforge/pf-engine/gitops';
-import { ErrClaimClosed, bundleKey, fill, isClaimDeferred, newRuntime, runtimeFacade, type Runtime } from '@polyforge/pf-engine/runtime/core';
+import { ErrClaimClosed, bundleKey, fill, isClaimDeferred, laneSet, newRuntime, runtimeFacade, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { CauseOperatorAttach, lifecycleCause, recoverLifecycle, terminateAgentHandle } from '@polyforge/pf-engine/runtime/recover';
 import { PublicLanes, cellPins, sweepAdoptResidue } from '@polyforge/pf-engine/runtime/scene';
 import {
@@ -88,7 +88,7 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { BuiltinAlertsScan, BuiltinPrepCascade, BuiltinPullReady, Scheduler } from '../schedules/index.ts';
+import { BuiltinAlertsScan, BuiltinLandingBatches, BuiltinPrepCascade, BuiltinPullReady, Scheduler, landingBatches } from '../schedules/index.ts';
 import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
@@ -294,6 +294,13 @@ export class CellEngine implements Cell {
         [BuiltinPrepCascade]: async () => {
           await this.#cascade.look();
         },
+        [BuiltinLandingBatches]: landingBatches({
+          dataDir: cfg.dataDir,
+          workflowsDir: cfg.workflowsDir,
+          hub: this.hub,
+          epicLanes: (project) => laneSet(this.rt, project).runnable().lanes.filter((l) => l.epic && l.childrenBranch !== ''),
+          log: (line) => host.log(line),
+        }),
       },
       submit: async (wi) => {
         if (!(await this.q.enqueueIf({ workItemID: wi, priority: '', origin: { kind: OriginAuto } as protocol.Origin }, () => !this.modes.shuttingDown()))) {
@@ -617,6 +624,7 @@ export class CellEngine implements Cell {
       spawner: inp.spawner ?? null,
       compose: inp.compose ?? null,
       epicChildren: inp.epicChildren ?? null,
+      enterWrapping: inp.enterWrapping ?? null,
       params: inp.params ?? null,
       interrupted: interruptedFromCause(inp.interruptedCause ?? ''),
       stepEnded: inp.stepEnded ?? null,
@@ -812,12 +820,16 @@ export class CellEngine implements Cell {
 
   /**
    * Go fetchAutoWave: pulls the ready queue and enqueues what is claimable — only with auto on, never once shutting
-   * down, never beyond the free slots; the switch is re-checked before each enqueue.
+   * down, never beyond the free slots, never while the Cell is degraded; the switch is re-checked before each enqueue.
    */
   async fetchAutoWave(): Promise<void> {
-    if (!this.modes.admitAutoPull() || this.executionDisabled() !== '' || pendingChange(this.core) !== '' || degradedReason(this.core) !== '') return;
+    if (!this.modes.admitAutoPull() || this.executionDisabled() !== '' || pendingChange(this.core) !== '') return;
+    // A Cell degraded only by a failed AIHub round trip still reads the queue, claiming nothing: a refused credential
+    // must surface as the denial event, and the heartbeat or a relayed call usually meets the 401 before a wave does.
+    const degraded = degradedReason(this.core);
+    if (degraded !== '' && degraded !== this.core.hb.degraded) return;
     let budget = this.q.freeSlots() - this.q.lenPending();
-    if (budget <= 0) return;
+    if (degraded === '' && budget <= 0) return;
     const items: ReadyItem[] = [];
     let denied = false;
     const log = this.host.log;
@@ -850,6 +862,7 @@ export class CellEngine implements Cell {
       items.push(...pis);
     }
     if (!denied) this.#queueFetchDenied = false;
+    if (degraded !== '') return;
     let badBundles = new Map<string, Error>();
     if (items.length > 0) {
       const pairs: [string, string, api.LanePin | null][] = [];

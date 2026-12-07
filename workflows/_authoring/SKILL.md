@@ -130,6 +130,7 @@ when none) over the commands the step runs and the routes on each exit.
 | `fixup_only` | the step runs only when the gate right before it hands off `fixup` (its pass with a targeted fix owed), else it is skipped; it and that gate both declare `on_fail` |
 | `human_mergeable` | a project may declare the step's work done by a person (`by: human`) |
 | `protected_stop` | the step's question stops for the owner alone: no automatic reply answers it |
+| `wrap` | the lane's wrap step: its last step, run while the work item wraps up (no gate, never skipped, one per lane) |
 | `budget` | `{wall_minutes, tool_minutes}`: the step's time budget |
 | `model_candidates` | the step's own `<harness>:<model>[:<effort>]` chain; without it the step runs on the workspace yaml's lists, else the host default chain |
 | `model_tier` | retired: accepted and never read (a check warns); delete it and name the step's own chain with `model_candidates` |

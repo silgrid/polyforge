@@ -259,6 +259,9 @@ type v1Install struct {
 	// keepDeliver keeps the delivery bundles' `deliver` step in the
 	// daemons' workflows copy (stripped by default: see workflowsPath).
 	keepDeliver bool
+	// keepWrap keeps the lanes' wrap step in the daemons' workflows copy
+	// (stripped by default: see workflowsPath).
+	keepWrap bool
 	// ownerAsks names the lanes whose workflows copy declares
 	// `owner_asks: true`: the shipped lanes take no question at run time,
 	// so a scenario about `pf step ask` itself opts its lane back in.
@@ -677,10 +680,16 @@ const v1AcceptanceContent = "## Acceptance\n\n- AC1 the scenario's ticket runs â
 // (the recovery engine's resume spawn).
 func (u *v1Install) newWI(t *testing.T, goal string, actions, resumeActions []map[string]any) string {
 	t.Helper()
+	return u.newWIContent(t, goal, v1AcceptanceContent, actions, resumeActions)
+}
+
+// newWIContent is newWI with the ticket's content given.
+func (u *v1Install) newWIContent(t *testing.T, goal, content string, actions, resumeActions []map[string]any) string {
+	t.Helper()
 	raw, err := u.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
 		Project:    v1Project,
 		Goal:       goal,
-		Content:    strPtr(v1AcceptanceContent),
+		Content:    strPtr(content),
 		BundleName: strPtr(vehicleLane),
 		Attrs:      nil,
 	})
@@ -858,7 +867,7 @@ type v1Daemon struct {
 	// every state read goes through the pf CLI (engine_host_test.go).
 	up         bool
 	waitedExit chan error
-	serverURL  string // --server override (optServerURL)
+	serverURL  string   // --server override (optServerURL)
 	projects   []string // the projects its workspace maps (optProjects); none = v1Project alone
 }
 
