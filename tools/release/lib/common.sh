@@ -974,10 +974,22 @@ resume_source_ok() {
 # a link to it); then the Electron binary (test:desktop, package:mac). Under umask 022 whatever the caller's (a release
 # shell's 077 left node_modules 0700/0600): images' test-in-image.sh mounts node_modules into the image, where the tests
 # run as node (1000:1000) and must read it; the run directory W stays 0700, and a bind mount needs no traversable
-# parent. A subshell: the caller's umask is left as it was. Dry-run aware: the deps step, precheck --gates.
+# parent. A subshell: the caller's umask is left as it was. A clean install: npm ci empties node_modules but keeps the
+# directory, so a deps re-run over a tree installed under 077 kept its 0700 root; SRC/node_modules and every workspace's
+# node_modules (package-lock.json's workspaces; the client's, with the electron link, among them) are removed first.
+# Dry-run aware: the deps step, precheck --gates.
 snapshot_deps() (
-  local src=$1 log=$2 client=$1/apps/client
+  local src=$1 log=$2 client=$1/apps/client ws list=''
+  local -a workspaces=()
   run umask 022
+  if ! dry; then
+    list=$(jq -r '.packages | keys[] | select(. != "" and (contains("node_modules") | not))' "$src/package-lock.json") ||
+      { echo "读不了 $src/package-lock.json 的 workspaces" >&2; return 1; }
+    [[ -z $list ]] || mapfile -t workspaces <<< "$list"
+  fi
+  run rm -rf "$src/node_modules" || return 1
+  note "rm -rf 每个 workspace（package-lock.json）的 node_modules"
+  for ws in "${workspaces[@]}"; do rm -rf "${src:?}/$ws/node_modules" || return 1; done
   run_in "$src" "$log-npm-ci.log" flock "$HEAVY_LOCK" npm ci --include=dev --ignore-scripts --no-audit --no-fund || return 1
   if dry || [[ ! -e $client/node_modules/electron ]]; then
     run mkdir -p "$client/node_modules" || return 1
