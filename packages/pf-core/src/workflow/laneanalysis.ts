@@ -259,6 +259,12 @@ export function laneStats(rows: readonly RunSummary[]): LaneStats {
   };
 }
 
+/** The summaries of the tickets laneStats counts under `version` (the version of each ticket's latest capsule). */
+export function versionRows(rows: readonly RunSummary[], version: string): RunSummary[] {
+  const keep = new Set(ticketsOf(rows).tickets.filter(t => versionKey(t.capsules.at(-1)!) === version).map(t => t.capsules[0]!.work_item.id));
+  return rows.filter(s => s?.schema === RunSummarySchema && keep.has(s.work_item.id));
+}
+
 /** The metric a suggestion expects to move: a fixed set, so a comparison across versions can read it. */
 export const SuggestionMetrics = ['first_pass_rate', 'rework_rounds', 'park_rate', 'step_duration', 'tokens'] as const;
 export type SuggestionMetric = (typeof SuggestionMetrics)[number];
