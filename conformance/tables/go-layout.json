@@ -1000,6 +1000,12 @@
           "name": "reason",
           "go": "Reason",
           "type": "string"
+        },
+        {
+          "name": "holder_offline",
+          "go": "HolderOffline",
+          "type": "*api.HolderOffline",
+          "omitempty": true
         }
       ]
     },
@@ -1038,6 +1044,21 @@
           "go": "Deregistered",
           "type": "bool",
           "omitempty": true
+        }
+      ]
+    },
+    "api/HolderOffline.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.HolderOffline",
+      "fields": [
+        {
+          "name": "expect_machine",
+          "go": "ExpectMachine",
+          "type": "string"
+        },
+        {
+          "name": "session_fingerprint",
+          "go": "SessionFingerprint",
+          "type": "string"
         }
       ]
     },
@@ -2288,6 +2309,12 @@
           "name": "accept_lost_work",
           "go": "AcceptLostWork",
           "type": "bool",
+          "omitempty": true
+        },
+        {
+          "name": "note",
+          "go": "Note",
+          "type": "string",
           "omitempty": true
         }
       ]

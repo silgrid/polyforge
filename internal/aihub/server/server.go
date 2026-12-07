@@ -726,10 +726,30 @@ func (s *Server) parkedDecision(g *wiGrant, door, verb, refusal string) (basis, 
 		door, machine, verb)
 }
 
-// requireForceEnd is the recovery door's gate: concealment, then the
-// existing admin-or-project-maintainer rule (no reporter admission).
-func (g *wiGrant) requireForceEnd() error {
-	return g.requireMaintainer("end-session")
+// forceEndGuard is the recovery door's gate: concealment, then the
+// basis the caller rests on — admin or project maintainer outright; a
+// project writer only as the holding machine's current operator, or with
+// holder_offline evidence (both judged in the force-end's transaction).
+// Evidence a caller sends is checked whatever its basis. A viewer, and a
+// reporter who is no member, are refused.
+func (g *wiGrant) forceEndGuard(req *api.ForceEndSessionRequest, floor time.Duration) (core.ForceEndGuard, error) {
+	if err := g.requireRead(); err != nil {
+		return core.ForceEndGuard{}, err
+	}
+	fg := core.ForceEndGuard{Offline: req.HolderOffline, OfflineFloor: floor}
+	switch {
+	case g.admin:
+		fg.Basis = api.BasisAdmin
+	case g.role == "maintainer":
+		fg.Basis = api.BasisMaintainer
+	case g.role != "writer":
+		return fg, core.Fail(api.ErrAuthForbidden, "", "end-session requires a project writer at least")
+	case req.HolderOffline != nil:
+		fg.Basis = api.BasisHolderOffline
+	default:
+		fg.Basis, fg.HolderOperator = api.BasisHolderOperator, g.caller
+	}
+	return fg, nil
 }
 
 // requireMaintainer is concealment, then the admin-or-project-maintainer
@@ -1212,15 +1232,19 @@ func (s *Server) hSessionAttach(w http.ResponseWriter, r *http.Request, idn *ide
 	return s.sessionClaimResponse(w, g.id, claim, err)
 }
 
-// hForceEndSession serves the admin/maintainer force-end of a held session
-// (WI -> queued, session cleared, the old secret fenced). Authorization is
-// admin or project maintainer: the human recovery decision.
+// hForceEndSession serves the force-end of a held session (WI -> ready,
+// session cleared, the old secret fenced): a human's recovery decision,
+// a host ending its own stuck session, or a host returning a silent
+// holder's work item (forceEndGuard). The offline floor is the machines
+// staleness threshold. Reachability: a step agent cannot reach it — a step
+// process holds no aihub key and the station's /aihub proxy refuses a step
+// or task agent.
 func (s *Server) hForceEndSession(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
 	if err != nil {
 		return err
 	}
-	if err := g.requireForceEnd(); err != nil {
+	if err := g.requireRead(); err != nil {
 		return err
 	}
 	if err := s.refuseDeactivated(g.projectID); err != nil {
@@ -1230,7 +1254,11 @@ func (s *Server) hForceEndSession(w http.ResponseWriter, r *http.Request, idn *i
 	if err := decodeBody(r, &req); err != nil {
 		return err
 	}
-	if err := s.Sessions.ForceEnd(g.id, req.Reason, idn.UserID); err != nil {
+	fg, err := g.forceEndGuard(&req, s.machinesStaleAfter())
+	if err != nil {
+		return err
+	}
+	if err := s.Sessions.ForceEndGuarded(g.id, req.Reason, idn.UserID, fg); err != nil {
 		return err
 	}
 	return s.replyWI(w, g.id)

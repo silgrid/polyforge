@@ -90,8 +90,8 @@ import {
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
 import {
-  BuiltinAlertsScan, BuiltinBranchSweep, BuiltinLandingBatches, BuiltinPrepCascade, BuiltinPullReady, BuiltinRehearsal, HostCapabilities, Scheduler, landingBatches,
-  rehearsalTrigger,
+  BuiltinAlertsScan, BuiltinBranchSweep, BuiltinLandingBatches, BuiltinPrepCascade, BuiltinPullReady, BuiltinRehearsal, BuiltinStallLocal, BuiltinStallWatch,
+  HostCapabilities, Scheduler, landingBatches, rehearsalTrigger, stallLocal, stallWatch,
 } from '../schedules/index.ts';
 import { BuiltinReleaseGate, BuiltinReleaseTicket, ReleasePatrol } from '../release/patrol.ts';
 import { BranchSweep } from '../schedules/branchsweep.ts';
@@ -314,6 +314,11 @@ export class CellEngine implements Cell {
       log: (line) => host.log(line),
       now: () => host.now().getTime(),
     });
+    const submitHere = async (wi: string): Promise<void> => {
+      if (!(await this.q.enqueueIf({ workItemID: wi, priority: '', origin: { kind: OriginAuto } as protocol.Origin }, () => !this.modes.shuttingDown()))) {
+        throw new Error(`submit ${wi}: this Cell is shutting down`);
+      }
+    };
     this.schedules = new Scheduler({
       dataDir: cfg.dataDir,
       workflowsDir: cfg.workflowsDir,
@@ -350,12 +355,18 @@ export class CellEngine implements Cell {
           log: (line) => host.log(line),
           now: () => host.now(),
         }),
+        [BuiltinStallWatch]: stallWatch({ hub: this.hub, machineID: () => cfg.machineID, log: (line) => host.log(line) }),
+        [BuiltinStallLocal]: stallLocal({
+          hub: this.hub,
+          dataDir: cfg.dataDir,
+          machineID: () => cfg.machineID,
+          projects: () => this.#planOr((pl) => pl.projects(), []),
+          workspaceFor: (project) => this.plan().workspaceFor(project),
+          enqueue: submitHere,
+          log: (line) => host.log(line),
+        }),
       },
-      submit: async (wi) => {
-        if (!(await this.q.enqueueIf({ workItemID: wi, priority: '', origin: { kind: OriginAuto } as protocol.Origin }, () => !this.modes.shuttingDown()))) {
-          throw new Error(`submit ${wi}: this Cell is shutting down`);
-        }
-      },
+      submit: submitHere,
       env: host.env,
       log: (line) => host.log(line),
       now: () => host.now().getTime(),

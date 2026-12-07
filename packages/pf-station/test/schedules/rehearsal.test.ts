@@ -2,7 +2,8 @@
 // capability the declaration requires; the first look on a host is forced (a new environment) and carries the
 // fingerprint it computed; an unfinished rehearsal holds the next; after a done one, a landing on a release path fires
 // at once, other landings wait for the day's slot, a changed probe output forces one with nothing new, and a landed
-// fix for a rehearsal known red fires one; a look repeated files nothing twice; a refused declaration is logged.
+// fix for a rehearsal known red fires one; a look repeated files nothing twice; a refused declaration is logged. The
+// Bundle's l3-rehearsal is off until switched on, and then runs its handler only while it holds the schedule's lease.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +14,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import type { api } from '@polyforge/pf-core/contract';
-import { rehearsalTrigger, type BuiltinRun, type RehearsalHub } from '../../src/schedules/index.ts';
+import { enableBuiltin } from '@polyforge/pf-core/workflow';
+import { rehearsalTrigger, Scheduler, StateActive, StateDisabled, type BuiltinRun, type RehearsalHub } from '../../src/schedules/index.ts';
 
 const T = { timeout: 120_000 };
 const workflowsDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'workflows');
@@ -181,5 +183,69 @@ test('l3-rehearsal: a refused declaration is logged and files nothing', T, async
     assert.match(w.logs.join('\n'), /rehearsal\.json is refused: RHS-101/);
   } finally {
     rmSync(w.root, { recursive: true, force: true });
+  }
+});
+
+test('l3-rehearsal: the Bundle\'s schedule is off until switched on, then runs only under its lease', T, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pf-l3trig-lock-'));
+  try {
+    const leases: string[] = [];
+    let heldBy = '';
+    const hub = {
+      async acquireLease(_kind: string, req: { key?: string; project?: string; request_id: string }) {
+        if (heldBy !== '') throw Object.assign(new Error('held'), { code: 'CORE-409', extra: { text: JSON.stringify({ reason: 'LEASE_HELD', machine_id: heldBy }) } });
+        leases.push(`acquire ${req.project}/${req.key}`);
+        return { kind: 'schedule', key: `${req.project}/${req.key}`, request_id: req.request_id, status: 'granted', token: 'tok' };
+      },
+      async renewLease() {
+        return { kind: 'schedule', key: '', request_id: '', status: 'granted' };
+      },
+      async releaseLease(_kind: string, req: { key: string; project?: string }) {
+        leases.push(`release ${req.project}/${req.key}`);
+        return { kind: 'schedule', key: '', request_id: '', status: 'released' };
+      },
+      async createWorkItemIdempotent() {
+        throw new Error('not here');
+      },
+      async addComment() {
+        return null;
+      },
+      async sendMessage() {
+        return null;
+      },
+      async listWorkItemsFilteredRaw() {
+        return Buffer.from('{"items":[]}');
+      },
+      async projectSchedules() {
+        return { kind: 'schedule', installs: [] };
+      },
+      async workflowArchive() {
+        return Buffer.alloc(0);
+      },
+    };
+    const runs: string[] = [];
+    const data = join(root, 'data');
+    const sch = new Scheduler({
+      dataDir: data, workflowsDir, projects: () => ['p'], workspaceFor: () => root, workspaces: () => [],
+      hub: hub as never, builtins: { rehearsal: async (r) => void runs.push(`${r.project}:${r.params.lane}:${r.params.attr}`) },
+      submit: async () => {}, env: {}, log: () => {}, now: () => Date.now(), admit: () => true,
+    });
+    await sch.refresh();
+    let e = sch.entries().find((x) => x.name === 'l3-rehearsal' && x.project === 'p')!;
+    assert.equal(e.state, StateDisabled, 'off on a fresh host');
+    await enableBuiltin(data, 'l3-rehearsal');
+    await sch.refresh();
+    e = sch.entries().find((x) => x.name === 'l3-rehearsal' && x.project === 'p')!;
+    assert.equal(e.state, StateActive);
+    assert.equal(e.schedule?.lock, true);
+    heldBy = 'm-other';
+    await sch.fire(e, new Date());
+    assert.deepEqual(runs, [], 'the lease held by another host skips the look');
+    heldBy = '';
+    await sch.fire(e, new Date());
+    assert.deepEqual(runs, ['p:rehearse:rehearsal_start']);
+    assert.deepEqual(leases, ['acquire p/l3-rehearsal', 'release p/l3-rehearsal']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

@@ -1154,7 +1154,11 @@ workflow's pinned version, fetched by hash if this machine lacks it);
 a machine that cannot carry it refuses the claim and the work item stays
 `ready`. One live session holds a work item at a time; a dead or stuck
 holder is fenced by ending its session, after which any machine claims
-the work item again with a plain submit.
+the work item again with a plain submit. A holder that stops
+heartbeating is fenced without anyone: the built-in schedule
+`stall-watch` returns its running or wrapping work items to `ready`
+after 10 minutes of silence, which AIHub confirms against its own
+heartbeat record (a paused one and a session's are left alone).
 
 ### Machine identity and conversations (cross-machine face)
 

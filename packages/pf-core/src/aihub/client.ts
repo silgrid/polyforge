@@ -969,9 +969,10 @@ export class AihubClient {
   sessionAttach(workItem: string, req: api.SessionAttachRequest): Promise<api.SessionClaimResponse> {
     return this.#typed(api.SessionClaimResponse, 'POST', '/api/v1/work-items/' + wi(workItem) + '/session-attach', new GoTypedBody(api.SessionAttachRequest, req));
   }
-  /** The admin/maintainer recovery door. */
-  async forceEndSession(workItem: string, reason: string): Promise<void> {
-    await this.#call('POST', '/api/v1/work-items/' + wi(workItem) + '/force-end-session', new GoTypedBody(api.ForceEndSessionRequest, { reason }));
+  /** The recovery door; holderOffline is a writer's evidence that the holder went silent (AIHub checks it). */
+  async forceEndSession(workItem: string, reason: string, holderOffline?: api.HolderOffline): Promise<void> {
+    const req: api.ForceEndSessionRequest = holderOffline !== undefined ? { reason, holder_offline: holderOffline } : { reason };
+    await this.#call('POST', '/api/v1/work-items/' + wi(workItem) + '/force-end-session', new GoTypedBody(api.ForceEndSessionRequest, req));
   }
   /** The compare-only holder check. */
   sessionVerify(workItem: string, sessionID: string): Promise<api.SessionVerifyResponse> {

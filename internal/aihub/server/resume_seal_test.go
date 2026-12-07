@@ -199,3 +199,27 @@ func TestResumeBlockedAcceptLostWorkGate(t *testing.T) {
 		t.Fatalf("override on a queued WI: %d %s", code, raw)
 	}
 }
+
+// TestResumeParkedNoteLandsOnTheEvent: a resume's note (an automatic
+// resume names itself and its count there) rides wi_resumed; past 500
+// characters the door refuses it.
+func TestResumeParkedNoteLandsOnTheEvent(t *testing.T) {
+	e := newSrvEnv(t)
+	id := sealedBlockedWI(t, e, "resume note")
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-parked", e.key,
+		map[string]any{"to": "ready", "note": strings.Repeat("长", 501)}, nil); code != 400 {
+		t.Fatalf("a 501-character note: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-parked", e.key,
+		map[string]any{"to": "ready", "note": "自动续跑：模型不可用，第 2 次"}, nil); code != 200 {
+		t.Fatalf("resume-parked with a note: %d %s", code, raw)
+	}
+	_, events := wiEvents(t, e, id)
+	resumed := eventsOfType(events, "wi_resumed")
+	if len(resumed) != 1 {
+		t.Fatalf("wi_resumed events: %v", events)
+	}
+	if p, _ := resumed[0]["payload"].(map[string]any); p["note"] != "自动续跑：模型不可用，第 2 次" {
+		t.Fatalf("wi_resumed payload %v", p)
+	}
+}
