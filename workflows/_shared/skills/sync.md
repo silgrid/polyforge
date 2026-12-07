@@ -51,7 +51,8 @@ still refuses `done`.
 
 1. **The tree review judged.** Read the latest `review` section of `artifacts/handoff.md`:
    its header stamps each task repo's end commit — the heads review judged. Per task repo,
-   `git -C repos/<name> rev-parse HEAD` equals that head.
+   `git -C repos/<name> rev-parse HEAD` equals that head — or, when a `fixup` section follows
+   that review section (review handed off `fixup`), the end commit that fixup section stamps.
 2. **Or your own earlier merge.** When a 回退 section sent the lane back here from `merge`,
    read merge's section (why it refused) and your own earlier `artifacts/sync/result.json`:
    HEAD equal to that repo's `after` there passes too.

@@ -14,6 +14,7 @@ import { goQuote } from '@polyforge/pf-core/gostd';
 import type { RawJSON } from '../../kernel/op.ts';
 import { finishAs } from '../../render/index.ts';
 import { runCreate } from './create.ts';
+import { followupUsage, runFollowup } from './followup.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { displayName } from '../../shared/wi.ts';
 import { fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
@@ -29,7 +30,8 @@ export const fileUsage =
   'pf file dep rm <blocking> <blocked>\n' +
   'pf file dep list <id>\n' +
   'pf file analysis confirm <id>\n' +
-  'pf file analysis redo <id>\n\n' +
+  'pf file analysis redo <id>\n' +
+  followupUsage + '\n\n' +
   '`pf file analysis redo <id>` re-schedules a queued or blocked\n' +
   "execution ticket's pre-submit analysis for an analysis in the old format,\n" +
   'written against a stale base, or after a materially changed scope. The\n' +
@@ -49,7 +51,16 @@ export const fileUsage =
   'it waiting — remove the edge to proceed. --after is atomic: a bad\n' +
   'blocker creates nothing.\n\n' +
   'Comments are append-only: each carries author, server time, body and an\n' +
-  'optional reply_to on the SAME work item. There is no edit and no delete.';
+  'optional reply_to on the SAME work item. There is no edit and no delete.\n\n' +
+  'followup reads and writes the follow-up ledger: one row per item of a\n' +
+  'project (the same fingerprint is the same item), every work item that\n' +
+  'reported it a source. list shows the unclaimed ones by default; add\n' +
+  'reports an item for a work item you may decide on; claim ties it to a\n' +
+  'work item of its project (a project writer); dismiss records why it will\n' +
+  'not be done (a reporter of a source, a maintainer or an admin); a claim\n' +
+  'whose work item was canceled or failed reads as unclaimed again.\n' +
+  'import-memories copies the memory ledger (doc.track memories titled\n' +
+  '`follow-up ledger: …`) into the table once; running it again adds nothing.';
 
 /** The human face of a work-item answer: a blank line, then the detail record. */
 function renderDetail(cli: CliContext, raw: RawJSON): void {
@@ -253,6 +264,8 @@ export const fileVerb: Verb = {
         return runDep(cli, rest);
       case 'analysis':
         return runAnalysis(cli, rest);
+      case 'followup':
+        return runFollowup(cli, rest);
       default:
         throw new Error(`file: unknown action ${goQuote(sub)}`);
     }

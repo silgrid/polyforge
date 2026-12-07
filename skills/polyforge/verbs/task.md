@@ -75,7 +75,7 @@ its report (`pf file edit <id> --content @file`).
 
 - The task process carries its scratch directories (polyforge#121):
   the daemon creates `scratch/tasks/<task id>/` and the task's own raw
-  batch `scratch/raw/<UTC time>-<task id>-<unique suffix>/` before the
+  batch `scratch/raw/<yyyy-mm-dd-hhmmss>-<task id>-<unique suffix>/` before the
   dispatch and hands them both ways — `PF_SCRATCH_DIR` and
   `PF_SCRATCH_RAW_DIR` in the environment, and the same absolute paths
   in the prompt's closing `# Scratch` section. A task's disposable

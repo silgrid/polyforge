@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { capsule } from '@polyforge/pf-core';
 import { decode } from '@polyforge/pf-core/contract';
-import { StatusBlocked as HandoffBlocked, StatusDone as HandoffDone, endedWith, lastHandoff, read as readLedger, writesUnfinished } from '../../stepcall/index.ts';
+import { StatusBlocked as HandoffBlocked, isPass, endedWith, lastHandoff, read as readLedger, writesUnfinished } from '../../stepcall/index.ts';
 import type { Line } from '../../stepcall/index.ts';
 import { contractBlocked, snapshotContractMismatch } from '../prompt/index.ts';
 import { NoUsableModelBlockPrefix, StatusBlocked, stepOf } from '../state/index.ts';
@@ -87,7 +87,7 @@ export async function wakeOf(capsuleDir: string, ex: capsule.Execution | null): 
   }
   if (w.step === '') return w;
   const last = lastHandoff(lines, w.step);
-  if (last !== null && last.handoff?.status === HandoffDone && writesUnfinished(lines, w.step, last.round ?? 0)) {
+  if (last !== null && isPass(last.handoff?.status ?? '') && writesUnfinished(lines, w.step, last.round ?? 0)) {
     w.kind = WakeWriteFailed;
     w.spawn = Number(last.spawn ?? 0);
     return w;
