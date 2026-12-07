@@ -49,6 +49,8 @@ type Server struct {
 	Alerts *core.AlertManager
 	// Followups keeps the follow-up ledger (followups.go).
 	Followups *core.FollowupManager
+	// RunSummaries keeps the run summaries (runsummaries.go).
+	RunSummaries *core.RunSummaryManager
 
 	// StaleAfter is the machines liveness threshold used by the machines
 	// read face: a machine whose last_heartbeat_at is older than this is
@@ -80,23 +82,24 @@ type Server struct {
 // New assembles the server.
 func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 	s := &Server{
-		DB:        db,
-		WIs:       core.NewWIManager(db),
-		Owners:    core.NewOwnerManager(db),
-		Sessions:  core.NewSessionManager(db),
-		Admin:     core.NewAdminManager(db),
-		Mems:      memory.NewStore(db, dataDir),
-		Git:       gitMgr,
-		DataDir:   dataDir,
-		Leases:    core.NewLeaseManager(db),
-		Repos:     core.NewRepoIdentities(db),
-		Registry:  core.NewRegistryManager(db),
-		Alerts:    core.NewAlertManager(db),
-		Followups: core.NewFollowupManager(db),
-		pending:   newQueryRegistry(),
-		relay:     newRelayBudget(relayHolderQuota, relayMemberQuota, relayWindow),
-		replay:    machinesign.NewReplayCache(),
-		live:      newLiveTable(),
+		DB:           db,
+		WIs:          core.NewWIManager(db),
+		Owners:       core.NewOwnerManager(db),
+		Sessions:     core.NewSessionManager(db),
+		Admin:        core.NewAdminManager(db),
+		Mems:         memory.NewStore(db, dataDir),
+		Git:          gitMgr,
+		DataDir:      dataDir,
+		Leases:       core.NewLeaseManager(db),
+		Repos:        core.NewRepoIdentities(db),
+		Registry:     core.NewRegistryManager(db),
+		Alerts:       core.NewAlertManager(db),
+		Followups:    core.NewFollowupManager(db),
+		RunSummaries: core.NewRunSummaryManager(db),
+		pending:      newQueryRegistry(),
+		relay:        newRelayBudget(relayHolderQuota, relayMemberQuota, relayWindow),
+		replay:       machinesign.NewReplayCache(),
+		live:         newLiveTable(),
 	}
 	s.WIs.SetLeases(s.Leases)
 	// The embedded console tree resolves once, here: an unbuilt dist (a
@@ -198,6 +201,9 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/followups", s.auth(s.hAddFollowup))
 	m.HandleFunc("POST /api/v1/followups/{id}/claim", s.auth(s.hClaimFollowup))
 	m.HandleFunc("POST /api/v1/followups/{id}/dismiss", s.auth(s.hDismissFollowup))
+	// A session end's run summary: the session holder's signed write, never
+	// a step's (runsummaries.go).
+	m.HandleFunc("PUT /api/v1/work-items/{id}/run-summary", s.signedMachine(laneRunSummary, s.hWriteRunSummary))
 	// The generic lease base (polyforge#245). Signed machine routes only:
 	// the machine's operator must write the ticket's project, and a kind
 	// that requires it (landing) the machine must hold the ticket's
