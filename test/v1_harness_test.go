@@ -830,6 +830,7 @@ type v1Daemon struct {
 	up         bool
 	waitedExit chan error
 	serverURL  string // --server override (optServerURL)
+	projects   []string // the projects its workspace maps (optProjects); none = v1Project alone
 }
 
 type daemonOpt func(*v1Daemon)
@@ -915,10 +916,20 @@ func optServerURL(url string) daemonOpt {
 	return func(d *v1Daemon) { d.serverURL = url }
 }
 
+// optProjects maps the daemon's workspace to projects instead of
+// v1Project alone (each must exist on the install).
+func optProjects(projects ...string) daemonOpt {
+	return func(d *v1Daemon) { d.projects = projects }
+}
+
 // configPath writes the daemon's cli.toml: the workspace mapping
 // (mappingConfigPath) and the [daemon] keys of optDaemonKeys.
 func (d *v1Daemon) configPath() string {
-	path := mappingConfigPath(d.t, d.workspace, []string{v1Project})
+	projects := d.projects
+	if len(projects) == 0 {
+		projects = []string{v1Project}
+	}
+	path := mappingConfigPath(d.t, d.workspace, projects)
 	if len(d.daemonKeys) == 0 && len(d.hostChain) == 0 {
 		return path
 	}
