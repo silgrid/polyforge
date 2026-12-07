@@ -1084,6 +1084,15 @@ export class AihubClient {
   workflowCatalog(includeDeleted = false): Promise<api.WorkflowCatalog> {
     return this.#typed(api.WorkflowCatalog, 'GET', '/api/v1/workflows' + (includeDeleted ? '?include_deleted=1' : ''));
   }
+  /**
+   * The published schedules by name (the tombstones too with includeDeleted). An AIHub whose answer does not echo the
+   * schedule kind keeps no schedules (it answered its lanes): refused SCHEDULES_ABSENT, never read as schedules.
+   */
+  async scheduleCatalog(includeDeleted = false): Promise<api.WorkflowCatalog> {
+    const cat = await this.#typed(api.WorkflowCatalog, 'GET', '/api/v1/workflows?kind=schedule' + (includeDeleted ? '&include_deleted=1' : ''));
+    if (cat.kind !== 'schedule') throw schedulesAbsent();
+    return cat;
+  }
   /** One public workflow (a tombstone included) with every version, ascending (no manifests). */
   getWorkflow(name: string): Promise<api.Workflow> {
     return this.#typed(api.Workflow, 'GET', '/api/v1/workflows/' + p(name));
@@ -1112,6 +1121,12 @@ export class AihubClient {
   projectWorkflows(project: string): Promise<api.WorkflowInstallsList> {
     return this.#typed(api.WorkflowInstallsList, 'GET', '/api/v1/projects/' + p(project) + '/workflows');
   }
+  /** One project's schedule installs by name; an answer without the schedule kind's echo is refused SCHEDULES_ABSENT. */
+  async projectSchedules(project: string): Promise<api.WorkflowInstallsList> {
+    const list = await this.#typed(api.WorkflowInstallsList, 'GET', '/api/v1/projects/' + p(project) + '/workflows?kind=schedule');
+    if (list.kind !== 'schedule') throw schedulesAbsent();
+    return list;
+  }
   /** Installs, upgrades or moves one workflow in a project (version 0 = the newest); repin_unclaimed re-pins its unclaimed work items. */
   installWorkflow(project: string, name: string, req: api.WorkflowInstallRequest): Promise<api.WorkflowInstallResult> {
     return this.#typed(api.WorkflowInstallResult, 'PUT', '/api/v1/projects/' + p(project) + '/workflows/' + p(name), new GoTypedBody(api.WorkflowInstallRequest, req));
@@ -1124,6 +1139,14 @@ export class AihubClient {
   repinWorkItem(idOrSlug: string, req: api.LaneRepinRequest): Promise<api.WorkItem> {
     return this.#typed(api.WorkItem, 'POST', '/api/v1/work-items/' + wi(idOrSlug) + '/repin', new GoTypedBody(api.LaneRepinRequest, req));
   }
+}
+
+/** extra.reason of the refusal an AIHub that keeps no schedules earns (its registry answers lanes only). */
+export const SCHEDULES_ABSENT = 'SCHEDULES_ABSENT';
+
+function schedulesAbsent(): PfError {
+  return new PfError(ERROR_CODES.ErrCoreNotFound, 'this AIHub keeps no schedules (its program or its database predates them): upgrade it',
+    new GoRawJSON(JSON.stringify({ reason: SCHEDULES_ABSENT })));
 }
 
 /** registryAbsent: err is the plain-text 404 an AIHub without the workflow registry answers a registry route. */

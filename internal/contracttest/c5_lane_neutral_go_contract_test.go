@@ -55,6 +55,9 @@ var c5IntegratAllowed = map[string][]c5Allowed{
 	"packages/pf-core/src/config/wsyaml.ts": {
 		{"IntegrateKey|IntegrateRemovedHint|`integrate:`", "the removed root `integrate:` section of .polyforge.yaml: refused whole with its rewrite hint, which names the section and how a batch is filed now"},
 	},
+	"packages/pf-core/src/workflow/releasegate.ts": {
+		{`export const BatchAttr = 'integration_batch'`, "the hub attrs key a batch's record lives under: the release gate reads the record by its data-format name (written by the batch lane's close), never by the lane"},
+	},
 	"packages/pf-engine/src/runtime/scene/epicchildren.ts": {
 		{`const childWrapAttr = 'integration'`, "the hub attrs key a wrapped child's landing record lives under: the snapshot copies the record verbatim, so the key is the record's data-format name (written by the merge step's wrap-attrs), never the lane's"},
 	},
