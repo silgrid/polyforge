@@ -1,6 +1,6 @@
 ---
 name: evidence
-description: Re-run fix's evidence plan on the host with one pre-written script and route on the result file it writes - a red the change caused FAILs to fix, a red it cannot have caused is the owner's call (ask, then accept the red or have it fixed).
+description: Re-run fix's evidence plan on the host with one pre-written script and route on the result file it writes - a red the change caused FAILs to fix, a red it cannot have caused is run once more, then the owner's call (park, then accept the red or have it fixed).
 commands: [run.py]
 ---
 # evidence
@@ -36,9 +36,9 @@ read the result and route on it.
    conversation never runs the plan twice). No result, or one of an earlier round: 2 —
    never judge this round on an earlier round's result. **Same-tree rule:** an earlier
    round's result whose `heads` equal every repo's current HEAD and whose `verdict` is
-   `fail` is not run again — nothing changed, so it would fail the same way: `pf step ask`
-   the owner with that round's red line and output tail (run again / accept the red /
-   cancel), then end your turn.
+   `fail` is not run again — nothing changed, so it would fail the same way: hand off
+   `blocked --park question` with that round's red line and output tail and the ways on
+   (run again / accept the red / cancel).
 2. **Run this line as written** — no argument added or removed, no Bash timeout:
    `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/run.py" --isolation host --plan-from artifacts/fix/evidence.json --json --out artifacts/run/result.json`
 3. **Route on the exit code** (the result's `details`: `runs[{repo, line, exit_code,
@@ -48,10 +48,11 @@ read the result and route on it.
      a broken link, a missing or malformed locale key, a spelling or format check on a file
      the change touched, a plan that names no line — is the change's: hand off `fail` (the
      lane goes back to `fix`). A red the change cannot have caused (a check on files it
-     never touched, a line killed at the deadline): `pf step ask` the owner with the red
-     line, its output tail and your reading, then end your turn; on the reply — run again:
-     2; the owner wants it fixed: `fail --per-owner <the reply's at>`; the owner accepts
-     the red: `waive --per-owner <the reply's at>`.
+     never touched, a line killed at the deadline): run 2 again once — the safe default —
+     and note it (`pf step note --kind question`); still red: hand off `blocked --park
+     approval` with the red line, its output tail and your reading; on the message that
+     wakes you — run again: 2; fix it: `fail --per-owner <its at>`; accept the red:
+     `waive --per-owner <its at>`.
    - **2** — not judged (a line that could not start, a repository missing, the plan
      unreadable). Run 2 again at once, at most twice more; still 2: hand off
      `blocked`, the result's `summary` in the body and what the repository or the machine
@@ -62,7 +63,8 @@ read the result and route on it.
 - **Status.** `done` on exit 0; `fail` on a red the change caused, or the owner's fix
   request on one it cannot have caused (`--per-owner`); `waive` when the owner accepted the
   red (`--per-owner`: publish checks the words the daemon quotes in your header);
-  `blocked` on exit 2 after the retries.
+  `blocked` on exit 2 after the retries (`--park env`), on a red it cannot have caused
+  (`--park approval`) or on the same tree failing again (`--park question`).
 - **回应上一轮** (a later round): the earlier round's red line — green now, or still red.
 - **结论**: the lines run per repo, the red one (or none).
 - **发现的问题和风险**: on a fail, the repo, the red line and its decisive output lines — what
@@ -75,5 +77,5 @@ read the result and route on it.
 
 Write or edit `artifacts/run/result.json`, `artifacts/fix/evidence.json` or
 `runtime-state/asks.jsonl`; run a plan line, a build or a test by hand; hand off `done` on
-a red; end a turn that needs the owner without `pf step ask`; pass a Bash timeout; run a
+a red; wait on a question (nobody answers it: park); pass a Bash timeout; run a
 command in the background and poll it, or give it a timeout or deadline of your own.

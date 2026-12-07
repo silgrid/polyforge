@@ -134,7 +134,7 @@ test('TestNewRefusesExecutionWithRemovedSteps', T, async () => {
 });
 
 test('TestShippedLanesDeclareMaxRewinds', T, async () => {
-  for (const [bundle, want] of [['micro', 3], ['develop', 3]] as const) {
+  for (const [bundle, want] of [['micro', 2], ['develop', 2], ['epic', 2]] as const) {
     assert.equal((await loadWorkflow(join(shippedWorkflowsDir, bundle))).maxRewinds, want, bundle);
   }
 });

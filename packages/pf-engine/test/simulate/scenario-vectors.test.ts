@@ -28,7 +28,7 @@ function summarize(sc: Scenario): unknown {
     name: sc.name, description: sc.description, goal: sc.workItem.goal, body: sc.workItem.body,
     attrs: sc.workItem.attrs && sc.workItem.attrs.size > 0 ? [...sc.workItem.attrs.keys()].sort() : null,
     project: obj(sc.project.steps, (ps) => ({ skip: ps.skip, by: ps.by, params: ps.params && obj(ps.params, (v) => v) })),
-    script: sc.script && obj(sc.script, (list) => list && list.map((o) => ({ kind: o.kind, text: o.text, owner: o.owner, answer: o.answer, has_answer: o.hasAnswer }))),
+    script: sc.script && obj(sc.script, (list) => list && list.map((o) => ({ kind: o.kind, text: o.text, answer: o.answer, has_answer: o.hasAnswer }))),
     expect: sc.expect && {
       steps: sc.expect.steps, final: sc.expect.final,
       asks: sc.expect.asks === null ? null : Number(sc.expect.asks), rewinds: sc.expect.rewinds === null ? null : Number(sc.expect.rewinds),
@@ -46,12 +46,19 @@ test('scenario vectors: Load and Validate answer what the Go simulate package an
   const { lane, errors } = load(laneDir);
   assert.deepEqual(errors, []);
   assert.ok(table.cases.length >= 300);
+  let retired = 0;
   table.cases.forEach((c, i) => {
     const cdir = join(dir, 'c' + i);
     mkdirSync(cdir);
     const path = join(cdir, 's.yaml');
     writeFileSync(path, c.yaml);
     const what = `case ${i}: ${JSON.stringify(c.yaml)}`;
+    if (/\bowner:/.test(c.yaml) && c.error === '') {
+      // the owner's word on a spent budget went with the ask it answered: the key is refused now
+      assert.throws(() => loadScenario(path), /owner is no key of a fail outcome/, what);
+      retired++;
+      return;
+    }
     let sc: Scenario;
     try {
       sc = loadScenario(path);
@@ -60,7 +67,15 @@ test('scenario vectors: Load and Validate answer what the Go simulate package an
       return;
     }
     assert.equal('', c.error, what);
-    assert.deepEqual(summarize(sc), c.scenario, what);
+    assert.deepEqual(summarize(sc), withoutOwner(c.scenario), what);
     assert.deepEqual(validateScenario(sc, lane!), c.problems, what);
   });
+  assert.ok(retired > 0);
 });
+
+/** Go's decoded scenario without the retired owner member of each scripted outcome. */
+function withoutOwner(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(withoutOwner);
+  if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'owner').map(([k, x]) => [k, withoutOwner(x)]));
+  return v;
+}

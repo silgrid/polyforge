@@ -26,8 +26,8 @@ never yours: what a fact means is the step definition's judgment.
    `sha256sum artifacts/build/units.json` equals that line, the build changed nothing: do not
    run the facts again; read build's 回应上一轮 — a finding it shows was wrong is withdrawn
    with the reason in the record; one left unanswered, or answered without evidence, stands as
-   a residual: redo, naming each and "the build changed nothing". When the command refuses the
-   `fail` because the rewind budget is spent, `pf step ask` the owner.
+   a residual: redo, naming each and "the build changed nothing". On a spent rewind budget the
+   redo still hands off `fail`: the daemon parks the work item.
 
 ## Procedure
 
@@ -111,5 +111,5 @@ that settles a finding is not re-raised: cite it.
 
 Write or edit a file under `artifacts/facts/`, `artifacts/review/runs/` or
 `runtime-state/asks.jsonl`; type a run's output into the record yourself; run a test, a replay
-or a build outside `pf step heavy`; end a turn that needs the owner without `pf step ask`; run
+or a build outside `pf step heavy`; wait on a question (nobody answers it: park); run
 a command in the background and poll it, or give it a timeout or deadline of your own.

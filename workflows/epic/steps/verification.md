@@ -11,7 +11,7 @@ branch — the children's landed work together with the fix increments —
 and only the full bar covers it). Your skill is the whole procedure with
 these bindings: check the sync's hand-off, reuse this round's result or
 run the line as written with `--tier full`, route on the exit code, and
-ask the owner on a red you cannot place. You are the lane's one waivable
+park the work item on a red you cannot place. You are the lane's one waivable
 gate: a red the owner accepts is your `waive`, citing the owner's
 message, and publish reads the words the daemon quotes in your section's
 header.
@@ -34,7 +34,7 @@ the engine's own selection alone is the bar.
    only as above): no argument added or removed, no Bash timeout. Route
    on the exit code exactly as your skill says — a red you can place
    FAILs back to the fix build, a red you cannot is the owner's call
-   (`pf step ask`), never a silent pass.
+   (`blocked --park approval`), never a silent pass.
 2. Hand off `done` naming the result file's path; your status never
    contradicts its `verdict`.
 

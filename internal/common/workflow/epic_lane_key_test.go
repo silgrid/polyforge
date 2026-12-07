@@ -85,8 +85,8 @@ func TestEpicShippedLaneLoads(t *testing.T) {
 		t.Fatalf("the shipped epic lane declares epic over epic/{seq}: %+v", lane)
 	}
 	strict, err := workflow.LoadStrict(filepath.Join(shippedLanes, "epic"))
-	if err != nil || strict == nil || strict.MaxRewinds != 3 {
-		t.Fatalf("the shipped epic lane loads strict with max_rewinds 3: %v, %v", strict, err)
+	if err != nil || strict == nil || strict.MaxRewinds != 2 {
+		t.Fatalf("the shipped epic lane loads strict with max_rewinds 2: %v, %v", strict, err)
 	}
 }
 

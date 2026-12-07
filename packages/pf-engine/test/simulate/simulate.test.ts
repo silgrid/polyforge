@@ -125,27 +125,15 @@ test('TestSimulateGateFailRewindsWithinTheBudget', { timeout: 30_000 }, async ()
   assert.ok(res.timeline.some((e) => e.kind === simulate.KindStepStart && e.step === 'draft' && e.round === 2), `draft's second round is missing:\n${kinds(res).join('\n')}`);
 });
 
-test('TestSimulateSpentBudgetAsksTheOwner', { timeout: 60_000 }, async () => {
+test('a FAIL on a spent budget rewinds once more and parks the work item; nobody is asked', { timeout: 60_000 }, async () => {
   const lane = loadNotes();
-  // three FAILs on a budget of two: the third asks, nobody answers
-  let res = await runScenario(lane, 'script:\n  check: [{fail: red}, {fail: red}, {fail: red}]\n');
-  wantRun(res, simulate.FinalAwaitingOwner, ['draft', 'check', 'draft', 'check', 'draft', 'check']);
+  const res = await runScenario(lane, 'script:\n  check: [{fail: red}, {fail: red}, {fail: red}]\n');
+  wantRun(res, simulate.FinalBlocked, ['draft', 'check', 'draft', 'check', 'draft', 'check']);
+  assert.ok(res.rewinds === 3 && res.asks === 0, kinds(res).join('\n'));
   const last = res.timeline.at(-1)!;
-  assert.ok(res.rewinds === 2 && res.asks === 1 && last.kind === simulate.KindStop && last.status === simulate.FinalAwaitingOwner && last.step === 'check', kinds(res).join('\n'));
-  const ask = res.timeline.filter((e) => e.kind === simulate.KindAsk).at(-1);
-  assert.ok(ask && ask.who === 'owner' && (ask.why ?? '').includes('rewind budget is spent') && (ask.answer ?? '') === '', `the owner's question: ${JSON.stringify(ask)}`);
-  // the owner's word: one more round (charged to nothing), then green
-  res = await runScenario(lane, 'script:\n  check: [{fail: red}, {fail: red}, {fail: red, owner: rewind}]\n');
-  wantRun(res, simulate.FinalCompleted, ['draft', 'check', 'draft', 'check', 'draft', 'check', 'check', 'draft', 'check', 'publish']);
-  const classes: string[] = [];
-  for (const e of res.timeline) {
-    if (e.kind === simulate.KindRewind) classes.push(e.class ?? '');
-    assert.ok(!(e.kind === simulate.KindHandoff && e.per_owner && e.status !== 'fail'), `the owner's rewind hands off fail --per-owner: ${JSON.stringify(e)}`);
-  }
-  assert.deepEqual(classes, ['charged', 'charged', 'owner'], kinds(res).join('\n'));
-  // the owner cancels
-  res = await runScenario(lane, 'script:\n  check: [{fail: red}, {fail: red}, {fail: red, owner: cancel}]\n');
-  assert.ok(res.final === simulate.FinalCancelled && res.error === '' && res.timeline.at(-1)!.kind === simulate.KindWrap, `the owner's cancel: ${res.final} ${res.error}\n${kinds(res).join('\n')}`);
+  assert.ok(last.kind === simulate.KindStop && last.status === simulate.FinalBlocked && (last.reason ?? '').startsWith('rework exhausted: '), `the park: ${JSON.stringify(last)}`);
+  // the scripted owner's word on a spent budget is no key any more
+  assert.throws(() => scenario('script:\n  check: [{fail: red, owner: rewind}]\n'), /owner is no key of a fail outcome/);
 });
 
 test('TestSimulateAskAndAnswer', { timeout: 60_000 }, async () => {
@@ -203,7 +191,6 @@ test('TestSimulateExpectAndInvalidScenarios', { timeout: 60_000 }, async () => {
   for (const bad of [
     { yaml: 'script:\n  draft: [{fail: x}]\n', want: 'draft is no gate' },
     { yaml: 'script:\n  nowhere: [done]\n', want: 'nowhere is no step of lane notes' },
-    { yaml: 'script:\n  check: [{fail: x, owner: waive}]\n', want: 'needs a waivable gate' },
     { yaml: 'project:\n  steps:\n    draft: { skip: true }\n', want: 'draft is not skippable' },
     { yaml: 'project:\n  steps:\n    check: { by: human }\n', want: 'check is not human_mergeable' },
     { yaml: 'expect:\n  final: done\n', want: 'expect.final' },
@@ -243,7 +230,7 @@ test('TestSimulateAutoScenarios', { timeout: 60_000 }, async () => {
     finals.set(sc.name, res.final);
   }
   assert.deepEqual(names, ['auto:all-green', 'auto:gate-fail:check', 'auto:rewinds-exhausted:check', 'auto:skip:publish', 'auto:human:publish']);
-  assert.equal(finals.get('auto:rewinds-exhausted:check'), simulate.FinalAwaitingOwner);
+  assert.equal(finals.get('auto:rewinds-exhausted:check'), simulate.FinalBlocked);
   assert.equal(finals.get('auto:all-green'), simulate.FinalCompleted);
   assert.equal(finals.get('auto:gate-fail:check'), simulate.FinalCompleted);
 });

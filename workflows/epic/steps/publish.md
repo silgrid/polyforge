@@ -1,6 +1,6 @@
 ---
 name: publish
-description: Publish the verified epic - push the branch derived from the epic branch, open its PR against the DEFAULT branch with the delivery note (the total acceptance, the children's PR links, the seam resolutions), ask the owner-review question when one is declared, never merge and never run a test.
+description: Publish the verified epic - push the branch derived from the epic branch, open its PR against the DEFAULT branch with the delivery note (the total acceptance, the children's PR links, the seam resolutions), park for the owner's look when an owner-review is declared, never merge and never run a test.
 ---
 
 # publish
