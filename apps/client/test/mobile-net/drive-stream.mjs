@@ -58,6 +58,23 @@ const streaming = (async () => {
     await sleep(500);
   }
 })();
+// What the thread shows every 500 ms until the end: a moment that holds the reply twice, the prompt other than once, or
+// less of the reply than shown before is a glitch, even if the end is right.
+const samples = [];
+let sampling = true;
+const sampler = (async () => {
+  while (sampling) {
+    const sample = await pane.evaluate(thread => {
+      const turns = [...thread.querySelectorAll('article.session-message')];
+      const replies = turns.filter(node => node.getAttribute('data-role') === 'assistant').map(node => node.textContent ?? '');
+      return { replies: replies.filter(text => text.includes('段0')).length, prompts: turns.filter(node => node.getAttribute('data-role') === 'user'
+        && (node.textContent ?? '').includes('hold 流式')).length, parts: Math.max(0, ...replies.map(text => (text.match(/段\d+。/g) ?? []).length)),
+        streaming: thread.querySelectorAll('[data-streaming]').length, turns: turns.length };
+    }).catch(() => null);
+    if (sample) samples.push({ t: Date.now(), ...sample });
+    await sleep(500);
+  }
+})();
 await sleep(3_000);
 const cdp = await context.newCDPSession(page);
 const outage = { 'stream-bh10': 10_000, 'stream-bh20': 20_000, 'stream-bh60': 60_000 }[scenario];
@@ -91,12 +108,22 @@ for (let waited = 0; waited < 30_000; waited += 500) {
   await sleep(500);
 }
 await sleep(2_000);
+sampling = false;
+await sampler;
+const glitches = [];
+let most = 0;
+for (const sample of samples) {
+  if (sample.replies > 1) glitches.push({ t: sample.t, what: `the reply shown ${sample.replies} times` });
+  if (sample.prompts !== 1) glitches.push({ t: sample.t, what: `the prompt shown ${sample.prompts} times` });
+  if (sample.parts < most) glitches.push({ t: sample.t, what: `the reply went back from ${most} to ${sample.parts} parts` });
+  most = Math.max(most, sample.parts);
+}
 const dom = await pane.evaluate(thread => ({
   turns: [...thread.querySelectorAll('article.session-message')].map(node => ({
     role: node.getAttribute('data-role'), streaming: node.hasAttribute('data-streaming'),
     text: (node.querySelector('.session-message-body, .markdown') ?? node).textContent?.trim().slice(0, 400) ?? '' })),
   tools: [...thread.querySelectorAll('details.session-tool')].map(node => ({ key: node.getAttribute('data-tool-key'), state: node.getAttribute('data-state') })),
-  folds: [...thread.querySelectorAll('summary')].map(node => node.textContent?.trim() ?? '').filter(text => text.includes('工具调用')),
+  folds: (thread.innerText.match(/\d+ 次工具调用/g) ?? []),
   status: [...thread.querySelectorAll('*')].map(node => node.childElementCount === 0 ? node.textContent?.trim() : '')
     .find(text => text === '运行中' || text === '空闲' || text === '等待权限或输入' || text === '已暂停') ?? null,
   scroll: (() => {
@@ -119,5 +146,6 @@ if (order.join(',') !== hostOrder.join(',')) findings.push(`turn order ${order.j
 if (dom.folds.length !== 1 || !dom.folds[0].startsWith('1 次工具调用')) findings.push(`tool calls read ${JSON.stringify(dom.folds)}, not one`);
 if (dom.status && dom.status !== '空闲') findings.push(`status reads ${dom.status} after the host settled`);
 if (dom.scroll.height - dom.scroll.top - dom.scroll.client > 80) findings.push(`not at the end of the thread (${dom.scroll.height - dom.scroll.top - dom.scroll.client}px above it)`);
-console.log(JSON.stringify({ scenario, base, convergedMs: converged, findings, dom, history }));
+if (glitches.length) findings.push(`${glitches.length} moments out of ${samples.length} looked wrong: ${[...new Set(glitches.map(glitch => glitch.what))].join('; ')}`);
+console.log(JSON.stringify({ scenario, base, convergedMs: converged, findings, glitches, dom, history }));
 await browser.close();
