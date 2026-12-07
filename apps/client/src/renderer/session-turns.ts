@@ -47,7 +47,7 @@ type Heading<T> = { head?: TurnHead; switched: ReadonlySet<T> };
 
 /**
  * `final`: the turn's answer — its last reply with no tool call after it, once the turn is no longer in progress. Only
- * the answer keeps its actions row (复制 and the time) under it; the replies before it float 复制 instead.
+ * the answer's actions row holds 复制 and the time; the replies before it hold 复制 alone, under their text as well.
  */
 type TurnLayout<T> = Heading<T> & { final?: T } & (
   | { kind: 'flat'; rows: T[] }
