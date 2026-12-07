@@ -304,11 +304,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const [settings, setSettings] = useState<SettingsPlace>();
   const phone = usePhone();
   const [clientState, clientStore] = useClientState();
-  const { theme, chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact } = clientState;
+  const { theme, chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact, chatShowThinking } = clientState;
   const highDpi = useHighDpi();
   const shownTheme = useDocumentTheme(theme);
   const preferences = {
-    chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact, ...terminalPreferences(clientState),
+    chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact, chatShowThinking,
+    ...terminalPreferences(clientState),
   };
   // A workstation page stays hidden until its saved state is known, instead of showing the default theme first.
   const [stateSettled, setStateSettled] = useState(false);
@@ -1675,7 +1676,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               session={placed(row).deletedWorkspace ? { ...row, archived: true } : row}
               readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!,
                 onContinue: canCreate ? draft => continueSession(pane.id, draft) : undefined } : undefined}
-              connection={connection} sendKey={preferences.chatSendKey} onSettled={() => void refresh(connection.key)}
+              connection={connection} sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} onSettled={() => void refresh(connection.key)}
               onActivity={() => void readList(connection.key)}
               onFork={entryId => forkFrom(row, pane.id, entryId)} fork={forkAttempts.get(row.id)}
               onForgetFork={() => recordFork(row.id)}
@@ -1744,7 +1745,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               session={{ ...session, title: `编辑工作流 ${lane}`, workspace }}
               composer={composers?.sessions.get(session.id) ?? emptyComposer}
               updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
-              sendKey={preferences.chatSendKey} onManageConnections={() => openSettings('models', { section: 'auth' })}
+              sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} onManageConnections={() => openSettings('models', { section: 'auth' })}
               onToolEnd={tool => { if (tool.toolName.startsWith('wf_')) onChange(); }} onSettled={onChange} />}</AuthorChat> : undefined} />
         </div>}
         {aihubOpen && <div className="shell-center-page">

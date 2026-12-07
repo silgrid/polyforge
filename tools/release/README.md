@@ -14,6 +14,7 @@ $R/dev-release.sh image  --version 0.3.0-dev.40 --channel dev [--security]      
 $R/dev-release.sh full   --version 0.3.0-dev.26 --channel dev --dry-run                                # 只打印每步的命令和参数
 $R/dev-release.sh site   --channel dev --dry-run                                                        # 只发主页：打印主页 diff（见「只发主页」）
 $R/dev-release.sh site   --channel dev                                                                  # 只发主页：stage → rehearse → publish-vm
+$R/dev-release.sh full   --rehearsal --version 0.3.0-rc.3 --commit <sha>                               # 发布演练：test 频道、一次性密钥，到 rehearse 为止（见「发布演练」）
 ```
 
 参数说明：
@@ -23,6 +24,8 @@ $R/dev-release.sh site   --channel dev                                          
 - `--until STEP`：跑完 STEP 就停（例如 `rehearse`：什么都没发布，生成未完成的 handoff）；之后用 `--resume <下一步>` 接着跑。
 - `--commit SHA`：本次要发布的提交（可以是短 sha 或 ref，解析成完整 sha 记进 `W/release.env`）；HEAD 不是它就拒绝（dev-release.sh、preflight、freeze 各查一次）。不给：发布 HEAD。
 - `--only CHECK,...`：只和 `--resume verify` 一起用，见「verify 只重跑失败项」。
+- `--rehearsal`：只用于 full，见「发布演练」。
+- `RELEASE_RUN_LOCK_WAIT=<秒>`（环境变量）：发布锁被占时最多等这么久；不设就立即拒绝。演练和发布共用这把锁。
 - pf 不再有输入参数（`--pf-artifact`、`--pf-from-git` 已删除）：pf 与源码来自同一个提交（pf 步骤）。
 - 运行环境里的 `NODE_ENV` 一律清掉（`lib/common.sh`）：`NODE_ENV=production` 会让 `npm ci` 不装 devDependencies。
 
@@ -267,6 +270,19 @@ $R/dev-release.sh site --channel dev --until rehearse   # 演练完停下；之�
 - dry-run 打印的 diff 对的是镜像目录；实跑另外核对 VM = 镜像目录。
 - 主页里的下载链接、版本、sha256 都来自线上信封；要换 Mac/Android 版本就是一次正常发布（bundle/full），不是 site。
 - 测试：`test/channel/stage-test.sh`（`stage.mjs site`）、`test/channel/pipeline-test.sh` 末段（fake VM 上的 dry-run、发布、无变化、快照回退、拒绝非主页、主页不再生成的文件被删并能回退）、`test/run-tests.sh`（计划、`site_only_guard`、参数）。测试用 `RELEASE_SESSIONS`、`RELEASE_RAW`、`RELEASE_RUN_LOCK` 把运行目录和锁放进临时目录。
+
+## 发布演练（--rehearsal）
+
+`dev-release.sh full --rehearsal --version V [--commit SHA] [--until STEP] [--keep-going]` 把整条发布流程跑到 rehearse 为止，不碰线上：
+
+- **频道与密钥**：只发 `test` 频道（`--channel` 不给，或给 `test`），签名用运行开始时在 `W/rehearsal-key/` 里新生成的一次性 Ed25519 密钥（0600）。发布私钥（配置的 `PF_RELEASE_SIGNING_KEY`）全程不读：Bundle、信封、扫描都用 `DIST_KEY`，演练时它就是一次性密钥。主机镜像的 channel.json 与 `test-in-image.sh --key-id` 用一次性公钥的 key id；test 频道不上传公钥文件（pf-channel 只服务 dev、stable 的公钥）。演练签出的东西用的是 test 频道和陌生的 key id，任何主机都不会接受。
+- **步骤**：`rehearsal_plan full` = full 的计划到 rehearse 为止，再加 docker-restore、secret-scan；没有 publish-vm、prune-vm、handoff。preflight 不问 VM、不查线上证书，安全门 5（vm-check）记 SKIP；门 2 的锚点是一次性公钥本身，Mac 应用在代码里钉的是 dev 公钥，单独按 dev 公钥核对。
+- **收尾**：不管成败，退出时（EXIT trap）本次取过 Docker 基线、而 docker-restore 还没通过的，就跑一次 docker-restore（日志 `L/steps/rehearsal-restore.log`；演练还会删掉本次的主机镜像标签），然后删掉一次性私钥。
+- **发布状态与制品**：读 `W/state`、`W/artifacts` 两份副本（能硬链接就硬链接，否则复制）。演练写进去的东西（扫描缓存、新 level 第一次构建出的 B）不会成为下一次发布的输入；发布状态（`last-release.env` 等）不变。
+- **命名与续跑**：运行目录叫 `<UTC>-286-rh-<tag>-<hex>`，Docker 前缀是 `pf286-rh-<tag>-`，发布的 `--resume` 找不到它们；演练不续跑（`--resume` 被拒），每次从头跑。
+- 失败时只打印失败的步骤和日志，不写 handoff。
+
+仓库自己的演练程序是 `.polyforge/rehearse.sh`（由 `.polyforge/rehearsal.json` 声明）：在本 clone 的一次性 worktree 里检出要演练的主线提交，像发布那样先拼接升级说明片段（在 worktree 里本地提交，不推送），版本默认取上次发布的下一个号（`rehearsal_version`），等发布锁最多 `PF_REHEARSAL_LOCK_WAIT` 秒（默认 7200），然后跑上面的命令（带 `--keep-going`）。结果 JSON（`--out`，也打到标准输出）记下主线提交、拼接后的提交、版本，以及每一步和 verify 每个子项的 pass、fail、not-run。退出码：0 绿，1 红，2 出错（preflight、baseline、docker-restore 失败，等不到锁，提交不存在等）。`--rerun a,b` 只重跑这几项（步骤名，或 `verify:<子项>`），跑到其中最靠后的那一步为止。运行目录只留 `steps.tsv`、`release.env`、`source-commit.txt` 和 `gates/`，日志留着；演练目录超过 14 天就删。
 
 ## 失败了怎么续跑
 

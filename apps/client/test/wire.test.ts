@@ -67,6 +67,21 @@ test('messages keep a native time and tool rows keep bounded details', () => {
   assert.equal(historyTool({ type: 'tool', toolKey: key, toolName: 'Big', args: { text: 'x'.repeat(9_000) } }, 'row')?.args, undefined);
 });
 
+test('a reply\'s thinking reaches the page: its deltas, its start so far and its message, apart from its text', () => {
+  assert.deepEqual(agentEvent({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: '先想' } }, 'session'),
+    { type: 'thinking-delta', index: 0, text: '先想' });
+  assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [
+    { type: 'thinking', thinking: '想到一半' }, { type: 'text', text: '先说' }, { type: 'thinking', thinking: '' }] } }, 'session'),
+  { type: 'snapshot', blocks: { 1: '先说' }, thinking: { 0: '想到一半' } });
+  assert.deepEqual(message({ role: 'assistant', content: [{ type: 'thinking', thinking: '甲', durationMs: 1200 },
+    { type: 'thinking', thinking: '乙', durationMs: 800 }, { type: 'text', text: '答' }] }),
+  { role: 'assistant', text: '答', thinking: '甲\n\n乙', thinkingMs: 2000 });
+  // Thinking alone is a reply of its own; a user's message never has any; a block with no words is none.
+  assert.deepEqual(message({ role: 'assistant', content: [{ type: 'thinking', thinking: '要读文件' }] }), { role: 'assistant', text: '', thinking: '要读文件' });
+  assert.deepEqual(message({ role: 'user', content: [{ type: 'thinking', thinking: '不算' }, { type: 'text', text: '好' }] }), { role: 'user', text: '好' });
+  assert.equal(message({ role: 'assistant', content: [{ type: 'thinking', thinking: '' }] }), null);
+});
+
 test('tool, sub-agent, queue and usage events project their documented fields', () => {
   const identity = { toolCallId: 'call', toolName: 'Agent' };
   assert.deepEqual(agentEvent({ type: 'tool_execution_start', ...identity, args: { description: '复核' } }, 's'), {
