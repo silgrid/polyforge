@@ -131,12 +131,12 @@ class SessionRunMetrics(unittest.TestCase):
         # first-round reviews: a2 修后合入 (fixup), a4 可合入 (merge), a6 bare done (unknown); a5 is a re-review
         self.assertEqual(_row(out, 'first-pass merge rate')[2:5], ['1/2 (50%)', '2', '1'])
         self.assertEqual(_row(out, 'fix-up rate')[2:5], ['1/2 (50%); blocking median 4', '2', '1'])
-        # re-reviews per reviewed ticket: #10 1, #11 0, #12 0
+        # re-reviews per reviewed ticket: ticket 10 has one, tickets 11 and 12 none
         self.assertEqual(_row(out, 'rework rounds')[2:4], ['0: 2, 1: 1', '3'])
 
     def test_questions_and_rows_without_a_session_record(self):
         out = self.metrics()
-        # Q1 → #10 (its question cell), Q2 → #11 (the first #N in the row), Q3 → no ticket
+        # Q1 → ticket 10 (its question cell), Q2 → ticket 11 (the first reference in the row), Q3 → no ticket
         self.assertEqual(_row(out, 'prep questions per ticket')[2:4],
                          ['3 (answered 2); #10 1, #11 1, (no ticket) 1', '3'])
         for label in ('parked rate', 'owner answer wait', 'ready->claim wait', 'notes pending'):
@@ -153,7 +153,7 @@ class SessionRunMetrics(unittest.TestCase):
 
     def test_tokens_dedup_by_message_id_and_name_the_missing_transcripts(self):
         out = self.metrics()
-        # #10: a1 (m1 once + m2) + a2 (m3 + m4); a5 has no transcript → the ticket is partial, never a whole figure
+        # ticket 10: a1 (m1 once + m2) + a2 (m3 + m4); a5 has no transcript → the ticket is partial, never a whole figure
         # input 10+1+2+0=13, cache read 100+200+0+50=350, cache write 5+0+20+0=25, output 7+3+2+1=13
         self.assertIn('| #10 | 13 | 350 | 25 | 13 | 401 | partial: 1 of 3 agents without a transcript (a5) |', out)
         self.assertIn('| #11 | 4 | 0 | 0 | 6 | 10 | partial: 1 of 2 agents without a transcript (a3) |', out)
