@@ -10,8 +10,10 @@
 // stamp, never the check's word. A built-in schedule replaces check and actions with `run: {builtin: <handler>}`, a
 // station handler; only the Bundle's tree may declare one.
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { compareGo } from '../gostd/text.ts';
+import { contentHash } from './snapshot.ts';
 import { Decoder, MappingNode, nodeShortTag, ScalarNode, SequenceNode, YAMLError, decodeBool, decodeInt, type Node } from '../yaml/index.ts';
 import { encodeLine } from '../contract/gojson.ts';
 import { go } from '../contract/gotype.ts';
@@ -542,6 +544,29 @@ export function isScheduleDir(dir: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * scheduleFiles: the schedule directory's regular files, slash paths relative to dir in Go byte order (a symbolic
+ * link or any other special file is left out: a registry archive cannot carry one).
+ */
+export function scheduleFiles(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (rel: string): void => {
+    for (const n of readdirSync(join(dir, rel)).sort(compareGo)) {
+      const r = rel === '' ? n : `${rel}/${n}`;
+      const st = lstatSync(join(dir, r));
+      if (st.isDirectory()) walk(r);
+      else if (st.isFile()) out.push(r);
+    }
+  };
+  walk('');
+  return out.sort(compareGo);
+}
+
+/** scheduleHash: the directory's content hash ("sha256:<hex>"), equal to its registry archive's. */
+export function scheduleHash(dir: string): string {
+  return contentHash(dir, scheduleFiles(dir));
 }
 
 /** The schema file name of the schedule contract, beside the lane schema in workflows/_schema/. */
