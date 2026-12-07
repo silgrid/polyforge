@@ -198,6 +198,22 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
 - **不可用时**：没有 `engine-gate.mjs` 的旧镜像，设置页显示「主机镜像太旧…」；主机容器不是以特权方式启动的，显示「主机容器没有以特权方式启动…」。两种情况开关都打不开。
 - **`docker save`**：Kiri 的 `docker save` 只写 `manifest.json` 和 `blobs/sha256/*`，没有 `index.json`、`oci-layout` 和 OCI manifest（上游如此），只认 OCI 镜像布局的工具（buildx 的 `oci-layout://`、发布工具的存档核对）读不了。所以 `~/.local/bin/docker` 是一个包装脚本（`docker-pf`，station 每次链接时与 `oci-fixup.mjs` 一起写进 `station/containers/bin/<版本>/`，station 启动时也刷新）：`docker save` 和 `docker image save`（前面可带 `--context`、`-H` 等全局参数）先由 Kiri 的 docker CLI 导出，再补齐这三样，`-o 文件`（含 `-o=文件`、`--output=文件`）就地补齐；写到标准输出时先存临时文件、补齐后整份输出（临时文件在 `$TMPDIR`，没有就在 `/tmp`，约要存档两倍大小的空间）。原有成员逐字节不动、`manifest.json` 保留，镜像 ID 不变，`docker load` 照常可用；`index.json` 里的镜像名写成 Docker 自己 save 时的规范全名（`busybox:1.37` 写成 `docker.io/library/busybox:1.37`）：Docker 29 的 containerd 镜像存储载入短名后列得出、却按名字找不到（`docker run` 报本地没有、去拉取）；已经带 `index.json` 的存档原样通过。存档不是 Kiri 的布局（例如经 `-H` 连到别的引擎）时原样交还 docker 的输出，stderr 提示一行「未补齐 OCI 布局：<原因>」，退出码与 docker 相同。存档损坏（摘要与文件名不符等）时报错、非零退出，`-o` 的文件删掉，标准输出上不写任何内容。Ctrl-C 或被 kill 时立刻停下，不留临时文件（退出码 130 / 143）。其余命令、以及认不准的 save 命令行原样交给 Kiri 的 docker CLI（`exec`，退出码、输入输出与信号都是它自己的）。直接调用 `station/containers/bin/<版本>/docker`（Kiri 自带的 CLI）时没有补齐；要在构建时就拿到带 `index.json` 的存档，用 buildx 的 `--output type=docker,dest=<文件>`（或 `type=oci,dest=<文件>`）直接写出（发布的 images 步就是这样，polyforge#299）。
 
+#### 在主机里用容器：和 Docker 的差异
+
+Kiri 兼容 Docker 的命令，但下面几处行为不同。照 Docker 的习惯写的脚本和测试在主机里会碰到。`kiri/compat-probe.sh --image <本地镜像> [--prefix <前缀>] [--dind-image <DinD 镜像>]` 逐条探一遍，每条输出一行 JSON：`same` 表示和 Docker 一样，`differs` 表示这里列的差异，`untested` 表示没测。它只建以前缀命名的容器、网络和卷，退出时按名字删掉。
+
+| 差异 | 碰到的情形 | 处理 / 替代写法 |
+|---|---|---|
+| `docker save` 不带 `index.json`（Kiri 自带的 CLI） | 只认 OCI 布局的工具读不了存档 | 已修：`~/.local/bin/docker` 包装补齐（见上一条「`docker save`」）。直接调用 Kiri 自带的 CLI 时不补齐 |
+| 载入别的 Docker（如 DinD 里的 Docker 29，containerd 镜像存储）后按名字找不到 | `docker load` 显示成功、`docker images` 也列得出，`docker run <名字>` 却报本地没有、去拉取 | 已修：包装补齐时把镜像名写成规范全名（`docker.io/library/…`）。镜像 ID 的口径也不同：Kiri 和经典存储用配置摘要，containerd 存储用清单摘要。跨引擎核对镜像时用配置摘要，或两个都认 |
+| 新建的网络在第一个容器加入前没有网桥 | 建好网络后马上在主机侧绑定或连接它的网关，报 `EADDRNOTAVAIL`（Errno 99） | 先起一个一次性容器把网桥带起来（`docker run --rm --network <网络> <镜像> true`；之后网桥一直在，直到 `docker network rm`），或者改连容器的 IP、用 `-p` |
+| `ps` 看得到主机自己的引擎进程 `…/kiri daemon`（容器里的进程也在同一张进程表里） | 扫进程表找「别的容器引擎」的程序或测试，会把它当成别人的引擎 | 这类测试放进自己的 pid 命名空间：`unshare -p -f --mount-proc …` |
+| 用户命名空间只映射 uid 0 时进不了工作空间目录 | Linux 主机的工作空间目录原本就有、属非 root 用户（如 `750 1000:1000`），`unshare --map-root-user` 或 rootless 容器读不到 `/workspace`。安装器新建的目录属 root，Mac 主机也属 root，都不受影响 | 主机不改这个目录的属主和权限（安装器从不改它）。在主机里直接以 root 运行，不加 `--map-root-user`；或者把目录属主的 uid 也映射进去；或者由属主自己在服务器上 `chmod o+x` 这个目录 |
+| `docker run --init` 的 PID 1 是 `kiri-init`，不是 `docker-init` | 检查 PID 1 名字的脚本 | 两个名字都认 |
+| `docker build` 在一个 BuildKit 容器里构建（`buildx_buildkit_kiri-build0`，第一次构建时自动起），`docker ps -a` 列得出 | 清理「所有容器」或断言 `docker ps -a` 为空的脚本，会删掉它或因它失败 | 按自己的名字或标签清理，不要清全部 |
+
+卷（具名卷按镜像内容预填）、容器里的 umask（0022）、`--add-host …:host-gateway`、`docker build`、`-p` 和出网都和 Docker 一致。
+
 ### 系统软件包
 
 设置 › 主机 › 开发环境 › 系统软件包（dev.31 HEALTH）用 apt-get 把 Ubuntu 软件包（gcc、libssl-dev 等）装进主机容器本身，不装到数据卷：容器重建后（升级镜像、重装等；只更新 Bundle 不重建容器）它们就没了。留在数据卷上的只有用户点名装过的包名清单 `station/system-packages.json` 和「主机启动后自动重装」开关（默认开）：开着时，station 启动后在后台把清单里缺的包装回去一次，不在启动路径上、不影响健康门，装不上不重试，只在开发环境和「健康检查」里提示；也可以随时点「全部重装」。下载源跟随开发环境的「下载源」（国内镜像用中科大的 Ubuntu 镜像，官方源用 archive.ubuntu.com，arm64 用 ports.ubuntu.com），由 apt 按镜像里的 Ubuntu 签名校验；容器里没有代理变量时只能直连。
