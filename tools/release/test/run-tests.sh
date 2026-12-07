@@ -1905,6 +1905,8 @@ ok 'rehearse.sh：全部通过 → 0，结果 green、记下提交与版本、�
     and ([.checks[] | select(.status != \"pass\")] | length == 0) and ([.checks[].name] | index(\"rehearse\") != null)
     and ([.checks[].name] | index(\"verify:test-unit\") != null)" "$2/green.json" > /dev/null &&
   [[ $(git -C "$2/repo" worktree list | wc -l) == 1 && -z $(ls -A "$2/work") ]]' _ "$RK_RC" "$RK" "$RK_C1"
+ok 'rehearse.sh：先删掉早先被杀的演练留下的本版本主机镜像标签（286-rh-<tag>）' bash -c '
+  grep -qx "docker image rm polyforge-workstation-kiri:286-rh-dev90-arm64" "$1" && grep -qx "docker image rm polyforge-workstation-kiri:286-rh-dev90-amd64" "$1"' _ "$T/docker-calls"
 ok 'rehearse.sh：运行目录只留步骤表、运行上下文、冻结的提交（构建产物删掉），日志留着' bash -c '
   w=$(jq -r .run_dir "$1/green.json"); [[ $(ls "$w" | paste -sd " ") == "release.env source-commit.txt steps.tsv" ]] &&
   [[ -f $(jq -r .log_dir "$1/green.json")/rehearse-kit.out ]]' _ "$RK"

@@ -71,8 +71,9 @@ kit=$src/tools/release
 
 # The kit's own helpers (they read the release config: this runs on the host that holds the release environment).
 # shellcheck disable=SC2016  # expanded by bash -c
-kit_sh() { bash -c '. "$1/lib/common.sh" || exit 1; shift; eval "$*"' _ "$kit" "$@"; }
+kit_sh() { bash -c '. "$1/lib/common.sh" || exit 1; code=$2; shift 2; eval "$code"' _ "$kit" "$@"; }   # kit_sh CODE [ARG...]
 if [[ -z $version ]]; then
+  # shellcheck disable=SC2016  # expanded by kit_sh's bash
   version=$(kit_sh 'env_load "$STATE_DIR/last-release.env" && rehearsal_version "$LAST_VERSION"') ||
     fail '算不出演练版本（发布状态里没有上一次发布）：用 --version 指定'
 fi
@@ -90,7 +91,7 @@ if [[ -n $rerun ]]; then
   done
 fi
 # A rehearsal killed earlier leaves its host images, and preflight refuses an existing tag of the version.
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016  # expanded by kit_sh's bash
 kit_sh 'TAG=rh-$(version_tag "$1"); for a in "${ARCHES[@]}"; do docker image rm "$(host_tag "$a")" > /dev/null 2>&1 || true; done' "$version"
 
 (cd "$src" && RELEASE_RUN_LOCK_WAIT=${PF_REHEARSAL_LOCK_WAIT:-7200} bash tools/release/dev-release.sh full --rehearsal \

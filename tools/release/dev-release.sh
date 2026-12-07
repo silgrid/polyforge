@@ -92,7 +92,7 @@ if (( REHEARSAL )); then
   [[ $MODE == full ]] || die '--rehearsal 只用于 full（演练整条发布流程）'
   [[ -z $RESUME ]] || die '演练不续跑：每次从头跑（去掉 --resume）'
   [[ -z $cli_channel || $cli_channel == test ]] || die "演练只发 test 频道（得到 --channel $cli_channel）"
-  cli_channel=test
+  cli_channel='test'
 fi
 if [[ $MODE == site ]]; then   # the run is named after the live index; site files carry no version
   [[ -n $RESUME || $cli_channel == dev || $cli_channel == test ]] || die "--channel 必须给出（dev；得到 '${cli_channel}'）"
