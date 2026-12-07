@@ -371,7 +371,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const wokenBy = new Map<string, string>();
   // The tasks Claude's level of live background tasks (`background_tasks_changed`) has listed: one it lists no more ended.
   const leveled = new Set<string>();
-  // The host's task requests (get_task_output, stop_task) Claude has not answered yet, by request id.
+  // The host's task requests (get_task_output, stop_task, background_tasks) Claude has not answered yet, by request id.
   const taskRequests = new Map<string, { finish: (error?: Error, value?: Frame) => void }>();
   // Background work that ended since Claude's last turn began: Claude follows its end up with a turn of its own, which
   // opens with these notice rows (wake below). A prompt's turn takes them in instead.
@@ -415,7 +415,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   }
 
   /**
-   * One of Claude's task requests (get_task_output, stop_task): they take no turn and may go any time the process runs,
+   * One of Claude's task requests (get_task_output, stop_task, background_tasks): they take no turn and may go any time the process runs,
    * beside a turn or an option request; Claude answers each by its request id.
    */
   function taskRequest(request: Frame): Promise<Frame> {
@@ -1439,6 +1439,11 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     async stopTask(taskId) {
       // Claude settles the task itself: its task_updated and task_notification report the end (shellTask).
       await taskRequest({ subtype: 'stop_task', task_id: taskId });
+    },
+    async backgroundAgent(toolCallId) {
+      // Its move is reported as its task's task_updated (is_backgrounded), which agentTask and subagentTask follow.
+      const reply = await taskRequest({ subtype: 'background_tasks', tool_use_id: toolCallId });
+      return reply.backgrounded === true;
     },
     async abort() {
       if (!turn || interrupt || closing || exited) return;
