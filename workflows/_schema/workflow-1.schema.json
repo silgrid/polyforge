@@ -90,7 +90,7 @@
       "type": "boolean"
     },
     "exclusive": {
-      "description": "bool (default false): one unfinished work item per project on the lane — a create on it reaches aihub exclusive, refused while another is not wrapped, failed or canceled",
+      "description": "bool (default false): one unfinished work item per project on the lane — a create on it reaches aihub exclusive, refused while another is not done, failed or canceled",
       "type": "boolean"
     },
     "landing_lock": {
