@@ -492,7 +492,7 @@ test('TestIsRepoCloneAndRepoCloneDir: a .git directory or pointer file is a clon
 
 // --- TaskScratch (Go: internal/polyforge/task/w121_task_scratch_test.go, the TaskScratch parts) ---
 
-test('TestW121TaskScratchDirs (TaskScratch part): scratch/tasks/<id>/ and scratch/raw/<UTC time>-<id>-<hex>/ created', async (t) => {
+test('TestW121TaskScratchDirs (TaskScratch part): scratch/tasks/<id>/ and scratch/raw/<yyyy-mm-dd-hhmmss>-<id>-<hex>/ created', async (t) => {
   const ws = tempDir(t);
   const now = nowSec();
   const { taskDir, rawDir } = await taskScratch(ws, 'tk_1', now);
@@ -500,7 +500,7 @@ test('TestW121TaskScratchDirs (TaskScratch part): scratch/tasks/<id>/ and scratc
   assert.ok(fs.statSync(taskDir).isDirectory(), 'the task directory was not created');
   const raw = fs.readdirSync(path.join(ws, ScratchDir, ScratchRawDir));
   assert.equal(raw.length, 1, 'the raw batch was not created');
-  assert.match(raw[0]!, /^\d{8}T\d{6}Z-tk_1-[0-9a-f]+$/);
+  assert.match(raw[0]!, /^\d{4}-\d{2}-\d{2}-\d{6}-tk_1-[0-9a-f]+$/);
   assert.equal(rawDir, path.join(ws, ScratchDir, ScratchRawDir, raw[0]!));
   // a second task id beside it, and the same id again: the task dir is reused, a new raw batch is made
   await taskScratch(ws, 'tk_1', now);
@@ -526,9 +526,17 @@ test('TestW121TaskScratchRefusal (TaskScratch part): a broken scratch and unsafe
 
 // --- TS-only ---
 
-test('TS: rawBatchName is <UTC 20060102T150405Z>-<id>-<suffix>', () => {
-  assert.equal(rawBatchName('tk', 1764834305_123456789n, 'abcd0123'), '20251204T074505Z-tk-abcd0123');
-  assert.equal(rawBatchName('x', 0n, 's'), '19700101T000000Z-x-s');
+test('TS: rawBatchName is <yyyy-mm-dd-hhmmss, UTC>-<id>-<suffix>', () => {
+  assert.equal(rawBatchName('tk', 1764834305_123456789n, 'abcd0123'), '2025-12-04-074505-tk-abcd0123');
+  assert.equal(rawBatchName('x', 0n, 's'), '1970-01-01-000000-x-s');
+  assert.equal(rawBatchName('x', -1n, 's'), '1969-12-31-235959-x-s');
+});
+
+test('TS: the layout block names scratch runs <yyyy-mm-dd-hhmmss>-<id>, in UTC', () => {
+  const text = layoutBlock().split('\n').map((l) => l.trim()).join(' ');
+  assert.ok(text.includes('a run\'s directory is `<yyyy-mm-dd-hhmmss>-<source id>-<unique suffix>` (UTC)'), text);
+  assert.ok(text.includes('one directory per run (`<yyyy-mm-dd-hhmmss>-<id>`, UTC)'), text);
+  assert.ok(!text.includes('<UTC time>'), text);
 });
 
 test('TS: the refusal texts are layout.go\'s, byte for byte', (t) => {
