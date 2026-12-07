@@ -267,7 +267,9 @@ write fenced by the round. `pf file analysis confirm`
 recommendation into `## 已定` and moves needs_owner → ready — on a
 ticket filed with `--suggest-lane` it binds the lane the analysis
 suggests, or the `--bundle` named, in that same write (one with neither
-is refused, nothing written);
+is refused, nothing written). A draft is refused too: its analysis is
+still running or not decided, and the analysis task's writes never move
+the ticket — only the decision after the task ends does;
 `pf file analysis answer <id> --content <text|@file|-> [--approve] [--bundle <lane>]` writes
 the answers into `## 已定`, moves needs_owner → draft and asks the daemon
 for an update round (`POST /analysis/redo` with `"mode":"update"`: the

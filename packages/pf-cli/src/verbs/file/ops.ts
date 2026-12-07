@@ -228,10 +228,17 @@ function who(ctx: { identity: { user: string } }): string {
  * unconfirmed marker goes, each question's recommendation is written into `## 已定`,
  * and a ticket waiting on its answers moves needs_owner → ready in the same write
  * (fenced by the content CAS). An AI-started ticket needs approve (a maintainer's).
- * No marker is a local refusal; nothing is written.
+ * A draft is refused: its analysis is still being written, or no decision has
+ * followed it yet, and a half-written analysis must not be accepted. No marker is
+ * a local refusal; nothing is written either way.
  */
 export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean; bundle?: string }, RawJSON> = async (ctx, { ref, approve, bundle }) => {
   const wi = await prepFields(ctx.hub, ref);
+  if (wi.status === wistatus.StatusDraft) {
+    const name = displayName(wi.slug, wi.id);
+    throw new Error(`file analysis confirm ${name}: the ticket is draft — its analysis is still running or not decided yet, so there is nothing finished to confirm; ` +
+      `confirm once it waits on you (needs_owner). An analysis that stopped says why in a comment; run \`pf file analysis redo ${name}\` for a new one`);
+  }
   const { content: stripped, changed } = confirmAnalysisSection(wi.content);
   // a ticket waiting on a person is confirmed whatever wrote its analysis (a session's report, a waiver, the cascade)
   if (!changed && wi.status !== wistatus.StatusNeedsOwner) {

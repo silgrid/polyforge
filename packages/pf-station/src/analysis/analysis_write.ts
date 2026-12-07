@@ -8,7 +8,8 @@
 // record's is refused too. A section someone else already wrote (no auto-analysis marker) is refused with the
 // ticket untouched (AC4); the write carries the AIHub content CAS and retries a stale version, re-reading and
 // re-replacing only its section, so an owner edit elsewhere survives. The unconfirmed marker (ruling 9) rides the
-// head of every write, and a draft or ready ticket moves to needs_owner in the same write. Every write carries the
+// head of every write; the write never moves the ticket's status — the station decides it once the task has ended
+// (prep.ts), so nobody confirms a half-written analysis. Every write carries the
 // ticket's analysis round as its fence (rounds.ts): a round that lapsed or another machine took over is refused here
 // or at the AIHub, the ticket unchanged, and never retried.
 //

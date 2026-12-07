@@ -246,3 +246,21 @@ test('a decision the AIHub refuses says why: not the reporter, a maintainer or a
   }
   sc.cleanup();
 });
+
+test('confirm on a draft (its analysis still running, or not decided yet) is refused before anything is written', T, async () => {
+  const sc = scratch();
+  const st = await startStation(sc.dir, {
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('draft') },
+  });
+  try {
+    const r = await runPf(['file', 'analysis', 'confirm', 'pf-42'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
+    assert.notEqual(r.code, 0);
+    assert.match(r.stderr, /the ticket is draft — its analysis is still running or not decided yet/);
+    assert.match(r.stderr, /pf file analysis redo pf-42/);
+    assert.ok(!st.seen.some((s) => s.method === 'PATCH'), 'nothing written');
+  } finally {
+    await st.close();
+  }
+  sc.cleanup();
+});

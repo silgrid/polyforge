@@ -97,6 +97,36 @@ test('a question that names a trigger: needs_owner, the marker kept, one comment
   }
 });
 
+test('a draft written while the analysis task still runs keeps the ticket in draft; only the finished task moves it on', T, async () => {
+  const w = await world();
+  let written!: () => void;
+  const wrote = new Promise<void>((r) => { written = r; });
+  let finish!: () => void;
+  const finished = new Promise<void>((r) => { finish = r; });
+  try {
+    w.runner.custom = async (_signal, spec) => {
+      const res = await w.probeWrite(spec.taskID, report({ asks: '- [改变产品行为] 默认开还是关？选项：A 开／B 关；推荐：B' }));
+      assert.equal(res.code, 200, res.body);
+      written();
+      await finished;
+      return { result: { report: 'done', tokens: 5, tokenCapped: false }, err: null };
+    };
+    await w.enqueue('wi_p');
+    await wrote;
+    await new Promise((r) => setTimeout(r, 200));
+    const mid = w.hub.tickets.get('wi_p')!;
+    assert.equal(mid.status, 'draft', 'a half-written analysis is not yet anyone\'s to confirm');
+    assert.ok(mid.content!.includes('pf:auto-analysis'), 'the draft is on the ticket');
+    assert.ok(!patches(w).some((p) => p.transition), 'no write moved it while the task ran');
+    finish();
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'needs_owner');
+  } finally {
+    finish();
+    await w.dispose();
+  }
+});
+
 const stationAsks: [string, ReportParts, { waitingFor?: { slug: string; status: string }[]; source?: string; content?: string }, string][] = [
   ['an acceptance line without a command and a result', { ac: '- AC1 只说了动作' }, {}, '[验收写不清] AC1'],
   ['a report missing its question list', { drop8: true }, {}, '[分析报告不完整] 缺第 8 项'],
