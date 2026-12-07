@@ -690,7 +690,7 @@ func TestW371TextContract(t *testing.T) {
 			"A denied dispatch is **queued**: it runs no process, spends no budget and holds no job slot",
 		},
 		"docs/reference/config.md": {
-			"| `max_concurrent_bars` | — | `2` |", "| `bar_load_threshold` | — | cores − 4 (at least `1`) |",
+			"| `max_concurrent_bars` | — | one per 16 CPUs (at least `1`) |", "| `bar_load_threshold` | — | cores − 4 (at least `1`) |",
 			"### A step's agents — under the step's own id", "Develop's verification runs `verify.py` on its own key, else the project default, else the host default chain",
 		},
 		// the /status job row; the watch snapshot's projection left with workflow contract v2 change 20

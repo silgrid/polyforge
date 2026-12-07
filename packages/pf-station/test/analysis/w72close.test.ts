@@ -60,17 +60,21 @@ test(`W72: ${ROUNDS} rounds of enqueue / tick / freed slots raced against the sh
         if (w.shuttingDown) admittedAfterLatch.push(`round ${round}: ${wi}`);
       };
       for (let i = 0; i < TICKETS; i++) w.hub.ticket(`wi_${i}`, '## 背景\n\nx\n');
+      w.hub.leaseDelayMs = 15; // the round's registration is an AIHub round trip before any spawn
       await w.fill(Math.floor(rand() * 3));
       const answers = new Map<string, { state: string; detail?: string }>();
       let closed = false;
       const late: Promise<void>[] = [];
       const jobs: Promise<void>[] = [];
+      let firstAnswered!: () => void;
+      const firstAnswer = new Promise<void>((r) => (firstAnswered = r));
       for (let i = 0; i < TICKETS; i++) {
         jobs.push(
           (async () => {
-            await delay(8);
+            await delay(40); // spread past the first answer: later requests meet the latch and the closed face
             const wi = `wi_${i}`;
             answers.set(wi, await w.enqueue(wi));
+            firstAnswered();
           })(),
         );
       }
@@ -87,6 +91,9 @@ test(`W72: ${ROUNDS} rounds of enqueue / tick / freed slots raced against the sh
       const events: string[] = [];
       jobs.push(
         (async () => {
+          // the latch races the requests still in flight once the first is answered: a request registers its round
+          // (an AIHub round trip) before it can spawn, so a latch on a fixed clock would beat every spawn under load
+          await firstAnswer;
           await delay(8);
           w.shuttingDown = true;
           await delay(3);
@@ -118,9 +125,12 @@ test(`W72: ${ROUNDS} rounds of enqueue / tick / freed slots raced against the sh
       // 1. no task admitted once the latch was set
       assert.deepEqual(admittedAfterLatch, [], `round ${round}`);
       // 2. nothing lost: the next start's queue plus the finished tasks cover every accepted request
+      // the next start: load() also starts its analysis rounds, whose first tick releases what this run journaled —
+      // closed before the World's directory goes, so that write never races the removal
       const next = new AnalysisFace({ ...w.face.ports, log: () => {} });
       await next.load();
       const replay = new Set(next.queue.entries().map((e) => e.work_item_id));
+      await next.close();
       const tasks = await w.tasks.list();
       for (const [wi, a] of answers) {
         if (a.state === 'scheduled') stats.scheduled++;

@@ -11,6 +11,11 @@
 // The spawned task is an ordinary task-lane record: its spec.analysis_of binds the ticket (the narrow write path is
 // the only reader), its candidates are resolved by the manager, its budgets are the task lane's defaults (ruling 4).
 //
+// Rounds: a create-time analysis registers the ticket's round at the AIHub (rounds.ts) before it spawns or queues, and
+// a replayed entry whose round this station no longer holds registers again at dispatch; a ticket another machine is
+// analyzing is not scheduled (the answer names that machine and round). An entry dropped without a spawn releases
+// its round.
+//
 // Shutdown (W72): see face.ts. The walk stops at its entry and after every await once the station stops, and the
 // spawn itself re-checks right before the manager call (Go checked only at the walk's entry, :395).
 //
@@ -32,6 +37,7 @@ import { AnalysisPrompt } from './analysis_prompt.ts';
 import { redoEntryNeeds, runningAnalysisTask } from './analysis_redo.ts';
 import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
+import { RoundRefused, newAnalysisRoundID } from './rounds.ts';
 import { taskWorkDir } from './tasks.ts';
 
 /** Go analysisQueueFile: the persisted queue's name under the Cell's data dir, beside the submit queue's file. */
@@ -394,7 +400,7 @@ export async function walkAnalysis(face: AnalysisFace): Promise<void> {
       if (ae !== null && (ae.code === ERROR_CODES.ErrCoreNotFound || ae.code === ERROR_CODES.ErrCoreForbidden)) {
         if (face.stopping()) return;
         log(`daemon: analysis queue: ${head.work_item_id} cannot be read (${(err as Error).message}) — entry dropped`);
-        await q.drop(head, 'the ticket cannot be read');
+        await dropReleasing(face, head, 'the ticket cannot be read');
         continue;
       }
       return;
@@ -402,7 +408,7 @@ export async function walkAnalysis(face: AnalysisFace): Promise<void> {
     if (face.stopping()) return;
     if (redoID !== '') {
       if (!redoEntryNeeds(item, redoID)) {
-        await q.drop(head, 'the redo round was confirmed or the ticket moved on');
+        await dropReleasing(face, head, 'the redo round was confirmed or the ticket moved on');
         continue;
       }
       if (blocked) return;
@@ -412,6 +418,9 @@ export async function walkAnalysis(face: AnalysisFace): Promise<void> {
         await q.drop(head, 'an analysis is already running: ' + running);
         continue;
       }
+      const round = await entryRound(face, head);
+      if (round === 'retry') return;
+      if (round === 'dropped') continue;
       const err = await settle(spawnAnalysis(face, item, head.retries, head));
       if (err === null) {
         await q.drop(head, 'redo dispatched');
@@ -419,14 +428,17 @@ export async function walkAnalysis(face: AnalysisFace): Promise<void> {
       }
       if (analysisRetryable(err)) return;
       log(`daemon: redo analysis of ${head.work_item_id} dropped: ${(err as Error).message}`);
-      await q.drop(head, 'dropped: ' + (err as Error).message);
+      await dropReleasing(face, head, 'dropped: ' + (err as Error).message);
       continue;
     }
     if (!analysisNeeds(face, item, head.retries)) {
-      await q.drop(head, 'no longer needs an analysis');
+      await dropReleasing(face, head, 'no longer needs an analysis');
       continue;
     }
     if (blocked) return;
+    const round = await entryRound(face, head);
+    if (round === 'retry') return;
+    if (round === 'dropped') continue;
     const err = await settle(analysisSpawn(face, item, head.retries, head));
     if (err === null || err instanceof ErrNotNeeded) {
       // dispatched — or the ticket changed between the two reads: the head entry is gone either way
@@ -436,7 +448,37 @@ export async function walkAnalysis(face: AnalysisFace): Promise<void> {
     if (analysisRetryable(err)) return;
     // anything else (an unmapped project, no task models declared) will not fix itself: dropped loudly, once
     log(`daemon: analysis of ${head.work_item_id} dropped: ${(err as Error).message}`);
-    await q.drop(head, 'dropped: ' + (err as Error).message);
+    await dropReleasing(face, head, 'dropped: ' + (err as Error).message);
+  }
+}
+
+/** Drops the head entry a walk judged and releases its ticket's round (no task of it runs here). */
+async function dropReleasing(face: AnalysisFace, head: AnalysisEntry, reason: string): Promise<void> {
+  const round = face.rounds.requestID(head.work_item_id);
+  await face.queue.drop(head, reason);
+  if (round !== '' && !face.queue.has(head.work_item_id)) await face.rounds.release(head.work_item_id, round);
+}
+
+/**
+ * The head entry's round before its spawn: the one this station holds, or — a replayed entry after a restart, or one
+ * whose round was lost — a new registration (a redo keeps its request id, the one its marker carries). A ticket held
+ * elsewhere drops the entry loudly ('dropped'); an AIHub that cannot answer now leaves it queued ('retry').
+ */
+async function entryRound(face: AnalysisFace, head: AnalysisEntry): Promise<'ok' | 'retry' | 'dropped'> {
+  const wi = head.work_item_id;
+  if (face.rounds.has(wi)) return 'ok';
+  try {
+    await face.rounds.register(wi, head.redo_request_id ?? newAnalysisRoundID());
+    return 'ok';
+  } catch (err) {
+    if (!(err instanceof RoundRefused)) {
+      face.ports.log(`daemon: analysis queue: ${wi}: ${(err as Error).message}`);
+      return 'retry';
+    }
+    if (face.stopping()) return 'retry';
+    face.ports.log(`daemon: analysis of ${wi} dropped: ${(err as Error).message}`);
+    await face.queue.drop(head, 'the round is held elsewhere');
+    return 'dropped';
   }
 }
 
@@ -536,6 +578,16 @@ export async function analysisEnqueueRoute(face: AnalysisFace, req: RouteRequest
     return answerState({ state: 'failed', detail: (err as Error).message });
   }
   if (!analysisNeeds(face, item, 0)) return answerState({ state: 'not_needed' });
+  // the ticket's round first: one another machine holds leaves the ticket unscheduled, naming who holds it (a round
+  // this station already holds — a request queued or a task running here — carries on as before)
+  const round = face.rounds.has(item.id) ? '' : newAnalysisRoundID();
+  if (round !== '') {
+    try {
+      await face.rounds.register(item.id, round);
+    } catch (err) {
+      return answerState({ state: 'failed', detail: (err as Error).message });
+    }
+  }
   const entry = (): AnalysisEntry => ({ work_item_id: wi, project, enqueued_at: formatTime(face.now()), retries: 0 });
   // entries already wait: the request queues behind them (AC2's order), and the walk dispatches what the lane takes
   if (!face.queue.empty()) {
@@ -554,6 +606,7 @@ export async function analysisEnqueueRoute(face: AnalysisFace, req: RouteRequest
     await face.queue.add(entry());
     return answerState({ state: 'queued' });
   }
+  if (round !== '') await face.rounds.release(item.id, round);
   return answerState({ state: 'failed', detail: (err as Error).message });
 }
 

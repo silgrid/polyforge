@@ -9,7 +9,7 @@ import { mkdir, open, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { readChannel, effectiveOrigins, manifest } from './channel.mjs';
-import { bootRelease, diagnostic, Failure, ingressPort, newer, paths, reasonOf, ref, underStage0, utcStamp, versionParts,
+import { bootRelease, busyDetail, diagnostic, Failure, ingressPort, newer, paths, reasonOf, ref, underStage0, utcStamp, versionParts,
   writeAtomic } from './common.mjs';
 import { engineIdentity, engineRequest, engineWatchMs, idleStatus, ingress, listen, startStation, stationRequest, stationRetryMs,
   statusReady, stopStation, terminate, untilReady } from './components.mjs';
@@ -409,7 +409,9 @@ async function supervise() {
     setTimeout(() => void leave(75), 2000).unref();
   }
 
-  const result = (status, reason) => ({ status, version: self.version, ...(reason && { reason }) });
+  // `detail`: what held the station off maintenance (maintenance-busy only), as busyDetail words it.
+  const result = (status, reason, detail) => ({ status, version: self.version, ...(reason && { reason }), ...(detail && { detail }) });
+  const detailOf = error => error instanceof Failure ? error.extra?.detail : undefined;
 
   // The steps before a switch interrupts the release (unchanged from dev.25): the engine idle, an earlier switch's
   // restore done, room for the hub snapshot, the station's maintenance lease taken, the engine drained, the lease
@@ -434,7 +436,7 @@ async function supervise() {
     const lease = await stationRequest(origin, '/api/workstation/maintenance', { action: 'enter' }, q.cookie);
     if (lease.status === 409) {
       q.leasePossible = false;
-      throw new Failure('maintenance-busy');
+      throw new Failure('maintenance-busy', { detail: busyDetail(lease.data?.busy) });
     }
     if (lease.status !== 200 || lease.data?.maintenance !== true) throw new Failure('maintenance-unconfirmed');
     if (halted() || station.task.exited || (await engineIdentity(location, station.task)).identity !== engine.identity) {
@@ -523,7 +525,7 @@ async function supervise() {
       const released = await releaseLease(q);
       // An engine drain is intentionally sticky. An ambiguous/busy drain can't justify interrupting active work just
       // to clear the latch. Retrying after jobs settle can complete the upgrade; restart also clears it.
-      return result(q.drainAttempted || !released ? 'recovery-required' : 'unchanged', reason);
+      return result(q.drainAttempted || !released ? 'recovery-required' : 'unchanged', reason, detailOf(error));
     }
   }
 
@@ -533,7 +535,7 @@ async function supervise() {
   // stopped (the hub holds the store while it runs): a store it does not accept refuses the revert (revert-no-snapshot)
   // and this release starts its components again.
   async function revert(expectCurrent, to) {
-    const refused = reason => ({ status: 'refused', mode: 'online', reason, current: ref(self) });
+    const refused = (reason, detail) => ({ status: 'refused', mode: 'online', reason, ...(detail && { detail }), current: ref(self) });
     if (recovering) return refused('restart-required');
     if (mine) return refused('revert-busy');
     if (expectCurrent !== self.id) return refused('revert-expect-mismatch');
@@ -547,6 +549,7 @@ async function supervise() {
     const q = {};
     let restartStarted = false;
     let refusal;
+    let detail;
     try {
       await quiesce(q);
       restartStarted = true;
@@ -558,12 +561,15 @@ async function supervise() {
         requestSwitch(t);
         return { status: 'switching', mode: 'online', transition: t.id, current: ref(self) };
       }
-    } catch (error) { refusal = reasonOf(error, 'revert-operation-failed'); }
+    } catch (error) {
+      refusal = reasonOf(error, 'revert-operation-failed');
+      detail = detailOf(error);
+    }
     // Nothing switched: once the components were stopped this release starts them again.
     if (restartStarted && !stopping) {
       try { await resume(); } catch { recovering = true; }
     } else await releaseLease(q);
-    return refused(refusal);
+    return refused(refusal, detail);
   }
 
   // `fresh`: measure again now (after a restore, delete or purge changed what there is).
@@ -1097,7 +1103,9 @@ async function supervise() {
 }
 
 async function main() {
-  process.umask(0o077);
+  // Set here, not taken from stage 0 (older images give 077): what the host's processes make is readable by others;
+  // private files are created with explicit modes (boot/CONTRACT.md 附录 G).
+  process.umask(0o022);
   if (!underStage0(self)) {
     process.stderr.write('stage0-required\n');
     process.exitCode = 2;

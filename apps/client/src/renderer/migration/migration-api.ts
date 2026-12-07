@@ -56,7 +56,9 @@ export type MigrationWorkspace = { path: string; name: string; missing?: boolean
 export type MigrationKit = { file: string; size: number; sha256: string };
 /** A container on the source machine; `host`: another v0.3 host, which exports from its own 「⋯ → 导出」 (nothing to install). */
 export type MigrationContainer = { id: string; name: string; image: string; state: string; candidate: boolean; host?: boolean };
-export type MigrationPackage = { path: string; size: number; mtime: number | string; sha256?: string; manifest?: Record<string, unknown> };
+/** What the host read of a package's manifest; `test`: the label a test run's export gave it. */
+export type ManifestSummary = { exportId?: string; createdAt?: string; environment?: string; workspace?: string; entries?: number; bytes?: number; test?: string };
+export type MigrationPackage = { path: string; size: number; mtime: number | string; sha256?: string; manifest?: ManifestSummary };
 export type SshSource = { kind: 'ssh'; host: string; port: number; user: string; label: string; knownHost?: string };
 /** This Mac's Docker (or, engine 'mac', its own files: no container); `sha256` from the package's `.sha256` file. */
 export type MacLocalSource = { kind: 'mac-local'; engine: LocalSourceKind; container?: string; path: string; size: number; sha256: string };
@@ -196,7 +198,7 @@ export function migrationApi(request: HostRequest) {
      * The host's jobs, newest first, and its export kit; with `workspace`, that workspace's free bytes. `workspaces`: the
      * ones it can take a package into, when the host names them (the panel's ask of the service, see the handoff).
      */
-    async list(workspace?: string): Promise<{ jobs: MigrationJob[]; kit: MigrationKit | null; free?: number; workspaces?: MigrationWorkspace[] }> {
+    async list(workspace?: string): Promise<{ jobs: MigrationJob[]; kit: MigrationKit | null; free?: number; workspaces?: MigrationWorkspace[]; imported?: string[] }> {
       const body = await request('GET', workspace ? `${migrationsPath}?${new URLSearchParams({ workspace })}` : migrationsPath);
       return { jobs: list<MigrationJob>(body, 'jobs'), kit: isRecord(body.kit) ? body.kit as MigrationKit : null,
         ...(typeof body.free === 'number' ? { free: body.free } : {}),

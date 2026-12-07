@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # freeze: the release's scope is one commit, the HEAD of the checkout this kit lives in (plan-repo §4). The checkout
-# must be clean, detached and, given --commit, at that commit (preflight checked it; a resumed freeze checks again).
+# must be clean, detached and, given --commit, at that commit, and carry no fragment waiting to be assembled
+# (common.sh fragments_assembled; preflight checked it; a resumed freeze checks again).
 # git archive of the whole commit → W/source.tar → W/source (every later step reads W/source only: P = W/source/apps;
 # pf builds from the same tar), W/source-commit.txt. Fingerprint: sha256 of W/source-files.sha256 (common.sh
 # fingerprint_snapshot; package checks the snapshot did not drift). Against the last release's commit (LAST_COMMIT):
@@ -15,8 +16,10 @@ commit=$(release_head) || die '没有可冻结的提交'
 if dry; then
   note "发布提交 = $REPO 的 HEAD $commit：实跑要求工作树干净、detached$( [[ -z $WANT_COMMIT ]] || printf '、等于 --commit %s' "$WANT_COMMIT")"
   for c in checkout_clean checkout_detached; do why=$("$c") || note "实跑会停下：$why"; done
+  why=$(fragments_assembled "$REPO" "$commit") || note "实跑会停下：$why"
 else
   for c in checkout_clean checkout_detached; do why=$("$c") || die "$why"; done
+  why=$(fragments_assembled "$REPO" "$commit") || die "$why"
   why=$(head_is "$WANT_COMMIT") || die "$why"
 fi
 run rm -rf "$W/source" "$W/source.tar"

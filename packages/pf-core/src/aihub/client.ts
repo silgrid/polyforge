@@ -835,6 +835,10 @@ export class AihubClient {
   listMachinesRaw(): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/machines');
   }
+  /** The machines read face (an admin's key; any other is AUTH-403). */
+  listMachines(): Promise<api.MachinesList> {
+    return this.#typed(api.MachinesList, 'GET', '/api/v1/machines');
+  }
 
   /**
    * The fleet's live view (polyforge#286 dev.31): the machines whose last
@@ -944,6 +948,37 @@ export class AihubClient {
   acknowledge(convID: string, seq: number | bigint): Promise<Buffer> {
     // seq is Go's int64: a bigint is marshalled exactly (go.int takes number | bigint)
     return this.#call('POST', '/api/v1/messages/ack', new GoTypedBody(api.AckMessage, { conversation_id: convID, seq: seq as number }));
+  }
+
+  // ---- alerts (api/alerts.go) -------------------------------------------------
+  //
+  // An AIHub that predates them answers each the router's plain-text 404
+  // (AihubError HTTP-404). Opening, clearing and writing the settings need
+  // an admin's key. Reachability: station code and the CLI's own process
+  // only, as every method here.
+
+  /** The open alert records (all: the cleared ones kept too), newest first. */
+  alertsRaw(all: boolean): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/alerts' + (all ? '?state=all' : ''));
+  }
+  alerts(all: boolean): Promise<api.AlertsList> {
+    return this.#typed(api.AlertsList, 'GET', '/api/v1/alerts' + (all ? '?state=all' : ''));
+  }
+  /** Opens the record of req's key unless one is open (changed tells which). */
+  openAlert(req: api.AlertOpen): Promise<api.AlertChange> {
+    return this.#typed(api.AlertChange, 'POST', '/api/v1/alerts', new GoTypedBody(api.AlertOpen, req));
+  }
+  /** Clears an open record (changed false: it was cleared already). */
+  clearAlert(id: string, req: api.AlertClear): Promise<api.AlertChange> {
+    return this.#typed(api.AlertChange, 'POST', '/api/v1/alerts/' + p(id) + '/clear', new GoTypedBody(api.AlertClear, req));
+  }
+  alertSettings(): Promise<api.AlertSettings> {
+    return this.#typed(api.AlertSettings, 'GET', '/api/v1/alerts/settings');
+  }
+  /** Replaces the settings (group_name, updated_by and updated_at are answered, never sent). */
+  putAlertSettings(req: api.AlertSettings): Promise<api.AlertSettings> {
+    const body: api.AlertSettings = { group_id: req.group_id, machine_lost_minutes: req.machine_lost_minutes, rate_limit_minutes: req.rate_limit_minutes };
+    return this.#typed(api.AlertSettings, 'PUT', '/api/v1/alerts/settings', new GoTypedBody(api.AlertSettings, body));
   }
 
   // ---- leases (the landing lock's signed client half) ------------------------

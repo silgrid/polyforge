@@ -27,8 +27,6 @@ export type TurnRow = {
   /** A message's role, or a notice row; a tool row has none. */
   role?: 'user' | 'assistant' | 'notice';
   tool?: boolean;
-  /** A sub-agent still running that the live turn reports on: it stays outside the fold until it ends. */
-  active?: boolean;
   timestamp?: number;
   /** The model that wrote a reply, as recorded with it. */
   model?: ModelRef;
@@ -55,7 +53,6 @@ type TurnLayout<T> = Heading<T> & { final?: T } & (
     kind: 'turn';
     anchor?: T;
     process: T[];
-    outside: T[];
     /** With the process folded the final answer follows the head: whether it shows its model then. */
     finalSwitchedFolded: boolean;
     /** With the process folded, the replies shown (`shown`, `current`, `final`) that show their model. */
@@ -155,16 +152,14 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
     if (lastReply < 0) return { kind: 'flat', rows: segment, ...head };
     const final = lastReply > lastTool ? body[lastReply] : undefined;
     const flat = { kind: 'flat' as const, rows: segment, final, ...head };
-    const before = final ? body.slice(0, lastReply) : body;
-    const outside = before.filter(row => row.tool && row.active);
-    const process = before.filter(row => !(row.tool && row.active));
+    const process = final ? body.slice(0, lastReply) : body;
     if (!process.length) return flat;
     const durationMs = anchor?.timestamp !== undefined && final?.timestamp !== undefined && final.timestamp >= anchor.timestamp
       ? final.timestamp - anchor.timestamp : undefined;
     const switchedFolded = switchedAmong(final ? [final] : [], head.head?.model);
     const answered = Boolean(final) && !(last && interrupted);
     return {
-      kind: 'turn', anchor, process, outside, final, durationMs, ...head,
+      kind: 'turn', anchor, process, final, durationMs, ...head,
       finalSwitchedFolded: Boolean(final && switchedFolded.has(final)), switchedFolded, shown: [], current: [], woken: 0, compacted: 0,
       messages: process.filter(isReply).length,
       tools: process.filter(row => row.tool).length,
@@ -189,18 +184,16 @@ function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head,
   const body = rounds.flat();
   const final = live ? undefined : roundAnswer(body);
   const opened = live || !final;
-  const folded = opened ? earlier.flat() : body.filter(row => row !== final);
+  const process = opened ? earlier.flat() : body.filter(row => row !== final);
   const shown = earlier.flatMap(round => { const answer = roundAnswer(round); return answer && answer !== final ? [answer] : []; });
   const current = opened ? rounds.at(-1)! : [];
-  const outside = folded.filter(row => row.tool && row.active);
-  const process = folded.filter(row => !(row.tool && row.active));
   if (!process.length) return { kind: 'flat', rows: segment, ...(final ? { final } : {}), ...head };
   const durationMs = anchor?.timestamp !== undefined && final?.timestamp !== undefined && final.timestamp >= anchor.timestamp
     ? final.timestamp - anchor.timestamp : undefined;
   const switchedFolded = switchedAmong([...shown, ...current, ...(final ? [final] : [])], head.head?.model);
   const answered = Boolean(final) && !(last && interrupted);
   return {
-    kind: 'turn', anchor, process, outside, final, durationMs, ...head,
+    kind: 'turn', anchor, process, final, durationMs, ...head,
     finalSwitchedFolded: Boolean(final && switchedFolded.has(final)), switchedFolded, shown, current, woken, compacted,
     messages: process.filter(row => isReply(row) && !shown.includes(row)).length,
     tools: process.filter(row => row.tool).length,

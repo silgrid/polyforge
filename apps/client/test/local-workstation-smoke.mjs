@@ -959,6 +959,68 @@ try {
     await quit();
     process.kill(theirs, 'SIGTERM');
   }
+  // HOST-BACKGROUND (app-quit.ts, menu-bar.ts): with userData/local-mode.json saying background, closing the window leaves
+  // the app (in the menu bar) and the host running; opening it again shows the running host's page without a new start;
+  // ⌘Q leaves the host running and the next launch takes it over; back to 前台 and 立即重启 restart the container only
+  // (no engine start), and closing then quits and stops the host. Kiri keeps its containers here (stateful fixture).
+  {
+    const modeFile = join(scratch, 'user-data', 'local-mode.json');
+    const kiriState = async () => JSON.parse(await readFile(`${callsFile}.state`, 'utf8'));
+    const runsOf = async () => (await calls()).filter(call => call.args[0] === 'run' && call.args[1] === '--detach').length;
+    const engineStarts = async () => (await runtimeEvents()).filter(event => event.file === engine).length;
+    const hostMode = page => page.evaluate(() => window.polyforgeLocalWorkstation.hostMode());
+    await writeFile(modeFile, JSON.stringify({ schema: 1, mode: 'background' }), { mode: 0o600 });
+    await configure({ images: [{ id: imageId }], password });
+    app = await electron.launch(launchOptions);
+    await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
+    let page = await pageWhere(url => url === `${origin}/app/`);
+    assert.deepEqual(await hostMode(page), { saved: 'background', effective: 'background', openAtLogin: false, loginApproval: false });
+    assert.equal(await runsOf(), 1);
+    // The red button: the window and its pages go; the app and the host stay.
+    await closeWindowOf(`${origin}/app/`);
+    await expect.poll(() => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().length)).toBe(0);
+    assert.ok(!(await windows()).includes(`${origin}/app/`));
+    assert.deepEqual(await stops(), []);
+    assert.equal((await kiriState()).containers[container].running, true);
+    // The Dock (or the menu bar's 「打开 Polyforge」): the running host's page again, no new start.
+    await app.evaluate(({ app: main }) => { main.emit('activate'); });
+    await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
+    assert.equal(await runsOf(), 1);
+    assert.deepEqual(await stops(), []);
+    // ⌘Q: the app quits at once; the host runs on.
+    await quit();
+    assert.deepEqual(await stops(), []);
+    assert.equal((await kiriState()).containers[container].running, true);
+    // The next launch takes it over: no new container, nothing stopped.
+    app = await electron.launch(launchOptions);
+    await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
+    assert.equal(await runsOf(), 1);
+    assert.deepEqual(await stops(), []);
+    // Back to 前台 (the file goes) and 立即重启: the container stops and starts again, the engine is left alone, the page
+    // reloads signed in and the host runs in the foreground mode.
+    page = await pageWhere(url => url === `${origin}/app/`);
+    assert.deepEqual(await page.evaluate(() => window.polyforgeLocalWorkstation.setHostMode({ mode: 'foreground', openAtLogin: false })), { ok: true });
+    await assert.rejects(stat(modeFile), { code: 'ENOENT' });
+    assert.deepEqual(await hostMode(page), { saved: 'foreground', effective: 'background', openAtLogin: false, loginApproval: false });
+    const starts = await engineStarts();
+    const loads = serverRequests.filter(([, path]) => path === '/app/').length;
+    void page.evaluate(() => window.polyforgeLocalWorkstation.restartForMode()).catch(() => {});
+    await expect.poll(() => serverRequests.filter(([, path]) => path === '/app/').length, { timeout: 30_000 }).toBeGreaterThan(loads);
+    assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
+    assert.ok((await calls()).some(call => call.args.slice(0, 2).join(' ') === 'container start'));
+    assert.equal(await runsOf(), 1);
+    assert.equal(await engineStarts(), starts);
+    page = await pageWhere(url => url === `${origin}/app/`);
+    await expect.poll(() => hostMode(page).then(mode => mode.effective, () => undefined)).toBe('foreground');
+    // Closing quits now and stops the host.
+    const exited = once(app.process(), 'exit');
+    await closeWindowOf(`${origin}/app/`);
+    assert.deepEqual(await exited, [0, null]);
+    app = undefined;
+    assert.equal((await stops()).length, 2);
+    assert.equal((await kiriState()).containers[container].running, false);
+    await rm(`${callsFile}.state`, { force: true });
+  }
   // MACSPLIT (dev.31): Settings → 主机 →「升级镜像」 on this Mac. The channel's base/arm64 pointer names a new image; the
   // app downloads it by ranges, checks it, stops the host and starts it on the new image (start.mjs: a trial, loaded into
   // Kiri, committed in host-image.json), and the stored base is the new one. Kiri keeps its images here (stateful fixture).
@@ -1020,7 +1082,7 @@ try {
     assert.ok(!(await calls()).some(call => call.args[0] === 'run'));
     await quit();
   }
-  console.log('PASS: bundled initialization and retry, explicit connection settings, signed runtime installation, headless Kiri start and resume, Docker context safety, automatic loopback login, Kiri limits and engine restart, the host image from the channel (upgrade, offline first start), and cleanup');
+  console.log('PASS: bundled initialization and retry, explicit connection settings, signed runtime installation, headless Kiri start and resume, Docker context safety, automatic loopback login, Kiri limits and engine restart, the background mode (close keeps the host, reopen, take over, restart for a new mode), the host image from the channel (upgrade, offline first start), and cleanup');
 } catch (error) {
   await evidence.fail(error);
   throw error;

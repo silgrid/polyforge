@@ -102,6 +102,8 @@ test('an update the host declined says why, never 「本机版本未变更」, a
   const fallback = '本机未更新，请稍后重试。';
   assert.deepEqual(refusedUpdate('maintenance-busy', fallback),
     { status: 'failed', message: '本机未更新：主机正忙（有终端或会话在运行，或正在安装）。请关闭终端或等它们结束后重试。' });
+  assert.deepEqual(refusedUpdate('maintenance-busy', fallback, 'terminals,session:s-1:turn'),
+    { status: 'failed', message: '本机未更新：主机正忙：终端在运行、会话 s-1（本轮运行中）。请等它们结束后重试；「调试」面板里可以看到它们现在的状态。' });
   assert.match(refusedUpdate('daemon-busy', fallback).message, /pf 还有任务在运行/);
   assert.match(refusedUpdate('archive-download-failed', fallback).message, /无法下载或验证更新/);
   assert.match(refusedUpdate('operation-in-progress', fallback).message, /另一次更新/);
