@@ -154,7 +154,10 @@ integration batch ready on a branch once enough landings came after the
 branch's last batch, and is off on every host until `pf ops schedules
 enable integrate-trigger` there — switched on, a branch no batch ever
 covered gets one on its first look — and the release ones,
-`release-ticket` and `release-gate` — see `pf file release`), each mapped workspace's own (`.polyforge/schedules/`) and
+`release-ticket` and `release-gate` — see `pf file release` — and, once
+per project, `followup-sweep`, which files one sweep ticket once the
+follow-up ledger holds 50 unclaimed items, and `parent-wrap`, which
+closes a planning ticket whose children all finished), each mapped workspace's own (`.polyforge/schedules/`) and
 the schedules installed in its projects — each with its state (`active`,
 `unconfirmed`: not built in and not yet confirmed on this host at its
 current content, `disabled`, `invalid`), its project (`global` for a

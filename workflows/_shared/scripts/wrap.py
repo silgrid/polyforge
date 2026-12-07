@@ -31,7 +31,10 @@ follow-up (``pf step followup``: the ledger keeps one row per item, so the
 same report again adds nothing), the wrap summary (``pf step remember``:
 one per work item and step, a repeat answers the stored one), then the
 report ``artifacts/wrap/report.json`` registered for the close
-(``pf step hub wrap-attrs wrap_report``). A follow-up or the summary that
+(``pf step hub wrap-attrs wrap_report``). The report counts the work item's
+run notes by state and lists every ledger item its wrap step reported, an
+earlier run's included, so a run on another host after a takeover — which
+finds the notes already marked — registers the same report. A follow-up or the summary that
 the daemon cannot take is named in the report and the result; the
 registration failing is exit 2.
 
@@ -61,6 +64,7 @@ DEFAULT_WRAP = "artifacts/wrap/wrap.json"
 DEFAULT_OUT = "artifacts/wrap/result.json"
 REPORT = "artifacts/wrap/report.json"
 MARKS = ("handled", "pending", "follow-up", "dropped")
+NOTE_STATE = {"handled": "handled", "pending": "pending", "follow-up": "follow_up", "dropped": "dropped"}
 SUMMARY_MAX = 2048
 TIMEOUT = 600.0
 
@@ -189,12 +193,14 @@ def apply(cap: str, rec: Dict[str, Any], step: Step) -> Tuple[int, Dict[str, Any
         item = a.get("followup") or {}
         res["followups"].append({"id": item.get("id", ""), "title": f["title"], "encode_check": a.get("encode_check", "")})
     res["memory"] = remember(rec["summary"], step, problems)
-    marks = rec.get("marks", [])
+    state = {n.get("id"): n.get("state") for n in notes}
+    for m in res["marked"]:
+        state[m["note"]] = NOTE_STATE[m["as"]]
     report = {
         "conclusion": rec["conclusion"],
         "evidence": rec.get("evidence", []),
-        "notes": {k: sum(1 for m in marks if m["as"] == k) for k in MARKS},
-        "followups": [x["id"] for x in res["followups"] if x["id"]],
+        "notes": {k: sum(1 for v in state.values() if v == NOTE_STATE[k]) for k in MARKS},
+        "followups": reported(res["followups"], step, problems),
         "encode_checks": [x["encode_check"] for x in res["followups"] if x["encode_check"]],
         "memory": res["memory"],
         "problems": problems,
@@ -210,6 +216,22 @@ def apply(cap: str, rec: Dict[str, Any], step: Step) -> Tuple[int, Dict[str, Any
         return 2, res
     res["verdict"], res["problems"] = "pass", problems
     return 0, res
+
+
+def reported(now: List[Dict[str, str]], step: Step, problems: List[str]) -> List[str]:
+    """The ledger items the work item's wrap step reported: this run's, then any
+    an earlier run reported (a run on another host before a takeover)."""
+    ids = [x["id"] for x in now if x["id"]]
+    code, out, err = step(["followup", "list", "--mine", "--state", "all"])
+    if code != 0:
+        problems.append("the earlier follow-ups are not listed: " + refusal(err))
+        return ids
+    wi = os.environ.get("PF_WI_ID", "")
+    for f in json.loads(out or b"{}").get("followups") or []:
+        mine = any(s.get("step") == "wrap" and (not wi or s.get("work_item_id") == wi) for s in f.get("sources") or [])
+        if mine and f.get("id") and f["id"] not in ids:
+            ids.append(f["id"])
+    return ids
 
 
 def remember(summary: Dict[str, str], step: Step, problems: List[str]) -> str:

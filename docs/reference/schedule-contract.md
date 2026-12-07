@@ -137,6 +137,23 @@ half-written.
   covered the branch yet) files the batch `ready` on the lane with attrs
   `<params.attr>: {branch (an epic's only), trigger: {landings, frozen,
   heads}}` under the key `<name>:<branch>:after:<previous batch | none>`.
+- `followup-sweep` (project, `lock: true`, every 6 h): once the project's
+  follow-up ledger holds `params.threshold` (default `50`) unclaimed
+  items, it files one sweep ticket — a draft with no lane, its body the
+  unclaimed items by area — whose create claims them
+  (`claims_followups`, at most 500; the rest wait for the next ticket)
+  in its own transaction, with `open_max: 1` (an open sweep ticket holds
+  the next one off: `CORE-409 OPEN_LIMIT`) and the key `<name>:<hash of
+  the claimed ids>`. Its preparation splits the work into tickets by
+  area; a ticket a step files is an AI's, so each waits for a maintainer's
+  consent.
+- `parent-wrap` (project, `lock: true`, every 10 min): a `ready` work item
+  with no lane and at least one child, every child done or canceled,
+  closes `done` through `POST /work-items/{id}/wrap`, its note one line
+  per child (slug, goal, end status, the first line of its
+  `wrap_report` conclusion; at most 8 KiB). A failed child, or a wrap the
+  host's operator is refused (`AUTH-403`: not the reporter, a maintainer
+  or an admin), leaves it to a person and is logged once.
 - The states of a definition: draft (a workspace directory) → published (a
   registry version) → installed (a project's install, confirmed on a host)
   → switched off (`pf ops schedules disable`, or uninstalled).

@@ -1194,10 +1194,12 @@ skill, `wrap_attrs: [wrap_report]`).
   note marks (only the notes still open), the follow-ups (`pf step
   followup`), the summary (`pf step remember`, one per work item and step:
   a later dispatch's call answers the stored one), and the report
-  `artifacts/wrap/report.json` registered as `wrap_report`. Every write is
+  `artifacts/wrap/report.json` registered as `wrap_report` (the work item's
+  run notes counted by state, every ledger item its wrap step reported, an
+  earlier run's included). Every write is
   repeatable, so a wrap cut off half-way — a crash, a lost machine whose
   work item another machine claims again — is run again from the start and
-  comes to the same end.
+  comes to the same end, the same report included.
 - **Its hand-offs.** `done` or `blocked` only: nothing sends work back from
   wrapping, so `fail`, `rewind`, `cancel` and `waive` are refused
   (`DAEMON-400`). A blocked wrap parks the work item; its resume runs the

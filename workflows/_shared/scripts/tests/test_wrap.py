@@ -2,7 +2,8 @@
 mark per open run note, a follow-up for every follow-up mark); then the
 marks of the notes still open, the follow-ups, the summary and the report's
 registration, in that order; a second run after an interrupted one marks
-nothing twice and stores the same summary; a follow-up the daemon refuses is
+nothing twice and stores the same summary, and one on another host that finds
+the notes marked registers the same report; a follow-up the daemon refuses is
 named, the registration failing is exit 2."""
 
 import json
@@ -36,8 +37,11 @@ class FakeDaemon:
         if key == "note mark":
             for n in self.notes:
                 if n["id"] == args[2]:
-                    n["state"] = args[4]
+                    n["state"] = args[4].replace("-", "_")
             return 0, b"{}", b""
+        if args[:2] == ["followup", "list"]:
+            items = [dict(v, sources=[{"work_item_id": "wi_7", "step": "wrap"}]) for v in self.ledger.values()]
+            return 0, json.dumps({"followups": items, "total": len(items)}).encode(), b""
         if args[0] == "followup":
             title = args[args.index("--title") + 1]
             item = self.ledger.setdefault(title, {"id": "fu_%d" % (len(self.ledger) + 1), "occurrences": 1})
@@ -99,19 +103,39 @@ class WrapTest(unittest.TestCase):
         code, res = wrap.apply(self.cap, record(), d)
         self.assertEqual(code, 0, res)
         order = [c[0] if c[0] != "note" else "note " + c[1] for c in d.calls]
-        self.assertEqual(order, ["note list", "note mark", "note mark", "followup", "remember", "hub"])
+        self.assertEqual(order, ["note list", "note mark", "note mark", "followup", "remember", "followup", "hub"])
         self.assertEqual(d.calls[-1], ["hub", "wrap-attrs", "wrap_report", "@" + wrap.REPORT])
         with open(os.path.join(self.cap, wrap.REPORT), encoding="utf-8") as fh:
             rep = json.load(fh)
         self.assertEqual(rep["followups"], ["fu_1"])
         self.assertEqual(rep["memory"], "mem_1")
-        self.assertEqual(rep["notes"], {"handled": 0, "pending": 1, "follow-up": 1, "dropped": 0})
+        self.assertEqual(rep["notes"], {"handled": 1, "pending": 1, "follow-up": 1, "dropped": 0})
         again = list(d.calls)
         code, res = wrap.apply(self.cap, record(summary={"title": "demo#7: did it", "body": "另一份\n"}), d)
         self.assertEqual(code, 0, res)
         self.assertFalse([c for c in d.calls[len(again):] if c[:2] == ["note", "mark"]], "no note marked twice")
         self.assertEqual(res["memory"], "mem_1", "the stored summary stands")
         self.assertEqual(len(d.ledger), 1)
+
+    def test_a_run_on_another_host_registers_the_same_report(self) -> None:
+        d = FakeDaemon(self.notes())
+        code, _ = wrap.apply(self.cap, record(), d)
+        self.assertEqual(code, 0)
+        with open(os.path.join(self.cap, wrap.REPORT), encoding="utf-8") as fh:
+            first = json.load(fh)
+        # the other host's agent finds every note marked: no marks, no follow-ups of its own
+        other = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(other))
+        code, res = wrap.apply(other, record(marks=[], followups=[]), d)
+        self.assertEqual(code, 0, res)
+        with open(os.path.join(other, wrap.REPORT), encoding="utf-8") as fh:
+            second = json.load(fh)
+        self.assertEqual(second, first)
+        self.assertEqual(len(d.ledger), 1)
+        d.fail["followup list"] = b'{"code":"DAEMON-503","detail":"followup.list: the AIHub did not answer"}'
+        code, res = wrap.apply(other, record(marks=[], followups=[]), d)
+        self.assertEqual(code, 0, res)
+        self.assertTrue(any("earlier follow-ups are not listed: DAEMON-503" in p for p in res["problems"]), res)
 
     def test_a_refused_followup_is_named_and_a_refused_registration_is_exit_2(self) -> None:
         d = FakeDaemon(self.notes())

@@ -89,7 +89,10 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { BuiltinAlertsScan, BuiltinBranchSweep, BuiltinLandingBatches, BuiltinPrepCascade, BuiltinPullReady, HostCapabilities, Scheduler, landingBatches } from '../schedules/index.ts';
+import {
+  BuiltinAlertsScan, BuiltinBranchSweep, BuiltinFollowupSweep, BuiltinLandingBatches, BuiltinParentWrap, BuiltinPrepCascade, BuiltinPullReady, HostCapabilities, Scheduler, followupSweep,
+  landingBatches, parentWrap,
+} from '../schedules/index.ts';
 import { BuiltinReleaseGate, BuiltinReleaseTicket, ReleasePatrol } from '../release/patrol.ts';
 import { BranchSweep } from '../schedules/branchsweep.ts';
 import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
@@ -334,6 +337,8 @@ export class CellEngine implements Cell {
           epicLanes: (project) => laneSet(this.rt, project).runnable().lanes.filter((l) => l.epic && l.childrenBranch !== ''),
           log: (line) => host.log(line),
         }),
+        [BuiltinFollowupSweep]: followupSweep({ hub: this.hub, log: (line) => host.log(line) }),
+        [BuiltinParentWrap]: parentWrap({ hub: this.hub, log: (line) => host.log(line) }),
       },
       submit: async (wi) => {
         if (!(await this.q.enqueueIf({ workItemID: wi, priority: '', origin: { kind: OriginAuto } as protocol.Origin }, () => !this.modes.shuttingDown()))) {
