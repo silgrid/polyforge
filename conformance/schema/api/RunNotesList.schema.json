@@ -1,0 +1,33 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/RunNotesList.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "next_cursor": {
+      "type": "string"
+    },
+    "notes": {
+      "items": {
+        "$ref": "RunNote.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "tickets": {
+      "items": {
+        "$ref": "RunNoteTicket.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "notes",
+    "tickets"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.RunNotesList",
+  "type": "object"
+}

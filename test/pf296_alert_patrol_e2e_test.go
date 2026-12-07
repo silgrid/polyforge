@@ -7,7 +7,10 @@ package test
 // settings' group and an open record — and, once the machine beats again,
 // clears it with 「【已恢复】…」. The silent machine is a row written into
 // the aihub's store with an old heartbeat (no outage is staged); its return
-// is the same row's heartbeat moved to now.
+// is the same row's heartbeat moved to now. A rate-limiting model is fakepi
+// ending every dispatch on a 429 turn: the station backs off the same model
+// (1 s doubling to 3 min), its heartbeat reports the job throttled, and the
+// patrol raises the model once it has seen that at two looks a minute apart.
 
 import (
 	"bytes"
@@ -114,5 +117,46 @@ func TestPF296AlertPatrolRaisesAndClearsASilentMachine(t *testing.T) {
 	}
 	if log := v1ReadString(d.logPath); !strings.Contains(log, "daemon: alert opened machine_lost:m-silent (team message msg_") || !strings.Contains(log, "daemon: alert cleared machine_lost:m-silent") {
 		t.Fatalf("the station's log names neither change:\n%s", log)
+	}
+}
+
+func TestPF296AlertPatrolRaisesARateLimitingModel(t *testing.T) {
+	const errMsg = `429 {"type":"error","error":{"type":"rate_limit_error","message":"rate limit exceeded"}}`
+	inst := newV1Install(t)
+	var peer api.User
+	alertCall(t, inst, "POST", "/api/v1/users", api.UserCreateRequest{DisplayName: "alert-peer", Email: "alert-peer@example.com", UserType: "human", Role: "writer"}, &peer)
+	var group api.Conversation
+	alertCall(t, inst, "POST", "/api/v1/conversations", api.CreateGroup{Name: "告警", Members: []string{peer.ID}}, &group)
+	alertCall(t, inst, "PUT", "/api/v1/alerts/settings", api.AlertSettings{GroupID: group.ID, MachineLostMinutes: 0, RateLimitMinutes: 1}, nil)
+
+	var steps []map[string]any
+	for range 14 {
+		steps = append(steps, map[string]any{"do": "envelope", "id": "fix", "error_turn": errMsg})
+	}
+	steps = append(steps, map[string]any{"do": "envelope", "id": "fix", "outcome": "completed"})
+	wi := inst.newWI(t, "pf296 rate-limited model", plan(steps), nil)
+	t.Cleanup(func() { killOrphans(wi) })
+	d := newV1Daemon(t, inst, optSupervision(supBounds{modelErrorGrace: 2 * time.Second}))
+	d.start()
+	d.pf(t, "submit", wi)
+
+	var raised string
+	waitUntil(t, 8*time.Minute, "the team message for the rate-limiting model", func() bool {
+		for _, text := range alertGroupTexts(t, inst, group.ID) {
+			if strings.HasPrefix(text, "【告警】模型 ") {
+				raised = text
+				return true
+			}
+		}
+		return false
+	})
+	// in a backoff the job names the step's candidate; fakepi's lane has none: pi's default model, "pi"
+	if !strings.HasPrefix(raised, "【告警】模型 pi 持续限流：") || !strings.Contains(raised, "个作业在限流退避，已持续 ") || !strings.Contains(raised, "（e2e#") {
+		t.Fatalf("the team message = %q", raised)
+	}
+	var open api.AlertsList
+	alertCall(t, inst, "GET", "/api/v1/alerts", nil, &open)
+	if len(open.Alerts) != 1 || open.Alerts[0].Kind != api.AlertKindRateLimit || open.Alerts[0].Subject != "pi" {
+		t.Fatalf("open records = %+v, want the one rate_limit record", open.Alerts)
 	}
 }

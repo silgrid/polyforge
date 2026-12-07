@@ -437,6 +437,39 @@ CREATE TABLE IF NOT EXISTS alert_settings (
   updated_by           TEXT NOT NULL REFERENCES users(id),
   updated_at           TEXT NOT NULL
 );
+
+-- Run notes (deploy/sql/v0.3.4 adds them to older databases;
+-- core/notes.go). One row per note a work item's step recorded: who wrote
+-- it (step, round, spawn, the session's machine) and when (noted_at, the
+-- host's stamp of the call), the wrap's mark and a person's conclusion,
+-- all in state. dedup names the note within its work item, so a forwarded
+-- note retried after a lost answer is stored once.
+CREATE TABLE IF NOT EXISTS wi_notes (
+  id                TEXT PRIMARY KEY,
+  work_item_id      TEXT NOT NULL REFERENCES work_items(id),
+  kind              TEXT NOT NULL CHECK (kind IN ('decision','question','notice','out_of_scope','risk')),
+  title             TEXT NOT NULL,
+  body              TEXT NOT NULL DEFAULT '',
+  evidence          TEXT NOT NULL DEFAULT '',
+  step              TEXT NOT NULL DEFAULT '',
+  round             INTEGER NOT NULL DEFAULT 0,
+  spawn             INTEGER NOT NULL DEFAULT 0,
+  machine_id        TEXT NOT NULL,
+  dedup             TEXT NOT NULL,
+  noted_at          TEXT NOT NULL,
+  created_at        TEXT NOT NULL,
+  state             TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','handled','pending','follow_up','dropped','agreed','disagreed','deferred')),
+  mark_reason       TEXT,
+  marked_at         TEXT,
+  resolution_reason TEXT,
+  resolved_by       TEXT REFERENCES users(id),
+  resolved_at       TEXT,
+  followup_wi_id    TEXT REFERENCES work_items(id),
+  defer_milestone   TEXT,
+  defer_wi_id       TEXT REFERENCES work_items(id),
+  UNIQUE (work_item_id, dedup)
+);
+CREATE INDEX IF NOT EXISTS idx_wi_notes_state ON wi_notes(state, work_item_id);
 `
 
 // Open opens (creating if needed) the Core database at
