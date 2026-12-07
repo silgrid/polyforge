@@ -261,6 +261,29 @@ test.describe('in the page, a phone browser', () => {
     await fitsWidth(page);
   });
 
+  test('Harness › Claude Code on a phone: AGENTS.md only says to edit it on a computer, and reads nothing (polyforge#334)', async ({ page }) => {
+    test.setTimeout(90_000);
+    const reads: string[] = [];
+    await page.route('**/api/settings/harness-instructions', route => {
+      reads.push(route.request().method());
+      const side = { file: '~/.claude/CLAUDE.md', exists: true, content: 'synthetic rules', version: 'v1' };
+      return route.fulfill({ json: { claude: side, pi: { ...side, file: '~/.pi/agent/AGENTS.md' } } });
+    });
+    await signIn(page);
+    await open(page);
+    await go(page, 'Harness');
+    await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Claude Code', exact: true }).click();
+    await level(page, 'Claude Code', '设置 › Harness', '返回 Harness');
+    const tab = settings(page).getByRole('region', { name: 'AGENTS.md', exact: true });
+    await tab.scrollIntoViewIfNeeded();
+    await expect(tab).toContainText('AGENTS.md 请在电脑上编辑。');
+    await expect(tab.getByRole('button')).toHaveCount(0);
+    await expect(tab.getByRole('textbox')).toHaveCount(0);
+    await expect(tab).not.toContainText('synthetic rules');
+    expect(reads).toEqual([]);
+    await fitsWidth(page);
+  });
+
   test('Git 与 GitHub on a phone: the default identity and the GitHub account; per-remote rules and hand-written includes are a desktop\'s', async ({ page }) => {
     test.setTimeout(90_000);
     // A host with a rule and a hand-written include (shapes of git-identity.spec.ts, the real route's).
