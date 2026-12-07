@@ -35,6 +35,12 @@ async function open(page: Page, name: RegExp) {
 
 const emit = async (request: APIRequestContext, id: string, event: object) =>
   expect((await request.post('/__fixture/emit', { data: { id, event } })).ok()).toBe(true);
+/** A message as the host reports it live: naming the row the routed history holds it under. */
+const said = async (request: APIRequestContext, id: string, message: object, entryId: string) =>
+  emit(request, id, { type: 'message_end', message: { ...message, entryId } });
+/** The rows the next prompts' echoes take in the routed history. */
+const promptRows = async (request: APIRequestContext, id: string, rows: string[]) =>
+  expect((await request.post('/__fixture/prompt-rows', { data: { id, rows } })).ok()).toBe(true);
 
 /** Runs a call the way the host reports it: its start, then its end. */
 async function runCall(request: APIRequestContext, id: string, n: number, toolName: string, args: Record<string, unknown>, isError = false) {
@@ -73,14 +79,15 @@ test('Pi: one head per turn and texts interleaved with tool cards live, after th
   await routeHistory(page, 'seed-pi', () => rows);
   await open(page, /^Pi 历史/);
   await expect(thread(page).getByText('Pi 历史回答')).toBeVisible();
+  await promptRows(request, 'seed-pi', ['u1']);
   await page.getByLabel('消息', { exact: true }).fill('查看工单队列');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
 
-  await emit(request, 'seed-pi', { type: 'message_end', message: reply('我先读一下技能说明。', 'glm-5.3', 'zai') });
+  await said(request, 'seed-pi', reply('我先读一下技能说明。', 'glm-5.3', 'zai'), 'a1');
   await runCall(request, 'seed-pi', 1, 'read', { path: 'skills/polyforge/SKILL.md' });
   await runCall(request, 'seed-pi', 2, 'bash', { command: 'pf queue' }, true);
-  await emit(request, 'seed-pi', { type: 'message_end', message: reply('连不上（DAEMON-503），换个方式。', 'glm-5.3', 'zai') });
+  await said(request, 'seed-pi', reply('连不上（DAEMON-503），换个方式。', 'glm-5.3', 'zai'), 'a2');
   await runCall(request, 'seed-pi', 3, 'bash', { command: 'pf doctor' });
   const live = ['user:查看工单队列', 'head:pi/glm-5.3', 'say:我先读一下技能说明。', 'tool:读取 skills/polyforge/SKILL.md', 'tool:运行 pf queue',
     'say:连不上（DAEMON-503）', 'tool:运行 pf doctor'];
@@ -95,7 +102,7 @@ test('Pi: one head per turn and texts interleaved with tool cards live, after th
     ['t1', call(1, 'read', { path: 'skills/polyforge/SKILL.md' })], ['t2', call(2, 'bash', { command: 'pf queue' }, true)],
     ['a2', reply('连不上（DAEMON-503），换个方式。', 'glm-5.3', 'zai')], ['t3', call(3, 'bash', { command: 'pf doctor' })],
     ['a3', reply('流式回答完成', 'glm-5.3', 'zai')]];
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', entryId: 'a3' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   // Ended: the process folds under one line between the head and the answer.
   const ended = ['user:查看工单队列', 'fold', 'head:pi/glm-5.3', 'say:流式回答完成'];
@@ -123,13 +130,14 @@ test('Claude: one head per turn and texts interleaved with tool cards, live and 
   await routeHistory(page, 'seed-claude', () => rows);
   await open(page, /^Claude 历史/);
   await expect(thread(page).getByText('Claude 历史回答')).toBeVisible();
+  await promptRows(request, 'seed-claude', ['c2']);
   await page.getByLabel('消息', { exact: true }).fill('列出改动');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
   // The Claude adapter reports each text block as a message of its own and each tool_use block as a call.
-  await emit(request, 'seed-claude', { type: 'message_end', message: sonnet('先看一下状态。') });
+  await said(request, 'seed-claude', sonnet('先看一下状态。'), 'c3');
   await runCall(request, 'seed-claude', 11, 'Bash', { command: 'git status' });
-  await emit(request, 'seed-claude', { type: 'message_end', message: sonnet('有两处改动。') });
+  await said(request, 'seed-claude', sonnet('有两处改动。'), 'c5');
   await runCall(request, 'seed-claude', 12, 'Read', { file_path: 'README.md' });
   const live = ['user:列出改动', 'head:Claude Code/Sonnet 4.5', 'say:先看一下状态。', 'tool:运行 git status', 'say:有两处改动。',
     'tool:读取 README.md'];
@@ -137,7 +145,7 @@ test('Claude: one head per turn and texts interleaved with tool cards, live and 
 
   rows = [...rows, ['c2', user('列出改动')], ['c3', sonnet('先看一下状态。')], ['c4', call(11, 'Bash', { command: 'git status' })],
     ['c5', sonnet('有两处改动。')], ['c6', call(12, 'Read', { file_path: 'README.md' })], ['c7', sonnet('流式回答完成')]];
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', entryId: 'c7' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await expect.poll(() => order(page, '列出改动', texts)).toEqual(['user:列出改动', 'fold', 'head:Claude Code/Sonnet 4.5', 'say:流式回答完成']);
   await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*2 条消息 · 2 次工具调用$/);
@@ -185,10 +193,11 @@ test('a turn read back mid-run continues in order: its stored rows first, then w
   let rows: Row[] = [['u0', user('历史提问')], ['a0', reply('Pi 历史回答')]];
   await routeHistory(page, 'seed-pi', () => rows);
   await open(page, /^Pi 历史/);
+  await promptRows(request, 'seed-pi', ['u1']);
   await page.getByLabel('消息', { exact: true }).fill('检查配置');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
-  await emit(request, 'seed-pi', { type: 'message_end', message: reply('先读配置。', 'glm-5.3', 'zai') });
+  await said(request, 'seed-pi', reply('先读配置。', 'glm-5.3', 'zai'), 'a1');
   await runCall(request, 'seed-pi', 31, 'read', { path: 'workspace.yaml' });
   rows = [...rows, ['u1', user('检查配置')], ['a1', reply('先读配置。', 'glm-5.3', 'zai')], ['t1', call(31, 'read', { path: 'workspace.yaml' })]];
 
@@ -198,7 +207,7 @@ test('a turn read back mid-run continues in order: its stored rows first, then w
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await expect(page.locator('.session-location .session-sr-only')).toHaveText('实时事件已连接');
   await runCall(request, 'seed-pi', 32, 'bash', { command: 'pf doctor' });
-  await emit(request, 'seed-pi', { type: 'message_end', message: reply('配置缺一项。', 'glm-5.3', 'zai') });
+  await said(request, 'seed-pi', reply('配置缺一项。', 'glm-5.3', 'zai'), 'a2');
   await runCall(request, 'seed-pi', 33, 'edit', { path: 'workspace.yaml' });
   await expect.poll(() => order(page, '检查配置', texts)).toEqual(['user:检查配置', 'head:pi/glm-5.3', 'say:先读配置。', 'tool:读取 workspace.yaml',
     'tool:运行 pf doctor', 'say:配置缺一项。', 'tool:编辑 workspace.yaml', 'working']);
@@ -264,12 +273,13 @@ test('only a turn\'s answer keeps the 复制 row under it; the replies before it
   expect((await look('先读第一份。')).opacity).toBe('1');
 
   // A running turn keeps no 复制 row and no time until it ends; then its answer has them.
+  await promptRows(request, 'seed-pi', ['u2']);
   await page.getByLabel('消息', { exact: true }).fill('再核对一次');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
-  await emit(request, 'seed-pi', { type: 'message_end', message: timed('先看目录。', 10) });
+  await said(request, 'seed-pi', timed('先看目录。', 10), 'b1');
   await runCall(request, 'seed-pi', 43, 'bash', { command: 'ls' });
-  await emit(request, 'seed-pi', { type: 'message_end', message: timed('目录无误。', 11) });
+  await said(request, 'seed-pi', timed('目录无误。', 11), 'b2');
   await expect(article('目录无误。')).toBeVisible();
   await page.mouse.move(1, 1);
   for (const text of ['先看目录。', '目录无误。']) {
@@ -278,7 +288,7 @@ test('only a turn\'s answer keeps the 复制 row under it; the replies before it
   }
   rows = [...rows, ['u2', user('再核对一次')], ['b1', timed('先看目录。', 10)], ['s1', call(43, 'bash', { command: 'ls' })],
     ['b2', timed('目录无误。', 11)], ['b3', timed('流式回答完成', 12)]];
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', entryId: 'b3' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   expect(await look('流式回答完成')).toMatchObject({ position: 'static', opacity: '1' });
   // Its 复制 on hover, as every message's (pi-web); the time shows.

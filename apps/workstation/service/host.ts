@@ -78,6 +78,11 @@ export class SessionHost {
   private dispatching = false;
   private delivering = false;
   private controlling = false;
+  /**
+   * The page's request IDs (its Idempotency-Key) of the prompt and the messages delivered into this turn that no user
+   * message has taken yet: the page matches its own copy of a message to the runtime's by it.
+   */
+  private sends: { id: string; text?: string }[] = [];
   private catalogRead?: { result: Promise<Catalog | null>; expiresAt: number };
   private commandRead?: { result: Promise<SessionCommand[] | null>; expiresAt: number };
   private forkLock?: { changed: boolean };
@@ -440,7 +445,7 @@ export class SessionHost {
     await (slot.starting ?? this.start(slot, this.store.runtimeDir(this.session.id)));
   }
 
-  prompt(text: string, images: readonly ImageAttachment[] = [], rewound?: { resumeAt: string; cut: string }): void {
+  prompt(text: string, images: readonly ImageAttachment[] = [], rewound?: { resumeAt: string; cut: string }, sendId?: string): void {
     this.authorizeCommand();
     this.rejectDuringFork();
     const slot = this.slot ?? {};
@@ -449,6 +454,7 @@ export class SessionHost {
       throw new HttpError(409, 'Session is busy.', { accepted: false });
     }
     if (rewound) Object.assign(slot, rewound);
+    this.sends = sendId ? [{ id: sendId }] : [];
     const stateDir = this.store.runtimeDir(this.session.id);
     const wasInterrupted = this.session.inFlight;
     this.store.update(this.session, { inFlight: true });
@@ -464,7 +470,7 @@ export class SessionHost {
    * entry its truncating resume keeps up to. Refused, changing nothing, while the session is held or background work runs.
    */
   async edit(text: string, images: readonly ImageAttachment[], rowId: string, rewind: () => Promise<{ resumeAt?: string }>,
-    verify: () => void): Promise<void> {
+    verify: () => void, sendId?: string): Promise<void> {
     this.authorizeCommand();
     this.rejectDuringFork();
     const slot = this.slot;
@@ -478,7 +484,7 @@ export class SessionHost {
       this.authorizeCommand();
       ({ resumeAt } = await rewind());
     } finally { this.controlling = false; }
-    this.prompt(text, images, resumeAt === undefined ? undefined : { resumeAt, cut: rowId });
+    this.prompt(text, images, resumeAt === undefined ? undefined : { resumeAt, cut: rowId }, sendId);
   }
 
   /**
@@ -498,7 +504,7 @@ export class SessionHost {
     finally { clearTimeout(timer); }
   }
 
-  async deliver(text: string, mode: 'steer' | 'followUp', images: readonly ImageAttachment[]): Promise<void> {
+  async deliver(text: string, mode: 'steer' | 'followUp', images: readonly ImageAttachment[], sendId?: string): Promise<void> {
     this.authorizeCommand();
     this.rejectDuringFork();
     if (mode === 'followUp' && this.session.harness !== 'pi') {
@@ -512,9 +518,13 @@ export class SessionHost {
       throw new HttpError(409, 'The session cannot accept a message during this turn.', { accepted: false });
     }
     this.delivering = true;
+    // Registered before it goes: a runtime may echo it before it confirms the delivery.
+    const send = sendId === undefined ? undefined : { id: sendId, text };
+    if (send) this.sends.push(send);
     try {
       await runtime.deliver(text, mode, images);
     } catch (error) {
+      if (send) this.sends = this.sends.filter(item => item !== send);
       // Refused before anything was written: nothing to check, the page keeps the draft and says why.
       if (error instanceof DeliveryRefused) throw new HttpError(409, error.message, { accepted: false, reason: error.reason });
       throw new HttpError(502, 'The runtime did not confirm message delivery.');
@@ -680,8 +690,9 @@ export class SessionHost {
     try {
       if (slot.cut !== undefined) {
         if (event.type === 'message_end' && record(event.message)?.role === 'user' && !slot.echo) {
-          slot.echo = event;
-          this.publish(event);
+          // Recorded once Claude moved its branch, under the row ID the page already holds.
+          slot.echo = this.stamp(event, randomUUID());
+          this.publish(slot.echo);
           return;
         }
         if (!ownEvents.has(event.type)) {
@@ -689,7 +700,7 @@ export class SessionHost {
           if (!this.store.truncateHistory(this.session.id, slot.cut)) this.store.update(this.session, { firstMessage: undefined });
           const echo = slot.echo;
           slot.cut = slot.echo = undefined;
-          if (echo) this.recordMessage(echo.message);
+          if (echo) this.recordMessage(echo);
         }
       }
       if (this.turn) {
@@ -755,7 +766,7 @@ export class SessionHost {
           this.backgroundEvent(event);
           return;
         case 'message_end':
-          this.recordMessage(event.message);
+          event = this.recordMessage(this.stamp(event, randomUUID()));
           break;
         case 'agent_settled':
         case 'prompt_done':
@@ -768,14 +779,38 @@ export class SessionHost {
     }
   }
 
-  private recordMessage(input: unknown): void {
-    this.store.append(this.session.id, input);
-    const message = record(input);
+  /**
+   * A message event with the history row ID it is recorded under and, for a user message, the page's request ID of the
+   * send it echoes: the page drops its live copy once a history read holds that row, and its own copy once the echo
+   * names its send.
+   */
+  private stamp(event: Data, entryId: string): Data {
+    const message = record(event.message);
+    if (!message) return event;
+    const sendId = message.role === 'user' ? this.claimSend(message) : undefined;
+    return { ...event, message: { ...message, entryId, ...(sendId ? { requestId: sendId } : {}) } };
+  }
+
+  /** The prompt's echo is the first user message after it (Pi expands a skill command); a delivered one has its text. */
+  private claimSend(message: Record<string, unknown>): string | undefined {
+    const text = (typeof message.content === 'string' ? [message.content] : Array.isArray(message.content) ? message.content
+      .flatMap(block => record(block)?.type === 'text' && typeof record(block)?.text === 'string' ? [record(block)!.text as string] : []) : []).join('\n');
+    const at = this.sends.findIndex(send => send.text === undefined || send.text === text);
+    return at < 0 ? undefined : this.sends.splice(at, 1)[0].id;
+  }
+
+  /** Records a stamped message event (stamp); one the history keeps nothing of loses its row ID. */
+  private recordMessage(event: Data): Data {
+    const message = record(event.message);
+    const { entryId, requestId, ...input } = message ?? {};
+    const recorded = this.store.append(this.session.id, input, entryId as string, requestId as string | undefined);
+    if (!recorded && message) event = { ...event, message: { ...input, ...(requestId ? { requestId } : {}) } };
     if (!this.session.firstMessage && message?.role === 'user') {
       const blocks = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];
       const text = blocks.map(block => record(block)).find(block => block?.type === 'text' && typeof block.text === 'string')?.text;
       if (typeof text === 'string' && text.trim()) this.store.update(this.session, { firstMessage: text.trim().slice(0, 160) });
     }
+    return event;
   }
 
   private toolEvent(event: Data): void {
@@ -919,6 +954,7 @@ export class SessionHost {
       if (this.agentCalls.size > agentCallMemory) this.agentCalls.delete(this.agentCalls.keys().next().value!);
     }
     this.turn = undefined;
+    this.sends = [];
     for (const id of this.dialogs.keys()) this.closeDialog(id);
   }
 

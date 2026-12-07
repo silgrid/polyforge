@@ -62,7 +62,9 @@ export class AnalysisFace {
 
   /**
    * Go newAnalysisQueue + load: reads the previous run's <dataDir>/analysis-queue.json (missing = none; an unparsable
-   * copy is set aside as .corrupt and logged, never fatal). Once, before the face serves.
+   * copy is set aside as .corrupt and logged, never fatal), then starts the analysis rounds, whose first tick releases
+   * what the previous run journaled. Once, before the face serves; a loaded face is closed (close() waits for that
+   * tick), or its journal may still be written.
    */
   async load(): Promise<void> {
     await this.queue.load();
