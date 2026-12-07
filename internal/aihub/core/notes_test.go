@@ -139,7 +139,7 @@ func TestNoteMarkOnlyOpenAndConclusionsStay(t *testing.T) {
 	if _, err := env.WIs.MarkNote(wi, a.ID, "m1", api.RunNoteMark{State: api.NotePending}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.WIs.ResolveNote(a.ID, env.UserID, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); err != nil {
+	if _, err := env.WIs.ResolveNote(a.ID, env.UserID, api.NoteBasisAdmin, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.WIs.MarkNote(wi, a.ID, "m1", api.RunNoteMark{State: api.NoteDropped}); !IsCode(err, api.ErrCoreConflict) {
@@ -218,18 +218,18 @@ func TestNotesMilestoneGateAndDeferral(t *testing.T) {
 	if g := gate("rc.2"); g != "a1,a2" {
 		t.Fatalf("rc.2 gate = %s", g)
 	}
-	if _, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.RunNoteResolve{Decision: api.NoteDecisionDefer}); !IsCode(err, api.ErrCoreBadInput) {
+	if _, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.NoteBasisMaintainer, api.RunNoteResolve{Decision: api.NoteDecisionDefer}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("a deferral without a target: %v", err)
 	}
-	if _, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.RunNoteResolve{Decision: api.NoteDecisionDefer, DeferMilestone: "rc.3", DeferWI: b}); !IsCode(err, api.ErrCoreBadInput) {
+	if _, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.NoteBasisMaintainer, api.RunNoteResolve{Decision: api.NoteDecisionDefer, DeferMilestone: "rc.3", DeferWI: b}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("a deferral with two targets: %v", err)
 	}
-	d, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.RunNoteResolve{Decision: api.NoteDecisionDefer, DeferMilestone: "rc.3", Reason: "after the release"})
-	if err != nil || d.State != api.NoteDeferred || d.ResolvedBy != env.UserID || d.ResolvedAt == "" {
+	d, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.NoteBasisMaintainer, api.RunNoteResolve{Decision: api.NoteDecisionDefer, DeferMilestone: "rc.3", Reason: "after the release"})
+	if err != nil || d.State != api.NoteDeferred || d.ResolvedBy != env.UserID || d.ResolvedAt == "" || d.ResolvedBasis != api.NoteBasisMaintainer {
 		t.Fatalf("defer: %v %+v", err, d)
 	}
-	w, err := env.WIs.ResolveNote(notes[1].ID, env.UserID, api.RunNoteResolve{Decision: api.NoteDecisionDefer, DeferWI: "alpha#2"})
-	if err != nil || w.DeferWI != b {
+	w, err := env.WIs.ResolveNote(notes[1].ID, env.UserID, api.NoteBasisReporter, api.RunNoteResolve{Decision: api.NoteDecisionDefer, DeferWI: "alpha#2"})
+	if err != nil || w.DeferWI != b || w.ResolvedBasis != api.NoteBasisReporter {
 		t.Fatalf("defer to a work item: %v %+v", err, w)
 	}
 	if g := gate("rc.2"); g != "" {
@@ -239,13 +239,13 @@ func TestNotesMilestoneGateAndDeferral(t *testing.T) {
 		t.Fatalf("rc.3 gate = %s, want the deferral to rc.3 and its own", g)
 	}
 	// a deferred note is concluded again later; repeating answers it as it is
-	if _, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); err != nil {
+	if _, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.NoteBasisMaintainer, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); err != nil {
 		t.Fatal(err)
 	}
-	if again, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); err != nil || again.State != api.NoteAgreed {
-		t.Fatalf("agree twice: %v", err)
+	if again, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.NoteBasisReporter, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); err != nil || again.State != api.NoteAgreed || again.ResolvedBasis != api.NoteBasisMaintainer {
+		t.Fatalf("agree twice: %v, want the first conclusion and its basis kept", err)
 	}
-	if _, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.RunNoteResolve{Decision: api.NoteDecisionDefer, DeferMilestone: "rc.4"}); !IsCode(err, api.ErrCoreConflict) {
+	if _, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.NoteBasisMaintainer, api.RunNoteResolve{Decision: api.NoteDecisionDefer, DeferMilestone: "rc.4"}); !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("deferring an agreed note: %v, want CORE-409", err)
 	}
 }
@@ -255,16 +255,19 @@ func TestNoteResolveWaitsForTheWrap(t *testing.T) {
 	wi := mustCreateWI(t, env, "notes", nil, "")
 	noteSession(t, env, wi, api.StatusRunning, "m1")
 	n := mustNote(t, env, wi, "m1", noteReq(api.NoteKindDecision, "a", "a"))
-	if _, err := env.WIs.ResolveNote(n.ID, env.UserID, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); !IsCode(err, api.ErrCoreConflict) {
+	if _, err := env.WIs.ResolveNote(n.ID, env.UserID, api.NoteBasisAdmin, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("an open note of a running item: %v, want CORE-409", err)
 	}
 	if _, err := env.WIs.MarkNote(wi, n.ID, "m1", api.RunNoteMark{State: api.NoteFollowUp}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.WIs.ResolveNote(n.ID, env.UserID, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); !IsCode(err, api.ErrCoreConflict) {
+	if _, err := env.WIs.ResolveNote(n.ID, env.UserID, api.NoteBasisAdmin, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("a follow-up note: %v, want CORE-409", err)
 	}
-	if _, err := env.WIs.ResolveNote("win_nope", env.UserID, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); !IsCode(err, api.ErrCoreNotFound) {
+	if _, err := env.WIs.ResolveNote(n.ID, env.UserID, "writer", api.RunNoteResolve{Decision: api.NoteDecisionAgree}); !IsCode(err, api.ErrCoreInternal) {
+		t.Fatalf("a basis that is none of the three: %v", err)
+	}
+	if _, err := env.WIs.ResolveNote("win_nope", env.UserID, api.NoteBasisAdmin, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("no such note: %v", err)
 	}
 }
@@ -284,7 +287,7 @@ func TestNoteDisagreeOnceInTheCreateTransaction(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer tx.Rollback()
-		if err := disagreeNote(tx, api.RunNoteDisagree{ID: n.ID, Reason: reason}, followup, env.UserID); err != nil {
+		if err := disagreeNote(tx, api.RunNoteDisagree{ID: n.ID, Reason: reason}, followup, env.UserID, api.NoteBasisMaintainer); err != nil {
 			return err
 		}
 		return tx.Commit()
@@ -296,7 +299,7 @@ func TestNoteDisagreeOnceInTheCreateTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := noteByID(env.DB, n.ID)
-	if got.State != api.NoteDisagreed || got.FollowupWI != followup || got.ResolutionReason != "B is right" {
+	if got.State != api.NoteDisagreed || got.FollowupWI != followup || got.ResolutionReason != "B is right" || got.ResolvedBasis != api.NoteBasisMaintainer {
 		t.Fatalf("disagreed note %+v", got)
 	}
 	err := disagree("again")

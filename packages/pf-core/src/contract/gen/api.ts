@@ -1005,6 +1005,7 @@ export interface RunNote {
   resolution_reason?: string; // ResolutionReason string
   resolved_by?: string; // ResolvedBy string
   resolved_at?: string; // ResolvedAt string
+  resolved_basis?: string; // ResolvedBasis string
   followup_wi?: string; // FollowupWI string
   defer_milestone?: string; // DeferMilestone string
   defer_wi?: string; // DeferWI string
@@ -1029,6 +1030,7 @@ export const RunNote: GoType<RunNote> = go.struct("api.RunNote", () => [
   go.field("resolution_reason", go.string, 'omitempty'),
   go.field("resolved_by", go.string, 'omitempty'),
   go.field("resolved_at", go.string, 'omitempty'),
+  go.field("resolved_basis", go.string, 'omitempty'),
   go.field("followup_wi", go.string, 'omitempty'),
   go.field("defer_milestone", go.string, 'omitempty'),
   go.field("defer_wi", go.string, 'omitempty'),

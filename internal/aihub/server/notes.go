@@ -129,7 +129,8 @@ func (s *Server) hResolveNote(w http.ResponseWriter, r *http.Request, idn *ident
 	if err := g.requireOwnerDecision(); err != nil {
 		return core.Fail(api.ErrCoreNotFound, "", "run note %s", nid)
 	}
-	if !g.ownerDecision() {
+	basis := noteResolveBasis(g)
+	if basis == "" {
 		return core.Fail(api.ErrAuthForbidden, "", "a run note is concluded by its work item's reporter, a project maintainer or an admin")
 	}
 	if err := s.refuseDeactivated(g.projectID); err != nil {
@@ -139,9 +140,23 @@ func (s *Server) hResolveNote(w http.ResponseWriter, r *http.Request, idn *ident
 	if err := decodeBodyStrict(r, &req); err != nil {
 		return err
 	}
-	n, err := s.WIs.ResolveNote(nid, idn.UserID, req)
+	n, err := s.WIs.ResolveNote(nid, idn.UserID, basis, req)
 	if err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, n)
+}
+
+// noteResolveBasis is the strongest role the caller concludes the note's
+// work item in ("" = none): the same people ownerDecision admits.
+func noteResolveBasis(g *wiGrant) string {
+	switch {
+	case g.admin:
+		return api.NoteBasisAdmin
+	case g.role == "maintainer":
+		return api.NoteBasisMaintainer
+	case g.reporter:
+		return api.NoteBasisReporter
+	}
+	return ""
 }
