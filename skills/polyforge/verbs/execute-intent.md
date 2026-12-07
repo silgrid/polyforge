@@ -125,7 +125,14 @@ tests, commit, push, PR — with no ticket until after the PR; the daemon had
 correctly refused the bundle-less ticket, and nothing loaded told the
 session not to).
 
-The exceptions are delivery mechanics, not execution: merging a
+The one way the hands-on work happens in the session is the owner's own
+choice: when the owner says to work a ticket in the session, it is claimed
+first with `pf submit <id> --session` (`verbs/submit.md`), the work is done in
+the session's own working copy (never under `.repo/`), the landing commit
+names the ticket and `pf wrap <id>` closes it. Without that claim the rule
+above stands.
+
+The other exceptions are delivery mechanics, not execution: merging a
 ship-produced PR and resolving its conflicts in the workspace clone stays on
 session rule 6's named-WI path (ruling 2, 2026-10-10); execution work never
 takes that path.

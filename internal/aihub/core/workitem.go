@@ -1021,6 +1021,12 @@ func refuseUnbindWhileBlockingTx(tx *sql.Tx, wiID string) error {
 // changes. A machine whose analysis round expired or was taken over
 // therefore cannot overwrite the round that replaced it.
 func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, actor string) (*WIView, error) {
+	return m.PatchJudged(idOrSlug, fields, actor, "")
+}
+
+// PatchJudged is Patch with the basis the caller's gate found for the
+// patch's transition, recorded on its status_changed event.
+func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessage, actor, basis string) (*WIView, error) {
 	expected := ""
 	if raw, ok := fields["expected_updated_at"]; ok {
 		delete(fields, "expected_updated_at")
@@ -1074,8 +1080,9 @@ func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, ac
 	if raw, ok := fields["transition"]; ok {
 		delete(fields, "transition")
 		if json.Unmarshal(raw, &move) != nil || move == nil {
-			return nil, Fail(api.ErrCoreBadInput, "", "transition must be {from, to, note?}")
+			return nil, Fail(api.ErrCoreBadInput, "", "transition must be {from, to, note?, approve?}")
 		}
+		move.Basis = basis
 	}
 	rawPin, pinPatched := fields["lane_pin"]
 	var pin *api.LanePin
@@ -1638,6 +1645,12 @@ func transitionTx(tx *sql.Tx, id string, req api.TransitionRequest, actor, now s
 	payload := map[string]any{"from": req.From, "to": req.To}
 	if req.Note != "" {
 		payload["note"] = req.Note
+	}
+	if req.Basis != "" {
+		payload["basis"] = req.Basis
+	}
+	if req.Approve {
+		payload["approved"] = true
 	}
 	return appendEventTx(tx, id, now, actor, "status_changed", payload)
 }

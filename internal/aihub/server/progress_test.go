@@ -54,7 +54,7 @@ func signedPost(t *testing.T, e *srvEnv, key, machineID string, priv ed25519.Pri
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set(machinesign.HeaderMachineID, machineID)
 	req.Header.Set(machinesign.HeaderTimestamp, strconv.FormatInt(ts, 10))
-	req.Header.Set(machinesign.HeaderSignature, machinesign.Sign(priv, "POST", path, raw, ts, machineID))
+	req.Header.Set(machinesign.HeaderSignature, machinesign.Sign(priv, "POST", path, raw, ts, machineID, ""))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("POST %s: %v", path, err)

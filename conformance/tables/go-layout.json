@@ -2878,6 +2878,12 @@
           "go": "Note",
           "type": "string",
           "omitempty": true
+        },
+        {
+          "name": "approve",
+          "go": "Approve",
+          "type": "bool",
+          "omitempty": true
         }
       ]
     },

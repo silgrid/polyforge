@@ -10,7 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -54,8 +54,8 @@ class FakeDaemon:
         return 1, b"", b"unexpected"
 
 
-def record(**over: object) -> Dict[str, object]:
-    r: Dict[str, object] = {
+def record(**over: Any) -> Dict[str, Any]:
+    r: Dict[str, Any] = {
         "schema": "pf-wrap/1",
         "conclusion": "landed; review passed in round 2",
         "evidence": ["artifacts/review.json"],

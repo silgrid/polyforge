@@ -3271,8 +3271,8 @@ def brief(inv: Invocation, args: List[str]) -> int:
     if not isinstance(doc, dict):
         inv.summary = "not judged: %s is not the JSON object expected" % WORK_ITEM_DOC
         return 2
-    content = doc.get("content") if isinstance(doc.get("content"), str) else ""
-    goal = doc.get("goal") if isinstance(doc.get("goal"), str) else ""
+    content = raw if isinstance(raw := doc.get("content"), str) else ""
+    goal = raw if isinstance(raw := doc.get("goal"), str) else ""
     path = c.path(ns.brief, DEFAULT_BRIEF)
     plan = briefdoc.approved_plan(content)
     crit = briefdoc.criteria(content)
@@ -3416,9 +3416,9 @@ def fixup(inv: Invocation, args: List[str], environ: Mapping[str, str],
         base = judged.get(name, "")
         if not base:
             continue
-        out, err = run_git(os.path.join(c.repos_dir, name), "diff", "--name-only", "--no-renames", "%s..HEAD" % base)
-        if err is not None:
-            not_judged.append({"item": "X4", "reason": "repos/%s: the fix's changed files are unreadable: %s" % (name, err)})
+        out, gerr = run_git(os.path.join(c.repos_dir, name), "diff", "--name-only", "--no-renames", "%s..HEAD" % base)
+        if gerr is not None:
+            not_judged.append({"item": "X4", "reason": "repos/%s: the fix's changed files are unreadable: %s" % (name, gerr)})
             continue
         for path in (x.strip() for x in out.split("\n")):
             if not path:
