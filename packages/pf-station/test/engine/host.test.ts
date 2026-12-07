@@ -10,6 +10,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { defaultMaxConcurrentJobs } from '@polyforge/pf-core/config';
 
 const T = { timeout: 60_000 };
 const MAIN = fileURLToPath(new URL('../../src/main.ts', import.meta.url));
@@ -105,7 +106,9 @@ test('a station answers GET /status on its socket, and SIGTERM ends it 0', T, as
     assert.equal(doc.shutting_down, false);
     assert.deepEqual(doc.workspaces, [w.workspace]);
     assert.deepEqual(doc.jobs, []);
-    assert.equal(doc.queue.max_concurrent, 4);
+    // no max_concurrent_jobs anywhere: the cap is the host's resource default (the station is this same host)
+    assert.equal(doc.queue.max_concurrent, defaultMaxConcurrentJobs());
+    assert.equal(doc.queue.max_configured, defaultMaxConcurrentJobs());
     assert.equal(doc.workflows_dir, WORKFLOWS);
     assert.equal(doc.cells[0].profile, 'default');
     assert.equal(doc.tasks.limit > 0, true);

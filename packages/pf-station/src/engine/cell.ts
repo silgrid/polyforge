@@ -274,6 +274,7 @@ export class CellEngine implements Cell {
       jobHeld: (wi) => this.q.isRunning(wi) || this.q.isPending(wi),
       log: (line) => host.log(line),
       now: () => host.now(),
+      roundHub: leaseHubOf(this.hub),
     });
   }
 

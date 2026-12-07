@@ -10,6 +10,7 @@ import type { Config, Manager, Slots } from '@polyforge/pf-engine/task';
 import type { Cell } from '../routes/index.ts';
 import type { StepHub } from '../step/index.ts';
 import type { AnalysisFace } from './face.ts';
+import type { RoundHub } from './rounds.ts';
 
 /**
  * The Cell's AIHub client as the analysis face uses it — the step face's hub shape (pf-core AihubClient satisfies
@@ -52,6 +53,10 @@ export interface AnalysisPorts {
   log(line: string): void;
   /** the clock (enqueued_at stamps, the redo stamp, the sweep period); default new Date() */
   now?: (() => Date) | null;
+  /** the Cell's machine-signed AIHub client the analysis rounds register on (null = none: every round is refused) */
+  roundHub: RoundHub | null;
+  /** the analysis rounds' renewal period — a test seam (default analysisRoundRenewEveryMs) */
+  roundRenewEveryMs?: number | null;
   /** Go analysisComponentsTimeout (10 s): one components.py run's bound — a test seam */
   componentsTimeoutMs?: number | null;
 }

@@ -11,7 +11,8 @@
 //     ticket comes from the task's record, never from the request);
 //   - GET /task/list, GET /task/show/{id}: any caller (reads);
 //   - GET /task/memories/search, GET /task/memories/{id}: a task token only, scoped to its running task's project.
-// No route here hands an agent an AIHub credential: every hub call runs on the Cell's own client.
+// No route here hands an agent an AIHub credential: every hub call runs on the Cell's own client — the analysis
+// rounds' signed lease calls and the fenced ticket writes included (rounds.ts).
 
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import type { Route, RouteRequest, Router } from '../routes/index.ts';
@@ -36,6 +37,8 @@ export {
 } from './analysis_queue.ts';
 export { analysisRedoRefusal, redoEntryNeeds, newAnalysisRedoRequestID } from './analysis_redo.ts';
 export { writeAnalysisSection, analysisWriteAttempts } from './analysis_write.ts';
+export { AnalysisRounds, RoundRefused, analysisLeaseKind, analysisRoundsJournalFile, analysisRoundRenewEveryMs, newAnalysisRoundID } from './rounds.ts';
+export type { RoundHub, RoundFence } from './rounds.ts';
 export { analysisComponentsSection, analysisComponentsTimeoutMs, runAnalysisTool } from './analysis_components.ts';
 export { AnalysisPrompt } from './analysis_prompt.ts';
 
