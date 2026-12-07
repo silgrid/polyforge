@@ -23786,7 +23786,7 @@
     "steps": [
      "collect",
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -23802,7 +23802,7 @@
      },
      {
       "seq": 2,
-      "kind": "protected_stop",
+      "kind": "ask",
       "step": "collect",
       "who": "owner",
       "why": "which way for collect?",
@@ -23836,14 +23836,14 @@
      {
       "seq": 7,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 8,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -23909,7 +23909,7 @@
      },
      {
       "seq": 2,
-      "kind": "protected_stop",
+      "kind": "ask",
       "step": "collect",
       "who": "owner",
       "why": "anyone there for collect?"
@@ -23982,7 +23982,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -24018,14 +24018,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -24078,7 +24078,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -24113,14 +24113,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -24173,7 +24173,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -24208,14 +24208,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -24268,7 +24268,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -24303,14 +24303,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -24363,7 +24363,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -24398,14 +24398,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -24458,7 +24458,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -24493,14 +24493,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -24553,7 +24553,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -24588,14 +24588,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -24648,7 +24648,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -24683,14 +24683,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -24743,7 +24743,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -24778,14 +24778,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -24838,7 +24838,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -24873,14 +24873,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -24933,7 +24933,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -24968,14 +24968,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -25028,7 +25028,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -25063,14 +25063,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -25123,7 +25123,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -25158,14 +25158,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -25207,7 +25207,7 @@
   },
   {
    "lane": "integrate",
-   "yaml": "script:\n  revert:\n    - {ask: 'which way for revert?', answer: 'the short one'}\n",
+   "yaml": "script:\n  land:\n    - {ask: 'which way for land?', answer: 'the short one'}\n",
    "auto": 0,
    "result": {
     "name": "s",
@@ -25218,8 +25218,8 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
-     "revert",
+     "land",
+     "land",
      "full-gate",
      "close"
     ],
@@ -25254,29 +25254,29 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
-      "kind": "protected_stop",
-      "step": "revert",
+      "kind": "ask",
+      "step": "land",
       "who": "owner",
-      "why": "which way for revert?",
+      "why": "which way for land?",
       "answer": "the short one"
      },
      {
       "seq": 7,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": true
      },
      {
       "seq": 8,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -25318,7 +25318,7 @@
   },
   {
    "lane": "integrate",
-   "yaml": "script:\n  revert:\n    - ask: 'anyone there for revert?'\n",
+   "yaml": "script:\n  land:\n    - ask: 'anyone there for land?'\n",
    "auto": 0,
    "result": {
     "name": "s",
@@ -25329,7 +25329,7 @@
     "final": "awaiting_owner",
     "steps": [
      "collect",
-     "revert"
+     "land"
     ],
     "asks": 1,
     "rewinds": 0,
@@ -25362,23 +25362,23 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
-      "kind": "protected_stop",
-      "step": "revert",
+      "kind": "ask",
+      "step": "land",
       "who": "owner",
-      "why": "anyone there for revert?"
+      "why": "anyone there for land?"
      },
      {
       "seq": 7,
       "kind": "stop",
-      "step": "revert",
+      "step": "land",
       "status": "awaiting_owner",
-      "reason": "anyone there for revert?"
+      "reason": "anyone there for land?"
      }
     ],
     "expect": null,
@@ -25387,7 +25387,7 @@
   },
   {
    "lane": "integrate",
-   "yaml": "script:\n  revert:\n    - blocked: 'revert cannot go on'\n",
+   "yaml": "script:\n  land:\n    - blocked: 'land cannot go on'\n",
    "auto": 0,
    "result": {
     "name": "s",
@@ -25398,7 +25398,7 @@
     "final": "blocked",
     "steps": [
      "collect",
-     "revert"
+     "land"
     ],
     "asks": 0,
     "rewinds": 0,
@@ -25431,23 +25431,23 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "blocked",
-      "summary": "revert cannot go on"
+      "summary": "land cannot go on"
      },
      {
       "seq": 7,
       "kind": "stop",
-      "step": "revert",
+      "step": "land",
       "status": "blocked",
-      "reason": "step blocked: revert cannot go on — evidence: artifacts/handoff.md, the section of step revert's call 0"
+      "reason": "step blocked: land cannot go on — evidence: artifacts/handoff.md, the section of step land's call 0"
      }
     ],
     "expect": null,
@@ -25456,7 +25456,7 @@
   },
   {
    "lane": "integrate",
-   "yaml": "script:\n  revert: [{done: 'revert handed off'}, {ask: x, answer: y}]\n",
+   "yaml": "script:\n  land: [{done: 'land handed off'}, {ask: x, answer: y}]\n",
    "auto": 0,
    "result": {
     "name": "s",
@@ -25467,7 +25467,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -25502,16 +25502,16 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done",
-      "summary": "revert handed off"
+      "summary": "land handed off"
      },
      {
       "seq": 7,
@@ -25563,7 +25563,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "full-gate",
      "close"
@@ -25599,14 +25599,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -25674,7 +25674,7 @@
     "final": "awaiting_owner",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate"
     ],
     "asks": 1,
@@ -25708,14 +25708,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -25757,7 +25757,7 @@
     "final": "blocked",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate"
     ],
     "asks": 0,
@@ -25791,14 +25791,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -25840,7 +25840,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -25875,14 +25875,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -25936,11 +25936,11 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "repair",
      "review",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -25975,14 +25975,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -26037,14 +26037,14 @@
      {
       "seq": 14,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 2,
       "resume": false
      },
      {
       "seq": 15,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -26097,24 +26097,24 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "repair",
      "review",
-     "revert",
+     "land",
      "full-gate",
      "repair",
      "review",
-     "revert",
+     "land",
      "full-gate",
      "repair",
      "review",
-     "revert",
+     "land",
      "full-gate",
      "full-gate",
      "repair",
      "review",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -26149,14 +26149,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -26211,14 +26211,14 @@
      {
       "seq": 14,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 2,
       "resume": false
      },
      {
       "seq": 15,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -26273,14 +26273,14 @@
      {
       "seq": 23,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 3,
       "resume": false
      },
      {
       "seq": 24,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -26335,14 +26335,14 @@
      {
       "seq": 32,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 4,
       "resume": false
      },
      {
       "seq": 33,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -26413,14 +26413,14 @@
      {
       "seq": 43,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 5,
       "resume": false
      },
      {
       "seq": 44,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -26473,19 +26473,19 @@
     "final": "cancelled",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "repair",
      "review",
-     "revert",
+     "land",
      "full-gate",
      "repair",
      "review",
-     "revert",
+     "land",
      "full-gate",
      "repair",
      "review",
-     "revert",
+     "land",
      "full-gate",
      "full-gate"
     ],
@@ -26520,14 +26520,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -26582,14 +26582,14 @@
      {
       "seq": 14,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 2,
       "resume": false
      },
      {
       "seq": 15,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -26644,14 +26644,14 @@
      {
       "seq": 23,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 3,
       "resume": false
      },
      {
       "seq": 24,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -26706,14 +26706,14 @@
      {
       "seq": 32,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 4,
       "resume": false
      },
      {
       "seq": 33,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -26771,24 +26771,24 @@
     "final": "awaiting_owner",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "repair",
      "review",
-     "revert",
+     "land",
      "full-gate",
      "repair",
      "review",
-     "revert",
+     "land",
      "full-gate",
      "repair",
      "review",
-     "revert",
+     "land",
      "full-gate",
      "full-gate",
      "repair",
      "review",
-     "revert",
+     "land",
      "full-gate"
     ],
     "asks": 2,
@@ -26822,14 +26822,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -26884,14 +26884,14 @@
      {
       "seq": 14,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 2,
       "resume": false
      },
      {
       "seq": 15,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -26946,14 +26946,14 @@
      {
       "seq": 23,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 3,
       "resume": false
      },
      {
       "seq": 24,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -27008,14 +27008,14 @@
      {
       "seq": 32,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 4,
       "resume": false
      },
      {
       "seq": 33,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -27086,14 +27086,14 @@
      {
       "seq": 43,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 5,
       "resume": false
      },
      {
       "seq": 44,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -27135,7 +27135,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close",
      "close"
@@ -27171,14 +27171,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -27246,7 +27246,7 @@
     "final": "awaiting_owner",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -27281,14 +27281,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -27343,7 +27343,7 @@
     "final": "blocked",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -27378,14 +27378,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -27440,7 +27440,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -27475,14 +27475,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -27536,7 +27536,7 @@
     "final": "completed",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate",
      "close"
     ],
@@ -27571,14 +27571,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {
@@ -27623,7 +27623,7 @@
      "rewinds": 9
     },
     "mismatches": [
-     "steps: want [collect], got [collect revert full-gate close]",
+     "steps: want [collect], got [collect land full-gate close]",
      "final: want blocked, got completed",
      "asks: want 9, got 0",
      "rewinds: want 9, got 0"
@@ -27676,7 +27676,7 @@
      {
       "seq": 5,
       "kind": "stop",
-      "step": "revert",
+      "step": "land",
       "status": "limit",
       "reason": "the run reached 1 dispatches without a stop"
      }
@@ -27699,7 +27699,7 @@
     "final": "limit",
     "steps": [
      "collect",
-     "revert",
+     "land",
      "full-gate"
     ],
     "asks": 0,
@@ -27733,14 +27733,14 @@
      {
       "seq": 5,
       "kind": "step_start",
-      "step": "revert",
+      "step": "land",
       "round": 1,
       "resume": false
      },
      {
       "seq": 6,
       "kind": "handoff",
-      "step": "revert",
+      "step": "land",
       "status": "done"
      },
      {

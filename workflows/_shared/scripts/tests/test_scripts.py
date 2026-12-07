@@ -1,10 +1,10 @@
-"""The step scripts sync.py, merge.py, revert.py and run.py end to end, as a
+"""The step scripts sync.py, merge.py, land.py and run.py end to end, as a
 skill runs them — ``"$PF_PYTHON" "$PF_SHARED_DIR/scripts/<x>.py" …`` — on
 fixture repositories, with the fake gh (tests/fakegh.sh: PRs as files, a
 merge a real --no-ff merge into the bare origin) and the fake docker
 (tests/fakedocker.sh) first on the PATH: the exit codes, the result
 file (its JSON Schema), the files beside it (merge's landing record,
-revert's hub writes) and what the repositories end up holding."""
+land's plan) and what the repositories end up holding."""
 
 import hashlib
 import json
@@ -379,11 +379,10 @@ class MergeScriptTest(unittest.TestCase):
         self.assertIn("both required", err)
 
 
-# FAKE_PF answers `pf --json step hub get <ref>` from FAKE_PF_ITEMS (a
-# JSON list of work items), as the step's hub would, and `pf step
-# lock-check --repo <name>` as the daemon's held lease does.
+# FAKE_PF answers `pf step lock-check --repo <name>` as the daemon's held
+# lease does (FAKE_PF_REFUSE names a repo whose lease is lost).
 FAKE_PF = """#!/usr/bin/env python3
-import json, os, sys
+import os, sys
 a = sys.argv[1:]
 if a[:2] == ["step", "lock-check"]:
     repo = a[a.index("--repo") + 1] if "--repo" in a else ""
@@ -392,96 +391,74 @@ if a[:2] == ["step", "lock-check"]:
         sys.exit(1)
     print("lock-check: held")
     sys.exit(0)
-with open(os.environ["FAKE_PF_ITEMS"]) as f:
-    items = json.load(f)
-if a[:4] == ["--json", "step", "hub", "get"]:
-    for it in items:
-        if a[4] in (it.get("id"), it.get("slug")):
-            print(json.dumps(it))
-            sys.exit(0)
-sys.stderr.write(json.dumps({"code": "DAEMON-404", "detail": "no %r" % a}) + "\\n")
 sys.exit(1)
 """
 
 
 @unittest.skipUnless(HAVE_GIT, "git or bash not installed")
-class RevertScriptTest(unittest.TestCase):
-    def test_a_refused_landing_check_never_merges(self) -> None:
-        """Q6 (polyforge#245): revert.py arms the gate too; a refused
-        lock-check leaves the revert PR unmerged and the run fails."""
+class LandScriptTest(unittest.TestCase):
+    def world(self) -> Tuple[World, str, str]:
         w = World(self, "app")
         with open(os.path.join(w.bin, "pf"), "w", encoding="utf-8") as f:
             f.write(FAKE_PF)
         os.chmod(os.path.join(w.bin, "pf"), 0o755)
-        m = w.land("app", "p1", {"pkg/code.go": "package pkg\n\nfunc F() int { return 2 }\n"})
-        items = os.path.join(w.root, "items.json")
-        with open(items, "w", encoding="utf-8") as f:
-            json.dump([{"id": "wi_1", "slug": "p#1", "status": "wrapped", "attrs": {"integration": {"state": "landed", "merge_commits": {"app": [m]}}}}], f)
-        w.land("app", "p2", {"other.txt": "o\n"})
-        pins = {"app": w.git(w.seeds["app"], "rev-parse", "HEAD")}
-        batch = os.path.join(w.capsule, "artifacts", "integrate", "batch.json")
+        w.land("app", "p1", {"pkg/code.go": "package pkg\n\nfunc F() int { return 2 }\n"})
+        pin = w.git(w.seeds["app"], "rev-parse", "HEAD")
+        d = w.dir("app")
+        w.git(d, "fetch", "-q", "origin")
+        w.git(d, "checkout", "-q", "-B", "integrate/repair-wi_batch", pin)
+        write(d, "pkg/code_test.go", "package pkg\n")
+        fix = w.commit(d, "fix the stale test")
         write(w.capsule, "artifacts/integrate/batch.json", json.dumps({
-            "schema": "pf-step-result/1", "heads": pins,
-            "details": {"items": [{"id": "wi_1", "slug": "p#1", "merge_commits": {"app": [m]}, "fix_tickets": []}], "gated": ["app"]}}))
-        out = os.path.join(w.capsule, "artifacts", "integrate", "revert.json")
-        ops = os.path.join(w.capsule, "artifacts", "integrate", "revert-ops.json")
-        code, res, err = w.run("revert.py", "--batch", batch, "--item", "wi_1", "--ops-out", ops, "--capsule", w.capsule,
-                               "--json", "--out", out, PF_WI_ID="wi_batch", FAKE_PF_ITEMS=items, FAKE_PF_REFUSE="app")
+            "schema": "pf-step-result/1", "heads": {"app": pin},
+            "details": {"gated": ["app"], "repos": {"app": {"branch": "main", "head": pin}}}}))
+        write(w.capsule, "artifacts/integrate/repair-plan.json", json.dumps({
+            "brief_round": 1, "repos": [{"name": "app", "branch": "integrate/repair-wi_batch", "base": pin, "head": fix,
+                                         "units": ["TestF"], "items": ["p#1"]}]}))
+        return w, pin, fix
+
+    def test_a_refused_landing_check_never_merges(self) -> None:
+        """land.py arms the landing gate: a refused lock-check leaves the
+        repair PR unmerged and the run fails, the pins left at the batch's."""
+        w, pin, _ = self.world()
+        out = os.path.join(w.capsule, "artifacts", "integrate", "land.json")
+        code, res, err = w.run("land.py", "--batch", os.path.join(w.capsule, "artifacts/integrate/batch.json"),
+                               "--repair", os.path.join(w.capsule, "artifacts/integrate/repair-plan.json"),
+                               "--capsule", w.capsule, "--json", "--out", out, PF_WI_ID="wi_batch", FAKE_PF_REFUSE="app")
         assert res is not None
         self.assertEqual(code, 1, err)
         self.assertIn("landing lock", res["summary"] + err)
-        self.assertFalse(os.path.exists(ops))
+        self.assertEqual(res["heads"], {"app": pin})
 
-    def test_reverts_an_item_and_writes_its_move(self) -> None:
-        w = World(self, "app")
-        with open(os.path.join(w.bin, "pf"), "w", encoding="utf-8") as f:
-            f.write(FAKE_PF)
-        os.chmod(os.path.join(w.bin, "pf"), 0o755)
-        m = w.land("app", "p1", {"pkg/code.go": "package pkg\n\nfunc F() int { return 2 }\n"})
-        items = os.path.join(w.root, "items.json")
-        with open(items, "w", encoding="utf-8") as f:
-            json.dump([{"id": "wi_1", "slug": "p#1", "status": "wrapped", "attrs": {"integration": {"state": "landed", "merge_commits": {"app": [m]}}}}], f)
-        w.land("app", "p2", {"other.txt": "o\n"})
-        pins = {"app": w.git(w.seeds["app"], "rev-parse", "HEAD")}
-        batch = os.path.join(w.capsule, "artifacts", "integrate", "batch.json")
-        write(w.capsule, "artifacts/integrate/batch.json", json.dumps({
-            "schema": "pf-step-result/1", "heads": pins,
-            "details": {"items": [{"id": "wi_1", "slug": "p#1", "merge_commits": {"app": [m]}, "fix_tickets": []}], "gated": ["app"]}}))
-        out = os.path.join(w.capsule, "artifacts", "integrate", "revert.json")
-        ops = os.path.join(w.capsule, "artifacts", "integrate", "revert-ops.json")
-        code, res, err = w.run("revert.py", "--batch", batch, "--item", "wi_1", "--ops-out", ops, "--capsule", w.capsule,
-                               "--json", "--out", out, PF_WI_ID="wi_batch", FAKE_PF_ITEMS=items)
+    def test_lands_the_repair_and_pins_its_merge(self) -> None:
+        w, pin, fix = self.world()
+        out = os.path.join(w.capsule, "artifacts", "integrate", "land.json")
+        args = ("--batch", os.path.join(w.capsule, "artifacts/integrate/batch.json"),
+                "--repair", os.path.join(w.capsule, "artifacts/integrate/repair-plan.json"),
+                "--capsule", w.capsule, "--json", "--out", out)
+        code, res, err = w.run("land.py", *args, PF_WI_ID="wi_batch")
         assert res is not None
         self.assertEqual(code, 0, err)
-        e = res["details"]["reverts"][0]
-        rr = e["repos"][0]
-        self.assertEqual((e["wi"], e["name"], e["done"], rr["merge_commits"]), ("wi_1", "p#1", True, [m]))
-        self.assertEqual(res["heads"], {"app": rr["revert_merge"]})
-        self.assertIn("return 1", w.git(w.dir("app"), "show", rr["revert_merge"] + ":pkg/code.go"))
-        with open(ops, encoding="utf-8") as f:
-            self.assertEqual(json.load(f), [{"verb": "attrs", "target": "wi_1", "name": "integration", "if": {"integration": {"state": "landed", "merge_commits": {"app": [m]}}}, "value": {
-                "batch": "wi_batch", "merge_commits": {"app": [m]}, "revert_merges": {"app": rr["revert_merge"]}, "revert_prs": [rr["revert_pr"]],
-                "state": "reverted"}}])
-        # resumable: a second run finds the revert done, writes the record again
-        code, res, err = w.run("revert.py", "--batch", batch, "--ops-out", ops, "--capsule", w.capsule, "--out", out, PF_WI_ID="wi_batch",
-                               FAKE_PF_ITEMS=items)
+        f = res["details"]["fixes"][0]
+        self.assertEqual((f["name"], f["branch"], f["units"], f["items"]), ("app", "integrate/repair-wi_batch", ["TestF"], ["p#1"]))
+        self.assertEqual(res["heads"], {"app": f["merge"]})
+        self.assertEqual(res["details"]["gated"], ["app"])
+        self.assertEqual(w.git(w.dir("app"), "rev-parse", f["merge"] + "^2"), fix)
+        # resumable: a second run reads the landing back and lands nothing new
+        code, res2, err = w.run("land.py", *args, PF_WI_ID="wi_batch")
+        assert res2 is not None
         self.assertEqual(code, 0, err)
-        # the record moved meanwhile (merged by another batch): refused, no file
-        with open(items, "w", encoding="utf-8") as f:
-            json.dump([{"id": "wi_1", "status": "wrapped", "attrs": {"integration": {"state": "merged", "green_tag": "green/20261101-1"}}}], f)
-        code, res, err = w.run("revert.py", "--batch", batch, "--ops-out", ops, "--capsule", w.capsule, "--out", out, PF_WI_ID="wi_batch",
-                               FAKE_PF_ITEMS=items)
+        self.assertEqual(res2["heads"], res["heads"])
+
+    def test_nothing_to_land_copies_the_pins(self) -> None:
+        w, pin, _ = self.world()
+        out = os.path.join(w.capsule, "artifacts", "integrate", "land.json")
+        code, res, err = w.run("land.py", "--batch", os.path.join(w.capsule, "artifacts/integrate/batch.json"),
+                               "--repair", os.path.join(w.capsule, "artifacts/integrate/no-plan.json"),
+                               "--capsule", w.capsule, "--json", "--out", out)
         assert res is not None
-        self.assertEqual(code, 2, err)
-        self.assertIn("another move landed first", res["summary"])
-        self.assertFalse(os.path.exists(ops))
-        # an item neither in the batch nor held, and --ops-out outside a batch
-        code, _, err = w.run("revert.py", "--batch", batch, "--item", "nope", "--capsule", w.capsule, "--out", out)
-        self.assertEqual(code, 2)
-        self.assertIn("--item nope is neither", err)
-        code, _, err = w.run("revert.py", "--batch", batch, "--ops-out", ops, "--capsule", w.capsule)
-        self.assertEqual(code, 2)
-        self.assertIn("--ops-out needs PF_WI_ID", err)
+        self.assertEqual(code, 0, err)
+        self.assertEqual((res["heads"], res["details"]["gated"], res["details"]["fixes"]), ({"app": pin}, ["app"], []))
 
 
 @unittest.skipUnless(HAVE_GIT, "git or bash not installed")

@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { formatDuration } from '../format.ts';
-import { HostError } from '../host-login.ts';
+import { connectionLost, HostError } from '../host-login.ts';
 import { usePoll } from '../poll.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { packageNamePattern, systemPackagesCall } from './health-client.ts';
 import type { SystemPackagesJob, SystemPackagesRequest, SystemPackagesView } from './health-client.ts';
 import { InstallJobPanel, useInstallLogDismissed } from './InstallJobPanel.tsx';
 import { Button, failureDetail, Icon, LearnMore, ReadState, Section, StatusBadge } from './ui.tsx';
+import { useReadAgain } from '../after-outage.ts';
 
 /*
  * 设置 › 主机 › 开发环境 › 系统软件包 (dev.31 HEALTH): Ubuntu packages apt installs into the shown host's container, from
@@ -41,6 +42,8 @@ export function SettingsSystemPackages({ connected }: { connected: boolean }) {
   const [input, setInput] = useState('');
   const logClosed = useInstallLogDismissed(connected, 'systemPackages');
 
+  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
+  const lost = useReadAgain(() => void load());
   async function load(signal?: AbortSignal) {
     try {
       const next = await systemPackagesCall(undefined, signal);
@@ -50,6 +53,7 @@ export function SettingsSystemPackages({ connected }: { connected: boolean }) {
     } catch (error) {
       if (signal?.aborted) return;
       if (error instanceof HostError && error.status === 404) setAbsent(true);
+      else if (connectionLost(error)) lost();
       else setReadError(errorText(error));
     }
   }

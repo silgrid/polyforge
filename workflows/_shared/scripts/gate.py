@@ -82,8 +82,9 @@ comparison) — no result file.
 ``--capsule DIR --pins FILE`` (the integrate lane's full-gate step) gates
 every gated repo's pinned head in the batch capsule's clones
 (``repos/<name>``): the pins are a result file (its ``heads`` and its
-details' ``gated``) or a bare ``{heads, gated}`` object. Each clone's
-default branch and the green tags are fetched and the pinned head checked
+details' ``gated`` and ``branches``) or a bare ``{heads, gated}`` object.
+Each clone's target branch (``branches``, else its default branch) and the
+green tags are fetched and the pinned head checked
 out first; every gated repo is gated (never stopping at the first red one),
 and ``--mark-green`` tags each head once every repo passed, as the lane's
 own identity. Exit 0 every gated repo passed (or none is gated), 1 one
@@ -91,26 +92,33 @@ failed, 2 one could not be judged, 3 every repo passed but a tag was not
 written. Details: ``{mode, pins, gated, repos: {repo: {head, branch,
 result, tag, tag_error}}, tags, failed, incomplete, log_dir}``.
 
-``--triage`` (owner ruling O4: the command produces the facts, the agent
-decides) triages the red repos of ``--gate`` (this script's result for the
-same pins) in the gate's container: every failing unit re-runs once at the
-red head (a pass is flaky); a unit still red runs at the baseline — the
-newest green tag merged into the head, else the parent of the batch's
-oldest merge (``--batch``: collect's result) — and is pre-existing only by
-the verification's rule; every other red unit is attributed to the landed
-items of the integration pool (``--pool FILE``, else read now through the
-step's hub: ``pf --json step hub list``) by its file, its ``carries:``, its
-Go package and the engine's selection, else bisected over the default
-branch's first-parent commits since the baseline (a first red commit that is
-no item's merge is outside the batch). When every unit re-ran green the full
-gate runs once more on the same pins. Exit 0 every failure was flaky and
-the gate passed again, 1 the red stands (or the regate failed), 2 the
-triage could not run, 3 the regate passed but a tag was not written.
-Details: ``{pins, gate, gate_run, repos, baselines, units: [{repo, command,
-unit, kind, file, class, item, root, why, base, outside, rerun, log,
-signature, excerpt}], classes, all_flaky, regate, log_dir}``. The fix tickets
-and attributions are the agent's: it writes them as hub writes and
-registers them with ``pf step hub batch``.
+``--triage`` (the command produces the facts, the agent decides)
+triages the red repos of ``--gate`` (this script's result for the same
+pins) in the gate's container, over the batch (``--batch``: collect's
+result — its landings, each repo's start, the branch's active known reds
+and the tests an earlier batch judged flaky). A failing unit that is an
+active known red is left out (class ``known_red``). Every other one
+re-runs at the red head: it is flaky only when ``--flaky-runs`` isolated
+re-runs (default 3) all pass and its whole command, run again under the
+gate's own parallelism, passes too — and never when an earlier batch on
+the branch judged it flaky already (a second red is real); a unit that
+passed in isolation yet is not flaky is not reproducible alone and is
+left unattributed. A unit still red runs at the baseline — the batch's
+start, else the newest green tag merged into the head — and is
+pre-existing only by the verification's rule; every other red unit is
+attributed to the batch's landings by its file, its ``carries:``, its Go
+package and the engine's selection, else bisected over the branch's
+first-parent commits since the baseline. When every unit re-ran green the
+full gate runs once more on the same pins. Exit 0 every failure was flaky
+and the gate passed again, 1 the red stands — a new red, or only known
+reds (``new_red`` false) — or the regate failed, 2 the triage could not
+run, 3 the regate passed but a tag was not written. Details: ``{pins,
+gate, gate_run, repos, baselines, units: [{repo, command, unit, kind,
+file, class, item, commit, root, why, base, outside, rerun, log,
+signature, excerpt}], classes, all_flaky, new_red, regate, log_dir}`` —
+a unit's ``item`` is the landing key it is attributed to, ``commit`` that
+landing's commit. ``integrate.py handoff`` turns them into the batch's
+fix tickets and known-red writes.
 
 A green tag (``--mark-green``, after a pass only) is an annotated tag
 ``green/<YYYYMMDD>-<n>`` on the judged commit, pushed without force (a
@@ -148,7 +156,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pfstep  # noqa: E402
-from pfstep import container, duration, gateid, git, gotext, hub, jsonout, layout, proc, result, runner, stepenv  # noqa: E402
+from pfstep import container, duration, gateid, git, gotext, jsonout, knownred, layout, proc, result, runner, stepenv  # noqa: E402
 from pfstep import integration as rules  # noqa: E402
 from pfstep import progress as step_progress  # noqa: E402
 from pfstep.audit import AUDIT_OFF_NOTE, AUDIT_INVALID_MARK, AuditParamError, read_audit  # noqa: E402
@@ -237,7 +245,9 @@ CLASS_FLAKY = "flaky"
 CLASS_PRE_EXISTING = "pre_existing"
 CLASS_ATTRIBUTED = "attributed"
 CLASS_UNATTRIBUTED = "unattributed"
+CLASS_KNOWN_RED = "known_red"
 VERDICT_FLAKY = "flaky"
+VERDICT_KNOWN = "known"
 VERDICT_PRE_EXISTING = "pre-existing"
 VERDICT_RED = "red"
 
@@ -1404,6 +1414,8 @@ class GateUnit:
     excerpt: str = ""
     # timeout: its command's timeout (nanoseconds; 0 = the gate's default)
     timeout: int = 0
+    # cmd: the whole gate command it failed in (the parallel control runs it)
+    cmd: str = ""
 
 
 @dataclass
@@ -1451,6 +1463,8 @@ class SessionLike(Protocol):
     def units(self, res: GateResult) -> List[GateUnit]: ...
 
     def probe(self, u: GateUnit) -> UnitProbe: ...
+
+    def control(self, u: GateUnit) -> bool: ...
 
     def select(self, base: str) -> EngineReport: ...
 
@@ -1527,7 +1541,7 @@ class Session:
             for us in failed:
                 gu = GateUnit(command=gc.name, kind=us.kind, name=us.name, pkg=us.unit.pkg, file=us.file, rerun=us.rerun,
                               note=us.note, log=gc.log, signature=us.unit.signature, excerpt=excerpt_of(us.unit, lines),
-                              timeout=timeout)
+                              timeout=timeout, cmd=gc.cmd)
                 if gu.file:
                     gu.carries = file_carries(d, gu.file)
                 out.append(gu)
@@ -1567,6 +1581,23 @@ class Session:
             p.failed, p.signature = True, got.signature
         return p
 
+    def control(self, u: GateUnit) -> bool:
+        """Whether u's whole gate command passes when run again in the
+        container at the current checkout, under the parallelism the
+        command itself carries (the flaky verdict's control)."""
+        o = self.o
+        lost = o.box.lost_reason()
+        if lost:
+            raise TriageError("the gate's container became unusable: %s" % lost)
+        to = u.timeout if u.timeout > 0 else self.gate.command_timeout
+        er = o.r.exec(o.log_dir, runner.ExecSpec(argv=runner.bash_argv(u.cmd), dir=o.directory, cwd=".",
+                                                 timeout=to / duration.SECOND, private_tmp=True), o.box)
+        if er.not_started:
+            raise TriageError("the session's deadline passed before the control run of %s could start" % u.name)
+        if er.error:
+            raise TriageError("the control run of %s could not start: %s" % (u.name, er.error))
+        return er.exit == 0
+
     def select(self, base: str) -> EngineReport:
         """The engine's scoped report for base..HEAD of the current checkout."""
         rep, _, why = self.gate.ask_engine(self.o, base, False)
@@ -1589,7 +1620,8 @@ class Selection:
 
 @dataclass
 class Change:
-    """One landed item's merge on the default branch."""
+    """One landing on the target branch (item: its landing key, slug: its
+    name)."""
 
     item: str
     slug: str
@@ -1743,19 +1775,6 @@ def integration_of(item: Mapping[str, Any]) -> Dict[str, Any]:
     return dict(v) if isinstance(v, dict) else {}
 
 
-def root_of(item: str, items: Sequence[Mapping[str, Any]]) -> str:
-    """The source item a change belongs to: a fix ticket's source, else the item."""
-    slug = ""
-    for it in items:
-        if it.get("id") == item:
-            slug = str(it.get("slug") or "")
-    for it in items:
-        for f in strings_of(integration_of(it).get("fix_tickets")):
-            if f == item or (slug and f == slug):
-                return str(it.get("id") or "")
-    return item
-
-
 @dataclass
 class TriagedUnit:
     """One failing unit of a red gate and its verdict."""
@@ -1770,8 +1789,13 @@ class TriagedUnit:
     # the first red commit the bisection found that is no item's merge
     base: str = ""
     outside: str = ""
+    # commit: the landing blamed; no_repro: its isolated re-runs never failed
+    commit: str = ""
+    no_repro: bool = False
 
     def klass(self) -> str:
+        if self.verdict == VERDICT_KNOWN:
+            return CLASS_KNOWN_RED
         if self.verdict == VERDICT_FLAKY:
             return CLASS_FLAKY
         if self.verdict == VERDICT_PRE_EXISTING:
@@ -1787,7 +1811,7 @@ class TriagedUnit:
             if v:
                 d[k] = v
         d["class"] = self.klass()
-        for k, v in (("item", self.item), ("root", self.root), ("why", self.why), ("base", self.base),
+        for k, v in (("item", self.item), ("commit", self.commit), ("root", self.root), ("why", self.why), ("base", self.base),
                      ("outside", self.outside), ("rerun", u.rerun), ("log", u.log), ("signature", u.signature),
                      ("excerpt", u.excerpt)):
             if v:
@@ -1800,6 +1824,11 @@ def all_flaky(units: Sequence[TriagedUnit]) -> bool:
     return bool(units) and all(u.verdict == VERDICT_FLAKY for u in units)
 
 
+def new_red(units: Sequence[TriagedUnit]) -> bool:
+    """Whether a unit is neither a known red nor flaky."""
+    return any(u.verdict not in (VERDICT_KNOWN, VERDICT_FLAKY) for u in units)
+
+
 @dataclass
 class RedRepo:
     """One repo whose gate failed, as the triage takes it."""
@@ -1808,62 +1837,55 @@ class RedRepo:
     dir: str
     head: str
     result: GateResult
-    # batch_merges: the batch items' merges in the repo (the baseline, when
-    # no green tag is merged into head, is the parent of the oldest)
-    batch_merges: List[str]
-    # items: the landed pool's items (attribution, the fix tickets' sources)
-    items: List[Dict[str, Any]]
+    # base: the batch's start in the repo (the previous batch's end; "" =
+    # none, the newest green tag in head stands for it)
+    base: str = ""
+    # landings: the batch's landings in the repo (collect's), oldest first
+    landings: List[Dict[str, Any]] = field(default_factory=list)
+    # known: the active known reds' test ids; flaky_seen: the tests an
+    # earlier batch on the branch judged flaky
+    known: Sequence[str] = ()
+    flaky_seen: Sequence[str] = ()
+    # runs: the isolated passing re-runs a flaky verdict needs
+    runs: int = knownred.FLAKY_RUNS
 
 
-def triage_baseline(g: Git, directory: str, head: str, batch_merges: Sequence[str]) -> Tuple[str, str]:
-    """A repo's triage baseline (rev, name): the newest green tag merged into
-    the head, else the first parent of the batch's oldest merge in the repo;
-    ("", "") = neither (the recent history is bisected)."""
+def triage_baseline(g: Git, directory: str, head: str, base: str) -> Tuple[str, str]:
+    """A repo's triage baseline (rev, name): the batch's start when it is in
+    head, else the newest green tag merged into head; ("", "") = neither
+    (the recent history is bisected)."""
+    if base and g.is_ancestor(directory, base, head):
+        return base, "(the batch's start %s)" % short(base)
     t = newest_green(g, directory, head)
     if t:
         return "refs/tags/" + t, t
-    first = ""
-    for c in batch_merges:
-        if first == "" or g.is_ancestor(directory, c, first):
-            first = c
-    if first == "":
-        return "", ""
-    try:
-        parent = g.rev(directory, first + "^1")
-    except git.GitError:
-        return "", ""
-    if not parent:
-        return "", ""
-    return parent, "(the parent %s of the batch's first merge %s)" % (short(parent), short(first))
+    return "", ""
 
 
 def changes_in(g: Git, sess: SessionLike, repo: str, directory: str, window: Sequence[str],
-               items: Sequence[Mapping[str, Any]]) -> List[Change]:
-    """The landed items' merges among window, each with its touched paths and
-    the engine's selection for its diff (every merge of an item that merged
-    the repo more than once), in window order."""
+               lands: Sequence[Mapping[str, Any]]) -> List[Change]:
+    """The batch's landings among window, each with its touched paths and
+    the engine's selection for its diff, in window order."""
     pos = {c: i for i, c in enumerate(window)}
     out: List[Change] = []
-    for it in items:
-        integ = integration_of(it)
-        if integ.get("state") != "landed":
+    for ln in lands:
+        c = str(ln.get("sha") or "")
+        if ln.get("repo") != repo or c not in pos:
             continue
-        for c in rules.merge_commits_of(integ).get(repo, []):
-            if c not in pos:
-                continue
-            ch = Change(item=str(it.get("id") or ""), slug=str(it.get("slug") or ""), repo=repo, merge=c,
-                        paths=g.changed_paths(directory, c))
-            try:
-                g.checkout(directory, c)
-                rep = sess.select(c + "^1")
-            except (git.GitError, TriageError):
-                pass
-            else:
-                sel = Selection(full=rep.mode == TIER_FULL, commands=[x.cmd for x in rep.commands])
-                if rep.e2e_selection is not None:
-                    sel.suites = list(rep.e2e_selection.get("suites") or [])
-                ch.selection = sel
-            out.append(ch)
+        items = strings_of(ln.get("tickets"))
+        ch = Change(item=str(ln.get("key") or c), slug=items[0] if items else short(c), repo=repo, merge=c,
+                    paths=g.changed_paths(directory, c))
+        try:
+            g.checkout(directory, c)
+            rep = sess.select(c + "^1")
+        except (git.GitError, TriageError):
+            pass
+        else:
+            sel = Selection(full=rep.mode == TIER_FULL, commands=[x.cmd for x in rep.commands])
+            if rep.e2e_selection is not None:
+                sel.suites = list(rep.e2e_selection.get("suites") or [])
+            ch.selection = sel
+        out.append(ch)
     out.sort(key=lambda ch: pos[ch.merge])
     return out
 
@@ -1883,6 +1905,31 @@ def triage(g: Git, sess: SessionLike, red: RedRepo) -> Tuple[List[TriagedUnit], 
             pass
 
 
+def _flaky(sess: SessionLike, red: RedRepo, t: TriagedUnit, first: UnitProbe) -> UnitProbe:
+    """The flaky judgment of a unit whose first re-run passed: the rest of
+    its isolated re-runs, then its control under the gate's parallelism."""
+    u = t.unit
+    isolated = [True]
+    last = first
+    while len(isolated) < red.runs:
+        last = sess.probe(u)
+        isolated.append(last.passed)
+        if not last.passed:
+            break
+    control: Optional[bool] = None
+    if all(isolated) and len(isolated) >= red.runs and u.kind != KIND_COMMAND and u.cmd:
+        control = sess.control(u)
+    seen = knownred.test_id(red.repo, u.command, u.name) in red.flaky_seen
+    flaky, why = knownred.flaky_verdict(isolated, control, seen, red.runs)
+    t.why = why
+    if flaky:
+        t.verdict = VERDICT_FLAKY
+    elif all(isolated):
+        # it never failed on its own: there is nothing to bisect with
+        t.no_repro = True
+    return last
+
+
 def _triage(g: Git, sess: SessionLike, red: RedRepo, repo: str, d: str) -> Tuple[List[TriagedUnit], str]:
     g.checkout(d, red.head)
     out: List[TriagedUnit] = []
@@ -1890,23 +1937,24 @@ def _triage(g: Git, sess: SessionLike, red: RedRepo, repo: str, d: str) -> Tuple
     for u in sess.units(red.result):
         t = TriagedUnit(repo=repo, unit=u)
         hp = UnitProbe()
-        if u.rerun:
+        if knownred.test_id(repo, u.command, u.name) in red.known:
+            t.verdict, t.why = VERDICT_KNOWN, "an active known red of the branch"
+        elif u.rerun:
             try:
                 hp = sess.probe(u)
+                if hp.passed:
+                    hp = _flaky(sess, red, t, hp)
             except TriageError as err:
                 t.why = "its re-run at the red head could not be judged: %s" % err
-            else:
-                if hp.passed:
-                    t.verdict, t.why = VERDICT_FLAKY, "its re-run passed at the same commit"
         else:
             t.why = or_text(u.note, "no targeted re-run")
         out.append(t)
         heads.append(hp)
-    baseline, base_name = triage_baseline(g, d, red.head, red.batch_merges)
+    baseline, base_name = triage_baseline(g, d, red.head, red.base)
     if baseline:
         g.checkout(d, baseline)
         for i, t in enumerate(out):
-            if t.verdict != VERDICT_RED or not t.unit.rerun:
+            if t.verdict != VERDICT_RED or not t.unit.rerun or t.no_repro:
                 continue
             try:
                 bp = sess.probe(t.unit)
@@ -1919,15 +1967,15 @@ def _triage(g: Git, sess: SessionLike, red: RedRepo, repo: str, d: str) -> Tuple
             else:
                 t.base = "at the baseline %s: %s" % (base_name, why)
     window = g.first_parents(d, baseline, red.head)  # no baseline: the recent history
-    changes = changes_in(g, sess, repo, d, window, red.items)
+    changes = changes_in(g, sess, repo, d, window, red.landings)
     g.checkout(d, red.head)
     by_merge = {c.merge: c for c in changes}
     for t in out:
-        if t.verdict != VERDICT_RED:
+        if t.verdict != VERDICT_RED or t.no_repro:
             continue
         _attribute(g, sess, red, t, changes, by_merge, window, baseline, base_name)
         if t.item:
-            t.root = root_of(t.item, red.items)
+            t.root = by_merge[t.commit].merge if t.commit in by_merge else ""
     return out, base_name
 
 
@@ -1972,7 +2020,7 @@ def _attribute(g: Git, sess: SessionLike, red: RedRepo, t: TriagedUnit, changes:
                     or_id(ch.slug, ch.item), short(ch.merge), "\n".join(errs))
                 break
             if at_merge and not at_parent:
-                t.item = ch.item
+                t.item, t.commit = ch.item, ch.merge
                 t.why = c0.why_at(ch.merge) + "; red at its merge %s and not at its first parent" % short(ch.merge)
                 break
             seen.append("red at its merge %s: %s, at its first parent: %s" % (short(ch.merge), go_bool(at_merge), go_bool(at_parent)))
@@ -1994,17 +2042,17 @@ def _attribute(g: Git, sess: SessionLike, red: RedRepo, t: TriagedUnit, changes:
                 c = window[idx]
                 hit = by_merge.get(c)
                 if hit is not None:
-                    t.item = hit.item
+                    t.item, t.commit = hit.item, c
                     t.why = "bisection: first red at the merge %s of %s (candidates by area: %d)" % (short(c), or_id(hit.slug, hit.item), len(cands))
                 else:
                     t.outside = c
                     lg = g.run(d, "log", "-1", "--format=%s", c)
                     subj = gotext.trim_space(lg.stdout.decode("utf-8", "replace")) if lg.exit_code == 0 else ""
-                    t.why = "bisection: first red at %s (%s), which is no landed item's merge: outside the batch" % (short(c), clip_runes(subj, 120))
+                    t.why = "bisection: first red at %s (%s), which is no landing of the batch: outside it" % (short(c), clip_runes(subj, 120))
         if single:
             t.why = single + "; " + t.why
     elif len(changes) == 1 and len(window) == 1 and window[0] == changes[0].merge:
-        t.item = changes[0].item
+        t.item, t.commit = changes[0].item, changes[0].merge
         t.why = "the only commit on the default branch since the baseline %s (no targeted re-run to bisect with)" % base_name
     else:
         t.why = "%d candidate(s) by area and no bisection (%s)" % (len(cands), or_text(single, or_text(t.why, "no targeted re-run")))
@@ -2012,54 +2060,6 @@ def _attribute(g: Git, sess: SessionLike, red: RedRepo, t: TriagedUnit, changes:
 
 def go_bool(b: bool) -> str:
     return "true" if b else "false"
-
-
-# ---- the pool ----------------------------------------------------------------------
-
-# The landed items of a project the pool lists (integrate.py's ITEMS_LIMIT).
-POOL_ITEMS_LIMIT = 1000
-
-
-def read_pool_file(path: str) -> List[Dict[str, Any]]:
-    """A pool snapshot's landed items (pool.json: {items: [{id, slug,
-    integration, …}], …})."""
-    try:
-        with open(path, "rb") as f:
-            snap = json.loads(f.read().decode("utf-8"))
-    except (OSError, ValueError) as err:
-        raise TriageError("the pool snapshot %s: %s" % (path, err)) from None
-    if not isinstance(snap, dict) or not isinstance(snap.get("items") or [], list):
-        raise TriageError("the pool snapshot %s: not a pool snapshot" % path)
-    return [dict(it) for it in snap.get("items") or [] if isinstance(it, dict)]
-
-
-def hub_landed_items(environ: Mapping[str, str]) -> List[Dict[str, Any]]:
-    """The project's landed work items read now through the step's hub —
-    ``pf --json step hub list --status wrapped --attr integration.state=landed`` (the
-    daemon scopes it to the step's project and its hub whitelist; the
-    script holds no credential) — as pool items {id, slug, landed,
-    integration}. A refusal raises TriageError naming it."""
-    args = ["list", "--status", "wrapped", "--attr", "integration.state=landed", "--limit", str(POOL_ITEMS_LIMIT)]
-    try:
-        raw = hub.run(args, environ)
-    except (hub.HubError, RuntimeError) as err:
-        raise TriageError("reading the integration pool through the step's hub: %s" % err) from None
-    try:
-        page = json.loads(raw.decode("utf-8"))
-    except ValueError as err:
-        raise TriageError("pf step hub list: the answer is not a work item list: %s" % err) from None
-    if not isinstance(page, dict) or not isinstance(page.get("items") or [], list):
-        raise TriageError("pf step hub list: the answer is not a work item list")
-    out: List[Dict[str, Any]] = []
-    for wi in page.get("items") or []:
-        if not isinstance(wi, dict):
-            continue
-        attrs = wi.get("attrs") if isinstance(wi.get("attrs"), dict) else {}
-        assert isinstance(attrs, dict)
-        integ = attrs.get("integration") if isinstance(attrs.get("integration"), dict) else {}
-        out.append({"id": wi.get("id") or "", "slug": wi.get("slug") or "", "landed": wi.get("closed_at") or wi.get("updated_at") or "",
-                    "integration": integ})
-    return out
 
 
 # ---- the command ------------------------------------------------------------------
@@ -2074,6 +2074,7 @@ def read_json(path: str) -> Any:
 class Pins:
     heads: Dict[str, str]
     gated: List[str]
+    branches: Dict[str, str] = field(default_factory=dict)
 
 
 def read_pins(path: str) -> Pins:
@@ -2090,9 +2091,15 @@ def read_pins(path: str) -> Pins:
         raise ValueError("the pins do not decode: not a JSON object")
     heads = doc.get("heads")
     gated = doc.get("gated")
+    branches = doc.get("branches")
     if doc.get("schema") == result.SCHEMA:
         det = doc.get("details")
         gated = det.get("gated") if isinstance(det, dict) else None
+        branches = det.get("branches") if isinstance(det, dict) else None
+    if branches is None:
+        branches = {}
+    if not isinstance(branches, dict) or not all(isinstance(v, str) for v in branches.values()):
+        raise ValueError("the pins do not decode: branches is not an object of branch names")
     if heads is None:
         heads = {}
     if not isinstance(heads, dict) or not all(isinstance(v, str) for v in heads.values()):
@@ -2104,7 +2111,7 @@ def read_pins(path: str) -> Pins:
     for repo in gated:
         if gotext.trim_space(heads.get(repo, "")) == "":
             raise ValueError("the gated repo %s has no head in `heads`" % repo)
-    return Pins(heads=dict(heads), gated=list(gated))
+    return Pins(heads=dict(heads), gated=list(gated), branches=dict(branches))
 
 
 def read_step_details(path: str, command: str = "") -> Tuple[Dict[str, Any], bytes]:
@@ -2166,8 +2173,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--triage", action="store_true", help="with --capsule: triage the red gate of --gate instead of running one")
     p.add_argument("--gate", default="", help="with --triage: the red gate's result file (this script's, the same pins)")
     p.add_argument("--batch", default="", help="with --triage: the batch (collect's result file)")
-    p.add_argument("--pool", default="", help="with --triage: a pool snapshot file (default: the pool read now through the step's"
-                   " hub, pf step hub list)")
+    p.add_argument("--flaky-runs", type=int, default=knownred.FLAKY_RUNS, help="with --triage: the isolated passing re-runs a"
+                   " flaky verdict needs (default %d)" % knownred.FLAKY_RUNS)
     return p
 
 
@@ -2255,8 +2262,10 @@ def check_invocation(a: argparse.Namespace) -> None:
         raise Usage("--repo names a lone clone's image: with --capsule each repo is named by its pins")
     if a.triage and (not a.gate or not a.batch):
         raise Usage("--triage needs --gate <file> (the red gate's result) and --batch <file> (collect's result)")
-    if not a.triage and (a.gate or a.batch or a.pool):
-        raise Usage("--gate, --batch and --pool are the triage's inputs: they need --triage")
+    if not a.triage and (a.gate or a.batch):
+        raise Usage("--gate and --batch are the triage's inputs: they need --triage")
+    if a.flaky_runs < 1:
+        raise Usage("--flaky-runs is at least 1")
 
 
 def main(
@@ -2448,7 +2457,7 @@ def repo_detail(head: str, branch: str) -> Dict[str, Any]:
 
 GATE_KEYS = ("mode", "pins", "gated", "repos", "tags", "failed", "incomplete", "log_dir")
 REPO_KEYS = ("head", "branch", "result", "tag", "tag_error")
-TRIAGE_KEYS = ("pins", "gate", "repos", "baselines", "units", "classes", "all_flaky", "regate", "log_dir", "gate_run")
+TRIAGE_KEYS = ("pins", "gate", "repos", "baselines", "units", "classes", "all_flaky", "new_red", "regate", "log_dir", "gate_run")
 
 
 def ordered(d: Dict[str, Any], keys: Sequence[str]) -> Dict[str, Any]:
@@ -2485,7 +2494,7 @@ def _capsule_mode(gate: Gate, g: Git, capsule: str, pins: Pins, pins_path: str, 
         if not os.path.isdir(directory):
             return d, "%s: no clone at %s" % (repo, directory), 2
         head = pins.heads[repo]
-        base = g.default_branch(directory)
+        base = pins.branches.get(repo) or g.default_branch(directory)
         try:
             g.fetch(directory, base)
         except git.GitError as e:
@@ -2556,15 +2565,14 @@ def triage_mode(a: argparse.Namespace, env: Dict[str, str], inv: Invocation, gat
         bd, _ = read_step_details(a.batch, INTEGRATE_COMMAND)
     except ValueError as e:
         raise Usage("--batch %s: %s" % (a.batch, e)) from None
-    if not isinstance(bd.get("items") or [], list):
-        raise Usage("--batch %s: its details carry no items list (collect's result)" % a.batch)
-    try:
-        items = read_pool_file(a.pool) if a.pool else hub_landed_items(env)
-    except TriageError as e:
-        inv.res.summary = "not judged: %s" % e
-        return 2
+    if not isinstance(bd.get("landings") or [], list) or not isinstance(bd.get("repos") or {}, dict):
+        raise Usage("--batch %s: its details carry no landings list (collect's result)" % a.batch)
+    lands = [ln for ln in bd.get("landings") or [] if isinstance(ln, dict)]
+    known = {knownred.id_of(t) for k in bd.get("known_reds") or [] if isinstance(k, dict)
+             for t in ((k.get("record") or {}).get("tests") or []) if isinstance(t, dict)}
+    flaky_seen = {knownred.id_of(t) for t in bd.get("flaky_seen") or [] if isinstance(t, dict)}
     td: Dict[str, Any] = {"pins": a.pins, "gate": a.gate, "repos": [], "baselines": {}, "units": [], "classes": {},
-                          "all_flaky": False, "log_dir": log_root, "gate_run": hashlib.sha256(gate_raw).hexdigest()}
+                          "all_flaky": False, "new_red": False, "log_dir": log_root, "gate_run": hashlib.sha256(gate_raw).hexdigest()}
     inv.res.details = td
     gate_repos = gd.get("repos") if isinstance(gd.get("repos"), dict) else {}
     assert isinstance(gate_repos, dict)
@@ -2586,9 +2594,9 @@ def triage_mode(a: argparse.Namespace, env: Dict[str, str], inv: Invocation, gat
         inv.res.summary = "nothing to triage: no gated repo's gate failed in " + a.gate
         return 2
     every_flaky = True
+    any_new = False
     units_out: List[Dict[str, Any]] = td["units"]
     classes: Dict[str, int] = td["classes"]
-    batch_items = [it for it in bd.get("items") or [] if isinstance(it, dict)]
     for repo in reds:
         res = red_results[repo]
         directory = os.path.join(capsule, "repos", repo)
@@ -2607,13 +2615,12 @@ def triage_mode(a: argparse.Namespace, env: Dict[str, str], inv: Invocation, gat
         except TriageError as e:
             inv.res.summary = "%s: the gate's container for the triage: %s" % (repo, e)
             return 2
-        merges: List[str] = []
-        for it in batch_items:
-            mc = it.get("merge_commits")
-            if isinstance(mc, dict):
-                merges.extend(strings_of(mc.get(repo)))
+        brepo = (bd.get("repos") or {}).get(repo)
+        base = str(brepo.get("from") or "") if isinstance(brepo, dict) else ""
         try:
-            units, base_name = triage(g, sess, RedRepo(repo=repo, dir=directory, head=head, result=res, batch_merges=merges, items=items))
+            units, base_name = triage(g, sess, RedRepo(repo=repo, dir=directory, head=head, result=res, base=base,
+                                                       landings=[ln for ln in lands if ln.get("repo") == repo],
+                                                       known=sorted(known), flaky_seen=sorted(flaky_seen), runs=a.flaky_runs))
         except (TriageError, git.GitError) as e:
             inv.res.summary = "%s: the triage could not run: %s" % (repo, e)
             return 2
@@ -2622,15 +2629,18 @@ def triage_mode(a: argparse.Namespace, env: Dict[str, str], inv: Invocation, gat
         td["repos"].append(repo)
         td["baselines"][repo] = base_name
         every_flaky = every_flaky and all_flaky(units)
+        any_new = any_new or new_red(units)
         for u in units:
             units_out.append(u.as_dict())
             classes[u.klass()] = classes.get(u.klass(), 0) + 1
             if u.unit.log:
                 inv.res.logs.append(u.unit.log)
     td["all_flaky"] = every_flaky
+    td["new_red"] = any_new
     tally = ", ".join("%d %s" % (classes[c], c) for c in sorted(classes))
     if not every_flaky:
-        inv.res.summary = "the red stands: %d unit(s) in %s (%s)" % (len(units_out), ", ".join(td["repos"]), tally)
+        what = "the red stands" if any_new else "no new red: every red left is a known red"
+        inv.res.summary = "%s: %d unit(s) in %s (%s)" % (what, len(units_out), ", ".join(td["repos"]), tally)
         return 1
     gate.say("every failure re-ran green (flaky): the full gate runs once more")
     d, line, code = capsule_mode(gate, g, capsule, pins, a.pins, os.path.join(log_root, "regate"), a.mark_green,

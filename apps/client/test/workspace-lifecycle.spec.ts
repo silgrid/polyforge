@@ -108,7 +108,8 @@ test('a project the AIHub maps to another workspace is named on binding, and 「
   const cell = detail(page).getByRole('region', { name: 'AIHub default' });
   await expect(cell.locator('label', { hasText: 'polyforge' })).toContainText('已绑定到工作空间 work');
   const refused = page.waitForResponse(response => new URL(response.url()).pathname === '/api/workspaces/binding');
-  await cell.getByRole('checkbox', { name: /^polyforge/ }).check();
+  // A click, not check(): the refusal can untick it before check() looks.
+  await cell.getByRole('checkbox', { name: /^polyforge/ }).click();
   expect((await refused).status()).toBe(409);
   await expect(cell.getByRole('alert')).toHaveText('项目 polyforge 已绑定到工作空间 work（AIHub default）。');
   await expect(cell.getByRole('checkbox', { name: /^polyforge/ })).not.toBeChecked();
@@ -300,7 +301,8 @@ test('a failed 「从 A 解绑后绑到这里」 says why and keeps its button, 
   await workspaceList(page).getByRole('button', { name: /^alpha/ }).click();
   await workspaceTab(page, '项目绑定').click();
   const cell = detail(page).getByRole('region', { name: 'AIHub default' });
-  await cell.getByRole('checkbox', { name: /^polyforge/ }).check();
+  // A click, not check(): the refusal can untick it before check() looks.
+  await cell.getByRole('checkbox', { name: /^polyforge/ }).click();
   await expect(cell.getByRole('alert')).toHaveText('项目 polyforge 已绑定到工作空间 work（AIHub default）。');
   const offer = cell.getByRole('group', { name: '绑定冲突' });
   const move = offer.getByRole('button', { name: '从 work 解绑后绑到这里', exact: true });

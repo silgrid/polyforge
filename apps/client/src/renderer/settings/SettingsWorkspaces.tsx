@@ -23,6 +23,8 @@ import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, PageTab
   usePageTab, useSettingsAction } from './ui.tsx';
 import type { PageTab } from './ui.tsx';
 import './aihub-intro.css';
+import { connectionLost } from '../host-login.ts';
+import { useReadAgain } from '../after-outage.ts';
 
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 const writable = (cell: CellRef) => cell.state === 'serving' || cell.state === 'degraded';
@@ -265,12 +267,18 @@ function CellBinding({ props, index, workspace, cell, builtin, aihub, readOnly }
   const seen = useRef(cell.configHash);
   if (seen.current !== cell.configHash) { seen.current = cell.configHash; hash.current = cell.configHash; }
 
+  // No answer is the connection bar's to say: the list stays under way and is read again once the connection is back.
+  const candidatesLost = useReadAgain(() => void reloadCandidates());
   useEffect(() => {
     if (!onLoadProjects || down) return;
     let current = true;
     setCandidates(undefined);
     onLoadProjects(cell.profile).then(value => { if (current) setCandidates(value); },
-      failure => { if (current) setCandidates({ error: errorText(failure) }); });
+      failure => {
+        if (!current) return;
+        if (connectionLost(failure)) candidatesLost();
+        else setCandidates({ error: errorText(failure) });
+      });
     return () => { current = false; };
   }, [cell.profile, Boolean(down)]); // eslint-disable-line react-hooks/exhaustive-deps -- read once per shown workspace, again once it runs
 
@@ -282,7 +290,10 @@ function CellBinding({ props, index, workspace, cell, builtin, aihub, readOnly }
   async function reloadCandidates() {
     if (!onLoadProjects) return;
     try { setCandidates(await onLoadProjects(cell.profile)); }
-    catch (failure) { setCandidates({ error: errorText(failure) }); }
+    catch (failure) {
+      if (connectionLost(failure)) candidatesLost();
+      else setCandidates({ error: errorText(failure) });
+    }
   }
 
   /**
@@ -427,6 +438,8 @@ function DeleteWorkspace({ props, index, workspace, onClose, onDeleted }: {
   const closed = useClosed();
   // The plan read under way: a read, so 重新检查 and closing the dialog abort it (owner 12-03).
   const read = useRef<AbortController>(undefined);
+  // No answer is the connection bar's to say: the check stays under way and runs again once the connection is back.
+  const planLost = useReadAgain(() => check());
   function check() {
     if (!onWorkspaceDeletePlan) return;
     read.current?.abort();
@@ -434,7 +447,11 @@ function DeleteWorkspace({ props, index, workspace, onClose, onDeleted }: {
     read.current = controller;
     setPlan(undefined);
     onWorkspaceDeletePlan(workspace.path, controller.signal).then(value => { if (!controller.signal.aborted) setPlan(value); },
-      failure => { if (!controller.signal.aborted) setPlan({ error: errorText(failure) }); });
+      failure => {
+        if (controller.signal.aborted) return;
+        if (connectionLost(failure)) planLost();
+        else setPlan({ error: errorText(failure) });
+      });
   }
   useEffect(() => {
     check();

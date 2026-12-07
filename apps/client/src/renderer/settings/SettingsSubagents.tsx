@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { harnessLabel } from '../../shared/contract.ts';
 import type { Harness } from '../../shared/contract.ts';
 import { effortLabel } from '@polyforge/shared';
-import { HostError, hostJson } from '../host-login.ts';
+import { connectionLost, HostError, hostJson } from '../host-login.ts';
 import { InlineField, InlineSelect, InlineSwitch } from './inline.tsx';
 import { SubagentTypesSection, TypeRefusal, readSubagentTypes } from './SettingsSubagentTypes.tsx';
 import type { SubagentTypes } from './SettingsSubagentTypes.tsx';
@@ -11,6 +11,7 @@ import type { SettingsChoice, SettingsViewProps } from './types.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { Empty, Help, LearnMore, ReadState, Section } from './ui.tsx';
 import { object } from '../../shared/wire.ts';
+import { useReadAgain } from '../after-outage.ts';
 
 /*
  * 设置 › Harness › Pi / Claude Code › 子代理 (owner 12-06, polyforge#314: a tab of each Harness, no page of its own): the
@@ -159,16 +160,19 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
   const [load, setLoad] = useState<{ snapshot?: SubagentSnapshot; error?: string; unsupported?: boolean }>();
   // Counts 「重试」 after a failed read.
   const [revision, setRevision] = useState(0);
+  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
+  const lost = useReadAgain(() => setRevision(value => value + 1));
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
     call('GET', undefined, controller.signal).then(data => setLoad({ snapshot: readSubagentSnapshot(data) }), error => {
       if (controller.signal.aborted) return;
+      if (connectionLost(error)) return lost();
       setLoad(previous => error instanceof NotSupported ? { unsupported: true }
         : { snapshot: previous?.snapshot, error: error instanceof Error ? error.message : '无法读取子代理设置。' });
     });
     return () => controller.abort();
-  }, [active, revision]);
+  }, [active, revision, lost]);
   const snapshot = load?.snapshot;
   // Read only: disconnected, or the host says why (an outdated app or image), once atop the tab.
   const readOnly = disabled || Boolean(snapshot?.issue);

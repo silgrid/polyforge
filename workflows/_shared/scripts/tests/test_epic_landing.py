@@ -73,9 +73,9 @@ class EpicLandingTest(unittest.TestCase):
         self.assertEqual(r["how"], "merged", r)
         with open(landing, encoding="utf-8") as f:
             rec = json.load(f)
-        # ONE epic record, in the integrate pool's own state
+        # ONE epic record, landed
         self.assertEqual(rec["state"], "landed", rec)
-        self.assertEqual(rec["state"], integrate.LANDED_FILTER.split("=", 1)[1])
+        self.assertEqual(rec["state"], integrate.rules.LANDED)
         self.assertNotIn("target", rec, rec)
         # the children the claim snapshotted ride verbatim: each child's
         # landed_on_target evidence with its source

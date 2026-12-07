@@ -239,10 +239,7 @@ defaults. The report of a diff and the commands to run:
 
 **The light tier (develop).** The develop lane's
 verification runs `verify.py --tier auto` — the light tier over every
-ticket but an integration batch's fix (its attrs carry the
-`integration_fix` marker the batch's full-gate writes; such a ticket runs
-the full bar, the engine planning `--full`, everything the light tier runs
-and the rest):
+ticket, an integration batch's fix ticket too:
 `workflows/_shared/scripts/verify-scope --light` in each touched repo and in every nested engine root the diff
 reaches (a subdirectory with its own tracked `.polyforge/verify-scope.conf`;
 its commands run behind `cd <root> &&`), so the bar is
@@ -270,8 +267,8 @@ command declares one), and a unit still red runs once on the baseline — the
 default branch's commit the tested tree carries, `merge-base HEAD
 origin/<default>` (the develop lane's `sync` merged the default branch
 before it). The forced-full paths
-stay the full gate's: the integration lane runs the full bar over the work
-items that merged.
+stay the full gate's: the integration lane runs the full bar over what
+landed.
 
 - **Report.** stdout carries exactly one `mode: full|scoped` line, then one
   `path: <repo-relative path>` line per affected path (sorted, unique), then

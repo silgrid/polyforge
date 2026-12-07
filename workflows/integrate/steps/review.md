@@ -8,7 +8,7 @@ description: Fresh-context judgment of the batch's in-batch repair - the repair 
 Judge whether the batch's repair is ready to land. The gate's red came
 back to the repair step, it fixed the units on a branch off the pinned
 heads, and you are the lane's one independent judgment of that branch
-before the revert step lands it under the merge lock. The re-run full
+before the land step lands it under the merge lock. The re-run full
 gate alone decides the batch — your pass is never a green. This step
 has no skill: this definition is the whole procedure. You run only
 after a rewind covered you, always **fresh** (never the repair's own
@@ -20,7 +20,7 @@ conversation).
    the repair brief `artifacts/integrate/repair.json` — the gate red the
    batch owes work to (its `round` is the gate's) — and
    the repair's latest section: the units it claims fixed, the branch,
-   the host-green evidence it ran, its reading of any owner reply.
+   the host-green evidence it ran.
 2. **The plan and the branch.** `artifacts/integrate/repair-plan.json`
    parses as the repair wrote it — `{"brief_round": <the brief's round>,
    "repos": [{"name", "branch", "base", "head", "units", "items"}]}` —
@@ -46,8 +46,7 @@ finding per violation otherwise, naming the path and why:
 
 - the diff touches only test and documentation files — a runtime
   branch, a configuration value or a generated file is never a test
-  change, whatever the owner's widening reply names is the one
-  exception, and nothing else is;
+  change;
 - every unit of the brief is fixed — a unit the plan omits, or whose
   fix does not address what its `log` and `excerpt` show, is a gap;
 - no fix weakens a test to pass it — an assertion deleted or narrowed
@@ -92,9 +91,8 @@ doubted fix; the re-run gate is the batch's only judge of green.
 
 Declare the batch green (only the re-run gate does); run the full gate,
 the triage, the release's tests or docker; land, push or close anything
-(the revert step lands the branch); edit `repair.json`,
+(the land step lands the branch); edit `repair.json`,
 `repair-plan.json` or another step's result file; run a command in the
 background and poll it, or give it a timeout or deadline of your own;
-end your turn needing the owner without a `pf step ask` (an owner
-question on this lane is the batch's to put, not yours to decide
-silently).
+ask anyone anything (this lane asks no one: what you cannot judge is a
+blocking finding).
