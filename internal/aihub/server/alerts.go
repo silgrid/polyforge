@@ -61,7 +61,7 @@ func (s *Server) hClearAlert(w http.ResponseWriter, r *http.Request, idn *identi
 }
 
 func (s *Server) hAlertSettings(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	out, err := s.Alerts.Settings()
+	out, err := s.Alerts.Settings(idn.UserID)
 	if err != nil {
 		return err
 	}

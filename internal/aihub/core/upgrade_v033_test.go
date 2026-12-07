@@ -111,7 +111,7 @@ func TestV033BinaryOpeningTheStoreFirstLeavesTheWindowNothing(t *testing.T) {
 	if got := v033Probe(t, db.DB); got != 0 {
 		t.Fatalf("probe after Open = %d, want 0 (the DDL created both tables and the index)", got)
 	}
-	if _, err := NewAlertManager(db).Settings(); err != nil {
+	if _, err := NewAlertManager(db).Settings(""); err != nil {
 		t.Fatalf("settings on the opened store: %v", err)
 	}
 	db.Close()

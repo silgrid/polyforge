@@ -222,11 +222,15 @@ func (m *AlertManager) List(callerID string, isAdmin, all bool) ([]api.Alert, er
 	return out, rows.Err()
 }
 
-// Settings answers the alert settings (the defaults before any write).
-func (m *AlertManager) Settings() (*api.AlertSettings, error) {
+// Settings answers the alert settings (the defaults before any write);
+// the group's name only to one of its members, as a conversation's name is.
+func (m *AlertManager) Settings(callerID string) (*api.AlertSettings, error) {
 	s := &api.AlertSettings{MachineLostMinutes: api.DefaultMachineLostMinutes, RateLimitMinutes: api.DefaultRateLimitMinutes}
 	err := m.db.QueryRow(`SELECT COALESCE(s.group_id,''), COALESCE(c.name,''), s.machine_lost_minutes, s.rate_limit_minutes, s.updated_by, s.updated_at
-		FROM alert_settings s LEFT JOIN conversations c ON c.id = s.group_id WHERE s.id=1`).
+		FROM alert_settings s
+		LEFT JOIN conversation_members cm ON cm.conversation_id = s.group_id AND cm.user_id = ?1
+		LEFT JOIN conversations c ON c.id = cm.conversation_id
+		WHERE s.id=1`, callerID).
 		Scan(&s.GroupID, &s.GroupName, &s.MachineLostMinutes, &s.RateLimitMinutes, &s.UpdatedBy, &s.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, nil
@@ -280,5 +284,5 @@ func (m *AlertManager) PutSettings(callerID string, req api.AlertSettings) (*api
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return m.Settings()
+	return m.Settings(callerID)
 }

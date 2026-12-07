@@ -82,6 +82,12 @@ func TestAlertSettingsDefaultsAndWrites(t *testing.T) {
 	if code, raw := e.do(t, "GET", "/api/v1/alerts/settings", writer.key, nil, &again); code != http.StatusOK || again != s {
 		t.Fatalf("read back: %d %s, want %+v", code, raw, s)
 	}
+	// the group's name only to its members
+	outsider := groupPeers(t, e, "al-outsider")[0]
+	var seen api.AlertSettings
+	if code, raw := e.do(t, "GET", "/api/v1/alerts/settings", outsider.key, nil, &seen); code != http.StatusOK || seen.GroupID != mine || seen.GroupName != "" {
+		t.Fatalf("an outsider's read: %d %s, want the id without the name", code, raw)
+	}
 }
 
 func TestAlertOpenClearOncePerKeyWithTheTeamMessage(t *testing.T) {

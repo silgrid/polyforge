@@ -150,7 +150,7 @@ One row per group, exactly as `pf help` prints it:
 
 | `pf help` group | Verbs |
 | --- | --- |
-| Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet` (`live` — the fleet as AIHub sees it, below), `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `contacts`) |
+| Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet` (`live` — the fleet as AIHub sees it; `alerts`, `alerts config` — its alert records and settings, below), `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `contacts`) |
 | Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `--artifact`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source (there is no capability tier, polyforge#316), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts model chains too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its model chain riding this daemon's local pending override record; polyforge#270: a models overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `auto`, `max`, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits and automatic claims are refused `DAEMON-409` (an analysis request waits queued) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the station's restart —, and `end-session` — aihub-direct, admin/maintainer), `task` (`list`, `show`, `cancel` — the one-shot analysis tasks; `analysis-write`, a running analysis task's own write), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes — below) |
 | Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `config` (the one `cli.toml` writer; the station applies each write at once — Cells themselves are added and removed in the host page's Settings › AIHub), `cell` (`list` only: the Host's Cell registry, read-only — below), `workflows` (the workflow face and, with `publish`/`clone`/`install`/`uninstall`/`widen`/`delete`, the AIHub workflow registry — below) |
 | Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a wrapped work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs, staged adopt chains (`pf submit --adopt-capsule`'s copy, left when no claim took it) and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (wrapped, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` a row may carry `items`, its parts one by one (`[{subject?, name, status, detail?, hint?}]`; the `host prerequisites` row one per probed declaration, the `daemon command path` row one per tool), absent when it has none, and the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it)), `version` (the verb form of `pf --version`), `init` (a workspace's local layout; without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
@@ -527,6 +527,66 @@ step or a task agent the verb is refused `DAEMON-403` like every
 data-plane verb, and the station's `/aihub` proxy refuses a step or task
 token. The workstation service calls the same read in process
 (`fleetLive` in `@polyforge/pf-cli/verbs/fleet`).
+
+## `pf fleet alerts` — alert records and settings
+
+`pf fleet alerts [--all] [--json]` (polyforge#296) lists AIHub's alert
+records, `GET /api/v1/alerts[?state=all]`, through the station's `/aihub`
+proxy: the open ones, newest first, or with `--all` the cleared ones of
+the last 30 days too. Every key sees the rate-limit records; a
+machine-lost record shows only to AIHub admins and the machine's operator.
+The human face is one row per record (`KIND SUBJECT OPENED CLEARED
+DETAIL`; kind `主机失联` or `模型限流`) or `no open alert` / `no alert in
+the last 30 days`; `--json` prints AIHub's answer as is: `{alerts: [{id,
+key, kind, subject, detail, opened_at, opened_by, cleared_at?,
+cleared_by?}]}`.
+
+Who raises them: each Cell's station on a host whose AIHub key is an
+admin's looks at its AIHub every 60 s (settings, `GET /machines`, the
+admin view of `GET /fleet/live`, the open records) and judges two
+conditions on the host:
+
+- `machine_lost` (subject: the machine id) — the machine's last heartbeat
+  is at least the machine-lost minutes old (default 10), younger than
+  7 days, and held a work item (`live_wi_ids`); it clears once the
+  machine's heartbeat is younger than 120 s, or the machine is gone from
+  the table.
+- `rate_limit` (subject: `<harness>/<model>`) — a fresh live summary
+  shows a job of that model `throttled` at every look for the rate-limit
+  minutes (default 5; a look without one starts the window again); it
+  clears after 10 minutes without one. The windows live in the station's
+  memory: a restart starts them again.
+
+AIHub keeps at most one open record per `kind:subject`; an open is atomic
+and a clear conditional, so with several admin hosts looking at once one
+of them changes a record, and only that request posts its team message —
+`【告警】…` or `【已恢复】…` — to the settings' group, in the same
+transaction (no group, a deleted group or a patrolling admin not in it:
+the record still changes, the station logs why no message went). A host
+whose key is not an admin's (`AUTH-403`) or whose AIHub answers the
+router's 404 stops looking for an hour, with one log line; another failed
+look is logged once until a look succeeds. When every admin host is down
+— or a team's only host is the silent one — nobody raises
+`machine_lost`.
+
+`pf fleet alerts config [--group G] [--machine-lost-minutes N]
+[--rate-limit-minutes N] [--json]` prints the settings (`GET
+/api/v1/alerts/settings`: the group, each kind's minutes or `off`, who
+wrote them last). Any flag writes them (`PUT`, an AIHub admin only,
+else `AUTH-403`), keeping the fields not given: `--group` takes a group
+conversation id (`conv_…`) or the exact name of one group among your
+conversations (`fleet alerts config: no group named "<g>" among your
+conversations`, or several, sends nothing), `--group ""` stops the team
+messages; AIHub takes only a group the writer is in. Machine-lost minutes
+are 3–1440, rate-limit minutes 1–120, and 0 turns a kind off (`CORE-400`
+otherwise). The group's name is answered only to its members.
+
+An AIHub that predates alerts answers the router's plain-text 404 and the
+verb fails `HTTP-404: fleet alerts: this AIHub has no alerts (its alert
+route answered 404: it predates them) — upgrade the AIHub`. Inside a
+workflow step or a task agent the verb is refused `DAEMON-403` like every
+data-plane verb. The ops are `alertsList` and `alertsConfig` in
+`@polyforge/pf-cli/verbs/fleet`.
 
 ## `pf msg` — user-to-user messages
 
