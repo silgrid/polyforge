@@ -29,7 +29,7 @@ func TestNoteWordsMatchTheTable(t *testing.T) {
 		"kinds":  {NoteKinds, table.Kinds},
 		"states": {NoteStates, table.States},
 		"marks":  {NoteMarks, table.Marks},
-		"bases":  {{NoteBasisReporter, NoteBasisMaintainer, NoteBasisAdmin}, table.Bases},
+		"bases":  {{BasisReporter, BasisMaintainer, BasisAdmin}, table.Bases},
 	} {
 		if !slices.Equal(c[0], c[1]) {
 			t.Errorf("%s: Go %v, table %v", name, c[0], c[1])

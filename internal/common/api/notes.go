@@ -51,15 +51,6 @@ const (
 	NoteDecisionDefer = "defer"
 )
 
-// Note resolution bases: the role a person concluded a note in, the
-// strongest that holds (admin, then project maintainer, then the work
-// item's reporter). A sign-off that only a maintainer may give reads it.
-const (
-	NoteBasisReporter   = "reporter"
-	NoteBasisMaintainer = "maintainer"
-	NoteBasisAdmin      = "admin"
-)
-
 // Note bounds (bytes, UTF-8): over them is CORE-400 (CORE-409 for the
 // count).
 const (
@@ -74,7 +65,8 @@ const (
 // RunNote is one stored note. NotedAt is the host's stamp of the agent's
 // call; CreatedAt the AIHub's. Mark* is the wrap's mark, Resolution* /
 // Resolved* a person's conclusion of a pending note, ResolvedBasis the role
-// it was made in.
+// it was made in (BasisAdmin, else BasisMaintainer, else BasisReporter: the
+// strongest that holds; a sign-off only a maintainer may give reads it).
 type RunNote struct {
 	ID               string `json:"id"`
 	WorkItemID       string `json:"work_item_id"`

@@ -252,7 +252,7 @@ func noteConcludable(tx *sql.Tx, n api.RunNote) error {
 // noteBasis refuses a resolution basis that is not one of the three.
 func noteBasis(basis string) error {
 	switch basis {
-	case api.NoteBasisReporter, api.NoteBasisMaintainer, api.NoteBasisAdmin:
+	case api.BasisReporter, api.BasisMaintainer, api.BasisAdmin:
 		return nil
 	}
 	return Fail(api.ErrCoreInternal, "", "run note resolution basis %q", basis)

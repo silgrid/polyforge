@@ -152,11 +152,11 @@ func (s *Server) hResolveNote(w http.ResponseWriter, r *http.Request, idn *ident
 func noteResolveBasis(g *wiGrant) string {
 	switch {
 	case g.admin:
-		return api.NoteBasisAdmin
+		return api.BasisAdmin
 	case g.role == "maintainer":
-		return api.NoteBasisMaintainer
+		return api.BasisMaintainer
 	case g.reporter:
-		return api.NoteBasisReporter
+		return api.BasisReporter
 	}
 	return ""
 }
