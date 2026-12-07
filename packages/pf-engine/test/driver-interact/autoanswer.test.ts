@@ -399,10 +399,14 @@ test('TestProtectedStopLanesDeclare', { timeout: 20_000 }, async () => {
     develop: ['publish', 'merge'],
     epic: ['publish', 'merge'],
     micro: ['publish', 'merge'],
-    integrate: ['collect', 'revert'],
   };
   for (const [lane, steps] of Object.entries(want)) {
     const wf = await loadWorkflow(root + lane);
     for (const step of steps) assert.ok(wf.protectedStop(step), `${lane} step ${step} does not declare protected_stop`);
+  }
+  // the integrate lane asks no one, so no step of it has a human stop to protect from the automatic reply
+  const integrate = await loadWorkflow(root + 'integrate');
+  for (const step of ['collect', 'repair', 'review', 'land', 'full-gate', 'close']) {
+    assert.equal(integrate.protectedStop(step), false, `integrate step ${step} declares protected_stop, yet the lane asks no one`);
   }
 });
