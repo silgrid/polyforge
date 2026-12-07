@@ -450,7 +450,7 @@ function createProjectsHub(options = {}, aihub, created) {
 // 数据迁移 (workstation/service/migrations.ts, lanes/D29/MIGX-SVC/interface.md): each host's jobs.
 // 'self' is the page's own host (GET/POST/DELETE /api/migrations…, behind the login); any other key is a host the faked
 // Mac bridge relays to (/__fixture/relay/<key>/api/migrations…: the main process signed in there itself). `reset({
-// migrations })` takes `{ hosts?: { <key>: { name, workspaces? ({ path, name, free }), kit?, kitRoute? } }, source?, refuse?, advance?,
+// migrations })` takes `{ hosts?: { <key>: { name, workspaces? ({ path, name, free }), kit?, kitRoute?, imported? } }, source?, refuse?, advance?,
 // noHarness?, placed? }`:
 // `source` the old machine (its password, whether the one-line command ran, host key, docker access, containers,
 // packages, the transport a start picks); `refuse` `{ <action>: { status, code, error?, ...fields } }` each answered once
@@ -463,7 +463,8 @@ function createProjectsHub(options = {}, aihub, created) {
 // `{ host?, id?, patch?, refuse?, advance?, source? }` merges `patch` into a job (the newest without `id`), as the host's own
 // progress would, and `source` into the old machine (an export that ran there); GET answers every host's jobs and the
 // requests the routes took. Like the service (MIGX-SVC handoff §3):
-// GET /api/migrations names the host's workspaces, times are epoch ms, its sentences are the service's own.
+// GET /api/migrations names the host's workspaces and the sha256 of the packages it imported (`imported`, none by default),
+// times are epoch ms, its sentences are the service's own.
 const migrationPackage = '/workspace/pf-v02-export-20261204T010203Z-1a2b3c4d.tar.gz';
 const migrationSha = '1a2b3c4d'.repeat(8);
 // The service's sentences (workstation/service/migrations.ts `copy`) for the refusals the fixture answers itself.
@@ -506,6 +507,7 @@ function createMigrations(options = {}, startSession) {
     workspaces: structuredClone(host.workspaces ?? [{ path: '/fixture/work', name: 'work', free: 871_878_361_088 }]),
     kit: host.kit === null ? null : { file: 'export-v02-kit.tar.gz', size: 20, sha256: '3e43dcb3'.repeat(8), ...(host.kit ?? {}) },
     kitRoute: host.kitRoute === undefined ? true : host.kitRoute,
+    imported: [...(host.imported ?? [])],
     jobs: new Map(),
   }]));
   const source = migrationSource(options.source);
@@ -580,7 +582,7 @@ function createMigrations(options = {}, startSession) {
       if (asked !== null && !workspace) return send(response, { ok: false, error: 'Workspace not found.', code: 'workspace-missing' }, 404);
       return send(response, { jobs: [...host.jobs.values()].reverse().map(job => view(host, job)),
         kit: host.kit && { file: host.kit.file, size: host.kit.size, sha256: host.kit.sha256 },
-        workspaces: host.workspaces.map(({ path, name, missing }) => ({ path, name, ...(missing ? { missing } : {}) })),
+        workspaces: host.workspaces.map(({ path, name, missing }) => ({ path, name, ...(missing ? { missing } : {}) })), imported: host.imported,
         ...(workspace && !workspace.missing ? { free: workspace.free } : {}) });
     }
     if (!parts.length && method === 'POST') {

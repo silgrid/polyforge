@@ -102,7 +102,7 @@ async function prepare(cli: CliContext, input: WorkflowsPublishInput): Promise<P
   const judged = judgeLane(dir, root);
   const name = judged.lane?.name || baseName(dir);
   const sl: JudgedLane = { name, dir, source: SourceWorkspace, lane: judged.lane, errors: judged.errors, shadowed: false };
-  const validate: ValidateReport = { ok: judged.errors.length === 0, contract: ContractVersion, workspace: '', lane_set: root, user_lanes: '', cells: null, lanes: [reportLane(sl)], schedules: [] };
+  const validate: ValidateReport = { ok: judged.errors.length === 0, contract: ContractVersion, workspace: '', lane_set: root, user_lanes: '', cells: null, lanes: [reportLane(sl)], schedules: [], rehearsals: [] };
   if (!validate.ok) blockers.push(`the lane does not load: ${contractText(judged.errors)} (\`pf workflows validate\` over a workspace's .polyforge/workflows/ prints each)`);
   let check: CheckReport;
   try {

@@ -1,6 +1,6 @@
 // carries: apps/workstation/migrate-v02/export-v02.mjs, apps/workstation/migrate-v02/import-v02.mjs, apps/workstation/migrate-v02/manifest.schema.json
 // The harness's local memory and user-level rules (owner 12-04): the workspace's Claude auto-memory directory
-// (~/.claude/projects/<enc>/memory/), the user rules ~/.claude/AGENTS.md, ~/.claude/CLAUDE.md, ~/.pi/agent/AGENTS.md and the
+// (~/.claude/projects/<enc>/memory/), the user rules ~/.claude/AGENTS.md, ~/.claude/CLAUDE.md, ~/.pi/agent/{AGENTS.override,AGENTS,CLAUDE}.md and the
 // user's own skills (~/.claude/skills/*, ~/.pi/agent/skills/*) — offered item by item like scratch, from all three
 // sources, on synthetic machines only; then placed by import-v02.mjs into the new host's harness home (memory under the
 // NEW workspace's encoded project directory), conflicts kept with a .v02 copy, links never written through, and undone.
@@ -204,6 +204,85 @@ describe('import: harness items into the new host\'s harness home', () => {
     assert.ok(readFileSync(join(home, '.claude', 'skills', 'mine', 'SKILL.md'), 'utf8').includes('edited on the host'));
     assert.ok(undone.out.kept.some(k => k.kind === 'harness' && k.target === '.claude/skills/mine/SKILL.md'), JSON.stringify(undone.out.kept));
     assert.ok(lstatSync(join(home, '.pi', 'agent', 'skills', 'shared')).isSymbolicLink());
+  });
+});
+
+describe('Pi\'s instruction files: every one Pi reads, kept together on import', () => {
+  // Pi reads the first of these in ~/.pi/agent that is a file; an override placed beside a host's own AGENTS.md would win.
+  const PI_RULES = { 'AGENTS.override.md': '# pi override\n', 'AGENTS.md': '# pi rules\n', 'CLAUDE.md': '# pi claude rules\n' };
+  const PI_IDS = Object.keys(PI_RULES).map(name => `pi/${name}`).sort();
+  function piMachine(tag) {
+    const f = makeBareMetal(tempRoot(tag));
+    for (const [name, text] of Object.entries(PI_RULES)) put(join(f.home, '.pi', 'agent', name), text);
+    const built = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'files', '--scratch', 'none', '--harness', PI_IDS.join(','),
+      '--out', join(f.root, 'out'), ...bareFlags(f)], { cwd: f.ws });
+    assert.equal(built.status, 0, built.stdout + built.stderr);
+    return { f, built };
+  }
+
+  it('export offers and packs AGENTS.override.md and CLAUDE.md beside AGENTS.md', () => {
+    const { f, built } = piMachine('pi-export');
+    const probe = runExport(f, ['probe', ...bareFlags(f)], { cwd: f.ws });
+    assert.equal(probe.status, 0, probe.stdout + probe.stderr);
+    assert.deepEqual(ids(probe).filter(id => id.startsWith('pi/')), PI_IDS);
+    const pkg = readPackage(built.json.package);
+    const manifest = JSON.parse(pkg.members[0].data);
+    assert.deepEqual(schemaErrors(SCHEMA, manifest), []);
+    assert.deepEqual(manifest.entries.filter(e => e.path.startsWith('harness/')).map(e => [e.path, e.kind]).sort(),
+      PI_IDS.map(id => [`harness/${id}`, 'harness-rules']));
+    for (const id of PI_IDS) assert.equal(pkg.members.find(m => m.path === `harness/${id}`).data.toString(), PI_RULES[id.slice('pi/'.length)]);
+  });
+
+  it('a host with no Pi instructions gets all of them as they were; undo takes them away', async t => {
+    const { built } = piMachine('pi-empty');
+    const script = kit();
+    const s = importScene(built.json.package);
+    const pi = join(s.home, '.pi', 'agent');
+    const preview = await runImport(script, s, 'inspect');
+    assert.equal(preview.code, 0, JSON.stringify(preview.out));
+    assert.deepEqual(Object.fromEntries(preview.out.harness.map(x => [x.item, [x.status, x.target]])), Object.fromEntries(PI_IDS.map(id =>
+      [`harness/${id}`, ['new', `~/.pi/agent/${id.slice('pi/'.length)}`]])));
+    await fakeHost(t, s);
+    const applied = await runImport(script, s, 'apply');
+    assert.equal(applied.code, 0, JSON.stringify(applied.out));
+    assert.deepEqual(applied.out.report.harness, { written: 3, same: 0, v02: 0, blocked: [] });
+    for (const [name, text] of Object.entries(PI_RULES)) assert.equal(readFileSync(join(pi, name), 'utf8'), text);
+    const undone = await runImport(script, s, 'undo');
+    assert.equal(undone.code, 0, JSON.stringify(undone.out));
+    for (const name of Object.keys(PI_RULES)) assert.equal(existsSync(join(pi, name)), false, name);
+  });
+
+  it('a host with Pi instructions of its own keeps reading them: every imported one lands as .v02', async t => {
+    const { built } = piMachine('pi-own');
+    const script = kit();
+    const s = importScene(built.json.package);
+    const pi = join(s.home, '.pi', 'agent');
+    put(join(pi, 'AGENTS.md'), '# host pi rules\n');
+    const preview = await runImport(script, s, 'inspect');
+    assert.equal(preview.code, 0, JSON.stringify(preview.out));
+    assert.deepEqual(Object.fromEntries(preview.out.harness.map(x => [x.item, x.status])), Object.fromEntries(PI_IDS.map(id => [`harness/${id}`, 'v02'])));
+    await fakeHost(t, s);
+    const applied = await runImport(script, s, 'apply');
+    assert.equal(applied.code, 0, JSON.stringify(applied.out));
+    assert.deepEqual(applied.out.report.harness, { written: 0, same: 0, v02: 3, blocked: [] });
+    assert.equal(existsSync(join(pi, 'AGENTS.override.md')), false, 'nothing Pi would read before the host\'s own file');
+    assert.equal(existsSync(join(pi, 'CLAUDE.md')), false);
+    assert.equal(readFileSync(join(pi, 'AGENTS.md'), 'utf8'), '# host pi rules\n');
+    for (const [name, text] of Object.entries(PI_RULES)) assert.equal(readFileSync(join(pi, `${name}.v02`), 'utf8'), text);
+    const undone = await runImport(script, s, 'undo');
+    assert.equal(undone.code, 0, JSON.stringify(undone.out));
+    for (const name of Object.keys(PI_RULES)) assert.equal(existsSync(join(pi, `${name}.v02`)), false, name);
+    assert.equal(readFileSync(join(pi, 'AGENTS.md'), 'utf8'), '# host pi rules\n');
+  });
+
+  it('a host whose Pi instructions are the same file the package carries is not a host of its own: the rest is placed', async () => {
+    const { built } = piMachine('pi-same');
+    const s = importScene(built.json.package);
+    put(join(s.home, '.pi', 'agent', 'AGENTS.md'), PI_RULES['AGENTS.md']);
+    const preview = await runImport(kit(), s, 'inspect');
+    assert.equal(preview.code, 0, JSON.stringify(preview.out));
+    assert.deepEqual(Object.fromEntries(preview.out.harness.map(x => [x.item, x.status])),
+      { 'harness/pi/AGENTS.md': 'same', 'harness/pi/AGENTS.override.md': 'new', 'harness/pi/CLAUDE.md': 'new' });
   });
 });
 
