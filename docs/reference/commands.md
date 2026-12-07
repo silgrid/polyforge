@@ -2370,7 +2370,10 @@ hold no credential.
   base's or HEAD's committed tree holds it under exactly one such root: a
   repository-root path wins and an ambiguous relative path stays
   undeclared), `build` (each unit resolved, its commit
-  pair test-first, its `test_weakened` hunks and, with `--replay`, its run
+  pair test-first — a docs-only ticket, every criterion covered `doc` in the
+  plan's `## Coverage` and every changed path under `docs/` or a `*.md` file,
+  reports no unit and passes, `details.docs_only`, while any other change
+  with no unit is red and the summary says why it is no docs-only ticket — its `test_weakened` hunks and, with `--replay`, its run
   replayed on the tree of its test commit — a unit declared `pre_existing_red`
   (its reproduction test already exists and is red before the change, so it
   reports no `test_commit`) replays on the tree of the change's base: red

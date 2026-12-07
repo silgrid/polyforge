@@ -70,7 +70,9 @@ The complete variable table is in [the workflow contract's Scripts environment s
   before the implementation that turns it green, both runs the session's own, recorded in
   `artifacts/build/units.json` (`[{id, pre_existing_red?, timeout?, test_commit?, impl_commit,
   run{repo, cwd, argv}, marker}]`; a unit whose reproduction test already exists red
-  before the change declares `pre_existing_red: true` and carries no `test_commit`), then the
+  before the change declares `pre_existing_red: true` and carries no `test_commit`; a docs-only
+  ticket — every criterion covered `doc`, every changed path under `docs/` or a `*.md` file —
+  records no unit, `units.json` `[]`, and its hand-off says 「文档票，无单元」), then the
   feature branch pushed at HEAD (`branch_push.py --unit <id>`: fast-forward only, never forced,
   each push recorded in `artifacts/build/pushes.jsonl`), so another host can take the work up. Each
   unit's targeted command runs only that unit's test (the test runner's own name filter; a suite
