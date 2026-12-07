@@ -24,14 +24,18 @@ import type { RouteHandler } from './workspace-index.ts';
 // of Vite, webpack-dev-server and Next.js pass as they do on the machine itself.
 //
 // 端口 (PORTS, polyforge#308): the list also names who started each listener — the session or the terminal, by the
-// marker the station puts in its children's environment (sessionMarker), or a step by its work item — and the page opens a
-// port in a 网页 tab, an iframe of the host page. For that iframe alone (a same-origin request whose Fetch Metadata says
-// iframe) the dev server's X-Frame-Options and CSP frame-ancestors are dropped: inside a page of the same logged-in
-// host origin its clickjacking protection does not apply; a new tab, a typed address and a native client keep it.
+// marker the station puts in its children's environment (sessionMarker), or a step by its work item.
+//
+// 网页 tab: the page shows a port in an iframe of its preview origin (origins.ts; the frame page, preview-frame.ts, holds
+// the dev page in a frame of its own). A dev page on the host origin itself is never framed (station.ts): it would be
+// the host page's own origin. For a dev page the frame page holds (a same-origin iframe of the preview origin) the dev
+// server's X-Frame-Options and CSP frame-ancestors give way to frame-ancestors of that origin and its host origin only:
+// the clickjacking protection then still holds against every other page; a new tab, a typed address and a native
+// client keep the dev server's own.
 //
 // Step agents: no. A step agent holds no host login (only the local token the station mints for its dispatch, which
 // reaches the station over its socket), so this route answers it 401; it needs none either, since a step runs inside
-// the same host and opens localhost:<port> directly. The same holds for GET /api/preview/ports.
+// the same host and opens localhost:<port> directly. The same holds for GET /api/preview/ports and the preview origins.
 
 /**
  * The launcher's container ingress (launcher/common.mjs ingressPort), the built-in AIHub (launcher/hub.mjs hubPort) and
@@ -119,6 +123,8 @@ const markerId = /^[A-Za-z0-9_-]{1,128}$/;
 export type PreviewOptions = {
   /** The host's own service ports: hostPorts and the station's PF_STATION_PORT. */
   denied: Iterable<number>;
+  /** The preview origin of a host origin (origins.ts previewOf), which the port list names for the 网页 tab. */
+  previewOf?: (home: URL) => URL | undefined;
   /** The workstation root: a process's folder is named relative to it. */
   workspace: string;
   home?: string;
@@ -130,7 +136,7 @@ export type PreviewOptions = {
 
 type Table = { at: number; listeners: Map<number, Listener[]>; own: Set<string> };
 
-export function createPreview({ denied, workspace, home = homedir(), proc = '/proc', uid = process.getuid?.() ?? -1 }: PreviewOptions) {
+export function createPreview({ denied, previewOf = () => undefined, workspace, home = homedir(), proc = '/proc', uid = process.getuid?.() ?? -1 }: PreviewOptions) {
   const deniedPorts = new Set(denied);
   let table: Promise<Table> | undefined;
   /** Open WebSocket tunnels and forwarded requests: the station's close ends them (closeAllConnections misses tunnels). */
@@ -213,8 +219,11 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
     return named.length > maxPlace ? `…/${named.split(sep).slice(-3).join('/')}` : named;
   }
 
-  /** The station gate admitted the request: forward it to the port's listener, or answer why not with a page. */
-  async function serve(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL): Promise<void> {
+  /**
+   * The station gate admitted the request: forward it to the port's listener, or answer why not with a page. `framedBy`:
+   * the request came to the preview origin of that host origin.
+   */
+  async function serve(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL, framedBy?: URL): Promise<void> {
     const named = previewPort(url.pathname);
     if (!named) return refusePage(res, 400);
     if (!named.slash) {
@@ -238,7 +247,8 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
       // The dev server's answer as it wrote it: not the station's own no-store and nosniff (station.ts).
       res.removeHeader('cache-control');
       res.removeHeader('x-content-type-options');
-      res.writeHead(answer.statusCode ?? 502, answer.statusMessage, answerHeaders(answer, named.port, false, framedByHost(req)));
+      res.writeHead(answer.statusCode ?? 502, answer.statusMessage, answerHeaders(answer, named.port, false,
+        framedBy && heldByFrame(req) ? framedBy : undefined));
       pipeline(answer, res, () => undefined);
     });
     upstream.on('error', () => {
@@ -316,14 +326,14 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
       { reasons: causes, refresh: 5, actions: [{ href: `${url.pathname}${url.search}`, text: '重试' }, backHome] });
   }
 
-  /** GET /api/preview/ports: the page's 「预览」 list. */
-  const route: RouteHandler = async (req, res, url, { verify }) => {
+  /** GET /api/preview/ports: the page's 「预览」 list, and where the 网页 tab loads a port (null: no 网页 tab). */
+  const route: RouteHandler = async (req, res, url, { verify, origin }) => {
     if (url.pathname !== '/api/preview/ports') return false;
     if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
     if (url.search) throw new HttpError(400, '预览端口列表不接受查询参数。');
     const listed = await ports();
     verify();
-    json(res, 200, { ports: listed });
+    json(res, 200, { ports: listed, origin: previewOf(origin)?.origin ?? null });
     return true;
   };
 
@@ -397,10 +407,10 @@ function forwardHeaders(req: IncomingMessage, origin: URL, port: number, upgradi
 }
 
 /**
- * Whether the request is the page's 网页 tab loading the preview: an iframe (Fetch Metadata) of the same origin. The
- * station's gate admitted only the same origin already; a request without Fetch Metadata (a native client) is not one.
+ * Whether a preview origin's request is a dev page loading in a frame of that same origin (the frame page's, or one a
+ * dev page opens); a request without Fetch Metadata (a native client) is not one.
  */
-function framedByHost(req: IncomingMessage): boolean {
+function heldByFrame(req: IncomingMessage): boolean {
   return req.headers['sec-fetch-dest'] === 'iframe' && req.headers['sec-fetch-site'] === 'same-origin';
 }
 
@@ -409,8 +419,12 @@ function withoutFrameAncestors(policy: string): string {
   return policy.split(';').map(part => part.trim()).filter(part => part && !/^frame-ancestors(\s|$)/i.test(part)).join('; ');
 }
 
-/** The dev server's answer headers as the browser gets them (raw pairs): see the module comment for what changes. */
-function answerHeaders(answer: IncomingMessage, port: number, upgraded = false, framed = false): string[] {
+/**
+ * The dev server's answer headers as the browser gets them (raw pairs): see the module comment for what changes.
+ * `framedBy`: a dev page in a frame of the preview origin of that host origin (heldByFrame).
+ */
+function answerHeaders(answer: IncomingMessage, port: number, upgraded = false, framedBy?: URL): string[] {
+  const framed = framedBy !== undefined;
   const named = new Set(String(answer.headers.connection ?? '').toLowerCase().split(',').map(name => name.trim()).filter(Boolean));
   const out: string[] = [];
   const raw = answer.rawHeaders;
@@ -423,7 +437,7 @@ function answerHeaders(answer: IncomingMessage, port: number, upgraded = false, 
     if (name === 'service-worker-allowed' || name === 'clear-site-data') continue;
     if (name === 'set-cookie' && sessionCookie.test(value.trimStart())) continue;
     if (name === 'location') value = localLocation(value, port);
-    // The 网页 tab (framedByHost): the dev server's refusal to be framed does not hold inside the host's own page.
+    // The 网页 tab: the dev server's refusal to be framed gives way to the frame-ancestors added below.
     if (framed && name === 'x-frame-options') continue;
     if (framed && name === 'content-security-policy') {
       value = withoutFrameAncestors(value);
@@ -431,6 +445,7 @@ function answerHeaders(answer: IncomingMessage, port: number, upgraded = false, 
     }
     out.push(raw[i], value);
   }
+  if (framed) out.push('content-security-policy', `frame-ancestors 'self' ${framedBy.origin}`);
   return out;
 }
 
