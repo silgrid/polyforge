@@ -94,8 +94,8 @@ export interface JobsCell {
   workflowsDir: string;
   /** Go d.plan(): the Cell's live workspace mapping (null = none) */
   plan(): JobsPlan | null;
-  /** the project's installed public workflows as last read (dev.31 REG-HOST: the lane set's third source; absent = none) */
-  installedLanes?(project: string): workflow.InstalledLane[];
+  /** the AIHub's installed public workflows as last read (the lane set's third source; absent = none) */
+  installedLanes?(): workflow.InstalledLane[];
   /** a pinned public version's lane directory in the host's lane cache, null (a background fetch started) when absent */
   publicLaneDir?(name: string, hash: string): string | null;
   /** Go d.runCtx: the Cell's run signal — a claim or a resume started by a route outlives the request */

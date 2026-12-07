@@ -22,7 +22,7 @@ function generated(name: string, kind: string, part: Partial<Scenario>): Scenari
 }
 
 function fail(text: string): Outcome {
-  return { kind: OutcomeFail, text, owner: '', answer: '', hasAnswer: false };
+  return { kind: OutcomeFail, text, answer: '', hasAnswer: false };
 }
 
 /** Go: Auto — the lane's generated scenarios, in the order above and each kind in step order. */

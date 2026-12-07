@@ -305,12 +305,12 @@ func upgradeStatements(block string) []string {
 // sqlVer031 adds the workflow registry's tables and work_items.lane_pin
 // (polyforge#286 dev.31).
 // sqlVer032 rebuilds work_items and wi_dependencies for the work-item
-// main states, the source column and the fixes / follows_up kinds
-// (polyforge#346).
+// main states, the source column and the fixes / follows_up kinds.
 // sqlVer033 adds the alert records and settings.
 // sqlVer034 adds the run notes.
 // sqlVer035 adds schedules' kind rows and the idempotent create's keys.
 // sqlVer036 adds the follow-up ledger.
+// sqlVer0311 adds the AIHub-wide lane installs and the market's switch.
 const (
 	sqlVer     = "v2.4.0"
 	sqlVer250  = "v2.5.0"
@@ -329,11 +329,12 @@ const (
 	sqlVer034  = "v0.3.4"
 	sqlVer035  = "v0.3.5"
 	sqlVer036  = "v0.3.6"
+	sqlVer0311 = "v0.3.11"
 )
 
 // sqlVers lists every deploy/sql version in ascending order: a pre-#149
 // database needs all of them before the current code runs on it.
-var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036}
+var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311}
 
 // loadSQLFile reads one file of deploy/sql/v2.4.0/.
 func loadSQLFile(t *testing.T, name string) string { return loadSQLFileOf(t, sqlVer, name) }

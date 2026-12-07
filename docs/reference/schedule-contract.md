@@ -5,13 +5,13 @@ it runs a deterministic check, and when the check says so it acts through
 the data plane (file a work item, submit one, comment, send a message). It
 never calls a model. Like a lane it is a directory with one definition
 file, judged by one loader, kept in the AIHub workflow registry beside the
-lanes ([commands](commands.md#pf-workflows-publishcloneinstalluninstallwidendelete--the-aihub-workflow-registry)).
+lanes ([commands](commands.md#pf-workflows-publishcloneinstalluninstalldeletemarket--the-aihub-workflow-registry)).
 
 | Where | What |
 |---|---|
 | `<workspace>/.polyforge/schedules/<name>/` | a workspace's own schedule (a draft until this host confirms it) |
 | `workflows/_schedules/<name>/` (the host Bundle) | a built-in schedule |
-| the AIHub workflow registry, kind `schedule` | a published schedule: versions, a scope (global or one project), per-project installs |
+| the AIHub workflow registry, kind `schedule` | a published schedule: versions every key of the AIHub sees, per-project installs |
 
 The directory's layout: `schedule.yaml`, an optional `README.md`, and
 `scripts/<file>.py` or `scripts/<file>.sh` (the check's own scripts). The
@@ -111,9 +111,17 @@ half-written.
   HOME LANG LC_ALL TMPDIR USER TZ` plus `PF_SCHEDULE`, `PF_SCHEDULE_PROJECT`,
   `PF_SCHEDULE_FIRE` and `PF_PARAM_<NAME>` — no AIHub key, no step token; killed
   whole past its timeout; stdout at most 1 MiB) → every placeholder
-  rendered → `per_run` and `open` → the actions. A file action sends
+  rendered → `per_run` → the actions. A file action sends
   `idempotency_key` = `schedule:<name>:<rendered key>` (`#<n>` appended
-  for the run's n-th further file). Each run is recorded on the host
+  for the run's n-th further file) and, with `limits.open` set, `open_max`:
+  the AIHub replays the key first — a rerun on another host or after a
+  crash always finds its work item — and only a create that would file is
+  refused at the bound (`CORE-409 OPEN_LIMIT`, the run `limit_reached`),
+  counted in the create's own transaction over the work items of the
+  schedule's source that are not done, canceled or failed. The bound is
+  judged at each create: when a run files several work items and a later
+  one meets the bound, the ones already filed stay (the record lists them
+  under `filed`) and the run is `limit_reached` — nothing is undone. Each run is recorded on the host
   (`<data-dir>/schedules/runs.jsonl`): `fired`, `skipped`, `lock_busy`,
   `limit_reached`, `check_error` or `action_error`, with its detail.
 - A built-in schedule's handler gets its name, project and params (no

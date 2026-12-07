@@ -82,3 +82,45 @@ test('file note resolve: agree or a deferral to exactly one target; the answer n
     sc.cleanup();
   }
 });
+
+test('file note resolve --disagree: one create carries the follows_up relation and resolves_note; a retry answers the earlier follow-up', { timeout: 20_000 }, async () => {
+  const sc = scratch();
+  const posts: string[] = [];
+  let concluded = false;
+  let retried = false;
+  const st = await startStation(sc.dir, {
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/notes/win_1': () => ({ status: 200, body: JSON.stringify(note('win_1', 'wi_1', concluded
+      ? { state: 'disagreed', followup_wi: 'wi_f', resolved_basis: 'reporter' } : { body: 'kept A', evidence: 'go test → 0' })) }),
+    'POST /aihub/api/v1/work-items': (s) => {
+      posts.push(s.body);
+      if (retried) return { status: 409, body: JSON.stringify({ code: 'CORE-409', detail: 'run note win_1 is already disagreed with; its follow-up is wi_f', extra: { reason: 'NOTE_RESOLVED', followup_wi: 'wi_f' } }) };
+      concluded = true;
+      return { status: 201, body: JSON.stringify({ id: 'wi_f', slug: 'polyforge#9' }) };
+    },
+  });
+  try {
+    const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
+    let r = await runPf(['file', 'note', 'resolve', 'win_1', '--disagree', 'B is right'], env);
+    assert.deepEqual(r, { code: 0, stdout: 'win_1 disagreed (as reporter): follow-up wi_f\n', stderr: '' });
+    const body = JSON.parse(posts[0]!);
+    assert.equal(body.project, 'polyforge');
+    assert.equal(body.goal, 'polyforge#1 不同意：title win_1');
+    assert.deepEqual(body.relations, [{ kind: 'follows_up', from: 'wi_1' }]);
+    assert.deepEqual(body.resolves_note, { id: 'win_1', reason: 'B is right' });
+    assert.match(body.content, /不同意的理由：B is right/);
+    assert.match(body.content, /> kept A/);
+    retried = true;
+    r = await runPf(['file', 'note', 'resolve', 'win_1', '--disagree', 'B is right'], env);
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /follow-up wi_f/);
+    for (const bad of [['file', 'note', 'resolve', 'win_1', '--disagree', ' '], ['file', 'note', 'resolve', 'win_1', '--disagree', 'x', '--agree'],
+      ['file', 'note', 'resolve', 'win_1', '--disagree', 'x', '--reason', 'y']]) {
+      assert.equal((await runPf(bad, env)).code, 1, bad.join(' '));
+    }
+    assert.equal(posts.length, 2);
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});

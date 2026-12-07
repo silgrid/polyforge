@@ -35,6 +35,10 @@ export interface CreateWorkItemRequest {
   claims_followups?: string[] | null;
   /** files the work item once per (project, key): a later create with the key answers the earlier work item */
   idempotency_key?: string;
+  /** a schedule's create only: refused OPEN_LIMIT, after the key's replay check, while this many of its source's work items are open */
+  open_max?: number;
+  /** the new work item is the follow-up of a disagreement with this run note (needs a follows_up relation to its work item) */
+  resolves_note?: api.RunNoteDisagree | null;
 }
 
 /** One create-time edge: kind and the work item (id or slug) it points at. */
@@ -65,6 +69,8 @@ export const CreateWorkItemRequest: GoType<CreateWorkItemRequest> = go.struct('a
   go.field('relations', go.slice(Relation), 'omitempty'),
   go.field('claims_followups', go.slice(go.string), 'omitempty'),
   go.field('idempotency_key', go.string, 'omitempty'),
+  go.field('open_max', go.int, 'omitempty'),
+  go.field('resolves_note', go.ptr(api.RunNoteDisagree), 'omitempty'),
 ]);
 
 /** One entry of a work item's event history (`?include=events`). */

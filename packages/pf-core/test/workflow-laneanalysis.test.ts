@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  checkSuggestions, laneFindings, laneStats, laneVerdict, latestPerCapsule, nearestRank, RunSummarySchema, sampleCases,
+  checkSuggestions, laneFindings, laneStats, laneVerdict, latestPerCapsule, nearestRank, RunSummarySchema, sampleCases, versionRows,
   type RunSummary,
 } from '../src/workflow/laneanalysis.ts';
 
@@ -233,11 +233,21 @@ test('the fields and values this module reads are the schema\'s', { timeout: 10_
   assert.deepEqual(Object.keys(example).sort(), [...read].sort());
   assert.equal(schema.properties.schema.const, RunSummarySchema);
   const p = schema.properties;
-  assert.deepEqual(p.outcome.properties.reason_kind.enum, ['', 'rework_exhausted', 'model_unavailable', 'other']);
+  assert.deepEqual(p.outcome.properties.reason_kind.enum, ['', 'rework_exhausted', 'model_unavailable', 'parked', 'other']);
   assert.deepEqual(p.outcome.properties.status.enum, ['done', 'parked', 'failed']);
   assert.deepEqual(p.steps.items.properties.status.enum, ['done', 'fail', 'fixup', 'blocked', 'skipped']);
   assert.deepEqual(p.rewinds.items.properties.class.enum, ['charged', 'owner', 'uncounted', 'landing']);
   assert.deepEqual(p.review.properties.rounds.items.properties.verdict.enum, ['merge', 'fixup', 'redo']);
   assert.deepEqual(Object.keys(p.review.properties.rounds.items.properties.classes.properties), ['bug', 'ac_gap', 'regression', 'ruling', 'project_rule']);
   assert.deepEqual(p.lane.properties.source.enum, ['builtin', 'workspace', 'public']);
+});
+
+test('a version\'s rows are those of the tickets counted under it', { timeout: 10_000 }, () => {
+  // demo#6 ran v1, went back to draft and ran again on v2: it counts under v2 only, with both capsules' rows
+  const rows = [summary(1), summary(6, { capsule: 'cap_6a' }), summary(6, { capsule: 'cap_6b', version: 2, ended: 8 }), summary(7, { version: 2 })];
+  rows[2]!.capsule.first_claim_at = '2026-12-20T07:00:00Z';
+  assert.deepEqual(versionRows(rows, 'v2').map(s => s.capsule.id), ['cap_6a', 'cap_6b', 'cap_7']);
+  assert.deepEqual(versionRows(rows, 'v1').map(s => s.capsule.id), ['cap_1']);
+  assert.deepEqual(laneStats(rows).by_version.v2!.tickets, 2);
+  assert.deepEqual(versionRows(rows, 'v9'), []);
 });

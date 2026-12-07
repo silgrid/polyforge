@@ -1,6 +1,6 @@
 ---
 name: micro-bounds
-description: Judge the micro change's bounds with one pre-written command before handing off - in bounds, hand off done; out of bounds, ask the owner to re-file the work on develop and hand off cancel on the owner's word.
+description: Judge the micro change's bounds with one pre-written command before handing off - in bounds, hand off done; out of bounds, narrow the change when the acceptance still holds, else park the work item so the owner re-plans it for develop.
 commands: [facts.py]
 ---
 # micro-bounds
@@ -40,16 +40,13 @@ alone; you never write its result file.
      declaration, an agent-contract file, a touched repository that declares no
      `micro_path`, nothing to re-run). The change is not this lane's. Never widen a
      declaration, never edit `.polyforge/verify-scope.conf`, never hand off `done`.
-     `pf step ask` the owner — the refused repos and paths verbatim from `reason`, why the
-     ticket needs them, and the suggestion: re-file the work on the `develop` lane, this
-     work item ending by your `cancel` (or name a narrower change that stays inside the
-     declaration) — then end your turn. On the reply:
-     - the owner agrees to re-file (any words that say so): hand off
-       `--status cancel --per-owner <the reply's at>` (your reading: the owner re-files on
-       develop);
-     - the owner names a narrower change: revert what lies outside (a new commit), run the
-       evidence again, rewrite the plan and run 1 again;
-     - anything else (a question, a doubt): answer it and `pf step ask` again.
+     A narrower change inside the declaration that still meets every acceptance criterion is
+     a choice you make and note (`pf step note --kind decision`): revert what lies outside (a
+     new commit), run the evidence again, rewrite the plan and run 1 again. None: hand off
+     `blocked --park question` — the refused repos and paths verbatim from `reason`, why the
+     ticket needs them, and the suggestion: send it back to planning on the `develop` lane.
+     On the message that wakes you: a narrower change it names, as above; a word that
+     the work item ends: `--status cancel --per-owner <its at>`.
    - **2** — not judged (the plan unreadable, a repository whose default branch, base or
      declaration cannot be read). Fix the plan when it is the plan's fault and run 1
      again; otherwise run it again at once, at most twice more; still 2: hand off `blocked`,
@@ -66,8 +63,9 @@ alone; you never write its result file.
 - **做了什么**: every commit you made (sha and message); the changed paths
   (`<repo>/<path>`, the result's `changed_paths`); the micro evidence you ran
   (`verify-scope --micro --run`) and its exit.
-- **关键决定和理由**: each owner message you acted on (its `at`, the words, your reading —
-  a narrower change the owner approved is the one review judges).
+- **关键决定和理由**: a narrowing you chose (and noted) and why; each owner message you
+  acted on (its `at`, the words, your reading — a narrower change it names is the one
+  review judges).
 - **验证**: the micro evidence green, and the micro-bounds verdict.
 - **给下游与未决**: an `owner-review:` line when the ticket asks for one.
 - **Evidence**: `artifacts/fix/evidence.json`, `artifacts/facts/micro-bounds.json`.
@@ -76,6 +74,6 @@ alone; you never write its result file.
 
 Write or edit `artifacts/facts/micro-bounds.json` or `runtime-state/asks.jsonl`; hand off
 `done` while the last run's exit code is not 0; edit a `.polyforge/verify-scope.conf`; hand
-off `cancel` without an owner message that agrees to it; end a turn that needs the owner
-without `pf step ask`; pass a Bash timeout; run a command in the background and poll it, or
+off `cancel` without an owner message that agrees to it; wait on a question (nobody answers
+it: note it or park); pass a Bash timeout; run a command in the background and poll it, or
 give it a timeout or deadline of your own.

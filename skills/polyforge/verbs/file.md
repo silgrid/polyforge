@@ -27,7 +27,7 @@ pf file dep add <blocking> <blocked> [--kind KIND]  # "A blocks B" = pf file dep
 pf file dep rm <blocking> <blocked> [--kind KIND]
 pf file dep list <id>
 pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]
-pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R]
+pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R] | --disagree "<one sentence>"
 ```
 
 `create` flags: `--project` (REQUIRED — there is no default project
@@ -99,18 +99,19 @@ doc validator) and `review` judges that coverage criterion by criterion (`## 验
 counts the same). Filing does not grill: an idea may be filed as-is, and a ticket
 without the section is legal to file; `pf submit` refuses it without
 `--allow-no-acceptance` — the session grills its acceptance first
-(`verbs/submit.md`, the acceptance check). Submitted anyway, its build stops for
-the owner's list — the judged list is never self-written — asked once together
-with the plan; a content line `confirm_plan: true` stops the build after the
-plan as well. `build` does not grill the ticket (that is this session's job,
-before `pf submit`): it asks the owner (its own `pf step ask`) only on a surprise,
-right after the plan and never at completion — the code reveals something the
-ticket did not decide (a dead end), or the plan diverges from the ticket — each
-question with a recommended answer. The stops are human-only — never answer
-them for the owner, who answers in free text the build reads — and review
-blocks a build that took a decision the owner never gave. `develop`'s other
-human stops: a defect it cannot reproduce (a dead end), rewind exhaustion, and
-publish's owner-review.
+(`verbs/submit.md`, the acceptance check). Submitted anyway, its build parks for
+the owner's list — the judged list is never self-written — proposed together
+with the plan; a content line `confirm_plan: true` parks the build after the
+plan as well, unless the ticket carries an approved plan. `build` does not grill
+the ticket (that is this session's job, before `pf submit`) and asks no one: a
+choice that keeps the ticket's rulings is a run note, and it parks only right
+after the plan, never at completion — the code reveals something no ruling
+settles (a dead end), or the plan diverges from the ticket in behaviour — each
+park with a recommended answer. The parks are human-only — never resume them
+for the owner, who answers in free text the build reads — and review blocks a
+build that took a decision the owner never gave. `develop`'s other parks: a
+defect it cannot reproduce (a dead end), rewind exhaustion, and publish's
+owner-review.
 
 Pick the lane with the owner. Every filing proposal fills the two mandatory
 slots below **before** `pf file create` — they are slots the agent answers, not
@@ -159,12 +160,12 @@ behavior change — whose every touched repository declares `micro_path=` coveri
 the paths it changes (read each repository's `.polyforge/verify-scope.conf` on
 its default branch) may go down to `micro`; a ticket touching any
 repository without that declaration, or any path outside it, is never proposed
-`micro` (its fix would find the change out of bounds and ask the owner to re-file it on `develop`).
+`micro` (its fix would find the change out of bounds and park the work item for the owner to re-plan it on `develop`).
 Work on `docs/concepts.md`'s "never
 unattended" list counts as a high `lane risk surface` by definition and is
 **never down-laned** off a lane that always keeps a human in the loop —
-`develop` carrying `confirm_plan: true` (build asks before its first test, and
-review blocks a build that did not) —
+`develop` carrying `confirm_plan: true` (build parks before its first test unless
+the ticket carries an approved plan, and review blocks a build that did not) —
 whatever its `expected diff size`: that list's only
 safeguard is the filer picking such a lane, so the check never proposes a
 lighter lane for it — `micro` included — nor drops that `confirm_plan: true`
@@ -325,8 +326,9 @@ only). The run's wrap marks each note `handled`, `pending`, `follow_up` or
 - `pf file note resolve <note> --agree`, or `--defer --milestone M` /
   `--defer --wi W` (exactly one target) with an optional `--reason`. Only
   the work item's reporter, a project maintainer or an admin concludes a
-  note; AIHub records the role. A disagreement files a follow-up work item
-  for the note (the host page's 「不同意」).
+  note; AIHub records the role. `--disagree "<one sentence>"` files the
+  follow-up work item (draft, a follows_up of the note's work item) and
+  concludes the note in the same create (the host page's 「不同意」).
 - Present a note by its kind, title, reason and evidence; never conclude one
   for the owner on your own reading.
 

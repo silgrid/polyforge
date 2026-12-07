@@ -57,9 +57,11 @@ func TestRunSummaryExampleValidatesAndOffShapeIsRefused(t *testing.T) {
 		t.Fatalf("the example is off the schema: %v", err)
 	}
 	for name, mutate := range map[string]func(m map[string]any){
-		"another schema tag":     func(m map[string]any) { m["schema"] = "pf-run-summary/2" },
-		"an unknown field":       func(m map[string]any) { m["prompt"] = "x" },
-		"a verdict review lacks": func(m map[string]any) { m["review"].(map[string]any)["rounds"].([]any)[0].(map[string]any)["verdict"] = "pass" },
+		"another schema tag": func(m map[string]any) { m["schema"] = "pf-run-summary/2" },
+		"an unknown field":   func(m map[string]any) { m["prompt"] = "x" },
+		"a verdict review lacks": func(m map[string]any) {
+			m["review"].(map[string]any)["rounds"].([]any)[0].(map[string]any)["verdict"] = "pass"
+		},
 		"a status outside the session ends": func(m map[string]any) {
 			m["outcome"].(map[string]any)["status"] = "running"
 		},
@@ -148,8 +150,11 @@ func TestRunSummaryReasonPrefixesNameOutcomeKinds(t *testing.T) {
 	}
 	// the prefixes are the engine's own reason texts: a reworded reason must move the table with it
 	engine := map[string]string{
+		"rework exhausted: ":                 "packages/pf-engine/src/stepcall/park.ts",
+		"parked:rework-exhausted: ":          "packages/pf-engine/src/stepcall/park.ts",
 		"the lane's rewind budget is spent:": "packages/pf-engine/src/driver/state/handoff.ts",
 		"no usable model: ":                  "packages/pf-engine/src/driver/state/supervision.ts",
+		"parked:":                            "packages/pf-engine/src/stepcall/park.ts",
 	}
 	for _, p := range schema.Prefixes {
 		if p.Prefix == "" || p.Kind == "" || p.Kind == "other" || !slices.Contains(kinds, p.Kind) {

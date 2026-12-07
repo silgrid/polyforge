@@ -54,9 +54,9 @@ the default branch
 (`git diff $(git merge-base HEAD origin/<the default branch>)..HEAD`) —
 against review's five blocking classes, naming within it the increment
 this round owns (the commits since the heads the FAILing gate's header
-stamps). `pf step ask` only on the cases
-your skill names, right after the
-plan, never at the end.
+stamps). Note a choice, and park
+(`blocked --park question`) only on the cases your skill names, right after
+the plan, never at the end.
 
 ## 完成判据 — done criteria
 

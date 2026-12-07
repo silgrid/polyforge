@@ -97,10 +97,6 @@ const posInt = (n: number): string => (n > 0 ? String(n) : '');
 /** Go daemonValue: one [daemon] key's effective value ("" = unset). */
 export function daemonValue(d: DaemonSettings, key: string): string {
   switch (key) {
-    case 'ask_auto_reply_enabled':
-      return d.askAutoReplyEnabled === null ? '' : String(d.askAutoReplyEnabled);
-    case 'ask_auto_reply_timeout':
-      return dur(d.askAutoReplyTimeout);
     case 'step_timeout':
       return dur(d.stepTimeout);
     case 'stall_window':
@@ -153,7 +149,6 @@ export function daemonListValue(d: DaemonSettings, key: string): string[] | null
 
 /** task.DefaultLimit, supervise's defaults (Go values: the daemon's own resolution of an unset key). */
 const TaskDefaultLimit = 2;
-const DefaultAskAutoReplyTimeoutNs = 30n * 60n * 1_000_000_000n;
 const DefaultSlowModelMedianLatencyNs = 60n * 1_000_000_000n;
 const DefaultSlowModelP90LatencyNs = 180n * 1_000_000_000n;
 
@@ -170,10 +165,6 @@ export function daemonDefault(key: string): string {
       return gostd.formatFloatG(defaultBarLoadThreshold());
     case 'agent_language':
       return DefaultLanguage;
-    case 'ask_auto_reply_enabled':
-      return 'true';
-    case 'ask_auto_reply_timeout':
-      return gostd.formatDuration(DefaultAskAutoReplyTimeoutNs);
     case 'container_engine':
       return resolveContainerEngine('');
     case 'slow_model_median_latency':

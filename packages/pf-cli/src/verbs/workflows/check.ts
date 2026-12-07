@@ -41,7 +41,7 @@ export const lintCodes: ReadonlyMap<string, { severity: string; rule: string; me
   ['WFL-140', { severity: sevInfo, rule: 'S4', meaning: 'the rewind bound: max_rewinds over the longest rewind range' }],
   ['WFL-141', { severity: sevWarning, rule: 'S4', meaning: 'overlapping rewind ranges share one max_rewinds budget' }],
   ['WFL-142', { severity: sevInfo, rule: 'S4', meaning: 'a gate without on_fail ends the work item failed_gate on a FAIL' }],
-  ['WFL-143', { severity: sevWarning, rule: 'S4', meaning: 'on_fail under max_rewinds 0: every FAIL asks the owner first' }],
+  ['WFL-143', { severity: sevWarning, rule: 'S4', meaning: 'on_fail under max_rewinds 0: every FAIL parks the work item' }],
   ['WFL-150', { severity: sevError, rule: 'S5', meaning: 'every step is skippable or rewind_only: nothing is left to run' }],
   ['WFL-160', { severity: sevError, rule: 'S6', meaning: "a test scenario's work item lists no acceptance criterion" }],
   ['WFL-161', { severity: sevError, rule: 'S6', meaning: 'an acceptance criterion names no carrier step' }],
@@ -209,7 +209,7 @@ class Linter {
     const line = lane.keyLine('max_rewinds');
     const mr = Number(lane.maxRewinds);
     this.add('WFL-140', this.file, line, 'max_rewinds', `at most ${d(lane.maxRewinds)} automatic rewind(s) (max_rewinds); the longest rewind range ${lt}..${lg} re-runs ${longest} step(s): a work item asks its owner after at most ${lane.steps.length + mr * longest} dispatches of the lane's ${lane.steps.length} step(s) (an owner's rewind or answer aside)`);
-    if (mr === 0) this.add('WFL-143', this.file, line, 'max_rewinds', 'max_rewinds is 0 and the lane declares on_fail: every gate FAIL asks the owner first and on_fail never rewinds on its own');
+    if (mr === 0) this.add('WFL-143', this.file, line, 'max_rewinds', 'max_rewinds is 0 and the lane declares on_fail: every gate FAIL parks the work item and on_fail never rewinds on its own');
   }
 
   /** S5: a lane whose every step may be skipped. */
