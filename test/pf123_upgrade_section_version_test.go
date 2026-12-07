@@ -1,6 +1,6 @@
 package test
 
-// carries: docs/upgrade.md, test/w254_docs_set_acceptance_test.go, test/pf123_upgrade_section_version_test.go, internal/contracttest/pf101_forensics_skill_contract_test.go, internal/contracttest/pf118_upgrade_section_contract_test.go
+// carries: docs/upgrade.md, docs/upgrade.d/*, test/w254_docs_set_acceptance_test.go, test/pf123_upgrade_section_version_test.go, internal/contracttest/pf101_forensics_skill_contract_test.go, internal/contracttest/pf118_upgrade_section_contract_test.go
 
 // pf123_upgrade_section_version_test.go (polyforge#123, AC4): every
 // section appended to docs/upgrade.md after the latest tag shares one
@@ -25,6 +25,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/silgrid/polyforge/internal/docfrag"
 )
 
 // pf123WantNextVersion overrides the expected heading version for the
@@ -103,7 +105,13 @@ func TestPF123UpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion(t *testin
 	// unreleased section may be corrected in place — the new-section
 	// version rule carries that exception, AGENTS.md).
 	tagged := pf123Git(t, root, "show", latest+":docs/upgrade.md")
-	current := e2e344Read(t, root, "docs/upgrade.md")
+	// The file as a release assembles it: a fragment's heading is judged
+	// the same as an appended one.
+	assembled, err := docfrag.Compose(root, "docs/upgrade.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := string(assembled)
 	if !strings.HasPrefix(current, tagged) {
 		t.Fatalf("docs/upgrade.md no longer starts with the bytes %s carries — a released section was rewritten (append-only: an unreleased section may be corrected in place, a released byte never)", latest)
 	}
