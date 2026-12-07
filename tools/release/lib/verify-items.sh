@@ -105,6 +105,7 @@ verify_item() {
   # changes its interfaces, and Chromium then fails requests in flight with ERR_NETWORK_CHANGED, loopback ones too
   # (dev.22). The local-HTTP ones run there too (their own headers ask for it).
   local -a netns=(unshare -n sh -c 'ip link set lo up && exec "$@"' netns)
+  local -a pidns=(unshare -n -p -f --mount-proc sh -c 'ip link set lo up && exec "$@"' netns)   # the same, own pid namespace too
   case $name in
     # tsc over src/ and test/*.ts (tsconfig include): the unit and browser test files are its inputs, the .mjs smokes not
     typecheck) inputs "${CLIENT_TS[@]}" --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" &&
@@ -128,9 +129,12 @@ verify_item() {
     # The two local Kiri smokes (client test:local): the Mac's own host start and its Bundle update against fixtures;
     # they listen on the fixed 127.0.0.1:30143 (a host listener there would fail them) and load it in Electron's Chromium.
     # run-desktop-smoke.sh copies apps/workstation for them (../workstation/kiri/start.mjs and its fixtures).
+    # Also in their own pid namespace: the app tells its bundled Kiri daemon from another's by /bin/ps -A
+    # (local-resources.ts), so a Kiri running on this machine (a polyforge host's own engine) would show as another's
+    # and fail the limits steps; there ps sees only the smoke's stand-in daemons (rc.1).
     test-local) inputs "${CLIENT_IN[@]}" 'apps/workstation/*' tools/release/lib/run-desktop-smoke.sh --not "${CLIENT_UNIT[@]}" \
         "${CLIENT_SPECS[@]}" "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${WS_TESTS[@]}" &&
-      sub test-local "$work" "${netns[@]}" bash "$LIB/run-desktop-smoke.sh" source "$client" "$work/local" test:local ;;
+      sub test-local "$work" "${pidns[@]}" bash "$LIB/run-desktop-smoke.sh" source "$client" "$work/local" test:local ;;
     # The service runs its .ts files with Node 24's type stripping; its tsc (the root install's typescript and
     # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly; dev.22 crashed on a parameter property).
     # Both import @polyforge/* and the client's src/ (shared contract, wire, migration copy); the tests read workflows/.
