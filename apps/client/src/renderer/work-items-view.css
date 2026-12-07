@@ -138,9 +138,11 @@
 .work-fields dt { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .work-fields dd { margin: 0; }
 .work-prose { white-space: pre-wrap; }
-.work-body { width: 100%; }
-.work-body > summary { width: fit-content; color: var(--blue); }
-.work-body[open] > summary { margin-bottom: 6px; }
+/* The body's start, about a screen's worth, fading out over its last lines until 展开全文. */
+.work-body { display: grid; justify-items: start; gap: 4px; width: 100%; }
+.work-body-text { width: 100%; min-width: 0; }
+.work-body-text:not([data-open]) { max-height: min(55dvh, 520px); overflow: hidden; }
+.work-body[data-clamped] .work-body-text { mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent); }
 .work-callout {
   width: 100%;
   padding: 14px 15px;
@@ -149,8 +151,9 @@
   background: var(--sub);
   overflow-wrap: anywhere;
 }
-.work-callout strong { display: block; font-weight: var(--pf-ui-medium, 500); }
-.work-callout strong + p { margin-top: 5px; white-space: pre-wrap; }
+.work-callout > strong { display: block; font-weight: var(--pf-ui-medium, 500); }
+.work-callout > strong + p, .work-callout > .work-question-text { margin-top: 5px; }
+.work-callout > strong + p { white-space: pre-wrap; }
 .work-note { display: grid; justify-items: center; gap: 8px; padding: 22px 12px; color: var(--muted); text-align: center; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .work-note .desktop-error { color: var(--red); }
 .work-note-hint { display: block; margin-top: 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -234,6 +237,7 @@
   .work-row { gap: 6px; min-height: 48px; }
   .work-row-text small { margin-top: 1px; }
   .work-detail-summary { gap: 6px; padding: 10px; border-radius: 12px; }
+  .work-body-text:not([data-open]) { max-height: 28dvh; }
   .work-detail-title h2 { font-size: calc(17px * var(--pf-ui-scale, 1)); }
   .work-execution { border: 0; background: transparent; }
   .work-execution > header { min-height: 0; padding: 4px 0; border: 0; background: transparent; }

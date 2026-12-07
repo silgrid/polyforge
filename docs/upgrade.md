@@ -5364,3 +5364,24 @@ phone, the memory page and the 工作流 page are unchanged.
 Nothing to do on upgrade. Scripts that clicked 「返回列表」 on a wide 工单
 page click 「关闭详情」 there. Rolling back to rc.1 brings the old
 breakpoints back; no stored data changes.
+
+## v0.3.0, a work item's body, questions and step replies read as Markdown (polyforge#363, rc.2)
+
+The 工单 page showed a work item's body as plain text, folded under
+「工单正文」 when long, so tables, headings, lists, code blocks and the
+```svg diagrams many bodies carry read as raw source. The body, the
+pending question (on the work page and in the right panel's question
+card, and the earlier questions' drafts) and the step agent's replies in
+a step's conversation now render with the same Markdown component as a
+session's replies, under the same rules: raw HTML stays text, only data
+images show, an SVG loses scripts, event attributes and references
+outside the picture, and nothing external is loaded. A long body shows its
+first screen or so (less on a narrow screen, so a phone still sees the
+steps first) fading out, with 「展开全文」 and 「收起正文」 instead of the
+「工单正文」 fold. On the work page, `#123` (the work item's own project)
+and `project#123` in that text are buttons that open the work item there,
+as a team message's link does.
+
+Nothing to do on upgrade. Scripts that opened the 「工单正文」 fold click
+「展开全文」. Rolling back to rc.1 shows the text plain again; no stored
+data changes.
