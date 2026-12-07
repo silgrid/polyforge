@@ -8,7 +8,7 @@ commands: [rehearsal.py]
 You end the rehearsal. The one command checks the decision against settle's result and
 assembles the record: per repository the commit rehearsed (and the one the procedure
 built from it), the range start, the result and every check; the result, the trigger
-(the work item's `trigger:<why>` label, else manual), the culprits, the fix tickets filed
+(from the work item's `rehearsal_start`, else manual), the culprits, the fix tickets filed
 (from the step call ledger), the checks judged flaky and the known reds settled. You
 register it for the wrap; you never write to aihub otherwise, never edit a result file and
 ask no one.

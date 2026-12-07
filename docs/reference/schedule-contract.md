@@ -168,6 +168,15 @@ half-written.
   with its operator's key, then its own claim. The count and the next
   time live in `<data-dir>/schedules/model-wait.json` (a restart keeps
   both); an entry goes once its work item was not seen parked for a day.
+- `rehearsal` (the built-in `l3-rehearsal`, opt-in, `lock: true`): per
+  project, each repo's `.polyforge/rehearsal.json` on its default branch
+  (read through `<data-dir>/rehearsal-cache/<project>/`), only on a host
+  that has every capability it requires; it computes the environment
+  fingerprint in the workspace's clone and files a rehearsal `ready` on
+  `params.lane` with attrs `<params.attr>: {trigger, env_fingerprint,
+  repo, head}` under the key `<name>:<repo>:<head>:<fingerprint 16>` when
+  the rule of [Release rehearsal](workflow-contract.md#release-rehearsal)
+  says so — one per run.
 - `followup-sweep` (project, `lock: true`, every 6 h): once the project's
   follow-up ledger holds `params.threshold` (default `50`) unclaimed
   items, it files one sweep ticket — a draft with no lane, its body the

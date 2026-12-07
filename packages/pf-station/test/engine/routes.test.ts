@@ -268,7 +268,7 @@ test('GET /ops/schedules: the built-in schedules for a human session, refused to
     const list = await w.call('GET', '/ops/schedules', user());
     assert.equal(list.status, 200, list.text);
     const rows = list.json().schedules as { name: string; source: string; state: string; project: string }[];
-    assert.deepEqual(rows.filter((r) => r.source === 'builtin').map((r) => [r.name, r.state, r.project]).sort(), [['alerts-scan', 'active', ''], ['branch-sweep', 'active', ''], ['followup-sweep', 'active', 'p'], ['integrate-trigger', 'disabled', 'p'], ['parent-wrap', 'active', 'p'], ['prep-cascade', 'active', ''], ['pull-ready', 'active', ''], ['release-gate', 'active', ''], ['release-ticket', 'active', ''], ['stall-local', 'active', ''], ['stall-watch', 'active', 'p']]);
+    assert.deepEqual(rows.filter((r) => r.source === 'builtin').map((r) => [r.name, r.state, r.project]).sort(), [['alerts-scan', 'active', ''], ['branch-sweep', 'active', ''], ['followup-sweep', 'active', 'p'], ['integrate-trigger', 'disabled', 'p'], ['l3-rehearsal', 'disabled', 'p'], ['parent-wrap', 'active', 'p'], ['prep-cascade', 'active', ''], ['pull-ready', 'active', ''], ['release-gate', 'active', ''], ['release-ticket', 'active', ''], ['stall-local', 'active', ''], ['stall-watch', 'active', 'p']]);
     for (const id of [agent('step', 'default'), agent('task', 'default')]) {
       const a = await w.call('GET', '/ops/schedules', id);
       assert.equal(a.status, 403, a.text);

@@ -33,11 +33,15 @@ declared rehearsal there (a repository without the file is skipped; none
 at all is ``none``). It reads, through the step's hub, the lane's previous
 rehearsals (the newest green one is each repository's range start) and the
 branch's active known reds of source l3, and takes the landings from the
-range start to the head. Exit 0: judged (green, red, error or none are
-facts of the details); 2: the hub, a fetch or the capsule unreadable.
-Details: {wi, branch, repos: {repo: {head, from, result, assembled_commit,
-version, checks, reason, log, env_fingerprint}}, landings, items,
-known_reds, flaky_seen, previous, none?, taken_at}.
+range start to the head. The work item's attrs ``rehearsal_start`` (what
+the rehearsal trigger filed it with: {trigger, env_fingerprint, repo,
+head}) give the trigger and the environment fingerprint the trigger
+computed on this host, recorded as they are (a rehearsal filed by hand has
+none: trigger manual, no fingerprint). Exit 0: judged (green, red, error or
+none are facts of the details); 2: the hub, a fetch or the capsule
+unreadable. Details: {wi, branch, trigger, repos: {repo: {head, from,
+result, assembled_commit, version, checks, reason, log, env_fingerprint}},
+landings, items, known_reds, flaky_seen, previous, none?, taken_at}.
 
 handoff settles the run like an integration batch's red: a failing check
 that is an active known red is left out; a new one is re-run once alone at
@@ -57,8 +61,7 @@ input unreadable.
 close assembles the wrap attr ``rehearsal``: {result, branch, trigger,
 repos: {repo: {commit, assembled_commit, version, from, result, reason,
 env_fingerprint, checks: [{name, status}]}}, flaky, culprits, fix_tickets,
-known_red: {fixed, not_fixed, failing}, closed_at}. A label
-``trigger:<why>`` on the work item names the trigger (none: manual).
+known_red: {fixed, not_fixed, failing}, closed_at}; the trigger is run's.
 
 Nothing here writes to aihub: the skills register the files (`pf step hub
 batch`, `pf step hub wrap-attrs rehearsal`).
@@ -104,7 +107,9 @@ DEFAULT_TIMEOUT_MINUTES = 170
 # a run must fit one step tool window (the workflow contract bounds tool_minutes at 180)
 MAX_TIMEOUT_MINUTES = 180
 REHEARSALS_LIMIT = 200
-TRIGGERS = ("daily", "release_paths", "environment", "fix_landed", "manual")
+TRIGGERS = ("daily", "release_paths", "environment", "fix_landed")
+# the attrs the rehearsal trigger files a rehearsal with: equal to its schedule's attr param
+START_KEY = "rehearsal_start"
 
 
 # ---------------------------------------------------------------------------
@@ -128,7 +133,7 @@ def _argv(v: Any, where: str) -> List[str]:
 
 def contract_of(text: str) -> Dict[str, Any]:
     """The parts of a rehearsal.json this script runs: {run, timeout_minutes,
-    rerun, probe}; ContractError naming what is wrong (never guessed at)."""
+    rerun}; ContractError naming what is wrong (never guessed at)."""
     try:
         doc = loads(text)
     except ValueError as err:
@@ -144,10 +149,8 @@ def contract_of(text: str) -> Dict[str, Any]:
     t = run.get("timeout_minutes", DEFAULT_TIMEOUT_MINUTES)
     if not isinstance(t, int) or isinstance(t, bool) or not 1 <= t <= MAX_TIMEOUT_MINUTES:
         raise ContractError("%s: run.timeout_minutes is not 1..%d" % (CONTRACT_REL, MAX_TIMEOUT_MINUTES))
-    env = obj(doc.get("environment"))
-    probe = _argv(env["probe"], "environment.probe") if "probe" in env else []
     return {"run": _argv(run.get("command"), "run.command"), "timeout_minutes": t,
-            "rerun": _argv(rerun.get("command"), "rerun.command"), "probe": probe}
+            "rerun": _argv(rerun.get("command"), "rerun.command")}
 
 
 def result_of(text: str, code: int) -> Dict[str, Any]:
@@ -211,19 +214,6 @@ def rehearsal_env(environ: Mapping[str, str], commit: str, out_path: str) -> Dic
     env["PF_REHEARSAL_COMMIT"] = commit
     env["PF_REHEARSAL_OUT"] = out_path
     return env
-
-
-def env_fingerprint(repo_dir: str, probe: Sequence[str], environ: Mapping[str, str]) -> str:
-    """sha256 of this host's environment lines (env-fingerprint) and the
-    repository's own probe: what a forced rehearsal compares."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    parts = []
-    for argv in (["bash", os.path.join(here, "env-fingerprint"), repo_dir], list(probe)):
-        if not argv:
-            continue
-        c = proc.run(argv, cwd=repo_dir, env=dict(environ), timeout=120.0)
-        parts.append("%d\n%s" % (c.exit_code, c.stdout.decode("utf-8", "replace")))
-    return hashlib.sha256("\n--\n".join(parts).encode("utf-8")).hexdigest()
 
 
 def previous_rehearsals(hub: Hub, lane: str, me: str) -> Tuple[str, Dict[str, str], List[Dict[str, str]]]:
@@ -295,18 +285,21 @@ def run(inv: Invocation, args: List[str], environ: Mapping[str, str], hubrun: Hu
         return inv.usage("run needs PF_WI_ID (the rehearsal): it runs inside the rehearsal's step")
     hub = Hub(hubrun)
     heads: Dict[str, str] = {}
-    d: Dict[str, Any] = {"wi": me, "branch": "", "repos": {}, "landings": [], "items": {}, "known_reds": [],
-                         "flaky_seen": [], "previous": ""}
+    d: Dict[str, Any] = {"wi": me, "branch": "", "trigger": "manual", "repos": {}, "landings": [], "items": {},
+                         "known_reds": [], "flaky_seen": [], "previous": ""}
     inv.details = d
     inv.heads = heads
     taken_at = now_stamp()
     try:
         idn = capsule_identity(root)
+        start = obj(attrs_of(hub.get(me) or {}).get(START_KEY))
         d["previous"], green, d["flaky_seen"] = previous_rehearsals(hub, idn["lane"], me)
         records = integrate.landed_records(hub)
     except (HubError, RuntimeError) as err:
         inv.summary = "reading the previous rehearsals through the step's hub: %s" % err
         return 2
+    if start.get("trigger") in TRIGGERS:
+        d["trigger"] = start["trigger"]
     art = os.path.join(root, "artifacts", "rehearse")
     os.makedirs(art, exist_ok=True)
     all_lns: List[Dict[str, Any]] = []
@@ -329,9 +322,9 @@ def run(inv: Invocation, args: List[str], environ: Mapping[str, str], hubrun: Hu
         heads[repo] = head
         entry: Dict[str, Any] = {"head": head, "from": "", "checks": []}
         d["repos"][repo] = entry
-        start = green.get(repo, "")
-        if start and integrate.is_ancestor(dr, start, head):
-            entry["from"] = start
+        base = green.get(repo, "")
+        if base and integrate.is_ancestor(dr, base, head):
+            entry["from"] = base
         try:
             lns = [integrate.landing_doc(ln) for ln in
                    integrate.landings_since(dr, repo, entry["from"], head, idn["project"], records.get(repo, {}))]
@@ -350,7 +343,8 @@ def run(inv: Invocation, args: List[str], environ: Mapping[str, str], hubrun: Hu
         if git.run(dr, "checkout", "--quiet", "--detach", head, timeout=integrate.GIT_TIMEOUT).exit_code != 0:
             entry.update({"result": ERROR, "reason": "the clone cannot check out %s" % head})
             continue
-        entry["env_fingerprint"] = env_fingerprint(dr, contract["probe"], environ)
+        fp = start.get("env_fingerprint") if start.get("repo") == repo else ""
+        entry["env_fingerprint"] = fp if isinstance(fp, str) else ""
         out_path = os.path.join(art, repo + "-result.json")
         log = os.path.join(art, repo + "-run.log")
         inv.say("%s: rehearsing %s at %s (up to %d min)" % (repo, branch, short(head), contract["timeout_minutes"]))
@@ -671,20 +665,12 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str], hubrun
 # close
 
 
-def trigger_of(labels: Any) -> str:
-    for lb in labels if isinstance(labels, list) else []:
-        if isinstance(lb, str) and lb.startswith("trigger:") and lb[len("trigger:"):] in TRIGGERS:
-            return lb[len("trigger:"):]
-    return "manual"
-
-
-def close(inv: Invocation, args: List[str], environ: Mapping[str, str], hubrun: HubRunner) -> int:
+def close(inv: Invocation, args: List[str], environ: Mapping[str, str], _hub: HubRunner) -> int:
     p = _parser("close")
     p.add_argument("--run", default="", help="run's result file")
     p.add_argument("--decision", default="", help="handoff's decision file")
     p.add_argument("--handoff", default="", help="handoff's result file (missing = none)")
     p.add_argument("--calls", default="", help="the step call ledger (the fix tickets filed)")
-    p.add_argument("--pool", default="", help="a file of work items answering the hub reads (default: the step's hub)")
     p.add_argument("--record-out", default="", help="on exit 0 write the wrap attr rehearsal there")
     ns = p.parse_args(args)
     inv.out, inv.json = ns.out, ns.json
@@ -692,13 +678,6 @@ def close(inv: Invocation, args: List[str], environ: Mapping[str, str], hubrun: 
         return inv.usage("unexpected arguments [%s]" % " ".join(ns.rest))
     if not ns.run or not ns.decision or not ns.record_out:
         return inv.usage("--run, --decision and --record-out are required")
-    if ns.pool:
-        try:
-            hubrun = file_hub(ns.pool)
-        except RuntimeError as err:
-            inv.summary = str(err)
-            return 2
-    me = environ.get(stepenv.ENV_WI_ID, "")
     try:
         _, rd = integrate.read_step_result(ns.run, COMMAND)
         decision = read_json(ns.decision)
@@ -715,14 +694,6 @@ def close(inv: Invocation, args: List[str], environ: Mapping[str, str], hubrun: 
     if hd and hd.get("result") != decision["result"]:
         inv.summary = "the decision (%s) contradicts handoff's result (%s)" % (decision["result"], hd.get("result"))
         return 2
-    labels: Any = []
-    if me:
-        try:
-            wi = Hub(hubrun).get(me)
-            labels = (wi or {}).get("labels") or []
-        except (HubError, RuntimeError) as err:
-            inv.summary = "reading the rehearsal's labels through the step's hub: %s" % err
-            return 2
     repos: Dict[str, Any] = {}
     for repo, e in sorted((rd.get("repos") or {}).items()):
         if not isinstance(e, dict):
@@ -733,7 +704,7 @@ def close(inv: Invocation, args: List[str], environ: Mapping[str, str], hubrun: 
                        "checks": [{"name": c.get("name"), "status": c.get("status")} for c in e.get("checks") or []
                                   if isinstance(c, dict)]}
     settled = obj(hd.get("settled")) or {"fixed": [], "not_fixed": [], "failing": []}
-    rec = {"result": decision["result"], "branch": rd.get("branch", ""), "trigger": trigger_of(labels), "repos": repos,
+    rec = {"result": decision["result"], "branch": rd.get("branch", ""), "trigger": rd.get("trigger") or "manual", "repos": repos,
            "flaky": hd.get("flaky") or [], "culprits": hd.get("culprits") or [], "fix_tickets": filed,
            "known_red": settled, "closed_at": now_stamp()}
     try:

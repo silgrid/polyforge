@@ -90,8 +90,8 @@ import {
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
 import {
-  BuiltinAlertsScan, BuiltinBranchSweep, BuiltinFollowupSweep, BuiltinLandingBatches, BuiltinParentWrap, BuiltinPrepCascade, BuiltinPullReady, BuiltinStallLocal, BuiltinStallWatch,
-  HostCapabilities, Scheduler, followupSweep, landingBatches, parentWrap, stallLocal, stallWatch,
+  BuiltinAlertsScan, BuiltinBranchSweep, BuiltinFollowupSweep, BuiltinLandingBatches, BuiltinParentWrap, BuiltinPrepCascade, BuiltinPullReady, BuiltinRehearsal,
+  BuiltinStallLocal, BuiltinStallWatch, HostCapabilities, Scheduler, followupSweep, landingBatches, parentWrap, rehearsalTrigger, stallLocal, stallWatch,
 } from '../schedules/index.ts';
 import { BuiltinReleaseGate, BuiltinReleaseTicket, ReleasePatrol } from '../release/patrol.ts';
 import { BranchSweep } from '../schedules/branchsweep.ts';
@@ -344,6 +344,19 @@ export class CellEngine implements Cell {
         }),
         [BuiltinFollowupSweep]: followupSweep({ hub: this.hub, log: (line) => host.log(line) }),
         [BuiltinParentWrap]: parentWrap({ hub: this.hub, log: (line) => host.log(line) }),
+        [BuiltinRehearsal]: rehearsalTrigger({
+          dataDir: cfg.dataDir,
+          workflowsDir: cfg.workflowsDir,
+          hub: this.hub,
+          workspaceFor: (project) => this.#planOr((pl) => pl.workspaceFor(project), ''),
+          capabilities: async (ws) => {
+            if (this.capabilities.facts(ws).have === null) await this.capabilities.refresh(ws);
+            return this.capabilities.facts(ws);
+          },
+          env: host.env,
+          log: (line) => host.log(line),
+          now: () => host.now(),
+        }),
         [BuiltinStallWatch]: stallWatch({ hub: this.hub, machineID: () => cfg.machineID, log: (line) => host.log(line) }),
         [BuiltinStallLocal]: stallLocal({
           hub: this.hub,
