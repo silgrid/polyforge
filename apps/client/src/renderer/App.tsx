@@ -1448,6 +1448,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }
 
   return <div className="app-shell" data-compact={compact || undefined} data-phone={phone || undefined}
+    data-foot={onConversationPage || panelOpen ? 'surface' : undefined}
     data-rail-folded={railFolded || undefined} data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <aside id="session-navigation" className={`shell-rail ${mobileNav ? 'is-open' : ''}`} aria-label="会话导航">
       {/* The brand names the host's Bundle version (the Bundle layer of the two-layer update, owner 2026-12-03), marked

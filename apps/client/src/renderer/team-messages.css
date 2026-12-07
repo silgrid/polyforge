@@ -79,7 +79,7 @@
 .team-messages-project .team-messages-row.shell-button { min-height: 40px; padding-inline-start: 12px; }
 .team-messages-project .team-messages-note { padding: 4px 8px 7px 12px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .team-messages-actions button { justify-content: start; min-height: 32px; padding-inline: 3px; overflow-wrap: anywhere; }
-.team-messages-reply { flex: none; min-width: 0; display: grid; gap: 7px; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.team-messages-reply { flex: none; min-width: 0; display: grid; gap: 7px; padding: 8px 12px max(8px, var(--pf-safe-bottom)); border-top: 1px solid var(--line); }
 .team-messages-reply textarea { width: 100%; min-height: calc(56px * var(--pf-ui-scale, 1)); max-height: calc(100px * var(--pf-ui-scale, 1)); resize: vertical; }
 .team-messages-reply .desktop-button { justify-self: end; }
 .team-messages-feedback { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
