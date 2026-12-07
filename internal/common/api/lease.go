@@ -23,6 +23,9 @@ type LeaseAcquire struct {
 	Key       string `json:"key,omitempty"`
 	RequestID string `json:"request_id"`
 	WorkItem  string `json:"work_item"`
+	// Project names the project (its name or id) of a project-keyed kind
+	// (a schedule's run lock), which names no work item.
+	Project string `json:"project,omitempty"`
 	// Nonce makes every call's signed bytes distinct, so a poll or an
 	// immediate idempotent retry is never refused as a replay; the
 	// server ignores its value.
@@ -35,6 +38,7 @@ type LeaseRenew struct {
 	Key       string `json:"key"`
 	RequestID string `json:"request_id"`
 	WorkItem  string `json:"work_item"`
+	Project   string `json:"project,omitempty"`
 	Token     string `json:"token"`
 	Nonce     string `json:"nonce,omitempty"`
 }
@@ -46,6 +50,7 @@ type LeaseRelease struct {
 	Key       string `json:"key"`
 	RequestID string `json:"request_id"`
 	WorkItem  string `json:"work_item"`
+	Project   string `json:"project,omitempty"`
 	Token     string `json:"token,omitempty"`
 	Nonce     string `json:"nonce,omitempty"`
 }

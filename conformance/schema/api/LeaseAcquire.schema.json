@@ -11,6 +11,9 @@
     "nonce": {
       "type": "string"
     },
+    "project": {
+      "type": "string"
+    },
     "repo": {
       "type": "string"
     },

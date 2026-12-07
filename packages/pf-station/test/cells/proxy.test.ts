@@ -297,14 +297,16 @@ test('Go TestC5ExclusiveCreateOnTheDeclaredLane: a create on a lane declaring ex
   assert.equal(Buffer.from(exclusiveCreate(bare, 'POST', '/api/v1/work-items', Buffer.from(body))).toString('utf8'), body);
 });
 
-test('Go TestC5ShippedLanesExclusive: the shipped lane set declares exclusive: true on integrate alone', T, (t) => {
+test('Go TestC5ShippedLanesExclusive: no shipped lane declares exclusive: true', T, (t) => {
+  // integrate batches run one at a time per target branch, which the batch's collect step enforces; a per-project
+  // exclusive would forbid two branches' batches side by side
   const shipped = fileURLToPath(new URL('../../../../workflows', import.meta.url));
   const dirs = laneDirs(shipped);
-  assert.ok(dirs.length > 0, shipped);
+  assert.ok(dirs.some((d) => d.endsWith('/integrate')), shipped);
   const { core } = testCell({ dataDir: tempDir(t), workflowsDir: shipped });
   for (const dir of dirs) {
     const name = dir.slice(dir.lastIndexOf('/') + 1);
-    assert.equal(laneExclusive(core, 'p', name), name === 'integrate', `the shipped lane ${name}`);
+    assert.equal(laneExclusive(core, 'p', name), false, `the shipped lane ${name} declares exclusive`);
   }
 });
 
