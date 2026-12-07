@@ -27,6 +27,27 @@ export class Failure extends Error {
 
 export const reasonOf = (error, fallback) => error instanceof Failure ? error.message : fallback;
 
+const holdWord = /^[a-z][a-zA-Z]{0,31}$/;
+const sessionIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * The station's maintenance refusal (409 `{busy}`) as the update result's `detail`: comma-separated items, each a hold's
+ * name (`containers`) or `session:<id>:<hold>+<hold>`; anything else in the list is dropped, at most 8 items. Undefined
+ * when nothing is left.
+ */
+export function busyDetail(busy) {
+  if (!Array.isArray(busy)) return;
+  const items = [];
+  for (const hold of busy.slice(0, 8)) {
+    if (hold?.item === 'session') {
+      const holds = Array.isArray(hold.holds) ? hold.holds.slice(0, 9) : [];
+      if (typeof hold.sessionId === 'string' && sessionIdPattern.test(hold.sessionId) && holds.length &&
+          holds.every(name => typeof name === 'string' && holdWord.test(name))) items.push(`session:${hold.sessionId}:${holds.join('+')}`);
+    } else if (typeof hold?.item === 'string' && holdWord.test(hold.item)) items.push(hold.item);
+  }
+  return items.length ? items.join(',') : undefined;
+}
+
 // One diagnostic line on stderr (the container log): `launcher <code>`, fixed codes only.
 export function diagnostic(code) {
   process.stderr.write(`launcher ${code}\n`);
