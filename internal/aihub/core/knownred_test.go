@@ -59,13 +59,35 @@ func TestKnownRedWaiverOnlyThroughTheWaiverDoor(t *testing.T) {
 	if _, err := env.WIs.WaiveKnownRed(id, env.UserID, api.KnownRedWaive{Reason: "one CI host", Until: until}); err != nil {
 		t.Fatalf("the waiver door: %v", err)
 	}
-	wi, err := env.WIs.WriteAttr(id, attrsReq("known_red", `{"branch":"main","state":"not_fixed"}`, nil), env.UserID, "m1")
+	wi, err := env.WIs.Get(id, GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, _ := wi.Attrs["known_red"].(map[string]any)
+	if stored["state"] != "waived" {
+		t.Fatalf("after the waiver: %v, want the state waived", stored)
+	}
+	// a rewrite carrying the stored waiver as read is the lane's own; a changed one is not
+	carried, _ := json.Marshal(map[string]any{"branch": "main", "state": "fixed", "waived": stored["waived"]})
+	if _, err := env.WIs.WriteAttr(id, attrsReq("known_red", string(carried), nil), env.UserID, "m1"); err != nil {
+		t.Fatalf("a rewrite carrying the stored waiver: %v", err)
+	}
+	changed := map[string]any{}
+	for k, v := range stored["waived"].(map[string]any) {
+		changed[k] = v
+	}
+	changed["until"] = "2099-01-01T00:00:00Z"
+	bumped, _ := json.Marshal(map[string]any{"branch": "main", "state": "waived", "waived": changed})
+	_, err = env.WIs.WriteAttr(id, attrsReq("known_red", string(bumped), nil), env.UserID, "m1")
+	wantWaiverRefused(t, "a rewrite moving the waiver's end", err)
+	// a rewrite leaving it out keeps it
+	wi, err = env.WIs.WriteAttr(id, attrsReq("known_red", `{"branch":"main","state":"open"}`, nil), env.UserID, "m1")
 	if err != nil {
 		t.Fatalf("a rewrite of the known red: %v", err)
 	}
 	kr, _ := wi.Attrs["known_red"].(map[string]any)
 	w, _ := kr["waived"].(map[string]any)
-	if kr["state"] != "not_fixed" || w["reason"] != "one CI host" || w["until"] != until || w["by"] != env.UserID {
+	if kr["state"] != "open" || w["reason"] != "one CI host" || w["until"] != until || w["by"] != env.UserID {
 		t.Fatalf("after the rewrite: %v, want the state moved and the waiver kept", kr)
 	}
 }

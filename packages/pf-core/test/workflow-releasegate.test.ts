@@ -164,7 +164,7 @@ test('release gate: each item fails on its own and the report names it', { timeo
   // 2: the latest batch is red
   assert.deepEqual(fails(world({ batches: [...base.batches, { id: 'wi_b2', status: 'done', attrs: { integration_batch: { branch: 'main', result: 'red', closed_at: '2026-12-07T11:00:00Z', main: { app: 'b'.repeat(40) } } } }] })), ['2']);
   // 2: an open known red; then the same red under an expired waiver
-  const red = (waived?: object): GateWorkItem => ({ id: 'wi_f', status: 'done', attrs: { known_red: { branch: 'main', state: 'open', ...(waived ? { waived } : {}) } } });
+  const red = (waived?: object): GateWorkItem => ({ id: 'wi_f', status: 'done', attrs: { known_red: { branch: 'main', state: waived ? 'waived' : 'open', ...(waived ? { waived } : {}) } } });
   assert.deepEqual(fails(world({ knownReds: [red()] })), ['2']);
   assert.deepEqual(fails(world({ knownReds: [red({ reason: 'r', by: 'u', until: '2026-12-07T11:00:00Z' })] })), ['2']);
   assert.deepEqual(fails(world({ knownReds: [red({ reason: 'r', by: 'u', until: '2026-12-08T00:00:00Z' })] })), []);

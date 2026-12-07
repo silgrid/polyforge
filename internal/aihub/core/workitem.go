@@ -183,7 +183,7 @@ func checkAttrs(attrs map[string]any) error {
 				"attrs key %s is reserved: written by Core or the holding daemon only", k)
 		}
 	}
-	return checkKnownRedWaiver(attrs)
+	return nil
 }
 
 // checkCreateAttrs is checkAttrs for the create path: it also refuses the
@@ -203,6 +203,9 @@ func checkAttrs(attrs map[string]any) error {
 // admits no dot, and the list filter's path shape is its own rule.
 func checkCreateAttrs(attrs map[string]any) error {
 	if err := checkAttrs(attrs); err != nil {
+		return err
+	}
+	if err := checkKnownRedWaiver(attrs, nil); err != nil {
 		return err
 	}
 	if _, ok := attrs[api.StepParamsKey]; ok {

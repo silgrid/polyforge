@@ -221,9 +221,10 @@ def latest_batch(items: Sequence[Mapping[str, Any]], branch: str) -> Dict[str, A
 
 
 def known_red_verdict(items: Sequence[Mapping[str, Any]], branch: str, now: datetime.datetime) -> Dict[str, Any]:
-    """The branch's known reds against a release at now: a fixed one is
-    gone; an open or not-fixed one passes only under a waiver with a
-    reason, a signer and an end not yet reached; any other shape blocks."""
+    """The branch's known reds against a release at now: a settled one
+    (fixed, or not fixed with a new fix ticket carrying the test on) is
+    gone; an open one blocks; a waived one passes only under a waiver with
+    a reason, a signer and an end not yet reached; any other shape blocks."""
     blocking: List[Dict[str, str]] = []
     waived: List[Dict[str, str]] = []
     for it in items:
@@ -232,15 +233,18 @@ def known_red_verdict(items: Sequence[Mapping[str, Any]], branch: str, now: date
             continue
         raw_state = kr.get("state")
         state = raw_state if isinstance(raw_state, str) else ""
-        if state == "fixed":
+        if state in ("fixed", "not_fixed"):
             continue
         wid = label(it)
-        if state not in ("open", "not_fixed"):
-            blocking.append({"wi": wid, "state": state, "why": "state %s is none of open, not_fixed, fixed" % (state or "(none)")})
+        if state == "open":
+            blocking.append({"wi": wid, "state": state, "why": "not fixed and not waived"})
+            continue
+        if state != "waived":
+            blocking.append({"wi": wid, "state": state, "why": "state %s is none of open, waived, fixed, not_fixed" % (state or "(none)")})
             continue
         w = _obj(kr, "waived")
         if w is None:
-            blocking.append({"wi": wid, "state": state, "why": "not fixed and not waived"})
+            blocking.append({"wi": wid, "state": state, "why": "waived without a waiver"})
             continue
         until = stamp_of(w.get("until"))
         if not _nonempty(w.get("reason")) or not _nonempty(w.get("by")) or until is None:

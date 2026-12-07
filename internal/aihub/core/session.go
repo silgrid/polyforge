@@ -684,6 +684,9 @@ func mergeAttrsTx(tx txExecer, wiID string, set map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if err := checkKnownRedWaiver(set, attrs); err != nil {
+		return err
+	}
 	for k, v := range set {
 		if v == nil {
 			delete(attrs, k)

@@ -803,8 +803,8 @@ version ticket in `draft` or `needs_owner` every ten minutes, and by
 1. every other work item of the milestone is done, canceled or failed (one
    that is not is listed and, by the schedule, raised to `high` once);
 2. on the plan's branch no batch is unfinished, the latest finished batch is
-   green (or red with `new_red: false`), every known red of the branch is
-   fixed or waived with a reason, a signer and an end later than now, every
+   green (or red with `new_red: false`), no known red of the branch is open
+   and every waived one has a reason, a signer and an end later than now, every
    done milestone ticket that landed is in a finished batch, and after the
    freeze every landing came through a lane (`how: record`; a landing's own
    `at` decides, else its batch's close) — the same batch and known-red rules
@@ -826,12 +826,14 @@ it fails, writing nothing; `confirm` judges again and, when items 1–5 hold
 and the ticket is `needs_owner`, sends the binding PATCH.
 
 `waive` writes `known_red.waived = {reason, until, by, at}` on a fix ticket
-whose known red is open or not fixed (`POST
+whose known red is open or already waived (`POST
 /api/v1/work-items/{id}/known-red/waive`; a project maintainer or an admin;
 `CORE-409 NO_KNOWN_RED` otherwise, an empty reason or a past end
 `CORE-400`); the red stays known, the waiver counts for a release only.
-No other write sets it: a create, an attrs write (a step's included) or a
-done session end whose `known_red` carries `waived` is refused `CORE-400
+It moves the record's state to `waived` (a fixed or not-fixed red is
+settled: a not-fixed one's test rides a new fix ticket). No other write sets the waiver: a create, an
+attrs write (a step's included) or a done session end whose `known_red`
+carries a `waived` other than the stored one is refused `CORE-400
 KNOWN_RED_WAIVER_RESERVED`, and a lane rewriting its known red keeps the
 stored waiver.
 Inside a workflow step or a task agent the verb is refused `DAEMON-403`

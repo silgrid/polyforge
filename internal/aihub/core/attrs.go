@@ -73,9 +73,6 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 	if err := json.Unmarshal(req.Value, &value); err != nil {
 		return nil, Fail(api.ErrCoreBadInput, "", "value is one JSON document")
 	}
-	if err := checkKnownRedWaiver(map[string]any{req.Key: value}); err != nil {
-		return nil, err
-	}
 	conds := make(map[string]any, len(req.If))
 	for path, raw := range req.If {
 		if !AttrPathPattern.MatchString(path) {
@@ -118,6 +115,9 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 	}
 	attrs, err := loadAttrsTx(tx, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkKnownRedWaiver(map[string]any{req.Key: value}, attrs); err != nil {
 		return nil, err
 	}
 	paths := make([]string, 0, len(conds))

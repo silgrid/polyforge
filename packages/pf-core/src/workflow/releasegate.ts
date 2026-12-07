@@ -302,8 +302,9 @@ export interface KnownRedEntry {
 }
 
 /**
- * The branch's known reds against a release at `now`: a fixed one is gone; an
- * open or not-fixed one passes only under a waiver with a reason, a signer and
+ * The branch's known reds against a release at `now`: a settled one (fixed, or
+ * not fixed with a new fix ticket carrying the test on) is gone; an open one
+ * blocks; a waived one passes only under a waiver with a reason, a signer and
  * an end not yet reached. Any other shape blocks: a red the gate cannot read is
  * no red it may let through.
  */
@@ -314,15 +315,19 @@ export function knownRedVerdict(items: readonly GateWorkItem[], branch: string, 
     const kr = objectAt(it.attrs, KnownRedAttr);
     if (kr === null || kr.branch !== branch) continue;
     const state = typeof kr.state === 'string' ? kr.state : '';
-    if (state === 'fixed') continue;
+    if (state === 'fixed' || state === 'not_fixed') continue;
     const id = label(it);
-    if (state !== 'open' && state !== 'not_fixed') {
-      blocking.push({ wi: id, state, why: `state ${state || '(none)'} is none of open, not_fixed, fixed` });
+    if (state === 'open') {
+      blocking.push({ wi: id, state, why: 'not fixed and not waived' });
+      continue;
+    }
+    if (state !== 'waived') {
+      blocking.push({ wi: id, state, why: `state ${state || '(none)'} is none of open, waived, fixed, not_fixed` });
       continue;
     }
     const w = objectAt(kr, 'waived');
     if (w === null) {
-      blocking.push({ wi: id, state, why: 'not fixed and not waived' });
+      blocking.push({ wi: id, state, why: 'waived without a waiver' });
       continue;
     }
     const until = stampOf(w.until);

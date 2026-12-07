@@ -8,6 +8,7 @@ package core
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"time"
 
@@ -21,15 +22,24 @@ const knownRedKey = "known_red"
 // change it — a step's attrs, a machine's, a create or a session end.
 const knownRedWaiverKey = "waived"
 
-// checkKnownRedWaiver refuses attrs whose known_red carries a waiver.
-func checkKnownRedWaiver(attrs map[string]any) error {
-	if kr, ok := attrs[knownRedKey].(map[string]any); ok {
-		if _, has := kr[knownRedWaiverKey]; has {
-			return Fail(api.ErrCoreBadInput, "KNOWN_RED_WAIVER_RESERVED",
-				"attrs %s.%s is written by a maintainer's waiver only (POST /work-items/{id}/known-red/waive)", knownRedKey, knownRedWaiverKey)
-		}
+// checkKnownRedWaiver refuses attrs whose known_red carries a waiver other
+// than the stored one (stored: the work item's attrs now; nil at create). A
+// lane rewriting its record may carry the stored waiver as it read it, or
+// leave it out (keepKnownRedWaiver puts it back).
+func checkKnownRedWaiver(attrs, stored map[string]any) error {
+	kr, ok := attrs[knownRedKey].(map[string]any)
+	if !ok {
+		return nil
 	}
-	return nil
+	w, has := kr[knownRedWaiverKey]
+	if !has {
+		return nil
+	}
+	if prev, ok := stored[knownRedKey].(map[string]any); ok && reflect.DeepEqual(prev[knownRedWaiverKey], w) {
+		return nil
+	}
+	return Fail(api.ErrCoreBadInput, "KNOWN_RED_WAIVER_RESERVED",
+		"attrs %s.%s is written by a maintainer's waiver only (POST /work-items/{id}/known-red/waive)", knownRedKey, knownRedWaiverKey)
 }
 
 // keepKnownRedWaiver carries the stored waiver into a rewrite of the known
@@ -47,8 +57,10 @@ func keepKnownRedWaiver(stored map[string]any, value any) any {
 	return next
 }
 
-// WaiveKnownRed writes known_red.waived = {reason, until, by, at} on the
-// work item, which must carry a known red that is open or not fixed.
+// WaiveKnownRed moves the work item's known red to waived with
+// known_red.waived = {reason, until, by, at}: an open one, or a waived one
+// whose waiver this one replaces. A settled red (fixed, or not fixed with a
+// new fix ticket carrying the test on) takes none.
 func (m *WIManager) WaiveKnownRed(idOrSlug, actor string, req api.KnownRedWaive) (*WIView, error) {
 	reason := strings.TrimSpace(req.Reason)
 	if reason == "" {
@@ -79,9 +91,10 @@ func (m *WIManager) WaiveKnownRed(idOrSlug, actor string, req api.KnownRedWaive)
 	if !ok {
 		return nil, Fail(api.ErrCoreConflict, "NO_KNOWN_RED", "work item %s carries no known red", idOrSlug)
 	}
-	if st, _ := kr["state"].(string); st != "open" && st != "not_fixed" {
-		return nil, Fail(api.ErrCoreConflict, "NO_KNOWN_RED", "work item %s's known red is %q: only an open or not fixed one is waived", idOrSlug, st)
+	if st, _ := kr["state"].(string); st != "open" && st != "waived" {
+		return nil, Fail(api.ErrCoreConflict, "NO_KNOWN_RED", "work item %s's known red is %q: only an open or a waived one is waived", idOrSlug, st)
 	}
+	kr["state"] = "waived"
 	at := now.Format(time.RFC3339Nano)
 	kr["waived"] = map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339), "by": actor, "at": at}
 	blob, err := json.Marshal(attrs)

@@ -158,6 +158,8 @@ func TestKnownRedWaiverIsAMaintainers(t *testing.T) {
 	e.wantErr(t, "no known red", code, raw, api.ErrCoreConflict, "NO_KNOWN_RED", http.StatusConflict)
 	code, raw = waive(e.maint, file(red("fixed")), ok)
 	e.wantErr(t, "a fixed red", code, raw, api.ErrCoreConflict, "NO_KNOWN_RED", http.StatusConflict)
+	code, raw = waive(e.maint, file(red("not_fixed")), ok)
+	e.wantErr(t, "a not fixed red (a new fix ticket carries it)", code, raw, api.ErrCoreConflict, "NO_KNOWN_RED", http.StatusConflict)
 
 	var got struct {
 		Attrs struct {
@@ -175,10 +177,10 @@ func TestKnownRedWaiverIsAMaintainers(t *testing.T) {
 		t.Fatalf("get: %d %s", code, raw)
 	}
 	w := got.Attrs.KnownRed.Waived
-	if got.Attrs.KnownRed.State != "open" || got.Attrs.KnownRed.Branch != "main" || w["reason"] != "flaky on one CI host only" || w["until"] != later || w["by"] != e.maintID || w["at"] == "" {
+	if got.Attrs.KnownRed.State != "waived" || got.Attrs.KnownRed.Branch != "main" || w["reason"] != "flaky on one CI host only" || w["until"] != later || w["by"] != e.maintID || w["at"] == "" {
 		t.Fatalf("the waived red: %+v", got.Attrs.KnownRed)
 	}
-	if code, raw := waive(e.key, file(red("not_fixed")), ok); code != 200 {
-		t.Fatalf("the admin's waiver of a not fixed red: %d %s", code, raw)
+	if code, raw := waive(e.key, wi, map[string]any{"reason": "extended", "until": later}); code != 200 {
+		t.Fatalf("the admin's renewal of a waived red: %d %s", code, raw)
 	}
 }

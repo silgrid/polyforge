@@ -135,9 +135,10 @@ signing machine; the write does not move `updated_at`) and cleared when the sess
 force-ended; `claim_for` `{user, reason: "fixes:<id>"}` — written only for a step whose lane lists it
 in that step's `hub.attrs`, through the station, on a work item in preparation, checked (an existing user, the reason's shape) and
 cleared by the claim. One nested path is reserved too: `known_red.waived` — written only by a
-maintainer's waiver (`POST …/known-red/waive`); a create, an attrs write (a step's included) or a
-done session end whose `known_red` carries `waived` is `CORE-400 KNOWN_RED_WAIVER_RESERVED`, and a
-rewrite of `known_red` keeps the stored waiver.
+maintainer's waiver (`POST …/known-red/waive`, which also moves the record's state to `waived`); a
+create, an attrs write (a step's included) or a done session end whose `known_red` carries a
+`waived` other than the stored one is `CORE-400 KNOWN_RED_WAIVER_RESERVED`, and a rewrite of
+`known_red` that leaves it out keeps the stored waiver.
 A top-level attrs key that carries a dot is refused the same way — plain `CORE-400`,
 whose `detail` spells the nested path it names: every reader (`GET /work-items`'s
 `json_extract`, the attrs write's `if`) walks dot paths, and the CLI writes a dotted

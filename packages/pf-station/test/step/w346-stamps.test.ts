@@ -59,12 +59,6 @@ test('the reserved attrs keys: never from a step; claim_for only from a step who
     assert.equal(a.code, 403, `${key}: ${a.body}`);
     assert.ok(a.body.includes('reserved attrs key'), a.body);
   }
-  f.cell.stepHubAttrs = async () => ['current_step', 'parked_seal', 'claim_for', 'integration', 'known_red'];
-  const forged = await write('known_red', { branch: 'main', state: 'open', waived: { reason: 'r', until: '2099-01-01T00:00:00Z', by: 'u' } });
-  assert.equal(forged.code, 403, 'a step never writes a waiver: ' + forged.body);
-  assert.ok(forged.body.includes('known_red.waived'), forged.body);
-  const plain = await write('known_red', { branch: 'main', state: 'not_fixed' });
-  assert.equal(plain.code, 200, 'the known red without a waiver is the lane\'s own: ' + plain.body);
   const a = await write('claim_for', { user: 'usr_1', reason: 'fixes:p#3' });
   assert.equal(a.code, 200, a.body);
   f.cell.stepHubAttrs = async () => ['integration'];
