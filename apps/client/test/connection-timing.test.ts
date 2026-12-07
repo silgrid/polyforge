@@ -4,8 +4,8 @@ import test from 'node:test';
 import { heartbeatMs } from '../../workstation/service/event-stream.ts';
 import { idleTimeoutMs } from '../src/shared/page-stream.ts';
 
-test('the host beats every 10 s and the page counts a stream silent for three beats (30 s) as dropped', () => {
-  assert.equal(heartbeatMs, 10_000);
-  assert.equal(idleTimeoutMs, 30_000);
+test('the host beats every 5 s and the page counts a stream silent for three beats (15 s) as dropped', () => {
+  assert.equal(heartbeatMs, 5_000);
+  assert.equal(idleTimeoutMs, 15_000);
   assert.equal(idleTimeoutMs, 3 * heartbeatMs);
 });
