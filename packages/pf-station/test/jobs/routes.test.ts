@@ -50,7 +50,7 @@ test('a submit whose dispatch claims answers state claimed with the placement; t
   const ws = await tempDir(t);
   const { cell, b } = claimingBench();
   cell.state.ws.set('proj', ws);
-  cell.hub.put({ id: 'wi_p', slug: 'proj#7', project: 'proj', status: 'queued' });
+  cell.hub.put({ id: 'wi_p', slug: 'proj#7', project: 'proj', status: 'ready' });
   cell.hub.raw.set('/api/v1/work-items/wi_p', {});
   cell.hub.raw.set('/api/v1/projects/proj', { repos: [{ name: 'ra' }, { name: 'rb' }] });
   for (const name of ['ra', 'rb']) await mkdir(join(ws, '.repo', name, '.git'), { recursive: true });
@@ -69,7 +69,7 @@ test('TestSubmitAnswerWarnsMissingClonesStillAccepted / TestSubmitAnswerCloneSet
   cell.state.ws.set('proj', ws);
   cell.hub.raw.set('/api/v1/projects/proj', { repos: [{ name: 'rb' }, { name: 'ra' }] });
   await mkdir(join(ws, '.repo', 'ra', '.git'), { recursive: true });
-  cell.hub.put({ id: 'wi_m', project: 'proj', status: 'queued' });
+  cell.hub.put({ id: 'wi_m', project: 'proj', status: 'ready' });
   cell.hub.raw.set('/api/v1/work-items/wi_m', { repo_inventory: [] });
   const m = json(await b.call('POST', '/jobs/wi_m/claim', { priority: 'normal' }));
   assert.equal(m.accepted, true);
@@ -77,15 +77,15 @@ test('TestSubmitAnswerWarnsMissingClonesStillAccepted / TestSubmitAnswerCloneSet
   // a declared inventory is exactly the check set; without one every project repo is checked (sorted)
   await mkdir(join(ws, 'empty'), { recursive: true });
   cell.state.ws.set('proj', join(ws, 'empty'));
-  cell.hub.put({ id: 'wi_inv', project: 'proj', status: 'queued' });
+  cell.hub.put({ id: 'wi_inv', project: 'proj', status: 'ready' });
   cell.hub.raw.set('/api/v1/work-items/wi_inv', { repo_inventory: [{ name: 'ra' }] });
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_inv/claim', {})).missing_repos, ['ra']);
-  cell.hub.put({ id: 'wi_all', project: 'proj', status: 'queued' });
+  cell.hub.put({ id: 'wi_all', project: 'proj', status: 'ready' });
   cell.hub.raw.set('/api/v1/work-items/wi_all', {});
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_all/claim', {})).missing_repos, ['ra', 'rb']);
   // a queued answer carries the warning too (no placement otherwise)
   cell.queue.onDispatch = () => 'keep';
-  cell.hub.put({ id: 'wi_q', project: 'proj', status: 'queued' });
+  cell.hub.put({ id: 'wi_q', project: 'proj', status: 'ready' });
   cell.hub.raw.set('/api/v1/work-items/wi_q', {});
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_q/claim', {})), {
     accepted: true,
@@ -106,7 +106,7 @@ test('TestSubmitAnswerProbeUnresolvedNoPlacement: an unreadable work item is acc
 
 test('TestSubmitUnmappedRefusalUnchanged: the runtime\'s DAEMON-412 refusal is answered verbatim before any enqueue', T, async () => {
   const { cell, b } = claimingBench();
-  cell.hub.put({ id: 'wi_x', project: 'proj', status: 'queued' });
+  cell.hub.put({ id: 'wi_x', project: 'proj', status: 'ready' });
   const want =
     'project "proj" is not in the [workspace] mapping of this machine — the claim is refused before any capsule is created; add the project to a [workspace."<path>"] section in the config (`pf doctor` checks the mapping)';
   cell.rt.loadWorkspaceImpl = async () => {
@@ -118,7 +118,7 @@ test('TestSubmitUnmappedRefusalUnchanged: the runtime\'s DAEMON-412 refusal is a
   assert.equal(cell.queue.enqueued.length, 0);
   // polyforge#175: the bundle check refuses the same way
   cell.rt.loadWorkspaceImpl = async () => null;
-  cell.hub.put({ id: 'wi_b', project: 'proj', status: 'queued', bundle_name: 'gone' });
+  cell.hub.put({ id: 'wi_b', project: 'proj', status: 'ready', bundle_name: 'gone' });
   cell.rt.checkBundleImpl = async () => {
     throw new PfError('DAEMON-414', 'the lane gone is not installed');
   };
@@ -232,7 +232,7 @@ test('claim {"resume": true}: the blocked resume starts in place, a hub-unreacha
 
 test('TestAdoptRouteStagesAQueuedRegistrationTicket: the staged chain\'s info is the answer', T, async () => {
   const cell = benchCell();
-  cell.hub.put({ id: 'wi_reg', project: 'workstation', status: 'queued' });
+  cell.hub.put({ id: 'wi_reg', project: 'workstation', status: 'ready' });
   cell.rt.stageAdoptImpl = async () => adoptInfo;
   const b = bench(cell);
   const r = await b.call('POST', '/jobs/wi_reg/adopt', { bundle: '/tmp/chain.bundle' });
@@ -247,11 +247,11 @@ test('TestAdoptRouteStagesAQueuedRegistrationTicket: the staged chain\'s info is
 test('TestAdoptRouteRefusals: not queued → ADOPT_NOT_IN_PREPARATION, unknown → CORE-404 passed through, no bundle → 400', T, async () => {
   const cell = benchCell();
   cell.hub.put({ id: 'wi_run', project: 'p', status: 'running' });
-  cell.hub.put({ id: 'wi_q', project: 'p', status: 'queued' });
+  cell.hub.put({ id: 'wi_q', project: 'p', status: 'ready' });
   const b = bench(cell);
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_run/adopt', { bundle: '/b' })), {
     code: 'DAEMON-409',
-    detail: 'adopt into wi_run refused: it is running at aihub — a capsule chain is adopted only by a queued registration ticket that was never claimed',
+    detail: 'adopt into wi_run refused: it is running at aihub — a capsule chain is adopted only by a registration ticket in preparation (draft, needs_owner or ready) that was never claimed',
     extra: { reason: 'ADOPT_NOT_IN_PREPARATION' },
   });
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_gone/adopt', { bundle: '/b' })), { code: 'CORE-404', detail: 'work item wi_gone not found' });
@@ -266,8 +266,8 @@ test('TestAdoptRouteRefusals: not queued → ADOPT_NOT_IN_PREPARATION, unknown �
 
 test('TestAdoptRouteRefusesATicketThisDaemonHolds: a live job or a queued claim here → ADOPT_NOT_IN_PREPARATION naming the hold', T, async () => {
   const cell = benchCell();
-  cell.hub.put({ id: 'wi_live', project: 'p', status: 'queued' });
-  cell.hub.put({ id: 'wi_wait', project: 'p', status: 'queued' });
+  cell.hub.put({ id: 'wi_live', project: 'p', status: 'ready' });
+  cell.hub.put({ id: 'wi_wait', project: 'p', status: 'ready' });
   cell.rt.jobs.set('wi_live', jobInfo({ workItem: 'wi_live' }));
   cell.queue.pending.push({ workItemID: 'wi_wait', priority: '', models: null, origin: { kind: 'chat' } });
   const b = bench(cell);
@@ -281,7 +281,7 @@ test('TestAdoptRouteRefusesATicketThisDaemonHolds: a live job or a queued claim 
 
 test('TestAdoptRouteStepOriginRefused: a step token never reaches the adopt route', T, async () => {
   const cell = benchCell();
-  cell.hub.put({ id: 'wi_reg', project: 'p', status: 'queued' });
+  cell.hub.put({ id: 'wi_reg', project: 'p', status: 'ready' });
   const b = bench(cell);
   const r = await b.call('POST', '/jobs/wi_reg/adopt', { bundle: '/b' }, { bearer: 'Bearer ' + b.mint({ kind: 'step', wi: 'wi_other' }) });
   assert.equal(r.status, 403);
@@ -343,14 +343,14 @@ test('pause and wrap seal through the runtime\'s stop, the monitor\'s suppressio
   cell.rt.stopImpl = async (wi, reason) => void order.push(`stop ${wi} ${reason}`);
   const b = bench(cell);
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_c/wrap', {})), { work_item_id: 'wi_c', slug: 'proj#4', outcome: 'sealed', reason: 'wrapped' });
-  assert.deepEqual(json(await b.call('POST', '/jobs/wi_c/wrap', { reason: 'fail' })), { work_item_id: 'wi_c', slug: 'proj#4', outcome: 'sealed', reason: 'failed' });
+  assert.deepEqual(json(await b.call('POST', '/jobs/wi_c/wrap', { reason: 'fail' })), { code: 'DAEMON-400', detail: 'unknown wrap reason: fail' });
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_c/pause')), { work_item_id: 'wi_c', slug: 'proj#4', outcome: 'sealed', reason: 'paused' });
-  assert.deepEqual(order, ['mark wi_c', 'stop wi_c wrapped', 'mark wi_c', 'stop wi_c failed', 'mark wi_c', 'stop wi_c paused']);
+  assert.deepEqual(order, ['mark wi_c', 'stop wi_c wrapped', 'mark wi_c', 'stop wi_c paused']);
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_c/wrap', { reason: 'later' })), { code: 'DAEMON-400', detail: 'unknown wrap reason: later' });
   // a repeat pause of a retained, settled paused job is the graceful idempotency answer
   cell.rt.jobs.set('wi_c', jobInfo({ workItem: 'wi_c', slug: 'proj#4', state: 'paused', stopReason: 'paused', pauseSettled: true }));
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_c/pause')), { work_item_id: 'wi_c', slug: 'proj#4', outcome: 'already_paused', status: 'paused' });
-  assert.equal(order.length, 6);
+  assert.equal(order.length, 4);
 });
 
 test('a repeat pause of a paused job whose pause has not settled goes through the runtime\'s stop (S3)', T, async () => {
@@ -371,16 +371,16 @@ test('a repeat pause of a paused job whose pause has not settled goes through th
   assert.equal(cell.rt.called('stop').length, 2);
 });
 
-test('a close without a local job: parked blocked 409, terminal at the hub already_terminal, else 404', T, async () => {
+test('a close without a local job: parked 409, terminal at the hub already_terminal, else 404', T, async () => {
   const cell = benchCell();
-  cell.hub.put({ id: 'wi_blk', project: 'p', status: 'blocked' });
+  cell.hub.put({ id: 'wi_blk', project: 'p', status: 'parked' });
   cell.hub.put({ id: 'wi_done', project: 'p', status: 'canceled' });
   cell.hub.put({ id: 'wi_else', project: 'p', status: 'running' });
   const b = bench(cell);
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_blk/wrap', {})), {
     code: 'DAEMON-409',
     detail:
-      "the work item is parked blocked (an incomplete result, or a pause that landed while its claim was still materializing — see its claim_paused_ended_blocked event) — the owner's moves are `pf resume <id>` to continue or `pf cancel <id>` to abandon; there is no completed run to wrap or fail",
+      "the work item is parked (an incomplete result, or a pause that landed while its claim was still materializing — see its claim_paused_ended_blocked event) — the owner's moves are `pf resume <id>` for another round, `pf resume <id> --replan` for a new direction or `pf cancel <id>` to abandon; there is no completed run to wrap",
   });
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_done/pause')), { work_item_id: 'wi_done', outcome: 'already_terminal', status: 'canceled' });
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_else/wrap', {})), { code: 'DAEMON-404', detail: 'no local job for wi_else on this daemon' });
@@ -408,7 +408,7 @@ test('a close the runtime answers "no active job" is graceful; any other refusal
 
 test('TestCloseDuringClaimHubCallGetsTheFinalAnswer: a close of a work item still on its claim queues behind it, then seals', T, async () => {
   const cell = benchCell();
-  cell.hub.put({ id: 'wi_close_claiming', project: 'p', status: 'queued' });
+  cell.hub.put({ id: 'wi_close_claiming', project: 'p', status: 'ready' });
   cell.rt.busySet.add('wi_close_claiming');
   let release!: () => void;
   const released = new Promise<void>((r) => (release = r));
@@ -424,8 +424,8 @@ test('TestCloseDuringClaimHubCallGetsTheFinalAnswer: a close of a work item stil
   cell.rt.stopImpl = async () => {
     throw new Error('no active job wi_close_claiming');
   };
-  cell.hub.put({ id: 'wi_close_claiming', project: 'p', status: 'wrapped' });
-  assert.deepEqual(json(await b.call('POST', '/jobs/wi_close_claiming/wrap', {})), { work_item_id: 'wi_close_claiming', outcome: 'already_terminal', status: 'wrapped' });
+  cell.hub.put({ id: 'wi_close_claiming', project: 'p', status: 'done' });
+  assert.deepEqual(json(await b.call('POST', '/jobs/wi_close_claiming/wrap', {})), { work_item_id: 'wi_close_claiming', outcome: 'already_terminal', status: 'done' });
 });
 
 test('a slug spelling closes the canonical job', T, async () => {
@@ -464,7 +464,7 @@ test('warnMissingClones: one line naming the missing clones of an auto claim; a 
   const ws = await tempDir(t);
   const cell = benchCell();
   cell.state.ws.set('proj', ws);
-  cell.hub.put({ id: 'wi_auto', project: 'proj', status: 'queued' });
+  cell.hub.put({ id: 'wi_auto', project: 'proj', status: 'ready' });
   cell.hub.raw.set('/api/v1/work-items/wi_auto', { repo_inventory: [{ name: 'rb' }, { name: 'ra' }] });
   const lines: string[] = [];
   await warnMissingClones(cell, 'wi_auto', fakeEngine(), (l) => lines.push(l));

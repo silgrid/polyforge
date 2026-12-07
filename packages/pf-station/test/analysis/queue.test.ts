@@ -81,7 +81,7 @@ test('W72AnalysisQueueDropsTerminalAndAnalyzed: analyzed and terminal tickets ar
   try {
     w.hub.ticket('wi_w72_done', '## 分析\n\n免分析（2026-11-16，owner）\n');
     assert.equal((await w.enqueue('wi_w72_done')).state, 'not_needed');
-    w.hub.ticket('wi_w72_gone', '## 背景\n\nx\n', { status: 'wrapped' });
+    w.hub.ticket('wi_w72_gone', '## 背景\n\nx\n', { status: 'done' });
     assert.equal((await w.enqueue('wi_w72_gone')).state, 'not_needed');
     await w.fill(2);
     w.hub.ticket('wi_w72_late', '## 背景\n\nx\n');

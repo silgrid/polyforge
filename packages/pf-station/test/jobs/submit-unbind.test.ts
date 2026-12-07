@@ -39,7 +39,7 @@ function scene(t: TestContext) {
     },
     beginAdmit: () => beginAdmit(c.core),
   });
-  cell.hub.put({ id: 'wi_1', slug: 'proj#1', project: 'proj', status: 'queued' });
+  cell.hub.put({ id: 'wi_1', slug: 'proj#1', project: 'proj', status: 'ready' });
   // the core counts the queue's entries, as the engine's port reads its JobQueue
   c.core.ports.queue.lenQueued = () => cell.queue.pending.length;
   const unbind = () => {

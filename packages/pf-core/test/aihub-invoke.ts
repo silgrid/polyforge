@@ -35,6 +35,7 @@ function filter(v: unknown): WorkItemFilter {
     go.struct<Record<string, unknown>>('aihubclient.WorkItemFilter', () => [
       go.field('Project', go.string),
       go.field('Status', go.string),
+      go.field('Source', go.string),
       go.field('Bundle', go.string),
       go.field('Parent', go.string),
       go.field('Attrs', go.slice(go.string)),
@@ -46,6 +47,7 @@ function filter(v: unknown): WorkItemFilter {
   return {
     project: f.Project as string | undefined,
     status: f.Status as string | undefined,
+    source: f.Source as string | undefined,
     bundle: f.Bundle as string | undefined,
     parent: f.Parent as string | undefined,
     attrs: f.Attrs as string[] | undefined,

@@ -81,7 +81,7 @@ async function sealBlockedWithUnpushedWork(rig: Rig, hub: BareHub, wi: string): 
   await stop(rig.r, null, wi, FinishWrapped);
   const sealed = await head(j.git);
   const end = hub.lastEnd()!;
-  assert.equal(end.status, 'blocked');
+  assert.equal(end.status, 'parked');
   assert.equal(end.head_sha, sealed, 'the degraded close carries the local head');
   assert.notEqual(spawnSync('git', ['--git-dir', bare, 'cat-file', '-e', sealed + '^{commit}']).status, 0, 'setup: the sealed head never reached the hub');
   await unlink(hook);
@@ -99,7 +99,7 @@ test('TestSameMachineBlockedResumeContinuesFromSealedHead', { timeout: 120_000 }
     await stat(join(j.capsuleDir, 'unpushed.txt'));
     assert.ok((await quarantinedGitDirs(j.git.gitDir)).length > 0, 'the quarantined scene stays on disk');
     await stop(rig.r, null, wi, FinishWrapped);
-    assert.equal(hub.lastEnd()?.status, 'wrapped');
+    assert.equal(hub.lastEnd()?.status, 'done');
     const main = git('--git-dir', bare, 'rev-parse', 'refs/heads/main').trim();
     assert.equal(spawnSync('git', ['--git-dir', bare, 'merge-base', '--is-ancestor', sealed, main]).status, 0, 'the hub chain carries the sealed head');
   } finally {
@@ -115,7 +115,7 @@ test('TestSameMachineBlockedResumeWithoutSealedCommitIsRefused', { timeout: 120_
     const { sealed, bare } = await sealBlockedWithUnpushedWork(rig, hub, wi);
     await rm(gitDirFor(rig.r, wi), { recursive: true, force: true });
     await assert.rejects(start(rig.r, null, wi, {}), /DAEMON-518/);
-    assert.equal(hub.lastEnd()?.status, 'blocked', 'the refused claim ends blocked');
+    assert.equal(hub.lastEnd()?.status, 'parked', 'the refused claim ends blocked');
     assert.equal(hub.seals.get(wi)?.sealed_head, sealed, 'the refusal keeps the seal');
     hub.seals.delete(wi); // pf resume --accept-lost-work: the door clears the seal
     await start(rig.r, null, wi, {});
