@@ -13,7 +13,7 @@ registered flags (empty for verbs whose flags live on sub-actions) and
 exits 2.
 
 Delivery has no verb (`verbs/ship.md`). The workflow registry —
-publish, clone, install, upgrade, uninstall, widen, delete — is the `workflow`
+publish, clone, install, upgrade, uninstall, delete — is the `workflow`
 routing verb, `pf workflows`' registry subcommands (`verbs/workflow.md`);
 writing a lane is the host page's workflow editor. The newcomer mainline is the
 Polyforge Mac app: `docs/getting-started.md` — the

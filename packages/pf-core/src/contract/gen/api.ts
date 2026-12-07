@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 104 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 104;
+/** The 107 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 107;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -850,6 +850,40 @@ export const MachinesList: GoType<MachinesList> = go.struct("api.MachinesList", 
   go.field("stale_after_seconds", go.int),
 ]);
 
+/** api.MarketCatalog (conformance/schema/api/MarketCatalog.schema.json) */
+export interface MarketCatalog {
+  workflows: MarketWorkflow[] | null; // Workflows []api.MarketWorkflow
+}
+export const MarketCatalog: GoType<MarketCatalog> = go.struct("api.MarketCatalog", () => [
+  go.field("workflows", go.slice(MarketWorkflow)),
+]);
+
+/** api.MarketState (conformance/schema/api/MarketState.schema.json) */
+export interface MarketState {
+  open: boolean; // Open bool
+}
+export const MarketState: GoType<MarketState> = go.struct("api.MarketState", () => [
+  go.field("open", go.bool),
+]);
+
+/** api.MarketWorkflow (conformance/schema/api/MarketWorkflow.schema.json) */
+export interface MarketWorkflow {
+  name: string; // Name string
+  publisher_name?: string; // PublisherName string
+  created_at: string; // CreatedAt string
+  latest_version: number; // LatestVersion int64
+  latest?: WorkflowVersion | null; // Latest *api.WorkflowVersion
+  versions?: WorkflowVersion[] | null; // Versions []api.WorkflowVersion
+}
+export const MarketWorkflow: GoType<MarketWorkflow> = go.struct("api.MarketWorkflow", () => [
+  go.field("name", go.string),
+  go.field("publisher_name", go.string, 'omitempty'),
+  go.field("created_at", go.string),
+  go.field("latest_version", go.int),
+  go.field("latest", go.ptr(WorkflowVersion), 'omitempty'),
+  go.field("versions", go.slice(WorkflowVersion), 'omitempty'),
+]);
+
 /** api.Me (conformance/schema/api/Me.schema.json) */
 export interface Me {
   id: string; // ID string
@@ -1564,9 +1598,6 @@ export interface Workflow {
   publisher_name?: string; // PublisherName string
   derived_from: string | null; // DerivedFrom *string
   status: string; // Status string
-  scope: string; // Scope string
-  project_id?: string; // ProjectID string
-  project?: string; // ProjectName string
   created_at: string; // CreatedAt string
   deleted_at?: string | null; // DeletedAt *string
   deleted_by?: string | null; // DeletedBy *string
@@ -1581,9 +1612,6 @@ export const Workflow: GoType<Workflow> = go.struct("api.Workflow", () => [
   go.field("publisher_name", go.string, 'omitempty'),
   go.field("derived_from", go.ptr(go.string)),
   go.field("status", go.string),
-  go.field("scope", go.string),
-  go.field("project_id", go.string, 'omitempty'),
-  go.field("project", go.string, 'omitempty'),
   go.field("created_at", go.string),
   go.field("deleted_at", go.ptr(go.string), 'omitempty'),
   go.field("deleted_by", go.ptr(go.string), 'omitempty'),
@@ -1616,7 +1644,7 @@ export const WorkflowFile: GoType<WorkflowFile> = go.struct("api.WorkflowFile", 
 
 /** api.WorkflowInstall (conformance/schema/api/WorkflowInstall.schema.json) */
 export interface WorkflowInstall {
-  project_id: string; // ProjectID string
+  project_id?: string; // ProjectID string
   name: string; // Name string
   kind: string; // Kind string
   version: number; // Version int64
@@ -1627,7 +1655,7 @@ export interface WorkflowInstall {
   latest_version: number; // LatestVersion int64
 }
 export const WorkflowInstall: GoType<WorkflowInstall> = go.struct("api.WorkflowInstall", () => [
-  go.field("project_id", go.string),
+  go.field("project_id", go.string, 'omitempty'),
   go.field("name", go.string),
   go.field("kind", go.string),
   go.field("version", go.int),
@@ -1672,9 +1700,8 @@ export const WorkflowInstallsList: GoType<WorkflowInstallsList> = go.struct("api
 export interface WorkflowPublishRequest {
   base: number; // Base int64
   kind?: string; // Kind string
-  scope?: string; // Scope string
-  project?: string; // Project string
   derived_from?: string | null; // DerivedFrom *string
+  install?: boolean; // Install bool
   contract: number; // Contract int64
   built_against?: string; // BuiltAgainst string
   content_hash: string; // ContentHash string
@@ -1684,9 +1711,8 @@ export interface WorkflowPublishRequest {
 export const WorkflowPublishRequest: GoType<WorkflowPublishRequest> = go.struct("api.WorkflowPublishRequest", () => [
   go.field("base", go.int),
   go.field("kind", go.string, 'omitempty'),
-  go.field("scope", go.string, 'omitempty'),
-  go.field("project", go.string, 'omitempty'),
   go.field("derived_from", go.ptr(go.string), 'omitempty'),
+  go.field("install", go.bool, 'omitempty'),
   go.field("contract", go.int),
   go.field("built_against", go.string, 'omitempty'),
   go.field("content_hash", go.string),
