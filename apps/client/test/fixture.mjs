@@ -1053,17 +1053,18 @@ export function createFixture({ tls, assets } = {}) {
       if (row.running && row.reply) send(row.reply.start());
       return json(response, { ok: true }) ?? true;
     }
-    // A fake terminal: a prompt naming its directory (HOME, `~`, without a session; else the session's), then its
-    // input echoed. A stream runs at most 4.
+    // A fake terminal: a prompt naming its directory (HOME, `~`, without a session; else the session's, or its folder
+    // `path`), then its input echoed. A stream runs at most 4.
     const base64 = text => Buffer.from(text).toString('base64');
     if (input?.type === 'open') {
       const row = input.session === undefined ? undefined : rows.get(input.session);
       if (input.session !== undefined && !row) return refuse(404, 'Session not found.');
+      if (input.path !== undefined && (!row || typeof input.path !== 'string')) return refuse(400, 'Expected a folder relative to the session directory.');
       if (page.channels.has(name)) return refuse(409, 'The channel is already open.');
       if ([...page.channels.values()].filter(channel => channel.terminal).length >= 4) return refuse(429, '每个页面最多运行 4 个终端。');
       page.channels.set(name, { terminal: row?.id ?? 'home' });
       send({ type: 'ready' });
-      send({ type: 'output', data: base64(`${row?.cwd ?? '~'} $ `) });
+      send({ type: 'output', data: base64(`${row ? row.cwd + (input.path ? `/${input.path}` : '') : '~'} $ `) });
       return json(response, { ok: true }) ?? true;
     }
     if (!page.channels.get(name)?.terminal) return refuse(404, 'Terminal not found.');

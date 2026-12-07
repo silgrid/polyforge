@@ -327,6 +327,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const [keptFiles, setKeptFiles] = useState<string>();
   // 「在文件浏览器里打开」's last request for the files panel (open-in-files.ts), until the panel applied it.
   const [fileReveal, setFileReveal] = useState<FileReveal>();
+  // 「在终端打开」 from the file tree: the terminal panel opens a new terminal there.
+  const [terminalRequest, setTerminalRequest] = useState<{ at: { id: string; cwd: string; path?: string }; serial: number }>();
   // The files panel shows another registered workspace's folder while this session is selected (FILELINK2): where the
   // session's file link was found. A session directory's open or 「回到会话目录」 ends it; another session shows its own.
   const [fileWorkspace, setFileWorkspace] = useState<FilesWorkspace & { sessionId: string }>();
@@ -1778,6 +1780,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
             ? { id: filesWorkspace.id, cwd: filesWorkspace.path, label: filesWorkspace.name, workspace: filesWorkspace.name }
             : { id: session.id, cwd: session.cwd, label: currentDirectory || '会话目录' }}
           onLeaveWorkspace={() => setFileWorkspace(undefined)}
+          // A terminal starts in a stored session's directory only: another workspace's folder has none.
+          onOpenTerminal={connection && session && !filesWorkspace ? folder => {
+            const at = { id: session.id, cwd: folder ? `${session.cwd.replace(/\/+$/, '')}/${folder}` : session.cwd, ...(folder && { path: folder }) };
+            setTerminalRequest(current => ({ at, serial: (current?.serial ?? 0) + 1 }));
+            focusPanel.current = 'shell';
+            setPanel('shell');
+          } : undefined}
           // A workspace's open folders and tabs are kept by its place id, as a session's by its id.
           expanded={filesPlace ? clientState.fileTrees[filesPlace] : undefined} onExpandedChange={paths => {
             if (filesPlace) clientStore.update({ fileTrees: withFileTree(clientStore.snapshot().fileTrees, filesPlace, paths) });
@@ -1808,7 +1817,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         <WorkspaceShell key={connection ? `shell:${connection.key}` : 'shell:disconnected'} hidden={!(panelOpen && panel === 'shell')}
           session={connection && session ? { id: session.id, cwd: session.cwd } : undefined}
           transport={transport} connection={connection?.key} station={station} onClose={closePanel} preferences={terminalPreferences(clientState)}
-          theme={shownTheme} />
+          theme={shownTheme} request={terminalRequest} />
       </div>
     </div></OpenInFilesContext.Provider>
     {mobileNav && <button className="shell-nav-scrim" aria-label="关闭会话导航" onClick={closeMobileNav} />}

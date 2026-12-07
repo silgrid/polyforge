@@ -25,7 +25,8 @@ import type { Theme } from './ui/theme.ts';
 import '@xterm/xterm/css/xterm.css';
 import './workspace-shell.css';
 
-type Session = { id: string; cwd: string };
+/** A stored session, and `path` a folder below its directory the terminal starts in instead (`cwd` names that folder then). */
+type Session = { id: string; cwd: string; path?: string };
 type Status = 'connecting' | 'reconnecting' | 'ready' | 'exited' | 'error';
 /**
  * A terminal tab: 「终端 n」 (n is never reused while the panel lives), the session whose directory it starts in (none:
@@ -395,7 +396,8 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       readyTimer = setTimeout(() => attaching ? reconnect() : finish('error', '终端连接超时。'), connectionTimeoutMs);
       void call(transport, 'openTerminal', {
         ...address(), ...dimensions(terminal),
-        ...(attaching ? { attach: { terminal: attaching, since: received } } : tab.session && { id: tab.session.id }),
+        ...(attaching ? { attach: { terminal: attaching, since: received } }
+          : tab.session && { id: tab.session.id, ...(tab.session.path && { path: tab.session.path }) }),
       }).then(result => {
         if (result !== 'gone' || mine !== attempt) return;
         ended = true;
@@ -894,7 +896,8 @@ function keptTabs(station: string): Tab[] {
     if (!Array.isArray(rows)) return [];
     return rows.filter((row): row is Kept => typeof row?.n === 'number' && Number.isInteger(row.n) && row.n > 0 &&
       typeof row.host === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(row.host) &&
-      (row.session === undefined || (typeof row.session?.id === 'string' && typeof row.session?.cwd === 'string')))
+      (row.session === undefined || (typeof row.session?.id === 'string' && typeof row.session?.cwd === 'string' &&
+        (row.session.path === undefined || typeof row.session.path === 'string'))))
       .slice(0, maxTerminals)
       .map(row => ({ n: row.n, host: row.host, session: row.session, run: randomUuid(), status: 'reconnecting', notice: '正在接回终端…' }));
   } catch { return []; }
@@ -920,8 +923,10 @@ function keepTabs(station: string, tabs: Tab[]) {
  * is 44 px high and carries A−/A+, which size this panel's text only (TerminalRun has the rest of the phone's terminal).
  * The panel and its terminals take the palette 设置 names; 跟随界面 picks one by `theme`, the page's theme shown.
  */
-export function WorkspaceShell({ session, transport, connection, station, onClose, hidden, preferences, theme }: {
+export function WorkspaceShell({ session, transport, connection, station, onClose, hidden, preferences, theme, request }: {
   session?: Session; transport: Transport; connection?: string; station: string; onClose: () => void; hidden: boolean;
+  /** 「在终端打开」 (the file tree): a new terminal in this place, once per `serial`. */
+  request?: { at: Session; serial: number };
   /** 设置 › 界面 › 终端; a change applies to the running terminals at once. */
   preferences: TerminalPreferences;
   theme: Theme;
@@ -960,6 +965,15 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
   const attached = (run: string, host: string) => setTabs(current => current.map(tab => (tab.run === run ? { ...tab, host } : tab)));
   const restart = (n: number) => setTabs(current => current.map(tab => (tab.n === n
     ? { ...tab, run: randomUuid(), status: 'connecting', notice: '', host: undefined } : tab)));
+
+  // Before the first-start effect below: a panel opened for a request starts only the terminal asked for.
+  const served = useRef<number>(undefined);
+  useEffect(() => {
+    if (!request || !connection || served.current === request.serial) return;
+    served.current = request.serial;
+    started.current = true;
+    create(request.at);
+  }, [request, connection]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Opening Shell starts a terminal once; after the last tab is closed it waits for 「新建终端」.
   useEffect(() => {
