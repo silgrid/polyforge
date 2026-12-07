@@ -8,7 +8,8 @@ import type { MemoryReference } from './SessionView.tsx';
  * it, until the Harness echoes it — the user message that names its request ID. Everything else the user sends waits in
  * the session's send queue (send-queue.ts) above the composer.
  * - `sending`: on its way; the host has not answered.
- * - `sent`: the host took it; the Harness has not echoed it yet (a runtime that starts cold). No state shows.
+ * - `sent`: the host took it; the Harness has not echoed it yet (a runtime that starts cold). No state of its own: the
+ *   turn's at-work line under it says the model is waited for (TurnActivity.tsx).
  * - `unknown`: the host's answer could not be read; whether it ran is read back from the history (刷新核对).
  * - `failed`: it did not go (refused, or the runtime ended the turn without taking it in); `error` says why.
  */
