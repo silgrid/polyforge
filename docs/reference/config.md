@@ -4,8 +4,9 @@ The one authority for Polyforge's two configuration files: `cli.toml`
 (the CLI and daemon config) and `.polyforge.yaml` (the workspace-level
 per-step settings) — plus the per-repository verification bar,
 `.polyforge/verify-scope.conf`, its dependency-audit exemption ledger,
-`.polyforge/audit-exemptions.conf`, and its environment declaration,
-`.polyforge/environment.json`. Every key that exists is documented here; a
+`.polyforge/audit-exemptions.conf`, its environment declaration,
+`.polyforge/environment.json`, and its landing-subject patterns,
+`.polyforge/landings.conf`. Every key that exists is documented here; a
 key not on this page does not exist. The load behavior (precedence, validation,
 refusals) is stated once per file; the [commands page](commands.md) owns
 the command surface, and [extending](../extending.md) indexes the
@@ -1557,6 +1558,31 @@ resolver takes its model like a step, from the `sync` step's list
 the integration lane dispatches no sub-agent: its fix tickets and the
 owner's rulings are its steps' own `pf step hub` writes and `pf step
 ask`s, on the steps' lists.
+
+## `.polyforge/landings.conf` — work item numbers in landing subjects
+
+A landing is a commit on a target branch's first-parent chain (a merge
+commit or a commit made on the branch directly). One judgement,
+`workflows/_shared/scripts/pfstep/landings.py`, says whose each one is,
+for a landing count and for the record a batch keeps. A landing belongs to the
+work items its landing record names, else to those its message names as
+`<project>#<seq>` (anywhere in the message: a forge's merge commit
+carries the pull request's title in its body), else to its author,
+marked **unticketed** — still counted, attributed to that author. A forge's own number ("Merge pull request #12")
+is never a work item.
+
+The file is optional and read from the target branch's own tree; it adds
+patterns for numbers written without the project:
+
+| Key | Value |
+|---|---|
+| `ref=` | a regular expression matched against the subject line only; every match's one group is a work item number of the project |
+
+`#` lines and blank lines are ignored. An unknown key, a bad pattern or a
+pattern without exactly one group fails the read, so a typo never turns
+every landing unticketed. A count is one per distinct set of work items
+(one ticket landing in several repositories counts once) plus one per
+unticketed landing.
 
 ## `.polyforge/environment.json` — the environment declaration
 

@@ -50,13 +50,13 @@ func TestScopePermissionMatrix(t *testing.T) {
 	}
 	rows := []row{
 		//                                                catalog     show        version     archive     publish-next  delete      widen       install     uninstall
-		{"the publisher (human writer of alpha)", e.alice, []cell{see(ok), see(ok), see(ok), see(ok), see(created), see(ok), see(ok), see(ok), see(ok)}},
-		{"the publisher's key scoped to alpha", e.aliceScoped, []cell{see(ok), see(ok), see(ok), see(ok), see(denied), see(denied), see(denied), see(ok), see(ok)}},
-		{"another writer of alpha", e.bob, []cell{see(ok), see(ok), see(ok), see(ok), see(denied), see(denied), see(denied), see(ok), see(ok)}},
+		{"the publisher (human writer of alpha)", e.alice, []cell{see(ok), see(ok), see(ok), see(ok), see(created), see(ok), see(ok), see(denied), see(denied)}},
+		{"the publisher's key scoped to alpha", e.aliceScoped, []cell{see(ok), see(ok), see(ok), see(ok), see(denied), see(denied), see(denied), see(denied), see(denied)}},
+		{"another writer of alpha", e.bob, []cell{see(ok), see(ok), see(ok), see(ok), see(denied), see(denied), see(denied), see(denied), see(denied)}},
 		{"a viewer of alpha", e.carol, []cell{see(ok), see(ok), see(ok), see(ok), see(denied), see(denied), see(denied), see(denied), see(denied)}},
 		{"alpha's maintainer", e.pmaint, []cell{see(ok), see(ok), see(ok), see(ok), see(denied), see(ok), see(denied), see(ok), see(ok)}},
 		{"a global admin", e.key, []cell{see(ok), see(ok), see(ok), see(ok), see(denied), see(ok), see(denied), see(ok), see(ok)}},
-		{"a machine user writing alpha (a host's credential)", e.machine, []cell{see(ok), see(ok), see(ok), see(ok), see(denied), see(denied), see(denied), see(ok), see(ok)}},
+		{"a machine user writing alpha (a host's credential)", e.machine, []cell{see(ok), see(ok), see(ok), see(ok), see(denied), see(denied), see(denied), see(denied), see(denied)}},
 		{"a human writer of another project only", e.mallory, []cell{hide(missing), hide(missing), hide(missing), hide(missing), hide(missing), hide(missing), hide(missing), hide(denied), hide(denied)}},
 		{"the publisher's key scoped to another project", e.aliceBeta, []cell{hide(missing), hide(missing), hide(missing), hide(missing), hide(denied), hide(denied), hide(denied), hide(denied), hide(denied)}},
 	}

@@ -85,6 +85,9 @@ const bodyCap = 256 * 1024;
 const answerBodyCap = 112 * 1024; // JSON escaping of Pi Web's 16,000 UTF-16 units
 const createBodyCap = 768 * 1024;
 const contentCap = 128 * 1024;
+// The comments a detail carries: the latest this many, each body at most this long.
+const commentLimit = 200;
+const commentCap = 64 * 1024;
 const eventLimit = 40;
 const watchedJobs = 16;
 const pairConcurrency = 4;
@@ -150,6 +153,25 @@ function timestamp(value: unknown): string | undefined {
 export function moment(value: unknown): string | undefined {
   const at = timestamp(value);
   return at && !at.startsWith('0001-') ? at : undefined;
+}
+
+/**
+ * A work item's comments as `pf file show` carries the AIHub's thread (api.Comment: id, author, body, reply_to,
+ * created_at), in time order: the latest `commentLimit`, each body capped. One the page cannot show — no id or time, a
+ * body that is no text — is left out; none at all is undefined.
+ */
+export function workComments(value: unknown) {
+  if (!Array.isArray(value)) return;
+  const rows = value.flatMap(entry => {
+    const raw = record(entry);
+    const id = line(raw?.id, 128);
+    const createdAt = moment(raw?.created_at);
+    const body = cappedText(raw?.body, commentCap);
+    if (!raw || !id || !createdAt || body === undefined) return [];
+    const replyTo = line(raw.reply_to, 128);
+    return [{ id, author: line(raw.author) ?? '', body, createdAt, ...(replyTo ? { replyTo } : {}) }];
+  }).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  return rows.length ? rows.slice(-commentLimit) : undefined;
 }
 
 /**
@@ -1230,7 +1252,10 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
         if (foreign) throw new HttpError(403, workOutOfScope);
         if (!item) throw new HttpError(unavailable ? 503 : 404, unavailable ? workUnavailable : workMissing);
         const content = cappedText(value?.content, bodyCap);
-        json(res, 200, { item: { ...item, ...(content !== undefined ? { content } : {}) } });
+        // Host login cookie only, as every route here: a step agent never holds one, so it cannot read these comments
+        // through the host (its own AIHub reads go through the station).
+        const comments = workComments(value?.comments);
+        json(res, 200, { item: { ...item, ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}) } });
       }
       return true;
     }
