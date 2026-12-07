@@ -1324,6 +1324,7 @@ tag's `runner` is `gate.py`, its `runner_version` `2`.
 ```
 pf step handoff --status <done|fail|blocked|cancel|waive|rewind> --body @file
                 [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"]
+                [--park question|human-gate|approval|env]
 pf step ask "<question>" | pf step ask - (stdin)
 pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
 pf step memory show <id>

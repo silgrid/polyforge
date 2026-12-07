@@ -110,7 +110,7 @@ status below, citing that message.
 ## End with exactly one `pf step handoff`
 
 ```
-pf step handoff --status <status> --body @<file> [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"]
+pf step handoff --status <status> --body @<file> [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"] [--park <kind>]
 ```
 
 - **Once, last.** The daemon accepts one hand-off per dispatch; a refused call
@@ -121,6 +121,9 @@ pf step handoff --status <status> --body @<file> [--evidence <path>]... [--to <s
 - **`--evidence <path>`**: each capsule file a later step or the owner checks your
   account against — the result files you ran, the reports you wrote. Each must exist.
 - **`--reason`**: one line for the header (why blocked, what failed, what the owner ruled).
+- **`--park <kind>`** (`blocked` only): why the work item parks — `question` (a decision only a person can
+  take), `human-gate` (a planned person's checkpoint), `approval` (loosening a gate, passing a red nobody can
+  place) or `env` (the machine, a tool, an outside service; the default).
 
 | status | when |
 |---|---|

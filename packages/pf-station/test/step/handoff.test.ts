@@ -40,6 +40,22 @@ test('a gate fail on a spent max_rewinds is accepted: the driver parks the work 
   assert.equal(rec?.handoff?.per_owner ?? '', '');
 });
 
+test('--park names why a blocked hand-off parks: blocked only, one of the step kinds, kept on the ledger', T, async (t) => {
+  const f = new Fixture('wi_park');
+  t.after(() => f.cleanup());
+  f.writeExec({ review: { status: capsule.StepInProgress, round: 1 } });
+  f.as('review', 1);
+  let a = await f.call('handoff', { status: 'done', body: c4Body(), park: 'question' });
+  assert.equal(a.code, 400, a.body);
+  assert.match(a.body, /--park belongs to blocked only/);
+  a = await f.call('handoff', { status: 'blocked', body: c4Body(), reason: 'x', park: 'later' });
+  assert.equal(a.code, 400, a.body);
+  assert.match(a.body, /--park \\"later\\" is none of question, human-gate, approval, env/);
+  a = await f.call('handoff', { status: 'blocked', body: c4Body(), reason: 'who decides the layout', park: 'question' });
+  assert.equal(a.code, 200, a.body);
+  assert.equal(stepcall.handoffOf(await f.ledger(), 'review', 1)?.handoff?.park, 'question');
+});
+
 test('TestStepHandoffDoneNeedsTheDeclaredWrapAttrs: done waits for every declared wrap attr of its own round', T, async (t) => {
   const f = new Fixture('wi_c2w');
   t.after(() => f.cleanup());

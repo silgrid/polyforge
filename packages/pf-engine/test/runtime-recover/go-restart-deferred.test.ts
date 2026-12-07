@@ -190,7 +190,7 @@ test('TestRestartEndsEndingJournalEntry', { timeout: 30_000 }, async (t) => {
         if (landed) {
           assert.equal(jobOf(rig.r, x), null, 'the landed close kept the job');
           const e = hub.lastEnd();
-          assert.deepEqual([e?.status, e?.session_id, e?.note], ['blocked', sess, 'clone failed (scripted)'], 'restart close = blocked with the recorded note');
+          assert.deepEqual([e?.status, e?.session_id, e?.note], ['blocked', sess, 'parked:engine: clone failed (scripted)'], 'restart close = blocked with the recorded note, its park kind first');
           return;
         }
         const recs = await records(rig.r);

@@ -3,11 +3,12 @@
 // and the rewind budget the gate FAIL's hand-off is held to. The hand-off routing itself is D2d's.
 
 import { type capsule, gostd } from '@polyforge/pf-core';
+import { ReworkExhaustedPrefix, StepBlockedPrefix } from '../../stepcall/index.ts';
 import { agentRewindCount } from './ownerrewind.ts';
 import type { Workflow } from './workflow.ts';
 
 /** opens the blocked reason of a step's own `blocked` hand-off */
-export const stepBlockedPrefix = 'step blocked: ';
+export const stepBlockedPrefix = StepBlockedPrefix;
 /** separates a step park's reason from its evidence */
 export const stepBlockedEvidence = ' — evidence: ';
 
@@ -38,7 +39,7 @@ export function rewindBudgetSpent(wf: Workflow | null, ex: capsule.Execution | n
 }
 
 /** opens the blocked reason of a park on a spent rework budget (the hub's park kind is read from it) */
-export const reworkExhaustedPrefix = 'rework exhausted: ';
+export const reworkExhaustedPrefix = ReworkExhaustedPrefix;
 
 /** The blocked reason of a gate FAIL that found the rework budget spent: what was spent, where the work went back. */
 export function reworkExhaustedReason(gate: string, target: string, spent: string, failReason: string): string {

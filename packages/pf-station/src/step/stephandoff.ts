@@ -32,6 +32,7 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
   const to = a.to ?? '';
   const perOwnerAt = a.per_owner ?? '';
   const reason = a.reason ?? '';
+  const park = a.park ?? '';
   const j = sc.j;
   let lines: stepcall.Line[];
   try {
@@ -49,6 +50,8 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
   }
   if (!stepcall.isStatus(status)) return refuse(`--status ${q(status)} is none of ${stepcall.Statuses.join(', ')}`);
   if (/[\r\n]/.test(reason)) return refuse('--reason is one line');
+  if (park !== '' && status !== stepcall.StatusBlocked) return refuse('--park belongs to blocked only');
+  if (park !== '' && !stepcall.isStepParkKind(park)) return refuse(`--park ${q(park)} is none of ${stepcall.StepParkKinds.join(', ')}`);
   if (status === stepcall.StatusRewind && gostd.trimSpace(to) === '') {
     return refuse("rewind needs --to <step> (the step to run again; this step's own id re-runs it)");
   }
@@ -90,6 +93,7 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
     return refuse((e as Error).message);
   }
   const [h, rec] = await stamp(sc, st, status, to, reason, evidence, owner, perOwner);
+  if (park !== '') rec.park = park;
   try {
     await stepcall.appendHandoff(j.capsuleDir, stepcall.renderSection(h, body));
   } catch (e) {

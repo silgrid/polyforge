@@ -37,6 +37,7 @@ import {
   persist, persistLog, plan, record, restoredJob, type JobCore, type JobState, type claimingRec, type jobRecord,
 } from '../state/index.ts';
 import { isCredentialRefused, isPermanentPushRejection } from '../../gitops/index.ts';
+import { ParkEngine, parkKindOf, parkNote } from '../../stepcall/index.ts';
 import {
   boundedFail, cancelIfRequested, killAgentTree, logf, parkClose, reapOrphansOf, recoverCore, recoverSeams,
   tryTransition,
@@ -343,7 +344,7 @@ export const closeRefused: closeOutcome = 2;
 export async function endBlockedAtHub(r: Runtime, j: JobCore, secret: string, note: string, headSHA: string): Promise<closeOutcome> {
   let err: unknown;
   try {
-    await r.hub.sessionEnd(j.wi, { session_id: secret, status: StatusBlocked, note, head_sha: headSHA });
+    await r.hub.sessionEnd(j.wi, { session_id: secret, status: StatusBlocked, note: parkNote((await parkKindOf(j.capsuleDir)) || ParkEngine, note), head_sha: headSHA });
     return closeSettled;
   } catch (x) {
     err = x;

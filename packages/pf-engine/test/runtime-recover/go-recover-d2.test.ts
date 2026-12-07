@@ -158,7 +158,7 @@ test('TestBoundedFailSessionEndFailureKeepsRecordAndRetries', { timeout: 20_000 
     hub.end.delete(j.wi);
     await waitFor(() => jobOf(rig.r, j.wi) === null, 5_000, 'the retry to land the blocked close');
     assert.equal(hub.lastEnd()?.status, 'blocked', 'retry must send the recorded verdict');
-    assert.equal(hub.lastEnd()?.note, 'boom', 'retry must send the recorded verdict');
+    assert.equal(hub.lastEnd()?.note, 'parked:engine: boom', 'retry must send the recorded verdict, its park kind first');
     const deadline = Date.now() + 5_000;
     while ((await records(rig.r)).length !== 0) {
       if (Date.now() > deadline) assert.fail('state.json to drop the record: not reached within 5000ms');
@@ -352,7 +352,7 @@ test('TestEndPendingWithGoneCapsuleStillRetries', { timeout: 30_000 }, async () 
     await waitRetryIdle(rig2.r);
     assert.ok(hub.endCount() >= 1, 'the blocked close must still be retried');
     assert.equal(hub.lastEnd()?.status, 'blocked', 'the blocked close must still be retried');
-    assert.equal(hub.lastEnd()?.note, 'boom', 'the blocked close must still be retried');
+    assert.equal(hub.lastEnd()?.note, 'parked:engine: boom', 'the blocked close must still be retried');
   } finally {
     if (rig2 !== null) await rig2.cleanup();
     await rig.cleanup();

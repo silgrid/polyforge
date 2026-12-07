@@ -29,7 +29,9 @@ import {
 } from '../../gitops/index.ts';
 import { wrapAttrs as pendingWrapAttrs } from '../../pendingwrites/index.ts';
 import type { runtime as seams } from '../../seams/index.ts';
-import { appendHandoff, handoffPath, labelsOf, laneChangedLabels, read as readLedger, sprintf, Waiver, waivers } from '../../stepcall/index.ts';
+import {
+  ParkEngine, ParkEnv, appendHandoff, handoffPath, labelsOf, laneChangedLabels, parkKindOf, parkNote, read as readLedger, sprintf, Waiver, waivers,
+} from '../../stepcall/index.ts';
 import { Queue } from '../../supervise/index.ts';
 import {
   PinUnreadable, RelMaterializeMarker, adoptStaged, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs,
@@ -934,7 +936,7 @@ export async function laneChanged(r: Runtime, j: JobCore, source: string, before
  */
 export async function abandonClaim(r: Runtime, j: JobCore, origErr: Error, note: string): Promise<never> {
   try {
-    await r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status: StatusBlocked, note });
+    await r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status: StatusBlocked, note: parkNote(ParkEngine, note) });
   } catch (err) {
     process.stderr.write(`runtime: ${j.wi}: session-end(blocked) after failed start failed (kept end_pending, retrying): ${errorText(err)}\n`);
     if (!(await pendingClose(r, j, note))) throw origErr; // the secret is not durable elsewhere: the journal keeps it
@@ -1064,7 +1066,7 @@ export async function closeClaim(r: Runtime, j: JobCore, reason: string): Promis
     process.stderr.write(`runtime: ${j.wi}: quarantine of the closed claim's capsule failed (scene left in place): ${errorText(err)}\n`);
   }
   try {
-    await r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status, note });
+    await r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status, note: status === StatusBlocked ? parkNote(ParkEngine, note) : note });
   } catch (err) {
     process.stderr.write(
       `runtime: ${j.wi}: session-end(${status}) of the claim failed (kept end_pending; retried with backoff up to the chain's bound, or parked on a typed 4xx refusal): ${errorText(err)}\n`,
@@ -1216,6 +1218,7 @@ export async function stopOp(r: Runtime, signal: AbortSignal | null, j: JobCore,
 export async function sealNetwork(r: Runtime, j: JobCore, reason: string, note: string, alreadyPushed: boolean): Promise<string> {
   let finalReason = reason;
   let chainOK = true;
+  let parkKind = '';
   if (!alreadyPushed) {
     await r.lc.syncLiveTranscript(j.capsuleDir);
     at('seal.committing');
@@ -1234,6 +1237,7 @@ export async function sealNetwork(r: Runtime, j: JobCore, reason: string, note: 
       finalReason = FinishBlocked;
       note = refusedPushNote(perr, note);
       chainOK = false;
+      parkKind = ParkEnv;
     } else {
       j.sealedPush = true;
       at('seal.pushed');
@@ -1249,6 +1253,7 @@ export async function sealNetwork(r: Runtime, j: JobCore, reason: string, note: 
       process.stderr.write(`runtime: ${j.wi}: ${errorText(aerr)} — closing blocked instead of wrapping without it\n`);
       finalReason = FinishBlocked;
       note = handOffUnreadableNote(asErr(aerr));
+      parkKind = ParkEngine;
     }
   }
   // task-repo uncommitted work: every close but wrapped snapshots it to refs/pf-wip; before SessionEnd, as the
@@ -1261,6 +1266,8 @@ export async function sealNetwork(r: Runtime, j: JobCore, reason: string, note: 
     } catch {
       req.head_sha = '';
     }
+    if (parkKind === '') parkKind = (await parkKindOf(j.capsuleDir)) || ParkEngine;
+    req.note = parkNote(parkKind, note);
   }
   await r.hub.sessionEnd(j.wi, req);
   return finalReason;

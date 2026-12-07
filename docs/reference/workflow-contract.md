@@ -710,7 +710,7 @@ are wrong exits non-zero at once, naming why. The command's flags are
 
 | Subcommand | Kind | What the daemon does |
 |---|---|---|
-| `pf step handoff --status <s> --body @<file> [--evidence <path>]… [--to <step>] [--per-owner <at>] [--reason "<line>"]` | async: the ledger is the truth, the socket notice best-effort | checks the call, stamps the section's header, appends it to `handoff.md` and reacts to the status ([The daemon's reactions](#the-daemons-reactions)) |
+| `pf step handoff --status <s> --body @<file> [--evidence <path>]… [--to <step>] [--per-owner <at>] [--reason "<line>"] [--park <kind>]` | async: the ledger is the truth, the socket notice best-effort | checks the call, stamps the section's header, appends it to `handoff.md` and reacts to the status ([The daemon's reactions](#the-daemons-reactions)) |
 | `pf step ask "<question>"` | async | records the question in `runtime-state/asks.jsonl`; the step ends its turn; the slot and resources are released; the owner's reply comes back into the same session |
 | `pf step recall` / `pf step memory show` / `pf step remember` | sync | the step's own project's memories through the daemon (the step holds no aihub key) |
 | `pf step hub <verb> …` | reads sync; writes pending | below |
@@ -721,7 +721,7 @@ are wrong exits non-zero at once, naming why. The command's flags are
 |---|---|---|
 | `done` | any step | the step is finished (a gate: it passes) |
 | `fail` | a gate only | the gate does not pass: rewind to `on_fail.target` |
-| `blocked` | any step | stuck; a person is needed |
+| `blocked` | any step | stuck; a person is needed. `--park` names why: `question` (a decision only a person can take), `human-gate` (a planned person's checkpoint: a merge, a look at a deliverable), `approval` (loosening a gate or passing a red nobody can place), `env` (the machine, a tool, an outside service; the default) |
 | `cancel` | with `--per-owner` | the owner ended the work item |
 | `waive` | with `--per-owner`, a `waivable` gate only | the owner waived this FAIL: go on as if passed |
 | `rewind` | with `--per-owner` and `--to <step>` | the owner sent the work back to `<step>` (`--to` the step itself = run it again) |
@@ -729,6 +729,7 @@ are wrong exits non-zero at once, naming why. The command's flags are
 **Checks at the call** (a refused call changes nothing):
 
 - one hand-off per dispatch; the process should end after it;
+- `--park` belongs to `blocked` only and names one of its four kinds;
 - `--per-owner <at>` names a message of `runtime-state/asks.jsonl` sent to
   this step in this round; the daemon checks that it exists, never what it
   says, and copies it verbatim into the section's header;
@@ -893,6 +894,14 @@ with a reason not to change it says so in its body).
 | a pending write failed (`write_failed`) | nothing first: the writes are replayed, then the lane goes on |
 | a pause | the current step |
 | no agent can start (a broken model configuration, no candidate left) | nothing: it stays parked; `pf watch` and the panel show why and the `pf resume` / `pf cancel` lines to copy |
+
+The note the daemon sends the AIHub with a park opens with its kind,
+`parked:<kind>: <reason>`, so parks can be counted without reading their
+prose: `question`, `human-gate`, `approval` and `env` are the step's own
+(`--park`, `env` when it names none), `rework-exhausted` a gate FAIL on a
+spent budget, `engine` every other park the daemon makes (supervision, a
+failed write, a contract mismatch, a claim that never started). The
+closed set lives in `conformance/tables/park-kinds.json`.
 
 A wake opens the same aihub door `pf resume` opens, with the owner's own
 key, never the daemon's: `pf answer` first asks the daemon, which names
