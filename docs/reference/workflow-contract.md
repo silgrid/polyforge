@@ -216,7 +216,7 @@ interval and names no step in the Go code. Develop and epic declare
 
 | Key | Rule |
 |---|---|
-| `admission` | `none` (the default) or `heavy`: the dispatch takes a heavy-run admission slot before its process starts and gives it back when the process is gone |
+| `admission` | `none` (the default) or `heavy`: the dispatch takes a heavy-run admission slot before its process starts and gives it back when the process is gone. A step that runs only some heavy commands declares none and wraps each in `pf step heavy --` (the same queue, one command at a time; [`pf step`](#pf-step)) |
 | `locks` | a list holding `merge` at most once: the dispatch takes the server landing lease of every task repo for its dispatch (the single-dispatch merge lock micro's merge and the integration lane's revert hold — the same key and before-merge check as a declared `landing_lock` interval). `bar` is `WFC-112` with its rewrite: "the bar lock is gone; delete `bar` from resources.locks (a step that runs heavy commands declares `resources: {admission: heavy}`)" |
 
 Admission first, the lock after, all or nothing; released in reverse
@@ -728,6 +728,7 @@ are wrong exits non-zero at once, naming why. The command's flags are
 | `pf step ask "<question>"` | async | records the question in `runtime-state/asks.jsonl`; the step ends its turn; the slot and resources are released; the owner's reply comes back into the same session |
 | `pf step recall` / `pf step memory show` / `pf step remember` | sync | the step's own project's memories through the daemon (the step holds no aihub key) |
 | `pf step hub <verb> …` | reads sync; writes pending | below |
+| `pf step heavy [--] <command>…` | sync (`heavy.enter`, `heavy.wait`, `heavy.renew`, `heavy.release`) | takes one slot of the Host's heavy-run queue for the command — the queue `admission: heavy` waits in — and runs it once granted; a dispatch already holding a slot re-enters at once; the slot ends with the command, 90 s after a killed command's last renewal, or with the dispatch's accepted hand-off; nothing is judged while it waits, and past half the shell-call bound it exits 75 with its place kept ([commands.md](commands.md)) |
 
 **Statuses.**
 

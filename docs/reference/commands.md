@@ -1237,13 +1237,14 @@ tag's `runner` is `gate.py`, its `runner_version` `2`.
 ## `pf step` — a step's one entry to the daemon
 
 ```
-pf step handoff --status <done|fail|blocked|cancel|waive|rewind> --body @file
+pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file
                 [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"]
 pf step ask "<question>" | pf step ask - (stdin)
 pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
 pf step memory show <id>
 pf step remember --type experience.wrap --title S [--tags a,b] <content | - | @file>
 pf step lock-check --repo <claim repo name>
+pf step heavy [--] <command> [args]...
 pf step hub get <wi>
 pf step hub list [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]
 pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]...
@@ -1258,6 +1259,23 @@ and answers 0 only while it still holds it. Every refusal — no lease, a
 lost lease, a token the server rejects, a missing command or a network
 error — means no merge may run; the answer carries no token.
 `merge.py` and `revert.py` run it before every real `gh pr merge`.
+
+`pf step heavy [--] <command> [args]...` runs one heavy command — a test
+run, a replay, a build — under a slot of the Host's heavy-run queue, the
+queue a step declaring `resources: { admission: heavy }` waits in (the same
+slots, load gate and order; `pf watch` shows the position). It asks the
+daemon (`heavy.enter`, then `heavy.wait` while queued), runs the command
+once granted with its output relayed, renews the slot every 30 s
+(`heavy.renew`) and releases it after (`heavy.release`); its exit status
+is the command's (128+n on signal n, 127 when it cannot start). A
+dispatch that already holds a slot — its step's own admission, or an
+enclosing `pf step heavy`, whose slot rides in `PF_HEAVY_LEASE` — runs
+the command at once. The wait stays inside half the step's shell-call
+bound (`BASH_MAX_TIMEOUT_MS`, `PF_TOOL_WINDOW_MS`, at most 10 minutes):
+past it the verb exits **75** with nothing run, and the same line run
+again keeps its place for 90 s. The command sees both bounds shortened
+by the time it waited. A killed verb's slot ends 90 s after its last
+renewal; every slot of a dispatch ends with its accepted hand-off.
 
 Inside a workflow step only: the step's one way to
 reach the daemon, and through it aihub. Outside a step (no `PF_WI_ID` +

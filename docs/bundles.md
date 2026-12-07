@@ -63,7 +63,8 @@ capsule like any lane). The rules are the [workflow contract
 reference](reference/workflow-contract.md#user-lanes)'s.
 
 The shipped bundles: `develop` (the default delivery lane: `build` →
-`review` → `sync` (`sync.py` merges the default branch into the branch; the
+`review` (merge, fixup or redo) → `fixup` (only after a fixup verdict: a
+one-round targeted fix, test first, inside the scope review declared) → `sync` (`sync.py` merges the default branch into the branch; the
 sync agent resolves a real conflict in place) → `verification` (`verify.py`,
 the tier the work item's attrs decide: the light tier, or the full bar on an
 integration batch's fix ticket; the lane's one waivable gate) → `publish`, which opens the
@@ -121,7 +122,7 @@ analysis's `selected`; a
 `pre_existing` record, every red its baseline triage proved pre-existing,
 hands off `done` citing its result file and merges the same `selected`), and review runs the workflow's `facts.py` (the units' red runs
 replayed at their test commits, or at the change's base for a unit declared
-`pre_existing_red`) under the heavy-run admission.
+`pre_existing_red`), each heavy line under `pf step heavy`.
 
 ## workflow.yaml — the lane
 
@@ -238,7 +239,9 @@ and YAML path, before a claim ever meets it. The keys:
 - `steps:` — one entry per step, in order. Each entry:
   - `id` — the step id (the step definition file's name).
   - `gate: true` — the step can FAIL the run: it ends its dispatch with
-    `pf step handoff --status done` (pass) or `fail`. `on_fail: { target:
+    `pf step handoff --status done` (pass) or `fail` — or, on a gate whose
+    next step declares `fixup_only`, `fixup` (a pass with a targeted fix
+    owed: that step runs first; any other pass records it skipped). `on_fail: { target:
     <earlier step> }` names the rewind target. Every step starts from a
     clean context, except a rewind's target, which resumes its own
     previous session when it can. The delivery lanes order their gates
@@ -311,7 +314,12 @@ and YAML path, before a claim ever meets it. The keys:
     ([reference](reference/workflow-contract.md#access-keys)).
   - `resources:`, `budget.tool_minutes` — the heavy-run admission and
     merge lock a dispatch takes and the step's own tool window: the
-    [reference](reference/workflow-contract.md#step-keys).
+    [reference](reference/workflow-contract.md#step-keys). A step that
+    runs only some heavy commands wraps each in `pf step heavy --`
+    instead of taking the admission for its whole dispatch.
+  - `record_proof:` — the step's one record check (a `pf-step-result/1`
+    at every task repo's HEAD whose `details.status` names the status
+    handed off), needed before its `done`, `fixup` and `fail`.
   - `model_candidates` — the step-level override of the chain.
   - `vars:` — the map the step definition's `{{placeholders}}` render
     with: one lane-specific fact per var, so one shared step text
