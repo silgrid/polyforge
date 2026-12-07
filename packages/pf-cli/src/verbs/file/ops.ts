@@ -212,7 +212,8 @@ function who(ctx: { identity: { user: string } }): string {
 export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean }, RawJSON> = async (ctx, { ref, approve }) => {
   const wi = await prepFields(ctx.hub, ref);
   const { content: stripped, changed } = confirmAnalysisSection(wi.content);
-  if (!changed) {
+  // a ticket waiting on a person is confirmed whatever wrote its analysis (a session's report, a waiver, the cascade)
+  if (!changed && wi.status !== wistatus.StatusNeedsOwner) {
     throw new Error(`file analysis confirm ${displayName(wi.slug, wi.id)}: no unconfirmed auto-analysis marker on the ticket — nothing to confirm (\`pf file show ${ref}\` to read the section)`);
   }
   if (wi.source === 'ai' && approve !== true) throw approvalRefusal('confirm', wi);

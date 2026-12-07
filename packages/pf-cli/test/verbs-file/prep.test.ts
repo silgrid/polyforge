@@ -110,3 +110,21 @@ test('answer: a ticket not waiting on answers, or no --content, is refused befor
     sc.cleanup();
   }
 });
+
+test('confirm on a waiting ticket whose analysis carries no marker (a session report, a waiver, the cascade) still moves it to ready', T, async () => {
+  const sc = scratch();
+  const plain = JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'needs_owner', content: '## 验收\n\n- AC1 x\n\n## 分析\n\n免分析（2026-12-07，owner）\n', updated_at: 't1' });
+  const st = await startStation(sc.dir, {
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: plain },
+    'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('ready') },
+  });
+  try {
+    const r = await runPf(['file', 'analysis', 'confirm', 'pf-42'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(patchOf(st.seen).transition, { from: 'needs_owner', to: 'ready' });
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});

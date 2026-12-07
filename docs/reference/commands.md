@@ -197,10 +197,12 @@ refusing with exit 1 and nothing claimed:
   a session lifecycle event or a resume — is past the check: the
   `pf ops end-session` takeover resubmits exactly such a ticket with a
   plain `pf submit`, which the check no longer blocks (polyforge#47).
-- **the approval check** — a ticket an AI started (source `ai`) needs a
-  maintainer's approval the AIHub recorded (a transition out of
-  needs_owner with `approve`); `pf submit <id> --approve` gives it, only
-  when the owner has said so.
+- **the approval** — `pf submit <id> --approve` records a maintainer's
+  approval of an AI-started ticket (source `ai`) on its move to ready,
+  only when the owner has said so. Submit itself does not refuse an
+  unapproved ticket: the preparation holds one in needs_owner until a
+  maintainer approves it (`pf file analysis confirm --approve`, or the
+  work item page).
 
 The daemon's auto-pull skips a ticket either check would refuse: it stays
 unclaimed, and `pf queue` marks it in the STATUS cell —
@@ -266,8 +268,7 @@ the answers into `## 已定`, moves needs_owner → draft and asks the daemon
 for an update round (`POST /analysis/redo` with `"mode":"update"`: the
 draft is revised in place, nothing archived). On an AI-started ticket both
 refuse without `--approve` (a maintainer's approval, recorded by the
-AIHub); `pf submit` refuses such a ticket no maintainer approved unless
-`--approve` is given. The prompt the task runs on carries the component
+AIHub); `pf submit --approve` records it on the submit's own move. The prompt the task runs on carries the component
 division of the ticket's repositories: the daemon runs
 `workflows/_shared/scripts/components.py` (the shared scripts of its
 lane checkout) over the repositories the ticket will clone — its frozen

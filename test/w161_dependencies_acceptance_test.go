@@ -64,6 +64,18 @@ func TestW161DependenciesEndToEnd(t *testing.T) {
 	if err := json.NewDecoder(strings.NewReader(w113JSONDocOf(out))).Decode(&b); err != nil || b.ID == "" {
 		t.Fatalf("create --after output: %v\n%s", err, out)
 	}
+	// the preparation is settled in this fixture (the waiver): the ticket moves to ready as its decision would
+	var filed json.RawMessage
+	if err := inst.client.Do("GET", "/api/v1/work-items/"+b.ID, nil, &filed); err != nil {
+		t.Fatalf("read %s: %v", b.ID, err)
+	}
+	handOver(t, inst.client, filed)
+	if err := inst.client.Do("GET", "/api/v1/work-items/"+b.ID, nil, &filed); err != nil {
+		t.Fatalf("read %s: %v", b.ID, err)
+	}
+	if err := json.Unmarshal(filed, &b); err != nil {
+		t.Fatalf("read %s: %v", b.ID, err)
+	}
 	if len(b.WaitingFor) != 1 || b.WaitingFor[0].Slug != aSlug || b.WaitingFor[0].Status != "ready" {
 		t.Fatalf("created record waiting_for = %+v\n%s", b.WaitingFor, out)
 	}
