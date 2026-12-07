@@ -270,7 +270,7 @@
     },
     {
       "yaml": "script:\n  draft: [nope]\n",
-      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -437,13 +437,13 @@
     },
     {
       "yaml": "script:\n  draft: [{done: ok, fail: no}]\n",
-      "error": "<dir>/s.yaml: line 2: an outcome names exactly one of done, fail, blocked, ask (got done, fail)",
+      "error": "<dir>/s.yaml: line 2: an outcome names exactly one of done, fixup, fail, blocked, ask (got done, fail)",
       "scenario": null,
       "problems": null
     },
     {
       "yaml": "script:\n  draft: [{}]\n",
-      "error": "<dir>/s.yaml: line 2: an outcome names exactly one of done, fail, blocked, ask (got )",
+      "error": "<dir>/s.yaml: line 2: an outcome names exactly one of done, fixup, fail, blocked, ask (got )",
       "scenario": null,
       "problems": null
     },
@@ -625,7 +625,7 @@
     },
     {
       "yaml": "script:\n  draft: [nope]\nproject: 5\n",
-      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -897,7 +897,7 @@
     },
     {
       "yaml": "script:\n  draft: [\"\"]\n",
-      "error": "<dir>/s.yaml: line 2: \"\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 2: \"\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1005,7 +1005,7 @@
     },
     {
       "yaml": "name: [a]\nscript:\n  draft: [nope]\nproject:\n  steps:\n    publish: {skip: true}\nexpect: {final: blocked, rewinds: 2}\n",
-      "error": "<dir>/s.yaml: line 3: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 3: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1047,7 +1047,7 @@
     },
     {
       "yaml": "script:\n  draft: [nope]\nexpect: {final: weird}\nbogus: 1\ndescription: d\nproject: ~\n",
-      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1107,7 +1107,7 @@
     },
     {
       "yaml": "work_item:\n  bdy: 1\nexpect: {final: blocked, rewinds: 2}\nscript:\n  draft: [nope]\nproject: ~\nname: x\n",
-      "error": "<dir>/s.yaml: line 5: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 5: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1125,7 +1125,7 @@
     },
     {
       "yaml": "name: [a]\nproject: ~\nexpect: {final: blocked, rewinds: 2}\nscript:\n  draft: [nope]\n",
-      "error": "<dir>/s.yaml: line 5: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 5: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1269,7 +1269,7 @@
     },
     {
       "yaml": "script:\n  draft: [nope]\nbogus: 1\nwork_item: x\nexpect: {steps: [nope]}\ndescription: d\n",
-      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1305,7 +1305,7 @@
     },
     {
       "yaml": "work_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nscript:\n  draft: [nope]\nother: [1, 2]\nproject: 5\n",
-      "error": "<dir>/s.yaml: line 6: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 6: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1500,7 +1500,7 @@
     },
     {
       "yaml": "bogus: 1\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nexpect: {final: weird}\nscript:\n  draft: [nope]\nproject: ~\ndescription: d\n",
-      "error": "<dir>/s.yaml: line 8: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 8: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1524,13 +1524,13 @@
     },
     {
       "yaml": "work_item: x\nproject:\n  steps:\n    draft: {skip: true, by: human}\nother: [1, 2]\nexpect: {final: blocked, rewinds: 2}\nname: x\nscript:\n  draft: [nope]\n",
-      "error": "<dir>/s.yaml: line 9: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 9: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
     {
       "yaml": "script:\n  draft: [nope]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nname: x\nproject:\n  stepz: {}\nexpect: {final: blocked, rewinds: 2}\n",
-      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1596,7 +1596,7 @@
     },
     {
       "yaml": "work_item:\n  bdy: 1\nscript:\n  draft: [nope]\nexpect: {asks: x}\nproject:\n  stepz: {}\nother: [1, 2]\ndescription: d\n",
-      "error": "<dir>/s.yaml: line 4: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 4: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1668,7 +1668,7 @@
     },
     {
       "yaml": "description: d\nproject:\n  steps:\n    publish: {skip: true}\nexpect: {final: blocked, rewinds: 2}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nother: [1, 2]\nscript:\n  draft: [nope]\n",
-      "error": "<dir>/s.yaml: line 12: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 12: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1692,7 +1692,7 @@
     },
     {
       "yaml": "work_item:\n  bdy: 1\ndescription: d\nscript:\n  draft: [nope]\nproject:\n  stepz: {}\nexpect: {final: blocked, rewinds: 2}\n",
-      "error": "<dir>/s.yaml: line 5: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 5: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1710,7 +1710,7 @@
     },
     {
       "yaml": "work_item:\n  bdy: 1\nname: [a]\nother: [1, 2]\nscript:\n  draft: [nope]\nproject:\n  stepz: {}\nexpect: {final: blocked, rewinds: 2}\n",
-      "error": "<dir>/s.yaml: line 6: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 6: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1752,7 +1752,7 @@
     },
     {
       "yaml": "project:\n  steps:\n    publish: {skip: true}\nother: [1, 2]\nname: [a]\nexpect: {final: weird}\nwork_item:\n  attrs: [1]\nscript:\n  draft: [nope]\n",
-      "error": "<dir>/s.yaml: line 10: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 10: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1800,7 +1800,7 @@
     },
     {
       "yaml": "script:\n  draft: [nope]\nwork_item: x\nexpect: {final: weird}\nproject:\n  steps:\n    publish: {skip: true}\n",
-      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1854,7 +1854,7 @@
     },
     {
       "yaml": "name: [a]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nproject: ~\nexpect: {final: weird}\nother: [1, 2]\nscript:\n  draft: [nope]\n",
-      "error": "<dir>/s.yaml: line 10: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 10: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -1938,7 +1938,7 @@
     },
     {
       "yaml": "script:\n  draft: [nope]\nwork_item:\n  attrs: [1]\nexpect: {asks: x}\n",
-      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -2070,7 +2070,7 @@
     },
     {
       "yaml": "expect: {asks: x}\nname: x\nscript:\n  draft: [nope]\nwork_item: x\nproject:\n  steps:\n    publish: {skip: true}\n",
-      "error": "<dir>/s.yaml: line 4: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 4: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -2226,7 +2226,7 @@
     },
     {
       "yaml": "work_item: x\nname: [a]\nscript:\n  draft: [nope]\nproject:\n  steps:\n    publish: {skip: true}\nother: [1, 2]\n",
-      "error": "<dir>/s.yaml: line 4: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 4: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -2292,7 +2292,7 @@
     },
     {
       "yaml": "bogus: 1\nproject:\n  steps:\n    publish: {skip: true}\nwork_item:\n  bdy: 1\nscript:\n  draft: [nope]\n",
-      "error": "<dir>/s.yaml: line 8: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 8: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -2358,7 +2358,7 @@
     },
     {
       "yaml": "script:\n  draft: [nope]\nexpect: {steps: [nope]}\ndescription: d\nproject:\n  steps:\n    draft: {skip: maybe}\n",
-      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -2370,7 +2370,7 @@
     },
     {
       "yaml": "description: d\nscript:\n  draft: [nope]\nproject:\n  stepz: {}\nexpect: {final: blocked, rewinds: 2}\nbogus: 1\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\n",
-      "error": "<dir>/s.yaml: line 3: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 3: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -2388,7 +2388,7 @@
     },
     {
       "yaml": "expect: {final: blocked, rewinds: 2}\nother: [1, 2]\nscript:\n  draft: [nope]\nwork_item: x\nproject: 5\n",
-      "error": "<dir>/s.yaml: line 4: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 4: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -2454,7 +2454,7 @@
     },
     {
       "yaml": "expect: {steps: [nope]}\nwork_item: x\nname: x\nscript:\n  draft: [nope]\nproject:\n  stepz: {}\n",
-      "error": "<dir>/s.yaml: line 5: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 5: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -2514,7 +2514,7 @@
     },
     {
       "yaml": "script:\n  draft: [nope]\nwork_item:\n  attrs: [1]\nproject:\n  steps:\n    publish: {skip: true}\n",
-      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -2526,7 +2526,7 @@
     },
     {
       "yaml": "bogus: 1\nexpect: {final: weird}\nwork_item:\n  attrs: [1]\nscript:\n  draft: [nope]\n",
-      "error": "<dir>/s.yaml: line 6: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 6: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -2638,7 +2638,7 @@
     },
     {
       "yaml": "script:\n  draft: [nope]\nbogus: 1\nexpect: {asks: x}\nproject:\n  steps:\n    draft: {skip: true, by: human}\nwork_item: x\n",
-      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -2698,7 +2698,7 @@
     },
     {
       "yaml": "bogus: 1\nscript:\n  draft: [nope]\nproject: ~\nexpect: {asks: x}\nwork_item:\n  bdy: 1\nname: x\n",
-      "error": "<dir>/s.yaml: line 3: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 3: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -2722,7 +2722,7 @@
     },
     {
       "yaml": "other: [1, 2]\nwork_item:\n  bdy: 1\nname: [a]\nproject:\n  steps:\n    draft: {skip: true, by: human}\nexpect: {steps: [nope]}\nscript:\n  draft: [nope]\n",
-      "error": "<dir>/s.yaml: line 10: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 10: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
@@ -2800,7 +2800,7 @@
     },
     {
       "yaml": "script:\n  draft: [nope]\nwork_item:\n  bdy: 1\ndescription: d\nbogus: 1\n",
-      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
       "scenario": null,
       "problems": null
     },
