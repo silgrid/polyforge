@@ -1,0 +1,67 @@
+{
+  "schema": "wi-roles/1",
+  "doc": "Who may do what on a work item. reporter = the member who filed the ticket (a project writer); writer = another project writer; ex_reporter = the reporter after leaving the project; nonmember = a user of the hub who is no member of the project. allow = the door acts; deny = AUTH-403; hidden = the missing-work-item CORE-404. A machine's own calls (claim, session end, analysis writes) ride the writer column: the station acts with its operator's key. The admin is the hub-wide superset of a maintainer; a one-person project's creator is its maintainer.",
+  "callers": ["admin", "maintainer", "reporter", "writer", "viewer", "nonmember", "ex_reporter"],
+  "doors": [
+    {
+      "door": "create",
+      "what": "file a work item",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "allow", "viewer": "deny", "nonmember": "deny", "ex_reporter": "deny"}
+    },
+    {
+      "door": "patch",
+      "what": "edit the body, priority, labels, milestone",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "allow", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "hidden"}
+    },
+    {
+      "door": "claim",
+      "what": "take a ready work item to running (a host's daemon or a session claim)",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "allow", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "hidden"}
+    },
+    {
+      "door": "cancel",
+      "what": "cancel a work item",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "deny", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "allow"}
+    },
+    {
+      "door": "wrap",
+      "what": "close a work item with no lane as done",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "deny", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "allow"}
+    },
+    {
+      "door": "resume_parked",
+      "what": "decide a parked work item: another round or a new direction",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "deny", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "allow"}
+    },
+    {
+      "door": "force_end",
+      "what": "end a held session and put the work item back to ready",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "deny", "writer": "deny", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "hidden"}
+    },
+    {
+      "door": "transition_answer",
+      "what": "answer or confirm the prep questions (leave needs_owner)",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "deny", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "allow"}
+    },
+    {
+      "door": "transition_approve",
+      "what": "a maintainer approval: let an AI-filed work item start, confirm a release",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "deny", "writer": "deny", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "deny"}
+    },
+    {
+      "door": "transition_prep",
+      "what": "the prep moves a host makes (analysis written, cascade): from draft or ready",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "allow", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "hidden"}
+    },
+    {
+      "door": "workflow_install",
+      "what": "install or upgrade a lane or a schedule in the project",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "deny", "writer": "deny", "viewer": "deny", "nonmember": "deny", "ex_reporter": "deny"}
+    },
+    {
+      "door": "workflow_uninstall",
+      "what": "uninstall a lane or a schedule from the project",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "deny", "writer": "deny", "viewer": "deny", "nonmember": "deny", "ex_reporter": "deny"}
+    }
+  ]
+}

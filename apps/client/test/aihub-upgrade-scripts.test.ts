@@ -125,6 +125,20 @@ test('an upgrade passes --confirm, the backups to prune and the container; the r
   assert.equal(parseAihubFollow(s.sh(aihubFollowScript(log, lines.length, s.work)).stdout).alive, false);
 });
 
+test('the log a start names is there at once, before the detached run gets to open it', { timeout: 30_000 }, async t => {
+  if (process.getuid?.() !== 0) return t.skip('the scripts refuse a non-root login');
+  const s = server(t);
+  const source = publish(s, '0.3.0-rc.1');
+  // A loaded server: the detached run is scheduled a second after the starting shell has printed the log and exited.
+  s.write('setsid', '#!/bin/sh\nsleep 1\nfor d in /usr/bin /bin; do [ -x "$d/setsid" ] && exec "$d/setsid" "$@"; done\nexit 127\n');
+  const log = started(s.sh(aihubStartScript(source, { kind: 'drill', version: source.version }, '20261206T120000Z', s.work)).stdout)!;
+  assert.ok(log);
+  const first = parseAihubFollow(s.sh(aihubFollowScript(log, 0, s.work)).stdout);
+  assert.equal(first.gone, false, 'the first read finds the log');
+  assert.equal(first.alive, true, 'and the run going');
+  assert.equal((await follow(s, log)).at(-1), '@exit 0');
+});
+
 test('a second run while one is going is refused; a wrong download is removed and nothing starts', { timeout: 30_000 }, async t => {
   if (process.getuid?.() !== 0) return t.skip('the scripts refuse a non-root login');
   const s = server(t);

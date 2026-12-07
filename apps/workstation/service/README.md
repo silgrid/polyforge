@@ -190,6 +190,14 @@ Settings → AIHub → 用户 (`users.ts`, owner W:859) lets an AIHub admin list
 
 A write needs an explicit `Origin` equal to the origin the request matched, runs one at a time per Cell (409) and is checked first: a display name of 1–64 characters without control characters, `kind` `human` or `machine` (a human needs an email), `role` `writer` or `admin`, a user id of AIHub's form. Its errors carry `ok: false` and `outcome` (`refused`: AIHub or pf declined, nothing written; `unknown`: a server-class failure or a time limit), pf's `code` and its words as `detail`.
 
+## Alerts
+
+`alerts.ts` serves what a paired phone polls for its alert notifications: the open alert records (`pf fleet alerts`, AIHub's `GET /api/v1/alerts`) of every serving or degraded Cell of the host's registry, read through the station's pf in process in the workstation root, the Cells at once, 5 s each. Read only; the host login (a browser's or a paired device's) only — a step or task agent's process has none and gets the 401 of every route behind the login.
+
+| Route | Answer |
+| --- | --- |
+| `GET /api/alerts` (no query) | `{cells:[{profile, alerts:[{id, kind: machine_lost\|rate_limit, subject, detail, openedAt}]} \| {profile, unsupported: true} \| {profile, error}]}`: `unsupported` for an AIHub before alerts (its router's 404), `error` (`无法读取告警。`) for any other failed read; a Cell not running is not asked |
+
 ## AIHub 大盘
 
 `dashboard.ts` (design v2 §13, polyforge#286 dev.30) serves the left rail's AIHub page: one AIHub — `profile`, a Cell of this host's registry — and every project the host's saved key for it may read. The AIHub filters by the key (an admin reads every project, a member their projects, a scoped key its one project); the workspace mapping does not choose the rows, it only fills a project's `bound`. Every read is the station's pf in process (`pf.cell`, run in the workstation root): `whoami`, `projects list --show-deactivated`, `projects get`, `queue` with `--readable` (or `--project P` when the request names a project) and `--status`, `--summary`, `--bundle`, `--limit`, `--after` and, for `lens=mine`, `--mine any`, `file show`, `watch --once` (a work item's detail only), `ops status`, `machines list` and, from dev.31, `fleet live` (AIHub's live view: every reporting host's heartbeat summary; `--mine any` for `lens=mine`). The routes take GET only (any other method 405), only the query parameters listed below and each at most once (400 otherwise); an unknown `profile` is 404. They change nothing. The wire shapes are `@polyforge/shared` (`packages/shared/src/dashboard.ts`), which the page imports too.

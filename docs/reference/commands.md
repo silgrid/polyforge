@@ -411,6 +411,14 @@ reference and answers `CORE-404`; the verb then fails `CORE-404 queue
 it never reads the full list instead. Read one ticket's body with `pf file
 show`.
 
+`pf file show <id> --events` also reads the ticket's AIHub event history
+(`GET /api/v1/work-items/{id}?include=events`): `--json` prints the body as
+AIHub answers it, the history in `attrs.events` (each row `id`,
+`created_at`, `actor`, `type`, `payload`); the human face appends one line
+per event after the dependency block — time, type, actor (`-` when none)
+and the payload as compact JSON unless it is empty. A step agent cannot run
+it: `file` is a data-plane verb the step guard refuses.
+
 Both list routes answer one page, `{items, total, next_cursor}`: newest
 first by `created_at`, then `id`; at most `--limit` rows (omitted: the
 server's 500, at most 1000); `total` is the page's row count; `next_cursor`
@@ -505,7 +513,8 @@ the heartbeat's receipt carries `telemetry_version` ≥ 1: per Cell its
 jobs — state (`claiming`, `running`, `needs_input`, `recovering`,
 `sealing`, `paused`), step and round, harness, model and effort, when the
 step's dispatch started, `throttled` (the dispatch waits out a rate-limit
-backoff), the context percent, and for `needs_input` the waiting question
+backoff; such a job names the step's candidate as its harness and model,
+`pi` alone for pi's default model), the context percent, and for `needs_input` the waiting question
 (its id, since when, a summary cut to 200 characters on the host) — its
 slots (`max`, `busy`, `pending`, `tasks_max`, `tasks_busy`) and its drain
 (`upgrade`, `connection` while an API key rotation drains it, or empty).
@@ -2596,7 +2605,8 @@ project one; publishing needs a human user's key not scoped to a project
 its original publisher (an admin cannot publish for another); widening
 the original publisher; deleting the publisher or a global admin (a
 project workflow also its project's maintainer); installing and
-uninstalling the project's writer, maintainer or an admin. Errors keep
+uninstalling the project's maintainer or an admin (a writer gets
+`AUTH-403`: what every member's host runs is a maintainer's choice). Errors keep
 AIHub's code with the next move added: `CORE-404` (no such workflow,
 version or install — or a project workflow the caller cannot see),
 `CORE-409` with `extra.reason` `WORKFLOW_BASE_STALE`,

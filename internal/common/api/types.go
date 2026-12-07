@@ -483,6 +483,17 @@ type ResumeBlockedRequest struct {
 // work item's resume or cancel door.
 const BasisHolderOperator = "holder_operator"
 
+// The bases a work-item decision rests on, recorded on its event so a
+// reader (a release gate, a co-sign check) trusts the hub's judgement
+// instead of re-deriving the caller's role.
+const (
+	BasisAdmin      = "admin"
+	BasisMaintainer = "maintainer"
+	BasisReporter   = "reporter"
+	// BasisWriter: a project writer's prep move, a host's own call.
+	BasisWriter = "writer"
+)
+
 // WrapRequest is the hub wrap door's body (a work item with no bundle):
 // Fail records the failed verdict instead of wrapped; Note lands in the
 // work_item_closed event.

@@ -39,6 +39,8 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false) :
     @Volatile var loginDelayMs = 0L
     /** GET /api/devices/ca (dev.31): the host's own CA as PEM; null = a host without one (404 no-host-ca). */
     @Volatile var caPem: String? = null
+    /** GET /api/alerts (a logged-in session): its answer; null = a host before alerts (404). */
+    @Volatile var alerts: JSONObject? = null
 
     init {
         server.createContext("/") { ex -> try { handle(ex) } catch (e: Exception) { reply(ex, 500, JSONObject().put("error", "boom")) } }
@@ -150,6 +152,7 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false) :
             val t = ticket()
             return reply(ex, 200, JSONObject().put("url", pairingUrl(t)).put("origin", origin).put("expiresAt", 3L).put("expiresIn", 300).put("cleartext", true))
         }
+        if (path == "/api/alerts" && method == "GET") return alerts?.let { reply(ex, 200, it) } ?: err(ex, 404, null, "Not found.")
         if (path.startsWith("/api/devices/") && method == "DELETE") {
             val id = path.removePrefix("/api/devices/")
             if (devices.remove(id) == null) return err(ex, 404, "device-unknown")

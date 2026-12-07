@@ -8,6 +8,9 @@
      (fonts/noto-sans-mono.css), then pi-web's fallbacks. Every stylesheet takes its fonts from these two. */
   --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --pf-font-mono: 'Noto Sans Mono', 'JetBrains Mono', 'Fira Code', 'Consolas', ui-monospace, 'PingFang SC', 'Microsoft YaHei', monospace;
+  /* The bottom safe area: the browser's (the iPhone app, an installed PWA) or, in the Android app, the navigation bar
+     the page lies over (mobile-shell.ts). Every bottom padding for it reads this. */
+  --pf-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--pf-app-inset-bottom, 0px));
   --canvas: #f7f7f8;
   --surface: #fff;
   --sub: #f5f5f6;
