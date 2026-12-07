@@ -60,15 +60,9 @@ export async function openThread(page: Page, request: APIRequestContext, history
   await expect(message(page, '先查一下')).toBeVisible();
 }
 
-/**
- * From an open session, a new one with no message, whose composer offers the Harness: the tab bar's 「新建标签」, or on a
- * phone (`phone`, no tab bar) the drawer's 「在 … 新建会话」.
- */
-export async function openNewSession(page: Page, phone = false) {
-  if (phone) {
-    await page.getByRole('button', { name: '会话导航', exact: true }).click();
-    await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^在 .+ 新建会话$/ }).first().click();
-  } else await page.getByRole('button', { name: '新建标签', exact: true }).click();
+/** From an open session, a new one with no message, whose composer offers the Harness: the tab bar's 「新建标签」. */
+export async function openNewSession(page: Page) {
+  await page.getByRole('button', { name: '新建标签', exact: true }).click();
   await expect(page.getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('pi');
 }
 
@@ -141,7 +135,7 @@ export async function shot(page: Page, info: TestInfo, name: string) {
 
 /**
  * A picker is a button with its name and listbox, its text only: no chevron, no room kept for one past its least width,
- * and its height as before. `size`: 28 high on a desktop; 36 high and at least 44 wide on a touch phone, the width a
+ * and its height as before. `size`: 28 high on a desktop; 30 high and at least 44 wide on a touch phone, the width a
  * short name such as 「pi」 had with its chevron. It opens and closes as before.
  */
 export async function checkPicker(page: Page, name: string, size: { height: number; width: number },

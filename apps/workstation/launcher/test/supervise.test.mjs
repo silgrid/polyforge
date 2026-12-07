@@ -395,6 +395,22 @@ test('releases the HTTPS maintenance lease when the engine refuses to drain', as
   ]);
 });
 
+test('a maintenance refusal keeps the release and names what held the station in the result\'s detail', async t => {
+  const busy = [{ item: 'containers' }, { item: 'session', sessionId: 's-1', holds: ['turn', 'runtimeBusy'] }, { item: 'Not A Hold' },
+    { item: 'session', sessionId: 'bad id', holds: ['turn'] }, { item: 'session', sessionId: 's-2', holds: [] }, 'writes'];
+  const run = await hubRun(t, { plan: [
+    { do: 'start' }, { do: 'write', path: 'fixture.json', value: JSON.stringify({ maintenanceBusy: busy }) },
+    { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'probe' }, { do: 'stop' },
+  ] });
+  const [upgrade, probe] = run.out;
+  assert.deepEqual(upgrade.stdout, { status: 'unchanged', version: '0.3.0-dev.2', reason: 'maintenance-busy',
+    detail: 'containers,session:s-1:turn+runtimeBusy' }, run.diagnostics);
+  assert.equal(probe.station, 'old');
+  assert.equal(run.selection.current.version, '0.3.0-dev.2');
+  // Refused: the lease was never held, so nothing is left to release.
+  assert.deepEqual(run.entries.filter(entry => entry.path === '/api/workstation/maintenance').map(entry => entry.action), ['enter']);
+});
+
 // ---- Remote access (polyforge#286 D25): tailscaled, the fourth supervised component ----
 
 const tsArgs = ts => ['--tun=userspace-networking', `--statedir=${ts}/state`, `--socket=${ts}/tailscaled.sock`, '--port=0',

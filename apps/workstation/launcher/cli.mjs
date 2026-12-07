@@ -44,15 +44,15 @@ async function revert(location, self, args) {
     process.stderr.write('usage\n');
     return 2;
   }
-  const answerWith = (status, reason, current, code) => {
-    print({ status, mode: 'online', reason, current });
+  const answerWith = (status, reason, current, code, detail) => {
+    print({ status, mode: 'online', reason, ...(detail && { detail }), current });
     if (reason) process.stderr.write(`${reason}\n`);
     return code;
   };
   let answer;
   try { answer = await ask(location, { command: 'revert', expectCurrent: expect, to }); }
   catch (error) { return answerWith('refused', reasonOf(error, 'supervisor-unavailable'), self.id ? ref(self) : null, 3); }
-  if (answer.status === 'refused') return answerWith('refused', answer.reason, answer.current, 3);
+  if (answer.status === 'refused') return answerWith('refused', answer.reason, answer.current, 3, answer.detail);
   if (answer.status !== 'switching') return answerWith('failed', 'revert-answer-invalid', answer.current ?? null, 5);
   const outcome = await waitOutcome(location, answer.transition);
   if (outcome?.outcome === 'reverted') return answerWith('reverted', null, outcome.to, 0);

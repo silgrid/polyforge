@@ -280,6 +280,7 @@ const web = createServer(async (req, res) => {
     log({ path: req.url, action, host: req.headers.host, origin: req.headers.origin, signedIn });
     if (!signedIn) return json(res, 401, { error: 'login' });
     if (req.headers.origin !== origin.origin) return json(res, 403, { error: 'origin required' });
+    if (action === 'enter' && mode().maintenanceBusy) return json(res, 409, { error: 'Workstation is busy.', busy: mode().maintenanceBusy });
     return json(res, 200, { maintenance: action === 'enter' });
   }
   json(res, 404, { error: 'not found' });

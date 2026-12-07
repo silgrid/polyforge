@@ -220,7 +220,7 @@ function EditCard({ run }: { run: ToolRun }) {
   </details>;
 }
 
-const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: ToolRun; inline: boolean; settled: boolean; open: boolean }) {
+export const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: ToolRun; inline: boolean; settled: boolean; open: boolean }) {
   const own = useContext(ToolCardContext)?.(run);
   if (own) return own;
   const plan = planItems(run);
@@ -293,7 +293,7 @@ function ProcessFold({ id, label, defaultOpen, reveal, children, after }: {
 /** A row of the transcript: a message (rendered once its turn says whether it shows its model), a call, or a node. */
 type Row = {
   node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; role?: Message['role'] | 'notice'; key?: string;
-  active?: boolean; timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean;
+  timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean;
 };
 
 /**
@@ -382,7 +382,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   // The workstation reports sub-agents for calls of the turn in progress, and background ones while their runtime reports
   // them running. Any other sub-agent saved as running cannot report its end.
   const reporting = new Set([...runs.live ? Array.from(runs.current.values(), run => run.key) : [], ...background ?? []]);
-  const toolRow = (run: ToolRun): Row => ({ run, tool: true, active: run.agent?.status === 'running' && reporting.has(run.key) });
+  const toolRow = (run: ToolRun): Row => ({ run, tool: true });
   const messageRow = (message: Message, index: number): Row => ({
     message: { value: message, index }, role: message.role, timestamp: message.timestamp, key: message.entryId ?? `index-${index}`,
     ...(message.model ? { model: { id: message.model, ...(message.provider ? { provider: message.provider } : {}) } } : {}),
@@ -471,7 +471,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
         // over its reply (owner 2026-12-03).
         // Folded, the last reply of each earlier round shows after the head (#328), then the round in progress or the
         // answer; each shows its model when that is not the one shown before it.
-        after={open => [...renderRows(turn.outside), head,
+        after={open => [head,
           ...(open ? [] : renderRows(shown, { switched: turn.switchedFolded })),
           ...renderRows(current, { switched: open ? turn.switched : turn.switchedFolded }),
           ...(final ? renderRows([final], { final, switched: open ? turn.switched : turn.switchedFolded }) : [])]}>
