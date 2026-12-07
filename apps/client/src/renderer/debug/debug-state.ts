@@ -366,7 +366,9 @@ export function copyJson(input: DebugInput, versions: { client?: string; host?: 
         frames: live?.frames ?? 0, heartbeats: live?.heartbeats ?? 0, watches: live?.watches ?? 0, terminals: live?.terminals ?? 0,
         reopenAttempt: workstation?.reopenAttempt ?? 0, reopenDueAt: workstation?.reopenDueAt ?? null,
         lastEnd: page.lastEnd ? { reason: page.lastEnd.reason, at: page.lastEnd.at } : null,
+        ends: { ...page.streamEnds },
       },
+      outages: page.outages.map(({ at, ms, sources }) => ({ at, ms, sources: [...sources] })),
       watching: {
         sessions: workstation?.watches.length ?? 0, ready: workstation?.watches.filter(watch => watch.ready).length ?? 0,
         terminals: workstation?.terminals ?? 0,

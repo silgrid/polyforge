@@ -1201,7 +1201,9 @@ export function listScratch(ctx, excluded, outDir) {
 // and a copy in ~/.claude/skills or ~/.pi/agent/skills would be the operator's own entry there, which the station keeps
 // instead of linking its Bundle's (session-skills.ts SkillLink `kept`). The export kit installs as export-v02 too.
 export const BUNDLE_SKILLS = Object.freeze(['polyforge', 'output-format', 'import-v02', 'export-v02']);
-const RULE_FILES = [['claude/AGENTS.md', 'claudeDir', 'AGENTS.md'], ['claude/CLAUDE.md', 'claudeDir', 'CLAUDE.md'], ['pi/AGENTS.md', 'piAgentDir', 'AGENTS.md']];
+// Pi reads the first of its names that exists (AGENTS.override.md, AGENTS.md, …, CLAUDE.md): each one is an item.
+const RULE_FILES = [['claude/AGENTS.md', 'claudeDir', 'AGENTS.md'], ['claude/CLAUDE.md', 'claudeDir', 'CLAUDE.md'],
+  ['pi/AGENTS.override.md', 'piAgentDir', 'AGENTS.override.md'], ['pi/AGENTS.md', 'piAgentDir', 'AGENTS.md'], ['pi/CLAUDE.md', 'piAgentDir', 'CLAUDE.md']];
 
 /** Claude Code's project directory name for a cwd, as the host's session import writes it (service/import-v02-sessions.ts). */
 export function claudeProjectDir(cwd) {
@@ -1215,7 +1217,7 @@ export function claudeProjectDir(cwd) {
 /**
  * The harness items the user chooses from one by one, like scratch (no default set): the workspace's Claude auto-memory
  * (`claude/memory`: <claude>/projects/<enc(workspace)>/memory/), the user-level rules (`claude/AGENTS.md`,
- * `claude/CLAUDE.md`, `pi/AGENTS.md`) and the user's own skills (`claude/skills/<name>`, `pi/skills/<name>`). A link is
+ * `claude/CLAUDE.md`, `pi/AGENTS.override.md`, `pi/AGENTS.md`, `pi/CLAUDE.md`) and the user's own skills (`claude/skills/<name>`, `pi/skills/<name>`). A link is
  * followed only onto another rules file or into a skills root; a skill named like a Bundle skill, a link elsewhere (a
  * Bundle's, the harness home's) and a loose file stay out. settings.json and the credential files are never items, and
  * every file inside an item passes the credential names too. Sorted by id; `root` is the item's place on this machine.

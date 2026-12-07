@@ -6,10 +6,11 @@ import { dirname, isAbsolute, join } from 'node:path';
 import type { Adapter, HostToolsLaunch } from './adapters/types.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
-import type { DefaultCell } from './host-aihub.ts';
+import { defaultCellFacts, type DefaultCell } from './host-aihub.ts';
+import { readCellConfig } from './cells.ts';
 import { projectOf, readWhoami, whoamiOf } from './projects.ts';
 import { projectsGet } from '@polyforge/pf-cli/verbs/admin';
-import { registryAbsent } from '@polyforge/pf-core/aihub';
+import { DEFAULT_MARKET_URL, registryAbsent } from '@polyforge/pf-core/aihub';
 import type { api } from '@polyforge/pf-core/contract';
 import { dataDir, userHomeDir } from '@polyforge/pf-core/config';
 import { asPfError } from '@polyforge/pf-core/errors';
@@ -22,8 +23,9 @@ import {
   checkReportJSON, confirmHere, diffFiles as fileDiffs, isRegistryAbsence, judgeLane, readPublicVersion, REGISTRY_ABSENT, REGISTRY_NOT_MIGRATED,
   REGISTRY_UNCONFIRMED, registryRefusal, ShowDocT, ValidateReportT, workflowsCatalog, workflowsCheckFor,
   workflowsCloneSource, workflowsDelete, workflowsInstall, workflowsInstallPlan, workflowsInstalls, workflowsList, WorkflowsDocT, workflowsPublish,
-  workflowsPublishPlan, workflowsShowFor, workflowsShowPublic, workflowsSimulateDoc, workflowsUninstall, workflowsValidateFor, workflowsWiden,
+  workflowsPublishPlan, workflowsShowFor, workflowsShowPublic, workflowsSimulateDoc, workflowsUninstall, workflowsValidateFor,
 } from '@polyforge/pf-cli/verbs/workflows';
+import { marketCopy, marketCopyPlan, marketEncrypted, marketListing } from '@polyforge/pf-cli/verbs/workflows';
 import type { InstallPlan, PublishPlan } from '@polyforge/pf-cli/verbs/workflows';
 import { jsonOf, pfStatus, PfRefusal, settled, wire, wireDoc } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
@@ -39,7 +41,7 @@ import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 // registry library, in this process: a fresh judgment, the whole diff against the newest version, the review list the
 // owner confirms item by item; `base` — the newest version reviewed — is the optimistic lock). The editor never writes
 // a workspace any more: a local lane (`<ws>/.polyforge/workflows/<lane>/`) is kept by hand and runs only on a host that
-// maps that workspace; AIHub's versions are the history. Installing a public version into a project, upgrading it,
+// maps that workspace; AIHub's versions are the history. Installing a public version for every project of an AIHub, upgrading it,
 // uninstalling it and deleting (tombstoning) a public workflow go through the same library.
 //
 // Reach: every route here is a host page route behind the host login cookie (verify()); a step agent never reaches it —
@@ -76,10 +78,8 @@ const queuePages = 5;
 const profilePattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
 /** A work item named in a request: its wi_ ID or its slug (<project>#<n>). */
 const workRefPattern = /^(?:wi_[A-Za-z0-9]{1,64}|[A-Za-z0-9][A-Za-z0-9_.-]{0,127}#[1-9]\d{0,9})$/;
-/** A public workflow's tombstone status and its two scopes (api/workflows.go). */
+/** A public workflow's tombstone status (api/workflows.go). */
 const WorkflowDeleted = 'deleted';
-const ScopeGlobal = 'global';
-const ScopeProject = 'project';
 /**
  * What the page says of an AIHub without the workflow registry, by pf's reason (owner 12-06: a current AIHub whose
  * database awaits the upgrade is not "too old"); publish and install are greyed out either way.
@@ -119,8 +119,6 @@ type Judgment = { ok: boolean; findings: Finding[]; review: ReviewItem[] };
 type Files = Map<string, string>;
 /** One AIHub a workspace maps: its profile, whether it is the host's built-in AIHub, and the projects mapped there. */
 type Hub = { profile: string; projects: string[] };
-/** A new public workflow's scope: one project's (`project`), or global (null). */
-type Scope = { project: string | null };
 
 /** The station's sessions as this module needs them: a draft's workflow-author sessions, and dropping one. */
 export type AuthorSessions = {
@@ -574,7 +572,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     return cell?.identity === 'builtin' ? 'default' : undefined;
   }
 
-  /** The page key's user on an AIHub; `maintains`: the projects it maintains (a project workflow's maintainer may delete it). */
+  /** The page key's user on an AIHub; `maintains`: the workspace's projects there it maintains (a maintainer installs lanes). */
   type Me = { id: string; admin: boolean; maintains: string[] } | null;
   async function meOn(profile: string, cwd: string): Promise<Me> {
     const who = whoamiOf(await readWhoami(pf, { profile, cwd }, registryTimeoutMs));
@@ -590,52 +588,46 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     }));
     return rows.flat();
   }
-  /**
-   * A public workflow as the page lists it: its scope (global, or one project's — a project workflow only its project's
-   * readers see), and whether the page key may delete it — its publisher, an admin, or for a project workflow that
-   * project's maintainer (AIHub decides; the page only offers).
-   */
+  /** Whether the page key may install lanes there: an admin, or a maintainer of one of the workspace's projects (AIHub decides). */
+  const installs = (me: Me) => me !== null && (me.admin || me.maintains.length > 0);
+  /** A public workflow as the page lists it, and whether the page key may delete it — its publisher or an admin (AIHub decides). */
   function publicRow(workflow: api.Workflow, me: Me) {
     const mine = me !== null && me.id === workflow.publisher_user_id;
-    const project = workflow.scope === ScopeProject ? workflow.project || workflow.project_id || '' : null;
     return { name: workflow.name, status: workflow.status, latest: workflow.latest_version, publisher: workflow.publisher_name || workflow.publisher_user_id,
       publisherId: workflow.publisher_user_id, derivedFrom: workflow.derived_from ?? null, createdAt: workflow.created_at,
       publishedAt: workflow.latest?.published_at ?? '', deletedAt: workflow.deleted_at ?? null, mine,
-      scope: project === null ? ScopeGlobal : ScopeProject, project,
-      canDelete: workflow.status !== WorkflowDeleted && (mine || me?.admin === true || (project !== null && me?.maintains.includes(project) === true)) };
+      canDelete: workflow.status !== WorkflowDeleted && (mine || me?.admin === true) };
   }
   const installRow = (install: api.WorkflowInstall) => ({ name: install.name, version: install.version, latest: install.latest_version,
     status: install.status, contentHash: install.content_hash, installedBy: install.installed_by, installedAt: install.installed_at });
-  async function installsOf(profile: string, project: string, cwd: string) {
-    const read = await settled(onHub('workflows installs', profile, cwd, cli => workflowsInstalls(cli, { project })));
+  /** The AIHub's lane installs (every project of it may choose each at its installed version). */
+  async function installsOf(profile: string, cwd: string) {
+    const read = await settled(onHub('workflows installs', profile, cwd, cli => workflowsInstalls(cli)));
     if (read instanceof PfRefusal) {
-      return { project, installs: [], registry: absent(read) ? 'absent' as const : 'unavailable' as const,
-        issue: absent(read) ? absentText(read) : `无法读取项目 ${project} 已安装的工作流：${read.reason()}` };
+      return { installs: [], registry: absent(read) ? 'absent' as const : 'unavailable' as const,
+        issue: absent(read) ? absentText(read) : `无法读取已安装的工作流：${read.reason()}` };
     }
-    return { project, installs: (read.installs ?? []).map(installRow), registry: 'ok' as const };
+    return { installs: (read.installs ?? []).map(installRow), registry: 'ok' as const };
   }
 
   /**
    * One AIHub of the list: its public workflows (active ones and the tombstones apart), who the page's key is there (a
-   * publisher or an admin may delete), and each mapped project's installs. An AIHub without the registry is `absent`.
+   * publisher or an admin may delete; an admin or a maintainer installs) and its lane installs. An AIHub without the
+   * registry is `absent`.
    */
   async function hubView(ws: string, hub: Hub, builtinAt: string | undefined) {
     const [catalog, me] = await Promise.all([
       settled(onHub('workflows catalog', hub.profile, ws, cli => workflowsCatalog(cli, { includeDeleted: true }))), meOn(hub.profile, ws)]);
-    const base = { profile: hub.profile, builtin: hub.profile === builtinAt };
+    const base = { profile: hub.profile, builtin: hub.profile === builtinAt, projects: hub.projects };
     if (catalog instanceof PfRefusal) {
       return { ...base, registry: absent(catalog) ? 'absent' : 'unavailable', issue: absent(catalog) ? absentText(catalog) : `无法读取公共工作流：${catalog.reason()}`,
-        me: me && { id: me.id, admin: me.admin }, catalog: [], deleted: [], projects: hub.projects.map(project => ({ project, installs: [] })) };
+        me: me && { id: me.id, admin: me.admin }, canInstall: false, catalog: [], deleted: [], installs: [] };
     }
-    const scoped = [...new Set((catalog.workflows ?? []).flatMap(workflow => workflow.scope === ScopeProject && workflow.project ? [workflow.project] : []))];
-    if (me) me.maintains = await maintained(hub.profile, ws, scoped, me);
+    if (me && !me.admin) me.maintains = await maintained(hub.profile, ws, hub.projects, me);
     const rows = (catalog.workflows ?? []).map(workflow => publicRow(workflow, me));
-    const projects = await Promise.all(hub.projects.map(async project => {
-      const { registry: _registry, ...read } = await installsOf(hub.profile, project, ws);
-      return read;
-    }));
-    return { ...base, registry: 'ok', me: me && { id: me.id, admin: me.admin }, catalog: rows.filter(row => row.status !== WorkflowDeleted),
-      deleted: rows.filter(row => row.status === WorkflowDeleted), projects };
+    const { registry: _registry, ...read } = await installsOf(hub.profile, ws);
+    return { ...base, registry: 'ok', me: me && { id: me.id, admin: me.admin }, canInstall: installs(me), catalog: rows.filter(row => row.status !== WorkflowDeleted),
+      deleted: rows.filter(row => row.status === WorkflowDeleted), ...read };
   }
 
   /** The texts of a lane's files that a page shows (authoring layout, UTF-8 text). */
@@ -679,7 +671,6 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       onHub('workflows show', profile, cwd, async cli => readPublicVersion(await cli.aihub(), { name, version }), judgeTimeoutMs),
       meOn(profile, cwd),
     ]).catch(error => { throw hubError(error, '无法读取公共工作流'); });
-    if (me && read.workflow.scope === ScopeProject && read.workflow.project) me.maintains = await maintained(profile, cwd, [read.workflow.project], me);
     const show = record(shown);
     if (!show || !Array.isArray(show.steps)) throw new HttpError(502, '无法读取公共工作流：pf 的输出无法识别。');
     const texts = textsOf(read.files);
@@ -707,17 +698,6 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       files: Object.fromEntries(files), diff: fileDiffs(files, textsOf(read.latest.files)) };
   }
 
-  /** Widens a project workflow to global (its publisher; there is no way back). */
-  async function widenPublic(profile: string, name: string, cwd: string) {
-    if (!lanePattern.test(name)) throw notFound('公共工作流不存在。');
-    return serial(`public:${profile}\0${name}`, async () => {
-      const widened = await onHub('workflows widen', profile, cwd, cli => workflowsWiden(cli, { name }))
-        .catch(error => { throw hubError(error, `没有把 ${name} 改为全局`, true); });
-      broadcast({ type: 'workflows', profile, lane: name, change: 'public-widened' });
-      return { ok: true, profile, name: widened.name, scope: widened.scope };
-    });
-  }
-
   async function deletePublic(profile: string, name: string, confirm: string | null, cwd: string) {
     if (!lanePattern.test(name)) throw notFound('公共工作流不存在。');
     if (confirm !== name) throw badRequest('请输入工作流的名字确认删除。');
@@ -731,8 +711,17 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
 
   // ---- installs ----
 
-  /** The project's ready work items on the workflow `name`: at most this many are re-pinned by an upgrade. */
-  async function queuedOn(profile: string, project: string, name: string, cwd: string): Promise<number | null> {
+  /** The ready work items on the lane `name` in the workspace's projects there: at most this many are re-pinned by an upgrade. */
+  async function queuedOn(profile: string, name: string, cwd: string): Promise<number | null> {
+    let count = 0;
+    for (const project of (await hubsOf(cwd).catch(() => undefined))?.find(hub => hub.profile === profile)?.projects ?? []) {
+      const n = await queuedIn(profile, project, name, cwd);
+      if (n === null) return null;
+      count += n;
+    }
+    return count;
+  }
+  async function queuedIn(profile: string, project: string, name: string, cwd: string): Promise<number | null> {
     let count = 0;
     let after = '';
     for (let page = 0; page < queuePages; page++) {
@@ -751,49 +740,47 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     return item ? reviewItem({ ...item, referenced_by: item.referencedBy ?? item.referenced_by }, '') ?? [] : [];
   });
   function installView(plan: InstallPlan, profile: string, queued: number | null) {
-    return { profile, project: plan.project, name: plan.name, version: plan.version, contentHash: plan.content_hash, status: plan.status,
-      latest: plan.latest, scope: plan.workflow_scope === ScopeProject ? ScopeProject : ScopeGlobal,
-      workflowProject: plan.workflow_scope === ScopeProject ? plan.workflow_project || null : null, from: plan.from && installRow(plan.from), looser: plan.looser, review: reviewOf(plan.review), diff: plan.diff,
+    return { profile, name: plan.name, version: plan.version, contentHash: plan.content_hash, status: plan.status,
+      latest: plan.latest, from: plan.from && installRow(plan.from), looser: plan.looser, review: reviewOf(plan.review), diff: plan.diff,
       blockers: plan.blockers, queued };
   }
   function installInput(input: Data) {
     const profile = profileOf(input.profile);
-    if (typeof input.project !== 'string' || !input.project) throw badRequest('须指定项目。');
     if (typeof input.name !== 'string' || !lanePattern.test(input.name)) throw notFound('公共工作流不存在。');
     const version = input.version === undefined || input.version === null ? null : input.version;
     if (version !== null && (!Number.isSafeInteger(version) || (version as number) < 1)) throw badRequest('版本须为正整数。');
-    return { profile, project: input.project, name: input.name, version: version as number | null };
+    return { profile, name: input.name, version: version as number | null };
   }
   /** What installing (or upgrading to) a version would do: judged on this host, its looser access, review, diff, blockers. */
   async function installPlan(input: Data, cwd: string) {
-    const { profile, project, name, version } = installInput(input);
+    const { profile, name, version } = installInput(input);
     const [plan, queued] = await Promise.all([
-      onHub('workflows install', profile, cwd, cli => workflowsInstallPlan(cli, { project, name, version, confirmRelaxations: true }), judgeTimeoutMs),
-      queuedOn(profile, project, name, cwd)]).catch(error => { throw hubError(error, `无法预览安装 ${name}`); });
+      onHub('workflows install', profile, cwd, cli => workflowsInstallPlan(cli, { name, version, confirmRelaxations: true }), judgeTimeoutMs),
+      queuedOn(profile, name, cwd)]).catch(error => { throw hubError(error, `无法预览安装 ${name}`); });
     return installView(plan, profile, queued);
   }
   /**
    * Installs (upgrades to) exactly the version the owner reviewed: `confirmRelaxations` confirms its looser access, and
-   * `repinUnclaimed` (default true) moves the project's unclaimed work items pinned to another version of it.
+   * `repinUnclaimed` (default true) moves the unclaimed work items pinned to another version of it.
    */
   async function install(input: Data, cwd: string) {
-    const { profile, project, name, version } = installInput(input);
+    const { profile, name, version } = installInput(input);
     if (version === null) throw badRequest('须指定审阅过的版本。');
     const repinUnclaimed = input.repinUnclaimed !== false;
-    return serial(`install:${profile}\0${project}\0${name}`, async () => {
-      const done = await onHub('workflows install', profile, cwd, cli => workflowsInstall(cli, { project, name, version, repinUnclaimed,
+    return serial(`install:${profile}\0${name}`, async () => {
+      const done = await onHub('workflows install', profile, cwd, cli => workflowsInstall(cli, { name, version, repinUnclaimed,
         confirmRelaxations: input.confirmRelaxations === true }), judgeTimeoutMs).catch(error => { throw hubError(error, `没有安装 ${name}`, true); });
-      broadcast({ type: 'workflows', profile, project, lane: name, change: 'installed' });
-      return { ok: true, profile, project, install: installRow(done.result.install), repinned: done.result.repinned ?? [], from: done.plan.from && installRow(done.plan.from) };
+      broadcast({ type: 'workflows', profile, lane: name, change: 'installed' });
+      return { ok: true, profile, install: installRow(done.result.install), repinned: done.result.repinned ?? [], from: done.plan.from && installRow(done.plan.from) };
     });
   }
   async function uninstall(input: Data, cwd: string) {
-    const { profile, project, name } = installInput(input);
-    return serial(`install:${profile}\0${project}\0${name}`, async () => {
-      const removed = await onHub('workflows uninstall', profile, cwd, cli => workflowsUninstall(cli, { project, name }))
+    const { profile, name } = installInput(input);
+    return serial(`install:${profile}\0${name}`, async () => {
+      const removed = await onHub('workflows uninstall', profile, cwd, cli => workflowsUninstall(cli, { name }))
         .catch(error => { throw hubError(error, `没有卸载 ${name}`, true); });
-      broadcast({ type: 'workflows', profile, project, lane: name, change: 'uninstalled' });
-      return { ok: true, profile, project, removed: installRow(removed) };
+      broadcast({ type: 'workflows', profile, lane: name, change: 'uninstalled' });
+      return { ok: true, profile, removed: installRow(removed) };
     });
   }
 
@@ -896,19 +883,16 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     const review = (Array.isArray(report?.review) ? report.review : []).flatMap(raw => reviewItem(raw, plan.dir) ?? []);
     return {
       name: plan.name, base: plan.base, version: plan.version, exists: plan.exists, status: plan.status, publisher: plan.publisher, latest: plan.latest,
-      scope: plan.scope === ScopeProject ? ScopeProject : ScopeGlobal, project: plan.scope === ScopeProject && plan.project ? plan.project : null,
-      contentHash: plan.content_hash, reviewHash: reviewHash(review), derivedFrom: plan.derived_from, looser: plan.policy_summary?.looser ?? [],
+      install: plan.install, contentHash: plan.content_hash, reviewHash: reviewHash(review), derivedFrom: plan.derived_from, looser: plan.policy_summary?.looser ?? [],
       findings, review: review.map(item => item.kind === 'script' ? { ...item, text: files.get(item.path) ?? '' } : item),
       diff: plan.diff, blockers: plan.blockers, ok: plan.blockers.length === 0,
     };
   }
-  /** The plan of publishing `dir` to `profile`: `base` the newest version there (0 for a free name), read first. */
   /**
-   * The plan of publishing `dir` to `profile`: `base` the newest version there (0 for a free name), read first. A new
-   * workflow names its scope (owner 12-05): `scope` as chosen — a project of the workspace's by default, global only when
-   * asked; a new version keeps its workflow's.
+   * The plan of publishing `dir` to `profile`: `base` the newest version there (0 for a free name), read first; a new
+   * lane with `install` installed for every project of the AIHub with its first version.
    */
-  async function planOn(profile: string, cwd: string, dir: string, name: string, derivedFrom: string | null | undefined, scope: Scope) {
+  async function planOn(profile: string, cwd: string, dir: string, name: string, derivedFrom: string | null | undefined, install: boolean) {
     return onHub('workflows publish', profile, cwd, async cli => {
       let base = 0;
       const hub = await cli.aihub();
@@ -917,27 +901,12 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
         if (registryAbsent(error)) throw await registryRefusal(hub, error);
         if (asPfError(error)?.code !== 'CORE-404') throw error;
       }
-      return workflowsPublishPlan(cli, { dir, base, ...(base === 0 ? { ...scopeInput(scope), ...derivedFrom ? { derivedFrom } : {} } : {}) });
+      return workflowsPublishPlan(cli, { dir, base, ...(base === 0 ? { install, ...derivedFrom ? { derivedFrom } : {} } : {}) });
     }, publishTimeoutMs);
-  }
-  /** The library's scope input: global, or a project. */
-  const scopeInput = (scope: Scope) => scope.project ? { scope: ScopeProject, project: scope.project } as const : { scope: ScopeGlobal } as const;
-  /**
-   * The scope a request asks (`scope`, `project`), checked against the hub: a project must be one the workspace maps
-   * there; asking none is that hub's first project (global only when it has none).
-   */
-  function scopeOf(hub: Hub, scope: unknown, project: unknown): Scope {
-    if (scope === ScopeGlobal) return { project: null };
-    if (scope !== undefined && scope !== null && scope !== ScopeProject) throw badRequest('范围须为 global 或 project。');
-    if (typeof project === 'string' && project) {
-      if (!hub.projects.includes(project)) throw badRequest('只能发布到这个工作空间在该 AIHub 上映射的项目。');
-      return { project };
-    }
-    return { project: hub.projects[0] ?? null };
   }
 
   /** The publish review of a draft's rev (its head by default) for the AIHub `profile` (a mapped one; the draft's own by default). */
-  async function publishPreview(draft: DraftRecord, revInput: number | undefined, profileInput: string | null, scopeAsked: { scope?: unknown; project?: unknown } = {}) {
+  async function publishPreview(draft: DraftRecord, revInput: number | undefined, profileInput: string | null, installAsked = false) {
     const ws = registeredWorkspace(draft.workspace);
     const rev = revInput ?? await head(draft);
     if (!(await revNumbers(draft)).includes(rev)) throw notFound('草稿版本不存在。');
@@ -948,13 +917,12 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     if (!hub) throw notFound('这个工作空间没有映射该 AIHub。');
     const builtinAt = await builtinProfile();
     const profiles = hubs.map(row => ({ profile: row.profile, builtin: row.profile === builtinAt }));
-    const scope = scopeOf(hub, scopeAsked.scope, scopeAsked.project);
-    const plan = await planOn(hub.profile, ws, revLane(draft, rev), draft.lane, draft.derivedFrom, scope).catch(error => {
+    const plan = await planOn(hub.profile, ws, revLane(draft, rev), draft.lane, draft.derivedFrom, installAsked).catch(error => {
       const refusal = hubError(error, '无法生成发布预览');
       // The AIHubs to choose from ride on a refusal too: an old AIHub chosen by default leaves the others choosable.
       throw refusal instanceof HttpError ? new HttpError(refusal.status, refusal.message, { ...refusal.extra, profile: hub.profile, profiles }) : refusal;
     });
-    return { draftId: draft.id, lane: draft.lane, workspace: ws, rev, profile: hub.profile, profiles, projects: hub.projects, ...planView(plan, await revFiles(draft, rev)) };
+    return { draftId: draft.id, lane: draft.lane, workspace: ws, rev, profile: hub.profile, profiles, ...planView(plan, await revFiles(draft, rev)) };
   }
 
   /**
@@ -965,21 +933,20 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     if (!Number.isSafeInteger(input.rev)) throw badRequest('须指定要发布的 rev。');
     const profile = profileOf(input.profile);
     return serial(`public:${profile}\0${draft.lane}`, async () => {
-      const preview = await publishPreview(draft, input.rev as number, profile, { scope: input.scope, project: input.project });
-      if (input.contentHash !== preview.contentHash || input.reviewHash !== preview.reviewHash || input.base !== preview.base ||
-          input.scope !== preview.scope || (input.project ?? null) !== preview.project) {
+      const preview = await publishPreview(draft, input.rev as number, profile, input.install === true);
+      if (input.contentHash !== preview.contentHash || input.reviewHash !== preview.reviewHash || input.base !== preview.base) {
         throw refuse(409, 'stale-preview', '草稿内容、审阅项或 AIHub 上的最新版本在预览后变了，请重新审阅。', { preview });
       }
       if (!preview.ok) throw refuse(409, 'checks-failed', `不能发布：${preview.blockers.join('；')}`, { findings: preview.findings, blockers: preview.blockers });
       let published: Awaited<ReturnType<typeof workflowsPublish>>;
       try {
         published = await onHub('workflows publish', profile, draft.workspace, cli => workflowsPublish(cli, { dir: revLane(draft, preview.rev), base: preview.base,
-          ...(preview.base === 0 ? { ...scopeInput({ project: preview.project }), ...draft.derivedFrom ? { derivedFrom: draft.derivedFrom } : {} } : {}) }),
+          ...(preview.base === 0 ? { install: preview.install, ...draft.derivedFrom ? { derivedFrom: draft.derivedFrom } : {} } : {}) }),
         publishTimeoutMs);
       } catch (error) {
         if (error instanceof PfRefusal && error.extra?.reason === 'WORKFLOW_BASE_STALE') {
           throw refuse(409, 'stale-preview', 'AIHub 上在审阅期间出现了新版本，请重新审阅。', { preview: await publishPreview(draft, preview.rev, profile,
-            { scope: input.scope, project: input.project }) });
+            input.install === true) });
         }
         throw hubError(error, `没有发布 ${draft.lane}`, true);
       }
@@ -987,9 +954,111 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       await writeDraft({ ...draft, editing: true, published: { profile, version: published.version.version, rev: preview.rev, contentHash: value.contentHash } });
       broadcast({ type: 'workflow-draft', draftId: draft.id, workspace: draft.workspace, lane: draft.lane, change: 'published', head: await head(draft) });
       broadcast({ type: 'workflows', workspace: draft.workspace, profile, lane: draft.lane, change: 'published' });
-      // A new project workflow: AIHub installed v1 into its project in the same step.
+      // A new lane published with install: AIHub installed v1 for every project in the same step.
       return { ok: true, lane: draft.lane, profile, version: published.version.version, contentHash: published.version.content_hash,
-        installed: preview.base === 0 && preview.project ? [preview.project] : [] };
+        installed: preview.base === 0 && preview.install };
+    });
+  }
+
+
+  // ---- the workflow market ----
+
+  /** The host's market setting: `<state>/workflow-market.json` {url}; no file is the product's default, url null is off. */
+  const marketFile = join(state, 'workflow-market.json');
+  async function marketUrl(): Promise<string | null> {
+    let raw: string;
+    try { raw = await readFile(marketFile, 'utf8'); } catch (error) { if (missing(error)) return DEFAULT_MARKET_URL; throw error; }
+    const value = record(JSON.parse(raw) as unknown)?.url;
+    return typeof value === 'string' && marketUrlOk(value) ? value : null;
+  }
+  function marketUrlOk(value: string): boolean {
+    if (value.length > 2048) return false;
+    try {
+      const u = new URL(value);
+      return (u.protocol === 'https:' || u.protocol === 'http:') && u.username === '' && u.password === '';
+    } catch { return false; }
+  }
+  async function marketSettings() {
+    const url = await marketUrl();
+    return { url, defaultUrl: DEFAULT_MARKET_URL, encrypted: url === null ? null : marketEncrypted(url) };
+  }
+  async function setMarketSettings(input: Data) {
+    const url = input.url === null ? null : typeof input.url === 'string' ? input.url.trim() : undefined;
+    if (url === undefined || (url !== null && !marketUrlOk(url))) throw badRequest('市场地址须为 http:// 或 https:// 开头的网址，或为空表示关闭。');
+    await writeFile(`${marketFile}.tmp`, JSON.stringify({ url }));
+    await rename(`${marketFile}.tmp`, marketFile);
+    broadcast({ type: 'workflows', change: 'market-settings' });
+    return marketSettings();
+  }
+  /** The origin of a Cell's AIHub (its config's server), to tell the public market apart from an AIHub the workspace maps. */
+  async function serverOrigin(profile: string, cwd: string): Promise<string | undefined> {
+    const server = defaultCellFacts(await readCellConfig(pf, cwd, profile).catch(() => undefined)).server;
+    try { return server ? new URL(server).origin : undefined; } catch { return undefined; }
+  }
+
+  /**
+   * 工作流市场 of a workspace: each AIHub it maps — its lanes, which are installed, whether the page key may install — and
+   * the public AIHub's market (the host's setting): its lanes and, per mapped AIHub, the copy already made of each (by
+   * its derivation record). A public market that is one of the mapped AIHubs names it (`sameAs`) instead.
+   */
+  async function marketView(ws: string) {
+    const [hubs, builtinAt, url] = await Promise.all([hubsOf(ws), builtinProfile(), marketUrl()]);
+    const views = await Promise.all((hubs ?? []).map(hub => hubView(ws, hub, builtinAt)));
+    const hubRows = views.map(view => ({ profile: view.profile, builtin: view.builtin, registry: view.registry, issue: 'issue' in view ? view.issue : undefined,
+      canInstall: view.canInstall, rows: view.catalog.map(row => ({ ...row, installed: view.installs.find(install => install.name === row.name)?.version ?? null })) }));
+    if (url === null) return { workspace: ws, hubs: hubRows, public: { url: null } };
+    const origin = new URL(url).origin;
+    const origins = await Promise.all(views.map(view => serverOrigin(view.profile, ws)));
+    const sameAs = views.find((_, i) => origins[i] === origin)?.profile ?? null;
+    const listing = sameAs === null ? await marketListing(url) : { state: 'ok' as const, workflows: [], reason: '' };
+    const copiesOf = (name: string) => views.flatMap(view => [...view.catalog, ...view.deleted].flatMap(row =>
+      typeof row.derivedFrom === 'string' && row.derivedFrom.startsWith(`market:${origin}/${name}@v`)
+        ? [{ profile: view.profile, name: row.name, installed: view.installs.find(install => install.name === row.name)?.version ?? null }] : []));
+    return { workspace: ws, hubs: hubRows, public: { url, encrypted: marketEncrypted(url), sameAs, state: listing.state,
+      ...(listing.state === 'ok' ? {} : { issue: marketIssue(listing.state, listing.reason) }),
+      rows: listing.workflows.map(row => ({ name: row.name, publisher: row.publisher_name ?? '', latest: row.latest_version,
+        contentHash: row.latest?.content_hash ?? '', publishedAt: row.latest?.published_at ?? '', copies: copiesOf(row.name) })) } };
+  }
+  const marketIssue = (state: string, reason: string) => state === 'closed' ? '这个 AIHub 没有开放工作流市场。'
+    : state === 'absent' ? '这个 AIHub 的程序版本不支持工作流市场。' : `无法连接公开的 AIHub：${reason}`;
+
+  function copyInput(input: Data) {
+    const url = typeof input.url === 'string' ? input.url : '';
+    if (!marketUrlOk(url)) throw badRequest('市场地址无效。');
+    if (typeof input.name !== 'string' || !lanePattern.test(input.name)) throw notFound('市场里没有这个工作流。');
+    const as = input.as === undefined || input.as === null || input.as === '' ? input.name : input.as;
+    if (typeof as !== 'string' || !lanePattern.test(as)) throw badRequest('名字须是小写字母开头、只含小写字母、数字和连字符，最长 40 个字符。');
+    const version = input.version === undefined || input.version === null ? null : input.version;
+    if (version !== null && (!Number.isSafeInteger(version) || (version as number) < 1)) throw badRequest('版本须为正整数。');
+    return { profile: profileOf(input.profile), url, name: input.name, as, version: version as number | null };
+  }
+  /**
+   * The review of copying a market lane into a mapped AIHub (`profile`) as a new lane installed for every project: the
+   * publish review (the content hash, every script and high-risk key to confirm, the files), and the source it records.
+   * Only the market the host's setting names is read.
+   */
+  async function marketCopyPreview(ws: string, input: Data) {
+    const { profile, url, name, as, version } = copyInput(input);
+    if (url !== await marketUrl()) throw refuse(409, 'market-changed', '工作流市场的地址已在设置里改了，请重新打开市场。');
+    await hubOf(ws, profile);
+    const copy = await onHub('workflows publish', profile, ws, cli => marketCopyPlan(cli, { url, name, version, as }), publishTimeoutMs)
+      .catch(error => { throw hubError(error, `无法读取市场里的 ${name}`); });
+    return { workspace: ws, profile, url, encrypted: marketEncrypted(url), source: copy.source, as,
+      ...planView(copy.plan, textsOf(copy.files)) };
+  }
+  /** Copies what the review showed: the same content and review list, read and judged again now; a change answers `stale-preview`. */
+  async function marketCopyInstall(ws: string, input: Data) {
+    const { profile, url, name, as } = copyInput(input);
+    return serial(`public:${profile}\0${as}`, async () => {
+      const preview = await marketCopyPreview(ws, input);
+      if (input.contentHash !== preview.contentHash || input.reviewHash !== preview.reviewHash) {
+        throw refuse(409, 'stale-preview', '市场里的版本或审阅项在预览后变了，请重新审阅。', { preview });
+      }
+      if (!preview.ok) throw refuse(409, 'checks-failed', `不能安装：${preview.blockers.join('；')}`, { findings: preview.findings, blockers: preview.blockers });
+      const done = await onHub('workflows publish', profile, ws, cli => marketCopy(cli, { url, name, version: preview.source.version, as, expect: preview.contentHash }),
+        publishTimeoutMs).catch(error => { throw hubError(error, `没有安装 ${name}`, true); });
+      broadcast({ type: 'workflows', workspace: ws, profile, lane: as, change: 'published' });
+      return { ok: true, profile, name: as, version: done.version.version, contentHash: done.version.content_hash, derivedFrom: preview.source.derived_from };
     });
   }
 
@@ -1211,48 +1280,34 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
   }
 
   /** The migration's review: publishing the local lane `lane` to `profile` as a new public workflow, then installing it. */
-  async function migrationPreview(ws: string, lane: string, profile: string, scopeAsked: { scope?: unknown; project?: unknown } = {}) {
+  async function migrationPreview(ws: string, lane: string, profile: string) {
     const dir = await migrationLane(ws, lane);
-    const hub = await hubOf(ws, profile);
-    const plan = await planOn(profile, ws, dir, lane, null, scopeOf(hub, scopeAsked.scope, scopeAsked.project))
-      .catch(error => { throw hubError(error, '无法生成迁移预览'); });
-    return { lane, workspace: ws, profile, projects: hub.projects, ...planView(plan, (await readLane(dir)).files) };
+    await hubOf(ws, profile);
+    const plan = await planOn(profile, ws, dir, lane, null, true).catch(error => { throw hubError(error, '无法生成迁移预览'); });
+    return { lane, workspace: ws, profile, ...planView(plan, (await readLane(dir)).files) };
   }
 
   /**
    * The one-time migration (§5.9): the local lane published to `profile` as a new public workflow — its review confirmed
-   * as for a publish — and installed into the chosen mapped projects: a project workflow is AIHub's install of its own
-   * project with v1, a global one is installed into each project chosen. The local lane itself is left as it is.
+   * as for a publish — and installed for every project of that AIHub in the same step. The local lane itself is left as
+   * it is.
    */
   async function migrate(input: Data) {
     const ws = registeredWorkspace(input.workspace);
     const profile = profileOf(input.profile);
     if (typeof input.lane !== 'string') throw notFound('本地工作流不存在。');
     const lane = input.lane;
-    const projects = Array.isArray(input.projects) ? input.projects.filter((item): item is string => typeof item === 'string') : [];
     return serial(`public:${profile}\0${lane}`, async () => {
-      const preview = await migrationPreview(ws, lane, profile, { scope: input.scope, project: input.project });
-      if (projects.some(project => !preview.projects.includes(project))) throw badRequest('只能安装到这个工作空间在该 AIHub 上映射的项目。');
-      if (preview.project && projects.some(project => project !== preview.project)) throw badRequest('项目工作流只能安装到它自己的项目。');
-      if (input.contentHash !== preview.contentHash || input.reviewHash !== preview.reviewHash || preview.base !== 0 ||
-          input.scope !== preview.scope || (input.project ?? null) !== preview.project) {
+      const preview = await migrationPreview(ws, lane, profile);
+      if (input.contentHash !== preview.contentHash || input.reviewHash !== preview.reviewHash || preview.base !== 0) {
         throw refuse(409, 'stale-preview', '本地工作流或 AIHub 上的同名工作流在预览后变了，请重新审阅。', { preview });
       }
       if (!preview.ok) throw refuse(409, 'checks-failed', `不能发布：${preview.blockers.join('；')}`, { findings: preview.findings, blockers: preview.blockers });
       const dir = join(lanesRoot(ws), lane);
-      const published = await onHub('workflows publish', profile, ws, cli => workflowsPublish(cli, { dir, base: 0, ...scopeInput({ project: preview.project }) }),
+      const published = await onHub('workflows publish', profile, ws, cli => workflowsPublish(cli, { dir, base: 0, install: true }),
         publishTimeoutMs).catch(error => { throw hubError(error, `没有发布 ${lane}`, true); });
-      const version = published.version.version;
-      const installed: string[] = preview.project ? [preview.project] : [];
-      const failed: { project: string; reason: string }[] = [];
-      for (const project of preview.project ? [] : projects) {
-        const done = await settled(onHub('workflows install', profile, ws, cli => workflowsInstall(cli, { project, name: lane, version,
-          confirmRelaxations: input.confirmRelaxations === true }), judgeTimeoutMs));
-        if (done instanceof PfRefusal) failed.push({ project, reason: absent(done) ? absentText(done) : done.reason() });
-        else installed.push(project);
-      }
       broadcast({ type: 'workflows', workspace: ws, profile, lane, change: 'published' });
-      return { ok: failed.length === 0, lane, profile, version, installed, failed };
+      return { ok: true, lane, profile, version: published.version.version, installed: true };
     });
   }
 
@@ -1455,17 +1510,11 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       return reply(200, await detail(workspaceOf(url), laneRoute[1]));
     }
     // A public workflow of an AIHub: `?profile=` names it; `?workspace=` (optional) is where pf runs.
-    const publicRoute = /^\/api\/public-workflows\/([^/]{1,200})(?:\/versions\/([^/]{1,12})|\/(widen))?$/.exec(path);
+    const publicRoute = /^\/api\/public-workflows\/([^/]{1,200})(?:\/versions\/([^/]{1,12}))?$/.exec(path);
     if (publicRoute) {
-      const [, name, number, widen] = publicRoute;
+      const [, name, number] = publicRoute;
       const profile = profileOf(url.searchParams.get('profile'));
       const cwd = url.searchParams.has('workspace') ? workspaceOf(url) : state;
-      if (widen) {
-        if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-        needOrigin();
-        verify();
-        return reply(200, await widenPublic(profile, name, cwd));
-      }
       if (number !== undefined) {
         if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
         const version = intParam(number);
@@ -1484,10 +1533,10 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       }
       throw new HttpError(405, 'Method not allowed.');
     }
-    // A project's installs (设置 › AIHub › 项目 › 工作流, and 安装到项目 on the 工作流 page).
+    // An AIHub's lane installs (安装 on the 工作流 page and in its 工作流市场).
     if (path === '/api/workflow-installs' || path === '/api/workflow-installs/plan') {
       const cwd = url.searchParams.has('workspace') ? workspaceOf(url) : state;
-      const query = { profile: url.searchParams.get('profile'), project: url.searchParams.get('project'), name: url.searchParams.get('name') ?? undefined,
+      const query = { profile: url.searchParams.get('profile'), name: url.searchParams.get('name') ?? undefined,
         ...(url.searchParams.has('version') ? { version: intParam(url.searchParams.get('version')) } : {}) };
       if (path.endsWith('/plan')) {
         if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
@@ -1495,8 +1544,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       }
       if (method === 'GET') {
         const profile = profileOf(query.profile);
-        if (!query.project) throw badRequest('须指定项目。');
-        return reply(200, { profile, ...await installsOf(profile, query.project, cwd) });
+        return reply(200, { profile, ...await installsOf(profile, cwd) });
       }
       if (method === 'PUT') {
         needOrigin();
@@ -1510,6 +1558,30 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
         return reply(200, await uninstall(query, cwd));
       }
       throw new HttpError(405, 'Method not allowed.');
+    }
+    // 工作流市场: the AIHubs the workspace maps and the public AIHub's market; a copy from the latter; the host's setting.
+    if (path === '/api/workflow-market') {
+      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+      return reply(200, await marketView(workspaceOf(url)));
+    }
+    if (path === '/api/workflow-market/settings') {
+      if (method === 'GET') return reply(200, await marketSettings());
+      if (method !== 'PUT') throw new HttpError(405, 'Method not allowed.');
+      needOrigin();
+      const input = await readJson(req, 4096);
+      verify();
+      return reply(200, await setMarketSettings(input));
+    }
+    if (path === '/api/workflow-market/copy') {
+      if (method === 'GET') {
+        return reply(200, await marketCopyPreview(workspaceOf(url), { url: url.searchParams.get('url'), profile: url.searchParams.get('profile'),
+          name: url.searchParams.get('name'), as: url.searchParams.get('as'), ...(url.searchParams.has('version') ? { version: intParam(url.searchParams.get('version')) } : {}) }));
+      }
+      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+      needOrigin();
+      const input = await readJson(req, 8192);
+      verify();
+      return reply(200, await marketCopyInstall(registeredWorkspace(input.workspace), input));
     }
     // 确认并继续: a blocked work item's pinned public version, its looser access confirmed on this host, then resumed.
     if (path === '/api/workflow-confirmations') {
@@ -1525,8 +1597,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     if (path === '/api/workflow-migrations') {
       if (method === 'GET') {
         const lane = url.searchParams.get('lane') ?? '';
-        return reply(200, await migrationPreview(workspaceOf(url), lane, profileOf(url.searchParams.get('profile')),
-          { scope: url.searchParams.get('scope') ?? undefined, project: url.searchParams.get('project') ?? undefined }));
+        return reply(200, await migrationPreview(workspaceOf(url), lane, profileOf(url.searchParams.get('profile'))));
       }
       if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
       needOrigin();
@@ -1571,8 +1642,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
         const rev = intParam(url.searchParams.get('rev'));
         if (Number.isNaN(rev)) throw badRequest('rev 无效。');
         const profile = url.searchParams.get('profile');
-        return reply(200, await publishPreview(draft, rev, profile === null ? null : profileOf(profile),
-          { scope: url.searchParams.get('scope') ?? undefined, project: url.searchParams.get('project') ?? undefined }));
+        return reply(200, await publishPreview(draft, rev, profile === null ? null : profileOf(profile), url.searchParams.get('install') === '1'));
       }
       if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
       needOrigin();

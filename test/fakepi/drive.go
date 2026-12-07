@@ -905,8 +905,8 @@ func (d *driveEnv) makeRepo(name, origin string) {
 //     each citing the intent's reply_at (--per-owner); needs_input (the
 //     v1 question) is a status the command refuses — the scripted
 //     refusal shape;
-//   - an output's landing / integration_batch → `pf step hub wrap-attrs
-//     integration` / `integration_batch`;
+//   - an output's landing / integration_batch / rehearsal → `pf step hub
+//     wrap-attrs integration` / `integration_batch` / `rehearsal`;
 //   - the body carries every section the command checks for (the seven,
 //     and 回应上一轮 for a re-run) in both agent languages, the output's
 //     summary in its Conclusion and 结论.
@@ -922,7 +922,7 @@ func (d *driveEnv) writeEnvelope(act planAction) {
 	if fromFile := d.scriptedFile(act.OutputFile, "output"); fromFile != nil {
 		output = fromFile
 	}
-	for field, name := range map[string]string{"landing": "integration", "integration_batch": "integration_batch"} {
+	for field, name := range map[string]string{"landing": "integration", "integration_batch": "integration_batch", "rehearsal": "rehearsal"} {
 		if v, ok := output[field]; ok {
 			raw, _ := json.Marshal(v)
 			d.pfStep("hub_wrap_attrs", "hub", "wrap-attrs", name, string(raw))

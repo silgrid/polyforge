@@ -43,15 +43,15 @@ func TestPF118EpicSplitDocsContract(t *testing.T) {
 		}
 	}
 
-	// 配置 — reference/config.md: the epic thresholds' row names what
-	// they feed and where the confirmed procedure lives.
+	// 配置 — reference/config.md: the epic thresholds' row says the
+	// analysis no longer reads them and where the confirmed procedure lives.
 	cfg := w68Flat(t, "docs/reference/config.md")
 	for _, want := range []string{
-		"升级 epic 建议",
-		"the owner-confirmed split's filing steps are the routing skill's file verb's",
+		"the pre-submit analysis no longer reads it",
+		"The owner-confirmed split's filing steps are the routing skill's file verb's",
 	} {
 		if !strings.Contains(cfg, want) {
-			t.Errorf("docs/reference/config.md (the epic_components row) must state %q — the thresholds feed the upgrade recommendation (polyforge#118 AC3: 配置)", want)
+			t.Errorf("docs/reference/config.md (the epic_components row) must state %q — size calls for a reviewed plan, not an epic", want)
 		}
 	}
 

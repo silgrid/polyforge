@@ -59,6 +59,18 @@ that makes it; AIHub refuses any other. A work item also records where it
 came from (`source`: `human`, `ai` or `schedule:<name>`), and its
 relations name `fixes` and `follows_up` beside `blocks`.
 
+Before it runs, an execution ticket on a lane that requires acceptance
+is prepared: the daemon's analysis task writes the ticket's `## 分析`
+report (scope and size, each acceptance criterion as an action, an exact
+command and an observable result, what a small prototype settled, and
+only the questions that need a person — a conflict with a ruling, a
+product-behaviour change, deleting data or writing outward, credentials
+or permissions, or an unclear acceptance), and the daemon decides the
+ticket from it mechanically: ready, waiting on a person (who accepts the
+recommendations or answers), or, for a change of more than 20 files or
+3+ components, an independent review of the report's plan first. A
+ticket an AI started also waits for a maintainer's approval.
+
 Big work splits on the owner's confirmation: the original ticket moves
 onto the epic lane (its goal and acceptance kept), and one sub-ticket
 per decomposition unit is filed `--parent` at it — each sub-ticket lands
@@ -213,7 +225,8 @@ prep questions, decides it when it is parked, concludes its pending
 run notes, cancels it and closes a ticket with no lane; a maintainer does all of that on any work item of
 the project, and alone approves (an AI-filed work item allowed to start,
 a release confirmed), ends a held session and installs the project's
-lanes and schedules. A writer files work items and edits them, and a
+schedules — and a maintainer of any project, like an admin, installs the
+AIHub's lanes, which every project then may choose. A writer files work items and edits them, and a
 host acts with its operator's writer key (claims, session ends, the
 prep moves of analysis). A reporter who leaves the project keeps the
 decisions on its own tickets. With one person in a project, that person
@@ -378,8 +391,8 @@ step with no file of its own falls back to the shared
 — user lanes, `<workspace>/.polyforge/workflows/<name>/` — which the work
 items of its projects resolve beside the installed ones (never in place of
 one: [workflow contract](reference/workflow-contract.md#user-lanes)).
-A team shares a bundle as a public workflow: published to its AIHub, a
-version installed per project; a work item on it carries a pin to that
+A team shares a bundle as a public workflow: published to its AIHub, one
+version installed for every project of it; a work item on it carries a pin to that
 version (written when it is bound to the lane, frozen by its first claim),
 and whichever machine claims it fetches the pinned version by its content
 hash into its own lane cache — a machine installs nothing itself
@@ -389,21 +402,25 @@ Authoring a custom bundle is
 
 A bundle can also be shared through AIHub's workflow registry: the name
 and its versions live in AIHub (a published workflow — its name unique
-across the AIHub, its scope one project's or global, its versions
-immutable, only its original publisher adds one), the choice
-lives in the project (an install of one version), the pin lives on the
+across the AIHub and seen by every member, its versions immutable, only
+its original publisher adds one), the choice lives there too (one install
+of one version, every project's), the pin lives on the
 work item (the version it binds, frozen at its first claim), and the run
 happens on whichever host claims it, which fetches the pinned version by
 its content hash. The built-in lanes stay in the host Bundle: a host runs
 its own ([bundles: publishing and installing](bundles.md#publishing-and-installing-a-workflow)).
+An AIHub's admin may open its **workflow market**: anyone who reaches the
+AIHub then reads its active lanes without a key, and another AIHub's
+host copies one into its own AIHub as a new workflow (its source
+recorded) after reviewing it — the host page's 工作流市场.
 
 The registry also keeps **schedules**: a timed job a host runs on its own
 clock — a deterministic check, and on a fire the data plane's actions
 (file, submit, comment, message), never a model. A schedule is defined
 like a lane (`<name>/schedule.yaml`: a workspace's own under
 `.polyforge/schedules/`, the built-in ones in the Bundle's
-`workflows/_schedules/`), published, cloned and installed with the same
-`pf workflows` subcommands, and runs on a host only once that host's
+`workflows/_schedules/`), published, cloned and installed (per project)
+with the same `pf workflows` subcommands, and runs on a host only once that host's
 operator confirmed its exact content ([schedule
 contract](reference/schedule-contract.md)).
 
@@ -1072,6 +1089,23 @@ landing starts a batch, and each must come through a lane — its handoff
 gate and independent review — or the gate holds the release. Past the
 cutoff, new work filed into the milestone goes to the next one
 (`pf file release`, docs/reference/commands.md).
+
+### The release rehearsal lane
+
+Some checks run only when a release does — packaging, signing, images, the
+distribution channel, a migration end to end. A repository that declares
+its release rehearsal (`.polyforge/rehearsal.json`, [Release
+rehearsal](reference/workflow-contract.md#release-rehearsal)) has it run by
+the `rehearse` lane on the newest default-branch commit, stopped before
+anything is published, on the one host holding the release environment —
+once a day when something landed, at once when a landing touched a release
+path or a fix for a rehearsal red landed, and whatever landed when that
+host's environment changed. The rehearsal records the commit it ran. A red
+one is handed over like a red integration batch: known reds of source `l3`
+on urgent fix tickets for the culprit landing's reporter (found by
+bisecting the landings with the declared re-run), one re-run alone at the
+head as the flaky standard; those known reds hold a release back until
+they are fixed or waived, and the next rehearsal settles them.
 
 ### Claim
 

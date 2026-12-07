@@ -202,7 +202,8 @@ export function migrationApi(request: HostRequest) {
       const body = await request('GET', workspace ? `${migrationsPath}?${new URLSearchParams({ workspace })}` : migrationsPath);
       return { jobs: list<MigrationJob>(body, 'jobs'), kit: isRecord(body.kit) ? body.kit as MigrationKit : null,
         ...(typeof body.free === 'number' ? { free: body.free } : {}),
-        ...(Array.isArray(body.workspaces) ? { workspaces: body.workspaces as MigrationWorkspace[] } : {}) };
+        ...(Array.isArray(body.workspaces) ? { workspaces: body.workspaces as MigrationWorkspace[] } : {}),
+        ...(Array.isArray(body.imported) ? { imported: body.imported.filter((item): item is string => typeof item === 'string') } : {}) };
     },
     create: async (input: { workspace: string; source: SshSource | MacLocalSource }) => job(await request('POST', migrationsPath, input)),
     login: async (id: string, input: { method: 'password'; password: string; confirmHostKey: true } | { method: 'installed'; confirmHostKey: true }) =>

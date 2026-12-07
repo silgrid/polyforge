@@ -71,7 +71,7 @@ import (
 
 // pf286ParityLanes are the lanes the parity tests run — every lane the
 // repository ships (TestPF286SimulateParityCoversShippedLanes).
-var pf286ParityLanes = []string{"develop", "epic", "integrate", "micro", "release"}
+var pf286ParityLanes = []string{"develop", "epic", "integrate", "micro", "rehearse", "release"}
 
 // pf286ParityExpected names the known, accepted differences between the
 // simulator and the real run: "<lane> <scenario>" → the reason. Empty: the
@@ -233,8 +233,10 @@ func pf286Plan(t *testing.T, lane *workflow.Lane, sc *pf286Scenario) map[string]
 				output["landing"] = map[string]any{"state": "recorded", "by": "simulate parity"}
 			case "integration_batch":
 				output["integration_batch"] = map[string]any{"state": "recorded", "by": "simulate parity"}
+			case "rehearsal":
+				output["rehearsal"] = map[string]any{"state": "recorded", "by": "simulate parity"}
 			default:
-				t.Fatalf("lane %s step %s declares the wrap attr %q, which the fake agent cannot register (test/fakepi writeEnvelope knows integration and integration_batch)", lane.Name, step, a)
+				t.Fatalf("lane %s step %s declares the wrap attr %q, which the fake agent cannot register (test/fakepi writeEnvelope knows integration, integration_batch and rehearsal)", lane.Name, step, a)
 			}
 		}
 		return map[string]any{"id": step, "outcome": "completed", "output": output}
@@ -751,6 +753,10 @@ func TestPF286SimulateParityIntegrate(t *testing.T) {
 
 func TestPF286SimulateParityMicro(t *testing.T) {
 	pf286Parity(t, "micro")
+}
+
+func TestPF286SimulateParityRehearse(t *testing.T) {
+	pf286Parity(t, "rehearse")
 }
 
 func TestPF286SimulateParityRelease(t *testing.T) {

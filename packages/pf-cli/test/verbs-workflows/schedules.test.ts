@@ -47,25 +47,25 @@ test('validate: a schedule directory is judged by the schedule loader, its defec
 
 test('publish: a schedule goes out as kind schedule after its review; a defect sends nothing', T, () => withBench(async (b) => {
   const bad = writeLane(join(b.dir, 'src'), 'broken', schedFiles('broken', 'owner: me\n'));
-  let r = await pf(b, ['workflows', 'publish', bad, '--global']);
+  let r = await pf(b, ['workflows', 'publish', bad]);
   assert.equal(r.code, 1);
   assert.match(r.stdout, /blocked: the schedule does not load: SCH-111/);
   assert.deepEqual(b.hub.filter((x) => x.method !== 'GET'), []);
   const dir = writeLane(join(b.dir, 'src'), 'sweep', schedFiles('sweep'));
-  r = await pf(b, ['workflows', 'publish', dir, '--global']);
+  r = await pf(b, ['workflows', 'publish', dir]);
   assert.equal(r.code, 0, r.stderr + r.stdout);
   assert.match(r.stdout, /check \(runs on this host, 60s at most\): scripts\/check\.sh\n  action: file "sweep \{\{check\.n\}\}"\n/);
   assert.match(r.stdout, /script scripts\/check\.sh sha256 [0-9a-f]{64}\n/);
   assert.deepEqual(sent(b).slice(-1), ['POST /api/v1/workflows/sweep/versions']);
-  const body = JSON.parse(b.hub[b.hub.length - 1]!.body) as { kind: string; base: number; scope: string };
-  assert.deepEqual([body.kind, body.base, body.scope], ['schedule', 0, 'global']);
+  const body = JSON.parse(b.hub[b.hub.length - 1]!.body) as { kind: string; base: number; scope?: string };
+  assert.deepEqual([body.kind, body.base, body.scope], ['schedule', 0, undefined]);
   assert.equal(b.reg.workflows.get('sweep')!.kind, 'schedule');
 }));
 
 test('an AIHub that keeps no schedules is refused before anything is sent', T, () => withBench(async (b) => {
   b.reg.kindAware = false;
   const dir = writeLane(join(b.dir, 'src'), 'sweep', schedFiles('sweep'));
-  const r = await pf(b, ['workflows', 'publish', dir, '--global']);
+  const r = await pf(b, ['workflows', 'publish', dir]);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /this AIHub keeps no schedules/);
   assert.deepEqual(b.hub.filter((x) => x.method !== 'GET'), []);

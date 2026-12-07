@@ -7,8 +7,9 @@ import type { FileText, ReviewItem, SimRun } from './workflow-model.ts';
  * The host's 工作流 routes (workstation/service/workflows.ts; lanes/D26-dist/WFS/interface.md, cited below as WFS §n;
  * since dev.31 the AIHub workflow registry). A lane's detail is `pf workflows show` as is, a simulation `pf workflows
  * simulate` (lanes/D26-dist/WFG/interface.md); the host keeps the drafts, their revs and diffs, and publishes a rev to an
- * AIHub as a public workflow's next version. Public workflows, their versions, a project's installs and the one-time
- * migration of a lane the old editor published are AIHub's, read and written through the host.
+ * AIHub as a public workflow's next version. Public workflows, their versions, the lane installs (one per AIHub, every
+ * project's), the workflow market and the one-time migration of a lane the old editor published are AIHub's, read and
+ * written through the host.
  */
 
 export type Severity = 'error' | 'warning' | 'info';
@@ -59,21 +60,21 @@ export type DraftRow = { id: string; lane: string; head: number; ok: boolean; up
   /** Its head is exactly what it published last: nothing in it is unpublished. */
   matchesPublished: boolean };
 /**
- * A public workflow of an AIHub (its newest version). `scope`: global (every team member sees it) or one project's
- * (`project`: only that project's readers see it, only that project installs it). `canDelete`: the page's key is its
- * publisher's, an admin's, or for a project workflow that project's maintainer's.
+ * A public workflow of an AIHub (its newest version), seen by every member. `canDelete`: the page's key is its
+ * publisher's or an admin's.
  */
 export type PublicRow = { name: string; status: 'active' | 'deleted'; latest: number; publisher: string; publisherId: string; derivedFrom: string | null;
-  publishedAt: string; deletedAt: string | null; mine: boolean; canDelete: boolean; drafts: string[]; scope: 'global' | 'project'; project: string | null };
-/** A project's install: the version its new work items pin; `latest` > `version` is a newer version, status deleted its author's delete. */
+  publishedAt: string; deletedAt: string | null; mine: boolean; canDelete: boolean; drafts: string[] };
+/** A lane install: the version every project's new work items pin; `latest` > `version` is a newer version, status deleted its author's delete. */
 export type InstallRow = { name: string; version: number; latest: number; status: 'active' | 'deleted'; contentHash: string; installedBy: string; installedAt: string };
-export type ProjectInstalls = { project: string; installs: InstallRow[]; issue?: string };
 /**
  * One AIHub the workspace maps (`builtin`: the host's own): `registry` absent for an AIHub too old for public workflows
  * (publishing and installing there are greyed out), unavailable when it could not be read (`issue` says why).
+ * `installs`: its lane installs; `canInstall`: the page's key may install (an admin, or a maintainer of one of the
+ * workspace's projects — AIHub decides).
  */
 export type HubView = { profile: string; builtin: boolean; registry: 'ok' | 'absent' | 'unavailable'; issue?: string;
-  me: { id: string; admin: boolean } | null; catalog: PublicRow[]; deleted: PublicRow[]; projects: ProjectInstalls[] };
+  me: { id: string; admin: boolean } | null; catalog: PublicRow[]; deleted: PublicRow[]; installs: InstallRow[]; canInstall: boolean; projects: string[] };
 /** A local lane the old editor published (its history has it): offered once to publish to AIHub and install. */
 export type MigrationRow = { lane: string; published: string[] };
 export type WorkflowList = { workspace: string; builtin: WorkflowRow[]; local: WorkflowRow[]; drafts: DraftRow[]; hubs: HubView[];
@@ -114,26 +115,20 @@ export type Looser = { step: string; key: string; value: string };
  */
 export type PublishPreview = {
   rev: number; profile: string; profiles: { profile: string; builtin: boolean }[]; name: string; base: number; version: number; exists: boolean;
-  /**
-   * Who sees it: one project's (`project`; published there and installed into it in the same step) or global. A new
-   * workflow's scope is chosen (`projects`: the workspace's projects on that AIHub, the first the default); a new
-   * version keeps its workflow's.
-   */
-  scope: 'global' | 'project'; project: string | null; projects: string[];
+  /** A new lane installed for every project with its first version. */
+  install: boolean;
   status: string; publisher: string; latest: number; contentHash: string; reviewHash: string; derivedFrom: string | null; looser: Looser[];
   ok: boolean; blockers: string[]; findings: Finding[]; review: ReviewItem[]; diff: FileDiff[];
 };
-/** The migration's review: as a publish of the local lane (base 0), with the projects it can be installed into. */
-export type MigrationPreview = PublishPreview & { lane: string; projects: string[] };
+/** The migration's review: as a publish of the local lane (base 0), installed for every project. */
+export type MigrationPreview = PublishPreview & { lane: string };
 export type PublicVersionRow = { version: number; contentHash: string; publishedAt: string; builtAgainst: string; size: number; contract: number };
 /** A public version as this host reads it: pf's show, its texts and step documents, the workflow with every version. */
 export type PublicDetail = WorkflowDetail & { profile: string; version: number; workflow: PublicRow & { versions: PublicVersionRow[] }; policySummary: unknown };
 /** A public version's files and the diff from it to the newest version. */
 export type PublicVersionView = { version: PublicVersionRow; latest: number; status: string; files: FileText[]; diff: FileDiff[] };
 /** What installing (or upgrading to) a version would do; `queued`: at most this many queued work items get re-pinned. */
-export type InstallPlan = { profile: string; project: string; name: string; version: number; contentHash: string; status: string; latest: number;
-  /** The workflow's scope: a project workflow (`workflowProject`) installs into its own project only. */
-  scope: 'global' | 'project'; workflowProject: string | null;
+export type InstallPlan = { profile: string; name: string; version: number; contentHash: string; status: string; latest: number;
   from: InstallRow | null; looser: Looser[]; review: ReviewItem[]; diff: FileDiff[]; blockers: string[]; queued: number | null };
 
 type Json = Record<string, unknown>;
@@ -292,8 +287,7 @@ function publicRow(value: unknown): PublicRow {
   if (typeof row.name !== 'string' || !row.name) throw garbled();
   return { name: row.name, status: row.status === 'deleted' ? 'deleted' : 'active', latest: count(row.latest), publisher: text(row.publisher),
     publisherId: text(row.publisherId), derivedFrom: text(row.derivedFrom) || null, publishedAt: text(row.publishedAt),
-    deletedAt: text(row.deletedAt) || null, mine: row.mine === true, canDelete: row.canDelete === true, drafts: strings(row.drafts),
-    scope: row.scope === 'project' && text(row.project) ? 'project' : 'global', project: row.scope === 'project' && text(row.project) ? text(row.project) : null };
+    deletedAt: text(row.deletedAt) || null, mine: row.mine === true, canDelete: row.canDelete === true, drafts: strings(row.drafts) };
 }
 
 function installRow(value: unknown): InstallRow {
@@ -310,9 +304,8 @@ function hubView(value: unknown): HubView {
   return {
     profile: row.profile, builtin: row.builtin === true, registry: row.registry === 'ok' || row.registry === 'absent' ? row.registry : 'unavailable',
     ...(text(row.issue) ? { issue: text(row.issue) } : {}), me: me && text(me.id) ? { id: text(me.id), admin: me.admin === true } : null,
-    catalog: list(row.catalog).map(publicRow), deleted: list(row.deleted).map(publicRow),
-    projects: list(row.projects).map(record).flatMap(item => text(item.project) ? [{ project: text(item.project), installs: list(item.installs).map(installRow),
-      ...(text(item.issue) ? { issue: text(item.issue) } : {}) }] : []),
+    catalog: list(row.catalog).map(publicRow), deleted: list(row.deleted).map(publicRow), installs: list(row.installs).map(installRow),
+    canInstall: row.canInstall === true, projects: strings(row.projects),
   };
 }
 
@@ -373,8 +366,7 @@ function publishPreview(value: unknown): PublishPreview {
     rev: count(row.rev), profile: row.profile, profiles: list(row.profiles).map(record).flatMap(item => text(item.profile)
       ? [{ profile: text(item.profile), builtin: item.builtin === true }] : []),
     name: text(row.name), base: count(row.base), version: count(row.version), exists: row.exists === true, status: text(row.status),
-    scope: row.scope === 'project' && text(row.project) ? 'project' : 'global', project: row.scope === 'project' && text(row.project) ? text(row.project) : null,
-    projects: strings(row.projects),
+    install: row.install === true,
     publisher: text(row.publisher), latest: count(row.latest), contentHash: row.contentHash, reviewHash: row.reviewHash,
     derivedFrom: text(row.derivedFrom) || null, looser: loosers(row.looser), ok: row.ok === true, blockers: strings(row.blockers),
     findings: findings(row.findings), review: review(row.review), diff: fileDiffs(row.diff),
@@ -401,10 +393,8 @@ function installPlan(value: unknown): InstallPlan {
   const row = record(value);
   if (typeof row.name !== 'string' || !count(row.version)) throw garbled();
   return {
-    profile: text(row.profile), project: text(row.project), name: row.name, version: count(row.version), contentHash: text(row.contentHash),
-    status: text(row.status), latest: count(row.latest), scope: row.scope === 'project' && text(row.workflowProject) ? 'project' : 'global',
-    workflowProject: row.scope === 'project' && text(row.workflowProject) ? text(row.workflowProject) : null,
-    from: row.from && typeof row.from === 'object' ? installRow(row.from) : null,
+    profile: text(row.profile), name: row.name, version: count(row.version), contentHash: text(row.contentHash),
+    status: text(row.status), latest: count(row.latest), from: row.from && typeof row.from === 'object' ? installRow(row.from) : null,
     looser: loosers(row.looser), review: review(row.review), diff: fileDiffs(row.diff), blockers: strings(row.blockers), queued: maybeCount(row.queued),
   };
 }
@@ -412,7 +402,7 @@ function installPlan(value: unknown): InstallPlan {
 const scoped = (workspace: string, extra: Record<string, string> = {}) => `?${new URLSearchParams({ workspace, ...extra })}`;
 const at = (id: string) => `${drafts}/${encodeURIComponent(id)}`;
 
-/** Built-in lanes, the workspace's local lanes, its drafts, and each AIHub it maps: public workflows and project installs. */
+/** Built-in lanes, the workspace's local lanes, its drafts, and each AIHub it maps: public workflows and lane installs. */
 export async function listWorkflows(workspace: string, signal?: AbortSignal): Promise<WorkflowList> {
   const row = await request(`${base}${scoped(workspace)}`, { signal });
   if (!Array.isArray(row.builtin) || !Array.isArray(row.local)) throw garbled();
@@ -448,11 +438,6 @@ export async function readPublicVersion(profile: string, name: string, version: 
   return { version: versionRow(row.version), latest: count(row.latest), status: text(row.status), files: textFiles(row.files), diff: fileDiffs(row.diff) };
 }
 
-/** Widens a project workflow to global (its publisher only; there is no narrowing back). */
-export async function widenPublicWorkflow(profile: string, name: string): Promise<void> {
-  await request(`/api/public-workflows/${encodeURIComponent(name)}/widen?${new URLSearchParams({ profile })}`, { method: 'POST', body: {} });
-}
-
 /** Deletes (tombstones) a public workflow: its publisher or an admin, its name typed as the confirmation. */
 export async function deletePublicWorkflow(profile: string, name: string, confirm: string): Promise<void> {
   await request(publicAt(profile, name, { confirm }), { method: 'DELETE' });
@@ -460,44 +445,113 @@ export async function deletePublicWorkflow(profile: string, name: string, confir
 
 const installsAt = (query: Record<string, string>, plan = false) => `/api/workflow-installs${plan ? '/plan' : ''}?${new URLSearchParams(query)}`;
 
-/** One project's installs on an AIHub (`registry` absent: an AIHub too old for public workflows). */
-export async function readInstalls(profile: string, project: string, signal?: AbortSignal): Promise<{ registry: 'ok' | 'absent' | 'unavailable'; issue?: string; installs: InstallRow[] }> {
-  const row = await request(installsAt({ profile, project }), { signal });
-  return { registry: row.registry === 'ok' || row.registry === 'absent' ? row.registry : 'unavailable', ...(text(row.issue) ? { issue: text(row.issue) } : {}),
-    installs: list(row.installs).map(installRow) };
+/** What installing (upgrading to) `version` of a lane would do for every project; the host judges the version here and writes nothing. */
+export async function readInstallPlan(input: { profile: string; name: string; version: number; workspace?: string }, signal?: AbortSignal): Promise<InstallPlan> {
+  const { profile, name, version, workspace } = input;
+  return installPlan(await request(installsAt({ profile, name, version: String(version), ...(workspace ? { workspace } : {}) }, true), { signal }));
 }
 
-/** What installing (upgrading to) `version` would do; the host judges the version here and writes nothing. */
-export async function readInstallPlan(input: { profile: string; project: string; name: string; version: number; workspace?: string }, signal?: AbortSignal): Promise<InstallPlan> {
-  const { profile, project, name, version, workspace } = input;
-  return installPlan(await request(installsAt({ profile, project, name, version: String(version), ...(workspace ? { workspace } : {}) }, true), { signal }));
-}
-
-/** Installs exactly the reviewed version; `repinned`: the work items the host says it re-pinned. */
-export async function installWorkflow(input: { profile: string; project: string; name: string; version: number; repinUnclaimed: boolean;
+/** Installs exactly the reviewed version for every project; `repinned`: the work items the host says it re-pinned. */
+export async function installWorkflow(input: { profile: string; name: string; version: number; repinUnclaimed: boolean; workspace?: string;
   confirmRelaxations: boolean }): Promise<{ install: InstallRow; repinned: string[] }> {
-  const row = await request('/api/workflow-installs', { method: 'PUT', body: input });
+  const { workspace, ...body } = input;
+  const row = await request(`/api/workflow-installs${workspace ? scoped(workspace) : ''}`, { method: 'PUT', body });
   return { install: installRow(row.install), repinned: strings(row.repinned) };
 }
 
-export async function uninstallWorkflow(input: { profile: string; project: string; name: string }): Promise<void> {
+export async function uninstallWorkflow(input: { profile: string; name: string }): Promise<void> {
   await request(installsAt(input), { method: 'DELETE' });
 }
 
 /** The one-time migration's review of a local lane the old editor published. */
-export async function readMigration(workspace: string, laneName: string, profile: string, scope: { scope?: 'global' | 'project'; project?: string },
-  signal?: AbortSignal): Promise<MigrationPreview> {
-  const extra = Object.fromEntries(Object.entries(scope).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== ''));
-  const row = await request(`/api/workflow-migrations${scoped(workspace, { lane: laneName, profile, ...extra })}`, { signal });
-  return { ...publishPreview({ ...row, profiles: [] }), lane: text(row.lane), projects: strings(row.projects) };
+export async function readMigration(workspace: string, laneName: string, profile: string, signal?: AbortSignal): Promise<MigrationPreview> {
+  const row = await request(`/api/workflow-migrations${scoped(workspace, { lane: laneName, profile })}`, { signal });
+  return { ...publishPreview({ ...row, profiles: [] }), lane: text(row.lane) };
 }
 
-/** Publishes the reviewed local lane to AIHub and installs it into `projects`; `failed`: the installs AIHub refused. */
-export async function migrateLane(input: { workspace: string; lane: string; profile: string; projects: string[]; contentHash: string; reviewHash: string;
-  confirmRelaxations: boolean; scope: 'global' | 'project'; project?: string }): Promise<{ version: number; installed: string[]; failed: { project: string; reason: string }[] }> {
+/** Publishes the reviewed local lane to AIHub, installed for every project in the same step. */
+export async function migrateLane(input: { workspace: string; lane: string; profile: string; contentHash: string; reviewHash: string;
+  confirmRelaxations: boolean }): Promise<{ version: number }> {
   const row = await request('/api/workflow-migrations', { method: 'POST', body: input });
-  return { version: count(row.version), installed: strings(row.installed),
-    failed: list(row.failed).map(record).map(item => ({ project: text(item.project), reason: text(item.reason) })) };
+  return { version: count(row.version) };
+}
+
+/** A lane of the market of an AIHub the workspace maps: `installed` the version installed there (null: not installed). */
+export type MarketHubRow = PublicRow & { installed: number | null };
+export type MarketHub = { profile: string; builtin: boolean; registry: 'ok' | 'absent' | 'unavailable'; issue?: string; canInstall: boolean; rows: MarketHubRow[] };
+/** A lane of the public AIHub's market and the copies made of it on the workspace's AIHubs (by its derivation record). */
+export type MarketPublicRow = { name: string; publisher: string; latest: number; contentHash: string; publishedAt: string;
+  copies: { profile: string; name: string; installed: number | null }[] };
+/**
+ * The public AIHub's market as the host's setting names it (`url` null: turned off). `encrypted` false: an http
+ * address, its answers travel unencrypted. `sameAs`: it is one of the AIHubs the workspace maps (listed there instead).
+ */
+export type MarketPublic = { url: null } | { url: string; encrypted: boolean; sameAs: string | null; state: 'ok' | 'closed' | 'absent' | 'unreachable';
+  issue?: string; rows: MarketPublicRow[] };
+export type Market = { workspace: string; hubs: MarketHub[]; public: MarketPublic };
+/** The copy of a market lane into an AIHub the workspace maps: its publish review, with what it copies. */
+export type MarketCopyPreview = PublishPreview & { url: string; encrypted: boolean; as: string;
+  source: { name: string; version: number; contentHash: string; derivedFrom: string } };
+export type MarketSettings = { url: string | null; defaultUrl: string; encrypted: boolean | null };
+
+function marketHub(value: unknown): MarketHub {
+  const row = record(value);
+  if (typeof row.profile !== 'string' || !row.profile) throw garbled();
+  return { profile: row.profile, builtin: row.builtin === true, registry: row.registry === 'ok' || row.registry === 'absent' ? row.registry : 'unavailable',
+    ...(text(row.issue) ? { issue: text(row.issue) } : {}), canInstall: row.canInstall === true,
+    rows: list(row.rows).map(item => ({ ...publicRow(item), installed: maybeCount(record(item).installed) || null })) };
+}
+
+function marketPublic(value: unknown): MarketPublic {
+  const row = record(value);
+  if (typeof row.url !== 'string' || !row.url) return { url: null };
+  const state = row.state === 'ok' || row.state === 'closed' || row.state === 'absent' ? row.state : 'unreachable';
+  return { url: row.url, encrypted: row.encrypted === true, sameAs: text(row.sameAs) || null, state, ...(text(row.issue) ? { issue: text(row.issue) } : {}),
+    rows: list(row.rows).map(record).flatMap(item => text(item.name) ? [{ name: text(item.name), publisher: text(item.publisher), latest: count(item.latest),
+      contentHash: text(item.contentHash), publishedAt: text(item.publishedAt),
+      copies: list(item.copies).map(record).flatMap(copy => text(copy.profile) && text(copy.name)
+        ? [{ profile: text(copy.profile), name: text(copy.name), installed: maybeCount(copy.installed) || null }] : []) }] : []) };
+}
+
+/** 工作流市场 of a workspace: the AIHubs it maps and the public AIHub's market. */
+export async function readMarket(workspace: string, signal?: AbortSignal): Promise<Market> {
+  const row = await request(`/api/workflow-market${scoped(workspace)}`, { signal });
+  return { workspace: text(row.workspace) || workspace, hubs: list(row.hubs).map(marketHub), public: marketPublic(row.public) };
+}
+
+function marketCopyPreview(value: unknown): MarketCopyPreview {
+  const row = record(value);
+  const source = record(row.source);
+  return { ...publishPreview({ ...row, profiles: [] }), url: text(row.url), encrypted: row.encrypted === true, as: text(row.as),
+    source: { name: text(source.name), version: count(source.version), contentHash: text(source.content_hash), derivedFrom: text(source.derived_from) } };
+}
+
+/** The review of copying the market lane `name` (as `as`) into the AIHub `profile`, installed for every project. */
+export async function readMarketCopy(input: { workspace: string; profile: string; url: string; name: string; version?: number; as?: string },
+  signal?: AbortSignal): Promise<MarketCopyPreview> {
+  const { workspace, profile, url, name, version, as } = input;
+  return marketCopyPreview(await request(`/api/workflow-market/copy${scoped(workspace, { profile, url, name, ...(version ? { version: String(version) } : {}),
+    ...(as ? { as } : {}) })}`, { signal }));
+}
+
+/** Copies what the review showed; the host answers `stale-preview` (with the new one) when anything changed since. */
+export async function copyFromMarket(workspace: string, preview: MarketCopyPreview): Promise<{ name: string; version: number }> {
+  const row = await request('/api/workflow-market/copy', { method: 'POST', body: { workspace, profile: preview.profile, url: preview.url,
+    name: preview.source.name, version: preview.source.version, as: preview.as, contentHash: preview.contentHash, reviewHash: preview.reviewHash } });
+  return { name: text(row.name), version: count(row.version) };
+}
+export const marketCopyPreviewOf = marketCopyPreview;
+
+function marketSettings(value: unknown): MarketSettings {
+  const row = record(value);
+  return { url: text(row.url) || null, defaultUrl: text(row.defaultUrl), encrypted: typeof row.encrypted === 'boolean' ? row.encrypted : null };
+}
+/** The host's market setting (the product's default until changed; null: turned off). */
+export async function readMarketSettings(signal?: AbortSignal): Promise<MarketSettings> {
+  return marketSettings(await request('/api/workflow-market/settings', { signal }));
+}
+export async function writeMarketSettings(url: string | null): Promise<MarketSettings> {
+  return marketSettings(await request('/api/workflow-market/settings', { method: 'PUT', body: { url } }));
 }
 
 /**
@@ -571,25 +625,25 @@ export async function patchDraft(id: string, input: { baseRev: number; path: str
 }
 
 /**
- * The publish review of the head for the AIHub `profile` (the draft's own, else the workspace's first, by default) and,
- * for a new workflow, the scope chosen (a project of the workspace's by default; global only when chosen).
+ * The publish review of the head for the AIHub `profile` (the draft's own, else the workspace's first, by default);
+ * `install`: a new lane installed for every project with its first version.
  */
-export async function readPublishPreview(id: string, target: { profile?: string; scope?: 'global' | 'project'; project?: string }, signal?: AbortSignal): Promise<PublishPreview> {
-  const query = new URLSearchParams(Object.entries(target).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== ''));
+export async function readPublishPreview(id: string, target: { profile?: string; install?: boolean }, signal?: AbortSignal): Promise<PublishPreview> {
+  const query = new URLSearchParams({ ...(target.profile ? { profile: target.profile } : {}), ...(target.install ? { install: '1' } : {}) });
   return publishPreview(await request(`${at(id)}/publish${query.size ? `?${query}` : ''}`, { signal }));
 }
 
 export const publishPreviewOf = publishPreview;
 export const migrationPreviewOf = (value: unknown): MigrationPreview => {
   const row = record(value);
-  return { ...publishPreview({ ...row, profiles: [] }), lane: text(row.lane), projects: strings(row.projects) };
+  return { ...publishPreview({ ...row, profiles: [] }), lane: text(row.lane) };
 };
 
 /** Publishes what the preview showed; the host answers `stale-preview` (with the new one) when anything changed since. */
 export async function publishDraft(id: string, preview: PublishPreview): Promise<{ lane: string; profile: string; version: number }> {
   const row = await request(`${at(id)}/publish`, { method: 'POST', body: {
     rev: preview.rev, profile: preview.profile, base: preview.base, contentHash: preview.contentHash, reviewHash: preview.reviewHash,
-    scope: preview.scope, ...(preview.project ? { project: preview.project } : {}),
+    ...(preview.install ? { install: true } : {}),
   } });
   if (typeof row.lane !== 'string') throw garbled();
   return { lane: row.lane, profile: text(row.profile), version: count(row.version) };

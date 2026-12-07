@@ -27,7 +27,7 @@ pf file dep add <blocking> <blocked> [--kind KIND]  # "A blocks B" = pf file dep
 pf file dep rm <blocking> <blocked> [--kind KIND]
 pf file dep list <id>
 pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]
-pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R]
+pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R] | --disagree "<one sentence>"
 ```
 
 `create` flags: `--project` (REQUIRED — there is no default project
@@ -207,15 +207,19 @@ once — an analysis task that writes its draft into the ticket's
 `## 分析` section itself (`pf task analysis-write`); the create's output
 names the task, says it is queued for a free slot, or says 未安排分析 (no daemon reachable —
 fall back to a session errand). A ticket a workflow step files
-(`pf step hub file`) gets no automatic analysis. The draft stays unconfirmed until the owner
-runs `pf file analysis confirm <id>` (a `needs_owner` ticket moves to
-`ready` in the same write); the owner may instead explicitly waive
-the analysis with one dated line 「免分析」. An execution ticket in
-preparation or parked has its analysis in the old format, written against a stale base, or after
-a materially changed scope is re-scheduled with `pf file analysis redo <id>`:
+(`pf step hub file`) gets no automatic analysis. When the analysis finishes the daemon
+decides the ticket (ready, waiting on a person with its questions in a comment, or an
+independent plan review first); a body that already carries its `## 分析` — a session's
+report, or the owner's dated 「免分析」 waiver — is decided at create the same way. A
+ticket waiting on a person is answered with `pf file analysis confirm <id>` (accept every
+recommendation, ready) or `pf file analysis answer <id> --content <answers>` (back to
+draft, an update round); an AI-started ticket needs `--approve` on either, a maintainer's,
+only when the owner has said so. The analysis of an execution ticket in
+preparation or parked — in the old format, written against a stale base, or after
+a materially changed scope — is re-scheduled with `pf file analysis redo <id>`:
 the daemon keeps the old `## 分析` section verbatim in `## 历次分析`, schedules
-the same analysis prompt a create uses, and the new draft stays unconfirmed
-(auto-pull skips it) until `pf file analysis confirm`. A claimed, running or
+the same analysis prompt a create uses, and the new draft is decided again
+when it finishes. A claimed, running or
 terminal ticket, or one with a local execution job, a running analysis task
 or a pending analysis request, is refused with the reason. Across the
 machines sharing one AIHub a ticket has at most one analysis round: a redo
@@ -225,7 +229,7 @@ machine's round holds is refused (the redo) or not scheduled (the create's
 the round to lapse after 5 minutes when its machine is gone, then retry.
 An answer that the AIHub must be upgraded first means exactly that: upgrade
 the AIHub before the machines. `pf file analysis confirm` confirms
-the TICKET TEXT only and sets no override. The flow, the 7-item report
+the TICKET TEXT only and sets no override. The flow, the 8-item report
 format, the boundary against grilling and the pre-submit confirmation rule
 are defined once in `verbs/submit.md` (the analysis check) — this fragment
 adds nothing to them.
@@ -327,8 +331,9 @@ only). The run's wrap marks each note `handled`, `pending`, `follow_up` or
 - `pf file note resolve <note> --agree`, or `--defer --milestone M` /
   `--defer --wi W` (exactly one target) with an optional `--reason`. Only
   the work item's reporter, a project maintainer or an admin concludes a
-  note; AIHub records the role. A disagreement files a follow-up work item
-  for the note (the host page's 「不同意」).
+  note; AIHub records the role. `--disagree "<one sentence>"` files the
+  follow-up work item (draft, a follows_up of the note's work item) and
+  concludes the note in the same create (the host page's 「不同意」).
 - Present a note by its kind, title, reason and evidence; never conclude one
   for the owner on your own reading.
 

@@ -398,6 +398,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
       {report && <p className="work-callout work-prose">{report}</p>}
       {!task && item.status === 'parked' && item.bundle && watchable && read?.value &&
         <LaneConfirm wi={item.id} profile={profile} workspace={workspace} onResumed={() => { retry(); execution.retry(); }} />}
+      {!task && item.status === 'needs_owner' && item.bundle && watchable && read?.value &&
+        <PrepDecision wi={item.id} profile={profile} workspace={workspace} aiStarted={item.source === 'ai'} onDecided={retry} />}
       {!read ? <Note kind="loading">正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
         ? <Note kind="error" retry={retry}>{read.error}</Note> : task && !report ? <p className="work-callout">
           {runningTask(status) ? '任务仍在运行，完成后可查看报告。' : '暂无任务报告。'}
@@ -474,6 +476,47 @@ function LaneConfirm({ wi, profile, workspace, onResumed }: { wi: string; profil
 }
 
 /**
+ * 待人回答: the preparation put questions to a person (they are in the work item's comments). 按建议放行 accepts every
+ * recommendation; 回答并重新分析 records the answers and lets the analysis update its plan. A work item an AI started also
+ * needs a maintainer's approval, given with either; the AIHub refuses it from anyone else.
+ */
+function PrepDecision({ wi, profile, workspace, aiStarted, onDecided }: {
+  wi: string; profile: string; workspace?: string; aiStarted: boolean; onDecided: () => void;
+}) {
+  const [text, setText] = useState('');
+  const [approve, setApprove] = useState(false);
+  const [state, setState] = useState<{ sending?: 'confirm' | 'answer'; error?: string; detail?: string }>({});
+  const blocked = aiStarted && !approve;
+  async function send(action: 'confirm' | 'answer') {
+    setState({ sending: action });
+    try {
+      await request(`${api}/prep`, { body: { ...cellQuery(wi, profile, workspace), action, ...(action === 'answer' ? { text } : {}),
+        ...(approve ? { approve: true } : {}) } });
+      toast(action === 'confirm' ? '已按建议放行，工单转为就绪' : '已记下回答，工单回到草稿重新分析');
+      setState({});
+      setText('');
+      onDecided();
+    } catch (error) {
+      setState(writeRefused(error) ? { error: '主机拒绝了这次操作，什么都没有改。', detail: error.message } : { error: `无法确认是否已记下：${errorText(error)}` });
+    }
+  }
+  return <div className="work-callout work-prep-decision" role="group" aria-label="待人回答">
+    <strong>这张工单在等人回答</strong>
+    <p>准备期的问题列在工单评论里，推荐写在分析的「问人清单」中。按建议放行会把每条推荐记进「已定」；有不同意见就写下回答，分析会据此更新方案。</p>
+    {aiStarted && <label className="work-prep-approve"><input type="checkbox" checked={approve} onChange={event => setApprove(event.target.checked)} />
+      同意立项（这张工单由 AI 发起，需要维护者同意）</label>}
+    <textarea aria-label="回答" rows={4} value={text} onChange={event => setText(event.target.value)} placeholder="写下你的回答（可选）" />
+    <div className="work-prep-actions">
+      <Button kind="primary" size="small" disabled={Boolean(state.sending) || blocked} onClick={() => void send('confirm')}>
+        {state.sending === 'confirm' ? '正在放行…' : '按建议放行'}</Button>
+      <Button size="small" disabled={Boolean(state.sending) || !text.trim()} onClick={() => void send('answer')}>
+        {state.sending === 'answer' ? '正在提交…' : '回答并重新分析'}</Button>
+    </div>
+    {state.error && <ErrorDetail detail={state.detail}>{state.error}</ErrorDetail>}
+  </div>;
+}
+
+/**
  * The design's 建工单: the Cell·项目 of the workspace, title and goal, both required. The title is pf's one-line --goal
  * and the goal text the ticket body (what to deliver and how to accept it). The 工作流 (the lane) starts empty: pf then
  * files a registration ticket the daemon never claims (「登记」); a lane queues it to run (「加入队列」). The lanes offered
@@ -505,8 +548,8 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
     return () => controller.abort();
   }, [workspace, lanesRead]);
   const builtinNames = new Set(lanes.value?.builtin.map(row => row.name) ?? []);
-  // The chosen project's installs on its AIHub; a public name equal to a built-in one never runs here (WFC-122).
-  const installs = lanes.value?.hubs.find(hub => hub.profile === pair?.profile)?.projects.find(row => row.project === pair?.project)?.installs
+  // The lanes installed on the chosen project's AIHub (every project's); a public name equal to a built-in one never runs here (WFC-122).
+  const installs = lanes.value?.hubs.find(hub => hub.profile === pair?.profile)?.installs
     .filter(row => row.status === 'active' && !builtinNames.has(row.name)) ?? [];
   // A local lane named like an installed one is shadowed by the install.
   const locals = lanes.value?.local.filter(row => !installs.some(item => item.name === row.name)) ?? [];
@@ -597,9 +640,8 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
         <option value="">不执行，只登记</option>
         {lanes.value && lanes.value.builtin.length > 0 && <optgroup label="内置">
           {lanes.value.builtin.map(row => <option key={row.name} value={row.name}>{row.name}</option>)}</optgroup>}
-        {installs.length > 0 && <optgroup label="本项目已安装">
-          {installs.map(row => <option key={row.name} value={row.name}>{`${row.name} · v${row.version}${row.latest > row.version ? `（有新版本 v${row.latest}）` : ''}`}</option>)}</optgroup>}
-        {locals.length > 0 && <optgroup label="本地">
+        {installs.length + locals.length > 0 && <optgroup label="已安装">
+          {installs.map(row => <option key={row.name} value={row.name}>{`${row.name} · v${row.version}${row.latest > row.version ? `（有新版本 v${row.latest}）` : ''}`}</option>)}
           {locals.map(row => <option key={row.name} value={row.name}>{`${row.name} · 本地`}</option>)}</optgroup>}
       </select></Field>
     {!lanes.value && !lanes.error && <p className="desktop-field-hint" role="status">正在读取工作流…</p>}

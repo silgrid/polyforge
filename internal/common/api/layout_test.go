@@ -32,6 +32,7 @@ var layoutChecked = []any{
 	LanePin{}, WorkflowFile{}, WorkflowVersion{}, Workflow{}, WorkflowCatalog{},
 	WorkflowPublishRequest{}, WorkflowInstall{}, WorkflowInstallsList{},
 	WorkflowInstallRequest{}, WorkflowInstallResult{}, LaneRepinRequest{},
+	MarketState{}, MarketWorkflow{}, MarketCatalog{},
 	WorkItemSummary{}, ResumeParkedRequest{}, TransitionRequest{}, WrapRequest{},
 	Alert{}, AlertsList{}, AlertOpen{}, AlertClear{}, AlertChange{}, AlertSettings{},
 	RunNote{}, RunNoteTicket{}, RunNotesList{}, RunNoteAdd{}, RunNoteMark{}, RunNoteResolve{}, RunNoteDisagree{},

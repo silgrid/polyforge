@@ -25,11 +25,11 @@ var c4Sections = map[string]*regexp.Regexp{
 }
 
 // TestShippedStepsSayWhatTheyReadAndHandOff: per step of develop, epic,
-// micro, integrate and release, its skill file — or, without one, its
+// micro, integrate, release and rehearse, its skill file — or, without one, its
 // definition — carries both sections.
 func TestShippedStepsSayWhatTheyReadAndHandOff(t *testing.T) {
 	checked := 0
-	for _, name := range []string{"develop", "epic", "micro", "integrate", "release"} {
+	for _, name := range []string{"develop", "epic", "micro", "integrate", "release", "rehearse"} {
 		dir := filepath.Join(shippedLanes, name)
 		lane, errs := workflow.Load(dir)
 		if len(errs) > 0 {
