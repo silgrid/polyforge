@@ -1,0 +1,18 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/KnownRedWaive.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "reason": {
+      "type": "string"
+    },
+    "until": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "reason",
+    "until"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.KnownRedWaive",
+  "type": "object"
+}

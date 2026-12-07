@@ -696,14 +696,27 @@ describe('v0.3 host (station sessions, built-in AIHub)', () => {
   });
 
   it('carries the built-in AIHub as records and the capsule chain; nothing from the state dir but sessions', () => {
-    assert.deepEqual(manifest.records.counts, { projects: 1, users: 1, workItems: 2, dependencies: 0, comments: 0, events: 0, memories: 1,
+    assert.deepEqual(manifest.records.counts, { projects: 1, users: 1, workItems: 2, dependencies: 0, comments: 0, events: 0, notes: 2, memories: 1,
       conversations: 1, messages: 1 });
+    // run notes with the work items, oldest first, every column; the person who concluded one is among the users
+    assert.equal(manifest.records.files.notes, 'records/notes.jsonl');
+    assert.deepEqual(jsonl(members.get('records/notes.jsonl')), [
+      { id: 'win_v3a', work_item_id: 'wi_v3done', kind: 'decision', title: 'chose the safe default', body: '', evidence: '', step: 'plan', round: 1, spawn: 1,
+        machine_id: 'm-host', noted_at: '2026-12-01T00:01:00Z', created_at: '2026-12-01T00:00:00Z', state: 'agreed', mark_reason: null, marked_at: null,
+        resolution_reason: 'fine', resolved_by: 'usr_admin', resolved_at: '2026-12-01T00:04:00Z', resolved_basis: 'reporter', followup_wi_id: null,
+        defer_milestone: null, defer_wi_id: null },
+      { id: 'win_v3b', work_item_id: 'wi_v3open', kind: 'question', title: 'keep the old name?', body: 'both work', evidence: 'go test 0', step: 'build',
+        round: 2, spawn: 3, machine_id: 'm-host', noted_at: '2026-12-01T00:02:00Z', created_at: '2026-12-01T00:00:00Z', state: 'pending',
+        mark_reason: 'needs a person', marked_at: '2026-12-01T00:03:00Z', resolution_reason: null, resolved_by: null, resolved_at: null,
+        resolved_basis: null, followup_wi_id: null, defer_milestone: null, defer_wi_id: null }]);
     assert.deepEqual(jsonl(members.get('records/conversations.jsonl')), [{ id: 'cnv_g', kind: 'group', name: 'team room', created_at: '2026-12-01T00:00:00Z',
       members: ['usr_admin'] }]);
     assert.deepEqual(manifest.capsules.map(c => [c.workItemId, c.slug, c.lane]), [['wi_v3open', 'polyforge#1', 'develop']]);
     const schema = JSON.parse(members.get('records/schema.json').data);
     assert.deepEqual(schema.source.schemaVersions, { probed: { 'v0.2.1': true, 'v0.2.3': true, 'v0.2.4': true, 'v0.3.0': true }, recorded: ['v0.3.0'] });
     assert.match(schema.source.tables.conversations, /created_by/);
+    assert.match(schema.source.tables.wi_notes, /^CREATE TABLE wi_notes/);
+    assert.deepEqual(schema.files.notes.fields.map(x => x.name), Object.keys(jsonl(members.get('records/notes.jsonl'))[0]));
     assert.deepEqual([...members.keys()].filter(p => p.startsWith('files/')).sort(), ['files/AGENTS.md', 'files/notes/n.md']);
     assertNoSecrets(pkg.tar.toString('latin1'), 'the v0.3 package');
     assertNoSecrets(r.stdout + r.stderr + probe.stdout + probe.stderr, 'the v0.3 output');

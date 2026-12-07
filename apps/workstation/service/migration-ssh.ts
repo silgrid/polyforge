@@ -3,6 +3,8 @@ import { createWriteStream } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gunzipSync, constants as zlib } from 'node:zlib';
+import { manifestSummary } from '@polyforge/shared';
+import type { ManifestSummary } from '@polyforge/shared';
 import { askpassScript } from './migration-scripts.ts';
 
 // The data migration's ssh side (lanes/D29/MIGX-DESIGN/design.md §2, §3, §5): the job's one-time ed25519 key, the
@@ -226,11 +228,7 @@ export function tarFirstFile(stream: Buffer): { size: number; mtime: number; off
   }
 }
 
-/** What a package's manifest says, shown beside a candidate (design §3). */
-export type ManifestSummary = { exportId?: string; createdAt?: string; environment?: string; workspace?: string; entries?: number; bytes?: number; test?: string };
-
-/** The label a test run gives the packages it makes (export-v02.mjs --test-mark): the page lists those apart. */
-export const TEST_MARK = /^[a-z0-9][a-z0-9-]{0,31}$/;
+export type { ManifestSummary };
 
 /**
  * Reads manifest.json, the package's first member, from its first bytes (a truncated gzip inflated with
@@ -245,16 +243,11 @@ export function readManifest(head: Buffer, whole: boolean): { summary: ManifestS
   const size = Number.parseInt(out.subarray(124, 136).toString('utf8').replace(/\0.*$/s, '').trim(), 8);
   if (name !== 'manifest.json' || !Number.isSafeInteger(size)) return 'not-package';
   if (out.length < 512 + size) return whole ? 'not-package' : 'more';
-  let manifest: any;
+  let manifest: unknown;
   try { manifest = JSON.parse(out.subarray(512, 512 + size).toString('utf8')); }
   catch { return 'not-package'; }
-  // both package formats import (import-v02.mjs FORMATS: v1 from the released export kits, v2 since rc.1)
-  if (manifest?.format !== 'pf-v02-export/1' && manifest?.format !== 'pf-v02-export/2') return 'not-package';
-  const text = (value: unknown) => typeof value === 'string' ? value.slice(0, 4096) : undefined;
-  const number = (value: unknown) => Number.isSafeInteger(value) ? value as number : undefined;
-  return { summary: { exportId: text(manifest.exportId), createdAt: text(manifest.createdAt), environment: text(manifest.source?.environment),
-    workspace: text(manifest.source?.workspace), entries: number(manifest.totals?.entries), bytes: number(manifest.totals?.bytes),
-    ...(typeof manifest.test === 'string' && TEST_MARK.test(manifest.test) && { test: manifest.test }) } };
+  const summary = manifestSummary(manifest);
+  return summary ? { summary } : 'not-package';
 }
 
 /**

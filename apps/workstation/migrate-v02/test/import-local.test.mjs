@@ -369,6 +369,46 @@ test('apply imports every category through pf and the host, with new ids and rew
   assert.equal(host.requests.filter(r => r.method === 'POST').length, 3);
 });
 
+test('run notes travel as one comment on each imported work item and as a section of every work item\'s reference, never as AIHub run notes', async t => {
+  const evidence = 'go test ./...\n```\nok';
+  const s = await localScene(t, { records: { notes: [
+    { id: 'win_a', wi: W.C2, kind: 'question', title: 'keep the old name?', body: `asked about ${W.P}`, evidence, state: 'pending', mark: 'needs a person' },
+    { id: 'win_b', wi: W.C2, kind: 'out_of_scope', title: 'the old script too', state: 'disagreed', resolution: 'file it', followup: W.X },
+    { id: 'win_c', wi: W.X, kind: 'risk', title: 'a race', state: 'deferred', milestone: 'rc.3' },
+  ] } });
+  await fakeHost(t, s);
+  const preview = await runAsync(s, 'inspect', '--decisions', decisions(s));
+  assert.equal(preview.out.counts.notes, 2, 'the open work items\' notes');
+  assert.equal(preview.out.recordCounts.notes, 3);
+  const { code, out } = await runAsync(s, 'apply', '--decisions', decisions(s));
+  assert.equal(code, 0, JSON.stringify(out));
+  assert.equal(out.report.noteComments, 1);
+  const pf = s.pf();
+  const C2 = byAttr(pf, W.C2);
+  const P = byAttr(pf, W.P);
+  const carried = pf.comments.filter(c => c.work_item_id === C2.id && c.body.includes(`[v02-notes:${W.C2}]`));
+  assert.equal(carried.length, 1);
+  const body = carried[0].body;
+  assert.match(body, /^> v0.2 导入 \[v02-notes:wi_childtwo0+\]：原工单 workstation#2 的运行记录 2 条/);
+  assert.ok(body.includes('「待确认」页签里看不到它们'), body);
+  assert.ok(body.includes('### 待确认：keep the old name?（待确认）') && body.includes('### 范围外：the old script too（已不同意）'), body);
+  assert.ok(body.includes(`asked about ${P.id}`), 'old ids in the text are mapped');
+  assert.ok(body.includes('````text\ngo test ./...\n```\nok\n````'), 'the evidence fence outlasts its backticks');
+  assert.ok(body.includes('收尾理由：needs a person'));
+  assert.ok(body.includes('结论：file it（Bob（usr_bob），2026-11-21T10:00:00Z）；后续工单 workstation#4'), body);
+  // no run note is written: nothing but pf file create/comment/edit and remember reaches AIHub
+  assert.ok(!s.calls().some(c => c.argv.includes('note')), 'no pf ... note call');
+  // the reference material keeps every work item's notes, the closed one's too
+  const closed = readFileSync(join(s.out, 'work-items/workstation-4.md'), 'utf8');
+  assert.match(closed, /## 运行记录\n\n> 导入的运行记录不会写进这台主机 AIHub 的运行记录，「待确认」页签里看不到它们/);
+  assert.ok(closed.includes('### 风险：a race（已延后）') && closed.includes('延后到里程碑 rc.3'), closed);
+  assert.ok(readFileSync(join(s.out, 'work-items/workstation-2.md'), 'utf8').includes('### 待确认：keep the old name?（待确认）'));
+  // a retry finds the comment it already wrote and writes no second
+  const again = await runAsync(s, 'apply', '--decisions', decisions(s));
+  assert.equal(again.code, 0, JSON.stringify(again.out));
+  assert.equal(s.pf().comments.filter(c => c.body.includes(`[v02-notes:${W.C2}]`)).length, 1);
+});
+
 function byMem(pf, oldId) {
   return pf.memories.find(m => m.tags.includes(`v02:${oldId}`) && m.status === 'active');
 }

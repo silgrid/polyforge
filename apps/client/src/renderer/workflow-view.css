@@ -246,6 +246,9 @@
 
 /* The page head's actions (工作流市场, 新建工作流) and the market dialog: one tab per source, a row per lane. */
 .work-page-head > .wf-head-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 8px; }
+/* A phone keeps 工作流市场 on the title's row: at 360 px the title block's 240 px basis would push it onto a row of its own. */
+.wf-page[data-phone] .work-page-head { flex-wrap: nowrap; align-items: center; }
+.wf-page[data-phone] .work-page-head > div:first-child { flex-basis: auto; }
 .wf-market-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
 .wf-market-tab { padding: 6px 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; cursor: pointer; }
 .wf-market-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text); font-weight: 600; }

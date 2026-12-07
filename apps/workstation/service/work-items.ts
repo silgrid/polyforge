@@ -13,11 +13,11 @@ import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wi
 import type { Pf, ReadFailure } from './station-pf.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
 import { dataDir, userHomeDir } from '@polyforge/pf-core/config';
-import { protocol, wistatus } from '@polyforge/pf-core/contract';
+import { api, protocol, wistatus } from '@polyforge/pf-core/contract';
 import { installedLanes, laneCacheRoot } from '@polyforge/pf-core/workflow';
 import { answer as answerOp, opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
-import { analysisEnqueue, analysisWanted, checkPlacementProject, fileAnalysisAnswer, fileAnalysisConfirm, fileCreate, fileShow, fileToReady, laneFor,
-  stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
+import { analysisEnqueue, analysisWanted, checkPlacementProject, fileAnalysisAnswer, fileAnalysisConfirm, fileCreate, fileNoteList, fileShow, fileToReady,
+  laneFor, stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
 import { queue } from '@polyforge/pf-cli/verbs/queue';
 import { watchOnce, watchTranscript } from '@polyforge/pf-cli/verbs/watch';
 import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
@@ -89,6 +89,11 @@ const contentCap = 128 * 1024;
 // The comments a detail carries: the latest this many, each body at most this long.
 const commentLimit = 200;
 const commentCap = 64 * 1024;
+// The run notes a detail carries: AIHub keeps at most 200 per work item; each text at most this long.
+const noteTextCap = 8 * 1024;
+const noteKinds = new Set(['decision', 'question', 'notice', 'out_of_scope', 'risk']);
+const noteStates = new Set(['open', 'handled', 'pending', 'follow_up', 'dropped', 'agreed', 'disagreed', 'deferred']);
+const notesUnavailable = '无法读取此工单的运行记录';
 const eventLimit = 40;
 const watchedJobs = 16;
 const pairConcurrency = 4;
@@ -173,6 +178,30 @@ export function workComments(value: unknown) {
     return [{ id, author: line(raw.author) ?? '', body, createdAt, ...(replyTo ? { replyTo } : {}) }];
   }).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   return rows.length ? rows.slice(-commentLimit) : undefined;
+}
+
+/**
+ * A work item's run notes as `pf file note list <wi>` carries them (api.RunNote), oldest first: what the page shows of
+ * each — its kind and state, the agent's text, where it was noted, the wrap's mark and a person's conclusion. One the
+ * page cannot show (no id or time, an unknown kind or state, a title that is no text) is left out; none is undefined.
+ */
+export function workNotes(value: unknown) {
+  if (!Array.isArray(value)) return;
+  const rows = value.flatMap(entry => {
+    const raw = record(entry);
+    const id = line(raw?.id, 128);
+    const notedAt = moment(raw?.noted_at);
+    const title = line(raw?.title, 1024);
+    if (!raw || !id || !notedAt || !title || !noteKinds.has(raw.kind as string) || !noteStates.has(raw.state as string)) return [];
+    const text = (key: string) => cappedText(raw[key], noteTextCap) || undefined;
+    const round = Number.isSafeInteger(raw.round) && (raw.round as number) > 0 ? raw.round as number : undefined;
+    const optional = { body: text('body'), evidence: text('evidence'), step: line(raw.step, 64), round, markReason: text('mark_reason'),
+      resolutionReason: text('resolution_reason'), followupWi: line(raw.followup_wi, 128), deferMilestone: line(raw.defer_milestone),
+      deferWi: line(raw.defer_wi, 128) };
+    return [{ id, kind: raw.kind as string, state: raw.state as string, title, notedAt,
+      ...Object.fromEntries(Object.entries(optional).filter(([, field]) => field !== undefined && field !== '')) }];
+  }).sort((a, b) => Date.parse(a.notedAt) - Date.parse(b.notedAt));
+  return rows.length ? rows : undefined;
 }
 
 /**
@@ -1290,7 +1319,15 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
         // Host login cookie only, as every route here: a step agent never holds one, so it cannot read these comments
         // through the host (its own AIHub reads go through the station).
         const comments = workComments(value?.comments);
-        json(res, 200, { item: { ...item, ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}) } });
+        // Read only once the project is known to be in scope; a failure leaves the detail whole and says why.
+        const read = await run(cell, 'file note list', async ctx => wire(api.RunNotesList, await fileNoteList(ctx, { ref: item.id })));
+        verify();
+        const listed = decoded(read);
+        const notes = workNotes(listed?.notes);
+        const predates = read instanceof PfRefusal && (read.code === 'HTTP-404' || read.code === 'HTTP-405');
+        const reason = listed ? undefined : predates ? 'AIHub 的版本还没有运行记录' : pfMessage(read);
+        const noteFields = listed ? (notes ? { notes } : {}) : { notesError: reason ? `${notesUnavailable}：${reason}。` : `${notesUnavailable}。` };
+        json(res, 200, { item: { ...item, ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields } });
       }
       return true;
     }
