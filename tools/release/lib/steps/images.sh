@@ -4,7 +4,8 @@
 # (--build-context base=oci-layout://ARTIFACTS/base/…/oci@digest), stage 0 (bundle.mjs + segfetch.mjs) + boot-station.sh
 # + enter-station.sh + channel.json (the new format, the dev key) + base.json (level, version = this release, stage0),
 # label ai.silgrid.polyforge.stage0, one COPY and an offline self-check RUN. No Bundle: a new volume's first boot
-# downloads the channel's. PF_CHANNEL_KEY_ID is not passed: the Containerfile's default (DEV_KEY_ID) is asserted.
+# downloads the channel's. PF_CHANNEL_KEY_ID is passed only when the run's key is not the dev key (a rehearsal's test
+# images): otherwise the Containerfile's default (DEV_KEY_ID) is asserted.
 # Built by this run's own docker-container builder (the only kind that reads an OCI layout; removed at the end),
 # loaded into Docker as KIRI_REPO:286-<tag>-<arch> and, from the same build, written by BuildKit as the image's archive
 # W/image-<arch>/image.tar (`--output type=docker,dest=…`, layers uncompressed: manifest.json, index.json, oci-layout,
@@ -36,9 +37,11 @@ expected_env=(NODE_ENV=production XDG_CONFIG_HOME=/var/lib/polyforge/station/pol
 host_file=polyforge-base-$VERSION-amd64.tar.zst
 run rm -rf "$W/channel-config" "$W/host"
 run mkdir -p "$W/channel-config" "$W/host"
-note "W/channel-config/channel.json ← {channel: $DIST_CHANNEL, origins: [$DL_ORIGIN], root: /channels/$DIST_CHANNEL, keyId: $DEV_KEY_ID, publicKeyPem}"
-dry || write_channel_json "$W/channel-config/channel.json" "$DIST_CHANNEL" "$PUBKEY" "$DL_ORIGIN"
-check "channel.json 的 keyId 是 $DEV_KEY_ID" test "$(dryval "$DEV_KEY_ID" jq -r .keyId "$W/channel-config/channel.json")" = "$DEV_KEY_ID"
+note "W/channel-config/channel.json ← {channel: $DIST_CHANNEL, origins: [$DL_ORIGIN], root: /channels/$DIST_CHANNEL, keyId: $DIST_KEY_ID, publicKeyPem}"
+dry || write_channel_json "$W/channel-config/channel.json" "$DIST_CHANNEL" "$DIST_PUBKEY" "$DL_ORIGIN"
+check "channel.json 的 keyId 是 $DIST_KEY_ID" test "$(dryval "$DIST_KEY_ID" jq -r .keyId "$W/channel-config/channel.json")" = "$DIST_KEY_ID"
+key_arg=() gate_key=()
+[[ $DIST_KEY_ID == "$DEV_KEY_ID" ]] || { key_arg=(--build-arg "PF_CHANNEL_KEY_ID=$DIST_KEY_ID"); gate_key=(--key-id "$DIST_KEY_ID"); }
 # What test-in-image.sh mounts into the image for its tests (node_modules, packages, workflows, test/fixtures/transcripts;
 # apps/ as /v, of which the tests copy workstation/ and client/src/shared/), read there as node (1000:1000): readable by
 # others, or the tests die on their first import. The kit runs under umask 022 (dev-release.sh); a node_modules a deps
@@ -70,9 +73,9 @@ for arch in "${ARCHES[@]}"; do
     --output type=docker --output "type=docker,dest=$image/image.tar,compression=uncompressed,force-compression=true" \
     --build-context "base=oci-layout://$bdir/oci@$digest" \
     --build-context "bundle-channel=$W/channel-config" --build-arg "PF_IMAGE_VERSION=$VERSION" \
-    --build-arg "PF_BASE_LEVEL=$BASE_LEVEL" --build-arg "PF_REVISION=$TAG" \
+    --build-arg "PF_BASE_LEVEL=$BASE_LEVEL" --build-arg "PF_REVISION=$TAG" "${key_arg[@]}" \
     -f workstation/kiri/Containerfile -t "$tag" . || die "主机镜像 $arch 构建失败（见 $L/image-$arch.log）"
-  # The release gates, with the real dev key (no --key-id): labels, base.json, channel.json, no seed, self-check,
+  # The release gates, with the run's key id (none given: the dev key's): labels, base.json, channel.json, no seed, self-check,
   # offline status, offline first boot (backoff), first boot from a local test channel to READY and a clean stop, then
   # the in-image test groups as node.
   # Under emulation (arm64 through QEMU on this x86 host) the in-image test groups are not conclusive (MIMG §4: /proc
@@ -80,7 +83,7 @@ for arch in "${ARCHES[@]}"; do
   # (W/image-arm64/emulated-test-failures.txt) for the owner's real-Mac run; on the host's own arch everything must pass.
   run mkdir -p "$W/tmp"
   run rm -f "$image/emulated-test-failures.txt"
-  if ! run_to "$L/image-gates-$arch.log" flock "$HEAVY_LOCK" env TMPDIR="$W/tmp" bash "$P/workstation/kiri/base/test-in-image.sh" "$tag" --host; then
+  if ! run_to "$L/image-gates-$arch.log" flock "$HEAVY_LOCK" env TMPDIR="$W/tmp" bash "$P/workstation/kiri/base/test-in-image.sh" "$tag" --host "${gate_key[@]}"; then
     gates_ok=$(grep -c '^gate .*: ok$' "$L/image-gates-$arch.log")
     if [[ $arch == "$(dpkg --print-architecture 2> /dev/null || echo amd64)" || $gates_ok != "$IMAGE_GATES" ]] ||
        ! grep -qx 'test-in-image: FAILED: tests' "$L/image-gates-$arch.log"; then

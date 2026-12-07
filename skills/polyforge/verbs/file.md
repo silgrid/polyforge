@@ -20,7 +20,7 @@ involved.
 pf file create --project P --goal G [flags]        # or --stdin for a full JSON body
 pf file edit <id> [flags]                           # or --stdin
 pf file comment <id> --body TEXT [--reply-to COMMENT]
-pf file show <id>
+pf file show <id> [--events]                        # --events: also AIHub's event history
 pf file dep add <blocking> <blocked>                # "A blocks B" = pf file dep add A B
 pf file dep rm <blocking> <blocked>
 pf file dep list <id>
@@ -283,6 +283,19 @@ body and an optional `reply_to`.
   page shows them too. Messages anchored with `pf msg send --about-wi` are
   NOT part of this list — they show only in the console (see
   `message.md`).
+- **Event history.** `pf file show <id> --events` adds the ticket's AIHub
+  events (filed, claimed, paused, ended with its status and note, canceled,
+  closed, attrs written…): `--json` keeps them in `attrs.events`, the human
+  face lists one line each. Read-only; a step agent cannot run it.
+
+## Follow-ups (跟进台账)
+
+`pf file followup list|add|claim|dismiss|import-memories` reads and writes
+the follow-up ledger, an AIHub table of the items delivered work items leave
+for later. When to run which, and the owner-only rule for claiming and
+dismissing, is `verbs/followup.md`; the flags and the refusals are
+`docs/reference/commands.md` (`pf file followup`). A workflow step agent
+cannot reach it: the CLI's step guard refuses `file` before any wire call.
 
 ## Dependencies
 

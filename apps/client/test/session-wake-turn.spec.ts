@@ -29,7 +29,7 @@ const bgRun = { command: 'sleep 30 && echo done' };
 const startedText = '后台任务已经启动，结束时这边会收到通知，到时我再把输出给你看。';
 const noticeText = 'Background task `c8ac0b73` succeeded\ncommand: sleep 30 && echo done · exit code 0 · duration 30.0s · log: /tmp/c8ac0b73.log';
 const doneText = '后台任务跑完了，输出是：done';
-const texts = ['用后台任务跑', '后台任务已经启动', 'Background task', '后台任务跑完了', '先读日志', '下一个问题', '下一个回答', '输出是', '再读一下输出'];
+const texts = ['用后台任务跑', '后台任务已经启动', '后台任务：', '后台任务跑完了', '先读日志', '下一个问题', '下一个回答', '输出是', '再读一下输出'];
 
 /** Answers the session's history from `rows()`, read on every request. */
 async function routeHistory(page: Page, id: string, rows: () => Row[]) {
@@ -102,7 +102,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 const folded = ['user:用后台任务跑', 'fold', 'head:pi/glm-5.3', 'say:后台任务已经启动', 'say:后台任务跑完了'];
-const opened = ['user:用后台任务跑', 'fold', 'tool:bg_run', 'say:后台任务已经启动', 'notice:Background task',
+const opened = ['user:用后台任务跑', 'fold', 'tool:bg_run', 'say:后台任务已经启动', 'notice:后台任务：',
   'tool:bg_output', 'head:pi/glm-5.3', 'say:后台任务跑完了'];
 
 test('Pi live: a background-task wake continues the turn — the notice in place, one head, its reply the answer; it folds as one', async ({ page, request }) => {
@@ -131,11 +131,15 @@ test('Pi live: a background-task wake continues the turn — the notice in place
   // Running, only the wake's round is open under the turn's one head; the round before folds, its last reply shown;
   // the at-work line continues it.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', 'head:pi/glm-5.3', 'say:后台任务已经启动',
-    'notice:Background task', 'tool:bg_output', 'working']);
+    'notice:后台任务：', 'tool:bg_output', 'working']);
   await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*已唤醒 1 次 · 1 次工具调用$/);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
   await expect(heads(page)).toHaveText(['pi/glm-5.3', 'pi/glm-5.3']);
-  await expect(thread(page).locator('.session-notice-row')).toHaveText(`后台任务：${noticeText}`);
+  // A one-line card: what the work was, how it ended and how long it took (notice-card.ts reads the extension's words).
+  const card = thread(page).locator('.session-notice-row');
+  await expect(card.locator('.session-notice-title')).toHaveText('后台任务：sleep 30 && echo done');
+  await expect(card.locator('.session-notice-state')).toHaveText('已完成');
+  await expect(card.locator('.session-notice-time')).toHaveText('30 秒');
   // The earlier answer is no longer the turn's answer while the wake runs.
   await expect(article(page, '后台任务已经启动')).toHaveAttribute('data-intermediate', 'true');
 
@@ -217,7 +221,7 @@ test('a wake by another model shows 「改用」 where it changed — folded on 
     await fold(page).click();
     // Open, the switch shows where it happened, and only there.
     await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', 'tool:bg_run',
-      'say:后台任务已经启动', 'notice:Background task', 'say:后台任务跑完了', 'tool:bg_output', 'head:pi/glm-5.3', 'say:输出是']);
+      'say:后台任务已经启动', 'notice:后台任务：', 'say:后台任务跑完了', 'tool:bg_output', 'head:pi/glm-5.3', 'say:输出是']);
     await expect(marker(page, '后台任务跑完了')).toHaveText('改用 kimi-k2');
     await expect(marker(page, '后台任务已经启动')).toHaveCount(0);
     await expect(marker(page, '输出是')).toHaveCount(0);
@@ -256,7 +260,7 @@ test('a wake after a turn that had already folded keeps its round folded while i
   // Running, the round before the wake folds under its one line, its last reply shown; the wake's round is open; no
   // second head.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', 'head:pi/glm-5.3', 'say:后台任务已经启动',
-    'notice:Background task', 'working']);
+    'notice:后台任务：', 'working']);
   await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*已唤醒 1 次 · 1 条消息 · 2 次工具调用$/);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
   const done = reply(doneText, 'glm-5.3', 'zai', 36);
@@ -270,7 +274,7 @@ test('a wake after a turn that had already folded keeps its round folded while i
   await expectAnswer(page, '后台任务跑完了', []);
   await fold(page).click();
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', 'say:先读日志',
-    'tool:读取 run.log', 'tool:bg_run', 'say:后台任务已经启动', 'notice:Background task', 'head:pi/glm-5.3', 'say:后台任务跑完了']);
+    'tool:读取 run.log', 'tool:bg_run', 'say:后台任务已经启动', 'notice:后台任务：', 'head:pi/glm-5.3', 'say:后台任务跑完了']);
   await expectAnswer(page, '后台任务跑完了', ['先读日志', '后台任务已经启动']);
   // Read back after a reload it starts folded under the wake's answer.
   await reopen(page, /^Pi 历史/);
@@ -305,21 +309,21 @@ test('Claude: a turn Claude starts by itself after background work continues the
   await runCall(request, 'seed-claude', 12, 'Read', { file_path: '/tmp/b7x2k9.output' });
   // Running: the round before folds, its answer shown; the notice and the new round continue the turn under its one head.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', head,
-    'say:后台任务已经启动', 'notice:Background task', 'say:再读一下输出', 'tool:读取 /tmp/b7x2k9.output', 'working']);
+    'say:后台任务已经启动', 'notice:后台任务：', 'say:再读一下输出', 'tool:读取 /tmp/b7x2k9.output', 'working']);
   await expect(heads(page)).toHaveCount(2);
-  // A steer into a turn Claude started by itself is refused, not 「结果未知」: its text waits under 「这一轮结束后自动发送」
-  // (session-self-turn.spec.ts) and 取消发送 puts it back in the composer; Claude takes no 后续消息 (Pi's alone): the
-  // button is there, disabled, and says why.
+  // A steer into a turn Claude started by itself is refused, not 「结果未知」: it waits in the send queue with
+  // 「本轮结束后发送」 (session-send-queue.spec.ts) and 撤回 puts it back in the composer; 后续消息 is there too: the page
+  // holds it for the turn's end, as Claude has no queue of its own.
   const composer = page.getByLabel('消息', { exact: true });
   await composer.fill('顺便看下日志');
   await page.getByRole('button', { name: '引导', exact: true }).click();
-  const steer = thread(page).locator('article[data-pending]').filter({ hasText: '顺便看下日志' });
-  await expect(steer.getByRole('status')).toHaveText(/这一轮结束后自动发送/);
-  await steer.getByRole('button', { name: '取消发送', exact: true }).click();
+  const steer = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '顺便看下日志' });
+  await expect(steer.getByRole('status')).toHaveText('本轮结束后发送');
+  await steer.getByRole('button', { name: '撤回', exact: true }).click();
   await expect(steer).toHaveCount(0);
   await expect(composer).toHaveValue('顺便看下日志');
-  await expect(page.getByRole('button', { name: '后续消息', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: '后续消息', exact: true })).toHaveAttribute('title', /^Claude Code 不支持后续消息/);
+  await expect(page.getByRole('button', { name: '后续消息', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '后续消息', exact: true })).toHaveAttribute('title', /^这一轮结束后发送/);
   await expect(page.locator('.session-state')).toHaveText('运行中');
   const done = opus(doneText, 36);
   rows = [...rows, ['c6', look], ['c7', call(12, 'Read', { file_path: '/tmp/b7x2k9.output' })], ['c8', done]];
@@ -331,7 +335,7 @@ test('Claude: a turn Claude starts by itself after background work continues the
     await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*已唤醒 1 次 · 1 条消息 · 2 次工具调用 · 耗时 36 秒$/);
     await fold(page).click();
     await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', 'tool:运行 sleep 30 && echo done',
-      'say:后台任务已经启动', 'notice:Background task', 'say:再读一下输出', 'tool:读取 /tmp/b7x2k9.output', head, 'say:后台任务跑完了']);
+      'say:后台任务已经启动', 'notice:后台任务：', 'say:再读一下输出', 'tool:读取 /tmp/b7x2k9.output', head, 'say:后台任务跑完了']);
     await expectAnswer(page, '后台任务跑完了', ['后台任务已经启动', '再读一下输出']);
     await expect(heads(page)).toHaveCount(2);
   }

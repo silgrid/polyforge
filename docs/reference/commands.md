@@ -411,6 +411,14 @@ reference and answers `CORE-404`; the verb then fails `CORE-404 queue
 it never reads the full list instead. Read one ticket's body with `pf file
 show`.
 
+`pf file show <id> --events` also reads the ticket's AIHub event history
+(`GET /api/v1/work-items/{id}?include=events`): `--json` prints the body as
+AIHub answers it, the history in `attrs.events` (each row `id`,
+`created_at`, `actor`, `type`, `payload`); the human face appends one line
+per event after the dependency block — time, type, actor (`-` when none)
+and the payload as compact JSON unless it is empty. A step agent cannot run
+it: `file` is a data-plane verb the step guard refuses.
+
 Both list routes answer one page, `{items, total, next_cursor}`: newest
 first by `created_at`, then `id`; at most `--limit` rows (omitted: the
 server's 500, at most 1000); `total` is the page's row count; `next_cursor`
@@ -505,7 +513,8 @@ the heartbeat's receipt carries `telemetry_version` ≥ 1: per Cell its
 jobs — state (`claiming`, `running`, `needs_input`, `recovering`,
 `sealing`, `paused`), step and round, harness, model and effort, when the
 step's dispatch started, `throttled` (the dispatch waits out a rate-limit
-backoff), the context percent, and for `needs_input` the waiting question
+backoff; such a job names the step's candidate as its harness and model,
+`pi` alone for pi's default model), the context percent, and for `needs_input` the waiting question
 (its id, since when, a summary cut to 200 characters on the host) — its
 slots (`max`, `busy`, `pending`, `tasks_max`, `tasks_busy`) and its drain
 (`upgrade`, `connection` while an API key rotation drains it, or empty).
@@ -612,6 +621,64 @@ route answered 404: it predates them) — upgrade the AIHub`. Inside a
 workflow step or a task agent the verb is refused `DAEMON-403` like every
 data-plane verb. The ops are `alertsList` and `alertsConfig` in
 `@polyforge/pf-cli/verbs/fleet`.
+
+## `pf file followup` — the follow-up ledger
+
+The follow-up ledger (polyforge#357) is an AIHub table of the items
+delivered work items leave for later, one row per item of a project:
+items whose title has the same fingerprint (the ordered rule in
+`skills/polyforge/verbs/followup.md`) are one item, and every work item
+that reported it is one of its sources. A row is `unclaimed`, `claimed`
+by a work item of its project, or `dismissed` with a reason; a claim whose
+work item was canceled or failed reads as `unclaimed`, and an item
+reported again after its claiming work item finished goes back to
+`unclaimed`. Every action goes through the station's `/aihub` proxy:
+
+- `pf file followup list --project P [--state unclaimed|claimed|dismissed|all]
+  [--area A] [--source <id>] [--limit N] [--after <fu_id>]` — `GET
+  /api/v1/followups`, any reader of the project; `unclaimed` by default,
+  oldest first, 50 a page (at most 200). The human face is one row per
+  item (`ID STATE AREA SEVERITY SEEN SOURCE CLAIM TITLE`), then `<n> of
+  <total>` and `next: --after <fu_id>` while more pages remain, or `no
+  follow-up`; `--json` prints AIHub's answer as is (`{followups, total,
+  next?}`, each item with its `sources` and `occurrences`).
+- `pf file followup add <id> --title T [--body TEXT|-|@file] [--area A]
+  [--severity S] [--note <note id>] [--recurs <fu_id>]` — `POST
+  /api/v1/followups`: reports an item for work item `<id>`, which you must
+  be able to decide on (its reporter, a project maintainer or an admin;
+  `AUTH-403` otherwise). The title is one line of at most 200 bytes with at
+  least one word to fingerprint (`CORE-400`); `--recurs` names an existing
+  item this one is judged the same as. It prints `added`, `already in the
+  ledger: added this work item as a source` or `already reported by this
+  work item`, then the item.
+- `pf file followup claim <fu_id> --ticket <id>` — a project writer ties
+  the item to a work item of its project; the same claim again changes
+  nothing; an item another work item claimed is `CORE-409`
+  `FOLLOWUP_CLAIMED`, a dismissed one `FOLLOWUP_DISMISSED`.
+- `pf file followup dismiss <fu_id> --reason TEXT` — a reporter of one of
+  the item's source work items, a project maintainer or an admin; a claimed
+  item is `CORE-409` `FOLLOWUP_CLAIMED`; a dismissed one answers as it
+  stands.
+- `pf file followup import-memories --project P [--dry-run]` — copies the
+  memory ledger kept before the table (`doc.track` memories tagged
+  `followup`, titled `follow-up ledger: <project>#<seq>`; each title's
+  newest record) into the table: owning rows with their state, claim and
+  dismissal reason first, then pointer rows as one more source of the item
+  they point to. Running it again adds nothing; the memories are not
+  changed. A row it cannot write is named on stderr (`not imported: …`)
+  and the command exits 1 after writing the rest. It goes with the v0.3.0
+  release.
+
+A work item create may claim items in its own transaction
+(`claims_followups` in `POST /api/v1/work-items`): one that is not
+unclaimed refuses the whole create. A workflow step reports through the
+station only (`POST /api/v1/work-items/{id}/followups`, signed by the
+machine holding the work item's session while it wraps up; `CORE-409`
+`NOT_SESSION_MACHINE` / `NOT_WRAPPING` otherwise). An AIHub that predates
+the ledger answers the router's 404 and the verb fails `HTTP-404: file
+followup <action>: this AIHub has no follow-up ledger (its route answered
+404: it predates it) — upgrade the AIHub`. Inside a workflow step or a task
+agent the verb is refused `DAEMON-403` like every data-plane verb.
 
 ## `pf msg` — user-to-user messages
 
@@ -1322,13 +1389,14 @@ tag's `runner` is `gate.py`, its `runner_version` `2`.
 ## `pf step` — a step's one entry to the daemon
 
 ```
-pf step handoff --status <done|fail|blocked|cancel|waive|rewind> --body @file
+pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file
                 [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"]
 pf step ask "<question>" | pf step ask - (stdin)
 pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
 pf step memory show <id>
 pf step remember --type experience.wrap --title S [--tags a,b] <content | - | @file>
 pf step lock-check --repo <claim repo name>
+pf step heavy [--] <command> [args]...
 pf step hub get <wi>
 pf step hub list [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]
 pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]...
@@ -1343,6 +1411,23 @@ and answers 0 only while it still holds it. Every refusal — no lease, a
 lost lease, a token the server rejects, a missing command or a network
 error — means no merge may run; the answer carries no token.
 `merge.py` and `revert.py` run it before every real `gh pr merge`.
+
+`pf step heavy [--] <command> [args]...` runs one heavy command — a test
+run, a replay, a build — under a slot of the Host's heavy-run queue, the
+queue a step declaring `resources: { admission: heavy }` waits in (the same
+slots, load gate and order; `pf watch` shows the position). It asks the
+daemon (`heavy.enter`, then `heavy.wait` while queued), runs the command
+once granted with its output relayed, renews the slot every 30 s
+(`heavy.renew`) and releases it after (`heavy.release`); its exit status
+is the command's (128+n on signal n, 127 when it cannot start). A
+dispatch that already holds a slot — its step's own admission, or an
+enclosing `pf step heavy`, whose slot rides in `PF_HEAVY_LEASE` — runs
+the command at once. The wait stays inside half the step's shell-call
+bound (`BASH_MAX_TIMEOUT_MS`, `PF_TOOL_WINDOW_MS`, at most 10 minutes):
+past it the verb exits **75** with nothing run, and the same line run
+again keeps its place for 90 s. The command sees both bounds shortened
+by the time it waited. A killed verb's slot ends 90 s after its last
+renewal; every slot of a dispatch ends with its accepted hand-off.
 
 Inside a workflow step only: the step's one way to
 reach the daemon, and through it aihub. Outside a step (no `PF_WI_ID` +
@@ -2621,7 +2706,8 @@ project one; publishing needs a human user's key not scoped to a project
 its original publisher (an admin cannot publish for another); widening
 the original publisher; deleting the publisher or a global admin (a
 project workflow also its project's maintainer); installing and
-uninstalling the project's writer, maintainer or an admin. Errors keep
+uninstalling the project's maintainer or an admin (a writer gets
+`AUTH-403`: what every member's host runs is a maintainer's choice). Errors keep
 AIHub's code with the next move added: `CORE-404` (no such workflow,
 version or install — or a project workflow the caller cannot see),
 `CORE-409` with `extra.reason` `WORKFLOW_BASE_STALE`,

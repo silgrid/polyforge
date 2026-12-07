@@ -115,6 +115,25 @@ function userInput(text: string, images: readonly ImageAttachment[]) {
   };
 }
 
+type ThinkingBlock = { type: 'thinking'; thinking: string; durationMs?: number };
+
+/**
+ * An assistant frame's thinking summaries with text (a block with only its signature has none); `durationMs`: Claude's
+ * own measure of the frame's thinking, given to its last block.
+ */
+function thinkingContent(content: unknown, durationMs: unknown): ThinkingBlock[] {
+  if (!Array.isArray(content)) return [];
+  const found: ThinkingBlock[] = content.flatMap((item: unknown) => {
+    const block = record(item);
+    return block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim()
+      ? [{ type: 'thinking', thinking: block.thinking } as const] : [];
+  });
+  if (found.length && typeof durationMs === 'number' && Number.isSafeInteger(durationMs) && durationMs > 0) found.at(-1)!.durationMs = durationMs;
+  return found;
+}
+
+const hasToolUse = (content: unknown) => Array.isArray(content) && content.some(item => record(item).type === 'tool_use');
+
 function textContent(content: unknown, summarizeImages = false): TextBlock[] {
   if (typeof content === 'string') return content ? [{ type: 'text', text: content }] : [];
   if (!Array.isArray(content)) return [];
@@ -316,6 +335,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   let optionRequest: { id: string; finish: (error?: Error, value?: Frame) => void } | undefined;
   let replyAt = 0;
   const blocks = new Map<number, string>();
+  // The reply's thinking summaries, whole from their assistant frames: the reply's end keeps them before its text.
+  let held: ThinkingBlock[] = [];
   // The reply's thinking blocks still open, and its calls whose arguments are being written (call-progress.ts): the page
   // shows them while they last.
   const thinking = new Set<number>();
@@ -455,19 +476,28 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     close();
   }
 
-  function assistant(content: TextBlock[]): Frame {
+  function assistant(content: (TextBlock | ThinkingBlock)[]): Frame {
     return { role: 'assistant', content, timestamp: replyAt || Date.now(), api: 'claude-code', provider: 'claude', ...(model ? { model } : {}) };
   }
 
   function finishReply(content: TextBlock[]): void {
-    if (content.length) emit({ type: 'message_end', message: assistant(content) });
+    const whole = [...held, ...content];
+    if (whole.length) emit({ type: 'message_end', message: assistant(whole) });
     blocks.clear();
+    held = [];
     replyAt = 0;
   }
 
   function flushReply(): void {
-    if (blocks.size) finishReply([...blocks].sort(([a], [b]) => a - b)
+    if (blocks.size || held.length) finishReply([...blocks].sort(([a], [b]) => a - b)
       .flatMap(([, text]) => text ? [{ type: 'text', text }] : []));
+  }
+
+  /** The reply's start for the page, once: its first text, or its thinking's first words. */
+  function startReply(): void {
+    if (replyAt) return;
+    replyAt = Date.now();
+    emit({ type: 'message_start', message: assistant([]) });
   }
 
   function reportModel(value: unknown) {
@@ -498,6 +528,12 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (event.type === 'content_block_start' && block.type === 'thinking') {
       thinking.add(index);
       emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_start', contentIndex: index } });
+    } else if (event.type === 'content_block_delta' && thinking.has(index) && record(event.delta).type === 'thinking_delta') {
+      const text = record(event.delta).thinking;
+      if (typeof text !== 'string' || !text) return;
+      // Its first words start the reply on the page; a thinking block with none (no summary asked) starts nothing.
+      startReply();
+      emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: index, delta: text } });
     } else if (event.type === 'content_block_stop' && thinking.delete(index)) {
       emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_end', contentIndex: index } });
     } else if (event.type === 'content_block_start' && block.type === 'tool_use' && typeof block.name === 'string' && block.name &&
@@ -511,10 +547,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       const frame = calls.end(index);
       if (frame) emit(frame);
     } else if (event.type === 'content_block_start' && block.type === 'text') {
-      if (!replyAt) {
-        replyAt = Date.now();
-        emit({ type: 'message_start', message: assistant([]) });
-      }
+      startReply();
       const text = typeof block.text === 'string' ? block.text : '';
       blocks.set(index, text);
       if (text) emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: index, delta: text } });
@@ -1191,8 +1224,11 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       reportModel(message.model);
       // The frames of one request share its message id; an assistant frame carries a placeholder output count.
       usage.reportUsage(message.usage, message);
+      held.push(...thinkingContent(message.content, raw.thinking_duration_ms));
       const content = textContent(message.content);
       if (content.length) finishReply(content);
+      // Thinking before a call, with no text between: a reply of its own, before the call.
+      else if (held.length && hasToolUse(message.content)) finishReply([]);
       startTools(message.content);
     } else if (raw.type === 'user' && raw.isReplay !== true) {
       const content = record(raw.message).content;
@@ -1262,6 +1298,17 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       }
       throw error;
     }
+  }
+  // Claude streams no thinking text in this mode unless the session asks for summaries (they cost nothing more); a
+  // release that does not know the request refuses it, and the session runs on without them.
+  try {
+    await configureOption({ subtype: 'set_max_thinking_tokens', thinking_display: 'summarized' }, () => {});
+  } catch (error) {
+    if (closing || exited) {
+      if (!exited) await frames.exited;
+      throw error;
+    }
+    console.warn(`[claude] thinking summaries not requested: ${error instanceof Error ? error.message : String(error)}`);
   }
   started = true;
 

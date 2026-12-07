@@ -12,6 +12,11 @@ export type Config = {
   /** PF_STATION_ORIGIN, the primary origin; the remote one (对外访问) is set at run time (origins.ts). */
   origin: URL;
   /**
+   * PF_STATION_PREVIEW_ORIGIN: the primary's preview origin (origins.ts), its scheme and host name on another port, which
+   * the installer or the Mac app publishes to the same ingress. Unset: the primary has none, and the page opens no 网页 tab.
+   */
+  previewOrigin?: URL;
+  /**
    * Test only (the Headscale e2e), from the environment alone: PF_STATION_TAILSCALE_SERVE=http makes the remote origin
    * `http://<name>` instead of `https://<name>`. Nothing in the UI sets it.
    */
@@ -83,6 +88,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   } catch {
     throw new Error('PF_STATION_ORIGIN must be an HTTP or HTTPS origin without path, query, fragment or credentials.');
   }
+  const previewOrigin = env.PF_STATION_PREVIEW_ORIGIN ? readPreviewOrigin(env.PF_STATION_PREVIEW_ORIGIN, origin) : undefined;
   const rawPort = env.PF_STATION_PORT ?? '30141';
   const port = Number(rawPort);
   if (!/^\d+$/.test(rawPort) || port < 1 || port > 65535) throw new Error('PF_STATION_PORT must be between 1 and 65535.');
@@ -107,8 +113,21 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     try { httpsCa = new URL(env.PF_STATION_HTTPS_CA_URL); } catch { /* checked below */ }
     if (httpsCa?.protocol !== 'http:' && httpsCa?.protocol !== 'https:') throw new Error('PF_STATION_HTTPS_CA_URL must be an HTTP or HTTPS URL.');
   }
-  return { password, state, workspace, host: host === '[::1]' ? '::1' : host, port, origin, web, pf, httpsCa,
+  return { password, state, workspace, host: host === '[::1]' ? '::1' : host, port, origin, previewOrigin, web, pf, httpsCa,
     remoteHttp: env.PF_STATION_TAILSCALE_SERVE === 'http', workspaceHost: hostPath(env.PF_STATION_WORKSPACE_HOST), stateHost: hostPath(env.PF_STATION_STATE_HOST) };
+}
+
+/**
+ * The preview origin differs from `origin` by its port alone: the host login's cookie is host-only and ignores the port,
+ * so it reaches the preview origin, and another host name would not get it.
+ */
+function readPreviewOrigin(raw: string, origin: URL): URL {
+  const url = URL.parse(raw);
+  if (!url || !/^https?:\/\/[^/?#\\\s]+\/?$/.test(raw) || url.username || url.password || !url.port ||
+      url.protocol !== origin.protocol || url.hostname !== origin.hostname || url.host === origin.host) {
+    throw new Error('PF_STATION_PREVIEW_ORIGIN must be PF_STATION_ORIGIN\'s scheme and host name on another, explicit port.');
+  }
+  return new URL(url.origin);
 }
 
 /** An absolute path of at most 4096 characters without control characters; anything else is no path at all. */
