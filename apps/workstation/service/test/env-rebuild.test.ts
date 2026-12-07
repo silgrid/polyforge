@@ -443,14 +443,20 @@ test('cancel stops the running setup command and the rest; the next run starts o
     { id: 'after', label: 'After', check: 'false', run: 'true' }] }) });
   const view = await rebuild.view(workspace);
   await rebuild.act({ action: 'run', workspace, plan: view.plan, skip: [] }, verify);
-  for (let i = 0; i < 200 && !existsSync(join(home, 'slow.pid')); i++) await delay(25);
-  const pid = Number(readFileSync(join(home, 'slow.pid'), 'utf8'));
+  // The shell creates the file before echo writes it: an empty or partial read would name pid 0 (this process group).
+  let pid = 0;
+  for (let i = 0; i < 400 && !pid; i++) {
+    const text = existsSync(join(home, 'slow.pid')) ? readFileSync(join(home, 'slow.pid'), 'utf8') : '';
+    if (/^\d+\n$/.test(text)) pid = Number(text);
+    else await delay(25);
+  }
+  assert.ok(pid > 1, 'the setup command never recorded its pid');
   const cancelled = await rebuild.act({ action: 'cancel' }, verify) as { job: { state: string; results: { id: string; state: string }[] } };
   assert.equal(cancelled.job.state, 'cancelled');
   assert.equal(rebuild.busy, false, 'a cancelled run lets maintenance go');
   assert.deepEqual(cancelled.job.results.map(row => row.state), ['cancelled', 'cancelled']);
   assert.equal(checks(), 0);
-  await delay(100);
+  // The cancel answers once the command closed: it is reaped by then.
   assert.throws(() => process.kill(pid, 0));
 });
 

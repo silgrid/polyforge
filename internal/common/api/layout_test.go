@@ -38,6 +38,7 @@ var layoutChecked = []any{
 	RunNote{}, RunNoteTicket{}, RunNotesList{}, RunNoteAdd{}, RunNoteMark{}, RunNoteResolve{}, RunNoteDisagree{},
 	Followup{}, FollowupSource{}, FollowupAdd{}, FollowupAddResult{}, FollowupsList{}, FollowupClaim{}, FollowupDismiss{},
 	KnownRedWaive{},
+	RunSummaryWrite{}, RunSummaryRecord{},
 }
 
 func TestGoLayoutMatchesTheStructs(t *testing.T) {

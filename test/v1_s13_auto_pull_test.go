@@ -48,8 +48,11 @@ func TestV1S13AutoPull(t *testing.T) {
 		}
 	}
 
-	// A manual submit is legal while auto is on (no DAEMON-409).
-	wiD := inst.newWI(t, "s13: manual submit while auto is on", envelopeMicro(), nil)
+	// A manual submit is legal while auto is on (no DAEMON-409). The ticket
+	// carries no analysis, so no wave takes it before the submit does (a wave
+	// that did would answer the submit "already queued").
+	wiD := inst.newWIContent(t, "s13: manual submit while auto is on",
+		"## Acceptance\n\n- AC1 the manual submit runs it — carried by build\n", envelopeMicro(), nil)
 	if out := d.pf(t, "submit", wiD); strings.Contains(out, "DAEMON-409") {
 		t.Fatalf("manual submit refused while auto is on: %q", out)
 	}

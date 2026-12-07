@@ -909,7 +909,7 @@ export function dispatchPart(p: PromptParts): string {
   // the lane's step order as it stands for this dispatch (polyforge#47 AC1)
   if ((p.stepOrder?.length ?? 0) > 0) {
     b +=
-      "\nThe lane's step order as it stands for this dispatch — a step marked skipped never dispatches, and the last-step note marks the step that owes the work item's wrap summary and the published delivery. The opening of `artifacts/handoff.md` carries the claim-time copy; this one is current:\n\n";
+      "\nThe lane's step order as it stands for this dispatch — a step marked skipped never dispatches, and the last-step note marks the step that owes the published delivery (and the work item's wrap summary, in a lane without a wrap step; a lane's wrap step comes after it). The opening of `artifacts/handoff.md` carries the claim-time copy; this one is current:\n\n";
     b += renderStepOrderLines(p.stepOrder, labelsOf(dispatchLanguage(p.language)));
   }
   // the step's access (polyforge#286 dev.31), so a refused call is not retried

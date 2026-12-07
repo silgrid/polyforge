@@ -3,7 +3,7 @@ package core
 // carries: deploy/sql/v0.3.6/upgrade.sql, deploy/sql/v0.3.6/probe.sql, deploy/sql/v0.3.6/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/followups.go, internal/aihub/core/upgrade_v036_test.go
 
 // upgrade_v036_test.go — the deploy/sql/v0.3.6 window SQL (the follow-up
-// ledger) on a POPULATED database at the schema before it. Pinned: the
+// ledger and the run summaries) on a POPULATED database at the schema before it. Pinned: the
 // probe's run-once answers; that the upgrade is purely additive; that its
 // shape is the Core DDL's; that the rollback removes ledger rows written
 // after the upgrade and leaves a store whose foreign keys check clean;
@@ -41,7 +41,8 @@ func v036Fixture(t *testing.T) (string, *sql.DB) {
 func v036Schema(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	rows, err := db.Query(`SELECT name, sql FROM sqlite_master
-		WHERE name IN ('followups','followup_sources','idx_followups_state','idx_followup_sources_wi') ORDER BY name`)
+		WHERE name IN ('followups','followup_sources','idx_followups_state','idx_followup_sources_wi',
+		'run_summaries','idx_run_summaries_lane','idx_run_summaries_wi') ORDER BY name`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,8 +76,8 @@ func TestV036ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	if len(before) == 0 {
 		t.Fatal("the fixture carries no work item")
 	}
-	if got := v036Probe(t, raw); got != 4 {
-		t.Fatalf("probe before the upgrade = %d, want 4 (two tables and two indexes missing)", got)
+	if got := v036Probe(t, raw); got != 7 {
+		t.Fatalf("probe before the upgrade = %d, want 7 (three tables and four indexes missing)", got)
 	}
 	applySQLText(t, raw, loadSQLFileOf(t, sqlVer036, "upgrade.sql"))
 	if got := v036Probe(t, raw); got != 0 {
@@ -91,7 +92,7 @@ func TestV036ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	}
 	defer fresh.Close()
 	got, want := v036Schema(t, raw), v036Schema(t, fresh.DB)
-	if got != want || strings.Count(want, "\n") != 3 {
+	if got != want || strings.Count(want, "\n") != 6 {
 		t.Fatalf("upgrade.sql's ledger shape differs from the Core DDL's:\n%s\nwant\n%s", got, want)
 	}
 
@@ -102,6 +103,9 @@ func TestV036ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	for _, stmt := range []string{
 		`INSERT INTO followups(id, project_id, fp, title, created_by, created_at, updated_at) VALUES ('fu_1', ?1, 'x', 'x', ?2, 't', 't')`,
 		`INSERT INTO followup_sources(followup_id, work_item_id, created_by, created_at) VALUES ('fu_1', ?3, ?2, 't')`,
+		`INSERT INTO run_summaries(id, work_item_id, project_id, capsule_id, session_fingerprint, outcome, lane_name, lane_source,
+			session_ended_at, written_at, machine_id, summary, created_at, updated_at)
+			VALUES ('rsm_1', ?3, ?1, 'cap', 'fp', 'parked', 'develop', 'builtin', 't', 't', 'm', '{}', 't', 't')`,
 	} {
 		if _, err := raw.Exec(stmt, project, reporter, wi); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
@@ -109,8 +113,8 @@ func TestV036ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	}
 
 	rollbackThrough(t, raw, sqlVer036)
-	if got := v036Probe(t, raw); got != 4 {
-		t.Fatalf("probe after rollback.sql = %d, want 4", got)
+	if got := v036Probe(t, raw); got != 7 {
+		t.Fatalf("probe after rollback.sql = %d, want 7", got)
 	}
 	if got := v031Rows(t, raw); strings.Join(got, "\n") != strings.Join(before, "\n") {
 		t.Fatalf("the rollback rewrote work item rows:\n%v\nwant\n%v", got, before)
@@ -133,6 +137,6 @@ func TestV036BinaryOpeningTheStoreFirstLeavesTheWindowNothing(t *testing.T) {
 	}
 	defer db.Close()
 	if got := v036Probe(t, db.DB); got != 0 {
-		t.Fatalf("probe after Open = %d, want 0 (the DDL created both tables and both indexes)", got)
+		t.Fatalf("probe after Open = %d, want 0 (the DDL created every table and index)", got)
 	}
 }

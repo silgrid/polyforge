@@ -66,6 +66,10 @@ func TestFollowupStepReportsOnlyFromTheHoldingMachineWhileWrapping(t *testing.T)
 		t.Fatalf("a paused work item: %d %s", code, raw)
 	}
 	holdSession(t, e, wi, "m_fu", api.StatusRunning)
+	if code, raw := signedReport(t, e, wi, "m_fu", priv, body); code != http.StatusConflict || !strings.Contains(string(raw), "NOT_WRAPPING") {
+		t.Fatalf("a running work item (not wrapping up yet): %d %s", code, raw)
+	}
+	holdSession(t, e, wi, "m_fu", api.StatusWrapping)
 	if code, raw := signedReport(t, e, wi, "m_fu_other", other, body); code != http.StatusConflict || !strings.Contains(string(raw), "NOT_SESSION_MACHINE") {
 		t.Fatalf("another machine: %d %s", code, raw)
 	}
@@ -98,7 +102,7 @@ func TestFollowupStepReportsOnlyFromTheHoldingMachineWhileWrapping(t *testing.T)
 	}
 
 	wi2 := createExecWIOverHTTP(t, e, "fu step 2")
-	holdSession(t, e, wi2, "m_fu", api.StatusRunning)
+	holdSession(t, e, wi2, "m_fu", api.StatusWrapping)
 	var second api.FollowupAddResult
 	code, raw := signedReport(t, e, wi2, "m_fu", priv,
 		api.FollowupAdd{Title: "- alpha#42 Retry budget, is NOT logged!"})

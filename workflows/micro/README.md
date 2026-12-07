@@ -115,7 +115,8 @@ change, nothing more, and changes no behavior.
   `pf step lock-check`, and on a pass registers the
   landing record the script wrote (`pf step hub wrap-attrs integration
   @artifacts/merge/landing.json`); a PR that moved, closed, was retargeted or was refused
-  FAILs back to `sync`. As the lane's last step it writes the work item's wrap summary.
+  FAILs back to `sync`. The lane's wrap step, after it, wraps the work item up (the shared
+  `wrap` step: the conclusion, the run notes' marks, the follow-ups, the wrap summary).
 
 ## Parks
 

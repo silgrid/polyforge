@@ -38,6 +38,7 @@ export type CrashpointFamily =
   | "seal.ended"
   | "seal.notes-marked"
   | "seal.pushed"
+  | "seal.summary-written"
   | "seal.wrapping"
   | "lanes.cache.staged"
   | "schedule.filed";
@@ -89,6 +90,8 @@ export const CRASHPOINTS: readonly CrashpointInfo[] = [
   { point: "lanes.cache.staged", family: "lanes.cache.staged", package: "packages/pf-core/src/workflow", file: "packages/pf-core/src/workflow/lanecache.ts", ts: true },
   // TS only: the seal of a wrapped run gave the run notes left open their default mark, before the session ends
   { point: "seal.notes-marked", family: "seal.notes-marked", package: "packages/pf-engine/src/runtime/core", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
+  // TS only: the run summary of the end being sent was written, before that end
+  { point: "seal.summary-written", family: "seal.summary-written", package: "packages/pf-engine/src/runtime/core", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
   // a schedule's file action answered by the AIHub, before the run is recorded: the next run files nothing new
   { point: "schedule.filed", family: "schedule.filed", package: "packages/pf-station/src/schedules", file: "packages/pf-station/src/schedules/runner.ts", ts: true },
 ];
