@@ -8,6 +8,9 @@
     "nonce": {
       "type": "string"
     },
+    "project": {
+      "type": "string"
+    },
     "request_id": {
       "type": "string"
     },
