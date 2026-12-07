@@ -225,6 +225,41 @@ let launcherPage: { url: string; ready: Promise<void> } | undefined;
 let pendingUpdate: { contents: WebContents; result: LocalUpdateResult } | undefined;
 let quitting = false;
 
+/** The background mode's close left the app in the menu bar: the window's end does not stop this Mac's host. */
+let keptInMenuBar = false;
+
+// ---- The menu bar (background mode) ----
+
+/** The menu bar's 16 pt template image, drawn at 2× (menu-bar.ts). */
+function menuBarImage() {
+  const { width, height, bitmap } = menuBarIcon(2);
+  const image = nativeImage.createFromBitmap(bitmap, { width, height, scaleFactor: 2 });
+  image.setTemplateImage(true);
+  return image;
+}
+
+const bar = menuBar({
+  createTray(): MenuBarTray {
+    try {
+      const tray = new Tray(menuBarImage());
+      return {
+        setMenu: items => tray.setContextMenu(Menu.buildFromTemplate(items)),
+        setToolTip: text => tray.setToolTip(text),
+        destroy: () => tray.destroy(),
+      };
+    } catch (error) {
+      // No status area (a desktop without one): the window and the Dock still reach the host.
+      console.error('Cannot show the menu bar item:', error);
+      return { setMenu() {}, setToolTip() {}, destroy() {} };
+    }
+  },
+  phase: () => local.phase,
+  probe: () => local.probe(),
+  open: () => openWindow(),
+  stopAndQuit: () => appQuit.stopAndQuit(),
+  quit: () => app.quit(),
+});
+
 function settleLocalSwitch(result: WorkstationResult) {
   const settle = localSwitch;
   localSwitch = undefined;
@@ -1032,41 +1067,6 @@ function showQuit(view: QuitView) {
 function quitMode(): HostMode {
   return local.idle && local.mode === 'background' ? 'background' : 'foreground';
 }
-
-/** The background mode's close left the app in the menu bar: the window's end does not stop this Mac's host. */
-let keptInMenuBar = false;
-
-// ---- The menu bar (background mode) ----
-
-/** The menu bar's 16 pt template image, drawn at 2× (menu-bar.ts). */
-function menuBarImage() {
-  const { width, height, bitmap } = menuBarIcon(2);
-  const image = nativeImage.createFromBitmap(bitmap, { width, height, scaleFactor: 2 });
-  image.setTemplateImage(true);
-  return image;
-}
-
-const bar = menuBar({
-  createTray(): MenuBarTray {
-    try {
-      const tray = new Tray(menuBarImage());
-      return {
-        setMenu: items => tray.setContextMenu(Menu.buildFromTemplate(items)),
-        setToolTip: text => tray.setToolTip(text),
-        destroy: () => tray.destroy(),
-      };
-    } catch (error) {
-      // No status area (a desktop without one): the window and the Dock still reach the host.
-      console.error('Cannot show the menu bar item:', error);
-      return { setMenu() {}, setToolTip() {}, destroy() {} };
-    }
-  },
-  phase: () => local.phase,
-  probe: () => local.probe(),
-  open: () => openWindow(),
-  stopAndQuit: () => appQuit.stopAndQuit(),
-  quit: () => app.quit(),
-});
 
 /** The menu bar item shows while this Mac's host (running, starting, updating, restarting) is in the background mode. */
 function syncMenuBar() {
