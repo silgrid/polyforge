@@ -60,13 +60,13 @@ workflow's script). The command judges the diff of every touched repository
 against that repository's base declaration and lists per repository the commands the
 delivery re-runs. Exit 0 is in bounds: `fix` hands off `done`. **Exit 1 is out of bounds**
 — a changed path outside the declaration, a touched repository that declares no
-`micro_path`, nothing to re-run — and the change is not this lane's: `fix` asks the owner
-(`pf step ask`: the refused paths, the reason, and the suggestion to re-file the work on
-the `develop` lane), ends its turn and acts on the reply. When the owner agrees, `fix`
-hands off `cancel` citing that reply (the owner files the work anew on `develop` — the lane
-files nothing). When the owner instead asks for a narrower change, `fix` reverts what lies
-outside, judges again and hands off in bounds. `fix` never hands off `done` out of bounds
-and never widens a declaration.
+`micro_path`, nothing to re-run — and the change is not this lane's. A narrower change
+that stays inside and still meets every acceptance criterion is `fix`'s own noted choice:
+it reverts what lies outside, judges again and hands off in bounds. Otherwise `fix` parks
+the work item (`blocked --park question`: the refused paths, the reason, and the suggestion
+to re-plan the work on the `develop` lane) — the owner sends it back to planning, names a
+narrower change in the message that resumes it, or cancels it (the lane files nothing).
+`fix` never hands off `done` out of bounds and never widens a declaration.
 
 `review` does not trust that judgment: it runs the same command itself (`--out
 artifacts/review/micro-bounds.json`) on fix's plan, compares its result with fix's, and a
@@ -117,18 +117,22 @@ change, nothing more, and changes no behavior.
   @artifacts/merge/landing.json`); a PR that moved, closed, was retargeted or was refused
   FAILs back to `sync`. As the lane's last step it writes the work item's wrap summary.
 
-## Human stops
+## Parks
 
-1. **Out of bounds** — `fix`'s micro-bounds exit 1: the owner is asked to re-file on
-   `develop`; the owner's agreement is `fix`'s `cancel`.
+No step asks a question while it runs: a choice or a doubt goes to the run notes
+(`pf step note`), and the work item parks (its slot freed) only where a person must decide —
+a person resumes it, sends it back to planning, or cancels it.
+
+1. **Out of bounds** — `fix`'s micro-bounds exit 1 with no narrower change that keeps the
+   acceptance: parked for the owner to re-plan it on `develop`.
 2. **A sync that is not the agent's to resolve**, or a HEAD that is neither the reviewed
    tree nor the sync's own earlier head.
-3. **A red the change cannot have caused** — `evidence` asks and acts on the reply.
+3. **A red the change cannot have caused** — `evidence` runs it once more, then parks.
 4. **A machine that cannot run a step's command** — `facts.py`, `sync.py`, `fast_checks.py`, `run.py` or
    `merge.py` exiting 2 after the skill's retries: the step hands off `blocked`; fix the
    machine, then write to the work item (or `pf resume`).
 5. **The rewind budget** — below.
-6. **Publish's owner-review** — an `owner-review:` line in fix's hand-off holds the
+6. **Publish's owner-review** — an `owner-review:` line in fix's hand-off parks the
    publication for the owner's 「过目通过」.
 
 ## Rewind boundaries

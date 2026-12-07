@@ -107,9 +107,9 @@ repository opts in by declaring `micro_path=` lines (and optional
 the workflow's `facts.py micro-bounds` judges every changed path against the declaration at
 the diff base (`AGENTS.md`/`CLAUDE.md` never in bounds) — `fix` runs it
 before completing and `review` runs it again — and a diff that leaves it,
-or touches an undeclared repository, is not micro's: `fix` asks the owner
-to re-file the work on `develop` and cancels the work item on the owner's
-word.
+or touches an undeclared repository, is not micro's: `fix` narrows the change
+when every acceptance criterion still holds (a noted choice), else parks the
+work item for the owner to re-plan it on `develop`.
 Their own `README.md` files carry each lane's narrative. Every step of
 every lane is an agent step (the daemon runs no step
 itself); develop's verification runs `verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json` through its skill (the build's recorded unit runs ride along; every ticket runs the light tier, an integration batch's fix ticket too). The change analysis's listed tests run beside the plan, add-only, under its supplement cap. develop's `build` and `review`
@@ -166,8 +166,8 @@ and YAML path, before a claim ever meets it. The keys:
   default-branch-moved FAIL): a gate FAIL whose one-line hand-off reason
   carries `reason_contains` rewinds spending neither `max_rewinds` nor the
   owner's tally — it counts on its own toward `max` (the default 2), a
-  tally `pf watch` shows apart, and past it the same FAIL asks the owner
-  first exactly like a spent `max_rewinds`. Allowed only when a step
+  tally `pf watch` shows apart, and past it the same FAIL parks the work
+  item exactly like a spent `max_rewinds`. Allowed only when a step
   declares `on_fail`.
 - `exclusive:` — `true` holds the lane to one unfinished work item per
   project (no shipped lane declares it): the daemon forwards a
@@ -256,7 +256,7 @@ and YAML path, before a claim ever meets it. The keys:
     that result file (or the owner's waiver) first and pushes the head it
     names, and `merge`'s `merge.py` merges only a PR whose head is that
     verified head. A work item that declares an `owner-review:` artifact
-    makes publish ask the owner before merging, showing the declared
+    makes publish park the work item before merging, showing the declared
     material; 「过目通过」 lets the merge proceed and 「不通过: …」 rewinds
     to the build step.
   - `waivable: true` — a gate whose FAIL the owner may waive: its agent

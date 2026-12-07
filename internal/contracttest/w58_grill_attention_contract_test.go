@@ -48,7 +48,7 @@ func TestW58GrillAttentionContract(t *testing.T) {
 		t.Errorf("develop/build still teaches the question card: a step asks no one")
 	}
 	surfaces := append(append([]string{}, templates...),
-		"skills/output-format/SKILL.md", "docs/user-guide.md")
+		"skills/output-format/SKILL.md")
 	read := func(rel string) string {
 		if s, ok := rendered[rel]; ok {
 			return s

@@ -1027,11 +1027,11 @@ skip's rule — the integrate and release lanes carry no `merge` step, and
 a project declaring `steps.<project>.merge.by: human` still opens its
 batches). The develop
 lane declares its `merge` human_mergeable: such a work item's merge step
-asks the owner over the PRs and takes the person's GitHub landing by the
+parks the work item over the PRs while they are not landed and takes the person's GitHub landing by the
 human landing rules (the three merge methods all count, by the patch-id
 fingerprint; the landed record names each landed commit with its merge
-flag), and a landing that does not match the verified change is a
-question to the owner, never a FAIL.
+flag), and a landing that does not match the verified change parks it
+again, never a FAIL.
 
 **No capability tier (polyforge#316).** A step's models come from its own
 chain: the overlay `--models`, `pf submit --models`, the workspace yaml's

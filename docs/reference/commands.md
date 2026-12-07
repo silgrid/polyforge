@@ -1819,7 +1819,7 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   (`DAEMON-409`).
 - **The question stays the agent's.** The daemon never judges whether
   your words answered it: the agent reads them in its next turn and goes
-  on, asks again (`pf step ask`), or hands off what you asked for — a
+  on, parks again, or hands off what you asked for — a
   cancel, a waiver or a send-back, citing your message (`--per-owner`).
   `pf watch <wi> --once` lists
   `owner_message` and `delivered` among the events.
@@ -1960,7 +1960,7 @@ the lane's own identity.
   side, a rebase's replayed commits, a squash's whole diff) as `how:
   merged_by_human`, the landed commit set; a PR closed without merging,
   merged with content that does not match the verified change, or still
-  open is exit 3 — the step asks the owner, never a FAIL back to `sync`,
+  open is exit 3 — the step parks the work item, never a FAIL back to `sync`,
   and the landed set is not taken. Exit 0: every PR landed; 1 (never in
   the human mode): a PR moved, is closed or
   retargeted, was merged elsewhere off the verified head, the default
@@ -2750,7 +2750,7 @@ temporary capsule removed afterwards: no daemon starts, no aihub is
 reached, no repository is touched, and no lane script, proof or command
 runs — a step's result is the scenario's word, done when it says nothing.
 The `pf step handoff` rules the daemon applies are kept: a fail is a
-gate's, a fail on a spent rewind budget asks the owner first, a waive is a
+gate's, a fail on a spent rewind budget parks the run (`blocked`), a waive is a
 waivable gate's. The document is `{ok, contract, lane, dir, source,
 scenarios: [{name, file, auto, ok, error, final, steps, asks, rewinds,
 timeline, expect, mismatches}]}`: `final` is `completed`, `failed_gate`,

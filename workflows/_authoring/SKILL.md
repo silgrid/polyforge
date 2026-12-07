@@ -205,8 +205,9 @@ expect:
 
 On a lane that requires acceptance, every criterion of the sample work
 item names the step that carries it (`— carried by <step id>`), a step
-that runs in the first round. A fail on a spent budget asks the owner, and
-an ask without an answer stops the run awaiting the owner. An answer
+that runs in the first round. A fail on a spent budget stops the run
+`blocked`, as the work item would park; an ask without an answer stops the run
+awaiting the owner. An answer
 arrives after the step went idle: inside the landing interval, a gate's
 question resumes the gate, any other step's re-runs the interval from its
 enter step.
@@ -219,7 +220,7 @@ enter step.
 | `WFL-140` | info | S4 | the rewind bound: `max_rewinds` over the longest rewind range |
 | `WFL-141` | warning | S4 | overlapping rewind ranges share one `max_rewinds` budget |
 | `WFL-142` | info | S4 | a gate without `on_fail` ends the work item failed on a FAIL |
-| `WFL-143` | warning | S4 | `on_fail` under `max_rewinds: 0`: every FAIL asks the owner first |
+| `WFL-143` | warning | S4 | `on_fail` under `max_rewinds: 0`: every FAIL parks the work item |
 | `WFL-150` | error | S5 | every step is skippable or rewind_only: nothing is left to run |
 | `WFL-160` | error | S6 | a scenario's work item lists no acceptance criterion |
 | `WFL-161` | error | S6 | a criterion names no carrier step |

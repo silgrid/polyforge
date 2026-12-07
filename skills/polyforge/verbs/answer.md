@@ -3,9 +3,10 @@
 Execution-plane verb: routed to the local daemon (the answer route). The
 daemon hands the words to the work item's in-process Go driver; it never
 rewrites them. `pf answer <id> --text "..."` goes to the current step's
-agent at any time — a reply to its `pf step ask` question
-(the one `pf watch --once` shows under the ask's stamp as its id) while it
-waits, an interjection while it runs; the words are recorded in the capsule
+agent at any time — an interjection while it runs, the words that wake a
+parked work item (the park's question is in its reason, `pf watch --once`),
+or a reply to a `pf step ask` question on a lane that still declares
+`owner_asks` (no shipped lane does); the words are recorded in the capsule
 first, then relayed verbatim into that agent's own conversation (the live
 process, or the session resumed after the warm window), and the daemon reads
 none of them — no question id, no option, no reserved word. To send the
@@ -59,7 +60,7 @@ alive; the daemon resumes the session to deliver it`, `… the step process
 did not take it (<why>); the step's next dispatch carries it`; `message
 recorded for step …` for an interjection (`--json`: `{status, at, kind,
 ask_at?, step, spawn_n, delivered, disposition?, note?}`). The agent reads
-the words in its next turn and goes on, or asks again with `pf step ask`; the
+the words in its next turn and goes on, or parks again; the
 daemon never judges whether they answered the question. `pf watch <id>
 --once` lists `owner_message` and `delivered` among the events. A woken
 park prints `… recorded for step <s> (dispatch <n>, at <at>): the parked
@@ -83,7 +84,7 @@ work item is woken — <how it continues>`.
 | (no code) `answer: --text is required` / `… identity required` | Local usage refusal | Fill in the required flags; no request left the machine. |
 | `dial unix …` | The station is not answering | Tell the owner to start the station (the workstation launcher runs it) (or check `--socket`). |
 
-Every question comes from a step's own agent (`pf step ask`), and your
-words continue that agent's conversation; the daemon itself asks nothing. A
-parked work item asks nothing either, but your message wakes it (above);
-`pf resume` is for the park no agent can start.
+A shipped lane's step asks no question while it runs: a decision only a
+person can take parks the work item, its question in the park's reason, and
+your message wakes it (above); the daemon itself asks nothing. `pf resume` is
+for the park no agent can start.

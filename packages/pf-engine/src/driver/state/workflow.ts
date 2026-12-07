@@ -72,7 +72,7 @@ export class Workflow {
   /** the lane's name (its directory's) */
   name: string;
   steps: StepSpec[];
-  /** `max_rewinds`: ONE total budget across every gate→target edge (0 is valid: every FAIL asks the owner) */
+  /** `max_rewinds`: ONE total budget across every gate→target edge (0 is valid: every FAIL parks the work item) */
   maxRewinds: number;
   /** `uncounted_rewinds`: the lane-declared class charged to no budget (null = none) */
   uncountedRewinds: workflow.UncountedRewinds | null;
