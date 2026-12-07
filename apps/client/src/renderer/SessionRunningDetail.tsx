@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
+import { backgroundId } from '@polyforge/shared';
 import type { BackgroundTask, ToolArgs } from '@polyforge/shared';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, Transport } from '../shared/contract.ts';
@@ -217,10 +218,12 @@ const steerLimit = 8 * 1024;
  * reads as 「已送达」 if it shows up in the session after all. Enter sends, Shift+Enter breaks the line. The box is the
  * panel's foot for any sub-agent, as pi-web's: one that takes no steer has it disabled, with why.
  */
-function SteerBox({ send, transcript, reason }: {
+function SteerBox({ send, transcript, reason, hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
   send: (message: string) => Promise<void>; transcript?: BackgroundTranscript;
   /** Why nothing can be sent now: the box shows it and stays disabled. */
   reason?: string;
+  /** How a sent text reaches the agent, on 发送. */
+  hint?: string;
 }) {
   const [draft, setDraft] = useState('');
   const phone = usePhone();
@@ -283,7 +286,7 @@ function SteerBox({ send, transcript, reason }: {
           }} />
         <div className="session-send-group"><div className="session-actions">
           <button type="submit" className="primary session-command session-send" aria-label="发送"
-            title={sending ? '上一条插话排队后可发送' : '当前这一步（含正在运行的命令）结束后送达，不会打断它'}
+            title={sending ? '上一条插话排队后可发送' : hint}
             disabled={Boolean(reason) || !text || tooLong || sending}><SessionIcon name="send" /></button>
         </div></div>
       </div>
@@ -379,7 +382,7 @@ function usePanelHeight(root: { current: HTMLElement | null }) {
  * drags its height (the arrow keys move it too; kept on this device). Non-modal: Esc or 「关闭」 closes it, and focus
  * returns to where it was.
  */
-export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, task, args, result, onClose, onOpenCard }: {
+export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, task, args, result, relay, onClose, onOpenCard }: {
   transport: Transport;
   connectionKey: string;
   sessionId: string;
@@ -389,6 +392,11 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   args?: ToolArgs;
   /** A sub-agent's result as its card has it. */
   result?: string;
+  /**
+   * 转话, for a Claude sub-agent (which takes no steer of the host's): hands `message` to the main session to pass on;
+   * answers why it could not, else nothing. `blocked`: why no text can go now.
+   */
+  relay?: { send: (message: string) => string | undefined; blocked?: string };
   onClose: () => void;
   /** Shows the call's card in the transcript. */
   onOpenCard?: (key: string) => void;
@@ -459,8 +467,14 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
 
   const kindProfile = profile ?? (typeof args?.subagent_type === 'string' && args.subagent_type ? args.subagent_type : args ? 'general-purpose' : undefined);
   const prompt = typeof args?.prompt === 'string' ? args.prompt : undefined;
-  const steerReason = !running ? '本次运行已结束，不能再发送消息。'
-    : task.steerable ? undefined : harness === 'claude' ? '暂不能从这里给 Claude 的子 Agent 发消息。' : '主机不能给这个子 Agent 发消息。';
+  // A Claude agent takes text through the main session (SendMessage), also once it ended (it runs again): it needs the
+  // agent id, which is its task's.
+  const relayed = harness === 'claude' && relay !== undefined;
+  const steerReason = relayed ? relay.blocked ?? (backgroundId(task.taskId) ? undefined : '还没拿到这个子 Agent 的 id，暂不能转话。')
+    : !running ? '本次运行已结束，不能再发送消息。'
+      : task.steerable ? undefined : harness === 'claude' ? '暂不能从这里给 Claude 的子 Agent 发消息。' : '主机不能给这个子 Agent 发消息。';
+  const relayText = (message: string) =>
+    `请用 SendMessage 把下面这段话原样转给 subagent ${task.taskId}（${task.label || task.taskId}），不要做别的：\n${message}`;
   const jump = task.toolKey && onOpenCard ? task.toolKey : undefined;
   // pi-web's panel head: the kind (a sub-agent's profile), the name, the status line — the state (pulsing while it runs),
   // the time, a task's 停止 and 定位 — and 关闭. A sub-agent's is one line; a task's status line goes under its command.
@@ -513,7 +527,12 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
         waiting={running ? task.waiting : undefined}
         onProfile={setProfile} onTranscript={setTranscript} />
       : <TaskLog read={before => call(transport, 'backgroundOutput', before === undefined ? target : { ...target, before })} running={running} />}
-    {agent && <SteerBox transcript={transcript} reason={steerReason}
+    {agent && relayed && <SteerBox transcript={transcript} reason={steerReason} hint="交给主会话，由它用 SendMessage 转给这个子 Agent"
+      send={async message => {
+        const refused = relay.send(relayText(message));
+        if (refused) throw new Error(refused);
+      }} />}
+    {agent && !relayed && <SteerBox transcript={transcript} reason={steerReason}
       send={message => call(transport, 'steerBackground', { ...target, message })} />}
   </section>;
 }
