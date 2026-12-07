@@ -48,7 +48,7 @@ const nodeText = (node: ElementContent): string => node.type === 'text' ? node.v
 
 
 /**
- * Where a text's work-item references (work-ref.ts) open: given on the work page, a bare `#123` naming `project`'s.
+ * Where a text's work-item references (work-ref.ts) open: given on the work page, a bare `#N` naming `project`'s.
  * Elsewhere they stay text.
  */
 export const WorkRefs = createContext<{ project: string; open: (ref: string) => void } | undefined>(undefined);

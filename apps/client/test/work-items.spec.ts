@@ -2527,7 +2527,7 @@ test('记忆正文按 Markdown 显示：标题、列表、表格、代码、链�
   await expect(detail(page, '记忆').getByRole('button', { name: '引用到当前会话' })).toBeEnabled();
 });
 
-/** Two real work items' bodies: headings, lists, tables, a ```svg diagram, references (#202, polyforge#286 …). */
+/** Two real work items' bodies: headings, lists, tables, a ```svg diagram and work-item references. */
 const realBody = (seq: number) => readFileSync(join('test', 'fixtures', 'work-bodies', `${seq}.md`), 'utf8');
 
 test('工单正文按 Markdown 显示：真实工单的标题、表格、SVG 图与代码块，长正文先显示前一屏可展开', async ({ page }, testInfo) => {

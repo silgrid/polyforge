@@ -1,5 +1,5 @@
-// Work-item references in Markdown prose (`#123`, `project#123`): on the work page they open that work item
-// (SafeSessionMarkdown.tsx's WorkRefs). A bare `#123` names the project of the text it stands in.
+// Work-item references in Markdown prose (`#N`, `project#N`): on the work page they open that work item
+// (SafeSessionMarkdown.tsx's WorkRefs). A bare `#N` names the project of the text it stands in.
 import type { Parent, PhrasingContent, Root, RootContent } from 'mdast';
 
 /** A project name as the host takes one (data-scope.ts projectName). */

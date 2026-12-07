@@ -1,5 +1,5 @@
 // carries: apps/client/src/renderer/work-ref.ts
-// Work-item references in a work item's Markdown: `#123` (the text's own project) and `project#123` become references
+// Work-item references in a work item's Markdown: `#N` (the text's own project) and `project#N` become references
 // the work page opens; paths, addresses, entities, headings' hashes and links' text stay text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

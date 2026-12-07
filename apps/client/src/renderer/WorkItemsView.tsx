@@ -308,8 +308,9 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
   answers: ReturnType<typeof useShellJobAnswers>; models?: DispatchModels;
 }) {
   const [selectedStep, setSelectedStep] = useState<string>();
-  // A phone's detail replaces the page's head: 「← #10 标题」 is its one title row (polyforge#318 W-B2). Off a phone the
-  // detail beside the list has 关闭详情, one in the list's place (a narrow page) 返回列表; the stylesheet shows one of them.
+  // A phone's detail replaces the page's head: 「← #10 标题」 is its one title row (polyforge#318 W-B2).
+  // Off a phone the detail beside the list has 关闭详情, one in the list's place (a narrow page) 返回列表; the stylesheet
+  // shows one of them.
   const phone = usePhone();
   const path = `${api}/${section}/${encodeURIComponent(row.id)}?${new URLSearchParams({ profile: row.profile, ...(workspace ? { workspace } : {}) })}`;
   const { read, retry } = useRead(path, readDetail);
