@@ -5,6 +5,8 @@
 // link that does not report is the 调试 panel's own read (renderer/debug/DebugPanel.tsx): with the connection pool full it
 // times out too, and the panel must not change what the page shows.
 
+import { noteConnection } from './page-debug.ts';
+
 export type ConnectionSource = 'stream' | 'request' | 'session' | 'terminal' | 'shell' | 'browser';
 
 export interface ConnectionLink {
@@ -117,6 +119,15 @@ export class ConnectionStatus {
 
 // The page's store: a monotonic clock, so a changed wall clock does not shorten or lengthen the 3 s.
 const page = new ConnectionStatus(() => performance.now());
+// The 调试 panel's outage log (page-debug.ts): each change of what is down.
+let lastDown = '';
+page.subscribe(() => {
+  const { down, sources } = page.snapshot();
+  const now = down ? sources.join(' ') : '';
+  if (now === lastDown) return;
+  lastDown = now;
+  noteConnection(down, sources);
+});
 
 /** One link per reporter (each session pane, each terminal has its own); `retry`: 「立即重试」 or the system back online. */
 export const connectionLink = (source: ConnectionSource, retry?: () => void): ConnectionLink => page.link(source, retry);
