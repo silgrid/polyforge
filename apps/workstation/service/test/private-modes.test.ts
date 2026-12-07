@@ -1,15 +1,13 @@
-// carries: apps/workstation/service/state-file.ts apps/workstation/service/model-connections.ts apps/workstation/launcher/common.mjs
+// carries: apps/workstation/service/state-file.ts apps/workstation/service/model-connections.ts
 // The host's processes run under umask 022 (boot/CONTRACT.md 附录 G): the files that hold credentials and the host's
 // state stay private only because their writers give explicit modes. Each writer here runs under 022 whatever the
-// runner's umask, and its file must still be 0600.
+// runner's umask, and its file must still be 0600 (stage 1's own: launcher/test/units.test.mjs).
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-// @ts-expect-error The launcher is JavaScript (node: built-ins only, no declarations).
-import { writeAtomic } from '../../launcher/common.mjs';
 import { writePrivate } from '../model-connections.ts';
 import { writeFileAtomic } from '../state-file.ts';
 
@@ -35,10 +33,4 @@ test('a model connection\'s API key file is 0600 under umask 022', { timeout: 10
   const dir = await under022(t);
   writePrivate(join(dir, 'auth.json'), { provider: { type: 'api_key', key: 'sk-test' } }, () => {});
   assert.equal(await mode(join(dir, 'auth.json')), 0o600);
-});
-
-test('stage 1\'s state files (selection, transition, AIHub state) are 0600 under umask 022', { timeout: 10_000 }, async t => {
-  const dir = await under022(t);
-  await writeAtomic(join(dir, 'state.json'), '{"enabled":true}\n');
-  assert.equal(await mode(join(dir, 'state.json')), 0o600);
 });
