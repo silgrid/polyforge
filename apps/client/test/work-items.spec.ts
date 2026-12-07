@@ -112,6 +112,8 @@ async function mock(page: Page, options: {
   team?: { aboutWi: string; text: string }; transcript?: 'ready' | 'running' | 'not-found' | 'unrounded' | 'starting';
   /** A blocked work item wi_290 pinned to a public version whose step loosens network access this host has not confirmed. */
   laneConfirm?: boolean;
+  /** A work item wi_291 waiting on a person's answers (needs_owner), started by a person or an AI. */
+  prep?: 'human' | 'ai';
   /** The body the host returns for a work item, by its wi_ ID. */
   bodies?: Record<string, string>;
   /** The review step's pending question, by default `question`. */
@@ -126,7 +128,10 @@ async function mock(page: Page, options: {
   const overrides: unknown[] = [];
   const queue = [...items, ...(options.long ? [longRow] : []), ...extraRows(options.more ?? 0),
     ...(options.laneConfirm ? [{ id: 'wi_290', slug: 'polyforge#290', project: 'polyforge', profile: 'public', status: 'parked', goal: '抓取发布说明',
-      bundle_name: 'net-x', updatedAt: at }] : [])];
+      bundle_name: 'net-x', updatedAt: at }] : []),
+    ...(options.prep ? [{ id: 'wi_291', slug: 'polyforge#291', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '默认关闭遥测',
+      bundle_name: 'develop', updatedAt: at, source: options.prep }] : [])];
+  const preps: unknown[] = [];
   const confirmations: unknown[] = [];
   let confirmed = false;
   const workspaces = options.long ? longIndex : index;
@@ -192,6 +197,14 @@ async function mock(page: Page, options: {
       dispatch.set(input.step, row);
       return send({ ok: true, result: { changed: true, posture: 'running', published: true, step: row } });
     }
+    // 待人回答 (workstation/service/work-items.ts POST /api/polyforge/prep): confirm makes it ready, answer sends it to draft.
+    if (pathname === '/api/polyforge/prep' && request.method() === 'POST') {
+      const input = request.postDataJSON();
+      preps.push(input);
+      const row = queue.find(item => item.id === input.wi);
+      if (row) row.status = input.action === 'confirm' ? 'ready' : 'draft';
+      return send({ ok: true, action: input.action });
+    }
     // 确认并继续 (workstation/service/workflows.ts /api/workflow-confirmations): the pinned version's unconfirmed keys.
     if (pathname === '/api/workflow-confirmations') {
       if (request.method() === 'POST') {
@@ -231,8 +244,8 @@ async function mock(page: Page, options: {
       return send({ workspace: searchParams.get('workspace'), workflowsDir: '/release/workflows',
         builtin: ['develop', 'epic', 'integrate', 'micro', 'release'].map(name => row(name, 'builtin')),
         local: [row('docs-review', 'workspace'), row('nope', 'workspace')], drafts: [], migration: [],
-        hubs: [{ profile: 'public', builtin: false, registry: 'ok', me: null, catalog: [], deleted: [], projects: [
-          { project: 'polyforge', installs: [install('team-review', 1, 2), install('old-flow', 2, 2, 'deleted')] }] }] });
+        hubs: [{ profile: 'public', builtin: false, registry: 'ok', me: null, catalog: [], deleted: [], projects: ['polyforge'], canInstall: false,
+          installs: [install('team-review', 1, 2), install('old-flow', 2, 2, 'deleted')] }] });
     }
     if (options.team && pathname === '/api/team-messages') return send({ owner: 'me', contacts: [{ id: 'zhou', name: '周遥' }],
       projects: [{ name: 'polyforge', members: ['zhou'] }], conversations: [{ id: 'conv-zhou', kind: 'direct', peer: 'zhou', name: '周遥', unread: 0 }] });
@@ -338,7 +351,7 @@ async function mock(page: Page, options: {
     }
     return send({}, 404);
   });
-  return { requests, transcripts, answers, overrides, created, confirmations, setWatch(wi: string, answer: unknown) {
+  return { requests, transcripts, answers, overrides, created, confirmations, preps, setWatch(wi: string, answer: unknown) {
     watches.set(wi, answer);
   }, changeQuestion(text: string) {
     pending = { id: 'review:2', question: text, step: 'review', askedAt: '2026-11-29T09:40:00Z' };
@@ -1074,18 +1087,19 @@ test('建工单：标题与目标必填，工作流默认不执行即「登记�
   const dialog = await openCreate(page);
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' })).toHaveValue(pairKey('public', 'polyforge'));
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' }).locator('option')).toHaveText(['public.polyforge', 'lab.sandbox']);
-  // 「工作流」 (formerly 执行方案, dev.28 WF design §6): built-in, the chosen project's installs (one its author deleted
-  // is not offered; a newer version is named), then the workspace's local lanes.
+  // 「工作流」: built-in, then the installed ones — the lanes installed on the chosen
+  // project's AIHub (one its author deleted is not offered; a newer version is named) and the workspace's local lanes.
   const lane = dialog.getByRole('combobox', { name: '工作流' });
   await expect(lane).toHaveValue('');
   await expect(lane.locator('option')).toHaveText(['不执行，只登记', 'develop', 'epic', 'integrate', 'micro', 'release',
     'team-review · v1（有新版本 v2）', 'docs-review · 本地', 'nope · 本地']);
-  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '本项目已安装', '本地']);
-  // A public workflow runs on any host: no hint. Another project has no installs here.
+  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '已安装']);
+  // A public workflow runs on any host: no hint. A project on another AIHub has none of these installs.
   await lane.selectOption('team-review');
   await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
   await dialog.getByRole('combobox', { name: 'AIHub · 项目' }).selectOption(pairKey('lab', 'sandbox'));
-  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '本地']);
+  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '已安装']);
+  await expect(lane.locator('optgroup[label="已安装"] option')).toHaveText(['docs-review · 本地', 'nope · 本地']);
   await dialog.getByRole('combobox', { name: 'AIHub · 项目' }).selectOption(pairKey('public', 'polyforge'));
   await lane.selectOption('');
   expect(requests).toContain(`GET /api/workflows?${new URLSearchParams({ workspace: home })}`);
@@ -1131,6 +1145,45 @@ test('搁置工单钉住的公共工作流有本机未确认的放宽项时，�
   // Another work item (not pinned to such a version) shows nothing of it.
   await list(page).getByRole('button', { name: /#286/ }).click();
   await expect(detail(page).locator('.work-lane-confirm')).toHaveCount(0);
+});
+
+test('待人回答的工单给「按建议放行」与「回答并重新分析」；AI 发起的票要先勾「同意立项」才能放行', async ({ page }, testInfo) => {
+  const { preps } = await mock(page, { prep: 'ai' });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  const box = detail(page).getByRole('group', { name: '待人回答' });
+  await expect(box).toContainText('这张工单在等人回答');
+  const confirm = box.getByRole('button', { name: '按建议放行' });
+  const answer = box.getByRole('button', { name: '回答并重新分析' });
+  await expect(confirm).toBeDisabled();
+  await expect(answer).toBeDisabled();
+  await page.screenshot({ path: testInfo.outputPath('client-work-prep-1440x980.png') });
+  await box.getByLabel('回答').fill('默认关闭，另加一个开关');
+  await answer.click();
+  await expect(page.getByText('已记下回答，工单回到草稿重新分析')).toBeVisible();
+  expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'answer', text: '默认关闭，另加一个开关' }]);
+});
+
+test('人发起的待人回答工单直接按建议放行，不出现「同意立项」', async ({ page }) => {
+  const { preps } = await mock(page, { prep: 'human' });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  const box = detail(page).getByRole('group', { name: '待人回答' });
+  await expect(box.getByText('同意立项')).toHaveCount(0);
+  await box.getByRole('button', { name: '按建议放行' }).click();
+  await expect(page.getByText('已按建议放行，工单转为就绪')).toBeVisible();
+  expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'confirm' }]);
+});
+
+test('AI 发起的待人回答工单勾选「同意立项」后放行带上 approve', async ({ page }) => {
+  const { preps } = await mock(page, { prep: 'ai' });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  const box = detail(page).getByRole('group', { name: '待人回答' });
+  await box.getByLabel(/同意立项/).check();
+  await box.getByRole('button', { name: '按建议放行' }).click();
+  await expect(page.getByText('已按建议放行，工单转为就绪')).toBeVisible();
+  expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'confirm', approve: true }]);
 });
 
 test('建工单被拒绝时保留表单，显示拒绝说明，pf 的原因收在详情里', async ({ page }, testInfo) => {

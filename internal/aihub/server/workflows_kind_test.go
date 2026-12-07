@@ -3,8 +3,8 @@ package server
 // workflows_kind_test.go — schedules in the workflow registry: a schedule
 // publishes under its own layout, every read answers one kind (lane
 // unless ?kind=schedule) with the kind echoed, a name keeps its kind
-// across versions, installs list per kind, and a lane's uses of a
-// workflow (a lane pin, re-pinning on install) refuse a schedule.
+// across versions, a schedule installs per project, and a lane's uses of
+// a workflow (a lane pin, re-pinning on install) refuse a schedule.
 
 import (
 	"net/http"
@@ -74,24 +74,26 @@ func TestRegistryScheduleKind(t *testing.T) {
 		t.Fatalf("the schedule's detail: %+v", wf)
 	}
 
-	// installs per kind; nothing is pinned to a schedule
-	code, body, res := r.install(t, r.maint, "sweep", api.WorkflowInstallRequest{Version: 1})
-	if code != http.StatusOK || res.Install.Kind != api.WorkflowKindSchedule || res.Install.Version != 1 {
+	// a schedule installs per project, a lane for the AIHub; nothing is pinned to a schedule
+	code, body, res := r.installSchedule(t, r.maint, "sweep", api.WorkflowInstallRequest{Version: 1})
+	if code != http.StatusOK || res.Install.Kind != api.WorkflowKindSchedule || res.Install.Version != 1 || res.Install.ProjectID == "" {
 		t.Fatalf("install a schedule: %d %s", code, body)
 	}
 	if code, body, _ := r.install(t, r.maint, "demo", api.WorkflowInstallRequest{}); code != http.StatusOK {
 		t.Fatalf("install the lane: %d %s", code, body)
 	}
-	code, body, _ = r.install(t, r.maint, "sweep", api.WorkflowInstallRequest{RepinUnclaimed: true})
+	code, body, _ = r.installSchedule(t, r.maint, "sweep", api.WorkflowInstallRequest{RepinUnclaimed: true})
 	r.wantErr(t, "re-pinning on a schedule's install", code, body, api.ErrCoreConflict, api.ReasonWorkflowKindMismatch, http.StatusConflict)
+	code, body, _ = r.installSchedule(t, r.carol, "sweep", api.WorkflowInstallRequest{})
+	r.wantErr(t, "a viewer installs a schedule", code, body, api.ErrAuthForbidden, "", http.StatusForbidden)
 	var list api.WorkflowInstallsList
-	r.do(t, "GET", "/api/v1/projects/alpha/workflows", r.carol, nil, &list)
-	if list.Kind != api.WorkflowKindLane || len(list.Installs) != 1 || list.Installs[0].Name != "demo" {
-		t.Fatalf("the default installs: %+v", list)
-	}
 	r.do(t, "GET", "/api/v1/projects/alpha/workflows?kind=schedule", r.carol, nil, &list)
 	if list.Kind != api.WorkflowKindSchedule || len(list.Installs) != 1 || list.Installs[0].Name != "sweep" || list.Installs[0].LatestVersion != 2 {
 		t.Fatalf("the schedule installs: %+v", list)
+	}
+	r.do(t, "GET", "/api/v1/lane-installs", r.carol, nil, &list)
+	if list.Kind != api.WorkflowKindLane || len(list.Installs) != 1 || list.Installs[0].Name != "demo" {
+		t.Fatalf("the lane installs: %+v", list)
 	}
 	code, body, _ = r.createPinned(t, r.alice, "sweep", publicPin(v1))
 	r.wantErr(t, "a work item pinned to a schedule", code, body, api.ErrCoreConflict, api.ReasonWorkflowKindMismatch, http.StatusConflict)

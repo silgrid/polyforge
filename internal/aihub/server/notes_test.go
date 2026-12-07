@@ -120,3 +120,41 @@ func TestNoteDoorsWriteMarkListResolve(t *testing.T) {
 		t.Fatalf("no such note: %d %s", code, raw)
 	}
 }
+
+func TestNoteDisagreeThroughTheCreateDoor(t *testing.T) {
+	e := newSrvEnv(t)
+	id := createExecWIOverHTTP(t, e, "notes disagree")
+	if _, err := e.db.Exec(`UPDATE work_items SET status='running', session_machine='m_d' WHERE id=?1`, id); err != nil {
+		t.Fatal(err)
+	}
+	n, _, err := e.srv.WIs.AddNote(id, "m_d", api.RunNoteAdd{Kind: api.NoteKindRisk, Title: "r", NotedAt: "2026-12-07T09:00:00Z", Dedup: "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.srv.WIs.MarkNote(id, n.ID, "m_d", api.RunNoteMark{State: api.NotePending}); err != nil {
+		t.Fatal(err)
+	}
+	_, viewerKey := memberUser(t, e, "notes-d-viewer", "viewer")
+	_, writerKey := memberUser(t, e, "notes-d-writer", "writer")
+	if code, raw := e.do(t, "GET", "/api/v1/notes/"+n.ID, viewerKey, nil, nil); code != 200 || !strings.Contains(string(raw), `"state":"pending"`) {
+		t.Fatalf("a member reads the note: %d %s", code, raw)
+	}
+	body := map[string]any{"project": "alpha", "goal": "follow-up", "relations": []map[string]any{{"kind": "follows_up", "from": id}},
+		"resolves_note": map[string]any{"id": n.ID, "reason": "not a risk"}}
+	if code, raw := e.do(t, "POST", "/api/v1/work-items", writerKey, body, nil); code != 403 {
+		t.Fatalf("a writer who neither filed nor maintains: %d %s", code, raw)
+	}
+	var f struct {
+		ID string `json:"id"`
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/work-items", e.key, body, &f); code != 201 || f.ID == "" {
+		t.Fatalf("the reporter's follow-up: %d %s", code, raw)
+	}
+	var got api.RunNote
+	if code, raw := e.do(t, "GET", "/api/v1/notes/"+n.ID, e.key, nil, &got); code != 200 || got.State != "disagreed" || got.FollowupWI != f.ID || got.ResolvedBasis != "admin" {
+		t.Fatalf("the note: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/work-items", e.key, body, nil); code != 409 || !strings.Contains(string(raw), f.ID) {
+		t.Fatalf("a retried follow-up: %d %s", code, raw)
+	}
+}
