@@ -1,7 +1,8 @@
 // park.ts — the closed set of reasons a work item parks for, as the AIHub note of the park opens with them
-// (`parked:<kind>: <reason>`), so the parks can be counted by kind without reading their prose. The single source is
-// conformance/tables/park-kinds.json; a test holds these constants to it. The kind of a parked capsule is read from
-// its blocked reason and, for a step's own blocked hand-off, from the kind that hand-off named on the ledger.
+// (`parked:<kind>: <reason>`, e.g. `parked:rework-exhausted: <reason>`), so the parks can be counted by kind without
+// reading their prose. The single source is conformance/tables/park-kinds.json, and run-summary.schema.json's
+// reason prefixes name these note forms; tests hold both to these constants. The kind of a parked capsule is read
+// from its blocked reason and, for a step's own blocked hand-off, from the kind that hand-off named on the ledger.
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
