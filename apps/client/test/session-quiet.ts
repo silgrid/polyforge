@@ -110,7 +110,7 @@ const agentKey = (n: number) => `00000000-0000-4000-8000-${String(370 + n).padSt
 const say = (role: 'user' | 'assistant', text: string) => ({ role, content: [{ type: 'text', text }] });
 
 /**
- * #370: a turn answered while three background sub-agents it started still run. They fold with its other calls, the
+ * A turn answered while three background sub-agents it started still run. They fold with its other calls, the
  * running list above the composer is their one live place; an item of it shows its card in the fold — straight away, or
  * (`detail`: a task with a detail panel, as Claude's background sub-agents are) through the panel's 「跳到启动处」. Ended,
  * they leave the list and their cards stay in the fold.

@@ -249,7 +249,7 @@ function SteerBox({ send, transcript, reason }: {
       <div className="session-input-row">
         <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={1} value={draft} disabled={Boolean(reason)}
           placeholder="给子 Agent 补充说明…" onChange={event => setDraft(event.target.value)} onKeyDown={event => {
-            // On a phone Enter only breaks the line; 发送 sends (owner 2026-12-05).
+            // On a phone Enter only breaks the line; 发送 sends.
             if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
             submit();

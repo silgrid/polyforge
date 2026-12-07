@@ -634,7 +634,7 @@ test('the steer box continues a Markdown list on Shift+Enter and an empty item e
   await expect(input).toHaveValue('1. 先看 devDependencies\n');
 });
 
-// On a phone Enter only breaks the line; 发送 sends (owner 2026-12-05).
+// On a phone Enter only breaks the line; 发送 sends.
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
 
