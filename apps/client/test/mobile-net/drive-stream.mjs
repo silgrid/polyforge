@@ -29,6 +29,61 @@ function host(path, data) {
 const browser = await chromium.launch({ args: ['--ignore-certificate-errors'] });
 const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const page = await context.newPage();
+const t0 = Date.now();
+const marks = [];
+// In the page: each watch's `connected` frame (resumed or not) as the stream carries it, and where each history read
+// came from (a stack), for finding why a view started over.
+await page.addInitScript(() => {
+  Error.stackTraceLimit = 60;
+  const trace = window.__pfTrace = [];
+  const original = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input.url;
+    const path = new URL(url, location.href).pathname;
+    if (/^\/api\/sessions\/[^/]+$/.test(path) && (init?.method ?? 'GET') === 'GET') {
+      trace.push({ t: Date.now(), what: 'history read', stack: (new Error().stack ?? '').split('\n').slice(5, 40).join(' | ') });
+    }
+    const response = await original(input, init);
+    if (path === '/api/stream') {
+      const reader = response.clone().body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      (async () => {
+        for (;;) {
+          const { done, value } = await reader.read().catch(() => ({ done: true }));
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let cut;
+          while ((cut = buffer.indexOf('\n\n')) >= 0) {
+            const frame = buffer.slice(0, cut);
+            buffer = buffer.slice(cut + 2);
+            const data = frame.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5)).join('');
+            try {
+              const parsed = JSON.parse(data);
+              if (parsed.event?.type === 'connected') trace.push({ t: Date.now(), what: `connected resumed=${parsed.event.resumed} running=${parsed.event.isStreaming}` });
+            } catch { /* not JSON */ }
+          }
+        }
+      })();
+    }
+    return response;
+  };
+});
+const requests = [];
+// The page's watches (resumed from where they stood, or new) and its history reads, for the timeline.
+page.on('request', request => {
+  const path = new URL(request.url()).pathname;
+  if (path.endsWith('/watch')) {
+    let body = {};
+    try { body = JSON.parse(request.postData() ?? '{}'); } catch { /* none */ }
+    requests.push({ t: Date.now() - t0, what: body.epoch !== undefined ? `watch resume since ${body.since}` : 'watch new' });
+  } else if (request.method() === 'GET' && /^\/api\/sessions\/[^/]+$/.test(path)) requests.push({ t: Date.now() - t0, what: 'history read' });
+  else if (path === '/api/stream') requests.push({ t: Date.now() - t0, what: 'stream open' });
+});
+page.on('requestfailed', request => {
+  const path = new URL(request.url()).pathname;
+  if (path.endsWith('/watch') || path === '/api/stream' || /^\/api\/sessions\/[^/]+$/.test(path)) requests.push({ t: Date.now() - t0, what: `failed ${path.split('/').at(-1)} ${request.failure()?.errorText}` });
+});
 const { id } = await host('session', { name: `流式 ${scenario}` });
 await page.goto(`${base}/app/`);
 await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -71,7 +126,7 @@ const sampler = (async () => {
         && (node.textContent ?? '').includes('hold 流式')).length, parts: Math.max(0, ...replies.map(text => (text.match(/段\d+。/g) ?? []).length)),
         streaming: thread.querySelectorAll('[data-streaming]').length, turns: turns.length };
     }).catch(() => null);
-    if (sample) samples.push({ t: Date.now(), ...sample });
+    if (sample) samples.push({ t: Date.now() - t0, ...sample });
     await sleep(500);
   }
 })();
@@ -79,9 +134,11 @@ await sleep(3_000);
 const cdp = await context.newCDPSession(page);
 const outage = { 'stream-bh10': 10_000, 'stream-bh20': 20_000, 'stream-bh60': 60_000 }[scenario];
 if (outage) {
+  marks.push({ t: Date.now() - t0, what: 'blackhole on' });
   net('blackhole', 'on');
   await sleep(outage);
   net('blackhole', 'off');
+  marks.push({ t: Date.now() - t0, what: 'blackhole off' });
 } else if (scenario === 'stream-fade') {
   net('fade', '1500', '4000', '20');
 } else if (scenario === 'stream-newip') {
@@ -147,5 +204,6 @@ if (dom.folds.length !== 1 || !dom.folds[0].startsWith('1 次工具调用')) fin
 if (dom.status && dom.status !== '空闲') findings.push(`status reads ${dom.status} after the host settled`);
 if (dom.scroll.height - dom.scroll.top - dom.scroll.client > 80) findings.push(`not at the end of the thread (${dom.scroll.height - dom.scroll.top - dom.scroll.client}px above it)`);
 if (glitches.length) findings.push(`${glitches.length} moments out of ${samples.length} looked wrong: ${[...new Set(glitches.map(glitch => glitch.what))].join('; ')}`);
-console.log(JSON.stringify({ scenario, base, convergedMs: converged, findings, glitches, dom, history }));
+const trace = (await page.evaluate(() => window.__pfTrace ?? []).catch(() => [])).map(item => ({ ...item, t: item.t - t0 }));
+console.log(JSON.stringify({ scenario, base, convergedMs: converged, findings, glitches, marks, requests, trace, dom, history }));
 await browser.close();

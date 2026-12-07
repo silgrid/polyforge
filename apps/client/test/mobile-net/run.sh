@@ -16,7 +16,7 @@ pids=()
 cleanup() { for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done; wait 2>/dev/null || true; "$here/net.sh" down; }
 trap cleanup EXIT
 serve() { # port h2
-  (cd "$client" && exec ip netns exec "$P-srv" env -u NODE_ENV CONN_PORT="$1" CONN_H2="$2" CONN_HOST=10.77.2.2 CONN_LISTEN=0.0.0.0 \
+  (cd "$client" && exec ip netns exec "$P-srv" env -u NODE_ENV CONN_PORT="$1" CONN_H2="$2" CONN_HOST=10.77.2.2 CONN_LISTEN=0.0.0.0 CONN_NOMINIFY="${CONN_NOMINIFY:-}" \
     node --conditions=source --disable-warning=ExperimentalWarning test/conn-host-server.mjs) > "$out/host-$1.log" 2>&1 &
   pids+=($!)
 }
