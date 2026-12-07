@@ -639,4 +639,3 @@ test('stage 1\'s state files (selection, transition, AIHub state) are 0600 under
   assert.equal((await stat(join(dir, 'state.json'))).mode & 0o777, 0o600);
   assert.equal((await stat(join(dir, 'transition.json'))).mode & 0o777, 0o600);
 });
-
