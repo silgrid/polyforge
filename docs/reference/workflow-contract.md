@@ -192,7 +192,10 @@ the workflow leaves the interval. A lease loss and an ask of a non-gate step rel
 at `enter`, charged to no rewind budget; a gate's ask (verification's
 waiver, the human merge's person) resumes that gate in place, so the
 owner's decision is not preceded by another sync/verification round
-(owner ruling 2026-11-24, 1A — the narrowing applies to gates only). Either
+(owner ruling 2026-11-24, 1A — the narrowing applies to gates only). A
+gate's own `blocked` hand-off inside the interval parks the same way: its
+resume dispatches that gate again in place; any other park inside the
+interval re-enters at `enter`. Either
 way the asking process keeps no warm window and the lease is released
 while the owner decides; the reply's dispatch takes it again first. A
 step inside the interval takes no single-step `resources: {locks: [merge]}`

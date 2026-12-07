@@ -226,7 +226,8 @@ publish → merge; it releases it when merge is done or the workflow leaves the 
 While it waits the work item shows 「等待合入锁」 (`merge_lock_queued`): never a failure, no
 rewind spent, never a stall. A lost lease, or an ask of a non-gate step inside the
 interval, releases the lease and re-enters at `sync`, charged to no rewind budget; a
-gate's ask (the verification waiver, the human merge) resumes that gate in place. The
+gate's ask (the verification waiver, the human merge), and a gate's own `blocked` hand-off,
+resume that gate in place. The
 merge script calls `pf step lock-check --repo <name>` before every real `gh pr merge`:
 the daemon renews the lease at once and a refused or failed check merges nothing. No step
 inside the interval takes a single-step merge lock of its own.

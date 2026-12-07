@@ -75,6 +75,7 @@ import {
   emitLeaseLoss,
   ensureLease,
   markLeaseReentry,
+  markParkReentry,
   noteMessageResume,
   ownerWait,
   parkCleanupFailed,
@@ -272,7 +273,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
         bookCollectedWall(d, res);
         const [stop, err] = await stopOf(settle(d, signal, res.stepID, collectedN, res, null));
         if (stop) {
-          if (d.exec.workflow_status === StatusBlocked) await markLeaseReentry(d);
+          if (d.exec.workflow_status === StatusBlocked) await markParkReentry(d);
           if (err !== null) throw err;
           return;
         }
@@ -280,7 +281,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       }
       const [stop, stepID] = await plan(d, signal);
       if (stop) {
-        if (d.exec.workflow_status === StatusBlocked) await markLeaseReentry(d);
+        if (d.exec.workflow_status === StatusBlocked) await markParkReentry(d);
         return;
       }
 
@@ -449,7 +450,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       crashpoint.at('driver.collected:' + stepID);
       const [sstop, serr] = await stopOf(settle(d, signal, stepID, n, res!, stepRun));
       if (sstop) {
-        if (d.exec.workflow_status === StatusBlocked) await markLeaseReentry(d);
+        if (d.exec.workflow_status === StatusBlocked) await markParkReentry(d);
         if (serr !== null) throw serr;
         return;
       }

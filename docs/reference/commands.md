@@ -2539,10 +2539,10 @@ without a stop); `timeline` is the run's record — `step_start`, `handoff`,
 `rewind`, `ask`, `protected_stop`, `landing_lock`, `skipped`, `wrap`,
 `stop`. A person answers after the step went idle, so an ask inside the
 landing-lock interval releases the lock: a gate resumes in place, any
-other step re-enters the interval at its enter step. A scenario is
-invalid when it names a step the lane lacks, a fail on a non-gate, an
-owner's waive on a non-waivable gate, a skip, `by` or param the step does
-not declare, or an unknown key. A scenario that is invalid, hits a bound
+other step re-enters the interval at its enter step. A fail on a spent
+rewind budget rewinds once more and stops the run `blocked`. A scenario is
+invalid when it names a step the lane lacks, a fail on a non-gate, a skip,
+`by` or param the step does not declare, or an unknown key. A scenario that is invalid, hits a bound
 or whose `expect` does not hold fails, and the verb exits 1 with the
 document printed. The scenario format is the [bundle-authoring
 chapter](../bundles.md#checking-and-simulating-a-custom-lane)'s. It adds
