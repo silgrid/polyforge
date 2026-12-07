@@ -112,9 +112,11 @@ test('a reply joined without its stamp times only what streams after; the next r
   // The reply ends and the next one starts with no time of its own: a new measurement, from its own first tokens.
   await emit(request, 'seed-pi', { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '流式' + 'x'.repeat(400) }] } });
   await emit(request, 'seed-pi', { type: 'message_start', message: { role: 'assistant', content: [{ type: 'text', text: '第二段' }] } });
-  await expect(streamingRow(page)).toHaveText('第二段');
   await expect(rate(page)).toHaveText('估算输出 Token 3');
   await page.clock.runFor(300);
+  // The row redraws once an animation frame and the clock is held: only now has a frame run. (When both events land in
+  // one render the row stays mounted and shows the first reply until then.)
+  await expect(streamingRow(page)).toHaveText('第二段');
   await delta(page.request, 'seed-pi', 'y'.repeat(80));
   await expect(rate(page)).toContainText('23');
   await page.clock.runFor(600);

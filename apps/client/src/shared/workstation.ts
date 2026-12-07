@@ -429,6 +429,7 @@ export class Workstation {
       }
       case 'backgroundOutput':
       case 'stopBackground':
+      case 'detachAgent':
       case 'steerBackground':
       case 'backgroundTranscript':
       case 'subagentWorktree':
@@ -437,6 +438,7 @@ export class Workstation {
         const { taskId, before } = input;
         if (typeof taskId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(taskId)) throw new Error('任务标识无效。');
         if (action === 'stopBackground') return state.api.stopBackground(session.id, taskId);
+        if (action === 'detachAgent') return state.api.detachAgent(session.id, taskId);
         if (action === 'steerBackground') {
           const message = typeof input.message === 'string' ? input.message.trim() : '';
           if (!message || new TextEncoder().encode(message).length > steerMaxBytes) throw new Error(`插话内容需为 1–${steerMaxBytes} 字节的文字。`);

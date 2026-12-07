@@ -1572,7 +1572,27 @@ pf step note --kind <decision|question|notice|out-of-scope|risk> --title "<one l
              [--evidence "<command → exit code, file:line>"]... [<reason> | - | @file]
 pf step note list
 pf step note mark <id> --as <handled|pending|follow-up|dropped> [--reason "<one line>"]
+pf step followup --title "<one line>" [--area A] [--severity S] [--note <note id>]
+                 [--recurs <follow-up id>] [<text> | - | @file]
+pf step followup list [--mine] [--state <unclaimed|claimed|dismissed|all>] [--area A]
 ```
+
+`pf step followup` is the lane's wrap step's report of one item its work
+item leaves for later to the project's follow-up ledger (`pf file
+followup`): the daemon takes the work item from the token and reaches
+AIHub's signed report on its machine key; any other step is refused
+`DAEMON-403`, a work item, step or project named in the arguments
+`DAEMON-400`. It prints `reported`, `already in the ledger, now seen
+again` or `already reported`, the item's id and how often it was seen; an
+unclaimed item seen a second time files a draft work item to encode it as
+a check (source `ai`, following up this work item, claiming the item in
+the same create) and the line names it. `followup list` reads the
+project's items (`--mine`: those this work item reported). An AIHub
+without the ledger, or one that does not answer, is `DAEMON-503`.
+`pf step remember` stores one wrap summary per work item and step: a
+later dispatch of the same step (a retry, a restart, another machine's
+re-claim) gets the stored summary back, and a different body is refused
+`DAEMON-409`.
 
 `pf step lock-check --repo <name>` is the one before-merge check: the
 daemon renews the calling ticket's landing lease of that claim repository

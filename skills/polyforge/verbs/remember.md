@@ -104,7 +104,8 @@ new one (or redact it: `pf memory redact <id>`, `verbs/memory.md`). Local dispos
 
 ## The wrap summary a workflow writes (daemon-mediated)
 
-Only the workflow's last step writes a memory: the work item's ONE
+Only one step of a workflow writes a memory — the lane's wrap step (in a
+lane without one, its last step): the work item's ONE
 `experience.wrap` summary (title `<wi slug>: <what was done>`; body
 ≤ 2 KB: 做了什么、关键决定、遗留, guided by the workspace path's memory
 policy — cli.toml `[memory_policy."<path>".<entry>]`, `verbs/init.md`; an out-of-policy lesson worth
@@ -116,7 +117,8 @@ one call to the daemon. The daemon accepts type
 `experience.wrap` only, requires `--title`, refuses a body over 2 KB or a
 credential value (the CLI checks the same first), attributes the memory
 to the step's own work item and project, and stores it with an
-idempotency key of the step dispatch — a retry returns the same memory.
+idempotency key of the work item and step — a retry, a restart or another
+machine's re-claim returns the same memory.
 It prints `stored <id>`, or a clear error (aihub down: DAEMON-503); the
 prompt tells the agent a failure never fails the step. Filter these
 memories with `pf recall --project P --any '<words>' --type

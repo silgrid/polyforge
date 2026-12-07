@@ -4,13 +4,16 @@
 // (and finds no held work, the wave having reserved nothing yet). The wave must then enqueue nothing: an auto entry on
 // a closed plane is never taken. The Cell here is a real CellEngine (its queue, core, modes and analysis face) and the
 // unbind is the real reloadConfig of its file rewritten without the workspace; only the runtime facade and the AIHub's
-// ready-queue read are scripted.
+// ready-queue read are scripted. The same Cell also meets a refused credential: a Cell the heartbeat already found
+// degraded by the 401 still reads the queue on its waves, so the denial surfaces as its event, and claims nothing.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LaneCache } from '@polyforge/pf-core/workflow';
+import { PfError } from '@polyforge/pf-core/errors';
+import { EvQueueFetchDenied } from '@polyforge/pf-engine/observe';
 import { executionDisabled, reloadConfig } from '../../src/cells/index.ts';
 import { CellEngine, type HostServices } from '../../src/engine/cell.ts';
 import type { CellConfig } from '../../src/engine/cellconfig.ts';
@@ -101,4 +104,55 @@ test('TestPF305AutoWaveOnAnOpenPlaneEnqueues (B8 control)', T, async (t) => {
   (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => [ready('wi_auto2')];
   await e.fetchAutoWave();
   assert.equal(e.q.isPending('wi_auto2'), true, 'the control wave did not enqueue');
+});
+
+/** Records the Cell's appended events (the observe lane is not started here). */
+function events(e: CellEngine): { wi: string; kind: string; body: unknown }[] {
+  const out: { wi: string; kind: string; body: unknown }[] = [];
+  (e as unknown as { obs: unknown }).obs = { events: () => ({ append: async (wi: string, kind: string, body: unknown) => void out.push({ wi, kind, body }) }) };
+  return out;
+}
+
+const revoked = () => new PfError('AUTH-401', 'invalid api key');
+
+test('TestAutoWaveOfACellDegradedByARefusedKeyRaisesTheDenialOnce', T, async (t) => {
+  const { e } = engine(t);
+  const seen = events(e);
+  let reads = 0;
+  (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => {
+    reads++;
+    throw revoked();
+  };
+  // the heartbeat met the 401 first
+  e.core.hb.degraded = 'AUTH-401: invalid api key';
+  await e.fetchAutoWave();
+  await e.fetchAutoWave();
+  assert.equal(reads, 2, 'a degraded Cell did not read the ready queue');
+  assert.deepEqual(seen.map((x) => [x.wi, x.kind, (x.body as { project: string; class: string }).project, (x.body as { class: string }).class]),
+    [['', EvQueueFetchDenied, 'proj', 'authorization']], 'the denial is one event per episode');
+});
+
+test('TestAutoWaveOfADegradedCellClaimsNothing', T, async (t) => {
+  const { e } = engine(t);
+  const seen = events(e);
+  (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => [ready('wi_auto3')];
+  e.core.hb.degraded = 'AIHub unreachable';
+  await e.fetchAutoWave();
+  assert.equal(e.q.isPending('wi_auto3'), false, 'a degraded Cell queued work');
+  assert.deepEqual(seen, []);
+  e.core.hb.degraded = '';
+  await e.fetchAutoWave();
+  assert.equal(e.q.isPending('wi_auto3'), true, 'the healthy wave did not enqueue');
+});
+
+test('TestAutoWaveOfACellWithAnIdentityConflictReadsNothing', T, async (t) => {
+  const { e } = engine(t);
+  let reads = 0;
+  (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => {
+    reads++;
+    return [];
+  };
+  e.core.hb.identity = 'this Cell answers as another machine';
+  await e.fetchAutoWave();
+  assert.equal(reads, 0);
 });

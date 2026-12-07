@@ -109,7 +109,7 @@ test('TestStepRememberStoresAttributedAndIdempotent: stored attributed, a retry 
   const p = mh.posts[0]!;
   assert.deepEqual(
     [p.project, p.work_item_id, p.type, p.visibility, p.idempotency_key, p.title],
-    ['proj', 'wi_sr1', 'experience.wrap', 'project', 'pf-step-memory:wi_sr1:fix:2', 'proj#1: did it'],
+    ['proj', 'wi_sr1', 'experience.wrap', 'project', 'pf-step-memory:wi_sr1:fix:0', 'proj#1: did it'],
   );
   a = await f.call('remember', wrapBody());
   assert.equal(a.code, 200, a.body);
@@ -117,7 +117,7 @@ test('TestStepRememberStoresAttributedAndIdempotent: stored attributed, a retry 
   assert.equal(mh.byKey.size, 1);
   a = await f.call('remember', { type: 'experience.wrap', title: 'proj#1: another', content: 'something else' });
   assert.equal(a.code, 409, a.body);
-  assert.match(a.body, /already stored its summary mem_1/);
+  assert.match(a.body, /fix step already stored its summary mem_1/);
 });
 
 test('TestStepRememberRefusalsAndOutage: shape, credential and scope refusals forward nothing; an outage is 503; no token 403', T, async (t) => {
@@ -207,7 +207,7 @@ test("TestW107StepWriterStamp: remember carries the calling dispatch's writer; a
   const p = mh.posts[0]!;
   assert.equal(p.writer_kind, 'step');
   assert.deepEqual(p.writer_details, { attempt: 2, model: 'pi:glm-5.3', step: 'fix', work_item: 'wi_ws1' });
-  assert.equal(p.idempotency_key, 'pf-step-memory:wi_ws1:fix:2');
+  assert.equal(p.idempotency_key, 'pf-step-memory:wi_ws1:fix:0');
   const bad: Array<[string, () => void]> = [
     ['no execution record', () => unlinkSync(join(f.capDir, capsule.ExecutionJSON))],
     ['no step in the record', () => f.writeExec({})],
