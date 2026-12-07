@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -172,6 +172,20 @@ function running(pid: number): boolean {
   return !!stat && stat.state !== 'Z' && stat.state !== 'X';
 }
 
+/** The live processes of process group `pgid` (field 5 of /proc/<pid>/stat). */
+function groupMembers(pgid: number): number[] {
+  const members: number[] = [];
+  for (const name of readdirSync('/proc')) {
+    if (!/^\d+$/.test(name)) continue;
+    try {
+      const stat = readFileSync(`/proc/${name}/stat`, 'utf8');
+      const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+      if (Number(fields[2]) === pgid && fields[0] !== 'Z' && fields[0] !== 'X') members.push(Number(name));
+    } catch { /* gone meanwhile */ }
+  }
+  return members;
+}
+
 async function until(check: () => boolean, ms = 5000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!check()) {
@@ -277,4 +291,61 @@ test('runLong: output, the pid record while it runs, and its group stopped on ca
   const missing = await within('missing', runLong('/nonexistent/tool', [], { ...base, signal: new AbortController().signal, onOutput: () => {} }));
   assert.equal(missing.code, null);
   assert.match(missing.error ?? '', /ENOENT/);
+});
+
+test('runLong: cancel and timeout reach the group after its leader exited, SIGKILL for a member ignoring SIGTERM', linux, async t => {
+  const dir = await scratch(t);
+  const pidFile = join(dir, 'long.json');
+  const base = { env: { PATH: '/usr/bin:/bin' }, maxOutput: 1024, pidFile, pidFileError: '[test] 无法记录', onOutput: () => {} };
+  // The leader exits at once; the member it leaves behind ignores SIGTERM and keeps the output pipes open.
+  const script = '(trap "" TERM; sleep 30) & echo started';
+  const leaders: number[] = [];
+  t.after(() => { for (const pid of leaders) try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } });
+  const leaderGone = async () => {
+    await until(() => existsSync(pidFile));
+    const leader = Number(JSON.parse(readFileSync(pidFile, 'utf8')).pid);
+    leaders.push(leader);
+    await until(() => processStat(leader) === undefined && groupMembers(leader).length > 0);
+    return leader;
+  };
+  // Within SIGKILL's two seconds plus room for a loaded machine, far short of the member's 30 s.
+  const limit = 8000;
+
+  const abort = new AbortController();
+  const cancelled = runLong('sh', ['-c', script], { ...base, timeoutMs: 60_000, signal: abort.signal });
+  const first = await leaderGone();
+  let from = performance.now();
+  abort.abort();
+  const end = await within('cancel after the leader exited', cancelled, limit);
+  assert.ok(performance.now() - from < limit);
+  assert.equal(end.timedOut, false);
+  assert.equal(end.stdout, 'started\n');
+  await until(() => groupMembers(first).length === 0, 1000);
+  assert.equal(existsSync(pidFile), false);
+
+  from = performance.now();
+  const timed = runLong('sh', ['-c', script], { ...base, timeoutMs: 1000, signal: new AbortController().signal });
+  const second = await leaderGone();
+  const late = await within('timeout after the leader exited', timed, limit);
+  assert.ok(performance.now() - from < limit + 1000);
+  assert.equal(late.timedOut, true);
+  await until(() => groupMembers(second).length === 0, 1000);
+});
+
+test('runLong: a cancel returns even while a process that left the group holds the output open', linux, async t => {
+  const dir = await scratch(t);
+  const pidFile = join(dir, 'long.json');
+  let escaped = 0;
+  t.after(() => { try { if (escaped) process.kill(escaped, 'SIGKILL'); } catch { /* gone */ } });
+  const abort = new AbortController();
+  // setsid puts the sleep in a session of its own: no signal to the group reaches it, and it holds stdout and stderr.
+  const held = runLong('sh', ['-c', 'setsid sleep 30 & echo $!'], { env: { PATH: '/usr/bin:/bin' }, maxOutput: 1024, pidFile,
+    pidFileError: '[test] 无法记录', timeoutMs: 60_000, signal: abort.signal, onOutput: stdout => { escaped ||= Number(stdout.trim()); } });
+  await until(() => escaped > 0);
+  abort.abort();
+  const from = performance.now();
+  const end = await within('cancel with an escaped holder', held, 8000);
+  assert.ok(performance.now() - from < 8000);
+  assert.equal(end.timedOut, false);
+  assert.equal(existsSync(pidFile), false);
 });
