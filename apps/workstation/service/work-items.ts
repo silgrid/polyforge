@@ -14,7 +14,7 @@ import type { Pf, ReadFailure } from './station-pf.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
 import { dataDir, userHomeDir } from '@polyforge/pf-core/config';
 import { api, protocol, wistatus } from '@polyforge/pf-core/contract';
-import { installedLanes, laneCacheRoot, parsePrepReport } from '@polyforge/pf-core/workflow';
+import { installedLanes, laneCacheRoot, parkedPredecessors, parsePrepReport } from '@polyforge/pf-core/workflow';
 import { answer as answerOp, opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
 import { analysisEnqueue, analysisWanted, checkPlacementProject, fileAnalysisAnswer, fileAnalysisConfirm, fileCreate, fileNoteList, fileShow, fileToReady,
   laneFor, stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
@@ -268,11 +268,26 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   const suggestLane = !bundle && record(row.attrs)?.prep_lane === 'suggest';
   // the lane its analysis suggests (report item 9), read only from a detail that carries the body
   const suggestedLane = suggestLane && typeof row.content === 'string' ? line(parsePrepReport(row.content).lane, 64) : undefined;
+  // the questions the analysis put to a person (item 8) on a work item waiting on them; the station's own are in a comment
+  const prepAsks = status === wistatus.StatusNeedsOwner && typeof row.content === 'string'
+    ? parsePrepReport(row.content).asks.slice(0, 20).flatMap(ask => {
+      const trigger = line(ask.trigger, 64);
+      const text = cappedText(ask.text, 2000);
+      return trigger && text ? [{ trigger, text }] : [];
+    }) : [];
+  // 「前置被搁置」: a dependency blocker parked for a person (the work item waits on it, nothing runs it meanwhile)
+  const parked = Array.isArray(row.waiting_for) ? parkedPredecessors(row.waiting_for.flatMap(entry => {
+    const w = record(entry);
+    const slug = line(w?.slug, 200);
+    const st = line(w?.status, 64);
+    return slug && st ? [{ slug, status: st, ...(line(w?.via, 32) ? { via: line(w?.via, 32)! } : {}) }] : [];
+  })).slice(0, 20).map(w => w.slug) : [];
   return { id: row.id, slug: row.slug, project: pair.project, profile: pair.profile,
     status, goal: cappedText(row.goal, 16_000) ?? '', ...(bundle ? { bundle_name: bundle } : {}),
     ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}),
     ...(source ? { source } : {}), ...(suggestLane ? { suggestLane: true } : {}),
-    ...(suggestedLane && matches(suggestedLane, bundleName) ? { suggestedLane } : {}) };
+    ...(suggestedLane && matches(suggestedLane, bundleName) ? { suggestedLane } : {}),
+    ...(prepAsks.length ? { prepAsks } : {}), ...(parked.length ? { blockerParked: parked } : {}) };
 }
 type WorkRow = NonNullable<ReturnType<typeof workRow>>;
 

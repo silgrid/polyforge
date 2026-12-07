@@ -27,6 +27,7 @@ import { connectionLost, HostError, hostJson, writeRefused } from './host-login.
 import { useAfterOutage } from './after-outage.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { confirmLane, listWorkflows, readLaneConfirmation } from './workflow-client.ts';
+import { prepFailure, prepRequest, ReadyButton } from './PrepReady.tsx';
 import type { LaneConfirmation, WorkflowList } from './workflow-client.ts';
 import './list-filters.css';
 import './work-items-view.css';
@@ -268,7 +269,8 @@ const Note = (props: Omit<ListNoteProps, 'className'>) => <ListNote className="w
 /** The row's type tag beside its title: none for the default 普通. */
 function TypeTag({ row }: { row: Row }) {
   const type = workType(row);
-  return type === plainType ? null : <span className="work-type">{type}</span>;
+  return <>{type !== plainType && <span className="work-type">{type}</span>}
+    {row.blockerParked && <span className="work-type work-flag" title={`前置工单 ${row.blockerParked.join('、')} 在等人处理`}>前置被搁置</span>}</>;
 }
 
 const displayRef = (row: Row) => row.slug?.match(/#\d+$/)?.[0] ?? row.slug ?? row.id;
@@ -433,7 +435,9 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         <LaneConfirm wi={item.id} profile={profile} workspace={workspace} onResumed={() => { retry(); execution.retry(); }} />}
       {!task && item.status === 'needs_owner' && (item.bundle || item.suggestLane) && watchable && read?.value &&
         <PrepDecision wi={item.id} profile={profile} workspace={workspace} aiStarted={item.source === 'ai'} onDecided={retry}
-          suggested={item.bundle ? undefined : item.suggestedLane ?? ''} />}
+          suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} />}
+      {!task && item.blockerParked && <p className="work-callout work-blocker-parked">
+        <strong>前置被搁置</strong>前置工单 {item.blockerParked.join('、')} 停下来在等人处理；它恢复并完成之前，这张工单不会开始执行。</p>}
       {!read ? <Note kind="loading">正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
         ? <Note kind="error" retry={retry}>{read.error}</Note> : task && !report ? <p className="work-callout">
           {runningTask(status) ? '任务仍在运行，完成后可查看报告。' : '暂无任务报告。'}
@@ -510,14 +514,6 @@ function LaneConfirm({ wi, profile, workspace, onResumed }: { wi: string; profil
   </div>;
 }
 
-/** Why a preparation decision wrote nothing: the person may not decide it, or the ticket moved on meanwhile; else pf's own words. */
-function prepRefusal(error: Error): string {
-  const status = error instanceof HostError ? error.status : undefined;
-  if (status === 403) return '只有工单的报告人、项目维护者或管理员能做这一步，什么都没有改。';
-  if (status === 409) return '工单的状态已经变了，什么都没有改；请刷新后再看。';
-  return '主机拒绝了这次操作，什么都没有改。';
-}
-
 /**
  * 待人回答: the preparation put questions to a person (they are in the work item's comments). 按建议放行 accepts every
  * recommendation; 回答并重新分析 records the answers and lets the analysis update its plan. A work item an AI started also
@@ -525,14 +521,17 @@ function prepRefusal(error: Error): string {
  * (`suggested`: the lane its analysis named, '' none) is confirmed with a lane, the suggested one unless the person picks
  * another; the lane is bound in the same write.
  */
-function PrepDecision({ wi, profile, workspace, aiStarted, onDecided, suggested }: {
+function PrepDecision({ wi, profile, workspace, aiStarted, onDecided, suggested, asks }: {
   wi: string; profile: string; workspace?: string; aiStarted: boolean; onDecided: () => void; suggested?: string;
+  asks?: readonly { trigger: string; text: string }[];
 }) {
   const [text, setText] = useState('');
   const [approve, setApprove] = useState(false);
   const [lane, setLane] = useState(suggested ?? '');
   const [names, setNames] = useState<string[]>([]);
-  const [state, setState] = useState<{ sending?: 'confirm' | 'answer'; error?: string; detail?: string }>({});
+  const [releasing, setReleasing] = useState(false);
+  const [state, setState] = useState<{ sending?: 'answer'; error?: string; detail?: string }>({});
+  const target = { wi, profile, ...(workspace ? { workspace } : {}) };
   const choosing = suggested !== undefined;
   useEffect(() => {
     if (!choosing || !workspace) return;
@@ -546,23 +545,24 @@ function PrepDecision({ wi, profile, workspace, aiStarted, onDecided, suggested 
     return () => controller.abort();
   }, [choosing, workspace, profile]);
   const blocked = (aiStarted && !approve) || (choosing && !lane);
-  async function send(action: 'confirm' | 'answer') {
-    setState({ sending: action });
+  async function answer() {
+    setState({ sending: 'answer' });
     try {
-      await request(`${api}/prep`, { body: { ...cellQuery(wi, profile, workspace), action, ...(action === 'answer' ? { text } : {}),
-        ...(approve ? { approve: true } : {}), ...(choosing && action === 'confirm' && lane ? { bundle: lane } : {}) } });
-      toast(action === 'confirm' ? choosing ? `已绑定工作流 ${lane} 并放行，工单转为就绪` : '已按建议放行，工单转为就绪' : '已记下回答，工单回到草稿重新分析');
+      await prepRequest(target, 'answer', { text, approve });
+      toast('已记下回答，工单回到草稿重新分析');
       setState({});
       setText('');
       onDecided();
     } catch (error) {
-      setState(writeRefused(error) ? { error: prepRefusal(error), detail: error.message } : { error: `无法确认是否已记下：${errorText(error)}` });
+      setState(prepFailure(error));
     }
   }
   const options = lane && !names.includes(lane) ? [lane, ...names] : names;
   return <div className="work-callout work-prep-decision" role="group" aria-label="待人回答">
     <strong>这张工单在等人回答</strong>
     <p>准备期的问题列在工单评论里，推荐写在分析的「问人清单」中。按建议放行会把每条推荐记进「已定」；有不同意见就写下回答，分析会据此更新方案。</p>
+    {asks && asks.length > 0 && <ol className="work-prep-asks" aria-label="问人清单">
+      {asks.map((ask, index) => <li key={index}><span className="work-prep-trigger">{ask.trigger}</span>{ask.text}</li>)}</ol>}
     {choosing && <label className="work-prep-lane">工作流
       <select aria-label="工作流" value={lane} onChange={event => setLane(event.target.value)}>
         {!lane && <option value="">分析没有建议，请选一个</option>}
@@ -572,9 +572,10 @@ function PrepDecision({ wi, profile, workspace, aiStarted, onDecided, suggested 
       同意立项（这张工单由 AI 发起，需要维护者同意）</label>}
     <textarea aria-label="回答" rows={4} value={text} onChange={event => setText(event.target.value)} placeholder="写下你的回答（可选）" />
     <div className="work-prep-actions">
-      <Button kind="primary" size="small" disabled={Boolean(state.sending) || blocked} onClick={() => void send('confirm')}>
-        {state.sending === 'confirm' ? '正在放行…' : choosing ? '绑定工作流并放行' : '按建议放行'}</Button>
-      <Button size="small" disabled={Boolean(state.sending) || !text.trim()} onClick={() => void send('answer')}>
+      <ReadyButton target={target} label={choosing ? '绑定工作流并放行' : '按建议放行'} approve={approve} bundle={choosing && lane ? lane : undefined}
+        done={choosing ? `已绑定工作流 ${lane} 并放行，工单转为就绪` : '已按建议放行，工单转为就绪'}
+        disabled={Boolean(state.sending) || blocked} onBusy={setReleasing} onReady={onDecided} />
+      <Button size="small" disabled={Boolean(state.sending) || releasing || !text.trim()} onClick={() => void answer()}>
         {state.sending === 'answer' ? '正在提交…' : '回答并重新分析'}</Button>
     </div>
     {state.error && <ErrorDetail detail={state.detail}>{state.error}</ErrorDetail>}

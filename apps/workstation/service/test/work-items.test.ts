@@ -1389,3 +1389,19 @@ test('a work item filed for the analysis to suggest its lane: no lane, the attrs
   assert.deepEqual(body.transition, { from: 'needs_owner', to: 'ready' });
   assert.equal((await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm', bundle: '--help' } })).status, 400);
 });
+
+test('a row names its parked dependency blockers (前置被搁置), and a work item waiting on a person carries the analysis\'s questions', async t => {
+  const f = await fixture(t);
+  await f.replies({ queue: { json: { items: [{ ...row, status: 'ready', waiting_for: [{ slug: 'polyforge#9', status: 'parked' },
+    { slug: 'polyforge#8', status: 'parked', via: 'child' }, { slug: 'polyforge#7', status: 'running' }] }], total: 1, next_cursor: '' } } });
+  const listed = await f.raw(`${prefix}/work-items?status=ready`);
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.body.items[0].blockerParked, ['polyforge#9']);
+
+  const content = '## 验收\n\n- AC1 x\n\n## 分析\n\n### 8. 问人清单\n\n- [改变产品行为] 默认开还是关？推荐：关\n- 不带触发的一行\n';
+  await f.replies({ 'file show': { json: { ...row, status: 'needs_owner', content } } });
+  const detail = await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
+  assert.deepEqual(detail.body.item.prepAsks, [{ trigger: '改变产品行为', text: '默认开还是关？推荐：关' }]);
+  await f.replies({ 'file show': { json: { ...row, status: 'ready', content } } });
+  assert.equal((await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body.item.prepAsks, undefined, 'only while it waits on a person');
+});

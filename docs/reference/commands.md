@@ -347,6 +347,11 @@ it — has `<status> (需要交互：子票失败)` beside any other mark; the m
 detaching the child, `pf file edit <child> --parent ""` (a running child is
 refused `CHILD_RUNNING`); a refused `pf submit` of such a parent names the
 same command beside `pf file dep rm` for an edge.
+A row whose dependency blocker (an entry without `via`) is parked, waiting
+for a person, has `<status> (前置被搁置)`: nothing runs the blocker until
+someone resumes it, so the row waits too; the merged `--json` document
+carries `"blocker_parked": true`. It is only a mark — the row moves on by
+itself once the blocker finishes.
 
 ### `pf submit --adopt-capsule` — continue an exported capsule chain
 
@@ -464,11 +469,11 @@ plus `content_facts` `{acceptance, analysis, analysis_unconfirmed}`, what
 the omitted content carries, and `child_count`, how many work items name
 the row their parent (any status; a row with children is an epic). No `content`, `attrs`, `labels`, `comments`
 or `repo_inventory` is sent. The human table is the
-plain queue's, its marks (需要交互：缺验收 / 未分析 / 分析待确认 / 子票失败)
+plain queue's, its marks (需要交互：缺验收 / 未分析 / 分析待确认 / 子票失败, 前置被搁置)
 read off `content_facts`; `--json` with `--project` is the server's raw
 page, `{items, total, next_cursor}`, without it the merged document whose
 items are summary rows (`child_count` kept) carrying the same `acceptance_missing` /
-`analysis_missing` / `analysis_unconfirmed` / `child_failed` / `cell` keys
+`analysis_missing` / `analysis_unconfirmed` / `child_failed` / `blocker_parked` / `cell` keys
 as the plain merged document. It is the list mode's flag: with `--ready`
 it is refused, nothing sent. An AIHub that predates the route reads `summary` as a work-item
 reference and answers `CORE-404`; the verb then fails `CORE-404 queue

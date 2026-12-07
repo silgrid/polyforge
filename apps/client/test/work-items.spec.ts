@@ -114,6 +114,8 @@ async function mock(page: Page, options: {
   laneConfirm?: boolean;
   /** A work item wi_291 waiting on a person's answers (needs_owner), started by a person or an AI, or filed without a lane for its analysis to suggest one (micro). */
   prep?: 'human' | 'ai' | 'suggest';
+  /** A ready work item wi_292 whose dependency blocker polyforge#290 is parked for a person (前置被搁置). */
+  parkedBlocker?: boolean;
   /** The body the host returns for a work item, by its wi_ ID. */
   bodies?: Record<string, string>;
   /** The review step's pending question, by default `question`. */
@@ -132,7 +134,10 @@ async function mock(page: Page, options: {
     ...(options.laneConfirm ? [{ id: 'wi_290', slug: 'polyforge#290', project: 'polyforge', profile: 'public', status: 'blocked', goal: '抓取发布说明',
       bundle_name: 'net-x', updatedAt: at }] : []),
     ...(options.prep ? [{ id: 'wi_291', slug: 'polyforge#291', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '默认关闭遥测',
-      updatedAt: at, ...(options.prep === 'suggest' ? { source: 'human', suggestLane: true, suggestedLane: 'micro' } : { bundle_name: 'develop', source: options.prep }) }] : [])];
+      updatedAt: at, prepAsks: [{ trigger: '改变产品行为', text: '遥测默认开还是关？推荐：关' }],
+      ...(options.prep === 'suggest' ? { source: 'human', suggestLane: true, suggestedLane: 'micro' } : { bundle_name: 'develop', source: options.prep }) }] : []),
+    ...(options.parkedBlocker ? [{ id: 'wi_292', slug: 'polyforge#292', project: 'polyforge', profile: 'public', status: 'ready', goal: '接着做发布说明',
+      bundle_name: 'develop', updatedAt: at, blockerParked: ['polyforge#290'] }] : [])];
   const preps: unknown[] = [];
   const confirmations: unknown[] = [];
   let confirmed = false;
@@ -1210,6 +1215,25 @@ test('建工单可选「由分析建议」：不带车道建票并请分析建�
   await box.getByRole('button', { name: '绑定工作流并放行' }).click();
   await expect(page.getByText('已绑定工作流 develop 并放行，工单转为就绪')).toBeVisible();
   expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'confirm', bundle: 'develop' }]);
+});
+
+test('待人回答的工单列出分析的问人清单，每条写明触发', async ({ page }) => {
+  await mock(page, { prep: 'human' });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  const asks = detail(page).getByRole('group', { name: '待人回答' }).getByRole('list', { name: '问人清单' });
+  await expect(asks.getByRole('listitem')).toHaveText(['改变产品行为遥测默认开还是关？推荐：关']);
+});
+
+test('前置被搁置：列表行带标记，详情写明是哪张前置工单在等人', async ({ page }) => {
+  await mock(page, { parkedBlocker: true });
+  await page.goto(url);
+  const rowButton = list(page).getByRole('button', { name: /#292/ });
+  await expect(rowButton.locator('.work-flag')).toHaveText('前置被搁置');
+  await rowButton.click();
+  await expect(detail(page).locator('.work-blocker-parked')).toContainText('前置工单 polyforge#290 停下来在等人处理');
+  await list(page).getByRole('button', { name: /#286/ }).click();
+  await expect(detail(page).locator('.work-blocker-parked')).toHaveCount(0);
 });
 
 test('建工单被拒绝时保留表单，显示拒绝说明，pf 的原因收在详情里', async ({ page }, testInfo) => {
