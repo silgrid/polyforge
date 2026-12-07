@@ -428,7 +428,7 @@ test('a real Pi runs the workflow-author session with exactly the wf_* tools, th
   const stateDir = join(root, 'session-runtime');
   await mkdir(stateDir);
   const events: Record<string, unknown>[] = [];
-  runtime = await workflows.adapter(createPiAdapter(() => '/usr/bin/pi')).start({ id: sessionId, cwd: ws, stateDir, access: undefined,
+  runtime = await workflows.adapter(createPiAdapter(() => process.env.PF_STATION_PI || 'pi')).start({ id: sessionId, cwd: ws, stateDir, access: undefined,
     onEvent: event => events.push(event), onExit: () => {} });
   await runtime.prompt('把 README 改一下');
   for (let index = 0; index < 500 && !events.some(event => event.type === 'prompt_done'); index++) await delay(20);
