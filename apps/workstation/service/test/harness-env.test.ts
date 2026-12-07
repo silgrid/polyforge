@@ -46,7 +46,7 @@ test('Claude: a set or delete changes its one env entry and keeps every other ke
   await mkdir(fx.claudeDir, { recursive: true, mode: 0o700 });
   const original = {
     model: 'opus', permissions: { allow: ['Bash(ls)'] },
-    env: { OWN_FLAG: ownValue, ANTHROPIC_BASE_URL: 'https://gateway.example.invalid', ANTHROPIC_AUTH_TOKEN: token },
+    env: { OWN_SECRET: ownValue, ANTHROPIC_BASE_URL: 'https://gateway.example.invalid', ANTHROPIC_AUTH_TOKEN: token },
     polyforgeConnection: { name: '网关', address: 'https://gateway.example.invalid' },
   };
   // The owner keeps the file in a dotfiles directory: writes go through the link, which stays.
@@ -58,23 +58,23 @@ test('Claude: a set or delete changes its one env entry and keeps every other ke
   const first = service.read();
   blind(first);
   assert.deepEqual(first.claude.rows, [
-    { name: 'OWN_FLAG' }, { name: 'ANTHROPIC_BASE_URL', managed: 'gateway' }, { name: 'ANTHROPIC_AUTH_TOKEN', managed: 'gateway' }]);
+    { name: 'OWN_SECRET' }, { name: 'ANTHROPIC_BASE_URL', managed: 'gateway' }, { name: 'ANTHROPIC_AUTH_TOKEN', managed: 'gateway' }]);
   assert.equal(first.claude.error, undefined);
   assert.deepEqual(first.pi, { version: 'missing', rows: [] });
 
   const set = service.write({ action: 'set', harness: 'claude', name: 'CLAUDE_CODE_AUTO_MODE_SERVER', value: '0', version: first.claude.version });
   blind(set);
   assert.ok('claude' in set);
-  assert.deepEqual(set.claude.rows.map(row => row.name), ['OWN_FLAG', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_AUTO_MODE_SERVER']);
+  assert.deepEqual(set.claude.rows.map(row => row.name), ['OWN_SECRET', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_AUTO_MODE_SERVER']);
   assert.deepEqual(await parse(target), { ...original, env: { ...original.env, CLAUDE_CODE_AUTO_MODE_SERVER: '0' } });
   assert.ok((await lstat(fx.settings)).isSymbolicLink());
   assert.equal((await stat(target)).mode & 0o777, 0o600);
 
   // A hand-written entry is the owner's to change here too (owner 12-06 ⑦).
-  const edited = service.write({ action: 'set', harness: 'claude', name: 'OWN_FLAG', value: secretValue, version: set.claude.version });
+  const edited = service.write({ action: 'set', harness: 'claude', name: 'OWN_SECRET', value: secretValue, version: set.claude.version });
   assert.ok('claude' in edited);
-  assert.deepEqual(service.write({ action: 'reveal', harness: 'claude', name: 'OWN_FLAG' }), { value: secretValue });
-  const restored = service.write({ action: 'set', harness: 'claude', name: 'OWN_FLAG', value: ownValue, version: edited.claude.version });
+  assert.deepEqual(service.write({ action: 'reveal', harness: 'claude', name: 'OWN_SECRET' }), { value: secretValue });
+  const restored = service.write({ action: 'set', harness: 'claude', name: 'OWN_SECRET', value: ownValue, version: edited.claude.version });
   assert.ok('claude' in restored);
   const removed = service.write({ action: 'delete', harness: 'claude', name: 'CLAUDE_CODE_AUTO_MODE_SERVER', version: restored.claude.version });
   assert.ok('claude' in removed);
@@ -128,13 +128,13 @@ test('Claude: a sign-in the owner wrote by hand (no gateway marker) is listed as
   const fx = await isolated(t);
   const service = createHarnessEnv({ state: fx.state });
   await mkdir(fx.claudeDir, { recursive: true });
-  const original = json({ env: { ANTHROPIC_API_KEY: secretValue, ANTHROPIC_BASE_URL: 'https://own.example.invalid', PATH: '/tmp/own', OWN_FLAG: ownValue } });
+  const original = json({ env: { ANTHROPIC_API_KEY: secretValue, ANTHROPIC_BASE_URL: 'https://own.example.invalid', PATH: '/tmp/own', OWN_SECRET: ownValue } });
   await writeFile(fx.settings, original);
   const listed = service.read().claude;
   blind(listed);
   // 授权状态 leaves such a file to the owner too, so the page offers no button for it: it names where it is managed.
   assert.deepEqual(listed.rows, [{ name: 'ANTHROPIC_API_KEY', managed: 'signin' }, { name: 'ANTHROPIC_BASE_URL', managed: 'signin' },
-    { name: 'PATH', managed: 'reserved' }, { name: 'OWN_FLAG' }]);
+    { name: 'PATH', managed: 'reserved' }, { name: 'OWN_SECRET' }]);
   for (const action of ['reveal', 'delete']) {
     assert.throws(() => service.write({ action, harness: 'claude', name: 'ANTHROPIC_API_KEY', ...(action === 'delete' && { version: listed.version }) }),
       status(400), action);
@@ -177,6 +177,29 @@ test('names polyforge or the sign-in sets, bad names and bad values are refused'
   assert.ok('claude' in service.write({ action: 'set', harness: 'claude', name: 'V0', value: 'changed', version }));
 });
 
+test('a read carries the value of a plain variable, never of one whose name looks like a secret nor of a managed one', { timeout: 30_000 }, async t => {
+  const fx = await isolated(t);
+  await mkdir(fx.claudeDir, { recursive: true });
+  await writeFile(fx.settings, json({
+    env: { ENABLE_TOOL_SEARCH: 'true', CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: '4', GITHUB_TOKEN: secretValue, db_password: secretValue,
+      ANTHROPIC_BASE_URL: 'https://gateway.example.invalid', ANTHROPIC_AUTH_TOKEN: token, PATH: '/tmp/own' },
+    polyforgeConnection: { name: '网关', address: 'https://gateway.example.invalid' },
+  }));
+  await writeFile(fx.piFile, json({ pi: { HTTPS_PROXY: 'http://proxy.example.invalid:3128', OPENAI_API_KEY: secretValue } }));
+  const service = createHarnessEnv({ state: fx.state });
+  const read = service.read();
+  blind(read);
+  assert.deepEqual(read.claude.rows, [{ name: 'ENABLE_TOOL_SEARCH', value: 'true' }, { name: 'CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS', value: '4' },
+    { name: 'GITHUB_TOKEN' }, { name: 'db_password' }, { name: 'ANTHROPIC_BASE_URL', managed: 'gateway' },
+    { name: 'ANTHROPIC_AUTH_TOKEN', managed: 'gateway' }, { name: 'PATH', managed: 'reserved' }]);
+  assert.deepEqual(read.pi.rows, [{ name: 'HTTPS_PROXY', value: 'http://proxy.example.invalid:3128' }, { name: 'OPENAI_API_KEY' }]);
+  // A masked one still comes on its own 显示; a set answers the read after it the same way.
+  assert.deepEqual(service.write({ action: 'reveal', harness: 'pi', name: 'OPENAI_API_KEY' }), { value: secretValue });
+  const set = service.write({ action: 'set', harness: 'pi', name: 'EDITOR', value: 'vim', version: read.pi.version });
+  assert.ok('pi' in set);
+  assert.deepEqual(set.pi.rows.at(-1), { name: 'EDITOR', value: 'vim' });
+});
+
 test('Pi: its variables are the host state\'s, private, and piVariables hands them out without reserved names', { timeout: 30_000 }, async t => {
   const fx = await isolated(t);
   const service = createHarnessEnv({ state: fx.state });
@@ -186,7 +209,7 @@ test('Pi: its variables are the host state\'s, private, and piVariables hands th
   const second = service.write({ action: 'set', harness: 'pi', name: 'OWN_KEY', value: secretValue, version: first.pi.version });
   assert.ok('pi' in second);
   blind(second);
-  assert.deepEqual(second.pi.rows, [{ name: 'HTTPS_PROXY' }, { name: 'OWN_KEY' }]);
+  assert.deepEqual(second.pi.rows, [{ name: 'HTTPS_PROXY', value: 'http://proxy.example.invalid:3128' }, { name: 'OWN_KEY' }]);
   assert.equal((await stat(fx.piFile)).mode & 0o777, 0o600);
   assert.deepEqual(await parse(fx.piFile), { pi: { HTTPS_PROXY: 'http://proxy.example.invalid:3128', OWN_KEY: secretValue } });
   assert.deepEqual(piVariables(fx.state), { HTTPS_PROXY: 'http://proxy.example.invalid:3128', OWN_KEY: secretValue });
