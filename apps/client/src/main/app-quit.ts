@@ -1,22 +1,21 @@
-// Closing and quitting the Mac app (CLOSE-QUIT polyforge#332). The red button and ⌘W (the window's 'close') and ⌘Q
-// (before-quit) are one quit: this Mac's host stops — kept, not removed (local-workstation.ts close()) — while the
-// window shows 「正在保存本机现场…」 (the launcher's quit view), then the app quits. A remote host's page only closes: the
-// host is never stopped. A stop past QUIT_PATIENCE_MS, or one that fails, offers 「强制退出」 with the reason. An image
-// upgrade's question (remote-install.ts imageUpgradeQuitGate, the first before-quit listener) holds the quit until it is
-// answered. Pure: index.ts gives it the app, the host and the window.
+// Closing and quitting the Mac app. In the foreground mode (the default) the red button and ⌘W (the window's 'close')
+// and ⌘Q (before-quit) are one quit: this Mac's host stops — kept, not removed (local-workstation.ts close()) — while
+// the window shows 「正在保存本机现场…」 (the launcher's quit view), then the app quits. In the background mode the red button and ⌘W only close the window (the app stays in the
+// menu bar, the host runs on) and ⌘Q quits the app without stopping the host; the menu bar's 「停止本机并退出」
+// (stopAndQuit) is the foreground's quit. A remote host's page only closes: the host is never stopped. A stop past
+// QUIT_PATIENCE_MS, or one that fails, offers 「强制退出」 with the reason. An image upgrade's question
+// (remote-install.ts imageUpgradeQuitGate, the first before-quit listener) holds the quit until it is answered. Pure:
+// index.ts gives it the app, the host and the window.
 import type { QuitView } from '../launcher/bridge.ts';
+import type { LocalHostMode } from '../shared/local-workstation-bridge.ts';
 
-/**
- * How the app runs its hosts. Only 'foreground' today: closing quits the app and stops this Mac's host. rc.2's
- * HOST-BACKGROUND (polyforge#331) adds 'background', in which closing only closes the window and the host runs on:
- * its case goes in closeAction, and closeWindow acts on it.
- */
-export type HostMode = 'foreground';
-export type CloseAction = 'quit';
+export type HostMode = LocalHostMode;
+export type CloseAction = 'quit' | 'hide';
 
 export function closeAction(mode: HostMode): CloseAction {
   switch (mode) {
     case 'foreground': return 'quit';
+    case 'background': return 'hide';
   }
 }
 
@@ -30,14 +29,21 @@ const TICK_MS = 1_000;
 type Cancelable = { preventDefault(): void };
 
 export type QuitFlowDeps = {
+  /**
+   * The mode that applies now: 'background' only while this Mac's host runs, settled, having started in the background
+   * mode; anything in progress (a start, an update, an export) quits as in the foreground, which waits for it.
+   */
   mode(): HostMode;
   /** An image upgrade's question holds this quit (it prevented the event already). */
   held(): boolean;
   /**
-   * The quit starts: the app stops taking requests and this Mac's host starts stopping. `stop` is that stop (undefined
-   * when no local host runs), `remote` whether a remote host's page was open (it only disconnects).
+   * The quit starts: the app stops taking requests and, unless `keep`, this Mac's host starts stopping. `stop` is that
+   * stop (undefined when no local host runs or it is kept), `remote` whether a remote host's page was open (it only
+   * disconnects).
    */
-  begin(): { stop: Promise<void> | undefined; remote: boolean };
+  begin(keep: boolean): { stop: Promise<void> | undefined; remote: boolean };
+  /** The background mode's close: the window goes (its 'close' is not prevented), the app stays in the menu bar. */
+  hide(): void;
   /** The box's state; the first call puts the box in the window in place of the host pages, which close. */
   show(view: QuitView): void;
   /** app.quit(): the app's quit again, once the host has stopped or a failed stop is closed again. */
@@ -68,10 +74,12 @@ export function quitFlow(deps: QuitFlowDeps) {
   const clock = deps.clock ?? systemClock;
   let phase: 'idle' | 'stopping' | 'slow' | 'failed' | 'done' = 'idle';
   let stopTicking = () => {};
+  /** 「停止本机并退出」 asked for this quit: the host stops whatever the mode. */
+  let stopping = false;
   const waiting = () => phase === 'stopping' || phase === 'slow';
 
   function start(event: Cancelable) {
-    const { stop, remote } = deps.begin();
+    const { stop, remote } = deps.begin(!stopping && deps.mode() === 'background');
     if (!stop) {
       phase = 'done';
       return;
@@ -101,7 +109,7 @@ export function quitFlow(deps: QuitFlowDeps) {
 
   return {
     get quitting() { return phase !== 'idle'; },
-    /** The app's before-quit (⌘Q, the menu's 退出, the Dock's, a system logout, and closeWindow's quit). */
+    /** The app's before-quit (⌘Q, the menu's 退出, the Dock's, the menu bar's, a system logout, and closeWindow's quit). */
     beforeQuit(event: Cancelable) {
       if (deps.held()) return;
       if (phase === 'idle') start(event);
@@ -112,11 +120,23 @@ export function quitFlow(deps: QuitFlowDeps) {
     closeWindow(event: Cancelable) {
       // The quit itself closes the window.
       if (phase === 'done') return;
+      if (phase === 'idle' && closeAction(deps.mode()) === 'hide') {
+        deps.hide();
+        return;
+      }
       event.preventDefault();
       // The box stays while the host stops.
       if (waiting()) return;
-      // HOST-BACKGROUND (rc.2) adds its own action here: close the window, the host runs on.
-      if (closeAction(deps.mode()) === 'quit') deps.quit();
+      deps.quit();
+    },
+    /**
+     * The menu bar's 「停止本机并退出」, and a system shutdown or logout in the background mode: the quit that stops this
+     * Mac's host. After a failed stop it quits, as quitting again does.
+     */
+    stopAndQuit() {
+      if (waiting()) return;
+      stopping = true;
+      deps.quit();
     },
     /** The box's 「强制退出」: only once it is offered (a slow or failed stop); the cleanup first, then the exit. */
     forceQuit() {
