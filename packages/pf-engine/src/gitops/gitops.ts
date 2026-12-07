@@ -1219,7 +1219,8 @@ const noCredential: Credential = { additions: [], cleanup: async () => {} };
  * directory sibling of the external git-dir (<gitRoot>/askpass), holding the
  * username/password answers. The secret never appears in argv nor in a
  * persistent environment. Non-http remotes (local bare repos, file://)
- * consult no credential: no helper is written.
+ * consult no credential: no helper is written. The directory outlives the
+ * scripts (empty between deliveries); sweepAskpass empties it at start.
  */
 export async function credentialEnv(o: Opts): Promise<Credential> {
   if (o.username === '' || o.secret === '') return noCredential;
@@ -1243,9 +1244,10 @@ export async function credentialEnv(o: Opts): Promise<Credential> {
   await fsp.writeFile(script, body, { mode: 0o700 });
   return {
     additions: ['GIT_ASKPASS=' + script, 'GIT_TERMINAL_PROMPT=0'],
+    // Only the own script goes: the directory is shared by every work item, and removing it while another one sits
+    // between its mkdir and its write would fail that delivery.
     cleanup: async () => {
       await fsp.rm(script, { force: true }).catch(() => {});
-      await fsp.rmdir(dir).catch(() => {}); // best-effort: another WI's script may keep it alive
     },
   };
 }

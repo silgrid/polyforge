@@ -486,9 +486,10 @@ test('移动工单列表、未配置状态和空执行快照', async ({ page }, 
   await expect(page.getByText('请登录主机')).toBeVisible();
   expect(requests).toEqual([]);
   await page.goto(url);
-  await expect(page.getByRole('alert')).toContainText('HTTP 503');
-  await page.getByRole('button', { name: '重试' }).click();
-  await expect(list(page).getByRole('button')).toHaveCount(4);
+  // The list's first read meets a 503 without the host's reason (a proxy that could not reach it): the connection bar's to
+  // say; the list reads again by itself once the host answers.
+  await expect(list(page).getByRole('button')).toHaveCount(4, { timeout: 15_000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(detail(page)).toBeHidden();
   await noOverflow(page, '.work-workspace');
   await page.mouse.move(1, 1);

@@ -290,20 +290,27 @@ test('disconnected, empty, unreadable and workspace-less memory have distinct st
   expect(memoryRequests).toHaveLength(reads);
 });
 
-test('a memory read the network or the host breaks says so in Chinese, never the browser\'s English', async ({ page }) => {
+test('a memory read without an answer is the connection bar\'s alone; one the host answered wrongly says so in Chinese', async ({ page }) => {
   await signIn(page);
   await page.route(url => url.pathname === '/api/memory', route => route.abort('internetdisconnected'));
   await memoryNav(page).click();
-  await expect(memoryList(page).getByRole('alert')).toContainText('无法连接主机，请稍后重试。');
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource')
+    .filter(entry => new URL(entry.name).pathname === '/api/memory').length)).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(memoryList(page).getByRole('alert')).toHaveCount(0);
+  await expect(memoryList(page)).not.toContainText('Failed to fetch');
+  // Once the host answers again (the page asks it by itself while the read waits), the list reads again.
   await page.unroute(url => url.pathname === '/api/memory');
   await page.route(url => url.pathname === '/api/memory', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"items":' }));
-  await memoryList(page).getByRole('button', { name: '重试', exact: true }).click();
-  await expect(memoryList(page).getByRole('alert')).toContainText('主机返回了无效的响应。');
-  // A proxy in front of the host (Caddy, tailscale serve) that cannot reach it answers 502 without the host's JSON.
+  await expect(memoryList(page).getByRole('alert')).toContainText('主机返回了无效的响应。', { timeout: 20_000 });
+  // A proxy in front of the host (Caddy, tailscale serve) that cannot reach it answers 502 without the host's JSON: no answer either.
   await page.unroute(url => url.pathname === '/api/memory');
   await page.route(url => url.pathname === '/api/memory', route => route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>502</h1>' }));
+  const proxied = page.waitForResponse(response => new URL(response.url()).pathname === '/api/memory' && response.status() === 502);
   await memoryList(page).getByRole('button', { name: '重试', exact: true }).click();
-  await expect(memoryList(page).getByRole('alert')).toContainText('主机服务暂时连不上（HTTP 502，网络波动或主机正在重启），请稍后重试。');
+  await proxied;
+  await expect(memoryList(page).getByRole('alert')).toHaveCount(0);
+  await expect(memoryList(page)).not.toContainText('主机服务暂时连不上');
 });
 
 // The harness owns the reference state App.tsx keeps per session, so the toggle contract is tested without the shell.

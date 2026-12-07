@@ -1,0 +1,311 @@
+{
+  "schema": "pf-run-summary/1",
+  "written_at": "2026-12-20T09:46:00Z",
+  "work_item": {
+    "id": "wi_exampleRun01",
+    "slug": "demo#12",
+    "project": "demo"
+  },
+  "lane": {
+    "source": "public",
+    "name": "develop",
+    "version": 4,
+    "hash": "sha256:5f0c1e2d",
+    "max_rewinds": 2
+  },
+  "capsule": {
+    "id": "cap_example01",
+    "machine": "m-example-a",
+    "first_claim_at": "2026-12-20T08:01:30Z",
+    "session_claimed_at": "2026-12-20T08:01:30Z",
+    "session_ended_at": "2026-12-20T09:45:50Z"
+  },
+  "outcome": {
+    "status": "done",
+    "reason": "",
+    "reason_kind": ""
+  },
+  "steps": [
+    {
+      "step": "build",
+      "round": 1,
+      "dispatch": 1,
+      "status": "done",
+      "started_at": "2026-12-20T08:02:00Z",
+      "ended_at": "2026-12-20T08:48:30Z",
+      "duration_s": 2790,
+      "model": "opus",
+      "usage": {
+        "input": 120,
+        "cache_read": 3400000,
+        "cache_write": 210000,
+        "output": 41000
+      }
+    },
+    {
+      "step": "review",
+      "round": 1,
+      "dispatch": 1,
+      "status": "fail",
+      "started_at": "2026-12-20T08:49:00Z",
+      "ended_at": "2026-12-20T08:55:10Z",
+      "duration_s": 370,
+      "model": "opus",
+      "usage": {
+        "input": 30,
+        "cache_read": 620000,
+        "cache_write": 40000,
+        "output": 6100
+      }
+    },
+    {
+      "step": "build",
+      "round": 2,
+      "dispatch": 2,
+      "status": "done",
+      "started_at": "2026-12-20T08:56:00Z",
+      "ended_at": "2026-12-20T09:12:00Z",
+      "duration_s": 960,
+      "model": "opus",
+      "usage": null
+    },
+    {
+      "step": "review",
+      "round": 2,
+      "dispatch": 2,
+      "status": "fixup",
+      "started_at": "2026-12-20T09:12:30Z",
+      "ended_at": "2026-12-20T09:17:00Z",
+      "duration_s": 270,
+      "model": "opus",
+      "usage": {
+        "input": 25,
+        "cache_read": 540000,
+        "cache_write": 30000,
+        "output": 5200
+      }
+    },
+    {
+      "step": "fixup",
+      "round": 1,
+      "dispatch": 1,
+      "status": "done",
+      "started_at": "2026-12-20T09:17:30Z",
+      "ended_at": "2026-12-20T09:29:00Z",
+      "duration_s": 690,
+      "model": "opus",
+      "usage": {
+        "input": 40,
+        "cache_read": 900000,
+        "cache_write": 60000,
+        "output": 9800
+      }
+    },
+    {
+      "step": "sync",
+      "round": 1,
+      "dispatch": 1,
+      "status": "done",
+      "started_at": "2026-12-20T09:29:20Z",
+      "ended_at": "2026-12-20T09:31:00Z",
+      "duration_s": 100,
+      "model": "flash",
+      "usage": {
+        "input": 10,
+        "cache_read": 80000,
+        "cache_write": 9000,
+        "output": 700
+      }
+    },
+    {
+      "step": "verification",
+      "round": 1,
+      "dispatch": 1,
+      "status": "done",
+      "started_at": "2026-12-20T09:31:10Z",
+      "ended_at": "2026-12-20T09:39:40Z",
+      "duration_s": 510,
+      "model": "flash",
+      "usage": {
+        "input": 12,
+        "cache_read": 150000,
+        "cache_write": 12000,
+        "output": 1500
+      }
+    },
+    {
+      "step": "publish",
+      "round": 1,
+      "dispatch": 1,
+      "status": "done",
+      "started_at": "2026-12-20T09:40:00Z",
+      "ended_at": "2026-12-20T09:42:10Z",
+      "duration_s": 130,
+      "model": "flash",
+      "usage": {
+        "input": 8,
+        "cache_read": 60000,
+        "cache_write": 5000,
+        "output": 600
+      }
+    },
+    {
+      "step": "merge",
+      "round": 1,
+      "dispatch": 1,
+      "status": "done",
+      "started_at": "2026-12-20T09:42:30Z",
+      "ended_at": "2026-12-20T09:44:00Z",
+      "duration_s": 90,
+      "model": "flash",
+      "usage": {
+        "input": 6,
+        "cache_read": 40000,
+        "cache_write": 4000,
+        "output": 400
+      }
+    }
+  ],
+  "infra_failures": [
+    {
+      "step": "build",
+      "at": "2026-12-20T08:01:40Z",
+      "failure_cause": "rate_limited",
+      "candidate": "opus/claude"
+    }
+  ],
+  "rewinds": [
+    {
+      "gate": "review",
+      "to_step": "build",
+      "class": "charged",
+      "at": "2026-12-20T08:55:20Z",
+      "reason": "review round 1 handed off fail: 2 blocking findings (bug, ac_gap)"
+    }
+  ],
+  "review": {
+    "rounds": [
+      {
+        "round": 1,
+        "verdict": "redo",
+        "blocking": 2,
+        "non_blocking": 1,
+        "classes": {
+          "bug": 1,
+          "ac_gap": 1
+        },
+        "acceptance": {
+          "pass": 2,
+          "fail": 1
+        }
+      },
+      {
+        "round": 2,
+        "verdict": "fixup",
+        "blocking": 1,
+        "non_blocking": 0,
+        "classes": {
+          "regression": 1
+        },
+        "acceptance": {
+          "pass": 3
+        }
+      }
+    ],
+    "first_pass": false,
+    "fixup": {
+      "runs": 1,
+      "done": 1
+    }
+  },
+  "verification": {
+    "rounds": [
+      {
+        "round": 1,
+        "status": "done",
+        "ran": 4,
+        "reused": 9
+      }
+    ],
+    "first_red": false
+  },
+  "notes": {
+    "total": 3,
+    "by_kind": {
+      "decision": 2,
+      "notice": 1
+    },
+    "by_state": {
+      "pending": 2,
+      "follow_up": 1
+    }
+  },
+  "usage": {
+    "known_dispatches": 8,
+    "unknown_dispatches": 1,
+    "total": {
+      "input": 251,
+      "cache_read": 5790000,
+      "cache_write": 370000,
+      "output": 65300
+    },
+    "by_step": {
+      "build": {
+        "input": 120,
+        "cache_read": 3400000,
+        "cache_write": 210000,
+        "output": 41000
+      },
+      "review": {
+        "input": 55,
+        "cache_read": 1160000,
+        "cache_write": 70000,
+        "output": 11300
+      },
+      "fixup": {
+        "input": 40,
+        "cache_read": 900000,
+        "cache_write": 60000,
+        "output": 9800
+      },
+      "sync": {
+        "input": 10,
+        "cache_read": 80000,
+        "cache_write": 9000,
+        "output": 700
+      },
+      "verification": {
+        "input": 12,
+        "cache_read": 150000,
+        "cache_write": 12000,
+        "output": 1500
+      },
+      "publish": {
+        "input": 8,
+        "cache_read": 60000,
+        "cache_write": 5000,
+        "output": 600
+      },
+      "merge": {
+        "input": 6,
+        "cache_read": 40000,
+        "cache_write": 4000,
+        "output": 400
+      }
+    },
+    "by_model": {
+      "opus": {
+        "input": 215,
+        "cache_read": 5460000,
+        "cache_write": 340000,
+        "output": 62100
+      },
+      "flash": {
+        "input": 36,
+        "cache_read": 330000,
+        "cache_write": 30000,
+        "output": 3200
+      }
+    }
+  }
+}

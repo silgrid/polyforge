@@ -264,15 +264,16 @@ export function newestChange(path: string, raw: Buffer = fsPath(path)): bigint {
 }
 
 /**
- * rawBatchName answers one raw batch's directory name: a UTC timestamp
- * (20060102T150405Z), the writing run's id and a unique suffix.
+ * rawBatchName answers one raw batch's directory name: the UTC time as
+ * yyyy-mm-dd-hhmmss (the layout block's convention), the writing run's id
+ * and a unique suffix.
  */
 export function rawBatchName(sourceID: string, nowNs: bigint, suffix: string): string {
   const sec = nowNs / 1_000_000_000n - (nowNs % 1_000_000_000n < 0n ? 1n : 0n);
   const d = new Date(Number(sec) * 1000);
   const p2 = (n: number) => String(n).padStart(2, '0');
-  const stamp = String(d.getUTCFullYear()).padStart(4, '0') + p2(d.getUTCMonth() + 1) + p2(d.getUTCDate()) + 'T' +
-    p2(d.getUTCHours()) + p2(d.getUTCMinutes()) + p2(d.getUTCSeconds()) + 'Z';
+  const stamp = String(d.getUTCFullYear()).padStart(4, '0') + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()) + '-' +
+    p2(d.getUTCHours()) + p2(d.getUTCMinutes()) + p2(d.getUTCSeconds());
   return stamp + '-' + sourceID + '-' + suffix;
 }
 
@@ -285,7 +286,7 @@ function randSuffix(): string {
  * taskScratch creates the scratch directories of the background task
  * taskID in the workspace ws and answers both absolute paths:
  * <ws>/scratch/tasks/<taskID>/ and
- * <ws>/scratch/raw/<UTC time>-<taskID>-<unique suffix>/. scratch/ and its
+ * <ws>/scratch/raw/<yyyy-mm-dd-hhmmss>-<taskID>-<unique suffix>/. scratch/ and its
  * categories are created as needed (ensureScratch); a scratch, a category
  * or a task dir that exists as anything but a plain directory is refused.
  * taskID must be one safe path segment (no separator, no "." or "..").

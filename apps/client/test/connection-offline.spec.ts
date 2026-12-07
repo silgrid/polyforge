@@ -139,3 +139,67 @@ test('a stream cut mid-reply catches up with what it missed, without reading the
   await control(page, 'settle', { id });
   await expect(pane.getByText('甲乙丙', { exact: true })).toHaveCount(1);
 });
+
+// A lost connection is said once, by the connection bar at the top of the page: never again above the composer or in the
+// sidebar, whatever request met it (no answer, its time running out). A refusal the host answered stays where it happened.
+const networkWords = /主机请求超时或已取消|主机无响应|无法连接主机|主机服务暂时连不上|主机已断开/;
+const networkNotices = (page: Page) => page.getByRole('alert').filter({ hasText: networkWords });
+
+test('offline, only the connection bar says so: no notice above the composer or in the sidebar, and a message sent meanwhile goes once', async ({ page }) => {
+  const { id } = await control(page, 'session', { name: '断网一处提示' }) as { id: string };
+  await signIn(page);
+  // Signed in: the sidebar lists the session (its heading shows before the sign-in ends).
+  await expect(page.getByRole('button', { name: /^断网一处提示/ }).first()).toBeVisible();
+  await control(page, 'network', { offline: true });
+  const pane = await open(page, '断网一处提示');
+  await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…', { timeout: 15_000 });
+  await expect(networkNotices(page)).toHaveCount(0);
+  await expect(pane.locator('.session-notice')).toHaveCount(0);
+
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('断网时只提示一次');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.connection-bar')).toContainText('1 条消息待发送', { timeout: 10_000 });
+  // The sidebar's next read and the pane's retries meet the same outage meanwhile.
+  await page.waitForTimeout(4_000);
+  await expect(networkNotices(page)).toHaveCount(0);
+  await expect(pane.locator('.session-notice')).toHaveCount(0);
+
+  await control(page, 'network', { offline: false });
+  await expect(pane.getByText('回复：断网时只提示一次', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.connection-bar')).toHaveCount(0, { timeout: 20_000 });
+  await expect(networkNotices(page)).toHaveCount(0);
+  expect(await sent(page, id)).toEqual(['断网时只提示一次']);
+});
+
+test('a request whose time runs out is said by the connection bar alone, and the pane reads again once the host answers', async ({ page }) => {
+  test.setTimeout(120_000);
+  await control(page, 'session', { name: '请求超时' });
+  await signIn(page);
+  await expect(page.getByRole('button', { name: /^请求超时/ }).first()).toBeVisible();
+  await control(page, 'stall', { on: true });
+  const opened = Date.now();
+  const pane = await open(page, '请求超时');
+  await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…', { timeout: 45_000 });
+  // The page gives the pane's history read 25 s (shared/pi-web.ts): look once it has run out.
+  await page.waitForTimeout(Math.max(0, opened + 30_000 - Date.now()));
+  await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…');
+  await expect(networkNotices(page)).toHaveCount(0);
+  await expect(pane.locator('.session-notice')).toHaveCount(0);
+  await control(page, 'stall', { on: false });
+  await expect(page.locator('.connection-bar')).toHaveCount(0, { timeout: 40_000 });
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('超时之后');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(pane.getByText('回复：超时之后', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(networkNotices(page)).toHaveCount(0);
+});
+
+test('a refusal the host answered is still shown in place, and the connection bar stays away', async ({ page }) => {
+  const { id } = await control(page, 'session', { name: '主机拒绝' }) as { id: string };
+  await signIn(page);
+  await control(page, 'refuse', { path: `/api/sessions/${id}`, status: 403, error: '主机不允许读取这个会话。' });
+  const pane = await open(page, '主机拒绝');
+  // A first read that fails takes the thread's place, with the host's reason and its retry.
+  await expect(pane.getByText(/主机不允许读取这个会话。/)).toBeVisible();
+  await page.waitForTimeout(3_500);
+  await expect(page.locator('.connection-bar')).toHaveCount(0);
+});

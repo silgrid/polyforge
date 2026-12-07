@@ -10,6 +10,8 @@ import type { ListNoteProps } from './ReadFailure.tsx';
 import { BackIcon, NextIcon } from './ui/icons.tsx';
 import { usePhone } from './mobile-shell.ts';
 import { call } from './transport.ts';
+import { useAfterOutage } from './after-outage.ts';
+import { connectionLost } from './host-login.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
 import { noteKey, RunNotesList } from './RunNotes.tsx';
 import type { NotesRead } from './RunNotes.tsx';
@@ -184,6 +186,8 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
   const returnFocus = useRef<string | undefined>(undefined);
   const consumedFocus = useRef<Props['focusRequest']>(undefined);
   const shouldRead = open || opened;
+  // A read that got no answer leaves what the pane shows; it reads again once the connection is back.
+  const outage = useAfterOutage();
 
   useEffect(() => {
     if (!open) return;
@@ -201,10 +205,14 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
           ? { revision, error: result.reason ?? '', failure: result.failure }
           : { revision, value: { rows: result.jobs, reason: result.reason, unconfigured: result.unconfigured }, failure: result.failure });
       },
-      error => { if (active) setListRead({ revision, error: errorText(error) }); },
+      error => {
+        if (!active) return;
+        if (connectionLost(error)) outage.lost();
+        else setListRead({ revision, error: errorText(error) });
+      },
     );
     return () => { active = false; };
-  }, [connectionKey, revision, shouldRead, transport, workspaceRevision]);
+  }, [connectionKey, revision, shouldRead, transport, workspaceRevision, outage.again]);
 
   // Both tabs' counts are read once when the panel opens; the refresh button reads the shown tab again.
   useEffect(() => {
@@ -218,10 +226,14 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
           : { revision: taskRevision, value: { rows: result.tasks, reason: result.reason, unconfigured: result.unconfigured },
             failure: result.failure });
       },
-      error => { if (active) setTaskRead({ revision: taskRevision, error: errorText(error) }); },
+      error => {
+        if (!active) return;
+        if (connectionLost(error)) outage.lost();
+        else setTaskRead({ revision: taskRevision, error: errorText(error) });
+      },
     );
     return () => { active = false; };
-  }, [connectionKey, taskRevision, shouldRead, transport, workspaceRevision]);
+  }, [connectionKey, taskRevision, shouldRead, transport, workspaceRevision, outage.again]);
 
   // The notes are read with the other tabs when the panel opens, and again by their refresh button.
   useEffect(() => {
@@ -252,10 +264,14 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
           ? { row: selected, revision, startedAt, value }
           : { row: selected, revision, startedAt, error: '' });
       },
-      error => { if (active) setDetailRead({ row: selected, revision, startedAt, error: errorText(error) }); },
+      error => {
+        if (!active) return;
+        if (connectionLost(error)) outage.lost();
+        else setDetailRead({ row: selected, revision, startedAt, error: errorText(error) });
+      },
     );
     return () => { active = false; };
-  }, [connectionKey, revision, selected, transport]);
+  }, [connectionKey, revision, selected, transport, outage.again]);
 
   const list = listRead?.revision === revision ? listRead : undefined;
   const detail = detailRead?.revision === revision && detailRead.row === selected ? detailRead : undefined;
