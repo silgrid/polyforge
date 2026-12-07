@@ -43,7 +43,7 @@ package test
 // landing lock it held is given back.
 //
 // The lanes are the shipped tree as it is (inst.keepDeliver: no step
-// stripped). The project has one local task repository (the landing lock
+// stripped), save `owner_asks: true` for the person's ask. The project has one local task repository (the landing lock
 // guards its default branch); no step changes it, so no done needs a proof.
 //
 // Known differences: none today. A difference the simulator should not
@@ -594,6 +594,9 @@ func pf286Parity(t *testing.T, laneName string) {
 	remote := newTaskRemote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "demo", URL: remote.url}})
 	inst.keepDeliver = true
+	// the simulator's person asks (its model of a by-human step): the
+	// lane copy takes the question the shipped lane would refuse
+	inst.ownerAsks = []string{laneName}
 	laneDir := filepath.Join(inst.workflowsPath(), laneName)
 	lane, errs := workflow.Load(laneDir)
 	if len(errs) > 0 || lane == nil {

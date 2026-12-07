@@ -1207,10 +1207,11 @@ setting:
   **Same-tree rules** (the skills', replacing the daemon's dispatch-time
   guard, which stays until it is deleted and compares the trees alone): a
   round a FAIL opened must change the tree — or, for a FAIL naming a
-  unit's record, units.json — or `build` asks; review never judges again
-  the heads and units.json its last round judged, and verification never
-  re-runs a tree and units.json an earlier round failed — each asks
-  instead.
+  unit's record, units.json — or `build` answers each point with its
+  evidence; review never judges again the heads and units.json its last
+  round judged (it redoes the findings that stand, naming the unchanged
+  build), and verification never re-runs a tree and units.json an earlier
+  round failed (it parks the work item).
 - The **micro** lane merges unattended too — `fix` → `review` → `sync` →
   `evidence` → `publish` → `merge`, its merge step running `merge.py` as on
   develop — and has no declared checkpoint, but a step may still park the

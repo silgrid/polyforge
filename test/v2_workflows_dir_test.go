@@ -14,7 +14,11 @@ package test
 // `resume_reset` keys name its stripped re-sync point, so they leave
 // with the delivery steps and the copy is a plain lane. Every copy is a
 // lane the contract accepts (the daemon refuses to start on one it
-// refuses; TestStrippedCopiesLoad).
+// refuses; TestStrippedCopiesLoad). The stripped copy is the vehicle of
+// the scenarios about the machinery, some of which script `pf step ask`
+// itself: its lanes declare `owner_asks: true`, which the shipped lanes
+// do not (they take no question at run time); a shipped-as-is copy opts
+// a lane in with inst.ownerAsks.
 
 import (
 	"fmt"
@@ -80,8 +84,42 @@ func (u *v1Install) workflowsPath() string {
 		if u.stripWallBudgets {
 			stripStepWallBudgets(u.t, u.strippedWF)
 		}
+		for _, lane := range u.ownerAsks {
+			setOwnerAsks(u.t, u.strippedWF, lane)
+		}
 	}
 	return u.strippedWF
+}
+
+// setOwnerAsks declares `owner_asks: true` on lane in an already-copied
+// workflows tree (v1Install.ownerAsks).
+func setOwnerAsks(t testing.TB, dir, lane string) {
+	t.Helper()
+	p := filepath.Join(dir, lane, workflow.WorkflowFile)
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, withOwnerAsks(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ownerAsksKey and stepsKey find a lane's owner_asks declaration and the
+// steps key it is written before.
+var (
+	ownerAsksKey = regexp.MustCompile(`(?m)^owner_asks:`)
+	stepsKey     = regexp.MustCompile(`(?m)^steps:`)
+)
+
+// withOwnerAsks answers a workflow.yaml that declares `owner_asks: true`
+// (unchanged when it declares owner_asks already).
+func withOwnerAsks(raw []byte) []byte {
+	loc := stepsKey.FindIndex(raw)
+	if ownerAsksKey.Match(raw) || loc == nil {
+		return raw
+	}
+	return []byte(string(raw[:loc[0]]) + "owner_asks: true\n" + string(raw[loc[0]:]))
 }
 
 // setMicroMaxRewinds gives micro another max_rewinds in an already-copied
@@ -187,6 +225,7 @@ func copyWorkflowsDir(t testing.TB, shipped string, stripDeliver bool) string {
 			raw = landingLockKey.ReplaceAll(raw, nil)
 			raw = microFixOutputs.ReplaceAll(raw, nil)
 			raw = microReviewVerifies.ReplaceAll(raw, nil)
+			raw = withOwnerAsks(raw)
 		}
 		return raw
 	}, shipped)

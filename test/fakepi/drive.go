@@ -46,7 +46,9 @@ type planAction struct {
 	QuestionID string `json:"question_id,omitempty"`
 	// Blocker is an incomplete's obstacle ({reason, evidence,
 	// required_action}), copied onto the envelope's top level verbatim
-	// (the driver reads it nowhere else).
+	// (the driver reads it nowhere else). Its park names the park kind of
+	// the blocked hand-off; its reason_file, a capsule-relative file a Run
+	// command wrote, carries a reason only known while running.
 	Blocker map[string]any `json:"blocker,omitempty"`
 	// IntentFile names the capsule-relative file holding the owner's move
 	// a hand-off citing the owner carries ({kind, reply_at, reason, to?}),
@@ -945,7 +947,17 @@ func (d *driveEnv) writeEnvelope(act planAction) {
 		}
 	case "incomplete":
 		args = append(args, "--status", "blocked")
+		if park := str(act.Blocker, "park"); park != "" {
+			args = append(args, "--park", park)
+		}
 		reason = str(act.Blocker, "reason")
+		if rf := str(act.Blocker, "reason_file"); rf != "" {
+			if raw, err := os.ReadFile(filepath.Join(d.capsuleRoot(), rf)); err == nil {
+				reason = string(raw)
+			} else {
+				d.journal("reason_file_error", map[string]any{"path": rf, "err": err.Error()})
+			}
+		}
 	case "intent":
 		in := d.scriptedFile(act.IntentFile, "intent")
 		switch str(in, "kind") {

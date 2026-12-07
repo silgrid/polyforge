@@ -259,7 +259,11 @@ type v1Install struct {
 	// keepDeliver keeps the delivery bundles' `deliver` step in the
 	// daemons' workflows copy (stripped by default: see workflowsPath).
 	keepDeliver bool
-	strippedWF  string
+	// ownerAsks names the lanes whose workflows copy declares
+	// `owner_asks: true`: the shipped lanes take no question at run time,
+	// so a scenario about `pf step ask` itself opts its lane back in.
+	ownerAsks  []string
+	strippedWF string
 	// withoutLane makes the next workflows copy the shipped tree with this
 	// one lane left out (the scenario: a daemon whose release
 	// no longer installs a work item's bundle). Reset strippedWF when
@@ -2065,6 +2069,29 @@ func exhaustThenPark(t *testing.T, d *v1Daemon, wi, gate string, bound time.Dura
 		t.Fatalf("pf cancel: %q", out)
 	}
 	inst.waitWIStatus(t, wi, "canceled", 60*time.Second)
+}
+
+// wakeParked waits for wi's park to settle — parked at the hub and its
+// claim gone from the engine (an answer before that finds no live driver)
+// — then wakes it with the owner's text through the real CLI.
+func wakeParked(t *testing.T, d *v1Daemon, wi, text string) {
+	t.Helper()
+	d.inst.waitWIStatus(t, wi, "blocked", 60*time.Second)
+	waitUntil(t, 30*time.Second, "the parked claim of "+wi+" to leave the engine", func() bool {
+		st, _, err := engineStatus(d.sock)
+		if err != nil {
+			return false
+		}
+		for _, j := range st.Jobs {
+			if j.WorkItemID == wi {
+				return false
+			}
+		}
+		return true
+	})
+	if out := d.pf(t, "answer", wi, "--text", text, "--by", "usr_root"); !strings.Contains(out, "woken") {
+		t.Fatalf("pf answer: %s", out)
+	}
 }
 
 // ledgerLines reads the capsule's call ledger

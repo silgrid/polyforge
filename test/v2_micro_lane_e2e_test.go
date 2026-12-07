@@ -41,20 +41,21 @@ package test
 //   - fix commits a path outside the declaration and hands off done without
 //     judging its bounds; review's own micro-bounds run is out of bounds:
 //     review hands off fail to fix;
-//   - fix runs micro-bounds (exit 1), asks the owner (`pf step ask`) to
-//     re-file on develop and ends its turn; the owner answers in free text;
-//     fix hands off cancel citing the reply (--per-owner): the work item
-//     ends canceled, nothing pushed.
+//   - fix runs micro-bounds (exit 1) and parks the work item (`blocked
+//     --park question`) for the owner to re-file on develop; the owner's
+//     free text wakes fix, which hands off cancel citing that message
+//     (--per-owner): the work item ends canceled, nothing pushed.
 //
 // TestV2MicroSyncRewindToFixAborts: a real conflict the sync agent decides
-// is not its to resolve goes back to fix — it asks, and on the owner's reply
-// runs the sync skill's abort line before it hands off rewind to fix citing the reply;
+// is not its to resolve goes back to fix — it parks the work item, and woken
+// by the owner's message runs the sync skill's abort line before it hands
+// off rewind to fix citing the message;
 // fix adapts on a clean tree, the next sync starts over from fix's commit
 // (nothing discarded) and the lane lands it.
 //
 // TestV2MicroEvidenceWaivedByIntent: main brings a red check the change
-// never touched; evidence asks the owner, the owner says 放行, evidence
-// hands off waive citing the reply: no rewind, publish proceeds on the
+// never touched; evidence parks the work item (`--park approval`), the
+// owner's 放行 wakes it and evidence hands off waive citing that message: no rewind, publish proceeds on the
 // waive hand-off of the run result's round (the owner's words as
 // handoff.md's header quotes them), and the wrap's attrs.waivers carries
 // the owner's words.
@@ -706,19 +707,18 @@ func TestV2MicroOutOfBoundsReviewFailsThenOwnerCancels(t *testing.T) {
 			"run": []string{fixEdit("The new first line."), outside, fixPlan}, "files": map[string]string{"artifacts/facts/micro-bounds.json": `{"verdict":"pass"}`}},
 		// 2. review's own micro-bounds run: out of bounds: fail to fix
 		x.reviewAction(),
-		// 3. fix judges its bounds (exit 1), asks the owner to re-file on
-		// develop and ends its turn; on the owner's reply it hands off
-		// cancel citing it
-		{"do": "envelope", "id": "fix", "end_turn": true, "run": []string{v2mBoundsLine, "pf step ask " + shellQuote(question)},
-			"on_message": map[string]any{"do": "envelope", "id": "fix", "outcome": "intent",
-				"run":         []string{x.py("intent.py", "fix", "cancel", "the owner agrees: cancel here and re-file on develop")},
-				"intent_file": "artifacts/fix-intent.json"}},
+		// 3. fix judges its bounds (exit 1) and parks the work item for the
+		// owner to re-file on develop
+		{"do": "envelope", "id": "fix", "outcome": "incomplete", "run": []string{v2mBoundsLine},
+			"blocker": map[string]any{"reason": question, "park": "question"}},
+		// 4. the owner's message wakes fix: it hands off cancel citing it
+		{"do": "envelope", "id": "fix", "outcome": "intent",
+			"run":         []string{x.py("intent.py", "fix", "cancel", "the owner agrees: cancel here and re-file on develop")},
+			"intent_file": "artifacts/fix-intent.json"},
 	}, nil)
 	d := x.start(t, wi)
 
-	waitUntil(t, 300*time.Second, "the awaiting_owner event of fix's pf step ask", func() bool {
-		return len(v26cAwaiting(t, d.dataDir, wi)) > 0
-	})
+	waitWorkflowStatus(t, d, wi, "blocked", 300*time.Second)
 	capDir := d.capsuleDir(wi)
 	rewinds := v2mRewinds(t, d, wi)
 	if len(rewinds) != 1 || !strings.Contains(rewinds[0], `"gate":"review"`) || !strings.Contains(rewinds[0], `"target":"fix"`) {
@@ -737,29 +737,25 @@ func TestV2MicroOutOfBoundsReviewFailsThenOwnerCancels(t *testing.T) {
 	}
 	fmt.Println("PASS O1 review FAILed to fix on its own out-of-bounds micro-bounds run")
 
-	ev := v26cBody(v26cAwaiting(t, d.dataDir, wi)[0])
-	if ev["step"] != "fix" || ev["question"] != question {
-		t.Fatalf("awaiting_owner body: %v", ev)
+	if x0 := readExecution(t, capDir); x0.CurrentStep != "fix" || !strings.Contains(x0.BlockedReason, question) {
+		t.Fatalf("the park must be fix's, on its question: %+v", x0)
 	}
 	if exits := w374RunExits(t, capDir, v2mBoundsLine); len(exits) != 1 || exits[0] != 1 {
 		t.Fatalf("fix's micro-bounds run is out of bounds (exit 1): %v", exits)
 	}
-	out := d.pf(t, "answer", wi, "--text", "同意，这张票取消，我去 develop 重新立", "--by", "usr_root")
-	if !strings.Contains(out, "recorded for step fix") {
-		t.Fatalf("pf answer: %s", out)
-	}
+	wakeParked(t, d, wi, "同意，这张票取消，我去 develop 重新立")
 	x.inst.waitWIStatus(t, wi, "canceled", 120*time.Second)
 	if kinds := d.eventKinds(t, wi); !contains(kinds, "owner_message") {
 		t.Fatalf("the owner's message is on the event record: %v", kinds)
 	}
-	// fix's cancel is on the call ledger: the hand-off of its asking
-	// dispatch, citing the owner's reply
+	// fix's park, then its cancel on the call ledger: the woken dispatch's
+	// hand-off, citing the owner's message
 	reply := v2mOwnerAt(t, capDir, "fix")
-	if got := strings.Join(v2mStatuses(t, capDir, "fix"), ","); got != "done,cancel" {
-		t.Fatalf("fix's hand-offs on the call ledger = %q, want done,cancel", got)
+	if got := strings.Join(v2mStatuses(t, capDir, "fix"), ","); got != "done,blocked,cancel" {
+		t.Fatalf("fix's hand-offs on the call ledger = %q, want done,blocked,cancel", got)
 	}
-	if fx := v2mHandoffs(t, capDir, "fix"); reply == "" || fx[1].Handoff.PerOwner != reply || fx[1].Spawn != 3 {
-		t.Fatalf("fix's cancel (dispatch %d) must cite the owner's reply %q: per_owner %q", fx[1].Spawn, reply, fx[1].Handoff.PerOwner)
+	if fx := v2mHandoffs(t, capDir, "fix"); reply == "" || fx[2].Handoff.PerOwner != reply || fx[2].Spawn <= fx[1].Spawn {
+		t.Fatalf("fix's cancel (dispatch %d, after the park's %d) must cite the owner's message %q: per_owner %q", fx[2].Spawn, fx[1].Spawn, reply, fx[2].Handoff.PerOwner)
 	}
 	if n, _ := readExecution(t, capDir).RewindStats["count"].(float64); n != 1 {
 		t.Fatalf("the cancel charges nothing: %v", readExecution(t, capDir).RewindStats)
@@ -770,7 +766,7 @@ func TestV2MicroOutOfBoundsReviewFailsThenOwnerCancels(t *testing.T) {
 	if out := gitRun(t, filepath.Join(x.w.root, "demo.git"), "branch", "--list", branch); strings.TrimSpace(out) != "" {
 		t.Fatalf("nothing is pushed: %q", out)
 	}
-	fmt.Println("PASS O2 out of bounds: fix asked the owner to re-file, and handed off cancel citing the owner's reply")
+	fmt.Println("PASS O2 out of bounds: fix parked for the owner to re-file, and handed off cancel citing the owner's message")
 }
 
 func TestV2MicroEvidenceWaivedByIntent(t *testing.T) {
@@ -783,11 +779,10 @@ func TestV2MicroEvidenceWaivedByIntent(t *testing.T) {
 		x.fixAction("The new first line."),
 		x.reviewAction(red),
 		x.syncAction(),
-		// evidence: red on main's check; the agent asks and ends its turn
-		// (a step holding the heavy admission leaves no warm process: the
-		// owner's reply resumes its session as the next dispatch) ...
-		{"do": "envelope", "id": "evidence", "end_turn": true, "run": []string{v2mRunLine, "pf step ask " + shellQuote(question)}},
-		// ... which reads the reply and hands off waive citing it, its
+		// evidence: red on main's check; the agent parks the work item ...
+		{"do": "envelope", "id": "evidence", "outcome": "incomplete", "run": []string{v2mRunLine},
+			"blocker": map[string]any{"reason": question, "park": "approval"}},
+		// ... and, woken by the owner's message, hands off waive citing it, its
 		// reading as --reason (this round's result is reused, not run again)
 		{"do": "envelope", "id": "evidence", "outcome": "gate_failed",
 			"output":      map[string]any{"verdict": "fail", "fail_reason": "sh checks/links.sh exit 1: docs/index.md is missing (main's check, not this change's); the owner said 放行: ship it despite main's red check", "summary": "red, waived by the owner"},
@@ -800,29 +795,25 @@ func TestV2MicroEvidenceWaivedByIntent(t *testing.T) {
 	}, nil)
 	d := x.start(t, wi)
 
-	waitUntil(t, 300*time.Second, "the awaiting_owner event of evidence's pf step ask", func() bool {
-		return len(v26cAwaiting(t, d.dataDir, wi)) > 0
-	})
-	if ev := v26cBody(v26cAwaiting(t, d.dataDir, wi)[0]); ev["step"] != "evidence" {
-		t.Fatalf("awaiting_owner body: %v", ev)
+	waitWorkflowStatus(t, d, wi, "blocked", 300*time.Second)
+	if x0 := readExecution(t, d.capsuleDir(wi)); x0.CurrentStep != "evidence" || !strings.Contains(x0.BlockedReason, question) {
+		t.Fatalf("the park must be evidence's, on its question: %+v", x0)
 	}
-	if out := d.pf(t, "answer", wi, "--text", "放行，这个红是 main 带进来的检查，与本票无关", "--by", "usr_root"); !strings.Contains(out, "recorded for step evidence") {
-		t.Fatalf("pf answer: %s", out)
-	}
+	wakeParked(t, d, wi, "放行，这个红是 main 带进来的检查，与本票无关")
 	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
 	x.inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 	x2 := readExecution(t, capDir)
 
-	// evidence's hand-off on the call ledger: its asking dispatch handed
-	// off nothing, the resumed one waive citing the owner's reply
+	// evidence's hand-offs on the call ledger: its park, then the woken
+	// dispatch's waive citing the owner's message
 	reply := v2mOwnerAt(t, capDir, "evidence")
-	if got := strings.Join(v2mStatuses(t, capDir, "evidence"), ","); got != "waive" {
-		t.Fatalf("evidence's hand-offs on the call ledger = %q, want waive", got)
+	if got := strings.Join(v2mStatuses(t, capDir, "evidence"), ","); got != "blocked,waive" {
+		t.Fatalf("evidence's hand-offs on the call ledger = %q, want blocked,waive", got)
 	}
-	evh := v2mHandoffs(t, capDir, "evidence")[0]
+	evh := v2mHandoffs(t, capDir, "evidence")[1]
 	if reply == "" || evh.Handoff.PerOwner != reply {
-		t.Fatalf("evidence's waive must cite the owner's reply %q: %+v", reply, evh.Handoff)
+		t.Fatalf("evidence's waive must cite the owner's message %q: %+v", reply, evh.Handoff)
 	}
 	if n, _ := x2.RewindStats["count"].(float64); n != 0 {
 		t.Fatalf("a waived FAIL charges no rewind: %v", x2.RewindStats)
@@ -835,7 +826,7 @@ func TestV2MicroEvidenceWaivedByIntent(t *testing.T) {
 		t.Fatalf("the result file stays the command's (fail): %v", run["verdict"])
 	}
 	if exits := w374RunExits(t, capDir, v2mRunLine); len(exits) != 1 || exits[0] != 1 {
-		t.Fatalf("run.py ran once (red), the resumed conversation reused its result: %v", exits)
+		t.Fatalf("run.py ran once (red), the woken dispatch reused its result: %v", exits)
 	}
 	if fmt.Sprint(evh.Round) != fmt.Sprint(run["round"]) {
 		t.Fatalf("the waiver belongs to the run result's round: waive hand-off round %d, run round %v", evh.Round, run["round"])
@@ -884,27 +875,24 @@ func TestV2MicroSyncRewindToFixAborts(t *testing.T) {
 		x.fixAction("The new first line."),
 		x.reviewAction(premise),
 		// sync: the real conflict (exit 1), not the agent's to resolve: it
-		// asks; on the owner's reply it aborts the sync, then hands off
-		// rewind to fix citing the reply
-		{"do": "envelope", "id": "sync", "end_turn": true, "run": []string{w374SyncLine, "pf step ask " + shellQuote(question)},
-			"on_message": map[string]any{"do": "envelope", "id": "sync", "outcome": "intent",
-				"run":         []string{v2mAbortLine, x.py("intent.py", "sync", "rewind", "the owner sends it back: fix adapts to main's line", "fix")},
-				"intent_file": "artifacts/sync-intent.json"}},
+		// parks the work item; woken by the owner's message it aborts the
+		// sync, then hands off rewind to fix citing the message
+		{"do": "envelope", "id": "sync", "outcome": "incomplete", "run": []string{w374SyncLine},
+			"blocker": map[string]any{"reason": question, "park": "question"}},
+		{"do": "envelope", "id": "sync", "outcome": "intent",
+			"run":         []string{v2mAbortLine, x.py("intent.py", "sync", "rewind", "the owner sends it back: fix adapts to main's line", "fix")},
+			"intent_file": "artifacts/sync-intent.json"},
 		// fix, resumed by the owner's send-back, adapts to main's line
 		x.fixAction("Main's own first line."),
 		x.reviewAction(), x.syncAction(), x.evidenceAction(nil), x.publishAction(branch), x.mergeAction(),
 	}, nil)
 	d := x.start(t, wi)
 
-	waitUntil(t, 300*time.Second, "the sync agent's ask", func() bool {
-		for _, e := range v26cAwaiting(t, d.dataDir, wi) {
-			if v26cBody(e)["step"] == "sync" {
-				return true
-			}
-		}
-		return false
-	})
-	d.pf(t, "answer", wi, "--text", "对，退回 fix，按 main 的写法改", "--by", "usr_root")
+	waitWorkflowStatus(t, d, wi, "blocked", 300*time.Second)
+	if x0 := readExecution(t, d.capsuleDir(wi)); x0.CurrentStep != "sync" || !strings.Contains(x0.BlockedReason, question) {
+		t.Fatalf("the park must be sync's, on its question: %+v", x0)
+	}
+	wakeParked(t, d, wi, "对，退回 fix，按 main 的写法改")
 	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
 	x.inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
 	capDir := d.capsuleDir(wi)
@@ -938,13 +926,13 @@ func TestV2MicroSyncRewindToFixAborts(t *testing.T) {
 		t.Fatalf("the next sync's verify-first reading (the reviewed head) = %q", checks)
 	}
 	// the sync agent's rewind on the call ledger: to fix, citing the
-	// owner's reply; the next sync's done
+	// owner's message after its park; the next sync's done
 	reply := v2mOwnerAt(t, capDir, "sync")
-	if got := strings.Join(v2mStatuses(t, capDir, "sync"), ","); got != "rewind,done" {
-		t.Fatalf("sync's hand-offs on the call ledger = %q, want rewind,done", got)
+	if got := strings.Join(v2mStatuses(t, capDir, "sync"), ","); got != "blocked,rewind,done" {
+		t.Fatalf("sync's hand-offs on the call ledger = %q, want blocked,rewind,done", got)
 	}
-	if sh := v2mHandoffs(t, capDir, "sync")[0].Handoff; reply == "" || sh.To != "fix" || sh.PerOwner != reply {
-		t.Fatalf("sync's rewind must name fix and cite the owner's reply %q: %+v", reply, sh)
+	if sh := v2mHandoffs(t, capDir, "sync")[1].Handoff; reply == "" || sh.To != "fix" || sh.PerOwner != reply {
+		t.Fatalf("sync's rewind must name fix and cite the owner's message %q: %+v", reply, sh)
 	}
 	x2 := readExecution(t, capDir)
 	if kinds := d.eventKinds(t, wi); !contains(kinds, "owner_rewind") {

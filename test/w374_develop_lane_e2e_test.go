@@ -20,9 +20,9 @@ package test
 // TestW374DevelopLaneEndToEnd drives build and review (no driver check,
 // no notary, no sweep) —
 //
-//   - the confirm_plan stop is build's own `pf step ask` right after the
-//     plan, answered in free text through the relay (`pf answer --text`)
-//     into the same dispatch, before the first test commit;
+//   - the confirm_plan stop is build's own park right after the plan
+//     (`blocked --park question`), the owner's free text (`pf answer
+//     --text`) waking it before the first test commit;
 //   - build runs its unit red then green itself and records it in
 //     artifacts/build/units.json;
 //   - review runs the skill's facts.py lines — `facts.py build --replay
@@ -67,10 +67,9 @@ package test
 //
 // TestV2DevelopVerificationRedAskedThenWaived: a red the agent cannot
 // place — origin's main brought a failing check — makes the verification
-// agent `pf step ask` and end its turn: the step parks awaiting the owner
-// (the heavy-admission step's process ends at the ask); the owner's 放行
-// resumes the session and the agent hands off `waive --per-owner <the
-// reply's at>`; no rewind is charged, publish reads the waive stamped on
+// agent park the work item (`blocked --park approval`); the owner's 放行
+// wakes the gate in place and the agent hands off `waive --per-owner <the
+// message's at>`; no rewind is charged, publish reads the waive stamped on
 // the verification's section of the result's round beside the red result
 // file, and the wrap carries the waiver in `attrs.waivers` (the owner's
 // words verbatim, the agent's reason) — the landing itself names none.
@@ -604,11 +603,12 @@ func TestW374DevelopLaneEndToEnd(t *testing.T) {
 	const ownerWords = "按你的建议来"
 
 	inst.setPlanFull(t, wi, []map[string]any{
-		// 1. the confirm_plan stop: the plan written, build's own pf step ask,
-		// the turn ends; the owner's reply is relayed into this dispatch,
-		// which then builds u1 (after the reply) and completes
-		{"do": "envelope", "id": "build", "end_turn": true, "run": []string{x.planFiles(), "pf step ask " + shellQuote(planQuestion)},
-			"on_message": buildAction(w374Build("u1 red then green; asked confirm_plan, the owner said " + ownerWords + ": read as proceed with the plan as written"))},
+		// 1. the confirm_plan park: the plan written, build parks the work
+		// item on the question; 2. the owner's words wake it and build
+		// builds u1
+		{"do": "envelope", "id": "build", "outcome": "incomplete", "run": []string{x.planFiles()},
+			"blocker": map[string]any{"reason": planQuestion, "park": "question"}},
+		buildAction(w374Build("u1 red then green; parked on confirm_plan, the owner said " + ownerWords + ": read as proceed with the plan as written")),
 		// 2. review hands off fail with a classed blocking finding (rewind 1)
 		x.reviewAction("fail:ac_gap:answer.txt states the number without its meaning"),
 		// 3. build resumes and fixes it (NOTES.md documents the answer)
@@ -653,18 +653,17 @@ func TestW374DevelopLaneEndToEnd(t *testing.T) {
 	}, nil)
 	d := startDeliverDaemon(t, inst, w, wi)
 
-	// D1. the confirm_plan stop is build's own ask, right after the plan:
-	// awaiting the owner, answered in free text, relayed into the dispatch
-	waitUntil(t, 120*time.Second, "build's confirm_plan ask (awaiting_owner)", func() bool {
-		return len(v26cAwaiting(t, d.dataDir, wi)) > 0
-	})
-	if ev := v26cBody(v26cAwaiting(t, d.dataDir, wi)[0]); ev["step"] != "build" || ev["question"] != planQuestion {
-		t.Fatalf("SYMPTOM: the first stop must be build's confirm_plan ask: %v", ev)
+	// D1. the confirm_plan park is build's own, right after the plan: the
+	// work item parks on the question, and the owner's words wake it
+	waitWorkflowStatus(t, d, wi, "blocked", 120*time.Second)
+	if x0 := readExecution(t, d.capsuleDir(wi)); x0.CurrentStep != "build" || !strings.Contains(x0.BlockedReason, planQuestion) {
+		t.Fatalf("SYMPTOM: the first park must be build's confirm_plan question: %+v", x0)
 	}
-	if out := d.pf(t, "answer", wi, "--text", ownerWords, "--by", "usr_root"); !strings.Contains(out, "reply to ask") {
-		t.Fatalf("pf answer: %s", out)
+	if l := stepcall.HandoffOf(w374Ledger(t, d.capsuleDir(wi)), "build", 1); l == nil || l.Handoff == nil || l.Handoff.Status != stepcall.StatusBlocked {
+		t.Fatalf("SYMPTOM: build's first hand-off must be its park: %+v", l)
 	}
-	fmt.Println("PASS D1 confirm_plan stop asked by build (pf step ask), answered in free text")
+	wakeParked(t, d, wi, ownerWords)
+	fmt.Println("PASS D1 confirm_plan parked by build, resumed by the owner's free text")
 
 	waitWorkflowStatus(t, d, wi, "completed", 600*time.Second)
 	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
@@ -680,14 +679,14 @@ func TestW374DevelopLaneEndToEnd(t *testing.T) {
 			t.Fatalf("SYMPTOM: a pf step call was not accepted: %+v", l)
 		}
 	}
-	// the reply precedes u1's test commit (review's confirm_plan duty)
+	// the owner's words precede u1's test commit (review's confirm_plan duty)
 	var replyAt string
 	asks := 0
 	for _, l := range v26dAsks(t, capDir) {
 		switch {
-		case l.Kind == "ask" && l.Step == "build":
+		case l.Kind == "ask":
 			asks++
-		case l.Kind == "reply" && replyAt == "":
+		case (l.Kind == "message" || l.Kind == "reply") && l.By == "usr_root" && replyAt == "":
 			replyAt = l.At
 		}
 	}
@@ -696,8 +695,8 @@ func TestW374DevelopLaneEndToEnd(t *testing.T) {
 	repo := filepath.Join(capDir, "repos", "demo")
 	committed, err1 := time.Parse(time.RFC3339, strings.TrimSpace(gitRun(t, repo, "log", "-1", "--format=%cI", tc)))
 	replied, err2 := time.Parse(time.RFC3339Nano, replyAt)
-	if asks != 1 || err1 != nil || err2 != nil || committed.Before(replied.Truncate(time.Second)) {
-		t.Fatalf("one confirm_plan ask, its reply before u1's test commit: asks %d, reply %q (%v), test commit %s at %v (%v)", asks, replyAt, err2, tc, committed, err1)
+	if asks != 0 || err1 != nil || err2 != nil || committed.Before(replied.Truncate(time.Second)) {
+		t.Fatalf("no ask, the owner's words before u1's test commit: asks %d, words at %q (%v), test commit %s at %v (%v)", asks, replyAt, err2, tc, committed, err1)
 	}
 	fmt.Println("PASS D2 the owner's reply precedes the first test commit")
 
@@ -919,11 +918,10 @@ func w374RedWorld(t *testing.T) (*w374DevelopWorld, string, string, []map[string
 }
 
 // TestV2DevelopVerificationRedAskedThenWaived: a red the verification
-// agent cannot place (main brought a failing check) is asked, never passed
-// and never rewound: the agent runs `pf step ask` and ends its turn, the
-// step parks awaiting the owner — on the heavy-admission step its process
-// ends at the ask — and the owner's 放行 resumes the session; the agent
-// hands off `waive --per-owner <that reply's at>`. No rewind is charged,
+// agent cannot place (main brought a failing check) parks the work item,
+// never passed and never rewound: the agent hands off `blocked --park
+// approval`, its slot freed, and the owner's 放行 wakes the gate in place;
+// the agent hands off `waive --per-owner <that message's at>`. No rewind is charged,
 // publish proceeds on the waive stamped on the verification's section of
 // the result's round (the owner's words quoted) beside the red result
 // file, and the wrap records the waiver in attrs.waivers (the round, the
@@ -933,11 +931,11 @@ func TestV2DevelopVerificationRedAskedThenWaived(t *testing.T) {
 	x, wi, branch, prefix := w374RedWorld(t)
 	question := "verification is red on tests/extra.sh (exit 1), a check main brought in that this change never touched: run again, waive it, or fix it?"
 	x.inst.setPlanFull(t, wi, append(prefix,
-		// the verification agent cannot place the red: pf step ask, then
-		// the turn ends with no hand-off
-		map[string]any{"do": "envelope", "id": "verification", "end_turn": true, "run": []string{w374VerifyLine, "pf step ask " + shellQuote(question)}},
-		// the owner's reply resumes the session: the hand-off `waive`
-		// citing the reply (its at read from asks.jsonl)
+		// the verification agent cannot place the red: it parks the work item
+		map[string]any{"do": "envelope", "id": "verification", "outcome": "incomplete", "run": []string{w374VerifyLine},
+			"blocker": map[string]any{"reason": question, "park": "approval"}},
+		// the owner's message wakes the gate in place: the hand-off `waive`
+		// citing the message (its at read from asks.jsonl)
 		map[string]any{"do": "envelope", "id": "verification", "outcome": "gate_failed", "no_started_at": true,
 			"output":      map[string]any{"verdict": "fail", "fail_reason": "tests/extra.sh exit 1 (main's check, not this change's); the owner waived it", "summary": "red, waived by the owner"},
 			"run":         []string{x.intent("waive", "verification")},
@@ -948,14 +946,11 @@ func TestV2DevelopVerificationRedAskedThenWaived(t *testing.T) {
 	), nil)
 	d := startDeliverDaemon(t, x.inst, x.w, wi)
 
-	waitUntil(t, 300*time.Second, "the awaiting_owner event of the verification's pf step ask", func() bool {
-		return len(v26cAwaiting(t, d.dataDir, wi)) > 0
-	})
-	ev := v26cBody(v26cAwaiting(t, d.dataDir, wi)[0])
-	if ev["step"] != "verification" || ev["question"] != question {
-		t.Fatalf("awaiting_owner body: %v", ev)
-	}
+	waitWorkflowStatus(t, d, wi, "blocked", 300*time.Second)
 	capDir := d.capsuleDir(wi)
+	if x0 := readExecution(t, capDir); x0.CurrentStep != "verification" || !strings.Contains(x0.BlockedReason, question) {
+		t.Fatalf("the park must be the verification's, on its question: %+v", x0)
+	}
 	if exits := w374RunExits(t, capDir, w374VerifyLine); len(exits) != 1 || exits[0] != 1 {
 		t.Fatalf("verify.py exits (red on main's extra check): %v", exits)
 	}
@@ -963,30 +958,25 @@ func TestV2DevelopVerificationRedAskedThenWaived(t *testing.T) {
 	if res["verdict"] != "fail" || !strings.Contains(fmt.Sprint(res["summary"]), "check(s) failed") {
 		t.Fatalf("the result file must say fail: %v", res)
 	}
-	if exits := w374RunExits(t, capDir, "pf step ask"); len(exits) != 1 || exits[0] != 0 {
-		t.Fatalf("pf step ask exits: %v", exits)
-	}
-	if x2 := readExecution(t, capDir); x2.CurrentStep != "verification" || x2.WorkflowStatus == "completed" || x2.WorkflowStatus == "failed" {
-		t.Fatalf("the step must be parked on its ask, not routed: current %s status %s", x2.CurrentStep, x2.WorkflowStatus)
-	}
-	fmt.Println("PASS P1c a red the agent cannot place is asked, not passed and not rewound")
+	fmt.Println("PASS P1c a red the agent cannot place parks the work item, not passed and not rewound")
 
-	d.pf(t, "answer", wi, "--text", "放行，这个红是 main 带进来的检查，与本票无关", "--by", "usr_root")
+	wakeParked(t, d, wi, "放行，这个红是 main 带进来的检查，与本票无关")
 	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
 	x.inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
 	x2 := readExecution(t, capDir)
 
-	// the verification's one hand-off: waive, in the result's round,
-	// citing the owner's reply
+	// the verification's hand-offs: its park, then waive, in the result's
+	// round, citing the owner's message
 	var replyAt string
 	for _, l := range v26dAsks(t, capDir) {
-		if l.Kind == "reply" && l.Step == "verification" {
+		if (l.Kind == "message" || l.Kind == "reply") && l.Step == "verification" {
 			replyAt = l.At
 		}
 	}
 	vs := stepcall.StepHandoffs(w374Ledger(t, capDir), "verification")
-	if replyAt == "" || len(vs) != 1 || vs[0].Handoff.Status != stepcall.StatusWaive || vs[0].Handoff.PerOwner != replyAt || fmt.Sprint(vs[0].Round) != fmt.Sprint(res["round"]) {
-		t.Fatalf("the verification must hand off waive in the result's round %v, citing the reply %q: %+v", res["round"], replyAt, vs)
+	if replyAt == "" || len(vs) != 2 || vs[0].Handoff.Status != stepcall.StatusBlocked || vs[0].Handoff.Park != "approval" ||
+		vs[1].Handoff.Status != stepcall.StatusWaive || vs[1].Handoff.PerOwner != replyAt || fmt.Sprint(vs[1].Round) != fmt.Sprint(res["round"]) {
+		t.Fatalf("the verification must park, then hand off waive in the result's round %v, citing the message %q: %+v", res["round"], replyAt, vs)
 	}
 	if n, _ := x2.RewindStats["count"].(float64); n != 0 {
 		t.Fatalf("a waived FAIL charges no rewind: %v", x2.RewindStats)
@@ -1035,18 +1025,17 @@ func TestV2DevelopVerificationRedAskedThenWaived(t *testing.T) {
 	if x.w.prState("demo", "1") != "MERGED" {
 		t.Fatalf("the PR must be merged: %q", x.w.prState("demo", "1"))
 	}
-	fmt.Println("PASS P1d waive through pf step ask and the owner's reply: no rewind, the waive of that round, publish proceeds, the wrap's attrs.waivers names it")
+	fmt.Println("PASS P1d waive through a park and the owner's message: no rewind, the waive of that round, publish proceeds, the wrap's attrs.waivers names it")
 }
 
 // TestV2DevelopSyncRewindKeepsBuildsWork: a real conflict the sync agent
 // decides is not its to resolve goes back to build without losing what
-// build does next — the agent asks the owner; sync is inside the lane's
-// landing-lock interval, so its process ends at the question (no warm
-// window: the lock goes back while the owner decides) and the reply
-// resumes the session in a new dispatch, which runs the sync script's
-// `--abort` line (the merge in progress aborted, the sync's record
-// dropped) before it hands off `rewind --to build --per-owner <the
-// reply's at>`; build adapts the change to the default branch and commits
+// build does next — the agent parks the work item on the question
+// (`blocked --park question`; sync's own park keeps the gate, so the
+// owner's word wakes sync in place) and the woken dispatch runs the sync
+// script's `--abort` line (the merge in progress aborted, the sync's
+// record dropped) before it hands off `rewind --to build --per-owner
+// <the owner's message's at>`; build adapts the change to the default branch and commits
 // on a clean tree; the next sync starts over from build's commit (nothing
 // discarded, its `before` that commit) and the lane lands it.
 func TestV2DevelopSyncRewindKeepsBuildsWork(t *testing.T) {
@@ -1059,10 +1048,11 @@ func TestV2DevelopSyncRewindKeepsBuildsWork(t *testing.T) {
 		buildAction(w374Build("u1 red then green", x.planFiles())),
 		x.reviewAction("facts", premise),
 		// sync: the real conflict (exit 1), not the agent's to resolve: it
-		// asks, and its turn ends with no hand-off
-		{"do": "envelope", "id": "sync", "end_turn": true, "run": []string{x.syncCheck(), w374SyncLine, "pf step ask " + shellQuote(question)}},
-		// the owner's reply resumes the session in the next dispatch: it
-		// aborts the sync, then hands off rewind to build citing the reply
+		// parks the work item on the question
+		{"do": "envelope", "id": "sync", "outcome": "incomplete", "run": []string{x.syncCheck(), w374SyncLine},
+			"blocker": map[string]any{"reason": question, "park": "question"}},
+		// the owner's message wakes sync in place: it aborts the sync, then
+		// hands off rewind to build citing the message
 		{"do": "envelope", "id": "sync", "outcome": "intent", "no_started_at": true,
 			"run":         []string{w374AbortLine, x.intent("rewind", "sync", "build")},
 			"intent_file": "artifacts/sync-intent.json"},
@@ -1076,44 +1066,15 @@ func TestV2DevelopSyncRewindKeepsBuildsWork(t *testing.T) {
 	}, nil)
 	d := startDeliverDaemon(t, x.inst, x.w, wi)
 
-	var askSpawn float64
-	waitUntil(t, 300*time.Second, "the sync agent's ask", func() bool {
-		for _, e := range v26cAwaiting(t, d.dataDir, wi) {
-			if b := v26cBody(e); b["step"] == "sync" {
-				askSpawn, _ = b["spawn_n"].(float64)
-				return true
-			}
-		}
-		return false
-	})
-	// syncEvent answers whether wi has an event of kind whose body names
-	// step sync and matches
-	syncEvent := func(kind string, match func(map[string]any) bool) bool {
-		for _, e := range v26cEvents(t, d.dataDir, wi) {
-			if b := v26cBody(e); e.Kind == kind && b["step"] == "sync" && match(b) {
-				return true
-			}
-		}
-		return false
+	waitWorkflowStatus(t, d, wi, "blocked", 300*time.Second)
+	if x0 := readExecution(t, d.capsuleDir(wi)); x0.CurrentStep != "sync" || !strings.Contains(x0.BlockedReason, question) {
+		t.Fatalf("the park must be sync's, on its question: %+v", x0)
 	}
-	// inside the landing-lock interval the asking process keeps no warm
-	// window: the ask's dispatch ends at the question (a resident process
-	// would hold the lock for the whole window, 15 m by default)
-	waitUntil(t, 30*time.Second, "the sync ask's dispatch ending at the question (dispatch_ended outcome awaiting_owner: no warm window inside the landing-lock interval)", func() bool {
-		return syncEvent("dispatch_ended", func(b map[string]any) bool { return b["spawn_n"] == askSpawn && b["outcome"] == "awaiting_owner" })
-	})
-	d.pf(t, "answer", wi, "--text", "yes — send it back, build should adapt to main's answer", "--by", "usr_root")
+	wakeParked(t, d, wi, "yes — send it back, build should adapt to main's answer")
 	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
 	x.inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 	repo := filepath.Join(capDir, "repos", "demo")
-
-	// the reply went to a new dispatch resuming sync's session (the ask's
-	// spawn + 1), never into the ended process
-	if !syncEvent("step_started", func(b map[string]any) bool { return b["spawn_n"] == askSpawn+1 && b["resume"] == true }) ||
-		!syncEvent("delivered", func(b map[string]any) bool { return b["kind"] == "reply" && b["spawn_n"] == askSpawn+1 }) {
-		t.Fatalf("the owner's reply resumes sync in a new dispatch (spawn %v, resume) and is delivered there: %v", askSpawn+1, d.eventKinds(t, wi))
-	}
 
 	if exits := w374RunExits(t, capDir, w374AbortLine); len(exits) != 1 || exits[0] != 0 {
 		t.Fatalf("the sync agent aborted the sync before handing back: the abort line exits %v", exits)
@@ -1138,13 +1099,13 @@ func TestV2DevelopSyncRewindKeepsBuildsWork(t *testing.T) {
 	x2 := readExecution(t, capDir)
 	var replyAt string
 	for _, l := range v26dAsks(t, capDir) {
-		if l.Kind == "reply" && l.Step == "sync" {
+		if (l.Kind == "message" || l.Kind == "reply") && l.Step == "sync" {
 			replyAt = l.At
 		}
 	}
-	if hs := stepcall.StepHandoffs(w374Ledger(t, capDir), "sync"); replyAt == "" || len(hs) != 2 || hs[0].Handoff.Status != stepcall.StatusRewind || hs[0].Handoff.To != "build" ||
-		hs[0].Handoff.PerOwner != replyAt || hs[1].Handoff.Status != stepcall.StatusDone {
-		t.Fatalf("sync's hand-offs: rewind to build citing the owner's reply %q, then done: %+v", replyAt, hs)
+	if hs := stepcall.StepHandoffs(w374Ledger(t, capDir), "sync"); replyAt == "" || len(hs) != 3 || hs[0].Handoff.Status != stepcall.StatusBlocked ||
+		hs[1].Handoff.Status != stepcall.StatusRewind || hs[1].Handoff.To != "build" || hs[1].Handoff.PerOwner != replyAt || hs[2].Handoff.Status != stepcall.StatusDone {
+		t.Fatalf("sync's hand-offs: its park, rewind to build citing the owner's message %q, then done: %+v", replyAt, hs)
 	}
 	kinds := d.eventKinds(t, wi)
 	if !contains(kinds, "owner_rewind") {

@@ -15,13 +15,12 @@ package test
 //     ({"merge": "human"}), and publish's PR body closes on the
 //     human-merge lines (await the person's merge, the up-to-date
 //     branches setting) — never "do not merge it by hand";
-//   - the merge step's first dispatch asks the owner (`pf step ask`)
-//     listing the PR link and the verified head and ends its turn: the
-//     question stands in the decision stream (`pf watch`), the fake forge
-//     is never asked to merge, and the step's process is gone (the ask's
-//     release — the same mechanism every step has);
+//   - the merge step's first dispatch parks the work item (`blocked
+//     --park human-gate`) naming the PR link and the verified head: the
+//     park's reason is the work item's blocked note, the fake forge is
+//     never asked to merge, and the step's process is gone;
 //   - the person squashes the PR on the forge (GitHub's Squash and merge,
-//     a plain commit on main); the owner's reply resumes the merge step,
+//     a plain commit on main); the owner's message wakes the merge step,
 //     merge.py takes the person's landing by the human landing rules
 //     (exit 0, the landed set one plain commit) and the agent registers
 //     the landing record before its done;
@@ -33,7 +32,6 @@ package test
 // Run (targeted): GOWORK=off go test ./test/ -run '^TestW36DevelopHumanMergeEndsLanded$' -count=1 -v -timeout 30m
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,7 +40,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
 	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 	"github.com/silgrid/polyforge/internal/common/workflow"
 )
@@ -75,19 +72,20 @@ func (x *w374DevelopWorld) w36HumanPublishAction(t *testing.T, branch string) ma
 		"run": literalBranch(branch, check, pub)}
 }
 
-// w36MergeAskAction is the scripted merge agent's first dispatch in the
-// human-merge mode: the skill's ask (the PR link and the verified head of
-// the publish artifact and the verified result), then its turn ends — the
-// step parks awaiting the owner.
-func (x *w374DevelopWorld) w36MergeAskAction() map[string]any {
-	ask := `url=$(python3 -I -c 'import json; print(json.load(open("artifacts/publish.json"))["repos"][0]["pr_url"])') && ` +
+// w36MergeParkAction is the scripted merge agent's first dispatch in the
+// human-merge mode: the skill's park (`blocked --park human-gate`), its
+// reason naming the PR link of the publish artifact and the verified head
+// of the verified result.
+func (x *w374DevelopWorld) w36MergeParkAction() map[string]any {
+	reason := `url=$(python3 -I -c 'import json; print(json.load(open("artifacts/publish.json"))["repos"][0]["pr_url"])') && ` +
 		`h=$(python3 -I -c 'import json; print(json.load(open("artifacts/verify/result.json"))["heads"]["demo"])') && ` +
-		`pf step ask "本工单的 merge 步在等人合模式：请人工审查并合并以下 PR，合并完成后回复本车道；如需修改，请回复修改意见。demo: $url（验证过的 head $h）"`
-	return map[string]any{"do": "envelope", "id": "merge", "end_turn": true, "run": []string{ask}}
+		`printf '%s' "本工单的 merge 步在等人合模式：请人工审查并合并以下 PR，合并完成后回复本车道；如需修改，请回复修改意见。demo: $url（验证过的 head $h）" > artifacts/merge-park.txt`
+	return map[string]any{"do": "envelope", "id": "merge", "outcome": "incomplete", "run": []string{reason},
+		"blocker": map[string]any{"reason_file": "artifacts/merge-park.txt", "park": "human-gate"}}
 }
 
-// w36MergeRunAction is the scripted merge agent's resumed dispatch (the
-// owner answered): the skill's line, the landing record registered when
+// w36MergeRunAction is the scripted merge agent's woken dispatch (the
+// owner's message): the skill's line, the landing record registered when
 // it landed, then the route (merge-out.py) — done on a landing.
 func (x *w374DevelopWorld) w36MergeRunAction() map[string]any {
 	return map[string]any{"do": "envelope", "id": "merge", "outcome": "completed", "output_file": "artifacts/merge-out.json", "no_started_at": true,
@@ -157,8 +155,8 @@ func TestW36DevelopHumanMergeEndsLanded(t *testing.T) {
 		x.syncAction(),
 		verifyAction(map[string]any{"verdict": "pass", "summary": "light verification passed"}),
 		x.w36HumanPublishAction(t, branch),
-		// the human-merge mode: the ask first, then the run on the answer
-		x.w36MergeAskAction(),
+		// the human-merge mode: the park first, then the run on the owner's word
+		x.w36MergeParkAction(),
 		x.w36MergeRunAction(),
 	}, nil)
 	d := newV1Daemon(t, inst, w.daemonEnv())
@@ -188,31 +186,14 @@ func TestW36DevelopHumanMergeEndsLanded(t *testing.T) {
 	d.pf(t, "submit", wi)
 	capDir := d.capsuleDir(wi)
 
-	// AC2: the merge step asks the owner and parks — the question listing
-	// each repo's PR link and the verified head
-	waitUntil(t, 300*time.Second, "the merge step's awaiting_owner", func() bool {
-		for _, e := range d.eventsOf(t, wi) {
-			if e.Kind == "awaiting_owner" {
-				var body struct {
-					Step string `json:"step"`
-				}
-				_ = json.Unmarshal(e.Body, &body)
-				if body.Step == "merge" {
-					return true
-				}
-			}
-		}
-		return false
-	})
-	asks, err := capsule.ReadAsks(capDir)
-	if err != nil {
-		t.Fatalf("asks.jsonl: %v", err)
+	// AC2: the merge step parks the work item — its reason listing each
+	// repo's PR link and the verified head
+	waitWorkflowStatus(t, d, wi, "blocked", 300*time.Second)
+	x0 := readExecution(t, capDir)
+	question := x0.BlockedReason
+	if x0.CurrentStep != "merge" || !strings.Contains(question, "等人合") {
+		t.Fatalf("SYMPTOM: the merge step never parked on its human-merge question: %+v", x0)
 	}
-	open := capsule.OpenAsk(asks, "merge", 6)
-	if open == nil || !strings.Contains(open.Text, "等人合") {
-		t.Fatalf("SYMPTOM: the merge step never asked the owner its human-merge question: %+v", asks)
-	}
-	askAt, question := open.At, open.Text
 	pubJSON := w374ReadJSON(t, filepath.Join(capDir, "artifacts", "publish.json"))
 	prURL, _ := pubJSON["repos"].([]any)[0].(map[string]any)["pr_url"].(string)
 	verHeads := w374ReadJSON(t, filepath.Join(capDir, "artifacts", "verify", "result.json"))["heads"].(map[string]any)
@@ -220,9 +201,9 @@ func TestW36DevelopHumanMergeEndsLanded(t *testing.T) {
 	if !strings.Contains(question, prURL) || !strings.Contains(question, verifiedHead) {
 		t.Fatalf("SYMPTOM: the question must list the PR link and the verified head: %q (PR %s, head %s)", question, prURL, verifiedHead)
 	}
-	// the decision stream carries the question
-	if out := d.pf(t, "watch", wi, "--once"); !strings.Contains(out, "等人合") || !strings.Contains(out, prURL) {
-		t.Fatalf("SYMPTOM: pf watch must show the human-merge question with the PR link: %s", out)
+	// the merge step's hand-off is its human-gate park
+	if ms := stepcall.StepHandoffs(w374Ledger(t, capDir), "merge"); len(ms) != 1 || ms[0].Handoff.Status != stepcall.StatusBlocked || ms[0].Handoff.Park != "human-gate" {
+		t.Fatalf("SYMPTOM: the merge step must hand off its human-gate park: %+v", ms)
 	}
 	// the claim froze the step modes; publish's PR body closed on them
 	if mode := v1ReadString(filepath.Join(capDir, "runtime-state", "step-modes.json")); !strings.Contains(mode, `"merge":"human"`) {
@@ -236,14 +217,13 @@ func TestW36DevelopHumanMergeEndsLanded(t *testing.T) {
 	if n := w.calls("gh pr merge"); n != 0 {
 		t.Fatalf("SYMPTOM: the fake forge was asked to merge %d time(s)", n)
 	}
-	fmt.Println("PASS S2 the merge step asked over the PR link and the verified head; the PR body awaits the person")
+	fmt.Println("PASS S2 the merge step parked on the PR link and the verified head; the PR body awaits the person")
 
-	// AC7/AC3: the person squashes the PR (Squash and merge) and the owner
-	// answers; merge.py takes the person's landing, the wrap is landed
+	// AC7/AC3: the person squashes the PR (Squash and merge) and the
+	// owner's message wakes merge; merge.py takes the person's landing, the
+	// wrap is landed
 	squash := w36HumanSquash(t, x, branch)
-	if out := d.pf(t, "answer", wi, "--text", "已合并（squash）", "--by", "usr_root"); !strings.Contains(out, "reply to ask "+askAt) {
-		t.Fatalf("SYMPTOM: pf answer must reply to the merge step's ask: %s", out)
-	}
+	wakeParked(t, d, wi, "已合并（squash）")
 	waitWorkflowStatus(t, d, wi, "completed", 600*time.Second)
 	inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
 
