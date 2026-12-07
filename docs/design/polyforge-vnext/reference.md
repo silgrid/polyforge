@@ -376,11 +376,17 @@ table; `POST /machines/{id}/rekey` (admin) overwrites the binding.
   is `AUTH-403` and writes nothing.
 - A refresh needs the row operator's Bearer plus a signature by the row's
   bound key, using the machine face's existing scheme
-  (`internal/common/machinesign`: `METHOD\nPATH\nsha256hex(body)\nTS\nMACHINE_ID`
-  in the three `X-PF-*` headers, ±300 s). Another Bearer is `AUTH-403`; an
-  absent, invalid, stale or replayed signature is `AUTH-401`, and no field
-  changes. A signature is recorded in the anti-replay cache when an accepted
-  beat writes, so a refused beat never burns it. The cache is in memory,
+  (`internal/common/machinesign`: `METHOD\nPATH\nsha256hex(body)\nTS\nMACHINE_ID\nNONCE`
+  in the four `X-PF-*` headers, ±300 s; the nonce, `X-PF-Nonce`, is 32
+  lowercase hex characters drawn fresh per request, so a host restarted
+  within the second of its last beat signs different bytes). Another
+  Bearer is `AUTH-403`; an absent, invalid, stale or replayed signature —
+  a malformed nonce included — is `AUTH-401`, and no field changes. A
+  request's nonce is recorded in the anti-replay cache when an accepted
+  beat writes, so a refused beat never burns it and a nonce seen again is
+  a replay whatever it signs. A request without `X-PF-Nonce` is the
+  five-line form a host older than its AIHub signs: still verified, its
+  signature recorded instead, so its same-second repeat stays a replay. The cache is in memory,
   one bucket per machine id per signed-route lane (512 live entries per
   bucket / 600 s TTL, lanes): the heartbeat,
   the inbox long-poll, the relay answer and the outgoing progress/artifact

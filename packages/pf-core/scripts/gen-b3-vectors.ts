@@ -38,7 +38,8 @@ const TIMESTAMPS = [0n, 1n, -1n, 1_764_800_000n, 9_007_199_254_740_993n, -(2n **
 /** The generated request set and the TS port's canonical string and signature of each. */
 export function machinesignTSVectors(): string {
   const signed = [];
-  for (let i = 0; i < 64; i++) {
+  // 0–63 the five-line form (no nonce), 64–79 the nonce form
+  for (let i = 0; i < 80; i++) {
     const r = stream(`pf286-b3-ts-vector-${i}`, 64);
     const seed = stream(`pf286-b3-ts-seed-${i % 5}`, 32);
     const key = privateKeyFromSeed(seed);
@@ -49,6 +50,7 @@ export function machinesignTSVectors(): string {
     const body = i % 9 === 0 ? Buffer.alloc(0) : stream(`pf286-b3-ts-body-${i}`, r[10]! * (1 + (r[11]! % 4)));
     const ts = i < TIMESTAMPS.length ? TIMESTAMPS[i]! : 1_700_000_000n + BigInt(r.readUInt32BE(12));
     const machineID = IDS[r[16]! % IDS.length]!;
+    const nonce = i < 64 ? '' : stream(`pf286-b3-ts-nonce-${i}`, 16).toString('hex');
     signed.push({
       seed_hex: seed.toString('hex'),
       public_hex: publicKeyRaw(key).toString('hex'),
@@ -57,8 +59,9 @@ export function machinesignTSVectors(): string {
       body_b64: body.toString('base64'),
       timestamp: ts.toString(),
       machine_id: machineID,
-      canonical_b64: canonical(method, pathBytes, body, ts, machineID).toString('base64'),
-      signature: sign(key, method, pathBytes, body, ts, machineID),
+      nonce,
+      canonical_b64: canonical(method, pathBytes, body, ts, machineID, nonce).toString('base64'),
+      signature: sign(key, method, pathBytes, body, ts, machineID, nonce),
     });
   }
   return (

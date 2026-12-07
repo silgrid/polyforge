@@ -992,18 +992,32 @@ func TestMemorySearchTypeWildcard(t *testing.T) {
 }
 
 // doSigned sends one machine-face-signed request over the exact bytes it
-// writes (METHOD\nPATH\nsha256(body)\nTS\nmachine_id) to the environment's
-// own listener. priv == nil sends the request with no X-PF-* header at
-// all — the heartbeat transition shape.
+// writes to the environment's own listener, in the five-line form with no
+// X-PF-Nonce (METHOD\nPATH\nsha256(body)\nTS\nmachine_id): the form a
+// host older than its AIHub signs, so every test using it also pins that
+// the form is still accepted and still replay-checked by signature.
+// priv == nil sends the request with no X-PF-* header at all — the
+// heartbeat transition shape.
 func (e *srvEnv) doSigned(t *testing.T, method, path, key, machineID string, priv ed25519.PrivateKey, ts int64, body any) (int, []byte) {
 	t.Helper()
 	return e.doSignedTo(t, e.ts.URL, method, path, key, machineID, priv, ts, body)
+}
+
+// doSignedNonce is doSigned in the nonce form (X-PF-Nonce, six lines).
+func (e *srvEnv) doSignedNonce(t *testing.T, method, path, key, machineID string, priv ed25519.PrivateKey, ts int64, nonce string, body any) (int, []byte) {
+	t.Helper()
+	return e.doSignedWith(t, e.ts.URL, method, path, key, machineID, priv, ts, nonce, body)
 }
 
 // doSignedTo is doSigned against an explicit base URL (httpserver_test
 // drives signed requests at a second listener bound by the server
 // constructor's pressure bounds).
 func (e *srvEnv) doSignedTo(t *testing.T, baseURL, method, path, key, machineID string, priv ed25519.PrivateKey, ts int64, body any) (int, []byte) {
+	t.Helper()
+	return e.doSignedWith(t, baseURL, method, path, key, machineID, priv, ts, "", body)
+}
+
+func (e *srvEnv) doSignedWith(t *testing.T, baseURL, method, path, key, machineID string, priv ed25519.PrivateKey, ts int64, nonce string, body any) (int, []byte) {
 	t.Helper()
 	var raw []byte
 	if body != nil {
@@ -1034,7 +1048,10 @@ func (e *srvEnv) doSignedTo(t *testing.T, baseURL, method, path, key, machineID 
 		}
 		req.Header.Set(machinesign.HeaderMachineID, machineID)
 		req.Header.Set(machinesign.HeaderTimestamp, strconv.FormatInt(ts, 10))
-		req.Header.Set(machinesign.HeaderSignature, machinesign.Sign(priv, method, signPath, raw, ts, machineID))
+		if nonce != "" {
+			req.Header.Set(machinesign.HeaderNonce, nonce)
+		}
+		req.Header.Set(machinesign.HeaderSignature, machinesign.Sign(priv, method, signPath, raw, ts, machineID, nonce))
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

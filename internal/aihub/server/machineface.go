@@ -2,8 +2,9 @@ package server
 
 // machineface.go: signature enforcement for the new cross-machine
 // endpoints. Every signed request carries the existing
-// Bearer authorization PLUS X-PF-Machine-ID, X-PF-Timestamp and
-// X-PF-Signature over METHOD\nPATH\nsha256hex(body)\nTIMESTAMP\nMACHINE_ID.
+// Bearer authorization PLUS X-PF-Machine-ID, X-PF-Timestamp, X-PF-Nonce and
+// X-PF-Signature over METHOD\nPATH\nsha256hex(body)\nTIMESTAMP\nMACHINE_ID\nNONCE
+// (a request without X-PF-Nonce: the five-line form, see machinesign).
 // The Bearer user must equal the machine's operator_id. The ±300 s window
 // and the replay cache (512 live entries per bucket / 600 s) live in
 // internal/common/machinesign; aihub keys one bucket per machine id per
@@ -119,6 +120,7 @@ func (s *Server) verifyMachine(r *http.Request, idn *identity, lane replayLane, 
 	machineID := strings.TrimSpace(r.Header.Get(machinesign.HeaderMachineID))
 	tsRaw := strings.TrimSpace(r.Header.Get(machinesign.HeaderTimestamp))
 	sig := strings.TrimSpace(r.Header.Get(machinesign.HeaderSignature))
+	nonce := strings.TrimSpace(r.Header.Get(machinesign.HeaderNonce))
 	if machineID == "" || tsRaw == "" || sig == "" {
 		return machineAuth{}, core.Fail(api.ErrAuthUnauthorized, "", "signed machine request required (X-PF-Machine-ID, X-PF-Timestamp, X-PF-Signature)")
 	}
@@ -147,7 +149,7 @@ func (s *Server) verifyMachine(r *http.Request, idn *identity, lane replayLane, 
 	if err != nil || len(pub) != ed25519.PublicKeySize {
 		return machineAuth{}, core.Fail(api.ErrAuthUnauthorized, "", "machine %s public key is unreadable", machineID)
 	}
-	if !machinesign.Verify(ed25519.PublicKey(pub), time.Now(), r.Method, r.URL.Path, body, ts, machineID, sig, nil) {
+	if !machinesign.Verify(ed25519.PublicKey(pub), time.Now(), r.Method, r.URL.Path, body, ts, machineID, nonce, sig, nil) {
 		return machineAuth{}, core.Fail(api.ErrAuthUnauthorized, "", "machine signature is missing, invalid, or out of the ±%d s window", machinesign.Window)
 	}
 	// Authorization precedes the replay check: a caller that does not
@@ -163,7 +165,7 @@ func (s *Server) verifyMachine(r *http.Request, idn *identity, lane replayLane, 
 	if scope != nil {
 		bucketScope = scope(r, body)
 	}
-	if err := replayVerdict(s.replay.Check(time.Now(), replayBucketScoped(machineID, lane, bucketScope), sig), machineID, lane, "machine signature replayed"); err != nil {
+	if err := replayVerdict(s.replay.Check(time.Now(), replayBucketScoped(machineID, lane, bucketScope), machinesign.ReplayKey(sig, nonce)), machineID, lane, "machine signature replayed"); err != nil {
 		return machineAuth{}, err
 	}
 	return machineAuth{MachineID: machineID, OperatorID: operatorID}, nil
@@ -205,7 +207,8 @@ func (s *Server) heartbeatProof(r *http.Request, body []byte, req core.MachineHe
 	machineID := strings.TrimSpace(r.Header.Get(machinesign.HeaderMachineID))
 	tsRaw := strings.TrimSpace(r.Header.Get(machinesign.HeaderTimestamp))
 	sig := strings.TrimSpace(r.Header.Get(machinesign.HeaderSignature))
-	if machineID == "" && tsRaw == "" && sig == "" {
+	nonce := strings.TrimSpace(r.Header.Get(machinesign.HeaderNonce))
+	if machineID == "" && tsRaw == "" && sig == "" && nonce == "" {
 		return core.HeartbeatProof{CallerID: idn.UserID}, nil
 	}
 	if machineID == "" || tsRaw == "" || sig == "" {
@@ -238,19 +241,19 @@ func (s *Server) heartbeatProof(r *http.Request, body []byte, req core.MachineHe
 		return core.HeartbeatProof{}, core.Fail(api.ErrAuthUnauthorized, "", "machine %q public key is unreadable", machineID)
 	}
 	now := time.Now()
-	if !machinesign.Verify(ed25519.PublicKey(pub), now, r.Method, r.URL.Path, body, ts, machineID, sig, nil) {
+	if !machinesign.Verify(ed25519.PublicKey(pub), now, r.Method, r.URL.Path, body, ts, machineID, nonce, sig, nil) {
 		return core.HeartbeatProof{}, core.Fail(api.ErrAuthUnauthorized, "",
 			"machine heartbeat signature is missing, invalid, or out of the ±%d s window", machinesign.Window)
 	}
-	// The signature is recorded at the accepted write, not here: a refused
-	// beat must not burn it (the same body and second may be retried once the
+	// The replay key is recorded at the accepted write, not here: a refused
+	// beat must not burn it (the same signed bytes may be retried once the
 	// caller's eligibility is fixed), while an accepted one can never be
 	// replayed byte-for-byte. The commit maps the cache's verdict: a
 	// verbatim repeat answers AUTH-401, a machine over its heartbeat
 	// lane's quota answers CORE-429.
 	return core.HeartbeatProof{CallerID: idn.UserID, Signed: true, KeyB64: expected,
 		Commit: func() error {
-			return replayVerdict(s.replay.Check(time.Now(), replayBucket(machineID, laneHeartbeat), sig),
+			return replayVerdict(s.replay.Check(time.Now(), replayBucket(machineID, laneHeartbeat), machinesign.ReplayKey(sig, nonce)),
 				machineID, laneHeartbeat, "machine heartbeat signature replayed")
 		}}, nil
 }
