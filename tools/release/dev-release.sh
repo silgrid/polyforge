@@ -9,6 +9,8 @@
 #
 # Usage: dev-release.sh bundle|app|image|full --version 0.3.0-dev.N|0.3.0-rc.N --channel dev [--commit SHA] [--security]
 #                       [--resume STEP [--only CHECK,...]] [--until STEP] [--keep-going] [--dry-run]
+#        dev-release.sh full --rehearsal --version 0.3.0-dev.N|0.3.0-rc.N [--commit SHA] [--until STEP] [--keep-going]
+#                       [--dry-run]
 #        dev-release.sh site --channel dev [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
 #   bundle  frequent: page, host service, launcher or pf changed: core verification, signed Bundles (arm64, amd64),
 #           smoked against the images hosts run (the M image, the last seedless image), the channel. Never ships a
@@ -35,8 +37,14 @@
 #                       every failure listed; the smokes themselves report all their failed checks (SMOKE_KEEP_GOING=1)
 #   --dry-run           print every step's commands and arguments; nothing runs, nothing is written
 #   --security          the envelopes this run signs say security: true (the host's image check offers the update)
+#   --rehearsal         full only: every step through rehearse on the test channel, signed with a key made for this run
+#                       (the release's private key is never read), the VM never asked; then Docker back to the baseline
+#                       and the logs scanned, the throwaway key deleted whatever the outcome. Release state and
+#                       artifacts are read through copies; no handoff. Runs are named <UTC>-286-rh-<tag>-<hex>, apart
+#                       from the release's, and never resume: a rehearsal starts over.
 # Env: RUN_DIR (with --resume: that run instead of the newest), PF_RELEASE_CONFIG (the release config, lib/config.sh;
-#      default ~/.config/polyforge-release/release.env), overrides RELEASE_STATE_DIR, RELEASE_GATE_RECORDS.
+#      default ~/.config/polyforge-release/release.env), overrides RELEASE_STATE_DIR, RELEASE_GATE_RECORDS;
+#      RELEASE_RUN_LOCK_WAIT (seconds to wait for the one-release-at-a-time lock; default: refuse at once).
 # Context variables are consumed by name (env_write, export of CONTEXT_VARS), not read here.
 # shellcheck disable=SC2034
 set -uo pipefail
@@ -54,7 +62,7 @@ umask 022
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/common.sh"
 
 usage() {
-  sed -n '9,38p' "$KIT/dev-release.sh" | sed 's/^# \{0,1\}//' >&2
+  sed -n '9,47p' "$KIT/dev-release.sh" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 [[ $- != *x* ]] || die '不要在 xtrace（bash -x）下运行：签名命令行不得进日志'
@@ -62,7 +70,7 @@ usage() {
 MODE=${1:-}
 [[ $MODE == bundle || $MODE == app || $MODE == image || $MODE == full || $MODE == site ]] || usage
 shift
-VERSION='' RESUME='' UNTIL='' DRY=0 cli_channel='' SECURITY=false KEEP_GOING=0 cli_commit='' VERIFY_ONLY=''
+VERSION='' RESUME='' UNTIL='' DRY=0 cli_channel='' SECURITY=false KEEP_GOING=0 cli_commit='' VERIFY_ONLY='' REHEARSAL=0
 while (( $# )); do
   case $1 in
     --version) VERSION=${2:-}; shift 2 ;;
@@ -75,10 +83,17 @@ while (( $# )); do
     --dry-run) DRY=1; shift ;;
     --security) SECURITY=true; shift ;;
     --keep-going) KEEP_GOING=1; shift ;;
+    --rehearsal) REHEARSAL=1; shift ;;
     -h|--help) usage ;;
     *) die "未知参数：$1" ;;
   esac
 done
+if (( REHEARSAL )); then
+  [[ $MODE == full ]] || die '--rehearsal 只用于 full（演练整条发布流程）'
+  [[ -z $RESUME ]] || die '演练不续跑：每次从头跑（去掉 --resume）'
+  [[ -z $cli_channel || $cli_channel == test ]] || die "演练只发 test 频道（得到 --channel $cli_channel）"
+  cli_channel=test
+fi
 if [[ $MODE == site ]]; then   # the run is named after the live index; site files carry no version
   [[ -n $RESUME || $cli_channel == dev || $cli_channel == test ]] || die "--channel 必须给出（dev；得到 '${cli_channel}'）"
   live=$(live_index_version "$MIRROR_ROOT" "${cli_channel:-dev}") || die '读不到镜像目录里线上 index 的版本'
@@ -105,13 +120,43 @@ fi
 TAG=$(version_tag "$VERSION")
 v=${VERSION//./-}
 [[ $MODE != site ]] || TAG=site-${v,,}   # site runs: <UTC>-286-site-0-3-0-dev-26-<hex>, never found by bundle/full --resume
+(( ! REHEARSAL )) || TAG=rh-$TAG   # rehearsal runs: <UTC>-286-rh-rc2-<hex>, never found by a release's --resume
 PFX=pf286-$TAG-
-read -r -a PLAN <<< "$(plan_for "$MODE")"
+if (( REHEARSAL )); then read -r -a PLAN <<< "$(rehearsal_plan "$MODE")"; else read -r -a PLAN <<< "$(plan_for "$MODE")"; fi
 if [[ -n $UNTIL && " ${PLAN[*]} " != *" $UNTIL "* ]]; then die "--until $UNTIL 不在 $MODE 计划里：${PLAN[*]}"; fi
-if ! dry; then   # one release at a time, taken before anything is created
+if ! dry; then   # one release at a time, taken before anything is created (a rehearsal shares the lock)
   exec 9> "$RUN_LOCK"
-  flock -n 9 || die "另一次发布正在运行（$RUN_LOCK）"
+  if [[ -n ${RELEASE_RUN_LOCK_WAIT:-} ]]; then
+    [[ $RELEASE_RUN_LOCK_WAIT =~ ^[0-9]+$ ]] || die "RELEASE_RUN_LOCK_WAIT 要是秒数（得到 '$RELEASE_RUN_LOCK_WAIT'）"
+    flock -w "$RELEASE_RUN_LOCK_WAIT" 9 || die "另一次发布 ${RELEASE_RUN_LOCK_WAIT} 秒内没有结束（$RUN_LOCK）"
+  else
+    flock -n 9 || die "另一次发布正在运行（$RUN_LOCK）"
+  fi
 fi
+
+# A rehearsal's throwaway key and the copies it reads the release state and artifacts through (rehearsal_context).
+link_copy() {   # link_copy SRC DEST: SRC's tree under DEST (0700), hard links when they work, else a copy
+  install -d -m 0700 "$2" || return 1
+  [[ -d $1 ]] || return 0
+  if can_hardlink "$1" "$2"; then cp -al "$1/." "$2/"; else cp -a --reflink=auto "$1/." "$2/"; fi && chmod 0700 "$2"
+}
+rehearsal_prepare() {
+  install -d -m 0700 "$W/rehearsal-key" || return 1
+  (umask 077 && openssl genpkey -algorithm ed25519 -out "$W/rehearsal-key/private.pem" 2> /dev/null) || return 1
+  openssl pkey -in "$W/rehearsal-key/private.pem" -pubout -out "$W/rehearsal-key/public.pem" 2> /dev/null || return 1
+  link_copy "$STATE_DIR" "$W/state" && link_copy "$ARTIFACTS" "$W/artifacts"
+}
+# rehearsal_finish (EXIT trap of a rehearsal): whatever the outcome, Docker back to the baseline when this run took one
+# and its docker-restore step has not passed, and the throwaway private key gone.
+rehearsal_finish() {
+  dry && return 0
+  [[ -n ${W:-} && -d $W ]] || return 0
+  if [[ -f $W/baseline-containers.txt && $(steps_last_rc "$W/steps.tsv" docker-restore) != 0 ]]; then
+    bash "$LIB/steps/docker-restore.sh" > "$L/steps/rehearsal-restore.log" 2>&1 ||
+      say "演练收尾：Docker 没有回到基线（见 $L/steps/rehearsal-restore.log）"
+  fi
+  rm -rf "$W/rehearsal-key"
+}
 
 if [[ -n $RESUME ]]; then
   W=${RUN_DIR:-$(find_run "$SESSIONS" "$TAG")} || true
@@ -119,6 +164,7 @@ if [[ -n $RESUME ]]; then
   cli_mode=$MODE cli_version=$VERSION cli_want=$WANT_COMMIT
   env_load "$W/release.env"
   [[ $MODE == "$cli_mode" && $VERSION == "$cli_version" ]] || die "运行目录 $W 是 $MODE $VERSION，与命令行不符"
+  [[ ${REHEARSAL:-0} == 0 ]] || die "运行目录 $W 是演练：演练不续跑"
   [[ -z $cli_channel || $cli_channel == "$DIST_CHANNEL" ]] || die "续跑沿用该运行的频道 $DIST_CHANNEL，不能换成 $cli_channel"
   WANT_COMMIT=${cli_want:-$WANT_COMMIT}   # a resume may name the commit it expects; else the run's own --commit
   resume_check "$W/steps.tsv" "$RESUME" "${PLAN[@]}" || exit 1
@@ -135,7 +181,8 @@ if [[ -n $RESUME ]]; then
   fi
   start=$RESUME
 else
-  [[ $cli_channel == dev || ( $MODE == site && $cli_channel == test ) ]] || die "--channel 必须给出（dev；得到 '${cli_channel}'）"
+  [[ $cli_channel == dev || ( $cli_channel == test && ( $MODE == site || $REHEARSAL == 1 ) ) ]] ||
+    die "--channel 必须给出（dev；得到 '${cli_channel}'）"
   DIST_CHANNEL=$cli_channel
   name=$(new_run_name "$TAG")
   W=$SESSIONS/$name
@@ -147,14 +194,17 @@ else
     env_load "$STATE_DIR/last-release.env" || true
     env_load "$STATE_DIR/last-full.env" || true
   fi
+  if (( REHEARSAL )); then trap rehearsal_finish EXIT; fi
   if ! dry; then
     install -d -m 0700 "$W" "$L" || die "建不了 $W 或 $L"   # parents as they are; the run's own two private
     mkdir -p "$L/steps" || die "建不了 $L/steps"
+    if (( REHEARSAL )); then rehearsal_prepare || die "演练准备失败（一次性密钥、发布状态与制品的副本）"; fi
     env_write "$W/release.env" "${CONTEXT_VARS[@]}"
     printf '# step\trc\tstarted\tended\tlog\n' > "$W/steps.tsv"
   fi
   start=${PLAN[0]}
 fi
+(( ! REHEARSAL )) || rehearsal_context
 DIST_KEY_NAME=$DIST_CHANNEL
 SMOKE_KEEP_GOING=$KEEP_GOING   # this invocation's choice (not the run's: a resume passes --keep-going again)
 # VERIFY_ONLY (--only) is this invocation's too: the verify step reruns only those checks.
@@ -162,6 +212,8 @@ export DRY DIST_KEY_NAME SMOKE_KEEP_GOING VERIFY_ONLY "${CONTEXT_VARS[@]}"
 
 if [[ $MODE == site ]]; then
   say "Polyforge 只发主页：频道 $DIST_CHANNEL（线上 index $VERSION）→ $SITE_ORIGIN（不签名、不读私钥、不动信封和 index）"
+elif (( REHEARSAL )); then
+  say "Polyforge 发布演练：$MODE $VERSION → 频道 test（一次性密钥，不读发布私钥，不连 VM；到 rehearse 为止，之后 Docker 回到基线）"
 else
   say "Polyforge 开发版发布：$MODE $VERSION → 频道 $DIST_CHANNEL（$DL_ORIGIN）"
 fi
@@ -212,6 +264,7 @@ keep_going_stop() {   # the checks that failed, all at once; the run stops here
     [[ -n $first ]] || first=$s
     say "  - $s rc=$r 日志 $l"
   done
+  if (( REHEARSAL )); then say "演练不续跑：修好后从头再跑（--rehearsal）"; exit 1; fi
   bash "$LIB/steps/handoff.sh" --partial > "$L/steps/handoff-partial.log" 2>&1 || true
   say "handoff（未完成）：$W/handoff.md"
   say "修好后续跑：$KIT/dev-release.sh $MODE --version $VERSION --resume $first --keep-going"
@@ -256,6 +309,7 @@ for step in "${PLAN[@]}"; do
     [[ ! -f $log.watchdog ]] || say "看门狗：$(cat "$log.watchdog")（超时 ${limit_t} 秒、停滞 ${limit_s} 秒，lib/common.sh step_limits）"
     say "日志：$log"
     tail -n 15 "$log" | sed 's/^/    /'
+    if (( REHEARSAL )); then say "演练不续跑：修好后从头再跑（--rehearsal）"; exit "$rc"; fi
     if [[ $MODE == site ]]; then site_handoff "失败于 $step，rc=$rc"
     else bash "$LIB/steps/handoff.sh" --partial > "$L/steps/handoff-partial.log" 2>&1 || true; fi
     say "handoff（未完成）：$W/handoff.md"
@@ -273,6 +327,10 @@ for step in "${PLAN[@]}"; do
     say "按 --until 停在 $step 之后。继续：$KIT/dev-release.sh site --resume ${PLAN[i]:-<无>}"
     exit 0
   fi
+  if [[ $step == "$UNTIL" ]] && (( REHEARSAL )); then
+    say "按 --until 停在 $step 之后（演练）"
+    exit 0
+  fi
   if [[ $step == "$UNTIL" ]]; then
     bash "$LIB/steps/handoff.sh" --partial > "$L/steps/handoff-partial.log" 2>&1 || true
     say "handoff（未完成，停在 $step）：$W/handoff.md"
@@ -282,4 +340,5 @@ for step in "${PLAN[@]}"; do
 done
 (( ${#failed_checks[@]} == 0 )) || keep_going_stop
 if [[ $MODE == site ]] && ! dry; then site_handoff '已发布'; fi
-dry || say "完成。handoff：$W/handoff.md"
+if (( REHEARSAL )); then dry || say '演练完成：到 rehearse 的每一步都通过，Docker 已回到基线'
+else dry || say "完成。handoff：$W/handoff.md"; fi

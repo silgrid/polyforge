@@ -122,6 +122,9 @@ DIST_CHANNEL=${DIST_CHANNEL:-}
 DIST_KEY=${DIST_KEY:-$KEY}
 DIST_PUBKEY=${DIST_PUBKEY:-$PUBKEY}
 DIST_KEY_NAME=${DIST_KEY_NAME:-$DIST_CHANNEL}
+# A rehearsal (dev-release.sh --rehearsal, REHEARSAL=1) signs with the run's own throwaway key: rehearsal_context at the
+# end of this file.
+REHEARSAL=${REHEARSAL:-0}
 DIST_MAX_DISK_PCT=${DIST_MAX_DISK_PCT:-85}       # publish-vm refuses a VM disk fuller than this
 
 # ---------------------------------------------------------------- messages
@@ -174,6 +177,14 @@ stage_kinds() {
 stages_kind() { [[ " $(stage_kinds "$1") " == *" $2 "* ]]; }   # stages_kind MODE KIND
 builds_images() { [[ $1 == image || $1 == full ]]; }              # B, host images, Caddy, installer: last-full.env
 in_plan() { [[ " $(plan_for "$1") " == *" $2 "* ]]; }              # in_plan MODE STEP
+# rehearsal_plan MODE: a rehearsal's steps: MODE's plan through rehearse (nothing reaches the VM), then Docker back to
+# the baseline and the run's logs scanned. Never handoff: a rehearsal is no release and leaves the release state alone.
+rehearsal_plan() {
+  local s out=()
+  for s in $(plan_for "$1"); do out+=("$s"); [[ $s != rehearse ]] || break; done
+  [[ ${out[*]: -1} == rehearse ]] || return 1
+  echo "${out[*]} docker-restore secret-scan"
+}
 # builds_with_qemu MODE: the plan builds with buildx and runs arm64 containers under QEMU (images, or the aihub step):
 # preflight checks docker buildx and the arm64 run probe for it.
 builds_with_qemu() { builds_images "$1" || in_plan "$1" aihub; }
@@ -418,6 +429,13 @@ version_valid() { [[ $1 =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-(d
 version_in_line() { version_valid "$1" && [[ ${1%-*} == "$LINE" ]]; }
 # 0.3.0-dev.23 -> dev23, 0.3.0-rc.1 -> rc1 (run dir, image tag, Docker name prefix)
 version_tag() { local pre=${1#*-}; printf '%s%s\n' "${pre%%.*}" "${pre##*.}"; }
+# rehearsal_version LAST: the version a rehearsal signs after the last release LAST (0.3.0-rc.1 -> 0.3.0-rc.2). A test
+# channel has no live series, so any version of the line would stage; the next one keeps image tags apart from LAST's.
+rehearsal_version() {
+  version_in_line "$1" || return 1
+  local pre=${1##*-}
+  printf '%s-%s.%s\n' "${1%-*}" "${pre%%.*}" "$(( ${pre##*.} + 1 ))"
+}
 # version_cmp A B: prints -1, 0 or 1. Both are X.Y.Z, X.Y.Z-dev.N or X.Y.Z-rc.N, by SemVer precedence: the core
 # numerically, then dev.N < rc.N < X.Y.Z (dev before rc in ASCII), then N numerically.
 # Exit 2 (nothing printed) when either is malformed.
@@ -643,14 +661,15 @@ run_watched() {
   if [[ $reason == 超时* ]]; then return 124; else return 125; fi
 }
 
-# sign_bundle LOG PACKAGE_MJS ARGS...: package.mjs with the signing key on its stdin, output appended to LOG.
-# The key never goes into argv, the environment, a copy or a log; xtrace is refused so no shell trace shows the call.
+# sign_bundle LOG PACKAGE_MJS ARGS...: package.mjs with the channel's signing key DIST_KEY (dev: KEY) on its stdin, output
+# appended to LOG. The key never goes into argv, the environment, a copy or a log; xtrace is refused so no shell trace
+# shows the call.
 sign_bundle() {
   local log=$1
   shift
   [[ $- != *x* ]] || die 'xtrace 开着，拒绝签名'
-  if dry; then printf '    $ node %s < %s >> %s 2>&1\n' "$(shq "$@")" "$KEY" "$log"; return 0; fi
-  node "$@" < "$KEY" >> "$log" 2>&1
+  if dry; then printf '    $ node %s < %s >> %s 2>&1\n' "$(shq "$@")" "$DIST_KEY" "$log"; return 0; fi
+  node "$@" < "$DIST_KEY" >> "$log" 2>&1
 }
 
 # scan_with_key LOG ARGS...: lib/gates/secret-scan.py with the channel's signing key DIST_KEY (dev: the bundle key KEY)
@@ -686,10 +705,17 @@ dist_check() {
   case $channel in
     dev|stable) [[ $name == "$channel" ]] || { echo "频道 $channel 的密钥名必须是 $channel（得到 '$name'）" >&2; return 1; } ;;
     test) [[ $name == test ]] || { echo "test 频道的密钥名必须是 test" >&2; return 1; }
-          [[ -f $pub ]] || { echo "没有公钥 $pub" >&2; return 1; }
+          # A rehearsal's dry run lists its steps before dev-release.sh has made the run's key.
+          [[ -f $pub ]] || { [[ $REHEARSAL == 1 ]] && dry && return 0; echo "没有公钥 $pub" >&2; return 1; }
           if cmp -s "$pub" "$PUBKEY"; then echo 'test 频道不得使用正式签名密钥' >&2; return 1; fi ;;
     *) echo "未知频道：'$channel'（dev、stable、test）" >&2; return 1 ;;
   esac
+}
+# dist_key_id: the key id this run's envelopes and host images carry. dev/stable: the pinned DEV_KEY_ID (preflight checks
+# the public key has it); test: the throwaway public key's own.
+dist_key_id() {
+  if [[ $DIST_KEY_NAME == test ]]; then dryval 'test-<一次性公钥的 key id>' key_id "$DIST_PUBKEY" test
+  else printf '%s\n' "$DEV_KEY_ID"; fi
 }
 need_channel_context() {
   local name
@@ -697,6 +723,7 @@ need_channel_context() {
     [[ -n ${!name:-} ]] || die "缺少频道上下文 $name"
   done
   dist_check "$DIST_CHANNEL" "$DIST_KEY_NAME" "$DIST_PUBKEY" || die '频道与密钥不匹配'
+  DIST_KEY_ID=$(dist_key_id)
   CW=$W/channel   # this run's channel work dir: run, upload/, plan.json, rehearse/, vm-*.json
   P=$W/source/apps   # the frozen product tree (freeze; a site run's stage)
 }
@@ -882,14 +909,15 @@ oci_blobs_ok() {
 # FULL_*: the last release that built images (image or full; README 发布状态); app and bundle runs smoke and ship them.
 # WANT_COMMIT: dev-release.sh --commit (full sha; empty: whatever HEAD is). LAST_COMMIT: the commit the last release
 # shipped (empty for dev.28 and earlier: they shipped a product-tree snapshot, not a commit).
-CONTEXT_VARS=(MODE VERSION TAG PFX W L CREATED PUBLISHED DIST_CHANNEL SECURITY WANT_COMMIT
+# REHEARSAL: 1 for dev-release.sh --rehearsal (rehearsal_context), else 0.
+CONTEXT_VARS=(MODE VERSION TAG PFX W L CREATED PUBLISHED DIST_CHANNEL SECURITY WANT_COMMIT REHEARSAL
   LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT
   FULL_VERSION FULL_RUN FULL_IMAGE_arm64 FULL_IMAGE_ID_arm64 FULL_IMAGE_amd64 FULL_IMAGE_ID_amd64 FULL_INSTALLER)
 need_context() {
   local name
   # From the environment (dev-release.sh exports them); unset means empty.
   : "${MODE:=}" "${VERSION:=}" "${TAG:=}" "${PFX:=}" "${W:=}" "${L:=}" "${CREATED:=}"
-  : "${PUBLISHED:=}" "${DIST_CHANNEL:=}" "${SECURITY:=false}" "${WANT_COMMIT:=}"
+  : "${PUBLISHED:=}" "${DIST_CHANNEL:=}" "${SECURITY:=false}" "${WANT_COMMIT:=}" "${REHEARSAL:=0}"
   : "${LAST_VERSION:=}" "${LAST_MODE:=}" "${LAST_RUN:=}" "${LAST_COMMIT:=}"
   : "${FULL_VERSION:=}" "${FULL_RUN:=}" "${FULL_IMAGE_arm64:=}" "${FULL_IMAGE_ID_arm64:=}" "${FULL_IMAGE_amd64:=}"
   : "${FULL_IMAGE_ID_amd64:=}" "${FULL_INSTALLER:=}"
@@ -1096,3 +1124,16 @@ docker_inventory() {   # docker_inventory OUT_PREFIX: OUT_PREFIX-{containers,vol
   done
   LC_ALL=C sort -o "$1-started.txt" "$1-started.txt"
 }
+
+# ---------------------------------------------------------------- rehearsal (dev-release.sh --rehearsal)
+# rehearsal_context: a rehearsal publishes the test channel with the key dev-release.sh made in the run directory, so
+# the release's private key is never read and nothing it signs verifies on a dev host. It reads the release state and
+# the artifacts through W's copies (dev-release.sh links them in): what a rehearsal writes there (a scan cache, a first
+# archive of a new base level) never becomes the next release's input. The copies are hard links where possible, so
+# no step may rewrite an artifact in place (none does: they are written once and then only read).
+rehearsal_context() {
+  DIST_CHANNEL=test DIST_KEY_NAME=test
+  DIST_KEY=$W/rehearsal-key/private.pem DIST_PUBKEY=$W/rehearsal-key/public.pem
+  STATE_DIR=$W/state ARTIFACTS=$W/artifacts
+}
+[[ $REHEARSAL != 1 || -z ${W:-} ]] || rehearsal_context
