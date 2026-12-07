@@ -15,7 +15,8 @@ import { createReadStream } from 'node:fs';
 import { open, readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { constants as zlibConstants, gunzipSync } from 'node:zlib';
-import { PACKAGE_FIND } from '@polyforge/shared';
+import { manifestSummary, PACKAGE_FIND } from '@polyforge/shared';
+import type { ManifestSummary } from '@polyforge/shared';
 import type {
   LocalContainer, LocalEngine, LocalEngineId, LocalPackage, LocalSourceKind, MigrationFailure, MigrationFailureCode,
   MigrationRelayResult, MigrationResult,
@@ -41,7 +42,11 @@ const ACTIVE = new Set(['transferring', 'waiting-pump', 'reconnecting']);
 export const CONTAINER_ID = /^[0-9a-f]{64}$/;
 const jobId = /^[0-9a-f]{16}$/;
 const shaPattern = /^[0-9a-f]{64}$/;
-const HEAD_BYTES = 65_536;
+/** A package's head is read for its manifest from this many bytes on, doubled while the manifest runs past it. */
+const MANIFEST_HEAD = 256 * 1024;
+const MANIFEST_MAX = 16 * 1024 * 1024;
+/** How many packages of one search have their heads read at once. */
+const HEAD_READS = 4;
 /**
  * docker ps as one JSON object per line, only the fields read: '{{json .}}' includes .Size, which makes the engine
  * measure every container's filesystem (71 s instead of 13 ms on a machine with large containers).
@@ -244,22 +249,38 @@ async function* tarBody(source: AsyncIterator<Buffer>, skip: number, header?: (f
   }
 }
 
-/** Whether `head` (the first bytes of a .tar.gz) holds a package: its first member is manifest.json (design §3). */
-export function holdsManifest(head: Buffer): boolean {
+/**
+ * What the package whose first bytes are `head` says of itself: its first member is manifest.json (design §3), read
+ * from a truncated gzip; 'more' when the head ends before the manifest does (`whole`: it is the entire file, so a
+ * short manifest is no package).
+ */
+export function readSummary(head: Buffer, whole: boolean): { summary: ManifestSummary } | 'more' | 'not-package' {
   let inflated: Buffer;
-  try { inflated = gunzipSync(head, { finishFlush: zlibConstants.Z_SYNC_FLUSH }); } catch { return false; }
+  try { inflated = gunzipSync(head, { finishFlush: zlibConstants.Z_SYNC_FLUSH }); } catch { return 'not-package'; }
+  const short = whole ? 'not-package' : 'more';
   let at = 0;
-  for (let member = 0; member < 2 && inflated.length >= at + 512; member++) {
+  let paxSize: number | undefined;
+  for (let member = 0; member < 2; member++) {
+    if (inflated.length < at + 512) return short;
     const block = inflated.subarray(at, at + 512);
-    const type = String.fromCharCode(block[156]);
-    if (type === 'x') {
-      at += 512 + padded(tarNumber(block, 124, 12));
+    const size = tarNumber(block, 124, 12);
+    if (String.fromCharCode(block[156]) === 'x' && member === 0) {
+      if (inflated.length < at + 512 + size) return short;
+      const record = /(?:^|\n)\d+ size=(\d+)\n/.exec(inflated.subarray(at + 512, at + 512 + size).toString('utf8'));
+      if (record) paxSize = Number(record[1]);
+      at += 512 + padded(size);
       continue;
     }
     const name = tarString(block, 0, 100);
-    return name === 'manifest.json' || name === './manifest.json';
+    const length = paxSize ?? size;
+    if ((name !== 'manifest.json' && name !== './manifest.json') || !Number.isSafeInteger(length)) return 'not-package';
+    if (inflated.length < at + 512 + length) return short;
+    let doc: unknown;
+    try { doc = JSON.parse(inflated.subarray(at + 512, at + 512 + length).toString('utf8')); } catch { return 'not-package'; }
+    const summary = manifestSummary(doc);
+    return summary ? { summary } : 'not-package';
   }
-  return false;
+  return 'not-package';
 }
 
 function dockerEnv(): NodeJS.ProcessEnv {
@@ -364,12 +385,37 @@ export class LocalMigration {
       const socket = this.deps.sockets[source.engine as LocalEngineId];
       const answer = await this.run([...this.host(socket), 'exec', source.container!, 'sh', '-c', FIND_SCRIPT, '_', '/workspace', '/root', '/home'], 30_000);
       if (answer.code !== 0) return failure('docker-failed', this.detail(answer.stderr));
-      return { ok: true, packages: parsePackages(answer.stdout.toString('utf8')) };
+      const found = parsePackages(answer.stdout.toString('utf8'));
+      const read: (LocalPackage | undefined)[] = new Array(found.length);
+      let next = 0;
+      const reader = async () => {
+        for (let index = next++; index < found.length; index = next++) {
+          const said = await this.summaryOf(access.reader, found[index].path, found[index].size);
+          read[index] = said === 'not-package' ? undefined : { ...found[index], ...said };
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(HEAD_READS, found.length) }, reader));
+      return { ok: true, packages: read.filter(row => row !== undefined) };
     }
     const found = await access.reader.describe(source.path);
     if (!found) return { ok: true, packages: [] };
-    if (!holdsManifest(await access.reader.head(source.path, HEAD_BYTES))) return failure('not-package');
-    return { ok: true, packages: [{ path: source.path, ...found }] };
+    const said = await this.summaryOf(access.reader, source.path, found.size);
+    if (said === 'not-package') return failure('not-package');
+    return { ok: true, packages: [{ path: source.path, ...found, ...said }] };
+  }
+
+  /**
+   * What `path`'s manifest says, as the host's own search reads it: a longer head while the manifest runs past one, up
+   * to MANIFEST_MAX (past that the package is listed without it).
+   */
+  private async summaryOf(reader: SourceAccess, path: string, size: number): Promise<{ manifest?: ManifestSummary } | 'not-package'> {
+    for (let bytes = MANIFEST_HEAD; ; bytes *= 2) {
+      const head = await reader.head(path, bytes);
+      const read = readSummary(head, head.length >= size);
+      if (read === 'not-package') return read;
+      if (read !== 'more') return { manifest: read.summary };
+      if (bytes >= MANIFEST_MAX || head.length < bytes) return {};
+    }
   }
 
   /**
