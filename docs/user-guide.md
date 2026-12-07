@@ -248,17 +248,24 @@ pf file create --project demo --bundle develop --goal "Fix the login timeout und
 
 When the content carries no `## 分析` section, the daemon schedules the
 pre-submit analysis as soon as the ticket is filed: `pf file create` names
-the analysis task (or says it is queued), and that task writes its 7-item
+the analysis task (or says it is queued), and that task writes its 8-item
 report into the ticket's `## 分析` section itself (`pf task analysis-write`).
-Read the draft (`pf file show demo#7`); `pf queue` marks the ticket
-需要交互：分析待确认 until the owner confirms it with
-`pf file analysis confirm demo#7`. If that analysis was written before the
+When it finishes, the daemon decides the ticket from the report: ready when
+the report puts no question to a person, every acceptance criterion names a
+command and an observable result, and the change is small; an independent
+plan review task first when it touches more than 20 files or 3+ components;
+otherwise the ticket waits on you — its questions in a comment, and
+`pf queue` marks it 需要交互：分析待确认. Accept every recommendation with
+`pf file analysis confirm demo#7`, or answer with
+`pf file analysis answer demo#7 --content @answers.md` (the answers go into
+`## 已定` and an update round revises the analysis). A ticket an AI started
+needs a maintainer's approval: the button on the work item page, or
+`--approve` on either command when the owner says so. If that analysis was written before the
 current report format, against a stale base, or the scope changed materially,
 re-schedule it for a queued or blocked ticket with
 `pf file analysis redo demo#7`: the old `## 分析` text moves verbatim to
-`## 历次分析`, a new analysis task runs the current prompt, and its draft
-stays unconfirmed (auto-pull skips the ticket) until
-`pf file analysis confirm demo#7`. When the create says 未安排分析 (no daemon
+`## 历次分析`, a new analysis task runs the current prompt, and the ticket is
+decided again when it finishes. When the create says 未安排分析 (no daemon
 reachable), the session runs it instead with its own sub-agents: a
 read-only pass over the ticket and the code it touches, its report written in with
 `pf file edit demo#7 --content @login-timeout.md` — or the owner explicitly

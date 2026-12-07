@@ -366,7 +366,8 @@ Nine standing rules, binding on every polyforge session:
    criterion under `## Acceptance` / `## 验收` means stop and grill the acceptance in
    the session; no content under `## 分析` means the pre-submit analysis is not in yet —
    the daemon schedules it at `pf file create` (the analysis task writes the section
-   itself; the owner confirms the draft with `pf file analysis confirm <id>`), else a
+   itself and the daemon decides the ticket when it finishes — ready, or waiting on the
+   owner's `pf file analysis confirm <id>` / `pf file analysis answer <id>`), else a
    read-only errand in the session's own sub-agent whose report the session writes in,
    or the owner's dated 「免分析」.
 8. **Sync the session clone before reading it as fact (session-layer clone sync).**

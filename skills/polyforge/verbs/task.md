@@ -62,15 +62,20 @@ The **pre-submit analysis** (polyforge#27, polyforge#72) is the one task
 that writes: when `pf file create` files a ticket on a lane that requires
 acceptance with no `## 分析` section, the daemon schedules an analysis task
 over the ticket and the code it touches (queued when the task lane is full;
-re-queued at most twice when interrupted). It follows the 7-item report
-(the format lives once in `verbs/submit.md`, the analysis check) and writes
+re-queued at most twice when interrupted). It follows the 8-item report
+(the format lives once in `verbs/submit.md`, the analysis check), answers
+what one run can answer with a small prototype in its scratch directory
+(never in the workspace), and writes
 its draft as it goes with `pf task analysis-write --content <text|@file|->`
 — the ONE write a task may make, replacing only the analyzed ticket's
 `## 分析` section (a task carrying no analysis binding is refused, as is any
 other ticket). Each candidate model starts from the ticket as it stands, so
 what an earlier candidate wrote is kept and continued. A stopped analysis
-leaves a comment on the ticket naming the cause and how far it got. A
-sub-agent's analysis errand does not write the ticket: the session writes
+leaves a comment on the ticket naming the cause and how far it got; a
+finished one is decided by the daemon (ready, waiting on a person, or an
+independent plan review task first — that review is the other task that
+writes, through the same command, into the ticket's `## 方案审查` section
+only). A sub-agent's analysis errand does not write the ticket: the session writes
 its report (`pf file edit <id> --content @file`).
 
 - The task process carries its scratch directories (polyforge#121):

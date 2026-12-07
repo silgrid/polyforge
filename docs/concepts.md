@@ -47,6 +47,18 @@ run ends (a delivery lane's `merge` step lands it) or by a human's
 an execution ticket (it can be claimed and run); one without is a plain
 tracking ticket that never runs.
 
+Before it runs, an execution ticket on a lane that requires acceptance
+is prepared: the daemon's analysis task writes the ticket's `## 分析`
+report (scope and size, each acceptance criterion as an action, an exact
+command and an observable result, what a small prototype settled, and
+only the questions that need a person — a conflict with a ruling, a
+product-behaviour change, deleting data or writing outward, credentials
+or permissions, or an unclear acceptance), and the daemon decides the
+ticket from it mechanically: ready, waiting on a person (who accepts the
+recommendations or answers), or, for a change of more than 20 files or
+3+ components, an independent review of the report's plan first. A
+ticket an AI started also waits for a maintainer's approval.
+
 Big work splits on the owner's confirmation: the original ticket moves
 onto the epic lane (its goal and acceptance kept), and one sub-ticket
 per decomposition unit is filed `--parent` at it — each sub-ticket lands

@@ -178,12 +178,15 @@ schedules at `pf file create` (or, when none was scheduled, a read-only
 errand in the session's own sub-agent whose report the session writes into
 the ticket's `## 分析` section), or the owner's dated 「免分析」.
 
-An analysis the daemon's analysis task wrote stays unconfirmed until the
-owner confirms it: such a ticket has the STATUS cell
-`queued (需要交互：分析待确认)`, the merged `--json` document carries
-`"analysis_unconfirmed": true` on it (absent on every other), and the
-daemon's auto-pull skips it. The way out is the owner reading the draft and
-running `pf file analysis confirm` (`pf file analysis confirm <id>`).
+An analysis the daemon's analysis task wrote stays unconfirmed while it
+runs and while the ticket waits on the owner's answers (the daemon's
+decision sent it there; its questions are in a comment): such a ticket has
+the STATUS cell `queued (需要交互：分析待确认)`, the merged `--json` document
+carries `"analysis_unconfirmed": true` on it (absent on every other), and
+the daemon's auto-pull skips it. The way out is the owner reading the draft
+and the questions, then running `pf file analysis confirm`
+(`pf file analysis confirm <id>`: every recommendation accepted) or
+`pf file analysis answer <id> --content <answers>`.
 
 A queued parent that waits for a child (a `via: "child"` entry) which
 failed or was canceled has the STATUS cell `queued (需要交互：子票失败)`:
