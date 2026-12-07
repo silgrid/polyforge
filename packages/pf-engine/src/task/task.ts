@@ -90,6 +90,10 @@ export interface Spec {
   analysis_of?: string;
   /** how often a restarted station has re-queued this analysis (ruling 13's cap of 2) */
   analysis_retries?: number;
+  /** what an analysis task of analysis_of does: "" a first analysis, update, replan, or plan_review (the independent review) */
+  analysis_mode?: string;
+  /** a plan review's round (1 or 2) */
+  analysis_round?: number;
 }
 export const Spec: GoType<Spec> = go.struct('task.Spec', () => [
   go.field('project', go.string),
@@ -101,6 +105,8 @@ export const Spec: GoType<Spec> = go.struct('task.Spec', () => [
   go.field('reporter', go.string, 'omitempty'),
   go.field('analysis_of', go.string, 'omitempty'),
   go.field('analysis_retries', go.int, 'omitempty'),
+  go.field('analysis_mode', go.string, 'omitempty'),
+  go.field('analysis_round', go.int, 'omitempty'),
 ]);
 
 /** The task list's reporter of every task whose caller did not resolve to a human member of its project. */

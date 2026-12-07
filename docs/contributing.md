@@ -82,14 +82,15 @@ content — unless `--allow-no-analysis` is passed; the daemon's auto-pull
 skips such a ticket too, and `pf queue` marks it 需要交互：未分析 (both
 marks when both are missing). When `pf file create` files such a ticket
 without the section, the daemon schedules an analysis task that writes its
-7-item report into the ticket's `## 分析` section itself
-(`pf task analysis-write`, the one write a task may make); the draft stays
-unconfirmed — auto-pull skips it, `pf queue` marks it 需要交互：分析待确认 —
-until the owner runs `pf file analysis confirm <id>` (the ticket waits
-`needs_owner` meanwhile). An execution ticket in preparation or parked whose analysis was written before the current format, or
+8-item report into the ticket's `## 分析` section itself
+(`pf task analysis-write`, the one write a task may make); when it finishes
+the daemon decides the ticket — ready, an independent plan review first, or
+waiting on the owner (auto-pull skips it, `pf queue` marks it
+需要交互：分析待确认) until `pf file analysis confirm <id>` or
+`pf file analysis answer <id>` (the ticket waits `needs_owner` meanwhile). An execution ticket in preparation or parked whose analysis was written before the current format, or
 against a stale base, is re-scheduled with `pf file analysis redo <id>`: the
 old `## 分析` section is archived verbatim in `## 历次分析` and the new draft
-awaits the same confirm. The routing skill's
+is decided the same way. The routing skill's
 submit fragment owns the analysis flow (polyforge#72). The plan `build`
 writes then maps that analysis — each old test and document obligation,
 each risk, each decided point it lists goes to the unit that carries it or
@@ -369,7 +370,7 @@ landed.
   the micro lane's `micro_path=` / `micro_check=`
   (the `--micro` bullet below), the keys the engine only echoes in its JSON report
   (`test_glob=`, `base_setup=`, `runner=complete`, `host_requires=`), and
-  the epic-upgrade analysis's keys (`component=`, `epic_components=`,
+  the component tool's keys (`component=`, `epic_components=`,
   `epic_units=`, `epic_files=` — the components.py tool's, read by no
   other conf reader, so the engine accepts their lines without the
   unknown-key diagnostic), and the environment keys `env_umask=` /

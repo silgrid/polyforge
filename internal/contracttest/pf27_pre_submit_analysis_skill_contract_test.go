@@ -81,15 +81,18 @@ func TestPF27PreSubmitAnalysisSkillContract(t *testing.T) {
 		// waiver stay named
 		"a read-only sub-agent of the session",
 		"`pf file edit`",
-		// the 7-item report format, defined here and here only
-		"7 items, defined here and here only",
+		// the 8-item report format, defined here and here only
+		"8 items, defined here and here only",
 		"改动范围",
-		"证明命令和运行目录",
+		"动作 + 精确命令 + 可观察结果",
 		"断言旧行为的已有测试与文档",
 		"依赖或冲突",
 		"`pf recall`",
 		"风险",
-		"待决问题",
+		"问人清单",
+		"与已有裁定冲突、改变产品行为、删除数据或对外写入、凭据或权限、验收写不清",
+		"`pf file analysis answer`",
+		"--approve",
 		"不拍板",
 		// the boundary against grilling
 		"only establishes facts",
@@ -162,7 +165,7 @@ func TestPF27PreSubmitAnalysisSkillContract(t *testing.T) {
 		}
 	}
 	task := pf27Flat(pf27Read(t, filepath.Join("skills", "polyforge", "verbs", "task.md")))
-	for _, want := range []string{"pre-submit analysis", "7-item report", "`verbs/submit.md`", "`## 分析`", "`pf task analysis-write`"} {
+	for _, want := range []string{"pre-submit analysis", "8-item report", "`verbs/submit.md`", "`## 分析`", "`pf task analysis-write`"} {
 		if !strings.Contains(task, want) {
 			t.Errorf("skills/polyforge/verbs/task.md must carry %q — the analysis task's own write path and the one report format it follows (AC4/AC8)", want)
 		}

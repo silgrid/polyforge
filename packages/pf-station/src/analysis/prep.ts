@@ -1,0 +1,209 @@
+// prep.ts — the station's mechanical decision once an analysis round's task has finished: the ticket goes to
+// needs_owner with its question list, to an independent plan review, or to ready. The decision reads only what the
+// report and the ticket say (pf-core workflow/prep.ts); its one write carries the content, the transition and the
+// round's fence together, so a ticket never shows a decision its content does not back.
+//
+// Reach: no route of its own — the task manager's terminal hook runs it on the Cell's own client.
+
+import { ERROR_CODES, wistatus } from '@polyforge/pf-core/contract';
+import { asPfError, errorText } from '@polyforge/pf-core/errors';
+import {
+  TriggerApproval,
+  TriggerConfirmPlan,
+  TriggerPlanReview,
+  TriggerPredecessor,
+  TriggerReport,
+  acceptanceProblems,
+  analysisWaived,
+  confirmAnalysisSection,
+  confirmPlanAsked,
+  deadPredecessors,
+  parsePrepReport,
+  planRequired,
+  planReviewOf,
+  type WaitingEntry,
+} from '@polyforge/pf-core/workflow';
+import type { Task } from '@polyforge/pf-engine/task';
+import type { AnalysisFace } from './face.ts';
+import { roundLost } from './rounds.ts';
+
+export const { StatusDraft, StatusNeedsOwner, StatusReady } = wistatus;
+
+/** The analysis modes a task's spec names. */
+export const ModeUpdate = 'update';
+export const ModeReplan = 'replan';
+export const ModePlanReview = 'plan_review';
+
+/** A plan review that has not passed by this round sends the ticket to a person. */
+export const PlanReviewRounds = 2;
+
+/** The ticket as the decision reads it: the fields the typed work item does not carry included. */
+export interface PrepTicket {
+  id: string;
+  slug: string;
+  project: string;
+  status: string;
+  goal: string;
+  content: string;
+  updated_at: string;
+  bundle_name: string;
+  source: string;
+  waiting_for: WaitingEntry[];
+}
+
+/** Reads wi as the decision needs it (a raw read: the typed work item drops waiting_for and source). */
+export async function readPrepTicket(face: AnalysisFace, wi: string): Promise<PrepTicket> {
+  const raw = await face.ports.hub.doRaw('GET', '/api/v1/work-items/' + encodeURIComponent(wi));
+  const v = JSON.parse(raw === null ? '{}' : raw.toString('utf8')) as Record<string, unknown>;
+  const s = (k: string): string => (typeof v[k] === 'string' ? (v[k] as string) : '');
+  return {
+    id: s('id'),
+    slug: s('slug') || s('id'),
+    project: s('project'),
+    status: s('status'),
+    goal: s('goal'),
+    content: s('content'),
+    updated_at: s('updated_at'),
+    bundle_name: s('bundle_name'),
+    source: s('source') || 'human',
+    waiting_for: Array.isArray(v['waiting_for']) ? (v['waiting_for'] as WaitingEntry[]) : [],
+  };
+}
+
+/** Whether a maintainer approved this AI-started ticket: a transition out of needs_owner the AIHub recorded as approved. */
+export async function approvedByPerson(face: AnalysisFace, wi: string): Promise<boolean> {
+  const raw = await face.ports.hub.doRaw('GET', '/api/v1/work-items/' + encodeURIComponent(wi) + '?include=events');
+  const v = JSON.parse(raw === null ? '{}' : raw.toString('utf8')) as { attrs?: { events?: { type?: string; payload?: unknown }[] } };
+  for (const e of v.attrs?.events ?? []) {
+    if (e.type !== 'status_changed') continue;
+    // the AIHub records a maintainer's approval as the event's approved flag
+    const p = (e.payload ?? {}) as { from?: string; approved?: boolean };
+    if (p.from === StatusNeedsOwner && p.approved === true) return true;
+  }
+  return false;
+}
+
+/** What the decision came to. */
+export type PrepOutcome =
+  | { kind: 'ready' }
+  | { kind: 'needs_owner'; asks: string[] }
+  | { kind: 'plan_review'; round: number }
+  | { kind: 'update' }
+  | { kind: 'skipped'; why: string };
+
+/** DecideTicket: the outcome for t's ticket as it stands — pure but for the approval read. */
+export async function decideTicket(face: AnalysisFace, t: PrepTicket): Promise<PrepOutcome> {
+  // a person's waiver stands for the report: only the station's own readings can still ask
+  const waived = analysisWaived(t.content);
+  const r = parsePrepReport(waived ? '' : t.content);
+  const asks: string[] = [];
+  if (!waived) {
+    for (const p of r.problems) asks.push(`[${TriggerReport}] ${p}`);
+    for (const a of r.asks) asks.push(`[${a.trigger}] ${a.text}`);
+    if (r.problems.length === 0) for (const p of acceptanceProblems(t.content, r)) asks.push(`[验收写不清] ${p}`);
+  }
+  for (const w of deadPredecessors(t.waiting_for)) asks.push(`[${TriggerPredecessor}] 前置票 ${w.slug} 是 ${w.status}，不会再完成：解除依赖继续、一起取消，还是改方案？`);
+  if (confirmPlanAsked(t.content)) asks.push(`[${TriggerConfirmPlan}] 票里写了 confirm_plan: true：请过目分析和方案后放行`);
+  if (t.source === 'ai' && !(await approvedByPerson(face, t.id))) asks.push(`[${TriggerApproval}] 这张票由 AI 发起，需要维护者同意立项`);
+  if (asks.length > 0) return { kind: 'needs_owner', asks };
+  if (!waived && planRequired(r)) {
+    const rev = planReviewOf(t.content);
+    if (rev.verdict === 'pass') return { kind: 'ready' };
+    if (r.plan === '') return { kind: 'needs_owner', asks: [`[${TriggerReport}] 规模达到方案门槛（文件 ${r.files ?? 0} 个、组件 ${r.components ?? 0} 个），报告里没有 \`### 方案\``] };
+    return { kind: 'plan_review', round: rev.round + 1 };
+  }
+  return { kind: 'ready' };
+}
+
+/** After a plan review task: pass → the ticket's decision again; otherwise another analysis round or a person. */
+export function afterReview(t: PrepTicket): PrepOutcome {
+  const rev = planReviewOf(t.content);
+  if (rev.verdict === 'pass') return { kind: 'ready' };
+  if (rev.verdict === '') return { kind: 'needs_owner', asks: [`[${TriggerReport}] 方案审查没有写出结论`] };
+  if (rev.round >= PlanReviewRounds) return { kind: 'needs_owner', asks: [`[${TriggerPlanReview}] 第 ${rev.round} 轮方案审查仍是「${rev.verdict === 'revise' ? '改后通过' : '退回'}」，见 \`## 方案审查\``] };
+  return { kind: 'update' };
+}
+
+/** The comment that lists the questions a needs_owner ticket waits on, and its two ways on. */
+export function needsOwnerComment(t: PrepTicket, asks: string[]): string {
+  return [
+    `准备期判定：${t.slug} 需要人回答（${asks.length} 条）：`,
+    ...asks.map((a) => `- ${a}`),
+    '',
+    `按建议放行：pf file analysis confirm ${t.slug}；回答后重新分析：pf file analysis answer ${t.slug} --content <回答>。`,
+  ].join('\n');
+}
+
+/** The attempts one decision write makes on a stale ticket (another writer moved it between the read and the write). */
+const writeAttempts = 3;
+
+/**
+ * Applies a ready or needs_owner outcome: one PATCH with the content (the marker stripped on ready), the transition
+ * from draft and the round's fence. A stale ticket is re-read and re-decided; a lost round, a ticket that left draft
+ * or any other refusal is logged and the ticket stays as it is.
+ */
+export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: PrepTicket) => Promise<PrepOutcome>): Promise<PrepOutcome> {
+  const log = face.ports.log;
+  for (let attempt = 0; attempt < writeAttempts; attempt++) {
+    const t = await readPrepTicket(face, wi);
+    if (t.status !== StatusDraft) return { kind: 'skipped', why: `the ticket is ${t.status}, not draft` };
+    const out = await decide(t);
+    if (out.kind !== 'ready' && out.kind !== 'needs_owner') return out;
+    const fence = face.rounds.fence(wi);
+    const to = out.kind === 'ready' ? StatusReady : StatusNeedsOwner;
+    const content = out.kind === 'ready' ? confirmAnalysisSection(t.content).content : t.content;
+    // the AIHub applies content and transition in one transaction
+    const body: Record<string, unknown> = { content, expected_updated_at: t.updated_at, transition: { from: StatusDraft, to } };
+    if (fence !== null) body['lease_fence'] = fence;
+    try {
+      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + t.id, body);
+    } catch (err) {
+      if (roundLost(err)) {
+        if (fence !== null) face.rounds.forget(wi, fence.request_id);
+        log(`daemon: prep decision of ${wi}: the analysis round was lost — the ticket stays ${t.status}`);
+        return { kind: 'skipped', why: 'round lost' };
+      }
+      if (asPfError(err)?.code === ERROR_CODES.ErrCoreConflict) continue;
+      log(`daemon: prep decision of ${wi}: ${errorText(err)} — the ticket stays ${t.status}`);
+      return { kind: 'skipped', why: errorText(err) };
+    }
+    if (out.kind === 'needs_owner') {
+      try {
+        await face.ports.hub.do('POST', '/api/v1/work-items/' + t.id + '/comments', { body: needsOwnerComment(t, out.asks) });
+      } catch (err) {
+        log(`daemon: prep decision of ${wi}: the question comment failed: ${errorText(err)}`);
+      }
+    }
+    return out;
+  }
+  log(`daemon: prep decision of ${wi}: the ticket kept changing under the decision — it stays draft (redo its analysis to decide again)`);
+  return { kind: 'skipped', why: 'stale' };
+}
+
+/**
+ * OnAnalysisCompleted: the decision after a completed analysis task (any mode). A plan review or another analysis
+ * round is spawned under the same round, or queued when the task lane is full.
+ */
+export async function onAnalysisCompleted(face: AnalysisFace, task: Task): Promise<PrepOutcome> {
+  const wi = task.spec.analysis_of ?? '';
+  const mode = task.spec.analysis_mode ?? '';
+  if (!face.rounds.has(wi)) {
+    face.ports.log(`daemon: prep decision of ${wi}: this station no longer holds its analysis round — no decision`);
+    return { kind: 'skipped', why: 'no round' };
+  }
+  const decide = mode === ModePlanReview
+    ? async (t: PrepTicket): Promise<PrepOutcome> => {
+      const after = afterReview(t);
+      return after.kind === 'ready' ? decideTicket(face, t) : after;
+    }
+    : (t: PrepTicket): Promise<PrepOutcome> => decideTicket(face, t);
+  const out = await applyDecision(face, wi, decide);
+  if (out.kind === 'plan_review' || out.kind === 'update') {
+    const nextMode = out.kind === 'plan_review' ? ModePlanReview : ModeUpdate;
+    const round = out.kind === 'plan_review' ? out.round : 0;
+    await face.continueRound(wi, task.spec.project, nextMode, round).catch((err: unknown) => {
+      face.ports.log(`daemon: prep of ${wi}: the ${nextMode} task could not be scheduled: ${errorText(err)}`);
+    });
+  }
+  return out;
+}

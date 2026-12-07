@@ -1,10 +1,15 @@
 // What the page's one connection bar (ConnectionBar.tsx) shows, from the connection state (shared/connection-status.ts)
-// and the time: nothing for a drop that is back within 3 s, 「网络断开，正在重连…」 after that, and 「已重新连接」 for a
-// moment once every link is up again; while it shows nothing, the HTTP/1.1 hint (poolHint). Pure: the component feeds it
-// and sleeps until `wake`.
+// and the time: nothing for a drop that is back within 3 s (10 s while only short requests are down), 「网络断开，正在
+// 重连…」 after that, and 「已重新连接」 for a moment once every link is up again; while it shows nothing, the HTTP/1.1
+// hint (poolHint). Pure: the component feeds it and sleeps until `wake`.
 
 /** A drop shorter than this shows nothing. */
 export const showAfterMs = 3_000;
+/**
+ * The same while only short requests go unanswered: on a mobile link one request can stall for a few seconds while the
+ * event stream, retransmitted, carries on.
+ */
+export const requestShowAfterMs = 10_000;
 /** How long 「已重新连接」 stays. */
 export const restoredMs = 2_000;
 
@@ -17,10 +22,12 @@ export const hiddenBar: BarState = Object.freeze({ phase: 'hidden', until: 0 }) 
  * The bar at `now`, given whether the page is down and since when; `wake`: when to ask again (the 3 s passing, the
  * 「已重新连接」 ending), undefined when nothing changes by time alone.
  */
-export function nextBar(bar: BarState, connection: { down: boolean; since: number }, now: number): { state: BarState; wake?: number } {
+export function nextBar(bar: BarState, connection: { down: boolean; since: number; sources?: readonly string[] }, now: number):
+  { state: BarState; wake?: number } {
   if (connection.down) {
     if (bar.phase === 'down') return { state: bar };
-    const shownAt = connection.since + showAfterMs;
+    const requestsOnly = Boolean(connection.sources?.length) && connection.sources!.every(source => source === 'request');
+    const shownAt = connection.since + (requestsOnly ? requestShowAfterMs : showAfterMs);
     return now >= shownAt ? { state: { phase: 'down', until: 0 } } : { state: hiddenBar, wake: shownAt };
   }
   if (bar.phase === 'down') {
