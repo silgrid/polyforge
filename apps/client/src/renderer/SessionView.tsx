@@ -68,18 +68,11 @@ export type ForkAttempt = { phase: 'submitting' | 'unknown'; entryId: string };
 
 /**
  * The live messages a history read does not hold. The host names the row it recorded each one under (host.ts stamp), so
- * a read that ran ahead of the stream drops exactly those, wherever they stand. A live message naming no row (the
- * browser fixture's hand-written streams) is matched against the history's tail by role and text.
+ * a read that ran ahead of the stream drops exactly those, wherever they stand.
  */
-function remainingMessages(history: Pick<History, 'entryIds' | 'messages'>, live: Message[]) {
+function remainingMessages(history: Pick<History, 'entryIds'>, live: Message[]) {
   const held = new Set(history.entryIds);
   const left = live.filter(message => message.entryId === undefined || !held.has(message.entryId));
-  if (left.every(message => message.entryId !== undefined)) return left.length === live.length ? live : left;
-  for (let count = Math.min(history.messages.length, left.length); count > 0; count--) {
-    if (history.messages.slice(-count).every((message, index) => message.role === left[index].role && message.text === left[index].text)) {
-      return left.slice(count);
-    }
-  }
   return left.length === live.length ? live : left;
 }
 

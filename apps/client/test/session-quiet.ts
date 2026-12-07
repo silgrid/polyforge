@@ -50,13 +50,16 @@ export async function open(page: Page, name: RegExp) {
 export const emit = async (request: APIRequestContext, id: string, event: object) =>
   expect((await request.post('/__fixture/emit', { data: { id, event } })).ok()).toBe(true);
 
-/** A history row as the live stream reports it: a call's start and end, or a reply. */
-export async function emitRow(request: APIRequestContext, id: string, row: Record<string, unknown>, n: number) {
+/**
+ * A history row as the live stream reports it: a call's start and end, or a message naming its row `entryId` as the
+ * host's do (the routed history holds it under that id).
+ */
+export async function emitRow(request: APIRequestContext, id: string, row: Record<string, unknown>, n: number, entryId?: string) {
   if (kind(row) === 'tool') {
     const identity = { toolCallId: `call-${n}`, toolName: row.toolName, toolKey: row.toolKey };
     await emit(request, id, { type: 'tool_execution_start', ...identity, args: row.args });
     await emit(request, id, { type: 'tool_execution_end', ...identity, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } });
-  } else await emit(request, id, { type: 'message_end', message: row });
+  } else await emit(request, id, { type: 'message_end', message: { ...row, ...(entryId ? { entryId } : {}) } });
 }
 
 /** The transcript in document order: `user`, `say:<text>`, `tool`, `notice`, `fold`, `head`, `working`. */
@@ -95,14 +98,15 @@ export async function joinLastRound(page: Page, request: APIRequestContext, turn
   await open(page, /^Claude 历史/);
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
-  for (const [n, [, row]] of turn.slice(start, -1).entries()) await emitRow(request, 'seed-claude', row, n);
+  for (const [n, [entryId, row]] of turn.slice(start, -1).entries()) await emitRow(request, 'seed-claude', row, n, entryId);
   return rows;
 }
 
 /** The turn's last reply: the round and the turn end, the history holding all of it. */
 export async function endTurn(page: Page, request: APIRequestContext, rows: { now: Row[] }, turn = replay) {
   rows.now = turn;
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: turn.at(-1)![1] } })).ok()).toBe(true);
+  const [entryId, last] = turn.at(-1)!;
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: { ...last, entryId } } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
 }
 
@@ -127,7 +131,7 @@ export async function runningSubagentsFold(page: Page, request: APIRequestContex
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain(id);
 
-  await emit(request, id, { type: 'message_end', message: plan });
+  await emit(request, id, { type: 'message_end', message: { ...plan, entryId: 'a1' } });
   const agent = (n: number, status: string, more = {}) =>
     ({ status, toolCount: 0, tools: [], background: true, agentId: `agent-${n}`, startedAt: Date.now() - 5_000, ...more });
   const args = (n: number) => ({ description: `核对第 ${n} 部分`, prompt: `Check part ${n}.`, run_in_background: true });
@@ -144,7 +148,7 @@ export async function runningSubagentsFold(page: Page, request: APIRequestContex
   const saved = (n: number): Row => [`agent-${n}`, { type: 'tool', toolKey: agentKey(n), toolName: 'Agent', args: args(n), ended: true,
     isError: false, output: 'Async agent launched successfully.', agent: agent(n, 'running') }];
   rows.now = [['u1', ask], ['a1', plan], saved(1), saved(2), saved(3), ['a2', answer]];
-  expect((await request.post('/__fixture/release', { data: { id, reply: answer } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/release', { data: { id, reply: { ...answer, entryId: 'a2' } } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
 
   // Answered: one fold holds the plan and the three sub-agents; nothing of them shows outside it. The list has all three.

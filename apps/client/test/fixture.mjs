@@ -803,7 +803,7 @@ export function createFixture({ tls, assets } = {}) {
   let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
   let remote; // 设置 → 常规 → 对外访问 (createRemote)
   let migrations; // 数据迁移 (createMigrations)
-  let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails, lagEcho, namesRows;
+  let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails, lagEcho;
   let job, jobQuestion, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it),
@@ -906,9 +906,6 @@ export function createFixture({ tls, assets } = {}) {
     // The page's stream runs behind the history (a proxy buffering it): a prompt's or steer's user message is in the
     // history at once, its live echo held until /__fixture/lag-flush.
     lagEcho = options.lagEcho ?? false;
-    // Live messages name their history row, as the host's do; a spec that routes the history with rows of its own turns
-    // it off (its live messages then name none, and the page matches them by the history's tail).
-    namesRows = options.namesRows ?? true;
     jobMode = options.jobMode;
     job = jobMode && {
       wi: 'wi_fixture1', slug: 'polyforge#999', profile: 'public', status: 'needs_input',
@@ -946,7 +943,7 @@ export function createFixture({ tls, assets } = {}) {
   const emit = (id, value) => {
     const row = rows.get(id);
     // Like the host (host.ts stamp): a message it recorded names its history row (positions here, as the reads give them).
-    const at = namesRows && value?.type === 'message_end' && value.message && !value.message.entryId ? row?.context.lastIndexOf(value.message) ?? -1 : -1;
+    const at = value?.type === 'message_end' && value.message && !value.message.entryId ? row?.context.lastIndexOf(value.message) ?? -1 : -1;
     if (at >= 0) value = { ...value, message: { ...value.message, entryId: `entry-${at}` } };
     if (row && value && typeof value === 'object') row.reply = LiveReply.follow(row.reply, value);
     for (const { page, name } of watchers(id)) event(page.response, { channel: name, event: value });
@@ -1301,13 +1298,20 @@ export function createFixture({ tls, assets } = {}) {
       if (pathname === '/__fixture/release' && method === 'POST') {
         const row = rows.get(input?.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
-        // `reply`: the turn's last message (role, content, model), else the fixture's own answer.
-        const reply = input.reply ?? assistant('流式回答完成');
+        // `reply`: the turn's last message (role, content, model), else the fixture's own answer; `entryId`: the row a
+        // spec's routed history holds it under, which its live event names.
+        const reply = { ...input.reply ?? assistant('流式回答完成'), ...(input.entryId ? { entryId: input.entryId } : {}) };
         row.context.push(reply);
         const text = reply.content.map(block => block.text ?? '').join('');
         emit(row.id, { type: 'message_update', assistantMessageEvent: { type: 'text_end', contentIndex: 0, content: text } });
         emit(row.id, { type: 'message_end', message: reply });
         end(row);
+        return json(response, { ok: true });
+      }
+      if (pathname === '/__fixture/prompt-rows' && method === 'POST') {
+        const row = rows.get(input?.id);
+        if (!row || !Array.isArray(input.rows)) return json(response, { error: 'Fixture session not found' }, 404);
+        row.promptRows = [...input.rows];
         return json(response, { ok: true });
       }
       if (pathname === '/__fixture/lag-flush' && method === 'POST') {
@@ -1834,7 +1838,9 @@ export function createFixture({ tls, assets } = {}) {
             : user(input.message);
           // The host names the send the message echoes by the page's request ID (host.ts stamp).
           const requestId = request.headers['idempotency-key'];
-          const turn = typeof requestId === 'string' ? { ...sent, requestId } : sent;
+          // A spec that routes the history with rows of its own names the rows its prompts' echoes take (/__fixture/prompt-rows).
+          const entryId = row.promptRows?.shift();
+          const turn = { ...sent, ...(typeof requestId === 'string' ? { requestId } : {}), ...(entryId ? { entryId } : {}) };
           row.running = true;
           row.awaiting = input.message.includes('权限');
           row.context.push(turn);
