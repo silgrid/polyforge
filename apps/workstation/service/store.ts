@@ -6,6 +6,7 @@ import { contextUsage, readPicks, usageStats } from '@polyforge/shared';
 import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '@polyforge/shared';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
+import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
 import type { HistoryImage, OmittedImage, StoredImage } from './history-images.ts';
 import { matchesMime } from './images.ts';
@@ -202,6 +203,18 @@ const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'E
 /** A message's content as the native transcripts (pi-fork.ts, claude-fork.ts) know it: an image by its marker alone. */
 const marked = (message: MessageProjection): MessageProjection =>
   ({ ...message, content: message.content.map(block => block.type === 'image' ? { type: 'image' } : block) });
+const parseRow = (line: Buffer) => JSON.parse(line.toString('utf8')) as Entry;
+const endedMark = Buffer.from('"ended":true');
+const toolKeyMark = Buffer.from('"tool":{"type":"tool","toolKey":"');
+/** A tool row's key read from its bytes (host.ts writes `type` and `toolKey` first); undefined when it does not read so. */
+function toolKeyOf(line: Buffer): string | undefined {
+  const at = line.indexOf(toolKeyMark);
+  if (at < 0) return;
+  const start = at + toolKeyMark.length;
+  const end = line.indexOf(34, start);
+  const key = end < 0 ? undefined : line.toString('utf8', start, end);
+  return key === undefined || key.includes('\\') ? undefined : key;
+}
 /** The names of the kept images that history rows refer to. */
 const referencedImages = (rows: readonly Entry[]) => new Set(rows
   .flatMap((row): readonly ({ type: string } | StoredImage)[] => 'message' in row ? row.message.content : row.tool.ended ? row.tool.images ?? [] : [])
@@ -336,7 +349,7 @@ export class SessionStore {
   /** A session nobody used: no message was sent to it and its history projection holds no row. */
   unused(session: Session): boolean {
     return session.firstMessage === undefined && !session.inFlight && session.contextUsage === undefined &&
-      session.usageStats === undefined && this.historyBytes(session.id).length === 0;
+      session.usageStats === undefined && withFile(this.historyFile(session.id), fd => fd === undefined || completeLength(fd).size === 0);
   }
 
   /**
@@ -373,10 +386,6 @@ export class SessionStore {
 
   private historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }
 
-  private historyBytes(id: string): Buffer {
-    try { return readFileSync(this.historyFile(id)); }
-    catch (error) { if (!missing(error)) throw error; return Buffer.alloc(0); }
-  }
 
   /** Appends a message or notice row under `entryId`; answers whether the history keeps anything of it. */
   append(id: string, input: unknown, entryId: string = randomUUID(), requestId?: string): boolean {
@@ -395,9 +404,8 @@ export class SessionStore {
   private appendEntry(id: string, entry: Entry): void {
     const path = this.historyFile(id);
     if (!this.prepared.has(id)) {
-      const existing = this.historyBytes(id);
-      const complete = existing.lastIndexOf(10) + 1;
-      if (complete !== existing.length) truncateSync(path, complete);
+      const { size, complete } = withFile(path, fd => fd === undefined ? { size: 0, complete: 0 } : completeLength(fd));
+      if (complete !== size) truncateSync(path, complete);
       this.prepared.add(id);
     }
     try { appendFileSync(path, `${JSON.stringify(entry)}\n`, { mode: 0o600 }); }
@@ -494,16 +502,29 @@ export class SessionStore {
     return nativePrefix.map(message => ({ id: randomUUID(), message }));
   }
 
+  /** Every row: for a fork or an edit, which work on the rows up to a cut anywhere in the history. */
   private historyRows(id: string): Entry[] {
-    const data = this.historyBytes(id);
+    let data: Buffer;
+    try { data = readFileSync(this.historyFile(id)); }
+    catch (error) { if (!missing(error)) throw error; return []; }
     const complete = data.lastIndexOf(10);
     return complete < 0 ? [] : data.subarray(0, complete).toString('utf8').split('\n').map(line => JSON.parse(line) as Entry);
   }
 
   /** The latest saved card of Claude sub-agent `agentId` (its `agent.agentId`), ended rows first: how it last ended. */
   agentTool(id: string, agentId: string): ToolProjection | undefined {
-    const tools = this.historyRows(id).flatMap(row => 'tool' in row && row.tool.agent?.agentId === agentId ? [row.tool] : []);
-    return tools.findLast(tool => tool.ended) ?? tools.at(-1);
+    const needle = Buffer.from(`"agentId":${JSON.stringify(agentId)}`);
+    let latest: ToolProjection | undefined;
+    let ended: ToolProjection | undefined;
+    withFile(this.historyFile(id), fd => fd !== undefined && linesBackward(fd, line => {
+      if (!line.includes(needle)) return;
+      const row = parseRow(line);
+      if (!('tool' in row) || row.tool.agent?.agentId !== agentId) return;
+      latest ??= row.tool;
+      if (row.tool.ended) ended = row.tool;
+      return !ended;
+    }));
+    return ended ?? latest;
   }
 
   /** The user messages up to and including history row `rowId`, which must be one (its native prompt is at the same position). */
@@ -534,25 +555,56 @@ export class SessionStore {
     return kept.some(row => 'message' in row && row.message.role === 'user');
   }
 
+  /**
+   * The `tail` rows before row `before` (the latest without one), read from the file's end: the latest page costs its own
+   * rows whatever the history's length, an older one also a scan without parsing of the rows after it.
+   */
   history(id: string, tail: number, before?: string) {
-    const rows = this.historyRows(id);
-    const end = before === undefined ? rows.length : rows.findIndex(row => row.id === before);
-    if (end < 0) throw new HttpError(404, 'History cursor was not found.');
-    const start = Math.max(0, end - tail);
-    const page = rows.slice(start, end);
-    // Both records keep their cursor. An older page can still show the confirmed outcome.
-    const tools = new Map(page.flatMap(row => 'tool' in row ? [[row.tool.toolKey, row.tool] as const] : []));
-    if (tools.size) {
-      for (const row of rows) {
-        if ('tool' in row && row.tool.ended && tools.has(row.tool.toolKey)) tools.set(row.tool.toolKey, row.tool);
+    const page: Entry[] = [];
+    let found = before === undefined;
+    let hasMore = false;
+    // Both records of a call keep their cursor, and each shows its confirmed outcome. An outcome is written after its
+    // start, so it is in the page or after it.
+    const tools = new Map<string, ToolProjection>();
+    withFile(this.historyFile(id), fd => {
+      if (fd === undefined) return;
+      const { complete } = completeLength(fd);
+      // Where the rows after the page begin: the cursor's row. Each row is written by JSON.stringify with `id` its first
+      // key, so its bytes find it; a row written otherwise is found by parsing each row.
+      let after = before === undefined ? complete : lastLineStarting(fd, Buffer.from(`{"id":${JSON.stringify(before)},`), complete);
+      if (after === undefined) {
+        linesBackward(fd, (line, start) => {
+          if (parseRow(line).id !== before) return;
+          after = start;
+          return false;
+        }, complete);
       }
-    }
+      if (after === undefined) return;
+      found = true;
+      linesBackward(fd, line => {
+        if (page.length === tail) {
+          hasMore = true;
+          return false;
+        }
+        page.push(parseRow(line));
+      }, after);
+      page.reverse();
+      for (const row of page) if ('tool' in row && (row.tool.ended || !tools.get(row.tool.toolKey)?.ended)) tools.set(row.tool.toolKey, row.tool);
+      if (!tools.size) return;
+      linesWith(fd, after, complete, endedMark, line => {
+        const key = toolKeyOf(line);
+        if (key !== undefined && !tools.has(key)) return;
+        const row = parseRow(line);
+        if ('tool' in row && row.tool.ended && tools.has(row.tool.toolKey)) tools.set(row.tool.toolKey, row.tool);
+      });
+    });
+    if (!found) throw new HttpError(404, 'History cursor was not found.');
     return {
       messages: page.map(row => 'message' in row
         ? { ...row.message, ...(row.at ? { timestamp: row.at } : {}), ...(row.requestId ? { requestId: row.requestId } : {}) }
         : tools.get(row.tool.toolKey) ?? row.tool),
       entryIds: page.map(row => row.id),
-      hasMore: start > 0, oldestEntryId: page[0]?.id,
+      hasMore, oldestEntryId: page[0]?.id,
     };
   }
 

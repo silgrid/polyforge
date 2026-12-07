@@ -275,7 +275,8 @@ type Operations = {
   jobAnswer: [{ key: string; wi: string; profile: string; expected: JobQuestion; text: string }, JobAnswerResult];
   jobDispatch: [{ key: string; wi: string; profile: string }, JobDispatchView];
   jobOverride: [{ key: string; wi: string; profile: string; step: string; change: JobDispatchChange }, JobDispatchResult];
-  history: [{ key: string; id: string; before?: string }, History];
+  /** `tail`: how many rows the page holds (the host's default without it). */
+  history: [{ key: string; id: string; before?: string; tail?: number }, History];
   create: [{ key: string; harness: Harness; cwd: string }, Session];
   /**
    * The workflow draft's workflow-author session (POST /api/sessions {kind: 'workflow-author', draftId}): the host's one

@@ -1,0 +1,21 @@
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/HistorySkeleton.tsx, apps/client/src/renderer/history-cache.ts, apps/client/src/renderer/session-view.css, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts
+// Opening a session on a desktop (history-open.ts); mobile-session-history-open.spec.ts runs the same on a phone.
+import { test } from '@playwright/test';
+import { failedReadAndRetry, returnShowsLastContent, skeletonThenLatestRows } from './history-open.ts';
+
+test('opening a session shows its shape at once, says a slow read, then the latest rows and the earlier ones on scroll', async ({ page, request }) => {
+  test.setTimeout(30_000);
+  await skeletonThenLatestRows(page, request);
+});
+test('a first read the host refused says why and retries, never an empty session', async ({ page, request }) => {
+  test.setTimeout(30_000);
+  await failedReadAndRetry(page, request, 'fail');
+});
+test('a first read without an answer leaves the why to the connection bar and retries', async ({ page, request }) => {
+  test.setTimeout(30_000);
+  await failedReadAndRetry(page, request, 'drop');
+});
+test('a session opened before shows what it showed while the read brings it up to date', async ({ page, request }) => {
+  test.setTimeout(30_000);
+  await returnShowsLastContent(page, request);
+});
