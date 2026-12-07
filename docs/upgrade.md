@@ -5330,3 +5330,18 @@ two mounts of one filesystem:
 Nothing to do on a release machine beyond having `dig` (dnsutils /
 bind-utils) before running `vm/provision.sh`. Rolling back to dev.31's
 kit brings both defects back; no file format changes.
+
+## v0.3.0, 数据迁移 finds docker in the old machine's ~/.local/bin (polyforge#319, rc.1)
+
+数据迁移 logs in to the old machine over SSH and checks for docker
+there. That check ran in the SSH login's own PATH, which is sshd's and has
+no `~/.local/bin`; a v0.3 host's container engine puts its docker exactly
+there, so such a machine was reported as 「那台机器上没有 docker」 and its
+containers could not be listed. The check now also looks for
+`~/.local/bin/docker`, and every docker command of that migration uses the
+path it found. Machines with docker on the usual PATH behave as before.
+
+Nothing to do on upgrade. A migration started on rc.1 and continued after
+rolling back to dev.31 runs `docker` by name again: on such a machine its
+container steps stop with an error saying docker was not found (start the
+migration again after the rollback); on other machines nothing changes.

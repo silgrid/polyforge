@@ -84,6 +84,9 @@ else
   pub=$(cut -d' ' -f2 "$key.pub" 2>/dev/null)
   if [ -z "$pub" ] || ! grep -qF "$pub" "$CTL/home/.ssh/authorized_keys" 2>/dev/null; then echo "user@$host: Permission denied (publickey)." >&2; exit 255; fi
 fi
+# docker-off-path: the login's PATH has no docker (this machine's own docker directories dropped), as sshd's PATH lacks
+# the ~/.local/bin a v0.3 host's container engine puts docker in.
+if [ -e "$CTL/docker-off-path" ]; then p=; IFS=:; for d in $PATH; do [ -x "$d/docker" ] || p=$p\${p:+:}$d; done; unset IFS; PATH=$p; fi
 export HOME="$CTL/home" PATH="$CTL/bin:$PATH" CTL
 unset PI_CODING_AGENT_DIR
 case "$cmd" in

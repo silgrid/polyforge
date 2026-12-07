@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { accessSync, constants, statSync } from 'node:fs';
 import { lstat, link, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { allowAll } from '@polyforge/harness/access';
@@ -28,13 +29,21 @@ async function until<T>(read: () => T | undefined): Promise<T> {
 }
 
 const byteText = '\u0001汉🙂'.repeat(3000);
-// Run once per supported Pi, e.g. PF_STATION_PI_TEST_BIN=<Pi 1.7.0> (1.4.0 and 1.7.0 are the tested versions).
-const realPi = process.env.PF_STATION_PI_TEST_BIN || '/usr/bin/pi';
+// Run once per supported Pi, e.g. PF_STATION_PI_TEST_BIN=<Pi 1.7.0> (1.4.0 and 1.7.0 are the tested versions); by
+// default the pi on PATH, else in $HOME/.local/bin (a per-user install).
+function piOnPath(): string {
+  const dirs = [...(process.env.PATH ?? '').split(':').filter(dir => dir.startsWith('/')), ...(process.env.HOME ? [join(process.env.HOME, '.local', 'bin')] : [])];
+  for (const dir of dirs) {
+    try { accessSync(join(dir, 'pi'), constants.X_OK); if (statSync(join(dir, 'pi')).isFile()) return join(dir, 'pi'); } catch { /* not here */ }
+  }
+  throw new Error('no pi on PATH nor in $HOME/.local/bin: install Pi or set PF_STATION_PI_TEST_BIN');
+}
+const realPi = process.env.PF_STATION_PI_TEST_REAL === '1' ? process.env.PF_STATION_PI_TEST_BIN || piOnPath() : '';
 
 test('restricted Pi native CLI profiles, file worker, approval, restart and credential snapshot', {
   skip: process.env.PF_STATION_PI_TEST_REAL !== '1', timeout: 45_000,
 }, async t => {
-  t.diagnostic(`Pi ${execFileSync(realPi, ['--version'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', PI_OFFLINE: '1' } }).trim()}`);
+  t.diagnostic(`Pi ${execFileSync(realPi, ['--version'], { encoding: 'utf8', env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, PI_OFFLINE: '1' } }).trim()}`);
   const root = await mkdtemp(join(tmpdir(), 'station-restricted-pi-'));
   const cwd = join(root, 'worktree');
   // Pi reads the default ~/.pi/agent of the station's HOME.
