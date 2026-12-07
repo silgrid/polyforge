@@ -22,7 +22,10 @@ export {
 } from './ops.ts';
 export { readUsage, MaxUsageLineBytes } from './usage.ts';
 export type { UsageSummary } from './usage.ts';
-export { Waiver, waivers } from './waivers.ts';
+export { Release, Waiver, releases, waivers } from './waivers.ts';
+export {
+  AcceptedReds, AcceptedRedsFile, Red, appendAcceptedReds, readAcceptedReds, redsDiff, redsOf, redText, uniqueReds,
+} from './acceptedreds.ts';
 export {
   ParkQuestion, ParkReworkExhausted, ParkHumanGate, ParkApproval, ParkEnv, ParkEngine, ParkKinds, StepParkKinds, DefaultStepPark, ParkNotePrefix,
   isStepParkKind, parkNote, parkKindOf, StepBlockedPrefix, ReworkExhaustedPrefix,

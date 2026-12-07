@@ -1,6 +1,6 @@
 // carries: apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/context-level.ts, apps/client/src/renderer/SessionContextMeter.tsx
 import { expect, test } from '@playwright/test';
-import { endedLabel, endedOrder, endTurn, fold, joinLastRound, order, runningLabel, runningOrder, runningSubagentsFold, subagentWaiting, thinkingTurn, contextColors } from './session-quiet.ts';
+import { backgroundAfterSwitch, backgroundLanes, endedLabel, endedOrder, endTurn, fold, joinLastRound, order, runningLabel, runningOrder, runningSubagentsFold, subagentWaiting, thinkingTurn, contextColors } from './session-quiet.ts';
 
 // #328 on a phone, once per phone width (playwright.config.ts phone-*): the turn woken 27 times reads as on a desktop —
 // running, only the round since the last wake open under one fold line; ended, folded as one with each round's last
@@ -45,4 +45,14 @@ test('on a phone a sub-agent waiting on its own background commands is listed wa
 
 test('on a phone the context use is green, yellow or red by its share of the window, neutral when unknown', async ({ page, request }, testInfo) => {
   await contextColors(page, request, name => testInfo.outputPath(`${name}.png`));
+});
+
+test('on a phone, four background sub-agents and the answer: the fold counts the calls alone, the answer under it; ends shown from their notices', async ({ page, request }, info) => {
+  test.setTimeout(60_000);
+  await backgroundLanes(page, request, process.env.LANES_SHOTS ? name => `${process.env.LANES_SHOTS}/${info.project.name}-${name}.png` : undefined);
+});
+
+test('on a phone, an idle session\'s running background sub-agent is listed again at once when the session is shown again', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  await backgroundAfterSwitch(page, request);
 });

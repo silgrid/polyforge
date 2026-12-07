@@ -77,7 +77,18 @@ async function fixture(t: TestContext) {
       return value.sessionId as string;
     };
     const command = (id: string, type: string, fields: Record<string, unknown> = {}) => post('/api/agent/' + id, { type, ...fields });
-    return { post, create, command };
+    const userRows = (id: string) => new Promise<string[]>((resolve, reject) => {
+      const headers = { host: 'station.test', ...(cookie ? { cookie } : {}) };
+      request({ hostname: '127.0.0.1', port, path: `/api/sessions/${id}?tail=50`, headers }, response => {
+        let text = '';
+        response.setEncoding('utf8').on('data', chunk => { text += chunk; });
+        response.on('end', () => {
+          const { context } = JSON.parse(text);
+          resolve(context.entryIds.filter((_: string, index: number) => context.messages[index].role === 'user'));
+        });
+      }).on('error', reject).end();
+    });
+    return { post, create, command, userRows };
   }
   return { serve, log };
 }
@@ -335,4 +346,30 @@ test('a Claude command list that could not be read answers 502 and is read again
   // A list that was read is kept for 30 s.
   assert.deepEqual((await station.command(id, 'get_commands')).value, { commands: [{ name: 'review', source: 'command' }] });
   assert.equal(reads, 2);
+});
+
+test('从此处编辑 of an idle Claude session goes, just after a turn and after the 「/」 palette too; background work refuses it with why', { timeout: 15_000 }, async t => {
+  const { serve } = await fixture(t);
+  const station = await serve();
+  const id = await station.create('claude');
+  const idle = () => eventually(() => station.command(id, 'get_harness_options'), reply => reply.value.locked === false);
+  const lastPrompt = async () => (await station.userRows(id)).at(-1)!;
+  for (const message of ['hello', 'second']) {
+    assert.equal((await station.command(id, 'prompt', { message })).status, 200);
+    await idle();
+  }
+  // Just after a turn ended, idle again, after the palette read the commands.
+  for (const [message, before] of [['刚结束时编辑', async () => {}], ['空闲时编辑', idle],
+    ['读过命令后编辑', async () => assert.equal((await station.command(id, 'get_commands')).status, 200)]] as const) {
+    await before();
+    const edited = await station.command(id, 'prompt', { message, editOf: await lastPrompt() });
+    assert.deepEqual([edited.status, edited.value], [200, { success: true }], message);
+    await idle();
+  }
+  // A background task runs on after its turn: the edit's stop would end it.
+  assert.equal((await station.command(id, 'prompt', { message: 'permission-background' })).status, 200);
+  await idle();
+  const refused = await station.command(id, 'prompt', { message: '后台任务时编辑', editOf: await lastPrompt() });
+  assert.deepEqual([refused.status, refused.value], [409, { error: '后台任务还在运行，从此处编辑会结束它们：等它们结束或先停止，再编辑。',
+    accepted: false, reason: 'background-work' }]);
 });

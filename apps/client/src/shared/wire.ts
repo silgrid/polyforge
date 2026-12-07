@@ -109,7 +109,8 @@ export function validRequestId(value: unknown): value is string {
 function dialogRequest(event: Record<string, unknown>): Dialog | undefined {
   if (!validRequestId(event.id) || typeof event.title !== 'string') return;
   if (event.expiresAt !== undefined && (typeof event.expiresAt !== 'number' || !Number.isFinite(event.expiresAt))) return;
-  const base = { id: event.id, title: event.title, expiresAt: event.expiresAt as number | undefined };
+  const agent = typeof event.agent === 'string' && event.agent.trim() ? event.agent.trim().slice(0, 200) : undefined;
+  const base = { id: event.id, title: event.title, expiresAt: event.expiresAt as number | undefined, ...(agent && { agent }) };
   switch (event.method) {
     case 'confirm':
       if (typeof event.message === 'string') return { ...base, method: 'confirm', message: event.message };

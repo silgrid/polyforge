@@ -49,3 +49,19 @@ test('a sub-agent still running after its turn stays, to report its end', () => 
   state = reduceToolRuns(state, { type: 'turn-end' });
   assert.deepEqual(keys(read(state, [])), { previous: [], current: ['agent'] });
 });
+
+test('a background sub-agent reporting after its turn stays that turn\'s call; one this page never saw start has no place', () => {
+  const agent = (key: string, status: 'running' | 'completed') => ({ type: 'tool' as const, toolCallId: `call-${key}`, toolName: 'Agent',
+    toolKey: key, phase: 'agent' as const, agent: { status, toolCount: 0, tools: [], background: true as const } });
+  let state = reduceToolRuns(emptyToolRuns, { type: 'turn-start' });
+  state = reduceToolRuns(state, { type: 'tool', toolCallId: 'call-lane', toolName: 'Agent', toolKey: 'lane', phase: 'start' });
+  state = reduceToolRuns(state, agent('lane', 'running'));
+  state = reduceToolRuns(reduceToolRuns(state, { type: 'turn-end' }), { type: 'turn-start' });
+  state = reduceToolRuns(state, agent('lane', 'completed'));
+  assert.deepEqual(keys(state), { previous: ['lane'], current: [] });
+  assert.equal(state.previous[0].agent?.status, 'completed');
+  // Its call before anything this page saw: known by its report alone.
+  state = reduceToolRuns(state, agent('older', 'completed'));
+  assert.deepEqual(keys(state), { previous: ['lane'], current: ['older'] });
+  assert.equal(state.current.get('older')?.unanchored, true);
+});

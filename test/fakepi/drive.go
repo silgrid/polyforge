@@ -56,6 +56,10 @@ type planAction struct {
 	// runtime-state/asks.jsonl while running); writeEnvelope translates it
 	// into the hand-off's status, --to and --per-owner.
 	IntentFile string `json:"intent_file,omitempty"`
+	// Accepts names the result files whose reds the owner's message
+	// releases (`--accepts`); a done hand-off then cites the message the
+	// intent file's reply_at names (`--per-owner`).
+	Accepts []string `json:"accepts,omitempty"`
 	// Park is the #113 wedge shape: open a turn, emit nothing further,
 	// never write the envelope, never exit — the process sits alive at
 	// zero activity while the driver's stepRun.Wait watches a drop path
@@ -937,6 +941,9 @@ func (d *driveEnv) writeEnvelope(act planAction) {
 	switch outcome {
 	case "completed":
 		args = append(args, "--status", "done")
+		if len(act.Accepts) > 0 {
+			args = append(args, "--per-owner", str(d.scriptedFile(act.IntentFile, "intent"), "reply_at"))
+		}
 	case "gate_failed":
 		in := d.scriptedFile(act.IntentFile, "intent")
 		switch str(in, "kind") {
@@ -978,6 +985,9 @@ func (d *driveEnv) writeEnvelope(act planAction) {
 		reason = str(in, "reason")
 	default:
 		args = append(args, "--status", outcome)
+	}
+	for _, p := range act.Accepts {
+		args = append(args, "--accepts", p)
 	}
 	if reason = oneLineText(reason); reason != "" {
 		args = append(args, "--reason", reason)
