@@ -57,8 +57,8 @@ skill says how.
    names the push line, push the branch: it records each push in `artifacts/build/pushes.jsonl`.
 4. **The plan's records.** `## Coverage` is the table review and publish read: `| AC | kind | ref |`,
    kind `test` (ref `<repo>/<test file>: <test name>`), `existing` (the test already pinning it) or
-   `doc` (the file and its validator). A round that wrote the plan adds its `## 分析对照` section beside `## Units`, and maps the ticket's
-   decided rulings in `## 已定对照`: every item of every section opening `## 已定` — in which every item of every such section (numbered across the sections in order of appearance) is mapped to the unit that carries it, or carries `none — <reason>` (docs-only, or a confirmation of the state as it stands). A round that keeps an inherited plan adds nothing to it.
+   `doc` (the file and its validator). A round that wrote the plan adds its `## 分析对照` section beside `## Units` and its `## 已定对照`
+   (the rulings numbered across the sections in order of appearance; `none — <reason>` for docs-only, or a confirmation of the state as it stands). A round that keeps an inherited plan adds nothing to it.
 5. **The change analysis** (`artifacts/build/change-analysis.json`) — its keys are the machine's
    contract, each listed test's `why` and `evidence` are review's to judge:
 
@@ -109,7 +109,5 @@ skill says how.
 
 Report a run you did not make, or a unit whose `run` is not the command that ran red and green; edit a
 unit's test after its `test_commit` to make it pass (a test a finding shows wrong changes in a commit
-citing the finding, `r<n>#<k>`); relax a gate without its approval; end a turn that needs the owner
-without `pf step ask`; hand off a round a FAIL opened on an unchanged tree with no reason per point;
-run a unit's command in the background and poll it; force-push, or push anything but the branch the
-push line names.
+citing the finding, `r<n>#<k>`); relax a gate without its sign-off; run a unit's command in the
+background and poll it; force-push, or push anything but the push line's branch.
