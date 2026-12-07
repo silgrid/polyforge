@@ -262,6 +262,10 @@ func (m *SessionManager) Claim(wiID string, req api.SessionClaimRequest, callerI
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, Fail(api.ErrCoreConflict, "RACE_LOST", "state changed concurrently")
 	}
+	// the claim settles claim_for: whose host was to claim it is moot now
+	if err := dropAttrTx(tx, wiID, api.ClaimForKey); err != nil {
+		return nil, err
+	}
 	// polyforge#286 dev.31: the first claim backfills the lane pin of a
 	// work item filed without one, inside this same transaction (before
 	// its session_claimed event marks the claim as not the first).
@@ -825,6 +829,24 @@ func (m *SessionManager) End(wiID string, req api.SessionEndRequest, callerIdent
 		return err
 	}
 	return tx.Commit()
+}
+
+// dropAttrTx removes one top-level attrs key (no write when absent).
+func dropAttrTx(tx txExecer, wiID, key string) error {
+	attrs, err := loadAttrsTx(tx, wiID)
+	if err != nil {
+		return err
+	}
+	if _, had := attrs[key]; !had {
+		return nil
+	}
+	delete(attrs, key)
+	blob, err := json.Marshal(attrs)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE work_items SET attrs=?1 WHERE id=?2`, string(blob), wiID)
+	return err
 }
 
 // clearHeldAttrsTx drops the attrs a session's end leaves stale: the

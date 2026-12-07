@@ -34,7 +34,7 @@ const Created: GoType<{ id?: string; slug?: string }> = go.struct('', () => [go.
  * the filed body carries the line. An empty key files unconditionally.
  */
 export async function fileKeyed(
-  c: Pick<AihubClient, 'listWorkItems' | 'createWorkItem'>,
+  c: Pick<AihubClient, 'listWorkItems' | 'createWorkItem'> & Partial<Pick<AihubClient, 'createWorkItemStamped'>>,
   project: string,
   lane: string,
   key: string,
@@ -43,6 +43,7 @@ export async function fileKeyed(
   priority: string,
   labels: string[] | null,
   pin: api.LanePin | null = null,
+  source = '',
 ): Promise<string> {
   const bundle = lane;
   if (key !== '') {
@@ -58,7 +59,9 @@ export async function fileKeyed(
     }
     content = content.replace(/\n+$/, '') + '\n\n' + line + '\n';
   }
-  const raw = await c.createWorkItem({ project, goal, content, priority, labels, bundle_name: bundle, ...(pin !== null ? { lane_pin: pin } : {}) });
+  const req = { project, goal, content, priority, labels, bundle_name: bundle, ...(pin !== null ? { lane_pin: pin } : {}) };
+  // the station's stamp rides a signed create; without one (a test client) the create is plain
+  const raw = source !== '' && c.createWorkItemStamped ? await c.createWorkItemStamped(req, source) : await c.createWorkItem(req);
   let wi: { id?: string; slug?: string } = {};
   let err = '<nil>';
   if (raw === null) err = 'unexpected end of JSON input';

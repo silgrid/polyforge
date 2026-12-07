@@ -415,3 +415,34 @@ func TestCreateRelationsAndKindsThatHoldNothingBack(t *testing.T) {
 		t.Fatal("a refused create wrote a work item")
 	}
 }
+
+func TestClaimForIsAnIntegrateStepsKeyTheClaimClears(t *testing.T) {
+	env, m := sessionEnv(t)
+	id := mustCreateExecWI(t, env, "fix the red", nil, "")
+	write := func(value string) error {
+		_, err := env.WIs.WriteAttr(id, api.AttrsWriteRequest{Key: api.ClaimForKey, Value: json.RawMessage(value)}, env.UserID, "m1")
+		return err
+	}
+	for _, bad := range []string{`{"user":"` + env.UserIDB + `"}`, `{"user":"` + env.UserIDB + `","reason":"blame:x"}`,
+		`{"user":"` + env.UserIDB + `","reason":"fixes:"}`, `{"user":"usr_nobody","reason":"fixes:alpha#1"}`, `"x"`} {
+		if err := write(bad); !IsCode(err, api.ErrCoreBadInput) {
+			t.Fatalf("claim_for %s: %v", bad, err)
+		}
+	}
+	good := `{"user":"` + env.UserIDB + `","reason":"fixes:alpha#1"}`
+	if err := write(good); err != nil {
+		t.Fatal(err)
+	}
+	if wi := mustStatus(t, env, id, api.StatusReady); wi.Attrs[api.ClaimForKey] == nil {
+		t.Fatalf("claim_for not written: %v", wi.Attrs)
+	}
+	if _, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "g", Reporter: env.UserID,
+		Attrs: map[string]any{api.ClaimForKey: map[string]any{"user": env.UserIDB, "reason": "fixes:x"}}}); !IsCode(err, api.ErrCoreBadInput) {
+		t.Fatalf("a create planting claim_for: %v", err)
+	}
+	mustSessionClaim(t, m, env, id, strings.Repeat("c8", 16))
+	if wi := mustStatus(t, env, id, api.StatusRunning); wi.Attrs[api.ClaimForKey] != nil {
+		t.Fatalf("the claim must clear claim_for: %v", wi.Attrs)
+	}
+	wantReason(t, write(good), api.ErrCoreConflict, "EXECUTION_STATE_REJECTED", "claim_for on a running work item")
+}

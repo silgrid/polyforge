@@ -133,11 +133,12 @@ func validPriority(p string) bool {
 	return false
 }
 
-// reservedAttrs are the top-level attrs keys no create, PATCH, session
-// end or step write may set: the hub writes parked_seal (End(parked)) and
-// reads it at the top level only, and current_step is the holding
-// daemon's own (WriteAttr, session-checked), cleared by the hub.
-var reservedAttrs = []string{parkedSealKey, api.CurrentStepKey}
+// reservedAttrs are the top-level attrs keys no create, PATCH or session
+// end may set: the hub writes parked_seal (End(parked)) and reads it at
+// the top level only; current_step is the holding daemon's own and
+// claim_for an integrate step's (both through WriteAttr, each checked
+// there), cleared by the hub.
+var reservedAttrs = []string{parkedSealKey, api.CurrentStepKey, api.ClaimForKey}
 
 // checkAttrs refuses a reserved key (reservedAttrs).
 func checkAttrs(attrs map[string]any) error {

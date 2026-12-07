@@ -242,6 +242,11 @@ export async function decodeAnswer(status: number, headers: Record<string, strin
 export interface CallOptions {
   /** bounds this call below the client timeout (Go: DoContext's ctx) */
   signal?: AbortSignal;
+  /**
+   * forward only: also sign the request with the machine identity (the X-PF-* headers over the body as sent) — a
+   * create whose source the station stamped; no identity loaded, no signature.
+   */
+  sign?: boolean;
 }
 
 /** An answer as forward relays it: status, Content-Type and body, unchanged. */
@@ -597,6 +602,18 @@ export class AihubClient {
     const h = this.#stamp();
     if (contentType !== '') hset(h, 'Content-Type', contentType);
     const raw = body && body.length > 0 ? Buffer.from(body) : null;
+    if (opts?.sign === true && this.machineKey && this.machineID !== '') {
+      const ts = Math.floor(this.#now() / 1000);
+      hset(h, HEADER_MACHINE_ID, this.machineID);
+      hset(h, HEADER_TIMESTAMP, String(ts));
+      let signPath: Uint8Array = Buffer.from(pathQuery.split('?')[0]!, 'utf8');
+      try {
+        signPath = pathUnescape(signPath);
+      } catch {
+        // a malformed escape is signed as written
+      }
+      hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw ?? Buffer.alloc(0), ts, this.machineID));
+    }
     const ans = await this.#roundTrip(method, pathQuery, raw, h, opts?.signal);
     return { status: ans.status, contentType: hget(ans.headers, 'content-type'), body: ans.body };
   }
@@ -621,6 +638,14 @@ export class AihubClient {
     const ans = await this.#roundTrip(method, path, raw, h);
     if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
     return ans.body;
+  }
+
+  /**
+   * createWorkItemStamped: the work-item create with the station's source stamp, signed with the machine identity so
+   * AIHub takes the stamp (an unsigned create is filed human whatever it says).
+   */
+  createWorkItemStamped(req: CreateWorkItemRequest, source: string): Promise<Buffer | null> {
+    return this.signedDoRaw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
   }
 
   /** SignedDo with a raw out. */

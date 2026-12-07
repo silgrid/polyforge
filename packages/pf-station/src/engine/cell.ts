@@ -85,7 +85,7 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
+import { cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
 import { execDisabledNoWorkspace } from './cellconfig.ts';
@@ -590,7 +590,8 @@ export class CellEngine implements Cell {
       limitsFunc: () => this.liveLimits(),
       textRulesFunc: () => this.#textRules(),
       admission: cellAdmission(this.verifyQ),
-      hubWrites: stepHubSink(this.hub, async (project, lane) => (await this.laneBinding(project, lane)).pin),
+      hubWrites: stepHubSink(this.hub, async (project, lane) => (await this.laneBinding(project, lane)).pin,
+        () => stepFileSource(this.hub, wi, inp.bundleName ?? '')),
       forge: cellForge({ commandEnv: () => this.commandEnvLines(), leases: intervalLeasesOf(this.leases), wi, capsuleDir }),
       intervalLeases: intervalLeasesOf(this.leases),
       ownerWait: inp.ownerWait ?? null,

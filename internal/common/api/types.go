@@ -203,6 +203,12 @@ const (
 	KindFollowsUp  = "follows_up"
 )
 
+// ClaimForKey is the reserved attrs key naming whose host should claim a
+// work item and why: {"user":"<usr_id>","reason":"fixes:<culprit>"}.
+// Only an integrate lane's step writes it (through the station), and the
+// hub clears it when the work item is claimed.
+const ClaimForKey = "claim_for"
+
 // CurrentStepKey is the reserved attrs key carrying a held work item's
 // current step {"step","since","machine"}: written only by the daemon
 // holding its session, cleared by the hub when the session ends.

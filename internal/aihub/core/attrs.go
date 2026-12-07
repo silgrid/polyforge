@@ -60,7 +60,8 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 		return nil, Fail(api.ErrCoreBadInput, "", "key %q is not an attrs key (%s)", req.Key, AttrKeyPattern)
 	}
 	stepMark := req.Key == api.CurrentStepKey
-	if !stepMark {
+	claimFor := req.Key == api.ClaimForKey
+	if !stepMark && !claimFor {
 		if err := checkAttrs(map[string]any{req.Key: nil}); err != nil {
 			return nil, err
 		}
@@ -104,6 +105,11 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 	}
 	if stepMark {
 		if err := checkCurrentStep(tx, id, status, machine, value); err != nil {
+			return nil, err
+		}
+	}
+	if claimFor {
+		if err := checkClaimFor(tx, status, value); err != nil {
 			return nil, err
 		}
 	}
@@ -179,6 +185,36 @@ func checkCurrentStep(tx *sql.Tx, id, status, machine string, value any) error {
 	}
 	if _, err := time.Parse(time.RFC3339, since); err != nil {
 		return Fail(api.ErrCoreBadInput, "", "%s.since %q is not an RFC3339 timestamp", api.CurrentStepKey, since)
+	}
+	return nil
+}
+
+// checkClaimFor admits a claim_for write: the work item is in
+// preparation (draft, needs_owner or ready), and the value is null or
+// {"user","reason"} naming an existing user and a "fixes:<culprit>"
+// reason. Which step may write it is the station's to judge (only an
+// integrate lane's).
+func checkClaimFor(tx *sql.Tx, status string, value any) error {
+	if !isPrepStatus(status) {
+		return Fail(api.ErrCoreConflict, "EXECUTION_STATE_REJECTED",
+			"attrs key %s is written only on a work item in preparation (this one is %s)", api.ClaimForKey, status)
+	}
+	if value == nil {
+		return nil
+	}
+	obj, ok := value.(map[string]any)
+	user, _ := obj["user"].(string)
+	reason, _ := obj["reason"].(string)
+	culprit, hasPrefix := strings.CutPrefix(reason, "fixes:")
+	if !ok || len(obj) != 2 || user == "" || !hasPrefix || strings.TrimSpace(culprit) == "" {
+		return Fail(api.ErrCoreBadInput, "", "%s is {\"user\": \"<usr_id>\", \"reason\": \"fixes:<culprit>\"}", api.ClaimForKey)
+	}
+	var one int
+	if err := tx.QueryRow(`SELECT 1 FROM users WHERE id=?1`, user).Scan(&one); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Fail(api.ErrCoreBadInput, "", "%s.user %q is not a user", api.ClaimForKey, user)
+		}
+		return err
 	}
 	return nil
 }
