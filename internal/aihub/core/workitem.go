@@ -82,6 +82,11 @@ type CreateRequest struct {
 	// store without the registry's schema (RegistryPresent), as an older
 	// AIHub ignores the unknown key.
 	LanePin *api.LanePin `json:"lane_pin"`
+	// ClaimsFollowups names follow-ups of the project the new work item
+	// claims in the create transaction: one that is not unclaimed refuses
+	// the whole create, so a work item filed for them never exists
+	// without its claims.
+	ClaimsFollowups []string `json:"claims_followups"`
 }
 
 // checkExclusiveTx refuses an exclusive create while another work item of
@@ -381,6 +386,11 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	}
 	if err := appendEventTx(tx, id, now, req.Reporter, "work_item_filed", nil); err != nil {
 		return nil, err
+	}
+	if len(req.ClaimsFollowups) > 0 {
+		if err := claimFollowupsTx(tx, req.ClaimsFollowups, projectID, id, req.Reporter, now); err != nil {
+			return nil, err
+		}
 	}
 	// Cycle-checked above: the new work item's only outgoing wait is the
 	// one toward its parent.
