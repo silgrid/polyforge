@@ -59,8 +59,9 @@ for arch in "${ARCHES[@]}"; do
   ctx=$out/ctx-$arch
   file=polyforge-aihub-$VERSION-$arch.tar.zst
   run mkdir -p "$ctx"
-  run cp "$W/pf-artifact/$arch/aihub" "$ctx/aihub"
-  run cp "$src/deploy/Dockerfile" "$ctx/Dockerfile"
+  # Modes set, not inherited: the Dockerfile's COPY keeps the context's, and a release shell's umask 077 built aihub 0700.
+  run install -m 0755 "$W/pf-artifact/$arch/aihub" "$ctx/aihub"
+  run install -m 0644 "$src/deploy/Dockerfile" "$ctx/Dockerfile"
   run_in "$ctx" "$L/aihub-image-$arch.log" flock "$HEAVY_LOCK" docker buildx build --builder "$builder" \
     --platform "linux/$arch" --provenance=false --progress plain \
     --output type=docker --output "type=docker,dest=$out/image-$arch.tar,compression=uncompressed,force-compression=true" \

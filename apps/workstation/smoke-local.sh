@@ -209,7 +209,8 @@ verify_user() {
   # As the host user: /proc/PID/environ of its own process (root may not read it without CAP_SYS_PTRACE).
   # shellcheck disable=SC2016 # Expanded by the container shell.
   "${engine[@]}" exec --user "$owner" "$2" bash -ec '
-    test "$(cat /proc/1/comm)" = docker-init
+    # PID 1 is the init of the engine (init: true): docker-init under Docker, kiri-init under Kiri.
+    grep -Eqx "(docker|kiri)-init" /proc/1/comm
     boot=
     for p in /proc/[0-9]*; do
       if [[ $(tr "\0" " " < "$p/cmdline" 2>/dev/null) == "/opt/polyforge/node/bin/node --disable-warning=ExperimentalWarning /opt/polyforge/bootstrap/bundle.mjs boot " ]]; then boot=$p; break; fi
@@ -242,7 +243,8 @@ verify_user() {
     printf "%s\n" "#!/usr/bin/env node" "console.log(\"smoke tool\")" > "$pkg/cli.js"
     (cd "$pkg" && npm --logs-max=0 pack --silent > /dev/null)
     npm --logs-max=0 install --global --offline --no-audit --no-fund "$pkg/pf-smoke-tool-1.0.0.tgz" > /dev/null
-    test "$(command -v pf-smoke-tool)" = "$HOME/.local/bin/pf-smoke-tool"
+    # The same file, not the same name: PATH names it under station/home, of which HOME (/root) is a bind (polyforge#321).
+    test "$(command -v pf-smoke-tool)" -ef "$HOME/.local/bin/pf-smoke-tool"
     test "$(pf-smoke-tool)" = "smoke tool"
     npm --logs-max=0 uninstall --global pf-smoke-tool > /dev/null
     rm -rf "$pkg"

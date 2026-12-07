@@ -10,7 +10,8 @@
 #                  channel.json, and this must be THIS release's, never the live channel's (INTEG2, dev.27): the image
 #                  is the amd64 image with a channel.json naming a local Caddy that serves V from smoke-local's test
 #                  channel (`msmoke.py local-channel`, PFXsshchan:test, LOCAL_CHANNEL_SUBNET), and the package is the
-#                  same package-installer.sh run over that image (W/ssh-pkg/out: every file the release package's but
+#                  same package-installer.sh run over that image's docker save, completed into an OCI layout by the
+#                  snapshot's oci-fixup.mjs (W/ssh-pkg/out: every file the release package's but
 #                  image.json's base pin, checked); real.ts checks the installed host runs Bundle V (EXPECT_BUNDLE);
 #  docker-install  「自动安装 Docker」 on a server without Docker: preview = script, get.docker.com, the precheck after.
 # The DinD image (pf286-sshd-dind:e2e, FROM ss-lane-sshd:286) is built once from lib/smoke/ssh/dind when missing.
@@ -37,7 +38,12 @@ run rm -rf "$W/ssh-pkg"
 run mkdir -p "$W/ssh-pkg"
 dry || trap '"${msmoke[@]}" local-channel-down --work "$W/testchan" --prefix "$lchan" > "$L/ssh-e2e-local-channel-down.log" 2>&1 || true' EXIT
 run_to "$L/ssh-e2e-local-channel.log" "${msmoke[@]}" local-channel --work "$W/testchan" --prefix "$lchan" --subnet "$LOCAL_CHANNEL_SUBNET"
-run_to "$L/ssh-e2e-image-save.log" docker save -o "$base" "$lchan:test"
+# package-installer.sh reads the archive's index.json, which Kiri's docker save leaves out (manifest.json and blobs only):
+# the snapshot's oci-fixup.mjs (polyforge#323) completes it into an OCI layout, every member and the image ID unchanged
+# (an archive that has index.json, Docker 25 or later, passes through).
+run_to "$L/ssh-e2e-image-save.log" docker save -o "$base.save" "$lchan:test"
+run_to "$L/ssh-e2e-image-fixup.log" node "$P/workstation/service/adapters/oci-fixup.mjs" "$base.save" "$base"
+run rm -f "$base.save"
 run_to "$L/ssh-e2e-image-zstd.log" zstd -q -T0 --rm "$base" -o "$base.zst"
 run_in "$P/workstation" "$L/ssh-e2e-package.log" env SOURCE_DATE_EPOCH=0 bash ./package-installer.sh "v$VERSION" "$W/ssh-pkg/out" \
   --base "$base.zst" --caddy "$caddy" --caddy-source "$CADDY_SOURCE" --channel "$W/channel-config/channel.json"

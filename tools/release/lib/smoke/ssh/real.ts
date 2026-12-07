@@ -36,6 +36,8 @@ const image = process.env.IMAGE!;
 const prefix = process.env.PREFIX!;
 const { RemoteInstaller } = await import(`${src}/src/main/remote-install.ts`);
 const { hostCa, issuedUnder } = await import(`${src}/src/main/host-trust.ts`);
+// Completes a docker save into an OCI layout (polyforge#323): the snapshot's, beside the client.
+const ociFixup = `${src}/../workstation/service/adapters/oci-fixup.mjs`;
 
 const name = `${prefix}-dind`;
 const volume = `${prefix}-dind-docker`;
@@ -63,7 +65,11 @@ try {
   }
   const id = sh('image', 'inspect', '-f', '{{.Id}}', image);
   step(`dockerd up in ${name} (${ip}); preloading ${image} (${id}) by ID`);
-  execFileSync('bash', ['-o', 'pipefail', '-c', `docker save ${id} | docker exec -i ${name} docker load`], { stdio: ['ignore', 'ignore', 'inherit'] });
+  // Kiri's docker save has no index.json, and the containerd store (the DinD's Docker 29) loads such an archive under a
+  // digest of its own, neither of the two pinned: the save goes through oci-fixup.mjs first (index.json added, members
+  // and image ID unchanged; an archive that has one passes through), as package-installer.sh's base archive did.
+  execFileSync('bash', ['-o', 'pipefail', '-c', `docker save "$1" | node "$2" --quiet | docker exec -i ${name} docker load`, 'load', id, ociFixup],
+    { stdio: ['ignore', 'ignore', 'inherit'] });
   // The classic image store names it by its config digest, the containerd store by its manifest digest (MLNX: image.json
   // carries both and the installer accepts either).
   const pins = JSON.parse(execFileSync('tar', ['-xzOf', pkg, 'polyforge-host-installer/image.json'], { encoding: 'utf8' })).base;

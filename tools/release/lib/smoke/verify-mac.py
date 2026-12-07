@@ -10,7 +10,7 @@ W/mac-verify-asar)
 build, client_build_checks, on V/client/out and V/client/package.json; every failure listed, exit 1 on any)
        verify-mac.py --kiri KIRI_DIR APPS VERSION MAC_BASE_JSON   (kiri_checks alone, on a package's Resources/kiri;
 every failure listed, exit 1 on any)"""
-import base64, gzip, hashlib, json, os, plistlib, re, subprocess, zlib
+import base64, gzip, hashlib, json, os, plistlib, re, stat, subprocess, zipfile, zlib
 import sys
 
 
@@ -258,6 +258,17 @@ zipped = subprocess.run(['unzip', '-Z1', zip_path], capture_output=True, text=Tr
 assert not [name for name in zipped if name.endswith('.node')]
 print(f'PASS SSH install and Kiri limits in main; ssh2 in {chunks[0]} ({len(ssh)} bytes) with cpu-features external; '
       f'no .node file in the app, its asar or the ZIP ({len(zipped)} entries)')
+# Every entry other users may read, a directory also enter (as dev.31's): mac.sh packages under umask 022, a release
+# shell's 077 gave 0700 directories and 0600 files. Links are left out (their mode is not a permission).
+closed = []
+with zipfile.ZipFile(zip_path) as archive:
+    for item in archive.infolist():
+        mode = item.external_attr >> 16
+        need = 0o005 if item.is_dir() else 0o004
+        if not stat.S_ISLNK(mode) and mode & need != need:
+            closed.append(f'{item.filename} {stat.filemode(mode)}')
+assert not closed, f'{len(closed)} ZIP entries not readable by others: {closed[:10]}'
+print(f'PASS every ZIP entry readable by others, directories enterable ({len(zipped)} entries)')
 print('PASS app.asar: package.json name polyforge-client, no top-level productName (userData stays polyforge-client); '
       'out/main, out/preload, out/renderer = W/source build; main has the mock keychain, hidden-inset title bar, '
       'Chinese app menu and the update wording (no 工作站/客户端, no 「Bundle」 in its notices)')

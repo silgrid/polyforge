@@ -470,18 +470,41 @@ ok 'smoke-local：Bundle 版本取自 smoke-local.sh 的 Bundle status 行（run
 ok 'msmoke.py：local-channel / local-channel-down 模式（宿主网络的 Caddy 绑在专用网段网关上；镜像 channel.json 指向它）' bash -c '
   python3 -m py_compile "$1/smoke/msmoke.py" && grep -q "'"'"'local-channel'"'"', '"'"'local-channel-down'"'"'" "$1/smoke/msmoke.py" &&
   grep -q "def local_channel" "$1/smoke/msmoke.py" && grep -q "'"'"'--network'"'"', '"'"'host'"'"'" "$1/smoke/msmoke.py"' _ "$LIB"
+ok 'msmoke.py：local-channel 建网后先跑一个一次性容器，再绑网关地址（Kiri 有容器加入才建网桥）' bash -c '
+  grep -qF "docker('"'"'run'"'"', '"'"'--rm'"'"', '"'"'--network'"'"', f'"'"'{a.prefix}-net'"'"', '"'"'--entrypoint'"'"', '"'"'true'"'"', CADDY)" "$1" &&
+  (( $(grep -nF "'"'"'--entrypoint'"'"', '"'"'true'"'"', CADDY" "$1" | cut -d: -f1) < $(grep -nF "probe.bind((gateway, 0))" "$1" | cut -d: -f1) ))' _ "$LIB/smoke/msmoke.py"
+CT=$T/ctree
+mkdir -p "$CT/out/components"
+echo '{}' > "$CT/out/manifest-1.0.0.json"
+echo zip > "$CT/out/components/web.zip"
+jq -cn '{components: [{name: "web", sha256: ("a" * 64)}]}' > "$CT/out/payload-1.0.0.json"
+ok 'msmoke.py channel_tree：调用者 umask 077 时频道树从根目录起也是 0755/0644（tailscale-e2e 的 stage 以镜像的 node 读它）' bash -c '
+  umask 077
+  python3 -I -B -c "import sys; sys.path.insert(0, sys.argv[1]); import msmoke; msmoke.channel_tree(sys.argv[2], \"amd64\", sys.argv[3], \"1.0.0\")" \
+    "$1" "$2/srv/good" "$2/out" || exit 1
+  [[ $(stat -c %a "$2/srv/good") == 755 && -f $2/srv/good/channels/test/blobs/sha256/$(printf "a%.0s" {1..64}) &&
+     -z $(find "$2/srv/good" \( -type d ! -perm 755 -o -type f ! -perm 644 \) -print -quit) ]]' _ "$LIB/smoke" "$CT"
+ok 'smoke-local.sh：PID 1 是引擎的 init（docker-init 或 kiri-init），npm -g 装的命令按文件同一判断（HOME 是 station/home 的绑定，#321）' bash -c '
+  grep -qF "grep -Eqx \"(docker|kiri)-init\" /proc/1/comm" "$1" && grep -qF "test \"\$(command -v pf-smoke-tool)\" -ef \"\$HOME/.local/bin/pf-smoke-tool\"" "$1" &&
+  ! grep -qF "= docker-init" "$1"' _ "$APPS/workstation/smoke-local.sh"
 ok 'common.sh：LOCAL_CHANNEL_SUBNET 是私有 /24' bash -c '[[ $1 =~ ^10\.[0-9]+\.[0-9]+\.0/24$ ]]' _ "$LOCAL_CHANNEL_SUBNET"
 SE=$(DRY=1 MODE=image VERSION=0.3.0-dev.27 TAG=dev27 PFX=pf286-dev27- W=/w L=/l bash "$LIB/steps/ssh-e2e.sh" 2>&1)
 ok 'ssh-e2e（dry-run）：本地频道镜像 → 测试安装包（同一 package-installer.sh，pin 本地频道镜像）→ real.ts（EXPECT_BUNDLE=本版本）→ 停本地频道' bash -c '
   up=${1%%msmoke.py local-channel --work*}; pkg=${1%%package-installer.sh*}; real=${1%%real.ts*}; down=${1%%msmoke.py local-channel-down*}
   [[ $1 == *"msmoke.py local-channel --work /w/testchan --prefix pf286-dev27-sshchan --subnet $2"* &&
-     $1 == *"docker save -o /w/ssh-pkg/polyforge-base-0.3.0-dev.27-amd64.tar pf286-dev27-sshchan:test"* &&
+     $1 == *"docker save -o /w/ssh-pkg/polyforge-base-0.3.0-dev.27-amd64.tar.save pf286-dev27-sshchan:test"* &&
+     $1 == *"node /w/source/apps/workstation/service/adapters/oci-fixup.mjs /w/ssh-pkg/polyforge-base-0.3.0-dev.27-amd64.tar.save /w/ssh-pkg/polyforge-base-0.3.0-dev.27-amd64.tar >"* &&
      $1 == *"bash ./package-installer.sh v0.3.0-dev.27 /w/ssh-pkg/out --base /w/ssh-pkg/polyforge-base-0.3.0-dev.27-amd64.tar.zst"* &&
      $1 == *"PKG=/w/ssh-pkg/out/polyforge-host-installer-v0.3.0-dev.27.tar.gz"* && $1 == *"IMAGE=pf286-dev27-sshchan:test"* &&
      $1 == *"EXPECT_BUNDLE=0.3.0-dev.27"* && $1 != *"PKG=/w/installer/"* ]] || exit 1
   (( ${#up} < ${#pkg} && ${#pkg} < ${#real} && ${#real} < ${#down} ))' _ "$SE" "$LOCAL_CHANNEL_SUBNET"
 ok 'ssh-e2e：real.ts 要求 EXPECT_BUNDLE 并核对装好主机的 bundle.mjs status 的 running.version' bash -c '
   grep -q "EXPECT_BUNDLE" "$1" && grep -q "running.version\|running?.version" "$1"' _ "$LIB/smoke/ssh/real.ts"
+# rc.1: Kiri's docker save has no index.json; DinD's Docker 29 (containerd store) loaded it under a digest of its own.
+ok 'ssh-e2e：real.ts 预载的 docker save 先经快照的 oci-fixup.mjs（SRC 旁边的 workstation/）' bash -c '
+  grep -qF "docker save \"\$1\" | node \"\$2\" --quiet | docker exec -i" "$1" && grep -qF "/../workstation/service/adapters/oci-fixup.mjs" "$1"' _ "$LIB/smoke/ssh/real.ts"
+ok 'caddy：新做的存档 docker save 先经快照的 oci-fixup.mjs 再 zstd（Kiri 的 save 不带 index.json）' bash -c '
+  grep -qF "docker save \"\$CADDY_IMAGE_ID\" | node \"\$P/workstation/service/adapters/oci-fixup.mjs\" --quiet | zstd" "$1"' _ "$LIB/steps/caddy.sh"
 # Node 24 strips the smokes' types itself: no --experimental-transform-types (the smokes and the client modules they
 # import use no enum, namespace or parameter property). Without the env they parse, then stop at their first assert.
 ok 'ssh-e2e（dry-run）：两个冒烟用 Node 自带的去类型运行，不带 --experimental-transform-types' bash -c '
@@ -549,6 +572,10 @@ ok 'mac（dry-run）：应用不带镜像（MACSPLIT：没有 export-base、PF_K
      $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-dev.26"* &&
      $1 != *PF_KIRI_UPDATE_CONFIG* && $1 != *PF_CLIENT_UPDATE_FEED_URL* && $1 != *export-seed* && $1 != *PF_KIRI_SEED_DIR* &&
      $1 != *rollback-to-previous* && $1 == *"Polyforge-0.3.0-dev.26-arm64.zip"* && $1 != *"/image/0.3.0-dev.26/arm64"* ]]' _ "$MC"
+ok 'mac（dry-run）：package:mac 的预检与打包在 umask 022 下（发布 shell 的 077 让 ZIP 里成了 0700 目录、0600 文件）' bash -c '
+  [[ $1 == *"$ umask 022"*"npm run package:mac -- --preflight)"*"npm run package:mac)"* ]]' _ "$MC"
+ok 'verify-mac.py：ZIP 每一项其他用户可读（目录可进），链接除外' bash -c '
+  grep -qF "zipfile.ZipFile(zip_path)" "$1" && grep -qF "0o005 if item.is_dir() else 0o004" "$1" && grep -qF "stat.S_ISLNK(mode)" "$1"' _ "$LIB/smoke/verify-mac.py"
 MA=$(DRY=1 MODE=app VERSION=0.3.0-dev.29 TAG=dev29 PFX=pf286-dev29- W=/w L=/l DIST_CHANNEL=dev FULL_VERSION=0.3.0-dev.27 FULL_IMAGE_arm64=img:27 bash "$LIB/steps/mac.sh" 2>&1)
 ok 'mac（dry-run，app）：不 export、不用镜像存档，配对的 arm64 base 是频道上线的 base/arm64（验签）' bash -c '
   [[ $1 != *export-base.mjs* && $1 != *link_into* && $1 != *"/image/0.3.0-dev.27/arm64"* && $1 != *PF_KIRI_BASE_DIR* &&
@@ -592,6 +619,10 @@ ok 'aihub（dry-run）：每架构 pf 的 aihub + 快照的 deploy/Dockerfile，
     [[ $1 == *"polyforge-aihub-0.3.0-dev.26-$a.tar.zst"* ]] || exit 1
   done
   [[ $1 != *"docker save"* && $1 != *"--load"* && $1 == *"docker buildx rm pf286-dev26-builder"* && $1 == *"rm -f /w/aihub/image-amd64.tar /w/aihub/image-arm64.tar"* ]]' _ "$AH"
+ok 'aihub（dry-run）：aihub 以 0755、Dockerfile 以 0644 进构建上下文（COPY 保留上下文的模式，umask 077 下 aihub 是 0700）' bash -c '
+  for a in amd64 arm64; do
+    [[ $1 == *"install -m 0755 /w/pf-artifact/$a/aihub /w/aihub/ctx-$a/aihub"* && $1 == *"install -m 0644 /w/source/deploy/Dockerfile /w/aihub/ctx-$a/Dockerfile"* ]] || exit 1
+  done' _ "$AH"
 ok 'aihub（dry-run）：核对 index.json 一个镜像、config = 镜像 ID、镜像里 /aihub 的 sha256 = pf 的 SHA256SUMS、--version = v0.3.0-dev.26、HTTP 有应答、入口 /aihub、平台；部署包取自快照' bash -c '
   [[ $1 == *"index.json"* && $1 == *SHA256SUMS* && $1 == *"v0.3.0-dev.26"* && $1 == *"HTTP"* && $1 == *"入口是 /aihub"* && $1 == *"平台 linux/arm64"* &&
      $1 == *"polyforge-aihub-deploy-0.3.0-dev.26.tar.gz"* && $1 == *"/w/source/.polyforge/deploy.sh"* ]]' _ "$AH"

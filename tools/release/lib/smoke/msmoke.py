@@ -16,7 +16,8 @@ manifest.json, atomically), so the first boot installs V and a later `check` see
       - image PREFIX-testkey: HOST_IMAGE + a channel.json of the test key (self-check passes; no seed: seedless);
       - DIR/srv/{good,broken,badseed}/channels/test/: bundle/<arch>/manifest-<v>.json (good: V, V.1; broken: V, V.2;
         badseed: V) + blobs/sha256/<sha256> (the channel layout stage 0 and stage 1 read); manifest.json = V in each
-        (serve() switches it); DIR/testchan.json names it all.
+        (serve() switches it); DIR/srv down world-readable, whatever the umask (its servers run as other users);
+        DIR/testchan.json names it all.
   msmoke.py channel-upgrade --work DIR --prefix P --platform linux/ARCH --image IMAGE --release W/bundle/<arch>
                     --public-key PEM --key-id ID --channel CH --version V [--seed-version S]
       smoke-bundle (SEEDLESS): this release's real signed envelope and ZIPs (never re-signed) in a local copy of the
@@ -26,7 +27,8 @@ manifest.json, atomically), so the first boot installs V and a later `check` see
   msmoke.py local-channel --work DIR --prefix P --subnet CIDR
       smoke-local's installer modes and ssh-e2e (INTEG2, dev.27): stations the installer starts cannot mount a
       channel.json, so the channel goes into an image. DIR/srv/local = the good tree (hard links) serving V; a network P-net
-      of CIDR whose gateway is a host address every container reaches (the DinD's inner ones too); a Caddy P-serve on the
+      of CIDR whose gateway is a host address every container reaches (the DinD's inner ones too; a throwaway container
+      joins it first: an engine may bring the bridge up only then); a Caddy P-serve on the
       host network listening on that gateway (a free port); image P:test (the installer refuses :latest) = the test-key image with a channel.json naming
       that origin (self-check in the build). Checks the served manifest.json is V's; DIR/local-channel-P.json names it all.
   msmoke.py local-channel-down --work DIR --prefix P
@@ -118,9 +120,10 @@ def channel_tree(root, arch, out, version, channel='test'):
     shutil.copyfile(f'{out}/manifest-{version}.json', f'{base}/bundle/{arch}/manifest-{version}.json')
     for comp in payload(out, version)['components']:
         shutil.copyfile(f'{out}/components/{comp["name"]}.zip', f'{base}/blobs/sha256/{comp["sha256"]}')
-    for top, dirs, files in os.walk(root):
-        for name in dirs:
-            os.chmod(os.path.join(top, name), 0o755)
+    # World-readable from ROOT down (a release shell's umask 077 makes 0700/0600): its servers run as other users (the
+    # stage of tailscale-e2e.py as the image's node).
+    for top, _, files in os.walk(root):
+        os.chmod(top, 0o755)
         for name in files:
             os.chmod(os.path.join(top, name), 0o644)
 
@@ -187,6 +190,8 @@ def prepare(a):
     build_image(ctx, f'FROM {a.image}\nUSER root\nCOPY --chmod=0444 channel.json {BOOT}/channel.json\n'
                      f'{selfcheck}USER node\n', testkey, a.arch)
     srv = f'{work}/srv'
+    os.makedirs(srv)
+    os.chmod(srv, 0o755)   # mounted as /srv by the channel servers: see channel_tree
     for root, releases in (('good', [(seed, v), (good, nxt)]), ('broken', [(seed, v), (bad, broken_v)]), ('badseed', [(badseed, v)])):
         for out, version in releases:
             channel_tree(f'{srv}/{root}', a.arch, out, version)
@@ -219,6 +224,9 @@ def local_channel(a):
     net = ipaddress.ip_network(a.subnet)
     gateway = str(net[1])
     docker('network', 'create', '--subnet', str(net), '--gateway', gateway, f'{a.prefix}-net')
+    # An engine may bring a network's bridge, and with it the gateway address, up only when a first container joins it
+    # (Kiri does; Docker at create): a throwaway container on it first, or the bind below fails (EADDRNOTAVAIL).
+    docker('run', '--rm', '--network', f'{a.prefix}-net', '--entrypoint', 'true', CADDY)
     with socket.socket() as probe:
         probe.bind((gateway, 0))
         port = probe.getsockname()[1]
