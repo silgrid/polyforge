@@ -2,6 +2,7 @@
 contract: 1
 name: release
 description: Release lane - cut a release from the project's most recent green integrate batch (its pinned commits are the release object; the lane resolves the batch and refuses without one) via the repo's own procedure, independently verify what was published, then deploy exactly that verified version if the project has a deploy procedure.
+owner_asks: true
 acceptance: none
 steps:
   - id: release

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { capsule } from '@polyforge/pf-core';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { stepHubSink } from '../../src/step/index.ts';
-import { FakeHub, Fixture, T, c4Body } from './fixtures.ts';
+import { FakeHub, Fixture, T, c4Body, c4Lane } from './fixtures.ts';
 
 test('TestStepCallOutsideAStepIsRefusedAndUnrecorded: no step token, DAEMON-403, nothing recorded', T, async (t) => {
   const f = new Fixture('wi_c4a');
@@ -309,8 +309,20 @@ test('TestStepHubReadsProxyWritesStayPending: reads proxied and scoped, writes o
   assert.equal((await f.call('hub.file', { key: 'K4', lane: 'develop', goal: 'late', content })).code, 409);
 });
 
+test('ask on a lane that takes no run-time questions: refused, naming the two ways on, and nothing recorded', T, async (t) => {
+  const f = new Fixture('wi_c4n');
+  t.after(() => f.cleanup());
+  f.as('review', 4);
+  const a = await f.call('ask', { text: '哪个方案？' });
+  assert.equal(a.code, 400, a.body);
+  assert.match(a.body, /takes no questions at run time/);
+  assert.match(a.body, /pf step note/);
+  assert.match(a.body, /--status blocked/);
+  assert.deepEqual(await capsule.readAsks(f.capDir), []);
+});
+
 test('TestStepAskThroughTheCall: the question lands under the dispatch; a second open one is refused', T, async (t) => {
-  const f = new Fixture('wi_c4h');
+  const f = new Fixture('wi_c4h', { lane: 'owner_asks: true\n' + c4Lane });
   t.after(() => f.cleanup());
   f.as('review', 4);
   const a = await f.call('ask', { text: '  哪个方案？ ' });

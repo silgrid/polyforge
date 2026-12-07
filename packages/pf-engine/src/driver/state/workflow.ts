@@ -57,6 +57,7 @@ export interface WorkflowInit {
   maxRewinds?: number;
   uncountedRewinds?: workflow.UncountedRewinds | null;
   lockInterval?: workflow.LeaseInterval | null;
+  ownerAsks?: boolean;
 }
 
 /**
@@ -73,6 +74,8 @@ export class Workflow {
   uncountedRewinds: workflow.UncountedRewinds | null;
   /** `landing_lock`: the lane's landing interval (null = none) */
   lockInterval: workflow.LeaseInterval | null;
+  /** `owner_asks`: a step of the lane may ask the owner at run time */
+  ownerAsks: boolean;
 
   constructor(init: WorkflowInit = {}) {
     this.name = init.name ?? '';
@@ -80,6 +83,7 @@ export class Workflow {
     this.maxRewinds = init.maxRewinds ?? 0;
     this.uncountedRewinds = init.uncountedRewinds ?? null;
     this.lockInterval = init.lockInterval ?? null;
+    this.ownerAsks = init.ownerAsks ?? false;
   }
 
   /**
@@ -172,6 +176,7 @@ export class Workflow {
         maxRewinds: this.maxRewinds,
         uncountedRewinds: this.uncountedRewinds,
         lockInterval: this.lockInterval,
+        ownerAsks: this.ownerAsks,
       });
       out.steps[i]!.skipped = true;
     }
@@ -321,6 +326,7 @@ export function workflowOf(lane: workflow.Lane): Workflow {
     maxRewinds: Number(lane.maxRewinds),
     uncountedRewinds: lane.uncountedRewinds,
     lockInterval: lane.leaseInterval,
+    ownerAsks: lane.ownerAsks,
     steps: lane.steps.map((s): StepSpec => {
       const step: StepSpec = {
         id: s.id,

@@ -254,6 +254,14 @@ const RecallArgs: GoType<{ q?: string; type?: string; tags?: string[] | null; li
  * dispatch is open is refused.
  */
 async function askVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
+  // A lane snapshot that cannot be read takes no question either: the step still has the hand-off.
+  const wf = await sc.deps.driver.laneGraph(sc.j.capsuleDir);
+  if (wf === null || !wf.ownerAsks) {
+    return answerError(
+      ERROR_CODES.ErrDaemonBadInput,
+      'ask: this lane takes no questions at run time: record what you decided or doubt with `pf step note` and go on; a decision only a person can take is `pf step handoff --status blocked`, naming the question',
+    );
+  }
   const a = decodeArgs(AskArgs, raw);
   const text = gostd.trimSpace(a.text ?? '');
   const n = Buffer.byteLength(gostd.encodeGoString(text));

@@ -89,6 +89,9 @@ type Lane struct {
 	// it must name a step of this lane (the runtime writes it into the
 	// marker, the driver rewinds to it; polyforge#117 r4).
 	ResumeReset string
+	// OwnerAsks is the lane's `owner_asks`: a step of the lane may ask
+	// the owner at run time (false when undeclared).
+	OwnerAsks bool
 	// LeaseInterval is the lane's `landing_lock`: the closed step interval
 	// (enter..exit, inclusive) in which the daemon holds the server
 	// landing lease of the ticket's repositories at its target branch
@@ -489,6 +492,9 @@ func (l *loader) load() *Lane {
 				l.at(CodeInvalidValue, file, off, n, "children_branch", "%s", msg)
 			}
 		}
+	}
+	if n, ok := keys["owner_asks"]; ok {
+		lane.OwnerAsks, _ = l.boolValue(file, off, n, "owner_asks")
 	}
 	if n, ok := keys["epic"]; ok {
 		lane.Epic, _ = l.boolValue(file, off, n, "epic")
