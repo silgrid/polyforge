@@ -15,8 +15,12 @@ import { localSecret, localSessionToken } from './local-auth.ts';
 import { macOwner } from './mac-owner.ts';
 import type { MacOwner } from './mac-owner.ts';
 import { exportVolumes, LOCAL_EXPORT_BUSY, workspaceFolder } from './local-data.ts';
+import { readHostMode } from './host-mode.ts';
+import type { MenuBarPhase } from './menu-bar.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
-import type { LocalExportPhase, LocalExportResult, LocalResources, LocalRestartResult, LocalUpdatePhase } from '../shared/local-workstation-bridge.ts';
+import type {
+  LocalExportPhase, LocalExportResult, LocalHostMode, LocalResources, LocalRestartResult, LocalUpdatePhase,
+} from '../shared/local-workstation-bridge.ts';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { rollbackReason, updateRefusal } from '../shared/bundle-update-reasons.ts';
 import type { UpdateResult } from './local-update.ts';
@@ -228,6 +232,8 @@ type AskImageUpgrade = (current: number, lowest: number) => Promise<boolean>;
 type Update = { controller: AbortController; switching: boolean; done?: Promise<UpdateResult> };
 type Export = { controller: AbortController; done: Promise<LocalExportResult> };
 type Launch = { ready: Promise<void>; controller: AbortController; password: string;
+  /** The run mode read when this host started (host-mode.ts): a saved change applies at the next start or restart. */
+  mode: LocalHostMode;
   runtime?: Runtime; id?: string; update?: Update; export?: Export; closing?: Promise<void>;
   /** A restart that applies new Kiri limits (restart()); the host is not running meanwhile. */
   restart?: Promise<void> };
@@ -254,10 +260,23 @@ export class LocalWorkstation {
   get running() { return !!this.launch?.id && !this.launch.closing && !this.launch.restart; }
   get updating() { return !!this.launch?.update; }
   get imageOutcome() { return this.image; }
-  /** Whether an export can start now: the host runs, and no start, update, export or stop is in progress. */
-  get canExport() {
+  /** The host runs and no start, update, export, restart or stop is in progress. */
+  get idle() {
     const launch = this.launch;
     return !!launch?.id && !!launch.runtime && !launch.closing && !launch.update && !launch.export && !launch.restart;
+  }
+  /** Whether an export can start now (idle). */
+  get canExport() { return this.idle; }
+  /** The run mode of the host this app started (running, or starting, restarting, stopping); null when there is none. */
+  get mode(): LocalHostMode | null { return this.launch?.mode ?? null; }
+  /** The host's state for the menu bar (menu-bar.ts). */
+  get phase(): Exclude<MenuBarPhase, 'unreachable'> {
+    const launch = this.launch;
+    if (!launch) return 'stopped';
+    if (launch.closing) return 'stopping';
+    if (launch.restart) return 'restarting';
+    if (!launch.id) return 'starting';
+    return launch.update ? 'updating' : 'running';
   }
   get canCancelUpdate() {
     const update = this.launch?.update;
@@ -287,6 +306,7 @@ export class LocalWorkstation {
     const controller = new AbortController();
     step('runtime');
     const ready = this.readyEngine(controller.signal, true).then(async runtime => {
+      launch.mode = await readHostMode(this.userData);
       launch.runtime = runtime;
       // The image: the stored one, or the channel's (a first start, or one below the app's lowest base level).
       step('image');
@@ -312,7 +332,7 @@ export class LocalWorkstation {
       launch.id = live.id;
       this.image = live.image;
     });
-    const launch: Launch = { ready, controller, password: '' };
+    const launch: Launch = { ready, controller, password: '', mode: 'foreground' };
     this.launch = launch;
     try {
       await ready;
@@ -365,9 +385,11 @@ export class LocalWorkstation {
   /**
    * Restarts the host on a fresh bundled Kiri engine, so the saved limits apply: stops the container, stops the daemon
    * the bundled kiri started (SIGTERM, then SIGKILL after 30 s) and starts both again. When another Kiri started the
-   * engine it stops nothing. A failure after the container stopped leaves the host stopped.
+   * engine it stops nothing. With `engine: false` (a new run mode, which the container's arguments do not carry) only
+   * the container stops and starts again, whoever started the engine. Either reads the saved run mode again. A failure
+   * after the container stopped leaves the host stopped.
    */
-  async restart(): Promise<LocalRestartResult> {
+  async restart({ engine: withEngine = true }: { engine?: boolean } = {}): Promise<LocalRestartResult> {
     const idle = () => {
       const launch = this.launch;
       return launch?.id && launch.runtime && !launch.closing && !launch.update && !launch.export && !launch.restart
@@ -375,10 +397,12 @@ export class LocalWorkstation {
     };
     if (!idle()) return { ok: false, message: restartBusy };
     const engine = bundledEngine(this.userData);
-    let daemons: KiriDaemons;
-    try { daemons = await listDaemons(engine); }
-    catch { return { ok: false, message: restartFailure }; }
-    if (daemons.other.length) return { ok: false, engine: 'other', message: WORKSTATION_COPY.resources.userKiri };
+    let daemons: KiriDaemons = { bundled: [], other: [] };
+    if (withEngine) {
+      try { daemons = await listDaemons(engine); }
+      catch { return { ok: false, message: restartFailure }; }
+      if (daemons.other.length) return { ok: false, engine: 'other', message: WORKSTATION_COPY.resources.userKiri };
+    }
     const current = idle();
     if (!current) return { ok: false, message: restartBusy };
     const { launch, id, runtime } = current;
@@ -386,9 +410,13 @@ export class LocalWorkstation {
     const run = (async () => {
       await stopContainer(id, runtime);
       launch.id = undefined;
-      await stopDaemons(engine, daemons.bundled, signal);
-      const next = await this.readyEngine(signal, false);
-      launch.runtime = next;
+      launch.mode = await readHostMode(this.userData);
+      let next = runtime;
+      if (withEngine) {
+        await stopDaemons(engine, daemons.bundled, signal);
+        next = await this.readyEngine(signal, false);
+        launch.runtime = next;
+      }
       const owner = await macOwner();
       const base = await this.hostBase.stored();
       if (!base) throw new Error('The stored host image is gone.');
@@ -425,6 +453,21 @@ export class LocalWorkstation {
       runtime ? engineResources(runtime, childEnv()) : undefined,
     ]);
     return describeResources({ machine: thisMac(), saved, effective, daemons });
+  }
+
+  /**
+   * Whether Kiri says the running host's container runs (the menu bar's check); undefined when no host runs or Kiri
+   * does not answer.
+   */
+  async probe(): Promise<boolean | undefined> {
+    const launch = this.launch;
+    const id = launch?.id;
+    const runtime = launch?.runtime;
+    if (!id || !runtime) return undefined;
+    try {
+      const running = await docker(runtime, ['container', 'inspect', '--format', '{{.State.Running}}', id], undefined, 10_000);
+      return running === 'true' ? true : running === 'false' ? false : undefined;
+    } catch { return undefined; }
   }
 
   /** Saves the page's limits (null: the defaults) in userData; they apply when the bundled engine next starts. */

@@ -5,7 +5,7 @@ import { chmod, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { describeHostMode, HOST_MODE_FILE, hostModeIssue, readHostMode, saveHostMode } from '../src/main/host-mode.ts';
+import { describeHostMode, HOST_MODE_FILE, hostModeIssue, readHostMode, readLoginItem, saveHostMode, writeLoginItem } from '../src/main/host-mode.ts';
 
 const profile = async (t: { after(fn: () => Promise<void>): void }) => {
   const dir = await mkdtemp(join(tmpdir(), 'host mode '));
@@ -65,4 +65,21 @@ test('the page reads the saved mode, the mode the running host started with, and
   // Off the Mac (no login items) nothing opens at login.
   assert.deepEqual(describeHostMode('foreground', 'foreground', undefined),
     { saved: 'foreground', effective: 'foreground', openAtLogin: false, loginApproval: false });
+});
+
+test('the login item is macOS\'s own: read and written through Electron on the Mac only', () => {
+  const written: boolean[] = [];
+  const app = {
+    getLoginItemSettings: () => ({ openAtLogin: written.at(-1) ?? false, wasOpenedAtLogin: false, status: 'enabled' }),
+    setLoginItemSettings: ({ openAtLogin }: { openAtLogin: boolean }) => { written.push(openAtLogin); },
+  };
+  writeLoginItem(app, true, 'darwin');
+  assert.deepEqual(readLoginItem(app, 'darwin'), { openAtLogin: true, wasOpenedAtLogin: false, status: 'enabled' });
+  writeLoginItem(app, false, 'linux');
+  assert.deepEqual(written, [true]);
+  assert.equal(readLoginItem(app, 'linux'), undefined);
+  // Electron off the Mac has neither call; one that throws reads as none.
+  assert.equal(readLoginItem({}, 'darwin'), undefined);
+  writeLoginItem({}, true, 'darwin');
+  assert.equal(readLoginItem({ getLoginItemSettings: () => { throw new Error('no'); } }, 'darwin'), undefined);
 });

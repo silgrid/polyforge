@@ -738,5 +738,41 @@ export const WORKSTATION_COPY = {
         max === undefined ? `内存上限须为不小于 ${min} 的整数（MiB）。` : `内存上限须为 ${min} 到 ${max} 之间的整数（MiB）。`,
       memoryTooSmall: (min: number, total: string) => `内存只有 ${total}，不够设置上限（至少 ${min} MiB）。`,
     },
+    /** Under this Mac's limits: the background mode stays within them too. */
+    background: `后台持续运行时${TERM.local}也不超过这个上限。`,
+  },
+  /** 设置 › 主机 › 此主机 ›「运行方式」 on this Mac (main/host-mode.ts). */
+  hostMode: {
+    title: '运行方式',
+    foreground: '前台（默认）',
+    foregroundHelp: `关闭窗口即退出 Polyforge 并停止${TERM.local}。`,
+    background: '后台持续运行',
+    backgroundHelp: `关闭窗口后 Polyforge 留在菜单栏，${TERM.local}继续运行，手机和其他设备仍可连接；退出 Polyforge 也不停止${TERM.local}。`,
+    openAtLogin: `登录 Mac 时自动打开 Polyforge 并启动${TERM.local}`,
+    loginApproval: '请在 系统设置 › 通用 › 登录项 里允许 Polyforge。',
+    restartNote: `改运行方式要重启${TERM.local}才生效，重启期间会话和终端会中断。`,
+    notApplied: '尚未生效',
+    sleep: `Mac 睡眠或合上盖子时${TERM.local}暂停、连不上，唤醒后自动恢复；要一直可连接，可在 系统设置 › 电池 › 选项 里打开「接通电源时防止自动睡眠」。`,
+    restartTitle: `需要重启${TERM.local}才生效`,
+    restartBody: `会停止${TERM.local}的会话和终端，数据都保留。现在重启？`,
+    restart: '立即重启',
+    later: '稍后',
+    restarting: `正在重启${TERM.local}…`,
+    saveFailed: '无法保存运行方式。',
+  },
+  /** The menu bar's item while this Mac's host runs in the background mode (main/menu-bar.ts). */
+  menuBar: {
+    state: {
+      starting: `${TERM.local}：正在启动…`,
+      running: `${TERM.local}：运行中`,
+      updating: `${TERM.local}：正在更新…`,
+      restarting: `${TERM.local}：正在重启…`,
+      stopping: `${TERM.local}：正在停止…`,
+      stopped: `${TERM.local}：已停止`,
+      unreachable: `${TERM.local}：无法连接本地运行环境`,
+    },
+    open: '打开 Polyforge',
+    stopAndQuit: `停止${TERM.local}并退出`,
+    quit: `退出 Polyforge（${TERM.local}继续运行）`,
   },
 } as const;
