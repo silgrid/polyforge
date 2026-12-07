@@ -304,3 +304,52 @@ export async function copyClearOfText(page: Page) {
   await expect(copy).toBeFocused();
   await expect(copy).toHaveAccessibleName('复制');
 }
+
+/**
+ * A background sub-agent that ended its turn to wait on two background commands of its own: the running list shows it
+ * waiting, with how many still run and the time since it began to wait; its panel lists them by state; one reports, then
+ * the agent runs again, then ends and leaves. Their notices never reach the conversation.
+ */
+export async function subagentWaiting(page: Page, request: APIRequestContext) {
+  // A turn of the main session's runs, so the page watches the session's events.
+  await emit(request, 'seed-claude', { type: 'agent_start' });
+  await open(page, /^Claude 历史/);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
+  const seed = (task: object) => request.post('/__fixture/background', { data: { id: 'seed-claude', task: { taskId: 'wait-agent', kind: 'agent',
+    label: '跑门禁', startedAt: Date.now() - 60_000, detail: 'transcript', ...task },
+    transcript: { subagentType: 'general-purpose', messages: [{ role: 'user', content: 'Run the gates.' }] } } });
+  const command = (taskId: string, label: string, status: string) => ({ taskId, label, startedAt: Date.now() - 30_000, status });
+  const items = page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('listitem');
+  expect((await seed({ status: 'running' })).ok()).toBe(true);
+  await expect(items).toHaveCount(1);
+  await expect(items.first().locator('.session-running-state')).toHaveText('运行中');
+  expect((await seed({ status: 'running', waiting: { since: Date.now() - 5_000,
+    tasks: [command('wait-g2', '跑 G2', 'running'), command('wait-g3', 'run-g.sh G3', 'running')] } })).ok()).toBe(true);
+  await expect(items.first()).toHaveAttribute('data-waiting', '');
+  await expect(items.first().locator('.session-running-state')).toHaveText('· 等待后台任务（2）');
+  await expect(items.first().locator('.session-running-time')).toHaveText(/^\d+ 秒$/);
+  await expect(items.first().locator('.session-running-name')).toHaveText('跑门禁');
+  // Its panel: the commands it waits on, by state only.
+  await items.first().getByRole('button').click();
+  const panel = page.getByRole('dialog', { name: '子 Agent 详情' });
+  const waiting = panel.getByRole('region', { name: '等待的后台任务' });
+  await expect(waiting.getByRole('heading')).toHaveText(/^等待后台任务（2）· 已等 \d+ 秒$/);
+  await expect(waiting.getByRole('listitem')).toHaveCount(2);
+  await expect(waiting.locator('.session-running-detail-waiting-label')).toHaveText(['跑 G2', 'run-g.sh G3']);
+  await expect(waiting.locator('.session-running-detail-waiting-state')).toHaveText(['运行中', '运行中']);
+  await expect(waiting.locator('pre, .session-running-detail-log')).toHaveCount(0);
+  // One reports: still waiting on the other.
+  expect((await seed({ status: 'running', waiting: { since: Date.now() - 5_000,
+    tasks: [command('wait-g2', '跑 G2', 'completed'), command('wait-g3', 'run-g.sh G3', 'running')] } })).ok()).toBe(true);
+  await expect(items.first().locator('.session-running-state')).toHaveText('· 等待后台任务（1）');
+  await expect(waiting.locator('.session-running-detail-waiting-state')).toHaveText(['已完成', '运行中']);
+  // It runs again: running, nothing waited for; then it ends and leaves the list.
+  expect((await seed({ status: 'running' })).ok()).toBe(true);
+  await expect(items.first()).not.toHaveAttribute('data-waiting', '');
+  await expect(items.first().locator('.session-running-state')).toHaveText('运行中');
+  await expect(waiting).toHaveCount(0);
+  expect((await seed({ status: 'completed' })).ok()).toBe(true);
+  await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' })).toHaveCount(0);
+  await expect(thread(page).locator('.session-notice-row')).toHaveCount(0);
+}

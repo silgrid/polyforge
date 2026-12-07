@@ -27,6 +27,16 @@
   color: var(--session-kind);
 }
 
+/* A sub-agent waiting on its own background commands: the same item, a shade lighter. */
+.session-view .session-running > li[data-waiting] button {
+  border-color: color-mix(in srgb, var(--session-kind) 18%, var(--line));
+  background: color-mix(in srgb, var(--session-kind) 3%, var(--sub));
+}
+
+.session-view .session-running > li[data-waiting] :is(.session-icon, .session-running-state) {
+  color: color-mix(in srgb, var(--session-kind) 60%, var(--muted));
+}
+
 .session-view .session-running > li[data-kind] .session-running-kind {
   background: color-mix(in srgb, var(--session-kind) 14%, transparent);
   color: var(--session-kind);
@@ -449,3 +459,39 @@ code.session-running-detail-kind {
 .session-running-steer-sent li:is([data-state='failed'], [data-state='unknown']) .session-tool-pill { color: var(--red); }
 .session-running-steer-sent li > [role='alert'] { flex: 1 0 100%; margin: 0; }
 .session-running-steer-actions { display: flex; flex: 1 0 100%; gap: 12px; }
+
+/* The commands a waiting sub-agent waits on (SessionRunningDetail WaitingTasks): one line each, its state and time. */
+.session-running-detail-waiting {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-running-detail-waiting li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-running-detail-waiting-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--pf-font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-running-detail-waiting li > :not(.session-running-detail-waiting-label) {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.session-running-detail-waiting li[data-status='running'] .session-running-detail-waiting-state { color: var(--session-kind); }
+.session-running-detail-waiting li[data-status='completed'] .session-running-detail-waiting-state { color: var(--green); }
+.session-running-detail-waiting li[data-status='failed'] .session-running-detail-waiting-state { color: var(--red); }
