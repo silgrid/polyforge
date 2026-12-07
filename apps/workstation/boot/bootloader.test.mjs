@@ -182,7 +182,7 @@ describe('§I1.1 image check, §I1.18 usage', concurrent, () => {
 });
 
 describe('§I1.8 starting stage 1, 附录 B2 first boot of an empty volume (the channel Bundle)', concurrent, () => {
-  test('first boot downloads the signed Bundle, installs it and starts it with the exact argv, cwd, fds, process group and env', async t => {
+  test('first boot downloads the signed Bundle, installs it and starts it with the exact argv, cwd, fds, process group, umask and env', async t => {
     const img = image(t);
     const ch = await img.serve();
     const b = ch.publish(V(28));
@@ -208,6 +208,7 @@ describe('§I1.8 starting stage 1, 附录 B2 first boot of an empty volume (the 
     assert.equal(run.fd3socket, true);
     assert.equal(run.pgid, run.pid);
     assert.equal(run.sid, run.pid);
+    assert.equal(run.umask, '0022');
     assert.deepEqual(run.env, { PF_STATION_PASSWORD: 'secret-pw', PF_BOOT_ABI: '1', PF_STATION_LAUNCHER: 'm1', PF_BOOT_MODE: 'normal',
       PF_BOOT_RELEASE: sel.current.id, PF_BOOT_RELEASE_DIR: dir, PF_BOOT_VERSION: V(28), PF_BOOT_FOSTER: '0', PF_BOOT_TRANSITION: '',
       PF_BOOT_BASE_LEVEL: '1', PF_BOOT_IMAGE_VERSION: IMAGE, PF_BOOT_STATE_DIR: img.c, PF_BOOT_FD: '3' });
@@ -1000,8 +1001,8 @@ describe('§I1.18 subcommands', concurrent, () => {
     let call = jsonl(img.file('cli.jsonl')).at(-1);
     const dir = join(img.c, 'releases', cur.id);
     assert.deepEqual(call.argv, [process.execPath, join(dir, 'station/launcher/cli.mjs'), 'aihub', 'start', '--x']);
-    assert.deepEqual([call.cwd, call.env.PF_BOOT_MODE, call.env.PF_BOOT_RELEASE, call.env.PF_BOOT_FOSTER, call.env.PF_BOOT_FD],
-      [dir, 'cli', cur.id, '0', undefined]);
+    assert.deepEqual([call.cwd, call.umask, call.env.PF_BOOT_MODE, call.env.PF_BOOT_RELEASE, call.env.PF_BOOT_FOSTER, call.env.PF_BOOT_FD],
+      [dir, '0022', 'cli', cur.id, '0', undefined]);
     // While boot runs a trial candidate, the target is the running release.
     img.plan(cur.version, [['alive', 10], ['send', 'READY'], ['wait']]);
     img.write('selection.json', { current: prev, previous: null, pending: cur });
@@ -1027,10 +1028,11 @@ describe('§I1.18 subcommands', concurrent, () => {
     unlinkSync(join(img.c, 'selection.json'));
     for (const args of [['check'], ['run-pf', 'version']]) assert.deepEqual([img.run(args).status, img.run(args).last], [4, 'no-release']);
   });
-  test('run-pf execs the target bin/pf without PF_STATION_PASSWORD', t => {
+  test('run-pf execs the target bin/pf without PF_STATION_PASSWORD, with umask 022', t => {
     const { img } = volume(t);
     const r = img.run(['run-pf', '--json', 'version']);
     assert.deepEqual([r.status, r.stdout], [0, 'fake-pf --json version password=unset\n']);
+    assert.deepEqual(img.run(['run-pf', 'umask']).stdout, '0022\nfake-pf umask password=unset\n');
   });
   // 附录 D1/D2 (dev.29): bin/pf is one shebang JavaScript file and `pf aihub …` hands over to station/aihub/aihub by
   // execve. run-pf's execve runs it as any executable: one pid through run-pf → bin/pf → the AIHub, the AIHub's argv is
@@ -1058,8 +1060,8 @@ describe('§I1.18 subcommands', concurrent, () => {
     assert.deepEqual(r.json, { status: 'reverted', mode: 'offline', reason: null, current: prev });
     const [settle] = jsonl(img.file('settle.jsonl'));
     const dir = join(img.c, 'releases', prev.id);
-    assert.deepEqual([settle.argv[1], settle.cwd, settle.fd0, settle.pgid, settle.env.PF_BOOT_MODE, settle.env.PF_BOOT_FD],
-      [join(dir, 'station/launcher/settle.mjs'), dir, '/dev/null', settle.pid, 'settle', undefined]);
+    assert.deepEqual([settle.argv[1], settle.cwd, settle.fd0, settle.pgid, settle.umask, settle.env.PF_BOOT_MODE, settle.env.PF_BOOT_FD],
+      [join(dir, 'station/launcher/settle.mjs'), dir, '/dev/null', settle.pid, '0022', 'settle', undefined]);
     assert.doesNotMatch(String(settle.fd3), /^socket:/, 'settle has no fd 3 channel');
     assert.deepEqual(img.read('selection.json'), { current: prev, previous: null, pending: null });
     assert.equal(img.exists('transition.json'), false);

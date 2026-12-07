@@ -126,7 +126,7 @@ function structTypes(): StructInfo[] {
 test('every recorded --json document re-encodes byte-identically (untyped), and its schema-typed nodes re-encode from their types (typed)', (t) => {
   const docs = collect();
   const types = structTypes();
-  assert.equal(types.length, 148, 'the 148 schema types');
+  assert.equal(types.length, 161, 'the 161 schema types');
 
   const untypedFail: { id: string; origin: string; kind: string; why: string }[] = [];
   const notGo: { id: string; why: string }[] = [];

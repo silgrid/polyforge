@@ -14,7 +14,9 @@
 //   - An input that already has index.json (Docker >= 25, or an earlier run) passes through unchanged, so the same
 //     command works on every engine.
 //   - One index entry per OCI manifest (one image saved gives `.manifests | length == 1`): the first RepoTags entry that
-//     is a tag names it; digest references (`name@sha256:...`) are not tags; no tag, no name annotations.
+//     is a tag names it; digest references (`name@sha256:...`) are not tags; no tag, no name annotations. The name is
+//     the normalized reference Docker's own save writes (docker.io/library/busybox:1.37): Docker's containerd image
+//     store loads a short name but never finds it again by that name.
 //   - The output is reproducible: the added members have fixed headers (mtime 0, uid/gid 0, mode 0644).
 // IN and OUT default to stdin and stdout ('-'). OUT as a file must not exist (created exclusively); standard output gets
 // the whole archive or nothing (completed first in a temporary directory under TMPDIR, else /tmp). On a refusal, a
@@ -278,7 +280,7 @@ function plan(members) {
     manifests.push({
       mediaType: OCI_MANIFEST, digest: `sha256:${hex}`, size: bytes.length, platform,
       ...(tag && { annotations: {
-        'io.containerd.image.name': tag,
+        'io.containerd.image.name': containerdName(tag),
         'org.opencontainers.image.ref.name': last.includes(':') ? last.slice(last.lastIndexOf(':') + 1) : 'latest',
       } }),
     });
@@ -286,6 +288,21 @@ function plan(members) {
   added.push({ name: 'index.json', data: Buffer.from(JSON.stringify({ schemaVersion: 2, mediaType: OCI_INDEX, manifests })) });
   added.push({ name: 'oci-layout', data: OCI_LAYOUT });
   return { added, manifests };
+}
+
+/** `tag` as Docker normalizes a reference: docker.io and library/ for a familiar name, :latest when it has no tag. */
+export function containerdName(tag) {
+  const slash = tag.indexOf('/');
+  const first = slash < 0 ? '' : tag.slice(0, slash);
+  let domain = 'docker.io';
+  let path = tag;
+  if (first && (first.includes('.') || first.includes(':') || first === 'localhost')) {
+    domain = first === 'index.docker.io' ? 'docker.io' : first;
+    path = tag.slice(slash + 1);
+  }
+  if (domain === 'docker.io' && !path.includes('/')) path = `library/${path}`;
+  const last = path.slice(path.lastIndexOf('/') + 1);
+  return `${domain}/${path}${last.includes(':') ? '' : ':latest'}`;
 }
 
 const summarize = manifests => manifests.map(d => ({
@@ -334,27 +351,41 @@ export async function main(argv = process.argv.slice(2)) {
   if (paths.length > 2 || paths.some(a => a !== '-' && a.startsWith('-'))) { process.stderr.write(`${usage}\n`); return 2; }
   const [inPath = '-', outPath = '-'] = paths;
   if (outPath === '-' && process.stdout.isTTY) { process.stderr.write(`oci-fixup: refusing to write a tar to a terminal\n${usage}\n`); return 2; }
-  // Standard output gets the whole archive or nothing: it is completed in a temporary file first.
-  const stage = outPath === '-' ? mkdtempSync(join(process.env.TMPDIR || '/tmp', 'oci-fixup-')) : null;
-  const target = stage ? join(stage, 'out.tar') : outPath;
+  let stage = null;
+  let target = outPath;
   let created = false;   // target exists because this run created it (flags wx): only then is it removed
+  let opening = null;    // the output's open while it is in flight on the thread pool
   const cleanup = () => {
     if (created && !stage) rmSync(target, { force: true });
     if (stage) rmSync(stage, { recursive: true, force: true });
   };
-  // Interrupted: nothing of this run stays behind; the exit code says which signal (128 + its number).
+  // Interrupted: nothing of this run stays behind; the exit code says which signal (128 + its number). The handlers
+  // are in place before anything is made, and an open in flight is waited for: the file it makes is removed too, and
+  // a directory is never removed while a file is being created in it.
   const signals = { SIGINT: 130, SIGTERM: 143 };
-  const onSignal = signal => { cleanup(); process.exit(signals[signal]); };
+  const onSignal = signal => {
+    const leave = () => {
+      try { cleanup(); } catch (error) { process.stderr.write(`oci-fixup: ${error?.message ?? error}\n`); }
+      process.exit(signals[signal]);
+    };
+    if (opening) opening.then(leave, leave); else leave();
+  };
   for (const signal of Object.keys(signals)) process.once(signal, onSignal);
   let input;
   let output;
   try {
+    // Standard output gets the whole archive or nothing: it is completed in a temporary file first.
+    if (outPath === '-') {
+      stage = mkdtempSync(join(process.env.TMPDIR || '/tmp', 'oci-fixup-'));
+      target = join(stage, 'out.tar');
+    }
     // The input opens first: one that cannot be read creates no output.
     input = inPath === '-' ? process.stdin : createReadStream(inPath);
     if (input !== process.stdin) await once(input, 'open');
     output = createWriteStream(target, { flags: 'wx' });
-    await once(output, 'open');
-    created = true;
+    opening = once(output, 'open').then(() => { created = true; });
+    await opening;
+    opening = null;
     const result = await ociFixup(input, writer(output));
     output.end();
     await once(output, 'close');

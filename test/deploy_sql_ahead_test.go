@@ -46,15 +46,13 @@ func realTreeWorld(t *testing.T, running string, tags ...string) *deployWorld {
 }
 
 func TestDeployTargetCarriesItsAheadSchema(t *testing.T) {
-	// every v0.3.0-and-later dir of the tree: the target's own and those ahead of it
-	all := realSQLFrom(t, "v0.3.0", true)
 	for _, c := range []struct{ name, running, target, want string }{
 		// the shared AIHubs today: dev.31 running, the beta's rc target
-		{"an rc target over dev.31", "v0.3.0-dev.31", "v0.3.0-rc.1", all},
+		{"an rc target over dev.31", "v0.3.0-dev.31", "v0.3.0-rc.1", "v0.3.0 v0.3.1"},
 		// a dev target likewise (dev.31 used to leave v0.3.1 out)
-		{"a dev target over a dev build", "v0.3.0-dev.30", "v0.3.0-dev.31", all},
-		// the formal release after the beta: its own tag's dir and the ones ahead
-		{"the formal release over the rc", "v0.3.0-rc.1", "v0.3.0", all},
+		{"a dev target over a dev build", "v0.3.0-dev.30", "v0.3.0-dev.31", "v0.3.0 v0.3.1"},
+		// the formal release after the beta: its own tag's dir and the one ahead
+		{"the formal release over the rc", "v0.3.0-rc.1", "v0.3.0", "v0.3.0 v0.3.1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := realTreeWorld(t, c.running, c.target)
@@ -64,6 +62,47 @@ func TestDeployTargetCarriesItsAheadSchema(t *testing.T) {
 			}
 			if got := aheadCandidates(t, out); got != c.want {
 				t.Fatalf("SQL candidates = %q, want %q (the target's own dirs ahead of it, never a retired v2.x one)\n%s", got, c.want, out)
+			}
+		})
+	}
+}
+
+// TestDeployTargetTakesItsTagsTreeNotTheRepos: a dir the repository grows
+// after the target's tag — committed later and present in the working tree
+// deploy.sh runs from — is no candidate of that target, upgrade or
+// downgrade: deploy.sh lists the target tag's own tree.
+func TestDeployTargetTakesItsTagsTreeNotTheRepos(t *testing.T) {
+	for _, c := range []struct{ name, running, target, flag, want string }{
+		{"an rc target over dev.31", "v0.3.0-dev.31", "v0.3.0-rc.1", "", "v0.3.0 v0.3.1"},
+		{"a downgrade to rc.1", "v0.3.1", "v0.3.0-rc.1", "--force", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := realTreeWorld(t, c.running, c.target)
+			dir := filepath.Join(d.repo, "deploy", "sql", "v0.3.9")
+			wf(t, filepath.Join(dir, "upgrade.sql"), "CREATE TABLE later_x (a TEXT);\n", 0o644)
+			wf(t, filepath.Join(dir, "rollback.sql"), "DROP TABLE later_x;\n", 0o644)
+			wf(t, filepath.Join(dir, "probe.sql"), "SELECT 1 - COUNT(*) FROM sqlite_master WHERE name = 'later_x';\n", 0o644)
+			d.git("add", "-A")
+			d.git("commit", "-q", "-m", "a dir added after the tags")
+			args := []string{c.target, "--dry-run"}
+			if c.flag != "" {
+				args = append(args, c.flag)
+			}
+			out, err := d.run("", args...)
+			if err != nil {
+				t.Fatalf("dry-run %s -> %s: %v\n%s", c.running, c.target, err, out)
+			}
+			if strings.Contains(out, "v0.3.9") {
+				t.Fatalf("a dir added after %s's tag became its candidate:\n%s", c.target, out)
+			}
+			if c.want == "" {
+				if !strings.Contains(out, "upgrade SQL: none") {
+					t.Fatalf("want no SQL candidate:\n%s", out)
+				}
+				return
+			}
+			if got := aheadCandidates(t, out); got != c.want {
+				t.Fatalf("SQL candidates = %q, want %q\n%s", got, c.want, out)
 			}
 		})
 	}
@@ -165,24 +204,22 @@ func TestDeployDowngradeComparesTheTwoTrees(t *testing.T) {
 		}
 	})
 	t.Run("a running tree with a dir the target lacks: refused even with --force", func(t *testing.T) {
-		// rc.2 runs; its tree carries a dir after the newest real one (ahead
-		// of it, no tag of its own) that rc.1's tree lacks
-		next := realSQLNext(t)
+		// rc.2 runs; its tree carries a v0.3.2 dir (ahead of it, no tag of its own) that rc.1's tree lacks
 		d := newDeployWorld(t, "v0.3.0-rc.2")
 		copyRealSQLTree(t, d)
 		d.git("add", "-A")
 		d.git("commit", "-q", "-m", "real deploy/sql")
 		d.release("v0.3.0-rc.1", true, digOld, digOld)
-		dir := filepath.Join(d.repo, "deploy", "sql", next)
+		dir := filepath.Join(d.repo, "deploy", "sql", "v0.3.2")
 		wf(t, filepath.Join(dir, "upgrade.sql"), "CREATE TABLE regscope_x (a TEXT);\n", 0o644)
 		wf(t, filepath.Join(dir, "rollback.sql"), "DROP TABLE regscope_x;\n", 0o644)
 		wf(t, filepath.Join(dir, "probe.sql"), "SELECT 1 - COUNT(*) FROM sqlite_master WHERE name = 'regscope_x';\n", 0o644)
 		d.git("add", "-A")
-		d.git("commit", "-q", "-m", "sql "+next)
+		d.git("commit", "-q", "-m", "sql v0.3.2")
 		d.release("v0.3.0-rc.2", true, digNew, digNew)
 		out, err := d.run("", "v0.3.0-rc.1", "--dry-run", "--force")
-		if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: the downgrade v0.3.0-rc.2 -> v0.3.0-rc.1 crosses the schema change of "+next) {
-			t.Fatalf("want exit 1 + REFUSED naming %s, got %v\n%s", next, err, out)
+		if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: the downgrade v0.3.0-rc.2 -> v0.3.0-rc.1 crosses the schema change of v0.3.2") {
+			t.Fatalf("want exit 1 + REFUSED naming v0.3.2, got %v\n%s", err, out)
 		}
 		d.assertNothingMutated("v0.3.0-rc.2")
 	})
@@ -257,29 +294,26 @@ func TestDeployCandidatesReview(t *testing.T) {
 		if err != nil {
 			t.Fatalf("dry-run: %v\n%s", err, out)
 		}
-		if want := realSQLFrom(t, "v0.3.0", true); aheadCandidates(t, out) != want {
-			t.Fatalf("SQL candidates = %q, want %q (every dir of the target's tree after the running version)\n%s", aheadCandidates(t, out), want, out)
+		if got := aheadCandidates(t, out); got != "v0.3.0 v0.3.1" {
+			t.Fatalf("SQL candidates = %q, want \"v0.3.0 v0.3.1\" (every dir of the target's tree after the running version)\n%s", got, out)
 		}
 	})
-	t.Run("rc.1 to rc.2: the same dirs, probed", func(t *testing.T) {
+	t.Run("rc.1 to rc.2: the same two dirs, probed", func(t *testing.T) {
 		d := realTreeWorld(t, "v0.3.0-rc.1", "v0.3.0-rc.2")
 		out, _ := d.run("", "v0.3.0-rc.2", "--dry-run")
-		if want := realSQLFrom(t, "v0.3.0", true); aheadCandidates(t, out) != want {
-			t.Fatalf("SQL candidates = %q, want %q\n%s", aheadCandidates(t, out), want, out)
+		if got := aheadCandidates(t, out); got != "v0.3.0 v0.3.1" {
+			t.Fatalf("SQL candidates = %q, want \"v0.3.0 v0.3.1\"\n%s", got, out)
 		}
 	})
-	t.Run("v0.3.0 to v0.3.1: each dir after v0.3.0 once", func(t *testing.T) {
+	t.Run("v0.3.0 to v0.3.1: v0.3.1 once", func(t *testing.T) {
 		d := realTreeWorld(t, "v0.3.0", "v0.3.1")
 		out, _ := d.run("", "v0.3.1", "--dry-run")
-		if want := realSQLFrom(t, "v0.3.0", false); aheadCandidates(t, out) != want {
-			t.Fatalf("SQL candidates = %q, want %q, each exactly once\n%s", aheadCandidates(t, out), want, out)
+		if got := aheadCandidates(t, out); got != "v0.3.1" {
+			t.Fatalf("SQL candidates = %q, want \"v0.3.1\" exactly once\n%s", got, out)
 		}
 	})
 	t.Run("a downgrade plans no SQL: nothing sorts after the running version", func(t *testing.T) {
-		// the running version is the tree's newest dir
-		vs := realSQLVersions(t)
-		newest := vs[len(vs)-1]
-		d := realTreeWorld(t, newest, "v0.3.0-rc.1")
+		d := realTreeWorld(t, "v0.3.1", "v0.3.0-rc.1")
 		out, err := d.run("", "v0.3.0-rc.1", "--dry-run", "--force")
 		if err != nil || !strings.Contains(out, "upgrade SQL: none") || strings.Contains(out, "upgrade SQL candidates") {
 			t.Fatalf("want an allowed downgrade with no SQL candidate: %v\n%s", err, out)

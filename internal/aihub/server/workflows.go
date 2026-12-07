@@ -232,8 +232,8 @@ func (s *Server) hProjectWorkflows(w http.ResponseWriter, r *http.Request, idn *
 	return reply(w, http.StatusOK, list)
 }
 
-// projectWriteGate is the install routes' gate: a project writer (the
-// work-item create gate, OD-WD4) on an active project.
+// projectWriteGate is the project publish gate: a project writer (the
+// work-item create gate) on an active project.
 func (s *Server) projectWriteGate(idn *identity, ref string) (string, error) {
 	projectID, err := s.projectIDOf(ref)
 	if err != nil {
@@ -245,10 +245,27 @@ func (s *Server) projectWriteGate(idn *identity, ref string) (string, error) {
 	return projectID, s.refuseDeactivated(projectID)
 }
 
+// projectMaintainGate is projectWriteGate narrowed to the project's
+// maintainers and the admins: what runs on every member's host (a lane,
+// a schedule) is installed by a maintainer.
+func (s *Server) projectMaintainGate(idn *identity, ref, what string) (string, error) {
+	projectID, err := s.projectIDOf(ref)
+	if err != nil {
+		return "", err
+	}
+	if err := s.mustWrite(idn, projectID); err != nil {
+		return "", err
+	}
+	if err := s.requireProjectMaintainer(idn, projectID, what); err != nil {
+		return "", err
+	}
+	return projectID, s.refuseDeactivated(projectID)
+}
+
 // hInstallWorkflow serves PUT /api/v1/projects/{id}/workflows/{name}:
 // install, upgrade or move one workflow in the project.
 func (s *Server) hInstallWorkflow(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	projectID, err := s.projectWriteGate(idn, r.PathValue("id"))
+	projectID, err := s.projectMaintainGate(idn, r.PathValue("id"), "workflow install")
 	if err != nil {
 		return err
 	}
@@ -269,7 +286,7 @@ func (s *Server) hInstallWorkflow(w http.ResponseWriter, r *http.Request, idn *i
 
 // hUninstallWorkflow serves DELETE /api/v1/projects/{id}/workflows/{name}.
 func (s *Server) hUninstallWorkflow(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	projectID, err := s.projectWriteGate(idn, r.PathValue("id"))
+	projectID, err := s.projectMaintainGate(idn, r.PathValue("id"), "workflow uninstall")
 	if err != nil {
 		return err
 	}

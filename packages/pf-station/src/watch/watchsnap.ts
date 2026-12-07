@@ -291,6 +291,8 @@ export interface ExecFace {
   step: string;
   round: number;
   stepStartedAt: string;
+  /** the current step's candidate ("" or absent = none): what the next dispatch runs, between dispatches too */
+  candidate?: string;
 }
 
 /**
@@ -321,6 +323,7 @@ export async function execFaces(
       step,
       round: Number(st?.round ?? 0),
       stepStartedAt: st?.step_started_at ?? '',
+      ...(st?.candidate ? { candidate: st.candidate } : {}),
     };
     const ask = await capsule.openAskOf(ji.capsuleDir, ex);
     if (ask !== null) {

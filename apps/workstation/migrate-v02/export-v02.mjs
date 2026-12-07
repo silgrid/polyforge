@@ -109,12 +109,16 @@ const sortedNames = dir => readdirSync(dir).sort((a, b) => (a < b ? -1 : a > b ?
 const LOCATION_FLAGS = ['workspace', 'home', 'data-dir', 'aihub-dir', 'pi-agent-dir', 'claude-dir', 'state', 'project', 'system-root', 'pf'];
 const COMMAND_FLAGS = {
   probe: { values: LOCATION_FLAGS, bools: [] },
-  build: { values: [...LOCATION_FLAGS, 'expect-sha', 'categories', 'scratch', 'harness', 'out'], bools: ['allow-running', 'dry-run'] },
+  build: { values: [...LOCATION_FLAGS, 'expect-sha', 'categories', 'scratch', 'harness', 'out', 'test-mark'], bools: ['allow-running', 'dry-run'] },
 };
+// A test run's label: the new host's 数据迁移 page lists such packages apart, so test packages left on a machine never pass
+// for the owner's data.
+const TEST_MARK = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const LIST_FLAGS = new Set(['categories', 'scratch', 'harness']);
 const USAGE = `usage:
   export-v02.mjs probe [location flags]
-  export-v02.mjs build --expect-sha <hex> --categories <name,…|none> --scratch <id[:full|:docs],…|none> --harness <id,…|none> [--dry-run] [--allow-running] [--out <dir>] [location flags]
+  export-v02.mjs build --expect-sha <hex> --categories <name,…|none> --scratch <id[:full|:docs],…|none> --harness <id,…|none> [--dry-run] [--allow-running] [--out <dir>] [--test-mark <label>] [location flags]
+--test-mark: test runs only (a lowercase label, written to the manifest's test field)
 location flags: --workspace --home --data-dir --aihub-dir --pi-agent-dir --claude-dir --state --project --system-root --pf
 categories: ${CATEGORIES.join(', ')}`;
 
@@ -1881,6 +1885,7 @@ export async function build(context, opts) {
   const own = scriptSha256();
   if (!opts['expect-sha']) throw new ExportError('sha-mismatch', 'build needs --expect-sha <the sha256 probe printed>');
   if (opts['expect-sha'].toLowerCase() !== own) throw new ExportError('sha-mismatch', `this script's sha256 is ${own}, not ${opts['expect-sha']}: the script changed since it was pinned`);
+  if (opts['test-mark'] !== undefined && !TEST_MARK.test(opts['test-mark'])) throw new ExportError('usage', `--test-mark must match ${TEST_MARK.source}`, 2);
   const { ctx, source } = locate(context);
   const want = chosenCategories(opts.categories, source.mode);
   if (source.environment === 'bare-metal' && source.projects.length && source.project === null) {
@@ -2116,6 +2121,7 @@ export async function build(context, opts) {
       selection: { categories: Object.fromEntries(CATEGORIES.map(name => [camel(name), local || !LOCAL_ONLY.has(name) ? want.has(name) : null])) },
       externalWorkItems: local ? null : externalWorkItems(ctx, daemon),
       excluded,
+      ...(opts['test-mark'] !== undefined && { test: opts['test-mark'] }),
     };
     const manifestBytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
     log('writing the package');

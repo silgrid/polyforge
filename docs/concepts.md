@@ -183,6 +183,23 @@ manages the members (`pf projects members`); the creator is its first
 maintainer, a global admin does everything a maintainer does, and the
 last maintainer can be neither removed nor demoted.
 
+On a work item the roles read as two: its **reporter** (the member who
+filed it) and the project's **maintainers**. The reporter answers its
+prep questions, decides it when it is parked, cancels it and closes a
+ticket with no lane; a maintainer does all of that on any work item of
+the project, and alone approves (an AI-filed work item allowed to start,
+a release confirmed), ends a held session and installs the project's
+lanes and schedules. A writer files work items and edits them, and a
+host acts with its operator's writer key (claims, session ends, the
+prep moves of analysis). A reporter who leaves the project keeps the
+decisions on its own tickets. With one person in a project, that person
+is its maintainer and every door is open to them. AIHub judges each
+door and records on the decision's event what the right rested on
+(`admin`, `maintainer`, `reporter`, `writer`), so no reader re-derives a
+role. The full matrix, caller by door, is
+`conformance/tables/wi-roles.json`; the hub is tested against it cell by
+cell.
+
 ### Workspace
 
 A directory on a work machine that holds the capsules of the projects
@@ -679,8 +696,10 @@ host paths).
 
 Every dispatch of a step declaring `resources: { admission: heavy }` (the
 develop lane's verification) first asks the daemon's heavy-run admission:
-it starts only while a global slot is free (`max_concurrent_bars`, default
-2) and the load is below `bar_load_threshold`. A denied dispatch is
+it starts only while a global slot is free (`max_concurrent_bars`, by
+default one per 16 CPUs) and, while another heavy run is running, the
+load is below `bar_load_threshold` and the last admission is at least
+60 s old (the load average lags a new run by about a minute). A denied dispatch is
 **queued**: it runs no process, spends no budget and holds no job slot; the
 queue is ordered by priority, then by when it queued, and `pf watch` and
 `pf ops status` show the run's position in it. (The per-repo bar lock,

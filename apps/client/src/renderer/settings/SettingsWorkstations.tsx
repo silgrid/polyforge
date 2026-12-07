@@ -5,7 +5,9 @@ import type { ListFailure } from '../../shared/contract.ts';
 import type {
   ClientWorkstation, ExistingHost, HostFacts, SshResult, SshTarget, WorkstationChange, WorkstationResult, WorkstationStatus,
 } from '../../shared/client-app-bridge.ts';
-import type { LocalExportPhase, LocalResourceLimits, LocalResources } from '../../shared/local-workstation-bridge.ts';
+import type {
+  LocalExportPhase, LocalHostMode, LocalHostModeChange, LocalHostModeState, LocalResourceLimits, LocalResources,
+} from '../../shared/local-workstation-bridge.ts';
 import { LOCAL_HOST_KEY_CLEAR_SECONDS, LOCAL_ORIGIN } from '../../shared/local-workstation-bridge.ts';
 import { memoryText, WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import { defaultResources, keyIssue, nameIssue, parseLimit, parseOrigin, reinstallCommand, resourceIssue } from '../../shared/workstation-install.ts';
@@ -18,9 +20,10 @@ import { localBridge } from '../LocalUpdateStatus.tsx';
 import { phoneShell, usePhone } from '../mobile-shell.ts';
 import { ConfirmActionDialog, ConfirmDialog, toast, useConfirmAction } from '../ui/index.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
-import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from './inline.tsx';
+import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRadio, InlineRefusal, InlineSwitch, useInlineGroup } from './inline.tsx';
 import { HostImageStatus, hostImageHelp, HostImageValue, useHostImage, useImageJob } from './SettingsHostImage.tsx';
 import { SettingsVersionPopover } from './SettingsVersionPopover.tsx';
+import { HostCapacity } from './SettingsCapacity.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, DangerZone, Empty, Help, Icon, PageHead, PageTabs, ReadState, Row, Section, StatusBadge, usePageTab, useSettingsAction } from './ui.tsx';
 import type { PageTab } from './ui.tsx';
@@ -48,7 +51,7 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
  * every section in one run.
  */
 const hostTabs = [
-  { id: 'connection', label: '连接' }, { id: 'install', label: '资源与安装', sections: ['image', 'resources'] }, { id: 'data', label: '数据' },
+  { id: 'connection', label: '连接' }, { id: 'install', label: '资源与安装', sections: ['image', 'resources', 'capacity'] }, { id: 'data', label: '数据' },
 ] as const satisfies readonly PageTab<string>[];
 type HostTab = typeof hostTabs[number]['id'];
 
@@ -145,7 +148,9 @@ function ShownHost({ props, target, navigate, hosts }: {
       {refreshing.error && <ErrorDetail className="pf-settings-error" detail={refreshing.detail}>{refreshing.error}</ErrorDetail>}
     </Section>}
     {shown && !shown.local && <RemoteResourcesRow row={shown} />}
+    {local && workstation && <LocalHostModeRow hosts={hosts} />}
     {local && workstation && <LocalResourcesRow hosts={hosts} />}
+    {workstation && <HostCapacity props={props} />}
     {shown?.install && hosts && <InstallParameters row={shown} hosts={hosts} />}
     </div>
     <div role="tabpanel" hidden={parts.hidden('data')}>
@@ -563,6 +568,80 @@ function LocalResourcesRow({ hosts }: { hosts?: ClientHosts }) {
       onClick={() => void hosts?.open(local).then(result => { if (result && !result.ok) setError(result.message); })}>{copy.open}</Button></div>}
     {asking && <ConfirmDialog title={resourcesCopy.restartTitle} message={resourcesCopy.restartBody} confirmLabel={resourcesCopy.restart} danger
       cancelLabel={resourcesCopy.later} onCancel={() => setAsking(false)} onConfirm={() => void restart()} />}
+  </Section>;
+}
+
+const modeCopy = WORKSTATION_COPY.hostMode;
+const modeChoices = [{ value: 'foreground', label: modeCopy.foreground }, { value: 'background', label: modeCopy.background }];
+
+/**
+ * 「运行方式」 on this Mac's own host page: 前台（默认） or 后台持续运行, saved for the next start, and with the background mode
+ * whether Polyforge opens at login (applies at once). A saved mode other than the one the running host started with says
+ * 尚未生效 beside 「立即重启」, which asks first (sessions and terminals stop: its key is red) and restarts only the
+ * container; a restart that works reloads this page, so its promise may never settle here.
+ */
+function LocalHostModeRow({ hosts }: { hosts?: ClientHosts }) {
+  const bridge = localBridge();
+  const [state, setState] = useState<LocalHostModeState>();
+  const [error, setError] = useState('');
+  const [asking, setAsking] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [stopped, setStopped] = useState(false);
+  // An older Mac app has none of these.
+  const supported = typeof bridge?.hostMode === 'function' && typeof bridge.setHostMode === 'function';
+  const load = useCallback(() => {
+    bridge?.hostMode?.().then(setState, failure => setError(bridgeFailure(failure).message));
+  }, [bridge]);
+  useEffect(() => { if (supported) load(); }, [supported, load]);
+  if (!supported || (!state && !error)) return null;
+
+  /** Saves the change; a new mode for a running host then asks to restart it. */
+  async function save(change: LocalHostModeChange) {
+    const result = await bridge!.setHostMode!(change).catch(failure => ({ ok: false as const, message: bridgeFailure(failure).message }));
+    if (!result.ok) throw new Error(result.message);
+    const askNow = !!state?.effective && change.mode !== state.saved && change.mode !== state.effective;
+    setState(current => current && { ...current, saved: change.mode, openAtLogin: change.openAtLogin });
+    load();
+    if (askNow) setAsking(true);
+  }
+
+  async function restart() {
+    if (!bridge?.restartForMode) return;
+    setAsking(false);
+    setRestarting(true);
+    setError('');
+    const result = await bridge.restartForMode().catch(failure => ({ ok: false as const, message: bridgeFailure(failure).message }));
+    // Done: the app signs in again and reloads this page; until then it says it is restarting.
+    if (result.ok) return;
+    setRestarting(false);
+    setError(result.message);
+    setStopped(true);
+    load();
+  }
+
+  const local = hosts?.rows?.find(row => row.local);
+  const pending = !!state?.effective && state.saved !== state.effective;
+  return <Section title={modeCopy.title} scope="device">
+    {state && <>
+      <InlineRadio label={modeCopy.title} className="pf-settings-row" value={state.saved} options={modeChoices} disabled={restarting}
+        description={state.saved === 'background' ? modeCopy.backgroundHelp : modeCopy.foregroundHelp}
+        onChange={value => save({ mode: value as LocalHostMode, openAtLogin: value === 'background' && state.openAtLogin })} />
+      {state.saved === 'background' && <InlineSwitch label={modeCopy.openAtLogin} checked={state.openAtLogin} disabled={restarting}
+        description={state.loginApproval ? modeCopy.loginApproval : undefined}
+        onChange={checked => save({ mode: 'background', openAtLogin: checked })} />}
+      <Help>{modeCopy.restartNote}</Help>
+      {pending && !restarting && <div className="pf-settings-host-mode-pending">
+        <StatusBadge label={modeCopy.notApplied} tone="amber" />
+        {typeof bridge?.restartForMode === 'function' && <Button size="small" onClick={() => setAsking(true)}>{modeCopy.restart}</Button>}
+      </div>}
+      {state.saved === 'background' && <Help>{modeCopy.limits}{modeCopy.sleep}</Help>}
+    </>}
+    {restarting && <Help><span role="status">{modeCopy.restarting}</span></Help>}
+    {error && <p className="pf-settings-error" role="alert">{error}</p>}
+    {stopped && local && <div><Button size="small" disabled={Boolean(hosts?.opening)}
+      onClick={() => void hosts?.open(local).then(result => { if (result && !result.ok) setError(result.message); })}>{copy.open}</Button></div>}
+    {asking && <ConfirmDialog title={modeCopy.restartTitle} message={modeCopy.restartBody} confirmLabel={modeCopy.restart} danger
+      cancelLabel={modeCopy.later} onCancel={() => setAsking(false)} onConfirm={() => void restart()} />}
   </Section>;
 }
 

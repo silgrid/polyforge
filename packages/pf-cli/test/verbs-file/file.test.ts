@@ -188,6 +188,51 @@ test('ops: called with an OpContext alone (the station’s direct call) — the 
   }
 });
 
+test('file show --events: asks AIHub for the event history; --json is the body as is, the human face lists the events after the record', { timeout: 20_000 }, async () => {
+  const sc = scratch();
+  const withEvents = JSON.stringify({
+    ...JSON.parse(cannedWI),
+    attrs: {
+      events: [
+        { id: 1, created_at: '2026-10-01T00:00:00Z', actor: 'usr_1', type: 'work_item_filed', payload: {} },
+        { id: 2, created_at: '2026-10-01T00:05:00Z', type: 'session_ended', payload: { status: 'done', note: 'ok' } },
+      ],
+    },
+  });
+  const st = await startStation(sc.dir, {
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/work-items/wi_abc?include=events': { status: 200, body: withEvents },
+    'GET /aihub/api/v1/work-items/wi_abc/dependencies': { status: 200, body: '{}' },
+  });
+  try {
+    const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
+    const j = await runPf(['--json', 'file', 'show', 'wi_abc', '--events'], env);
+    assert.equal(j.code, 0, j.stderr);
+    assert.equal(j.stdout, withEvents + '\n');
+    const h = await runPf(['file', 'show', '--events', 'wi_abc'], env);
+    assert.equal(h.code, 0, h.stderr);
+    assert.ok(h.stdout.endsWith(
+      '  dependencies:\n    after:  -\n    before: -\n' +
+      '  events: 2\n' +
+      '    2026-10-01T00:00:00Z  work_item_filed  usr_1\n' +
+      '    2026-10-01T00:05:00Z  session_ended  -  {"status":"done","note":"ok"}\n',
+    ), h.stdout);
+    assert.deepEqual(st.seen.map(route).filter((r) => r.includes('work-items')), [
+      'GET /aihub/api/v1/work-items/wi_abc?include=events',
+      'GET /aihub/api/v1/work-items/wi_abc?include=events',
+      'GET /aihub/api/v1/work-items/wi_abc/dependencies',
+    ]);
+    // without the flag the request and the face stay as they were
+    st.seen.length = 0;
+    const plain = await runPf(['--json', 'file', 'show', 'wi_abc'], env);
+    assert.equal(plain.code, 1);
+    assert.deepEqual(st.seen.map(route).filter((r) => r.includes('work-items')), ['GET /aihub/api/v1/work-items/wi_abc']);
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});
+
 test('attrsFromFlags: dotted paths nest and merge, a "__proto__" segment stays an own key of the map', { timeout: 5_000 }, () => {
   const attrs = attrsFromFlags([{ key: 'split.origin', value: '"X"' }, { key: 'split.n', value: '2' }, { key: '__proto__.x', value: 'true' }, { key: 'plain', value: 'not json' }]);
   assert.equal(marshal(go.map(go.any), attrs), '{"__proto__":{"x":true},"plain":"not json","split":{"n":2,"origin":"X"}}');

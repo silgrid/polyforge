@@ -7,6 +7,7 @@
 #  - the distribution channel: DIST_CHANNEL given, VERSION newer than every live series and the index in the mirror;
 #    app: the mirror's live base/arm64 verifies (the arm64 host image the Mac app pairs with, MACSPLIT);
 #    a real run also asks the VM (read only, the publishing account's forced command): helpers = kit, no lock, mirror = VM, TLS ≥ 14 days;
+#    a rehearsal asks nothing online (its key is the run's throwaway one, its channel test);
 #  - full: Caddy pinned consistently (CADDY_IMAGE's local ID = CADDY_IMAGE_ID, its repo digest = CADDY_SOURCE's, the
 #    archived file's record = both; compose.linux.yaml names no digest of its own any more), base image B archived or
 #    buildable, the checkout's channel/envelope.mjs, site/build.mjs, kiri/base;
@@ -33,12 +34,12 @@ verdict() {   # verdict WHAT CMD...: a dry run reports, a real run stops at the 
   return 0
 }
 has_tools() { local t; for t in "$@"; do command -v "$t" > /dev/null || { echo "缺少 $t"; return 1; }; done; }
-key_safe() { [[ -f $KEY && ! -L $KEY && $(stat -c %a "$KEY") == 600 ]] || { echo "$KEY 必须是 0600 普通文件"; return 1; }; }
+key_safe() { [[ -f $DIST_KEY && ! -L $DIST_KEY && $(stat -c %a "$DIST_KEY") == 600 ]] || { echo "$DIST_KEY 必须是 0600 普通文件"; return 1; }; }
 exists_all() { local p; for p in "$@"; do [[ -e $p ]] || { echo "缺 $p"; return 1; }; done; }
 key_is_dev() {
-  local got
-  got=$(key_id "$PUBKEY" "$DIST_CHANNEL")
-  [[ $got == "$DEV_KEY_ID" ]] || { echo "公钥的 key id 是 $got，镜像 channel.json 要求 $DEV_KEY_ID"; return 1; }
+  local got want
+  got=$(key_id "$DIST_PUBKEY" "$DIST_KEY_NAME") want=$(dist_key_id)
+  [[ $got == "$want" ]] || { echo "公钥的 key id 是 $got，镜像 channel.json 要求 $want"; return 1; }
 }
 deps_intact() {
   exists_all "$DEPS/SHA256SUMS" "$DEPS/SYMLINKS.txt" "$PLAYWRIGHT_BROWSERS_PATH" "${DESKTOP_LIBS%%:*}" "${DESKTOP_LIBS#*:}" \
@@ -154,6 +155,7 @@ head=$(release_head 2> /dev/null || echo '?')
 say "发布提交：$REPO 的 HEAD $head（$(git -C "$REPO" log -1 --format=%s 2> /dev/null || echo '?')）"
 verdict '发布 worktree 干净（没有改动、没有未跟踪文件）' checkout_clean
 verdict 'HEAD 是 detached（专用发布 worktree，README：发布 worktree）' checkout_detached
+verdict '没有等待拼接的片段（.polyforge/fragments.conf；README：发版前拼接）' fragments_assembled "$REPO" HEAD
 [[ -z $WANT_COMMIT ]] || verdict "HEAD = --commit $WANT_COMMIT" head_is "$WANT_COMMIT"
 verdict '工具齐全' has_tools jq openssl node npm flock rsync unzip curl python3 sha256sum git tar xvfb-run docker unshare ip ssh zstd
 ! in_plan "$MODE" pf || verdict '工具齐全（pf 从提交编译）' has_tools go make
@@ -161,7 +163,7 @@ verdict 'xtrace 关闭' test "${-//[^x]/}" = ''
 verdict '签名私钥是 0600 普通文件（只看权限，不读内容）' key_safe
 verdict '公钥可读' test -r "$PUBKEY"
 verdict "分发频道已给出（--channel）：${DIST_CHANNEL:-无}" dist_check "$DIST_CHANNEL" "$DIST_KEY_NAME" "$DIST_PUBKEY"
-verdict "公钥的 key id 是 $DEV_KEY_ID（镜像 channel.json 的 keyId）" key_is_dev
+verdict "公钥的 key id 是 $(dist_key_id)（镜像 channel.json 的 keyId）" key_is_dev
 verdict "版本 $VERSION 属于 $LINE 线" version_in_line "$VERSION"
 verdict "提交的产品树（apps/）有 client/、workstation/、site/ 与根锁文件" exists_all "$REPO/package-lock.json" "$APPS/client/package.json" \
   "$APPS/workstation/bundle/package.mjs" "$APPS/workstation/launcher/supervise.mjs" "$APPS/workstation/boot/bootloader.mjs" \
@@ -182,7 +184,8 @@ if builds_images "$MODE"; then
   verdict "基础镜像 B（level $BASE_LEVEL）存档完整或待构建" base_ok
 fi
 if dry; then
-  note "VM（只读，$PUB_USER）：status --json --verify；helper sha = kit、无锁、ledger +a、$DIST_CHANNEL 与镜像目录一致；dl 与主页证书 ≥ 14 天"
+  if (( REHEARSAL )); then note '演练：不连 VM、不查线上证书'
+  else note "VM（只读，$PUB_USER）：status --json --verify；helper sha = kit、无锁、ledger +a、$DIST_CHANNEL 与镜像目录一致；dl 与主页证书 ≥ 14 天"; fi
   note "Docker：docker info；记录的起点镜像 ID：${FULL_IMAGE_amd64:-<last-full 缺>} ${FULL_IMAGE_ID_amd64:-}；$CADDY_IMAGE = $CADDY_IMAGE_ID、RepoDigests 含 ${CADDY_SOURCE##*@}"
   ! builds_images "$MODE" || note "$MODE：$(host_tag '{arm64,amd64}') 尚不存在；$SSHD_IMAGE 在本机"
   ! builds_with_qemu "$MODE" || note "docker buildx 可用（构建 AIHub 镜像或主机镜像）"
@@ -191,8 +194,12 @@ if dry; then
   exit 0
 fi
 
-verdict "VM 与 kit、镜像目录一致（只读）" vm_ready
-verdict "dl 与主页证书 ≥ 14 天" tls_days
+if (( REHEARSAL )); then
+  say '演练：不连 VM、不查线上证书'
+else
+  verdict "VM 与 kit、镜像目录一致（只读）" vm_ready
+  verdict "dl 与主页证书 ≥ 14 天" tls_days
+fi
 verdict 'Docker 可用' docker info --format '{{.ServerVersion}}'
 verdict "$CADDY_IMAGE 在本机，ID 与来源 digest 是钉值" caddy_pinned
 verdict '起点镜像在本机且 ID 与记录一致' images_recorded

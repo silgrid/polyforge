@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/common/api"
+	"github.com/silgrid/polyforge/internal/docfrag"
 )
 
 // preW149DDL is the Core schema exactly as shipped before polyforge#149
@@ -306,6 +307,8 @@ func upgradeStatements(block string) []string {
 // sqlVer032 rebuilds work_items and wi_dependencies for the work-item
 // main states, the source column and the fixes / follows_up kinds
 // (polyforge#346).
+// sqlVer033 adds the alert records and settings.
+// sqlVer034 adds the run notes.
 const (
 	sqlVer     = "v2.4.0"
 	sqlVer250  = "v2.5.0"
@@ -320,11 +323,13 @@ const (
 	sqlVer030  = "v0.3.0"
 	sqlVer031  = "v0.3.1"
 	sqlVer032  = "v0.3.2"
+	sqlVer033  = "v0.3.3"
+	sqlVer034  = "v0.3.4"
 )
 
 // sqlVers lists every deploy/sql version in ascending order: a pre-#149
 // database needs all of them before the current code runs on it.
-var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032}
+var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034}
 
 // loadSQLFile reads one file of deploy/sql/v2.4.0/.
 func loadSQLFile(t *testing.T, name string) string { return loadSQLFileOf(t, sqlVer, name) }
@@ -389,12 +394,13 @@ func rollbackThrough(t *testing.T, db *sql.DB, throughVer string) {
 	t.Fatalf("rollbackThrough: %q is not a deploy/sql version", throughVer)
 }
 
-// loadUpgradeDoc answers docs/upgrade.md's fenced sql blocks.
+// loadUpgradeDoc answers the fenced sql blocks of docs/upgrade.md as a
+// release assembles it (its waiting fragments appended).
 func loadUpgradeDoc(t *testing.T) []string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "upgrade.md"))
+	raw, err := docfrag.Compose(repoRoot(t), "docs/upgrade.md")
 	if err != nil {
-		t.Fatalf("read docs/upgrade.md: %v", err)
+		t.Fatalf("compose docs/upgrade.md: %v", err)
 	}
 	blocks := upgradeSQLBlocks(string(raw))
 	if len(blocks) == 0 {

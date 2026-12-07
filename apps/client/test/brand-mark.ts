@@ -6,6 +6,7 @@ import type { Locator } from '@playwright/test';
 // (owner 12-05: 25 px and 20% more) the small master (stem and ring), beside the name, centred on the name and version
 // lines together, the block as tall as the toolbar and the session tab bar together (owner 12-05) — a phone's drawer
 // gives it a height of its own (52 px, owner 12-05 second round).
+// A desktop's icon is 15% larger than that, 34.5 px; a phone's drawer keeps 30 px.
 const small = readFileSync('../brand/icon-small.svg', 'utf8').trim();
 
 /** The SVG a data: URL carries (Vite inlines a small asset as one, quotes as '). */
@@ -16,7 +17,7 @@ function svgOf(src: string) {
   return decodeURIComponent(src.slice('data:image/svg+xml,'.length)).replaceAll("'", '"');
 }
 
-export async function expectBrandMark(brand: Locator, { height }: { height?: number } = {}) {
+export async function expectBrandMark(brand: Locator, { height, size = 34.5 }: { height?: number; size?: number } = {}) {
   const mark = brand.locator('img.shell-brand-mark');
   await expect(mark).toHaveCount(1);
   await expect(mark).toHaveAttribute('alt', '');
@@ -25,7 +26,7 @@ export async function expectBrandMark(brand: Locator, { height }: { height?: num
   const row = (await brand.boundingBox())!;
   const icon = (await mark.boundingBox())!;
   const name = (await mark.locator('xpath=following-sibling::div[1]').boundingBox())!;
-  expect([icon.width, icon.height]).toEqual([30, 30]);
+  expect([icon.width, icon.height]).toEqual([size, size]);
   const tall = height ?? await brand.evaluate(node => {
     const shell = getComputedStyle(node.closest('.app-shell')!);
     return parseFloat(shell.getPropertyValue('--shell-toolbar-height')) + parseFloat(shell.getPropertyValue('--shell-tabs-height'));

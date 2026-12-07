@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { effectiveClaude, runtimeCapability, WriteRefused } from '../src/shared/contract.ts';
+import { effectiveClaude, runtimeCapability, TurnRefused, WriteRefused } from '../src/shared/contract.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { agentEvent, historyTool, message, randomUuid, sse } from '../src/shared/wire.ts';
 import { Workstation } from '../src/shared/workstation.ts';
+import { call } from '../src/renderer/transport.ts';
+import type { Transport } from '../src/shared/contract.ts';
 
 test('capability defaults', () => {
   assert.equal(runtimeCapability('pi', 'unknown'), null);
@@ -63,6 +65,21 @@ test('messages keep a native time and tool rows keep bounded details', () => {
     agent: { ...agent, tools: [{ name: 'Read', status: 'done' }] },
   }, 'row'), { entryId: 'row', key, name: 'Agent', status: 'unknown' });
   assert.equal(historyTool({ type: 'tool', toolKey: key, toolName: 'Big', args: { text: 'x'.repeat(9_000) } }, 'row')?.args, undefined);
+});
+
+test('a reply\'s thinking reaches the page: its deltas, its start so far and its message, apart from its text', () => {
+  assert.deepEqual(agentEvent({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: '先想' } }, 'session'),
+    { type: 'thinking-delta', index: 0, text: '先想' });
+  assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [
+    { type: 'thinking', thinking: '想到一半' }, { type: 'text', text: '先说' }, { type: 'thinking', thinking: '' }] } }, 'session'),
+  { type: 'snapshot', blocks: { 1: '先说' }, thinking: { 0: '想到一半' } });
+  assert.deepEqual(message({ role: 'assistant', content: [{ type: 'thinking', thinking: '甲', durationMs: 1200 },
+    { type: 'thinking', thinking: '乙', durationMs: 800 }, { type: 'text', text: '答' }] }),
+  { role: 'assistant', text: '答', thinking: '甲\n\n乙', thinkingMs: 2000 });
+  // Thinking alone is a reply of its own; a user's message never has any; a block with no words is none.
+  assert.deepEqual(message({ role: 'assistant', content: [{ type: 'thinking', thinking: '要读文件' }] }), { role: 'assistant', text: '', thinking: '要读文件' });
+  assert.deepEqual(message({ role: 'user', content: [{ type: 'thinking', thinking: '不算' }, { type: 'text', text: '好' }] }), { role: 'user', text: '好' });
+  assert.equal(message({ role: 'assistant', content: [{ type: 'thinking', thinking: '' }] }), null);
 });
 
 test('tool, sub-agent, queue and usage events project their documented fields', () => {
@@ -144,11 +161,28 @@ test('a lost login on the jobs, the tasks, the running count or an answer is the
   await assert.rejects(api.jobAnswer('wi_A1', 'lab', '答复'), expired);
 });
 
-test('a steer the runtime refuses before writing reads as its reason: Claude\'s own turn, Claude not ready yet, a Pi compaction', async () => {
-  for (const [reason, text] of [['claude-self-started', '这一轮由 Claude 自行发起，暂不能插话；请等它结束后再发。'],
-    ['claude-steer-not-ready', 'Claude 还没准备好接收插话，请稍后再发。'], ['pi-compacting', '正在压缩上下文，压缩结束后再发。']]) {
+test('a steer the runtime refuses until its turn ends reads as such, with its reason: Claude\'s own turn, Claude not ready yet, a Pi compaction', async () => {
+  for (const [reason, text] of [['claude-self-started', '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。'],
+    ['claude-steer-not-ready', 'Claude 还没准备好接收插话；这一轮结束后自动发送。'], ['pi-compacting', '正在压缩上下文；压缩结束后自动发送。']]) {
     const api = new PiWeb('https://work.example', false, async () => Response.json({ accepted: false, reason }, { status: 409 }));
     await assert.rejects(api.command('s1', { type: 'prompt', message: '插话', streamingBehavior: 'steer' }),
-      (error: Error) => error instanceof WriteRefused && error.message === text);
+      (error: Error) => error instanceof TurnRefused && error.message === text);
   }
+});
+
+test('a refusal until the turn ends crosses the page\'s transport as one', { timeout: 5_000 }, async () => {
+  const replying = (reply: object) => ({ call: async () => reply }) as unknown as Transport;
+  const send = { key: 'k', id: 's1', watch: 'w', text: '插话', images: [] };
+  await assert.rejects(call(replying({ ok: false, error: '等这一轮', outcome: 'refused', afterTurn: true }), 'send', send),
+    (error: Error) => error instanceof TurnRefused && error.message === '等这一轮');
+  await assert.rejects(call(replying({ ok: false, error: '拒绝', outcome: 'refused' }), 'send', send),
+    (error: Error) => error instanceof WriteRefused && !(error instanceof TurnRefused));
+});
+
+test('a message keeps the history row it names, and a user message the send it echoes; a malformed id is dropped', { timeout: 5_000 }, () => {
+  assert.deepEqual(message({ role: 'user', content: '看一下', entryId: 'row-1', requestId: 'send-1' }),
+    { role: 'user', text: '看一下', entryId: 'row-1', requestId: 'send-1' });
+  // A reply echoes no send.
+  assert.deepEqual(message({ role: 'assistant', content: '好', entryId: 'row-2', requestId: 'send-1' }), { role: 'assistant', text: '好', entryId: 'row-2' });
+  assert.deepEqual(message({ role: 'user', content: '看一下', entryId: '../x', requestId: 'a'.repeat(129) }), { role: 'user', text: '看一下' });
 });

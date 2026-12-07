@@ -5,10 +5,12 @@
 # PF_STATION_WORKSPACE_HOST, PF_STATION_STATE_HOST and the
 # built-in AIHub's administrator (PF_STATION_OWNER_LOGIN, PF_STATION_OWNER_NAME),
 # PF_STATION_MACHINE_NAME (对外访问's default tailnet name polyforge-<name>),
+# PF_STATION_PREVIEW_ORIGIN (the preview origin on --preview-port, published beside the host's port: the station's
+# 30141 over HTTP, Caddy's 8443 over HTTPS),
 # PF_STATION_USER 0:0 (the host runs as root) with IS_SANDBOX, the proxy variables of the installer's shell, and
 # for HTTPS the Caddy image's ID)
 # and supplies the project name, WORKSTATION_IMAGE (the host image's ID),
-# PF_STATION_ORIGIN, WORKSTATION_HTTPS_HOST and the password. A host published on
+# PF_STATION_ORIGIN, WORKSTATION_HTTPS_HOST, WORKSTATION_PREVIEW_SITE (Caddyfile.linux) and the password. A host published on
 # a non-loopback address is HTTPS only (profile https, Caddy in front); plain
 # HTTP publishes the station itself on a loopback address only.
 services:
@@ -61,6 +63,7 @@ services:
         condition: service_healthy
     environment:
       WORKSTATION_HTTPS_HOST: ${WORKSTATION_HTTPS_HOST:?Set WORKSTATION_HTTPS_HOST}
+      WORKSTATION_PREVIEW_SITE: ${WORKSTATION_PREVIEW_SITE:?Set WORKSTATION_PREVIEW_SITE}
     volumes:
       - ./Caddyfile.linux:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

@@ -96,6 +96,80 @@ test('a desktop\'s session rows are 44 px, 2 px apart, its workspace rows 36 px,
   expect(await colour(workspace, '.shell-workspace-name')).toBe(true);
 });
 
+// A sidebar row lights up as one: under the pointer or with keyboard focus anywhere in it, the whole row — its count, 「⋯」
+// and 「+」 too — takes --nav-hover, and the 「⋯」 or 「+」 under the pointer adds --nav-hover-layer of its own. Both are
+// theme tokens, the row's further from the rail than a control's --hover, in the light and the dark theme alike.
+test('a sidebar row lights up whole under the pointer or keyboard focus, its 「⋯」 and 「+」 a layer above, deeper than a control\'s hover', async ({ page }) => {
+  test.setTimeout(60_000);
+  const clear = 'rgba(0, 0, 0, 0)';
+  const bg = (locator: ReturnType<Page['locator']>) => locator.evaluate(element => getComputedStyle(element).backgroundColor);
+  const token = (name: string) => page.evaluate(variable => {
+    const probe = document.createElement('span');
+    probe.style.background = `var(${variable})`;
+    document.body.append(probe);
+    const value = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return value;
+  }, name);
+  const channels = (value: string) => value.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+  const distance = (a: string, b: string) => channels(a).reduce((sum, channel, i) => sum + Math.abs(channel - channels(b)[i]), 0);
+  const away = () => page.mouse.move(1000, 700);
+  await signIn(page);
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
+    const [row, layer, hover, sub] = await Promise.all(['--nav-hover', '--nav-hover-layer', '--hover', '--sub'].map(token));
+    expect(distance(row, sub), scheme).toBeGreaterThan(distance(hover, sub));
+    expect(layer, scheme).not.toBe(clear);
+
+    const head = rail(page).locator('.shell-directory-head').filter({ has: page.locator('summary[aria-label="work 工作空间菜单"]') });
+    const toggle = head.locator('.shell-directory-toggle');
+    const menu = head.locator('summary');
+    const plus = head.getByRole('button', { name: '在 work 新建会话', exact: true });
+    await away();
+    expect(await bg(head), scheme).toBe(clear);
+    await toggle.hover();
+    expect(await bg(head), scheme).toBe(row);
+    for (const part of [toggle, menu, plus]) expect(await bg(part), scheme).toBe(clear);
+    for (const control of [menu, plus]) {
+      await control.hover();
+      expect(await bg(head), scheme).toBe(row);
+      expect(await bg(control), scheme).toBe(layer);
+    }
+    await away();
+    await toggle.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(toggle).toBeFocused();
+    expect(await bg(head), scheme).toBe(row);
+
+    const heading = rail(page).locator('.shell-projects-heading').first();
+    await heading.locator('.shell-section-toggle').hover();
+    expect(await bg(heading), scheme).toBe(row);
+    expect(await bg(heading.locator('.shell-section-toggle')), scheme).toBe(clear);
+
+    const item = rail(page).locator('.shell-session-item').filter({ has: page.locator('summary[aria-label="Pi 历史 会话菜单"]') });
+    const session = item.locator('.shell-session-row');
+    const sessionMenu = item.locator('summary');
+    await session.hover();
+    expect(await bg(item), scheme).toBe(row);
+    expect(await bg(session), scheme).toBe(clear);
+    await sessionMenu.hover();
+    expect(await bg(item), scheme).toBe(row);
+    expect(await bg(sessionMenu), scheme).toBe(layer);
+    await away();
+    await session.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(session).toBeFocused();
+    expect(await bg(item), scheme).toBe(row);
+    await page.keyboard.press('Tab');
+    await expect(sessionMenu).toBeFocused();
+    expect(await bg(item), scheme).toBe(row);
+    await page.locator('body').click({ position: { x: 1000, y: 700 } });
+  }
+});
+
 test('the Mac app\'s inset title bar moves the window by the toolbar and leaves the traffic lights their width', async ({ page }) => {
   await desktopBridge(page, { titleBar: 'inset', trafficLights: { width: 78 }, fullScreen: false });
   await signIn(page);
@@ -238,4 +312,102 @@ test('the theme follows the system until Settings picks light or dark, and follo
   await expect(html).toHaveAttribute('data-theme', 'dark');
   await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.theme).toBe('system');
   expect(await themeSources(page)).toEqual(['system', 'dark', 'system']);
+});
+
+// The rail's foot on a desktop is three icons on one line at any width — 设置, 端口 with its count on the icon's top right,
+// and 收起侧栏 at the end —, each named and titled; the brand's icon is 34.5 px beside the name at its old size.
+test('the rail\'s foot is 设置, 端口 and 收起侧栏 as icons on one line at the narrowest rail, the port count on the icon', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  expect((await request.post('/__fixture/reset', { data: { previewPorts: [
+    { port: 5173, process: 'node vite', cwd: 'work/app', owner: { kind: 'terminal' } },
+    { port: 8080, process: null, cwd: null, owner: { kind: 'terminal' } },
+  ] } })).ok()).toBe(true);
+  await signIn(page);
+  const brand = rail(page).locator('.shell-brand');
+  expect((await brand.locator('.shell-brand-mark').boundingBox())!.width).toBe(34.5);
+  // The name stays at its 16 on the design's 12 for a session title (the 界面字号 scales both alike).
+  const size = (selector: string) => rail(page).locator(selector).first().evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+  expect(await size('.shell-brand-text')).toBeCloseTo(16 * await size('.shell-session-title') / 12, 2);
+  await page.getByRole('separator', { name: '调整会话导航宽度' }).focus();
+  await page.keyboard.press('Home');
+  await expect.poll(async () => Math.round((await rail(page).boundingBox())!.width)).toBe(176);
+  const foot = rail(page).locator('.shell-rail-footer');
+  const buttons = foot.getByRole('button');
+  await expect(buttons).toHaveCount(3);
+  for (const [i, name] of ['设置', '端口', '收起侧栏'].entries()) {
+    await expect(buttons.nth(i)).toHaveAccessibleName(name);
+    await expect(buttons.nth(i)).toHaveAttribute('title', name);
+  }
+  await expect(buttons.nth(1)).toHaveAccessibleDescription('2 个在监听');
+  await expect(buttons).toHaveText(['', '2', '']);
+  const boxes = await buttons.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON() as DOMRect));
+  for (const box of boxes) expect(Math.abs(box.top - boxes[0].top)).toBeLessThanOrEqual(1);
+  expect(Math.round((await foot.boundingBox())!.height)).toBeLessThanOrEqual(Math.round(boxes[0].height) + 8);
+  const portsIcon = (await buttons.nth(1).locator('.shell-icon').boundingBox())!;
+  const count = (await buttons.nth(1).locator('.shell-preview-count').boundingBox())!;
+  expect(count.x + count.width / 2).toBeGreaterThan(portsIcon.x + portsIcon.width / 2);
+  expect(count.y + count.height / 2).toBeLessThan(portsIcon.y + portsIcon.height / 2);
+  expect(boxes[2].left).toBeGreaterThan(boxes[1].right);
+});
+
+// 收起侧栏 folds the rail to a strip of icons — the brand's, the four pages', 设置, 端口 and 展开侧栏, each titled —,
+// the workspaces and sessions out of it; the fold is this device's (its storage), kept over a reload, and 展开侧栏 or
+// the keyboard brings the rail back at its width.
+test('收起侧栏 folds the rail to a strip of titled icons, kept over a reload; 展开侧栏 brings it back', async ({ page }) => {
+  test.setTimeout(60_000);
+  await signIn(page);
+  const width = Math.round((await rail(page).boundingBox())!.width);
+  await rail(page).getByRole('button', { name: '收起侧栏', exact: true }).click();
+  const expand = rail(page).getByRole('button', { name: '展开侧栏', exact: true });
+  await expect(expand).toBeFocused();
+  const folded = async () => {
+    expect(Math.round((await rail(page).boundingBox())!.width)).toBeLessThanOrEqual(56);
+    await expect(rail(page).locator('.shell-session-list')).toBeHidden();
+    await expect(rail(page).locator('.shell-projects-heading')).toBeHidden();
+    await expect(rail(page).locator('.shell-brand-mark')).toBeVisible();
+    await expect(rail(page).locator('.shell-brand-text')).toBeHidden();
+    await expect(page.getByRole('separator', { name: '调整会话导航宽度' })).toHaveCount(0);
+    for (const [name, title] of [['工单入口', '工单'], ['记忆', '记忆'], ['工作流', '工作流'], ['AIHub', 'AIHub'], ['设置', '设置'],
+      ['端口', '端口'], ['展开侧栏', '展开侧栏']]) {
+      const button = rail(page).getByRole('button', { name, exact: true });
+      await expect(button).toBeVisible();
+      await expect(button).toHaveAttribute('title', title);
+      const box = (await button.boundingBox())!;
+      expect(box.x + box.width, name).toBeLessThanOrEqual(56);
+    }
+    expect((await page.locator('.shell-topbar').boundingBox())!.x).toBeLessThanOrEqual(62);
+  };
+  await folded();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await folded();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes('rail')))).toEqual(['polyforge.rail-collapsed']);
+  // From the keyboard: Tab reaches 展开侧栏 after 端口, and Enter unfolds it, the focus staying on the same button.
+  await rail(page).getByRole('button', { name: '端口', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(expand).toBeFocused();
+  await page.keyboard.press('Enter');
+  const collapse = rail(page).getByRole('button', { name: '收起侧栏', exact: true });
+  await expect(collapse).toBeFocused();
+  expect(Math.round((await rail(page).boundingBox())!.width)).toBe(width);
+  await expect(rail(page).locator('.shell-session-list')).toBeVisible();
+  await expect(rail(page).locator('.shell-rail-links').getByRole('button', { name: '记忆', exact: true })).not.toHaveAttribute('title');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await expect(rail(page).locator('.shell-session-list')).toBeVisible();
+});
+
+// The Mac app's inset title bar with the rail folded: the traffic lights keep the window's top left, the brand's icon
+// below their row, the toolbar starting where they end.
+test('the Mac app\'s inset title bar with the rail folded keeps the traffic lights clear of the icon and the toolbar', async ({ page }) => {
+  test.setTimeout(60_000);
+  await desktopBridge(page, { titleBar: 'inset', trafficLights: { width: 78 }, fullScreen: false });
+  await signIn(page);
+  await rail(page).getByRole('button', { name: '收起侧栏', exact: true }).click();
+  const mark = (await page.locator('.shell-brand-mark').boundingBox())!;
+  expect(mark.y).toBeGreaterThanOrEqual(48);
+  const toolbar = page.locator('.shell-topbar');
+  const controls = await toolbar.locator('button:visible, summary:visible').evaluateAll(items => items.map(item => item.getBoundingClientRect().left));
+  for (const left of controls) expect(left).toBeGreaterThanOrEqual(78);
+  expect((await toolbar.boundingBox())!.height).toBe(42);
 });

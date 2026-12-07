@@ -1,6 +1,7 @@
 // carries: apps/workstation/service/debug-snapshot.ts apps/workstation/service/event-stream.ts apps/workstation/service/host.ts apps/workstation/service/workspace-shell.ts apps/workstation/service/station.ts packages/shared/src/debug.ts
 // The 调试 panel's snapshot (GET /api/workstation/debug, README「调试快照」): who may read it, what it says, and that
-// reading it changes nothing — no session host made, no adapter or pf called, no file written, no frame sent, no timer.
+// reading it changes nothing — no session host made, no adapter or pf called (of a runtime only its in-memory options()),
+// no file written, no frame sent, no timer.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
@@ -164,7 +165,7 @@ async function tree(dir: string, into = new Map<string, string>()): Promise<Map<
   return into;
 }
 
-test('reading the snapshot 20 times changes nothing: no host made, no adapter, runtime or pf call, no file, no frame, no timer', { timeout: 60_000 }, async t => {
+test('reading the snapshot 20 times changes nothing: no host made, no adapter or pf call, of a runtime only options(), no file, no frame, no timer', { timeout: 60_000 }, async t => {
   const { state, calls, login, session, prompt, page, snapshot } = await fixture(t);
   const cookie = await login();
   const used = await session(cookie);
@@ -194,7 +195,8 @@ test('reading the snapshot 20 times changes nothing: no host made, no adapter, r
     for (let i = 0; i < 20; i++) answers.push((await snapshot(cookie, `?stream=${mine.id}`)).value);
   } finally { t.mock.restoreAll(); }
 
-  assert.deepEqual(Object.fromEntries(calls), {}, 'no adapter, runtime or pf call');
+  // The runtime's options() is its in-memory report (the row's runtimeBusy), one per read.
+  assert.deepEqual(Object.fromEntries(calls), { 'runtime.options': 20 }, 'no adapter or pf call, of the runtime only options()');
   assert.deepEqual(started, [], 'no timer started by the service');
   for (const answer of answers) {
     // Only the used session has a host; reading never makes one for the unused one.
@@ -239,7 +241,7 @@ test("the login's own streams, the page's marked self; another login's only coun
   const foreign = await page(otherCookie);
 
   const { text, value } = await snapshot(cookie, `?stream=${second.id}`);
-  assert.equal(value.version, 1);
+  assert.equal(value.version, 2);
   assert.equal(value.streams.total, 3);
   assert.equal(value.streams.others, 1);
   assert.equal(value.streams.max, 64);
@@ -309,6 +311,7 @@ test('a session row says where its runtime and turn stand, by state, from the ho
   assert.equal(current.turn, 'waiting');
   assert.ok(current.runtimeSince !== null && current.turnSince !== null);
   assert.equal(current.busy.dispatching, true);
+  assert.deepEqual([current.locked, current.runtimeBusy], [true, false]);
   assert.equal(current.lastExit, null);
 
   // Started: the turn runs and streams; a watch counts.
@@ -332,6 +335,7 @@ test('a session row says where its runtime and turn stand, by state, from the ho
   current = (await rowOf())!;
   assert.equal(current.turn, 'idle');
   assert.equal(current.turnSince, null);
+  assert.equal(current.locked, false);
   await prompt(cookie, id, 'die');
   await delay(50);
   current = (await rowOf())!;
@@ -386,13 +390,15 @@ test('the stream counts: opened, refused at 64, cut for a backlog; the self mark
 const row = (id: string, change: Partial<DebugSessionRow> = {}): DebugSessionRow => ({
   id, harness: 'pi', kind: 'chat', runtime: 'none', runtimeSince: null, starts: 0, turn: 'idle', turnSince: null, abortRequested: false,
   queued: 0, tools: 0, awaitingInput: 0, background: 0, watchers: 0,
-  busy: { dispatching: false, delivering: false, controlling: false, forking: false },
+  busy: { dispatching: false, delivering: false, controlling: false, forking: false }, runtimeBusy: false, locked: false,
   journal: { head: 0, kept: 0, bytes: 0 }, lastEvent: null, lastExit: null, ...change,
 });
 
 const sources = (change: Partial<DebugSources> = {}): DebugSources => ({
   startedAt: 1_000,
   maintenance: () => false,
+  holds: () => ({ writes: { count: 0, oldest: null }, harnesses: false, terminals: false, claudeAccount: false, github: false,
+    remote: false, hostEnv: false, containers: false, systemPackages: false, rebuild: false }),
   streams: () => ({ total: 0, others: 0, opened: 0, refused: 0, cut: 0, mine: [], watched: [] }),
   terminals: () => ({ running: 0, detached: 0 }),
   sessions: () => [],
@@ -401,8 +407,9 @@ const sources = (change: Partial<DebugSources> = {}): DebugSources => ({
 
 test('a source that throws leaves its part empty; the rest is answered', { timeout: 10_000 }, () => {
   const fail = () => { throw new Error(canary); };
-  const value = debugSnapshot(sources({ maintenance: fail, streams: fail, terminals: fail, sessions: fail }), 'token', undefined);
+  const value = debugSnapshot(sources({ maintenance: fail, holds: fail, streams: fail, terminals: fail, sessions: fail }), 'token', undefined);
   assert.equal(value.service.maintenance, false);
+  assert.deepEqual(value.holds, sources().holds());
   assert.deepEqual({ ...value.streams, max: 0, heartbeatMs: 0, maxQueuedBytes: 0 },
     { max: 0, heartbeatMs: 0, maxQueuedBytes: 0, total: 0, others: 0, opened: 0, refused: 0, cut: 0, mine: [] });
   assert.deepEqual(value.terminals, { running: 0, detached: 0, max: 8 });
