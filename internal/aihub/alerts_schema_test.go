@@ -1,7 +1,7 @@
 package aihub
 
-// alerts_schema_test.go — deploy/sql/v0.3.3 (alert records and settings,
-// polyforge#296) through the built-in AIHub's executor: a store from
+// alerts_schema_test.go — deploy/sql/v0.3.3 (alert records and settings)
+// through the built-in AIHub's executor: a store from
 // before it migrates with `pf aihub migrate`, and a store that records it
 // is refused as aihub-schema-newer by a pf that does not embed it (rc.1's)
 // — the signal the launcher's revert reads before it restores the

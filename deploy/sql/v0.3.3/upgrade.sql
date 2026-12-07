@@ -1,5 +1,4 @@
--- deploy/sql/v0.3.3/upgrade.sql — alert records and settings
--- (polyforge#296).
+-- deploy/sql/v0.3.3/upgrade.sql — alert records and settings.
 --
 -- Applied by .polyforge/deploy.sh INSIDE the switch window, and by
 -- `pf aihub migrate` to a host's built-in AIHub, as ONE SQLite transaction

@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/common/api"
+	"github.com/silgrid/polyforge/internal/docfrag"
 )
 
 // preW149DDL is the Core schema exactly as shipped before polyforge#149
@@ -303,7 +304,7 @@ func upgradeStatements(block string) []string {
 // sqlVer030 rebuilds conversations for the group kind (polyforge#288).
 // sqlVer031 adds the workflow registry's tables and work_items.lane_pin
 // (polyforge#286 dev.31).
-// sqlVer033 adds the alert records and settings (polyforge#296).
+// sqlVer033 adds the alert records and settings.
 const (
 	sqlVer     = "v2.4.0"
 	sqlVer250  = "v2.5.0"
@@ -387,12 +388,13 @@ func rollbackThrough(t *testing.T, db *sql.DB, throughVer string) {
 	t.Fatalf("rollbackThrough: %q is not a deploy/sql version", throughVer)
 }
 
-// loadUpgradeDoc answers docs/upgrade.md's fenced sql blocks.
+// loadUpgradeDoc answers the fenced sql blocks of docs/upgrade.md as a
+// release assembles it (its waiting fragments appended).
 func loadUpgradeDoc(t *testing.T) []string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "upgrade.md"))
+	raw, err := docfrag.Compose(repoRoot(t), "docs/upgrade.md")
 	if err != nil {
-		t.Fatalf("read docs/upgrade.md: %v", err)
+		t.Fatalf("compose docs/upgrade.md: %v", err)
 	}
 	blocks := upgradeSQLBlocks(string(raw))
 	if len(blocks) == 0 {

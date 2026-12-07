@@ -1,5 +1,5 @@
 -- deploy/sql/v0.3.3/rollback.sql — the automatic-rollback counterpart of
--- upgrade.sql (alert records and settings, polyforge#296).
+-- upgrade.sql (alert records and settings).
 --
 -- deploy.sh runs this ONLY for the version applied in the same deploy run,
 -- as ONE SQLite transaction, with the window stopped. The older binary has

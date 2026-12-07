@@ -1,5 +1,5 @@
 -- deploy/sql/v0.3.3/probe.sql — structural applied-check of upgrade.sql
--- (alert records and settings, polyforge#296).
+-- (alert records and settings).
 --
 -- deploy.sh executes this read-only against the live database BEFORE the
 -- switch window; `pf aihub migrate` runs it inside its transaction. The

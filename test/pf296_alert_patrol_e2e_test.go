@@ -1,7 +1,7 @@
 // carries: packages/pf-station/src/cells/alerts.ts, packages/pf-station/src/engine/cell.ts, packages/pf-core/src/alerts/index.ts, internal/aihub/server/alerts.go, internal/aihub/core/alerts.go
 package test
 
-// pf296_alert_patrol_e2e_test.go (polyforge#296): the REAL station, on an
+// pf296_alert_patrol_e2e_test.go: the REAL station, on an
 // admin's key, looks at the REAL aihub every minute and raises a machine
 // that went silent with work in hand — one team message 「【告警】…」 in the
 // settings' group and an open record — and, once the machine beats again,
