@@ -62,6 +62,7 @@ import {
 } from '../cells/index.ts';
 import { announceRestart, claimRepoNames, engineFunctions, laneOf, recordSubmitRejected, warnMissingClones, type JobsCell } from '../jobs/index.ts';
 import {
+  HeavyLeases,
   HostSlots,
   JobQueue,
   LeaseSnapCache,
@@ -494,6 +495,9 @@ export class CellEngine implements Cell {
     checkLease: (signal, wi, repo) => intervalLeasesOf(this.leases).check(signal, wi, repo),
     apiKey: () => this.core.effectiveKey,
     locateTranscript: (capsuleDir, entries) => liveTranscript(stepAgentSessionsDir(this.rtCfg), claudeConfigDir(), capsuleDir, entries),
+    heavy: new HeavyLeases(this.verifyQ, {
+      onWait: (d, waiting) => this.sup.link(d.wi).fact({ kind: 'step_heavy_wait', step: d.step, spawnN: d.spawn, waiting }),
+    }),
     };
   }
 
@@ -681,6 +685,7 @@ export class CellEngine implements Cell {
         void rotationTick(this.core); // ROTDRAIN: off the tick (a probe or a check at most every 10 s)
         await maybeSwitchConnection(this.core);
         this.dispatch();
+        this.stepCell.heavy?.sweep();
         this.verifyQ.tick();
         await this.analysis.dispatch();
       } catch (err) {

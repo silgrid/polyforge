@@ -44,7 +44,7 @@ const ParamT = go.struct('cli.stepParam', () => [go.field('value', S), go.field(
 const AccessT = go.struct('cli.showAccess', () => [go.field('files', S, 'omitempty'), go.field('network', S, 'omitempty'), go.field('deny', strs, 'omitempty')]);
 const ShowStepT = go.struct('cli.showStep', () => [
   go.field('id', S), go.field('index', go.int), go.field('gate', go.bool), go.field('on_fail', S), go.field('waivable', go.bool),
-  go.field('skippable', go.bool), go.field('rewind_only', go.bool), go.field('protected_stop', go.bool), go.field('human_mergeable', go.bool),
+  go.field('skippable', go.bool), go.field('rewind_only', go.bool), go.field('fixup_only', go.bool, 'omitempty'), go.field('protected_stop', go.bool), go.field('human_mergeable', go.bool),
   go.field('model_candidates', strs),
   go.field('budget', go.struct('cli.showBudget', () => [go.field('wall_minutes', go.int), go.field('tool_minutes', go.int)])),
   go.field('resources', go.struct('cli.showResources', () => [go.field('admission', S), go.field('locks', strs)])),
@@ -52,6 +52,7 @@ const ShowStepT = go.struct('cli.showStep', () => [
   go.field('wrap_attrs', strs),
   go.field('fast_check_proof', go.ptr(go.struct('cli.showProof', () => [go.field('result', S), go.field('command', S)]))),
   go.field('facts_proof', go.ptr(go.struct('cli.showProof', () => [go.field('result', S), go.field('command', S)]))),
+  go.field('record_proof', go.ptr(go.struct('cli.showProof', () => [go.field('result', S), go.field('command', S)])), 'omitempty'),
   go.field('params', go.map(S)), go.field('vars', go.map(S)),
   go.field('definition', go.struct('cli.showResolved', () => [go.field('file', S), go.field('from', S)])),
   go.field('skill', go.ptr(go.struct('cli.showSkill', () => [
@@ -151,6 +152,7 @@ function showDoc(abs: string, lane: Lane, errors: ContractError[], hostEffective
         hub: { verbs: nn(s.hub), attrs: nn(s.hubAttrs), allowed: nn(s.hubAllowed()) }, wrap_attrs: nn(s.wrapAttrs),
         fast_check_proof: s.fastCheckProof && { result: s.fastCheckProof.result, command: s.fastCheckProof.command },
         facts_proof: s.factsProof && { result: s.factsProof.result, command: s.factsProof.command },
+        fixup_only: s.fixupOnly, record_proof: s.recordProof && { result: s.recordProof.result, command: s.recordProof.command },
         params: nm(s.params), vars: nm(s.vars), definition: { file: def.path, from: def.from }, skill,
         host_effective: hostEffective[i], effective: new Map(), skip: new Map(), by: new Map(), param_values: new Map(), access: s.access,
       };

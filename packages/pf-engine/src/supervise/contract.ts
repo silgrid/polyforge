@@ -123,6 +123,17 @@ export interface StepOwnerWait {
   askAt?: string;
 }
 
+/**
+ * The dispatch's agent waits for a command-level heavy-run slot (`pf step heavy`) while its process stays resident;
+ * like an owner wait, waiting=true stops every rule and false resumes them.
+ */
+export interface StepHeavyWait {
+  readonly kind: 'step_heavy_wait';
+  step: string;
+  spawnN: number;
+  waiting: boolean;
+}
+
 /** Closes a dispatch. */
 export interface StepEnded {
   readonly kind: 'step_ended';
@@ -154,6 +165,7 @@ export type Fact =
   | StepStarted
   | StepWaitingHuman
   | StepOwnerWait
+  | StepHeavyWait
   | StepQueued
   | StepEnded
   | StepRetryWait

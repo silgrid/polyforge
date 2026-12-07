@@ -49,7 +49,7 @@ STEP_TEXT = os.path.join(WORKFLOWS, "epic", "steps", "build.md")
 REVIEW_TEXT = os.path.join(WORKFLOWS, "_shared", "skills", "review.md")
 
 FACTS_LINE = re.compile(
-    r'`"\$PF_PYTHON" "\$PF_SHARED_DIR/scripts/facts\.py" (build|carries|plan-conformance|analysis)([^`]*)`',
+    r'`(?:pf step heavy -- )?"\$PF_PYTHON" "\$PF_SHARED_DIR/scripts/facts\.py" (build|carries|plan-conformance|analysis)([^`]*)`',
     re.ASCII,
 )
 
