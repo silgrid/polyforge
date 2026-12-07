@@ -57,6 +57,8 @@ check '产品名 Polyforge' test "$(jq -r .build.productName "$client/package.js
 run rm -rf "$client/release" "$client/out"
 mac_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE
   "PF_APP_RELEASE=$VERSION" "PF_KIRI_RUNTIME_ARCHIVE=$KIRI_RUNTIME_ARCHIVE" "RCODESIGN=$RCODESIGN" "PF_DMG_TOOLS=$DMG_TOOLS")
+# Under the kit's umask 022 (dev-release.sh): a shell's 077 gave the ZIP 0700 directories and 0600 files (app.asar,
+# CodeResources, Resources/kiri; dev.31's are 0755/0644). verify-mac.py checks every entry.
 run_in "$client" "$L/mac-preflight.log" flock "$HEAVY_LOCK" "${mac_env[@]}" npm run package:mac -- --preflight
 run_in "$client" "$L/mac-package.log" flock "$HEAVY_LOCK" "${mac_env[@]}" npm run package:mac
 check "$built_zip 已生成" test -s "$client/release/$built_zip"

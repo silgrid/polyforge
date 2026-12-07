@@ -189,7 +189,7 @@ done
 say "handoff：$W/handoff.md（$( (( complete )) && echo 完成 || echo 未完成)）"
 
 (( complete )) || exit 0
-mkdir -p "$STATE_DIR"
+install -d -m 0700 "$STATE_DIR"
 LAST_VERSION=$VERSION LAST_MODE=$MODE LAST_RUN=$W LAST_COMMIT=$commit
 env_write "$STATE_DIR/.last-release.env.tmp" LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT
 mv -T "$STATE_DIR/.last-release.env.tmp" "$STATE_DIR/last-release.env"

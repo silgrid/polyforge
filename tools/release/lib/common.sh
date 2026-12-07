@@ -971,17 +971,16 @@ resume_source_ok() {
 # files, which electron-vite then bundles into out/: test:desktop refuses any .node, a Mac package must not carry them;
 # dev.22 handoff §5.8); the client's node_modules/electron (client/test/desktop-smoke.mjs starts
 # ./node_modules/electron/dist/electron from client/, and the workspaces install hoists electron to SRC/node_modules:
-# a link to it); then the Electron binary (test:desktop, package:mac). Under umask 022 whatever the caller's (a release
-# shell's 077 left node_modules 0700/0600): images' test-in-image.sh mounts node_modules into the image, where the tests
-# run as node (1000:1000) and must read it; the run directory W stays 0700, and a bind mount needs no traversable
-# parent. A subshell: the caller's umask is left as it was. A clean install: npm ci empties node_modules but keeps the
+# a link to it); then the Electron binary (test:desktop, package:mac). Under the kit's umask 022 (dev-release.sh,
+# precheck.sh; a shell's 077 left node_modules 0700/0600): images' test-in-image.sh mounts node_modules into the image,
+# where the tests run as node (1000:1000) and must read it; the run directory W stays 0700, and a bind mount needs no
+# traversable parent. A clean install: npm ci empties node_modules but keeps the
 # directory, so a deps re-run over a tree installed under 077 kept its 0700 root; SRC/node_modules and every workspace's
 # node_modules (package-lock.json's workspaces; the client's, with the electron link, among them) are removed first.
 # Dry-run aware: the deps step, precheck --gates.
-snapshot_deps() (
+snapshot_deps() {
   local src=$1 log=$2 client=$1/apps/client ws list=''
   local -a workspaces=()
-  run umask 022
   if ! dry; then
     list=$(jq -r '.packages | keys[] | select(. != "" and (contains("node_modules") | not))' "$src/package-lock.json") ||
       { echo "读不了 $src/package-lock.json 的 workspaces" >&2; return 1; }
@@ -998,7 +997,7 @@ snapshot_deps() (
   if dry || [[ ! -x $client/node_modules/electron/dist/electron ]]; then
     run_in "$client" "$log-electron-install.log" node node_modules/electron/install.js || return 1
   fi
-)
+}
 # page_text_scan WEB: the built page WEB (build:web's output, a Bundle's web/) carries none of PAGE_FORBIDDEN in its
 # assets' JavaScript. Prints every hit (text and files) and fails; fails too when WEB/assets cannot be read.
 page_text_scan() {

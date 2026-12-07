@@ -39,6 +39,11 @@ set -uo pipefail
 # test servers run in another mode. Dropped before this script runs its first command (lib/common.sh, which every step
 # sources, drops it too).
 unset NODE_ENV
+# Files the kit writes get the modes the gates and the released packages assume (dev.31's machine ran under 022): umask
+# 022 whatever the caller's. A host shell's 077 made test fixtures, packages and build contexts 0700/0600 (verify's
+# test-unit, service-test and site-test failed; the Mac ZIP, the AIHub image). What must stay private is made so
+# explicitly, not by the umask: WORK 0700 (below).
+umask 022
 # shellcheck source=lib/common.sh
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/common.sh"
 
@@ -64,7 +69,7 @@ done
 [[ -z $ui_host || ( -n $ui_session && -n $ui_version ) ]] || die '--ui-host 要同时给 --ui-session 与 --ui-version（密码走 stdin）'
 client_out=${client_out:-$root/client/out}
 work=${work:-$SESSIONS/$(date -u +%Y%m%dT%H%M%SZ)-286-precheck-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')}
-mkdir -p "$work" || die "建不了 $work"
+install -d -m 0700 "$work" || die "建不了 $work"
 report=$work/report.txt
 fails=0
 lines=()
