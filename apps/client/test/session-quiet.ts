@@ -182,3 +182,84 @@ export async function runningSubagentsFold(page: Page, request: APIRequestContex
   await expect(body.locator('details.session-tool .session-tool-status')).toHaveText(['已完成', '已完成', '已完成']);
   await expect(thread(page).locator('.session-tools > .session-tool-group')).toHaveCount(0);
 }
+
+/**
+ * A turn's thinking summaries (the turn's replies as Pi streams them, and Claude through its adapter): the first streams
+ * open above its reply and folds to one line once its text comes; thinking before a call is a reply of its own; ended, the
+ * turn folds and its answer keeps its summary on one line, also read back. `shown`: 显示思考过程 is on; off, no summary
+ * shows, only the at-work line while the model thinks.
+ */
+export async function thinkingTurn(page: Page, request: APIRequestContext, id: 'seed-claude' | 'seed-pi', shown = true) {
+  const name = id === 'seed-claude' ? /^Claude 历史/ : /^Pi 历史/;
+  const ask = say('user', '核对清单第三项');
+  const rows = { now: [['u1', ask]] as Row[] };
+  await routeHistory(page, id, () => rows.now);
+  await emit(request, id, { type: 'agent_start' });
+  await open(page, name);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain(id);
+  const update = (assistantMessageEvent: object) => emit(request, id, { type: 'message_update', assistantMessageEvent });
+  const at = Date.now();
+  const thinking = (text: string, durationMs?: number) => ({ type: 'thinking', thinking: text, ...(durationMs ? { durationMs } : {}) });
+  const folds = thread(page).locator('.session-thinking');
+  const toggles = folds.locator('.session-thinking-toggle');
+
+  await emit(request, id, { type: 'message_start', message: { role: 'assistant', content: [], timestamp: at } });
+  await update({ type: 'thinking_start', contentIndex: 0 });
+  await update({ type: 'thinking_delta', contentIndex: 0, delta: '先看清单，' });
+  if (shown) {
+    await expect(toggles).toHaveCount(1);
+    await expect(toggles).toHaveAttribute('aria-expanded', 'true');
+    await expect(folds.locator('.session-thinking-body')).toHaveText('先看清单，');
+    await update({ type: 'thinking_delta', contentIndex: 0, delta: '再核对第三项。' });
+    await expect(folds.locator('.session-thinking-body')).toHaveText('先看清单，再核对第三项。');
+  } else {
+    await update({ type: 'thinking_delta', contentIndex: 0, delta: '再核对第三项。' });
+    await expect(thread(page).locator('.session-working')).toContainText('思考中');
+    await expect(folds).toHaveCount(0);
+  }
+  await update({ type: 'thinking_end', contentIndex: 0 });
+  await update({ type: 'text_delta', contentIndex: 1, delta: '先读清单。' });
+  await expect(thread(page).getByRole('article').filter({ hasText: '先读清单。' })).toBeVisible();
+  // Its text came: the summary folds to one line.
+  if (shown) await expect(toggles).toHaveAttribute('aria-expanded', 'false');
+  const first = { role: 'assistant', content: [thinking('先看清单，再核对第三项。', 2400), say('assistant', '先读清单。').content[0]], timestamp: at };
+  await emit(request, id, { type: 'message_end', message: first });
+  if (shown) await expect(thread(page).getByRole('button', { name: '思考过程 · 已思考 2 秒' })).toHaveAttribute('aria-expanded', 'false');
+  // Thinking before a call, with no text: a reply of its own.
+  const quiet = { role: 'assistant', content: [thinking('要读 checklist.md。')], timestamp: at + 1 };
+  await emit(request, id, { type: 'message_end', message: quiet });
+  const read = { toolCallId: 'think-read', toolName: 'read', toolKey: '00000000-0000-4000-8000-000000000369' };
+  await emit(request, id, { type: 'tool_execution_start', ...read, args: { path: 'checklist.md' } });
+  await emit(request, id, { type: 'tool_execution_end', ...read, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } });
+  const answer = { role: 'assistant', content: [thinking('第三项缺签字。', 1000), say('assistant', '第三项缺少签字。').content[0]], timestamp: at + 2 };
+  rows.now = [['u1', ask], ['a1', first], ['a2', quiet],
+    ['read', { type: 'tool', toolKey: read.toolKey, toolName: 'read', args: { path: 'checklist.md' }, ended: true, isError: false, output: 'ok' }],
+    ['a3', answer]];
+  expect((await request.post('/__fixture/release', { data: { id, reply: answer } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+
+  for (const pass of ['live', 'reload']) {
+    if (pass === 'reload') {
+      await page.reload();
+      if ((page.viewportSize()?.width ?? 1280) < 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
+      await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name }).click();
+    }
+    // Ended: the process folds, the reply of thinking alone counting as no message; the answer keeps its summary folded.
+    await expect(fold(page), pass).toHaveAccessibleName(/^过程详情：\s*1 条消息 · 1 次工具调用$/);
+    const final = thread(page).getByRole('article').filter({ hasText: '第三项缺少签字。' });
+    await expect(final, pass).toBeVisible();
+    if (!shown) {
+      await expect(folds, pass).toHaveCount(0);
+      continue;
+    }
+    const summary = final.getByRole('button', { name: '思考过程 · 已思考 1 秒' });
+    await expect(summary, pass).toHaveAttribute('aria-expanded', 'false');
+    await summary.click();
+    await expect(final.locator('.session-thinking-body'), pass).toHaveText('第三项缺签字。');
+    // In the process: the first reply's summary and the reply of thinking alone.
+    await fold(page).click();
+    await expect(thread(page).locator('.session-process-body .session-thinking-toggle'), pass)
+      .toHaveText(['思考过程 · 已思考 2 秒', '思考过程']);
+  }
+}

@@ -143,6 +143,8 @@ export function PreferencesPage({ props, navigate }: { props: SettingsViewProps;
       <InlineRadio label="发送快捷键" className="pf-settings-row" description="手机上回车总是换行，用发送按钮发送。"
         value={prefs?.chatSendKey} options={shortcuts}
         onChange={when('chatSendKey', (value: string) => save!({ chatSendKey: value as SettingsPreferences['chatSendKey'] }))} />
+      <InlineSwitch label="显示思考过程" description="在回复上方显示模型的思考摘要；关闭后只显示「思考中」。" checked={prefs?.chatShowThinking ?? true}
+        onChange={when('chatShowThinking', (chatShowThinking: boolean) => save!({ chatShowThinking }))} />
     </Section>
     {props.sessionFilter && <Section title="侧栏" scope="host">
       <SessionFilterRows filter={props.sessionFilter} onChange={props.onChangeSessionFilter} />

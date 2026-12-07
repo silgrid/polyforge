@@ -16,7 +16,7 @@ import { FileLinkProvider, useFileLinks } from './FileLinks.tsx';
 import { ContextMeter } from './SessionContextMeter.tsx';
 import { DialogCard } from './SessionDialog.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
-import { MessageLocks, MessageRow, StreamRate, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
+import { MessageLocks, MessageRow, ShowThinking, StreamRate, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
 import { reuseHistory } from './history-reuse.ts';
@@ -216,6 +216,8 @@ export type SessionPanelProps = {
   onForgetFork?: () => void;
   /** 'modifier' sends with Ctrl/⌘+Enter and leaves Enter for new lines. */
   sendKey?: 'enter' | 'modifier';
+  /** 显示思考过程: a reply's thinking summary above its text. */
+  showThinking?: boolean;
   location?: SessionLocation;
   /** Offered in the composer until the session has its first message. */
   harnessChoice?: HarnessChoice;
@@ -262,8 +264,8 @@ function OwnComposer(props: Omit<PanelProps, 'composer' | 'updateComposer'>) {
 }
 
 function SessionBody({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
-  sendKey = 'enter', location, harnessChoice, onManageConnections, onNewSession, readOnly, landmark = 'region', label = '当前会话',
-  showLocation = true }: PanelProps) {
+  sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, landmark = 'region',
+  label = '当前会话', showLocation = true }: PanelProps) {
   const { id } = session;
   const { key } = connection;
   const unavailable = runtimeCapability(session.harness, connection.claude);
@@ -275,6 +277,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const [reply] = useState(() => new StreamedReply());
   const [activity] = useState(() => new TurnActivity());
   const [streaming, setStreaming] = useState(false);
+  // Thinking alone shows the streamed row only while 显示思考过程 is on.
+  useLayoutEffect(() => {
+    reply.showThinking = showThinking;
+    setStreaming(reply.shows);
+  }, [reply, showThinking]);
   const [tools, dispatchTools] = useReducer(reduceToolRuns, emptyToolRuns);
   const [status, setStatus] = useState<Lease>({ running: connection.list.running.includes(id), awaiting: connection.list.awaiting.includes(id) });
   const [leaseKnown, setLeaseKnown] = useState(false);
@@ -457,7 +464,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     const outbox = sendQueue();
     const address = { key, id };
     const showError = (failure: unknown) => { if (!closed) setError(errorText(failure)); };
-    const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp) => setStreaming(reply.update(next, stamp));
+    const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts?: Blocks) =>
+      setStreaming(reply.update(next, stamp, thoughts));
 
     /** The host showed the message: it leaves the end of the conversation, and the send queue if it waited there. */
     function shown(requestId: string) {
@@ -810,7 +818,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           // A turn that background work woke starts with its notice row (store.ts), which no live event carries.
           void readHistory();
           break;
-        case 'snapshot': setBlocks(event.blocks, event.reply); break;
+        case 'snapshot': setBlocks(event.blocks, event.reply, event.thinking); break;
+        case 'thinking-delta': setStreaming(reply.think(event.index, event.text)); break;
         case 'delta':
           setBlocks(parts => ({ ...parts, [event.index]: (parts[event.index] ?? '') + event.text }));
           break;
@@ -1489,7 +1498,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
   const Root = landmark === 'main' ? 'main' : 'section';
   const Title = landmark === 'main' ? 'h1' : 'h2';
-  return <Root className="session-view" aria-label={label} data-rail={turns.length > 0 || undefined}>
+  return <ShowThinking.Provider value={showThinking}><Root className="session-view" aria-label={label} data-rail={turns.length > 0 || undefined}>
     <Title className="session-sr-only">{session.title}</Title>
     <div className="session-transcript-frame">
       <section ref={thread} className="session-thread" aria-label="会话历史" {...historyPull.handlers} onScroll={event => {
@@ -1642,7 +1651,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       {noModels && <p className="session-composer-hint" role="status">暂无可用模型。
         {onManageConnections && <button type="button" className="session-link" onClick={onManageConnections}>管理连接</button>}</p>}
     </div></div>
-  </Root>;
+  </Root></ShowThinking.Provider>;
 }
 
 function readPosition(el: HTMLElement, follow: boolean): ReadingPosition {

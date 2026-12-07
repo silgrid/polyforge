@@ -685,6 +685,64 @@
   white-space: nowrap;
 }
 
+/* A reply's thinking summary above its text (pi-web ThinkingBlock): a muted line that opens the summary on a line in
+   the muted tone; open while the model thinks and no text has come. */
+.session-thinking {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  margin-block-end: 6px;
+}
+
+.session-view .session-thinking-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 1px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  text-align: start;
+}
+
+.session-view .session-thinking-toggle:not(:disabled):hover {
+  background: transparent;
+  color: var(--text);
+}
+
+.session-thinking-toggle > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  transition: transform .15s;
+}
+
+.session-thinking-toggle[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+
+.session-thinking[data-live] .session-thinking-toggle > span {
+  animation: session-working-pulse 1.6s ease-in-out infinite;
+}
+
+.session-thinking-body {
+  max-height: 320px;
+  overflow: auto;
+  padding: 2px 0 2px 10px;
+  border-inline-start: 2px solid var(--line);
+  color: var(--muted);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 /* A tool card is pi-web's ToolCallCard: a rounded card in the call's tone (green, red for a failed call), one header
    line (the call, a one-line preview, its state, the chevron), the body under a divider in the tone. */
 .session-tool {
@@ -1768,8 +1826,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .session-process-toggle > svg {
+  .session-process-toggle > svg,
+  .session-thinking-toggle > svg {
     transition: none;
+  }
+
+  .session-thinking[data-live] .session-thinking-toggle > span {
+    animation: none;
   }
 
   :is(.session-working-dots > i, .session-tool[data-state='running'] .session-tool-status::before) {

@@ -293,7 +293,7 @@ function ProcessFold({ id, label, defaultOpen, reveal, children, after }: {
 /** A row of the transcript: a message (rendered once its turn says whether it shows its model), a call, or a node. */
 type Row = {
   node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; role?: Message['role'] | 'notice'; key?: string;
-  timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean;
+  timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean; silent?: boolean;
 };
 
 /**
@@ -385,6 +385,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   const toolRow = (run: ToolRun): Row => ({ run, tool: true });
   const messageRow = (message: Message, index: number): Row => ({
     message: { value: message, index }, role: message.role, timestamp: message.timestamp, key: message.entryId ?? `index-${index}`,
+    ...(message.role === 'assistant' && !message.text.trim() && !message.images?.length ? { silent: true } : {}),
     ...(message.model ? { model: { id: message.model, ...(message.provider ? { provider: message.provider } : {}) } } : {}),
   });
 
@@ -441,7 +442,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
           {group.map(item => card(item, false))}
         </section>);
       } else {
-        const inline = !richCard(run) && firstToolEntry.has(run.key) && list[index - 1]?.role === 'assistant' && !list[index + 1]?.run;
+        const inline = !richCard(run) && firstToolEntry.has(run.key) && list[index - 1]?.role === 'assistant' && !list[index - 1]?.silent &&
+          !list[index + 1]?.run;
         nodes.push(card(run, inline));
       }
     }
