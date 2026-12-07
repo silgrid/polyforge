@@ -202,12 +202,6 @@ function applyLive(core: CellCore, key: string, cfg: Config): void {
     case 'step_timeout':
       live.setStepTimeout(d.stepTimeout);
       return;
-    case 'ask_auto_reply_enabled':
-      live.setAskAutoReplyEnabled(d.askAutoReplyEnabled);
-      return;
-    case 'ask_auto_reply_timeout':
-      live.setAskAutoReplyTimeout(d.askAutoReplyTimeout);
-      return;
     case 'stall_window':
       live.setStallWindow(d.stallWindow);
       return;
@@ -404,10 +398,6 @@ export function configValueChanged(next: Config, baseline: Config, key: string):
       return next.claudeBin !== baseline.claudeBin;
     case 'step_timeout':
       return a.stepTimeout !== b.stepTimeout;
-    case 'ask_auto_reply_enabled':
-      return a.askAutoReplyEnabled !== b.askAutoReplyEnabled;
-    case 'ask_auto_reply_timeout':
-      return a.askAutoReplyTimeout !== b.askAutoReplyTimeout;
     case 'stall_window':
       return a.stallWindow !== b.stallWindow;
     case 'harness_root':

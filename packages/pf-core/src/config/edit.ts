@@ -451,7 +451,6 @@ export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: s
         case 'max_concurrent_bars':
         case 'bar_load_threshold':
         case 'cell_max_concurrent_jobs':
-        case 'ask_auto_reply_enabled':
           return { value: trimSpace(val), items: [] };
         default:
           return { value: goQuote(val), items: [] };

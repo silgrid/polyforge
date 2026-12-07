@@ -25,7 +25,7 @@ import {
   takeMessageResume,
   undeliveredMessages,
 } from '../../src/driver/interact/index.ts';
-import { askEnv, asks, needs, seedAutoAnswerCapsule, tempDir, waitUntil } from './helpers.ts';
+import { askEnv, asks, needs, seedAskCapsule, tempDir, waitUntil } from './helpers.ts';
 
 /** A step run with the RelayRun face: records the messages it took; a watch whose proofs the test sets. */
 class FakeRelayRun {
@@ -68,7 +68,7 @@ async function takeOne(d: DriverCore, rl: RelayState, awaiting = false): Promise
 
 async function parkedEnv(t: Parameters<typeof tempDir>[0]) {
   const dir = await tempDir(t);
-  const ask = await seedAutoAnswerCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z', true);
+  const ask = await seedAskCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z');
   const e = await askEnv(t, dir, 1000);
   return { ...e, ask };
 }

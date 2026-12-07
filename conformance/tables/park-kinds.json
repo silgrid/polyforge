@@ -1,0 +1,6 @@
+{
+  "note_prefix": "parked:",
+  "kinds": ["question", "rework-exhausted", "human-gate", "approval", "env", "engine"],
+  "step_kinds": ["question", "human-gate", "approval", "env"],
+  "step_default": "env"
+}

@@ -51,7 +51,6 @@ import {
 import {
   askPollMs,
   askWarmWindowMs,
-  autoAnswer,
   AwaitingOwnerEnd,
   inLeaseInterval,
   markAwaitingOwner,
@@ -626,11 +625,7 @@ export async function awaitDispatch(
         tickReady = false;
         nextTick = Date.now() + pollMs;
         await relayConfirm(d, rl);
-        if (awaiting !== null) {
-          const asked: AwaitingOwnerEnd = awaiting;
-          if (await autoAnswer(d, asked.ask)) return await endWarm(); // the standing authorization answered
-          continue;
-        }
+        if (awaiting !== null) continue;
         const ask = await openAsk(d, stepID, n);
         if (ask === null) continue;
         awaiting = new AwaitingOwnerEnd(ask, now(d));

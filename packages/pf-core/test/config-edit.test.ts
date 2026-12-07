@@ -106,13 +106,12 @@ test('TestConfigKeyParsing', () => {
   assert.equal(errorOf(() => parseConfigKey('[workspace.x]')).message, 'config: line 0: section key must be a quoted path: [workspace."<path>"]');
   assert.equal(errorOf(() => parseConfigKey('[workspace.xy]')).message, 'config: line 0: section key must be a QUOTED path: [workspace."<path>"]');
   assert.equal(errorOf(() => parseConfigKey('nope')).message,
-    'config: unknown key "nope" — the known keys are the flat keys (server, api_key, daemon_socket, user_id, claude_bin), the [daemon] keys (step_timeout, stall_window, ask_warm_window, ask_auto_reply_enabled, ask_auto_reply_timeout, harness_root, operator_agent_dir, python, container_engine, max_concurrent_jobs, max_concurrent_tasks, max_concurrent_bars, bar_load_threshold, command_path, cell_max_concurrent_jobs, machine_id, heartbeat_every, agent_language, transient_error_patterns, model_error_patterns, slow_model_median_latency, slow_model_p90_latency), memory_policy.<default|project>.record|skip, step_tiers.<tier> and whole [workspace."<path>"] sections');
+    'config: unknown key "nope" — the known keys are the flat keys (server, api_key, daemon_socket, user_id, claude_bin), the [daemon] keys (step_timeout, stall_window, ask_warm_window, harness_root, operator_agent_dir, python, container_engine, max_concurrent_jobs, max_concurrent_tasks, max_concurrent_bars, bar_load_threshold, command_path, cell_max_concurrent_jobs, machine_id, heartbeat_every, agent_language, transient_error_patterns, model_error_patterns, slow_model_median_latency, slow_model_p90_latency), memory_policy.<default|project>.record|skip, step_tiers.<tier> and whole [workspace."<path>"] sections');
 });
 
-test('key model: classes and schemas (w74, w159, w51, w473, autoanswer)', () => {
+test('key model: classes and schemas (w74, w159, w51, w473)', () => {
   assert.equal(configClassOf('max_concurrent_tasks'), ConfigLive);
-  assert.equal(configClassOf('ask_auto_reply_enabled'), ConfigLive);
-  assert.equal(configClassOf('ask_auto_reply_timeout'), ConfigLive);
+  for (const gone of ['ask_auto_reply_enabled', 'ask_auto_reply_timeout']) assert.equal(configClassOf(gone), null, gone);
   assert.equal(configClassOf('nope'), null);
   assert.deepEqual(configSchema('max_concurrent_tasks'), { kind: 'int', min: 1 });
   assert.deepEqual(configSchema('container_engine'), { kind: 'enum', values: ['docker', 'podman'] });
@@ -124,19 +123,10 @@ test('key model: classes and schemas (w74, w159, w51, w473, autoanswer)', () => 
   const k = parseConfigKey('[daemon] container_engine');
   assert.deepEqual([k.kind, k.name, classOfKey(k)], ['daemon', 'container_engine', ConfigRestartOnly]);
   assert.ok(configKeys().includes('container_engine'));
-  assert.equal(configKeys().length, 28); // 31 less the three summarize.* keys (dev.30 D4)
+  assert.equal(configKeys().length, 26); // 31 less the three summarize.* keys and the two automatic-reply keys
 });
 
-test('TestAutoAnswerConfigKeys (writer half)', () => {
-  for (const [key, val, check] of [
-    ['ask_auto_reply_enabled', 'true', (s: string) => parseConfigText('cli.toml', s).daemon.askAutoReplyEnabled === true],
-    ['ask_auto_reply_timeout', '30m', (s: string) => parseConfigText('cli.toml', s).daemon.askAutoReplyTimeout === 30n * 60_000_000_000n],
-  ] as const) {
-    const { value } = configSetValue(parseConfigKey(key), [val]);
-    const c = new ConfigLines('[daemon]\n');
-    c.setDaemon(key, value);
-    assert.ok(check(c.toString()), key);
-  }
+test('configSetValue renders each key class', () => {
   assert.equal(configSetValue(parseConfigKey('max_concurrent_tasks'), [' 8 ']).value, '8');
   assert.equal(configSetValue(parseConfigKey('step_timeout'), ['45m']).value, '"45m"');
   assert.equal(configSetValue(parseConfigKey('model.source'), ['shared-default']).value, '"shared-default"');
