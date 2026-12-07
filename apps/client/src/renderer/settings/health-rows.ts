@@ -2,7 +2,7 @@
 // (workstation/service/host-health.ts runs `pf --json doctor`) with a Chinese title, one of 5 classes, one sentence and
 // the fix a row offers, and the states other settings pages already read from their own routes (system packages, the
 // host image, the built-in AIHub, the container engine, remote access, the download origins) plus what the check read
-// itself (the state volume's disk, the container network). Nothing is judged again here: a row's status is the one
+// itself (the state volume's disk, the container network, the host's umask). Nothing is judged again here: a row's status is the one
 // doctor or that route gave (the disk's 70% and 95% are this page's, owner 12-06). A doctor row with items (its tools)
 // lists them as parts, each with its own fix: a mise toolchain → 开发环境 (装, or 设默认 when mise has it without a
 // default), a command its hint names → 复制命令, a tool Ubuntu's packages bring → 系统软件包 where this host installs
@@ -46,6 +46,8 @@ export type HealthInputs = {
   origins?: HealthOrigin[];
   disk?: HealthDisk;
   containerNetwork?: ContainerNetwork;
+  /** The host's umask (host-health.ts), four octal digits. */
+  umask?: string;
   packages?: SystemPackagesView;
   image?: HostImageCheck;
   /** Why the channel's image could not be read. */
@@ -233,6 +235,20 @@ function diskRow(disk: HealthDisk): HealthRow {
     summary: `已用 ${Math.floor(share * 100)}%（${formatBytes(disk.usedBytes)}，剩 ${formatBytes(disk.availableBytes)}），在 ${disk.path}。${tail}` };
 }
 
+/**
+ * The umask terminals, sessions and steps inherit: 提醒 when it takes the read bit from the group or others, since images
+ * built, archives packed and files handed to containers on the host then fail to read them.
+ */
+function umaskRow(umask: string): HealthRow {
+  const mask = Number.parseInt(umask, 8);
+  const octal = (mode: number) => (mode & ~mask).toString(8);
+  const hidden = (mask & 0o044) !== 0;
+  const modes = `新建的文件是 ${octal(0o666)}、文件夹是 ${octal(0o777)}`;
+  return { id: 'umask', group: 'storage', title: '新建文件的权限', status: hidden ? 'warn' : 'pass',
+    summary: hidden ? `${modes}，别的用户和容器读不到（umask ${umask}）：在主机里构建镜像、打包，或把文件交给容器时可能失败。`
+      : `${modes}，别的用户和容器读得到（umask ${umask}）。` };
+}
+
 function componentRows(input: HealthInputs): HealthRow[] {
   const rows: HealthRow[] = [];
   if (input.image) {
@@ -274,6 +290,7 @@ export function healthRows(input: HealthInputs): HealthRow[] {
   if (input.packages) rows.push(...packagesRows(input.packages));
   rows.push(...componentRows(input));
   if (input.disk) rows.push(diskRow(input.disk));
+  if (input.umask) rows.push(umaskRow(input.umask));
   for (const origin of input.origins ?? []) {
     rows.push({ id: `origin:${origin.id}`, group: 'network', title: originTitles[origin.id], status: origin.ok ? 'pass' : 'warn',
       summary: origin.ok ? `连得上 ${origin.host}。` : origin.message ?? `连不上 ${origin.host}。` });

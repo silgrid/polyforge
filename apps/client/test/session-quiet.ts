@@ -116,7 +116,7 @@ const say = (role: 'user' | 'assistant', text: string) => ({ role, content: [{ t
 /**
  * A turn answered while three background sub-agents it started still run. They fold with its other calls, the
  * running list above the composer is their one live place; an item of it shows its card in the fold — straight away, or
- * (`detail`: a task with a detail panel, as Claude's background sub-agents are) through the panel's 「跳到启动处」. Ended,
+ * (`detail`: a task with a detail panel, as Claude's background sub-agents are) through the panel's 「定位」. Ended,
  * they leave the list and their cards stay in the fold.
  */
 export async function runningSubagentsFold(page: Page, request: APIRequestContext, id: 'seed-claude' | 'seed-pi', detail: boolean) {
@@ -166,7 +166,7 @@ export async function runningSubagentsFold(page: Page, request: APIRequestContex
   if (detail) {
     const panel = page.getByRole('dialog', { name: '子 Agent 详情' });
     await expect(panel.getByRole('heading', { level: 2 })).toHaveText('核对第 2 部分');
-    await panel.getByRole('button', { name: '跳到启动处' }).click();
+    await panel.getByRole('button', { name: '定位' }).click();
   }
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'true');
   const body = thread(page).locator('.session-process-body');
