@@ -290,8 +290,9 @@ made from where the deploy runs.
 The plain `:8080` stays published while the domain is new
 (`AIHUB_PLAIN_PORT=open`, the default; the plan says so). Once
 `https://<domain>/` works and the hosts point at it, set
-`AIHUB_PLAIN_PORT=local` and deploy again: the AIHub then answers on
-`127.0.0.1:8080` only (the deploy's own polls still reach it). `local` is
+`AIHUB_PLAIN_PORT=local` and deploy again: the AIHub's `8080` is then bound
+to the server's loopback address only (the deploy's own polls on the
+server still reach it). `local` is
 refused while no front answers for the domain, so both ways in never
 close at once; `open` publishes `8080` again. A front serving another
 domain is changed by hand (stop `aihub-https`, then deploy). Server mode
