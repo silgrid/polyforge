@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import type { BackgroundTask, ToolArgs } from '@polyforge/shared';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, Transport } from '../shared/contract.ts';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { SessionIcon } from './SessionIcon.tsx';
-import { agentLabel, toolStateLabel, toolTitle } from './SessionTools.tsx';
+import { agentLabel, ToolCard } from './SessionTools.tsx';
 import { elapsed, fullLog, logLimit, mergeLog } from './session-running.ts';
 import type { LogRange } from './session-running.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
@@ -109,42 +109,62 @@ function TaskLog({ read, running }: { read: (before?: number) => Promise<Backgro
   </div>;
 }
 
-/** A background sub-agent's tool calls and its own session, read only, re-read while it runs. */
-function AgentTranscript({ read, running, onProfile, onTranscript }: {
-  read: () => Promise<BackgroundTranscript>; running: boolean; onProfile: (profile: string) => void;
+// pi-web's page of a sub-agent's process (CLAUDE_SUBAGENT_PAGE_SIZE): the first steps, the rest behind 「再显示 N 条」.
+const stepPage = 25;
+
+/**
+ * A sub-agent's body as pi-web's (ClaudeSubagentBody): its task, its process — replies, calls in the session's own tool
+ * cards, later prompts as 插话 — and, once it ended, its result. Its session is read now and re-read while it runs.
+ */
+function AgentBody({ read, running, prompt, result, onProfile, onTranscript }: {
+  read: () => Promise<BackgroundTranscript>; running: boolean;
+  /** The task as the starting call gave it, for a session whose first prompt the read left out. */
+  prompt?: string;
+  result?: string;
+  onProfile: (profile: string) => void;
   onTranscript?: (transcript: BackgroundTranscript) => void;
 }) {
   const [transcript, setTranscript] = useState<BackgroundTranscript>();
+  const [all, setAll] = useState(false);
   const error = useTaskRead(read, running, transcriptPollMs, (next: BackgroundTranscript) => {
     setTranscript(next);
     onTranscript?.(next);
     if (next.subagentType) onProfile(next.subagentType);
   });
   const view = useFollow(transcript);
-  const tools = transcript?.rows.flatMap(row => row.kind === 'tool' ? [row] : []) ?? [];
-  const messages = transcript?.rows.flatMap(row => row.kind === 'message' ? [row.message] : []) ?? [];
+  const rows = transcript?.rows ?? [];
+  // The first prompt is the task; a later one is a steer (from the page or the parent model).
+  const first = transcript && !transcript.hasMore ? rows.findIndex(row => row.kind === 'message' && row.message.role === 'user') : -1;
+  const firstRow = rows[first];
+  const task = firstRow?.kind === 'message' ? firstRow.message.text : prompt;
+  const steps = rows.filter((_, index) => index !== first);
+  const shown = all ? steps : steps.slice(0, stepPage);
   return <div className="session-running-detail-scroll" ref={view.box} onScroll={view.onScroll}>
-    {!transcript ? <p className="session-running-detail-muted" role="status">{error ? '' : '正在读取子会话记录…'}</p> : <>
-      <section className="session-running-detail-part" aria-label="工具调用">
-        <h3>工具调用 {tools.length} 次</h3>
-        {tools.length > 0 ? <ol className="session-tool-steps">{tools.map((tool, index) => {
-          // A call still running when its agent ended has no reported outcome.
-          const state = tool.status === 'running' && !running ? 'unknown' : tool.status;
-          return <li key={index} data-state={state}><span title={tool.name}>{toolTitle(tool.name, tool.args)}</span>
-            <span className="session-tool-pill">{toolStateLabel[state]}</span></li>;
-        })}</ol> : <p className="session-running-detail-muted">暂无工具调用。</p>}
-      </section>
-      <section className="session-running-detail-part" aria-label="子会话记录">
-        <h3>子会话记录</h3>
+    {task && <section className="session-running-detail-part" aria-label="任务">
+      <h3>任务</h3>
+      <pre className="session-running-detail-task" tabIndex={0}>{task}</pre>
+    </section>}
+    {!transcript ? <p className="session-running-detail-muted" role="status">{error ? '' : '正在读取子会话记录…'}</p>
+      : <section className="session-running-detail-part" aria-label="过程">
+        <h3>过程</h3>
         {transcript.hasMore && <p className="session-running-detail-muted">只显示最近的记录。</p>}
-        {messages.length ? messages.map((message, index) => <article key={index} className="session-running-detail-message"
-          data-role={message.role}>
-          {/* The first prompt is the task; a later one is a steer (from the page or the parent model). */}
-          <span>{message.role === 'assistant' ? '回复' : !transcript.hasMore && messages.findIndex(row => row.role === 'user') === index ? '任务' : '插话'}</span>
-          {message.role === 'user' ? <p>{message.text}</p> : <SafeSessionMarkdown text={message.text} />}
-        </article>) : <p className="session-running-detail-muted">暂无消息。</p>}
-      </section>
-    </>}
+        {shown.length ? <div className="session-running-detail-steps">
+          {shown.map((row, index) => row.kind === 'tool'
+            // A call still running when its agent ended has no reported outcome.
+            ? <ToolCard key={index} run={{ key: `detail:${index}`, name: row.name, args: row.args,
+              status: row.status === 'running' && !running ? 'unknown' : row.status }} inline={false} settled={!running} open={false} />
+            : <article key={index} className="session-running-detail-message" data-role={row.message.role}>
+              {row.message.role === 'user' ? <><span>插话</span><p>{row.message.text}</p></> : <SafeSessionMarkdown text={row.message.text} />}
+            </article>)}
+          {steps.length > shown.length && <button type="button" className="session-link" onClick={() => setAll(true)}>
+            再显示 {steps.length - shown.length} 条</button>}
+        </div> : <p className="session-running-detail-muted">{running ? '还没有过程。' : '没有记录的过程。'}</p>}
+      </section>}
+    {!running && <section className="session-running-detail-part" aria-label="结果">
+      <h3>结果</h3>
+      {result?.trim() ? <div className="session-running-detail-result"><SafeSessionMarkdown text={result} /></div>
+        : <p className="session-running-detail-muted">没有结果</p>}
+    </section>}
     {error && <p className="session-running-detail-error" role="alert">读取子会话记录失败：{error}</p>}
   </div>;
 }
@@ -167,9 +187,14 @@ const steerLimit = 8 * 1024;
  * the box at once and is listed as 「正在发送…」 (polyforge#324), 「已排队」 once the host confirms it and 「已送达」 once it
  * shows up among the agent's prompts in its session; the next one goes once it is queued. A refused one stays listed
  * with the reason, 「重试」 and 「改后重发」 (back into the box); one whose outcome is unknown offers 「改后重发」 only, and
- * reads as 「已送达」 if it shows up in the session after all. Enter sends, Shift+Enter breaks the line.
+ * reads as 「已送达」 if it shows up in the session after all. Enter sends, Shift+Enter breaks the line. The box is the
+ * panel's foot for any sub-agent, as pi-web's: one that takes no steer has it disabled, with why.
  */
-function SteerBox({ send, transcript }: { send: (message: string) => Promise<void>; transcript?: BackgroundTranscript }) {
+function SteerBox({ send, transcript, reason }: {
+  send: (message: string) => Promise<void>; transcript?: BackgroundTranscript;
+  /** Why nothing can be sent now: the box shows it and stays disabled. */
+  reason?: string;
+}) {
   const [draft, setDraft] = useState('');
   const phone = usePhone();
   const [sent, setSent] = useState<SentSteer[]>([]);
@@ -197,7 +222,7 @@ function SteerBox({ send, transcript }: { send: (message: string) => Promise<voi
   }
 
   function submit() {
-    if (!text || tooLong || sending) return;
+    if (reason || !text || tooLong || sending) return;
     const id = nextId.current++;
     // Kept: the three latest, and every one that still needs the reader.
     setSent(items => [...items, { id, text, state: 'sending' as const, seen: promptsWith(latest.current, text) }]
@@ -218,16 +243,23 @@ function SteerBox({ send, transcript }: { send: (message: string) => Promise<voi
   }
 
   return <form className="session-running-steer" aria-label="插话" onSubmit={event => { event.preventDefault(); submit(); }}>
-    <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={2} value={draft} placeholder="给子 Agent 补充说明…"
-      onChange={event => setDraft(event.target.value)} onKeyDown={event => {
-        // On a phone Enter only breaks the line; 插话 sends (owner 2026-12-05).
-        if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-        event.preventDefault();
-        submit();
-      }} />
-    <div className="session-running-steer-row">
-      <p className="session-running-detail-muted">{tooLong ? `插话最长 ${formatBytes(steerLimit)}。` : '当前这一步（含正在运行的命令）结束后送达，不会打断它。'}</p>
-      <button type="submit" disabled={!text || tooLong || sending} title={sending ? '上一条插话排队后可发送' : undefined}>插话</button>
+    {(reason || tooLong) && <p className="session-running-detail-muted">{tooLong ? `插话最长 ${formatBytes(steerLimit)}。` : reason}</p>}
+    {/* The main composer's box (SessionView): the text and 发送 in one bordered row. */}
+    <div className="session-composer-box">
+      <div className="session-input-row">
+        <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={1} value={draft} disabled={Boolean(reason)}
+          placeholder="给子 Agent 补充说明…" onChange={event => setDraft(event.target.value)} onKeyDown={event => {
+            // On a phone Enter only breaks the line; 发送 sends.
+            if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            submit();
+          }} />
+        <div className="session-send-group"><div className="session-actions">
+          <button type="submit" className="primary session-command session-send" aria-label="发送"
+            title={sending ? '上一条插话排队后可发送' : '当前这一步（含正在运行的命令）结束后送达，不会打断它'}
+            disabled={Boolean(reason) || !text || tooLong || sending}><SessionIcon name="send" /></button>
+        </div></div>
+      </div>
     </div>
     {sent.length > 0 && <ol className="session-running-steer-sent" aria-label="已发送的插话">
       {sent.map(item => <li key={item.id} data-state={item.state}>
@@ -313,19 +345,23 @@ function usePanelHeight(root: { current: HTMLElement | null }) {
 /**
  * The detail panel of a session's background work and sub-agents, opened from the running list or a sub-agent's card
  * (pi-web's subagent and task panels): it floats over the foot of the transcript, right above the running list and the
- * composer, one at a time. A task's command, status, time, log and 「停止」 (asked twice); a sub-agent's description,
- * profile, status, tool calls and session, and 「插话」 while it runs (when the host can steer it). It re-reads while the
+ * composer, one at a time. Its head is one line: kind or profile, name, state, time, 「跳到启动处」 (its card), a task's
+ * 「停止」 (asked twice) and 「关闭」. A task's body is its log; a sub-agent's its task, process and result, with the 插话 box
+ * at its foot (disabled, with why, when the host cannot steer it). It re-reads while the
  * work runs and follows its reports, so work that ends while it is open stays shown with how it ended. Its top edge
  * drags its height (the arrow keys move it too; kept on this device). Non-modal: Esc or 「关闭」 closes it, and focus
  * returns to where it was.
  */
-export function SessionRunningDetail({ transport, connectionKey, sessionId, task, args, onClose, onOpenCard }: {
+export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, task, args, result, onClose, onOpenCard }: {
   transport: Transport;
   connectionKey: string;
   sessionId: string;
+  harness: string;
   task: BackgroundTask;
   /** The arguments of the call that started it, when its card is known. */
   args?: ToolArgs;
+  /** A sub-agent's result as its card has it. */
+  result?: string;
   onClose: () => void;
   /** Shows the call's card in the transcript. */
   onOpenCard?: (key: string) => void;
@@ -374,11 +410,12 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, task
   }
 
   const kindProfile = profile ?? (typeof args?.subagent_type === 'string' && args.subagent_type ? args.subagent_type : args ? 'general-purpose' : undefined);
-  const meta: [string, ReactNode][] = [
-    ['状态', <span data-status={task.status}>{agentLabel[task.status]}</span>],
-    ['耗时', elapsed(task.startedAt, endedAt ?? now)],
-    ...agent ? [['Profile', kindProfile ? <code>{kindProfile}</code> : '—'] as [string, ReactNode]] : [],
-  ];
+  const prompt = typeof args?.prompt === 'string' ? args.prompt : undefined;
+  const steerReason = !running ? '本次运行已结束，不能再发送消息。'
+    : task.steerable ? undefined : harness === 'claude' ? '暂不能从这里给 Claude 的子 Agent 发消息。' : '主机不能给这个子 Agent 发消息。';
+  const jump = task.toolKey && onOpenCard ? task.toolKey : undefined;
+  // pi-web's panel head, one line: the kind (a sub-agent's profile), the name, the state (pulsing while it runs), the
+  // time, then 跳到启动处, a task's stop and 关闭.
   return <section ref={root} className="session-running-detail" role="dialog" aria-label={agent ? '子 Agent 详情' : '后台任务详情'}
     data-kind={task.kind} data-status={task.status} tabIndex={-1} style={panel.style} onKeyDown={(event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
@@ -390,36 +427,33 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, task
     {!phone && <div className="session-running-detail-resize" role="separator" aria-orientation="horizontal" aria-label="调整详情高度"
       aria-valuemin={minHeight} {...panel.height === undefined ? {} : { 'aria-valuenow': panel.height }} tabIndex={0} {...panel.handle} />}
     <header className="session-running-detail-head">
-      <span className="session-running-detail-kind"><SessionIcon name={agent ? 'spark' : 'terminal'} />{agent ? '子 Agent' : '任务'}</span>
+      {agent && kindProfile ? <code className="session-running-detail-kind" title="Profile">{kindProfile}</code>
+        : <span className="session-running-detail-kind"><SessionIcon name={agent ? 'spark' : 'terminal'} />{agent ? '子 Agent' : '任务'}</span>}
       <h2 className={agent ? undefined : 'session-running-detail-command'} title={task.label}>{task.label || task.taskId}</h2>
-      <button type="button" className="session-running-detail-close" aria-label="关闭详情" title="关闭详情" onClick={onClose}>
+      <span className="session-running-detail-status" data-status={task.status}>{agentLabel[task.status]}</span>
+      <span className="session-running-detail-time">{elapsed(task.startedAt, endedAt ?? now)}</span>
+      {jump && <button type="button" className="session-running-detail-jump" onClick={() => onOpenCard?.(jump)}>跳到启动处</button>}
+      {running && !agent && <button type="button" className="session-running-detail-icon" aria-label="停止" title="停止任务"
+        disabled={stop !== 'idle' || confirming} onClick={() => { setStopError(''); setConfirming(true); }}><SessionIcon name="stop" /></button>}
+      <button type="button" className="session-running-detail-icon" aria-label="关闭详情" title="关闭详情" onClick={onClose}>
         <SessionIcon name="close" />
       </button>
     </header>
-    <dl className="session-running-detail-meta">
-      {meta.map(([term, value]) => <div key={term}><dt>{term}</dt><dd>{value}</dd></div>)}
-    </dl>
-    {(running && !agent || (task.toolKey && onOpenCard)) && <div className="session-running-detail-actions">
-      {running && !agent && (confirming
-        ? <div className="session-running-detail-confirm" role="group" aria-label="确认停止">
-          <span>停止这个后台任务？主机会结束它的进程。</span>
-          <button type="button" className="session-running-detail-danger" autoFocus disabled={stop === 'sending'}
-            onClick={() => void confirmStop()}>{stop === 'sending' ? '正在停止…' : '确认停止'}</button>
-          <button type="button" onClick={() => setConfirming(false)}>取消</button>
-        </div>
-        : <button type="button" disabled={stop !== 'idle'} onClick={() => { setStopError(''); setConfirming(true); }}>
-          <SessionIcon name="stop" />{stop === 'sent' ? '已请求停止' : '停止'}</button>)}
-      {task.toolKey && onOpenCard && !confirming && <button type="button" onClick={() => onOpenCard(task.toolKey!)}>定位到卡片</button>}
+    {confirming && <div className="session-running-detail-confirm" role="group" aria-label="确认停止">
+      <span>停止这个后台任务？主机会结束它的进程。</span>
+      <button type="button" className="session-running-detail-danger" autoFocus disabled={stop === 'sending'}
+        onClick={() => void confirmStop()}>{stop === 'sending' ? '正在停止…' : '确认停止'}</button>
+      <button type="button" onClick={() => setConfirming(false)}>取消</button>
     </div>}
     {stop === 'sent' && running && <p className="session-running-detail-muted session-running-detail-note" role="status">已请求停止，等待主机确认。</p>}
     {stopError && <p className="session-running-detail-error session-running-detail-note" role="alert">{stopError}</p>}
     {agent && task.worktree && <WorktreePanel worktree={task.worktree} running={running}
       read={() => call(transport, 'subagentWorktree', target)} remove={() => call(transport, 'removeSubagentWorktree', target)} />}
     {agent
-      ? <AgentTranscript read={() => call(transport, 'backgroundTranscript', target)} running={running} onProfile={setProfile}
-        onTranscript={setTranscript} />
+      ? <AgentBody read={() => call(transport, 'backgroundTranscript', target)} running={running} prompt={prompt} result={result}
+        onProfile={setProfile} onTranscript={setTranscript} />
       : <TaskLog read={before => call(transport, 'backgroundOutput', before === undefined ? target : { ...target, before })} running={running} />}
-    {agent && running && task.steerable && <SteerBox transcript={transcript}
+    {agent && <SteerBox transcript={transcript} reason={steerReason}
       send={message => call(transport, 'steerBackground', { ...target, message })} />}
   </section>;
 }
