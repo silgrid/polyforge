@@ -9,7 +9,8 @@
 // own directory (join(launcherDir, 'x')), a directory the file or the command's directory lies in (the root or a
 // parent one, a base for such pieces), node_modules/ (the toolchain fingerprint's). The
 // type checks are not here (tsc reads imports only, which the client's and service's src/ globs hold).
-// INPUTS.TSV: "<check>\t<glob>" lines, "!<glob>" for one taken out (verify_inputs). Exit 1 with one line per miss.
+// INPUTS.TSV: "<check>\t<glob>" lines, "!<glob>" for one taken out (verify_inputs); every check it names but the two
+// type checks must be one of `checks`. Exit 1 with one line per miss.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize, relative } from 'node:path';
 
@@ -61,6 +62,12 @@ const named = (text, file, cwd) => [
   ...[...text.matchAll(urlOf)].map(([, , rel]) => [rel.startsWith('.') ? rel : `./${rel}`, [dirname(file)]]),
 ];
 const misses = [];
+// The checks above and the table's (every check of VERIFY_ITEMS) are one set, the type checks aside: a check
+// added to verify-items.sh and not here would go unguarded.
+const typeChecks = new Set(['typecheck', 'service-typecheck']);
+for (const check of inputs.keys()) {
+  if (!typeChecks.has(check) && !(check in checks)) misses.push(`${check}: a check of ${table} this guard does not know (add its directory and test files to checks)`);
+}
 let seen = 0;
 for (const [check, [cwd, globs]] of Object.entries(checks)) {
   if (!inputs.has(check)) { misses.push(`${check}: no inputs in ${table}`); continue; }
