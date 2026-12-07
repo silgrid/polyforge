@@ -358,7 +358,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const agentTasks = new Map<string, { label: string; background: boolean; toolCallId?: string; startedAt: number; reported: boolean;
     waitingSince?: number }>();
   // A sub-agent's own background commands by task id (the agent by its call, as `agents` keys it): never the session's
-  // work (#328), only what a waiting agent waits on.
+  // work, only what a waiting agent waits on.
   const subTasks = new Map<string, { parent: string; label: string; startedAt: number; status: 'running' | 'completed' | 'failed' | 'stopped' }>();
   // Each `local_agent` task's first run by task id: the call that started it, what it was asked to do and its card, kept
   // after it ends — the main agent's SendMessage can wake it (claude's resume: the same task id, the SendMessage call
