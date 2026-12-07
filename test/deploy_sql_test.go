@@ -41,6 +41,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -808,6 +809,70 @@ func realHeartbeatSQLDirs(t *testing.T) []string {
 // is: the test must see the real dir names, not a renamed copy.
 func copyRealSQLTree(t *testing.T, d *deployWorld) {
 	t.Helper()
+	copyRealSQLTreeThrough(t, d, "")
+}
+
+// realSQLVersions answers the real deploy/sql v0.x directories, ascending
+// (the retired v2.x line left out): the tree grows a directory per schema
+// change, so a test that names the tree's dirs reads them here.
+func realSQLVersions(t *testing.T) []string {
+	t.Helper()
+	ents, err := os.ReadDir(filepath.Join("..", "deploy", "sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range ents {
+		if _, ok := v0Key(e.Name()); ok && e.IsDir() {
+			out = append(out, e.Name())
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return v0Less(out[i], out[j]) })
+	return out
+}
+
+// v0Key answers (minor, patch) of a v0.x.y name.
+func v0Key(name string) ([2]int, bool) {
+	var minor, patch int
+	if n, err := fmt.Sscanf(name, "v0.%d.%d", &minor, &patch); err != nil || n != 2 || fmt.Sprintf("v0.%d.%d", minor, patch) != name {
+		return [2]int{}, false
+	}
+	return [2]int{minor, patch}, true
+}
+
+func v0Less(a, b string) bool {
+	ka, _ := v0Key(a)
+	kb, _ := v0Key(b)
+	return ka[0] < kb[0] || (ka[0] == kb[0] && ka[1] < kb[1])
+}
+
+// realSQLFrom answers the real v0.x dirs from `from` on (inclusive) or
+// after it, space-separated — a dry-run's candidate list over the tree.
+func realSQLFrom(t *testing.T, from string, inclusive bool) string {
+	t.Helper()
+	var out []string
+	for _, v := range realSQLVersions(t) {
+		if v0Less(from, v) || (inclusive && v == from) {
+			out = append(out, v)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// realSQLNext answers the version after the newest real dir: a name no
+// shipped dir carries, for a test's own synthetic directory.
+func realSQLNext(t *testing.T) string {
+	t.Helper()
+	vs := realSQLVersions(t)
+	k, _ := v0Key(vs[len(vs)-1])
+	return fmt.Sprintf("v0.%d.%d", k[0], k[1]+1)
+}
+
+// copyRealSQLTreeThrough is copyRealSQLTree leaving out every v0.x dir
+// after last ("" = none left out): a world whose fixture store only takes
+// the dirs up to last.
+func copyRealSQLTreeThrough(t *testing.T, d *deployWorld, last string) {
+	t.Helper()
 	root := filepath.Join("..", "deploy", "sql")
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -816,6 +881,13 @@ func copyRealSQLTree(t *testing.T, d *deployWorld) {
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
+		}
+		top := strings.SplitN(filepath.ToSlash(rel), "/", 2)[0]
+		if _, ok := v0Key(top); ok && last != "" && v0Less(last, top) {
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		dst := filepath.Join(d.repo, "deploy", "sql", rel)
 		if info.IsDir() {
@@ -891,7 +963,8 @@ print(n, "yes" if "lane_pin" in cols else "no")`
 func newRegistrySQLWorld(t *testing.T, withTables bool) *deployWorld {
 	t.Helper()
 	d := newDeployWorld(t, "v0.3.0")
-	copyRealSQLTree(t, d)
+	// the fixture store is no real v0.3.1 one: the dirs after it stay out
+	copyRealSQLTreeThrough(t, d, "v0.3.1")
 	d.git("add", "-A")
 	d.git("commit", "-q", "-m", "real deploy/sql")
 	d.release("v0.3.0", true, digOld, digOld)

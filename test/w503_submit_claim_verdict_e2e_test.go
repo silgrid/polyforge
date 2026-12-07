@@ -193,7 +193,7 @@ func TestW503SubmitRefusedByUnfinishedBlockerFailsOnTheSpot(t *testing.T) {
 	if !strings.Contains(out, blockerSlug) {
 		t.Fatalf("a refused submit names the unmerged blocker %s (output %q)", blockerSlug, out)
 	}
-	if want := blockerSlug + " (queued)"; !strings.Contains(out, want) {
+	if want := blockerSlug + " (ready)"; !strings.Contains(out, want) {
 		t.Fatalf("a refused submit names the blocker with its status, %q (output %q)", want, out)
 	}
 	if !strings.Contains(out, "pf file dep rm") {
