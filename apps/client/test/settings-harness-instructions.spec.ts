@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// 设置 › Harness › Pi / Claude Code › AGENTS.md (HarnessInstructions.tsx, polyforge#334: a tab of each Harness, read once
+// 设置 › Harness › Pi / Claude Code › AGENTS.md (HarnessInstructions.tsx: a tab of each Harness, read once
 // each time it shows) against a scripted /api/settings/harness-instructions in the shapes of the host's
 // harness-instructions.ts (its own test runs them against a temporary HOME).
 

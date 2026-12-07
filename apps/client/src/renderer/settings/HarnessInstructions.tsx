@@ -8,7 +8,7 @@ import { Button, Help, ReadState, Section } from './ui.tsx';
 import './settings-harness-env.css';
 
 /*
- * 设置 › Harness › Pi / Claude Code › AGENTS.md (polyforge#334): the Harness's global instructions file, from the host's
+ * 设置 › Harness › Pi / Claude Code › AGENTS.md: the Harness's global instructions file, from the host's
  * /api/settings/harness-instructions (workstation/service/harness-instructions.ts; kept in step by
  * client/test/settings-harness-instructions.spec.ts and the service's harness-instructions.test.ts).
  *

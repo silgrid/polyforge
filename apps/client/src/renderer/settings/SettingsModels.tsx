@@ -203,7 +203,7 @@ function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: s
  */
 /**
  * A desktop's tabs of a Harness (owner 12-05): its install and login, its models, its defaults, its subagents (12-06), its
- * environment variables (polyforge#326), its global instructions file (polyforge#334).
+ * environment variables (polyforge#326), its global instructions file.
  */
 const harnessTabs = [
   { id: 'setup', label: '安装与登录', sections: ['install', 'auth'] }, { id: 'models', label: '模型', sections: ['models'] },
