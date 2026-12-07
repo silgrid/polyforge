@@ -1,5 +1,5 @@
 // releasegate.ts — the release gate a release ticket passes in its prepare
-// phase, and the version-ticket rules around it: which integrate batch a
+// phase, and the version-ticket rules around it: which batch a
 // release may take, whether the branch's known reds block it, whether the
 // rulings, run notes and manual checks are settled, and where a ticket
 // filed after a milestone's cutoff goes. Pure functions over hub records:
@@ -21,8 +21,7 @@ export const ReleaseAttr = 'release';
 export const ReleaseGateAttr = 'release_gate';
 /** The section of a version ticket's content the gate rewrites on each change. */
 export const ReleaseGateHeading = '## 发版门禁';
-/** The integrate lane's bundle and its batch record. */
-export const IntegrateBundle = 'integrate';
+/** A batch's record and a fix ticket's known red: data-format names, read whatever lane wrote them. */
 export const BatchAttr = 'integration_batch';
 export const KnownRedAttr = 'known_red';
 
@@ -165,7 +164,7 @@ export interface BatchChoice {
 }
 
 /**
- * The branch's latest finished integrate batch, judged: refused while a batch
+ * The branch's latest finished batch, judged: refused while a batch
  * of the branch is still unfinished, when none ever finished, or when the
  * latest is red. `known_red` (only already-known reds failed) passes here and
  * leaves the verdict to the known-red list. Batches without a branch predate
@@ -191,10 +190,10 @@ export function latestBatch(items: readonly GateWorkItem[], branch: string): Bat
     if (best === null || at > best.at || (at === best.at && seq > best.seq)) best = { at, seq, it, rec };
   }
   if (running.length > 0) {
-    return { ok: false, code: RefuseBatchRunning, reason: `integrate batch ${running.sort().join(', ')} on ${branch} is not finished`, ...none };
+    return { ok: false, code: RefuseBatchRunning, reason: `batch ${running.sort().join(', ')} on ${branch} is not finished`, ...none };
   }
   if (best === null) {
-    return { ok: false, code: RefuseNoGreenBatch, reason: `no integrate batch on ${branch} has finished`, ...none };
+    return { ok: false, code: RefuseNoGreenBatch, reason: `no batch on ${branch} has finished`, ...none };
   }
   const result = typeof best.rec.result === 'string' ? best.rec.result : '';
   const main: Record<string, string> = {};
@@ -342,7 +341,7 @@ export interface GateInputs {
   release: GateWorkItem;
   /** Every work item of the milestone; done ones with content. */
   milestoneItems: readonly GateWorkItem[];
-  /** The project's integrate work items (any status). */
+  /** The work items carrying a batch record of the branch (any status). */
   batches: readonly GateWorkItem[];
   /** The work items carrying a known red on the branch. */
   knownReds: readonly GateWorkItem[];

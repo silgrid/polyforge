@@ -354,7 +354,10 @@ learn.
 
 A step that can FAIL the whole run: the delivery lanes' gates rewind it
 to an earlier step, the release lane's gates end it (published
-releases are immutable — no `on_fail`, no rewind into a re-release).
+releases are immutable — no `on_fail`, no rewind into a re-release); a
+release lane step that stops before anything is published hands off
+`blocked` instead, and the parked work item runs again once the cause is
+fixed.
 Which steps are gates is the lane's own choice — micro gates review,
 evidence, publish and merge (its `sync` is no gate), each rewinding to its build step `fix` — merge's to `sync`; develop gates review, verification, publish and merge (its `sync` is no gate: a real conflict is the sync agent's to resolve in place), each rewinding to its one
 build step `build` — merge's to `sync`; the release lane's release, verify and deploy steps are all gates. A
