@@ -96,6 +96,80 @@ test('a desktop\'s session rows are 44 px, 2 px apart, its workspace rows 36 px,
   expect(await colour(workspace, '.shell-workspace-name')).toBe(true);
 });
 
+// A sidebar row lights up as one: under the pointer or with keyboard focus anywhere in it, the whole row — its count, 「⋯」
+// and 「+」 too — takes --nav-hover, and the 「⋯」 or 「+」 under the pointer adds --nav-hover-layer of its own. Both are
+// theme tokens, the row's further from the rail than a control's --hover, in the light and the dark theme alike.
+test('a sidebar row lights up whole under the pointer or keyboard focus, its 「⋯」 and 「+」 a layer above, deeper than a control\'s hover', async ({ page }) => {
+  test.setTimeout(60_000);
+  const clear = 'rgba(0, 0, 0, 0)';
+  const bg = (locator: ReturnType<Page['locator']>) => locator.evaluate(element => getComputedStyle(element).backgroundColor);
+  const token = (name: string) => page.evaluate(variable => {
+    const probe = document.createElement('span');
+    probe.style.background = `var(${variable})`;
+    document.body.append(probe);
+    const value = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return value;
+  }, name);
+  const channels = (value: string) => value.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+  const distance = (a: string, b: string) => channels(a).reduce((sum, channel, i) => sum + Math.abs(channel - channels(b)[i]), 0);
+  const away = () => page.mouse.move(1000, 700);
+  await signIn(page);
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
+    const [row, layer, hover, sub] = await Promise.all(['--nav-hover', '--nav-hover-layer', '--hover', '--sub'].map(token));
+    expect(distance(row, sub), scheme).toBeGreaterThan(distance(hover, sub));
+    expect(layer, scheme).not.toBe(clear);
+
+    const head = rail(page).locator('.shell-directory-head').filter({ has: page.locator('summary[aria-label="work 工作空间菜单"]') });
+    const toggle = head.locator('.shell-directory-toggle');
+    const menu = head.locator('summary');
+    const plus = head.getByRole('button', { name: '在 work 新建会话', exact: true });
+    await away();
+    expect(await bg(head), scheme).toBe(clear);
+    await toggle.hover();
+    expect(await bg(head), scheme).toBe(row);
+    for (const part of [toggle, menu, plus]) expect(await bg(part), scheme).toBe(clear);
+    for (const control of [menu, plus]) {
+      await control.hover();
+      expect(await bg(head), scheme).toBe(row);
+      expect(await bg(control), scheme).toBe(layer);
+    }
+    await away();
+    await toggle.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(toggle).toBeFocused();
+    expect(await bg(head), scheme).toBe(row);
+
+    const heading = rail(page).locator('.shell-projects-heading').first();
+    await heading.locator('.shell-section-toggle').hover();
+    expect(await bg(heading), scheme).toBe(row);
+    expect(await bg(heading.locator('.shell-section-toggle')), scheme).toBe(clear);
+
+    const item = rail(page).locator('.shell-session-item').filter({ has: page.locator('summary[aria-label="Pi 历史 会话菜单"]') });
+    const session = item.locator('.shell-session-row');
+    const sessionMenu = item.locator('summary');
+    await session.hover();
+    expect(await bg(item), scheme).toBe(row);
+    expect(await bg(session), scheme).toBe(clear);
+    await sessionMenu.hover();
+    expect(await bg(item), scheme).toBe(row);
+    expect(await bg(sessionMenu), scheme).toBe(layer);
+    await away();
+    await session.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(session).toBeFocused();
+    expect(await bg(item), scheme).toBe(row);
+    await page.keyboard.press('Tab');
+    await expect(sessionMenu).toBeFocused();
+    expect(await bg(item), scheme).toBe(row);
+    await page.locator('body').click({ position: { x: 1000, y: 700 } });
+  }
+});
+
 test('the Mac app\'s inset title bar moves the window by the toolbar and leaves the traffic lights their width', async ({ page }) => {
   await desktopBridge(page, { titleBar: 'inset', trafficLights: { width: 78 }, fullScreen: false });
   await signIn(page);
