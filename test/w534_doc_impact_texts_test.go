@@ -63,8 +63,8 @@ func TestW534ReleaseChecksTheDocsSinceTheLastTag(t *testing.T) {
 		"with no earlier release tag, read the documents against the tree as it stands",
 		"the repository's README, its install instructions and its upgrade notes agree with those changes and name no command or configuration key the range removed",
 		"Edit no document.",
-		"`pf step ask` the owner once",
-		"calling the release off (`cancel`, citing the reply",
+		"A mismatch the work item's `## 已定` section already rules on — an entry marked 【照发】 that names the document and the line — is released as is",
+		"Any other mismatch stops the release before the claim: hand off `blocked`",
 		"the docs check's `<prev>`, its range and the documents you read",
 	} {
 		if !strings.Contains(rel, want) {
