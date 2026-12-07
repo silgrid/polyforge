@@ -885,9 +885,17 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       emit({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['fixture result error'] });
       continue;
     }
-    if (['approve', 'suppress', 'withdraw', 'unsafe-suggestion', 'question'].includes(prompt)) {
+    if (['approve', 'suppress', 'withdraw', 'unsafe-suggestion', 'question', 'subagent-approve'].includes(prompt)) {
       pending = `native-${turn}`;
       const isQuestion = prompt === 'question';
+      // A sub-agent's call asks: its request names the agent (agent_id, its task id).
+      const fromAgent = prompt === 'subagent-approve' ? 'agent-lint' : undefined;
+      if (fromAgent) {
+        const call = { type: 'tool_use', id: 'toolu_lint', name: 'Agent', input: { description: '检查代码风格', prompt: 'Run the linter.' } };
+        emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content: [call] } });
+        emit({ type: 'system', subtype: 'task_started', task_id: fromAgent, tool_use_id: call.id, task_type: 'local_agent',
+          description: '检查代码风格', subagent_type: 'general-purpose' });
+      }
       const request = {
         subtype: 'can_use_tool', tool_name: isQuestion ? 'AskUserQuestion' : 'Read', tool_use_id: `tool-${turn}`,
         input: isQuestion ? { questions: [
@@ -895,6 +903,7 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
           { question: 'Pick several?', multiSelect: true, options: [{ label: 'X' }, { label: 'Y' }] },
           { question: 'Custom choice?', options: [{ label: 'Z' }] },
         ] } : { file_path: 'fixture.txt' },
+        ...(fromAgent && { agent_id: fromAgent }),
         suppress_always_allow_rule: prompt === 'suppress',
         permission_suggestions: prompt === 'unsafe-suggestion'
           ? [{ type: 'setMode', mode: 'bypassPermissions', destination: 'localSettings' }]

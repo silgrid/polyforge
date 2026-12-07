@@ -1998,6 +1998,14 @@
   white-space: pre-wrap;
 }
 
+.session-dialog-content .session-dialog-source {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .session-dialog-title {
   color: var(--text);
   font-weight: var(--pf-ui-medium, 600);

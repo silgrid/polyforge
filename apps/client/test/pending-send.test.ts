@@ -59,9 +59,9 @@ test('the next message to send is the first not sent, once every one before it r
 });
 
 test('each row says where its message stands', { timeout: 5_000 }, () => {
-  const now: QueueContext = { ...running, offline: false, harness: 'Claude Code' };
+  const now: QueueContext = { ...running, offline: false };
   const line = (entries: QueuedMessage[], index: number, context: QueueContext = now) => queueLine(entries, index, context).text;
-  assert.equal(line([queued('a', 'delivered')], 0), '引导中 · 等 Claude Code 接收');
+  assert.equal(line([queued('a', 'delivered')], 0), '已收到，等待处理');
   assert.equal(line([queued('a', 'delivered', { kind: 'followUp' })], 0), '后续消息 · 等本轮结束');
   assert.equal(line([queued('a', 'held', { afterTurn: true })], 0), '本轮结束后发送');
   assert.equal(line([queued('a', 'held', { kind: 'followUp' })], 0, { ...now, followUps: false }), '本轮结束后发送');

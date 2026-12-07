@@ -23,6 +23,7 @@ import {
   StatusFail,
   StatusFixup,
   isPass,
+  readAcceptedReds,
   StatusRewind,
   StatusWaive,
   appendHandoff,
@@ -213,6 +214,18 @@ export function handoffShape(res: driver.StepResult): void {
 }
 
 /**
+ * The owner message an earlier step's release of reds rests on (the station checked, when it accepted a hand-off
+ * citing it, that the reds are the released ones); null when no release cites it or the record lacks it.
+ */
+async function releasedMessageAt(d: DriverCore, at: string): Promise<capsule.AskLine | null> {
+  const releases = await readAcceptedReds(d.wi.capsuleDir);
+  if (!releases.some(r => r.per_owner === at)) return null;
+  const line = (await capsule.readAsks(d.wi.capsuleDir)).find(l =>
+    (l.kind === capsule.AskKindMessage || l.kind === capsule.AskKindReply) && l.at === at);
+  return line ? { ...line } : null;
+}
+
+/**
  * Go: settleHandoff — reacts to one accepted hand-off of dispatch n: the round's pending writes made (done) or
  * dropped (any other status), crash point `driver.writes:<step>`, the step_result transition, crash point
  * `driver.settled:<step>`, then the event sections. Resolves Go's stop (true = Run returns); a rejection is Go's
@@ -230,6 +243,7 @@ export async function settleHandoff(
   let msg: capsule.AskLine | null = null;
   if (res.intent !== null) {
     msg = await ownerMessageAt(d, stepID, res.intent.replyAt);
+    if (msg === null && (h.accepted_from ?? '') !== '') msg = await releasedMessageAt(d, res.intent.replyAt);
     if (msg === null) {
       const reason = `step ${stepID} handed off ${h.status} citing the owner message ${res.intent.replyAt}, which the record no longer holds for its round (runtime-state/asks.jsonl): send the step your word again, or resume or cancel the work item`;
       return await blockHandoff(d, stepID, n, reason);

@@ -1,6 +1,6 @@
 import { createContext, Fragment, memo, useContext, useId, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ModelRef, ToolArgs } from '@polyforge/shared';
+import type { ModelRef, SubagentRun, ToolArgs } from '@polyforge/shared';
 import type { History, HistoryNotice, Message } from '../shared/contract.ts';
 import { CopyButton } from './CopyButton.tsx';
 import { HistoryImages } from './HistoryImages.tsx';
@@ -367,6 +367,14 @@ function overlay(run: ToolRun, saved: ToolRun | undefined, agent: ToolRun['agent
   return value;
 }
 
+// A card the history keeps as running, with how the notice of its end says it ended.
+const noticedRuns = new WeakMap<ToolRun, ToolRun>();
+function noticed(run: ToolRun, status: SubagentRun['status']): ToolRun {
+  let value = noticedRuns.get(run);
+  if (value?.agent?.status !== status) noticedRuns.set(run, value = { ...run, agent: { ...run.agent!, status } });
+  return value;
+}
+
 export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, runtimeModel, working = false, activity,
   waitingSince, running = false, interrupted = false, foldKey = '', reveal, background, onLocate }: {
   runs: ToolRuns;
@@ -424,6 +432,19 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     }
   }
 
+  // A background sub-agent's end that reached the history only as the notice of its end (its card was saved running): the
+  // card says how it ended rather than 结果未知.
+  const ends = new Map<string, SubagentRun['status']>();
+  for (const notice of history.notices ?? []) {
+    const parsed = notice.source === 'subagent' ? parseNotice(notice.text) : undefined;
+    if (parsed?.kind === 'agent') ends.set(parsed.id, parsed.status);
+  }
+  for (const [key, run] of cards) {
+    const status = run.agent?.status === 'running' && run.agent.agentId !== undefined && !background?.has(key)
+      ? ends.get(run.agent.agentId) : undefined;
+    if (status) cards.set(key, noticed(run, status));
+  }
+
   // The workstation reports sub-agents for calls of the turn in progress, and background ones while their runtime reports
   // them running. Any other sub-agent saved as running cannot report its end.
   // Background work's id is in the result of the call that started it (Claude's 「…with ID: <id>」, Pi's 「Started … <id>」)
@@ -466,9 +487,13 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   // Messages and calls the history does not hold yet follow it in the order they reached this page, as the history
   // records them; the reply still streaming comes last.
   const unknown = Number.MAX_SAFE_INTEGER;
+  const latest = new Set(Array.from(runs.current.values(), run => run.key));
   const pending = [
     ...live.map((message, index) => ({ seq: arrivals?.get(message) ?? unknown, row: messageRow(message, history.messages.length + index) })),
-    ...Array.from(cards.values()).filter(run => !firstToolEntry.has(run.key)).map(run => ({ seq: run.seq ?? unknown, row: toolRow(run) })),
+    // A background sub-agent of an earlier turn the history read leaves out lies before what the page shows: the running
+    // list shows it, not the turn in progress.
+    ...Array.from(cards.values()).filter(run => !firstToolEntry.has(run.key) && !run.unanchored && !(run.agent && !latest.has(run.key)))
+      .map(run => ({ seq: run.seq ?? unknown, row: toolRow(run) })),
   ].sort((a, b) => a.seq - b.seq);
   for (const { row } of pending) rows.push(row);
   if (streamed) rows.push({ node: streamed, role: 'assistant' });

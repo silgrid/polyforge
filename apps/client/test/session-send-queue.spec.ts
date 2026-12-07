@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 
 // One list of what the user sent and the session has not taken in yet, above the composer, in the order sent. A message
-// the idle session can take goes at once, at the end of the conversation, with no list. A steer waits there as 「引导中」
-// until the runtime echoes it; a message for after the turn (Claude's own turn, a Claude follow-up) as 「本轮结束后发送」;
+// the idle session can take goes at once, at the end of the conversation, with no list. A steer the host took waits there as
+// 「已收到，等待处理」 until the runtime echoes it; a message for after the turn (Claude's own turn, a Claude follow-up) as 「本轮结束后发送」;
 // each goes once, in order, and leaves the list when the conversation shows it. A reload keeps the list; a row not sent
 // yet can be cancelled or recalled into the composer.
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
@@ -76,7 +76,7 @@ test('a message to the idle session goes at once, at the end of the conversation
   await release(request);
 });
 
-test('a steer waits in the list as 「引导中」 until Claude echoes it, then shows once in the conversation', async ({ page, request }) => {
+test('a steer waits in the list as 「已收到，等待处理」 until Claude echoes it, then shows once in the conversation', async ({ page, request }) => {
   await open(page, /^Claude 历史/, 'Claude 历史回答');
   const sends = watchSends(page, 'seed-claude');
   await composer(page).fill('跑一轮');
@@ -88,7 +88,7 @@ test('a steer waits in the list as 「引导中」 until Claude echoes it, then 
   await composer(page).fill('顺便看一下日志');
   await page.getByRole('button', { name: '引导', exact: true }).click();
   await expect(composer(page)).toHaveValue('');
-  await expect(row(page, '顺便看一下日志').getByRole('status')).toHaveText('引导中 · 等 Claude Code 接收');
+  await expect(row(page, '顺便看一下日志').getByRole('status')).toHaveText('已收到，等待处理');
   // On its way to Claude: nothing to take back.
   await expect(row(page, '顺便看一下日志').getByRole('button')).toHaveCount(0);
   await expect(copies(page, '顺便看一下日志')).toHaveCount(0);
@@ -150,6 +150,33 @@ test('in Claude\'s own turn a steer and a follow-up both wait for its end, then 
   expect(sends.filter(item => item.text !== '先跑一轮').map(item => [item.text, item.as]))
     .toEqual([['第一条引导', 'steer'], ['第一条引导', 'prompt'], ['第二条后续', 'prompt']]);
   expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
+});
+
+test('a steer the host refuses as its turn ends (409 turn-ended) waits for the end and goes as the next prompt, once', async ({ page, request }) => {
+  await open(page, /^Claude 历史/, 'Claude 历史回答');
+  const sends = watchSends(page, 'seed-claude');
+  await composer(page).fill('跑一轮');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(state(page)).toHaveText('运行中');
+  // The turn ended on the host just before the steer reached it.
+  const { promise: held, resolve: answer } = Promise.withResolvers<void>();
+  await page.route(/\/api\/agent\/seed-claude$/, async route => {
+    if (!route.request().postDataJSON()?.streamingBehavior) return route.fallback();
+    await held;
+    return route.fulfill({ status: 409, json: { error: 'The session cannot accept a message during this turn.', accepted: false, reason: 'turn-ended' } });
+  });
+  await composer(page).fill('刚好晚了一步');
+  await page.getByRole('button', { name: '引导', exact: true }).click();
+  await expect(row(page, '刚好晚了一步').getByRole('status')).toHaveText('正在发送…');
+  answer();
+  await expect(row(page, '刚好晚了一步').getByRole('status')).toHaveText('本轮结束后发送');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await release(request);
+  await expect(copies(page, '刚好晚了一步')).toHaveCount(1);
+  await expect(list(page)).toHaveCount(0);
+  await release(request);
+  await expect(state(page)).toHaveText('空闲');
+  expect(sends.filter(item => item.text === '刚好晚了一步').map(item => item.as)).toEqual(['steer', 'prompt']);
 });
 
 test('a reload keeps the list as it was and sends nothing twice', async ({ page, request }) => {

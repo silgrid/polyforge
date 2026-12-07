@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { chooseTheme } from './theme-mist-fixture.ts';
 import { fontSize, fontWeight, screens } from './screens.ts';
-import { runningSubagentsFold } from './session-quiet.ts';
+import { backgroundAfterSwitch, backgroundLanes, runningSubagentsFold } from './session-quiet.ts';
 
 // A finished turn folds its process — the replies and tool calls before its final answer — under one line, as pi-web
 // does; the turn in progress stays flat. Tool cards carry the design's header band, turns sit 25px apart, and running
@@ -344,3 +344,13 @@ test('a running turn with nothing streaming and no call running says it is at wo
   await expect(working).toHaveCount(0);
 });
 
+
+test('four background sub-agents and the answer: the fold counts the calls alone, the answer under it; ends shown from their notices', async ({ page, request }, info) => {
+  test.setTimeout(60_000);
+  await backgroundLanes(page, request, process.env.LANES_SHOTS ? name => `${process.env.LANES_SHOTS}/${info.project.name}-${name}.png` : undefined);
+});
+
+test('an idle session\'s running background sub-agent is listed again at once when the session is shown again', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  await backgroundAfterSwitch(page, request);
+});

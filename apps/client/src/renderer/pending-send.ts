@@ -92,7 +92,6 @@ export type QueueContext = SessionNow & {
   offline: boolean;
   /** The message at the end of the conversation is not settled (on its way, failed or unknown). */
   blocked?: 'sending' | 'needs-user';
-  harness: string;
 };
 
 /** A queued message's kind as its row shows it. */
@@ -103,7 +102,7 @@ export function queueLine(entries: readonly QueuedMessage[], index: number, now:
   const entry = entries[index];
   switch (entry.state) {
     case 'sending': return { text: '正在发送…', alert: false };
-    case 'delivered': return { text: entry.kind === 'followUp' ? '后续消息 · 等本轮结束' : `引导中 · 等 ${now.harness} 接收`, alert: false };
+    case 'delivered': return { text: entry.kind === 'followUp' ? '后续消息 · 等本轮结束' : '已收到，等待处理', alert: false };
     case 'failed': return { text: `未送达：${entry.error || '主机没有收下这条消息。'}`, alert: true };
     case 'unknown': return { text: '发送结果未知，刷新历史核对后再决定是否重发。', alert: true };
   }

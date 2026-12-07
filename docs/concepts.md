@@ -953,7 +953,11 @@ change landed as, oldest first, each entry `{sha, merge}` naming the commit
 and whether it is a merge commit (`{repo: [{sha, merge}, …]}` — the lane's
 own and a person's merges alike are merge commits). The owner's waivers ride beside it in
 `attrs.waivers`, written by the daemon, never by the agent (aihub merges a
-closing session-end's `attrs`; no new work-item status).
+closing session-end's `attrs`; no new work-item status). An owner's
+release of a set of reds holds for the whole work item: the step that
+gets it hands off with `--accepts` naming the result files, a later step
+red on exactly the same checks cites the same message instead of asking
+again, and `attrs.released_reds` says who released which reds at which step.
 An owner waiver
 of verification's FAIL lands with the heads its red run tested: publish's
 PR body says the change's light verification was red and waived (the

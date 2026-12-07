@@ -10,9 +10,9 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/silgrid/polyforge/internal/common/api"
+	"github.com/silgrid/polyforge/internal/common/machinesign"
 )
 
 func TestNoteDoorsWriteMarkListResolve(t *testing.T) {
@@ -40,8 +40,9 @@ func TestNoteDoorsWriteMarkListResolve(t *testing.T) {
 	if err := json.Unmarshal(raw, &n); err != nil || n.State != "open" || n.MachineID != "m_notes" {
 		t.Fatalf("stored: %v %s", err, raw)
 	}
-	// a retry is a new signature (another timestamp): a verbatim replay stays refused
-	if code, raw := e.doSigned(t, "POST", path, e.key, "m_notes", priv, time.Now().Unix()-1, note); code != 200 || !strings.Contains(string(raw), n.ID) {
+	// a host's retry carries a fresh nonce, so it signs new bytes even
+	// within the same second
+	if code, raw := e.doSignedNonce(t, "POST", path, e.key, "m_notes", priv, 0, machinesign.NewNonce(), note); code != 200 || !strings.Contains(string(raw), n.ID) {
 		t.Fatalf("the same dedup again: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", path+"/"+n.ID+"/mark", e.key, map[string]any{"state": "pending"}, nil); code != 401 {

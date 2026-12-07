@@ -87,6 +87,8 @@ export interface HandoffArgs {
   reason?: string;
   /** blocked only: why the work item parks (StepParkKinds) */
   park?: string;
+  /** with --per-owner: the result files whose reds the cited owner message releases */
+  accepts?: string[] | null;
 }
 export const HandoffArgs: GoType<HandoffArgs> = go.struct('stepcall.HandoffArgs', () => [
   go.field('status', go.string),
@@ -96,6 +98,7 @@ export const HandoffArgs: GoType<HandoffArgs> = go.struct('stepcall.HandoffArgs'
   go.field('per_owner', go.string, 'omitempty'),
   go.field('reason', go.string, 'omitempty'),
   go.field('park', go.string, 'omitempty'),
+  go.field('accepts', go.slice(go.string), 'omitempty'),
 ]);
 
 /** Bounds a body, in characters (Unicode code points). */

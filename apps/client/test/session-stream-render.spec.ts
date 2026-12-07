@@ -90,10 +90,14 @@ async function startStreaming(page: Page) {
   const settings = page.getByRole('dialog', { name: '主机设置' });
   await settings.getByLabel('主机密码').fill('fixture-secret');
   await settings.getByRole('button', { name: '连接', exact: true }).click();
+  // A phone lists the sessions behind the navigation's button.
+  if ((page.viewportSize()?.width ?? 1280) < 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await expect(thread(page).getByText('模块 239', { exact: true })).toBeVisible();
   await page.getByLabel('消息', { exact: true }).fill('总结全部模块');
-  await page.getByLabel('消息', { exact: true }).press('Enter');
+  // Enter is a line break on a phone: its 发送 sends.
+  if ((page.viewportSize()?.width ?? 1280) < 700) await page.getByRole('button', { name: '发送', exact: true }).click();
+  else await page.getByLabel('消息', { exact: true }).press('Enter');
   await expect(streamingRow(page)).toContainText('流式');
   // The turn's start reads the history again and the lease follows: let them settle before counting.
   await page.waitForTimeout(500);
@@ -126,6 +130,56 @@ const resetCounts = (page: Page, walk = true) => page.evaluate(walking => {
   window.__renderWalk = walking;
 }, walk);
 const readCounts = (page: Page) => page.evaluate(() => ({ ...window.__renderCounts, keys: [...window.__renderCounts.keys] }));
+
+/**
+ * The page's layouts while it runs, from a Chrome trace: how many, their CPU time (which a loaded machine does not stretch
+ * as it does wall time), and how many the page's own scripts forced — a read of a layout value such as the thread's
+ * scrollHeight after a change, which lays the transcript out once more. Playwright's own reads (its trace snapshots) are
+ * not the page's.
+ */
+async function traceLayouts(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  type Frame = { url?: string };
+  const events: { name: string; tdur?: number; args?: { beginData?: { stackTrace?: Frame[] } } }[] = [];
+  cdp.on('Tracing.dataCollected', ({ value }) => { events.push(...value as unknown as typeof events); });
+  await cdp.send('Tracing.start', { traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.stack'] },
+    transferMode: 'ReportEvents' });
+  return {
+    async stop() {
+      const done = new Promise<void>(resolve => cdp.once('Tracing.tracingComplete', () => resolve()));
+      await cdp.send('Tracing.end');
+      await done;
+      await cdp.detach();
+      const layouts = events.filter(event => event.name === 'Layout');
+      const own = new URL(page.url()).origin;
+      return {
+        count: layouts.length,
+        forced: layouts.filter(event => event.args?.beginData?.stackTrace?.some(frame => frame.url?.startsWith(own))).length,
+        cpuMs: layouts.reduce((sum, event) => sum + (event.tdur ?? 0), 0) / 1_000,
+      };
+    },
+  };
+}
+
+// A streaming reply follows its tail without laying the transcript out from script for each chunk (the thread's size
+// observer scrolls after the frame's own layout); a reader scrolled up still hears of new text.
+for (const [name, phone] of [['desktop', false], ['phone', true]] as const) {
+  test.describe(`on a ${name}`, () => {
+    if (phone) test.use({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
+    test('streamed chunks force no layout of the transcript from the page\'s scripts, and the tail stays in view', async ({ page, request }) => {
+      test.setTimeout(90_000);
+      await startStreaming(page);
+      const trace = await traceLayouts(page);
+      await stream(page, request, 40);
+      const layouts = await trace.stop();
+      expect(layouts.count).toBeGreaterThan(20);
+      expect(layouts.forced).toBeLessThanOrEqual(2);
+      const tail = await thread(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+      expect(tail).toBeLessThan(80);
+      await expect(streamingRow(page)).toBeInViewport();
+    });
+  });
+}
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
@@ -261,10 +315,12 @@ test('main-thread time per streamed chunk (SESSION_RENDER_PERF)', async ({ page,
   await cdp.send('Performance.enable');
   const metric = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(item => [item.name, item.value]));
   await resetCounts(page, false);
+  const trace = await traceLayouts(page);
   const before = await metric();
   const started = Date.now();
   await stream(page, request, chunks, chunks);
   const after = await metric();
+  const layouts = await trace.stop();
   const timed = await readCounts(page);
   const ms = (name: string) => (after[name] - before[name]) * 1_000;
   const result = {
@@ -276,6 +332,9 @@ test('main-thread time per streamed chunk (SESSION_RENDER_PERF)', async ({ page,
     scriptMsPerChunk: ms('ScriptDuration') / chunks,
     layoutMsPerChunk: ms('LayoutDuration') / chunks,
     taskMsPerChunk: ms('TaskDuration') / chunks,
+    layoutsPerChunk: layouts.count / chunks,
+    pageForcedLayoutsPerChunk: layouts.forced / chunks,
+    layoutCpuMsPerChunk: layouts.cpuMs / chunks,
     wallMs: Date.now() - started,
   };
   writeFileSync(out!, `${JSON.stringify(result, null, 2)}\n`);
