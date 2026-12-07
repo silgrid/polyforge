@@ -1,5 +1,5 @@
 """The landing lock's before-merge gate (polyforge#245, 245-lane): every
-real ``gh pr merge`` of merge.py / revert.py is preceded by the daemon's
+real ``gh pr merge`` of merge.py / land.py is preceded by the daemon's
 ``pf step lock-check --repo <claim repo name>``, and any refusal — a lost
 lease, a token mismatch, the command missing — stops the merge. A check
 that passed never carries a token; the merge scripts only learn ok/failed.

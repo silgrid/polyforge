@@ -141,13 +141,14 @@ export function createEventStreams({ active, session, host, shells }: {
       shells.write(channel.terminal, token, body);
       return json(res, 200, { ok: true });
     }
-    // Without a session the terminal starts in the workspace root; with one, in that session's directory. `attach` takes a running
+    // Without a session the terminal starts in the workspace root; with one, in that session's directory, or its folder `path`. `attach` takes a running
     // terminal of this login (its host id, from its `ready`) onto this channel, with its output from byte `since`.
     const attach = body.type === 'attach';
     if (attach ? Object.keys(body).some(key => !['channel', 'type', 'terminal', 'since'].includes(key)) || !validId(body.terminal)
-      : Object.keys(body).some(key => !['channel', 'type', 'session', 'cols', 'rows'].includes(key)) ||
-        (body.session !== undefined && typeof body.session !== 'string')) {
-      throw new HttpError(400, attach ? 'Expected channel, terminal and since.' : 'Expected channel, cols, rows and an optional session.');
+      : Object.keys(body).some(key => !['channel', 'type', 'session', 'path', 'cols', 'rows'].includes(key)) ||
+        (body.session !== undefined && typeof body.session !== 'string') ||
+        (body.path !== undefined && (typeof body.path !== 'string' || body.session === undefined))) {
+      throw new HttpError(400, attach ? 'Expected channel, terminal and since.' : 'Expected channel, cols, rows and an optional session and its folder.');
     }
     if (stream.channels.has(name)) throw new HttpError(409, 'The channel is already open.');
     const target = typeof body.session === 'string' ? session(body.session) : undefined;
@@ -181,7 +182,7 @@ export function createEventStreams({ active, session, host, shells }: {
         throw error;
       }
     } else {
-      terminal = shells.open(sink, token, target?.cwd, shellSize(body));
+      terminal = shells.open(sink, token, target?.cwd, shellSize(body), body.path as string | undefined);
       stream.channels.set(name, { terminal, sink });
     }
     json(res, 200, { ok: true });

@@ -1,5 +1,5 @@
 #!/bin/sh
-# fake gh for the step commands' tests (pf-gate, and merge.py / revert.py
+# fake gh for the step commands' tests (pf-gate, and merge.py / land.py
 # driven from this package): PRs kept as
 # files under $FAKE_GH_STATE/<repo>/prs/<n>/ (head, base, state, url,
 # merge); `pr create` registers one, `pr list --head` answers a branch's,

@@ -19,7 +19,8 @@ A project may skip `merge` (below, **Skipping merge**): the lane then ends after
 with the PRs open, awaiting a human review — `published`, never `landed`. A project may also
 declare the merge done by a person (below, **Merging by a person**): `steps.<project>.merge.by:
 human` keeps every step running and hands the PRs to the project's reviewer — the lane takes
-the person's landing and wraps the work item `landed`, into the integration lane's pool.
+the person's landing and wraps the work item `landed`; its merge is a landing the next
+integration batch on the branch covers.
 
 The lane is built for speed and ends with the work item's PRs merged into the default
 branch — each work item merges itself, and resolves its conflicts with the default branch
@@ -183,10 +184,9 @@ The complete variable table is in [the workflow contract's Scripts environment s
   green run again, beside the light plan and the change analysis's listed tests — the union
   is add-only, the engine's selection never narrowed: the fast gates, the affected unit
   tests, the e2e suites the change touched, the tests build's analysis listed under its
-  supplement cap). The tier is the work item's own: an integration batch's fix ticket (its
-  attrs carry the `integration_fix` marker) runs the full bar — everything the light tier
-  runs and the rest, the whole tool window its budget; every other ticket runs the light
-  tier. Exit 0 passes; a red it can place on the change FAILs to `build`; a red it
+  supplement cap). Every ticket runs the light tier — an integration batch's fix ticket
+  too: the red tests it fixes ride its change analysis, and the full bar is the next
+  batch's. Exit 0 passes; a red it can place on the change FAILs to `build`; a red it
   cannot place is the owner's call — run again, have it fixed, or accept it (`waive`,
   citing the owner's message). The step's `audit` parameter (the dispatch's
   `PF_PARAM_AUDIT`, default `on`) turns the lane's dependency audit off
@@ -305,7 +305,7 @@ verification → publish and ends:
   `{state: published, repos: [{repo, pr, head, light_verified_head}]}`, each PR's link and
   its verified head);
 - the work item is wrapped with `integration.state = published` and never enters an
-  integration batch: the integration lane's collect takes `landed` work items only.
+  integration batch until a person merges: nothing of it landed on the branch.
 
 The micro lane shares the publish skill, but its merge declares no `skippable`: a project's
 `steps.<project>.merge.skip` never skips it.
@@ -343,11 +343,11 @@ For such a work item every step still runs, and `merge` waits for the person:
   takes the landing by the human landing rules — the patch-id fingerprint: a merge
   commit must carry the verified head as its branch side, a rebase must replay every
   commit of the branch, a squash must carry the branch's whole diff. What the person
-  merged lands on the merge rules and enters the integration lane's pool: the work
+  merged lands on the merge rules and enters the next integration batch: the work
   item is wrapped `integration: {state: landed, merge_commits: …}` naming, per repo,
   the landed commit set — a rebase's replayed commits, a squash's one plain commit —
-  each with its merge flag, so the integration lane's `revert.py` reverts it
-  (the plain commits with no `-m 1`);
+  each with its merge flag, which the integration lane reads to name the work item a
+  landing commit belongs to;
 - a PR closed without merging, merged with content that does not match the verified
   change (a commit added to the branch, a content changed on the way), or still open
   is `merge.py`'s exit 3: the step asks the owner again with that reason — never a
@@ -374,8 +374,7 @@ asks instead.
 
 `build` declares `budget.wall_minutes: 60`, `review` and `fixup` `wall_minutes: 30` with a
 tool window of 20 minutes (the replays; a wait for a heavy-run slot is not judged), `verification` `wall_minutes: 150` with a tool window of 90
-minutes (a window that fits the full bar an integration batch's fix ticket runs; a light run
-ends in its own time — the window is a bound, never a spend), `publish` `wall_minutes: 15`: the daemon's step bound T is the larger of its
+minutes (a light run ends in its own time — the window is a bound, never a spend), `publish` `wall_minutes: 15`: the daemon's step bound T is the larger of its
 global default and three times the estimate. `sync` and `merge` declare a tool window only
 (20 and 10 minutes): each pre-written command derives its own deadline from the window
 (two minutes under it) and ends — its result written — before the harness's shell call and

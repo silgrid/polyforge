@@ -88,9 +88,8 @@ steps:
     waivable: true
     skill: verify
     resources: { admission: heavy }
-    # the window fits the full bar an integration batch's fix ticket runs
-    # (its attrs carry the integration_fix marker): a light run ends in its
-    # own time, the window is a bound, never a spend
+    # the window is a bound, never a spend: a light run ends in its own
+    # time
     budget: { wall_minutes: 150, tool_minutes: 90 }
     # the step's `image` parameter (polyforge#64), default empty: an empty
     # value keeps each repo's own .polyforge/Dockerfile.verify; a value
