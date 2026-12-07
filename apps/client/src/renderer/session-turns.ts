@@ -27,6 +27,8 @@ export type TurnRow = {
   /** A message's role, or a notice row; a tool row has none. */
   role?: 'user' | 'assistant' | 'notice';
   tool?: boolean;
+  /** A reply that says nothing — its thinking alone: it folds with the process, is never the answer and counts as no message. */
+  silent?: boolean;
   timestamp?: number;
   /** The model that wrote a reply, as recorded with it. */
   model?: ModelRef;
@@ -82,7 +84,9 @@ export const isAnchor = (row: TurnRow) => row.role === 'user';
  */
 const sameRecordedModel = (a: ModelRef, b: ModelRef) => a.id === b.id && (!a.provider || !b.provider || a.provider === b.provider);
 
-const isReply = (row: TurnRow) => !row.tool && row.role === 'assistant';
+const isReply = (row: TurnRow) => !row.tool && !row.silent && row.role === 'assistant';
+/** A row the model wrote after which the turn is still at work: a call, or thinking that said nothing yet. */
+const working = (row: TurnRow) => Boolean(row.tool || row.silent);
 
 /** The replies of `visible`, in order, whose model differs from the one shown before them (the head's first). */
 function switchedAmong<T extends TurnRow>(visible: readonly T[], headModel?: ModelRef): Set<T> {
@@ -109,7 +113,7 @@ function splitRounds<T extends TurnRow>(body: readonly T[]): T[][] {
 /** A round's last reply with no tool call after it. */
 function roundAnswer<T extends TurnRow>(round: readonly T[]): T | undefined {
   const lastReply = round.findLastIndex(isReply);
-  return lastReply > round.findLastIndex(row => row.tool) ? round[lastReply] : undefined;
+  return lastReply > round.findLastIndex(working) ? round[lastReply] : undefined;
 }
 
 function heading<T extends TurnRow>(body: readonly T[], runtimeModel?: ModelRef): Heading<T> {
@@ -147,7 +151,7 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
     const rounds = splitRounds(body);
     if (rounds.length > 1) return roundsLayout(rounds, { anchor, segment, head, last, running, interrupted });
     if (last && running) return { kind: 'flat', rows: segment, ...head };
-    const lastTool = body.findLastIndex(row => row.tool);
+    const lastTool = body.findLastIndex(working);
     const lastReply = body.findLastIndex(isReply);
     if (lastReply < 0) return { kind: 'flat', rows: segment, ...head };
     const final = lastReply > lastTool ? body[lastReply] : undefined;

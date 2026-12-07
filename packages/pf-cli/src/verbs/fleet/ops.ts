@@ -1,5 +1,6 @@
 // ops.ts — the business of `pf fleet live` (polyforge#286 dev.31 FLEET; ARCH-TELEMETRY §4.3): one read of AIHub's
-// GET /api/v1/fleet/live through the routed Cell's connection, the answer raw for --json and decoded for the table.
+// GET /api/v1/fleet/live through the routed Cell's connection, the answer raw for --json and decoded for the table;
+// and of `pf fleet alerts`: the alert records and the alert settings (api/alerts.go).
 // The workstation service calls fleetLive in process (its dashboard's running view), the CLI through the station's
 // /aihub proxy; both get the same checks.
 //
@@ -70,3 +71,66 @@ export const fleetLive: Op<FleetLiveInput, FleetLiveResult> = async (ctx, input)
   }
   return { raw: body, live };
 };
+
+/** The AIHub's own text for an alert route it lacks (the router's plain-text 404). */
+function alertsAbsent(what: string, e: unknown): unknown {
+  const ae = asPfError(e);
+  if (ae !== null && ae.code === 'HTTP-404') {
+    return new PfError(ae.code, `${what}: this AIHub has no alerts (its alert route answered 404: it predates them) — upgrade the AIHub`, undefined, { cause: e });
+  }
+  return e;
+}
+
+/** alertsList's answer: the server's body byte for byte (--json) and decoded. */
+export interface AlertsListResult {
+  raw: RawJSON;
+  list: api.AlertsList;
+}
+
+/** alertsList: the alert records the key may see — the open ones, or with all the cleared ones kept too. */
+export const alertsList: Op<{ all: boolean }, AlertsListResult> = async (ctx, input) => {
+  let raw: RawJSON | null;
+  try {
+    raw = await ctx.hub.alertsRaw(input.all);
+  } catch (e) {
+    throw alertsAbsent('fleet alerts', e);
+  }
+  const body = raw ?? Buffer.alloc(0);
+  const list = decode(api.AlertsList, text(body)) ?? { alerts: [] };
+  return { raw: body, list };
+};
+
+/** alertsConfig's input: each field set is written, an unset one keeps its value; none set only reads. */
+export interface AlertsConfigInput {
+  /** a group conversation's id (conv_…) or the name of a group the caller is in; "" = no team messages */
+  group?: string;
+  machineLostMinutes?: number;
+  rateLimitMinutes?: number;
+}
+
+/** alertsConfig: the alert settings, after writing the fields set (an admin's key). */
+export const alertsConfig: Op<AlertsConfigInput, api.AlertSettings> = async (ctx, input) => {
+  try {
+    const cur = await ctx.hub.alertSettings();
+    if (input.group === undefined && input.machineLostMinutes === undefined && input.rateLimitMinutes === undefined) return cur;
+    const group = input.group === undefined ? cur.group_id : await groupID(ctx.hub, input.group);
+    return await ctx.hub.putAlertSettings({
+      group_id: group,
+      machine_lost_minutes: input.machineLostMinutes ?? cur.machine_lost_minutes,
+      rate_limit_minutes: input.rateLimitMinutes ?? cur.rate_limit_minutes,
+    });
+  } catch (e) {
+    throw alertsAbsent('fleet alerts config', e);
+  }
+};
+
+/** A --group value as a conversation id: an id as is, a name resolved among the caller's groups (exactly one). */
+async function groupID(hub: { listConversations(): Promise<Buffer | null> }, group: string): Promise<string> {
+  if (group === '' || group.startsWith('conv_')) return group;
+  const answer = decode(api.ConversationsAnswer, text(await hub.listConversations())) ?? { conversations: [] };
+  const hits = (answer.conversations ?? []).filter((c) => c.kind === 'group' && c.name === group);
+  if (hits.length === 1) return hits[0]!.id;
+  throw new Error(hits.length === 0
+    ? `fleet alerts config: no group named ${goQuote(group)} among your conversations`
+    : `fleet alerts config: ${hits.length} groups are named ${goQuote(group)}; give the conversation id (conv_…) instead`);
+}

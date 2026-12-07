@@ -127,6 +127,33 @@ export type LocalResourcesSaveResult = { ok: true } | { ok: false; message: stri
 export type LocalRestartResult = { ok: true } | { ok: false; message: string; engine?: 'other' };
 
 /**
+ * Page → main: how this Mac's host runs (LocalHostModeState). Only the owned local page; a step agent cannot reach it
+ * (Electron IPC of the Mac app, no station or AIHub route).
+ */
+export const LOCAL_HOST_MODE = 'local-workstation:host-mode';
+/** Page → main: save the mode for the next start of this Mac's host, and whether Polyforge opens at login. */
+export const SET_LOCAL_HOST_MODE = 'local-workstation:set-host-mode';
+
+/**
+ * How this Mac's host runs. 'foreground' (the default): closing the window quits the app and stops the host.
+ * 'background': closing the window leaves the app in the menu bar and the host running; quitting the app leaves the host
+ * running too, and the menu bar's 「停止本机并退出」 stops it.
+ */
+export type LocalHostMode = 'foreground' | 'background';
+export type LocalHostModeState = {
+  /** What the next start of this Mac's host runs with. */
+  saved: LocalHostMode;
+  /** What the running host started with (a change applies after 「立即重启」); null while it does not run. */
+  effective: LocalHostMode | null;
+  /** Polyforge opens at login, into the menu bar, and starts this Mac's host (macOS login items). */
+  openAtLogin: boolean;
+  /** macOS waits for the user to allow the login item in 系统设置 › 通用 › 登录项. */
+  loginApproval: boolean;
+};
+export type LocalHostModeChange = { mode: LocalHostMode; openAtLogin: boolean };
+export type LocalHostModeSaveResult = { ok: true } | { ok: false; message: string };
+
+/**
  * window.polyforgeLocalWorkstation: present only on the desktop client's own local workstation page. The page reads it
  * as Partial<LocalWorkstationBridge> and checks each member it uses: an older Mac app lacks some.
  */
@@ -156,6 +183,16 @@ export type LocalWorkstationBridge = LocalUpdateEvents & {
    * polyforgeClient.workstations.open('local') starts it again.
    */
   restartLocal(): Promise<LocalRestartResult>;
+  /** How this Mac's host runs: the saved mode, the running host's, and the login item. Absent in an older Mac app. */
+  hostMode(): Promise<LocalHostModeState>;
+  /** Saves the mode for the next start (nothing restarts) and the login item (at once). Absent in an older Mac app. */
+  setHostMode(change: LocalHostModeChange): Promise<LocalHostModeSaveResult>;
+  /**
+   * Restarts this Mac's host container so the saved mode applies: stop, then start (the Kiri engine is left as it is).
+   * Ask first: running sessions and terminals stop. Like restartLocal, a restart that works reloads this page.
+   * Absent in an older Mac app.
+   */
+  restartForMode(): Promise<LocalRestartResult>;
   /**
    * This Mac's host key, for signing in to this host from a browser or the Android app (over Tailscale or 对外访问).
    * Ask first: anyone with it can sign in to this host. Show it masked, hide it after LOCAL_HOST_KEY_CLEAR_SECONDS and

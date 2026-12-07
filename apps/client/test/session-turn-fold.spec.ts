@@ -36,6 +36,12 @@ async function openPi(page: Page) {
 }
 
 const emit = (request: APIRequestContext, event: object) => request.post('/__fixture/emit', { data: { id: 'seed-pi', event } });
+/** A reply as the host reports it live: naming the row the routed history holds it under. */
+const said = (request: APIRequestContext, text: string, entryId: string) =>
+  emit(request, { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }], entryId } });
+/** The rows the next prompts' echoes take in the routed history. */
+const promptRows = async (request: APIRequestContext, rows: string[]) =>
+  expect((await request.post('/__fixture/prompt-rows', { data: { id: 'seed-pi', rows } })).ok()).toBe(true);
 const box = async (locator: Locator) => (await locator.boundingBox())!;
 
 const finished: Row[] = [
@@ -106,6 +112,7 @@ test('the turn in progress stays flat and folds once its answer is read back; a 
   await expect(message(page, '收到。')).toBeVisible();
   const earlier = fold(page);
   await expect(earlier).toHaveAttribute('aria-expanded', 'false');
+  await promptRows(request, ['u3']);
   await page.getByLabel('消息', { exact: true }).fill('检查配置');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   // The state is the sent message's, under it (polyforge#324).
@@ -115,7 +122,7 @@ test('the turn in progress stays flat and folds once its answer is read back; a 
   await expect(message(page, '先读一下清单')).toHaveCount(0);
   release();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
-  expect((await emit(request, { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '先读配置。' }] } })).ok()).toBe(true);
+  expect((await said(request, '先读配置。', 'a4')).ok()).toBe(true);
   expect((await emit(request, { type: 'tool_execution_start', toolCallId: 'c1', toolName: 'read', toolKey: key(9), args: { path: 'workspace.yaml' } })).ok()).toBe(true);
   expect((await emit(request, { type: 'tool_execution_end', toolCallId: 'c1', toolName: 'read', toolKey: key(9), isError: false,
     result: { content: [{ type: 'text', text: 'ok' }] } })).ok()).toBe(true);
@@ -126,7 +133,7 @@ test('the turn in progress stays flat and folds once its answer is read back; a 
 
   rows = [...rows, ['u3', user('检查配置')], ['a4', reply('先读配置。')], ['read2', tool(9, 'read', { path: 'workspace.yaml' })],
     ['a5', reply('流式回答完成')]];
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', entryId: 'a5' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await expect(fold(page)).toHaveCount(2);
   const latest = fold(page).last();
@@ -139,12 +146,13 @@ test('the turn in progress stays flat and folds once its answer is read back; a 
 test('a stopped turn keeps its process open', async ({ page, request }) => {
   let rows: Row[] = [['u0', user('历史提问')], ['a0', reply('Pi 历史回答')]];
   await routeHistory(page, () => rows);
+  await promptRows(request, ['u1']);
   await openPi(page);
   await page.getByLabel('消息', { exact: true }).fill('检查配置');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
-  expect((await emit(request, { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '先读配置。' }] } })).ok()).toBe(true);
-  expect((await emit(request, { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '已读到一半' }] } })).ok()).toBe(true);
+  expect((await said(request, '先读配置。', 'a1')).ok()).toBe(true);
+  expect((await said(request, '已读到一半', 'a2')).ok()).toBe(true);
   rows = [...rows, ['u1', user('检查配置')], ['a1', reply('先读配置。')], ['read', tool(9, 'read', { path: 'workspace.yaml' })],
     ['a2', reply('已读到一半')]];
   await page.getByRole('button', { name: '停止', exact: true }).click();

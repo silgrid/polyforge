@@ -10,11 +10,13 @@
 #     hits W/gates/secret-hits.tsv (categories, member paths, match digests: never content);
 #  2. trust chain: the mirror's live dl/keys/<channel>.pem is DIST_PUBKEY (key id DEV_KEY_ID on dev); every staged
 #     envelope verifies with it (lib/gates/envelopes.mjs); the host images' channel.json, app.asar and install-mac.sh
-#     carry that key only (lib/gates/trust-chain.py);
+#     carry that key only (lib/gates/trust-chain.py). A rehearsal's test channel has no published key: its anchor is
+#     DIST_PUBKEY itself, and the Mac app, which pins the dev channel's key in its code, must carry the dev key only;
 #  3. test knobs: the knob-audit step (before stage) ended 0 and W/knob-audit/report.txt has no FAIL line;
 #  4. APK (when one is staged): the APK's own source's android/e2e/check_apk_hooks.py --owner (W/android-src from
 #     android-smoke, else V/android), aapt2 from android_build_tools;
-#  5. VM exposure: vm/vm-check.sh (read only) exits 0 (RELEASE_VM_CHECK: another script, the unit tests' stub);
+#  5. VM exposure: vm/vm-check.sh (read only) exits 0 (RELEASE_VM_CHECK: another script, the unit tests' stub); SKIP in
+#     a rehearsal, which asks nothing online;
 #  6. seedless images (when an image is staged): no seed under /opt/polyforge, base.json stage0 = STAGE0 and version =
 #     VERSION, label stage0 = STAGE0 (trust-chain.py, both images as shipped).
 set -uo pipefail
@@ -28,6 +30,7 @@ report=$out/report.txt
 VM_CHECK=${RELEASE_VM_CHECK:-$VM_KIT/vm-check.sh}
 want_id=$(key_id "$DIST_PUBKEY" "$DIST_CHANNEL")
 live_key=$MIRROR_ROOT/dl/keys/$DIST_CHANNEL.pem
+[[ $REHEARSAL != 1 ]] || live_key=$DIST_PUBKEY
 jobs=$(nproc 2> /dev/null || echo 4)
 (( jobs <= 8 )) || jobs=8
 fails=0
@@ -66,7 +69,7 @@ gate 1 '密钥扫描（签名私钥 + 通用密钥，嵌套压缩包，缓存）
 trust() {
   local linux macimg mac install
   if ! dry; then
-    cmp -s "$live_key" "$DIST_PUBKEY" || { echo "镜像目录的线上公钥 $live_key 与 DIST_PUBKEY 不同"; return 1; }
+    [[ $REHEARSAL == 1 ]] || cmp -s "$live_key" "$DIST_PUBKEY" || { echo "镜像目录的线上公钥 $live_key 与 DIST_PUBKEY 不同"; return 1; }
     [[ $DIST_CHANNEL != dev || $want_id == "$DEV_KEY_ID" ]] || { echo "公钥的 key id $want_id 不是 $DEV_KEY_ID"; return 1; }
   fi
   in_dry node "$LIB/gates/envelopes.mjs" "$P/workstation/channel/envelope.mjs" "$live_key" "$want_id" "$DIST_CHANNEL" \
@@ -86,9 +89,12 @@ trust() {
     --upload "$up/files")
   [[ -z $linux ]] || args+=(--linux-image "$linux")
   [[ -z $macimg ]] || args+=(--mac-image "$macimg")
-  [[ -z $mac ]] || args+=(--mac-zip "$mac")
+  [[ -z $mac || $REHEARSAL == 1 ]] || args+=(--mac-zip "$mac")
   { dry && stages_kind "$MODE" mac; } || [[ -f $install ]] && args+=(--install-mac "$install")
-  in_dry python3 -I "$LIB/gates/trust-chain.py" "${args[@]}"
+  in_dry python3 -I "$LIB/gates/trust-chain.py" "${args[@]}" || return 1
+  [[ -n $mac && $REHEARSAL == 1 ]] || return 0
+  in_dry python3 -I "$LIB/gates/trust-chain.py" --pubkey "$PUBKEY" --key-id "$DEV_KEY_ID" --channel dev --version "$VERSION" \
+    --stage0 "$STAGE0" --mac-zip "$mac"
 }
 gate 2 '信任链（线上公钥、信封验签、镜像/应用/安装脚本内嵌公钥、共享 AIHub 与 Bundle 同源）' "$out/gate2.log" trust
 
@@ -118,7 +124,11 @@ apk_gate() {
 if [[ -n $apk ]]; then gate 4 'APK（无导出的测试钩子、无测试 CA）' "$out/gate4.log" apk_gate; else skip 4 APK '本次没有上传 APK'; fi
 
 # 5. VM exposure
-gate 5 'VM 暴露面（vm-check.sh，只读）' "$out/gate5.log" in_dry bash "$VM_CHECK"
+if [[ $REHEARSAL == 1 ]]; then
+  if dry; then note '门 5 VM 暴露面：演练不连 VM，SKIP'; else skip 5 'VM 暴露面' '演练不连 VM'; fi
+else
+  gate 5 'VM 暴露面（vm-check.sh，只读）' "$out/gate5.log" in_dry bash "$VM_CHECK"
+fi
 
 # 6. seedless images: lines of gate 2's trust-chain.py
 seedless() {

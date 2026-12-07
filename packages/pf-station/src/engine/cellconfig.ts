@@ -6,7 +6,7 @@
 import { open } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { DefaultMaxConcurrentJobs, DefaultProfile, ModelSourceShared, type Config, type Plan } from '@polyforge/pf-core/config';
+import { defaultMaxConcurrentJobs, DefaultProfile, ModelSourceShared, type Config, type Plan } from '@polyforge/pf-core/config';
 import { cellDir, CellsDirName } from '@polyforge/pf-core/layout';
 import { assembleCellIdentity } from '../cells/index.ts';
 
@@ -163,7 +163,7 @@ export async function cellConfig(base: CellBase, inp: CellBuildInput): Promise<C
   }
   let heartbeatEveryMs = base.heartbeatEveryMs;
   if (c.daemon.heartbeatEvery > 0n && !inp.flagHeartbeat) heartbeatEveryMs = Number(c.daemon.heartbeatEvery / 1_000_000n);
-  let maxConcurrent = base.maxConcurrent > 0 ? base.maxConcurrent : DefaultMaxConcurrentJobs;
+  let maxConcurrent = base.maxConcurrent > 0 ? base.maxConcurrent : defaultMaxConcurrentJobs();
   if (c.daemon.cellMaxConcurrentJobs > 0 && c.daemon.cellMaxConcurrentJobs < maxConcurrent) maxConcurrent = c.daemon.cellMaxConcurrentJobs;
   // the Cell's machine identity: the launch flag for default, [daemon] machine_id, else the hostname default
   let seed = c.daemon.machineID;

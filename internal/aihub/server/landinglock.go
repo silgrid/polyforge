@@ -9,11 +9,13 @@ package server
 //	POST /api/v1/leases/{kind}/release   release the holder, or withdraw a queued request
 //	GET  /api/v1/leases/requests/{rid}   look a grant up (no token; release by request id)
 //
-// Every route requires write access to the ticket's project, the ticket
-// to be live (not deactivated) and the signing machine to hold the
-// ticket's current session. A step or task agent holds neither an aihub
-// key nor a machine key, so it reaches none of them directly; the daemon
-// is the only caller.
+// Every route requires write access to the ticket's project and the
+// ticket to be live (not deactivated); a kind that requires it (landing)
+// also needs the signing machine to hold the ticket's current session,
+// while the analysis kind serves an unclaimed ticket and is keyed by the
+// ticket's own id. A step or task agent holds neither an aihub key nor a
+// machine key, so it reaches none of them directly; the daemon is the
+// only caller.
 //
 // The poll lane and the manage lane are separate anti-replay buckets. The
 // POST routes are scoped by the ticket the signed body names, so one
@@ -31,10 +33,11 @@ import (
 )
 
 // leaseAuthorize resolves one lease request's authorization: the work
-// item must be writable by the machine's operator, the project live, and
-// the signing machine the holder of the ticket's current session. A
-// force-ended or reclaimed session therefore refuses the old machine.
-func (s *Server) leaseAuthorize(idn *identity, m machineAuth, wiRef string) (*wiGrant, error) {
+// item must be writable by the machine's operator and the project live;
+// for a kind that requires the session, the signing machine must hold the
+// ticket's current session too. A force-ended or reclaimed session
+// therefore refuses the old machine.
+func (s *Server) leaseAuthorize(idn *identity, m machineAuth, wiRef string, requireSession bool) (*wiGrant, error) {
 	g, err := s.resolveWIGrant(idn, wiRef)
 	if err != nil {
 		return nil, err
@@ -45,16 +48,42 @@ func (s *Server) leaseAuthorize(idn *identity, m machineAuth, wiRef string) (*wi
 	if err := s.refuseDeactivated(g.projectID); err != nil {
 		return nil, err
 	}
+	if !requireSession {
+		return g, nil
+	}
+	return g, s.leaseRequireSession(m, g)
+}
+
+// leaseRequireSession refuses a machine that does not hold the ticket's
+// current session.
+func (s *Server) leaseRequireSession(m machineAuth, g *wiGrant) error {
 	var sessionMachine string
 	if err := s.DB.QueryRow(`SELECT COALESCE(session_machine,'') FROM work_items WHERE id=?1`, g.id).
 		Scan(&sessionMachine); err != nil {
-		return nil, err
+		return err
 	}
 	if sessionMachine == "" || sessionMachine != m.MachineID {
-		return nil, core.Fail(api.ErrAuthForbidden, "LEASE_SESSION_NOT_HELD",
+		return core.Fail(api.ErrAuthForbidden, "LEASE_SESSION_NOT_HELD",
 			"machine %s does not hold the current session of %s", m.MachineID, g.ref)
 	}
-	return g, nil
+	return nil
+}
+
+// leaseKind answers one route's kind and its envelope (CORE-400 for a
+// kind the server does not serve).
+func (s *Server) leaseKind(r *http.Request) (string, core.LeaseConfig, error) {
+	kind := r.PathValue("kind")
+	cfg, err := s.Leases.KindConfig(kind)
+	return kind, cfg, err
+}
+
+// leaseManagedKey answers the key a renew or release names: the ticket's
+// own id for a WorkItemKey kind, else the caller's key.
+func leaseManagedKey(cfg core.LeaseConfig, g *wiGrant, key string) string {
+	if cfg.WorkItemKey {
+		return g.id
+	}
+	return key
 }
 
 // leaseRequest is the common identity of one lease call.
@@ -81,12 +110,15 @@ func (s *Server) hLeaseAcquire(w http.ResponseWriter, r *http.Request, idn *iden
 	if err := decodeBody(r, &req); err != nil {
 		return err
 	}
-	g, err := s.leaseAuthorize(idn, m, req.WorkItem)
+	kind, cfg, err := s.leaseKind(r)
 	if err != nil {
 		return err
 	}
-	kind := r.PathValue("kind")
-	key, err := s.leaseKey(g, kind, req)
+	g, err := s.leaseAuthorize(idn, m, req.WorkItem, cfg.RequireSession)
+	if err != nil {
+		return err
+	}
+	key, err := s.leaseKey(g, kind, cfg, req)
 	if err != nil {
 		return err
 	}
@@ -102,9 +134,13 @@ func (s *Server) hLeaseAcquire(w http.ResponseWriter, r *http.Request, idn *iden
 // target branch (已定 Q2): the URL is normalized (ssh / https / a name
 // collapse), the explicit alias table applies, and a repository the
 // project does not declare is refused — so no caller can take another
-// project's repository lock by naming it. Kinds that carry their own
-// opaque key pass it through.
-func (s *Server) leaseKey(g *wiGrant, kind string, req api.LeaseAcquire) (string, error) {
+// project's repository lock by naming it. A WorkItemKey kind is keyed by
+// the ticket's canonical id whatever the body says. Kinds that carry
+// their own opaque key pass it through.
+func (s *Server) leaseKey(g *wiGrant, kind string, cfg core.LeaseConfig, req api.LeaseAcquire) (string, error) {
+	if cfg.WorkItemKey {
+		return g.id, nil
+	}
 	if kind != "landing" {
 		if strings.TrimSpace(req.Key) == "" {
 			return "", core.Fail(api.ErrCoreBadInput, "LEASE_BAD_REQUEST",
@@ -174,11 +210,15 @@ func (s *Server) hLeaseRenew(w http.ResponseWriter, r *http.Request, idn *identi
 	if err := decodeBody(r, &req); err != nil {
 		return err
 	}
-	g, err := s.leaseAuthorize(idn, m, req.WorkItem)
+	kind, cfg, err := s.leaseKind(r)
 	if err != nil {
 		return err
 	}
-	out, err := s.Leases.Renew(leaseRequest(r.PathValue("kind"), req.Key, req.RequestID,
+	g, err := s.leaseAuthorize(idn, m, req.WorkItem, cfg.RequireSession)
+	if err != nil {
+		return err
+	}
+	out, err := s.Leases.Renew(leaseRequest(kind, leaseManagedKey(cfg, g, req.Key), req.RequestID,
 		g.id, m.MachineID, idn.UserID), req.Token)
 	if err != nil {
 		return err
@@ -194,11 +234,15 @@ func (s *Server) hLeaseRelease(w http.ResponseWriter, r *http.Request, idn *iden
 	if err := decodeBody(r, &req); err != nil {
 		return err
 	}
-	g, err := s.leaseAuthorize(idn, m, req.WorkItem)
+	kind, cfg, err := s.leaseKind(r)
 	if err != nil {
 		return err
 	}
-	out, err := s.Leases.Release(leaseRequest(r.PathValue("kind"), req.Key, req.RequestID,
+	g, err := s.leaseAuthorize(idn, m, req.WorkItem, cfg.RequireSession)
+	if err != nil {
+		return err
+	}
+	out, err := s.Leases.Release(leaseRequest(kind, leaseManagedKey(cfg, g, req.Key), req.RequestID,
 		g.id, m.MachineID, idn.UserID), req.Token)
 	if err != nil {
 		return err
@@ -214,11 +258,22 @@ func (s *Server) hLeaseLookup(w http.ResponseWriter, r *http.Request, idn *ident
 	if workItem == "" {
 		return core.Fail(api.ErrCoreBadInput, "", "work_item is required")
 	}
-	g, err := s.leaseAuthorize(idn, m, workItem)
+	// The session check follows the kind the request id names; an id that
+	// names nothing keeps the session check, as before the kinds differed.
+	rid := r.PathValue("rid")
+	requireSession := true
+	if kind, err := s.Leases.LookupKind(rid); err != nil {
+		return err
+	} else if kind != "" {
+		if cfg, err := s.Leases.KindConfig(kind); err == nil {
+			requireSession = cfg.RequireSession
+		}
+	}
+	g, err := s.leaseAuthorize(idn, m, workItem, requireSession)
 	if err != nil {
 		return err
 	}
-	out, err := s.Leases.Lookup(r.PathValue("rid"), m.MachineID, g.id)
+	out, err := s.Leases.Lookup(rid, m.MachineID, g.id)
 	if err != nil {
 		return err
 	}

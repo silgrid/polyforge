@@ -1,9 +1,10 @@
-# fleet — the fleet as AIHub sees it (read only)
+# fleet — the fleet as AIHub sees it, and its alerts
 
 Data-plane verb: the call goes through the running daemon's /aihub proxy
-to the routed Cell's AIHub (`GET /api/v1/fleet/live`). `pf ops` manages
-THIS host; `pf fleet` shows every host that reports to that AIHub.
-Nothing here changes anything.
+to the routed Cell's AIHub (`GET /api/v1/fleet/live`, `/api/v1/alerts`).
+`pf ops` manages THIS host; `pf fleet` shows every host that reports to
+that AIHub. Only `pf fleet alerts config` with a flag changes anything
+(the team-wide alert settings).
 
 ## Triggers
 
@@ -12,6 +13,11 @@ Nothing here changes anything.
   rate-limited / which models are running now / is machine X busy
 - 中文: 全队现在在跑什么 / 哪些机器在忙 / 各台主机在干什么 / 谁在等答复 /
   哪些在限流 / 现在都在用什么模型 / X 那台机器忙不忙
+- Alerts — EN: any alerts / is a machine down / which model is
+  rate-limiting / send alerts to group X / change the alert threshold /
+  turn off rate-limit alerts
+- 告警 — 中文: 有没有告警 / 哪台主机失联了 / 哪个模型在限流 / 告警发到 X 群 /
+  改告警阈值 / 关掉限流告警
 
 ## Command
 
@@ -39,6 +45,31 @@ marked stale, one older than 5 minutes is gone.
 - `--json` prints AIHub's answer as is (`{as_of, mine?, admin_view,
   machines: [{machine_id, age_seconds, stale, slots?, drain?, jobs: […]}]}`).
 
+## Alerts
+
+```
+pf fleet alerts [--all] [--json]
+pf fleet alerts config [--group G] [--machine-lost-minutes N] [--rate-limit-minutes N] [--json]
+```
+
+- `pf fleet alerts` lists the open alert records (`--all`: the cleared
+  ones of the last 30 days too): `主机失联` (a machine silent for the
+  machine-lost minutes, default 10, while it held a work item; clears at
+  its next heartbeat) and `模型限流` (a harness/model with a job in a
+  rate-limit backoff at every look for the rate-limit minutes, default 5;
+  clears after 10 minutes without one). A machine-lost record shows only
+  to AIHub admins and that machine's operator.
+- The hosts of AIHub admins look every minute; each record opens and
+  clears once however many hosts look, and each change posts one team
+  message (「【告警】…」 / 「【已恢复】…」) to the settings' group.
+- `pf fleet alerts config` shows the settings; any flag writes them (an
+  AIHub admin only), keeping what is not given: `--group` by conversation
+  id or by the name of a group the caller is in (`""` stops the
+  messages), machine-lost 3–1440 minutes, rate-limit 1–120, `0` turns a
+  kind off. Confirm the change with the owner before writing it.
+- Say plainly when no host can raise a machine-lost alert: every admin
+  host down, or the only host is the silent one.
+
 ## Refusals to relay word for word
 
 - `CORE-404 … this AIHub has no live fleet view … the AIHub predates it —
@@ -47,6 +78,10 @@ marked stale, one older than 5 minutes is gone.
 - `fleet live --mine: this AIHub does not filter by "mine" …`: an older
   AIHub would have answered everything unfiltered, so pf refused. Offer
   the same read without `--mine`.
+- `HTTP-404: fleet alerts: this AIHub has no alerts … — upgrade the
+  AIHub`: the AIHub is older than alerts.
+- `AUTH-403` on `alerts config` with a flag: only an AIHub admin writes
+  the settings.
 - Inside a workflow step or a task agent the verb is refused `DAEMON-403`
   (agents hold no AIHub access).
 

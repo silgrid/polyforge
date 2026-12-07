@@ -8,7 +8,8 @@
 // record's is refused too. A section someone else already wrote (no auto-analysis marker) is refused with the
 // ticket untouched (AC4); the write carries the AIHub content CAS and retries a stale version, re-reading and
 // re-replacing only its section, so an owner edit elsewhere survives. The unconfirmed marker (ruling 9) rides the
-// head of every write.
+// head of every write. Every write carries the ticket's analysis round as its fence (rounds.ts): a round that lapsed
+// or another machine took over is refused here or at the AIHub, the ticket unchanged, and never retried.
 //
 // Reach: a task token only. The guard (E0) refuses a step token (step wording) before this handler; the handler
 // refuses the user face and every task that is not a running analysis task of this Cell (DAEMON-403).
@@ -23,6 +24,7 @@ import { answerError, type RouteRequest } from '../routes/index.ts';
 import { answerState, contentOf } from './analysis_queue.ts';
 import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
+import { roundGoneError, roundLost } from './rounds.ts';
 
 /** Go analysisWriteAttempts: the CAS retry bound (a third refusal is answered; the task retries on its next draft). */
 export const analysisWriteAttempts = 3;
@@ -69,6 +71,8 @@ export async function taskAnalysisWriteRoute(face: AnalysisFace, req: RouteReque
  */
 export async function writeAnalysisSection(face: AnalysisFace, taskID: string, wi: string, draft: string): Promise<void> {
   const marker = autoAnalysisMarker(taskID);
+  const fence = face.rounds.fence(wi);
+  if (fence === null) throw roundGoneError(wi);
   let lastErr: unknown = null;
   for (let attempt = 0; attempt < analysisWriteAttempts; attempt++) {
     const item: api.WorkItem = await face.ports.hub.getWorkItem(wi);
@@ -81,10 +85,14 @@ export async function writeAnalysisSection(face: AnalysisFace, taskID: string, w
     }
     const { doc } = replaceAnalysisSection(content, marker + '\n\n' + draft);
     try {
-      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + item.id, { content: doc, expected_updated_at: item.updated_at });
+      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + item.id, { content: doc, expected_updated_at: item.updated_at, lease_fence: fence });
       return;
     } catch (err) {
       lastErr = err;
+      if (roundLost(err)) {
+        face.rounds.forget(wi, fence.request_id);
+        throw roundGoneError(wi);
+      }
       if (asPfError(err)?.code !== ERROR_CODES.ErrCoreConflict) throw err;
       // stale: another writer moved the ticket between the read and the write — re-read, re-replace, try again
     }
