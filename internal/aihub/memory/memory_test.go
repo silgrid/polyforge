@@ -256,3 +256,43 @@ func TestSearchFillsLimitPastFilteredCandidates(t *testing.T) {
 		t.Fatalf("hits = %d, want the one allowed entry past the first candidate window", len(hits))
 	}
 }
+
+// TestIdempotentStepMemoryAcrossHosts: a step memory's key replays the first
+// one for a writer of another operator — the host that claimed the work item
+// again after its first host was lost — when both are step memories of the
+// same work item; a session memory, or a step memory of another work item,
+// under that key is still refused.
+func TestIdempotentStepMemoryAcrossHosts(t *testing.T) {
+	e := newEnv(t)
+	wi, err := core.NewWIManager(e.db).Create(core.CreateRequest{Project: "alpha", Goal: "wrap me", Reporter: e.user})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := core.NewWIManager(e.db).Create(core.CreateRequest{Project: "alpha", Goal: "another", Reporter: e.user})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := e.admin.CreateUser("writer", "writer@example.com", "writer", "human")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "step:" + wi.ID + ":wrap:0"
+	step, session := "step", "session"
+	req := func(kind, work string) CreateRequest {
+		return CreateRequest{Project: "alpha", Type: "experience.wrap", Visibility: "project", Content: "做了什么：收尾\n",
+			IdempotencyKey: &key, WriterKind: &kind, WorkItemID: &work}
+	}
+	first, err := e.store.Create(req(step, wi.ID), e.user)
+	if err != nil {
+		t.Fatalf("first: %v", err)
+	}
+	again, err := e.store.Create(req(step, wi.ID), writer.ID)
+	if err != nil || again.ID != first.ID {
+		t.Fatalf("the other host's replay = %+v, %v; want %s", again, err, first.ID)
+	}
+	for _, r := range []CreateRequest{req(session, wi.ID), req(step, other.ID)} {
+		if _, err := e.store.Create(r, writer.ID); err == nil || err.(*APIError).Reason != "IDEMPOTENCY_KEY_REUSED" {
+			t.Fatalf("%s memory of %s under the key: %v, want IDEMPOTENCY_KEY_REUSED", *r.WriterKind, *r.WorkItemID, err)
+		}
+	}
+}

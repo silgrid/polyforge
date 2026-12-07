@@ -153,12 +153,18 @@ func (s *Store) Create(req CreateRequest, owner string) (*Entry, error) {
 		return nil, err
 	}
 	// Idempotent create: same key + owner + project returns the original.
+	// A step memory is owned by the operator of whichever host holds its
+	// work item, so a step memory of the same work item replays for any
+	// owner: the host that claims it again after the first was lost.
 	if req.IdempotencyKey != nil && *req.IdempotencyKey != "" {
 		var existing, proj, own string
-		qerr := s.db.QueryRow(`SELECT id, project_id, owner_user_id FROM memories WHERE idempotency_key=?1`,
-			*req.IdempotencyKey).Scan(&existing, &proj, &own)
+		var kind, wi sql.NullString
+		qerr := s.db.QueryRow(`SELECT id, project_id, owner_user_id, writer_kind, work_item_id FROM memories WHERE idempotency_key=?1`,
+			*req.IdempotencyKey).Scan(&existing, &proj, &own, &kind, &wi)
 		if qerr == nil {
-			if proj != projectID || own != owner {
+			sameStep := kind.String == "step" && req.WriterKind != nil && *req.WriterKind == "step" &&
+				wi.Valid && req.WorkItemID != nil && *req.WorkItemID == wi.String
+			if proj != projectID || (own != owner && !sameStep) {
 				return nil, errf(api.ErrMemConflict, "IDEMPOTENCY_KEY_REUSED",
 					"idempotency_key belongs to another owner or project")
 			}

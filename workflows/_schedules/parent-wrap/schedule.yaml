@@ -1,0 +1,8 @@
+contract: 1
+name: parent-wrap
+description: Closes done every ten minutes a planning ticket (no lane) that is ready and whose child tickets all finished with none failed, writing into the close's note one line per child - its goal, how it ended and the first line of its wrap conclusion. A failed child, or a ticket this host's operator may not wrap, leaves it to a person; one host looks at a project at a time.
+trigger:
+  every: 10m
+lock: true
+run:
+  builtin: parent-wrap
