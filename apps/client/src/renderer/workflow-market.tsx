@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
-import { writeRefused } from './host-login.ts';
+import { useAfterOutage } from './after-outage.ts';
+import { connectionLost, writeRefused } from './host-login.ts';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { copyFromMarket, hubName, marketCopyPreviewOf, readMarket, readMarketCopy, stalePreview } from './workflow-client.ts';
 import type { Market, MarketCopyPreview, MarketHub, MarketPublicRow } from './workflow-client.ts';
@@ -30,12 +31,17 @@ export function WorkflowMarket({ workspace, readOnly, onClose, onView, onInstall
   const [revision, setRevision] = useState(0);
   const [tab, setTab] = useState<string>();
   const [copying, setCopying] = useState<MarketPublicRow>();
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => {
     const controller = new AbortController();
-    readMarket(workspace, controller.signal).then(value => { if (!controller.signal.aborted) setRead({ value }); },
-      error => { if (!controller.signal.aborted) setRead({ error: errorText(error) }); });
+    readMarket(workspace, controller.signal).then(value => { if (!controller.signal.aborted) setRead({ value }); }, error => {
+      if (controller.signal.aborted) return;
+      if (connectionLost(error)) outage.lost();
+      else setRead({ error: errorText(error) });
+    });
     return () => controller.abort();
-  }, [workspace, revision]);
+  }, [workspace, revision, outage.again]);
   const market = read.value;
   const pub = market?.public;
   const tabs = [...(market?.hubs ?? []).map(hub => ({ key: hub.profile, label: hubName(hub) })),
@@ -113,16 +119,20 @@ function MarketCopy({ workspace, url, row, hubs, readOnly, onClose, onDone }: {
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
   const [state, setState] = useState<{ sending?: true; error?: string; detail?: string; stale?: true }>({});
   const key = `${profile}\0${as}`;
+  const outage = useAfterOutage();
   useEffect(() => {
     if (!profile) return;
     const controller = new AbortController();
     setPreview({ key });
     setConfirmed(new Set());
     readMarketCopy({ workspace, profile, url, name: row.name, version: row.latest, as }, controller.signal)
-      .then(value => { if (!controller.signal.aborted) setPreview({ key, value }); },
-        error => { if (!controller.signal.aborted) setPreview({ key, error: errorText(error) }); });
+      .then(value => { if (!controller.signal.aborted) setPreview({ key, value }); }, error => {
+        if (controller.signal.aborted) return;
+        if (connectionLost(error)) outage.lost();
+        else setPreview({ key, error: errorText(error) });
+      });
     return () => controller.abort();
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, outage.again]); // eslint-disable-line react-hooks/exhaustive-deps
   const current = preview?.key === key ? preview.value : undefined;
   const hub = hubs.find(item => item.profile === profile);
   const items = current ? [{ id: `hash:${current.contentHash}`, kind: 'hash' as const, title: current.contentHash,

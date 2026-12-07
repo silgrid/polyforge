@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../../shared/contract.ts';
+import { useAfterOutage } from '../after-outage.ts';
+import { connectionLost } from '../host-login.ts';
 import { readMarketSettings, writeMarketSettings } from '../workflow-client.ts';
 import type { MarketSettings } from '../workflow-client.ts';
 import { InlineField, InlineSwitch } from './inline.tsx';
@@ -14,12 +16,17 @@ const addressProblem = (value: string) => /^https?:\/\/\S+$/.test(value.trim()) 
  */
 export function WorkflowMarketSettings() {
   const [read, setRead] = useState<{ value?: MarketSettings; error?: string }>({});
+  // No answer is the connection bar's to say: the read goes again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => {
     const controller = new AbortController();
-    readMarketSettings(controller.signal).then(value => { if (!controller.signal.aborted) setRead({ value }); },
-      error => { if (!controller.signal.aborted) setRead({ error: errorText(error) }); });
+    readMarketSettings(controller.signal).then(value => { if (!controller.signal.aborted) setRead({ value }); }, error => {
+      if (controller.signal.aborted) return;
+      if (connectionLost(error)) outage.lost();
+      else setRead({ error: errorText(error) });
+    });
     return () => controller.abort();
-  }, []);
+  }, [outage.again]);
   const value = read.value;
   const save = async (url: string | null) => setRead({ value: await writeMarketSettings(url) });
   return <Section title="工作流市场" scope="host" id="workflow-market">
