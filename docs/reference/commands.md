@@ -146,8 +146,9 @@ on its `pf ops status --json` row) does not keep the Host busy
 
 **`pf ops schedules`.** `pf ops schedules [list]` lists the routed Cell's
 schedules ([schedule contract](schedule-contract.md)) — the Bundle's
-built-in ones (`pull-ready`, whose switch stays `pf ops auto`, and
-`alerts-scan`), each mapped workspace's own (`.polyforge/schedules/`) and
+built-in ones (`pull-ready`, whose switch stays `pf ops auto`,
+`alerts-scan`, and the release ones, `release-ticket` and
+`release-gate` — see `pf file release`), each mapped workspace's own (`.polyforge/schedules/`) and
 the schedules installed in its projects — each with its state (`active`,
 `unconfirmed`: not built in and not yet confirmed on this host at its
 current content, `disabled`, `invalid`), its project (`global` for a

@@ -88,6 +88,7 @@ import {
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
 import { BuiltinAlertsScan, BuiltinPullReady, Scheduler } from '../schedules/index.ts';
+import { BuiltinReleaseGate, BuiltinReleaseTicket, ReleasePatrol } from '../release/patrol.ts';
 import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
@@ -282,6 +283,13 @@ export class CellEngine implements Cell {
       roundHub: leaseHubOf(this.hub),
     });
     this.#alerts = new AlertPatrol(this.hub, (line) => host.log(line));
+    const release = new ReleasePatrol({
+      hub: this.hub,
+      projects: () => this.#planOr((pl) => pl.projects(), []),
+      workspaceFor: (project) => this.plan().workspaceFor(project),
+      log: (line) => host.log(line),
+      now: () => host.now().getTime(),
+    });
     this.schedules = new Scheduler({
       dataDir: cfg.dataDir,
       workflowsDir: cfg.workflowsDir,
@@ -292,6 +300,8 @@ export class CellEngine implements Cell {
       builtins: {
         [BuiltinPullReady]: () => this.#wave(),
         [BuiltinAlertsScan]: () => this.#alerts.look(),
+        [BuiltinReleaseTicket]: () => release.file(),
+        [BuiltinReleaseGate]: () => release.gate(),
       },
       submit: async (wi) => {
         if (!(await this.q.enqueueIf({ workItemID: wi, priority: '', origin: { kind: OriginAuto } as protocol.Origin }, () => !this.modes.shuttingDown()))) {
