@@ -10,7 +10,8 @@ package server
 //	GET  /api/v1/leases/requests/{rid}   look a grant up (no token; release by request id)
 //
 // Every route requires write access to the ticket's project and the
-// ticket to be live (not deactivated); a kind that requires it (landing)
+// ticket to be live (not deactivated) — a project-keyed kind (schedule)
+// names the project itself and needs write access to it; a kind that requires it (landing)
 // also needs the signing machine to hold the ticket's current session,
 // while the analysis kind serves an unclaimed ticket and is keyed by the
 // ticket's own id. A step or task agent holds neither an aihub key nor a
@@ -69,6 +70,32 @@ func (s *Server) leaseRequireSession(m machineAuth, g *wiGrant) error {
 	return nil
 }
 
+// leaseHolder resolves the holder side of one lease call: the ticket's
+// grant for a ticket kind, or for a project-keyed kind the project (write
+// access, active) with the holder recorded as "project:<id>" and the key
+// set to "<project id>/<name>" — so a caller can lock only its own
+// projects' names.
+func (s *Server) leaseHolder(idn *identity, m machineAuth, cfg core.LeaseConfig, wiRef, project, key string) (holder, managedKey string, g *wiGrant, err error) {
+	if !cfg.ProjectKey {
+		g, err = s.leaseAuthorize(idn, m, wiRef, cfg.RequireSession)
+		if err != nil {
+			return "", "", nil, err
+		}
+		return g.id, leaseManagedKey(cfg, g, key), g, nil
+	}
+	if strings.TrimSpace(project) == "" {
+		return "", "", nil, core.Fail(api.ErrCoreBadInput, "LEASE_BAD_REQUEST", "a project-keyed lease names its project")
+	}
+	if !api.WorkflowNameRe.MatchString(key) {
+		return "", "", nil, core.Fail(api.ErrCoreBadInput, "LEASE_BAD_REQUEST", "a project-keyed lease's key is a name (^[a-z][a-z0-9-]{0,39}$)")
+	}
+	projectID, err := s.projectWriteGate(idn, project)
+	if err != nil {
+		return "", "", nil, err
+	}
+	return "project:" + projectID, projectID + "/" + key, nil, nil
+}
+
 // leaseKind answers one route's kind and its envelope (CORE-400 for a
 // kind the server does not serve).
 func (s *Server) leaseKind(r *http.Request) (string, core.LeaseConfig, error) {
@@ -114,15 +141,16 @@ func (s *Server) hLeaseAcquire(w http.ResponseWriter, r *http.Request, idn *iden
 	if err != nil {
 		return err
 	}
-	g, err := s.leaseAuthorize(idn, m, req.WorkItem, cfg.RequireSession)
+	holder, key, g, err := s.leaseHolder(idn, m, cfg, req.WorkItem, req.Project, req.Key)
 	if err != nil {
 		return err
 	}
-	key, err := s.leaseKey(g, kind, cfg, req)
-	if err != nil {
-		return err
+	if g != nil {
+		if key, err = s.leaseKey(g, kind, cfg, req); err != nil {
+			return err
+		}
 	}
-	out, err := s.Leases.Acquire(leaseRequest(kind, key, req.RequestID, g.id, m.MachineID, idn.UserID))
+	out, err := s.Leases.Acquire(leaseRequest(kind, key, req.RequestID, holder, m.MachineID, idn.UserID))
 	if err != nil {
 		return err
 	}
@@ -214,12 +242,11 @@ func (s *Server) hLeaseRenew(w http.ResponseWriter, r *http.Request, idn *identi
 	if err != nil {
 		return err
 	}
-	g, err := s.leaseAuthorize(idn, m, req.WorkItem, cfg.RequireSession)
+	holder, key, _, err := s.leaseHolder(idn, m, cfg, req.WorkItem, req.Project, req.Key)
 	if err != nil {
 		return err
 	}
-	out, err := s.Leases.Renew(leaseRequest(kind, leaseManagedKey(cfg, g, req.Key), req.RequestID,
-		g.id, m.MachineID, idn.UserID), req.Token)
+	out, err := s.Leases.Renew(leaseRequest(kind, key, req.RequestID, holder, m.MachineID, idn.UserID), req.Token)
 	if err != nil {
 		return err
 	}
@@ -238,12 +265,11 @@ func (s *Server) hLeaseRelease(w http.ResponseWriter, r *http.Request, idn *iden
 	if err != nil {
 		return err
 	}
-	g, err := s.leaseAuthorize(idn, m, req.WorkItem, cfg.RequireSession)
+	holder, key, _, err := s.leaseHolder(idn, m, cfg, req.WorkItem, req.Project, req.Key)
 	if err != nil {
 		return err
 	}
-	out, err := s.Leases.Release(leaseRequest(kind, leaseManagedKey(cfg, g, req.Key), req.RequestID,
-		g.id, m.MachineID, idn.UserID), req.Token)
+	out, err := s.Leases.Release(leaseRequest(kind, key, req.RequestID, holder, m.MachineID, idn.UserID), req.Token)
 	if err != nil {
 		return err
 	}
@@ -266,6 +292,9 @@ func (s *Server) hLeaseLookup(w http.ResponseWriter, r *http.Request, idn *ident
 		return err
 	} else if kind != "" {
 		if cfg, err := s.Leases.KindConfig(kind); err == nil {
+			if cfg.ProjectKey {
+				return core.Fail(api.ErrCoreBadInput, "", "a project-keyed lease is not looked up: its holder releases it, or it lapses")
+			}
 			requireSession = cfg.RequireSession
 		}
 	}
@@ -285,9 +314,13 @@ func (s *Server) hLeaseLookup(w http.ResponseWriter, r *http.Request, idn *ident
 func leaseBodyScope(_ *http.Request, body []byte) string {
 	var req struct {
 		WorkItem string `json:"work_item"`
+		Project  string `json:"project"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
 		return ""
+	}
+	if p := strings.TrimSpace(req.Project); p != "" && strings.TrimSpace(req.WorkItem) == "" {
+		return "project:" + p
 	}
 	return strings.TrimSpace(req.WorkItem)
 }
