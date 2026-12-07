@@ -101,6 +101,8 @@ export class Hub {
   clockMs: number | null = null;
   /** an older AIHub: every round registration answers AUTH-403 with this reason ("" = rounds served) */
   refuseRounds = '';
+  /** every lease call answers this much later (an AIHub round trip; 0 = at once) */
+  leaseDelayMs = 0;
   /** the round registrations a machine was refused, in order */
   readonly roundRefusals: Array<{ machine: string; wi: string }> = [];
   #stampN = 0;
@@ -212,6 +214,7 @@ export class Hub {
     if ((m = /^\/api\/v1\/leases\/analysis\/(acquire|renew|release)$/.exec(p)) && x.method === 'POST') {
       let machine = '';
       for (let i = 0; i < x.headers.length; i += 2) if (x.headers[i]!.toLowerCase() === 'x-pf-machine-id') machine = x.headers[i + 1]!;
+      if (this.leaseDelayMs > 0) await new Promise((r) => setTimeout(r, this.leaseDelayMs));
       return this.#lease(m[1]!, machine, body);
     }
     if ((m = /^\/api\/v1\/work-items\/([^/]+)\/comments$/.exec(p)) && x.method === 'POST') {
