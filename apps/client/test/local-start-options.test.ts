@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { HostBase } from '../src/main/host-base.ts';
-import { LOCAL_HAND_FAILED, LOCAL_HANDING, LocalHandError, LocalWorkstation, localStartOptions, startKiri, STOP_GRACE_SECONDS,
+import { LOCAL_ADOPTING, LOCAL_HAND_FAILED, LOCAL_HANDING, LOCAL_REPLACING, LocalHandError, LocalWorkstation, localStartOptions, startKiri, STOP_GRACE_SECONDS,
   STOP_TIMEOUT_MS, stopArgs } from '../src/main/local-workstation.ts';
 import { runtimeFiles } from '../src/main/kiri-runtime.ts';
 
@@ -71,8 +71,8 @@ test('a start that hands the volumes to root shows a line while it runs and says
 }
 `);
   const run = async (options: object) => {
-    const lines: number[] = [];
-    try { return { result: await startKiri(dir, options, () => lines.push(Date.now())), lines: lines.length }; }
+    const lines: string[] = [];
+    try { return { result: await startKiri(dir, options, line => lines.push(line)), lines: lines.length }; }
     catch (error) { return { error, lines: lines.length }; }
   };
   assert.deepEqual(await run({}), { result: { ok: true }, lines: 0 });
@@ -86,4 +86,27 @@ test('a start that hands the volumes to root shows a line while it runs and says
   assert.ok(other.error instanceof Error && !(other.error instanceof LocalHandError));
   assert.equal(LOCAL_HANDING, '正在把本机数据交给新的主机用户 root（只做一次，数据多时要几分钟）…');
   assert.equal(LOCAL_HAND_FAILED, '本机数据没能全部交给新的主机用户 root，本机没有启动。点「重试」会接着做完（已交接的不再重做）；仍失败时请退出 Polyforge 后重新打开再试。');
+});
+
+// start.mjs (hostContainer) says when it finds the host running, left by the background mode or a crash: taken over, or
+// replaced (a new image or configuration), which interrupts its sessions. startKiri turns each into the container step's
+// line; nothing else of stderr reaches it.
+test('a start that finds the host running says it takes it over, or that it restarts it', { timeout: 30_000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'pf-local-adopt-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, 'start.mjs'), `export async function startLocal(options) {
+  process.stderr.write(options.lines.join(''));
+  return { ok: true };
+}
+`);
+  const heard = async (lines: string[]) => {
+    const said: string[] = [];
+    await startKiri(dir, { lines }, line => said.push(line));
+    return said;
+  };
+  assert.deepEqual(await heard(['kiri-start adopt\n']), [LOCAL_ADOPTING]);
+  assert.deepEqual(await heard(['kiri-start replace-running\n', 'kiri-start hand-volumes\n']), [LOCAL_REPLACING, LOCAL_HANDING]);
+  assert.deepEqual(await heard(['kiri-start adopted\n', 'kiri-start replace\n', 'kiri-start adopt-x\n']), []);
+  assert.equal(LOCAL_ADOPTING, '正在接管后台运行的本机…');
+  assert.equal(LOCAL_REPLACING, '本机正在后台运行，这个版本需要重启它，会话会短暂中断…');
 });

@@ -13,7 +13,7 @@ const thread = (page: Page) => page.getByRole('region', { name: '会话历史' }
 const runningList = (page: Page) => page.getByRole('list', { name: '运行中的子 Agent 和任务' });
 const taskDrawer = (page: Page) => page.getByRole('dialog', { name: '后台任务详情' });
 const agentDrawer = (page: Page) => page.getByRole('dialog', { name: '子 Agent 详情' });
-// The panel's one head line (pi-web's): kind or profile, name, state, time, 跳到启动处, a task's stop, 关闭.
+// The panel's one head line (pi-web's): kind or profile, name, state, time, 定位, a task's stop, 关闭.
 const head = (drawer: Locator) => drawer.locator('.session-running-detail-head');
 const status = (drawer: Locator) => head(drawer).locator('.session-running-detail-status');
 const time = (drawer: Locator) => head(drawer).locator('.session-running-detail-time');
@@ -186,10 +186,98 @@ test('a task\'s drawer shows its command, status, time and log; scrolling back r
   await page.waitForTimeout(1_200);
   await expect(time(drawer)).toHaveText(frozen!);
 
-  // 跳到启动处 closes the drawer and opens the call's card.
-  await drawer.getByRole('button', { name: '跳到启动处' }).click();
+  // 定位 closes the drawer and opens the call's card.
+  await drawer.getByRole('button', { name: '定位' }).click();
   await expect(drawer).toHaveCount(0);
   await expect(thread(page).locator(`details[data-tool-key="${key(2)}"]`)).toHaveAttribute('open', '');
+});
+
+// A task's 停止 and 定位 sit right of its status line, the edge is thin and soft; a sub-agent's panel says 定位 too.
+test('a task panel keeps 停止 and 定位 at the right of its status line, its left edge at most 2 px', async ({ page, request }) => {
+  await openRunning(page);
+  await card(request, 2, 'bg_run', { command: 'npm run build' });
+  await seed(request, { taskId: 'build-1', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now() - 5_000,
+    toolKey: key(2), detail: 'output' }, { log: 'ok\n' });
+  await runningList(page).getByRole('button').click();
+  const drawer = taskDrawer(page);
+  const state = drawer.locator('.session-running-detail-state');
+  await expect(state.getByRole('button')).toHaveText(['停止', '定位']);
+  const box = async (locator: Locator) => (await locator.boundingBox())!;
+  const status = await box(state.locator('.session-running-detail-status'));
+  const locate = await box(state.getByRole('button', { name: '定位', exact: true }));
+  const stop = await box(state.getByRole('button', { name: '停止', exact: true }));
+  const panel = await box(drawer);
+  // On the status line, right-aligned in the panel.
+  for (const button of [stop, locate]) expect(Math.abs((button.y + button.height / 2) - (status.y + status.height / 2))).toBeLessThan(6);
+  expect(panel.x + panel.width - (locate.x + locate.width)).toBeLessThan(24);
+  expect(stop.x).toBeLessThan(locate.x);
+  const edge = () => drawer.evaluate(node => parseFloat(getComputedStyle(node).borderInlineStartWidth));
+  expect(await edge()).toBeLessThanOrEqual(2);
+  // The theme menu is a press outside: it closes the panel, which opens again in the dark theme as thin.
+  await chooseTheme(page, '深色');
+  await expect(drawer).toHaveCount(0);
+  await runningList(page).getByRole('button').click();
+  expect(await edge()).toBeLessThanOrEqual(2);
+});
+
+test('a panel closes on a press outside it or a Tab out of it, not on the running list, a drag, a selection or a pending stop', async ({ page, request }) => {
+  await openRunning(page);
+  const build: Task = { taskId: 'build-1', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now(), detail: 'output' };
+  const serve: Task = { taskId: 'serve-1', kind: 'bash', label: 'npm run serve', status: 'running', startedAt: Date.now(), detail: 'output' };
+  // A short log: the panel stays low, the transcript's top in view above it.
+  await seed(request, build, { log: logLines(1, 4) });
+  await seed(request, serve, { log: 'listening\n' });
+  const items = runningList(page).getByRole('button');
+  const drawer = taskDrawer(page);
+  const heading = drawer.getByRole('heading', { level: 2 });
+  const open = async (n = 0) => { await items.nth(n).click(); await expect(drawer).toBeVisible(); };
+
+  // A press in the transcript, and one in the composer, which keeps the focus it took.
+  await open();
+  expect((await drawer.boundingBox())!.y).toBeGreaterThan((await thread(page).boundingBox())!.y + 40);
+  await thread(page).click({ position: { x: 20, y: 20 } });
+  await expect(drawer).toHaveCount(0);
+  await open();
+  const composer = page.getByLabel('消息', { exact: true });
+  await composer.click();
+  await expect(drawer).toHaveCount(0);
+  await expect(composer).toBeFocused();
+
+  // The running list's other item switches the panel to it.
+  await open(0);
+  await expect(heading).toHaveText('npm run build');
+  await items.nth(1).click();
+  await expect(heading).toHaveText('npm run serve');
+
+  // Inside: a drag of the top edge, a selection of the log, a stop waiting for its confirmation.
+  await open(0);
+  const handle = drawer.getByRole('separator', { name: '调整详情高度' });
+  const edge = (await handle.boundingBox())!;
+  await page.mouse.move(edge.x + edge.width / 2, edge.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(edge.x + edge.width / 2, edge.y - 60, { steps: 4 });
+  await page.mouse.up();
+  await expect(drawer).toBeVisible();
+  const log = drawer.locator('.session-running-detail-log');
+  const text = (await log.boundingBox())!;
+  await page.mouse.move(text.x + 4, text.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(text.x + 120, text.y + 40, { steps: 4 });
+  await page.mouse.up();
+  await expect(drawer).toBeVisible();
+  expect(await page.evaluate(() => getSelection()?.toString().length ?? 0)).toBeGreaterThan(0);
+  await drawer.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(drawer.getByRole('group', { name: '确认停止' })).toBeVisible();
+  await thread(page).click({ position: { x: 20, y: 20 } });
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole('button', { name: '取消', exact: true }).click();
+
+  // Tab out of it: the last control, then one more Tab.
+  await drawer.getByRole('button', { name: '关闭详情' }).focus();
+  await expect(drawer).toBeVisible();
+  for (let n = 0; n < 12 && await drawer.count(); n++) await page.keyboard.press('Tab');
+  await expect(drawer).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem('polyforge.session-detail-height'));
 });
 
 /** Plays the page going to the background (`hidden`) or coming back (`visible`), as the browser reports it. */
@@ -264,8 +352,8 @@ test('a background sub-agent\'s drawer shows its description, profile, status, t
   await expect(status(drawer)).toHaveText('运行中');
   await expect(profile(drawer)).toHaveText('explore');
   await expect(time(drawer)).toHaveText(/^1\d 秒$/);
-  // One line: profile, name, state, time, 跳到启动处, 关闭; no separate meta row, no separate 定位到卡片.
-  await expect(head(drawer).getByRole('button')).toHaveText(['跳到启动处', '']);
+  // One line: profile, name, state, time, 定位, 关闭; no separate meta row, no separate 定位到卡片.
+  await expect(head(drawer).getByRole('button')).toHaveText(['定位', '']);
   await expect(head(drawer).getByRole('button').last()).toHaveAccessibleName('关闭详情');
   expect(await oneLine(drawer)).toBe(true);
   await expect(drawer.locator(':scope > dl')).toHaveCount(0);
@@ -829,3 +917,21 @@ for (const viewport of [{ width: 1100, height: 740 }, { width: 390, height: 800 
     await shoot('failed');
   });
 }
+
+// The task panel in the light and the dark theme, its status line and its thin edge (PANEL_SHOTS as above).
+test('panel shots: a task panel, light and dark', async ({ page, request }) => {
+  test.skip(!panelShots, 'PANEL_SHOTS names no directory');
+  await openRunning(page);
+  await card(request, 2, 'bg_run', { command: 'npm run build' });
+  await seed(request, { taskId: 'build-1', kind: 'bash', label: 'cd apps/client && npm run build && npm run test:unit', status: 'running',
+    startedAt: Date.now() - 161_000, toolKey: key(2), detail: 'output' }, { log: logLines(1, 6) });
+  mkdirSync(panelShots!, { recursive: true });
+  for (const theme of ['浅色', '深色'] as const) {
+    if (theme === '深色') await chooseTheme(page, theme);
+    await runningList(page).getByRole('button').click();
+    await expect(taskDrawer(page)).toBeVisible();
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: resolve(panelShots!, `task-${theme === '浅色' ? 'light' : 'dark'}.png`), animations: 'disabled', caret: 'hide' });
+  }
+});
