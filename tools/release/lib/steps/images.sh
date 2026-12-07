@@ -39,6 +39,15 @@ run mkdir -p "$W/channel-config" "$W/host"
 note "W/channel-config/channel.json ← {channel: $DIST_CHANNEL, origins: [$DL_ORIGIN], root: /channels/$DIST_CHANNEL, keyId: $DEV_KEY_ID, publicKeyPem}"
 dry || write_channel_json "$W/channel-config/channel.json" "$DIST_CHANNEL" "$PUBKEY" "$DL_ORIGIN"
 check "channel.json 的 keyId 是 $DEV_KEY_ID" test "$(dryval "$DEV_KEY_ID" jq -r .keyId "$W/channel-config/channel.json")" = "$DEV_KEY_ID"
+# What test-in-image.sh mounts into the image for its tests (node_modules, packages, workflows, test/fixtures/transcripts;
+# apps/ as /v, of which the tests copy workstation/ and client/src/shared/), read there as node (1000:1000): readable by
+# others, or the tests die on their first import. snapshot_deps installs under umask 022; a node_modules a deps step
+# left under the release shell's umask 077 is 0700/0600. The run directory W itself may stay 0700: a bind mount needs no
+# traversable parent.
+unreadable=$(dry || find "$W/source/node_modules" "$W/source/packages" "$W/source/workflows" "$W/source/test/fixtures/transcripts" \
+  "$P/workstation" "$P/client/src/shared" \( -type d ! -perm -o=rx -o ! -type d ! -type l ! -perm -o=r \) -print -quit) ||
+  die "查不了镜像内测试挂载的目录（W/source 的 node_modules、packages、workflows、test/fixtures/transcripts，apps 的 workstation、client/src/shared）"
+[[ -z $unreadable ]] || die "镜像内测试的 node（1000:1000）读不到 $unreadable（umask 077 下装的依赖？从 deps 重跑：--resume deps）"
 created=0
 if ! dry; then
   cleanup() { if (( created )); then docker buildx rm "$builder" > /dev/null 2>&1 || true; fi; }
@@ -70,14 +79,20 @@ for arch in "${ARCHES[@]}"; do
   # sid, timers, Landlock, the 15 s npm lookup): there the seven gates must pass and the test failures are recorded
   # (W/image-arm64/emulated-test-failures.txt) for the owner's real-Mac run; on the host's own arch everything must pass.
   run mkdir -p "$W/tmp"
+  run rm -f "$image/emulated-test-failures.txt"
   if ! run_to "$L/image-gates-$arch.log" flock "$HEAVY_LOCK" env TMPDIR="$W/tmp" bash "$P/workstation/kiri/base/test-in-image.sh" "$tag" --host; then
     gates_ok=$(grep -c '^gate .*: ok$' "$L/image-gates-$arch.log")
     if [[ $arch == "$(dpkg --print-architecture 2> /dev/null || echo amd64)" || $gates_ok != "$IMAGE_GATES" ]] ||
        ! grep -qx 'test-in-image: FAILED: tests' "$L/image-gates-$arch.log"; then
       die "test-in-image.sh $tag --host 失败：$(grep -E '^(test-in-image: FAILED|gate .*: FAIL)' "$L/image-gates-$arch.log" | tr '\n' ' ')（门禁通过 $gates_ok/$IMAGE_GATES；见 $L/image-gates-$arch.log）"
     fi
-    grep -E '^(-- FAILED|✖ )' "$L/image-gates-$arch.log" | LC_ALL=C sort -u > "$image/emulated-test-failures.txt"
-    say "注意：$tag（QEMU）$IMAGE_GATES/$IMAGE_GATES 门禁通过；镜像内测试有失败（$(grep -c '^✖ ' "$image/emulated-test-failures.txt") 条，$image/emulated-test-failures.txt），留给真 arm64（owner 的 Mac）补测"
+    # What is recorded: the failed test groups (-- FAILED: <group>) and cases (✖). No such line is a crash before any
+    # group (an import, an unreadable mount): nothing QEMU-inconclusive to leave for the Mac, so the step fails.
+    failures=$(grep -E '^(-- FAILED|✖ )' "$L/image-gates-$arch.log" | LC_ALL=C sort -u) || true
+    [[ -n $failures ]] ||
+      die "test-in-image.sh $tag --host：镜像内测试在任何测试组之前就失败了（没有「-- FAILED」或「✖」行可记，不是 QEMU 下不作数的测试失败；见 $L/image-gates-$arch.log）"
+    printf '%s\n' "$failures" > "$image/emulated-test-failures.txt"
+    say "注意：$tag（QEMU）$IMAGE_GATES/$IMAGE_GATES 门禁通过；镜像内测试有失败（$(grep -c '^-- FAILED' <<< "$failures" || true) 个测试组、$(grep -c '^✖ ' <<< "$failures" || true) 条用例，$image/emulated-test-failures.txt），留给真 arm64（owner 的 Mac）补测"
   fi
   note "核对 $tag：层 = B 的层 + 2；label base=1、level=$BASE_LEVEL、stage0=$STAGE0；channel.json = W/channel-config；Env = B 的 Env + ${expected_env[*]}；User node、入口 enter-station.sh、CMD boot-station.sh"
   dry && continue
