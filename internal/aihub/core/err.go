@@ -30,3 +30,21 @@ func Fail(code, reason, format string, args ...any) *api.Error {
 	}
 	return e
 }
+
+// FailExtra is Fail with more machine-readable fields beside the reason
+// in Extra (a conflict that names who holds what).
+func FailExtra(code, reason string, fields map[string]string, format string, args ...any) *api.Error {
+	e := &api.Error{Code: code, Detail: fmt.Sprintf(format, args...)}
+	extra := map[string]string{}
+	for k, v := range fields {
+		extra[k] = v
+	}
+	if reason != "" {
+		extra["reason"] = reason
+	}
+	if len(extra) > 0 {
+		raw, _ := json.Marshal(extra)
+		e.Extra = raw
+	}
+	return e
+}

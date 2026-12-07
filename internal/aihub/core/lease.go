@@ -14,8 +14,10 @@ package core
 // expires when its TTL has passed (>=): the two boundaries agree.
 //
 // Reachability: the core layer only. The signed machine face
-// (server/landinglock.go) is the one network caller; a step or task
-// agent reaches it only through the daemon's machine key.
+// (server/landinglock.go) is the one network caller of the lease
+// operations; a step or task agent reaches it only through the daemon's
+// machine key. CheckFence is read by the work-item PATCH (a key and
+// project write), which a step or task agent holds no key for either.
 
 import (
 	"database/sql"
@@ -27,22 +29,42 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// LeaseConfig is one lease kind's time envelope. The landing kind ships
-// 300 s / 60 s (the ticket's decided values); polyforge#246 configures
-// its own kind through NewLeaseManager + ConfigureKind.
+// LeaseConfig is one lease kind's envelope: its times and the three
+// switches that tell the kinds apart. The landing kind ships 300 s / 60 s
+// (the ticket's decided values).
 type LeaseConfig struct {
 	// TTL is how long a grant lasts without renewal.
 	TTL time.Duration
 	// WaiterTTL is how long a queued request may go unpolled before it
-	// leaves the queue.
+	// leaves the queue (unused by an Exclusive kind, which never queues).
 	WaiterTTL time.Duration
+	// Exclusive refuses every other request while a live holder exists
+	// (CORE-409 LEASE_HELD naming the holder) instead of queueing it: the
+	// caller learns at once that someone else owns the key.
+	Exclusive bool
+	// WorkItemKey makes the server key the lease by the ticket's
+	// canonical id, so a caller can neither pick another ticket's key nor
+	// spell one ticket two ways.
+	WorkItemKey bool
+	// RequireSession limits the kind to the machine holding the ticket's
+	// current session (a claimed ticket's resource); a kind without it
+	// serves an unclaimed ticket too.
+	RequireSession bool
 }
 
+// LeaseKindAnalysis is the kind of a ticket's analysis round: one round
+// per ticket across every machine sharing this AIHub, whatever the
+// ticket's status is called.
+const LeaseKindAnalysis = "analysis"
+
 // DefaultLeaseKinds is the built-in kind table: the landing lock's
-// decided 300 s lease and 60 s waiter liveness.
+// decided 300 s lease and 60 s waiter liveness, and the analysis round —
+// the same 300 s lease, so a machine that dies holding a round blocks the
+// others for at most five minutes.
 func DefaultLeaseKinds() map[string]LeaseConfig {
 	return map[string]LeaseConfig{
-		"landing": {TTL: 300 * time.Second, WaiterTTL: 60 * time.Second},
+		"landing":         {TTL: 300 * time.Second, WaiterTTL: 60 * time.Second, RequireSession: true},
+		LeaseKindAnalysis: {TTL: 300 * time.Second, Exclusive: true, WorkItemKey: true},
 	}
 }
 
@@ -117,10 +139,16 @@ func (m *LeaseManager) ConfigureKind(kind string, cfg LeaseConfig) {
 // does not serve.
 func (m *LeaseManager) config(kind string) (LeaseConfig, error) {
 	cfg, ok := m.kinds[kind]
-	if !ok || cfg.TTL <= 0 || cfg.WaiterTTL <= 0 {
+	if !ok || cfg.TTL <= 0 || (!cfg.Exclusive && cfg.WaiterTTL <= 0) {
 		return LeaseConfig{}, Fail(api.ErrCoreBadInput, "LEASE_UNKNOWN_KIND", "lease kind %q is not configured", kind)
 	}
 	return cfg, nil
+}
+
+// KindConfig answers one kind's envelope (CORE-400 LEASE_UNKNOWN_KIND for
+// a kind the server does not serve): the machine face reads its switches.
+func (m *LeaseManager) KindConfig(kind string) (LeaseConfig, error) {
+	return m.config(kind)
 }
 
 // Acquire asks for the lease and answers the request's state: granted
@@ -174,6 +202,9 @@ func (m *LeaseManager) Acquire(req LeaseRequest) (*LeaseGrant, error) {
 			}
 			return heldGrant(holder), nil
 		}
+		if cfg.Exclusive {
+			return nil, leaseHeldError(holder)
+		}
 		// A live holder: this request only joins (or keeps) its place in
 		// the queue. The grant itself waits for the holder's expiry.
 		waiter, err := ensureWaiter(tx, req, now)
@@ -210,6 +241,9 @@ func (m *LeaseManager) Acquire(req LeaseRequest) (*LeaseGrant, error) {
 		return heldGrant(granted), nil
 	}
 
+	if cfg.Exclusive {
+		return m.grant(tx, req, cfg, now, now)
+	}
 	waiter, err := ensureWaiter(tx, req, now)
 	if err != nil {
 		return nil, err
@@ -230,6 +264,12 @@ func (m *LeaseManager) Acquire(req LeaseRequest) (*LeaseGrant, error) {
 			Status: LeaseStatusQueued, Position: pos}, nil
 	}
 
+	return m.grant(tx, req, cfg, now, waiter.requestedAtNS)
+}
+
+// grant makes req the key's holder, commits tx and answers the one-time
+// token.
+func (m *LeaseManager) grant(tx *sql.Tx, req LeaseRequest, cfg LeaseConfig, now, requestedAtNS int64) (*LeaseGrant, error) {
 	token, err := NewSecret(32)
 	if err != nil {
 		return nil, err
@@ -251,7 +291,57 @@ func (m *LeaseManager) Acquire(req LeaseRequest) (*LeaseGrant, error) {
 	return &LeaseGrant{Kind: req.Kind, Key: req.Key, RequestID: req.RequestID,
 		Status: LeaseStatusGranted, Token: token,
 		HeldSince: stamp(now), ExpiresAt: stamp(expires),
-		QueuedMS: (now - waiter.requestedAtNS) / int64(time.Millisecond)}, nil
+		QueuedMS: (now - requestedAtNS) / int64(time.Millisecond)}, nil
+}
+
+// leaseHeldError is an Exclusive kind's refusal: the live holder's
+// machine, request id and expiry ride the error's extra so the caller can
+// say who holds the key and until when.
+func leaseHeldError(h *leaseHolder) error {
+	return FailExtra(api.ErrCoreConflict, "LEASE_HELD", map[string]string{
+		"machine_id": h.machineID,
+		"request_id": h.requestID,
+		"expires_at": stamp(h.expiresAtNS),
+	}, "lease %s of %s is held by machine %s (request %s) until %s",
+		h.kind, h.workItem, h.machineID, h.requestID, stamp(h.expiresAtNS))
+}
+
+// LeaseFence is the optional `lease_fence` of a work-item write: the write
+// lands only while the named request still holds its lease on that very
+// work item.
+type LeaseFence struct {
+	Kind      string `json:"kind"`
+	RequestID string `json:"request_id"`
+	Token     string `json:"token"`
+}
+
+// CheckFence answers nil when f's request holds a live lease of its kind
+// on workItemID with f's token, judged on the server clock inside the
+// caller's write transaction — so a lease that expires or is taken over
+// before the write commits refuses the write (CORE-409 LEASE_LOST). It
+// writes nothing.
+func (m *LeaseManager) CheckFence(q leaseStmt, workItemID string, f LeaseFence) error {
+	if strings.TrimSpace(f.Kind) == "" || strings.TrimSpace(f.RequestID) == "" || f.Token == "" {
+		return Fail(api.ErrCoreBadInput, "LEASE_BAD_REQUEST",
+			"lease_fence carries a kind, a request id and a token")
+	}
+	if _, err := m.config(f.Kind); err != nil {
+		return err
+	}
+	h, err := loadLeaseByRequest(q, f.RequestID)
+	if err != nil {
+		return err
+	}
+	if h == nil || h.kind != f.Kind || h.workItem != workItemID || h.expiresAtNS <= m.now().UnixNano() {
+		return Fail(api.ErrCoreConflict, "LEASE_LOST",
+			"the %s lease of request %s no longer holds %s (expired, released or taken over): the write is refused and the work item is unchanged",
+			f.Kind, f.RequestID, workItemID)
+	}
+	if Sha256Hex(f.Token) != h.tokenHash {
+		return Fail(api.ErrAuthForbidden, "LEASE_TOKEN_MISMATCH",
+			"the lease_fence token does not match the lease holder")
+	}
+	return nil
 }
 
 // Renew extends the holder's lease by the kind's TTL. A token that does
@@ -419,6 +509,22 @@ func (m *LeaseManager) Lookup(requestID, machineID, workItemID string) (*LeaseGr
 	}
 	return &LeaseGrant{Kind: waiter.kind, Key: waiter.key, RequestID: waiter.requestID,
 		Status: LeaseStatusQueued, Position: pos}, nil
+}
+
+// LookupKind answers the kind of the lease or queued request one request
+// id names ("" when it names none).
+func (m *LeaseManager) LookupKind(requestID string) (string, error) {
+	if h, err := loadLeaseByRequest(m.db, requestID); err != nil || h != nil {
+		if h == nil {
+			return "", err
+		}
+		return h.kind, nil
+	}
+	w, err := loadLeaseWaiter(m.db, requestID)
+	if err != nil || w == nil {
+		return "", err
+	}
+	return w.kind, nil
 }
 
 // leaseHolder is one row of the leases table.
