@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
-	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 // TestV1S27GateFailVerdictInsideCompletedEnvelopeMustRewind runs the
@@ -184,28 +183,16 @@ func newWIWithBundle(t *testing.T, inst *v1Install, goal, bundle string, actions
 	return wi.ID
 }
 
-// newConfirmedRelease files a version ticket the way a release reaches its
-// lane: unbound, to needs_owner, then the release confirmation — the lane
-// bound together with needs_owner → ready in one PATCH (the install's key
-// is an admin's).
+// newConfirmedRelease files a release work item the way a release reaches
+// its lane (confirmRelease).
 func newConfirmedRelease(t *testing.T, inst *v1Install, goal string, actions []map[string]any) string {
 	t.Helper()
-	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{Project: v1Project, Goal: goal})
-	if err != nil {
-		t.Fatalf("create the version ticket: %v", err)
-	}
+	raw := confirmRelease(t, inst.client, aihubclient.CreateWorkItemRequest{Project: v1Project, Goal: goal})
 	var wi struct {
 		ID string `json:"id"`
 	}
 	if err := json.Unmarshal(raw, &wi); err != nil || wi.ID == "" {
-		t.Fatalf("create the version ticket answer: %v (%s)", err, raw)
-	}
-	if _, err := inst.client.TransitionWorkItem(wi.ID, api.TransitionRequest{From: "draft", To: "needs_owner"}); err != nil {
-		t.Fatalf("the version ticket to needs_owner: %v", err)
-	}
-	if _, err := inst.client.PatchWorkItem(wi.ID, map[string]any{
-		"bundle_name": "release", "transition": map[string]any{"from": "needs_owner", "to": "ready"}}); err != nil {
-		t.Fatalf("confirm the release: %v", err)
+		t.Fatalf("confirm answer: %v (%s)", err, raw)
 	}
 	inst.setPlanFull(t, wi.ID, actions, nil)
 	inst.trackWI(wi.ID)

@@ -723,6 +723,34 @@ func handOver(t *testing.T, c *aihubclient.Client, raw json.RawMessage) json.Raw
 	return moved
 }
 
+// confirmRelease files req on the release lane the one way AIHub binds it:
+// unbound, to needs_owner, then the release confirmation (the lane bound
+// with needs_owner → ready in one PATCH, by c's key — an admin's). Answers
+// the confirmed work item.
+func confirmRelease(t *testing.T, c *aihubclient.Client, req aihubclient.CreateWorkItemRequest) json.RawMessage {
+	t.Helper()
+	req.BundleName = nil
+	raw, err := c.CreateWorkItem(req)
+	if err != nil {
+		t.Fatalf("create the version ticket: %v", err)
+	}
+	var wi struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &wi); err != nil || wi.ID == "" {
+		t.Fatalf("create the version ticket answer: %v (%s)", err, raw)
+	}
+	if _, err := c.TransitionWorkItem(wi.ID, api.TransitionRequest{From: "draft", To: "needs_owner"}); err != nil {
+		t.Fatalf("the version ticket to needs_owner: %v", err)
+	}
+	confirmed, err := c.PatchWorkItem(wi.ID, map[string]any{
+		"bundle_name": "release", "transition": map[string]any{"from": "needs_owner", "to": "ready"}})
+	if err != nil {
+		t.Fatalf("confirm the release: %v", err)
+	}
+	return confirmed
+}
+
 // setPlan (re)writes the plan file the fake agent reads at process start.
 func (u *v1Install) setPlan(t *testing.T, wi string, actions []map[string]any) {
 	t.Helper()
