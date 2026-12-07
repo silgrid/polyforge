@@ -70,6 +70,7 @@ import { serveApp } from './static.ts';
 import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from './store.ts';
 import type { Harness, Session } from './store.ts';
 import { createTeamMessagesRoute } from './team-messages.ts';
+import { createAlertsRoute } from './alerts.ts';
 import { maxUploadBytes, storeUpload } from './uploads.ts';
 import { createWorkItemsRoute } from './work-items.ts';
 import { createWorkflows } from './workflows.ts';
@@ -133,7 +134,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     // 设置 → 项目 reads and changes each Cell's AIHub projects, not a workspace's pairs; 设置 → 用户 an admin's users.
     createProjectsRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }), createUsersRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }),
     // The AIHub 大盘 reads one Cell's AIHub as its key may read it, not a workspace's pairs (dashboard.ts).
-    createDashboardRoute({ pf, cwd: workspace, scope: workspaces.scope, builtin: aihub.defaultCell })];
+    createDashboardRoute({ pf, cwd: workspace, scope: workspaces.scope, builtin: aihub.defaultCell }),
+    // A paired phone's poll for its alert notifications: every serving Cell's open alert records (alerts.ts).
+    createAlertsRoute({ pf, cwd: workspace })];
   const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
   // Paired phones (devices.ts): claim, device login and the host's own CA (host-ca.ts) run before the session check; the
   // rest are session routes. A removed device's streams, terminals and Claude logins end at once.
