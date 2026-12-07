@@ -432,7 +432,7 @@ func TestIntegrateRedBatchHandsTheCulpritAFixTicket(t *testing.T) {
 			names[op["name"].(string)] = op["value"]
 		}
 	}
-	if file == nil || file["priority"] != "urgent" || file["lane"] != "develop" ||
+	if file == nil || file["priority"] != "urgent" || file["lane"] != "develop" || fmt.Sprint(file["relations"]) != "[map[from:wi_b kind:fixes]]" ||
 		!strings.Contains(file["content"].(string), "`sh tests/check.sh TestBroken` exits 0") {
 		t.Fatalf("the fix ticket: %v", file)
 	}
