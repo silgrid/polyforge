@@ -154,6 +154,7 @@ head=$(release_head 2> /dev/null || echo '?')
 say "发布提交：$REPO 的 HEAD $head（$(git -C "$REPO" log -1 --format=%s 2> /dev/null || echo '?')）"
 verdict '发布 worktree 干净（没有改动、没有未跟踪文件）' checkout_clean
 verdict 'HEAD 是 detached（专用发布 worktree，README：发布 worktree）' checkout_detached
+verdict '没有等待拼接的片段（.polyforge/fragments.conf；README：发版前拼接）' fragments_assembled "$REPO" HEAD
 [[ -z $WANT_COMMIT ]] || verdict "HEAD = --commit $WANT_COMMIT" head_is "$WANT_COMMIT"
 verdict '工具齐全' has_tools jq openssl node npm flock rsync unzip curl python3 sha256sum git tar xvfb-run docker unshare ip ssh zstd
 ! in_plan "$MODE" pf || verdict '工具齐全（pf 从提交编译）' has_tools go make

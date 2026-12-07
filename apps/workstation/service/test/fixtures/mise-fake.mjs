@@ -3,7 +3,9 @@
 // $MISE_DATA_DIR/installs/<tool>/<version>, the global config is $MISE_CONFIG_DIR/config.toml (`tool = "version"` lines).
 // Steered through files in $HOME/.fake-mise: `calls` (one JSON line per call: argv and environment), `fail-<tool>`
 // (an install of it fails with the file's text), `hold` (an install waits, printing progress, until `release` appears),
-// `silent` (a held install prints nothing), `child.pid` (the pid of a held install's sleeping child).
+// `silent` (a held install prints nothing), `child.pid` (the pid of a held install's sleeping child), `linger` (an install
+// leaves a child behind in its process group that ignores SIGTERM and keeps stdout and stderr open; `linger.pid` and
+// `mise.pid` name it and this mise).
 // `ls --current --json` also reads `<cwd>/.mise.toml` (`tool = "v"` or `tool = ["v1", "v2"]` lines), only when
 // MISE_TRUSTED_CONFIG_PATHS names that directory, as mise refuses an untrusted file; `install <spec>…` installs
 // without touching the global config (重建环境, env-rebuild.test.ts).
@@ -57,6 +59,12 @@ async function install(tool, version) {
       await sleep(100);
     }
     child.kill();
+  }
+  if (existsSync(join(control, 'linger'))) {
+    const child = spawn('sh', ['-c', 'trap "" TERM; sleep 300'], { stdio: 'inherit' });
+    child.unref();
+    writeFileSync(join(control, 'linger.pid'), String(child.pid));
+    writeFileSync(join(control, 'mise.pid'), String(process.pid));
   }
   const failure = join(control, `fail-${tool}`);
   if (existsSync(failure)) {
