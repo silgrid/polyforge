@@ -300,7 +300,7 @@ test('TestPlaceholderStepListIsUndeclared', () => {
 test('TestW316ShippedLanesNameNoModels', () => {
   // polyforge#316: a shipped lane names no model and no tier — every step runs
   // on the workspace yaml's lists, else the host default chain.
-  for (const name of ['develop', 'epic', 'micro', 'integrate', 'release']) {
+  for (const name of ['develop', 'epic', 'micro', 'integrate', 'release', 'rehearse']) {
     const lane = shippedLane(name);
     assert.equal(lane.defaults, null, `${name} declares no defaults`);
     assert.deepStrictEqual(lane.retiredKeys(), [], `${name} declares no retired key`);
@@ -565,7 +565,7 @@ test('TestW78StaleParamKeys', () => {
 // ---- w432_candidate_keys_test.go ----
 
 test('TestW432EveryListIsKeyedByAStep', () => {
-  for (const name of ['develop', 'micro', 'integrate', 'release']) {
+  for (const name of ['develop', 'micro', 'integrate', 'release', 'rehearse']) {
     for (const key of compose(shippedLane(name), null, 'p', ['pi:m'])!.keys()) {
       assert.ok(shippedLane(name).step(key) !== null, `${name} composes a list under ${key}, which is no step of the lane`);
     }
