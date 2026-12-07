@@ -102,6 +102,8 @@ export interface CellPorts {
   liveJobs(): Promise<api.MachineLiveJob[]>;
   /** the heartbeat's live slots: this Cell's job ceiling, held and pending slots, its task limit and running tasks */
   liveSlots(): Promise<api.MachineLiveSlots>;
+  /** the capability ids this host's checks found (the live summary's) */
+  liveCapabilities(): string[];
   /** Go applyHeartbeat's `go d.queryLoop(d.runCtx)`: the machine face became available (E6 starts E3's queryLoop) */
   startQueries(): void;
   /** the daemon log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */

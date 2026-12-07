@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { PfError } from '@polyforge/pf-core/errors';
 import { GoRawJSON } from '@polyforge/pf-core/contract';
 import { confirmSchedule, disableSchedule, loadSchedule } from '@polyforge/pf-core/workflow';
-import { runOnce, Scheduler, StateActive, StateDisabled, StateUnconfirmed, type RunHub, type RunInput } from '../../src/schedules/index.ts';
+import { HostCapabilities, runOnce, Scheduler, StateActive, StateDisabled, StateUnconfirmed, type RunHub, type RunInput } from '../../src/schedules/index.ts';
 
 const T = { timeout: 30_000 };
 
@@ -258,6 +258,33 @@ test('the open bound is judged at each create: a later file at the bound keeps t
     assert.equal(r.result, 'limit_reached', r.detail);
     assert.deepEqual(r.filed, ['p#1'], 'the first file stays filed');
     assert.equal(hub.byKey.size, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('host capabilities: a repository\'s declaration, each check run in its clone, a refused file said once', T, async () => {
+  const root = tmp();
+  try {
+    const ws = join(root, 'ws');
+    for (const [repo, body] of [
+      ['app', '{"format":"pf-capabilities/1","capabilities":[{"id":"gui","label":"a display","check":"true"},{"id":"gpu","label":"a GPU","check":"exit 1"}]}'],
+      ['lib', '{"format":"pf-capabilities/9","capabilities":[]}'],
+    ] as const) {
+      mkdirSync(join(ws, '.repo', repo, '.polyforge'), { recursive: true });
+      writeFileSync(join(ws, '.repo', repo, '.polyforge', 'capabilities.json'), body);
+    }
+    const lines: string[] = [];
+    const caps = new HostCapabilities({ PATH: process.env.PATH }, (l) => lines.push(l), () => Date.now());
+    assert.equal(caps.facts(ws).have, null, 'nothing is known before the first round');
+    await caps.refresh(ws);
+    const f = caps.facts(ws);
+    assert.deepEqual([...f.declared].sort(), ['gpu', 'gui']);
+    assert.deepEqual([...(f.have ?? [])], ['gui']);
+    assert.deepEqual(caps.all(), ['gui']);
+    assert.equal(lines.filter((l) => l.includes('lib/.polyforge/capabilities.json is refused')).length, 1);
+    await caps.refresh(ws);
+    assert.equal(lines.length, 1, 'a refused declaration is said once');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
