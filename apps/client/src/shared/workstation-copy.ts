@@ -523,6 +523,11 @@ export const WORKSTATION_COPY = {
     macUnreachable: (origin: string, port: number) =>
       `${TERM.host}已运行但连不上 ${origin}：请放行端口 ${port}（云服务器含安全组）。`,
     macUnreachableFix: (port: number) => `ufw allow ${port}/tcp\nfirewall-cmd --add-port=${port}/tcp --permanent && firewall-cmd --reload`,
+    /** Connecting over SSH to a host published on its server's loopback only: this login's tunnel is the way in. */
+    loopbackOnly: (origin: string) => `${TERM.host}只在服务器本机可达（${origin}）：在这台 Mac 上运行下面的命令打开 SSH 隧道（保持终端开着）后点「重试」；` +
+      `长期使用请在${TERM.host}的 设置 › 对外访问 打开 Tailscale。`,
+    /** After macUnreachable when connecting to a host that is there: 对外访问 avoids opening the port. */
+    remoteAccess: `也可以在${TERM.host}的 设置 › 对外访问 打开 Tailscale，经 Tailscale 连接。`,
     noResponse: `${TERM.host}没有响应。可在服务器上查看容器日志后重试。`,
     noResponseFix: (container: string) => `docker logs --tail 100 ${container}`,
     /** An HTTPS host's internal CA could not be read over SSH (remote-install.ts caScript). */
