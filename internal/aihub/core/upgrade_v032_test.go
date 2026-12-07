@@ -54,7 +54,7 @@ var v032MarkerCorpus = []string{
 }
 
 // v032Fixture answers a populated v0.3.1-shaped database: the old
-// pre-#149 rows (queued, bound) plus one row of every old status, the
+// old rows (queued, bound) plus one row of every old status, the
 // marker corpus as queued rows (bound and unbound), dependencies of the
 // three old kinds and a parked seal.
 func v032Fixture(t *testing.T) (string, *sql.DB) {

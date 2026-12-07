@@ -670,7 +670,7 @@ func TestW371TextContract(t *testing.T) {
 			"runs `verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json` (in each repo's verification container when it declares one, else on the host; each unit's green run again, beside the light plan and the change analysis's listed tests",
 			"a denied dispatch waits in the daemon's queue, no process, no budget",
 			// a red the agent cannot place is never passed: the owner's call
-			"a red it can place on the change FAILs to `build`; a red it cannot place is the owner's call",
+			"a red it can place on the change FAILs to `build`; a red it cannot place parks the work item for the owner's call",
 			// contract 3's `incomplete` with the log tail: blocked, then the owner
 			"Exit 2 is retried, then `blocked`.",
 			"the step hands off `blocked`; fix the machine, then write to the work item (or `pf resume`)",
@@ -681,7 +681,7 @@ func TestW371TextContract(t *testing.T) {
 			"`--tier auto` runs the light tier for every ticket — an integration batch's fix ticket too",
 			"a missing or unparseable analysis is this gate's FAIL",
 			"run any other build, lint or test command, or re-run one check by hand; hand off `done` on a red you could not place",
-			"A red you cannot place: `pf step ask` the owner with the red checks, the log tails and your reading, then end your turn",
+			"A red you cannot place: hand off `blocked --park approval` with the red checks, the log tails and your reading",
 			"still 2: hand off `blocked`, the result's `summary` and the last log's tail in the body",
 		},
 		"docs/concepts.md": {

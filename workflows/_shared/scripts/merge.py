@@ -21,7 +21,7 @@ branch side lands it; a rebase or squash landing is refused by name (only
 a merge commit lands a change); anything else — a PR closed without
 merging, merged with content that does not match the verified change, or
 still open — is exit 3, the
-verdict partial: the step asks the owner, never a FAIL back to sync (its
+verdict partial: the step parks the work item, never a FAIL back to sync (its
 summary never carries a lane's uncounted-rewind substring). A capsule
 without the mode (micro's claims, every pre-#36 work item) runs the
 default mode of the paragraphs below.
@@ -94,7 +94,7 @@ stale landing file is removed.
 Exit 0: every published PR is landed. Exit 1 (never in the human mode): a
 PR moved (its head is not the verified one), is closed or retargeted, was
 merged elsewhere off the verified head, or the forge refused the merge.
-Exit 3 (the human mode only): a PR is not landed and the owner is asked —
+Exit 3 (the human mode only): a PR is not landed and the step parks —
 closed without merging, merged by rebase or squash, merged with content
 that does not match the verified change, or still open. Exit 2: not judged — an unreadable
 publish or verified file, a missing verified head, a task repo missing,

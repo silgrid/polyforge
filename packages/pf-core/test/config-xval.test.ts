@@ -149,7 +149,6 @@ function dumpConfig(c: Config): Record<string, unknown> {
     model_source: q(c.modelSource), mapping: dumpPlan(c.mapping),
     daemon: {
       step_timeout: String(d.stepTimeout), stall_window: String(d.stallWindow), ask_warm_window: String(d.askWarmWindow),
-      ask_auto_reply_enabled: d.askAutoReplyEnabled, ask_auto_reply_timeout: String(d.askAutoReplyTimeout),
       harness_root: q(d.harnessRoot), operator_agent_dir: q(d.operatorAgentDir), python: q(d.python),
       max_concurrent_jobs: String(d.maxConcurrentJobs), max_concurrent_tasks: String(d.maxConcurrentTasks),
       max_concurrent_bars: String(d.maxConcurrentBars), bar_load_threshold: bits(d.barLoadThreshold),
@@ -183,10 +182,13 @@ function tsAnswer(fn: () => Answer): Answer {
   }
 }
 
-/** A Go answer without its config dumps' `summarize` members (always null here; the TS config carries no [summarize], dev.30 D4). */
+/** Members of Go's config dumps the TS config no longer carries: [summarize] and the removed automatic-reply keys. */
+const goneMembers = new Set(['summarize', 'ask_auto_reply_enabled', 'ask_auto_reply_timeout']);
+
+/** A Go answer without its config dumps' members the TS config no longer carries. */
 function noSummarize<V>(v: V): V {
   if (Array.isArray(v)) return v.map(noSummarize) as V;
-  if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'summarize').map(([k, x]) => [k, noSummarize(x)])) as V;
+  if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => !goneMembers.has(k)).map(([k, x]) => [k, noSummarize(x)])) as V;
   return v;
 }
 

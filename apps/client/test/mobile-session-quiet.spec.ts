@@ -1,6 +1,6 @@
-// carries: apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/SessionRunningList.tsx
+// carries: apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/context-level.ts, apps/client/src/renderer/SessionContextMeter.tsx
 import { expect, test } from '@playwright/test';
-import { endedLabel, endedOrder, endTurn, fold, joinLastRound, order, runningLabel, runningOrder, runningSubagentsFold, subagentWaiting, thinkingTurn } from './session-quiet.ts';
+import { endedLabel, endedOrder, endTurn, fold, joinLastRound, order, runningLabel, runningOrder, runningSubagentsFold, subagentWaiting, thinkingTurn, contextColors } from './session-quiet.ts';
 
 // #328 on a phone, once per phone width (playwright.config.ts phone-*): the turn woken 27 times reads as on a desktop —
 // running, only the round since the last wake open under one fold line; ended, folded as one with each round's last
@@ -41,4 +41,8 @@ test('on a phone a thinking summary streams open above its reply, folds once the
 
 test('on a phone a sub-agent waiting on its own background commands is listed waiting; its panel lists them', async ({ page, request }) => {
   await subagentWaiting(page, request);
+});
+
+test('on a phone the context use is green, yellow or red by its share of the window, neutral when unknown', async ({ page, request }, testInfo) => {
+  await contextColors(page, request, name => testInfo.outputPath(`${name}.png`));
 });

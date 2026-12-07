@@ -1,4 +1,4 @@
-// The package's work-item status words (polyforge#346): an export writes the current words whatever AIHub it read
+// The package's work-item status words: an export writes the current words whatever AIHub it read
 // (an older one says queued, blocked, wrapped), and the manifest schema takes a capsule of either, so a package an
 // older export kit wrote still imports.
 import { test } from 'node:test';
