@@ -15,8 +15,9 @@
 import { join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { AnalysisQueue, ErrStopping, analysisPromptFor, analysisQueueFile, closedAnswer, onAnalysisTaskTerminal, walkAnalysis } from './analysis_queue.ts';
-import { analysisRedoBlocks } from './analysis_redo.ts';
+import { analysisRedoBlocks, runningAnalysisTask } from './analysis_redo.ts';
 import type { AnalysisPorts, AnalysisTasks, TaskHooks } from './deps.ts';
+import { AnalysisRounds, analysisRoundsJournalFile } from './rounds.ts';
 import { taskWorkDir } from './tasks.ts';
 
 /** One Cell's analysis face (see the file header). */
@@ -24,6 +25,8 @@ export class AnalysisFace {
   readonly ports: AnalysisPorts;
   /** Go d.analysisQ */
   readonly queue: AnalysisQueue;
+  /** the Cell's analysis rounds (one per ticket across machines) */
+  readonly rounds: AnalysisRounds;
   /** Go d.analysisSweptAt (ms; −∞ = never: the first blocked walk reads) */
   sweptAt = Number.NEGATIVE_INFINITY;
   /** Go d.analysisRedoStale: a redone ticket → the updated_at its redo replaced (memory only) */
@@ -45,14 +48,25 @@ export class AnalysisFace {
   constructor(ports: AnalysisPorts) {
     this.ports = ports;
     this.queue = new AnalysisQueue(join(ports.dataDir, analysisQueueFile), (line) => ports.log(line));
+    this.rounds = new AnalysisRounds(ports.roundHub, join(ports.dataDir, analysisRoundsJournalFile), {
+      log: (line) => ports.log(line),
+      // a round lives while its ticket has a request queued, a redo being prepared or an analysis task running here;
+      // the synchronous checks run after the one await so a re-queue made meanwhile is seen
+      needed: async (wi) => {
+        const running = await runningAnalysisTask(this, wi);
+        return running !== '' || this.queue.has(wi) || this.redoPreparingMap.has(wi);
+      },
+      renewEveryMs: ports.roundRenewEveryMs ?? null,
+    });
   }
 
   /**
    * Go newAnalysisQueue + load: reads the previous run's <dataDir>/analysis-queue.json (missing = none; an unparsable
    * copy is set aside as .corrupt and logged, never fatal). Once, before the face serves.
    */
-  load(): Promise<void> {
-    return this.queue.load();
+  async load(): Promise<void> {
+    await this.queue.load();
+    this.rounds.start();
   }
 
   /** Binds the Cell's task manager (newTaskManager does it; a test may bind another). Once. */
@@ -87,7 +101,13 @@ export class AnalysisFace {
         void this.dispatch();
       },
       // Go taskTerminal: the analysis half (the decision feed's record is cut, D1)
-      onTerminal: (t) => onAnalysisTaskTerminal(this, t),
+      onTerminal: async (t) => {
+        const wi = t.spec.analysis_of ?? '';
+        const round = wi === '' ? '' : this.rounds.requestID(wi);
+        await onAnalysisTaskTerminal(this, t);
+        // the round ends with its task, unless the task was re-queued and the round carries on with the request
+        if (round !== '' && !this.queue.has(wi)) await this.rounds.release(wi, round);
+      },
       promptFor: (t) => analysisPromptFor(this, t),
     };
   }
@@ -189,6 +209,7 @@ export class AnalysisFace {
         this.#accepting = false;
         while (this.#inflight.size > 0) await Promise.allSettled([...this.#inflight]);
         await this.queue.close();
+        await this.rounds.stop();
       }
     })();
     return this.#closed;
