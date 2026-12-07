@@ -1,4 +1,4 @@
-import { connectionLink, retryConnections } from './connection-status.ts';
+import { connectionLink } from './connection-status.ts';
 import type { ConnectionLink } from './connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, TurnRefused, WriteRefused } from './contract.ts';
 import type { Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobAnswerResult, JobDetail, Session, TerminalCommand } from './contract.ts';
@@ -639,12 +639,9 @@ export class Workstation {
         opened: () => {
           if (this.active !== state) return;
           clearTimeout(state.reopenTimer);
-          const wasDown = state.streamDown;
           state.streamDown = false;
           state.reopenAttempt = 0;
           state.link.up();
-          // The stream is back: the views waiting on their own backoff to watch again go now.
-          if (wasDown) retryConnections();
         },
         ended: lost => {
           if (state.stream === stream) state.stream = undefined;
