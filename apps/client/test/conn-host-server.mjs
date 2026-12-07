@@ -12,15 +12,17 @@
 //   POST /__conn/cut                  drops every connection once (the page's event stream with it)
 //   POST /__conn/lose {path}          the next POST to `path` runs on the host, and its answer is dropped
 //   POST /__conn/stall {on}           on: every new /api/ request is held unanswered (the page's own timeout ends it); off:
-//                                     the held ones are dropped and requests flow again
+//                                     the held ones go on to the host, late, and requests flow again (a radio fade)
 //   POST /__conn/refuse {path, status, error}  the next /api/ request to `path` gets the host's JSON refusal `error`
 //   POST /__conn/emit {id, text}      the held turn of session `id` streams `text`
+//   POST /__conn/event {id, event}    the held turn of session `id` emits a runtime event as it is (a tool call, say)
 //   POST /__conn/settle {id}          the held turn ends with the reply it streamed
 //   POST /__conn/update {id, event}   the held turn of session `id` sends `event` (a thinking or call frame, say)
 //   POST /__conn/pace {start}         each runtime takes `start` ms to start, as a cold Harness does (0 by default)
 //   POST /__conn/ask {id}             the held turn of session `id` asks the owner a yes/no question (until it settles)
 //   GET  /__conn/log                  the /api/ requests that reached the host: {method, url, replayed}
 //   GET  /__conn/sent?id=             the user messages in the session's history
+//   GET  /__conn/history?id=          every message of the session's history: [{role, text}]
 // A prompt starting with `hold` is held until /__conn/settle, its reply started as Pi starts one (stamped with its time,
 // provider and model, no text yet); any other is answered at once with 「回复：<prompt>」.
 import { execFileSync } from 'node:child_process';
@@ -69,7 +71,10 @@ const adapter = {
   },
 };
 
-const origin = `${h2 ? 'https' : 'http'}://127.0.0.1:${port}`;
+// CONN_HOST / CONN_LISTEN: the address the page uses and the one to listen on (test/mobile-net puts the host in a network
+// namespace of its own); both loopback by default.
+const hostName = process.env.CONN_HOST ?? '127.0.0.1';
+const origin = `${h2 ? 'https' : 'http'}://${hostName}:${port}`;
 const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: join(root, 'state'),
   PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), PF_STATION_WEB: web });
 const station = createStation(config, { pi: adapter, claude: adapter });
@@ -80,7 +85,7 @@ const upstream = station.server.address().port;
 function direct(path, method, value, cookie) {
   return new Promise((resolve, reject) => {
     const payload = value === undefined ? undefined : JSON.stringify(value);
-    const req = request({ host: '127.0.0.1', port: upstream, method, path, headers: { host: `127.0.0.1:${port}`, origin,
+    const req = request({ host: '127.0.0.1', port: upstream, method, path, headers: { host: `${hostName}:${port}`, origin,
       ...(payload !== undefined && { 'content-type': 'application/json' }), ...(cookie && { cookie }) } }, res => {
       const chunks = [];
       res.on('data', chunk => chunks.push(chunk));
@@ -101,7 +106,7 @@ const log = [];
 let offline = false;
 let lose;
 let stalled = false;
-const stalls = new Set();
+let stalls = [];
 let refusal;
 // The page's send reaches the runtime a moment after the page shows it.
 async function heldTurn(id) {
@@ -136,8 +141,11 @@ async function control(req, res, url) {
       return answer(res, 200, { ok: true });
     case '/__conn/stall':
       stalled = input.on === true;
-      if (!stalled) for (const socket of stalls) socket.destroy();
-      stalls.clear();
+      if (!stalled) {
+        const held = stalls;
+        stalls = [];
+        for (const go of held) go();
+      }
       return answer(res, 200, { ok: true });
     case '/__conn/refuse':
       refusal = { path: input.path, status: input.status, error: input.error };
@@ -155,6 +163,11 @@ async function control(req, res, url) {
     case '/__conn/pace':
       pace.start = Number(input.start) || 0;
       return answer(res, 200, { ok: true });
+    case '/__conn/event': {
+      const turn = await heldTurn(input.id);
+      turn.emit(input.event);
+      return answer(res, 200, { ok: true });
+    }
     case '/__conn/ask': {
       const turn = await heldTurn(input.id);
       turn.emit({ type: 'extension_ui_request', id: `ask-${input.id}`, method: 'confirm', title: '继续吗？', message: '确认后继续。' });
@@ -168,6 +181,11 @@ async function control(req, res, url) {
       return answer(res, 200, { ok: true });
     }
     case '/__conn/log': return answer(res, 200, log);
+    case '/__conn/history': {
+      const { context } = (await host(`/api/sessions/${url.searchParams.get('id')}?tail=200`)).json();
+      return answer(res, 200, context.messages.map(message => ({ role: message.role,
+        text: Array.isArray(message.content) ? message.content.map(block => block.text ?? '').join('') : String(message.content ?? '') })));
+    }
     case '/__conn/sent': {
       const { context } = (await host(`/api/sessions/${url.searchParams.get('id')}?tail=50`)).json();
       return answer(res, 200, context.messages.filter(message => message.role === 'user')
@@ -189,7 +207,7 @@ async function tls() {
   const key = join(root, 'proxy-key.pem');
   const cert = join(root, 'proxy-cert.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', key, '-out', cert,
-    '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', `subjectAltName=IP:${hostName}`], { stdio: ['ignore', 'ignore', 'pipe'] });
   return { key: await readFile(key), cert: await readFile(cert), allowHTTP1: true };
 }
 
@@ -201,7 +219,7 @@ const proxy = (req, res) => {
   }
   const api = url.pathname.startsWith('/api/');
   if (offline && api) { req.socket.destroy(); return; }
-  if (stalled && api) { stalls.add(req.socket); return; }
+  if (stalled && api) { stalls.push(() => proxy(req, res)); return; }
   if (api && refusal?.path === url.pathname) {
     const { status, error } = refusal;
     refusal = undefined;
@@ -233,7 +251,7 @@ server.on('connection', socket => {
   sockets.add(socket);
   socket.on('close', () => sockets.delete(socket));
 });
-server.listen(port, '127.0.0.1', () => console.log(`listening ${port}`));
+server.listen(port, process.env.CONN_LISTEN ?? '127.0.0.1', () => console.log(`listening ${port}`));
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
     server.closeAllConnections?.();

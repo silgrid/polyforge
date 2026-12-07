@@ -90,6 +90,13 @@ branch's last batch and handing a red it does not repair over as urgent fix
 tickets with known reds; filed by a person with `pf file create --bundle
 integrate` and `pf submit`, one unfinished batch per branch;
 [concepts](concepts.md#the-integration-lane)),
+`rehearse` (the release rehearsal lane: one work item per rehearsal of a
+project's newest default-branch commit — `rehearse` → `settle` → `close`,
+three agent steps, none of which asks anyone: the repository's declared
+release procedure, stopped before anything is published, run at the pinned
+head; a red handed over like an integration batch's, as urgent fix tickets
+with known reds of source `l3`; one unfinished rehearsal per project;
+[workflow contract](reference/workflow-contract.md#release-rehearsal)),
 `micro` and `release` (the project-agnostic release flow). The four delivery
 lanes `develop` superseded were removed
 (`workflows/_archive/README.md`).
@@ -185,12 +192,14 @@ and YAML path, before a claim ever meets it. The keys:
   carries no `## 分析` / `## Analysis` section (unless
   `--allow-no-analysis`), the auto claim skips it, and `pf queue` marks it
   需要交互：未分析; `pf file create` of such an item asks the daemon to
-  schedule its analysis task, and the auto claim also skips an item whose
-  analysis still awaits the owner's `pf file analysis confirm` (the item
-  waits `needs_owner`). An item in preparation or parked has its analysis re-scheduled with `pf file analysis redo <id>`
+  schedule its analysis task, which the daemon decides when it finishes
+  (ready, an independent plan review first, or waiting on the owner's
+  `pf file analysis confirm` / `pf file analysis answer`); the auto claim
+  skips an item still waiting (`needs_owner`). An item in preparation or
+  parked has its analysis re-scheduled with `pf file analysis redo <id>`
   when it was written before the current format or against a stale base: the
-  old section moves verbatim to `## 历次分析` and the new draft awaits the
-  same confirm. `none` is a lane with no criterion to list: none of
+  old section moves verbatim to `## 历次分析` and the new draft is decided
+  the same way. `none` is a lane with no criterion to list: none of
   this applies — neither check runs. The shipped `integrate` and
   `release` declare `none`; `develop` and `micro` do not. A user lane may
   declare it too; any other value is `WFC-112`.

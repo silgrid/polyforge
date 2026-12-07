@@ -1195,6 +1195,79 @@ contract 1 are not reused: `WFC-131`–`WFC-133`, `WFC-141`,
 `WFC-180`–`WFC-182`, `WFC-185`, `WFC-192`, `WFC-193`, `WFC-196`, `WFC-197`,
 `WFC-204` and `WFC-205`; the keys they judged are `WFC-111`.
 
+## Release rehearsal
+
+A repository may declare how its release is rehearsed: the procedure its
+release runs, stopped before anything is published, on test targets and
+throwaway credentials. The declaration is `.polyforge/rehearsal.json` on
+the default branch (rehearsal contract 1; schema
+`workflows/_schema/rehearsal-1.schema.json`, rendered from the loader's key
+sets; `pf workflows validate <path>/rehearsal.json` judges it, every defect
+with its `RHS-*` code and JSON path). The built-in `rehearse` lane runs it;
+the rehearsal trigger reads the rest.
+
+```json
+{
+  "contract": 1,
+  "run": { "command": ["bash", ".polyforge/rehearse.sh"], "timeout_minutes": 170 },
+  "rerun": { "command": ["bash", ".polyforge/rehearse.sh", "--rerun"] },
+  "release_paths": ["tools/release/**", "deploy/**"],
+  "requires": ["release-env"],
+  "environment": { "probe": ["bash", "tools/probe.sh"] },
+  "daily_after": "18:00"
+}
+```
+
+| Key | Rule |
+|---|---|
+| `contract` | `1`, required (`RHS-100` missing, `RHS-101` another) |
+| `run` | `{command, timeout_minutes}`, required. `command`: argv, run from the repository's clone with `PF_REHEARSAL_COMMIT` (the commit to rehearse) and `PF_REHEARSAL_OUT` (where it writes its result); exit `0` green, `1` red, anything else an error. `timeout_minutes`: 1–180, default 170 (a run fits one step tool window) |
+| `rerun` | `{command}`, required: the same procedure for named checks only — the comma-joined check names are appended as its last argument; the same environment and exits. A red is judged with it |
+| `release_paths` | globs from the repository root (Node's `path.matchesGlob`; at most 200): a landing touching one fires a rehearsal at once |
+| `requires` | capability ids (at most 16): only a host declaring every one rehearses — the host that holds the release environment |
+| `environment` | `{probe}`: argv whose output enters the host's environment fingerprint beside `env-fingerprint`'s lines |
+| `daily_after` | `HH:MM` in UTC, default `00:00`: a day's rehearsal fires from then on |
+
+Other codes: `RHS-110` the file is not one JSON object, `RHS-111` an unknown
+key at any level, `RHS-112` a value of the wrong type or outside its range,
+`RHS-113` a required key missing.
+
+**The result** the procedure writes to `PF_REHEARSAL_OUT`: `{"schema":
+"pf-rehearsal-result/1", "commit", "assembled_commit"?, "version"?,
+"status": "green|red|error", "checks": [{"name", "status":
+"pass|fail|not-run", "log"?}], "reason"?}`. A missing or malformed file, a
+status its exit code contradicts, or a red naming no failing check is an
+error.
+
+**When it fires** (pf-core `decideRehearsal`, per repository on a host
+that has every required capability): not while a rehearsal of the project
+is unfinished; at once when there was none on this host before or the
+host's environment fingerprint differs from the last rehearsal's (a new
+host, engine or base image), whatever landed; else only when the default
+branch moved since the last rehearsal — at once when a landing touched a
+release path or a fix ticket of an active rehearsal known red landed, else
+once a day from `daily_after`. One rehearsal per commit and environment
+fingerprint (its idempotency key); the work item carries the label
+`trigger:<daily|release_paths|environment|fix_landed>`.
+
+**The lane** (`workflows/rehearse/`, `rehearsal.py`): `rehearse` pins each
+task repo's default-branch head, runs `run` there and records the commit,
+the result and every check, with the landings since the last green
+rehearsal; `settle` hands a red over like an integration batch's — an
+active known red of source `l3` left out, a new failing check re-run once
+alone at the head (passing: flaky, once; a check judged flaky before never
+is again), a real red blamed on a landing by bisecting the landings with
+`rerun`, one urgent fix ticket per culprit landing (`claim_for` its
+reporter), one `pre_existing` for a red with no culprit, one
+`env_or_flaky` for an error, each carrying its checks as `known_red`
+(source `l3`, command `l3`, the check as the unit) — and settles the known
+reds the run judged; its re-runs are kept in
+`artifacts/rehearse/reruns.json` and the command goes on over several tool
+windows (exit 3). `close` registers the wrap attr `rehearsal`: {result,
+branch, trigger, repos: {repo: {commit, assembled_commit, version, from,
+result, reason, env_fingerprint, checks}}, flaky, culprits, fix_tickets,
+known_red, closed_at}.
+
 ## User lanes
 
 A workspace may carry lanes of its own: a user lane is a directory

@@ -9,13 +9,17 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
-import { ANALYSIS_ROUTES, AnalysisPrompt, analysisPrompt } from '../../src/analysis/index.ts';
+import { ANALYSIS_ROUTES, AnalysisPrompt, PlanReviewPrompt, analysisPrompt } from '../../src/analysis/index.ts';
 import { T, World, waitFor, writeLane } from './fixtures.ts';
 
 const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
 
 test('AnalysisPrompt is the twin of src/analysis/analysis_prompt.md, byte for byte', T, () => {
   assert.equal(AnalysisPrompt, readFileSync(join(repoRoot, 'packages', 'pf-station', 'src', 'analysis', 'analysis_prompt.md'), 'utf8'));
+});
+
+test('PlanReviewPrompt is the twin of src/analysis/plan_review_prompt.md, byte for byte', T, () => {
+  assert.equal(PlanReviewPrompt, readFileSync(join(repoRoot, 'packages', 'pf-station', 'src', 'analysis', 'plan_review_prompt.md'), 'utf8'));
 });
 
 test('the rows are Go\'s task and analysis rows but the cut spawn, and the lane analysis, all registered at the Cell layer', T, async () => {
@@ -69,11 +73,11 @@ test('PF89AnalysisPromptCarriesTheComponentSection: template, division, ticket �
     sharedScripts(w);
     clone(w, 'repoA');
     const p = await promptOf(w, 'wi_pf89_a');
-    for (const s of ['各仓库组件划分与生效阈值', 'component core  [src]  declared', 'epic_units 9 (declared)', '没有附带这一节时', '仓库 repoB 在工作区没有 clone', '# 工单', 'the ticket body']) {
+    for (const s of ['各仓库组件划分', 'component core  [src]  declared', 'epic_units 9 (declared)', '没有附带划分时', '仓库 repoB 在工作区没有 clone', '# 工单', 'the ticket body']) {
       assert.ok(p.includes(s), s);
     }
-    const iTpl = p.indexOf('升级 epic 建议');
-    const iIntro = p.indexOf('各仓库组件划分与生效阈值（');
+    const iTpl = p.indexOf('规模与方案');
+    const iIntro = p.indexOf('各仓库组件划分（');
     const iSec = p.indexOf('component core  [src]  declared');
     const iBody = p.indexOf('# 工单');
     assert.ok(iTpl >= 0 && iTpl < iIntro && iIntro < iSec && iSec < iBody, `${iTpl} ${iIntro} ${iSec} ${iBody}`);
@@ -87,7 +91,7 @@ test('PF89MissingCloneWritesTheFallbackLine', T, async () => {
   try {
     w.hub.ticket('wi_pf89_b', '', { repoInventory: ['repoA'] });
     const p = await promptOf(w, 'wi_pf89_b');
-    assert.ok(p.includes('仓库 repoA 在工作区没有 clone——按默认阈值判断'), p);
+    assert.ok(p.includes('仓库 repoA 在工作区没有 clone——组件数按顶层目录的模块数'), p);
     assert.ok(p.includes('# 工单') && p.includes('the ticket body'));
   } finally {
     await w.dispose();
@@ -99,7 +103,7 @@ test('PF89UnusableToolWritesTheFallbackLine', T, async () => {
   try {
     w.hub.ticket('wi_pf89_c', '', { repoInventory: ['repoA'] });
     clone(w, 'repoA');
-    assert.ok((await promptOf(w, 'wi_pf89_c')).includes('组件划分未附带（工具不可用）——按默认阈值判断'));
+    assert.ok((await promptOf(w, 'wi_pf89_c')).includes('组件划分未附带（工具不可用）——组件数按顶层目录的模块数'));
   } finally {
     await w.dispose();
   }
@@ -112,7 +116,7 @@ test('PF89FailingToolWritesTheFallbackLine', T, async () => {
     sharedScripts(w);
     clone(w, 'repoA');
     writeFileSync(join(w.wf, '_shared', 'scripts', 'components.py'), 'import sys\nsys.exit(3)\n');
-    assert.ok((await promptOf(w, 'wi_pf89_d')).includes('组件划分未附带（工具失败）——按默认阈值判断'));
+    assert.ok((await promptOf(w, 'wi_pf89_d')).includes('组件划分未附带（工具失败）——组件数按顶层目录的模块数'));
   } finally {
     await w.dispose();
   }
@@ -128,7 +132,7 @@ test('PF89StuckToolTimesOutAndWritesTheFallbackLine: killed at the bound, the di
     const started = Date.now();
     const p = await promptOf(w, 'wi_pf89_e');
     assert.ok(Date.now() - started < 10_000);
-    assert.ok(p.includes('组件划分未附带（工具超时）——按默认阈值判断'), p);
+    assert.ok(p.includes('组件划分未附带（工具超时）——组件数按顶层目录的模块数'), p);
     const left = execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(join(w.wf, '_shared')));
     assert.deepEqual(left, [], 'the stuck tool\'s process group is gone');
   } finally {
@@ -154,7 +158,7 @@ test('PF89NoRepositoryNamesNoSection', T, async () => {
   try {
     const p = await promptOf(w, 'wi_pf89_f');
     for (const absent of ['（工具对本票各仓库的输出', '组件划分：', '组件划分未附带']) assert.ok(!p.includes(absent), absent);
-    assert.ok(p.includes('升级 epic 建议') && p.includes('the ticket body'));
+    assert.ok(p.includes('规模与方案') && p.includes('the ticket body'));
   } finally {
     await w.dispose();
   }
@@ -180,7 +184,7 @@ test('W316AnalysisPromptNamesNoTier: a lane still declaring the retired tier key
     writeLane(w.wf, 'develop', tierLane);
     const item = { ...(await w.hub.client.getWorkItem(w.hub.ticket('wi_tieran', '## 背景\n\nthe ticket body\n').id)) };
     const p = await analysisPrompt(w.face, item);
-    assert.ok(p.includes('the ticket body') && p.includes('升级 epic 建议'));
+    assert.ok(p.includes('the ticket body') && p.includes('规模与方案'));
     for (const absent of ['能力档', 'step_tiers', '--tier', 'model_tier']) assert.ok(!p.includes(absent), absent);
   } finally {
     await w.dispose();

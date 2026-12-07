@@ -7,19 +7,15 @@ package test
 // analysis task's prompt template — embedded into the daemon binary
 // with go:embed and read here from the repository source (the embedded
 // copy IS this file at compile time; the daemon package fails to build
-// without it). The contract: the ticket's 7-item report format defined
+// without it). The contract: the ticket's 8-item report format defined
 // by skills/polyforge/verbs/submit.md, with each item's heading shape
-// fixed (`### <n>. <标题>`), a separate epic-upgrade recommendation
-// section after the seven (ruling 18's rules, recommendation
-// only, never a sub-ticket; judged on the component division and the
-// effective thresholds the daemon attaches after the template —
-// polyforge#89 — the defaults 3 / 8 / 30 applying without it), the
-// narrow write command the task writes through, and no project or
-// component name anywhere (the template ships
-// with the binary and serves any project). polyforge#213 adds the
-// estimate line's fixed form, the decidability requirement, the
-// per-acceptance test case, the hand-back section and rule ②'s
-// risk-only wording.
+// fixed (`### <n>. <标题>`), the question split and the five triggers
+// the station's decision parses, the plan section above the size
+// threshold, the narrow write command the task writes through, and no
+// project or component name anywhere (the template ships with the
+// binary and serves any project); the estimate line's fixed form, the
+// decidability requirement, the per-acceptance test case and the
+// hand-back section.
 
 import (
 	"os"
@@ -37,16 +33,16 @@ func TestW72AnalysisPromptTemplateContract(t *testing.T) {
 	doc := string(raw)
 	flat := strings.Join(strings.Fields(doc), " ")
 
-	// The 7-item report format, one heading shape for every item.
+	// The 8-item report format, one heading shape for every item.
 	for _, want := range []string{
 		"### <n>. <标题>",
 		"改动范围",
-		"证明命令和运行目录",
+		"动作 + 精确命令 + 可观察结果",
 		"断言旧行为的已有测试与文档",
 		"依赖或冲突",
 		"相关记忆",
 		"风险",
-		"待决问题",
+		"问人清单",
 		"不拍板",
 	} {
 		if !strings.Contains(flat, want) {
@@ -66,27 +62,41 @@ func TestW72AnalysisPromptTemplateContract(t *testing.T) {
 		}
 	}
 
-	// The epic-upgrade recommendation section after the seven, on
-	// ruling 18's rules: recommendation only, never a sub-ticket; judged
-	// on the daemon-attached component division and thresholds, the
-	// defaults named for the no-attachment case (polyforge#89).
+	// The preparation's rules: questions split into prototype-answered
+	// and person-answered ones, the five triggers a question must name,
+	// the fixed question line, and the plan an independent review reads
+	// above the size threshold — size never sends a question to a person.
 	for _, want := range []string{
-		"升级 epic 建议",
-		"建议升级",
-		"不建议",
-		"≥ 3 个",
-		"> 8 个",
-		"> 30 个文件",
-		"批量修改不算",
-		"只给建议",
-		"不要建子票",
-		"各仓库组件划分与生效阈值",
-		"每个仓库算一个组件",
-		"没有附带这一节时",
-		"3 / 8 / 30",
+		"先原型再问",
+		"跑一次就能回答",
+		"scratch 目录",
+		"与已有裁定冲突",
+		"改变产品行为",
+		"删除数据或对外写入",
+		"凭据或权限",
+		"验收写不清",
+		"### 7. 已定（原型验证）",
+		"### 8. 问人清单",
+		"- [<触发>] <问题>；选项：<A …／B …>；推荐：<…>",
+		"组件：N 个（<组件名>、…）",
+		"(proof: <命令>, run in <运行目录>; expect: <可观察的结果>)",
+		"[能失败]",
+		"[人工核对: <明确的人工步骤>]",
+		"[需要能力: <名>]",
+		"### 方案",
+		"超过 20 个",
+		"达到 3 个",
+		"独立的审查代理",
+		"## 方案审查",
+		"规模大小不是问人的理由",
 	} {
 		if !strings.Contains(flat, want) {
-			t.Errorf("%s must carry %q — the epic-upgrade section and ruling 18's default rules (AC7)", rel, want)
+			t.Errorf("%s must carry %q — the preparation's question split, triggers and plan rule", rel, want)
+		}
+	}
+	for _, gone := range []string{"升级 epic 建议", "> 30 个文件", "3 / 8 / 30"} {
+		if strings.Contains(doc, gone) {
+			t.Errorf("%s still carries %q — size no longer recommends an epic; it only calls for a reviewed plan", rel, gone)
 		}
 	}
 
@@ -142,34 +152,6 @@ func TestW72AnalysisPromptTemplateContract(t *testing.T) {
 		if !strings.Contains(handBack, want) {
 			t.Errorf("the hand-back section of %s must carry %q (polyforge#213 AC1)", rel, want)
 		}
-	}
-
-	// Rule ②'s new semantics, scoped to the epic section: a large single
-	// repository marks a risk and recommends a split only when independent
-	// parts can run in parallel; the old unconditional-upgrade sentence is
-	// gone (polyforge#213 AC1).
-	epicIdx := strings.Index(doc, "## 升级 epic 建议")
-	if epicIdx < 0 {
-		t.Fatalf("%s carries no epic-upgrade section (polyforge#213 AC1)", rel)
-	}
-	epic := strings.Join(strings.Fields(doc[epicIdx:]), " ")
-	for _, want := range []string{"只标风险", "预计至少一轮 review 返工", "可并行的独立部分"} {
-		if !strings.Contains(epic, want) {
-			t.Errorf("the epic-upgrade section of %s must carry %q (polyforge#213 AC1)", rel, want)
-		}
-	}
-	rule2 := ""
-	for _, line := range strings.Split(doc, "\n") {
-		if strings.Contains(line, "> 30 个文件") {
-			rule2 = line
-			break
-		}
-	}
-	if rule2 == "" || !strings.Contains(rule2, "只标风险") {
-		t.Errorf("%s's rule ② line (the one carrying > 30 个文件) must carry 只标风险: a size-only overage marks a risk, it no longer recommends an upgrade (polyforge#213 AC1)", rel)
-	}
-	if strings.Contains(doc, "满足任一条即建议升级") {
-		t.Errorf("%s still carries 满足任一条即建议升级 — the unconditional upgrade sentence rule ② replaces (polyforge#213 AC1)", rel)
 	}
 
 	// No project or component name: the template ships with the binary

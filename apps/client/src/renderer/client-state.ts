@@ -43,7 +43,6 @@ export type ClientState = ShellPreferences & {
   memoryPanel?: SidePanelChoice;
   workItemsPanel?: SidePanelChoice;
   workflowsPanel?: SidePanelChoice;
-  migrationPanel?: SidePanelChoice;
   dashboardPanel?: SidePanelChoice;
   /** The left rail's AIHub page (dashboard/): the AIHub it shows (a Cell's profile), its sub-page, and the lens the owner
    * picked last (unset: 运维视角 for an AIHub admin, 只看我的 for anyone else). */
@@ -97,7 +96,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
     const value = saved[key];
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) result[key] = value;
   }
-  for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel', 'migrationPanel', 'dashboardPanel'] as const) {
+  for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel', 'dashboardPanel'] as const) {
     if (panelChoices.has(saved[key])) result[key] = saved[key] as SidePanelChoice;
   }
   if (isRecord(saved.paneLayout)) result.paneLayout = saved.paneLayout;

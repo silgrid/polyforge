@@ -1,0 +1,130 @@
+// prep.test.ts — the person's side of the preparation: `pf file analysis confirm` (accept every recommendation),
+// `pf file analysis answer` (answers into `## 已定`, back to draft, an update round) and the approval an AI-started
+// ticket needs.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { runPf, scratch, startStation, type Seen } from './helpers.ts';
+
+const T = { timeout: 20_000 };
+const noIndex = { status: 200, body: '{"profiles":[],"index":[]}' };
+
+const analysis = [
+  '## 分析', '', '<!-- pf:auto-analysis task_0123456789abcdef unconfirmed -->', '',
+  '### 1. 改动范围', '', '估算：app 新增 1 个文件、修改 1 个文件、单元 1 个', '组件：1 个（core）', '',
+  '### 2. 验收', '', '- AC1 x (proof: `t`, run in app; expect: ok)', '', '### 7. 已定（原型验证）', '', '无', '',
+  '### 8. 问人清单', '', '- [改变产品行为] 默认开还是关？选项：A 开／B 关；推荐：B', '',
+].join('\n');
+
+function ticket(status: string, extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status, content: '## 背景\n\nx\n\n## 验收\n\n- AC1 x\n\n' + analysis, updated_at: 't1', ...extra });
+}
+
+const patchOf = (seen: Seen[]): Record<string, any> => JSON.parse(seen.find((s) => s.method === 'PATCH')!.body);
+
+test('confirm on a ticket waiting on answers: the marker goes, the recommendations go into 已定, needs_owner → ready in one PATCH', T, async () => {
+  const sc = scratch();
+  const st = await startStation(sc.dir, {
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner') },
+    'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('ready') },
+  });
+  try {
+    const r = await runPf(['--user', 'usr_o', 'file', 'analysis', 'confirm', 'pf-42'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(r.stdout.includes('已确认分析（按建议放行'), r.stdout);
+    const p = patchOf(st.seen);
+    assert.deepEqual(p.transition, { from: 'needs_owner', to: 'ready' });
+    assert.equal(p.expected_updated_at, 't1');
+    assert.ok(!p.content.includes('pf:auto-analysis'));
+    assert.match(p.content, /## 已定\n\n- 按建议（\d{4}-\d{2}-\d{2}，usr_o）：默认开还是关？选项：A 开／B 关；推荐：B\n\n## 分析/);
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});
+
+test('confirm on an AI-started ticket: refused without --approve (nothing written); with it the transition carries approve', T, async () => {
+  const sc = scratch();
+  const st = await startStation(sc.dir, {
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner', { source: 'ai' }) },
+    'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('ready', { source: 'ai' }) },
+  });
+  try {
+    const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
+    const no = await runPf(['file', 'analysis', 'confirm', 'pf-42'], env);
+    assert.equal(no.code, 1);
+    assert.ok(no.stderr.includes('started by an AI (source ai)') && no.stderr.includes('--approve'), no.stderr);
+    assert.equal(st.seen.filter((s) => s.method === 'PATCH').length, 0);
+    const yes = await runPf(['file', 'analysis', 'confirm', 'pf-42', '--approve'], env);
+    assert.equal(yes.code, 0, yes.stderr);
+    assert.deepEqual(patchOf(st.seen).transition, { from: 'needs_owner', to: 'ready', approve: true });
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});
+
+test('answer: the answers into 已定 (dated, named), needs_owner → draft, then the update round at the station', T, async () => {
+  const sc = scratch();
+  const st = await startStation(sc.dir, {
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner') },
+    'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('draft') },
+    'POST /analysis/redo': { status: 200, body: '{"state":"scheduled","task_id":"task_9","request_id":"ana_1"}' },
+  });
+  try {
+    const r = await runPf(['--user', 'usr_o', 'file', 'analysis', 'answer', 'pf-42', '--content', '选 A\n- 另外不要动 B'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout, '已记下回答，票回到草稿；更新分析已安排：task_9\n');
+    const p = patchOf(st.seen);
+    assert.deepEqual(p.transition, { from: 'needs_owner', to: 'draft' });
+    assert.match(p.content, /## 已定\n\n- 回答（\d{4}-\d{2}-\d{2}，usr_o）：选 A\n- 另外不要动 B\n\n## 分析/);
+    assert.ok(p.content.includes('pf:auto-analysis'), 'the marker stays for the update round');
+    const redo = st.seen.find((s) => s.path === '/analysis/redo')!;
+    assert.deepEqual(JSON.parse(redo.body), { work_item_id: 'wi_abc', project: 'polyforge', mode: 'update' });
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});
+
+test('answer: a ticket not waiting on answers, or no --content, is refused before anything is written', T, async () => {
+  const sc = scratch();
+  const st = await startStation(sc.dir, {
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('ready') },
+  });
+  try {
+    const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
+    const r = await runPf(['file', 'analysis', 'answer', 'pf-42', '--content', 'x'], env);
+    assert.equal(r.code, 1);
+    assert.ok(r.stderr.includes('not waiting on answers (needs_owner)'), r.stderr);
+    const n = await runPf(['file', 'analysis', 'answer', 'pf-42'], env);
+    assert.equal(n.code, 1);
+    assert.ok(n.stderr.includes('--content is required'), n.stderr);
+    assert.equal(st.seen.filter((s) => s.method === 'PATCH').length, 0);
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});
+
+test('confirm on a waiting ticket whose analysis carries no marker (a session report, a waiver, the cascade) still moves it to ready', T, async () => {
+  const sc = scratch();
+  const plain = JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'needs_owner', content: '## 验收\n\n- AC1 x\n\n## 分析\n\n免分析（2026-12-07，owner）\n', updated_at: 't1' });
+  const st = await startStation(sc.dir, {
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: plain },
+    'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('ready') },
+  });
+  try {
+    const r = await runPf(['file', 'analysis', 'confirm', 'pf-42'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(patchOf(st.seen).transition, { from: 'needs_owner', to: 'ready' });
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});
