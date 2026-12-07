@@ -21,7 +21,7 @@ export const MIGRATION_STATUS = {
 export const MIGRATION_COPY = {
   title: '数据迁移',
   intro: '把旧环境里的数据搬到这个工作空间：选好数据从哪里来（导出工具可以从这里直接装进去），传完后导入。',
-  restart: '新的迁移',
+  restart: '重新开始',
   history: {
     toggle: '历史',
     heading: '迁移历史',
@@ -96,6 +96,15 @@ export const MIGRATION_COPY = {
     packages: '数据包',
     // Where a package was exported (its manifest's source.environment).
     environments: { 'v0.2-workstation': 'v0.2 旧容器', 'v0.3-host': 'v0.3 主机', 'bare-metal': '裸机' } as Record<string, string>,
+    // A package's row: where it was exported, then its file; one sha256 found in several places is one row.
+    unknownSource: '来源未知',
+    exportedAt: (time: string) => `导出于 ${time}`,
+    places: (count: number) => `${count} 处`,
+    importedMark: '已导入',
+    testMark: '测试',
+    testsHidden: (count: number) => `另有 ${count} 个测试数据包`,
+    showTests: '显示',
+    hideTests: '隐藏',
     searching: '正在查找数据包…',
     manual: '手动输入路径…',
     path: '数据包路径',
