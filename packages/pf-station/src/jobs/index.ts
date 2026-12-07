@@ -41,6 +41,7 @@ export {
   terminalStatus,
   mapCloseErr,
   laneOf,
+  lanesOf,
   tapRuntimeEvent,
   isError,
 } from './daemon.ts';

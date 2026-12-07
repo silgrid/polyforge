@@ -8,6 +8,8 @@ import {
   PlanFilesOver,
   acceptanceProblems,
   analysisWaived,
+  confDeclared,
+  laneFitProblems,
   appendDecided,
   canFailMarked,
   cascadeComment,
@@ -29,9 +31,9 @@ import {
 const T = { timeout: 10_000 };
 
 /** A report in the fixed format; parts override its items. */
-function report(parts: { est?: string; comp?: string; ac?: string; decided?: string; asks?: string; plan?: string; drop?: number } = {}): string {
+function report(parts: { est?: string; comp?: string; ac?: string; decided?: string; asks?: string; plan?: string; drop?: number; paths?: string; lane?: string } = {}): string {
   const items: [number, string][] = [
-    [1, `### 1. 改动范围\n\n- src/a.ts\n\n${parts.est ?? '估算：app 新增 1 个文件、修改 2 个文件、单元 2 个'}\n${parts.comp ?? '组件：1 个（core）'}`],
+    [1, `### 1. 改动范围\n\n- src/a.ts\n\n${parts.est ?? '估算：app 新增 1 个文件、修改 2 个文件、单元 2 个'}\n${parts.comp ?? '组件：1 个（core）'}\n${parts.paths ?? '涉及路径：app:src/a.ts, app:src/b.ts'}`],
     [2, `### 2. 验收\n\n${parts.ac ?? '- AC1 运行 (proof: `go test ./x`, run in repo; expect: PASS)'}`],
     [3, '### 3. 断言旧行为的已有测试与文档\n\n无'],
     [4, '### 4. 与其他未完成票的依赖或冲突\n\n无'],
@@ -39,6 +41,7 @@ function report(parts: { est?: string; comp?: string; ac?: string; decided?: str
     [6, '### 6. 风险\n\n无'],
     [7, `### 7. 已定（原型验证）\n\n${parts.decided ?? '无'}`],
     [8, `### 8. 问人清单\n\n${parts.asks ?? '无'}`],
+    [9, `### 9. 建议车道\n\n${parts.lane ?? '建议车道：develop\n\n改的是代码'}`],
   ];
   const body = items.filter(([n]) => n !== parts.drop).map(([, s]) => s).join('\n\n');
   const plan = parts.plan === undefined ? '' : `\n\n### 方案\n\n${parts.plan}`;
@@ -47,7 +50,10 @@ function report(parts: { est?: string; comp?: string; ac?: string; decided?: str
 
 test('a clean report parses: items, size, no asks, no problems', T, () => {
   const r = parsePrepReport(report());
-  assert.deepEqual(r.items, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(r.items, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(r.paths, [{ repo: 'app', path: 'src/a.ts' }, { repo: 'app', path: 'src/b.ts' }]);
+  assert.equal(r.lane, 'develop');
+  assert.equal(r.laneReason, '改的是代码');
   assert.equal(r.files, 3);
   assert.equal(r.components, 1);
   assert.deepEqual(r.asks, []);
@@ -172,4 +178,27 @@ test('analysisWaived: a dated 免分析 line opening the analysis section, nothi
   assert.equal(analysisWaived('## 分析\n\n免分析（2026-12-07，owner）\n'), true);
   assert.equal(analysisWaived('## 分析\n\n### 1. 改动范围\n\n免分析（x）\n'), false);
   assert.equal(analysisWaived('## 背景\n\n免分析（x）\n'), false);
+});
+
+test('item 1 must name the expected paths, item 9 the suggested lane; a malformed path is a problem', T, () => {
+  assert.ok(parsePrepReport(report({ paths: '' })).problems.includes('第 1 项缺「涉及路径：」一行'));
+  assert.ok(parsePrepReport(report({ lane: '用 develop 吧' })).problems.includes('第 9 项缺「建议车道：<车道名>」一行'));
+  assert.ok(parsePrepReport(report({ drop: 9 })).problems.includes('缺第 9 项'));
+  assert.ok(parsePrepReport(report({ paths: '涉及路径：src/a.ts' })).problems.some((p) => p.includes('不是 <仓库>:<路径>')));
+  assert.deepEqual(parsePrepReport(report({ paths: '涉及路径：`docs:a.md`、web:src/x.ts' })).paths, [{ repo: 'docs', path: 'a.md' }, { repo: 'web', path: 'src/x.ts' }]);
+});
+
+test('laneFitProblems: the conf key\'s declared paths, the lane\'s globs, the file bound; an unreadable repository is not judged', T, () => {
+  const r = { paths: [{ repo: 'app', path: 'docs/guide.md' }, { repo: 'app', path: 'src/a.ts' }], files: 2 };
+  const conf = (repo: string, key: string): string[] | null => (repo === 'app' && key === 'micro_path' ? ['docs/', 'README.md'] : null);
+  assert.deepEqual(laneFitProblems(null, r, conf), [], 'a lane that declares no fits fits everything');
+  const micro = laneFitProblems({ confPaths: 'micro_path', paths: null, maxFiles: 0 }, r, conf);
+  assert.equal(micro.length, 1);
+  assert.ok(micro[0]!.startsWith('app:src/a.ts 不在仓库 app 用 micro_path 声明的路径里'), micro[0]);
+  assert.deepEqual(laneFitProblems({ confPaths: 'micro_path', paths: null, maxFiles: 0 }, { paths: [{ repo: 'app', path: 'README.md' }], files: 1 }, conf), []);
+  assert.deepEqual(laneFitProblems({ confPaths: 'micro_path', paths: null, maxFiles: 0 }, { paths: [{ repo: 'other', path: 'x.go' }], files: 1 }, conf), [], 'a repository not here is not judged');
+  assert.deepEqual(laneFitProblems({ confPaths: '', paths: ['docs/**', '*.md'], maxFiles: 0 }, { paths: [{ repo: 'app', path: 'docs/a/b.md' }, { repo: 'app', path: 'x.md' }], files: 2 }, conf), []);
+  assert.equal(laneFitProblems({ confPaths: '', paths: ['docs/**'], maxFiles: 0 }, r, conf).length, 1);
+  assert.equal(laneFitProblems({ confPaths: '', paths: null, maxFiles: 1 }, r, conf)[0], '改动 2 个文件，超过车道的上限 1');
+  assert.deepEqual(confDeclared('# c\nmicro_path=docs/\nmicro_check=x\n micro_path = README.md \n', 'micro_path'), ['docs/', 'README.md']);
 });

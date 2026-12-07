@@ -17,7 +17,7 @@ import { resolve } from 'node:path';
 import { registryAbsent, type AihubClient } from '@polyforge/pf-core/aihub';
 import { normalizeModels } from '@polyforge/pf-core/config';
 import { api, cli as cliT, decode, ERROR_CODES, go, GoRawJSON, marshal, protocol, wistatus, type GoType } from '@polyforge/pf-core/contract';
-import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { asPfError, errorText, PfError, WrappedError } from '@polyforge/pf-core/errors';
 import { hasAcceptance, hasAnalysis, pinText, requiresAcceptance } from '@polyforge/pf-core/workflow';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -32,6 +32,7 @@ import { onOff, renderStatus } from './render.ts';
 import { laneOf } from '../../shared/lanes.ts';
 import { displayName, waitingSplit, waitingText } from '../../shared/wi.ts';
 import { closeName, decodeLoose, goV, objectOf, stringField, text } from './shared.ts';
+import { callEngine } from '../../transport/index.ts';
 
 const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string();
 const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.string() === 'true';
@@ -575,6 +576,12 @@ export const resumeVerb: Verb = {
     if (parked && replan) {
       const door = await ctx.hub.resumeParkedWorkItem(id, { to: wistatus.StatusDraft });
       finishAs(cli, door, api.WorkItem, () => cli.stdout.write(`replanned ${name}: back to draft for a new plan (the parked seal is cleared; its branch stays as the next round's input); nothing was claimed\n`));
+      // the new plan is the preparation's: this machine's station analyzes the work item again (warn only)
+      try {
+        await callEngine(ctx.engine, 'POST', '/analysis/redo', { body: { work_item_id: wi.id ?? id, project: wi.project ?? '', mode: 'replan' } });
+      } catch (err) {
+        cli.stderr.write(`resume: ${name} is back in draft, but its new analysis was not scheduled (run \`pf file analysis redo ${name}\`): ${errorText(err)}\n`);
+      }
       return;
     }
     if (parked) {

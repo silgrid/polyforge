@@ -7,7 +7,7 @@ package test
 // analysis task's prompt template — embedded into the daemon binary
 // with go:embed and read here from the repository source (the embedded
 // copy IS this file at compile time; the daemon package fails to build
-// without it). The contract: the ticket's 8-item report format defined
+// without it). The contract: the ticket's 9-item report format defined
 // by skills/polyforge/verbs/submit.md, with each item's heading shape
 // fixed (`### <n>. <标题>`), the question split and the five triggers
 // the station's decision parses, the plan section above the size
@@ -33,7 +33,7 @@ func TestW72AnalysisPromptTemplateContract(t *testing.T) {
 	doc := string(raw)
 	flat := strings.Join(strings.Fields(doc), " ")
 
-	// The 8-item report format, one heading shape for every item.
+	// The 9-item report format, one heading shape for every item.
 	for _, want := range []string{
 		"### <n>. <标题>",
 		"改动范围",
@@ -77,6 +77,9 @@ func TestW72AnalysisPromptTemplateContract(t *testing.T) {
 		"验收写不清",
 		"### 7. 已定（原型验证）",
 		"### 8. 问人清单",
+		"### 9. 建议车道",
+		"建议车道：<车道名>",
+		"涉及路径：<仓库>:<路径>",
 		"- [<触发>] <问题>；选项：<A …／B …>；推荐：<…>",
 		"组件：N 个（<组件名>、…）",
 		"(proof: <命令>, run in <运行目录>; expect: <可观察的结果>)",

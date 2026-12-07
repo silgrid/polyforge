@@ -254,7 +254,7 @@ pf file create --project demo --bundle develop --goal "Fix the login timeout und
 
 When the content carries no `## 分析` section, the daemon schedules the
 pre-submit analysis as soon as the ticket is filed: `pf file create` names
-the analysis task (or says it is queued), and that task writes its 8-item
+the analysis task (or says it is queued), and that task writes its 9-item
 report into the ticket's `## 分析` section itself (`pf task analysis-write`).
 When it finishes, the daemon decides the ticket from the report: ready when
 the report puts no question to a person, every acceptance criterion names a

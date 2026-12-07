@@ -436,6 +436,7 @@ export interface WIView {
   analysis_missing?: boolean; // AnalysisMissing bool
   analysis_unconfirmed?: boolean; // AnalysisUnconfirmed bool
   child_failed?: boolean; // ChildFailed bool
+  blocker_parked?: boolean; // a dependency blocker parked for a person (前置被搁置)
   cell?: string; // Cell string
   content_facts?: api.ContentFacts | null; // ContentFacts *api.ContentFacts
   child_count?: number; // ChildCount int
@@ -473,6 +474,7 @@ export const WIView: GoType<WIView> = go.struct("cli.WIView", () => [
   go.field("analysis_missing", go.bool, 'omitempty'),
   go.field("analysis_unconfirmed", go.bool, 'omitempty'),
   go.field("child_failed", go.bool, 'omitempty'),
+  go.field("blocker_parked", go.bool, 'omitempty'),
   go.field("cell", go.string, 'omitempty'),
   go.field("content_facts", go.ptr(api.ContentFacts), 'omitempty'),
   go.field("child_count", go.int, 'omitempty'),

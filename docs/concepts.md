@@ -69,7 +69,10 @@ or permissions, or an unclear acceptance), and the daemon decides the
 ticket from it mechanically: ready, waiting on a person (who accepts the
 recommendations or answers), or, for a change of more than 20 files or
 3+ components, an independent review of the report's plan first. A
-ticket an AI started also waits for a maintainer's approval.
+ticket an AI started also waits for a maintainer's approval. A running
+work item whose goal or acceptance changes goes back to draft at its next
+step boundary and is prepared again; its branch stays as the input of
+the new plan, and its next run starts the lane over.
 
 A work item the owner chooses to work by hand in a session stays in the
 same lifecycle: `pf submit <id> --session` claims it for that session
