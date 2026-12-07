@@ -1,4 +1,5 @@
-import { fetchWithLogin } from './host-login.ts';
+import { answered, fetchWithLogin, unanswered } from './host-login.ts';
+import { hostUnavailableText } from '../shared/pi-web.ts';
 
 const attachmentPath = /^\.polyforge-attachments\/[\p{L}\p{M}\p{N}._-]{1,260}$/u;
 // A sent message names each uploaded file as `@.polyforge-attachments/<uuid>-<sanitized name>`.
@@ -52,10 +53,21 @@ export function fileKind(name: string) {
 /** One GET of a session's file route (`path` relative to its working directory): its status and JSON body, {} without one. */
 export async function readSessionRoute(sessionId: string, route: 'files' | 'file-preview' | 'file-image' | 'file-search' | 'workspace-search', path: string,
   signal: AbortSignal) {
-  const response = await fetchWithLogin(`/api/sessions/${encodeURIComponent(sessionId)}/${route}?${new URLSearchParams({ path })}`, {
-    credentials: 'same-origin', redirect: 'error', signal,
-  });
+  let response: Response;
+  try {
+    response = await fetchWithLogin(`/api/sessions/${encodeURIComponent(sessionId)}/${route}?${new URLSearchParams({ path })}`, {
+      credentials: 'same-origin', redirect: 'error', signal,
+    });
+  } catch (cause) {
+    if (signal.aborted) throw cause;
+    throw unanswered(cause);
+  }
   const body: Record<string, unknown> = await response.json().then(value => value && typeof value === 'object' ? value : {}, () => ({}));
+  // A proxy in front of the host that could not reach it answers without the host's reason: no answer either.
+  if ((response.status === 502 || response.status === 503 || response.status === 504) && typeof body.error !== 'string') {
+    throw unanswered(undefined, hostUnavailableText(response.status));
+  }
+  answered();
   return { status: response.status, ok: response.ok, body };
 }
 

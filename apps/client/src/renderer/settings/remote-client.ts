@@ -3,10 +3,11 @@
 // job and launcher state), kept in step by the tests on each side. Read once connected, polled while a state is on its way
 // to another.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { HostError, hostJson } from '../host-login.ts';
+import { connectionLost, HostError, hostJson } from '../host-login.ts';
 import type { HostJsonInit } from '../host-login.ts';
 import { usePoll } from '../poll.ts';
 import { object } from '../../shared/wire.ts';
+import { useReadAgain } from '../after-outage.ts';
 
 export type RemoteState = 'unsupported' | 'off' | 'installing' | 'starting' | 'waiting-login' | 'waiting-approval' | 'waiting-https'
   | 'connected' | 'needs-reauth' | 'error';
@@ -181,12 +182,15 @@ export function useHostRemote(connected: boolean): HostRemoteRead {
   const [error, setError] = useState<HostError>();
   const [pollFailed, setPollFailed] = useState(false);
   const abort = useRef<AbortController>(undefined);
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const lost = useReadAgain(() => void read(false));
 
   const read = useCallback(async (poll: boolean) => {
     abort.current?.abort();
     const controller = new AbortController();
     abort.current = controller;
     if (!poll) setLoading(true);
+    let waiting = false;
     try {
       const next = await readHostRemote(controller.signal);
       if (controller.signal.aborted) return;
@@ -195,15 +199,18 @@ export function useHostRemote(connected: boolean): HostRemoteRead {
       setPollFailed(false);
     } catch (failure) {
       if (controller.signal.aborted) return;
-      if (poll) setPollFailed(true);
+      if (connectionLost(failure)) {
+        waiting = !poll;
+        lost();
+      } else if (poll) setPollFailed(true);
       else {
         setData(undefined);
         setError(failure instanceof HostError ? failure : new HostError('无法读取对外访问状态。'));
       }
     } finally {
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted && !waiting) setLoading(false);
     }
-  }, []);
+  }, [lost]);
   const refresh = useCallback(() => read(false), [read]);
 
   useEffect(() => {

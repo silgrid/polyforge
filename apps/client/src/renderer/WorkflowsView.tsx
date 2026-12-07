@@ -5,7 +5,7 @@ import { ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { useClientState } from './client-state.ts';
 import { addWorkspaceElsewhere, usePhone } from './mobile-shell.ts';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
-import { HostError, writeRefused } from './host-login.ts';
+import { connectionLost, HostError, writeRefused } from './host-login.ts';
 import { createDraft, hubName, listWorkflows, migrateLane, migrationPreviewOf, readMigration, stalePreview } from './workflow-client.ts';
 import type { DraftRow, DraftSource, HubView, InstallRow, Looser, MigrationPreview, PublicRow, WorkflowList, WorkflowRow } from './workflow-client.ts';
 import { PublicWorkflowDetail, WorkflowDetail } from './workflow-detail.tsx';
@@ -17,6 +17,7 @@ import { DiffView } from './workflow-parts.tsx';
 import './list-filters.css';
 import './work-items-view.css';
 import './workflow-view.css';
+import { useAfterOutage, useReadAgain } from './after-outage.ts';
 
 type ConnectionAction = { label: string; run: () => void };
 type Selection = { kind: 'lane'; source: WorkflowRow['source']; name: string } | { kind: 'public'; profile: string; name: string } | { kind: 'draft'; id: string };
@@ -77,14 +78,20 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
   useLayoutEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
 
   const refresh = useCallback(() => setRevision(value => value + 1), []);
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const lost = useReadAgain(refresh);
   useEffect(() => {
     if (blocked || !workspace) return;
     const controller = new AbortController();
     const key = workspace;
     listWorkflows(workspace, controller.signal).then(value => { if (!controller.signal.aborted) setRead({ key, value }); },
-      error => { if (!controller.signal.aborted) setRead({ key, error: errorText(error) }); });
+      error => {
+        if (controller.signal.aborted) return;
+        if (connectionLost(error)) lost();
+        else setRead({ key, error: errorText(error) });
+      });
     return () => controller.abort();
-  }, [blocked, workspace, revision]);
+  }, [blocked, workspace, revision, lost]);
   // Another page or the AI changed a lane, a draft or a public workflow of this workspace's AIHubs (WFS §4): read the
   // list again — once the list shows: the editor reads its own draft, and leaving it reads the list.
   const editingNow = useRef(false);
@@ -391,6 +398,8 @@ function MigrateLane({ workspace, lane, hubs, onClose, onDone }: {
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
   const [reviewed, setReviewed] = useState(false);
   const [state, setState] = useState<{ sending?: true; error?: string; detail?: string; stale?: true }>({});
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const outage = useAfterOutage();
   useEffect(() => {
     if (!profile) return;
     const controller = new AbortController();
@@ -401,9 +410,13 @@ function MigrateLane({ workspace, lane, hubs, onClose, onDone }: {
       setProjects(new Set(value.project ? [value.project] : value.projects));
       setConfirmed(new Set());
       setReviewed(false);
-    }, error => { if (!controller.signal.aborted) setPreview({ key: profile, error: errorText(error) }); });
+    }, error => {
+      if (controller.signal.aborted) return;
+      if (connectionLost(error)) outage.lost();
+      else setPreview({ key: profile, error: errorText(error) });
+    });
     return () => controller.abort();
-  }, [workspace, lane, profile, scope?.scope, scope?.project]);
+  }, [workspace, lane, profile, scope?.scope, scope?.project, outage.again]);
   const current = preview?.key === profile ? preview.value : undefined;
   const items = current ? reviewChecklist(current.review) : [];
   const ready = Boolean(current?.ok) && reviewed && items.every(item => confirmed.has(item.id)) && !state.sending;
