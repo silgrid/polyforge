@@ -396,10 +396,10 @@ def known_reds(hub: Hub, branch: str) -> List[knownred.Known]:
         rec = attrs_of(it).get(knownred.KEY)
         name = str(it.get("slug") or it.get("id") or "")
         try:
-            knownred.check(rec)
+            checked = knownred.check(rec)
         except knownred.ShapeError as err:
             raise RuntimeError("%s: %s" % (name, err)) from None
-        out.append(knownred.Known(wi=str(it.get("id") or ""), name=name, record=dict(rec)))
+        out.append(knownred.Known(wi=str(it.get("id") or ""), name=name, record=dict(checked)))
     return knownred.active(out, knownred.SOURCE_L2, branch)
 
 
@@ -636,7 +636,7 @@ def gate_outcome(gate_path: str, triage_path: str) -> Optional[Outcome]:
     genv, gdet = read_step_result(gate_path, GATE)
     with open(gate_path, "rb") as fh:
         gate_run = hashlib.sha256(fh.read()).hexdigest()
-    repos = gdet.get("repos") if isinstance(gdet.get("repos"), dict) else {}
+    repos = raw if isinstance(raw := gdet.get("repos"), dict) else {}
     out = Outcome()
     if triage_path and os.path.exists(triage_path):
         tenv, tdet = read_step_result(triage_path, GATE)
@@ -726,7 +726,7 @@ def settle_outcome(bd: Mapping[str, Any], out: Optional[Outcome], batch: str, la
     branch = str(bd.get("branch") or "")
     knowns = [knownred.Known(wi=str(k.get("wi") or ""), name=str(k.get("name") or ""), record=dict(k.get("record") or {}))
               for k in bd.get("known_reds") or [] if isinstance(k, dict)]
-    items = bd.get("items") if isinstance(bd.get("items"), dict) else {}
+    items = raw if isinstance(raw := bd.get("items"), dict) else {}
     lands = {str(ln.get("key")): ln for ln in bd.get("landings") or [] if isinstance(ln, dict)}
     landed_slugs = {s for ln in lands.values() for s in (ln.get("tickets") or [])}
     details: Dict[str, Any] = {"result": rules.EMPTY, "new_red": False, "tickets": [],
@@ -766,7 +766,7 @@ def settle_outcome(bd: Mapping[str, Any], out: Optional[Outcome], batch: str, la
             category = knownred.ATTRIBUTED
             ln = lands.get(key, {})
             slugs = [s for s in ln.get("tickets") or [] if isinstance(s, str)]
-            author = ln.get("author") if isinstance(ln.get("author"), dict) else {}
+            author = raw if isinstance(raw := ln.get("author"), dict) else {}
             culprit = {"wi": wi_of(slugs[0]) if slugs else "", "name": slugs[0] if slugs else "",
                        "repo": str(ln.get("repo") or ""), "commit": str(ln.get("sha") or ""),
                        "committer": str(author.get("email") or author.get("name") or "")}
@@ -885,7 +885,7 @@ def close(inv: Invocation, args: List[str], environ: Mapping[str, str], run: Hub
         record["fix_tickets"] = sorted(tickets)
     if hd.get("culprits"):
         record["culprits"] = hd["culprits"]
-    settled = hd.get("settled") if isinstance(hd.get("settled"), dict) else {}
+    settled = raw if isinstance(raw := hd.get("settled"), dict) else {}
     kr = {k: list(settled.get(k) or []) for k in ("failing", "fixed", "not_fixed") if settled.get(k)}
     if kr:
         record["known_red"] = kr

@@ -31,9 +31,11 @@ pf watch <id> --transcript [--step <id>] [--round N] [--spawn N] [--after N] [--
 ```
 
 `--once` is the pull, headed `work item:  polyforge#140 (wi_…)` (the slug,
-the id beside it): status (`running`, `needs input`, `completed`, `failed`,
-`blocked`, or `queued/preparing` for a work item the daemon
-has not registered yet), the current step with its status and — only while
+the id beside it): status, in the work item state words `pf queue` shows
+(`running`, `needs input`, `done`, `failed`, `parked`, `canceled`, `paused`,
+or `queued/preparing` for a work item the daemon has not registered yet;
+the `workflow:` line under it is `execution.json`'s own word, e.g.
+`completed` or `blocked`), the current step with its status and — only while
 the step runs in a running workflow — how long it has run (`build
 (in_progress, running 4m12s)`; a done step or one a blocked workflow parks
 shows its status alone: `merge (done)`), the age of
@@ -100,7 +102,7 @@ slug (`polyforge#140`); the id stands in only when no slug is known. Quote a
 slug when you pass it back (`pf watch 'polyforge#140' --once`) — `#` is a zsh
 glob character.
 
-When a snapshot presents a work item as completed, read its
+When a snapshot presents a work item as done, read its
 delivered follow-ups before presenting the completion: run the Ingest and
 Present steps in `verbs/followup.md` (the PR body's follow-up section or the
 capsule's `artifacts/delivery.md`; if neither is reachable, say so and ask —
