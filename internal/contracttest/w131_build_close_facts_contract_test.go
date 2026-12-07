@@ -5,8 +5,8 @@ package test
 // w131_build_close_facts_contract_test.go (polyforge#131, AC3;
 // re-pinned by polyforge#181): the texts that state the build close's
 // own facts wiring agree with what the close now keeps — the develop
-// step's 3c and the shared build skill (the epic fix build's whole
-// procedure) run review's own lines before the hand-off:
+// close runs them through the hand-off gate's one line; the epic fix
+// build runs review's own lines before the hand-off:
 // plan-conformance and build with the replay (the line review runs,
 // --isolation host included, so the close replays each unit's run red
 // on the tree of its test commit in the same environment review
@@ -38,52 +38,31 @@ func TestW131BuildCloseFactsTexts(t *testing.T) {
 	planLine := `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" plan-conformance --json --out artifacts/facts/plan-conformance.json`
 	replayLine := `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" build --replay --isolation host --json --out artifacts/facts/build.json`
 	carriesLine := `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" carries --json --out artifacts/facts/carries.json`
+	handoffLine := `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" handoff --json --out artifacts/build/handoff-facts/<repo>.json`
 	for rel, wants := range map[string][]string{
+		// the develop close runs the facts once, through the hand-off
+		// gate's line, which judges the same kinds in-process
 		"workflows/develop/steps/build.md": {
-			planLine,
-			replayLine,
-			carriesLine,
-			// review's lines, replay included: a red never hands off
-			"is fixed before the hand-off, never handed off on",
-			// the close's own exit-2 rule: retry, then disclose, never blocked
-			"run that line again at once, at most twice more",
-			"never `blocked` for it",
-			"exit 2 is no pass either (fix the input it names; a real machine blocker is `blocked`)",
+			handoffLine,
+			"It replays every unit and runs plan-conformance, carries and the change analysis's check",
+			"A sub-item it cannot judge is a hit too",
 			"no file here is review's evidence",
-			// polyforge#235 (review r1#1): the consolidated done criteria stand
-			// before "If you cannot finish", each item naming its set and the
-			// file, field or command that shows it — naming the legit branches
-			// (a plain unit, a `pre_existing_red` unit, a doc-type criterion;
-			// the full-tier and owner-ruling scoped branches) and one pointer
-			// each for the tool-enforced gates, never a second copy of their
-			// rules.
 			"`done` only when every item below holds on its own branch; each names the set it covers and the file, field or command that shows it",
 			"has exactly one row in the plan's `## Coverage` table, kind `test`, `existing` or `doc`",
-			"a plain unit, a `pre_existing_red` unit, a doc-type criterion — resolves under the close's own replay, `artifacts/facts/build.json`",
 			"`artifacts/build/fast-checks/<repo>.json` and `artifacts/build/handoff-facts/<repo>.json` (the daemon's rules; 3c produces both)",
 		},
 		"workflows/_shared/skills/build.md": {
-			planLine,
-			replayLine,
-			carriesLine,
-			// an inherited plan (a fix build that never re-plans) runs only the replay
-			"(a plan the lane inherited skips this line and runs only the replay)",
-			"is fixed before the hand-off, never handed off on",
-			"run that line again at once, at most twice more",
-			"never `blocked` for it",
-			"exit 2 on `carries` is no pass either",
-			// the units.json template's commit ids: rev-parse's own output
 			"Both commit ids are the full output of `git -C repos/<repo> rev-parse <ref>`, taken right after each commit is made",
 			"never hand-copied from a transcript or a log",
 			"a `pre_existing_red` unit reports only `impl_commit`, taken the same way",
-			// the done condition and the evidence list carry the close's lines
-			"the close's facts checks (plan-conformance, build with the replay, carries) green",
-			"an exit 2 that stayed 2 after its retries disclosed in the hand-off with its summary",
-			"`artifacts/facts/plan-conformance.json`, `artifacts/facts/build.json`, `artifacts/facts/carries.json`",
+			"`artifacts/build/handoff-facts/<repo>.json`",
 		},
 		"workflows/epic/steps/build.md": {
 			// the epic's fix build runs the shared skill's close over its increment
-			"the close's facts checks (`facts.py build` with the replay and `carries`, and `plan-conformance` beside them when the plan is this lane's own — an inherited plan skips that line; the skill's own lines) run over it too, a red fixed before the hand-off",
+			"the close's facts checks (`facts.py build` with the replay and `carries`, and `plan-conformance` beside them when the plan is this lane's own — an inherited plan skips that line; the lines below) run over it too, a red fixed before the hand-off",
+			planLine,
+			replayLine,
+			carriesLine,
 		},
 		"workflows/develop/README.md": {
 			"the close's facts checks — `facts.py build --replay --isolation host` (each unit's run replayed red at its test commit), `plan-conformance` and `carries`, the same engine and the same lines review judges with, a red naming the unit, the plan's undeclared or lapsed obligation, or the repo, suite and reason and fixed before the hand-off (an exit 2 that stays 2 after its retries is disclosed in the hand-off, for review to re-run)",

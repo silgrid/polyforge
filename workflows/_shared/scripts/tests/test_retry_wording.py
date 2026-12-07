@@ -45,7 +45,7 @@ class RetryWordingTest(unittest.TestCase):
         texts = lane_texts()
         # the twelve retry sites G9's audit found, each re-running at once
         sites = (
-            "_shared/skills/build.md", "_shared/skills/merge.md", "_shared/skills/review.md",
+            "epic/steps/build.md", "_shared/skills/merge.md", "_shared/skills/review.md",
             "_shared/skills/sync.md", "_shared/skills/verify.md", "develop/steps/build.md",
             "integrate/skills/close.md", "integrate/skills/collect.md", "integrate/skills/full-gate.md",
             "integrate/skills/revert.md", "micro/skills/evidence.md", "micro/skills/micro-bounds.md",

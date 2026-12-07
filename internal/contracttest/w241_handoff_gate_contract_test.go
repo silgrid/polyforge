@@ -25,7 +25,7 @@ func TestW241HandoffGateContract(t *testing.T) {
 	const command = `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" handoff --json --out artifacts/build/handoff-facts/<repo>.json`
 	const result = `artifacts/build/handoff-facts/<repo>.json`
 
-	for _, rel := range []string{"workflows/develop/steps/build.md", "workflows/_shared/skills/build.md"} {
+	for _, rel := range []string{"workflows/develop/steps/build.md", buildPrompt} {
 		flat := w68Flat(t, rel)
 		if !strings.Contains(flat, command) {
 			t.Errorf("%s must state the mechanical facts line %q", rel, command)
