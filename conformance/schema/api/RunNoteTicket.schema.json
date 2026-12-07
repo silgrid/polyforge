@@ -1,0 +1,33 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/RunNoteTicket.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "goal": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "milestone": {
+      "type": "string"
+    },
+    "reporter": {
+      "type": "string"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "goal",
+    "id",
+    "reporter",
+    "slug",
+    "status"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.RunNoteTicket",
+  "type": "object"
+}
