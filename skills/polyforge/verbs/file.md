@@ -260,6 +260,12 @@ claimed (`PARENT_BUNDLE_FROZEN`). A refused edit names aihub's reason
 beside the code (`CORE-409 CHILD_RUNNING: …`).
 There is no `--attr` on `edit`: business attrs are set at create only (aihub
 does not accept `attrs` in a PATCH).
+Binding a lane to a draft starts its preparation as a create does (an
+analysis, or ready at once on a lane that needs none). Changing a running
+work item's goal or acceptance sends it back to draft at its next step
+boundary (the edit says so on stderr): it is prepared again and its next
+run starts the lane over on the kept branch — tell the owner before such
+an edit; priority, labels and milestone take effect at once.
 
 A work item's design lives in its content (`pf file edit <wi> --content
 @design.md`) while the work item is open — never as a file in the

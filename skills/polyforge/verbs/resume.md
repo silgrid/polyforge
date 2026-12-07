@@ -85,9 +85,13 @@ pf resume <id> --replan
 The same door with `to: draft`: aihub clears the parked seal in the same
 transaction (the branch stays, as the next round's input), nothing is
 claimed, and the work item goes back through preparation (its plan
-rewritten, then handed over again). Success: `replanned <slug>: back to
-draft for a new plan (…); nothing was claimed`. Not with
-`--accept-lost-work` (the replan clears the seal itself).
+rewritten, then handed over again): this machine's station is asked
+for a replan analysis round (its notice on stderr when it could not
+schedule one — then `pf file analysis redo <id>`), and the next claim
+runs the lane from its first step on the kept branch. Success:
+`replanned <slug>: back to draft for a new plan (…); nothing was
+claimed`. Not with `--accept-lost-work` (the replan clears the seal
+itself).
 
 Sealed-head safety: a parked work item never continues without the
 capsule head the sealing daemon recorded at block time. On the sealing

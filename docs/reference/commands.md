@@ -580,7 +580,17 @@ a status is named (`pf queue --status`, the list filter).
   /api/v1/work-items/{id}/resume-parked` `{to: ready}` and claims it;
   `pf resume <id> --replan` sends `{to: draft}` instead (the parked seal
   cleared, the branch kept, nothing claimed; not with
-  `--accept-lost-work`). `CORE-409 NOT_PARKED` when it is no longer parked.
+  `--accept-lost-work`), then asks this machine's station for a replan
+  analysis round (`POST /analysis/redo` with `"mode":"replan"`; a refusal
+  is a stderr notice); the next claim runs the lane from its first step.
+  `CORE-409 NOT_PARKED` when it is no longer parked.
+- A running work item whose goal or acceptance section changes (`pf file
+  edit`, which says so on stderr) goes back to draft at its next step
+  boundary: the driver compares them with the claim's copy before every
+  dispatch, releases the landing lock, rewinds the lane to its first step
+  and closes the session to `draft` (T10); the station that ran it asks
+  for a replan analysis round, and the next claim starts the lane over on
+  the kept branch. Priority, labels and milestone take effect at once.
 - `pf cancel` takes `draft`, `needs_owner`, `ready`, `paused` and `parked`;
   `pf wrap` closes a work item with no bundle that is in preparation or
   parked as `done`; it takes no failed verdict (`failed` is a run's own).

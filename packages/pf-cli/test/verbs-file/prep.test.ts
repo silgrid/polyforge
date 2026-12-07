@@ -153,3 +153,21 @@ test('pf resume --replan: back to draft at the hub, then this machine\'s station
   }
   sc.cleanup();
 });
+
+test('file edit of a running work item\'s acceptance says it goes back to draft at its next step boundary', T, async () => {
+  const sc = scratch();
+  const st = await startStation(sc.dir, {
+    'GET /profiles': noIndex,
+    'PATCH /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('running') },
+  });
+  try {
+    const r = await runPf(['file', 'edit', 'pf-42', '--content', '## 验收\n\n- AC1 y\n'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(r.stderr.includes('sends it back to draft at its next step boundary'), r.stderr);
+    const quiet = await runPf(['file', 'edit', 'pf-42', '--priority', 'high'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
+    assert.equal(quiet.stderr, '', 'a priority edit takes effect at once, nothing to say');
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});

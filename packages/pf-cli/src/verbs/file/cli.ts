@@ -236,8 +236,11 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   renderDetail(cli, raw);
   // a lane bound to a draft starts its preparation, as a create on it does
   const bound = typeof body.bundle_name === 'string' ? body.bundle_name : '';
-  const edited = bound !== '' ? decodeLoose(api.WorkItem, raw) : null;
-  if (edited?.status === wistatus.StatusDraft) {
+  const edited = bound !== '' || body.goal !== undefined || body.content !== undefined ? decodeLoose(api.WorkItem, raw) : null;
+  if ((body.goal !== undefined || body.content !== undefined) && (edited?.status === wistatus.StatusRunning || edited?.status === wistatus.StatusPaused)) {
+    cli.stderr.write(`file edit: ${displayName(edited.slug ?? '', edited.id ?? id)} is ${edited.status}: a changed goal or acceptance sends it back to draft at its next step boundary (its branch stays, its analysis is redone)\n`);
+  }
+  if (bound !== '' && edited?.status === wistatus.StatusDraft) {
     await scheduleAnalysisNotice(cli, ctx, { project: edited.project ?? '', goal: edited.goal ?? '', bundle_name: bound }, edited.id ?? '', edited.status, 'file edit');
   }
 }
