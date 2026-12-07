@@ -104,6 +104,7 @@ const engineRows: [string, string, Scope][] = [
   ['POST', '/config/check', 'cell'], ['GET', '/jobs/{wi}/watch', 'cell'], ['GET', '/jobs/{wi}/transcript', 'cell'],
   ['GET', '/jobs/{wi}/overrides', 'cell'], ['POST', '/jobs/{wi}/overrides', 'cell'], ['POST', '/jobs/{wi}/answer', 'cell'],
   ['GET', '/task/list', 'cell'], ['GET', '/task/show/{id}', 'cell'], ['POST', '/analysis/enqueue', 'cell'], ['POST', '/jobs/{wi}/claim', 'cell'],
+  ['POST', '/lane-analysis', 'cell'], ['GET', '/lane-analysis', 'cell'], ['GET', '/lane-analysis/{id}', 'cell'],
 ];
 
 function pattern(path: string): RegExp {

@@ -19,6 +19,10 @@ package test
 //     resumed by `pf resume` once fixed — the hub's blocked note carries
 //     the kind — and the lane runs on; a park of kind question is
 //     cancelled by the owner and ends canceled.
+//   - TestPF355ParkReplanBackToDraft: the third exit, a new direction. A
+//     park of kind question is sent back to draft by `pf resume --replan`
+//     — nothing claimed, nothing dispatched — and, submitted again, the
+//     work item runs its lane from the start and ends done.
 //
 // Run (targeted): GOWORK=off go test ./test/ -run '^TestPF355' -count=1 -v
 
@@ -150,4 +154,55 @@ func TestPF355ParkResumeAndCancel(t *testing.T) {
 	}
 	inst.waitWIStatus(t, cancelled, "canceled", 60*time.Second)
 	fmt.Println("PASS P2 a question park cancelled by the owner ends canceled")
+}
+
+func TestPF355ParkReplanBackToDraft(t *testing.T) {
+	inst := newV1Install(t)
+	const question = "the ticket asks for a cache the repository forbids; which direction?"
+	wi := inst.newWI(t, "pf355: a park of kind question sent back to draft", []map[string]any{
+		{"do": "envelope", "id": "fix", "outcome": "incomplete", "blocker": map[string]any{"reason": question, "park": "question"}},
+		{"do": "envelope", "id": "fix", "outcome": "completed"},
+		{"do": "envelope", "id": "review", "outcome": "completed"},
+	}, nil)
+	t.Cleanup(func() { killOrphans(wi) })
+	d := newV1Daemon(t, inst)
+	d.start()
+
+	d.pf(t, "submit", wi)
+	inst.waitWIStatus(t, wi, "parked", 120*time.Second)
+	waitUntil(t, 30*time.Second, "the hub's parked note carrying the park's kind", func() bool {
+		return strings.Contains(wiRawWithEvents(t, inst, wi), "parked:question: ")
+	})
+	waitUntil(t, 30*time.Second, "the parked claim of "+wi+" to leave the engine", func() bool {
+		st, _, err := engineStatus(d.sock)
+		if err != nil {
+			return false
+		}
+		for _, j := range st.Jobs {
+			if j.WorkItemID == wi {
+				return false
+			}
+		}
+		return true
+	})
+	spawned := len(spawnJournal(t, d.capsuleDir(wi)))
+
+	// a new direction: back to draft, nothing claimed
+	if out := d.pf(t, "resume", wi, "--replan"); !strings.Contains(out, "back to draft") {
+		t.Fatalf("pf resume --replan: %q", out)
+	}
+	inst.waitWIStatus(t, wi, "draft", 30*time.Second)
+	time.Sleep(2 * time.Second)
+	if got, _ := inst.client.GetWorkItem(wi); got == nil || got.Status != "draft" {
+		t.Fatalf("the replanned work item must stay in draft, nothing claiming it: %+v", got)
+	}
+	if n := len(spawnJournal(t, d.capsuleDir(wi))); n != spawned {
+		t.Fatalf("a replan dispatches nothing: %d dispatches, was %d", n, spawned)
+	}
+	fmt.Println("PASS P3 a question park sent back to draft by pf resume --replan: nothing claimed")
+
+	// submitted again, the rewritten plan runs the lane and ends done
+	d.pf(t, "submit", wi)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
+	fmt.Println("PASS P4 the replanned work item, submitted again, runs its lane to done")
 }
