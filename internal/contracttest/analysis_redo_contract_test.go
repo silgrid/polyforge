@@ -7,7 +7,8 @@ package test
 // submit skill fragments, the route table and the mechanism pages — with its
 // use cases (old format, stale base, changed scope), its eligible states
 // (queued or blocked), where the old analysis goes (`## 历次分析`), the
-// unconfirmed/confirm flow and the local-daemon guarantee.
+// unconfirmed/confirm flow and the one-round-per-ticket guarantee across the
+// machines sharing one AIHub.
 
 import (
 	"path/filepath"
@@ -22,7 +23,10 @@ func TestPF233AnalysisRedoDocumentation(t *testing.T) {
 			"queued or blocked",
 			"## 历次分析",
 			"unconfirmed",
-			"strong guarantee covers this machine's daemon only",
+			"at most one analysis round",
+			"held by machine",
+			"lapses after 5 minutes",
+			"upgrade the AIHub before the machines",
 			"old format",
 			"stale base",
 			"materially changed scope",
@@ -57,6 +61,8 @@ func TestPF233AnalysisRedoDocumentation(t *testing.T) {
 			"materially changed scope",
 			"pending analysis request",
 			"local execution job",
+			"at most one analysis round",
+			"upgrade the AIHub before the machines",
 		},
 		filepath.Join("skills", "polyforge", "verbs", "submit.md"): {
 			"pf file analysis redo",
@@ -87,9 +93,26 @@ func TestPF233AnalysisRedoDocumentation(t *testing.T) {
 		"materially changed scope",
 		"pending analysis request",
 		"local execution job",
+		"at most one analysis",
+		"Upgrade the AIHub before the machines",
 	} {
 		if !strings.Contains(usage, want) {
 			t.Errorf("the `pf help file` usage source must carry %q", want)
+		}
+	}
+
+	// The local-only guarantee is gone from every page that stated it.
+	for _, rel := range []string{
+		filepath.Join("docs", "reference", "commands.md"),
+		filepath.Join("docs", "reference", "uds-routes.md"),
+		filepath.Join("skills", "polyforge", "verbs", "file.md"),
+		filepath.Join("packages", "pf-cli", "src", "verbs", "file", "cli.ts"),
+	} {
+		flat := pf27Flat(pf27Read(t, rel))
+		for _, old := range []string{"this machine's daemon only", "guarantee is this machine's daemon's", "The strong guarantee is this daemon's"} {
+			if strings.Contains(flat, old) {
+				t.Errorf("%s still states the local-only guarantee %q", rel, old)
+			}
 		}
 	}
 

@@ -139,8 +139,8 @@ test('fleet live: an AIHub without the view (CORE-404) is named; a bad --mine, a
     assert.deepEqual(await runPf(['fleet', 'live', '--mine', 'mine'], env), {
       code: 1, stdout: '', stderr: 'pf: fleet live: --mine "mine" is not one of any|reported|assigned|ran\n',
     });
-    assert.deepEqual(await runPf(['fleet'], env), { code: 1, stdout: '', stderr: 'pf: fleet: expected live\n' });
-    assert.deepEqual(await runPf(['fleet', 'usage'], env), { code: 1, stdout: '', stderr: 'pf: fleet: unknown action "usage" (expected live)\n' });
+    assert.deepEqual(await runPf(['fleet'], env), { code: 1, stdout: '', stderr: 'pf: fleet: expected live or alerts\n' });
+    assert.deepEqual(await runPf(['fleet', 'usage'], env), { code: 1, stdout: '', stderr: 'pf: fleet: unknown action "usage" (expected live or alerts)\n' });
     assert.deepEqual(await runPf(['fleet', 'live', 'm-a'], env), { code: 1, stdout: '', stderr: 'pf: fleet live: unexpected arguments [m-a]\n' });
     assert.deepEqual(st.seen.filter((s) => s.path.includes('/aihub/')), [], 'nothing reached AIHub');
   } finally {

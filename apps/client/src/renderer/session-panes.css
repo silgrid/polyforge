@@ -18,8 +18,6 @@
   min-width: 0;
   background: var(--surface);
 }
-/* A phone has no tab bar (polyforge#318): the content is the whole pane. */
-.conversation-pane[data-phone] { grid-template-rows: minmax(0, 1fr); }
 .pane-content { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; overflow: hidden; }
 .pane-content .session-view { grid-template-rows: minmax(36px, 1fr) minmax(0, auto); }
 .pane-content .session-dock { min-height: 0; overflow-y: auto; }
@@ -118,13 +116,23 @@
 .pane-overflow-nav select { max-width: min(180px, 60%); padding: 1px 4px; min-height: calc(24px * var(--pf-ui-scale, 1)); border-color: var(--line); border-radius: 4px; background: var(--surface); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .pane-prev .shell-icon { transform: rotate(180deg); }
 
-/* The session picker's rows (design desktop-surfaces.css #modal .choice). */
-.pane-session-picker { display: grid; gap: 2px; max-height: 53dvh; overflow: auto; }
-.pane-session-picker .shell-button { min-height: 40px; gap: 8px; padding: 5px 7px; border-radius: 5px; }
-.pane-session-picker .shell-button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.pane-session-picker .shell-button strong { font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 400; }
+/* The session picker (design desktop-surfaces.css #modal .choice). The rows stack as blocks, each as tall as its title
+   of at most two lines and the line under it: grid rows under the list's max-height had shrunk below their content. */
+.pane-session-picker { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.pane-session-search { display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--muted); }
+.pane-session-search:focus-within { border-color: var(--blue); }
+.pane-session-search input { flex: 1; min-width: 0; min-height: calc(30px * var(--pf-ui-scale, 1)); padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pane-session-search input::placeholder { color: var(--muted); }
+.pane-session-rows { display: flex; flex-direction: column; gap: 2px; max-height: 53dvh; overflow: auto; }
+.pane-session-rows section { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.pane-session-rows h3 { margin: 0; padding: 2px 7px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold, 700); }
+.pane-session-picker .shell-button { flex: none; min-height: 40px; gap: 8px; padding: 5px 7px; border-radius: 5px; }
+.pane-session-picker .shell-button span { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.pane-session-picker .shell-button strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  overflow-wrap: anywhere; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 400; line-height: 1.4; }
+.pane-session-picker .shell-button > .shell-icon { flex: none; }
 .pane-session-picker .shell-button > .shell-icon:first-child { width: 26px; height: 26px; padding: 6px; border-radius: 5px; background: var(--sub); }
-.pane-session-picker .shell-button small { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.pane-session-picker .shell-button small { overflow: hidden; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
 .pane-session-picker .shell-button:focus-visible { outline-offset: -2px; }
 
 .pane-workspace[data-single='true'] .pane-viewport { position: relative; overflow: hidden; }
@@ -132,3 +140,27 @@
 @media (pointer: coarse) {
   .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { width: 34px; min-height: 38px; }
 }
+/* A phone's 36 px tab bar (app-shell.css): its buttons 85% too, 38 → 32 px. Its tabs at most 140 px at scale 1: a
+   390 px bar shows two and a bit, so the rest reads as more to scroll to. */
+@media (max-width: 700px) and (pointer: coarse) {
+  .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { min-height: 32px; }
+  .pane-tab { max-width: min(calc(140px * var(--pf-ui-scale, 1)), 100%); }
+}
+
+/* A split pane's empty state: 「选择会话」 and 「新建会话」 side by side, wrapping in a pane too narrow for both. Its menu
+   lists the host's workspaces with their projects, in the top layer (PanePicker.tsx places it). */
+.pane-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.pane-new-session-menu {
+  position: fixed; inset: auto; margin: 0;
+  display: none; flex-direction: column; gap: 1px; box-sizing: border-box; width: max-content; min-width: 180px;
+  max-width: min(320px, calc(100vw - 16px)); max-height: min(60vh, 420px); overflow: auto; padding: 4px;
+  border: 1px solid var(--line); border-radius: var(--desktop-menu-radius); background: var(--surface); color: var(--text);
+  box-shadow: var(--desktop-menu-shadow);
+}
+.pane-new-session-menu:popover-open { display: flex; }
+.pane-new-session-menu .shell-button { flex: none; width: 100%; gap: 8px; padding: 5px 7px; }
+.pane-new-session-menu .shell-button span { display: flex; flex-direction: column; min-width: 0; }
+.pane-new-session-menu .shell-button strong { overflow: hidden; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.pane-new-session-menu .shell-button small { overflow: hidden; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.pane-new-session-menu .shell-button:focus-visible { outline-offset: -2px; }
+.pane-new-session-note { max-width: 260px; margin: 0; padding: 4px 7px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 1.5; }

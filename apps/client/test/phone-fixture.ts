@@ -118,7 +118,8 @@ export async function fromDrawer(page: Page, name: string, title = false) {
 /**
  * Where the first element matching `anchor` that shows starts, as a share of the screen's height, and how many rows of
  * controls and page titles (those overlapping one another one row) stand between the top bar and it — the page's head. A side panel's
- * own tab header is its top bar and does not count; a list's section headings are content, not head.
+ * own tab header is its top bar and does not count, nor does the inert page a side panel covers (the session tab bar under
+ * it); a list's section headings are content, not head.
  */
 export async function firstScreen(page: Page, anchor: string) {
   return page.evaluate(anchor => {
@@ -134,7 +135,7 @@ export async function firstScreen(page: Page, anchor: string) {
     const first = [...document.querySelectorAll(anchor)].find(shown);
     const top = first ? first.getBoundingClientRect().top : -1;
     const tops = [...document.querySelectorAll('select, input:not([type=hidden]), button, summary, [role=tab], h1')]
-      .filter(element => shown(element) && !element.closest('.shell-topbar, .shell-rail, .shell-sidepanel > header, .shell-visually-hidden, .session-sr-only'))
+      .filter(element => shown(element) && !element.closest('.shell-topbar, .shell-rail, .shell-sidepanel > header, .shell-visually-hidden, .session-sr-only, [inert]'))
       .map(element => ({ at: element.getBoundingClientRect().top, end: element.getBoundingClientRect().bottom,
         what: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 12) || element.tagName }))
       .filter(({ at }) => at >= barBottom && at < top - 2).sort((a, b) => a.at - b.at);

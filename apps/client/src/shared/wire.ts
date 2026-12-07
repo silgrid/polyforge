@@ -70,14 +70,17 @@ export function message(value: unknown): Message | null {
   const images: HistoryImage[] = [];
   const text = Object.values(textBlocks(source.content, images)).join('\n');
   if (!text && !images.length) return null;
-  const { timestamp, model, provider } = source;
+  const { timestamp, model, provider, entryId, requestId } = source;
   return {
     role: source.role, text, ...(images.length ? { images } : {}), ...(epochMs(timestamp) ? { timestamp } : {}),
+    ...(rowId(entryId) ? { entryId } : {}), ...(source.role === 'user' && rowId(requestId) ? { requestId } : {}),
     // The model that wrote a reply, as the workstation keeps it per message.
     ...(source.role === 'assistant' && modelName(model) ? { model } : {}),
     ...(source.role === 'assistant' && modelName(provider) ? { provider } : {}),
   };
 }
+
+const rowId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 
 const modelName = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[\u0000-\u001f]/.test(value);
