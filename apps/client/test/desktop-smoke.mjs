@@ -420,6 +420,33 @@ try {
   // Off macOS the window keeps the system title bar: the bridge has no windowChrome, and the window title shows neither
   // the page title nor the address. The window background follows the system theme.
   assert.deepEqual(await remote.evaluate(() => [typeof window.polyforgeClient, 'windowChrome' in window.polyforgeClient]), ['object', false]);
+  // The 网页 tab (main/index.ts isWebTabFrame): a subframe of the host page loads the host's preview origin — its name on
+  // another port — where a dev page reaches none of the app's bridges on the page's window nor its login cookie; the
+  // page's own origin and any other address never load in a frame of it.
+  const { origin: previewOrigin } = await serve((req, res) => html(res, `<h1>dev ${req.url}</h1>`), { tls: false });
+  const devAt = `${previewOrigin}/preview/5173/`;
+  const blockedAt = [`${office.origin}/preview/5173/`, `${previewOrigin}/api/sessions`, `${other}/preview/5173/`];
+  await remote.evaluate(addresses => {
+    for (const address of addresses) {
+      const frame = document.createElement('iframe');
+      frame.className = 'smoke-frame';
+      frame.src = address;
+      document.body.append(frame);
+    }
+  }, [devAt, ...blockedAt]);
+  await expect.poll(async () => {
+    const frame = remote.frames().find(each => each.url() === devAt);
+    return frame ? frame.locator('h1').textContent().catch(() => null) : null;
+  }).toBe('dev /preview/5173/');
+  const devFrame = remote.frames().find(each => each.url() === devAt);
+  assert.deepEqual(await devFrame.evaluate(() => {
+    const reach = read => { try { return typeof read(); } catch { return 'blocked'; } };
+    return [reach(() => window.parent.polyforgeClient), reach(() => window.top.polyforgeClient), reach(() => window.opener?.polyforgeClient),
+      document.cookie.includes('pi_web_session')];
+  }), ['blocked', 'blocked', 'undefined', false]);
+  await delay(500);
+  assert.deepEqual(remote.frames().map(each => each.url()).filter(url => blockedAt.includes(url)), [], 'a subframe off the preview origin loaded');
+  await remote.evaluate(() => { for (const frame of document.querySelectorAll('.smoke-frame')) frame.remove(); });
   const chrome = await windowChrome(app);
   const background = chrome.dark ? '#1e1e20' : '#f7f7f8';
   assert.deepEqual(chrome.windows, [['Polyforge', background]]);

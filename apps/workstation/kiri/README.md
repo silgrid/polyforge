@@ -108,7 +108,7 @@ node workstation/kiri/start.mjs /path/to/base.json /path/to/base.tar.zst /path/t
 
 退出码：0 已启动，stdout 一行 JSON（`container`、`origin`、`url`、`image`）；1 失败（stderr 一行原因，不含密码；没有容器在运行）；2 用法错误。Mac 应用不走 CLI，而是在 Electron 的 Node 里调用 `startLocal({ base, archive, hostImage, dockerPath, endpoint, password, owner, aihubDefault })`（`client/src/main/local-workstation.ts` 的 `localStartOptions`），`hostImage` 是 `~/Library/Application Support/polyforge-client/host-image.json`，`base`、`archive` 是同目录下 `host-base/` 里存的镜像（dev.31 起，见上「基础镜像与信任来源」）。启动器的试运行与回退照旧：换来的新镜像（首次下载或「升级镜像」）没通过健康门就回到上一镜像（`reverted`），之后同一镜像不再试（`held`），直到频道有别的镜像。
 
-默认发布到 `127.0.0.1:30143`，容器端口为 `30141/tcp`。启动器确认 CLI 报告的回环映射，再过健康门。Docker 管理员可以读取容器环境中的密码。
+默认发布到 `127.0.0.1:30143`，容器端口为 `30141/tcp`；同一容器端口再发布到下一个端口 `127.0.0.1:30144`，作为主机的预览来源（`PF_STATION_PREVIEW_ORIGIN=http://127.0.0.1:30144`，网页标签从这里载入开发页，与主机页不同源；station 按 Host 区分，见[主机服务说明](../service/README.md)「预览来源」）。给了 `PORT` 时预览端口是 `PORT+1`。启动器确认 CLI 报告的正好是这两条回环映射，再过健康门。这两项进了容器的配置标签，所以升级到带预览端口的应用后首次启动会重建容器；退回旧应用时它算出的标签不同，同样重建为只发布一个端口的容器。Docker 管理员可以读取容器环境中的密码。
 
 内置 AIHub 的三个环境变量与密码同法进入容器：只写在 Docker CLI 进程的环境里，`docker run` 只带 `--env 名称`，值不上 argv。
 

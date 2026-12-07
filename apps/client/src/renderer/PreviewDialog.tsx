@@ -2,17 +2,18 @@
 // inside the host (workstation/service/preview.ts, GET /api/preview/ports), each with its command, folder and who
 // started it. On a desktop the rail's 「端口 N」 at its foot, beside 「设置」 (polyforge#313), opens a small popover above
 // it: a row opens the port in a 网页 tab of the selected pane (WebTab.tsx), 新窗口 in a page of its own, 复制地址 copies
-// the address. On a phone (the drawer's 「端口」) the same list is a dialog and a row opens a page of its own, as before.
+// the address — the host's preview origin's when it names one; without one a row opens a page of its own.
+// On a phone (the drawer's 「端口」) the same list is a dialog and a row opens a page of its own, as before.
 // The list is read again every 5 s while it is open; the button's count every 30 s while the page is shown.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hostJson } from './host-login.ts';
-import { previewPorts } from './preview-link.ts';
+import { atPreviewOrigin, previewList } from './preview-link.ts';
 import type { PortOwner, PreviewPort } from './preview-link.ts';
 import { Button, Dialog, toast } from './ui/index.ts';
 import './preview-dialog.css';
 
-type Read = { ports?: PreviewPort[]; error?: string; loading: boolean };
+type Read = { ports?: PreviewPort[]; origin?: string | null; error?: string; loading: boolean };
 const openMs = 5_000;
 const idleMs = 30_000;
 
@@ -27,8 +28,8 @@ function usePorts(everyMs?: number, off = false) {
     setRead(previous => ({ ...previous, loading: true }));
     hostJson('/api/preview/ports', { signal: reading.signal, timeoutMs: 8_000 }).then(value => {
       if (reading.signal.aborted) return;
-      const ports = previewPorts(value);
-      setRead(ports ? { ports, loading: false } : { error: '主机返回了无效的端口列表。', loading: false });
+      const list = previewList(value);
+      setRead(list ? { ...list, loading: false } : { error: '主机返回了无效的端口列表。', loading: false });
     }, (error: unknown) => {
       if (reading.signal.aborted) return;
       setRead({ error: error instanceof Error ? error.message : '无法读取端口列表。', loading: false });
@@ -57,18 +58,24 @@ export function ownerLabel(owner: PortOwner | null, sessionTitle: (id: string) =
 const hint = <>开发服务器要以 <code>/preview/端口/</code> 为 base 启动（例如 <code>vite --base /preview/5173/</code>），页面才能正常加载。只列 1024 以上、
   与主机服务同一用户的端口。</>;
 
-/** The list itself: the rows, or why there are none. `onOpen` opens a row in a 网页 tab; without it a row is a link. */
-function PortRows({ read, sessionTitle, onOpen }: { read: Read; sessionTitle: (id: string) => string | undefined; onOpen?: (port: number) => void }) {
+/**
+ * The list itself: the rows, or why there are none. `onOpen` opens a row in a 网页 tab; without it a row is a link.
+ * `origin`: the host's preview origin, where a row's page opens and whose address is copied (none: this page's).
+ */
+function PortRows({ read, sessionTitle, onOpen, origin }: {
+  read: Read; sessionTitle: (id: string) => string | undefined; onOpen?: (port: number) => void; origin?: string | null;
+}) {
   const { ports, error } = read;
   if (error) return <p role="alert" className="preview-error">{error}</p>;
   if (!ports) return <p role="status" className="muted">正在读取…</p>;
   if (!ports.length) return <p role="status" className="preview-empty muted">主机里现在没有可预览的端口。{hint}</p>;
   const copy = (port: number) => {
-    const address = new URL(`/preview/${port}/`, location.href).href;
+    const address = new URL(atPreviewOrigin(`/preview/${port}/`, origin), location.href).href;
     navigator.clipboard.writeText(address).then(() => toast(`已复制 ${address}`), () => toast('无法复制地址。', { tone: 'error' }));
   };
   return <ul className="preview-ports" aria-label="可预览的端口">{ports.map(row => {
     const owner = ownerLabel(row.owner, sessionTitle);
+    const href = atPreviewOrigin(`/preview/${row.port}/`, origin);
     const body: ReactNode = <>
       <strong>{row.port}</strong>
       <span className="preview-port-detail"><span>{row.process ?? '未知进程'}</span>
@@ -76,8 +83,8 @@ function PortRows({ read, sessionTitle, onOpen }: { read: Read; sessionTitle: (i
     </>;
     return <li key={row.port} data-port={row.port}>
       {onOpen ? <button type="button" className="preview-port-open" aria-label={`在网页标签打开端口 ${row.port}`} onClick={() => onOpen(row.port)}>{body}</button>
-        : <a className="preview-port-open" href={`/preview/${row.port}/`} target="_blank" rel="noopener noreferrer" aria-label={`打开端口 ${row.port} 的预览`}>{body}</a>}
-      {onOpen && <a className="preview-port-action" href={`/preview/${row.port}/`} target="_blank" rel="noopener noreferrer"
+        : <a className="preview-port-open" href={href} target="_blank" rel="noopener noreferrer" aria-label={`打开端口 ${row.port} 的预览`}>{body}</a>}
+      {onOpen && <a className="preview-port-action" href={href} target="_blank" rel="noopener noreferrer"
         aria-label={`在新窗口打开端口 ${row.port}`} title="在新窗口打开">新窗口</a>}
       <button type="button" className="preview-port-action" aria-label={`复制端口 ${row.port} 的地址`} title="复制地址" onClick={() => copy(row.port)}>复制</button>
     </li>;
@@ -100,11 +107,14 @@ export function PreviewDialog({ onClose, sessionTitle }: { onClose: () => void; 
 }
 
 /**
- * The desktop rail's 端口 icon, the listening ports' count on its corner, and its popover above it. `onOpen` opens a row in a 网页 tab; without it (the Mac app,
- * whose bridges a dev page must not reach) a row opens a page of its own, the app's preview window.
+ * The desktop rail's 端口 icon, the listening ports' count on its corner, and its popover above it. `onOpen` opens a row
+ * in a 网页 tab; without it (a host that names no preview origin) a row opens a page of its own (the Mac app's preview
+ * window). `onOrigin` hears the host's preview origin with every read, and undefined once this popover no longer reads
+ * (another host, no connection).
  */
-export function PortsPopover({ disabled, sessionTitle, onOpen, icon }: {
-  disabled: boolean; sessionTitle: (id: string) => string | undefined; onOpen?: (port: number) => void; icon: ReactNode;
+export function PortsPopover({ disabled, sessionTitle, onOpen, onOrigin, icon }: {
+  disabled: boolean; sessionTitle: (id: string) => string | undefined; onOpen?: (port: number) => void;
+  onOrigin?: (origin: string | null | undefined) => void; icon: ReactNode;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -112,6 +122,11 @@ export function PortsPopover({ disabled, sessionTitle, onOpen, icon }: {
   const [open, setOpen] = useState(false);
   const read = usePorts(open ? openMs : idleMs, disabled);
   const count = read.ports?.length;
+  const origin = disabled ? undefined : read.origin;
+  useEffect(() => {
+    onOrigin?.(origin);
+    return () => onOrigin?.(undefined);
+  }, [origin, onOrigin]);
 
   /** Above the button, its left edge on the button's, inside the window. */
   function place() {
@@ -167,7 +182,7 @@ export function PortsPopover({ disabled, sessionTitle, onOpen, icon }: {
         if (!document.activeElement || event.currentTarget.contains(document.activeElement)) trigger.current?.focus();
       }}>
       <div className="ports-popover-head"><h2 id={`${id}-title`}>端口</h2><Help /></div>
-      {open && <PortRows read={read} sessionTitle={sessionTitle} onOpen={choose} />}
+      {open && <PortRows read={read} sessionTitle={sessionTitle} onOpen={choose} origin={origin} />}
     </div>
   </>;
 }
