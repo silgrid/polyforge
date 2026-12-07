@@ -75,10 +75,10 @@ test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under �
   await fromDrawer(page, 'AIHub');
   const dash = page.getByRole('main', { name: 'AIHub', exact: true });
   await expect(dash.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button')).toHaveText(['运行态势', '我的工单']);
-  // 运行态势's cards (UI audit H-B5): running, queued, awaiting an answer, lost and throttled.
+  // 运行态势's cards (UI audit H-B5): running, ready, awaiting an answer, lost and throttled.
   await expect(dash.locator('.dash-overview > .dash-metrics > .dash-metric')).toHaveCount(5);
   expect(await dash.locator('.dash-overview > .dash-metrics > .dash-metric').evaluateAll(cards => cards.map(card => card.getAttribute('aria-label'))))
-    .toEqual(['我的运行中', '我的排队', '待我答复', '失联', '限流中']);
+    .toEqual(['我的运行中', '我的就绪', '待我答复', '失联', '限流中']);
   await expect(dash.getByRole('group', { name: '视角' })).toHaveCount(0);
   await expect(dash.getByRole('combobox', { name: '项目' })).toHaveCount(0);
   await expect(dash.getByRole('button', { name: /去设置/ })).toHaveCount(0);

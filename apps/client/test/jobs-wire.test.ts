@@ -214,7 +214,7 @@ test('preflight blocks outdated questions, ended work, missing profile and malfo
   mock.detail = detailResponse;
   mock.cards = () => Response.json({ pfPresent: true, cards: [card()] });
   assert.equal(kind(await ws.call('jobAnswer', submit(key, 'default'))), 'refused');
-  mock.cards = () => Response.json({ pfPresent: true, cards: [card('default'), card('lab', 'wrapped')] });
+  mock.cards = () => Response.json({ pfPresent: true, cards: [card('default'), card('lab', 'done')] });
   assert.equal(kind(await ws.call('jobAnswer', submit(key, 'lab'))), 'changed');
   assert.ok(calls.every(call => call.init.method === 'GET'));
 });
@@ -489,7 +489,7 @@ test('the 工单 page\'s rows: a work item keeps its lane as bundle, a task its 
 });
 
 test('a page of the 工单 list: its rows, the next cursor and what could not be read; a malformed page is refused', { timeout: 10_000 }, () => {
-  const row = (id: string) => ({ id, project: 'sandbox', goal: 'g', status: 'queued', profile: 'lab', slug: `sandbox#${id.length}` });
+  const row = (id: string) => ({ id, project: 'sandbox', goal: 'g', status: 'ready', profile: 'lab', slug: `sandbox#${id.length}` });
   assert.deepEqual(workListing({ items: [row('wi_1'), row('wi_22')], nextCursor: 'c2' }, false).rows.map(found => found.id), ['wi_1', 'wi_22']);
   assert.equal(workListing({ items: [row('wi_1')], nextCursor: 'c2' }, false).next, 'c2');
   const partial = workListing({ items: [row('wi_1')], unavailable: 'lab · sandbox', reason: 'pf 读不到 lab', detail: 'exit 1' }, false);
