@@ -258,6 +258,7 @@ SHA 和签名通过后，用 Finder 解压同一份已校验的下载件，再�
   | webpack-dev-server | `output.publicPath` 与 `devServer.devMiddleware.publicPath` 设为 `/preview/8080/`（未实测） |
   | Astro / SvelteKit | `base: '/preview/4321'` / `kit.paths.base: '/preview/5173'`（未实测） |
   | 设不了 base 的静态服务（`python3 -m http.server` 等） | 直接起打不开；把目录链到 `/preview/<端口>/` 下再起：`mkdir -p /tmp/site/preview && ln -s "$PWD" /tmp/site/preview/8000 && python3 -m http.server 8000 -d /tmp/site`（已实测） |
+- 打开会话（`SessionView.tsx`、`HistorySkeleton.tsx`、`history-cache.ts`）：读历史时先显示和会话版式一致的骨架（右边一条提问、左边几行回答和一张工具卡的占位，系统减少动态效果时不闪动）；超过 2 秒还没读完，骨架下写「仍在读取历史，已等待 N 秒；会话很长或网络较慢时会久一些。」。第一次读失败时，骨架换成「读取历史失败：<原因>」和「重试」，不会误显示成「开启一段新对话。」；没有收到主机任何回答（断线、超时）时原因由顶部连接条说，这里只写「连接恢复后会自动重新读取历史。」和「重试」。从空白打开时第一次只读最近 20 条，更早的在往上滚时按 50 条一页接着读，之后的刷新也是 50 条。页面在内存里记着最近显示过的 8 个会话：切回其中一个时先显示上次的内容，同时读一次历史对齐（没变的行不重绘）；刷新页面后清空。手机、桌面一样。
 - Pi 的更早历史在滚近顶部时按游标自动加载（Pi Web 的预取），也可点「加载更早记录」。Claude 在桌面只显示最近历史，更早记录暂不可见（界面写明「更早记录暂不可见」）。Pi 在收到首条消息前可能没有持久历史。真实模型验收需要已授权的主机、有效模型凭据及可信 HTTPS。
 
 ## 远程主机
