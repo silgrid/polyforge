@@ -111,7 +111,7 @@ process runs.
 
 | Key | Rule |
 |---|---|
-| `id` | string, required, `^[a-z][a-z0-9-]{0,39}$`, unique (`WFC-130`) |
+| `id` | string, required, `^[a-z][a-z0-9-]{0,39}$`, unique, not `session` — the current step a work item shows while a session holds it by hand (`pf submit --session`) (`WFC-130`) |
 | `access` | a map holding `files`, `network` and `deny` ([access keys](#access-keys)); default none: the step's tool surface — which files its file tools may write, whether it gets the web tools, which actions are refused. Each key comes from the nearest layer that declares it: this map, else `defaults.access`, else the built-in default (files `any`, network `off`, no deny — the tool surface a step has without the key). `autonomy`, `confirm` and `enforce` are a session's keys and `WFC-112` here, the message saying how to rewrite them |
 | `gate` | bool; only a gate may hand off `fail` |
 | `on_fail` | `{target}`, only on a gate (`WFC-140`) |

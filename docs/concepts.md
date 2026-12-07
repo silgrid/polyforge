@@ -59,6 +59,14 @@ that makes it; AIHub refuses any other. A work item also records where it
 came from (`source`: `human`, `ai` or `schedule:<name>`), and its
 relations name `fixes` and `follows_up` beside `blocks`.
 
+A work item the owner chooses to work by hand in a session stays in the
+same lifecycle: `pf submit <id> --session` claims it for that session
+(running, its current step `session`, no lane run), the session records
+its run notes with `pf step note --wi <id>`, the landing commit names
+`<project>#<seq>`, and `pf wrap <id>` takes it through `wrapping` to `done`.
+A landing whose message names no work item still counts, as an
+unticketed one under its author.
+
 Big work splits on the owner's confirmation: the original ticket moves
 onto the epic lane (its goal and acceptance kept), and one sub-ticket
 per decomposition unit is filed `--parent` at it — each sub-ticket lands
