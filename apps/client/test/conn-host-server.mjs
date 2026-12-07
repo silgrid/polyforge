@@ -15,12 +15,14 @@
 //                                     the held ones go on to the host, late, and requests flow again (a radio fade)
 //   POST /__conn/refuse {path, status, error}  the next /api/ request to `path` gets the host's JSON refusal `error`
 //   POST /__conn/emit {id, text}      the held turn of session `id` streams `text`
+//   POST /__conn/event {id, event}    the held turn of session `id` emits a runtime event as it is (a tool call, say)
 //   POST /__conn/settle {id}          the held turn ends with the reply it streamed
 //   POST /__conn/update {id, event}   the held turn of session `id` sends `event` (a thinking or call frame, say)
 //   POST /__conn/pace {start}         each runtime takes `start` ms to start, as a cold Harness does (0 by default)
 //   POST /__conn/ask {id}             the held turn of session `id` asks the owner a yes/no question (until it settles)
 //   GET  /__conn/log                  the /api/ requests that reached the host: {method, url, replayed}
 //   GET  /__conn/sent?id=             the user messages in the session's history
+//   GET  /__conn/history?id=          every message of the session's history: [{role, text}]
 // A prompt starting with `hold` is held until /__conn/settle, its reply started as Pi starts one (stamped with its time,
 // provider and model, no text yet); any other is answered at once with 「回复：<prompt>」.
 import { execFileSync } from 'node:child_process';
@@ -161,6 +163,11 @@ async function control(req, res, url) {
     case '/__conn/pace':
       pace.start = Number(input.start) || 0;
       return answer(res, 200, { ok: true });
+    case '/__conn/event': {
+      const turn = await heldTurn(input.id);
+      turn.emit(input.event);
+      return answer(res, 200, { ok: true });
+    }
     case '/__conn/ask': {
       const turn = await heldTurn(input.id);
       turn.emit({ type: 'extension_ui_request', id: `ask-${input.id}`, method: 'confirm', title: '继续吗？', message: '确认后继续。' });
@@ -174,6 +181,11 @@ async function control(req, res, url) {
       return answer(res, 200, { ok: true });
     }
     case '/__conn/log': return answer(res, 200, log);
+    case '/__conn/history': {
+      const { context } = (await host(`/api/sessions/${url.searchParams.get('id')}?tail=200`)).json();
+      return answer(res, 200, context.messages.map(message => ({ role: message.role,
+        text: Array.isArray(message.content) ? message.content.map(block => block.text ?? '').join('') : String(message.content ?? '') })));
+    }
     case '/__conn/sent': {
       const { context } = (await host(`/api/sessions/${url.searchParams.get('id')}?tail=50`)).json();
       return answer(res, 200, context.messages.filter(message => message.role === 'user')
