@@ -112,7 +112,10 @@ test('preferences keep known values only', () => {
     { ...defaultPreferences, chatFontSize: '18', paneMinWidth: '1200' });
   assert.deepEqual(mergePreferences(defaultPreferences, null), defaultPreferences);
   assert.deepEqual(mergePreferences(defaultPreferences, { chatSendKey: 'modifier', compact: true }),
-    { ...defaultPreferences, chatSendKey: 'modifier', compact: true });
+    { ...defaultPreferences, chatSendKey: 'modifier', compact: true });  // 显示思考过程: on unless turned off.
+  assert.equal(defaultPreferences.chatShowThinking, true);
+  assert.deepEqual(mergePreferences(defaultPreferences, { chatShowThinking: false }), { ...defaultPreferences, chatShowThinking: false });
+  assert.deepEqual(mergePreferences(defaultPreferences, { chatShowThinking: 'no' }), defaultPreferences);
 });
 
 // Owner 12-05: 600–1980 px (it was 280–640). A value saved before reads as the default 640 when it is under 600 (no

@@ -444,7 +444,7 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, now
         catch (error) {
           throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? new HttpError(409, '已存在同名文件夹或文件。') : new HttpError(503, '无法创建文件夹。');
         }
-        // The station runs with umask 077, which masks mkdir's mode down to 0700: set 0750 explicitly, so the host
+        // mkdir's mode is masked by the umask (an older stage 1's 077 leaves 0700): set 0750 explicitly, so the host
         // user's group can read the folder on the host.
         try { await chmod(path, 0o750); }
         catch {

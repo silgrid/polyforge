@@ -1,0 +1,121 @@
+# Schedule contract — reference (contract 1)
+
+A **schedule** is a timed job a host runs on its own clock: on each fire
+it runs a deterministic check, and when the check says so it acts through
+the data plane (file a work item, submit one, comment, send a message). It
+never calls a model. Like a lane it is a directory with one definition
+file, judged by one loader, kept in the AIHub workflow registry beside the
+lanes ([commands](commands.md#pf-workflows-publishcloneinstalluninstallwidendelete--the-aihub-workflow-registry)).
+
+| Where | What |
+|---|---|
+| `<workspace>/.polyforge/schedules/<name>/` | a workspace's own schedule (a draft until this host confirms it) |
+| `workflows/_schedules/<name>/` (the host Bundle) | a built-in schedule |
+| the AIHub workflow registry, kind `schedule` | a published schedule: versions, a scope (global or one project), per-project installs |
+
+The directory's layout: `schedule.yaml`, an optional `README.md`, and
+`scripts/<file>.py` or `scripts/<file>.sh` (the check's own scripts). The
+JSON Schema of `schedule.yaml` is `workflows/_schema/schedule-1.schema.json`
+(generated from the loader's key sets; an editor's aid). `pf workflows
+validate <dir>` judges a schedule; every defect prints with its `SCH-*`
+code, file:line and YAML path, all of them at once.
+
+## schedule.yaml
+
+```yaml
+contract: 1
+name: sweep                  # == the directory name, ^[a-z][a-z0-9-]{0,39}$
+description: files a sweep when enough follow-ups wait
+scope: project               # project (default) | global (built-in only)
+trigger:
+  every: 30m                 # or: cron: "0 3 * * 1-5"  (UTC)
+lock: true                   # optional: run under the schedule's AIHub lease
+check:
+  run: scripts/count.py      # one line; exit 0 fires, 1 skips, else a check error
+  timeout: 60s               # at most 10m (default 60s)
+action:
+  - file:
+      goal: "Sweep {{check.count}} follow-ups"
+      bundle: develop
+      priority: normal
+  - comment:
+      wi: "{{filed}}"
+      body: "filed by {{schedule}} at {{fire}}"
+limits:
+  per_run: 1                 # work items one run may file (1-20, default 1)
+  per_day: 24                # runs that fire per UTC day on one host (default 24)
+  open: 1                    # no file while this many it filed are open (0 = no bound)
+idempotency_key: "sweep-{{check.batch}}"
+params:
+  threshold: "50"
+```
+
+| Key | Value |
+|---|---|
+| `contract` | `1`, required (`SCH-100` missing, `SCH-101` another) |
+| `name` | required, the lane name rule, equal to the directory name (`SCH-120`) |
+| `description` | required, non-empty (`SCH-121`) |
+| `scope` | `project` (default): the host runs it once per project it serves that has it (installed, or the workspace's own); `global`: once per host — the built-in schedules only |
+| `trigger` | exactly one of `every` (`<n>s|m|h`, 30 s to 24 h; a built-in one may go down to 1 s) and `cron` (five fields — minute, hour, day of month, month, day of week — with `*`, values, ranges, lists and `/steps`, evaluated in **UTC**; when both day fields are restricted a day matching either fires) (`SCH-130`) |
+| `lock` | `true`: the run holds the schedule's AIHub lease (one per project, or one global); a host that finds it held skips the run. Default `false`: every host runs it on its own |
+| `check` | `{run, timeout}`, required unless `run` (`SCH-140`). The command runs on the host in the project's workspace, with no step token; a path under `scripts/` names the schedule's own file. Exit `0` fires, `1` skips, anything else (a timeout included) is a check error; stdout must be one JSON object, read by the placeholders |
+| `action` | 1 to 10 entries, each exactly one of `file`, `submit`, `comment`, `msg` (`SCH-150`); required with `check` |
+| `limits` | `{per_run, per_day, open}`, each bounded (`SCH-112`) |
+| `idempotency_key` | a template, required when an action files: two runs — two hosts, a retry after a crash — that render the same key file one work item |
+| `params` | `<name>: <one-line string>` (≤ 256 bytes), read as `{{params.<name>}}` |
+| `run` | `{builtin: <handler>}`: a built-in schedule's station handler instead of `check` and `action`; a schedule of yours declaring it is `SCH-140` |
+
+### Actions
+
+| Action | Keys |
+|---|---|
+| `file` | `goal` (required), `content`, `bundle` (a lane name), `ready` (`true` files it ready, which needs `bundle`; otherwise it is a draft the preparation analyses), `priority` (`low|normal|high|urgent`), `labels` (≤ 20), `relations` (`[{kind, from}]`, kind `blocks|supersedes|related|fixes|follows_up`, written in the same transaction) |
+| `submit` | `wi` (required) |
+| `comment` | `wi`, `body` (required) |
+| `msg` | `to` (a user or a group), `body` (required) |
+
+The host executes the actions in its own process with its own AIHub
+credential; a work item a schedule files carries the source
+`schedule:<name>`, stamped by the host, never taken from the check.
+
+### Placeholders
+
+Action values, relation ends and the idempotency key are templates: a
+`{{path}}` is `check.<path>` (the check's JSON; array items by index),
+`params.<name>`, `project`, `schedule`, `fire` (the fire slot, RFC 3339)
+or `filed` (the id the run's previous `file` action created). A path that
+names anything else, a parameter that is not declared, `filed` before any
+`file`, or a stray `{{` / `}}` is `SCH-160`. At run time a path that does
+not resolve to a string, number or boolean fails the run — nothing is
+half-written.
+
+## Running a schedule
+
+- A host runs a built-in schedule unless it switched it off, and any other
+  schedule only once its operator **confirmed this exact content** — its
+  content hash — on this host: by installing it here (`pf workflows install
+  … --yes`, after the review that prints the check command, every action
+  and every script with its sha256), or with `pf ops schedules enable`. A
+  changed file is a new hash and needs a new confirmation. The record
+  stays on the host (`<data-dir>/schedule-confirmations.json`), never in
+  AIHub.
+- The states of a definition: draft (a workspace directory) → published (a
+  registry version) → installed (a project's install, confirmed on a host)
+  → switched off (`pf ops schedules disable`, or uninstalled).
+
+## Error codes
+
+| Code | Meaning |
+|---|---|
+| `SCH-100` | `contract` missing |
+| `SCH-101` | `contract` is not the schedule contract this pf implements |
+| `SCH-110` | schedule.yaml missing, unparsable or not one mapping, or a duplicate key |
+| `SCH-111` | unknown key (at any level) |
+| `SCH-112` | a value of the wrong type or outside its range |
+| `SCH-113` | a required key is missing |
+| `SCH-120` | `name` malformed or not the directory name |
+| `SCH-121` | `description` missing or empty |
+| `SCH-130` | `trigger` is not exactly one of every / cron, or its value is malformed or out of range |
+| `SCH-140` | `check` and `run` misdeclared |
+| `SCH-150` | an action is not exactly one of file / submit / comment / msg, or misses what it needs |
+| `SCH-160` | a placeholder names nothing the run provides, or a stray brace |

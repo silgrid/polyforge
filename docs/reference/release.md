@@ -19,19 +19,24 @@ release ...`, or ask the routing skill: "release" / "deploy" /
 `patch`) it is passed verbatim to the repo's procedure; otherwise the
 repo default applies.
 
-The bundle runs three gate steps — `release` (the project's most recent
-green integrate batch resolved by the lane's own command and refused with
-named codes before any version is claimed when there is none —
-`PF-RELEASE-NO_GREEN_BATCH`; the procedure runs as `.polyforge/release.sh
+The bundle runs three gate steps — `release` (the latest finished
+integrate batch of the default branch, resolved by the lane's own command
+and taken only when it is green with no known red left unwaived — refused
+with named codes before any version is claimed otherwise, e.g.
+`PF-RELEASE-NO_GREEN_BATCH`, `PF-RELEASE-LATEST_NOT_GREEN`,
+`PF-RELEASE-KNOWN_RED`; the procedure runs as `.polyforge/release.sh
 [bump] --pins <file>`, after the deploy procedure's read-only
 `.polyforge/deploy.sh --preflight` when the project has one and, on a first
 run, a read of the README, install and upgrade docs against the changes since
-the previous release tag — a mismatch is a question to the owner, never an
-edit), an independent `verify`
+the previous release tag — a mismatch the work item's `## 已定` does not rule
+on 【照发】 stops the release, never an edit), an independent `verify`
 (`release.sh --verify <version>`; only a pass writes the version
 `deploy` reads) and `deploy` (`.polyforge/deploy.sh <version> --confirm
 <version>`; a project without `deploy.sh` releases without deploying).
-A failure terminates the work item: published tags, releases and images
+Anything that stops the lane before the version is claimed — a refusal, a
+preflight, a procedure that exits before its claim, a deploy refused before
+touching production — parks the work item (`blocked`), nothing published,
+and the same work item runs again once the cause is fixed. A failure after the claim terminates the work item: published tags, releases and images
 are immutable, so there is no rewind into a re-release. A claimed version
 is never burned, though: when the green batch's pinned commit already
 carries exactly one release tag `V` - an earlier attempt or work item that
@@ -436,6 +441,18 @@ describe is removed together with the host-installed `pf`. The old
 `/bundle/dev` and `/bundle/dev2` channel is retired: a run neither reads,
 checks nor needs its server (`pf286-dev-bundle-http`), and the release
 config no longer requires `PF_RELEASE_LEGACY_ORIGIN`.
+
+A release rehearsal, `dev-release.sh full --rehearsal`, runs the same
+steps through `rehearse` and then puts Docker back and deletes its key: it
+publishes the `test` channel only, signs with a key made for the run (the
+release's private key is never read, and nothing it signs verifies on a
+dev host), never contacts the distribution VM, reads the release state
+and artifacts through copies, writes no handoff and never resumes. The
+repository's rehearsal procedure is `.polyforge/rehearse.sh`, declared by
+`.polyforge/rehearsal.json`: it rehearses one mainline commit in a
+throwaway worktree, after assembling the upgrade-note fragments there as a
+release does, and reports the commit and every check (exit 0 green, 1 red,
+2 error).
 
 The Bundle channel carries the shared AIHub too, from rc.1
 (polyforge#302): the bundle and full runs build its image per

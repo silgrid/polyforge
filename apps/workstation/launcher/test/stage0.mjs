@@ -12,6 +12,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Stage 1 is started under umask 077, as images before boot/CONTRACT.md 附录 G start it: it must set its own.
+process.umask(0o077);
 const bootstrap = dirname(fileURLToPath(import.meta.url));
 const seedDir = join(bootstrap, 'seed');
 const state = process.env.PF_STATION_STATE;

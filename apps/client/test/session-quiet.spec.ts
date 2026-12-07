@@ -47,13 +47,15 @@ test('the calls of earlier turns the history read no longer holds do not pile up
   let rows: Row[] = [['u0', { role: 'user', content: '早先的问题' }]];
   let hasMore = false;
   await routeHistory(page, 'seed-claude', () => rows, () => hasMore);
+  // The live messages name the rows the routed history holds them under, as the host's do.
+  expect((await request.post('/__fixture/prompt-rows', { data: { id: 'seed-claude', rows: ['u0'] } })).ok()).toBe(true);
   await open(page, /^Claude 历史/);
   await page.getByLabel('消息', { exact: true }).fill('早先的问题');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
   for (const n of [1, 2, 3]) await emitRow(request, 'seed-claude', call(n), n);
   rows = [...rows, ['o1', call(1)], ['o2', call(2)], ['o3', call(3)], ['a0', say('早先的回答')]];
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: say('早先的回答') } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: { ...say('早先的回答'), entryId: 'a0' } } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
 
   // Much later: the history's tail no longer reaches that turn. A wake runs a turn of two calls and ends.
@@ -64,7 +66,7 @@ test('the calls of earlier turns the history read no longer holds do not pile up
   await expect(page.locator('.session-state')).toHaveText('运行中');
   for (const n of [4, 5]) await emitRow(request, 'seed-claude', call(n), n);
   rows = [...rows, ['o4', call(4)], ['o5', call(5)], ['a2', say('后来的回答')]];
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: say('后来的回答') } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: { ...say('后来的回答'), entryId: 'a2' } } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   for (const pass of ['live', 'reload']) {
     if (pass === 'reload') {
@@ -117,7 +119,7 @@ test('stopped in its last round before an answer, the turn reads as it ran — t
   }
 });
 
-test('with the host\'s pages of 50 rows, a turn of 60 calls that just ended reads the same live and read back, its first calls before the page', async ({ page, request }) => {
+test('with the host\'s pages of 50 rows (20 for a first read), a turn of 60 calls that just ended reads the same live and read back, its first calls before the page', async ({ page, request }) => {
   const key = (n: number) => `00000328-0007-4000-8000-${String(n).padStart(12, '0')}`;
   const call = (n: number) => ({ type: 'tool', toolKey: key(n), toolName: 'Bash', ended: true, isError: false, output: 'ok', args: { command: `echo ${n}` } });
   // A long answer, as the page's latest turn has much above it: the older page's control is out of reach (it would read
@@ -136,6 +138,7 @@ test('with the host\'s pages of 50 rows, a turn of 60 calls that just ended read
       messages: pageRows.map(([, row]) => row), entryIds: pageRows.map(([id]) => id), oldestEntryId: pageRows[0]?.[0], hasMore: end - tail > 0,
     } } });
   });
+  expect((await request.post('/__fixture/prompt-rows', { data: { id: 'seed-claude', rows: ['u0'] } })).ok()).toBe(true);
   await open(page, /^Claude 历史/);
   await page.getByLabel('消息', { exact: true }).fill('跑六十步');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -145,14 +148,15 @@ test('with the host\'s pages of 50 rows, a turn of 60 calls that just ended read
     rows = [...rows, [`t${n}`, call(n)]];
   }
   rows = [...rows, ['a0', answer]];
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: answer } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: { ...answer, entryId: 'a0' } } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   const seen: Record<string, unknown> = {};
   for (const pass of ['live', 'reload']) {
     if (pass === 'reload') await reopen(page);
-    // The page holds the last 49 calls and the answer: the turn folds on its answer, counting what it holds; the message
-    // sent and the answer are where the history has them (the message before the page), once each.
-    await expect(fold(page), pass).toHaveAccessibleName(/^过程详情：\s*49 次工具调用$/);
+    // The page holds the last 49 calls and the answer (read back from nothing, its first page of 20 rows: 19 calls): the
+    // turn folds on its answer, counting what it holds; the message sent and the answer are where the history has them
+    // (the message before the page), once each.
+    await expect(fold(page), pass).toHaveAccessibleName(new RegExp(`^过程详情：\\s*${pass === 'live' ? 49 : 19} 次工具调用$`));
     seen[pass] = await order(page);
     expect(seen[pass], pass).toEqual(['fold', 'head', 'say:']);
   }

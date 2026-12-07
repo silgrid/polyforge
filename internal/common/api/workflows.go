@@ -18,14 +18,14 @@ package api
 // process holds no AIHub key and the station's /aihub proxy refuses a step
 // or task agent, DAEMON-403):
 //
-//	GET    /api/v1/workflows[?include_deleted=1]         WorkflowCatalog
+//	GET    /api/v1/workflows[?include_deleted=1][&kind=]  WorkflowCatalog
 //	GET    /api/v1/workflows/{name}                      Workflow (+ versions)
 //	GET    /api/v1/workflows/{name}/versions/{version}   WorkflowVersion (+ files)
 //	GET    /api/v1/workflow-archives/{sha256 hex}        the archive bytes
 //	POST   /api/v1/workflows/{name}/versions             WorkflowPublishRequest → WorkflowVersion
 //	DELETE /api/v1/workflows/{name}                      Workflow (tombstoned)
 //	POST   /api/v1/workflows/{name}/widen                Workflow (scope now global)
-//	GET    /api/v1/projects/{id}/workflows               WorkflowInstallsList
+//	GET    /api/v1/projects/{id}/workflows[?kind=]       WorkflowInstallsList
 //	PUT    /api/v1/projects/{id}/workflows/{name}        WorkflowInstallRequest → WorkflowInstallResult
 //	DELETE /api/v1/projects/{id}/workflows/{name}        WorkflowInstall (the removed row)
 //	POST   /api/v1/work-items/{id}/repin                 LaneRepinRequest → WorkItem
@@ -57,6 +57,17 @@ const (
 const (
 	WorkflowScopeGlobal  = "global"
 	WorkflowScopeProject = "project"
+)
+
+// Workflow kinds: a lane (workflow.yaml, what a work item runs) or a
+// schedule (schedule.yaml, what a host runs on its clock). One name space
+// and one set of routes keep both; every read answers one kind — lane
+// unless the caller asks ?kind=schedule — so a reader that knows only
+// lanes never meets a schedule, and the answer's kind echo tells a caller
+// that asked for schedules whether this AIHub keeps them at all.
+const (
+	WorkflowKindLane     = "lane"
+	WorkflowKindSchedule = "schedule"
 )
 
 // Workflow statuses: a deleted workflow is a tombstone — out of the
@@ -110,6 +121,10 @@ const (
 	// ReasonWorkflowProjectScoped: CORE-409, an install of a project
 	// workflow into another project (it installs in its own project only).
 	ReasonWorkflowProjectScoped = "WORKFLOW_PROJECT_SCOPED"
+	// ReasonWorkflowKindMismatch: CORE-409, a lane's use of a schedule (a
+	// lane pin, a repin, re-pinning on install) or a later version of
+	// another kind than the workflow's.
+	ReasonWorkflowKindMismatch = "WORKFLOW_KIND_MISMATCH"
 )
 
 // LanePin is a work item's pinned lane: written when the work item binds
@@ -152,7 +167,7 @@ type WorkflowVersion struct {
 	Files         []WorkflowFile  `json:"files,omitempty"`
 }
 
-// Workflow is one published workflow: its AIHub-unique name, original
+// Workflow is one published workflow: its AIHub-unique name, its kind, original
 // publisher (user id and display name), the derivation record of a clone,
 // its status, its scope (global, or project with the project's id and
 // name) and its newest version. Latest (no files) rides the catalog and
@@ -160,6 +175,7 @@ type WorkflowVersion struct {
 // only.
 type Workflow struct {
 	Name            string            `json:"name"`
+	Kind            string            `json:"kind"`
 	PublisherUserID string            `json:"publisher_user_id"`
 	PublisherName   string            `json:"publisher_name,omitempty"`
 	DerivedFrom     *string           `json:"derived_from"`
@@ -175,14 +191,19 @@ type Workflow struct {
 	Versions        []WorkflowVersion `json:"versions,omitempty"`
 }
 
-// WorkflowCatalog is GET /api/v1/workflows: the active workflows the
-// caller can see by name — every global one and the project workflows of
+// WorkflowCatalog is GET /api/v1/workflows[?kind=lane|schedule]: the
+// active workflows of the kind (lane when unasked) the caller can see by
+// name — every global one and the project workflows of
 // the projects it reads (the tombstones too with ?include_deleted=1).
 type WorkflowCatalog struct {
+	Kind      string     `json:"kind"`
 	Workflows []Workflow `json:"workflows"`
 }
 
-// WorkflowPublishRequest is POST /api/v1/workflows/{name}/versions. Base
+// WorkflowPublishRequest is POST /api/v1/workflows/{name}/versions. Kind
+// (lane when empty) is fixed with the name: a later version carries the
+// workflow's own or none (else CORE-409 WORKFLOW_KIND_MISMATCH), and the
+// archive's layout is the kind's (workflow.yaml or schedule.yaml). Base
 // is the newest version the publisher read: 0 creates the name (it must
 // not exist), N adds version N+1 (N must be the newest — else CORE-409
 // WORKFLOW_BASE_STALE). DerivedFrom (a clone's source,
@@ -197,6 +218,7 @@ type WorkflowCatalog struct {
 // checked.
 type WorkflowPublishRequest struct {
 	Base          int64           `json:"base"`
+	Kind          string          `json:"kind,omitempty"`
 	Scope         string          `json:"scope,omitempty"`
 	Project       string          `json:"project,omitempty"`
 	DerivedFrom   *string         `json:"derived_from,omitempty"`
@@ -214,6 +236,7 @@ type WorkflowPublishRequest struct {
 type WorkflowInstall struct {
 	ProjectID     string `json:"project_id"`
 	Name          string `json:"name"`
+	Kind          string `json:"kind"`
 	Version       int64  `json:"version"`
 	ContentHash   string `json:"content_hash"`
 	InstalledBy   string `json:"installed_by"`
@@ -222,8 +245,11 @@ type WorkflowInstall struct {
 	LatestVersion int64  `json:"latest_version"`
 }
 
-// WorkflowInstallsList is GET /api/v1/projects/{id}/workflows, by name.
+// WorkflowInstallsList is GET /api/v1/projects/{id}/workflows
+// [?kind=lane|schedule]: the project's installs of the kind (lane when
+// unasked), by name.
 type WorkflowInstallsList struct {
+	Kind     string            `json:"kind"`
 	Installs []WorkflowInstall `json:"installs"`
 }
 

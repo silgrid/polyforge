@@ -1,6 +1,6 @@
 import { connectionLink } from './connection-status.ts';
 import type { ConnectionLink } from './connection-status.ts';
-import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, WriteRefused } from './contract.ts';
+import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, TurnRefused, WriteRefused } from './contract.ts';
 import type { Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobAnswerResult, JobDetail, Session, TerminalCommand } from './contract.ts';
 import { jobDispatchChange, jobQuestion, validOwnerText, validProfile, validStep, validWorkItem } from './jobs-wire.ts';
 import { noteWorkstation } from './page-debug.ts';
@@ -182,7 +182,8 @@ export class Workstation {
     } catch (error) {
       return { ok: false as const, error: errorText(error), ...(error instanceof CommandOutcomeUnknown ? { outcome: 'unknown' as const } : {}),
         ...(error instanceof AnswerLost ? { answerLost: true as const } : {}),
-        ...(error instanceof WriteRefused ? { outcome: 'refused' as const } : {}), ...(error instanceof HostUnavailable ? { unavailable: true as const } : {}) };
+        ...(error instanceof WriteRefused ? { outcome: 'refused' as const } : {}), ...(error instanceof TurnRefused ? { afterTurn: true as const } : {}),
+        ...(error instanceof HostUnavailable ? { unavailable: true as const } : {}) };
     }
   }
 
@@ -286,7 +287,9 @@ export class Workstation {
     if (!session) throw new Error('会话不在当前主机的列表中。');
     if (action === 'history') {
       if (input.before !== undefined && !validId(input.before)) throw new Error('历史分页标识无效。');
-      return state.api.history(session.id, input.before);
+      const { tail } = input;
+      if (tail !== undefined && !(typeof tail === 'number' && Number.isInteger(tail) && tail >= 1 && tail <= 200)) throw new Error('历史分页大小无效。');
+      return state.api.history(session.id, input.before, tail);
     }
     if (action === 'sessionWorktrees') return session.harness === 'pi' ? state.api.sessionWorktrees(session.id) : [];
     if (action === 'deleteSession' || action === 'deleteSessionWithHistory') {

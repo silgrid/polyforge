@@ -264,8 +264,8 @@
 }
 
 /* A reply's file path (FileLinks.tsx): a button drawn as the reply's links, inline in the text, that opens the file in
-   the files panel. Its text stays selectable with the reply's (buttons are not, style.css). */
-.session-markdown button.session-file-link {
+   the files panel; a work-item reference on the work page (WorkRefs) the same, opening the work item. Its text stays selectable with the reply's (buttons are not, style.css). */
+.session-markdown button.session-file-link, .session-markdown button.session-work-ref {
   display: inline;
   padding: 0;
   border: 0;
@@ -282,7 +282,7 @@
   text-underline-offset: 3px;
 }
 
-.session-markdown button.session-file-link:not(:disabled):hover {
+.session-markdown button.session-file-link:not(:disabled):hover, .session-markdown button.session-work-ref:not(:disabled):hover {
   background: none;
   text-decoration-color: var(--blue);
 }

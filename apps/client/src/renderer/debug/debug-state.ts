@@ -2,8 +2,8 @@
 // the poll's state, the issues and the verdict, the connection table and the copy. No DOM, no clock of its own: the
 // panel (DebugPanel.tsx) passes what it read and when. The page's own times are on the browser's clock; the host's are
 // read on the host's clock (its `now` plus the time since the answer came), never compared with the browser's.
-import { debugSnapshotVersion } from '@polyforge/shared';
-import type { DebugSessionRow, DebugSnapshot, DebugStream } from '@polyforge/shared';
+import { debugSnapshotVersion, hostHolds } from '@polyforge/shared';
+import type { DebugHolds, DebugSessionRow, DebugSnapshot, DebugStream } from '@polyforge/shared';
 import type { ConnectionSource } from '../../shared/connection-status.ts';
 import { http1Connections } from '../connection-bar-state.ts';
 import type { PageDebug } from '../../shared/page-debug.ts';
@@ -43,13 +43,13 @@ function stream(value: unknown): DebugStream | undefined {
 function sessionRow(value: unknown): DebugSessionRow | undefined {
   if (!isRecord(value)) return;
   const { id, harness, kind, runtime, runtimeSince, starts, turn, turnSince, abortRequested, queued, tools, awaitingInput, background,
-    watchers, busy, journal, lastEvent, lastExit } = value;
+    watchers, busy, runtimeBusy, locked, journal, lastEvent, lastExit } = value;
   if (typeof id !== 'string' || !id || id.length > 128 || !oneOf(harness, ['pi', 'claude'] as const) ||
     !oneOf(kind, ['chat', 'workflow-author'] as const) || !oneOf(runtime, ['none', 'starting', 'ready', 'retiring'] as const) ||
     !timeOrNull(runtimeSince) || !isCount(starts) || !oneOf(turn, ['idle', 'waiting', 'running'] as const) || !timeOrNull(turnSince) ||
     !flag(abortRequested) || !isCount(queued) || !isCount(tools) || !isCount(awaitingInput) || !isCount(background) || !isCount(watchers) ||
     !isRecord(busy) || !flag(busy.dispatching) || !flag(busy.delivering) || !flag(busy.controlling) || !flag(busy.forking) ||
-    !isRecord(journal) || !isCount(journal.head) || !isCount(journal.kept) || !isCount(journal.bytes)) return;
+    !flag(runtimeBusy) || !flag(locked) || !isRecord(journal) || !isCount(journal.head) || !isCount(journal.kept) || !isCount(journal.bytes)) return;
   const event = lastEvent === null ? null : isRecord(lastEvent) && typeof lastEvent.type === 'string' && /^[a-z_]{1,40}$/.test(lastEvent.type) &&
     time(lastEvent.at) ? { type: lastEvent.type, at: lastEvent.at } : undefined;
   const exit = lastExit === null ? null : isRecord(lastExit) && time(lastExit.at) && flag(lastExit.killed)
@@ -58,8 +58,22 @@ function sessionRow(value: unknown): DebugSessionRow | undefined {
   return {
     id, harness, kind, runtime, runtimeSince, starts, turn, turnSince, abortRequested, queued, tools, awaitingInput, background, watchers,
     busy: { dispatching: busy.dispatching, delivering: busy.delivering, controlling: busy.controlling, forking: busy.forking },
-    journal: { head: journal.head, kept: journal.kept, bytes: journal.bytes }, lastEvent: event, lastExit: exit,
+    runtimeBusy, locked, journal: { head: journal.head, kept: journal.kept, bytes: journal.bytes }, lastEvent: event, lastExit: exit,
   };
+}
+
+const writeRoute = /^\/api(?:\/(?:[a-z][a-z0-9-]{0,31}|:id)){0,2}$|^other$/;
+
+/** The host-wide holds: the write requests in flight and each job's flag. */
+function holds(value: unknown): DebugHolds | undefined {
+  if (!isRecord(value) || !isRecord(value.writes) || !isCount(value.writes.count)) return;
+  const { oldest } = value.writes;
+  const first = oldest === null ? null : isRecord(oldest) && typeof oldest.route === 'string' && writeRoute.test(oldest.route) &&
+    time(oldest.since) ? { route: oldest.route, since: oldest.since } : undefined;
+  const flags = hostHolds.filter(name => name !== 'writes');
+  if (first === undefined || !flags.every(name => flag(value[name]))) return;
+  return { writes: { count: value.writes.count, oldest: first },
+    ...Object.fromEntries(flags.map(name => [name, value[name] as boolean])) } as DebugHolds;
 }
 
 /**
@@ -70,6 +84,8 @@ export function parseDebugSnapshot(value: unknown): DebugSnapshot | null {
   if (!isRecord(value) || value.version !== debugSnapshotVersion || !time(value.now)) return null;
   const { service, streams, terminals, sessions } = value;
   if (!isRecord(service) || !time(service.startedAt) || !flag(service.maintenance)) return null;
+  const held = holds(value.holds);
+  if (!held) return null;
   if (!isRecord(streams) || ![streams.max, streams.heartbeatMs, streams.maxQueuedBytes, streams.total, streams.others, streams.opened,
     streams.refused, streams.cut].every(isCount) || !Array.isArray(streams.mine)) return null;
   const mine = streams.mine.map(stream);
@@ -81,6 +97,7 @@ export function parseDebugSnapshot(value: unknown): DebugSnapshot | null {
   return {
     version: debugSnapshotVersion, now: value.now,
     service: { startedAt: service.startedAt, maintenance: service.maintenance },
+    holds: held,
     streams: { max: count('max'), heartbeatMs: count('heartbeatMs'), maxQueuedBytes: count('maxQueuedBytes'), total: count('total'),
       others: count('others'), opened: count('opened'), refused: count('refused'), cut: count('cut'), mine: mine as DebugStream[] },
     terminals: { running: terminals.running, detached: terminals.detached, max: terminals.max },

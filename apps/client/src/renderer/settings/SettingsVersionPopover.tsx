@@ -21,9 +21,10 @@ type Props = Pick<SettingsSnapshot, 'bundleVersion' | 'bundlePreviousVersion'> &
   onCheck?: (signal: AbortSignal) => Promise<SettingsComponentsCheck>;
   /**
    * Another trigger than the 「检查 Bundle 更新」 button (the rail's brand): its class, accessible name, description (the
-   * newer-version mark's words, update-watch.ts) and content. The popover then opens left-aligned under it.
+   * newer-version mark's words, update-watch.ts), tooltip (the folded rail shows no name) and content. The popover then
+   * opens left-aligned under it.
    */
-  trigger?: { className: string; label: string; description?: string; children: ReactNode };
+  trigger?: { className: string; label: string; description?: string; title?: string; children: ReactNode };
   /**
    * Opens on the Mac app menu's 「检查主机更新…」 too (polyforgeClient.onHostUpdateRequest, a remote host's page only
    * asks for it): one popover per page takes it, the rail's brand.
@@ -157,7 +158,7 @@ export function SettingsVersionPopover({ trigger: custom, fromMenu, ...props }: 
   return <>
     {custom
       ? <button ref={trigger} type="button" className={custom.className} aria-label={custom.label}
-        aria-description={custom.description} popoverTarget={id}
+        aria-description={custom.description} title={custom.title} popoverTarget={id}
         aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>{custom.children}</button>
       : <Button ref={trigger} size="small" popoverTarget={id} aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>检查 Bundle 更新</Button>}
     {/* Focusable itself, so a click on its text keeps focus inside it rather than on a focusable ancestor outside. */}

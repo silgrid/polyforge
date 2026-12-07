@@ -5,6 +5,7 @@
 # a GitHub token. Only file
 # names are printed, never a match. The test fixtures' throwaway TLS keys (test-results, desktop smoke scratch) are
 # deleted first. Exit 1 on any hit.
+# The key is the channel's signing key DIST_KEY (dev: KEY; a rehearsal's throwaway one, the release's never read).
 # The key's body reaches grep -F only as its pattern list through a pipe (process substitution <(...)): no copy on
 # disk, never printed. Logs and scripts: grep -rlF (file names only). Artifact streams (unzip -p, tar -O): grep -cF, a
 # count read to the end (-l or -q would stop early, SIGPIPE the producer and, under pipefail, hide a hit); the script
@@ -20,7 +21,7 @@ note "日志与脚本：grep -rl 签名私钥正文行与 'PRIVATE KEY-----'、g
 note "制品：W/bundle/*/components/*.zip$( [[ $MODE == full ]] && printf '、W/delivery/*.zip、W/installer/*.tar.gz、W/host/*.tar.zst（amd64、arm64）') 的内容里找私钥正文与 token"
 if dry; then exit 0; fi
 find "$W" "$L" \( -path '*/test-results/*' -o -path '*/desktop-smoke/*' -o -path "$W/tmp/*" \) \( -name key.pem -o -name ca-key.pem \) -delete
-key_body() { grep -v -- '-----' "$KEY"; }
+key_body() { grep -v -- '-----' "$DIST_KEY"; }
 key_patterns() { key_body; echo 'PRIVATE KEY-----'; }
 # Unpacked copies of what ships are skipped like bundle/ and host/: station/ (android-smoke's and migrate-e2e's copy of
 # the station component, byte for byte the Bundle's, whose code carries the PEM armor as a regex; the artifact pass

@@ -91,6 +91,15 @@ pf [--json] workflows delete <name> --yes
   catalog for good: no new install, no new pin, its name never reused;
   its versions stay readable and pinned work items still run. Show the
   owner what it removes before running it with `--yes`.
+- **Schedules** (a directory holding a `schedule.yaml`: a timed check
+  that files, submits, comments or messages) take the same publish,
+  clone, install, uninstall, widen and delete; the kind is read from the
+  directory or the registry. A schedule's install prints what its check
+  runs on the hosts that serve the project and needs `--yes`: show the
+  owner that review and let them decide; it then runs on this host, and
+  on any other host once its operator confirms it there (`pf ops
+  schedules enable`). An AIHub that keeps no schedules is refused
+  (`extra.reason` `SCHEDULES_ABSENT`): report it and stop.
 
 ## Errors
 
@@ -98,9 +107,11 @@ Refusals keep AIHub's code (`CORE-404` a workflow, version or install
 that does not exist — a project workflow the caller cannot see answers
 exactly the same; `CORE-409` with a reason — `WORKFLOW_BASE_STALE`,
 `WORKFLOW_NAME_TAKEN`, `WORKFLOW_DELETED`, `WORKFLOW_SAME_CONTENT`,
-`WORKFLOW_PROJECT_SCOPED` (a project workflow into another project);
+`WORKFLOW_PROJECT_SCOPED` (a project workflow into another project),
+`WORKFLOW_KIND_MISMATCH` (a version of another kind than the workflow's);
 `CORE-400` a scope a new version does not keep;
-`AUTH-403` not the publisher, a machine user or a project-scoped key;
+`AUTH-403` not the publisher, a machine user or a project-scoped key —
+or, on install and uninstall, not the project's maintainer or an admin;
 `CORE-403` a deactivated project) and add the next move. Relay the
 refusal verbatim. Exit 1 on any refusal, 2 on a server-class failure.
 

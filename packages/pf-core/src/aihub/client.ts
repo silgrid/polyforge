@@ -47,7 +47,7 @@ import {
 } from '../gostd/url.ts';
 import { formatDuration } from '../gostd/duration.ts';
 import { contentFactsOf } from '../workflow/analysis.ts';
-import { CreateWorkItemRequest, WorkItemEvent, type FleetLiveQuery, type MemorySearch, type WorkItemFilter } from './types.ts';
+import { CreateWorkItemRequest, WorkItemEvent, type FleetLiveQuery, type FollowupFilter, type MemorySearch, type NoteFilter, type WorkItemFilter } from './types.ts';
 
 /** The answer bound (Go: io.LimitReader 32 MiB): a longer answer is cut, not refused. */
 export const MAX_ANSWER_BYTES = 32 << 20;
@@ -670,8 +670,8 @@ export class AihubClient {
     return this.#raw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, req));
   }
 
-  getWorkItemRaw(idOrSlug: string): Promise<Buffer | null> {
-    return this.#raw('GET', '/api/v1/work-items/' + wi(idOrSlug));
+  getWorkItemRaw(idOrSlug: string, events = false): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/work-items/' + wi(idOrSlug) + (events ? '?include=events' : ''));
   }
 
   /** PATCH the whitelisted fields (goal, content, labels, priority, milestone, waiting_on, clean_pause, bundle_name). */
@@ -835,6 +835,10 @@ export class AihubClient {
   listMachinesRaw(): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/machines');
   }
+  /** The machines read face (an admin's key; any other is AUTH-403). */
+  listMachines(): Promise<api.MachinesList> {
+    return this.#typed(api.MachinesList, 'GET', '/api/v1/machines');
+  }
 
   /**
    * The fleet's live view (polyforge#286 dev.31): the machines whose last
@@ -946,6 +950,105 @@ export class AihubClient {
     return this.#call('POST', '/api/v1/messages/ack', new GoTypedBody(api.AckMessage, { conversation_id: convID, seq: seq as number }));
   }
 
+  // ---- alerts (api/alerts.go) -------------------------------------------------
+  //
+  // An AIHub that predates them answers each the router's plain-text 404
+  // (AihubError HTTP-404). Opening, clearing and writing the settings need
+  // an admin's key. Reachability: station code and the CLI's own process
+  // only, as every method here.
+
+  /** The open alert records (all: the cleared ones kept too), newest first. */
+  alertsRaw(all: boolean): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/alerts' + (all ? '?state=all' : ''));
+  }
+  alerts(all: boolean): Promise<api.AlertsList> {
+    return this.#typed(api.AlertsList, 'GET', '/api/v1/alerts' + (all ? '?state=all' : ''));
+  }
+  /** Opens the record of req's key unless one is open (changed tells which). */
+  openAlert(req: api.AlertOpen): Promise<api.AlertChange> {
+    return this.#typed(api.AlertChange, 'POST', '/api/v1/alerts', new GoTypedBody(api.AlertOpen, req));
+  }
+  /** Clears an open record (changed false: it was cleared already). */
+  clearAlert(id: string, req: api.AlertClear): Promise<api.AlertChange> {
+    return this.#typed(api.AlertChange, 'POST', '/api/v1/alerts/' + p(id) + '/clear', new GoTypedBody(api.AlertClear, req));
+  }
+  alertSettings(): Promise<api.AlertSettings> {
+    return this.#typed(api.AlertSettings, 'GET', '/api/v1/alerts/settings');
+  }
+  /** Replaces the settings (group_name, updated_by and updated_at are answered, never sent). */
+  putAlertSettings(req: api.AlertSettings): Promise<api.AlertSettings> {
+    const body: api.AlertSettings = { group_id: req.group_id, machine_lost_minutes: req.machine_lost_minutes, rate_limit_minutes: req.rate_limit_minutes };
+    return this.#typed(api.AlertSettings, 'PUT', '/api/v1/alerts/settings', new GoTypedBody(api.AlertSettings, body));
+  }
+
+  // ---- run notes (api/notes.go) ----------------------------------------------
+  //
+  // An AIHub that predates them answers each the router's plain-text 404
+  // (AihubError HTTP-404). The add and the mark are signed: only the
+  // machine holding the work item's session may make them.
+
+  /** Stores a note of the work item (an earlier note of the same dedup is answered instead). */
+  addNote(id: string, req: api.RunNoteAdd): Promise<api.RunNote> {
+    return this.#signedTyped(api.RunNote, 'POST', '/api/v1/work-items/' + wi(id) + '/notes', new GoTypedBody(api.RunNoteAdd, req));
+  }
+  /** The wrap's mark on a note (only_open: a note already marked stays as it is). */
+  markNote(id: string, noteID: string, req: api.RunNoteMark): Promise<api.RunNote> {
+    return this.#signedTyped(api.RunNote, 'POST', '/api/v1/work-items/' + wi(id) + '/notes/' + p(noteID) + '/mark', new GoTypedBody(api.RunNoteMark, req));
+  }
+  workItemNotes(id: string): Promise<api.RunNotesList> {
+    return this.#typed(api.RunNotesList, 'GET', '/api/v1/work-items/' + wi(id) + '/notes');
+  }
+  workItemNotesRaw(id: string): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/work-items/' + wi(id) + '/notes');
+  }
+  /** One page of the notes the filter selects (state: '' every note, 'unresolved', or a state). */
+  listNotesRaw(f: NoteFilter): Promise<Buffer | null> {
+    const q = new URLSearchParams();
+    const set: Record<string, string | undefined> = { after: f.after, milestone: f.milestone, project: f.project, related: f.related ? '1' : '', state: f.state };
+    for (const k of Object.keys(set).sort()) if (set[k]) q.set(k, set[k]!);
+    const s = q.toString();
+    return this.#raw('GET', '/api/v1/notes' + (s ? '?' + s : ''));
+  }
+  /** A person agrees with, or defers, a note (a disagreement files its follow-up with resolves_note). */
+  resolveNoteRaw(noteID: string, req: api.RunNoteResolve): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/notes/' + p(noteID) + '/resolve', new GoTypedBody(api.RunNoteResolve, req));
+  }
+
+  // ---- the follow-up ledger (api/followups.go) -------------------------------
+  //
+  // An AIHub that predates it answers each the router's plain-text 404
+  // (AihubError HTTP-404). Reachability: station code and the CLI's own
+  // process only, as every method here.
+
+  /** One page of a project's items, oldest first (state "" or "all" lists every state). */
+  followupsRaw(project: string, f: FollowupFilter = {}): Promise<Buffer | null> {
+    const v = new GoValues().set('project', project);
+    if (f.state) v.set('state', f.state);
+    if (f.area) v.set('area', f.area);
+    if (f.source) v.set('source', f.source);
+    if (f.after) v.set('after', f.after);
+    if ((f.limit ?? 0) > 0) v.set('limit', String(f.limit));
+    return this.#raw('GET', '/api/v1/followups?' + v.encode());
+  }
+  async followups(project: string, f: FollowupFilter = {}): Promise<api.FollowupsList> {
+    return decodeAs(api.FollowupsList, (await this.followupsRaw(project, f)) ?? Buffer.alloc(0));
+  }
+  /** A member's report for req.work_item (its reporter, a project maintainer or an admin). */
+  addFollowup(req: api.FollowupAdd): Promise<api.FollowupAddResult> {
+    return this.#typed(api.FollowupAddResult, 'POST', '/api/v1/followups', new GoTypedBody(api.FollowupAdd, req));
+  }
+  /** A workflow step's report, signed by the machine holding the work item's session. */
+  stepAddFollowup(workItem: string, req: api.FollowupAdd): Promise<api.FollowupAddResult> {
+    return this.#signedTyped(api.FollowupAddResult, 'POST', '/api/v1/work-items/' + wi(workItem) + '/followups',
+      new GoTypedBody(api.FollowupAdd, { ...req, nonce: this.#nonce() }));
+  }
+  claimFollowup(id: string, workItem: string): Promise<api.Followup> {
+    return this.#typed(api.Followup, 'POST', '/api/v1/followups/' + p(id) + '/claim', new GoTypedBody(api.FollowupClaim, { work_item: workItem }));
+  }
+  dismissFollowup(id: string, reason: string): Promise<api.Followup> {
+    return this.#typed(api.Followup, 'POST', '/api/v1/followups/' + p(id) + '/dismiss', new GoTypedBody(api.FollowupDismiss, { reason }));
+  }
+
   // ---- leases (the landing lock's signed client half) ------------------------
 
   /** Asks for (or polls) one lease; the plaintext token rides only the poll that granted it. */
@@ -981,6 +1084,15 @@ export class AihubClient {
   workflowCatalog(includeDeleted = false): Promise<api.WorkflowCatalog> {
     return this.#typed(api.WorkflowCatalog, 'GET', '/api/v1/workflows' + (includeDeleted ? '?include_deleted=1' : ''));
   }
+  /**
+   * The published schedules by name (the tombstones too with includeDeleted). An AIHub whose answer does not echo the
+   * schedule kind keeps no schedules (it answered its lanes): refused SCHEDULES_ABSENT, never read as schedules.
+   */
+  async scheduleCatalog(includeDeleted = false): Promise<api.WorkflowCatalog> {
+    const cat = await this.#typed(api.WorkflowCatalog, 'GET', '/api/v1/workflows?kind=schedule' + (includeDeleted ? '&include_deleted=1' : ''));
+    if (cat.kind !== 'schedule') throw schedulesAbsent();
+    return cat;
+  }
   /** One public workflow (a tombstone included) with every version, ascending (no manifests). */
   getWorkflow(name: string): Promise<api.Workflow> {
     return this.#typed(api.Workflow, 'GET', '/api/v1/workflows/' + p(name));
@@ -1009,6 +1121,12 @@ export class AihubClient {
   projectWorkflows(project: string): Promise<api.WorkflowInstallsList> {
     return this.#typed(api.WorkflowInstallsList, 'GET', '/api/v1/projects/' + p(project) + '/workflows');
   }
+  /** One project's schedule installs by name; an answer without the schedule kind's echo is refused SCHEDULES_ABSENT. */
+  async projectSchedules(project: string): Promise<api.WorkflowInstallsList> {
+    const list = await this.#typed(api.WorkflowInstallsList, 'GET', '/api/v1/projects/' + p(project) + '/workflows?kind=schedule');
+    if (list.kind !== 'schedule') throw schedulesAbsent();
+    return list;
+  }
   /** Installs, upgrades or moves one workflow in a project (version 0 = the newest); repin_unclaimed re-pins its unclaimed work items. */
   installWorkflow(project: string, name: string, req: api.WorkflowInstallRequest): Promise<api.WorkflowInstallResult> {
     return this.#typed(api.WorkflowInstallResult, 'PUT', '/api/v1/projects/' + p(project) + '/workflows/' + p(name), new GoTypedBody(api.WorkflowInstallRequest, req));
@@ -1021,6 +1139,14 @@ export class AihubClient {
   repinWorkItem(idOrSlug: string, req: api.LaneRepinRequest): Promise<api.WorkItem> {
     return this.#typed(api.WorkItem, 'POST', '/api/v1/work-items/' + wi(idOrSlug) + '/repin', new GoTypedBody(api.LaneRepinRequest, req));
   }
+}
+
+/** extra.reason of the refusal an AIHub that keeps no schedules earns (its registry answers lanes only). */
+export const SCHEDULES_ABSENT = 'SCHEDULES_ABSENT';
+
+function schedulesAbsent(): PfError {
+  return new PfError(ERROR_CODES.ErrCoreNotFound, 'this AIHub keeps no schedules (its program or its database predates them): upgrade it',
+    new GoRawJSON(JSON.stringify({ reason: SCHEDULES_ABSENT })));
 }
 
 /** registryAbsent: err is the plain-text 404 an AIHub without the workflow registry answers a registry route. */

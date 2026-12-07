@@ -1,0 +1,10 @@
+contract: 1
+name: pull-ready
+description: Claims the ready work items this host has room for — the most waited-on first, then by priority and age; a work item its reporter's own host may claim first, and one that needs capabilities only where they are declared. pf ops auto switches it on and off.
+scope: global
+trigger:
+  every: 5s
+params:
+  reporter_grace_minutes: "10"
+run:
+  builtin: pull-ready

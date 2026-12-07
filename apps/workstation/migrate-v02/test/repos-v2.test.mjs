@@ -306,3 +306,89 @@ describe('package v2: repositories travel as remote + commits + unpushed bundle'
     for (const name of ['app', 'drift', 'fork', 'lost', 'tagged']) assert.equal(existsSync(join(s.ws, '.repo', name)), false, name);
   });
 });
+
+/** A v0.3 host whose .repo/app pushed branch side, which the remote then deleted; the local clone fetched with `fetch`. */
+function prunedHost(fetch) {
+  const root = mkdtempSync(join(tmpdir(), 'pf-repos-pruned-'));
+  roots.push(root);
+  const f = { root, home: join(root, 'home'), ws: join(root, 'ws'), state: join(root, 'state'), pf: join(root, 'bin', 'pf'), sys: join(root, 'sys') };
+  mkdirSync(join(f.state, 'sessions'), { recursive: true });
+  mkdirSync(f.home, { recursive: true });
+  put(f.pf, '#!/bin/sh\nexit 2\n');
+  chmodSync(f.pf, 0o755);
+  mkdirSync(join(f.ws, '.repo'), { recursive: true });
+  f.appUrl = remote(root, 'app');
+  const app = join(f.ws, '.repo', 'app');
+  gitIn(join(f.ws, '.repo'), 'clone', '-q', f.appUrl, 'app');
+  gitIn(app, 'checkout', '-q', '-b', 'side');
+  put(join(app, 'side.txt'), 'only on side\n');
+  commitAll(app, 'side work');
+  gitIn(app, 'push', '-q', '-u', 'origin', 'side');
+  f.side = gitIn(app, 'rev-parse', 'side').trim();
+  gitIn(app, 'checkout', '-q', 'main');
+  gitIn(join(root, 'remotes', 'app.git'), 'update-ref', '-d', 'refs/heads/side');
+  gitIn(app, ...fetch);
+  f.flags = ['--state', f.state, '--workspace', f.ws, '--home', f.home, '--pf', f.pf, '--aihub-dir', join(root, 'no-aihub'), '--system-root', f.sys];
+  return f;
+}
+
+const buildRepos = (f, extra = []) => runExport(f, ['build', '--expect-sha', scriptSha256(), '--categories', 'repos', '--scratch', 'none', '--harness', 'none',
+  ...f.flags, '--out', join(f.root, 'out'), ...extra], { cwd: f.ws });
+
+describe('package v2: a branch the remote deleted travels only after a pruning fetch', () => {
+  it('the export skill asks for git fetch --prune before the export, and says why', { timeout: 10_000 }, () => {
+    const skill = readFileSync(new URL('../skills/export-v02/SKILL.md', import.meta.url), 'utf8');
+    assert.match(skill, /`git fetch --prune`/);
+    assert.doesNotMatch(skill, /`git fetch` 一次/);
+  });
+
+  it('a plain fetch keeps the deleted branch\'s remote record: the export counts its commit as pushed and leaves it out', { timeout: 60_000 }, () => {
+    const f = prunedHost(['fetch', '-q']);
+    const exported = buildRepos(f);
+    assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+    const app = JSON.parse(readPackage(exported.json.package).members[0].data).repos.find(r => r.path === '.repo/app');
+    assert.deepEqual([app.reason, app.bundle], ['all-pushed-clean', null]);
+  });
+
+  it('after git fetch --prune its commit is in the bundle and the import brings the branch back', { timeout: 120_000 }, async () => {
+    const f = prunedHost(['fetch', '-q', '--prune']);
+    const exported = buildRepos(f);
+    assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+    const app = JSON.parse(readPackage(exported.json.package).members[0].data).repos.find(r => r.path === '.repo/app');
+    assert.equal(app.reason, 'unpushed');
+    assert.deepEqual(app.refs, [{ name: 'refs/heads/side', oid: f.side }]);
+    const s = importScene(exported.json.package);
+    const { code, out } = await runImport(kit(), s, 'apply');
+    assert.equal(code, 0, JSON.stringify(out));
+    assert.equal(gitIn(join(s.ws, '.repo', 'app'), 'rev-parse', 'side').trim(), f.side);
+  });
+});
+
+describe('build --test-mark: a test run\'s packages say so in their manifest', () => {
+  const f = prunedHost(['fetch', '-q', '--prune']);
+
+  it('the label lands in the manifest\'s test field, which the schema allows', { timeout: 60_000 }, () => {
+    const exported = buildRepos(f, ['--test-mark', 'migrate-e2e']);
+    assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+    const manifest = JSON.parse(readPackage(exported.json.package).members[0].data);
+    assert.equal(manifest.test, 'migrate-e2e');
+    assert.deepEqual(schemaErrors(SCHEMA, manifest), []);
+  });
+
+  it('without it the manifest has no test field', { timeout: 60_000 }, () => {
+    const exported = buildRepos(f);
+    assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+    assert.equal('test' in JSON.parse(readPackage(exported.json.package).members[0].data), false);
+  });
+
+  it('a label of another shape is a usage error and writes nothing', { timeout: 60_000 }, () => {
+    for (const label of ['Upper', '-lead', 'a b', 'x'.repeat(33), '']) {
+      const out = join(f.root, `bad-${label.length}-${label.charCodeAt(0) || 0}`);
+      const r = runExport(f, ['build', '--expect-sha', scriptSha256(), '--categories', 'repos', '--scratch', 'none', '--harness', 'none', ...f.flags,
+        '--out', out, '--test-mark', label], { cwd: f.ws });
+      assert.equal(r.status, 2, `${label}: ${r.stdout}`);
+      assert.equal(r.json.error.code, 'usage', label);
+      assert.equal(existsSync(out), false, label);
+    }
+  });
+});

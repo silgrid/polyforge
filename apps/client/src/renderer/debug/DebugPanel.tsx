@@ -7,8 +7,10 @@
 // own list).
 import { Component, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { DebugSessionRow } from '@polyforge/shared';
+import { hostHolds } from '@polyforge/shared';
+import type { DebugSessionRow, DebugSnapshot } from '@polyforge/shared';
 import { connectionSnapshot } from '../../shared/connection-status.ts';
+import { hostHoldLabels, sessionHoldLabels } from '../../shared/maintenance-holds.ts';
 import { readPageDebug, startVisibilityTracking } from '../../shared/page-debug.ts';
 import type { PageDebug, StreamEnd } from '../../shared/page-debug.ts';
 import { copyText } from '../clipboard.ts';
@@ -45,7 +47,10 @@ const failedText = '调试面板无法显示，请关闭后重新打开。';
 const shellLabels: Record<PageEnv['shell'], string> = { browser: '浏览器', 'mac-app': 'Mac 应用', android: 'Android 应用', ios: 'iPhone 应用' };
 const endLabels: Record<StreamEnd, string> = { timeout: '超时', host: '主机关闭', error: '出错', page: '页面关闭' };
 const runtimeLabels: Record<DebugSessionRow['runtime'], string> = { none: '无', starting: '启动中', ready: '就绪', retiring: '退出中' };
-const busyLabels: Record<keyof DebugSessionRow['busy'], string> = { dispatching: '派发中', delivering: '投递中', controlling: '控制中', forking: '分支中' };
+const busyLabels: Record<keyof DebugSessionRow['busy'], string> = {
+  dispatching: sessionHoldLabels.dispatching, delivering: sessionHoldLabels.delivering, controlling: sessionHoldLabels.controlling,
+  forking: sessionHoldLabels.forking,
+};
 const shortId = (id: string) => id.length > 10 ? `${id.slice(0, 8)}…` : id;
 const ago = (ms: number) => `${formatDuration(ms)}前`;
 const shown = () => document.visibilityState === 'visible';
@@ -302,6 +307,7 @@ function HostSection({ input, name }: { input: DebugInput; name: (id: string) =>
         tone={snapshot.service.maintenance ? 'warning' : undefined}>
         {joinParts([`已运行 ${formatDuration(hostTime - snapshot.service.startedAt)}`, snapshot.service.maintenance && '维护中'])}
       </Row>
+      <MaintenanceHolds snapshot={snapshot} hostTime={hostTime} name={name} />
       <Row label="会话运行时" sub={snapshot.sessions.omitted ? `另有 ${snapshot.sessions.omitted} 个空闲会话未列出` : undefined}>
         {snapshot.sessions.rows.length ? `${snapshot.sessions.rows.length} 个` : '无（本次启动以来没有用过会话）'}
       </Row>
@@ -311,6 +317,22 @@ function HostSection({ input, name }: { input: DebugInput; name: (id: string) =>
       </div>}
     </>}
   </Section>;
+}
+
+/**
+ * What would hold off maintenance (a host update) now: the host's holds, then each locked session by name. The same
+ * items a refused update names.
+ */
+function MaintenanceHolds({ snapshot, hostTime, name }: { snapshot: DebugSnapshot; hostTime: number; name: (id: string) => string }) {
+  const { writes } = snapshot.holds;
+  const items = hostHolds.filter(hold => hold === 'writes' ? writes.count > 0 : snapshot.holds[hold]).map(hold => hold === 'writes'
+    ? `${hostHoldLabels.writes}（${writes.count} 个${writes.oldest ? `，最久 ${formatDuration(hostTime - writes.oldest.since)}，${writes.oldest.route}` : ''}）`
+    : hostHoldLabels[hold]);
+  for (const row of snapshot.sessions.rows) if (row.locked) items.push(`会话「${name(row.id)}」`);
+  return <Row label="维护阻挡" tone={items.length ? 'warning' : undefined}
+    sub={items.length ? <span className="debug-lines">{items.map(item => <span key={item}>{item}</span>)}</span> : undefined}>
+    {items.length ? `${items.length} 项（这时主机更新会被拒绝）` : '无'}
+  </Row>;
 }
 
 function SessionRow({ row, hostTime, name, mine }: { row: DebugSessionRow; hostTime: number; name: string; mine: boolean }) {
@@ -324,6 +346,8 @@ function SessionRow({ row, hostTime, name, mine }: { row: DebugSessionRow; hostT
       <strong>{name}</strong>
       {mine && <span className="debug-tag">本页</span>}
       <span className="debug-tag">{row.harness === 'claude' ? 'Claude' : 'Pi'}{row.kind === 'workflow-author' ? ' · 工作流作者' : ''}</span>
+      {row.locked && <span className="debug-tag" data-tone="warning">锁定</span>}
+      {row.runtimeBusy && <span className="debug-tag" data-tone="warning">{sessionHoldLabels.runtimeBusy}</span>}
       {busy.map(label => <span key={label} className="debug-tag" data-tone="warning">{label}</span>)}
     </div>
     <div>{joinParts([`运行时 ${runtime}`, `本轮 ${turn}`, row.abortRequested && '已请求中止'])}</div>

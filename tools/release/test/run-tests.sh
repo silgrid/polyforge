@@ -859,7 +859,8 @@ SH
 chmod +x "$T/bin/node"
 printf 'MARKER-%s\n' "$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" > "$T/fake-key.pem"
 sign_real() {
-  KEY=$T/fake-key.pem FAKE_OUT=$T PATH=$T/bin:$PATH
+  DIST_KEY=$T/fake-key.pem FAKE_OUT=$T PATH=$T/bin:$PATH
+  KEY=$DIST_KEY
   export FAKE_OUT PATH
   DRY=0 sign_bundle "$T/sign.log" package.mjs 0.3.0-dev.23 dev2 amd64 || return 1
   [[ $(cat "$T/stdin.sha256") == $(sha256sum "$KEY" | cut -d ' ' -f1) ]] || { echo 'stdin 不是密钥'; return 1; }
@@ -868,7 +869,7 @@ sign_real() {
 }
 ok '签名：密钥只走 stdin，不进 argv、环境、日志' sign_real
 sign_dry() {
-  KEY=$T/fake-key.pem
+  DIST_KEY=$T/fake-key.pem
   local out
   out=$(DRY=1 sign_bundle "$T/sign-dry.log" package.mjs 0.3.0-dev.23)
   [[ $out == *"< $T/fake-key.pem"* && $out != *MARKER-* && ! -e $T/sign-dry.log ]]
@@ -1637,6 +1638,16 @@ gates_run > "$GT/run7.out" 2>&1
 GT_RC=$?
 ok 'gates：镜像目录的线上公钥不是本次的 → 门 2 失败' bash -c '[[ $1 != 0 ]] && grep -q "^FAIL  门 2" "$2"' _ "$GT_RC" "$GT/w/gates/report.txt"
 cp "$GT/keys/public.pem" "$GTM/dl/keys/test.pem"
+# A rehearsal: no live key in the mirror (pf-channel serves none for test), the run's own key as the anchor, no VM.
+mv "$GTM/dl/keys/test.pem" "$GT/test.pem.kept"
+install -d -m 0700 "$GT/w/rehearsal-key" && cp "$GT/keys/private.pem" "$GT/keys/public.pem" "$GT/w/rehearsal-key/"
+STUB_VM_RC=1 REHEARSAL=1 gates_run > "$GT/run8.out" 2>&1
+GT_RC=$?
+ok 'gates（演练）：镜像目录没有 test 公钥，锚点是本次的一次性公钥 → 门 2 PASS；不连 VM → 门 5 SKIP' bash -c '
+  [[ $1 == 0 ]] && grep -q "^PASS  门 2" "$2" && grep -q "^SKIP  门 5" "$2" ||
+  { echo "gates 退出码 $1；run8.out 末尾："; tail -n 40 "$3"; exit 1; }' _ "$GT_RC" "$GT/w/gates/report.txt" "$GT/run8.out"
+rm -r "$GT/w/rehearsal-key"
+mv "$GT/test.pem.kept" "$GTM/dl/keys/test.pem"
 # trust-chain.py on synthetic images: channel.json, base.json, labels, a seed
 tc_image() {   # tc_image OUT KEYPEM [seed]: a docker-save-like tar.zst whose layer has the bootstrap files (+ a seed dir)
   python3 -I - "$@" <<'PY'
@@ -1781,6 +1792,158 @@ echo dirty > "$FKR/apps/untracked"
 FK_RC=$(fk_run vr --resume package)
 ok '续跑：发布 worktree 不干净 → 拒绝' bash -c '[[ $1 != 0 ]] && grep -q "工作树不干净" "$2/vr.out"' _ "$FK_RC" "$FK"
 rm -f "$FKR/apps/untracked"
+# ---------------------------------------------------------------- the rehearsal: dev-release.sh full --rehearsal, .polyforge/rehearse.sh
+ok 'rehearsal_plan full：full 的计划到 rehearse 为止（不发 VM、不修剪、不 handoff），再 docker-restore、secret-scan' bash -c '
+  . "$1"; r=$(rehearsal_plan full) f=$(plan_for full); [[ $r == "${f%% publish-vm *} docker-restore secret-scan" ]] &&
+  [[ " $r " != *" publish-vm "* && " $r " != *" prune-vm "* && " $r " != *" handoff "* ]]' _ "$LIB/common.sh"
+eq 'rehearsal_version：rc.1 之后演练 rc.2' 0.3.0-rc.2 rehearsal_version 0.3.0-rc.1
+eq 'rehearsal_version：dev.31 之后演练 dev.32' 0.3.0-dev.32 rehearsal_version 0.3.0-dev.31
+no 'rehearsal_version：没有上一次发布 → 失败' rehearsal_version ''
+eq 'dist_key_id：dev 是钉住的 DEV_KEY_ID' "$DEV_KEY_ID" bash -c '. "$1"; DIST_KEY_NAME=dev; dist_key_id' _ "$LIB/common.sh"
+eq 'dist_key_id：test 是一次性公钥自己的 key id' "$(key_id "$T/test-public.pem" test)" \
+  bash -c '. "$1"; DIST_KEY_NAME=test DIST_PUBKEY=$2; dist_key_id' _ "$LIB/common.sh" "$T/test-public.pem"
+ok 'rehearsal_context：test 频道、W 里的一次性密钥，发布状态与制品读 W 里的副本' bash -c '
+  W=/w/run REHEARSAL=1; . "$1"; [[ $DIST_CHANNEL == test && $DIST_KEY_NAME == test && $DIST_KEY == /w/run/rehearsal-key/private.pem &&
+    $DIST_PUBKEY == /w/run/rehearsal-key/public.pem && $STATE_DIR == /w/run/state && $ARTIFACTS == /w/run/artifacts ]]' _ "$LIB/common.sh"
+RH_DRY=$(RELEASE_STATE_DIR=$T/state-empty RELEASE_SESSIONS=$T/s RELEASE_RAW=$T/r bash "$KIT/dev-release.sh" full --rehearsal --version 0.3.0-rc.2 --dry-run 2>&1)
+ok 'dev-release.sh full --rehearsal（dry-run）：test 频道、前缀 pf286-rh-rc2-，签名读运行目录里的一次性密钥，从不读发布私钥' bash -c '
+  [[ $1 == *"Polyforge 发布演练"* && $1 == *"Docker 前缀 pf286-rh-rc2-"* && $1 == *"-286-rh-rc2-"* && $1 == *"rehearsal-key/private.pem"* ]] &&
+  [[ $1 != *"$2"* && $1 != *"该步的计划打印失败"* ]]' _ "$RH_DRY" "$T/no-signing-key.pem"
+ok 'dev-release.sh full --rehearsal（dry-run）：停在 rehearse，再 docker-restore、secret-scan；不问 VM（preflight、门 5）' bash -c '
+  [[ $1 == *"] rehearse —"* && $1 == *"] docker-restore —"* && $1 == *"] secret-scan —"* ]] &&
+  [[ $1 != *"] publish-vm —"* && $1 != *"] prune-vm —"* && $1 != *"] handoff —"* && $1 != *pub_ssh* && $1 != *vm-check.sh* ]] &&
+  [[ $1 == *"演练：不连 VM、不查线上证书"* && $1 == *"门 5 VM 暴露面：演练不连 VM"* ]]' _ "$RH_DRY"
+ok 'dev-release.sh full --rehearsal（dry-run）：主机镜像与门禁用一次性 key id，Mac 应用照旧核对 dev 公钥' bash -c '
+  [[ $1 == *"PF_CHANNEL_KEY_ID=test-"* && $1 == *"--host --key-id test-"* ]] &&
+  [[ $1 == *"trust-chain.py --pubkey $2 --key-id $3 --channel dev"*"--mac-zip"* ]]' _ "$RH_DRY" "$PUBKEY" "$DEV_KEY_ID"
+ok 'dev-release.sh full --channel dev（dry-run）：发布不带演练的东西（没有 PF_CHANNEL_KEY_ID、门 5 照跑、签名读发布私钥）' bash -c '
+  out=$(RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" full --version 0.3.0-rc.2 --channel dev --dry-run 2>&1)
+  [[ $out != *PF_CHANNEL_KEY_ID* && $out != *rehearsal-key* && $out == *"vm-check.sh"* && $out == *"< $3 "* && $out == *"] publish-vm —"* ]]' \
+  _ "$KIT" "$T" "$T/no-signing-key.pem"
+for bad in 'bundle --rehearsal --version 0.3.0-rc.2' 'full --rehearsal --version 0.3.0-rc.2 --channel dev' \
+  'full --rehearsal --version 0.3.0-rc.2 --resume verify' 'full --rehearsal --version 0.3.0-rc.2 --until publish-vm'; do
+  # shellcheck disable=SC2086  # the arguments are words
+  no "dev-release.sh $bad → 拒绝" env RELEASE_STATE_DIR="$T/state-empty" RELEASE_SESSIONS="$T/s" RELEASE_RAW="$T/r" bash "$KIT/dev-release.sh" $bad --dry-run
+done
+# The real dev-release.sh and common.sh on a fake kit whose every step of the full plan is a stub (as FK above): what a
+# rehearsal run makes, hands its steps and leaves behind.
+RK=$T/rk
+RKR=$RK/repo
+RKK=$RKR/tools/release
+mkdir -p "$RKK/lib/steps" "$RK/rc" "$RK/state" "$RK/artifacts/base" "$RKR/apps" "$RKR/.polyforge"
+cp "$KIT/dev-release.sh" "$RKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$RKK/lib/"
+cp "$KIT/../../.polyforge/rehearse.sh" "$RKR/.polyforge/"
+printf 'LAST_VERSION=0.3.0-dev.89\n' > "$RK/state/last-release.env"
+echo base > "$RK/artifacts/base/b"
+for s in $(plan_for full) handoff; do
+  read -r script _ <<< "$(step_script "$s")"
+  cat > "$RKK/lib/steps/$script" <<STUB
+#!/usr/bin/env bash
+step=${script%.sh}
+. "\$(dirname -- "\$0")/../common.sh"
+echo "stub \$step rehearsal=\$REHEARSAL ch=\$DIST_CHANNEL key=\$DIST_KEY mode=\$(stat -c %a "\$DIST_KEY" 2> /dev/null) state=\$STATE_DIR art=\$ARTIFACTS"
+[[ \$step != baseline ]] || : > "\$W/baseline-containers.txt"
+[[ \$step != freeze ]] || git -C "\$REPO" rev-parse HEAD > "\$W/source-commit.txt"
+if [[ \$step == verify ]]; then
+  mkdir -p "\$L/verify"
+  printf 'test-unit\t%s\ta\tb\t%s\trun\n' "\$(cat "$RK/rc/verify-unit" 2> /dev/null || echo 0)" "\$L/verify/test-unit.log" > "\$L/verify/exit-codes.tsv"
+fi
+exit "\$(cat "$RK/rc/\$step" 2> /dev/null || echo 0)"
+STUB
+done
+rk_git() { git -C "$RKR" -c user.name=t -c user.email=t@example.invalid "$@"; }
+echo one > "$RKR/apps/x"
+rk_git init -q && rk_git add -A && rk_git commit -qm one
+rk_env=(env RELEASE_STATE_DIR="$RK/state" RELEASE_ARTIFACTS="$RK/artifacts" RELEASE_RUN_LOCK="$RK/lock" RELEASE_WATCH_TICK=0.1
+  RELEASE_WATCH_GRACE=1)
+rk_run() {   # rk_run NAME ARGS...: the fake kit's dev-release.sh full --rehearsal 0.3.0-dev.90; output RK/NAME.out, rc echoed
+  "${rk_env[@]}" RELEASE_SESSIONS="$RK/s-$1" RELEASE_RAW="$RK/r-$1" bash "$RKK/dev-release.sh" full --rehearsal --version 0.3.0-dev.90 \
+    "${@:2}" > "$RK/$1.out" 2>&1
+  echo $?
+}
+RK_RC=$(rk_run ok)
+ok 'dev-release.sh --rehearsal（假 kit）：全部 0 → 0，steps.tsv 正是演练计划，没有 handoff' bash -c '
+  [[ $1 == 0 ]] && [[ $(awk -F "\t" "!/^#/ { print \$1 }" "$2"/s-ok/*/steps.tsv | paste -sd " ") == "$3" ]] && ! ls "$2"/r-ok/*/steps/*handoff* > /dev/null 2>&1 &&
+  grep -q "演练完成" "$2/ok.out"' _ "$RK_RC" "$RK" "$(rehearsal_plan full)"
+ok 'dev-release.sh --rehearsal（假 kit）：运行目录 <UTC>-286-rh-dev90-<hex>，发布的 --resume 找不到它' bash -c '
+  . "$1"; d=$(find_run "$2/s-ok" rh-dev90) && [[ $d == *-286-rh-dev90-???? ]] && [[ -z $(find_run "$2/s-ok" dev90) ]]' _ "$LIB/common.sh" "$RK"
+ok 'dev-release.sh --rehearsal（假 kit）：步骤拿到 REHEARSAL=1、test 频道、W 里 0600 的一次性私钥、发布状态与制品的副本' bash -c '
+  w=$(ls -d "$1"/s-ok/*/); w=${w%/}; grep -q "stub package rehearsal=1 ch=test key=$w/rehearsal-key/private.pem mode=600 state=$w/state art=$w/artifacts" "$1"/r-ok/*/steps/*-package.log' _ "$RK"
+ok 'dev-release.sh --rehearsal（假 kit）：结束后一次性私钥已删；发布状态与制品是硬链接副本（原件不动）' bash -c '
+  w=$(ls -d "$1"/s-ok/*/); [[ ! -e $w/rehearsal-key ]] && [[ $(stat -c %i "$w/artifacts/base/b") == $(stat -c %i "$1/artifacts/base/b") ]] &&
+  cmp -s "$w/state/last-release.env" "$1/state/last-release.env" && [[ $(stat -c %a "$w/state") == 700 ]]' _ "$RK"
+echo 1 > "$RK/rc/smoke-local"
+RK_RC=$(rk_run red --keep-going)
+ok 'dev-release.sh --rehearsal（假 kit）：检查失败 → 停下，不提示续跑；收尾照样跑 docker-restore、删私钥' bash -c '
+  w=$(ls -d "$2"/s-red/*/); [[ $1 == 1 ]] && grep -q "演练不续跑" "$2/red.out" && ! grep -q -- "--resume" "$2/red.out" &&
+  grep -q "stub docker-restore rehearsal=1" "$2"/r-red/*/steps/rehearsal-restore.log && [[ ! -e $w/rehearsal-key ]] &&
+  ! grep -q "^handoff" "$w/steps.tsv"' _ "$RK_RC" "$RK"
+rm -f "$RK/rc/"*
+RK_RC=$(rk_run until --until verify)
+ok 'dev-release.sh --rehearsal --until verify（假 kit）：停在 verify，收尾跑 docker-restore' bash -c '
+  [[ $1 == 0 ]] && ! grep -q "^pf	" "$2"/s-until/*/steps.tsv && grep -q "stub docker-restore" "$2"/r-until/*/steps/rehearsal-restore.log' _ "$RK_RC" "$RK"
+exec 8> "$RK/lock"
+flock 8
+RK_RC=$(RELEASE_RUN_LOCK_WAIT=1 rk_run lock)
+ok 'dev-release.sh：RELEASE_RUN_LOCK_WAIT 秒内等不到发布锁 → 拒绝，什么都不建' bash -c '[[ $1 != 0 ]] && grep -q "秒内没有结束" "$2/lock.out" && [[ ! -e $2/s-lock ]]' _ "$RK_RC" "$RK"
+exec 8>&-
+RK_RC=$(RELEASE_RUN_LOCK_WAIT=x rk_run lockx)
+ok 'dev-release.sh：RELEASE_RUN_LOCK_WAIT 不是秒数 → 拒绝' bash -c '[[ $1 != 0 ]] && grep -q "要是秒数" "$2/lockx.out"' _ "$RK_RC" "$RK"
+# .polyforge/rehearse.sh on the fake repo: its worktree, the fragments a release assembles, the result and exit code.
+mkdir -p "$RK/bin" "$RK/work"
+printf '#!/bin/sh\n[ "$*" = "run ./tools/fragments assemble" ] || exit 2\ncat docs/upgrade.d/*.md >> docs/upgrade.md && rm -r docs/upgrade.d\n' > "$RK/bin/go"
+chmod +x "$RK/bin/go"
+rk_reh() {   # rk_reh NAME ARGS...: the fake repo's .polyforge/rehearse.sh; result RK/NAME.json, stdout+stderr RK/NAME.log, rc echoed
+  "${rk_env[@]}" PATH="$RK/bin:$PATH" PF_REHEARSAL_WORK="$RK/work" RELEASE_SESSIONS="$RK/rs" RELEASE_RAW="$RK/rr" \
+    bash "$RKR/.polyforge/rehearse.sh" --out "$RK/$1.json" "${@:2}" > "$RK/$1.log" 2>&1
+  echo $?
+}
+RK_C1=$(git -C "$RKR" rev-parse HEAD)
+RK_RC=$(rk_reh green)
+ok 'rehearse.sh：全部通过 → 0，结果 green、记下提交与版本、每项 pass，临时 worktree 已删' bash -c '
+  [[ $1 == 0 ]] && jq -e --arg c "$3" ".status == \"green\" and .commit == \$c and .assembled_commit == \$c and .version == \"0.3.0-dev.90\"
+    and ([.checks[] | select(.status != \"pass\")] | length == 0) and ([.checks[].name] | index(\"rehearse\") != null)
+    and ([.checks[].name] | index(\"verify:test-unit\") != null)" "$2/green.json" > /dev/null &&
+  [[ $(git -C "$2/repo" worktree list | wc -l) == 1 && -z $(ls -A "$2/work") ]]' _ "$RK_RC" "$RK" "$RK_C1"
+ok 'rehearse.sh：先删掉早先被杀的演练留下的本版本主机镜像标签（286-rh-<tag>）' bash -c '
+  grep -qx "docker image rm polyforge-workstation-kiri:286-rh-dev90-arm64" "$1" && grep -qx "docker image rm polyforge-workstation-kiri:286-rh-dev90-amd64" "$1"' _ "$T/docker-calls"
+ok 'rehearse.sh：运行目录只留步骤表、运行上下文、冻结的提交（构建产物删掉），日志留着' bash -c '
+  w=$(jq -r .run_dir "$1/green.json"); [[ $(ls "$w" | paste -sd " ") == "release.env source-commit.txt steps.tsv" ]] &&
+  [[ -f $(jq -r .log_dir "$1/green.json")/rehearse-kit.out ]]' _ "$RK"
+mkdir -p "$RKR/docs/upgrade.d" && echo head > "$RKR/docs/upgrade.md" && echo frag > "$RKR/docs/upgrade.d/1.md"
+printf 'doc=docs/upgrade.md docs/upgrade.d\n' > "$RKR/.polyforge/fragments.conf"
+rk_git add -A && rk_git commit -qm fragments
+RK_C2=$(git -C "$RKR" rev-parse HEAD)
+RK_RC=$(rk_reh frag)
+ok 'rehearse.sh：有等待拼接的片段 → 在 worktree 里拼接并提交（不推送），冻结的是拼接后的提交' bash -c '
+  [[ $1 == 0 ]] && a=$(jq -r .assembled_commit "$2/frag.json") && [[ $(jq -r .commit "$2/frag.json") == "$3" && $a != "$3" ]] &&
+  [[ $(cat "$(jq -r .run_dir "$2/frag.json")/source-commit.txt") == "$a" ]] && [[ $(git -C "$2/repo" rev-parse HEAD) == "$3" ]]' _ "$RK_RC" "$RK" "$RK_C2"
+echo 1 > "$RK/rc/smoke-local"
+RK_RC=$(rk_reh red)
+ok 'rehearse.sh：一项检查失败 → 1，结果 red，列出失败的检查' bash -c '
+  [[ $1 == 1 ]] && jq -e ".status == \"red\" and ([.checks[] | select(.status == \"fail\") | .name] == [\"smoke-local\"])" "$2/red.json" > /dev/null' _ "$RK_RC" "$RK"
+echo 1 > "$RK/rc/verify"; echo 1 > "$RK/rc/verify-unit"
+RK_RC=$(rk_reh vred)
+ok 'rehearse.sh：verify 的子项失败 → red，结果里有 verify:<子项>' bash -c '
+  [[ $1 == 1 ]] && jq -e "[.checks[] | select(.status == \"fail\") | .name] == [\"verify\", \"verify:test-unit\"]" "$2/vred.json" > /dev/null' _ "$RK_RC" "$RK"
+rm -f "$RK/rc/verify" "$RK/rc/verify-unit"
+RK_RC=$(rk_reh rerun --rerun verify)
+ok 'rehearse.sh --rerun verify：跑到 verify 为止，只报 verify（后面失败的 smoke-local 没跑到）→ green' bash -c '
+  [[ $1 == 0 ]] && jq -e "[.checks[].name] == [\"verify\"] and .status == \"green\"" "$2/rerun.json" > /dev/null' _ "$RK_RC" "$RK"
+RK_RC=$(rk_reh rerunbad --rerun publish-vm)
+ok 'rehearse.sh --rerun 演练计划以外的检查 → 2' test "$RK_RC" = 2
+rm -f "$RK/rc/"*
+echo 1 > "$RK/rc/preflight"
+RK_RC=$(rk_reh env)
+ok 'rehearse.sh：preflight 失败（环境）→ 2，结果 error' bash -c '[[ $1 == 2 ]] && jq -e ".status == \"error\"" "$2/env.json" > /dev/null' _ "$RK_RC" "$RK"
+rm -f "$RK/rc/"*
+RK_RC=$(rk_reh nocommit --commit no-such-ref)
+ok 'rehearse.sh：提交不存在 → 2，结果 error 并写明原因' bash -c '[[ $1 == 2 ]] && jq -e ".status == \"error\" and (.reason | test(\"no-such-ref\"))" "$2/nocommit.json" > /dev/null' _ "$RK_RC" "$RK"
+ok '.polyforge/rehearsal.json：契约 1，命令是 rehearse.sh，每条 release_paths 都匹配到仓库里的文件，发布工具与 rehearse.sh 在内' bash -c '
+  f=$1/.polyforge/rehearsal.json; jq -e ".contract == 1 and .run.command == [\"bash\", \".polyforge/rehearse.sh\"] and .rerun.command[1] == \".polyforge/rehearse.sh\"
+    and (.release_paths | index(\"tools/release/**\") != null and index(\".polyforge/rehearse.sh\") != null)
+    and (.daily_after | test(\"^[0-2][0-9]:[0-5][0-9]$\"))" "$f" > /dev/null || exit 1
+  while IFS= read -r g; do [[ -n $(git -C "$1" ls-files -- ":(glob)$g") ]] || { echo "没有文件匹配 $g"; exit 1; }; done < <(jq -r ".release_paths[]" "$f")' _ "$KIT/../.."
 # The smokes' own keep-going: lib/smoke/keepgoing.mjs (ui-check)
 ok 'keepgoing.mjs：SMOKE_KEEP_GOING=1 时失败的段记下，后面的段照跑，最后一次报全部' node --input-type=module -e '
   const { checklist } = await import(process.argv[1]);
@@ -1832,18 +1995,18 @@ ok 'verify-mac.py --static：缺一个标记、多一个已删的标记 → 失�
 # here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/;
 # PORTS (polyforge#308 B3): where else it may go is previewExit's — the host's own page to its window (showHost), a new
 # window for another site to the system browser at most once a second. verify-mac lets that one window be a
-# BrowserWindow, locked so, and no other; and no subframe of a host page navigates (its window holds the app's bridges).
+# BrowserWindow, locked so, and no other; and a subframe of a host page goes only to the 网页 tab's pages on the host's
+# preview origin (another origin than the page, whose window holds the app's bridges).
 VMP=$T/vmp
 cp -a "$VMS" "$VMP"
 # VMS's build with the marker the case above took out back in and the one it added gone: it passes as it is.
 sed -i '/^autoUpdater$/d' "$VMP/out/main/index.js"
 printf '检查更新…\n' >> "$VMP/out/main/index.js"
 cat >> "$VMP/out/main/index.js" <<'JS'
+const previewPath = (url) => /^\/preview\/[1-9][0-9]{0,4}\//.test(url.pathname) && Number(url.pathname.split("/")[2]) <= 65535 && !/%(?:2f|5c)/i.test(url.pathname);
 function isPreviewPage(origin, address) {
   const url = URL.parse(address);
-  if (!url || url.origin !== origin || url.username || url.password) return false;
-  if (url.protocol !== "https:" && url.protocol !== "http:") return false;
-  return /^\/preview\/[1-9][0-9]{0,4}\//.test(url.pathname) && Number(url.pathname.split("/")[2]) <= 65535 && !/%(?:2f|5c)/i.test(url.pathname);
+  return !!url && onHostName(origin, url) && previewPath(url);
 }
 const isolatedPreferences = {
   sandbox: true,
@@ -1910,9 +2073,12 @@ no 'verify-mac.py --static：预览窗口的导航不再限于同源 /preview/ �
 no 'verify-mac.py --static：页面自己跳到别的网站也交给系统浏览器 → 失败' vmp_variant navigate-out 's|  return how === "window" \&\& isExternalWebPage(origin, address)|  return isExternalWebPage(origin, address)|'
 no 'verify-mac.py --static：交给系统浏览器不再限速 → 失败' vmp_variant unthrottled 's| \&\& Date.now() - handedOut >= 1e3||'
 no 'verify-mac.py --static：isExternalWebPage 放行带账号密码的地址 → 失败' vmp_variant credentials 's/url.username || url.password || url.protocol/url.protocol/'
-no 'verify-mac.py --static：主机页的子框架可以导航（开发页挨着应用桥）→ 失败' vmp_variant subframe 's#if (!event.isMainFrame || !allowsAppNavigation(origin, event.url)) event.preventDefault();#if (event.isMainFrame \&\& !allowsAppNavigation(origin, event.url)) event.preventDefault();#'
+no 'verify-mac.py --static：主机页的子框架任意导航（开发页挨着应用桥）→ 失败' vmp_variant subframe 's#: isWebTabFrame(origin, event.url))) event.preventDefault();#: true)) event.preventDefault();#'
+no 'verify-mac.py --static：主机页的子框架可以重定向到任意地址 → 失败' vmp_variant subframe-redirect 's#    if (event.isMainFrame ? allowsAppNavigation(origin, event.url) : isWebTabFrame(origin, event.url)) return;#    if (!event.isMainFrame || allowsAppNavigation(origin, event.url)) return;#'
+no 'verify-mac.py --static：网页标签的框架可以是主机页自己的源（同源 iframe 碰得到应用桥）→ 失败' vmp_variant same-origin-frame 's#return !!url \&\& url.origin !== origin \&\& onHostName#return !!url \&\& onHostName#'
+no 'verify-mac.py --static：onHostName 不再比主机名 → 失败' vmp_variant hostname 's#url.hostname === home.hostname \&\& ##'
 no 'verify-mac.py --static：预览窗口放行任意新窗口 → 失败' vmp_variant open 's|    return { action: "deny" };|    return { action: "allow" };|'
-no 'verify-mac.py --static：isPreviewPage 不再要求同源 → 失败' vmp_variant origin 's/url.origin !== origin || //'
+no 'verify-mac.py --static：isPreviewPage 不再限于主机名 → 失败' vmp_variant origin 's/return !!url \&\& onHostName(origin, url) \&\& previewPath(url);/return !!url \&\& previewPath(url);/'
 no 'verify-mac.py --static：主机页不经 isPreviewPage 就开预览 → 失败' vmp_variant caller 's|    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);|    openPreview(origin, contents.session, url, showHost);|'
 no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' vmp_variant other '$ a const extra = new electron.BrowserWindow({});'
 no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'

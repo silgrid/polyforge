@@ -1,7 +1,7 @@
 // carries: apps/workstation/service/host-health.ts, apps/workstation/service/system-packages.ts, apps/workstation/service/station.ts
 // 设置 › 主机 › 健康检查: a check runs the Bundle's `pf --json doctor` (a fake pf here) with the environment the station's pf
 // gets plus mise's directories, keeps its report (its rows' items too), reads the state volume's disk, asks the container
-// network once and probes the download origins once; a doctor without a report, with exit 2 or past its time fails with
+// network once, reports the station's umask (what terminals, sessions and steps inherit) and probes the download origins once; a doctor without a report, with exit 2 or past its time fails with
 // the page's sentence; one check at a time; cancel; 清理 runs the check with one of doctor's three prunes.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -16,7 +16,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
-import { createHostHealth, diskHolding } from '../host-health.ts';
+import { createHostHealth, diskHolding, processUmask } from '../host-health.ts';
 import type { HealthRunView, HostHealthOptions } from '../host-health.ts';
 import { HttpError } from '../http.ts';
 import type { Data } from '../http.ts';
@@ -61,7 +61,7 @@ esac
 }
 
 async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20_000,
-  containerNetwork = undefined as HostHealthOptions['containerNetwork'] } = {}) {
+  containerNetwork = undefined as HostHealthOptions['containerNetwork'], umask = undefined as HostHealthOptions['umask'] } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-host-health-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const fake = fakePf(root);
@@ -73,7 +73,7 @@ async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20
     return new Response(null, { status: 404 });
   }) as typeof fetch;
   const health = createHostHealth({ state: root, pf: fake.pf, request, timeouts: { doctorMs },
-    env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, containerNetwork,
+    env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, containerNetwork, ...(umask && { umask }),
     // The station's own environment names mise's directories (base image B); pf's does not carry them.
     miseFrom: { HOME: root, MISE_CONFIG_DIR: join(root, 'mise-config'), MISE_DATA_DIR: join(root, 'mise-data'), PF_STATION_WORKSPACE: '/ws' },
     origins: () => [{ id: 'ubuntu', url: 'https://mirrors.ustc.edu.cn/ubuntu/' }, { id: 'npm', url: 'https://registry.npmmirror.com/' },
@@ -126,6 +126,8 @@ test('a check runs pf --json doctor with the station pf\'s environment, keeps th
     JSON.stringify(run.disk));
   // No engine: no container network row.
   assert.equal(run.containerNetwork, undefined);
+  // The umask is this process's own, as /proc/self/status gives it.
+  assert.equal(run.umask, /^Umask:\s*([0-7]{4})$/m.exec(readFileSync('/proc/self/status', 'utf8'))?.[1]);
   // Any HTTP answer counts as reachable; a host that does not resolve says so as the installs do.
   assert.deepEqual(run.origins, [
     { id: 'ubuntu', host: 'mirrors.ustc.edu.cn', ok: true },
@@ -160,6 +162,20 @@ test('a check keeps the rows\' items and asks the container network once', unix,
   assert.deepEqual(run.containerNetwork, { status: 'fail', summary: '容器的 bridge 网络和端口映射用不了。', command: 'modprobe nft_masq nft_nat',
     detail: 'network: os error 2' });
   assert.deepEqual(asked, ['asked']);
+});
+
+test('the umask row is the station process\'s: four octal digits, or no row when it does not read', { ...unix, skip: process.platform !== 'linux' && 'reads /proc' }, async t => {
+  const previous = process.umask(0o077);
+  try { assert.equal(processUmask(), '0077'); } finally { process.umask(previous); }
+  assert.equal(processUmask(), previous.toString(8).padStart(4, '0'));
+  const shown = await fixture(t, { umask: () => '0077' });
+  await shown.health.act({ action: 'run' }, verify);
+  assert.equal((await until(() => shown.health.view(), ended)).umask, '0077');
+  const unread = await fixture(t, { umask: () => undefined });
+  await unread.health.act({ action: 'run' }, verify);
+  const run = await until(() => unread.health.view(), ended);
+  assert.equal(run.state, 'done');
+  assert.equal('umask' in run, false);
 });
 
 test('清理 runs the check with one of doctor\'s three prunes; anything else is a 400; one check at a time', unix, async t => {

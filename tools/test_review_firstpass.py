@@ -378,7 +378,7 @@ class DocstringCaliberTest(unittest.TestCase):
                 'artifacts/review.md',
                 'git history',
                 'stamped hand-off',
-                'bug, ac_gap, project_rule,',
+                'bug, ac_gap, regression, ruling,',
                 'unclassified',
                 '`r<n>#<k>`',
                 'suspected false-positive rate',
@@ -645,6 +645,22 @@ class EstimateFenceTest(unittest.TestCase):
         with open(os.path.join(cap, 'runtime-state', 'work-item.json'), 'w') as f:
             json.dump({'content': self._CONTENT}, f)
         self.assertEqual(rf.parse_estimate(cap), 5)
+
+
+class ReviewRecordReportTest(unittest.TestCase):
+    """The review.md a review record renders: its round, its conclusion (a
+    fixup counts as FAIL: it carried blocking findings) and its classes,
+    the five current ones read like the older two."""
+
+    TEXT = ("# Review — round 1\n\nConclusion: FIXUP (fixup), 2 blocking\nunits.json sha256: x\n\n"
+            "## Findings\n\n#1 blocking regression — a.go:3: lost the flag\n"
+            "#2 blocking ruling — b.go:9: departs from 已定 1\n#3 non-blocking — c.go:1: a nit\n")
+
+    def test_round_verdict_and_classes(self):
+        self.assertEqual(rf.review_round(self.TEXT), 1)
+        self.assertEqual(rf.review_verdict(self.TEXT), 'FAIL')
+        items = rf.parse_blocking_items(self.TEXT, 1)
+        self.assertEqual([(i['item'], i['class']) for i in items], [(1, 'regression'), (2, 'ruling')])
 
 
 if __name__ == '__main__':

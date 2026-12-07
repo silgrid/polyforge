@@ -36,7 +36,7 @@
   inset: 0;
   overflow: hidden;
   padding: max(64px, calc(env(safe-area-inset-top) + 60px)) max(16px, env(safe-area-inset-right))
-    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    max(16px, var(--pf-safe-bottom)) max(16px, env(safe-area-inset-left));
   /* Every touch is the zoom's own: pan and pinch, not the page's scroll or zoom. */
   touch-action: none;
   user-select: none;
@@ -106,7 +106,7 @@
 
 .image-zoom-notice {
   position: absolute;
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: max(16px, var(--pf-safe-bottom));
   left: 50%;
   max-width: calc(100% - 32px);
   margin: 0;

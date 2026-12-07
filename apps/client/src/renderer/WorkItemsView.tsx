@@ -4,18 +4,20 @@ import { errorText } from '../shared/contract.ts';
 import {
   jobDispatchResult, jobDispatchView, jobExecution, jobTranscript, runningTask, taskElapsed, validWorkItem, workflowSteps, workListing, workRow,
 } from '../shared/jobs-wire.ts';
-import type { JobExecution, WorkListing, WorkRow } from '../shared/jobs-wire.ts';
+import type { JobExecution, WorkComment, WorkListing, WorkRow } from '../shared/jobs-wire.ts';
 import { dateMinute, formatDuration } from './format.ts';
 import { JobAnswerForm, JobAnswerHistory, useShellJobAnswers } from './JobAnswer.tsx';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
 import { FailureReason, ListNote } from './ReadFailure.tsx';
 import type { ListNoteProps } from './ReadFailure.tsx';
-import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
+import { readIndex, ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
-import { BackIcon, NextIcon } from './ui/icons.tsx';
+import { BackIcon, CloseIcon, NextIcon } from './ui/icons.tsx';
 import { usePhone } from './mobile-shell.ts';
+import { SafeSessionMarkdown, WorkRefs } from './SafeSessionMarkdown.tsx';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
+import type { Workspace } from '@polyforge/shared';
 import type { TranscriptSource } from './StepTranscript.tsx';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
@@ -42,6 +44,8 @@ type Props = {
   focusRequest?: WorkItemFocus;
   /** The request was handled — selected, or reported as not on this workstation — and must not run again. */
   onFocusDone?: () => void;
+  /** 在会话里建: opens a new session in `workspace` (a directory of this host) with `draft` in its message box. */
+  onFileInSession?: (workspace: string, draft: string) => void;
 };
 type Section = 'work-items' | 'tasks';
 export type WorkItemFocus = { wi: string } | { task: string; profile: string };
@@ -267,14 +271,56 @@ function TypeTag({ row }: { row: Row }) {
 const displayRef = (row: Row) => row.slug?.match(/#\d+$/)?.[0] ?? row.slug ?? row.id;
 const titleOf = (row: Row) => row.goal || row.slug || row.id;
 
+/**
+ * A work item's body as Markdown, under the sessions' rules (SafeSessionMarkdown). A long one shows its start, about a
+ * screen's worth (a phone less, so its steps stay in the first screen), and 展开全文 shows the rest.
+ */
 function WorkBody({ content }: { content: string }) {
-  if (content.trim().length <= 120 && !content.trim().includes('\n')) return <p className="work-prose">{content}</p>;
-  return <details className="work-body">
-    <summary>工单正文</summary>
-    <p className="work-prose">{content}</p>
-  </details>;
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element || open) return;
+    const measure = () => setLong(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    // The clamped box keeps its height while its text grows (a diagram drawn later): watch the text too.
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => observer.disconnect();
+  }, [open, content]);
+  return <div className="work-body" data-clamped={(!open && long) || undefined}>
+    <div ref={box} className="work-body-text" data-open={open || undefined}><SafeSessionMarkdown text={content} /></div>
+    {(long || open) && <button type="button" className="shell-button work-link work-body-toggle" aria-expanded={open}
+      onClick={() => setOpen(value => !value)}>{open ? '收起正文' : '展开全文'}</button>}
+  </div>;
 }
 
+/** The start of a comment a reply answers, as one plain line. */
+function excerpt(body: string) {
+  const first = body.split('\n').map(text => text.replace(/^[#>*\-+\s|`]+|[*_`|]+/g, '').trim()).find(Boolean) ?? '';
+  return first.length > 80 ? `${first.slice(0, 79)}…` : first;
+}
+
+/** A work item's comments in time order, each as Markdown; a reply first quotes the comment it answers. */
+function WorkComments({ comments }: { comments: readonly WorkComment[] }) {
+  const byId = new Map(comments.map(comment => [comment.id, comment]));
+  return <section className="work-card work-comments" aria-label="评论">
+    <header><h2>评论</h2><small>{comments.length}</small></header>
+    <ol>{comments.map(comment => {
+      const target = comment.replyTo !== undefined ? byId.get(comment.replyTo) : undefined;
+      return <li key={comment.id} className="work-comment" aria-label={`${comment.author || '未署名'}的评论`}>
+        <div className="work-comment-head"><strong>{comment.author || '未署名'}</strong>
+          <time dateTime={comment.createdAt}>{dateMinute(comment.createdAt)}</time></div>
+        {comment.replyTo !== undefined && <p className="work-comment-reply">{target
+          ? <>回复 <strong>{target.author || '未署名'}</strong>（{dateMinute(target.createdAt)}）：{excerpt(target.body)}</>
+          : '回复一条较早的评论'}</p>}
+        <SafeSessionMarkdown text={comment.body} />
+      </li>;
+    })}</ol>
+  </section>;
+}
 
 function rowMeta(row: Row, task: boolean) {
   if (task) {
@@ -290,6 +336,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
 }) {
   const [selectedStep, setSelectedStep] = useState<string>();
   // A phone's detail replaces the page's head: 「← #10 标题」 is its one title row (polyforge#318 W-B2).
+  // Off a phone the detail beside the list has 关闭详情, one in the list's place (a narrow page) 返回列表; the stylesheet
+  // shows one of them.
   const phone = usePhone();
   const path = `${api}/${section}/${encodeURIComponent(row.id)}?${new URLSearchParams({ profile: row.profile, ...(workspace ? { workspace } : {}) })}`;
   const { read, retry } = useRead(path, readDetail);
@@ -329,7 +377,9 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
       {!phone && <button type="button" className="shell-button work-link work-detail-back" data-back-action onClick={onList}><BackIcon />返回列表</button>}
       <div className="work-detail-title">{phone && <button type="button" className="shell-button shell-icon-button work-detail-back"
         data-back-action aria-label="返回列表" title="返回列表" onClick={onList}><BackIcon /></button>}<h2 tabIndex={-1}>{task || !item.goal ? titleOf(item) : `${displayRef(item)} ${item.goal}`}</h2>
-        <WorkStatus value={status} /></div>
+        <WorkStatus value={status} />
+        {!phone && <button type="button" className="shell-button shell-icon-button work-detail-close" aria-label="关闭详情" title="关闭详情"
+          onClick={onList}><CloseIcon /></button>}</div>
       {!task && item.content?.trim() && <WorkBody content={item.content} />}
       <dl className="work-fields">
         <dt>项目</dt><dd>{item.project || '未指定'}</dd>
@@ -372,12 +422,13 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
                   dispatch={dispatch} models={models} transcript={transcript} refresh={execution.version} variant="page" shownStatus={status} />
               </div> : <Note>暂无执行步骤</Note>}
     </section>}
+    {!task && item.comments && <WorkComments comments={item.comments} />}
     {!task && <footer className="work-job-answer" id="work-job-reply">
       <JobAnswerHistory answers={answers} target={target} question={question} />
       {showQuestion && question && (canAnswer && execution.startedAt !== undefined
         ? <JobAnswerForm answers={answers} target={target} question={question} readStartedAt={execution.startedAt} enabled
           canSubmit={execution.isCurrent} onResult={result => { if (result.kind === 'changed' || result.kind === 'ack') execution.retry(); }} />
-        : <div className="work-callout"><strong>待答问题</strong><p>{question.question}</p>
+        : <div className="work-callout"><strong>待答问题</strong><div className="work-question-text"><SafeSessionMarkdown text={question.question} /></div>
           <small>无法确认答复目标，请点「执行步骤」旁的「刷新」。</small></div>)}
     </footer>}
   </>;
@@ -430,9 +481,10 @@ function LaneConfirm({ wi, profile, workspace, onResumed }: { wi: string; profil
  * ×, Esc and 取消 close it at any time (owner 12-03); a create under way goes on, and a toast says how it ended
  * (`closed` in onCreated; onUnknown when it may have made the work item).
  */
-function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnknown }: {
+function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnknown, onFileInSession }: {
   workspace: string; pairs: readonly ScopeOption[]; initial: string;
   onClose: (unknown: boolean) => void; onCreated: (item: Row, closed: boolean) => void; onUnknown: () => void;
+  onFileInSession?: Props['onFileInSession'];
 }) {
   const closed = useClosed();
   const [pairKey, setPairKey] = useState(initial);
@@ -460,6 +512,37 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
   const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '';
   const locked = Boolean(state.sending || state.unknown);
   const close = () => onClose(Boolean(state.unknown));
+  const [chat, setChat] = useState<{ reading?: true; choices?: Workspace[]; note?: string }>({});
+
+  /** The new session's message box: the project, how the session files the work item, and what the form holds so far. */
+  const opening = (project: string, profile: string) => `我要在项目 ${project}（AIHub ${profile}）下建一张工单。请按 polyforge 技能的建票流程，`
+    + `先问清楚范围和验收，再用 pf file create 建票；建好后给出票号（${project}#编号）。\n\n想做的事：${[goal.trim(), content.trim()].filter(Boolean).join('\n')}`;
+  const openChat = (path: string) => {
+    if (!pair?.project || !onFileInSession) return;
+    onFileInSession(path, opening(pair.project, pair.profile));
+    onClose(false);
+  };
+  /**
+   * The workspaces of this host that map the chosen AIHub·项目, read now (a binding may have changed since the page
+   * read them): none says so and opens nothing, one opens at once, several are offered.
+   */
+  async function fileInSession() {
+    if (!pair?.project) return;
+    const { profile, project } = pair;
+    setChat({ reading: true });
+    let found: Workspace[];
+    try {
+      found = (await readIndex(new AbortController().signal)).workspaces
+        .filter(row => row.bindings.some(binding => binding.profile === profile && binding.projects.includes(project)));
+    } catch (error) {
+      if (!closed.current) setChat({ note: `无法读取这台主机的工作空间：${errorText(error)}` });
+      return;
+    }
+    if (closed.current) return;
+    if (!found.length) setChat({ note: `项目 ${project} 还没有绑定到这台主机的工作空间，请先在「设置 › 工作空间」里绑定，再在会话里建。` });
+    else if (found.length === 1) openChat(found[0].path);
+    else setChat({ choices: found });
+  }
   const unknownText = '无法确认工单是否已创建，请核对列表，勿重复创建。';
 
   async function create() {
@@ -496,10 +579,12 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
 
   return <Dialog title="建工单" onClose={close} onSubmit={() => { if (valid && !locked) void create(); }} footer={<>
     <Button onClick={close}>{state.unknown ? '关闭并刷新列表' : '取消'}</Button>
+    {onFileInSession && <Button className="work-create-chat" disabled={pair?.project === undefined || locked || Boolean(chat.reading)}
+      onClick={() => void fileInSession()}>{chat.reading ? '正在查找工作空间…' : '在会话里建'}</Button>}
     <Button kind="primary" type="submit" disabled={!valid || locked}>{state.sending ? '正在创建…' : lane ? '加入队列' : '登记'}</Button>
   </>}>
     <Field label="AIHub · 项目"><select value={pairKey} disabled={locked || pairs.length < 2} aria-label="AIHub · 项目"
-      onChange={event => setPairKey(event.target.value)}>
+      onChange={event => { setPairKey(event.target.value); setChat({}); }}>
       {pairs.map(row => <option key={row.key} value={row.key}>{row.label}</option>)}</select></Field>
     <Field label="标题"><input aria-label="标题" required maxLength={500} value={goal} readOnly={locked}
       placeholder="例如 检查发布说明" onChange={event => setGoal(event.target.value.replace(/[\r\n]+/g, ' '))} /></Field>
@@ -519,6 +604,11 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
     {lanes.error && <ErrorDetail detail={lanes.error}>无法读取工作流，现在只能登记。</ErrorDetail>}
     {lanes.error && <Button size="small" className="work-create-lanes-retry" onClick={() => setLanesRead(value => value + 1)}>重新读取工作流</Button>}
     {state.error && <ErrorDetail className="desktop-form-error" detail={state.detail}>{state.error}</ErrorDetail>}
+    {chat.note && <p className="work-create-chat-note" role="alert">{chat.note}</p>}
+    {chat.choices && <div className="work-create-chat-choices" role="group" aria-label="选择在哪个工作空间开会话">
+      <p>项目 {pair?.project} 绑定在这台主机的多个工作空间，选一个开会话：</p>
+      {chat.choices.map(row => <Button key={row.path} size="small" title={row.path} onClick={() => openChat(row.path)}>{row.name}</Button>)}
+    </div>}
   </Dialog>;
 }
 
@@ -531,8 +621,8 @@ function notFoundText(wi: string, range: Scope) {
     : `${where}中没有工单 ${wi}。`;
 }
 
-function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, answers, models, focus, onFocused, actions }: {
-  section: Section; onOpenRunning?: Props['onOpenRunning']; range: Scope;
+function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, answers, models, focus, onFocused, actions, onFileInSession }: {
+  section: Section; onOpenRunning?: Props['onOpenRunning']; range: Scope; onFileInSession?: Props['onFileInSession'];
   /** The title row's end, where 建工单 goes (the page's 「工单｜任务」 row is its title, UI-COPY R2). */
   actions: HTMLElement | null;
   /** The status labels shown (statusChoices'), all of them by default. */
@@ -549,6 +639,8 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const [linked, setLinked] = useState<Row>();
   const [creating, setCreating] = useState<string>();
   const [notice, setNotice] = useState<Notice>();
+  /** A work item a reference in the shown detail opened (WorkRefs): handled as a link's focus request. */
+  const [referenced, setReferenced] = useState<WorkItemFocus>();
   const task = section === 'tasks';
   const label = task ? '任务' : '工单';
   const prompt = task ? '搜索任务或项目' : '搜索工单、项目或编号';
@@ -587,14 +679,23 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   useLayoutEffect(() => { if (listPane.current) listPane.current.scrollTop = 0; }, [path]);
   useLayoutEffect(() => {
     if (detailRef.current) detailRef.current.scrollTop = 0;
-    if (selection) detailRef.current?.querySelector('h2')?.focus();
+    if (selection) {
+      // A link's work item may lie further down the list: its row comes into view beside the detail.
+      const row = Array.from(listRef.current?.querySelectorAll<HTMLElement>('button[data-id]') ?? []).find(button => button.dataset.id === selection.id);
+      if (row?.checkVisibility()) row.scrollIntoView({ block: 'nearest' });
+      detailRef.current?.querySelector('h2')?.focus();
+    }
     else if (returnFocus.current) {
       const row = Array.from(listRef.current?.querySelectorAll('button') ?? []).find(button => button.dataset.id === returnFocus.current);
       row?.focus();
       returnFocus.current = undefined;
     }
   }, [selection?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const request = referenced ?? focus;
+  const handled = () => { if (referenced) setReferenced(undefined); else onFocused(); };
   useEffect(() => {
+    const focus = request;
+    const onFocused = handled;
     if (!focus || task !== 'task' in focus || !listing) return;
     // Team messages may name a work item by its slug (polyforge#286) instead of its wi_ ID.
     const found = 'task' in focus ? rows.find(row => row.id === focus.task && row.profile === focus.profile)
@@ -634,7 +735,9 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       return () => controller.abort();
     }
     onFocused();
-  }, [focus, listing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [request, listing]); // eslint-disable-line react-hooks/exhaustive-deps
+  const project = !task ? selection?.project : undefined;
+  const refs = useMemo(() => project === undefined ? undefined : { project, open: (wi: string) => setReferenced({ wi }) }, [project]);
 
   return <>
     {/* A phone's is the title row's 「＋」 (polyforge#318 W-B1), named 建工单 as the desktop's button reads. */}
@@ -643,7 +746,9 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }} />
       : <Button kind="primary" className="work-create-open"
         icon={<Icon name="plus" />} onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }}>建工单</Button>, actions)}
-    {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} onClose={unknown => {
+    {/* A phone files by the form only (it keeps the main things). */}
+    {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} onFileInSession={phone ? undefined : onFileInSession}
+      onClose={unknown => {
       setCreating(undefined);
       if (unknown) unknownCreate();
     }} onUnknown={unknownCreate} onCreated={(item, closed) => {
@@ -671,7 +776,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       <EmptyState tone="alert" actions={listing.failure && <FailureReason failure={listing.failure} />}>
         {listing.unavailable || `${label}列表暂不可用。`}
       </EmptyState>
-    </> : <div className={`work-columns${selection ? ' has-selection' : ''}`}>
+    </> : <div className={`work-columns work-items-columns${selection ? ' has-selection' : ''}`}>
       <div className="work-list-pane">
         {/* The filter row heads the list column only, so the detail column starts level with it (design work.js:141).
             One row, the dropdowns first (owner 2026-12-02): 项目, 类型, 状态, then search in the remaining width, a magnifier
@@ -707,8 +812,9 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         </section>
       </div>
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>
-        {selection ? <ItemDetail key={selection.id} row={selection} section={section} workspace={workspace} onOpenRunning={onOpenRunning} answers={answers}
-          models={models} onList={() => { returnFocus.current = selection.id; setSelected(undefined); }} />
+        {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={selection.id} row={selection} section={section} workspace={workspace}
+          onOpenRunning={onOpenRunning} answers={answers} models={models}
+          onList={() => { returnFocus.current = selection.id; setSelected(undefined); }} /></WorkRefs.Provider>
           : <div className="work-card work-detail-empty"><Note>{task ? '从左侧选择一项任务。' : '从左侧选择一张工单。'}</Note></div>}
       </section>
     </div>}
@@ -716,7 +822,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
 }
 
 export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddWorkspace, focusRequest, onFocusDone, scope,
-  workspaceRevision }: Props) {
+  workspaceRevision, onFileInSession }: Props) {
   const [section, setSection] = useState<Section>('work-items');
   const range = useScope(scope, 'filter', !blocked, workspaceRevision);
   const { status } = range;
@@ -755,7 +861,7 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
       </EmptyState> : status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />
         : <WorkSection key={section} section={section} onOpenRunning={onOpenRunning} range={range}
           filter={filter} onFilter={setFilter} type={type} onType={setType} answers={answers} models={models}
-          focus={focusRequest} onFocused={() => onFocusDone?.()} actions={actions} />}
+          focus={focusRequest} onFocused={() => onFocusDone?.()} actions={actions} onFileInSession={onFileInSession} />}
     </div>
   </main>;
 }

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { backgroundId, matchWorkspace, nameProviders } from '@polyforge/shared';
+import type { DebugHolds, MaintenanceHold } from '@polyforge/shared';
 import { claudeTranscript } from './adapters/claude-fork.ts';
 import type { Adapter } from './adapters/types.ts';
 import { Auth, sameOrigin } from './auth.ts';
@@ -35,7 +36,7 @@ import { createHostHealth } from './host-health.ts';
 import { createHostRemote } from './host-remote.ts';
 import { createHostImage } from './host-image.ts';
 import { createHostUpdate } from './host-update.ts';
-import { HttpError, json, readJson, refused, requestAborted } from './http.ts';
+import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { maxSessionCommandBytes, readImages } from './images.ts';
 import { importV02Sessions } from './import-v02-sessions.ts';
@@ -44,6 +45,7 @@ import { createMemoryRoute } from './memory.ts';
 import { createMigrations } from './migrations.ts';
 import { createOrigins, remoteRefusal } from './origins.ts';
 import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.ts';
+import { serveFrame } from './preview-frame.ts';
 import { createHarnessEnv, maxHarnessEnvRequestBytes } from './harness-env.ts';
 import { createHarnessInstructions, maxInstructionsRequestBytes } from './harness-instructions.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
@@ -69,6 +71,7 @@ import { serveApp } from './static.ts';
 import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from './store.ts';
 import type { Harness, Session } from './store.ts';
 import { createTeamMessagesRoute } from './team-messages.ts';
+import { createAlertsRoute } from './alerts.ts';
 import { maxUploadBytes, storeUpload } from './uploads.ts';
 import { createWorkItemsRoute } from './work-items.ts';
 import { createWorkflows } from './workflows.ts';
@@ -86,6 +89,18 @@ const remoteReconnecting = '主机正在重新连接 Tailscale，请稍后重试
 const remoteRetrySeconds = 2;
 const readOnlySession = '工作空间已删除，此会话只读：可以查看、复制，或另起新会话继续。';
 const agentRoute = /^\/api\/agent\/([A-Za-z0-9_-]{1,128})(\/lease)?$/;
+/** Fetch Metadata destinations that embed the answer in another page. */
+const embedded = new Set(['iframe', 'frame', 'object', 'embed', 'fencedframe']);
+
+/** A maintenance hold in the refusal's own words: `containers`, `session <id> (turn+runtimeBusy)`. */
+const holdName = (hold: MaintenanceHold) => hold.item === 'session' ? `session ${hold.sessionId} (${hold.holds.join('+')})` : hold.item;
+
+/** A write's route for the 调试 panel: its first two segments after /api/, any other than a plain word read as `:id`. */
+function writeRoute(path: string): string {
+  const [, api, ...rest] = path.split('/');
+  if (api !== 'api') return 'other';
+  return ['/api', ...rest.slice(0, 2).map(part => /^[a-z][a-z0-9-]{0,31}$/.test(part) ? part : ':id')].join('/');
+}
 
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config)) {
   const startedAt = Date.now();
@@ -93,7 +108,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const { executable } = harnesses;
   // PF_STATION_ORIGIN and, while 对外访问 is connected, the tailnet name: each request is answered on the one its
   // Host names (origins.ts), and the 对外访问 module sets the remote one through `origins.setRemote`.
-  const origins = createOrigins(config.origin, { remoteHttp: config.remoteHttp });
+  const origins = createOrigins(config.origin, { remoteHttp: config.remoteHttp, preview: config.previewOrigin });
   const auth = new Auth(config.password, state);
   // A workspace's delete is held by a running session or an open terminal in its folder, and keeps its sessions.
   const inside = (cwd: string, path: string) => matchWorkspace([{ path }], cwd) !== undefined;
@@ -122,7 +137,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     // 设置 → 项目 reads and changes each Cell's AIHub projects, not a workspace's pairs; 设置 → 用户 an admin's users.
     createProjectsRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }), createUsersRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }),
     // The AIHub 大盘 reads one Cell's AIHub as its key may read it, not a workspace's pairs (dashboard.ts).
-    createDashboardRoute({ pf, cwd: workspace, scope: workspaces.scope, builtin: aihub.defaultCell })];
+    createDashboardRoute({ pf, cwd: workspace, scope: workspaces.scope, builtin: aihub.defaultCell }),
+    // A paired phone's poll for its alert notifications: every serving Cell's open alert records (alerts.ts).
+    createAlertsRoute({ pf, cwd: workspace })];
   const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
   // Paired phones (devices.ts): claim, device login and the host's own CA (host-ca.ts) run before the session check; the
   // rest are session routes. A removed device's streams, terminals and Claude logins end at once.
@@ -142,7 +159,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // terminals once the page confirmed, and reports `switching` while the update holds the maintenance lease.
   // The Bundle layer of the page's two-layer update; the image layer is the next route.
   routes.push(createHostUpdate({ state, terminals: workspaceShell, bootstrap: config.bootstrap,
-    maintaining: () => checkingMaintenance || currentMaintenance() !== undefined }).handle);
+    maintaining: () => currentMaintenance() !== undefined }).handle);
   // GET /api/host/image and /api/host/image/check (host-image.ts): the image facts (base.json, a legacy image), the
   // channel's newest image and whether it is an image update; the Bundle check's requires.base gate rides along.
   routes.push(createHostImage({ host: { stateHost: config.stateHost, workspaceHost: config.workspaceHost },
@@ -194,8 +211,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     } });
   routes.push(rebuild.handle);
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
-  // services; GET /api/preview/ports is the page's list. Step agents hold no host login: neither answers them.
-  const preview = createPreview({ denied: [...hostPorts, config.port], workspace });
+  // services; GET /api/preview/ports is the page's list and names the preview origin the 网页 tab loads a port from
+  // (origins.ts). Step agents hold no host login: none of them answers them, the preview origins included.
+  const preview = createPreview({ denied: [...hostPorts, config.port], workspace, previewOf: home => origins.previewOf(home) });
   routes.push(preview.route);
   const modelConnections = createModelConnections({ state, cwd: workspace, ready: harnesses.ready,
     modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
@@ -281,8 +299,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const requestIds = createRequestIds();
   /** A write's request ID, scoped to its login and route; none for a read, a request without one or before a login. */
   function requestKey(req: IncomingMessage): string | undefined {
-    // A preview's Idempotency-Key is the dev server's own (preview.ts).
-    if (isPreviewTarget(req.url)) return;
+    // A preview's Idempotency-Key is the dev server's own (preview.ts); a preview origin keeps no write of the host's.
+    if (isPreviewTarget(req.url) || origins.match(req)?.previewOf) return;
     const id = req.headers['idempotency-key'];
     if (req.method === 'GET' || req.method === 'HEAD' || id === undefined) return;
     if (!validId(id)) throw new HttpError(400, 'Invalid Idempotency-Key.', { accepted: false, ok: false, outcome: 'refused' });
@@ -293,15 +311,42 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // message time when this service first listed it, so only messages after that read as unread (nothing is written).
   const seenSince = new Map<string, number>();
   let closing = false;
-  let writes = 0;
-  let checkingMaintenance = false;
+  // The write requests admitted and not answered yet, each with its route (writeRoute) and start: they hold off maintenance.
+  const writes = new Set<{ route: string; since: number }>();
   let maintenance: { owner: string; expiresAt: number } | undefined;
+
+  /** Each host-wide hold's current value, read synchronously (the 调试 panel's and maintenance's). */
+  function hostHolds(): DebugHolds {
+    let oldest: { route: string; since: number } | null = null;
+    for (const write of writes) if (!oldest || write.since < oldest.since) oldest = write;
+    return {
+      writes: { count: writes.size, oldest: oldest && { ...oldest } },
+      harnesses: harnesses.busy, terminals: workspaceShell.busy, claudeAccount: claudeAccount.busy, github: github.busy,
+      remote: remote.busy, hostEnv: hostEnv.busy, containers: containers.busy, systemPackages: systemPackages.busy,
+      rebuild: rebuild.busy,
+    };
+  }
+
+  /** What holds off maintenance now: the host's holds, then each session host's (only the hosts already made). */
+  function maintenanceHolds(): MaintenanceHold[] {
+    const { writes: inFlight, ...flags } = hostHolds();
+    const held: MaintenanceHold[] = inFlight.count ? [{ item: 'writes' }] : [];
+    for (const [item, on] of Object.entries(flags) as [Exclude<MaintenanceHold['item'], 'session' | 'writes'>, boolean][]) {
+      if (on) held.push({ item });
+    }
+    for (const [sessionId, host] of hosts) {
+      const holds = host.holds();
+      if (holds.length) held.push({ item: 'session', sessionId, holds });
+    }
+    return held;
+  }
 
   // The 调试 panel's readers (debug-snapshot.ts): each reads, none changes what it reads — the lease is compared, never
   // dropped (currentMaintenance would), and only the hosts already made are listed (hostFor would make one).
   const debugSources: DebugSources = {
     startedAt,
-    maintenance: () => checkingMaintenance || (maintenance !== undefined && performance.now() < maintenance.expiresAt),
+    maintenance: () => maintenance !== undefined && performance.now() < maintenance.expiresAt,
+    holds: hostHolds,
     streams: (token, self) => events.debug(token, self),
     terminals: () => ({ running: workspaceShell.running, detached: workspaceShell.detached }),
     sessions: () => [...hosts.values()].map(host => host.debug()),
@@ -322,30 +367,15 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     }
     authorizeRequest(token);
     const lease = currentMaintenance();
-    if (checkingMaintenance || (lease && lease.owner !== token)) {
-      throw new HttpError(409, 'Workstation maintenance is already in progress.');
-    }
+    if (lease && lease.owner !== token) throw new HttpError(409, 'Workstation maintenance is already in progress.');
     if (input.action === 'leave') {
       maintenance = undefined;
       return json(res, 200, { maintenance: false });
     }
+    // From the holds read to the lease taken nothing awaits, so no write is admitted in between.
     if (!lease) {
-      const active = () => [...hosts.values()].some(host => {
-        const { running, awaitingInput } = host.status();
-        return running || awaitingInput;
-      });
-      if (writes || harnesses.busy || workspaceShell.busy || claudeAccount.busy || github.busy || remote.busy || hostEnv.busy || containers.busy || systemPackages.busy || rebuild.busy || active()) throw new HttpError(409, 'Workstation is busy.');
-      // Reserve write admission before observing hosts. Their lock snapshots also
-      // cover native activity and retiring or dispatching runtimes outside a turn.
-      checkingMaintenance = true;
-      try {
-        const options = await Promise.allSettled([...hosts.values()].map(host =>
-          host.harnessOptions(false, () => authorizeRequest(token))));
-        authorizeRequest(token);
-        if (options.some(result => result.status === 'rejected' || result.value.locked) || active()) {
-          throw new HttpError(409, 'Workstation is busy.');
-        }
-      } finally { checkingMaintenance = false; }
+      const busy = maintenanceHolds();
+      if (busy.length) throw new HttpError(409, `Workstation is busy: ${busy.map(holdName).join(', ')}.`, { busy });
     }
     maintenance = { owner: token, expiresAt: performance.now() + maintenanceLeaseMs };
     return json(res, 200, { maintenance: true });
@@ -502,7 +532,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
    * names an origin of this station (while 对外访问 reconnects, a retryable 503), 对外访问's D2, a plain path.
    */
   function admit(req: IncomingMessage, refused: (status: number, message: string, extra?: Data) => HttpError,
-    setHeader: (name: string, value: string) => void): { origin: URL; url: URL } {
+    setHeader: (name: string, value: string) => void): { origin: URL; url: URL; previewOf?: URL } {
     if (closing) throw refused(503, shuttingDown);
     const matched = origins.match(req);
     if (!matched) {
@@ -516,15 +546,44 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     }
     const outsider = remoteRefusal(req, matched);
     if (outsider) throw refused(403, outsider);
-    const { origin } = matched;
+    const { origin, previewOf } = matched;
     if (!req.url?.startsWith('/') || req.url.startsWith('//') || req.url.includes('\\')) throw refused(400, '请求路径无效。');
-    return { origin, url: new URL(req.url, origin) };
+    return { origin, url: new URL(req.url, origin), ...(previewOf && { previewOf }) };
   }
 
-  /** Why a preview request is refused before its port is looked at: another origin (403) or no host login (401). */
+  /**
+   * Why a host origin's preview request is refused before its port is looked at: another origin, or a frame of any page
+   * (a dev page in a frame of the host origin would be the host page's own origin: the 网页 tab frames a preview origin),
+   * 403; no host login, 401.
+   */
   function previewRefusal(req: IncomingMessage, origin: URL): 401 | 403 | undefined {
-    if (!sameOrigin(req, origin)) return 403;
+    if (!sameOrigin(req, origin) || embedded.has(String(req.headers['sec-fetch-dest']))) return 403;
     if (!auth.authenticated(req)) return 401;
+  }
+
+  /**
+   * Why a preview origin's request is refused (`home`: the host origin it belongs to; `frame`: the frame page). Its own
+   * origin passes as on the host origin; another page of the same site (the host page, above all) passes only when it
+   * navigates to a dev page as a page, or frames the frame page — never by a fetch, a subresource or a frame of a dev
+   * page itself. The login is the host origin's cookie.
+   */
+  function previewOriginRefusal(req: IncomingMessage, origin: URL, home: URL, frame: boolean): 401 | 403 | undefined {
+    const dest = req.headers['sec-fetch-dest'];
+    const sameSite = (req.method === 'GET' || req.method === 'HEAD') && req.headersDistinct.origin === undefined &&
+      req.headers['sec-fetch-site'] === 'same-site' && req.headers['sec-fetch-mode'] === 'navigate' &&
+      (dest === 'document' || (frame && dest === 'iframe'));
+    if (!sameOrigin(req, origin) && !sameSite) return 403;
+    if (!auth.authenticated(req, home)) return 401;
+  }
+
+  /** A preview origin answers dev pages and the 网页 tab's frame page alone (origins.ts): no API, no page, no login. */
+  function previewOrigin(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL, home: URL): Promise<void> | void {
+    const path = url.pathname;
+    const frame = path.startsWith('/frame/');
+    if (!frame && path !== '/preview' && !path.startsWith('/preview/')) throw new HttpError(404, 'Not found.');
+    const refusal = previewOriginRefusal(req, origin, home, frame);
+    if (refusal) return preview.refusePage(res, refusal);
+    return frame ? serveFrame(req, res, url, home) : preview.serve(req, res, url, origin, home);
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -534,14 +593,19 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const write = method !== 'GET' && method !== 'HEAD';
     const refused = (status: number, message: string, extra: Data = {}) =>
       new HttpError(status, message, write ? { ...extra, ok: false, outcome: 'refused' } : extra);
-    const { origin, url } = admit(req, refused, (name, value) => res.setHeader(name, value));
+    const { origin, url, previewOf } = admit(req, refused, (name, value) => res.setHeader(name, value));
+    if (previewOf) return previewOrigin(req, res, url, origin, previewOf);
     const path = url.pathname;
     // A preview (preview.ts) writes nothing of the host's: no request IDs, no write admission, no maintenance refusal.
     if (path === '/preview' || path.startsWith('/preview/')) {
       const refusal = previewRefusal(req, origin);
       return refusal ? preview.refusePage(res, refusal) : preview.serve(req, res, url, origin);
     }
-    if (web && (path === '/app' || path.startsWith('/app/'))) return serveApp(req, res, web, url);
+    if (web && (path === '/app' || path.startsWith('/app/'))) {
+      // The page frames its 网页 tabs from its preview origin and nothing else (renderer index.html leaves frame-src to this).
+      res.setHeader('content-security-policy', `frame-src ${origins.previewOf(origin)?.origin ?? "'none'"}`);
+      return serveApp(req, res, web, url);
+    }
     // The bare host address (typed on a phone, say) opens the page rather than the API's 404.
     if (web && path === '/' && (method === 'GET' || method === 'HEAD')) {
       res.writeHead(302, { location: `/app/${url.search}` }).end();
@@ -598,17 +662,17 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     if (path === resourcesPath) return handleResources(req, res, url, token, authorizeRequest);
 
     const agent = method === 'POST' && path === '/api/agent/new' ? null : agentRoute.exec(path);
-    let writing = false;
+    let writing: { route: string; since: number } | undefined;
     const admitWrite = () => {
       try { authorizeRequest(token); } catch (error) {
         throw error instanceof HttpError ? refused(error.status, error.message, error.extra) : error;
       }
-      if (checkingMaintenance || currentMaintenance()) {
+      if (currentMaintenance()) {
         if (!req.complete) res.setHeader('connection', 'close');
         throw refused(409, '主机正在维护，请稍后再试。', { accepted: false });
       }
-      writing = true;
-      writes++;
+      writing ??= { route: writeRoute(path), since: Date.now() };
+      writes.add(writing);
     };
     try {
       // Agent POSTs also carry read-only lease/options queries. Admit their
@@ -619,7 +683,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         admitWrite();
       }
       return await handleApi(req, res, url, origin, token, agent, admitWrite);
-    } finally { if (writing) writes--; }
+    } finally { if (writing) writes.delete(writing); }
   }
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL, token: string,
@@ -1030,7 +1094,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const before = contextRoute ? url.searchParams.get('before') : undefined;
       const tail = Number(url.searchParams.get('tail') ?? '50');
       if ((contextRoute && !validId(before)) || !Number.isInteger(tail) || tail < 1 || tail > 200) throw new HttpError(400, 'Invalid history page.');
-      return json(res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined) });
+      return compressedJson(req, res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined) });
     }
     if (agent) {
       const [, id, action] = agent;
@@ -1071,6 +1135,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         }
         case 'prompt': {
           const images = readImages(input.images);
+          // The page's request ID names the message it echoes (host.ts stamp); requestKey has checked it.
+          const header = req.headers['idempotency-key'];
+          const sendId = typeof header === 'string' && validId(header) ? header : undefined;
           if (typeof input.message !== 'string' || input.message.length > 100_000 || input.message.includes('\0') ||
               (!input.message.trim() && !images.length)) {
             throw new HttpError(400, 'Prompt is empty or invalid.', { accepted: false });
@@ -1078,10 +1145,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
           if (input.editOf !== undefined) {
             if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw new HttpError(400, 'Invalid message to edit from.', { accepted: false });
             const rowId = input.editOf;
-            await host.edit(input.message, images, rowId, () => rewindSession(store, session, rowId), () => authorizeRequest(token));
-          } else if (input.streamingBehavior === undefined) host.prompt(input.message, images);
+            await host.edit(input.message, images, rowId, () => rewindSession(store, session, rowId), () => authorizeRequest(token), sendId);
+          } else if (input.streamingBehavior === undefined) host.prompt(input.message, images, undefined, sendId);
           else if (input.streamingBehavior === 'steer' || input.streamingBehavior === 'followUp') {
-            await host.deliver(input.message, input.streamingBehavior, images);
+            await host.deliver(input.message, input.streamingBehavior, images, sendId);
           } else throw new HttpError(400, 'Invalid prompt delivery mode.', { accepted: false });
           break;
         }
@@ -1116,8 +1183,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     socket.on('error', () => socket.destroy());
     const headers: Record<string, string> = {};
     try {
-      const { origin, url } = admit(req, (status, message) => new HttpError(status, message), (name, value) => { headers[name] = value; });
-      const refusal = previewRefusal(req, origin);
+      const { origin, url, previewOf } = admit(req, (status, message) => new HttpError(status, message), (name, value) => { headers[name] = value; });
+      const refusal = previewOf ? previewOriginRefusal(req, origin, previewOf, false) : previewRefusal(req, origin);
       if (refusal) return rawReply(socket, refusal, refusal === 401 ? loginRequired : '请求来源不被允许。');
       void preview.upgrade(req, socket, head, url, origin).catch(() => socket.destroy());
     } catch (error) {
