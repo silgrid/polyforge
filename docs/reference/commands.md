@@ -655,11 +655,13 @@ a status is named (`pf queue --status`, the list filter).
   names the same kinds. Only `blocks` holds the second side back.
 - `pf queue --source human|ai|schedule|schedule:<name>` filters by who
   filed the work item (`?source=`; list mode only, refused with
-  `--ready`). The station stamps `source`: a person's create is `human`,
-  a workflow step's `ai`, a step whose `hub.attrs` lists `claim_for` keeps
-  its scheduled work item's `schedule:<name>`; AIHub trusts a body's `source` only on a
-  machine-signed create, and only a `schedule:<name>` create with a lane
-  may be filed `ready`.
+  `--ready`). The station stamps `source`: a create the page makes is
+  `human`; a create through the station's `/aihub` proxy is `ai` (a
+  `pf file create` too, run by a person in a terminal, a session agent
+  or a script); a workflow step's `ai`, a step whose `hub.attrs` lists
+  `claim_for` keeps its scheduled work item's `schedule:<name>`; AIHub
+  trusts a body's `source` only on a machine-signed create, and only a
+  `schedule:<name>` create with a lane may be filed `ready`.
 - A run's end moves to `wrapping` (the session kept) and then `done`;
   `pf ops end-session` takes a `running`, `paused` or `wrapping` work item
   back to `ready`.
