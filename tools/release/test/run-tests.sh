@@ -1959,11 +1959,38 @@ ok 'rehearse.sh：preflight 失败（环境）→ 2，结果 error' bash -c '[[ 
 rm -f "$RK/rc/"*
 RK_RC=$(rk_reh nocommit --commit no-such-ref)
 ok 'rehearse.sh：提交不存在 → 2，结果 error 并写明原因' bash -c '[[ $1 == 2 ]] && jq -e ".status == \"error\" and (.reason | test(\"no-such-ref\"))" "$2/nocommit.json" > /dev/null' _ "$RK_RC" "$RK"
-ok '.polyforge/rehearsal.json：契约 1，命令是 rehearse.sh，每条 release_paths 都匹配到仓库里的文件，发布工具与 rehearse.sh 在内' bash -c '
-  f=$1/.polyforge/rehearsal.json; jq -e ".contract == 1 and .run.command == [\"bash\", \".polyforge/rehearse.sh\"] and .rerun.command[1] == \".polyforge/rehearse.sh\"
-    and (.release_paths | index(\"tools/release/**\") != null and index(\".polyforge/rehearse.sh\") != null)
-    and (.daily_after | test(\"^[0-2][0-9]:[0-5][0-9]$\"))" "$f" > /dev/null || exit 1
-  while IFS= read -r g; do [[ -n $(git -C "$1" ls-files -- ":(glob)$g") ]] || { echo "没有文件匹配 $g"; exit 1; }; done < <(jq -r ".release_paths[]" "$f")' _ "$KIT/../.."
+# unmatched_release_paths ROOT: the release_paths globs of ROOT's rehearsal.json no tracked file matches. A glob inside a
+# fragment directory .polyforge/fragments.conf declares (doc=<file> <dir>) is exempt: a release assembles the fragments
+# into their file and empties the directory, and the glob must hold on both sides of that.
+unmatched_release_paths() {
+  local root=$1 g dirs=() line rest
+  while IFS= read -r line; do
+    [[ $line == doc=* ]] || continue
+    read -r _ rest <<< "${line#doc=}"
+    [[ -n $rest ]] && dirs+=("${rest%/}/")
+  done < <(cat "$root/.polyforge/fragments.conf" 2> /dev/null)
+  while IFS= read -r g; do
+    [[ -n $(git -C "$root" ls-files -- ":(glob)$g") ]] && continue
+    local exempt=0 d
+    for d in "${dirs[@]}"; do [[ $g == "$d"* ]] && exempt=1; done
+    (( exempt )) || echo "$g"
+  done < <(jq -r ".release_paths[]" "$root/.polyforge/rehearsal.json")
+}
+RP=$T/release-paths
+mkdir -p "$RP/.polyforge" "$RP/tools" && git -C "$RP" init -q && echo x > "$RP/tools/a.sh"
+printf 'doc=docs/upgrade.md docs/upgrade.d\n' > "$RP/.polyforge/fragments.conf"
+printf '{"release_paths": ["tools/**", "docs/upgrade.d/**", "gone/**"]}\n' > "$RP/.polyforge/rehearsal.json"
+git -C "$RP" add -A
+eq 'release_paths：片段目录拼接后为空也不算没匹配（fragments.conf 声明的目录），别的空 glob 照报' 'gone/**' unmatched_release_paths "$RP"
+rehearsal_json_ok() {   # rehearsal_json_ok ROOT: ROOT's rehearsal.json names the procedure, the kit and real paths
+  local f=$1/.polyforge/rehearsal.json left
+  jq -e '.contract == 1 and .run.command == ["bash", ".polyforge/rehearse.sh"] and .rerun.command[1] == ".polyforge/rehearse.sh"
+    and (.release_paths | index("tools/release/**") != null and index(".polyforge/rehearse.sh") != null)
+    and (.daily_after | test("^[0-2][0-9]:[0-5][0-9]$"))' "$f" > /dev/null || return 1
+  left=$(unmatched_release_paths "$1")
+  [[ -z $left ]] || { echo "没有文件匹配：$left"; return 1; }
+}
+ok '.polyforge/rehearsal.json：契约 1，命令是 rehearse.sh，每条 release_paths 都匹配到仓库里的文件（片段目录除外），发布工具与 rehearse.sh 在内' rehearsal_json_ok "$KIT/../.."
 # The smokes' own keep-going: lib/smoke/keepgoing.mjs (ui-check)
 ok 'keepgoing.mjs：SMOKE_KEEP_GOING=1 时失败的段记下，后面的段照跑，最后一次报全部' node --input-type=module -e '
   const { checklist } = await import(process.argv[1]);
