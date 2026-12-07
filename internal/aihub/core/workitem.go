@@ -28,9 +28,16 @@ import (
 // WIManager is the work-item state machine.
 type WIManager struct {
 	db *DB
+	// leases judges a write's optional lease_fence; nil refuses a fenced
+	// write rather than letting it through unchecked.
+	leases *LeaseManager
 }
 
 func NewWIManager(db *DB) *WIManager { return &WIManager{db: db} }
+
+// SetLeases binds the lease store a fenced write is judged against (the
+// server does it once at assembly, over the same database).
+func (m *WIManager) SetLeases(l *LeaseManager) { m.leases = l }
 
 // CreateRequest is the POST /api/v1/work-items body.
 type CreateRequest struct {
@@ -819,6 +826,13 @@ func refuseUnbindWhileBlockingTx(tx *sql.Tx, wiID string) error {
 // carries (polyforge#72 AC4: the daemon's analysis write re-reads and
 // rewrites only its section, so an owner edit elsewhere never gets
 // overwritten). Without the key the write behaves exactly as before.
+//
+// lease_fence (optional, not a field): {kind, request_id, token} — the
+// write lands only while that request still holds its lease on this work
+// item (CheckFence, judged inside this write's transaction, after the
+// single writer is ours); otherwise CORE-409 LEASE_LOST and nothing
+// changes. A machine whose analysis round expired or was taken over
+// therefore cannot overwrite the round that replaced it.
 func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, actor string) (*WIView, error) {
 	expected := ""
 	if raw, ok := fields["expected_updated_at"]; ok {
@@ -828,6 +842,16 @@ func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, ac
 		}
 		if _, err := time.Parse(time.RFC3339, expected); err != nil {
 			return nil, Fail(api.ErrCoreBadInput, "", "expected_updated_at %q is not an RFC3339 timestamp", expected)
+		}
+	}
+	var fence *LeaseFence
+	if raw, ok := fields["lease_fence"]; ok {
+		delete(fields, "lease_fence")
+		if json.Unmarshal(raw, &fence) != nil || fence == nil {
+			return nil, Fail(api.ErrCoreBadInput, "LEASE_BAD_REQUEST", "lease_fence must be {kind, request_id, token}")
+		}
+		if m.leases == nil {
+			return nil, Fail(api.ErrCoreBadInput, "LEASE_BAD_REQUEST", "this store serves no lease_fence")
 		}
 	}
 	// Bundle fields (w140): parsed up front (pure — no DB access); the R2
@@ -883,6 +907,11 @@ func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, ac
 	// holds its bundle-bound parent until it is detached (polyforge#77).
 	if isTerminal(status) && !(detach && len(fields) == 1) {
 		return nil, Fail(api.ErrCoreGone, "TERMINAL_STATE", "work item is in terminal state %s", status)
+	}
+	if fence != nil {
+		if err := m.leases.CheckFence(tx, id, *fence); err != nil {
+			return nil, err
+		}
 	}
 	if expected != "" && !w72SameVersion(expected, updatedAt) {
 		return nil, Fail(api.ErrCoreConflict, "CONTENT_STALE",

@@ -197,7 +197,9 @@ read fails the verb naming the Cell.
 **The analysis mechanism (polyforge#72).** `pf file create` of an execution
 ticket on a lane that requires acceptance, whose content has no `## 分析`
 section, asks this machine's daemon (`POST /analysis/enqueue`) to schedule
-one analysis task: the output names the task id, says 分析已排队 (the task lane
+one analysis task — after registering the ticket's analysis round at the
+AIHub (below: a ticket another machine is analyzing is not scheduled): the
+output names the task id, says 分析已排队 (the task lane
 is full, or older requests still wait — the request is persisted, survives
 a daemon restart, and dispatches in enqueue order; an analysis a daemon stop
 interrupted is re-queued at most twice, one the owner ended with
@@ -244,9 +246,32 @@ unconfirmed (auto-pull skips the ticket, `pf queue` marks
 paused or terminal ticket, one with a local execution job, a running
 analysis task or a pending analysis request is refused with the reason and
 the ticket unchanged; a confirm before the task writes abandons that round,
-and the task's later write is still refused. The strong guarantee covers
-this machine's daemon only: another machine's auto-pull relies on the
-ticket's unconfirmed marker, not on this machine's queue.
+and the task's later write is still refused.
+
+**One analysis round per ticket across machines (polyforge#246).** Every
+machine sharing one AIHub sees the same rounds: a ticket has at most one
+analysis round at a time, held at the AIHub as the ticket's `analysis` lease
+(the request id is the round id — the redo request id, or `ana_…` for a
+create-time analysis). A redo and a create-time analysis register the round
+before anything is queued, spawned or written; a ticket another machine's
+round holds is refused `DAEMON-409` naming it — `analysis round <round> of
+<ticket> is held by machine <machine> until <time>` — the redo leaving the
+ticket unchanged and the create saying 未安排分析 with that reason. The daemon
+renews its round every 60 s while the ticket has a request queued, a redo
+being prepared or an analysis task running there, and releases it when none
+remains (a task that ends, a request dropped); a round whose machine stops
+renewing it — the machine crashed or lost the AIHub — lapses after 5 minutes
+on the AIHub's clock and the next redo registers. The redo marker and every
+`pf task analysis-write` carry the round as the write's fence: a round that
+lapsed, was released or another machine took over is refused (the task's
+write answers `DAEMON-409`, the ticket byte-identical, never retried). A
+restarted daemon releases the rounds it can no longer renew and registers a
+replayed request again (one another machine registered meanwhile is dropped,
+logged). An AIHub that predates analysis rounds refuses the registration:
+redo and the create-time analysis answer that the AIHub must be upgraded
+first. So upgrade the AIHub before the machines; a machine still on the
+previous release registers no round and its writes carry no fence, so the
+guarantee holds once every machine runs this release.
 
 A third mark is lane-independent (polyforge#77): a bundle-bound parent waits
 for each child that is not wrapped (aihub's `waiting_for` entries with
@@ -2823,7 +2848,8 @@ telemetry only; no dispatch ever depended on it.
 
 **Job cap:** `pf ops max N` applies at once and lasts until the station
 restarts; every start takes the configured cap (an explicit
-`--max-concurrent-jobs`, else the `[daemon]` table, else 4). A reload
+`--max-concurrent-jobs`, else the `[daemon]` table, else the host's
+default — CPUs − 2, at most one per 2.5 GiB of memory, [config.md](config.md)). A reload
 that **changes** `max_concurrent_jobs` also overrides a temporary
 `pf ops max` (last action wins), while an unrelated reload leaves the
 temporary value in force. The cap is never persisted; `pf ops max` and
