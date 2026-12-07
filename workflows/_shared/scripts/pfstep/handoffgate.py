@@ -52,11 +52,13 @@ LOOP_RE = re.compile(r"\b(for|while|until|loop|poll\w*|retry\w*|eventually|waitF
 LOOP_WINDOW = 5
 
 # conf keys a change loosens the verification bar by removing (a check,
-# a forced full run, a rule) or by adding (a wider micro lane, a rule
+# a forced full run, a rule, an environment setting or a fingerprinted
+# tool, which widen what a reuse accepts) or by adding (a wider micro lane, a rule
 # turned off, a red read as not runnable)
 GATE_KEYS_REMOVED = ("fast_gate", "full_command", "scoped_command", "check", "check_requires_env",
                      "check_requires_cmd", "forced_full", "e2e_map", "suite_glob", "test_glob", "smoke_suite",
-                     "handoff_rule", "handoff_check", "golden_path", "relax_path", "micro_check")
+                     "handoff_rule", "handoff_check", "golden_path", "relax_path", "micro_check", "release_check",
+                     "env_umask", "env_tool")
 GATE_KEYS_ADDED = ("micro_path", "handoff_rule_off", "handoff_exempt", "not_runnable_rule")
 
 _DURATION_KEY = r"(\w*(?:timeout|budget|deadline|wall_minutes|tool_minutes|max_?duration)\w*)"

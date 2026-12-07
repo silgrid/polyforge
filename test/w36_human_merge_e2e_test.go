@@ -20,11 +20,12 @@ package test
 //     question stands in the decision stream (`pf watch`), the fake forge
 //     is never asked to merge, and the step's process is gone (the ask's
 //     release — the same mechanism every step has);
-//   - the person squashes the PR on the forge (GitHub's Squash and merge,
-//     a plain commit on main); the owner's reply resumes the merge step,
-//     merge.py takes the person's landing by the human landing rules
-//     (exit 0, the landed set one plain commit) and the agent registers
-//     the landing record before its done;
+//   - the person merges the PR on the forge with GitHub's Create a merge
+//     commit (the one method a landing takes; a rebase or squash is
+//     refused, pfstep/gitmerge's tests); the owner's reply resumes the
+//     merge step, merge.py takes the person's landing by the human landing
+//     rules (exit 0, the landed set the one merge commit) and the agent
+//     registers the landing record before its done;
 //   - the wrap carries integration.state landed — the landed set named
 //     with its merge flag, the verified head as the head — and nothing
 //     but the lane's own dispatches ran: no `gh pr merge`, no rewind
@@ -94,19 +95,19 @@ func (x *w374DevelopWorld) w36MergeRunAction() map[string]any {
 		"run": []string{w374MergeLine, w374RegisterLanding, "python3 -I " + filepath.Join(x.scripts, "merge-out.py")}}
 }
 
-// w36HumanSquash performs the person's Squash and merge of the PR on the
-// forge (a plain commit on origin's main, never a `gh pr merge`) and
-// marks the PR MERGED at the forge's mergeCommit. Answers the squash.
-func w36HumanSquash(t *testing.T, x *w374DevelopWorld, branch string) string {
+// w36HumanMerge performs the person's Create a merge commit of the PR on
+// the forge (a merge commit on origin's main whose branch side is the
+// branch's head, never a `gh pr merge`) and marks the PR MERGED at the
+// forge's mergeCommit. Answers the merge commit.
+func w36HumanMerge(t *testing.T, x *w374DevelopWorld, branch string) string {
 	t.Helper()
-	tmp := filepath.Join(t.TempDir(), "human-squash")
+	tmp := filepath.Join(t.TempDir(), "human-merge")
 	// the bare origin itself (w.origin would re-seed its clone)
 	origin := filepath.Join(x.w.root, "demo.git")
 	gitRun(t, "", "clone", "-q", origin, tmp)
 	gitRun(t, tmp, "fetch", "-q", "origin")
 	gitRun(t, tmp, "checkout", "-q", "-B", "main", "origin/main")
-	gitRun(t, tmp, "merge", "-q", "--squash", "origin/"+branch)
-	gitRun(t, tmp, "commit", "-q", "-m", branch+" (#1)")
+	gitRun(t, tmp, "merge", "-q", "--no-ff", "-m", "Merge pull request #1 from "+branch, "origin/"+branch)
 	gitRun(t, tmp, "push", "-q", "origin", "HEAD:refs/heads/main")
 	sha := strings.TrimSpace(gitRun(t, tmp, "rev-parse", "HEAD"))
 	d := filepath.Join(x.w.state, "demo", "prs", "1")
@@ -238,10 +239,10 @@ func TestW36DevelopHumanMergeEndsLanded(t *testing.T) {
 	}
 	fmt.Println("PASS S2 the merge step asked over the PR link and the verified head; the PR body awaits the person")
 
-	// AC7/AC3: the person squashes the PR (Squash and merge) and the owner
-	// answers; merge.py takes the person's landing, the wrap is landed
-	squash := w36HumanSquash(t, x, branch)
-	if out := d.pf(t, "answer", wi, "--text", "已合并（squash）", "--by", "usr_root"); !strings.Contains(out, "reply to ask "+askAt) {
+	// AC7/AC3: the person merges the PR (Create a merge commit) and the
+	// owner answers; merge.py takes the person's landing, the wrap is landed
+	merged := w36HumanMerge(t, x, branch)
+	if out := d.pf(t, "answer", wi, "--text", "已合并（合并提交）", "--by", "usr_root"); !strings.Contains(out, "reply to ask "+askAt) {
 		t.Fatalf("SYMPTOM: pf answer must reply to the merge step's ask: %s", out)
 	}
 	waitWorkflowStatus(t, d, wi, "completed", 600*time.Second)
@@ -276,22 +277,22 @@ func TestW36DevelopHumanMergeEndsLanded(t *testing.T) {
 	mcs, _ := in["merge_commits"].(map[string]any)
 	demo, _ := mcs["demo"].([]any)
 	if len(demo) != 1 {
-		t.Fatalf("SYMPTOM: the landed set is the person's one squash commit: %v", mcs)
+		t.Fatalf("SYMPTOM: the landed set is the person's one merge commit: %v", mcs)
 	}
 	entry, _ := demo[0].(map[string]any)
-	if entry["sha"] != squash || entry["merge"] != false {
-		t.Fatalf("SYMPTOM: the landed set names the squash with its merge flag: %v", entry)
+	if entry["sha"] != merged || entry["merge"] != true {
+		t.Fatalf("SYMPTOM: the landed set names the merge commit with its merge flag: %v", entry)
 	}
 	repos, _ := in["repos"].([]any)
 	r0, _ := repos[0].(map[string]any)
-	if r0["pr"] != prURL || r0["head"] != verifiedHead || r0["light_verified_head"] != verifiedHead || r0["merge_commit"] != squash {
-		t.Fatalf("SYMPTOM: the landing record's repo entry: %v (PR %s, head %s, squash %s)", r0, prURL, verifiedHead, squash)
+	if r0["pr"] != prURL || r0["head"] != verifiedHead || r0["light_verified_head"] != verifiedHead || r0["merge_commit"] != merged {
+		t.Fatalf("SYMPTOM: the landing record's repo entry: %v (PR %s, head %s, merge %s)", r0, prURL, verifiedHead, merged)
 	}
 	if n := w.calls("gh pr merge"); n != 0 {
 		t.Fatalf("SYMPTOM: the lane never asked the forge to merge: %d call(s)", n)
 	}
 	if st := w.prState("demo", "1"); st != "MERGED" {
-		t.Fatalf("SYMPTOM: the person's squash merged the PR: state %q", st)
+		t.Fatalf("SYMPTOM: the person's merge merged the PR: state %q", st)
 	}
-	fmt.Println("PASS S3 the person's squash landed; wrapped landed with the landed set and its merge flag")
+	fmt.Println("PASS S3 the person's merge commit landed; wrapped landed with the landed set and its merge flag")
 }

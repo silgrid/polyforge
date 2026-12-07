@@ -810,8 +810,14 @@ rewind — and reads no content, and no agent merges by hand:
   never silently merged.
 - **verification** (gate, `waivable: true`; `verify.py --tier auto
   --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json
+  --reuse artifacts/build/scoped-close
   --json --out artifacts/verify/result.json`, under the heavy-run admission; each unit
-  build recorded runs again as written beside the plan)
+  build recorded runs again as written beside the plan; a command the build close ran
+  green over the same head and working tree — the sync merged nothing — in an equal
+  environment (`scripts/env-fingerprint`: umask, user, HOME, container engine, the
+  repository's declared tools; the same isolation and image) is reused, not run again;
+  a check the repository registers with `release_check=` runs on the host when the
+  change touches its paths, and is red, never skipped, where its prerequisite is missing)
   verifies first that the sync's result lists no conflict and that each
   repo's HEAD is its `after`, then runs `verify.py`'s light tier for every
   ticket over the tree as it stands — and beside the plan the change analysis's
@@ -869,16 +875,17 @@ never asks the forge to merge and never judges the default branch's
 freshness: it asks the owner over the PR links and the verified heads and
 waits (the ask's release, so the waiting holds no step process), and on
 the owner's answer it takes the person's landing by the human landing
-rules — GitHub's three merge methods all count when they land the
-verified change as it stands: **Create a merge commit** (its branch side
-the verified head), **Rebase and merge** (every commit of the branch
-replayed, matched by the patch-id fingerprint) and **Squash and merge**
-(the branch's whole diff); a landing that does not match the verified
-change — a commit added to the branch before the person merged, a content
-changed on the way — is not taken: the step asks the owner again (exit 3,
-never a FAIL back to `sync`). The landing record names the landed commit
-set with each commit's merge flag, which the integration lane reads to name
-the work item a landing commit belongs to.
+rules — only a merge commit lands a change: GitHub's **Create a merge
+commit** with the verified head as its branch side is taken; **Rebase and
+merge** (every commit of the branch replayed, matched by the patch-id
+fingerprint) and **Squash and merge** (the branch's whole diff in one
+commit) are recognised and refused by name, and so is a landing that does
+not match the verified change — a commit added to the branch before the
+person merged, a content changed on the way: the step puts the refusal to
+the owner (exit 3, never a FAIL back to `sync`; a rebase or squash is
+reverted on the default branch and the PR merged again with a merge
+commit). The landing record names the landed merge commit with its merge flag, which
+the integration lane reads to name the work item a landing commit belongs to.
 
 The merge's pass ends the workflow: before handing off `done` the agent
 registers the landing record `merge.py --landing-out` wrote — `{state:
@@ -890,8 +897,7 @@ daemon's wrapped close merges it into the work item's attrs: one `repos`
 entry per merge; `merge_commits` maps each repo to the commit set the
 change landed as, oldest first, each entry `{sha, merge}` naming the commit
 and whether it is a merge commit (`{repo: [{sha, merge}, …]}` — the lane's
-own merges are merge commits; a person's squash lands one plain commit and a
-rebase the replayed ones). The owner's waivers ride beside it in
+own and a person's merges alike are merge commits). The owner's waivers ride beside it in
 `attrs.waivers`, written by the daemon, never by the agent (aihub merges a
 wrapped session-end's `attrs`; no new work-item status).
 An owner waiver
