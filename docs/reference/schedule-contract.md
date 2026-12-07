@@ -132,8 +132,11 @@ ready work items, as many as its free slots take:
   names, else its reporter. A host whose operator is the claimant claims
   at once; any other host only once it has seen the work item ready for
   the schedule's `reporter_grace_minutes` (10 by default; the clock is the
-  host's memory, a restart starts it again). A host whose operator is not
-  known yet (no heartbeat answered) keeps no head start.
+  host's memory, a restart starts it again). There is no head start when
+  the claimant operates no host that is up (no machine of theirs with a
+  fresh heartbeat in the AIHub's machine list, read once a minute; a list
+  that cannot be read counts as none), nor when this host's operator is
+  not known yet (no heartbeat answered).
 - **Capabilities**: a work item's `required_capabilities` attrs key lists
   capability ids; a repository declares them in
   `.polyforge/capabilities.json`:

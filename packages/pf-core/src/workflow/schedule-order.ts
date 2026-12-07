@@ -41,6 +41,8 @@ export interface ClaimFacts {
   nowMs: number;
   /** how long another host leaves it to the claimant's */
   graceMs: number;
+  /** the users operating a host that is up (a fresh heartbeat); null: unknown. A claimant with no host up gets no head start. */
+  operatorsUp: ReadonlySet<string> | null;
   /** the capabilities the work item needs */
   required: readonly string[];
   /** the capability ids the project's repositories declare, and those this host's checks found (null: not judged yet) */
@@ -66,6 +68,7 @@ export function claimJudgement(f: ClaimFacts): ClaimJudgement {
   }
   const claimant = f.claimFor !== '' ? f.claimFor : f.reporter;
   if (claimant === '' || f.operator === '' || claimant === f.operator) return { claim: true, reason: '' };
+  if (f.operatorsUp === null || !f.operatorsUp.has(claimant)) return { claim: true, reason: '' };
   const left = f.firstSeenMs + f.graceMs - f.nowMs;
   if (left > 0) return { claim: false, reason: `left to ${f.claimFor !== '' ? 'the assigned user' : 'its reporter'}'s host for ${Math.ceil(left / 1000)}s more` };
   return { claim: true, reason: '' };

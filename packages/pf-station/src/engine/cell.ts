@@ -167,6 +167,8 @@ export class CellEngine implements Cell {
   /** when this Cell first saw each ready work item (the claimant's head start runs from it) */
   readonly #firstSeen = new Map<string, number>();
   readonly #claimHeld = new Map<string, string>();
+  /** the operators of the hosts that are up, read at most once a minute (null: unknown) */
+  #operatorsUp: { at: number; set: Set<string> | null } = { at: -Infinity, set: null };
   readonly #alerts: AlertPatrol;
   /** the Cell's view of the AIHub workflow registry: the projects' installs and the pinned versions (dev.31 REG-HOST) */
   readonly publicLanes: PublicLanes;
@@ -868,6 +870,15 @@ export class CellEngine implements Cell {
     const graceText = this.schedules.builtinParam(BuiltinPullReady, 'reporter_grace_minutes');
     const graceMin = graceText === '' ? NaN : Number(graceText);
     const graceMs = (Number.isFinite(graceMin) && graceMin >= 0 ? graceMin : DefaultReporterGraceMinutes) * 60_000;
+    if (now - this.#operatorsUp.at >= 60_000) {
+      let set: Set<string> | null = null;
+      try {
+        set = new Set(((await this.hub.listMachines()).machines ?? []).filter((m) => !m.stale && (m.operator_id ?? '') !== '').map((m) => m.operator_id!));
+      } catch {
+        set = null;
+      }
+      this.#operatorsUp = { at: now, set };
+    }
     const ordered = workflow.readyOrder(items, (x) => ({ waitedBy: x.claim.waitedBy, priority: x.item.priority, createdAt: x.item.created_at }));
     for (const { item: it, facts, claim } of ordered) {
       if (!this.#firstSeen.has(it.id)) this.#firstSeen.set(it.id, now);
@@ -880,7 +891,7 @@ export class CellEngine implements Cell {
       const caps = this.capabilities.facts(ws);
       const j = workflow.claimJudgement({
         operator: this.core.hb.operator, reporter: it.reporter ?? '', claimFor: claim.claimFor, firstSeenMs: this.#firstSeen.get(it.id)!, nowMs: now,
-        graceMs, required: claim.capabilities, declared: caps.declared, have: caps.have,
+        graceMs, operatorsUp: this.#operatorsUp.set, required: claim.capabilities, declared: caps.declared, have: caps.have,
       });
       if (!j.claim) {
         // a capability reason is said once per work item; the head start passes by itself

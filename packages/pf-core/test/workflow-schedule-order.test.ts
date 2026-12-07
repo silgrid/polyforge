@@ -22,7 +22,7 @@ test('readyOrder holds to conformance/tables/ready-order.json', { timeout: 10_00
 
 const base: ClaimFacts = {
   operator: 'usr_me', reporter: 'usr_other', claimFor: '', firstSeenMs: 0, nowMs: 0, graceMs: 600_000,
-  required: [], declared: new Set(['gui']), have: new Set<string>(),
+  required: [], declared: new Set(['gui']), have: new Set<string>(), operatorsUp: new Set(['usr_me', 'usr_other', 'usr_fixer']),
 };
 
 test('another user\'s work item waits out the grace; one\'s own and the assigned one\'s go at once', { timeout: 10_000 }, () => {
@@ -33,6 +33,8 @@ test('another user\'s work item waits out the grace; one\'s own and the assigned
   assert.equal(claimJudgement({ ...base, reporter: 'usr_me', claimFor: 'usr_fixer' }).claim, false, 'claim_for outranks the reporter');
   assert.equal(claimJudgement({ ...base, claimFor: 'usr_me' }).claim, true);
   assert.equal(claimJudgement({ ...base, operator: '' }).claim, true, 'an operator not known yet keeps no head start');
+  assert.equal(claimJudgement({ ...base, operatorsUp: new Set(['usr_me']) }).claim, true, 'a reporter with no host up gets no head start');
+  assert.equal(claimJudgement({ ...base, operatorsUp: null }).claim, true, 'nor when the hosts up are unknown');
 });
 
 test('capabilities: undeclared, unchecked or missing ones keep a host off; declared and present ones let it claim', { timeout: 10_000 }, () => {

@@ -122,6 +122,10 @@ test('another user\'s work item waits out the head start; the operator\'s own an
   const clock = { now: Date.parse('2026-12-07T12:00:00Z') };
   const { e } = engine(t, clock);
   e.core.hb.operator = 'usr_me';
+  (e.hub as unknown as { listMachines: () => Promise<unknown> }).listMachines = async () => ({ machines: [
+    { id: 'm-other', operator_id: 'usr_other', stale: false }, { id: 'm-culprit', operator_id: 'usr_culprit', stale: false },
+    { id: 'm-gone', operator_id: 'usr_gone', stale: true },
+  ] });
   (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => [
     ready('wi_theirs', { reporter: 'usr_other' }),
     ready('wi_fix', { reporter: 'usr_me', claimFor: 'usr_culprit' }),
@@ -144,4 +148,13 @@ test('a work item needing a capability nobody declares is never claimed here', T
   (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => [ready('wi_gui', { reporter: 'usr_me', capabilities: ['gui'] })];
   await e.fetchAutoWave();
   assert.equal(e.q.isPending('wi_gui'), false);
+});
+
+test('a reporter with no host up gets no head start', T, async (t) => {
+  const { e } = engine(t);
+  e.core.hb.operator = 'usr_me';
+  (e.hub as unknown as { listMachines: () => Promise<unknown> }).listMachines = async () => ({ machines: [{ id: 'm-gone', operator_id: 'usr_gone', stale: true }] });
+  (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => [ready('wi_nohost', { reporter: 'usr_gone' })];
+  await e.fetchAutoWave();
+  assert.equal(e.q.isPending('wi_nohost'), true);
 });
