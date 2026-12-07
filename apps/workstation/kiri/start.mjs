@@ -166,9 +166,10 @@ async function verifyContext(docker, expectedEndpoint) {
 function verifyPublish(ports, port) {
   const key = `${containerPort}/tcp`;
   const bindings = ports?.[key];
-  // An image may declare other ports. Only this port may have an active host binding.
-  if (!Array.isArray(bindings) || bindings.length !== 1 ||
-      bindings[0]?.HostIp !== host || bindings[0]?.HostPort !== String(port) ||
+  const published = Array.isArray(bindings) ? bindings.map(binding => `${binding?.HostIp} ${binding?.HostPort}`).sort() : [];
+  // An image may declare other ports. Only this port may have active host bindings: the host's and its preview port.
+  if (!Array.isArray(bindings) || bindings.length !== 2 ||
+      published.join('\n') !== [`${host} ${port}`, `${host} ${previewPort(port)}`].sort().join('\n') ||
       Object.entries(ports).some(([name, binding]) =>
         name !== key && binding !== null && !(Array.isArray(binding) && binding.length === 0))) {
     throw new Error('Kiri did not report the requested loopback-only port mapping.');
@@ -200,8 +201,14 @@ function webAuthReady(origin, timeoutMs) {
   });
 }
 
+/**
+ * The host's preview origin's port (PF_STATION_PREVIEW_ORIGIN, the 网页 tab's dev pages: workstation/service
+ * origins.ts): the next one, published to the same container port, where the station tells it by its Host.
+ */
+const previewPort = port => port + 1;
+
 function localOrigin(port, password) {
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Port must be between 1024 and 65535.');
+  if (!Number.isInteger(port) || port < 1024 || port > 65534) throw new Error('Port must be between 1024 and 65534.');
   if (typeof password !== 'string' || !password.trim() || password.length > 4096 || password.includes('\0')) {
     throw new Error('Set PF_STATION_PASSWORD to a valid workstation password.');
   }
@@ -472,10 +479,11 @@ function runArgs({ imageId, origin, port, home }, station) {
   // when a new container is made, so keeping a container needs no `volume inspect`.
   const build = source => ['run', '--detach', '--restart', 'unless-stopped', '--init', '--privileged', '--user', stationUser,
     '--name', containerName, '--label', hostLabel, '--platform', platform, '--pull', 'never',
-    '--publish', `${host}:${port}:${containerPort}/tcp`,
+    '--publish', `${host}:${port}:${containerPort}/tcp`, '--publish', `${host}:${previewPort(port)}:${containerPort}/tcp`,
     ...Object.entries(volumeTargets).flatMap(([key, target]) => ['--mount', `type=volume,src=${volumes[key]},dst=${target}`]),
     ...(source ? ['--mount', `type=bind,src=${source},dst=/root`] : []),
-    '--env', `PF_STATION_ORIGIN=${origin}`, '--env', `PF_STATION_USER=${stationUser}`, '--env', 'IS_SANDBOX=1',
+    '--env', `PF_STATION_ORIGIN=${origin}`, '--env', `PF_STATION_PREVIEW_ORIGIN=http://${host}:${previewPort(port)}`,
+    '--env', `PF_STATION_USER=${stationUser}`, '--env', 'IS_SANDBOX=1',
     ...(source ? ['--env', 'HOME=/root'] : []),
     ...Object.keys(station).flatMap(key => ['--env', key]), imageId];
   const config = createHash('sha256').update(JSON.stringify([build(home && 'state-volume-home'), station])).digest('hex');

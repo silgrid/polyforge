@@ -46,11 +46,12 @@ printf '%s\n' "$ws_key" | ./install-workstation.sh --upgrade --data-dir ~/polyfo
 | --- | --- |
 | `--scheme https\|http` | HTTPS 由 Caddy 发布并转发到主机服务；发布在非回环地址上的主机只能用 HTTPS。HTTP 由主机服务直接发布，只用于回环地址（绑定地址在 `127.0.0.0/8` 内或为 `::1`），其他绑定地址报错（见「HTTPS 与外层代理」）。 |
 | `--host HOST`、`--port PORT` | 浏览器访问的域名、IPv4 地址或 IPv6 地址（不带协议和端口；IPv6 的方括号可带可不带，按浏览器的写法规整为小写、压缩的形式，不接受 zone 和内嵌 IPv4），以及宿主机端口（1–65535）。主机的 origin 为 `scheme://HOST[:PORT]`，IPv6 写在方括号里（`https://[2001:db8::1]:8443`），HTTP 的 `80` 和 HTTPS 的 `443` 省略端口。 |
+| `--preview-port PORT` | 主机的预览端口（见下文「网页标签与预览端口」）：默认 `--port` 为 443 时是 8443，其余是 `--port`＋1；不能等于 `--port` 和协议的默认端口。与 `--port` 发布在同一地址上。`--upgrade` 不给时沿用上一次的，上一次没有就取默认。 |
 | `--bind IP` | 发布端口的宿主机监听地址（IPv4 或 IPv6），HTTP 和 HTTPS 都适用。默认 `localhost`、`*.localhost` 绑定 `127.0.0.1`，`127.0.0.0/8` 字面量和 `::1` 绑定该地址，其余 IPv6 `--host` 绑定 `::`（所有 IPv6 接口），其余绑定 `0.0.0.0`。外层代理在同一台机器时可用 `--bind 127.0.0.1`。 |
 | `--data-dir /PATH` | 必填，数据目录。`station/` 挂到容器的 `/var/lib/polyforge/station`，`.pf-station/` 放安装配置和目录锁。Compose 项目名由它的规范路径决定，重装、升级或迁移已有主机时必须沿用原来的值。 |
 | `--workspace-dir /PATH` | 必填，工作空间目录，整个挂到容器的 `/workspace`。 |
 | `--key KEY` 或 `--key-stdin` | 主机登录密钥。手动执行时用 `--key-stdin` 读取一行，避免进入 shell 历史和进程参数。 |
-| `--upgrade` | 不带值。协议、主机名、端口、绑定地址和工作空间目录沿用 `--data-dir` 里上一次安装的值，不能再给 `--scheme`、`--host`、`--port`、`--bind`、`--workspace-dir`、`--image`；`--cpus`、`--memory`、`--aihub`、`--aihub-owner` 照常可用。上一次是绑定在非回环地址上的 HTTP 安装时改为同主机、同端口的 HTTPS。见「升级与回退」。 |
+| `--upgrade` | 不带值。协议、主机名、端口、绑定地址和工作空间目录沿用 `--data-dir` 里上一次安装的值，不能再给 `--scheme`、`--host`、`--port`、`--bind`、`--workspace-dir`、`--image`；`--preview-port`、`--cpus`、`--memory`、`--aihub`、`--aihub-owner` 照常可用。上一次是绑定在非回环地址上的 HTTP 安装时改为同主机、同端口的 HTTPS。见「升级与回退」。 |
 | `--image REF` | 用 Docker 里已有的一个镜像代替 `image.json` 钉住的主机镜像（冒烟测试用），引用须带显式标签或 `@sha256:…`。从不拉取，按解析出的镜像 ID 启动。 |
 | `--offline` | 不联网：主机镜像（HTTPS 还有 Caddy 镜像）只取 Docker 里已有的，或安装器旁边的同名文件。 |
 | `--cpus N` | 主机容器的 CPU 上限，整数核，1 到服务器核数。不传时见下文「资源上限」。 |
@@ -303,6 +304,16 @@ office.example.com {
 ```
 
 风险：HTTP 明文传输密钥和登录 Cookie，所以只在回环地址上提供。
+
+### 网页标签与预览端口
+
+页面的「网页」标签从主机的**预览来源**载入开发服务器的页面：同一个主机名换一个端口（`--preview-port`），所以开发页与主机页不同源，开发页脚本碰不到主机页面的窗口（Mac 应用的应用桥在上面），也不能用主人的登录调主机的 API（polyforge#333）。安装器把预览端口与 `--port` 发布在同一地址上、接到同一个入口：HTTP 发布到主机服务的 `30141`，HTTPS 发布到 Caddy 的 `8443`（`Caddyfile.linux` 的第二个站点，同一张证书；`WORKSTATION_PREVIEW_SITE` 是 `--host` 加 `:8443`，IPv6 带方括号），并把 `PF_STATION_PREVIEW_ORIGIN`（如 `https://office.example.com:8443`）写进 override；station 按请求的 Host 区分它，在那里只答开发页和网页标签的外壳页，见[主机服务说明](service/README.md)「预览来源」。override 里主机端口那一行写在前面，旧版安装器 `--upgrade` 读第一行，回退后预览端口随之去掉。安装完成时输出多一行 `Preview origin (网页 tab): <地址>`。
+
+- **端口检查**：预览端口和 `--port` 一样在改动任何东西之前检查（见「同一台服务器上的多台主机」）。新装时被占就退出：`install-workstation: 预览端口 <N> 已被…，请用 --preview-port 换一个（或换一个 --port）。这次没有改动任何东西。`。`--upgrade`（含 Mac 应用的「升级镜像」）没给 `--preview-port` 时只打印一行原因，这次不发布预览端口，主机照常升级；之后的页面不开网页标签，端口改在新页面打开，直到换一个空闲端口重跑 `--upgrade --preview-port <端口>`。
+- **防火墙与外层代理**：预览端口和主机端口一样要放行；经外层代理（「HTTPS 与外层代理」）或 SSH 隧道访问时也要多转一个端口，且两边端口号相同（浏览器带的 Host 要与 `PF_STATION_PREVIEW_ORIGIN` 一致，主机端口本来就有同样的要求），例如 `ssh -L 3027:127.0.0.1:3027 -L 3028:127.0.0.1:3028 服务器`。没转时网页标签里会说预览端口连不上，并给「在新窗口打开」。
+- **对外访问**：ts.net 地址的预览来源是同名的 `:8443`（`tailscale serve` 的 HTTPS 只能用 443、8443、10000），由主机自己发布，不经安装器。
+- **Mac 本机主机**：Kiri 多发布 `127.0.0.1:30144`（见 [Kiri 说明](kiri/README.md)）。
+- 更早装的主机没有预览端口：在新版安装包上 `--upgrade` 一次即可（Mac 应用升级镜像时会跑）；在那之前，桌面浏览器里也不开网页标签，端口改在新页面打开。
 
 ### 同一台服务器上的多台主机
 
