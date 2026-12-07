@@ -19,6 +19,11 @@
 # non-test net change beyond the tool's threshold (defaultThreshold in
 # tools/locreport/main.go) is a ::warning annotation; the job stays green.
 #
+# comment-lint: every pull request's comment lines it adds or edits, the
+# test-merge commit against its first parent, judged by tools/commentlint
+# under .polyforge/comment-lint.conf: a work item number or a ruling date
+# fails the job, a version is a ::warning annotation.
+#
 # full-bar, full-audit: the repository's full
 # verification bar after a merge — every full_command= line of
 # .polyforge/verify-scope.conf, verbatim and in the conf's order, plus the
@@ -170,6 +175,20 @@ jobs:
           go-version-file: go.mod
       - name: Code lines per package into the job summary
         run: GOWORK=off go run ./tools/locreport HEAD^1 HEAD >> "$GITHUB_STEP_SUMMARY"
+
+  comment-lint:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Provenance in the comment lines the pull request adds or edits
+        run: GOWORK=off go run ./tools/commentlint HEAD^1 HEAD
 
   full-bar:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
