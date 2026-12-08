@@ -25,18 +25,18 @@ test('TestEventsFileShapeIsJSONLEventEntry', T, async (t) => {
   const { m } = await newTestMonitor(t, h);
   // a driver event lands in the same durable log through the daemon's binding (the driver's EventLogger IS
   // EventLog.append)
-  await m.log.append('wi_test', 'needs_input', { question_id: 'q_file', step: 'code' });
+  await m.log.append('wi_test', 'step_failed', { reason: 'r_file', step: 'code' });
 
   // The durable record: every entry exists as ONE JSONL line under the daemon data dir, parseable as
   // protocol.EventEntry.
-  await soon(SEC, 'needs_input event persisted', async () => {
+  await soon(SEC, 'step_failed event persisted', async () => {
     let entries: protocol.EventEntry[];
     try {
       entries = await readEventsDir(dirname(m.log.dir));
     } catch {
       return false;
     }
-    return entries.some((e) => e.kind === 'needs_input' && e.work_item === 'wi_test' && e.at !== '');
+    return entries.some((e) => e.kind === 'step_failed' && e.work_item === 'wi_test' && e.at !== '');
   });
   const entries = await readEventsDir(dirname(m.log.dir));
   let started = false;
@@ -45,8 +45,8 @@ test('TestEventsFileShapeIsJSONLEventEntry', T, async (t) => {
       case EvJobStarted:
         started = true;
         break;
-      case 'needs_input':
-        assert.equal(bodyOf(e)?.question_id, 'q_file', `needs_input body: ${JSON.stringify(e.body)}`);
+      case 'step_failed':
+        assert.equal(bodyOf(e)?.reason, 'r_file', `step_failed body: ${JSON.stringify(e.body)}`);
         break;
     }
     assert.equal(e.work_item, 'wi_test', `event must carry its work item: ${JSON.stringify(e)}`);

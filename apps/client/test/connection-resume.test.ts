@@ -112,9 +112,9 @@ async function fixture(t: TestContext) {
   assert.ok(connected.ok, JSON.stringify(connected));
   const key = (connected.value as { key: string }).key;
 
-  /** The view's packets from `from` on, once `until` accepts the newest. */
+  /** The view's packets from `from` on, once `until` accepts the newest; the station, the proxy and the page share this process. */
   async function packetsUntil(from: number, until: (packet: EventPacket) => boolean) {
-    for (let i = 0; i < 200; i++) {
+    for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
       const seen = packets.slice(from);
       if (seen.some(until)) return seen;
       await delay(10);

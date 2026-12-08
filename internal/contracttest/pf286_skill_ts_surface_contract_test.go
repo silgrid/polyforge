@@ -45,8 +45,8 @@ var pf286TSVerbs = map[string]bool{
 // config (A-C4-5), cell (A-C4-6: the read-only list only); fleet (dev.31 FLEET:
 // live and alerts — usage, dispatches and the operations are v0.4's).
 var pf286TSActions = map[string]map[string]bool{
-	"ops":    {"status": true, "auto": true, "max": true, "drain": true, "end-session": true, "schedules": true},
-	"task":   {"list": true, "show": true, "cancel": true, "analysis-write": true},
+	"ops":    {"status": true, "auto": true, "max": true, "drain": true, "end-session": true, "schedules": true, "envs": true},
+	"task":   {"list": true, "show": true, "cancel": true, "analysis-write": true, "queue": true},
 	"msg":    {"send": true, "list": true, "members": true, "group": true, "ack": true, "show": true, "contacts": true},
 	"config": {"get": true, "set": true, "unset": true, "list": true, "validate": true},
 	"cell":   {"list": true},

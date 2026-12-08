@@ -75,7 +75,13 @@ leaves a comment on the ticket naming the cause and how far it got; a
 finished one is decided by the daemon (ready, waiting on a person, or an
 independent plan review task first — that review is the other task that
 writes, through the same command, into the ticket's `## 方案审查` section
-only). A sub-agent's analysis errand does not write the ticket: the session writes
+only). Before it runs, the daemon clones each of the ticket's repositories at
+its default branch's head into the task's scratch directory and names the
+clones in the prompt; the analysis lists its project's work items with
+`pf task queue` (a running task's one project read), compares the ticket
+with each in item 4 and ends it with `依赖：after #N` (or `依赖：无`) — the
+daemon, and `pf file analysis confirm`, turn each `after #N` into a blocks
+edge when the ticket is made ready. A sub-agent's analysis errand does not write the ticket: the session writes
 its report (`pf file edit <id> --content @file`).
 
 - The task process carries its scratch directories (polyforge#121):
@@ -94,7 +100,8 @@ its report (`pf file edit <id> --content @file`).
   unix-socket request carrying that token with `DAEMON-403`, and `pf`
   refuses every write verb locally before any config read or network call —
   except `pf task analysis-write` from a running analysis task (above). Its
-  reads stay open (`pf recall`, `pf memory show`, `pf watch <wi> --once`).
+  reads stay open (`pf recall`, `pf memory show`, `pf watch <wi> --once`,
+  `pf task queue`).
 - There is no supported bypass. Do not teach or attempt one — unsetting the
   markers, `setsid`/`env -i`, or a raw call to the hub are not a path. Treat
   `DAEMON-403` as a stop and route the code work into a ticket instead.

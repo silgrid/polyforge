@@ -1,0 +1,22 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/FeedbackAccepted.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "feedback_id": {
+      "type": "string"
+    },
+    "merged": {
+      "type": "boolean"
+    },
+    "work_item_slug": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "feedback_id",
+    "merged",
+    "work_item_slug"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.FeedbackAccepted",
+  "type": "object"
+}

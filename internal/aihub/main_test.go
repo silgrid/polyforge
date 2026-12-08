@@ -18,7 +18,7 @@ import (
 func TestMain(m *testing.M) { testenv.Main(m) }
 
 // TestRegisteredFlagsCarryNoHTTPBoundKnobs: the flag set
-// is exactly the six production flags — nothing can change the HTTP
+// is exactly the seven production flags — nothing can change the HTTP
 // server's header deadline, idle timeout or header size, which are
 // constants in internal/aihub/server.
 func TestRegisteredFlagsCarryNoHTTPBoundKnobs(t *testing.T) {
@@ -27,7 +27,7 @@ func TestRegisteredFlagsCarryNoHTTPBoundKnobs(t *testing.T) {
 	var names []string
 	fs.VisitAll(func(f *flag.Flag) { names = append(names, f.Name) })
 	sort.Strings(names)
-	want := []string{"backup-keep", "data-dir", "git-janitor-period", "listen", "machines-stale-after", "version"}
+	want := []string{"backup-keep", "data-dir", "feedback-project", "git-janitor-period", "listen", "machines-stale-after", "version"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("aihub flags = %v, want exactly %v (the HTTP pressure bounds are constants, not flags)", names, want)
 	}

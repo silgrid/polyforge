@@ -196,6 +196,36 @@ on the host that swept it, and a line in the station log when it listed,
 deleted or refused anything. `pf ops schedules disable branch-sweep` stops it
 on a host.
 
+**`pf ops envs`.** The environments the routed Cell's project declares
+(`.polyforge/envs/<name>.json`, [config.md](config.md)) and this host's
+values for them. `pf ops envs [list] [--project <p>]` lists each
+declaration on the repositories' default branches with its kind, its
+repository, each declared variable and credential as `set` or `MISSING`
+(a value is never shown), a refused declaration's reasons, an
+address-shaped literal's warning and this host's last deploy; `show
+<env>` adds the deploy and health commands and the last run's log path.
+`set <env> NAME=VALUE` sets a variable (`NAME=` removes it); `credential
+set <env> NAME` sets a credential from stdin — a no-echo prompt on a
+terminal, else all of stdin less one trailing newline; an empty value
+removes it; a `NAME=VALUE` argument is refused — so it is in no argv or
+shell history. `deploy <env> [--commit <c>] [--wi <wi>]` deploys a
+`personal` environment on this host and waits for it: refused
+`DAEMON-409` naming every missing variable and credential
+(`env dev: missing credential DEPLOY_TOKEN (set with pf ops envs
+credential set dev <NAME>, the value on stdin)`), for a `shared` or
+`production` environment, for a refused declaration, or while the same
+environment is deploying here; `DAEMON-404` when no repository declares
+it at the commit (default: the default branch's head; a sha or a branch
+name). It prints `ok`, `failed` (naming the step and its exit code) or
+`timeout`, the log path and the redacted tail of the output, and exits 1
+unless `ok`; `--wi` (the work item's project is used) appends the outcome
+to its attrs `env_deploy`. A deploy cut by a station stop is
+`interrupted` at the next start and is not run again. `--project` names
+the project when the Cell maps several. The routes are the station's `GET
+/ops/envs`, `GET /ops/envs/show` and `POST
+/ops/envs/{set,credential,deploy}` ([routes](uds-routes.md)); a step or
+task agent reaches none of them.
+
 ## The verb index
 
 The groups and their verbs in `pf help`'s order, generated from the CLI's
@@ -301,7 +331,20 @@ decision the daemon writes the facts the report states — item 1's
 ticket's reserved attrs `components` and `foundational`
 (`PUT /work-items/{id}/analysis-facts`, on the round's machine-signed
 client); a report without both lines writes neither, and the daemon
-logs why. A finished analysis task is
+logs why. Before each candidate's run the daemon clones every repository
+of the ticket from the workspace's `.repo/<repo>` into the task's
+`scratch/tasks/<task id>/head/<repo>` (`git clone --shared`, detached at
+the clone's `origin/<default branch>`, else its HEAD) and names the clones
+in the prompt: the analysis reads the code a change would start from,
+whatever branch the workspace clone is on; a repository that cannot be
+cloned is logged and left out. The report's item 4 compares the ticket,
+one by one, with the work items `pf task queue` lists and ends with one
+line `依赖：after #N[, after #M]` (or `依赖：无`); when the ticket is made
+ready — by the daemon's decision or by `pf file analysis confirm` — each
+`after #N` becomes the edge "#N blocks this ticket", written before the
+ready move so the claim waits for it (an existing edge is no change; the
+daemon logs a refused edge and decides on, while `confirm` stops with the
+refusal and writes nothing more). A finished analysis task is
 decided by the daemon, mechanically from the report (items 1, 2, 7, 8 and 9):
 questions that name a trigger (与已有裁定冲突、改变产品行为、删除数据或对外写入、
 凭据或权限、验收写不清), an acceptance criterion with no command and observable
@@ -1316,6 +1359,7 @@ pf task list [--json]
 pf task show <id> [--json]
 pf task cancel <id>
 pf task analysis-write --content <text|@file|->   (a running analysis task only)
+pf task queue [--q <keyword>] [--json]   (a running task only)
 ```
 
 A task is ONE fresh harness agent started from a prompt (no session
@@ -1369,6 +1413,19 @@ attempt reports its own; it is never persisted. The human `pf task show`
 text output is unchanged — `context` is a `--json` field. It is not
 `tokens_consumed`: that is the cumulative fresh budget spend, while
 `context` is the fill of the current conversation.
+
+`pf task queue` is a running task's one read of its project's work items
+(`GET /task/work-items`, `docs/reference/uds-routes.md`): every unfinished
+work item, and every one finished since the project's last release or 30
+days ago, whichever is earlier — the window's start is the header line's
+`since`; each with its status, goal, the analysis facts (`components`,
+`foundational`; `unknown` when not recorded) and its analysis's expected
+paths, and for a work item this machine runs, its current step and the
+files its capsule repos changed (`running here:`). `--q <keyword>` searches
+the work items finished before the window instead (slug, goal and content,
+case-insensitive, at most 20). `--json` re-emits the station's answer. The
+task's own ticket is not listed, and the project is always the task's own:
+outside a running task the station refuses it `DAEMON-403`.
 
 - **Trust: the same as a session agent's.** A task agent runs with the
   station user's own filesystem and network reach — there is no OS-level
@@ -1451,8 +1508,9 @@ text output is unchanged — `context` is a `--json` field. It is not
   50 and the last 7 days. Nothing is sent to aihub or memory, and a
   finished task is read through `pf task list|show` (dev.29 records no
   decision-feed entry for it, cut-list D1).
-- Inside a task, `pf recall`, `pf memory show`, `pf watch <wi> --once` and,
-  for a running analysis task, `pf task analysis-write` work; every other
+- Inside a task, `pf recall`, `pf memory show`, `pf watch <wi> --once`,
+  `pf task queue` and, for a running analysis task, `pf task analysis-write`
+  work; every other
   `pf` verb is refused with `DAEMON-403`. The refusal is an
   accident guard, not a boundary: no aihub key is placed in the spawn env and
   `pf` clears it in task mode, but the shared `HOME` keeps `cli.toml` (and
@@ -3360,6 +3418,21 @@ A running AIHub server looks after two things on its own disk:
   is removed at start-up or when a snapshot fails to write, and no other
   file under `backups/` is touched. `--backup-keep` below 1 is refused
   (exit 2).
+
+**The feedback intake** is closed unless the server starts with
+`--feedback-project <project>` (a project that does not exist stops the
+start). Open, an install of polyforge may send a problem report without
+an account, signed with its own feedback key (`POST /api/v1/feedback`),
+and read the state of the reports it sent (`GET /api/v1/feedback`). Each
+report becomes a draft work item in that project — reporter
+`usr_feedback`, source `human`, label `feedback`, `attrs.feedback` — or,
+while a report with the same error code and pf version has a work item
+that is not canceled, a comment on it. The server bounds senders in
+memory (3 reports per install per 10 minutes and 20 per day, 50 per
+address per day, 1000 per day in all: `CORE-429`), refuses a report over
+256 KiB of text or a 1 MiB screenshot (`CORE-413`) or carrying a
+secret-shaped value (`CORE-422`), and stores nothing for a refused one. A
+step agent cannot send: the install key lives in the station's data dir.
 
 ## The station's engine — what the daemon became (dev.29)
 

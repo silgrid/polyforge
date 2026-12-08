@@ -9,7 +9,10 @@ package test
 // The engine has gained two selection rules over the frozen seed
 // (polyforge#111, owner-confirmed): the Go analyzer consumes the declared
 // go_harness directory's carries: declarations, and the conf's
-// scoped_command= lines. Both divergences are modelled by an independent
+// scoped_command= lines. Its full tier also runs the conf's
+// check=<name>|full lines among the full_command= lines, in file order,
+// which the seed (whose full tail is fixed) never reads
+// (w25FullChecksInserted). The divergences are modelled by an independent
 // derivation (w111SelectionAppended, the audit's w320AuditAppended pattern):
 // the additions are computed from the worktree's conf and harness headers
 // and the frozen report's own path lines, never from the engine's output,
@@ -160,6 +163,7 @@ func TestW25FrozenContrastOnRealRanges(t *testing.T) {
 			// report gains the harness carries names and the conf's
 			// scoped_command commands (see the file header).
 			frozenOut = w111SelectionAppended(t, frozenOut, dir)
+			frozenOut = w25FullChecksInserted(t, frozenOut, dir)
 			if frozenOut != engineOut {
 				t.Fatalf("engine stdout differs from the frozen seed\n--- frozen ---\n%s--- engine ---\n%s", frozenOut, engineOut)
 			}
@@ -441,4 +445,47 @@ func w111SortedUnique(in []string) []string {
 		}
 	}
 	return out
+}
+
+// w25FullChecksInserted answers the full report the frozen seed's output
+// becomes with the conf's check=<name>|full commands placed among its
+// full_command= commands in conf order. A scoped report, a conf without such
+// a check, or a seed report whose full tail is not the conf's full_command=
+// lines in order is returned unchanged, so the contrast reds on it.
+func w25FullChecksInserted(t *testing.T, frozenOut, dir string) string {
+	t.Helper()
+	if !strings.HasPrefix(frozenOut, "mode: full\n") {
+		return frozenOut
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, ".polyforge", "verify-scope.conf"))
+	if err != nil {
+		t.Fatalf("the worktree conf must be readable: %v", err)
+	}
+	nameRE := regexp.MustCompile(`\A[A-Za-z0-9][A-Za-z0-9._-]*\z`)
+	var tail, all []string
+	checks := 0
+	for _, ln := range strings.Split(string(raw), "\n") {
+		ln = strings.TrimSpace(ln)
+		if v, ok := strings.CutPrefix(ln, "full_command="); ok && v != "" {
+			tail = append(tail, "command: "+v)
+			all = append(all, "command: "+v)
+		} else if v, ok := strings.CutPrefix(ln, "check="); ok {
+			parts := strings.SplitN(v, "|", 3)
+			if len(parts) == 3 && parts[1] == "full" && parts[2] != "" && nameRE.MatchString(parts[0]) {
+				all = append(all, "command: "+parts[2])
+				checks++
+			}
+		}
+	}
+	if checks == 0 || len(tail) == 0 {
+		return frozenOut
+	}
+	lines := strings.Split(strings.TrimSuffix(frozenOut, "\n"), "\n")
+	for i := 0; i+len(tail) <= len(lines); i++ {
+		if slices.Equal(lines[i:i+len(tail)], tail) {
+			out := append(append(append([]string{}, lines[:i]...), all...), lines[i+len(tail):]...)
+			return strings.Join(out, "\n") + "\n"
+		}
+	}
+	return frozenOut
 }

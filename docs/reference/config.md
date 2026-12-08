@@ -281,6 +281,13 @@ confirmations of a public version's looser access keys
 ([workflow contract](workflow-contract.md#pinned-lanes-and-public-workflows)).
 `pf` reads the cache under the data dir its own environment names (the
 station's, on one host). dev.30 never reads either.
+The Host root's `envs/` belongs to `pf ops envs`: `cache/<project>/<repo>.git`
+(the bare copies a deploy reads declarations from), `state/<project>.<env>.json`
+(the last deploy's record; one still `running` at a start was cut by a
+station stop: it becomes `interrupted`, the process group it names is
+killed when its environment carries the run's `PF_ENV_RUN`, and nothing
+is run again), `logs/<project>.<env>/` (each run's redacted output, `0600`)
+and `run/` (a run's temporary worktree).
 Every Cell, `default` included, writes under `cells/<profile>/`
 (`daemon-id`, `machine-key`, `runtime-state.json`, `claiming.json`,
 `submit-queue.json`, `manual-models.json`, `events/`, `git/`,
@@ -1747,3 +1754,36 @@ An example (a project with nothing to deploy declares none):
   "credentials": [{"name": "DEPLOY_TOKEN", "purpose": "the deploy API token"}]
 }
 ```
+
+### This host's values — `envs/<project>.<env>.vars` and `.credentials`
+
+*Where* and the *keys* of a declared environment live beside `cli.toml`,
+in its directory's `envs/` (`~/.config/polyforge/envs/` by default), one
+pair of files per project and environment: `<project>.<env>.vars` (the
+values of the declared `vars`) and `<project>.<env>.credentials` (the
+values of the declared `credentials`). Each is a JSON object of
+`NAME → value`, mode `0600`, owned by the user the station runs as;
+a file another user could read (any group or other bit) or another
+user's is refused, never read, and a deploy needing it does not run. They
+are written only by `pf ops envs set <env> NAME=VALUE` and `pf ops envs
+credential set <env> NAME` (the value from stdin, a no-echo prompt on a
+terminal) — not by hand, not by `pf config` — and never leave the host: not
+committed, not sent to the AIHub, not in a migration package (the next
+host sets them again). A value is at most 16384 bytes.
+
+`pf ops envs deploy <env>` runs a `personal` environment on this host (a
+`shared` one is deployed by the integrate lane's batch, a `production`
+one through the release lane): the station reads the declaration at the
+commit (default: the default branch's head) from its bare copy of the
+project's repositories, refuses it naming every missing variable and
+credential, checks the commit out in a temporary worktree and runs
+`deploy`, then `health` when declared, each under `/bin/sh` in its own
+process group, killed at its `timeout_minutes`. The processes get the
+scheduler's allowlist (`PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR`,
+`USER`, `TZ`), the declared variables and credentials, and `PF_ENV`,
+`PF_ENV_KIND`, `PF_ENV_PROJECT`, `PF_ENV_COMMIT` and `PF_ENV_RUN` —
+never a step or task token or an AIHub key. Their output is redacted
+(every credential value, then every secret shape) before it is kept or
+answered. With `--wi`, the outcome is appended to the work item's attrs
+`env_deploy` (the newest 20: `env`, `kind`, `commit`, `result`, `at`,
+`machine` — no value, address or log path).

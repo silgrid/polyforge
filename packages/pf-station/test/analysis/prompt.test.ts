@@ -22,8 +22,8 @@ test('PlanReviewPrompt is the twin of src/analysis/plan_review_prompt.md, byte f
   assert.equal(PlanReviewPrompt, readFileSync(join(repoRoot, 'packages', 'pf-station', 'src', 'analysis', 'plan_review_prompt.md'), 'utf8'));
 });
 
-test('the rows are Go\'s task and analysis rows but the cut spawn, and the lane analysis, all registered at the Cell layer', T, async () => {
-  const want = ['GET /task/list', 'GET /task/show/{id}', 'POST /task/cancel/{id}', 'GET /task/memories/search', 'GET /task/memories/{id}', 'POST /analysis/enqueue', 'POST /analysis/redo', 'POST /task/analysis-write',
+test('the rows are Go\'s task and analysis rows but the cut spawn, the task work item list and the lane analysis, all registered at the Cell layer', T, async () => {
+  const want = ['GET /task/list', 'GET /task/show/{id}', 'POST /task/cancel/{id}', 'GET /task/memories/search', 'GET /task/memories/{id}', 'GET /task/work-items', 'POST /analysis/enqueue', 'POST /analysis/redo', 'POST /task/analysis-write',
     'POST /lane-analysis', 'GET /lane-analysis', 'GET /lane-analysis/{id}'];
   assert.deepEqual(ANALYSIS_ROUTES.map((r) => `${r.method} ${r.path}`), want);
   const w = new World();
