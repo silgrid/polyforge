@@ -349,7 +349,9 @@ if [ -z "$DEV" ]; then
   esac
 fi
 
-VER=$(gh release list --repo "$REPO" --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null) || true
+# Only the v0.2 line: the same repo also publishes v0.3 releases, which carry
+# no pf asset for this installer.
+VER=$(gh release list --repo "$REPO" --limit 100 --json tagName --jq '[.[] | select(.tagName | test("^v0[.]2[.][0-9]+$"))][0].tagName' 2>/dev/null) || true
 [ -n "$VER" ] || prep_fail "no release found"
 
 RUNNING="none"
