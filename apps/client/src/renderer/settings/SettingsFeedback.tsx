@@ -3,7 +3,7 @@ import { FeedbackContext } from '../feedback/context.ts';
 import { feedbackState, readFeedbackList } from '../feedback/feedback-client.ts';
 import type { FeedbackList } from '../feedback/feedback-client.ts';
 import { dateMinute } from '../format.ts';
-import { Button, Empty, Help, ReadState, Section } from './ui.tsx';
+import { Button, Empty, Help, PageHead, ReadState, Section } from './ui.tsx';
 import '../feedback/feedback.css';
 
 /**
@@ -25,11 +25,13 @@ export function SettingsFeedback({ connected }: { connected: boolean }) {
     return () => { current = false; };
   }, [connected, revision]);
 
-  if (!connected) return <Empty>连接主机后可以反馈问题。</Empty>;
+  const head = <PageHead title="帮助与反馈" description="把遇到的问题或建议发给 polyforge 维护者，并查看处理状态。" />;
+  if (!connected) return <>{head}<Empty>连接主机后可以反馈问题。</Empty></>;
   const reports = read.value?.reports ?? [];
   return <>
+    {head}
     <Section title="反馈问题">
-      <Help>遇到问题或有建议，发给 polyforge 维护者；发送前会逐项给你看要附带的内容。</Help>
+      <Help>发送前会逐项给你看要附带的内容，可以删掉不想发的。</Help>
       {feedback && <div><Button kind="primary" size="small" onClick={() => feedback({})}>反馈问题</Button></div>}
     </Section>
     <Section title="我的反馈" actions={<Button size="small" onClick={again}>刷新</Button>}>
