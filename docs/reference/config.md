@@ -1526,7 +1526,8 @@ regen_region=<glob>|<begin line>|<end line>
   command leaves them real conflicts. Several conflicted files of one
   command run it once. This repository declares its workflow goldens
   (`conformance/golden/workflows/show/*.json`, recorded with
-  `PF_RECORD_GOLDEN=1`, and the lane-set dump) and the two documents whose
+  `PF_RECORD_GOLDEN=1`, the lane-set dump and each lane's own dump, which
+  conflicts together with its show golden) and the two documents whose
   lists `tools/doclists` writes.
 - `regen_region=<glob>|<begin line>|<end line>` — a `regen=` file only
   partly generated: only a conflicting hunk between a line starting with
