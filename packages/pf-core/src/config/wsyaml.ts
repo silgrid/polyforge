@@ -527,6 +527,26 @@ export function staleKeys(cfg: WorkspaceConfig | null, set: LaneSet): string[] |
   return stale.sort(compareGo);
 }
 
+/**
+ * StaleScheduleKeys: the schedules entries of cfg that govern nothing over known (schedule name → its declared
+ * params), sorted: `schedules.<project>.<name>` for a name known lacks, `schedules.<project>.<name>.params.<param>`
+ * for a param its schedule does not declare.
+ */
+export function staleScheduleKeys(cfg: WorkspaceConfig | null, known: ReadonlyMap<string, ReadonlySet<string>>): string[] {
+  const out: string[] = [];
+  for (const [project, names] of cfg?.schedules ?? []) {
+    for (const [name, params] of names) {
+      const declared = known.get(name);
+      if (declared === undefined) {
+        out.push(`${SchedulesKey}.${project}.${name}`);
+        continue;
+      }
+      for (const k of params.keys()) if (!declared.has(k)) out.push(`${SchedulesKey}.${project}.${name}.params.${k}`);
+    }
+  }
+  return out.sort(compareGo);
+}
+
 /** SkippedSteps: the lane's steps the project switches off (only steps the lane declares skippable), in lane order. */
 export function skippedSteps(cfg: WorkspaceConfig | null, lane: Lane | null, project: string): string[] | null {
   if (cfg === null || lane === null) return null;
