@@ -852,6 +852,9 @@ var patchableFields = map[string]bool{
 	"goal": true, "content": true, "labels": true, "priority": true,
 	"milestone": true, "waiting_on": true, "clean_pause": true,
 	"bundle_name": true, "parent_id": true, "lane_pin": true,
+	// assignee is the work item's executor (claimhold.go executorOf):
+	// patchable in preparation only; a claim sets it to the claimant.
+	"assignee": true,
 	// transition is not a column: the preparation move transitionTx makes
 	// in the PATCH's own transaction (an analysis write and its status).
 	"transition": true,
@@ -1195,6 +1198,29 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 			}
 			sets, args = append(sets, "waiting_on=?"), append(args, nullableString(v))
 		}
+	}
+	if raw, ok := fields["assignee"]; ok {
+		var v *string
+		if json.Unmarshal(raw, &v) != nil {
+			return nil, Fail(api.ErrCoreBadInput, "", "assignee must be a user id or null")
+		}
+		if !isPrepStatus(status) {
+			return nil, Fail(api.ErrCoreConflict, "EXECUTION_STATE_REJECTED",
+				"assignee is changed only on a work item in preparation (this one is %s)", status)
+		}
+		if v != nil && *v == "" {
+			v = nil
+		}
+		if v != nil {
+			var one int
+			if err := tx.QueryRow(`SELECT 1 FROM users WHERE id=?1`, *v).Scan(&one); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil, Fail(api.ErrCoreBadInput, "", "assignee %q is not a user", *v)
+				}
+				return nil, err
+			}
+		}
+		sets, args = append(sets, "assignee=?"), append(args, nullableString(v))
 	}
 	if bp != nil || pinPatched {
 		// R2 window, judged on this transaction's snapshot; the store has a

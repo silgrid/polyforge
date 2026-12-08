@@ -134,7 +134,7 @@ export const commands: readonly Command[] = [
   row('whoami', GroupMgmt, 'admin', "The calling key's user: id, display name, type, global role, key scope"),
   row('users', GroupMgmt, 'admin', 'User management (M1, admin only; search also for active-project maintainers)'),
   row('api-keys', GroupMgmt, 'admin', 'API key management (M2, admin only; plaintext shown exactly once)'),
-  row('machines', GroupMgmt, 'admin', 'Machine identity/liveness face (M3, admin only; rekey is admin-only)'),
+  row('machines', GroupMgmt, 'admin', 'Machine identity/liveness face (M3, list and rekey admin only); primary shows or names your primary host'),
   row('projects', GroupMgmt, 'admin', 'Project and membership management (M3), plus the hard delete'),
   row('backup', GroupMgmt, 'admin', 'Write a database snapshot on the server (M4, admin only; every memory, no git repos)'),
   row('cell', GroupMgmt, 'config', "Cells of this Host (one per AIHub profile): list — read-only; the host page's 设置 › AIHub adds, changes and removes them", true),

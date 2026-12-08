@@ -59,7 +59,10 @@ CREATE TABLE IF NOT EXISTS users (
   email        TEXT,
   kind         TEXT NOT NULL CHECK (kind IN ('human','machine')),
   role         TEXT NOT NULL DEFAULT 'writer' CHECK (role IN ('admin','writer')),
-  created_at   TEXT NOT NULL
+  created_at   TEXT NOT NULL,
+  -- the one machine that claims the work items this user executes; the
+  -- first machine they register, until they name another (claimhold.go)
+  primary_machine_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS api_keys (

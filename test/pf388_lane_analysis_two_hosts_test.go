@@ -80,6 +80,7 @@ func TestPF388LaneAnalysisSeesEveryHostsWorkItems(t *testing.T) {
 	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
 	b := newV1Daemon(t, inst, optDaemonKeys("command_path = "+strconv.Quote(commandPath)), optHostChain(), optMachineID("m-e2e-b"))
 	b.start()
+	pf468Primary(t, inst, "m-e2e-b")
 	second := laneAnalysisWI(t, inst, "pf388: run on host B")
 	t.Cleanup(func() { killOrphans(second) })
 	runNotesDump(t, b, second)

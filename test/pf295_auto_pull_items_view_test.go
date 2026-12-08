@@ -80,8 +80,8 @@ func TestPF295AutoPullAsksForTheItemsView(t *testing.T) {
 		t.Fatalf("the auto-pull never read the ready queue through the front")
 	}
 	for _, u := range uris {
-		if !strings.HasSuffix(u, "/ready-queue?view=items") {
-			t.Fatalf("the auto-pull read %q: every poll must ask for view=items (all reads: %v)", u, uris)
+		if !strings.HasSuffix(u, "/ready-queue?machine=m-e2e&view=items") {
+			t.Fatalf("the auto-pull read %q: every poll must ask for view=items as its own machine (all reads: %v)", u, uris)
 		}
 	}
 	t.Logf("%d ready-queue reads, all view=items; answers with the view echoed %d, without (an AIHub that ignores view) %d", len(uris), echoed, unechoed)

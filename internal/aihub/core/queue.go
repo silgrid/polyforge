@@ -153,17 +153,23 @@ func queueLess(a, b *WIView) bool {
 // one of the project's repos (reference.md §2.1; else its claim would be refused
 // INVENTORY_REPO_GONE on every drain wave).
 func (m *WIManager) ReadyQueue(project string) (*ReadyQueue, error) {
-	return m.readyQueue(project, false)
+	return m.readyQueue(project, false, nil)
 }
 
 // ReadyQueueItems is ReadyQueue with only its executable segment filled:
 // the running and paused rows (and their ticket bodies) are never read
 // (the items view, polyforge#295).
 func (m *WIManager) ReadyQueueItems(project string) (*ReadyQueue, error) {
-	return m.readyQueue(project, true)
+	return m.readyQueue(project, true, nil)
 }
 
-func (m *WIManager) readyQueue(project string, itemsOnly bool) (*ReadyQueue, error) {
+// ReadyQueueItemsFor is ReadyQueueItems as machine would claim: held_by
+// also says when the row waits for its executor's primary machine.
+func (m *WIManager) ReadyQueueItemsFor(project, machine string) (*ReadyQueue, error) {
+	return m.readyQueue(project, true, &machine)
+}
+
+func (m *WIManager) readyQueue(project string, itemsOnly bool, forMachine *string) (*ReadyQueue, error) {
 	var projectID, projectName, status string
 	err := m.db.QueryRow(`SELECT id, name, status FROM projects WHERE name=?1 OR id=?1`, project).
 		Scan(&projectID, &projectName, &status)
@@ -265,6 +271,14 @@ func (m *WIManager) readyQueue(project string, itemsOnly bool) (*ReadyQueue, err
 		}
 		q.held = make(map[string]string, len(q.Items))
 		for _, v := range q.Items {
+			if forMachine != nil {
+				if q.held[v.ID], err = executorHold(m.db, executorOf(v.Reporter, v.Assignee, v.Attrs), *forMachine); err != nil {
+					return nil, err
+				}
+				if q.held[v.ID] != "" {
+					continue
+				}
+			}
 			if q.held[v.ID], err = hv.heldBy(m.db, v.ID); err != nil {
 				return nil, err
 			}

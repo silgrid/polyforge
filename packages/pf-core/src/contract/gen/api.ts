@@ -901,6 +901,7 @@ export interface Me {
   user_type: string; // UserType string
   role: string; // Role string
   project_scope?: string; // ProjectScope string
+  primary_machine_id?: string; // PrimaryMachineID string
 }
 export const Me: GoType<Me> = go.struct("api.Me", () => [
   go.field("id", go.string),
@@ -908,6 +909,7 @@ export const Me: GoType<Me> = go.struct("api.Me", () => [
   go.field("user_type", go.string),
   go.field("role", go.string),
   go.field("project_scope", go.string, 'omitempty'),
+  go.field("primary_machine_id", go.string, 'omitempty'),
 ]);
 
 /** api.Memory (conformance/schema/api/Memory.schema.json) */

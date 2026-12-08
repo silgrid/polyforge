@@ -426,10 +426,10 @@ export interface ReadyItem {
   item: api.WorkItem;
   facts: api.ContentFacts;
   /**
-   * the claim facts: how many wait on it, the capabilities a claiming host must declare, whose host claims first ('' = its
-   * reporter's), and why AIHub would refuse its claim now ('' = nothing holds it)
+   * the claim facts: how many wait on it, the capabilities a claiming host must declare, and why AIHub would refuse the
+   * asking machine's claim now ('' = nothing holds it)
    */
-  claim: { waitedBy: number; capabilities: string[]; claimFor: string; heldBy: string };
+  claim: { waitedBy: number; capabilities: string[]; heldBy: string };
   /** the analysis facts its analysis round wrote; absent when none were written */
   analysis?: AnalysisFacts;
 }
@@ -733,14 +733,17 @@ export class AihubClient {
    * content_facts. An AIHub that does not know the view answers the full
    * queue with no echo; its rows' facts are then read off their content
    * (the protocol's server-before-client negotiation, not a fallback).
+   * With machine, each row's held_by is judged as that machine would claim (its executor's primary host only).
    */
-  async readyItems(project: string): Promise<ReadyItem[]> {
-    const a = await this.#typed(ReadyRows, 'GET', '/api/v1/projects/' + p(project) + '/ready-queue?view=items');
+  async readyItems(project: string, machine = ''): Promise<ReadyItem[]> {
+    const q = new GoValues().set('view', 'items');
+    if (machine !== '') q.set('machine', machine);
+    const a = await this.#typed(ReadyRows, 'GET', '/api/v1/projects/' + p(project) + '/ready-queue?' + q.encode());
     const slim = a.view === 'items';
-    return (a.items ?? []).map(({ content_facts, waited_by, required_capabilities, claim_for, components, foundational, held_by, ...item }) => ({
+    return (a.items ?? []).map(({ content_facts, waited_by, required_capabilities, claim_for: _claimFor, components, foundational, held_by, ...item }) => ({
       item,
       facts: slim ? (content_facts ?? { acceptance: false, analysis: false, analysis_unconfirmed: false }) : contentFactsOf(item.content ?? ''),
-      claim: { waitedBy: Number(waited_by ?? 0), capabilities: required_capabilities ?? [], claimFor: claim_for ?? '', heldBy: held_by ?? '' },
+      claim: { waitedBy: Number(waited_by ?? 0), capabilities: required_capabilities ?? [], heldBy: held_by ?? '' },
       ...(components ? { analysis: { components, foundational: foundational === true } } : {}),
     }));
   }
@@ -977,6 +980,11 @@ export class AihubClient {
   progressQuery(workItem: string, artifactPath: string): Promise<api.QueryAnswerBody> {
     const path = '/api/v1/work-items/' + wi(workItem) + (artifactPath !== '' ? '/artifact-query' : '/progress-query');
     return this.#signedTyped(api.QueryAnswerBody, 'POST', path, new GoTypedBody(api.ProgressQuery, { work_item: workItem, artifact_path: artifactPath }));
+  }
+
+  /** Names the caller's primary machine (one they operate); answers their identity. */
+  setPrimaryMachine(machineID: string): Promise<Buffer | null> {
+    return this.#raw('PUT', '/api/v1/machines/' + p(machineID) + '/primary');
   }
 
   /** The admin-only public-key rebind. */

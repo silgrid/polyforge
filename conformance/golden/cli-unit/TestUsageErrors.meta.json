@@ -1,7 +1,7 @@
 {
-  "commit": "051eae9ba00334dcc309c188aff19108470579db",
-  "describe": "v0.3.0-rc.2-314-g051eae9ba",
-  "pf_under_test": "this tree's pf",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestAihubServerVerbHelpOnlyExitGoldens,TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors",
-  "recorded_at": "2026-12-08T12:21:51.521Z"
+  "commit": "8d533a2ad3cf0d8e4b4e84399e94a9ec5f9275e8",
+  "describe": "v0.3.0-rc.2-339-g8d533a2ad",
+  "pf_under_test": "lane build",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors",
+  "recorded_at": "2026-12-08T12:48:06.545Z"
 }

@@ -1,0 +1,7 @@
+{
+  "commit": "d583be28467e3fdd755035ae8648c2907d6a507d",
+  "describe": "v0.3.0-rc.2-314-gd583be284",
+  "pf_under_test": "lane build",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestMachinesHelpStatesAdminOnly,TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors,TestVerbFileShowAndEditRequestShape",
+  "recorded_at": "2026-12-08T12:26:56.997Z"
+}

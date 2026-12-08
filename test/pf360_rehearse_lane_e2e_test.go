@@ -222,7 +222,10 @@ func pf360Done(t *testing.T, w *w404World, id string) {
 		}
 	}
 	sid := strings.Repeat("ab", 32)
-	if _, err := w.inst.client.SessionClaim(api.SessionClaimRequest{WorkItemID: id, SessionID: sid, MachineID: "pf360-fixer"}); err != nil {
+	restore := pf468AnyHost(t, w.inst)
+	_, err = w.inst.client.SessionClaim(api.SessionClaimRequest{WorkItemID: id, SessionID: sid, MachineID: "pf360-fixer"})
+	restore()
+	if err != nil {
 		t.Fatalf("claim %s: %v", id, err)
 	}
 	for _, st := range []string{api.StatusWrapping, api.StatusDone} {

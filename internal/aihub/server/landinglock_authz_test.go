@@ -64,7 +64,7 @@ func TestLeaseAuthz(t *testing.T) {
 	pubLease, privLease := machineKey(t)
 	e.registerSigned(t, e.key, "m-lease", pubLease, privLease)
 	pubOther, privOther := machineKey(t)
-	_, otherKey := memberUser(t, e, "lease-other", "writer")
+	otherID, otherKey := memberUser(t, e, "lease-other", "writer")
 	e.registerSigned(t, otherKey, "m-other", pubOther, privOther)
 
 	wiA := createExecWIOverHTTP(t, e, "lease holder A")
@@ -162,6 +162,10 @@ func TestLeaseAuthz(t *testing.T) {
 
 	// ③ reclaimed by another machine: the old machine is refused, the new
 	// holder proceeds; the old request id cannot release the holder.
+	// the other user's machine claims what the other user executes
+	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+wiA, e.key, map[string]any{"assignee": otherID}, nil); code != http.StatusOK {
+		t.Fatalf("assign to the other user: %d %s", code, raw)
+	}
 	leaseClaim(t, e, wiA, "m-other", "cccccccccccccccccccccccccccccccc", otherKey)
 	if code, _, _ := leasePost(t, e, leaseKindPath+"/acquire", e.key, "m-lease", privLease, 0,
 		leaseAcquireBody(repo, branch, "r-hold2", wiA)); code != http.StatusForbidden {
