@@ -127,9 +127,10 @@ func TestPF295ReadyQueueItemsView(t *testing.T) {
 				t.Fatalf("row %s field %s = %s, the default answer's %s", id, k, row[k], v)
 			}
 		}
-		// plus content_facts and the claim fields (waited_by, required_capabilities; claim_for only when set)
-		if len(row) != len(fullItems[i])+3 {
-			t.Fatalf("row %s keys %s, the default row's %s plus content_facts, waited_by and required_capabilities", id, pf295Keys(row), pf295Keys(fullItems[i]))
+		// plus content_facts, the claim fields (waited_by, required_capabilities; claim_for only when set)
+		// and the analysis facts (components, foundational)
+		if len(row) != len(fullItems[i])+5 {
+			t.Fatalf("row %s keys %s, the default row's %s plus content_facts, waited_by, required_capabilities, components and foundational", id, pf295Keys(row), pf295Keys(fullItems[i]))
 		}
 	}
 	var byID = map[string]api.ContentFacts{}
