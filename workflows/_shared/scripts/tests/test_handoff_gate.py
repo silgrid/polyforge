@@ -4,7 +4,8 @@
 pinned tests (D10) and test-quality record (D11), the added-line lints
 (D12 fixed waits in e2e suites, D13 test hermeticity, D14 swallowed
 errors), relaxed gates and their approval (D15), the per-unit push
-(D16), the repository's declared hand-off checks (D17), and a sub-item
+(D16), the repository's declared hand-off checks (D17), the environment
+declarations (D18), and a sub-item
 that cannot be judged refusing the hand-off.
 
 Expected values come from the rules as the lane states them: a fixture
@@ -324,6 +325,45 @@ class PushAndChecksTest(GateCase):
         self.assertIn("D1", hw.items(res))
         self.assertIn("not judged", res["summary"])
         self.assertNotIn("not_judged", res["details"])
+
+
+def env_doc(run: str, **extra: Any) -> str:
+    doc: Dict[str, Any] = {"format": "pf-env/1", "kind": "personal", "deploy": {"run": run, "timeout_minutes": 5},
+                           "vars": [{"name": "TARGET_HOST", "purpose": "where it deploys"}], "credentials": []}
+    doc.update(extra)
+    return json.dumps(doc) + "\n"
+
+
+class EnvDeclarationTest(GateCase):
+    """D18: the change's environment declarations. The token is built at
+    run time, so no secret-shaped literal sits in this file."""
+
+    TOKEN = "ghp_" + "Zz9" * 12
+
+    def test_d18_a_token_in_a_declaration_is_a_hit(self) -> None:
+        cap, _ = self.build("d18-secret", extra={".polyforge/envs/staging.json": env_doc("TOKEN=%s ./deploy.sh" % self.TOKEN)})
+        res = self.refused(cap, "D18", "deploy.run: carries a secret-shaped literal (github_token)")
+        self.assertNotIn(self.TOKEN, json.dumps(res))
+
+    def test_d18_a_token_in_any_file_under_envs_is_a_hit(self) -> None:
+        cap, _ = self.build("d18-notes", extra={".polyforge/envs/README.md": "token %s\n" % self.TOKEN})
+        self.refused(cap, "D18", "secret-shaped literal (github_token)")
+
+    def test_d18_an_unknown_key_is_a_hit(self) -> None:
+        cap, _ = self.build("d18-key", extra={".polyforge/envs/staging.json": env_doc("./deploy.sh", region="eu")})
+        self.refused(cap, "D18", "env staging: region: unknown key")
+
+    def test_d18_an_ip_address_is_only_a_notice(self) -> None:
+        cap, _ = self.build("d18-ip", extra={".polyforge/envs/staging.json": env_doc("scp app 10.20.30.40:/srv")})
+        res = self.passes(cap)
+        self.assertEqual([n["notice"] for n in res["details"]["env_notices"]],
+                         ["env staging: deploy.run: an address-shaped literal (ip address): name a variable and keep the value on the host"])
+        self.assertIn("1 environment declaration notice(s)", res["summary"])
+
+    def test_d18_a_sound_declaration_passes_without_notices(self) -> None:
+        cap, _ = self.build("d18-ok", extra={".polyforge/envs/staging.json": env_doc('./deploy.sh "$TARGET_HOST"')})
+        res = self.passes(cap)
+        self.assertNotIn("env_notices", res["details"])
 
 
 class EngineAcceptsTheGateKeysTest(GitCase):

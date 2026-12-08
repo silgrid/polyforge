@@ -112,6 +112,7 @@ export const docChPython = 'python3';
 export const docChDevNull = 'null device';
 export const docChAuditTools = 'audit tools';
 export const docChHostRequires = 'host prerequisites';
+export const docChEnvs = 'environment declarations';
 export const docChCommandPath = 'daemon command path';
 /** the station HOME's git identity row (dev.30 GITID) */
 export const docChGitIdentity = 'git identity';
