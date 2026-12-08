@@ -219,7 +219,7 @@ test('TestLoadHostSetIsolatesNamedCells', () => {
   const got = new Map(set.cells.map((c) => [c.profile, c.invalid]));
   assert.equal(got.get('alpha'), '');
   const alpha = set.cell('alpha')!.cfg!;
-  assert.deepEqual([alpha.daemon.cellMaxConcurrentJobs, alpha.modelSource, alpha.daemonSocket, alpha.daemon.maxConcurrentJobs], [1, 'shared-default', '/tmp/x.sock', 3]);
+  assert.deepEqual([alpha.daemon.cellMaxConcurrentJobs, alpha.retiredModelLine, alpha.daemonSocket, alpha.daemon.maxConcurrentJobs], [1, 7, '/tmp/x.sock', 3]);
   assert.equal(got.get('hostkey'), `config ${join(dir, 'cli-hostkey.toml')}: line 5: [daemon] max_concurrent_jobs is a Host-only key: it belongs in cli.toml (the Host file), never in a named Cell's file (the Host-only keys are bar_load_threshold, container_engine, daemon_socket, harness_root, max_concurrent_bars, max_concurrent_jobs, max_concurrent_tasks, model_error_patterns, operator_agent_dir, python, slow_model_median_latency, slow_model_p90_latency, step_tiers, transient_error_patterns)`);
   assert.equal(got.get('nokey'), `config ${join(dir, 'cli-nokey.toml')}: api_key is not set (a Cell's connection needs server and api_key)`);
   assert.equal(got.get('same'), 'conflicts with the default Cell: same AIHub server http://hub-d:1');
@@ -489,18 +489,20 @@ test('TestW85bCatalogParseAndHostOnly', () => {
   assert.deepEqual(loadCellFile(host, cellPath).stepTiers!.get('default'), ['pi:h/model']);
 });
 
-test('the [model] table and the file role', () => {
-  assert.equal(parseConfigText('/tmp/cli-a.toml', '[model]\nsource = "/abs/dir"\n').modelSource, '/abs/dir');
+test('the retired [model] table parses in any file and is never read; the file role', () => {
+  // an older release's credential source, whatever it declared, still loads: only its line is kept for pf doctor
+  for (const [path, body, line] of [
+    ['/tmp/cli-a.toml', 'server = "x"\n[model]\nsource = "/abs/dir"\n', 2],
+    ['/tmp/cli-a.toml', '[model]\nsource = "shared-default"\n', 1],
+    ['/tmp/cli-a.toml', '[model]\nsource = "rel"\n', 1],
+    ['/tmp/cli-a.toml', '[model]\nsrc = "x"\nsrc = "y"\n', 1],
+    ['/tmp/cli.toml', '[model]\nsource = "shared-default"\n', 1],
+    ['/tmp/cli-a.toml', 'server = "x"\n', 0],
+  ] as const) assert.equal(parseConfigText(path, body).retiredModelLine, line, body);
   for (const [body, want] of [
-    ['[model]\nsource = "rel"\n', 'config /tmp/cli-a.toml: line 2: [model] source: "rel" is neither "shared-default" nor an absolute directory'],
-    ['[model]\nsrc = "x"\n', 'config /tmp/cli-a.toml: line 2: [model] src: unknown key (the [model] table carries only source)'],
-    ['[model]\nsource = "shared-default"\nsource = "/x"\n', 'config /tmp/cli-a.toml: line 3: [model] source: duplicate key'],
-    ['[model]\nsource = shared\n', 'config /tmp/cli-a.toml: line 2: [model] source: must be a quoted string: "shared-default" or an absolute directory'],
     ['[model]\n[model]\n', 'config /tmp/cli-a.toml: line 2: duplicate [model] table (first at line 1)'],
     ['daemon_socket = "/x"\n', 'config /tmp/cli-a.toml: line 1: daemon_socket is a Host-only key'],
   ]) assert.ok(errorOf(() => parseConfigText('/tmp/cli-a.toml', body!)).message.startsWith(want!), body);
-  assert.equal(errorOf(() => parseConfigText('/tmp/cli.toml', '[model]\nsource = "shared-default"\n')).message,
-    "config /tmp/cli.toml: line 1: [model] declares a named Cell's model credentials; the default Cell's come from [daemon] operator_agent_dir — move [model] into a cli-<profile>.toml");
   assert.equal(errorOf(() => parseConfigText('/tmp/cli-Bad.toml', '')).message,
     'config /tmp/cli-Bad.toml: profile "Bad" is not a valid name: it must match [a-z0-9][a-z0-9-]{0,31}');
   parseConfigText('/tmp/other.toml', 'daemon_socket = "/x"\n');

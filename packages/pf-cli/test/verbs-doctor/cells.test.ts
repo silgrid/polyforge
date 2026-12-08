@@ -25,10 +25,10 @@ const hostFacts = () => {
   seams.probePython = () => async () => '3.12.3';
 };
 
-/** Go w85HarnessFacts: one Cell's harness facts, with an undeclared field the typed relay must drop. */
-function harnessFacts(stepAgent: string, claudeConfig: string, source: string, sourceKind: string, piCredential: string, claudeToken: string, credentialsFile: string): Record<string, unknown> {
+/** Go w85HarnessFacts: one Cell's harness facts, with undeclared fields the typed relay must drop (an older station's credential source among them). */
+function harnessFacts(stepAgent: string, claudeConfig: string, piCredential: string, claudeToken: string, credentialsFile: string): Record<string, unknown> {
   return {
-    pi: { bin: 'pi', found: false, config_root: stepAgent, credential: piCredential, source, source_kind: sourceKind, note: 'sk-SENTINEL-W85-undeclared' },
+    pi: { bin: 'pi', found: false, config_root: stepAgent, credential: piCredential, source: '/old/source', source_kind: 'shared-default', note: 'sk-SENTINEL-W85-undeclared' },
     claude: {
       bin: 'claude',
       found: false,
@@ -36,14 +36,12 @@ function harnessFacts(stepAgent: string, claudeConfig: string, source: string, s
       settings_permissions: { deny: 1, ask: 0 },
       harness_dirs: { step_agent: { path: stepAgent, exists: true }, claude_config: { path: claudeConfig, exists: true } },
       config_root: claudeConfig,
-      source: claudeConfig,
-      source_kind: 'operator',
       credentials_file: credentialsFile,
     },
   };
 }
 
-/** Go w85HostFixture: a Host (default) with Cells beta, gamma (execution disabled) and delta (invalid), one station answering per X-PF-Profile. */
+/** Go w85HostFixture: a Host (default) with Cells beta, gamma (execution disabled; both files keep a retired [model] source) and delta (invalid), one station answering per X-PF-Profile. */
 async function w85Host() {
   const root = t.dir('c8-w85-');
   const xdg = join(root, 'xdg');
@@ -58,19 +56,18 @@ async function w85Host() {
   const bin = join(root, 'bin');
   mkdirSync(bin);
   for (const tool of ['pf', 'git']) writeFileSync(join(bin, tool), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  const operatorSource = join(root, 'operator-agent');
   const operatorClaude = join(root, 'home', '.claude');
   const rootOf = (p: string) => join(data, 'cells', p);
-  const body = (profile: string, source: string, kind: string, piCred: string, token: string, credFile: string, extra: Record<string, unknown> = {}) =>
+  const body = (profile: string, piCred: string, token: string, credFile: string, extra: Record<string, unknown> = {}) =>
     JSON.stringify({
       machine_id: 'm-w85-' + profile, workflows_dir: wf, command_path: bin, step_path: bin, env_names: ['HOME', 'PATH'], jobs: [],
       queue: { pending: 0, running: 0, max_concurrent: 1 }, reload: {},
-      harnesses: harnessFacts(join(rootOf(profile), 'step-agent'), operatorClaude, source, kind, piCred, token, credFile), ...extra,
+      harnesses: harnessFacts(join(rootOf(profile), 'step-agent'), operatorClaude, piCred, token, credFile), ...extra,
     });
   const bodies: Record<string, string> = {
-    default: body('default', operatorSource, 'operator', 'set', 'set', 'absent'),
-    beta: body('beta', operatorSource, 'shared-default', 'unset', 'unset', 'present'),
-    gamma: body('gamma', gammaSource, 'directory', 'set', 'unset', 'absent', { execution_disabled: 'no workspace configured — add a [workspace."<path>"] mapping to this Cell\'s file and reload' }),
+    default: body('default', 'set', 'set', 'absent'),
+    beta: body('beta', 'unset', 'unset', 'present'),
+    gamma: body('gamma', 'set', 'unset', 'absent', { execution_disabled: 'no workspace configured — add a [workspace."<path>"] mapping to this Cell\'s file and reload' }),
   };
   const st = await fakeStation(t, {
     status: (profile) => bodies[profile === '' ? 'default' : profile],
@@ -84,7 +81,7 @@ async function w85Host() {
   writeFileSync(join(cfgDir, 'cli-beta.toml'), `server = "http://hub-b.invalid"\napi_key = "kb"\n\n[model]\nsource = "shared-default"\n\n[workspace."${wsB}"]\nprojects = ["bproj"]\n`);
   writeFileSync(join(cfgDir, 'cli-gamma.toml'), `server = "http://hub-g.invalid"\napi_key = "kg"\n\n[model]\nsource = "${gammaSource}"\n\n[workspace."${wsG}"]\nprojects = ["gproj"]\n`);
   writeFileSync(join(cfgDir, 'cli-delta.toml'), 'server = \n');
-  return { env: { XDG_CONFIG_HOME: xdg, POLYFORGE_DATA_DIR: data, HOME: join(root, 'home') }, gammaSource, cfgDir, station: st, operatorClaude };
+  return { env: { XDG_CONFIG_HOME: xdg, POLYFORGE_DATA_DIR: data, HOME: join(root, 'home') }, cfgDir, station: st, operatorClaude };
 }
 
 type Obj = Record<string, unknown>;
@@ -96,39 +93,43 @@ const harness = (doc: DoctorDoc, cell: string, h: string): Obj => obj(obj(obj(do
 
 test('TestW85DoctorHarnessesCells', T, async () => {
   hostFacts();
-  const { env, gammaSource, operatorClaude } = await w85Host();
+  const { env, cfgDir, operatorClaude } = await w85Host();
   const r = await doctorJSON(env);
   for (const c of r.doc.checks) assert.ok(!(c.status === 'fail' && c.cell !== 'delta'), `an unexpected failing row: ${JSON.stringify(c)}`);
   assert.equal(r.code, 1, 'the invalid Cell\'s config row');
   assert.deepEqual(Object.keys(r.doc.cells ?? {}), ['beta', 'default', 'delta', 'gamma'], 'a Go map: sorted keys');
   const defPi = harness(r.doc, 'default', 'pi');
   assert.equal(defPi.credential, 'set');
-  assert.equal(defPi.source_kind, 'operator');
-  assert.ok(String(defPi.source).endsWith('operator-agent'));
   assert.equal(harness(r.doc, 'default', 'claude').credentials_file, 'absent');
   const betaPi = harness(r.doc, 'beta', 'pi');
   assert.equal(betaPi.credential, 'unset');
-  assert.equal(betaPi.source_kind, 'shared-default');
   assert.equal(obj(r.doc.cells?.beta, 'beta').execution_disabled, undefined);
   assert.equal(harness(r.doc, 'beta', 'claude').credentials_file, 'present');
   for (const p of ['default', 'beta', 'gamma']) {
     const cl = harness(r.doc, p, 'claude');
     assert.equal(cl.config_root, operatorClaude);
-    assert.equal(cl.source, operatorClaude);
-    assert.equal(cl.source_kind, 'operator');
     assert.deepEqual(cl.settings_permissions, { ask: 0, deny: 1 });
     for (const v of Object.values(obj(cl.settings_env, 'settings_env'))) assert.ok(v === 'set' || v === 'unset');
     assert.ok(['set', 'unset'].includes(String(harness(r.doc, p, 'pi').credential)));
+    // every Cell uses the Settings › Harness credentials: no per-Cell source or kind is reported
+    for (const h of ['pi', 'claude']) {
+      const facts = harness(r.doc, p, h);
+      assert.ok(!('source' in facts) && !('source_kind' in facts), `${p}.${h}: ${JSON.stringify(facts)}`);
+    }
   }
-  const gammaPi = harness(r.doc, 'gamma', 'pi');
-  assert.equal(gammaPi.source, gammaSource);
-  assert.equal(gammaPi.source_kind, 'directory');
+  // a Cell file that still carries the retired [model] source loads, and its config row names the table to delete
+  for (const [p, line] of [['beta', 4], ['gamma', 4]] as const) {
+    const row = find(r.doc, 'config', p);
+    assert.equal(row.status, 'warn', JSON.stringify(row));
+    assert.equal(row.detail, `loaded from ${join(cfgDir, `cli-${p}.toml`)}; line ${line}: [model] source is retired and never read: every Cell uses the models and credentials set in Settings › Harness — delete the [model] table (\`pf config unset model.source\` removes its row)`);
+  }
+  assert.equal(find(r.doc, 'config', 'default').status, 'pass');
   assert.ok(String(obj(r.doc.cells?.gamma, 'gamma').execution_disabled).includes('no workspace configured'));
   const delta = obj(r.doc.cells?.delta, 'delta');
   assert.equal(delta.harnesses, undefined, 'an invalid Cell answers no harness facts');
   assert.ok(typeof delta.probe_error === 'string' && delta.probe_error !== '');
   assert.ok(!r.stdout.includes('sk-SENTINEL'), 'the typed relay drops undeclared fields');
-  // the typed relay re-encodes in the struct's field order (cli.HarnessStatus): bin, found, …, config_root, credential, source, source_kind
+  // the typed relay re-encodes in the struct's field order (cli.HarnessStatus): bin, found, …, config_root, credential
   assert.ok(r.stdout.includes(`"pi":{"bin":"pi","found":false,"config_root":`), r.stdout.slice(r.stdout.indexOf('"cells"'), r.stdout.indexOf('"cells"') + 200));
   assert.ok(r.stdout.includes(`"claude":{"bin":"claude","found":false,"settings_env":{"ANTHROPIC_API_KEY":"unset","ANTHROPIC_AUTH_TOKEN":"set",`));
 });

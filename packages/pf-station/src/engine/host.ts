@@ -59,12 +59,8 @@ export interface HarnessCell {
   claudeBin: string;
   /** the Cell's harness root (step-agent, step-agent-sessions) */
   harnessRoot: string;
-  /** the Cell's model-credential source directory (the default Cell's: the operator agent dir) */
-  operatorAgentDir: string;
   /** '' for the default Cell */
   profile: string;
-  /** the Cell's [model] source declaration: '', 'shared-default' or an absolute directory */
-  modelSource: string;
 }
 
 /** A refused start (Go "pf daemon: refusing to start: …"): the message names the cause; exitCode is NEEDS_OPERATOR or FAILURE. */

@@ -23,7 +23,7 @@
 
 import { statSync } from 'node:fs';
 import { AihubClient } from '@polyforge/pf-core/aihub';
-import { DefaultProfile, defaultConfigPath, HostSet, loadConfig, resolvePath, validateMappingForDaemon, type Config, type Plan } from '@polyforge/pf-core/config';
+import { DefaultProfile, defaultConfigPath, HostSet, loadConfig, resolvePath, RetiredModelSourceReason, validateMappingForDaemon, type Config, type Plan } from '@polyforge/pf-core/config';
 import { dirProjects } from '../../shared/mapping.ts';
 import { cli, decode, ERROR_CODES, type GoType } from '@polyforge/pf-core/contract';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
@@ -438,6 +438,15 @@ export interface PruneFlags {
   rebuildables: boolean;
 }
 
+/** The config row of a file that loaded: a warn when it still carries the retired [model] table, which nothing reads. */
+export function configLoadedRow(path: string, c: Config): { status: string; detail: string } {
+  if (c.retiredModelLine === 0) return { status: 'pass', detail: 'loaded from ' + path };
+  return {
+    status: 'warn',
+    detail: `loaded from ${path}; line ${c.retiredModelLine}: ${RetiredModelSourceReason} — delete the [model] table (\`pf config unset model.source\` removes its row)`,
+  };
+}
+
 /**
  * Go runDoctorChecks: the config row, the Host-level rows and the default
  * Cell's ladder, then each named Cell's section, then every Cell's
@@ -466,7 +475,7 @@ export async function runDoctorChecks(cliCtx: CliContext, prune: PruneFlags): Pr
     return configFail(err);
   }
   const where = cliCtx.configPath !== '' ? cliCtx.configPath : defaultConfigPath();
-  const checks: DoctorCheck[] = [{ name: docChConfig, cell: DefaultProfile, status: 'pass', detail: 'loaded from ' + where }];
+  const checks: DoctorCheck[] = [{ name: docChConfig, cell: DefaultProfile, ...configLoadedRow(where, cfg) }];
   const dirs = dirProjects(set);
   const firstCell = new Map<string, string>();
   const claimDirs = (profile: string, m: Plan) => {
@@ -510,7 +519,8 @@ export async function runDoctorChecks(cliCtx: CliContext, prune: PruneFlags): Pr
     [rr.reachOK, rr.reachMsg] = await probeServerReach(rr);
     // the Cell's own probe says why it does not answer
     if (!rr.sockOK) rr.reachMsg = rr.sockMsg;
-    sec.checks.push(cfgRow('pass', 'loaded from ' + cc.path));
+    const loaded = configLoadedRow(cc.path, cc.cfg);
+    sec.checks.push(cfgRow(loaded.status, loaded.detail));
     for (const d of doctorChecks) {
       if (d.scope !== 'cell') continue;
       sec.checks.push(checkOf(d.name, cc.profile, await rung(d, rr)));

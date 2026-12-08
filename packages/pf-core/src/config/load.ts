@@ -22,7 +22,7 @@ import { AmbiguityError, Plan, userHomeDir, type Entry } from './mapping.ts';
 import { configEnv, type Env } from './env.ts';
 import { parseDaemonTable, zeroDaemonSettings, type DaemonSettings } from './daemon.ts';
 import {
-  checkFileRole, parseModelTable, parsePolicyTables, parseStepTiersTable, type MemoryPolicyFamily,
+  checkFileRole, retiredModelLine, parsePolicyTables, parseStepTiersTable, type MemoryPolicyFamily,
 } from './tables.ts';
 import { parseConfigTOML, UnknownKeyError } from './toml.ts';
 
@@ -41,8 +41,8 @@ export interface Config {
   daemon: DaemonSettings;
   /** The [memory_policy."<path>".<entry>] family (null = none declared). */
   memoryPolicy: MemoryPolicyFamily | null;
-  /** A named Cell's [model] source ("" = none). */
-  modelSource: string;
+  /** The line of a retired [model] table (0 = none); never read beyond `pf doctor` naming it. */
+  retiredModelLine: number;
   /** The Host-only [step_tiers] catalog (null = no table). */
   stepTiers: Map<string, string[]> | null;
 }
@@ -58,7 +58,7 @@ export class ApiError extends PfError {
 function emptyConfig(server: string, daemonSocket: string): Config {
   return {
     server, apiKey: '', daemonSocket, userID: '', mapping: Plan.empty(), claudeBin: '', daemon: zeroDaemonSettings(),
-    memoryPolicy: null, modelSource: '', stepTiers: null,
+    memoryPolicy: null, retiredModelLine: 0, stepTiers: null,
   };
 }
 
@@ -138,7 +138,7 @@ function applyConfigText(cfg: Config, path: string, text: string): void {
     }
   }
   cfg.daemon = parseDaemonTable(path, p.daemon);
-  cfg.modelSource = parseModelTable(path, p.model);
+  cfg.retiredModelLine = retiredModelLine(p.model);
   cfg.stepTiers = parseStepTiersTable(path, p.stepTiers);
   // p.summarize (the cut summarize lane's table) is accepted and never read (dev.30 D4)
   const entries: Entry[] = p.sections.map((s) => ({ workspace: s.key, projects: s.projects }));
