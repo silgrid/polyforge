@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { emit, fold, open, routeHistory, thread } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
+import { earlierRepliesStayPut } from './long-turns.ts';
 
 // A long Claude turn as pi-web lays it out: each call's thinking and the calls it made are one block while it runs;
 // ended, the user message, one fold line and the answer's text, nothing under it — though the history read after the
@@ -127,3 +128,10 @@ test('a long thinking line keeps its time inside the column on a 360 px screen: 
     expect(await line.locator('.session-thinking-preview').evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
   }
 });
+
+for (const [harness, id, name] of [['Claude', 'seed-claude', /^Claude 历史/], ['Pi', 'seed-pi', /^Pi 历史/]] as const) {
+  test(`${harness}: turn after turn longer than the history tail, with background work: an earlier reply never shows again at the end, nor twice, nor as the answer`, async ({ page, request }) => {
+    test.setTimeout(120_000);
+    await earlierRepliesStayPut(page, request, { id, name });
+  });
+}

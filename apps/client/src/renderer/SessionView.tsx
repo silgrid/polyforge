@@ -78,15 +78,15 @@ export const forkUnknownText = '新会话结果未知，请刷新会话列表核
 export type ForkAttempt = { phase: 'submitting' | 'unknown'; entryId: string };
 
 /**
- * The live messages a history read does not hold. The host names the row it recorded each one under (host.ts stamp), so
- * a read that ran ahead of the stream drops exactly those, wherever they stand. A recorded one that came before the read
- * started (`arrived` at or before `seen`) goes too: the read is the history's tail, and one it leaves out lies before it,
- * as on a refreshed page — kept, it would show after the whole history.
+ * The live messages a history read leaves to show, as pi-web keepStreamedMessages: the read is the truth for what came
+ * before it started (`arrived` at or before `seen`) — one it leaves out lies before its tail, as on a refreshed page, and
+ * kept it would show after the whole history. Of those that came since, it drops the ones it holds: the host names the
+ * row it recorded each under (host.ts stamp), where pi-web compares the messages.
  */
-function remainingMessages(history: Pick<History, 'entryIds'>, live: Message[], arrived?: WeakMap<Message, number>, seen = 0) {
+function remainingMessages(history: Pick<History, 'entryIds'>, live: Message[], arrived: WeakMap<Message, number>, seen: number) {
   const held = new Set(history.entryIds);
-  const left = live.filter(message => message.entryId === undefined
-    || (!held.has(message.entryId) && (arrived?.get(message) ?? Number.MAX_SAFE_INTEGER) > seen));
+  const left = live.filter(message => (arrived.get(message) ?? Number.MAX_SAFE_INTEGER) > seen
+    && (message.entryId === undefined || !held.has(message.entryId)));
   return left.length === live.length ? live : left;
 }
 
@@ -615,7 +615,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           setBlocks({});
         }
         // The live calls of earlier turns the read no longer holds go, as a refreshed page would not show them.
-        dispatchTools({ type: 'history', keys: new Set(historyView.tools.map(tool => tool.key)) });
+        dispatchTools({ type: 'history', keys: new Set(historyView.tools.map(tool => tool.key)), before: seen });
         // After a gap the durable snapshot can contain messages that never appeared in SSE.
         setLive(messages => recovering ? [] : remainingMessages(historyView, messages, arrivals.current, seen));
         heard(value);
