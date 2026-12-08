@@ -63,7 +63,7 @@ are `human`), or `butler` when pf runs as the butler (`PF_ACTOR=butler`);
 one a workflow step files is `ai` (`pf queue --source`). Only the butler
 files a work item `ready` straight away: `--ready --idem <key> --bundle
 <lane>`, on a lane the project's `.polyforge/butler.conf` lists
-(`ready_lanes=`, default `integrate,rehearse`), from the user's primary
+(`ready_lanes=`; nothing declared, nothing is filed ready), from the user's primary
 host; `--ready` and `--idem` are refused to anyone else. A person approves
 the butler's other work items as an AI's (`pf file analysis confirm
 --approve`), save a fix a step filed for what it found.

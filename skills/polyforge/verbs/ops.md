@@ -99,8 +99,8 @@ Host-wide `pf ops max` never lifts a Cell above it.
 
 A pull's entries (`origin=auto`) wait in the queue like an explicit
 submit's and replay after a restart the same way. To stop pulling, stop
-whatever runs `pf ops pull` (the butler); `pf ops auto` and `pf daemon
---auto` are gone. The butler (`PF_ACTOR=butler`) is refused `pf ops drain`
+whatever runs `pf ops pull` (the butler); there is no `pf ops auto` any
+more, and the station has no `--auto` launch flag. The butler (`PF_ACTOR=butler`) is refused `pf ops drain`
 — a person's act.
 
 On a lane that requires acceptance (its `workflow.yaml` key `acceptance`,

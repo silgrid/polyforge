@@ -52,6 +52,8 @@ test('the butler files with source butler; anyone else files no source (the stat
 
 test('the butler\'s ready create: a listed lane, a key, the primary host — else refused before the create', T, async () => {
   const sc = scratch();
+  mkdirSync(join(sc.ws, '.repo', 'app', '.polyforge'), { recursive: true });
+  writeFileSync(join(sc.ws, '.repo', 'app', '.polyforge', 'butler.conf'), 'ready_lanes=integrate,rehearse\n');
   const butler = { ...sc.env, PF_ACTOR: 'butler' };
   for (const [args, primary, want] of [
     [['--bundle', 'integrate', '--ready', '--idem', 'butler:integrate:b1'], 'm-here', null],
@@ -78,10 +80,19 @@ test('the butler\'s ready create: a listed lane, a key, the primary host — els
   sc.cleanup();
 });
 
-test('a repository\'s .polyforge/butler.conf names the lanes the butler files ready', T, async () => {
+test('a repository\'s .polyforge/butler.conf names the lanes the butler files ready; none declared, none', T, async () => {
   assert.deepEqual(readyLanesOf('# lanes\nready_lanes = integrate, nightly\n'), ['integrate', 'nightly']);
   assert.equal(readyLanesOf('other=1\n'), null);
   const sc = scratch();
+  const bare = await station(sc.dir, 'm-here');
+  try {
+    const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'integrate', '--ready', '--idem', 'k'], { ...sc.env, PF_ACTOR: 'butler', PF_DAEMON_SOCKET: bare.socket });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /files ready no lane: no repository of polyforge declares ready_lanes=/);
+    assert.equal(createBody(bare), null);
+  } finally {
+    await bare.close();
+  }
   mkdirSync(join(sc.ws, '.repo', 'app', '.polyforge'), { recursive: true });
   writeFileSync(join(sc.ws, '.repo', 'app', '.polyforge', 'butler.conf'), 'ready_lanes=nightly\n');
   const st = await station(sc.dir, 'm-here');

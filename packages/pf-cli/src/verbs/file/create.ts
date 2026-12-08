@@ -324,7 +324,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   const useStdin = f.bool('stdin', false, 'read the full create-body JSON from stdin');
   const suggestLane = f.bool('suggest-lane', false, "no lane yet: the pre-submit analysis suggests one, and a person confirms it (pf file analysis confirm); not with --bundle");
   const afterCutoff = f.bool('after-cutoff', false, "file it into --milestone even past the milestone version's cutoff (else it goes to the next version)");
-  const ready = f.bool('ready', false, "the butler only (PF_ACTOR=butler): file it ready on a lane the project's .polyforge/butler.conf lists (default integrate, rehearse), with --idem, from the user's primary host");
+  const ready = f.bool('ready', false, "the butler only (PF_ACTOR=butler): file it ready on a lane the project's .polyforge/butler.conf lists (ready_lanes=), with --idem, from the user's primary host");
   const idem = f.string('idem', '', 'the butler only: an idempotency key — a later create with the key answers the work item it filed');
   f.var(repos, 'repo', 'project repo this work item works in (repeatable; only these are cloned at claim)');
   f.var(after, 'after', 'execution ticket (id or slug) that must be DONE before this one is claimed (repeatable; a blocks edge, written atomically with the create)');

@@ -157,9 +157,9 @@ station's answer `{"enqueued":[…],"held":[{"work_item","reason"}]}`. A
 project the Cell does not map is refused `DAEMON-400`; a step or task
 agent is refused `DAEMON-403` ([routes](uds-routes.md)). `pf ops status`
 says `auto: on` while pulls keep arriving (one in the last minute), and
-the machines heartbeat carries the same `auto`/`manual`. `pf ops auto` and
-`pf daemon --auto` are gone; `POST /ops/config` with `auto` is refused
-`DAEMON-400`. A work item a silent host holds is returned with `pf ops
+the machines heartbeat carries the same `auto`/`manual`. There is no
+`pf ops auto` any more and the station has no `--auto` launch flag;
+`POST /ops/config` with `auto` is refused `DAEMON-400`. A work item a silent host holds is returned with `pf ops
 end-session`, and a merged ticket's branch and a release's gate are a
 person's (or the butler's) to act on. AIHub itself, in the transaction of
 the status change, moves a ready work item whose blocker failed or was
@@ -708,7 +708,7 @@ a status is named (`pf queue --status`, the list filter).
   per key (a later create with the key answers the same work item). It is
   refused before any request unless the lane is one the project's
   repositories list in `.polyforge/butler.conf` (`ready_lanes=a,b`;
-  default `integrate,rehearse`), the key is given and this host is the
+  nothing declared, nothing is filed ready), the key is given and this host is the
   user's primary host (`pf machines primary`). `--ready` and `--idem` are
   refused to anyone else. The butler is also refused `pf aihub`, `pf
   config set|unset`, `pf ops drain`, `pf file release`, `pf api-keys` and

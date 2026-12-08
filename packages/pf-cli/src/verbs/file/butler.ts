@@ -13,8 +13,6 @@ import * as d from '../exec/daemon.ts';
 
 /** The repository file that names the lanes the butler may file ready, one `ready_lanes=a,b` line. */
 export const ButlerConf = '.polyforge/butler.conf';
-/** The lanes when no repository of the project declares any: a batch and a rehearsal. */
-export const DefaultReadyLanes: readonly string[] = ['integrate', 'rehearse'];
 
 /** The `ready_lanes=` of one butler.conf text (null = the file declares none). */
 export function readyLanesOf(text: string): string[] | null {
@@ -29,7 +27,7 @@ export function readyLanesOf(text: string): string[] | null {
   return out;
 }
 
-/** The lanes the butler may file ready in the workspace at ws: every clone's declaration, else the default. */
+/** The lanes the butler may file ready in the workspace at ws: what its clones declare (none declared: none). */
 export function readyLanes(ws: string): string[] {
   let names: string[] = [];
   try {
@@ -37,7 +35,7 @@ export function readyLanes(ws: string): string[] {
   } catch {
     names = [];
   }
-  let declared: string[] | null = null;
+  const declared: string[] = [];
   for (const n of names) {
     let text: string;
     try {
@@ -45,10 +43,9 @@ export function readyLanes(ws: string): string[] {
     } catch {
       continue;
     }
-    const lanes = readyLanesOf(text);
-    if (lanes !== null) declared = [...(declared ?? []), ...lanes];
+    declared.push(...(readyLanesOf(text) ?? []));
   }
-  return declared ?? [...DefaultReadyLanes];
+  return declared;
 }
 
 /**
@@ -65,9 +62,10 @@ export async function checkButlerReady(cli: CliContext, ctx: OpContext, project:
   } catch {
     ws = '';
   }
-  const lanes = ws === '' ? [...DefaultReadyLanes] : readyLanes(ws);
+  const lanes = ws === '' ? [] : readyLanes(ws);
   if (!lanes.includes(lane)) {
-    throw new Error(`file create --ready: the butler files ready only on ${lanes.join(', ')} (${ButlerConf} ready_lanes=); file ${lane} as a draft for a person to approve`);
+    const listed = lanes.length === 0 ? `no lane: no repository of ${project} declares ready_lanes= in ${ButlerConf}` : `only on ${lanes.join(', ')} (${ButlerConf} ready_lanes=)`;
+    throw new Error(`file create --ready: the butler files ready ${listed}; file ${lane} as a draft for a person to approve`);
   }
   const me = decode(api.Me, ((await ctx.hub.me()) ?? Buffer.from('{}')).toString('utf8')) ?? {};
   const status = JSON.parse((await d.status(ctx.engine)).toString('utf8')) as { machine_id?: string };

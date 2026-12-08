@@ -7,8 +7,9 @@ per-step settings) — plus the per-repository verification bar,
 `.polyforge/audit-exemptions.conf`, its environment declaration,
 `.polyforge/environment.json`, its deployable environments,
 `.polyforge/envs/<name>.json`, its landing-subject patterns,
-`.polyforge/landings.conf`, and its ticket-branch sweep,
-`.polyforge/branch-sweep.conf`. Every key that exists is documented here; a
+`.polyforge/landings.conf`, its ticket-branch sweep,
+`.polyforge/branch-sweep.conf`, and the lanes the butler files ready,
+`.polyforge/butler.conf`. Every key that exists is documented here; a
 key not on this page does not exist. The load behavior (precedence, validation,
 refusals) is stated once per file; the [commands page](commands.md) owns
 the command surface, and [extending](../extending.md) indexes the
@@ -1645,6 +1646,22 @@ that repository (nothing of it is deleted, the error is in the merge
 step's result).
 Being on the branch it is read from, the setting changes the way any
 change there does, by a landing a maintainer lets through.
+
+## `.polyforge/butler.conf` — the lanes the butler files ready
+
+Read by `pf file create --ready` when pf runs as the butler
+(`PF_ACTOR=butler`), from the working tree of every clone of the project
+under the workspace's `.repo/`. A work item on a listed lane is filed
+`ready` with no person's approval; on any other lane the butler files a
+draft a person approves.
+
+| Key | Value |
+|---|---|
+| `ready_lanes=` | comma-separated lane names; several lines and several repositories add up. Nothing declared: the butler files nothing `ready` |
+
+`#` lines and blank lines are ignored, and so is any other key. The check
+is a guard against the butler's slips, not a boundary: AIHub files a
+`butler` create `ready` on any lane.
 
 ## `.polyforge/environment.json` — the environment declaration
 
