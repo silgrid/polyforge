@@ -5,7 +5,7 @@
 //
 // The secrecy boundary: a credential's value is read from the host's file and put into the environment of those
 // processes only — never into an argv, the station's log, the run's log file, an answer or the AIHub. The processes
-// inherit the scheduler's allowlist plus the declared variables and credentials, never a step or task token or an
+// inherit the capability checks' allowlist plus the declared variables and credentials, never a step or task token or an
 // AIHub key. Their output is kept redacted: every credential value, then every secret shape, masked before it is
 // written or answered. The work item's evidence (attrs env_deploy) carries no address, value or log path.
 //

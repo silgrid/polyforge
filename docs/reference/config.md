@@ -814,8 +814,7 @@ with a line-named error.
 ## .polyforge.yaml
 
 The workspace-level per-project settings file at a workspace root: the
-per-step settings (`steps:`), a project's values for its schedules'
-params (`schedules:`; an older release's per-project tier lists,
+per-step settings (`steps:`; an older release's per-project tier lists,
 `tiers:`, are accepted and never read, polyforge#316). One
 strict-schema loader shared by every consumer (the daemon's pre-claim
 read, `pf doctor`, the candidate-precedence compose); there is no
@@ -1304,34 +1303,6 @@ key governs both lanes' reviews — and the lane
 dispatches no sub-agent (the repair step fixes in its own session). The retired `verify-judge` key is stale: it governs
 nothing, and `pf doctor` names it — rename it to `verification`.
 
-### `schedules:` — a project's values for the params of a schedule
-
-```yaml
-schedules:
-  polyforge:                                # a project of this workspace
-    pull-ready: { params: { reporter_grace_minutes: "5" } }
-    stall-local:
-      params: { stuck_floor: 45m, stuck_ceiling: 3h }
-```
-
-Each entry sets, for one project, params a schedule declares — a
-built-in one of the Bundle (`workflows/_schedules/`), the workspace's own
-(`.polyforge/schedules/`) or one the project installs
-([schedule contract](schedule-contract.md)). A run reads the file fresh
-(no restart): a project-scoped schedule runs with the project's values
-over the declared ones, a global one (`pull-ready`, `stall-local`) takes
-each project's values for that project's work items; a script check sees
-them as `PF_PARAM_<NAME>`. Only declared params are overridden — an entry
-cannot add one. The grammar is strict like `steps:` (an unknown key, a
-duplicate, a value that is not a quoted one-line string of at most 256
-bytes, a param name outside `^[a-z][a-z0-9_]{0,63}$` refuse the file); an
-entry naming no schedule of the Bundle or the workspace, or a param its
-schedule does not declare, is no load error — it governs nothing and the
-`workspace yaml` row of `pf doctor` warns naming it (a schedule a project
-installs from AIHub is not judged there). An older release refuses a
-file carrying this section (unknown top-level key): delete it before
-rolling back ([upgrade.md](../upgrade.md)).
-
 ### `integrate:` — removed
 
 The daemon no longer files integration batches on its own: a batch is
@@ -1668,24 +1639,20 @@ every landing unticketed. A count is one per distinct set of work items
 (one ticket landing in several repositories counts once) plus one per
 unticketed landing.
 
-## `.polyforge/branch-sweep.conf` — deleting landed and canceled ticket branches
+## `.polyforge/branch-sweep.conf` — deleting landed ticket branches
 
 Read from the target branch's tree of each project repository by the
 delivery lanes' `merge` step, right after every PR of the work item
-landed (`merge.py`), and by the built-in `branch-sweep` schedule from the
-default branch's tree ([commands.md](commands.md), `pf ops schedules`).
-Without the file nothing is deleted: the merge step records the branch
-as kept in its result, the sweep only lists the ticket branches it would
-delete.
+landed (`merge.py`). Without the file nothing is deleted: the merge step
+records the branch as kept in its result.
 
 | Key | Value |
 |---|---|
-| `delete=` | `true`: the merge step deletes the work item's ticket branch once it landed (compare-and-set on the landed head, only when that head is in the target branch; a refused or failed deletion is recorded in the result and never fails the step), and the sweep deletes the ticket branches of landed work items and of work items canceled `canceled_days` ago; `false` (the default): keep them |
-| `canceled_days=` | days after a cancel before the sweep deletes its branch (default `7`); `0` keeps canceled work items' branches; the merge step ignores it |
+| `delete=` | `true`: the merge step deletes the work item's ticket branch once it landed (compare-and-set on the landed head, only when that head is in the target branch; a refused or failed deletion is recorded in the result and never fails the step); `false` (the default): keep it |
 
 `#` lines and blank lines are ignored; any other line fails the read for
 that repository (nothing of it is deleted, the error is in the merge
-step's or the sweep's result).
+step's result).
 Being on the branch it is read from, the setting changes the way any
 change there does, by a landing a maintainer lets through.
 
@@ -1823,7 +1790,7 @@ project's repositories, refuses it naming every missing variable and
 credential, checks the commit out in a temporary worktree and runs
 `deploy`, then `health` when declared, each under `/bin/sh` in its own
 process group, killed at its `timeout_minutes`. The processes get the
-scheduler's allowlist (`PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR`,
+capability checks' allowlist (`PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR`,
 `USER`, `TZ`), the declared variables and credentials, and `PF_ENV`,
 `PF_ENV_KIND`, `PF_ENV_PROJECT`, `PF_ENV_COMMIT` and `PF_ENV_RUN` —
 never a step or task token or an AIHub key. Their output is redacted
