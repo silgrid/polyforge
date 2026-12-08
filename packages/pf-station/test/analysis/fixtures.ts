@@ -51,7 +51,7 @@ export interface Ticket {
   content: string | null;
   updatedAt: string;
   repoInventory?: string[];
-  /** who started it (human, ai, schedule:<name>); absent = not on the wire */
+  /** who started it (human, ai, butler); absent = not on the wire */
   source?: string;
   waitingFor?: { slug: string; status: string; via?: string }[];
   /** the status_changed events the fake records for every transition */

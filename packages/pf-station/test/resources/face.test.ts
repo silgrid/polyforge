@@ -34,7 +34,6 @@ export type _LeaseSnaps = Assignable<LeaseSnaps, LeaseSnapCache>;
 export type _LeaseHub = Assignable<LeaseHub, AihubClient>;
 
 test('resources: the module loads and names its frozen constants', { timeout: 10_000 }, () => {
-  assert.equal(resources.daemonStateFile, 'daemon-state.json');
   assert.equal(resources.submitQueueFile, 'submit-queue.json');
   assert.equal(resources.leaseJournalFile, 'landing-leases.json');
   assert.equal(resources.leaseKind, 'landing');

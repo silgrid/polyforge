@@ -37,8 +37,9 @@ type WorkItem struct {
 	Assignee    *string        `json:"assignee"`
 	WaitingOn   *string        `json:"waiting_on"`
 	BundleName  *string        `json:"bundle_name"`
-	// Source is who filed it: human, ai or schedule:<name>, stamped by the
-	// station at create and never changed.
+	// Source is who filed it: human, ai or butler (schedule:<name> on rows
+	// filed before the butler), stamped by the station at create and never
+	// changed.
 	Source    string  `json:"source"`
 	CreatedAt string  `json:"created_at"`
 	UpdatedAt string  `json:"updated_at"`
@@ -176,18 +177,27 @@ func ValidStatus(s string) bool {
 	return false
 }
 
-// Work-item sources (the source column): who filed it. A schedule's source
-// is SourceSchedulePrefix + its name.
+// Work-item sources (the source column): who filed it. Rows filed by a
+// schedule before the butler replaced schedules keep SourceSchedulePrefix +
+// its name; nothing files one any more.
 const (
 	SourceHuman          = "human"
 	SourceAI             = "ai"
+	SourceButler         = "butler"
 	SourceSchedulePrefix = "schedule:"
 )
 
-// ValidSource answers whether s is a source: human, ai, or schedule:
-// followed by a schedule name (the lane name rule).
+// ValidSource answers whether a create may file with source s: human, ai
+// or butler.
 func ValidSource(s string) bool {
-	if s == SourceHuman || s == SourceAI {
+	return s == SourceHuman || s == SourceAI || s == SourceButler
+}
+
+// KnownSource answers whether s names a source a stored row can carry:
+// a ValidSource, or schedule: followed by a schedule name (the lane name
+// rule) on an older row.
+func KnownSource(s string) bool {
+	if ValidSource(s) {
 		return true
 	}
 	name, ok := strings.CutPrefix(s, SourceSchedulePrefix)

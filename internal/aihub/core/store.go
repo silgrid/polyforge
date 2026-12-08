@@ -190,9 +190,10 @@ CREATE TABLE IF NOT EXISTS work_items (
   waiting_on   TEXT,
   bundle_name  TEXT,
   -- who filed it, stamped at create and never changed. deploy/sql/v0.3.2
-  -- adds it to older databases.
+  -- adds it to older databases, deploy/sql/v0.3.15 admits butler; the
+  -- schedule:<name> rows are older filings, kept as they are.
   source       TEXT NOT NULL DEFAULT 'human'
-               CHECK (source IN ('human','ai') OR source GLOB 'schedule:[a-z]*'),
+               CHECK (source IN ('human','ai','butler') OR source GLOB 'schedule:[a-z]*'),
   -- §4.6 repo inventory: JSON array of project repo names [{"name":..}]
   -- frozen at create (no UPDATE path; URLs are resolved from the project
   -- at claim); NULL = no inventory (the claim then serves every project

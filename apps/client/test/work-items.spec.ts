@@ -114,7 +114,7 @@ async function mock(page: Page, options: {
   /** A blocked work item wi_290 pinned to a public version whose step loosens network access this host has not confirmed. */
   laneConfirm?: boolean;
   /** A work item wi_291 waiting on a person's answers (needs_owner), started by a person or an AI, or filed without a lane for its analysis to suggest one (micro). */
-  prep?: 'human' | 'ai' | 'suggest';
+  prep?: 'human' | 'ai' | 'butler' | 'suggest';
   /** A ready work item wi_292 whose dependency blocker is parked for a person (前置被搁置). */
   parkedBlocker?: boolean;
   /** A version ticket wi_293 of milestone v2 the release gate handed over (needs_owner); 'refused': the host refuses its confirmation. */
@@ -1094,6 +1094,19 @@ test('AI 发起的待人回答工单勾选「同意立项」后放行带上 appr
   const box = detail(page).getByRole('group', { name: '待人回答' });
   await box.getByLabel(/同意立项/).check();
   await box.getByRole('button', { name: '按建议放行' }).click();
+  await expect(page.getByText('已按建议放行，工单转为就绪')).toBeVisible();
+  expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'confirm', approve: true }]);
+});
+
+test('管家建的待人回答工单也要先勾「同意立项」才能放行', async ({ page }) => {
+  const { preps } = await mock(page, { prep: 'butler' });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  const box = detail(page).getByRole('group', { name: '待人回答' });
+  const confirm = box.getByRole('button', { name: '按建议放行' });
+  await expect(confirm).toBeDisabled();
+  await box.getByLabel(/同意立项/).check();
+  await confirm.click();
   await expect(page.getByText('已按建议放行，工单转为就绪')).toBeVisible();
   expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'confirm', approve: true }]);
 });

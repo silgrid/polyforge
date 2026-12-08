@@ -297,7 +297,7 @@ func vectors() []vector {
 	for i := range tenRedirects {
 		tenRedirects[i] = redirect(302, "/loop")
 	}
-	full := `{"project":"p","goal":"build <it> & ship","content":"body","parent_id":"wi_parent","priority":"high","milestone":"m1","labels":["x","y"],"attrs":{"b":2,"a":{"deep":[true,null,1e21]}},"bundle_name":"develop","repo_inventory":[ {"name": "polyforge"} ],"after":["p#1","wi_2"],"exclusive":true,"status":"ready","source":"schedule:integrate","relations":[{"kind":"fixes","from":"p#7"},{"kind":"follows_up","from":"wi_3"}]}`
+	full := `{"project":"p","goal":"build <it> & ship","content":"body","parent_id":"wi_parent","priority":"high","milestone":"m1","labels":["x","y"],"attrs":{"b":2,"a":{"deep":[true,null,1e21]}},"bundle_name":"develop","repo_inventory":[ {"name": "polyforge"} ],"after":["p#1","wi_2"],"exclusive":true,"status":"ready","source":"butler","relations":[{"kind":"fixes","from":"p#7"},{"kind":"follows_up","from":"wi_3"}]}`
 	return []vector{
 		// the generic doors
 		v("Do GET", d, call("Do", "GET", "/api/v1/me", nil), ok(`{"id":"usr_1"}`)),
@@ -417,7 +417,7 @@ func vectors() []vector {
 		v("ListChildren none", d, call("ListChildren", "wi_parent"), ok(`{"items":[{"id":"b","parent_id":"other"}]}`)),
 		v("ListWorkItems", d, call("ListWorkItems", js(`{"Project":"p","Status":"running","Bundle":"develop","Parent":"wi_p","Attrs":["landing.state:open","a:b c&d"],"Limit":5,"After":"cur sor"}`)), ok(`{"items":[`+wiJSON+`],"next_cursor":"x"}`)),
 		v("ListWorkItemsFilteredRaw", d, call("ListWorkItemsFilteredRaw", js(`{"Status":"ready","Limit":-1}`)), ok(`{"items":[]}`)),
-		v("ListWorkItemsFilteredRaw source", d, call("ListWorkItemsFilteredRaw", js(`{"Project":"p","Source":"schedule:integrate"}`)), ok(`{"items":[]}`)),
+		v("ListWorkItemsFilteredRaw source", d, call("ListWorkItemsFilteredRaw", js(`{"Project":"p","Source":"butler"}`)), ok(`{"items":[]}`)),
 		v("ListWorkItemSummariesRaw", d, call("ListWorkItemSummariesRaw", js(`{"Project":"p","Attrs":["z:1","a:2"]}`)), ok(`{"items":[]}`)),
 		v("ReadyQueueRaw", d, call("ReadyQueueRaw", "p"), ok(`{"items":[]}`)),
 		v("AddDependency", d, call("AddDependency", "p#2", "p#3", "blocks"), jsonResp(201, `{"blocked_by":[]}`)),

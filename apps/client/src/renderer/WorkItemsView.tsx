@@ -425,7 +425,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, models }: 
       {!task && item.status === 'needs_owner' && item.version && watchable && read?.value &&
         <ReleaseDecision wi={item.id} profile={profile} workspace={workspace} version={item.version} onDecided={retry} />}
       {!task && item.status === 'needs_owner' && !item.version && (item.bundle || item.suggestLane) && watchable && read?.value &&
-        <PrepDecision wi={item.id} profile={profile} workspace={workspace} aiStarted={item.source === 'ai'} onDecided={retry}
+        <PrepDecision wi={item.id} profile={profile} workspace={workspace} aiStarted={item.source === 'ai' || item.source === 'butler'} onDecided={retry}
           suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} />}
       {!task && item.blockerParked && <p className="work-callout work-blocker-parked">
         <strong>前置被搁置</strong>前置工单 {item.blockerParked.join('、')} 停下来在等人处理；它恢复并完成之前，这张工单不会开始执行。</p>}

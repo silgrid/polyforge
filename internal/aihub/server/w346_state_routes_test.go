@@ -25,7 +25,7 @@ func TestW346SourceIsTheStationsStamp(t *testing.T) {
 		t.Fatalf("an unsigned create: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items", e.key,
-		map[string]any{"project": "alpha", "goal": "body says ready", "source": "schedule:integrate", "status": "ready", "bundle_name": "integrate"}, nil); code != http.StatusBadRequest {
+		map[string]any{"project": "alpha", "goal": "body says ready", "source": "butler", "status": "ready", "bundle_name": "integrate"}, nil); code != http.StatusBadRequest {
 		t.Fatalf("an unsigned ready create: %d %s", code, raw)
 	}
 	var adminID string
@@ -39,9 +39,14 @@ func TestW346SourceIsTheStationsStamp(t *testing.T) {
 		t.Fatalf("a signed ai create: %d %s", code, raw)
 	}
 	code, raw = e.doSigned(t, "POST", "/api/v1/work-items", e.key, "m-w346", priv, 0,
+		map[string]any{"project": "alpha", "goal": "batch", "source": "butler", "status": "ready", "bundle_name": "integrate"})
+	if code != http.StatusCreated || !containsAll(raw, `"source":"butler"`, `"status":"ready"`) {
+		t.Fatalf("a signed butler create: %d %s", code, raw)
+	}
+	code, raw = e.doSigned(t, "POST", "/api/v1/work-items", e.key, "m-w346", priv, 0,
 		map[string]any{"project": "alpha", "goal": "batch", "source": "schedule:integrate", "status": "ready", "bundle_name": "integrate"})
-	if code != http.StatusCreated || !containsAll(raw, `"source":"schedule:integrate"`, `"status":"ready"`) {
-		t.Fatalf("a signed schedule create: %d %s", code, raw)
+	if code != http.StatusBadRequest {
+		t.Fatalf("a signed create naming a schedule: %d %s", code, raw)
 	}
 	code, raw = e.doSigned(t, "POST", "/api/v1/work-items", e.key, "m-w346", priv, 0,
 		map[string]any{"project": "alpha", "goal": "g", "source": "robot"})
@@ -59,8 +64,8 @@ func TestW346SourceIsTheStationsStamp(t *testing.T) {
 	var page struct {
 		Items []api.WorkItem `json:"items"`
 	}
-	if code, raw := e.do(t, "GET", "/api/v1/work-items?project=alpha&source=schedule", e.key, nil, &page); code != 200 || len(page.Items) != 1 {
-		t.Fatalf("source=schedule: %d %s", code, raw)
+	if code, raw := e.do(t, "GET", "/api/v1/work-items?project=alpha&source=butler", e.key, nil, &page); code != 200 || len(page.Items) != 1 {
+		t.Fatalf("source=butler: %d %s", code, raw)
 	}
 	for _, q := range []string{"status=queued", "status=blocked", "status=wrapped", "source=robot"} {
 		if code, raw := e.do(t, "GET", "/api/v1/work-items?"+q, e.key, nil, nil); code != http.StatusBadRequest {

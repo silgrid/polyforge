@@ -79,7 +79,7 @@ type CreateRequest struct {
 	// AIHub ignores the unknown key.
 	LanePin *api.LanePin `json:"lane_pin"`
 	// Status is the status a create files: "" or draft, or ready — only
-	// for a schedule's create (Source schedule:*) with a bundle_name.
+	// for the butler's create (Source butler) with a bundle_name.
 	Status string `json:"status"`
 	// Source is who files it (api.Source*). The server sets it: from a
 	// machine-signed create's body, else human whatever the body said.
@@ -98,15 +98,15 @@ type CreateRequest struct {
 	// IdempotencyKey makes the create idempotent within the project: the
 	// first create carrying a key files the work item and records the key
 	// in the same transaction; any later one answers that work item and
-	// writes nothing (a schedule's runs on several hosts, a retry after a
+	// writes nothing (the butler on several hosts, a retry after a
 	// crash).
 	IdempotencyKey string `json:"idempotency_key"`
-	// OpenMax bounds a schedule's open work items: a create that files
+	// OpenMax bounds the butler's open work items: a create that files
 	// (no replay of its idempotency key) is refused CORE-409 OPEN_LIMIT
 	// while the project holds this many unfinished work items of the
 	// create's own source. The count runs after the replay check and in
 	// the create's transaction, so a rerun always finds its work item and
-	// two hosts never file past the bound. Only a schedule's create takes it.
+	// two hosts never file past the bound. Only the butler's create takes it.
 	OpenMax int `json:"open_max,omitempty"`
 }
 
@@ -226,7 +226,7 @@ func checkCreateAttrs(attrs map[string]any) error {
 	return nil
 }
 
-// Create inserts a new work item (draft, or ready for a schedule's) and
+// Create inserts a new work item (draft, or ready for the butler's) and
 // returns it.
 func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	wi, _, err := m.CreateIdempotent(req)
@@ -266,7 +266,7 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		req.Source = api.SourceHuman
 	}
 	if !api.ValidSource(req.Source) {
-		return nil, false, Fail(api.ErrCoreBadInput, "", "bad source %q: human, ai or schedule:<name>", req.Source)
+		return nil, false, Fail(api.ErrCoreBadInput, "", "bad source %q: human, ai or butler", req.Source)
 	}
 	if req.Status == "" {
 		req.Status = api.StatusDraft
@@ -275,9 +275,9 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		return nil, false, err
 	}
 	if req.Status == api.StatusReady {
-		if !strings.HasPrefix(req.Source, api.SourceSchedulePrefix) {
-			return nil, false, Fail(api.ErrCoreBadInput, "READY_NEEDS_SCHEDULE",
-				"only a schedule files a work item ready (source %s): file it draft", req.Source)
+		if req.Source != api.SourceButler {
+			return nil, false, Fail(api.ErrCoreBadInput, "READY_NEEDS_BUTLER",
+				"only the butler files a work item ready (source %s): file it draft", req.Source)
 		}
 		if bundleRef(req.BundleName) == nil {
 			return nil, false, Fail(api.ErrCoreBadInput, "READY_NEEDS_BUNDLE", "a work item filed ready needs a bundle_name")
@@ -346,8 +346,8 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		}
 	}
 	if req.OpenMax > 0 {
-		if !strings.HasPrefix(req.Source, api.SourceSchedulePrefix) {
-			return nil, false, Fail(api.ErrCoreBadInput, "", "open_max goes with a schedule's create (source %s)", req.Source)
+		if req.Source != api.SourceButler {
+			return nil, false, Fail(api.ErrCoreBadInput, "", "open_max goes with the butler's create (source %s)", req.Source)
 		}
 		var open int
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM work_items WHERE project_id=?1 AND source=?2 AND status NOT IN (?3,?4,?5)`,
@@ -1694,8 +1694,8 @@ func transitionTx(tx *sql.Tx, id string, req api.TransitionRequest, actor, now s
 type ListFilters struct {
 	Project string // project name or id; "" = all visible
 	Status  string
-	// Source narrows to human, ai, schedule (any schedule) or one
-	// schedule:<name>.
+	// Source narrows to human, ai, butler, schedule (any older schedule
+	// row) or one schedule:<name>.
 	Source    string
 	Assignee  string
 	Priority  string
@@ -1796,11 +1796,11 @@ func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
 		switch {
 		case f.Source == "schedule":
 			q += ` AND w.source GLOB 'schedule:*'`
-		case api.ValidSource(f.Source):
+		case api.KnownSource(f.Source):
 			q += ` AND w.source=?`
 			args = append(args, f.Source)
 		default:
-			return nil, "", Fail(api.ErrCoreBadInput, "", "unknown source %q (human, ai, schedule or schedule:<name>)", f.Source)
+			return nil, "", Fail(api.ErrCoreBadInput, "", "unknown source %q (human, ai, butler, schedule or schedule:<name>)", f.Source)
 		}
 	}
 	if f.Assignee != "" {

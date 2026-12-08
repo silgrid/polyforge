@@ -125,7 +125,7 @@ export const commands: readonly Command[] = [
   row('wrap', GroupExec, 'exec', "Wrap a running WI, or a WI with no bundle, as done (to abandon a parked WI use pf cancel)"),
   row('override', GroupExec, 'exec', "View or change a work item's per-step overlay: the model chain, the skip switch and the params of one step — a queued work item's params included (they ride its attrs until the claim); a models overlay is accepted on a step that already ran or is running too and takes effect on that step's next dispatch"),
   row('params', GroupExec, 'exec', "View one work item's step params: every declared param's final value and the layer it comes from"),
-  row('ops', GroupExec, 'exec', 'Daemon ops: local job status, auto-pull switch, max concurrent jobs; end-session recovery'),
+  row('ops', GroupExec, 'exec', 'Daemon ops: local job status, pull the ready queue, max concurrent jobs; end-session recovery'),
   row('watch', GroupExec, 'watch', "Watch work items: one snapshot of a work item, or one step agent's conversation"),
   row('task', GroupExec, 'exec', "The one-shot task agents over a project's workspace (list, show, cancel)"),
   row('step', GroupExec, 'step', "A workflow step's one entry point: hand off, ask, memories, hub (inside a step only)"),

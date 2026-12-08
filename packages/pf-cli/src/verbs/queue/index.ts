@@ -103,7 +103,7 @@ const queueVerb: Verb = {
     fs.bool('readable', false, 'list every project the Cell\'s AIHub key may read, in one query naming no project ' +
       '(AIHub filters by the key; the mapping does not choose the rows; cannot be combined with --project or --ready)');
     fs.string('status', '', 'filter: ' + wistatus.Statuses.join('|'));
-    fs.string('source', '', 'filter: who filed it — human|ai|schedule|schedule:<name>, passed to aihub as ?source= (list mode only)');
+    fs.string('source', '', 'filter: who filed it — human|ai|butler|schedule|schedule:<name> (schedule: older rows), passed to aihub as ?source= (list mode only)');
     fs.string('bundle', '', 'filter: the lane (bundle) name, passed to aihub as ?bundle= (list mode only)');
     fs.var(new StringList(), 'attr', 'filter <path>=<value>: the attr at the dot path is that string, passed to aihub as ' +
       '?attr=<path>:<value> (repeatable, all must hold; split at the first \'=\'; list mode only)');

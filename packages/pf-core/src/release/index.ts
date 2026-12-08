@@ -7,7 +7,7 @@
 // move is a compare-and-set on the status read, the freeze is fenced on the ticket's milestone. Hosts judging at
 // once therefore change a ticket once.
 
-import { api, decode, GoRawJSON } from '../contract/index.ts';
+import { api, decode, GoRawJSON, wistatus } from '../contract/index.ts';
 import type { AihubClient } from '../aihub/client.ts';
 import { AihubError } from '../aihub/client.ts';
 import type { WorkItemFilter } from '../aihub/types.ts';
@@ -23,8 +23,8 @@ export type ReleaseHub = Pick<AihubClient,
   'getWorkItem' | 'listWorkItemsFilteredRaw' | 'workItemNotesRaw' | 'patchWorkItem' |
   'transitionWorkItem' | 'createWorkItemIdempotent' | 'writeAttrs'>;
 
-/** The source name a version ticket filed by a host carries (`schedule:<name>`, the machine-filed source). */
-export const VersionTicketSchedule = 'release-ticket';
+/** The idempotency key's head of a version ticket filed by a host (unchanged since schedules filed it, so none is filed twice). */
+export const VersionTicketKey = 'schedule:release-ticket';
 /** Statuses a work item is still in preparation or in flight in. */
 const OpenStatuses = ['draft', 'needs_owner', 'ready', 'running', 'paused', 'parked', 'wrapping'];
 const listPage = 1000;
@@ -239,8 +239,8 @@ export async function fileMissingVersionTickets(hub: ReleaseHub, project: string
     if ((await listAll(hub, { project, attrs: [`release.milestone:${m}`] })).length > 0) continue;
     const d = releaseTicketDraft(m);
     const { created } = await hub.createWorkItemIdempotent({
-      project, goal: d.goal, content: d.content, milestone: m, attrs: d.attrs, idempotency_key: `schedule:${VersionTicketSchedule}:${m}`,
-    } as Parameters<ReleaseHub['createWorkItemIdempotent']>[0], `schedule:${VersionTicketSchedule}`);
+      project, goal: d.goal, content: d.content, milestone: m, attrs: d.attrs, idempotency_key: `${VersionTicketKey}:${m}`,
+    } as Parameters<ReleaseHub['createWorkItemIdempotent']>[0], wistatus.SourceButler);
     if (created) filed.push(m);
   }
   return filed;

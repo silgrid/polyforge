@@ -59,7 +59,8 @@ it for another round, sends it back to `draft` for a new direction, or
 cancels it); terminal — `done`, `canceled`, `failed`. One table
 (`conformance/tables/wi-status.json`) holds every legal move and the door
 that makes it; AIHub refuses any other. A work item also records where it
-came from (`source`: `human`, `ai` or `schedule:<name>`), and its
+came from (`source`: `human`, `ai` or `butler`; older rows may say
+`schedule:<name>`), and its
 relations name `fixes` and `follows_up` beside `blocks`.
 
 Before it runs, an execution ticket on a lane that requires acceptance
@@ -440,8 +441,8 @@ version, anything else (a built-in lane, someone else's) as a copy, a
 local lane as a draft of it; publishing then offers the install that
 makes new work items use it, and 回到上一版 installs the version before.
 
-The registry keeps lanes only; a host runs no timed jobs of its own
-besides its auto-pull (`pf ops auto`).
+The registry keeps lanes only; a host runs no timed jobs of its own and
+pulls ready work only when asked (`pf ops pull`, which the butler runs).
 
 polyforge#228 adds no new concept (`none`): the pi build's worker reuses the
 daemon-owned step agent directory (`agents/worker.md` plus the embedded

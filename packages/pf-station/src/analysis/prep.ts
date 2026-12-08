@@ -137,7 +137,7 @@ export async function decideTicket(face: AnalysisFace, t: PrepTicket): Promise<P
   }
   for (const w of deadPredecessors(t.waiting_for)) asks.push(`[${TriggerPredecessor}] 前置票 ${w.slug} 是 ${w.status}，不会再完成：解除依赖继续、一起取消，还是改方案？`);
   if (confirmPlanAsked(t.content)) asks.push(`[${TriggerConfirmPlan}] 票里写了 confirm_plan: true：请过目分析和方案后放行`);
-  if (t.source === 'ai' && !(await approvedByPerson(face, t.id))) asks.push(`[${TriggerApproval}] 这张票由 AI 发起，需要维护者同意立项`);
+  if (wistatus.approvalNeeded(t.source, t.attrs) && !(await approvedByPerson(face, t.id))) asks.push(`[${TriggerApproval}] 这张票由 AI 发起，需要维护者同意立项`);
   asks.push(...laneAsks(face, t, r, waived));
   if (asks.length > 0) return { kind: 'needs_owner', asks };
   if (!waived && planRequired(r)) {

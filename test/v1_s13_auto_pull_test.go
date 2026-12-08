@@ -1,33 +1,52 @@
 package test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 )
 
-// v1_s13_auto_pull_test.go: auto-pull, driver/envelope edition. The daemon
-// (booted with --auto) autonomously claims the
-// project's ready queue in waves and runs every ticket to completion with
-// no operator action — each member a driver-pinned vehicle-lane (micro) workflow,
-// completed and sealed by the terminal wiring. An explicit `pf submit`
-// stays legal while auto is on, and `pf ops auto off` stops further
-// pulls.
+// v1_s13_auto_pull_test.go: the pull, driver/envelope edition. The station
+// pulls nothing by itself: ready tickets wait until someone asks
+// (`pf ops pull`, which the butler runs every few seconds); each pull
+// enqueues what is claimable, and every ticket runs to completion — each
+// member a driver-pinned vehicle-lane (micro) workflow, completed and
+// sealed by the terminal wiring. An explicit `pf submit` stays legal, the
+// status says auto while pulls keep arriving, and `pf ops auto` is gone.
 func TestV1S13AutoPull(t *testing.T) {
 	inst := newV1Install(t)
-	wiA := inst.newWI(t, "s13: auto-pull member A", envelopeMicro(), nil)
-	wiB := inst.newWI(t, "s13: auto-pull member B", envelopeMicro(), nil)
-	wiC := inst.newWI(t, "s13: auto-pull member C", envelopeMicro(), nil)
+	wiA := inst.newWI(t, "s13: pulled member A", envelopeMicro(), nil)
+	wiB := inst.newWI(t, "s13: pulled member B", envelopeMicro(), nil)
+	wiC := inst.newWI(t, "s13: pulled member C", envelopeMicro(), nil)
 
-	d := newV1Daemon(t, inst, optAuto())
+	d := newV1Daemon(t, inst)
 	d.start()
 
-	if st := d.status(t); !st.Auto {
-		t.Fatalf("--auto did not turn auto-pull on: %+v", st)
+	// no pull, no claim: the station keeps no timer of its own
+	time.Sleep(8 * time.Second)
+	if st := d.status(t); st.Auto || len(st.Jobs) != 0 || st.Queue.Pending != 0 {
+		t.Fatalf("the station claimed or says auto without a pull: %+v", st)
+	}
+	for _, wi := range []string{wiA, wiB, wiC} {
+		inst.waitWIStatus(t, wi, "ready", 5*time.Second)
 	}
 
-	// The auto waves claim the ready queue on their own (wave period 5s)
-	// and run every member to wrapped.
+	// pulls claim the ready queue and run every member to done
+	var enqueued []string
+	waitUntil(t, 60*time.Second, "the pulls never enqueued all three members", func() bool {
+		var a struct {
+			Enqueued []string `json:"enqueued"`
+		}
+		if err := json.Unmarshal([]byte(d.pf(t, "--json", "ops", "pull")), &a); err != nil {
+			t.Fatalf("ops pull answer: %v", err)
+		}
+		enqueued = append(enqueued, a.Enqueued...)
+		return len(enqueued) >= 3
+	})
+	if st := d.status(t); !st.Auto {
+		t.Fatalf("the status does not say auto right after a pull: %+v", st)
+	}
 	inst.waitWIStatus(t, wiA, "done", 120*time.Second)
 	inst.waitWIStatus(t, wiB, "done", 120*time.Second)
 	inst.waitWIStatus(t, wiC, "done", 120*time.Second)
@@ -48,23 +67,18 @@ func TestV1S13AutoPull(t *testing.T) {
 		}
 	}
 
-	// A manual submit is legal while auto is on (no DAEMON-409). The ticket
-	// carries no analysis, so no wave takes it before the submit does (a wave
-	// that did would answer the submit "already queued").
-	wiD := inst.newWIContent(t, "s13: manual submit while auto is on",
+	// A manual submit is legal as ever (no DAEMON-409).
+	wiD := inst.newWIContent(t, "s13: manual submit",
 		"## Acceptance\n\n- AC1 the manual submit runs it — carried by build\n", envelopeMicro(), nil)
 	if out := d.pf(t, "submit", wiD); strings.Contains(out, "DAEMON-409") {
-		t.Fatalf("manual submit refused while auto is on: %q", out)
+		t.Fatalf("manual submit refused: %q", out)
 	}
 	inst.waitWIStatus(t, wiD, "done", 120*time.Second)
 
-	// The queue drained to empty; auto switches off through the CLI.
 	st := d.status(t)
-	if !st.Auto || st.Queue.Pending != 0 || len(st.Jobs) != 0 {
-		t.Fatalf("queue not drained / auto lost: %+v", st)
+	if st.Queue.Pending != 0 || len(st.Jobs) != 0 {
+		t.Fatalf("queue not drained: %+v", st)
 	}
-	d.pf(t, "ops", "auto", "off")
-	if st := d.status(t); st.Auto {
-		t.Fatalf("auto still on after `pf ops auto off`: %+v", st)
-	}
+	// the switch is gone: the verb is refused
+	inst.pfExit(t, 1, d.sock, "ops", "auto", "off")
 }

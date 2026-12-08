@@ -214,16 +214,19 @@ interface PrepFields {
   content: string;
   updated_at: string;
   source: string;
+  /** a person must approve it before it runs */
+  approval: boolean;
 }
 
 async function prepFields(hub: AihubClient, ref: string): Promise<PrepFields> {
   const wi = await hub.getWorkItem(ref);
-  return { id: wi.id ?? '', slug: wi.slug ?? '', project: wi.project ?? '', bundle: wi.bundle_name ?? '', suggest: (wi.attrs as Record<string, unknown> | null | undefined)?.[SuggestLaneAttr] === SuggestLaneValue, status: wi.status ?? '', content: wi.content ?? '', updated_at: wi.updated_at ?? '', source: wi.source ?? '' };
+  return { id: wi.id ?? '', slug: wi.slug ?? '', project: wi.project ?? '', bundle: wi.bundle_name ?? '', suggest: (wi.attrs as Record<string, unknown> | null | undefined)?.[SuggestLaneAttr] === SuggestLaneValue, status: wi.status ?? '', content: wi.content ?? '', updated_at: wi.updated_at ?? '', source: wi.source ?? '',
+    approval: wistatus.approvalNeeded(wi.source ?? '', wi.attrs as Record<string, unknown> | null | undefined) };
 }
 
 /** The refusal of a person's decision on an AI-started ticket without the maintainer's approval flag. */
 function approvalRefusal(verb: string, wi: PrepFields): Error {
-  return new Error(`file analysis ${verb} ${displayName(wi.slug, wi.id)}: this ticket was started by an AI (source ai) and needs a maintainer's approval — ` +
+  return new Error(`file analysis ${verb} ${displayName(wi.slug, wi.id)}: this ticket was started by an AI (source ${wi.source}) and needs a maintainer's approval — ` +
     `add --approve only when the owner has said so, or approve it on the work item page`);
 }
 
@@ -271,7 +274,7 @@ export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean; bundle?: 
   if (!changed && wi.status !== wistatus.StatusNeedsOwner) {
     throw new Error(`file analysis confirm ${displayName(wi.slug, wi.id)}: no unconfirmed auto-analysis marker on the ticket — nothing to confirm (\`pf file show ${ref}\` to read the section)`);
   }
-  if (wi.source === 'ai' && approve !== true) throw approvalRefusal('confirm', wi);
+  if (wi.approval && approve !== true) throw approvalRefusal('confirm', wi);
   const decided = recommendationsAsDecided(parsePrepReport(wi.content), ctx.now().toISOString().slice(0, 10), who(ctx));
   const body: Record<string, unknown> = { content: appendDecided(stripped, decided), expected_updated_at: wi.updated_at };
   // the lane: the one named, else (a ticket filed without one) the analysis's suggestion — bound in the same write

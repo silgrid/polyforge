@@ -88,7 +88,7 @@ version does not report a live summary", not "idle".
 
 ## Not this verb
 
-- This machine's own jobs, its auto-pull switch or concurrency: `pf ops`
+- This machine's own jobs, a pull of ready work now or its concurrency: `pf ops`
   (`verbs/ops.md`).
 - One work item's details or one step's progress: `pf watch <wi> --once`
   (`verbs/watch.md`).

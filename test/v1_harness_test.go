@@ -892,6 +892,8 @@ type v1Daemon struct {
 	waitedExit chan error
 	serverURL  string   // --server override (optServerURL)
 	projects   []string // the projects its workspace maps (optProjects); none = v1Project alone
+	pulls      bool     // `pf ops pull` every second while it runs (optAuto)
+	pullStop   chan struct{}
 }
 
 type daemonOpt func(*v1Daemon)
@@ -963,9 +965,47 @@ func optSupervision(b supBounds) daemonOpt {
 	}
 }
 
-// optAuto starts the daemon straight in auto-pull (`pf daemon --auto`).
+// optAuto has the daemon pulled as the butler pulls it: `pf ops pull`
+// every second while it runs (the station pulls nothing by itself).
 func optAuto() daemonOpt {
-	return func(d *v1Daemon) { d.extraArgs = append(d.extraArgs, "--auto") }
+	return func(d *v1Daemon) { d.pulls = true }
+}
+
+// startPulls runs the butler's pull loop against this launch until stop
+// or crash. A failed pull is the next second's to retry, as the butler's.
+func (d *v1Daemon) startPulls() {
+	d.t.Helper()
+	cmd := exec.Command(d.inst.pfPath, "--config", hermeticConfigPath(d.t), "ops", "pull")
+	cmd.Env = append(os.Environ(), "PF_SERVER="+d.inst.url, "PF_API_KEY="+d.inst.adminKey, "PF_USER_ID=usr_root")
+	cmd.Env = append(cmd.Env, underTest.cliEnv(d.sock)...)
+	v1BusinessCmd(d.t, cmd)
+	path, args, env := cmd.Path, cmd.Args, cmd.Env
+	stop := make(chan struct{})
+	d.pullStop = stop
+	go func() {
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			c := exec.CommandContext(ctx, path)
+			c.Args, c.Env = args, env
+			_ = c.Run()
+			cancel()
+		}
+	}()
+}
+
+// stopPulls ends the pull loop, if one runs.
+func (d *v1Daemon) stopPulls() {
+	if d.pullStop != nil {
+		close(d.pullStop)
+		d.pullStop = nil
+	}
 }
 
 // optServerURL points the daemon's aihub API face (--server) at url
@@ -1164,6 +1204,9 @@ func (d *v1Daemon) waitUp() {
 		d.t.Fatalf("daemon UDS never answered on %s (log tail: %s)", d.sock, d.logTail())
 	}
 	d.up = true
+	if d.pulls && d.pullStop == nil {
+		d.startPulls()
+	}
 }
 
 // awaitAnsweredFace is the one readiness probe every daemon harness
@@ -1206,6 +1249,7 @@ func (d *v1Daemon) logTail() string {
 // when the process is mid-run), group SIGKILL fallback, then a group kill
 // for any straggler left in the daemon's process group. Idempotent.
 func (d *v1Daemon) stop() {
+	d.stopPulls()
 	if d.cmd == nil || d.cmd.Process == nil {
 		return
 	}
@@ -1224,6 +1268,7 @@ func (d *v1Daemon) stop() {
 // scenarios need the agents to survive.
 func (d *v1Daemon) crash() {
 	d.t.Helper()
+	d.stopPulls()
 	if d.cmd == nil || d.cmd.Process == nil {
 		d.t.Fatal("crash: daemon not running")
 	}
@@ -2294,7 +2339,7 @@ func restartSameDaemon(t *testing.T, d *v1Daemon, logName string) *v1Daemon {
 	t.Helper()
 	d2 := &v1Daemon{
 		t: t, inst: d.inst, sock: d.sock, dataDir: d.dataDir, workspace: d.workspace,
-		machineID: d.machineID, extraArgs: d.extraArgs,
+		machineID: d.machineID, extraArgs: d.extraArgs, pulls: d.pulls,
 		logPath: filepath.Join(t.TempDir(), logName),
 	}
 	t.Cleanup(func() { d2.stop() })

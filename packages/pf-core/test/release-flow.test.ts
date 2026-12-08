@@ -167,7 +167,7 @@ test('release flow: one version ticket per milestone an open ticket names, filed
   h.add(wi({ id: 'wi_5', slug: 'p#5', status: 'ready', milestone: 'v3' }), wi({ id: 'wi_6', slug: 'p#6', status: 'done', milestone: 'v4' }),
     wi({ id: 'wi_7', slug: 'p#7', status: 'draft', milestone: 'v5' }), wi({ id: 'wi_8', slug: 'p#8', status: 'canceled', milestone: 'v5', attrs: { release: { milestone: 'v5' } } }));
   assert.deepEqual(await fileMissingVersionTickets(h, 'p'), ['v3']);
-  assert.deepEqual(h.writes, ['create v3 schedule:release-ticket:v3 schedule:release-ticket']);
+  assert.deepEqual(h.writes, ['create v3 schedule:release-ticket:v3 butler']);
   const filed = [...h.items.values()].find((w) => w.milestone === 'v3' && w.attrs?.release)!;
   assert.equal(filed.goal, '发版 v3');
   assert.equal(filed.bundle_name, null);
