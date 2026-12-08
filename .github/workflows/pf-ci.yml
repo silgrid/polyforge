@@ -274,6 +274,11 @@ jobs:
       # lockfile's install, as ts-gates installs it.
       - name: The workspaces' locked dependencies (the harness's TS pf and station)
         run: npm ci --ignore-scripts --no-audit --no-fund
+      # The harness's production subagent lifecycle proof drives the real pi,
+      # at the release the verify image pins (.polyforge/Dockerfile.verify;
+      # test/pi_pin_test.go keeps the two equal).
+      - name: pi, at the release the verify image pins
+        run: npm install -g @earendil-works/pi-coding-agent@1.4.0
       - name: Go acceptance harness
         run: GOWORK=off sh test/e2e-parallel.sh
 
