@@ -25,8 +25,15 @@ const T = { timeout: 60_000 };
 const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
 
 /** A live station (GET /status, the given lane set) relaying /aihub to a ready-queue hub. */
-async function live(known: string[], opts: { workflowsDir?: string; hubStatus?: number; hubBody?: string } = {}) {
-  return fakeStation(t, { status: () => statusDoc('m-d', { workflowsDir: opts.workflowsDir }), hub: readyQueueHub(new Set(known), opts.hubStatus ?? 0, opts.hubBody ?? '') });
+async function live(known: string[], opts: { workflowsDir?: string; stepPath?: string; hubStatus?: number; hubBody?: string } = {}) {
+  return fakeStation(t, { status: () => statusDoc('m-d', { workflowsDir: opts.workflowsDir, stepPath: opts.stepPath }), hub: readyQueueHub(new Set(known), opts.hubStatus ?? 0, opts.hubBody ?? '') });
+}
+
+/** A step PATH with a pf in front, as the station puts its own pf's directory there; this host's PATH may have none. */
+function stepPathWithPf(): string {
+  const bin = t.dir();
+  writeFileSync(join(bin, 'pf'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  return `${bin}:${process.env.PATH ?? ''}`;
 }
 
 /** Host facts the healthy machine needs regardless of this host (Go ran them on the host). */
@@ -37,7 +44,7 @@ function hostFacts() {
 
 test('TestDoctorHealthyMachineAllPassExit0', T, async () => {
   hostFacts();
-  const st = await live(['polyforge'], { workflowsDir: join(repoRoot, 'workflows') });
+  const st = await live(['polyforge'], { workflowsDir: join(repoRoot, 'workflows'), stepPath: stepPathWithPf() });
   const m = machine(t, st.socket, ['polyforge']);
   const ws = m.ws.polyforge!;
   writeFileSync(m.cfgPath, `\n[memory_policy."${ws}".default]\nrecord = ["r"]\n\n[step_tiers]\ndefault = ["pi:prov/model-a"]\n`, { flag: 'a' });
