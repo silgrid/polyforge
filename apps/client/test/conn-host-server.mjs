@@ -26,6 +26,7 @@
 //                                     keeps no older event after enough of them, so a watch that lost its stream cannot
 //                                     catch up (host.ts journalEvents)
 //   POST /__conn/background {id, task} the runtime of session `id`, idle or not, reports background work `task` as it is
+//   POST /__conn/prompt {id, text}    session `id` runs prompt `text` as the host's own route takes it (its runtime starts)
 //   GET  /__conn/log                  the /api/ requests that reached the host: {method, url, replayed}
 //   GET  /__conn/sent?id=             the user messages in the session's history
 //   GET  /__conn/history?id=          every message of the session's history: [{role, text}]
@@ -203,6 +204,10 @@ async function control(req, res, url) {
     case '/__conn/flood': {
       const turn = await heldTurn(input.id);
       for (let i = 0; i < Number(input.count); i++) turn.emit({ type: 'queue_update', steering: [], followUp: [] });
+      return answer(res, 200, { ok: true });
+    }
+    case '/__conn/prompt': {
+      await host(`/api/agent/${input.id}`, 'POST', { type: 'prompt', message: input.text });
       return answer(res, 200, { ok: true });
     }
     case '/__conn/background': {

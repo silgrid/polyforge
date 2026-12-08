@@ -130,6 +130,7 @@ async function fixture(t: TestContext) {
     };
     const first = await next();
     assert.equal(first?.type, 'stream');
+    assert.equal((await next())?.type, 'backgrounds');
     const id = first.id!;
     async function watch(session: string) {
       assert.equal((await post(`/api/stream/${id}/watch`, { channel: crypto.randomUUID(), session }, cookie)).status, 200);
@@ -362,7 +363,7 @@ function fakeResponse() {
 
 test('the stream counts: opened, refused at 64, cut for a backlog; the self mark needs the same login', { timeout: 10_000 }, () => {
   const shells = new WorkspaceShell(tmpdir(), () => true);
-  const events = createEventStreams({ active: () => true, session: () => undefined, host: () => { throw new Error('no host'); }, shells });
+  const events = createEventStreams({ active: () => true, session: () => undefined, host: () => { throw new Error('no host'); }, shells, backgrounds: () => [] });
   const responses = Array.from({ length: 64 }, (_, i) => {
     const res = fakeResponse();
     events.open(res as unknown as ServerResponse, i < 2 ? 'mine' : 'theirs');

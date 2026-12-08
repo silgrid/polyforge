@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/session-activity.ts
+// carries: apps/client/src/renderer/session-activity.ts apps/client/src/shared/background-store.ts
 // A session's status mark (pi-web's order: waiting for an answer, running, messages not seen yet), one reading for the
 // sidebar's row and the session's tab: by session id from the host's list, so a tab's own older copy of the row never
 // decides; and the sessions in view, whose messages are seen as they arrive (no green dot).
@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '../src/shared/contract.ts';
 import type { Pane } from '../src/renderer/pane-layout.ts';
-import { sessionActivity, sessionsInView, unread } from '../src/renderer/session-activity.ts';
+import { backgroundSessions, sessionActivity, sessionsInView, unread } from '../src/renderer/session-activity.ts';
+import { hostBackground, hostBackgroundFrame, hostBackgroundLost } from '../src/shared/background-store.ts';
 
 const session = (id: string, lastMessageAt?: number, seenAt?: number): Session => ({
   id, title: id, cwd: '/workspace', harness: 'pi', archived: false, workspace: null, general: true,
@@ -45,4 +46,32 @@ test('in view: on the conversation page the active tab of every pane shown — a
   assert.deepEqual([...sessionsInView(panes, { page: true, narrow: true, selected: 3 })], []);
   // Another page (工单, 记忆…) covers the panes: nothing is in view.
   assert.deepEqual([...sessionsInView(panes, { page: false, narrow: false, selected: 0 })], []);
+});
+
+test('background work comes after waiting and running, before unread; the host\'s frames decide while live, else the list', { timeout: 5_000 }, () => {
+  const rows = [session('waits'), session('runs'), session('bg', 20, 10), session('new', 20, 10)];
+  const list = { running: ['runs'], awaiting: ['waits'], background: ['waits', 'runs', 'bg'] };
+  const idle = { live: false, sessions: new Map() };
+  const activity = sessionActivity(rows, list, new Set(), backgroundSessions(list, idle));
+  assert.deepEqual(['waits', 'runs', 'bg', 'new'].map(activity), ['awaiting', 'running', 'background', 'unread']);
+  const live = { live: true, sessions: new Map([['new', []]]) };
+  assert.deepEqual([...backgroundSessions(list, live)], ['new']);
+});
+
+test('the host\'s frames: a snapshot makes the store live, each report changes one session, a lost stream is no longer live', { timeout: 5_000 }, () => {
+  const task = { taskId: 'bg-1', kind: 'bash', label: 'npm run dev', status: 'running', startedAt: 1_764_900_000_000 };
+  // Reports before a snapshot are not trusted: the store may have missed what came before.
+  hostBackgroundFrame({ type: 'background', session: 's1', task });
+  assert.equal(hostBackground().live, false);
+  hostBackgroundFrame({ type: 'backgrounds', tasks: [{ session: 's1', task }, { session: 'bad id!', task }, { session: 's2', task: { taskId: 'x' } }] });
+  assert.deepEqual([...hostBackground().sessions], [['s1', [task]]]);
+  assert.equal(hostBackground().live, true);
+  hostBackgroundFrame({ type: 'background', session: 's2', task: { ...task, taskId: 'bg-2' } });
+  hostBackgroundFrame({ type: 'background', session: 's1', task: { ...task, status: 'completed' } });
+  assert.deepEqual([...hostBackground().sessions], [['s2', [{ ...task, taskId: 'bg-2' }]]]);
+  hostBackgroundFrame({ type: 'host-memory', oomKills: 1 });
+  hostBackgroundLost();
+  assert.deepEqual(hostBackground().live, false);
+  hostBackgroundFrame({ type: 'backgrounds', tasks: [] });
+  assert.deepEqual(hostBackground(), { live: true, sessions: new Map() });
 });

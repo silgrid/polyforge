@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { matchWorkspace } from '@polyforge/shared';
 import type { Workspace, WorkspaceIndex } from '@polyforge/shared';
@@ -59,7 +59,8 @@ import { exportWorkspace } from './migration/migration-api.ts';
 import type { StartedSession } from './migration/migration-api.ts';
 import './lazy-styles.ts?of=./migration/MigrationPanel.tsx';
 import './lazy-styles.ts?of=./rebuild/RebuildPanel.tsx';
-import { sessionActivity, sessionsInView, unread } from './session-activity.ts';
+import { hostBackground, onHostBackground } from '../shared/background-store.ts';
+import { backgroundSessions, sessionActivity, sessionsInView, unread } from './session-activity.ts';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
 import { WorkspaceShell } from './WorkspaceShell.tsx';
@@ -283,6 +284,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
     key: string; sessions: Map<string, ComposerState>; teamInsertion?: TeamQuoteInsertion;
   }>();
   const [teamUnread, setTeamUnread] = useState(0);
+  // Every session's background work as the host's frames report it, for the sidebar's and the tabs' marks.
+  const hostWork = useSyncExternalStore(onHostBackground, hostBackground);
   const [created, setCreated] = useState<Session[]>([]);
   const createInFlight = useRef<symbol>(undefined);
   const [creating, setCreating] = useState(false);
@@ -666,7 +669,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // selected session is never marked unread). The sidebar's rows and the panes' tabs read one mark per session id.
   const narrow = viewport <= 700;
   const inView = sessionsInView(panes, { page: onConversationPage, narrow: narrow || phone, selected: layout.selected });
-  const activity = sessionActivity(all, connection?.list, inView);
+  const activity = sessionActivity(all, connection?.list, inView, backgroundSessions(connection?.list, hostWork));
   // Every group lists the latest message first (pi-web's order): `lastMessageAt`, which is the creation time for a session
   // without messages; a session this page created and the host has not listed yet is the newest. Ties keep the host's order.
   const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;

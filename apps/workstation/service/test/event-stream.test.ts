@@ -13,11 +13,14 @@ import { heartbeatMs, maxStreamWatches } from '../event-stream.ts';
 import { journalBytes, journalEvents } from '../host.ts';
 import { createStation } from '../station.ts';
 
-type Frame = { type?: string; id?: string; mine?: number; channel?: string; seq?: number; event?: Record<string, unknown>; end?: true };
+type Frame = { type?: string; id?: string; mine?: number; channel?: string; seq?: number; event?: Record<string, unknown>; end?: true;
+  session?: string; task?: Record<string, unknown>; tasks?: unknown[] };
 const password = 'event-stream-fixture';
 
 // The turns held by `hold`, by session: the test speaks for their runtime.
 const held = new Map<string, (event: Record<string, unknown>) => void>();
+// Each live runtime's events, by session: background work reports between turns too.
+const runtimes = new Map<string, (event: Record<string, unknown>) => void>();
 const delta = (text: string) => ({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: text } });
 const replyStart = { role: 'assistant', content: [], provider: 'zai', model: 'glm-5.3', timestamp: 1_764_900_000_000 };
 
@@ -25,6 +28,7 @@ const replyStart = { role: 'assistant', content: [], provider: 'zai', model: 'gl
 const adapter: Adapter = {
   available: async () => true,
   async start(input) {
+    runtimes.set(input.id, event => input.onEvent(event));
     return {
       async prompt(text: string) {
         input.onEvent({ type: 'agent_start' });
@@ -110,6 +114,8 @@ async function fixture(t: TestContext) {
     assert.equal(first?.type, 'stream');
     assert.match(first.id!, /^[a-f0-9-]{36}$/);
     const id = first.id!;
+    const backgrounds = await next();
+    assert.equal(backgrounds?.type, 'backgrounds');
     const request = (action: string, body: unknown, as = cookie) => post(`/api/stream/${id}/${action}`, body, as);
     /** The frames up to and including the first `until` accepts. */
     async function read(until: (frame: Frame) => boolean) {
@@ -120,7 +126,7 @@ async function fixture(t: TestContext) {
       }
       assert.fail(`The stream ended after ${JSON.stringify(seen)}`);
     }
-    return { id, mine: first.mine, next, read, request, abort: () => controller.abort() };
+    return { id, mine: first.mine, backgrounds: backgrounds.tasks, next, read, request, abort: () => controller.abort() };
   }
   /** The login's streams as the 调试 snapshot counts them. */
   const streamsOf = async (cookie: string) => {
@@ -290,6 +296,29 @@ test('a call\'s progress reaches the page as its latest frame per stretch, never
   assert.ok(order.lastIndexOf('tool_execution_update:call-a') < order.indexOf('tool_execution_end:call-a'));
   assert.ok(order.indexOf('tool_execution_update:call-b') < order.indexOf('tool_execution_end:call-a'));
   page.abort();
+});
+
+test('every stream hears each session\'s background work without watching it: a snapshot as it opens, then each report', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const cookie = await f.login();
+  const [first, second] = [await f.session(cookie), await f.session(cookie)];
+  await f.prompt(cookie, first, 'idle');
+  await f.prompt(cookie, second, 'idle');
+  const before = await f.page(cookie);
+  assert.deepEqual(before.backgrounds, []);
+  const task = { taskId: 'bg-1', kind: 'bash', label: 'npm run dev', status: 'running', startedAt: 1_764_900_000_000 };
+  runtimes.get(second)!({ type: 'background_task', ...task });
+  assert.deepEqual(await before.next(), { type: 'background', session: second, task });
+  // A page opening now finds it in the snapshot; the session list names the session.
+  const after = await f.page(cookie);
+  assert.deepEqual(after.backgrounds, [{ session: second, task }]);
+  const list = await (await fetch(`${f.origin}/api/sessions`, { headers: { cookie } })).json() as { backgroundSessionIds: string[] };
+  assert.deepEqual(list.backgroundSessionIds, [second]);
+  runtimes.get(second)!({ type: 'background_task', ...task, status: 'completed' });
+  for (const page of [before, after]) assert.deepEqual(await page.next(), { type: 'background', session: second, task: { ...task, status: 'completed' } });
+  assert.deepEqual(((await (await fetch(`${f.origin}/api/sessions`, { headers: { cookie } })).json()) as { backgroundSessionIds: string[] }).backgroundSessionIds, []);
+  before.abort();
+  after.abort();
 });
 
 test('the host sends a heartbeat every 5 s', () => {
