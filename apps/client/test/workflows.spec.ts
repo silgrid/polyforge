@@ -135,6 +135,8 @@ type Options = {
   admin?: boolean;
   /** The local lane `notes` was published by the old editor: the one-time migration offers it. */
   migration?: boolean;
+  /** The projects the workspace maps on the AIHub `public` (default the fixture's polyforge). */
+  projects?: string[];
   /** The host's Harness catalogs (GET /api/settings), which name the chain's models; none: the read fails. */
   catalogs?: Json;
   /** team-review's v2 carries a step whose network access is looser than the default (OD-AM15). */
@@ -203,7 +205,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     registry: options.oldHub ? 'absent' : 'ok', ...(options.oldHub ? { issue: options.hubIssue ?? absentText } : {}), me: options.oldHub ? null : me,
     catalog: options.oldHub ? [] : [...publics.values()].filter(item => item.status === 'active').map(publicRow).sort((a, b) => a.name.localeCompare(b.name)),
     deleted: options.oldHub ? [] : [...publics.values()].filter(item => item.status === 'deleted').map(publicRow),
-    projects: ['polyforge'], canInstall: !options.oldHub && !options.noInstall,
+    projects: options.projects ?? ['polyforge'], canInstall: !options.oldHub && !options.noInstall,
     installs: options.oldHub ? [] : [...installs].map(([name, version]) => installRow(name, version)) }];
   // The public AIHub's market: one lane, tidy, with a script; copied into `public` under its name or another.
   const marketUrl = 'http://market.example';
@@ -382,7 +384,8 @@ async function fakeHost(page: Page, options: Options = {}) {
       return send(started);
     }
     if (pathname === '/api/workflow-analyses' && method === 'GET') {
-      return send({ analyses: analyses.filter(item => item.lane === searchParams.get('lane')).map(item => ({ id: item.id, state: item.state })) });
+      return send({ analyses: analyses.filter(item => item.lane === searchParams.get('lane') && item.project === searchParams.get('project'))
+        .map(item => ({ id: item.id, state: item.state })) });
     }
     const analysisMatch = pathname.match(/^\/api\/workflow-analyses\/(la_[0-9a-f]+)$/);
     if (analysisMatch && method === 'GET') {
@@ -1566,6 +1569,55 @@ test('分析 an installed lane someone else published: its statistics, versions,
   await expect(composer).toHaveValue(/^请按下面 1 条改进意见修改工作流 team-review。/);
   await expect(composer).toHaveValue(/证据：polyforge#2、polyforge#3、polyforge#4，共 5 次（发现 F2）\n   建议改动：在 build 的说明里加一份交付前自查清单/);
   await expect(composer).not.toHaveValue(/max_rewinds/);
+});
+
+test('分析 opens with the latest analysis\'s own choices — all projects, its window, its version — and another project with its own or the defaults', async ({ page }, info) => {
+  await fakeHost(page, { projects: ['polyforge', 'sandbox', 'web'], analyses: { starts: [], existing: [
+    analysisOf({ all_projects: true, version: 'v2', since: '2026-11-07T00:00:00Z' }),
+    analysisOf({ id: 'la_00000000000000b2', project: 'sandbox', since: '2026-06-10T00:00:00Z' })] } });
+  await page.goto(url);
+  await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+  await detail(page).getByRole('button', { name: '分析' }).click();
+  const dialog = analysisDialog(page, 'team-review');
+  const all = dialog.getByRole('checkbox', { name: '包括这个 AIHub 上我能读的所有项目' });
+  const days = dialog.getByRole('combobox', { name: '时间' });
+  const version = dialog.getByRole('combobox', { name: '版本' });
+  const choices = async (checked: boolean, window: string, picked: string) => {
+    await expect(all).toBeChecked({ checked });
+    await expect(days).toHaveValue(window);
+    await expect(version).toHaveValue(picked);
+  };
+  // Run over all readable projects, the last 30 days, v2: the choices say so, as the result line does.
+  await expect(dialog.locator('[data-analysis]')).toContainText('版本 v2 · 2026-11-07 至 2026-12-07 · 所有可读项目');
+  await choices(true, '30', 'v2');
+  await page.screenshot({ path: info.outputPath('analysis-choices-1440.png') });
+  // The owner may change them before 重新分析; another project reads its own latest.
+  await all.uncheck();
+  await days.selectOption('90');
+  await dialog.getByRole('combobox', { name: '项目' }).selectOption({ label: 'sandbox' });
+  await expect(dialog.locator('[data-analysis]')).toContainText('2026-06-10 至 2026-12-07 · 项目 sandbox');
+  await choices(false, '180', '');
+  // A project never analyzed: the defaults.
+  await dialog.getByRole('combobox', { name: '项目' }).selectOption({ label: 'web' });
+  await expect(dialog.getByText('这条工作流还没有分析过。')).toBeVisible();
+  await choices(false, '90', '');
+  await dialog.getByRole('combobox', { name: '项目' }).selectOption({ label: 'polyforge' });
+  await choices(true, '30', 'v2');
+});
+
+test.describe('on a phone, the latest analysis\'s choices', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
+
+  test('read with it, nothing to change', async ({ page }, info) => {
+    await fakeHost(page, { analyses: { starts: [], existing: [analysisOf({ all_projects: true })] } });
+    await page.goto(url);
+    await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+    await detail(page).getByRole('button', { name: '分析' }).click();
+    const dialog = analysisDialog(page, 'team-review');
+    await expect(dialog.locator('[data-analysis]')).toContainText('所有可读项目');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: info.outputPath('analysis-choices-390.png'), fullPage: true });
+  });
 });
 
 test('分析 says when there is nothing to improve, and too few tickets', async ({ page }) => {
