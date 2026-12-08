@@ -1727,8 +1727,8 @@ literal (the same shapes a step's kept output is masked for; a
 `sha256:<digest>` names content, not a key, and is skipped): one refuses
 the file. An address-shaped literal — an IPv4 or IPv6 address, a URL's
 host, a `user@host`, a `/home/…` or `/Users/…` path — only warns,
-since a command may need one; loopback (`localhost`, `127.*`, `[::1]`,
-`0.0.0.0`) never counts. Neither message repeats the literal it found.
+since a command may need one; loopback (`localhost`, the `127.` block,
+`[::1]`) and the IPv4 any-address never count. Neither message repeats the literal it found.
 
 Two readers apply the same rule (`packages/pf-core/src/workflow/envdecl.ts`
 and the step scripts' `pfstep/envdecl.py`, pinned to agree by
