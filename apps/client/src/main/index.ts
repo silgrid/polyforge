@@ -662,8 +662,7 @@ function createHostView(id: WorkstationId, origin: string): HostView {
   contents.setWindowOpenHandler(({ url }) => {
     // An image of the page in a window of its own (imageWindow); the version popover links to the public release notes,
     // 设置 → GitHub to GitHub's device-code page, 设置 → 对外访问 to Tailscale's login site and 「下载安卓 App」 (设置 › 主机 ›
-    // 手机, the pairing page) to the Android app's download page, each address exactly, and 反馈 to GitHub's new-issue form
-    // of the repository and the user's own issues there (isFeedbackIssuePage); nothing else leaves the app.
+    // 手机) to the Android app's download page, 反馈 to isFeedbackIssuePage's two; nothing else leaves.
     if (isPageBlob(origin, url)) return { action: 'allow', overrideBrowserWindowOptions: imageWindow };
     // A dev server's preview on this host (/preview/<port>/): the browser has no login there, so it opens in the app.
     if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);
