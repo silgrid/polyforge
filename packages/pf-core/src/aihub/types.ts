@@ -27,7 +27,7 @@ export interface CreateWorkItemRequest {
   lane_pin?: api.LanePin | null;
   /** the status filed: absent (draft) or ready, which AIHub takes only from a schedule's create */
   status?: string;
-  /** the station's stamp (human, ai, schedule:<name>); AIHub reads it only off a create the station's machine key signed */
+  /** the station's stamp (human, ai, butler); AIHub reads it only off a create the station's machine key signed */
   source?: string;
   /** the create-time edges {kind, from}: the new work item is the second side */
   relations?: Relation[] | null;
@@ -35,7 +35,7 @@ export interface CreateWorkItemRequest {
   claims_followups?: string[] | null;
   /** files the work item once per (project, key): a later create with the key answers the earlier work item */
   idempotency_key?: string;
-  /** a schedule's create only: refused OPEN_LIMIT, after the key's replay check, while this many of its source's work items are open */
+  /** the butler's create only: refused OPEN_LIMIT, after the key's replay check, while this many of its source's work items are open */
   open_max?: number;
   /** the new work item is the follow-up of a disagreement with this run note (needs a follows_up relation to its work item) */
   resolves_note?: api.RunNoteDisagree | null;
@@ -108,7 +108,7 @@ export interface WorkItemFilter {
    * it ignores the parameter and echoes nothing — the caller refuses then.
    */
   mine?: string;
-  /** who filed them: human, ai, schedule, or schedule:<name> (an AIHub before sources ignores it) */
+  /** who filed them: human, ai, butler, schedule or schedule:<name> (older rows; an AIHub before sources ignores it) */
   source?: string;
   /** one milestone's work items */
   milestone?: string;

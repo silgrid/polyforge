@@ -36,10 +36,10 @@ export function isHeld(s: string): boolean {
   return HeldStatuses.includes(s);
 }
 
-/** A work item's source (who filed it): human, ai, or schedule:<name>. */
+/** A work item's source (who filed it): human, ai or butler; rows filed before the butler may carry schedule:<name>. */
 export const SourceHuman = 'human';
 export const SourceAI = 'ai';
-export const SourceSchedulePrefix = 'schedule:';
+export const SourceButler = 'butler';
 
 /** The dependency kinds; only blocks holds a work item back. */
 export const DependencyKinds = ['blocks', 'supersedes', 'related', 'fixes', 'follows_up'] as const;
@@ -58,6 +58,16 @@ export interface CurrentStepMark {
 }
 /** The reserved attrs key naming whose host should claim a work item ({user, reason: "fixes:<culprit>"}): a step whose hub.attrs lists it writes it, the claim clears it. */
 export const ClaimForKey = 'claim_for';
+
+/**
+ * Whether a person must approve the work item before it runs: an agent's filing, and the butler's save a fix a step
+ * filed for what it found (it names whose host claims it). The butler's batch and rehearsal lanes are filed ready and
+ * never ask.
+ */
+export function approvalNeeded(source: string, attrs: Record<string, unknown> | null | undefined): boolean {
+  if (source === SourceAI) return true;
+  return source === SourceButler && (attrs?.[ClaimForKey] ?? null) === null;
+}
 
 /** The doors that move a status; a pair belongs to exactly one. */
 export type Door = 'create' | 'transition' | 'claim' | 'session-end' | 'session-attach' | 'force-end-session'

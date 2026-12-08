@@ -66,6 +66,32 @@ test('confirm on an AI-started ticket: refused without --approve (nothing writte
   }
 });
 
+test("confirm on the butler's ticket: refused without --approve, save its fix of what a step found", T, async () => {
+  for (const [attrs, refused] of [[{}, true], [{ claim_for: { user: 'usr_1', reason: 'fixes:pf-3' } }, false]] as const) {
+    const sc = scratch();
+    const st = await startStation(sc.dir, {
+      'GET /profiles': noIndex,
+      'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner', { source: 'butler', attrs }) },
+      'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('ready', { source: 'butler', attrs }) },
+    });
+    try {
+      const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
+      const r = await runPf(['file', 'analysis', 'confirm', 'pf-42'], env);
+      if (refused) {
+        assert.equal(r.code, 1);
+        assert.ok(r.stderr.includes('started by an AI (source butler)') && r.stderr.includes('--approve'), r.stderr);
+        assert.equal(st.seen.filter((s) => s.method === 'PATCH').length, 0);
+      } else {
+        assert.equal(r.code, 0, r.stderr);
+        assert.deepEqual(patchOf(st.seen).transition, { from: 'needs_owner', to: 'ready' });
+      }
+    } finally {
+      await st.close();
+      sc.cleanup();
+    }
+  }
+});
+
 test('answer: the answers into 已定 (dated, named), needs_owner → draft, then the update round at the station', T, async () => {
   const sc = scratch();
   const st = await startStation(sc.dir, {

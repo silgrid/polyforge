@@ -266,7 +266,7 @@ type CreateWorkItemRequest struct {
 	// Status is the status filed: "" (draft) or ready, which aihub takes
 	// only from a schedule's create.
 	Status string `json:"status,omitempty"`
-	// Source is the station's stamp (human, ai, schedule:<name>); aihub
+	// Source is the station's stamp (human, ai, butler); aihub
 	// reads it only off a create the station's machine key signed.
 	Source string `json:"source,omitempty"`
 	// Relations are the create-time edges {kind, from}: the new work item
@@ -327,7 +327,7 @@ func (c *Client) ListWorkItemsRaw(project, status string, limit int) (json.RawMe
 // is that string; GET /work-items?attr=…, repeatable).
 type WorkItemFilter struct {
 	Project, Status, Bundle string
-	// Source narrows to human, ai, schedule or schedule:<name>.
+	// Source narrows to human, ai, butler, schedule or schedule:<name>.
 	Source string
 	// Parent narrows the page to one parent's children ("" = any;
 	// polyforge#117: the epic lane's daemon lists an epic's children).
