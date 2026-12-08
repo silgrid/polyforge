@@ -276,7 +276,7 @@ export async function capsuleWorkflow(capsuleDir: string): Promise<Workflow | nu
 
 /**
  * Go execFace: one running job's status-face reading of its execution.json — a pending retry backoff
- * (driver.RetryOwed; retryInMs 0 = none owed). The heartbeat's live summary (FLEET, dev.31) reads the same file's
+ * (driver.RetryOwed; retryInMs 0 = none owed). The heartbeat's live summary reads the same file's
  * current step, its round and dispatch start, so the summary is this reading projected, never a second state.
  */
 export interface ExecFace {

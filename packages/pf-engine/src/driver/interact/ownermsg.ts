@@ -1,5 +1,5 @@
 // Go: internal/polyforge/driver/ownermsg.go — the owner's messages to a step as the daemon's own record holds them
-// (workflow contract v2 §2.2, PR 8; polyforge#286 dev.29 D2d): the message lines of the capsule's
+// (workflow contract v2 §2.2): the message lines of the capsule's
 // runtime-state/asks.jsonl that belong to the step (their own `step`), counted per round. A round opens at the
 // archive stamp of the step's newest attempt that closed one (any cause but infra_failure and intent_retry); every
 // owner message stamped after it belongs to the current round.

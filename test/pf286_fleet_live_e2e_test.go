@@ -1,8 +1,8 @@
 // carries: packages/pf-station/src/cells/heartbeat.ts, packages/pf-station/src/engine/live.ts, packages/pf-station/src/watch/watchsnap.ts, internal/aihub/server/fleet.go
 package test
 
-// pf286_fleet_live_e2e_test.go (polyforge#286 dev.31 FLEET; ARCH-TELEMETRY §6
-// dev.31 acceptance 2): a job's start, its step change and its end each
+// pf286_fleet_live_e2e_test.go (ARCH-TELEMETRY §6 acceptance 2): a job's
+// start, its step change and its end each
 // reach AIHub's live view (GET
 // /api/v1/fleet/live) within 10 s of the REAL station showing them — the
 // station's heartbeat carries the live summary once the real aihub's receipt

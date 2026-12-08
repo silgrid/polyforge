@@ -63,7 +63,7 @@ export interface Config {
    * Answers the epic's children as aihub holds them now (null = the work item is not an epic, or its lane runs no
    * re-check): the driver calls it before EVERY dispatch (the merge's included) and compares the answer with the
    * claim's immutable snapshot (capsule ChildrenJSON) — a child that failed or was canceled, or one the snapshot
-   * does not carry, parks the workflow blocked on the driver's own authority (polyforge#117).
+   * does not carry, parks the workflow blocked on the driver's own authority.
    */
   epicChildren?: (() => Promise<capsule.EpicChild[] | null>) | null;
   /**
