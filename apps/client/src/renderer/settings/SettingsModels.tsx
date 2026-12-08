@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useNow } from '../session-time.ts';
 import { ErrorDetail } from '../ui/index.ts';
 import { installationLabels } from '../useHarnessSetup.ts';
+import { internalProvider } from '../model-label.ts';
 import { errorText, harnessLabel } from '../../shared/contract.ts';
 import { effortLabel } from '@polyforge/shared';
 import type { Harness, PermissionChoice, PiExtensionsState } from '../../shared/contract.ts';
@@ -540,7 +541,7 @@ function modelValueLabel(value: string) {
   } catch { /* not JSON */ }
   const split = provider === undefined && (/^(.+?) \/ (.+)$/.exec(value) ?? /^pi:([^/]+)\/(.+)$/.exec(value));
   if (split) [, provider, id] = split;
-  return provider && !/^polyforge-[0-9a-f]{8}-/.test(provider) ? `${id} · ${provider}` : id;
+  return provider && !internalProvider(provider) ? `${id} · ${provider}` : id;
 }
 
 /** New sessions' defaults; each applies on change, and a refusal goes back with the host's reason. */
