@@ -290,3 +290,10 @@ test('the readers take the routes\' answers — items, disk, container network, 
   assert.equal(systemPackagesOf(packages).unlisted, undefined);
   assert.throws(() => systemPackagesOf({ support: 'maybe' }), /无效/);
 });
+
+test('lanes available: a project with no lane warns and offers 初始化车道', () => {
+  const rows = healthRows({ doctor: { ok: true, checks: [{ name: 'lanes available', status: 'warn', detail: 'no lane to run work items on in 1 mapped project(s): app', cell: 'default' }] } });
+  const row = byId(rows, 'doctor:lanes available:default')!;
+  assert.deepEqual([row.title, row.group, row.status, row.action], ['可用的工作流', 'aihub', 'warn', { kind: 'init-lanes', label: '初始化车道' }]);
+  assert.match(row.summary, /初始化车道/);
+});
