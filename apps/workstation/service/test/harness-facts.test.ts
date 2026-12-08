@@ -48,7 +48,7 @@ async function harnessesFor(t: TestContext) {
 
 const cellOf = (over: Partial<HarnessCell>): HarnessCell => ({
   piBin: '/nonexistent/pi', claudeBin: '/nonexistent/claude', harnessRoot: '/nonexistent/root',
-  operatorAgentDir: '', profile: '', modelSource: '', ...over,
+  profile: '', ...over,
 });
 
 /** A fake claude: prints `line` and appends one line to `count` per run. */
@@ -258,24 +258,20 @@ test('TestClaudeVersionAtLeast: a minimum, not an allowlist — re-based on the 
   assert.equal(claudeVersionAtLeast('2.1', '2.1.0'), true);
 });
 
-test('TestW85HarnessCellFacts: pi credential set/unset, config roots, model source kind, claude login present/absent', { timeout }, async t => {
+test('TestW85HarnessCellFacts: pi credential set/unset, config roots, no per-Cell credential source, claude login present/absent', { timeout }, async t => {
   const root = await tempDir(t);
   const { ccDir } = await tempHome(t);
   await mkdir(join(root, 'step-agent'));
   const auth = join(root, 'step-agent', 'auth.json');
   await writeFile(auth, '{"sub2api":{"key":"sk-SENTINEL-W85"}}', { mode: 0o600 });
   const harnesses = await harnessesFor(t);
-  const cell = cellOf({ harnessRoot: root, operatorAgentDir: '/opt/w85/operator-agent' });
+  const cell = cellOf({ harnessRoot: root });
 
   let hs = await harnesses.statuses(cell);
   assert.equal(hs.pi.config_root, join(root, 'step-agent'));
   assert.equal(hs.pi.credential, 'set');
-  assert.equal(hs.pi.source, '/opt/w85/operator-agent');
-  assert.equal(hs.pi.source_kind, 'operator');
   assert.equal(hs.claude.config_root, ccDir);
   assert.equal(hs.claude.credentials_file, 'absent');
-  assert.equal(hs.claude.source, ccDir);
-  assert.equal(hs.claude.source_kind, 'operator');
 
   // auth.json absent: the credential fact is unset, never an error
   await unlink(auth);
@@ -287,20 +283,13 @@ test('TestW85HarnessCellFacts: pi credential set/unset, config roots, model sour
   assert.equal(hs.claude.credentials_file, 'present');
   assert.ok(!JSON.stringify(hs).includes('SENTINEL'), 'the harness facts carry a credential value');
 
-  // a named Cell's source kind follows its [model] source declaration; claude stays the operator's
-  for (const { modelSource, operatorAgentDir, kind } of [
-    { modelSource: 'shared-default', operatorAgentDir: '/opt/w85/operator-agent', kind: 'shared-default' },
-    { modelSource: '/srv/w85/own-agent', operatorAgentDir: '/srv/w85/own-agent', kind: 'directory' },
-    { modelSource: '', operatorAgentDir: join(root, 'no-model-source'), kind: 'none' },
-  ]) {
-    const named = await harnesses.statuses(cellOf({ harnessRoot: root, profile: 'beta', modelSource, operatorAgentDir }));
-    assert.equal(named.pi.source_kind, kind, `[model] source ${JSON.stringify(modelSource)}`);
-    assert.equal(named.pi.source, operatorAgentDir);
-    assert.deepEqual([named.claude.config_root, named.claude.source, named.claude.source_kind, named.claude.credentials_file],
-      [ccDir, ccDir, 'operator', 'present']);
-    assertWireShape(named.pi);
-    assertWireShape(named.claude);
+  // every Cell uses the Settings › Harness credentials: a named Cell's facts carry no credential source of its own
+  const named = await harnesses.statuses(cellOf({ harnessRoot: root, profile: 'beta' }));
+  for (const h of [named.pi, named.claude]) {
+    assert.ok(!('source' in h) && !('source_kind' in h), JSON.stringify(h));
+    assertWireShape(h);
   }
+  assert.deepEqual([named.claude.config_root, named.claude.credentials_file], [ccDir, 'present']);
 });
 
 test('TestW41ReloadedClaudeBinReachesBothDaemonConsumers (the harness-view half): each read takes the Cell\'s claude_bin now', { timeout }, async t => {

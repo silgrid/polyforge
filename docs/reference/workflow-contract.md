@@ -248,7 +248,12 @@ the facts a ticket's analysis round found: AIHub takes them only through
 machine holding the ticket's live analysis lease (another machine is
 `CORE-409 ANALYSIS_LEASE_NOT_HELD`); a create, an attrs write (a step's
 included, whatever its `hub.attrs` says) and a session end carrying
-either key are refused `CORE-400 ANALYSIS_FACTS_RESERVED`. The route is
+either key are refused `CORE-400 ANALYSIS_FACTS_RESERVED`. The station
+writes them when an analysis task finishes, from the report's item 1:
+its `组件：N 个（<repo>:<component>、…）` line and its `底层：是|否（<reason>）`
+line (foundational: the change alters a shared interface, a state name,
+a wire protocol or a storage schema others build on); a report without
+both writes neither. The route is
 not step-reachable: a step holds no AIHub key and no machine key. The
 ready queue's items view carries both on each row. A work item a step files (`pf step hub file`) is stamped
 `source: ai` — save a step whose `hub.attrs` lists `claim_for` on a work

@@ -295,7 +295,7 @@ export class CellEngine implements Cell {
       jobHeld: (wi) => this.q.isRunning(wi) || this.q.isPending(wi),
       log: (line) => host.log(line),
       now: () => host.now(),
-      roundHub: leaseHubOf(this.hub),
+      roundHub: this.hub instanceof AihubClient ? this.hub : null,
     });
     this.#alerts = new AlertPatrol(this.hub, (line) => host.log(line));
     this.capabilities = new HostCapabilities(host.env, (line) => host.log(line), () => host.now().getTime());

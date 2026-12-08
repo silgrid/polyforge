@@ -81,8 +81,6 @@ export interface CellAddInput {
   server: string;
   /** the Cell's api key (trimmed; refused when empty) */
   apiKey: string;
-  /** "shared-default" or an absolute directory; "" / undefined = none */
-  modelSource?: string;
   /** a workspace path the Cell maps (with projects) */
   workspace?: string;
   /** the comma-separated projects of workspace */
@@ -118,7 +116,7 @@ export const cellAdd: Op<CellAddInput, CellAddResult> = async (ctx, input) => {
     }
   };
   exists();
-  const text = renderCellFile({ server, apiKey: input.apiKey, modelSource: input.modelSource, workspace: ws, projects });
+  const text = renderCellFile({ server, apiKey: input.apiKey, workspace: ws, projects });
   let cfg;
   try {
     cfg = parseConfigText(path, text);

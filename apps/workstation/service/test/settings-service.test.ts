@@ -137,26 +137,14 @@ test('edits Cell step and stall timeouts with pf CAS and confirms the normalized
   await assert.rejects(service.write({ ...stall, value: '5m', expected: '-1m' }, () => { throw new Error('revoked'); }), /revoked/);
 });
 
-// 「模型凭据来源」 (owner Q12): a named Cell's [model] source read into its row and written through pf config set/unset
-// against the file read; the default Cell's is the host's own, never written here.
-test('reads and writes a named Cell\'s model credential source with pf CAS; the default Cell\'s is not written', async context => {
-  const { configDir, service } = await setup(context);
+// There is no per-Cell model credential source: every Cell uses Settings › Harness, so the page has nothing to write.
+test('a Cell model credential source write is no settings kind', async context => {
+  const { service } = await setup(context);
   await service.write(newCell, verify);
-  const file = () => readFile(join(configDir, 'cli-second.toml'), 'utf8');
-  const second = async () => (await service.read(verify)).cells?.find((cell: { id: string }) => cell.id === 'second');
-  assert.equal((await second())?.modelSource, 'shared-default');
-  const unset = { kind: 'cell-model-source', id: 'second', source: null, expected: 'shared-default' };
-  for (const invalid of [{ id: 'default' }, { source: '/abs/dir' }, { source: 'shared-default' }, { id: 'Bad' }, { extra: 1 }]) {
-    await assert.rejects(service.write({ ...unset, ...invalid }, verify), (error: { status?: number }) => error.status === 400);
-  }
-  assert.deepEqual(await service.write(unset, verify), { kind: 'cell-model-source', id: 'second', source: null });
-  assert.doesNotMatch(await file(), /\[model\]/);
-  assert.equal((await second())?.modelSource, null);
-  // A page that read the old value is refused, nothing written.
-  await assert.rejects(service.write(unset, verify), /已变化/);
-  assert.deepEqual(await service.write({ ...unset, source: 'shared-default', expected: null }, verify),
-    { kind: 'cell-model-source', id: 'second', source: 'shared-default' });
-  assert.match(await file(), /\[model\]\nsource = "shared-default"/);
+  await assert.rejects(service.write({ kind: 'cell-model-source', id: 'second', source: 'shared-default', expected: null }, verify),
+    (error: { status?: number }) => error.status === 400);
+  const second = (await service.read(verify)).cells?.find((cell: { id: string }) => cell.id === 'second');
+  assert.ok(second && !('modelSource' in second), JSON.stringify(second));
 });
 
 test('finds the host default chain and lane steps that name each Pi model, by provider or bare id, with or without an effort', async context => {
@@ -366,9 +354,8 @@ test('adds a Cell via stdin and only returns the registered Cell projection', as
   assert.deepEqual(receipt.cell?.workspaces, []);
   assert.equal(receipt.cell?.executionDisabled, true);
   assert.equal(receipt.cell?.executionDisabledReason, 'no-workspace');
-  // The page's Cell shares the default Cell's model credentials (pf `[model] source = "shared-default"`): without a source
-  // pf keeps its execution plane closed for good, and a workspace mapped later does not open it.
-  assert.match(await readFile(join(configDir, 'cli-second.toml'), 'utf8'), /\[model\]\nsource = "shared-default"/);
+  // The new Cell runs on the Settings › Harness credentials: its file declares no source of its own.
+  assert.doesNotMatch(await readFile(join(configDir, 'cli-second.toml'), 'utf8'), /\[model\]/);
   const calls = [...trace()];
   assert.deepEqual(calls, ['|GET /profiles', '|POST /profiles {"profile":"second"}', '|GET /profiles']);
   assert.doesNotMatch(JSON.stringify([receipt, calls, await service.read(verify)]), /fixture-add-key|apiKey|api_key/);
@@ -517,15 +504,12 @@ test('a write whose request ends while its pf write waits for a slot writes noth
   assert.equal((await service.read(verify)).cells?.find(cell => cell.id === 'second')?.state, 'serving');
 });
 
-// 设置 → AIHub 「工单执行」 names why pf keeps a Cell's execution plane closed (daemon cells.go / main.go reasons), as a fixed
+// 设置 → AIHub 「工单执行」 names why pf keeps a Cell's execution plane closed, as a fixed
 // code the page turns into a sentence and a fix; pf's text itself never reaches the page.
 test('projects why a Cell cannot run work items as a fixed reason code', async context => {
   const { cwd, service, station } = await setup(context);
   const reasons: [string | undefined, string | undefined][] = [
     ['no workspace configured — add a [workspace."<path>"] mapping to this Cell\'s file and reload', 'no-workspace'],
-    ['no model-credential source declared — set [model] source ("shared-default" or an absolute directory) in this Cell\'s file and restart the Host', 'no-model-source'],
-    ['the declared model-credential source "x" is not an absolute directory — fix [model] source in this Cell\'s file', 'model-source-unusable'],
-    ['the declared model-credential source /srv/m is unusable (no readable auth.json: open /srv/m/auth.json: no such file or directory) — fix [model] source in this Cell\'s file', 'model-source-unusable'],
     ['a reason this station does not know', undefined],
     [undefined, undefined],
   ];
@@ -534,7 +518,7 @@ test('projects why a Cell cannot run work items as a fixed reason code', async c
     const cell = (await service.read(verify)).cells?.find(row => row.id === 'second');
     assert.equal(cell?.executionDisabled, why !== undefined, why);
     assert.equal(cell?.executionDisabledReason, code, why);
-    assert.doesNotMatch(JSON.stringify(cell), /model-credential|workspace configured|auth\.json|does not know/);
+    assert.doesNotMatch(JSON.stringify(cell), /workspace configured|does not know/);
   }
 });
 
