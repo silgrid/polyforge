@@ -6,7 +6,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DefaultAskWarmWindow,
   DefaultModelErrorGrace,
   DefaultSlowModelMedianLatency,
   DefaultSlowModelP90Latency,
@@ -84,7 +83,6 @@ test('TestDefaultsFill', { timeout: 5_000 }, () => {
   assert.equal(d.stepTimeoutMs, 90 * MIN);
   assert.equal(d.driverStallMs, 10 * MIN);
   assert.equal(d.modelErrorGraceMs, MIN);
-  assert.equal(d.askWarmWindowMs, 15 * MIN);
   assert.equal(d.silenceMs, 0);
   assert.equal(silenceFor(d, 'token'), 10 * MIN);
   assert.equal(silenceFor(d, 'message'), 30 * MIN);
@@ -94,7 +92,6 @@ test('TestDefaultsFill', { timeout: 5_000 }, () => {
 });
 
 test('Go default constants, in milliseconds', { timeout: 5_000 }, () => {
-  assert.equal(DefaultAskWarmWindow, 15 * MIN);
   assert.equal(DefaultSlowModelMedianLatency, 60 * SEC);
   assert.equal(DefaultSlowModelP90Latency, 180 * SEC);
   assert.equal(MinSlowModelCalls, 5);

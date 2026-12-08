@@ -441,15 +441,11 @@ export function testLifecycle(r: Runtime): TestLifecycle {
         spawnN: j.spawnN,
         spawner: r.spawner,
         interruptedCause,
-        ownerWait: (waiting) => {
-          j.ownerWait = waiting;
-        },
       });
       const pid = h.pid() === process.pid ? 0 : h.pid();
       j.agent = h;
       j.agentPID = pid;
       j.agentStartedAt = h.startedAt();
-      j.ownerWait = false;
       if (stopped(r, signal)) {
         await lc.killAgentTree(j).catch(() => {});
         throw errEngineStopped;

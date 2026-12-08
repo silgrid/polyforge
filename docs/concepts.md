@@ -193,16 +193,12 @@ person must take — against a ruling, unasked behaviour, data loss, outside
 writes, credentials, an interface or a stored format, an unclear acceptance,
 with no safe default — parks the work item (`pf step handoff --status blocked
 --park question`, the question in the body). The owner's words — `pf answer
-<wi> --text "<words>"` or the job card, at any time — are recorded in the
+<wi> --text "<words>"`, at any time — are recorded in the
 capsule and relayed verbatim into that agent's conversation, never read by
 the daemon. An owner message to a parked work item wakes the step concerned. What the owner wants beyond the
 step's own work (cancel the work item, waive a FAIL, send the work back)
 the agent hands off with that status and `--per-owner`, citing the
 message.
-
-The daemon never answers a question for the owner: a lane that still
-declares `owner_asks: true` waits for the owner's own reply (no shipped
-lane does).
 
 What a step chose, doubted or noticed without needing the owner it records
 as a **run note** of its own work item (`pf step note`): a revocable choice,

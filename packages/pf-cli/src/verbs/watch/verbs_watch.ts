@@ -92,7 +92,7 @@ export const watch: Verb = {
     '       pf watch <wi> --transcript [--step <id>] [--round N] [--spawn N] [--after N] [--limit N] [--max-chars N] [--json]\n' +
     "                                                      (a step agent's conversation, from the capsule on this machine)",
   setup(fs) {
-    fs.bool('once', false, 'print one snapshot of <wi> and exit (status, step, ages, pending question, latest events, run notes)');
+    fs.bool('once', false, 'print one snapshot of <wi> and exit (status, step, ages, latest events, run notes)');
     fs.bool('json', false, 'machine-readable output for --once / --transcript');
     fs.int64('after', 0, '--once: only events with seq above this cursor; --transcript: only entries with seq above this cursor');
     fs.int('events', 8, '--once: how many latest events to show');

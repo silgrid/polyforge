@@ -1,7 +1,7 @@
 import { contextUsage } from '@polyforge/shared';
 import type {
-  JobAnswerResult, JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView, JobQuestion,
-  JobReplyReceipt, JobRow, ListFailure, NoteKind, Output, TaskRow,
+  JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
+  JobRow, ListFailure, NoteKind, Output, TaskRow,
 } from './contract.ts';
 import { isCount, record } from './wire.ts';
 
@@ -11,7 +11,6 @@ const line = (value: unknown, max = 256): value is string =>
   typeof value === 'string' && value.length <= max && value.trim() !== '' && !/[\u0000-\u001f\u007f]/.test(value);
 const words = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.length <= max && value.trim() !== '' && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value);
-export const validOwnerText = (value: unknown): value is string => words(value, 16_000);
 /** A UTC time as pf and the AIHub write it: 2026-12-04T19:15:00Z, fractions of a second allowed. */
 export const isoTime = (value: unknown): value is string => typeof value === 'string' &&
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value));
@@ -99,7 +98,6 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
       ...(line(project, 128) ? { project } : {}),
       ...(words(card.goal, 16_000) ? { goal: card.goal } : {}),
       ...(line(card.currentStep) ? { currentStep: card.currentStep } : {}),
-      ...(line(card.question, 512) ? { question: card.question } : {}),
       ...(line(card.model) ? { model: card.model } : {}),
       ...(context ? { context } : {}),
     });
@@ -160,7 +158,7 @@ export function taskElapsed(task: Pick<TaskRow, 'status' | 'startedAt' | 'endedA
 
 /**
  * One row of the 工单 page's lists and details (`GET /api/polyforge/work-items…` and `…/tasks…` with a workspace): a work
- * item (`slug`, `bundle` its lane, `currentStep`, `awaiting`, `childCount`) or a task (`summary`, `model`, its times).
+ * item (`slug`, `bundle` its lane, `currentStep`, `childCount`) or a task (`summary`, `model`, its times).
  */
 export type WorkRow = {
   id: string; project: string; goal: string; status: string; profile: string; slug?: string;
@@ -168,8 +166,6 @@ export type WorkRow = {
   bundle?: string;
   summary?: string; content?: string; updatedAt?: string; currentStep?: string; model?: string; startedAt?: string; endedAt?: string;
   wallMs?: number;
-  /** A work item whose job on this host waits for the owner's answer. */
-  awaiting?: true;
   /** How many work items name it their parent (the AIHub's summary row, polyforge#286); absent: none known. */
   childCount?: number;
   /** Who started it: human, ai or schedule:<name>; absent: not sent. */
@@ -237,7 +233,7 @@ function workNotes(value: unknown): WorkNote[] | undefined {
 /** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
   const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
-    awaiting, childCount, comments, source, notes, notesError, suggestLane, suggestedLane, prepAsks, blockerParked, version } = record(value);
+    childCount, comments, source, notes, notesError, suggestLane, suggestedLane, prepAsks, blockerParked, version } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
       (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
@@ -255,7 +251,6 @@ export function workRow(value: unknown, task: boolean): WorkRow {
     startedAt: task && isoTime(startedAt) ? startedAt : undefined,
     endedAt: task && isoTime(endedAt) ? endedAt : undefined,
     wallMs: task && typeof wallMs === 'number' && Number.isFinite(wallMs) && wallMs > 0 ? wallMs : undefined,
-    ...(!task && awaiting === true ? { awaiting: true as const } : {}),
     ...(!task && typeof childCount === 'number' && Number.isSafeInteger(childCount) && childCount > 0 ? { childCount } : {}),
     ...(!task && thread ? { comments: thread } : {}),
     ...(!task && optionalText(source) ? { source: source as string } : {}),
@@ -304,16 +299,9 @@ export function runningCount(data: Record<string, unknown>): number | null {
   return isCount(running) ? running : null;
 }
 
-export function jobQuestion(value: unknown): JobQuestion | null {
-  const { id, question, step, askedAt } = record(value);
-  if (typeof id !== 'string' || !/^[A-Za-z0-9._:#-]{1,80}$/.test(id) || !words(question, 8192)) return null;
-  if ((step !== undefined && !line(step)) || (askedAt !== undefined && !line(askedAt, 80))) return null;
-  return { id, question, ...(step !== undefined ? { step } : {}), ...(askedAt !== undefined ? { askedAt } : {}) };
-}
-
 export function jobDetail(data: Record<string, unknown>, wi: string, profile: string): JobDetail | null {
   const status = record(data.status);
-  const { slug, workflowStatus, currentStep, pendingQuestion } = status;
+  const { slug, workflowStatus, currentStep } = status;
   if (data.error !== undefined || status.wi !== wi || (status.profile !== undefined && status.profile !== profile) ||
       status.lockOnly === true || !line(slug, 512) || !line(workflowStatus, 64) || !Array.isArray(status.steps) ||
       (currentStep !== undefined && !line(currentStep))) return null;
@@ -323,8 +311,6 @@ export function jobDetail(data: Record<string, unknown>, wi: string, profile: st
     if (!line(name) || !line(status, 64)) return null;
     steps.push({ name, status });
   }
-  const question = pendingQuestion === undefined ? undefined : jobQuestion(pendingQuestion);
-  if (question === null) return null;
   // The display facts below are optional: an unreadable entry is dropped, never a reason to refuse the detail.
   const declaredSteps = Array.isArray(status.declared_steps) ? status.declared_steps.slice(0, 200).flatMap(value => {
     const { id, skippable } = record(value);
@@ -334,15 +320,9 @@ export function jobDetail(data: Record<string, unknown>, wi: string, profile: st
     const { at, kind, step } = record(value);
     return isoTime(at) && line(kind, 128) ? [{ at, kind, ...(line(step) ? { step } : {}) }] : [];
   }) : [];
-  const replyReceipts = Array.isArray(status.replyReceipts) ? status.replyReceipts.slice(-40).flatMap((value): JobReplyReceipt[] => {
-    const { step, askedAt, recordedAt, deliveredAt } = record(value);
-    return line(step) && isoTime(askedAt) && isoTime(recordedAt) && (deliveredAt === undefined || isoTime(deliveredAt))
-      ? [{ step, askedAt, recordedAt, ...(deliveredAt ? { deliveredAt } : {}) }] : [];
-  }) : [];
   const context = contextUsage(status.context);
-  return { wi, slug, status: workflowStatus, ...(currentStep !== undefined ? { currentStep } : {}), steps, ...(question ? { question } : {}),
-    ...(declaredSteps.length ? { declaredSteps } : {}), ...(events.length ? { events } : {}),
-    ...(replyReceipts.length ? { replyReceipts } : {}), ...(context ? { context } : {}),
+  return { wi, slug, status: workflowStatus, ...(currentStep !== undefined ? { currentStep } : {}), steps,
+    ...(declaredSteps.length ? { declaredSteps } : {}), ...(events.length ? { events } : {}), ...(context ? { context } : {}),
     ...(isoTime(status.updatedAt) ? { updatedAt: status.updatedAt } : {}) };
 }
 
@@ -411,40 +391,13 @@ export function jobDispatchChange(value: unknown): JobDispatchChange {
   throw new Error('派发设置参数无效。');
 }
 
-export function jobAck(data: Record<string, unknown>): Extract<JobAnswerResult, { kind: 'ack' }> | null {
-  const { kind, at, askAt, step, disposition, delivered } = record(data.ack);
-  // The host substitutes { kind: 'message', delivered: false } for unreadable pf output.
-  if (data.ok !== true || (kind !== 'reply' && kind !== 'message') || !isoTime(at)) return null;
-  if ((askAt !== undefined && !line(askAt, 80)) || (step !== undefined && !line(step)) ||
-      (disposition !== undefined && !line(disposition, 64)) || (delivered !== undefined && typeof delivered !== 'boolean')) return null;
-  return { kind: 'ack', ack: { kind, at,
-    ...(askAt !== undefined ? { askAt } : {}), ...(step !== undefined ? { step } : {}),
-    ...(disposition !== undefined ? { disposition } : {}), ...(delivered !== undefined ? { delivered } : {}),
-  } };
-}
-
 /**
- * A refused answer: the workstation marks `outcome: 'refused'` when nothing was recorded (pf's typed refusal, a work item
+ * A refused write: the workstation marks `outcome: 'refused'` when nothing was recorded (pf's typed refusal, a work item
  * missing or out of scope, an unregistered workspace) and words why. Any other failure leaves the outcome unknown.
  */
 export function jobRefusal(data: Record<string, unknown>): string | undefined {
   const { error } = data;
   return data.ok === false && data.outcome === 'refused' && words(error, 2_000) ? error : undefined;
-}
-
-/** The longest reason a receipt repeats in its own sentence; longer text stays in 「详情」. */
-const shortReason = 40;
-
-/**
- * The short Chinese reason a refusal message ends with, or undefined. The workstation words it last: the whole message
- * (`已有工单答复正在处理…`), or after pf's code and English context on the last line (`DAEMON-409: …: 当前 Cell 禁用了运行。`,
- * `<context>\nCORE-403: 当前身份无权恢复工单。`). English-only or long text carries none.
- */
-export function refusalReason(message: string): string | undefined {
-  const last = message.trim().split('\n').at(-1) ?? '';
-  const cut = last.lastIndexOf(': ');
-  const reason = (cut < 0 ? last : last.slice(cut + 2)).trim();
-  return /\p{Script=Han}/u.test(reason) && [...reason].length <= shortReason ? reason : undefined;
 }
 
 /** One dispatch of a work item's step agent, as `pf watch --transcript` indexes them (polyforge#287). */

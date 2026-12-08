@@ -57,7 +57,7 @@ async function androidApp(page: Page) {
 /** The host's workflow routes, read only: two built-in lanes and one of the workspace's own. */
 async function routeWorkflows(page: Page) {
   const step = (id: string, index: number) => ({
-    id, index, gate: false, on_fail: '', waivable: false, skippable: false, rewind_only: false, protected_stop: false, human_mergeable: false,
+    id, index, gate: false, on_fail: '', waivable: false, skippable: false, rewind_only: false, human_mergeable: false,
     model_tier: '', model_candidates: [], tier_candidates: [], budget: { wall_minutes: 30, tool_minutes: 0 }, resources: { admission: '', locks: [] },
     hub: { verbs: [], attrs: [], allowed: [] }, wrap_attrs: [], fast_check_proof: null, facts_proof: null, params: {}, vars: {},
     definition: { file: `/release/workflows/_shared/steps/${id}.md`, from: 'shared' }, skill: null,

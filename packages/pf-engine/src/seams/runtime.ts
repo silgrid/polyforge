@@ -77,8 +77,6 @@ export interface AgentStartInput {
   spawner?: Spawner | null;
   /** The driver's step-end hook: the task-repo WIP push of the step that just ended. */
   stepEnded?: ((signal: AbortSignal) => Promise<void>) | null;
-  /** Flips the job's owner-wait flag: set while the step's `pf ask` is open, cleared before the next dispatch. */
-  ownerWait?: ((waiting: boolean) => void) | null;
 }
 
 /**
@@ -148,8 +146,6 @@ export interface JobInfo {
   agentPID: number;
   agentStartedAt: string;
   origin: protocol.Origin | null;
-  /** The live driver's step waits on the owner (`pf ask`): the job holds no running slot while it does. */
-  awaitingOwner: boolean;
   /** A SETTLED operator pause (in memory, not a jobRecord field): the upgrade drain counts only it as idle. */
   pauseSettled: boolean;
 }

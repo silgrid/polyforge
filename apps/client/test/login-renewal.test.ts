@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PiWeb } from '../src/shared/pi-web.ts';
-import { Workstation } from '../src/shared/workstation.ts';
 import { loginRenewal, renewalText } from '../src/renderer/host-login.ts';
 
 // A lost login (the session cookie expired, the host key rotated) on a request of the page: the station answers 401 from
@@ -35,12 +34,12 @@ test('a read that meets a lost login renews it once and is read again', async ()
 });
 
 test('a write the host refused at its login check is sent again once after the renewal, and applied once', async () => {
-  const ack = { kind: 'reply', at: '2026-11-10T10:00:01Z', askAt: 'q1', step: 'build', delivered: true };
-  const host = expiringHost(() => Response.json({ ok: true, ack }));
+  const step = { id: 'merge', skippable: true, canOverrideModels: true, skip: true };
+  const host = expiringHost(() => Response.json({ ok: true, result: { changed: true, posture: 'running', published: true, step } }));
   const api = new PiWeb(origin, 'browser', host.fetchImpl, host.relogin);
-  assert.equal((await api.jobAnswer('wi_A1', 'lab', '答复')).kind, 'ack');
+  assert.equal((await api.jobOverride('wi_A1', 'lab', 'merge', { action: 'skip' })).changed, true);
   assert.equal(host.renewals(), 1);
-  assert.deepEqual(host.served, ['POST /api/polyforge/answer']);
+  assert.deepEqual(host.served, ['POST /api/polyforge/override']);
 });
 
 test('a 401 that does not say the host did nothing, the login request itself, and a second 401 are not sent again', async () => {
@@ -53,8 +52,8 @@ test('a 401 that does not say the host did nothing, the login request itself, an
   };
   // A write's 401 without `accepted: false`: whether the host acted is not known, so it is never repeated.
   const bare = new PiWeb(origin, 'browser', answer(() => Response.json({ error: 'nope' }, { status: 401 })), relogin);
-  await assert.rejects(bare.jobAnswer('wi_A1', 'lab', '答复'), { status: 401 });
-  assert.deepEqual([renewals, sent], [0, ['POST /api/polyforge/answer']]);
+  await assert.rejects(bare.jobOverride('wi_A1', 'lab', 'merge', { action: 'skip' }), { status: 401 });
+  assert.deepEqual([renewals, sent], [0, ['POST /api/polyforge/override']]);
   // A wrong key on /api/web-auth is the answer, not a lost login.
   sent.length = 0;
   await assert.rejects(bare.authenticate({ address: origin, auth: 'cookie', password: 'wrong' }), { status: 401 });
@@ -79,44 +78,6 @@ test('the event stream opens again after the renewal', async () => {
   const body = await api.openStream(new AbortController().signal);
   assert.match(await new Response(body).text(), /"stream"/);
   assert.deepEqual([host.renewals(), host.served], [1, ['GET /api/stream']]);
-});
-
-test('a work item answer whose login cannot be renewed is refused with the reason, never unknown, and never sent twice', async t => {
-  const snapshot = { wi: 'wi_A1', slug: 'work', workflowStatus: 'running', currentStep: 'build',
-    steps: [{ name: 'build', status: 'in_progress' }], pendingQuestion: { id: 'q1', question: '选哪一个？', step: 'build', askedAt: 'q1' } };
-  let signedIn = true;
-  // The login expires between the preflight and the answer.
-  let expireAtAnswer = true;
-  const answers: string[] = [];
-  const fetchImpl: typeof fetch = async (input, init = {}) => {
-    const { pathname } = new URL(String(input));
-    if (pathname === '/api/web-auth') return Response.json({ enabled: true, authenticated: signedIn });
-    if (pathname === '/api/polyforge/answer' && expireAtAnswer) { expireAtAnswer = false; signedIn = false; }
-    if (!signedIn) return lost(init.method !== 'GET');
-    if (pathname === '/api/sessions') return Response.json({ sessions: [] });
-    if (pathname === '/api/harnesses') return Response.json({ harnesses: [] });
-    if (pathname === '/api/polyforge/cards') return Response.json({ pfPresent: true, cards: [{ job: { wi: 'wi_A1', slug: 'work', profile: 'lab', status: 'needs_input' }, currentStep: 'build' }] });
-    if (pathname === '/api/polyforge/watch') return Response.json({ status: snapshot });
-    if (pathname === '/api/polyforge/answer') { answers.push(String(init.body)); return Response.json({ ok: true, ack: { kind: 'reply', at: '2026-11-10T10:00:01Z', askAt: 'q1', step: 'build', delivered: true } }); }
-    throw new Error(`unexpected ${pathname}`);
-  };
-  let renew = async (): Promise<void> => { throw new Error(renewalText.declined); };
-  const ws = new Workstation(address => new PiWeb(address, 'browser', fetchImpl, () => renew()), () => undefined);
-  t.after(() => ws.close());
-  const reply = await ws.call('connect', { address: origin, auth: 'none', password: '' });
-  assert.ok(reply.ok);
-  const key = (reply.value as { key: string }).key;
-  const submit = () => ws.call('jobAnswer', { key, wi: 'wi_A1', profile: 'lab', text: '答复',
-    expected: { id: 'q1', question: '选哪一个？', step: 'build', askedAt: 'q1' } });
-  assert.deepEqual(await submit(), { ok: true, value: { kind: 'refused', message: renewalText.declined } });
-  assert.deepEqual(answers, []);
-  // The next try meets the expiry at the answer again; this time the renewal succeeds and the answer goes through once.
-  signedIn = true;
-  expireAtAnswer = true;
-  let renewals = 0;
-  renew = async () => { renewals++; signedIn = true; };
-  assert.equal(((await submit()) as { value: { kind: string } }).value.kind, 'ack');
-  assert.deepEqual([renewals, answers.length], [1, 1]);
 });
 
 // ---- The page's one renewal (renderer/host-login.ts) ----

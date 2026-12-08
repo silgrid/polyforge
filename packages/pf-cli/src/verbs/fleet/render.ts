@@ -32,12 +32,11 @@ function stepAge(j: api.FleetLiveJob, now: Date): string {
   return Number.isNaN(at) ? '-' : shortAge((now.getTime() - at) / 1000);
 }
 
-/** The note cell: throttled, a stale machine, the waiting question. */
+/** The note cell: throttled, a stale machine. */
 function noteCell(j: api.FleetLiveJob, m: api.FleetLiveMachine): string {
   const notes: string[] = [];
   if (m.stale) notes.push(`stale (${shortAge(m.age_seconds)} since its last summary)`);
   if (j.throttled) notes.push('throttled');
-  if (j.question) notes.push(`asks: ${truncate(j.question.summary.replace(/\s+/g, ' '), 60)}`);
   return notes.join('; ');
 }
 

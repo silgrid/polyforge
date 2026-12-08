@@ -24,6 +24,16 @@ import (
 
 func TestV1S22LocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 	inst := newV1Install(t)
+	hold := t.TempDir()
+	// review holds (one long tool call): no further Version until it is
+	// released, so the refusals back off. The documented cleanup follows
+	// the release: the unpoison action deletes the nested .git, and review
+	// burns 15s before its envelope — the pushes of the clean tree land
+	// while the workflow is still live; the wrap must never outrun the
+	// recovery push.
+	review := holdAction("review", hold)
+	review["unpoison_gitlink"] = true
+	review["ms"] = 15000
 	wi := inst.newWI(t, "s22: local gitlink precheck, poisoned-local classification, retry backoff",
 		[]map[string]any{
 			// The #48 poison shape: an embedded repository OUTSIDE
@@ -32,21 +42,13 @@ func TestV1S22LocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 			// round runs against the poisoned worktree while the WI stays
 			// live.
 			{"do": "envelope", "id": "fix", "outcome": "completed", "poison_gitlink": true},
-			// review then asks the owner (`pf ask`) and parks: no further
-			// Version until the reply, so the refusals back off. The
-			// documented cleanup is its answer to the owner's reply: the
-			// unpoison action deletes the nested .git, and review burns
-			// 15s before its envelope — the pushes of the clean tree land
-			// while the workflow is still live; the wrap must never
-			// outrun the recovery push.
-			askAction("review", "s22b: parked while the poisoned push rounds run.",
-				map[string]any{"do": "envelope", "id": "review", "outcome": "completed", "unpoison_gitlink": true, "ms": 15000}),
+			review,
 		}, nil)
 	d := newV1Daemon(t, inst)
 	d.start()
 	t.Cleanup(func() { killOrphans(wi) })
 	d.pf(t, "submit", wi)
-	waitAsk(t, d, wi, 30*time.Second)
+	waitHeld(t, hold, 30*time.Second)
 
 	// The first local refusal lands within one poll+push round.
 	waitForEvent(t, d, wi, "push_poisoned_local", 30*time.Second)
@@ -56,13 +58,13 @@ func TestV1S22LocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 	// counted from 0, waits 10s·2^i; packages/pf-engine/src/observe/
 	// monitor.ts onPushResult), while a NEWER Version is pushed at once by
 	// design (schedulePush) — the execution moves through several Versions
-	// between fix's acceptance and review's ask (v2, v3, v4 within half a
+	// between fix's acceptance and review's start (v2, v3, v4 within half a
 	// second in the runs this assertion used to red), so the first refusals
 	// can come milliseconds apart, one per Version a push round caught.
 	// Only a same-Version pair measures the delay: wait for a retry that
 	// follows at least two refusals, whose delay must be the doubled one
-	// (≥ 20s) — neither a storm nor a fixed cadence gives it. The open ask
-	// keeps the Version stable while it waits.
+	// (≥ 20s) — neither a storm nor a fixed cadence gives it. The held
+	// review keeps the Version stable while it waits.
 	type refusal struct {
 		at      time.Time
 		version int64
@@ -114,11 +116,10 @@ func TestV1S22LocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 		}
 	}
 
-	// The cleanup recovers the chain: the owner's reply reaches review's
-	// resident process, whose action unpoisons and then lands its
-	// envelope — the clean tree's pushes succeed, and the workflow runs to
-	// its terminal wrap.
-	replyOwner(t, d, wi, "Cleaned up; resume.")
+	// The cleanup recovers the chain: the released review unpoisons and
+	// then lands its envelope — the clean tree's pushes succeed, and the
+	// workflow runs to its terminal wrap.
+	releaseHold(t, hold)
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
 	// The recovery push: the clean tree is pushed while review holds its

@@ -141,9 +141,6 @@ test('TestFactsOutOnTheContract', { timeout: 20_000 }, async () => {
         case 'step_ended':
           kinds.push(`ended#${f.spawnN}(${f.outcome})`);
           break;
-        case 'step_waiting_human':
-          kinds.push(`waiting(${f.questionId})`);
-          break;
         case 'exec_committed':
           versions.push(f.version);
           break;

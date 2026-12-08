@@ -11,7 +11,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { decode, marshal, marshalIndent, go, type GoType } from '../src/contract/index.ts';
 import * as capsule from '../src/capsule/index.ts';
-import * as gostd from '../src/gostd/index.ts';
 import { repoRoot } from '../scripts/gen-contract.ts';
 
 const file = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'capsule-vectors.json'), 'utf8'));
@@ -120,28 +119,10 @@ test('capsule: readAsks reads what Go reads (torn, foreign, padded, the line bou
 
 const lineList = (s: string): capsule.AskLine[] => decode(go.slice(capsule.AskLine), s) ?? [];
 
-test('capsule: openAsk and undelivered answer Go’s lines', () => {
-  for (const v of file.open_ask) {
-    assert.equal(marshal(go.ptr(capsule.AskLine), capsule.openAsk(lineList(v.lines), v.step, v.spawn)), v.want, `openAsk ${v.lines} ${v.step} ${v.spawn}`);
-  }
+test('capsule: undelivered answers Go’s lines', () => {
   for (const v of file.undelivered) {
     const got = capsule.undelivered(lineList(v.lines), v.step);
     assert.equal(marshal(go.slice(capsule.AskLine), got.length ? got : null), v.want, `undelivered ${v.lines} ${v.step}`);
-  }
-});
-
-test('capsule: currentDispatch', () => {
-  for (const v of file.current_dispatch) {
-    const ex = decode(go.ptr(capsule.Execution), v.execution);
-    const got = capsule.currentDispatch(ex);
-    assert.deepEqual(got ? { step: got.step, spawn: Number(got.spawn), ok: true } : { step: '', spawn: 0, ok: false }, { step: v.step, spawn: v.spawn, ok: v.ok }, v.execution);
-  }
-});
-
-test('capsule: awaitingSince takes the stamps time.Parse(RFC3339Nano) takes', () => {
-  for (const v of file.awaiting_since) {
-    const got = capsule.awaitingSince(lineList(v.lines), v.step, v.spawn, v.ask_at, BigInt(v.now_ns));
-    assert.equal(got === null ? '' : gostd.formatRFC3339NanoUTC(got), v.ok ? v.at : '', v.lines);
   }
 });
 
@@ -218,15 +199,4 @@ test('capsule: ensureSubagentDir creates only inside the capsule’s session/', 
   mkdirSync(join(sess, 'session-c'), { recursive: true });
   symlinkSync(outside, join(sess, 'session-c', capsule.DirSubagents));
   assert.equal(await capsule.ensureSubagentDir(capDir, join(sess, 'session-c.jsonl')), null, 'a symlinked subagents dir was followed');
-});
-
-test('capsule: openAskOf reads the current dispatch’s open ask', async () => {
-  const dir = tmp();
-  const ex = decode(capsule.Execution, '{"workflow_status":"running","current_step":"build","steps":{"build":{"status":"in_progress","dispatch":2}}}');
-  assert.equal(await capsule.openAskOf(dir, ex), null);
-  await capsule.appendAsk(dir, { at: 'a1', step: 'build', spawn: 2, kind: capsule.AskKindAsk, text: 'q' });
-  assert.equal((await capsule.openAskOf(dir, ex))?.at, 'a1');
-  await capsule.appendAsk(dir, { at: 'r1', step: 'build', kind: capsule.AskKindReply, ask_at: 'a1' });
-  assert.equal(await capsule.openAskOf(dir, ex), null);
-  assert.equal(await capsule.openAskOf(dir, null), null);
 });

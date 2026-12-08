@@ -98,9 +98,9 @@ export function stepOverdue(row: Pick<Row, 'live'>, now: number): boolean {
   return Number.isFinite(start) && now - start > stepOverdueMinutes * 60_000;
 }
 
-/** 需要关注's reasons, as tags (the host already ordered them: 本机待答 > 持有机器失联 > 搁置 > 限流中 > 他机待答 > 暂停). */
+/** 需要关注's reasons, as tags (the host already ordered them: 持有机器失联 > 搁置 > 限流中 > 暂停). */
 export const reasonLabels: Readonly<Record<AttentionReason, string>> = {
-  awaiting: '本机待答', stale: '持有机器已失联', parked: '搁置', throttled: '限流中', awaitingElsewhere: '他机待答', paused: '暂停',
+  stale: '持有机器已失联', parked: '搁置', throttled: '限流中', paused: '暂停',
 };
 
 const harnessNames: Readonly<Record<string, string>> = { pi: 'Pi', claude: 'Claude Code' };
@@ -111,15 +111,14 @@ export function modelText(live: Pick<RowLive, 'harness' | 'model'> | undefined):
   return live.model ? [harness, live.model].filter(Boolean).join(' · ') : `${harness} · 默认模型`;
 }
 
-/** 模型与 harness's 现在在跑: one row per harness and model with its jobs, rate-limited and waiting ones; the most jobs first. */
-export function byModel(jobs: readonly DashboardLiveJob[]): { model: string; running: number; throttled: number; awaiting: number }[] {
-  const rows = new Map<string, { model: string; running: number; throttled: number; awaiting: number }>();
+/** 模型与 harness's 现在在跑: one row per harness and model with its jobs and rate-limited ones; the most jobs first. */
+export function byModel(jobs: readonly DashboardLiveJob[]): { model: string; running: number; throttled: number }[] {
+  const rows = new Map<string, { model: string; running: number; throttled: number }>();
   for (const job of jobs) {
     const model = modelText(job) ?? '未上报';
-    const row = rows.get(model) ?? { model, running: 0, throttled: 0, awaiting: 0 };
+    const row = rows.get(model) ?? { model, running: 0, throttled: 0 };
     row.running++;
     if (job.throttled) row.throttled++;
-    if (job.question !== undefined) row.awaiting++;
     rows.set(model, row);
   }
   return [...rows.values()].sort((a, b) => b.running - a.running || a.model.localeCompare(b.model));
@@ -134,7 +133,7 @@ export const unreportedText = (row: Pick<Row, 'unreported'>) =>
   row.unreported ? `该机器版本不上报${row.unreported.version ? `（${row.unreported.version}）` : ''}` : undefined;
 
 /** Why no running row has a live face: the AIHub predates the live view. */
-export const liveUnsupportedText = '此 AIHub 版本不提供实时数据：步骤、模型、待答与限流要 AIHub 升级后才有';
+export const liveUnsupportedText = '此 AIHub 版本不提供实时数据：步骤、模型与限流要 AIHub 升级后才有';
 
 /** A work item's number within its project (`polyforge#286` → `#286`). */
 export const itemNumber = (row: Pick<Row, 'slug' | 'project'>) =>
@@ -194,15 +193,14 @@ export function groupPage(rows: readonly Row[], by: Grouping, stepName?: (step: 
 }
 
 /**
- * 执行's 「仅看」 tags: the work items stale machines hold (an admin's), one machine's, the rate-limited ones and the ones
- * waiting for an answer (this host's or another's; dev.31's live faces). Each narrows the rows shown.
+ * 执行's 「仅看」 tags: the work items stale machines hold (an admin's), one machine's and the rate-limited ones. Each
+ * narrows the rows shown.
  */
-export type ActiveTag = { kind: 'stale' } | { kind: 'machine'; machine: string } | { kind: 'throttled' } | { kind: 'awaiting' };
+export type ActiveTag = { kind: 'stale' } | { kind: 'machine'; machine: string } | { kind: 'throttled' };
 export function tagged(rows: readonly Row[], tag: ActiveTag | undefined, stale: { machines: string[]; items: string[] } | undefined) {
   if (!tag) return [...rows];
   if (tag.kind === 'machine') return rows.filter(row => row.machine === tag.machine);
   if (tag.kind === 'throttled') return rows.filter(row => row.live?.throttled);
-  if (tag.kind === 'awaiting') return rows.filter(row => row.local?.awaiting || row.live?.question !== undefined);
   return rows.filter(row => (row.machine !== undefined && stale?.machines.includes(row.machine)) || stale?.items.includes(row.id));
 }
 

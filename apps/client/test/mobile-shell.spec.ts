@@ -24,8 +24,8 @@ const memories = [
   { id: 'mem_names', title: '连接名称和标识分开', project: 'polyforge', type: 'rule.ui', updatedAt: '2026-11-28T12:00:00Z', text: '连接的显示名称可以修改，原有模型引用仍用稳定标识。' },
   { id: 'mem_check', title: '干净环境验收清单', project: 'polyforge', type: 'experience.wrap', updatedAt: '2026-11-27T12:00:00Z', text: '检查首次启动的状态。' },
 ];
-const workItem = { id: 'wi_fixture1', slug: 'polyforge#999', project: 'polyforge', profile: 'public', status: 'needs_input',
-  goal: '验证手机上的工单答复', createdAt: '2026-11-29T11:00:00Z' };
+const workItem = { id: 'wi_fixture1', slug: 'polyforge#999', project: 'polyforge', profile: 'public', status: 'running',
+  goal: '验证手机上的工单详情', createdAt: '2026-11-29T11:00:00Z' };
 
 /**
  * The Android app's bridge as the page sees it: platform, version and the back button (plan-android §2.3). Configurable,
@@ -195,31 +195,21 @@ test('the drawer\'s brand shows the app icon beside the name, centred on it', as
   await shot(page, info, 'brand');
 });
 
-test('the Android shell walks through work items: list, detail, answer, and back', async ({ page, request }, info) => {
+test('the Android shell walks through work items: list, detail, and back', async ({ page }, info) => {
   await signIn(page);
   await navButton(page).click();
   await rail(page).getByRole('button', { name: '工单入口' }).click();
   const list = page.getByRole('region', { name: '工单列表', exact: true });
   const detail = page.getByRole('region', { name: '工单详情', exact: true });
-  await expect(list.getByRole('button', { name: /验证手机上的工单答复/ })).toBeVisible();
+  await expect(list.getByRole('button', { name: /验证手机上的工单详情/ })).toBeVisible();
   await expect(detail).toBeHidden();
   await fitsWidth(page);
   await shot(page, info, '07-work-items');
-  await list.getByRole('button', { name: /验证手机上的工单答复/ }).click();
+  await list.getByRole('button', { name: /验证手机上的工单详情/ }).click();
   await expect(list).toBeHidden();
-  await expect(detail.getByRole('heading', { name: /验证手机上的工单答复/ })).toBeVisible();
-  const reply = detail.getByRole('textbox');
-  await expect(detail.getByText('请确认下一步。', { exact: true })).toBeVisible();
-  await reply.fill('按计划继续，先发 dev 渠道。');
-  const send = detail.getByRole('button', { name: '提交答复' });
-  await fingerSized(send);
+  await expect(detail.getByRole('heading', { name: /验证手机上的工单详情/ })).toBeVisible();
   await fitsWidth(page);
-  await shot(page, info, '08-work-item-answer');
-  await send.click();
-  await expect(detail.getByText(/已记录/)).toBeVisible();
-  const answers = (await (await request.get('/__fixture/trace')).json() as { pathname: string; answer?: unknown }[])
-    .filter(entry => entry.pathname === '/api/polyforge/answer').map(entry => entry.answer);
-  expect(answers).toEqual([{ wi: 'wi_fixture1', profile: 'public', text: '按计划继续，先发 dev 渠道。' }]);
+  await shot(page, info, '08-work-item-detail');
   // Back: the detail's 返回列表, then the conversations.
   expect(await back(page)).toBe(true);
   await expect(list).toBeVisible();

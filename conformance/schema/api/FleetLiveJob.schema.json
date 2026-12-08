@@ -20,16 +20,6 @@
     "project": {
       "type": "string"
     },
-    "question": {
-      "anyOf": [
-        {
-          "$ref": "MachineLiveQuestion.schema.json"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
     "round": {
       "type": "integer"
     },

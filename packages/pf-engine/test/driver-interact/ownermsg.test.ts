@@ -1,6 +1,6 @@
 // ownermsg.go's tests (polyforge#286 dev.29 D2d; Go: internal/polyforge/driver/ownermsg_test.go): the owner's
-// messages of a step's round are the relay's own lines of that step, a reply naming no step or another step never
-// counts, and a message outlives an intent retry (the same round).
+// messages of a step's round are the relay's own lines of that step, a message naming no step or another step never
+// counts, a line of a kind the record no longer writes never counts, and a message outlives an intent retry.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { capsule } from '@polyforge/pf-core';
@@ -81,45 +81,34 @@ test('TestOwnerMessagesOfTheRoundAreTheRelaysLines', { timeout: 30_000 }, async 
   d.workflow.maxRewinds = 5;
   await mustInit(d);
 
-  // a relayed reply to the gate's own ask counts
-  assert.ok(
-    await failDeliver(d, 1, async (n) => {
-      await appendLine(d, { step: deliverStepID, spawn: n, kind: capsule.AskKindAsk, text: 'merge or back to code?' });
-      await relayOwner(d, deliverStepID, n, capsule.AskKindReply, 'back to code');
-    }),
-    'a relayed reply is an owner message of the round',
-  );
-  assert.equal(log.count(EvOwnerMessage), 1, `the relay emitted its owner_message event: ${log.kinds().join(',')}`);
-
-  // a relayed live message (no ask open) counts
+  // a relayed message counts
   let msgAt = '';
   assert.ok(
-    await failDeliver(d, 3, async (n) => {
+    await failDeliver(d, 1, async (n) => {
       msgAt = await relayOwner(d, deliverStepID, n, capsule.AskKindMessage, 'the fixture is wrong, go back');
     }),
     'a relayed message is an owner message of the round',
   );
+  assert.equal(log.count(EvOwnerMessage), 1, `the relay emitted its owner_message event: ${log.kinds().join(',')}`);
 
-  // a delivered receipt, another step's message and a reply naming another step never count
+  // a delivered receipt, another step's message and an older record's reply line never count
   assert.equal(
-    await failDeliver(d, 5, async (n) => {
+    await failDeliver(d, 3, async (n) => {
       await appendLine(d, { step: deliverStepID, spawn: n, kind: capsule.AskKindDelivered, msg_at: msgAt });
       await appendLine(d, { step: 'build', spawn: n - 1, kind: capsule.AskKindMessage, text: 'x', by: 'alice' });
-      const askAt = await appendLine(d, { step: deliverStepID, spawn: n, kind: capsule.AskKindAsk, text: 'which?' });
-      await appendLine(d, { step: 'build', spawn: n - 1, kind: capsule.AskKindReply, ask_at: askAt, text: 'y', by: 'alice' });
+      await appendLine(d, { step: deliverStepID, spawn: n, kind: 'reply', text: 'y', by: 'alice' });
     }),
     false,
-    "SYMPTOM: a receipt, another step's message or a reply naming another step counted as the round's owner message",
+    "SYMPTOM: a receipt, another step's message or a reply line counted as the round's owner message",
   );
 
-  // a reply naming no step counts for none
+  // a message naming no step counts for none
   assert.equal(
-    await failDeliver(d, 7, async (n) => {
-      const askAt = await appendLine(d, { step: deliverStepID, spawn: n, kind: capsule.AskKindAsk, text: 'merge?' });
-      await appendLine(d, { kind: capsule.AskKindReply, ask_at: askAt, text: 'back to code', by: 'alice' });
+    await failDeliver(d, 5, async () => {
+      await appendLine(d, { kind: capsule.AskKindMessage, text: 'back to code', by: 'alice' });
     }),
     false,
-    "a reply naming no step counted as the round's owner message",
+    "a message naming no step counted as the round's owner message",
   );
 });
 
@@ -127,8 +116,7 @@ test('TestPerOwnerNamesTheRelaysLine', { timeout: 30_000 }, async (t) => {
   const { d } = await testEnv(t, [spec('build'), gateSpec('check', 'build'), spec('after')]);
   await mustInit(d);
   const n = await secondRound(d, 'check', 1);
-  await appendLine(d, { step: 'check', spawn: n, kind: capsule.AskKindAsk, text: 'another round, or cancel?' });
-  const replyAt = await relayOwner(d, 'check', n, capsule.AskKindReply, 'try the fixture once more');
+  const replyAt = await relayOwner(d, 'check', n, capsule.AskKindMessage, 'try the fixture once more');
   const foreign = await appendLine(d, { step: 'build', spawn: n - 1, kind: capsule.AskKindMessage, text: 'go', by: 'alice' });
   const receipt = await appendLine(d, { step: 'check', spawn: n, kind: capsule.AskKindDelivered, msg_at: replyAt });
   for (const [name, at] of [
@@ -138,7 +126,7 @@ test('TestPerOwnerNamesTheRelaysLine', { timeout: 30_000 }, async (t) => {
     assert.equal(await ownerMessageAt(d, 'check', at), null, `SYMPTOM: ${name} was taken as the owner's message to check`);
   }
   const msg = await ownerMessageAt(d, 'check', replyAt);
-  assert.equal(msg?.text, 'try the fixture once more', "the relayed reply is the round's owner message");
+  assert.equal(msg?.text, 'try the fixture once more', "the relayed message is the round's owner message");
 });
 
 test('TestOwnerMessageOutlivesAnIntentRetry', { timeout: 30_000 }, async (t) => {
@@ -146,11 +134,10 @@ test('TestOwnerMessageOutlivesAnIntentRetry', { timeout: 30_000 }, async (t) => 
   d.workflow.maxRewinds = 3;
   await mustInit(d);
   const n = await secondRound(d, deliverStepID, 1);
-  await appendLine(d, { step: deliverStepID, spawn: n, kind: capsule.AskKindAsk, text: 'merge as is?' });
-  const replyAt = await relayOwner(d, deliverStepID, n, capsule.AskKindReply, 'no, take it again from a clean conversation');
+  const replyAt = await relayOwner(d, deliverStepID, n, capsule.AskKindMessage, 'no, take it again from a clean conversation');
   const round = (await readExec(execPath)).steps?.[deliverStepID]?.round;
   await settleResult(d, intentResult(deliverStepID, n, IntentRetry, replyAt, '', 'the owner wants a fresh take'));
   await mustStart(d, deliverStepID, n + 1);
   assert.equal((await readExec(execPath)).steps?.[deliverStepID]?.round, round, 'a retry stays in the round');
-  assert.notEqual(await ownerMessageAt(d, deliverStepID, replyAt), null, 'SYMPTOM: the re-run dispatch cannot cite the round\'s reply');
+  assert.notEqual(await ownerMessageAt(d, deliverStepID, replyAt), null, 'SYMPTOM: the re-run dispatch cannot cite the round\'s message');
 });

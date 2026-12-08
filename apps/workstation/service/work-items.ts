@@ -25,7 +25,6 @@ import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
 const taskId = /^task_[0-9a-f]{16}$/;
-const questionId = /^[A-Za-z0-9._:#-]{1,80}$/;
 const tokenName = /^[A-Za-z0-9_.-]{1,128}$/;
 const timeStamp = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/;
 const stepId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
@@ -52,12 +51,11 @@ const jobsShare = 5_000;
 const unfinished = wistatus.Statuses.filter(s => !wistatus.isTerminal(s));
 const finished = wistatus.Statuses.filter(s => wistatus.isTerminal(s));
 /**
- * The `status` of a work-item list: `active` (the default: every unfinished status), `awaiting` (the jobs this host's
- * daemons run that wait for the owner's answer), `all`, or one or more AIHub statuses, comma-separated, each once (the
- * client's status filter, e.g. `running,done`).
+ * The `status` of a work-item list: `active` (the default: every unfinished status), `all`, or one or more AIHub
+ * statuses, comma-separated, each once (the client's status filter, e.g. `running,done`).
  */
 type QueueView = string;
-const namedViews: Readonly<Record<string, readonly string[]>> = { active: unfinished, awaiting: ['running', 'paused', 'parked'], all: [''] };
+const namedViews: Readonly<Record<string, readonly string[]>> = { active: unfinished, all: [''] };
 const aihubStatuses: readonly string[] = [...unfinished, ...finished];
 /**
  * The AIHub statuses a view reads, one paged `pf queue --summary` list each, merged into one order (pagedList); `''` is
@@ -75,7 +73,7 @@ function viewStatuses(view: string): readonly string[] | undefined {
 const pageSize = 50;
 /** pf pages one list read may take per request while skipping rows an earlier page already showed. */
 const pageReads = 3;
-/** pf queue's largest --limit: one page of the short lists read whole (the awaiting jobs' and the cards' goals). */
+/** pf queue's largest --limit: one page of the short lists read whole (the cards' goals). */
 const wideLimit = 200;
 /** pf's next_cursor (base64url, polyforge#286; never a leading dash, so it cannot read as a flag) and this host's own. */
 const pfCursor = /^[A-Za-z0-9_][A-Za-z0-9_=-]{0,511}$/;
@@ -103,8 +101,8 @@ const transcriptMaxLimit = 1000;
 const transcriptMaxSelector = 2 ** 31;
 const transcriptMaxAfter = 2n ** 62n;
 const transcriptFieldCap = 256 * 1024;
-// The jobs a person follows: running, or waiting for the owner's answer.
-const activeJobStatuses = new Set(['running', 'in_progress', 'awaiting_owner', 'needs_input']);
+// The jobs a person follows: the running ones.
+const activeJobStatuses = new Set(['running', 'in_progress']);
 const workOutOfScope = '工单所属项目不属于此工作空间。';
 const workMissing = '未找到此工单。';
 const workUnavailable = '无法读取工单。';
@@ -340,7 +338,7 @@ function decodeCursor(value: string, view: QueueView, pairs: readonly Scoped[]):
     doc = record(JSON.parse(inflateRawSync(Buffer.from(value, 'base64url'), { maxOutputLength: 1 << 20 }).toString('utf8')));
   } catch { throw refused(400, cursorRefused); }
   const statuses = viewStatuses(view) ?? [];
-  if (view === 'awaiting' || doc?.v !== 1 || doc.view !== view || !Array.isArray(doc.lists) || !doc.lists.length ||
+  if (doc?.v !== 1 || doc.view !== view || !Array.isArray(doc.lists) || !doc.lists.length ||
       doc.lists.length > pairs.length * statuses.length) throw refused(400, cursorRefused);
   const seen = new Set<string>();
   return doc.lists.map((entry: unknown) => {
@@ -390,39 +388,6 @@ function projectRows<T extends { id: string }>(values: unknown[], project: (valu
   return [...rows.values()].filter(row => row !== undefined);
 }
 
-function pendingQuestion(value: unknown) {
-  const raw = record(value);
-  if (!raw || !matches(raw.id, questionId)) return;
-  const question = cappedText(raw.question, 8192);
-  if (!question?.trim()) return;
-  const step = line(raw.step);
-  const askedAt = timestamp(raw.asked_at);
-  return { id: raw.id, question, ...(step ? { step } : {}), ...(askedAt ? { askedAt } : {}) };
-}
-
-function replyReceipts(events: Data[]) {
-  const replies = new Map<string, { step: string; askedAt: string; recordedAt: string; deliveredAt?: string }>();
-  for (const event of events) {
-    const body = record(event.body);
-    const step = line(body?.step);
-    if (!step || body?.kind !== 'reply') continue;
-    if (event.kind === 'owner_message') {
-      const recordedAt = timestamp(body.at);
-      const askedAt = timestamp(body.ask_at);
-      if (recordedAt && askedAt) {
-        const key = JSON.stringify([step, recordedAt]);
-        if (!replies.has(key)) replies.set(key, { step, askedAt, recordedAt });
-      }
-    } else if (event.kind === 'delivered') {
-      const messageAt = timestamp(body.msg_at);
-      const deliveredAt = timestamp(event.at);
-      const reply = messageAt && replies.get(JSON.stringify([step, messageAt]));
-      if (reply && deliveredAt && !reply.deliveredAt) reply.deliveredAt = deliveredAt;
-    }
-  }
-  return [...replies.values()];
-}
-
 function watchedExecution(raw: Data | undefined, id: string, slug: string) {
   if (raw?.known !== true || raw.work_item !== id || raw.slug !== slug || raw.lock_only === true) return;
   const execution = record(raw.execution);
@@ -431,15 +396,13 @@ function watchedExecution(raw: Data | undefined, id: string, slug: string) {
   return { execution, workflowStatus };
 }
 
-/** The running-job face of one watch snapshot: where it is and what it waits for. */
+/** The running-job face of one watch snapshot: where it is. */
 export function jobState(raw: Data | undefined, id: string, slug: string) {
   const watched = watchedExecution(raw, id, slug);
   if (!watched) return;
   const currentStep = line(watched.execution.current_step);
-  const question = pendingQuestion(watched.execution.pending_question);
   const context = contextUsage(record(raw?.progress)?.context);
-  return { ...(currentStep ? { currentStep } : {}), ...(context ? { context } : {}),
-    ...(question ? { question: question.question.trim().split('\n')[0].slice(0, 200) } : {}) };
+  return { ...(currentStep ? { currentStep } : {}), ...(context ? { context } : {}) };
 }
 
 const byCodeUnit = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
@@ -460,7 +423,6 @@ export function watchStatus(raw: Data | undefined, item: NonNullable<ReturnType<
   }).sort((a, b) => byCodeUnit(a.startedAt ?? '~', b.startedAt ?? '~') || a.name.localeCompare(b.name)).slice(0, 200);
   const currentStep = line(execution.current_step);
   const updatedAt = timestamp(execution.updated_at);
-  const question = pendingQuestion(execution.pending_question);
   const rawEvents = Array.isArray(raw.events) ? raw.events.slice(-eventLimit).flatMap(value => {
     const event = record(value);
     return event ? [event] : [];
@@ -477,9 +439,9 @@ export function watchStatus(raw: Data | undefined, item: NonNullable<ReturnType<
     return id ? [{ id, skippable: step?.skippable === true }] : [];
   }) : [];
   const context = contextUsage(record(raw.progress)?.context);
-  return { wi: item.id, slug: item.slug, profile: item.profile, workflowStatus, steps, events, replyReceipts: replyReceipts(rawEvents),
+  return { wi: item.id, slug: item.slug, profile: item.profile, workflowStatus, steps, events,
     declared_steps: declared.length ? declared : null, ...(currentStep ? { currentStep } : {}),
-    ...(updatedAt ? { updatedAt } : {}), ...(question ? { pendingQuestion: question } : {}), ...(context ? { context } : {}) };
+    ...(updatedAt ? { updatedAt } : {}), ...(context ? { context } : {}) };
 }
 
 /**
@@ -554,14 +516,13 @@ function overrideChange(input: Data): { step: string; action: OverrideAction } {
 }
 
 function ownerAck(raw: Data | undefined) {
-  if (raw?.status !== 'accepted' || (raw.kind !== 'reply' && raw.kind !== 'message')) return;
+  if (raw?.status !== 'accepted' || raw.kind !== 'message') return;
   const at = timestamp(raw.at);
   if (!at) return;
-  const askAt = timestamp(raw.ask_at);
   const step = line(raw.step);
   const disposition = line(raw.disposition, 64);
   const spawnN = typeof raw.spawn_n === 'number' && Number.isSafeInteger(raw.spawn_n) && raw.spawn_n >= 0 ? raw.spawn_n : undefined;
-  return { kind: raw.kind, at, ...(askAt ? { askAt } : {}), ...(step ? { step } : {}),
+  return { kind: raw.kind, at, ...(step ? { step } : {}),
     ...(spawnN !== undefined ? { spawnN } : {}), ...(typeof raw.delivered === 'boolean' ? { delivered: raw.delivered } : {}),
     ...(disposition ? { disposition } : {}) };
 }
@@ -866,25 +827,6 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
   }
 
   /**
-   * The awaiting view: the jobs this host's daemons run whose step waits for the owner's answer, listed from their
-   * pairs' running, paused and parked summary lists (one page of `wideLimit` each). Not paged.
-   */
-  async function awaitingList(pairs: readonly Scoped[], cells: readonly Cell[], actives: readonly ActiveJobs[], verify: Verify) {
-    const waiting = new Set(cells.flatMap((cell, index) => (actives[index].jobs ?? []).flatMap(job =>
-      job.question ? [JSON.stringify([cell.profile, job.id, job.slug])] : [])));
-    const failures = actives.flatMap(active => active.failure ? [active.failure] : []);
-    const read = pairs.filter(pair => cells.some((cell, index) => cell.profile === pair.profile &&
-      actives[index].jobs?.some(job => job.question && job.project === pair.project)));
-    const pages = (await mapLimited(read, pairConcurrency, pair => Promise.all(namedViews.awaiting.map(status =>
-      summaryPage(pair, status, wideLimit, '', verify))))).flat();
-    const rows = new Map(pages.flatMap(page => page.rows ?? []).flatMap(row =>
-      row.createdAt && waiting.has(JSON.stringify([row.profile, row.id, row.slug])) ? [[row.id, row as ListedRow] as const] : []));
-    const items = [...rows.values()].sort((a, b) => precedes(placeOf(a), placeOf(b)) ? -1 : 1);
-    failures.push(...pages.flatMap(page => page.failure ? [page.failure] : []));
-    return { items, next: [] as List[], failures, read: actives.some(active => active.jobs) };
-  }
-
-  /**
    * One work item read through its Cell by its wi_ ID or its slug (pf file show takes either); foreign when its project
    * lies outside the Cell's projects in scope.
    */
@@ -977,11 +919,11 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     }).slice(0, 200) };
   }
 
-  /** The Cell's daemon jobs in scope, each with its current step and open question. */
+  /** The Cell's daemon jobs in scope, each with its current step. */
   async function activeJobs(cell: Cell, verify: Verify) {
     const daemon = await daemonJobs(cell, verify);
     if (!daemon.jobs) return daemon;
-    // One snapshot per job names its step and question; ops status carries neither.
+    // One snapshot per job names its step; ops status does not.
     const states = await Promise.all(daemon.jobs.slice(0, watchedJobs).map(job =>
       watch(cell, job.id).then(result => {
         verify();
@@ -991,7 +933,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
   }
   type ActiveJobs = Awaited<ReturnType<typeof activeJobs>>;
 
-  /** How many jobs in scope run or wait for an answer: one ops status per Cell. */
+  /** How many jobs in scope run: one ops status per Cell. */
   async function running(cells: Cell[], verify: Verify) {
     const daemons = await mapLimited(cells, pairConcurrency, cell => daemonJobs(cell, verify));
     const report = failureReport(daemons.flatMap(daemon => daemon.failure ? [daemon.failure] : []), jobsUnavailable);
@@ -1015,11 +957,11 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     verify();
     const listed = new Map(pages.flat().flatMap(page => page.rows ?? []).map(item => [`${item.profile}\n${item.id}`, item]));
     return { pfPresent: true, cards: cells.flatMap((cell, index) => (actives[index].jobs ?? []).map(
-      ({ id, slug, project, status, model, context, currentStep, question }) => {
+      ({ id, slug, project, status, model, context, currentStep }) => {
         const item = listed.get(`${cell.profile}\n${id}`);
         return { job: { wi: id, slug, status, profile: cell.profile, project },
           ...(item?.slug === slug && item.goal ? { goal: item.goal } : {}),
-          ...(currentStep ? { currentStep } : {}), ...(question ? { question } : {}),
+          ...(currentStep ? { currentStep } : {}),
           ...(model ? { model } : {}), ...(context ? { context } : {}) };
       })),
     ...(failed.length ? { error: `无法读取 ${failed.map(cell => cell.profile).join('、')} 的运行工单。` } : {}), ...report };
@@ -1027,7 +969,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
 
   /**
    * One page of every pair's work items in the view, the latest by creation first, each with the current step of the
-   * job its Cell's daemon runs and `awaiting` when that job waits for the owner's answer. `cursor`: a previous page's
+   * job its Cell's daemon runs. `cursor`: a previous page's
    * `nextCursor`, absent for the first page. `nextCursor` is absent once every list is read to its end. A list whose
    * read failed is named in `unavailable` and left out of the pages after; when every read failed there is no page.
    */
@@ -1037,20 +979,19 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     const statuses = viewStatuses(view) ?? [];
     const lists = cursor === null ? pairs.flatMap(pair => statuses.map(status => ({ pair, status, after: '' })))
       : decodeCursor(cursor, view, pairs);
-    // A view of ended work items has no job to show a step or a question of.
+    // A view of ended work items has no job to show a step of.
     const jobsRead = statuses.every(status => (finished as readonly string[]).includes(status)) ? Promise.resolve(cells.map(() => ({ jobs: [] })))
       : mapLimited(cells, pairConcurrency, cell => activeJobs(cell, verify));
-    const [actives, page] = await Promise.all([jobsRead,
-      view === 'awaiting' ? jobsRead.then(actives => awaitingList(pairs, cells, actives, verify)) : pagedList(lists, verify)]);
+    const [actives, page] = await Promise.all([jobsRead, pagedList(lists, verify)]);
     verify();
     const jobs = new Map(cells.flatMap((cell, index) => (actives[index].jobs ?? []).map(job =>
       [JSON.stringify([cell.profile, job.id, job.slug]), job] as const)));
     const items = page.items.map(item => {
       const job = jobs.get(JSON.stringify([item.profile, item.id, item.slug]));
-      return { ...item, ...(job?.currentStep ? { currentStep: job.currentStep } : {}), ...(job?.question ? { awaiting: true } : {}) };
+      return { ...item, ...(job?.currentStep ? { currentStep: job.currentStep } : {}) };
     });
     const report = failureReport(page.failures, workUnavailable);
-    if (!page.read && page.failures.length) return { items: [], unavailable: view === 'awaiting' ? jobsUnavailable : workUnavailable, ...report };
+    if (!page.read && page.failures.length) return { items: [], unavailable: workUnavailable, ...report };
     const failed = [...new Set(page.failures.map(failure => failure.where))];
     return { items, ...(page.next.length ? { nextCursor: encodeCursor(view, page.next) } : {}),
       ...(failed.length ? { unavailable: `无法读取 ${failed.join('、')} 的工单。` } : {}), ...report };

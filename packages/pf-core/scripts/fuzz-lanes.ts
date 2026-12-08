@@ -38,7 +38,7 @@ const VALUES = ['true', 'false', 'yes', '1', '-1', '0', '181', '"x"', "'y'", '[a
   'read-only', 'workspace', 'any', 'open', 'off', '[push, destructive]', '["cmd:  git push *"]', '["cmd:"]', '[push, push]', '{files: read-only}', '{network: open, deny: [install]}'];
 const KEYS = ['contract', 'name', 'description', 'max_rewinds', 'uncounted_rewinds', 'acceptance', 'children_branch', 'epic', 'resume_reset',
   'landing_lock', 'exclusive', 'defaults', 'steps', 'id', 'gate', 'on_fail', 'waivable', 'skippable', 'rewind_only', 'human_mergeable',
-  'protected_stop', 'budget', 'model_candidates', 'model_tier', 'params', 'vars', 'vars_files', 'skill', 'resources', 'hub', 'wrap_attrs',
+  'budget', 'model_candidates', 'model_tier', 'params', 'vars', 'vars_files', 'skill', 'resources', 'hub', 'wrap_attrs',
   'fast_check_proof', 'facts_proof', 'target', 'wall_minutes', 'tool_minutes', 'admission', 'locks', 'verbs', 'attrs', 'result', 'command',
   'reason_contains', 'max', 'enter', 'exit', 'tiers', 'inputs', 'harness', 'output', 'commands', '<<', 'unknown_key', 'access', 'files', 'network',
   'deny', 'autonomy', 'confirm', 'enforce'];

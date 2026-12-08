@@ -102,9 +102,6 @@ import { execDisabledNoWorkspace } from './cellconfig.ts';
 import { liveJob, type LiveRow } from './live.ts';
 import { stepMarkLog } from './stepmark.ts';
 
-/** protocol.JobNeedsInput: the presentation status of a running job holding a pending question. */
-const JobNeedsInput = 'needs_input';
-
 /** Go wipLimit: the waiting part of the shutdown (agent teardown, the WIP pushes, the runtime drain). */
 export const wipLimitMs = 30_000;
 /** Go obsDrainLimit: the shutdown's wait for the observe lane. */
@@ -499,7 +496,6 @@ export class CellEngine implements Cell {
       stepTimeoutMs: ms(this.live.getStepTimeout()),
       driverStallMs: ms(this.live.getStallWindow()),
       modelErrorGraceMs: s.modelErrorGraceMs,
-      askWarmWindowMs: s.askWarmWindowMs,
       slowModelMedianLatencyMs: ms(h.getSlowModelMedianLatency()),
       slowModelP90LatencyMs: ms(h.getSlowModelP90Latency()),
     };
@@ -508,7 +504,7 @@ export class CellEngine implements Cell {
   /** Go SupervisionConfig.limits: the static bounds. */
   #limits(): Defaults {
     const s = this.cfg.supervision;
-    return { silenceMs: s.silenceWindowMs, toolMs: s.toolWindowMs, stepTimeoutMs: s.stepTimeoutMs, modelErrorGraceMs: s.modelErrorGraceMs, askWarmWindowMs: s.askWarmWindowMs };
+    return { silenceMs: s.silenceWindowMs, toolMs: s.toolWindowMs, stepTimeoutMs: s.stepTimeoutMs, modelErrorGraceMs: s.modelErrorGraceMs };
   }
 
   /** Go textRules. */
@@ -616,7 +612,6 @@ export class CellEngine implements Cell {
     for (const ji of this.facade.list()) {
       if (ji.state === StatePaused) continue;
       if (this.verifyQ.queuedFor(ji.workItem)) continue;
-      if (ji.awaitingOwner) continue;
       live.add(ji.workItem);
     }
     return live;
@@ -712,7 +707,6 @@ export class CellEngine implements Cell {
         async (step) => stepFileSource(this.hub, wi, ((await capsuleLaneGraph(capsuleDir))?.hubAttrs(step) ?? []).includes(wistatus.ClaimForKey))),
       forge: cellForge({ commandEnv: () => this.commandEnvLines(), leases: intervalLeasesOf(this.leases), wi, capsuleDir }),
       intervalLeases: intervalLeasesOf(this.leases),
-      ownerWait: inp.ownerWait ?? null,
       language: () => this.live.getAgentLanguage(),
     };
     return startDriver(signal, sc);
@@ -1181,7 +1175,7 @@ export class CellEngine implements Cell {
     const jobs: LiveRow[] = [];
     let running = 0;
     for (const ji of this.facade.list()) {
-      if (ji.state !== StatePaused && !this.verifyQ.queuedFor(ji.workItem) && !ji.awaitingOwner) running++;
+      if (ji.state !== StatePaused && !this.verifyQ.queuedFor(ji.workItem)) running++;
       const sj: cli.StatusJob = {
         work_item_id: ji.workItem,
         status: ji.state,
@@ -1197,13 +1191,6 @@ export class CellEngine implements Cell {
         if (face.retryInMs > 0) {
           sj.retry_in_sec = Math.ceil(face.retryInMs / 1000);
           sj.retry_cause = face.retryCause;
-        }
-        if (face.questionID !== '') {
-          sj.question_id = face.questionID;
-          if (ji.state === StateRunning) {
-            sj.status = JobNeedsInput;
-            sj.needs_input = true;
-          }
         }
       }
       const vq = this.verifyQ.statusFace(ji.workItem);

@@ -20,8 +20,8 @@ package test
 //     the harness context file carries (polyforge#286 dev.29: the doctor's
 //     prompt-hygiene rows and `--fix-harness-prompts` are deferred, cut-list
 //     Y3, so the skill no longer names that flag);
-//   - the envelope face is a `pf step ask` question card (the retired
-//     v1 needs_input is gone);
+//   - the envelope face is the question card of a park on a question
+//     (the retired v1 needs_input and the step ask are gone);
 //   - the retired summarize lane is gone from the panel face; so is Pi
 //     Web's 200-character panel cap (polyforge#286 dev.30: Pi Web left the
 //     repository) — the host page's work-item views show a status on their
@@ -44,7 +44,7 @@ func TestPF101OutputFormatSkillContract(t *testing.T) {
 	flat := strings.Join(strings.Fields(s), " ")
 
 	// every retired claim gone, each with its replacement present
-	for _, gone := range []string{"schema-bound envelopes", "wakes the session", "loads again at the next session start", "needs_input", "The `summarize` lane", "Pi Web caps a panel summary", "pi-web renders the SVG"} {
+	for _, gone := range []string{"schema-bound envelopes", "wakes the session", "loads again at the next session start", "needs_input", "`pf step ask`", "auto-answered", "The `summarize` lane", "Pi Web caps a panel summary", "pi-web renders the SVG"} {
 		if strings.Contains(flat, gone) {
 			t.Errorf("the skill still carries the retired claim %q", gone)
 		}
@@ -54,16 +54,16 @@ func TestPF101OutputFormatSkillContract(t *testing.T) {
 		"the short output-discipline rule",                                         // what the step/task prompts and context files carry
 		"Surface it immediately",                                                   // the decision line's demand, without the wake claim
 		"what the harness context file carries, not a reload of this skill",        // what persists across sessions and compaction
-		"`pf step ask`", // the envelope face's subject
-		"The host page's work-item views show a work item's status on their own", // the panel face: page displays are not this skill's
-		"the host page draws the fence as a picture",                             // where a ```svg fence renders
+		"`--park question`",                                                        // the envelope face's subject
+		"The host page's work-item views show a work item's status on their own",   // the panel face: page displays are not this skill's
+		"the host page draws the fence as a picture",                               // where a ```svg fence renders
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("the skill must carry %q", want)
 		}
 	}
 	// the envelope face names the question card in its heading
-	if !strings.Contains(s, "## Envelope face (a `pf step ask` question card)") {
-		t.Errorf("the envelope face's heading must name the `pf step ask` question card")
+	if !strings.Contains(s, "## Envelope face (a question card)") {
+		t.Errorf("the envelope face's heading must name the question card")
 	}
 }

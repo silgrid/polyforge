@@ -154,7 +154,6 @@ test('TestStepHandoffPerOwnerNamesAMessageOfThisRound: --per-owner names an owne
   });
   await f.ownerSays('build', '2026-11-11T08:00:00Z', '上一轮的话');
   await f.ownerSays('review', '2026-11-11T09:10:00Z', '退回 build 重做。');
-  await capsule.appendAsk(f.capDir, { at: '2026-11-11T09:20:00Z', step: 'build', spawn: 1, kind: capsule.AskKindAsk, text: '要取消吗？' });
   await f.ownerSays('build', '2026-11-11T09:40:00Z', '可以取消。\n  原样照抄这一行。');
   await f.ownerSays('verification', '2026-11-11T09:50:00Z', '这次 FAIL 不算。');
   const cases: Array<{ status: string; step: string; to: string; spawn: number; real: string; other: string; extra: string[]; want: string[] }> = [
@@ -309,30 +308,15 @@ test('TestStepHubReadsProxyWritesStayPending: reads proxied and scoped, writes o
   assert.equal((await f.call('hub.file', { key: 'K4', lane: 'develop', goal: 'late', content })).code, 409);
 });
 
-test('ask on a lane that takes no run-time questions: refused, naming the two ways on, and nothing recorded', T, async (t) => {
+test('ask is no pf step verb: refused, and nothing recorded', T, async (t) => {
   const f = new Fixture('wi_c4n');
   t.after(() => f.cleanup());
   f.as('review', 4);
   const a = await f.call('ask', { text: '哪个方案？' });
   assert.equal(a.code, 400, a.body);
-  assert.match(a.body, /takes no questions at run time/);
-  assert.match(a.body, /pf step note/);
-  assert.match(a.body, /--status blocked/);
+  assert.match(a.body, /no pf step verb \\"ask\\" \(the verbs: handoff, recall,/);
   assert.deepEqual(await capsule.readAsks(f.capDir), []);
 });
-
-test('TestStepAskThroughTheCall: the question lands under the dispatch; a second open one is refused', T, async (t) => {
-  const f = new Fixture('wi_c4h', { lane: 'owner_asks: true\n' + c4Lane });
-  t.after(() => f.cleanup());
-  f.as('review', 4);
-  const a = await f.call('ask', { text: '  哪个方案？ ' });
-  assert.equal(a.code, 200, a.body);
-  assert.match(a.body, /"step":"review"/);
-  const open = capsule.openAsk(await capsule.readAsks(f.capDir), 'review', 4);
-  assert.equal(open?.text, '哪个方案？');
-  assert.equal((await f.call('ask', { text: '再问一次' })).code, 409);
-});
-
 test('TestStepHubSinkFilesOncePerKey: the sink files a ticket idempotently by its key line', T, async () => {
   const hub = new FakeHub();
   const posts: string[] = [];

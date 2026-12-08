@@ -38,7 +38,7 @@ function view(i: JobInfo): Record<string, unknown> {
     stop_reason: i.stopReason, capsule_dir: i.capsuleDir, git_work_item_id: i.git.workItemID, git_capsule_dir: i.git.capsuleDir,
     git_dir: i.git.gitDir, remote_url: i.git.remoteURL, username: i.git.username, secret: i.git.secret, session_id: i.sessionID,
     spawn_n: i.spawnN, transcript: i.transcript, bundle_name: i.bundleName, agent_pid: i.agentPID,
-    agent_started_at: i.agentStartedAt, origin: i.origin, awaiting_owner: i.awaitingOwner, pause_settled: i.pauseSettled,
+    agent_started_at: i.agentStartedAt, origin: i.origin, pause_settled: i.pauseSettled,
   };
 }
 

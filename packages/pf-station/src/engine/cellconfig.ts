@@ -21,7 +21,6 @@ export interface SupervisionConfig {
   stepTimeoutMs: number;
   stallWindowMs: number;
   modelErrorGraceMs: number;
-  askWarmWindowMs: number;
   revalidateEveryMs: number;
 }
 
@@ -138,7 +137,6 @@ export async function cellConfig(base: CellBase, inp: CellBuildInput): Promise<C
     // a named Cell's knobs come from its own file only
     supervision.stepTimeoutMs = Number(c.daemon.stepTimeout / 1_000_000n);
     supervision.stallWindowMs = Number(c.daemon.stallWindow / 1_000_000n);
-    supervision.askWarmWindowMs = Number(c.daemon.askWarmWindow / 1_000_000n);
     auto = null;
     envWarnings = [];
     if (c.modelSource === '') {

@@ -15,7 +15,7 @@ import { basename, join } from 'node:path';
 import { isPlaceholder, loadFileConfig, loadWorkspaceYAML, resolveSteps, type Catalog, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import { go, GoTyped, type GoType } from '@polyforge/pf-core/contract';
 import {
-  acceptanceCriteria, contractErrorText, ContractVersion, LockMerge, mappingNode, resourcesHolds, SkillsDir, SourceWorkspace, WorkflowFile,
+  acceptanceCriteria, contractErrorText, ContractVersion, mappingNode, SkillsDir, SourceWorkspace, WorkflowFile,
   type Lane, type Step,
 } from '@polyforge/pf-core/workflow';
 import { relaxations } from '@polyforge/harness/access';
@@ -52,7 +52,6 @@ export const lintCodes: ReadonlyMap<string, { severity: string; rule: string; me
   ['WFL-171', { severity: sevInfo, rule: 'S7', meaning: "the machine's or the workspace's configuration does not load: models not judged" }],
   ['WFL-172', { severity: sevWarning, rule: 'S7', meaning: 'a retired key (model_tier, defaults.tiers): accepted and never read' }],
   ['WFL-180', { severity: sevInfo, rule: 'S8', meaning: 'exclusive: one unfinished work item per project on the lane' }],
-  ['WFL-181', { severity: sevInfo, rule: 'S8', meaning: 'a merge-class step has no protected stop before it' }],
   ['WFL-190', { severity: sevError, rule: 'S10', meaning: 'a custom lane declares an epic key' }],
   ['WFL-191', { severity: sevError, rule: 'S10', meaning: 'a step declares no budget.wall_minutes' }],
   ['WFL-192', { severity: sevError, rule: 'S10', meaning: 'a file outside the authoring layout' }],
@@ -309,16 +308,10 @@ class Linter {
     });
   }
 
-  /** S8: exclusive, and each merge-class step with no protected stop before it. */
+  /** S8: exclusive. */
   laneNotes(): void {
     const lane = this.lane;
     if (lane.exclusive) this.add('WFL-180', this.file, lane.keyLine('exclusive'), 'exclusive', 'exclusive: a project has at most one unfinished work item on this lane at a time (aihub refuses a second one)');
-    let stop = false;
-    for (const s of lane.steps) {
-      const merge = resourcesHolds(s.resources, LockMerge) || s.humanMergeable || (lane.leaseInterval !== null && lane.leaseInterval.exit === s.id);
-      if (merge && !stop) this.add('WFL-181', this.file, s.keyLine('id'), s.yamlPath(), `step ${s.id} lands work (the merge lock, human_mergeable or the landing-lock exit) and no step before it is a protected_stop: nothing stops for the owner alone before it lands`);
-      stop = stop || s.protectedStop;
-    }
   }
 
   /** S10: epic keys, every step's budget, the layout, symlinks, the review list, unreferenced scripts, an overriding definition. */

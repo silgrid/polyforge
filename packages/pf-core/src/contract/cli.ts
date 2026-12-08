@@ -263,8 +263,6 @@ export interface StatusJob {
   spawn_n?: number; // SpawnN int
   session_fingerprint?: string; // SessionFingerprint string
   agent_pid?: number; // AgentPID int
-  needs_input?: boolean; // NeedsInput bool
-  question_id?: string; // QuestionID string
   step_age_sec?: number | null; // StepAgeSec *int64
   last_work_ago_sec?: number | null; // LastWorkAgoSec *int64
   candidate?: string; // Candidate string
@@ -285,8 +283,6 @@ export const StatusJob: GoType<StatusJob> = go.struct("cli.StatusJob", () => [
   go.field("spawn_n", go.int, 'omitempty'),
   go.field("session_fingerprint", go.string, 'omitempty'),
   go.field("agent_pid", go.int, 'omitempty'),
-  go.field("needs_input", go.bool, 'omitempty'),
-  go.field("question_id", go.string, 'omitempty'),
   go.field("step_age_sec", go.ptr(go.int), 'omitempty'),
   go.field("last_work_ago_sec", go.ptr(go.int), 'omitempty'),
   go.field("candidate", go.string, 'omitempty'),

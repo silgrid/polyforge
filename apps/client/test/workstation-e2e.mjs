@@ -1414,7 +1414,7 @@ async function run() {
     await check(metric('排队深度')).toHaveText('2');
     await check(metric('排队已等待')).toHaveText(/^p50 1\d 分钟$/);
     await check(dash.getByRole('region', { name: '排队已等待', exact: true })).toContainText(/p95 4\d 分钟/);
-    await check(metric('等待答复')).toHaveText('0');
+    await check(metric('等待答复')).toHaveCount(0);
     await check(metric('机器失联')).toHaveText('1');
     const attention = dash.getByRole('region', { name: /^需要关注/ });
     await check(attention.getByRole('heading')).toHaveText('需要关注（3）');
@@ -1503,7 +1503,7 @@ async function run() {
     await check(lens.getByRole('button', { name: '只看我的', exact: true })).toHaveAccessibleDescription('我提的、指派给我的、在我的机器上跑的。');
     await check(metric('我的运行中')).toHaveText('2');
     await check(metric('我的就绪')).toHaveText('1');
-    await check(metric('待我答复')).toHaveText('0');
+    await check(metric('待我答复')).toHaveCount(0);
     await expectReadOnly();
     await lens.getByRole('button', { name: '运维视角', exact: true }).click();
     await check(metric('运行中')).toHaveText('27');

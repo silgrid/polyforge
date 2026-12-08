@@ -88,7 +88,6 @@ at once, each with its code, file, line and YAML path.
 | `max_rewinds` | int ≥ 0; the lane's one automatic rewind budget across every gate; required when any step declares `on_fail` (`WFC-113`), refused when none does (`WFC-112`); `0` = every gate FAIL parks the work item |
 | `uncounted_rewinds` | a map holding `reason_contains` and `max` ([uncounted_rewinds keys](#uncounted_rewinds-keys)): the lane-declared class of gate-FAIL rewinds charged to no budget — a gate FAIL whose one-line hand-off `--reason` carries `reason_contains` rewinds without spending `max_rewinds`, counted on its own toward `max` (the default 2 when the lane declares none; `0` = every matching FAIL parks the work item, exactly like a spent `max_rewinds`); allowed only when a step declares `on_fail`, refused otherwise (`WFC-112`) |
 | `exclusive` | bool, default `false` ([Properties](#properties)): `true` holds the lane to one unfinished work item per project — a create on it reaches aihub exclusive, refused `CORE-409` `OPEN_ON_BUNDLE` while another work item of the project on the lane is not done, failed or canceled; a built-in lane, an installed public lane and a user lane alike (the station's create proxy adds `"exclusive": true` for each); any other value is `WFC-112` |
-| `owner_asks` | bool, default `false` ([Properties](#properties)): `true` lets a step of the lane put a question to the owner at run time (`pf step ask`); a lane that does not declare it takes none — the daemon refuses the call (`DAEMON-400`), and the step records what it decided or doubts and goes on, or hands off `blocked`, which parks the work item |
 | `fits` | map `{conf_paths, paths, max_files}`, each optional, default none ([Properties](#properties)): the machine-checkable part of what the lane fits — every path the pre-submit analysis expects the change to touch lies inside the paths each touched repository declares under the `.polyforge/verify-scope.conf` key `conf_paths`, matches one of the lane's own `paths` globs (repository-relative, no `..`), and the files number at most `max_files` (≥ 1); a malformed value is `WFC-112`. A work item bound to a lane it does not fit is a question for a person; the description stays the analysis's reading of what else the lane is for |
 | `acceptance` | `required` or `none`, default `required` ([Properties](#properties)): whether a work item on the lane must list an acceptance criterion (`## Acceptance` or `## 验收`) before it runs; `none` is a lane with no criterion to list — the shipped integrate and release lanes declare it, develop and micro do not; a built-in lane and a user lane alike; any other value is `WFC-112` |
 | `children_branch` | a branch-name template, one string (`WFC-112` any other shape): it must carry `{seq}` (the parent's seq — polyforge#1 → `epic/1`), may carry `{project}` (the parent's project name); the rest is literal and the substituted name must be a legal git branch ref ([Properties](#properties)). A sub-ticket of a work item whose parent runs on the lane has its task repos checked out on the substituted branch: the first claim fixes it into `runtime-state/target-branch.json`, every (re-)claim checks the fixed value out, and a claim that cannot read the parent or its lane is refused; a parent bound to no lane declares nothing the same way — the claim keeps the default branch |
@@ -122,7 +121,6 @@ process runs.
 | `rewind_only` | bool, default false (`WFC-112` otherwise): the step runs only after a rewind covers it. The first round records it skipped without a dispatch (a `step_skipped` event, no model session, no artifacts — nothing before the covering gate may rely on its output in the first round); once any rewind that covers it resets it to pending it runs, on that round and on every later round another rewind resets it to — a gate FAIL's rewind (automatic or `--per-owner`) and an owner's rewind record the same archives on the step's own attempts, so any of them activates it. A project skip of the step (a `skippable` it declares) wins over the declaration. The loader refuses a `rewind_only` step no gate's `[on_fail target, gate)` range covers (`WFC-112`, naming the step): without a covering gate it would never run. When every gate covering it is switched off for a project, the step does not run on that project's work items |
 | `fixup_only` | bool, default false (`WFC-112` otherwise): the step runs only when the gate right before it hands off `fixup` — that gate's pass with a targeted fix owed. The gate's pass writes the decision in the same write: a `fixup` leaves the step pending (also when an earlier round had settled it), any other pass records it skipped (a `step_skipped` event, no dispatch). The loader refuses the key unless the step right before is a gate declaring `on_fail` and the step itself is a gate declaring `on_fail` (its own `fail` sends the work back like any gate FAIL, charged to `max_rewinds`) |
 | `human_mergeable` | bool, default false (`WFC-112` otherwise): a project may declare the step's work done by a person with `steps.<project>.<step>.by: human` in its workspace yaml ([config.md](config.md)); the declaration is fixed when the work item is first claimed, and a claim of a lane that does not declare the step `human_mergeable` is refused naming it — the mode never reaches a lane that does not ask for it |
-| `protected_stop` | bool, default false: the step's `pf step ask` question is a human stop the daemon's automatic reply never answers (polyforge#239) — for an owner-only stop that is not a gate. A gate is protected without the key; a step of a lane this build cannot verify is protected too |
 | `wrap` | bool, default false: the lane's wrap step. Before its dispatch the daemon marks the work item wrapping (the session stays this machine's); the step writes the run's conclusion (`wrap_attrs`), marks the run notes, reports the follow-ups and writes the wrap summary, and may hand off only `done` or `blocked` (a blocked wrap parks the work item; its resume runs the wrap step again). It must be the lane's last step, no gate and never skipped (`skippable`, `rewind_only`, `fixup_only`), and a lane has at most one (`WFC-112`). A lane without one wraps up when its last step ends; see [The wrap step](#the-wrap-step) |
 | `budget` | `{wall_minutes, tool_minutes}` |
 | `model_candidates` | the step's own candidates (`WFC-198`) |
@@ -199,16 +197,14 @@ The interval is closed: the driver takes the server landing lease of the
 ticket's repositories at its target branch before the `enter` step first
 dispatches, holds it across the interval's dispatches (the daemon renews
 it on the server clock) and releases it when the `exit` step is done or
-the workflow leaves the interval. A lease loss and an ask of a non-gate step release the group and re-enter
-at `enter`, charged to no rewind budget; a gate's ask (verification's
-waiver, the human merge's person) resumes that gate in place, so the
-owner's decision is not preceded by another sync/verification round
-(owner ruling 2026-11-24, 1A — the narrowing applies to gates only). A
-gate's own `blocked` hand-off inside the interval parks the same way: its
-resume dispatches that gate again in place; any other park inside the
-interval re-enters at `enter`. Either
-way the asking process keeps no warm window and the lease is released
-while the owner decides; the reply's dispatch takes it again first. A
+the workflow leaves the interval. A lease loss releases the group and
+re-enters at `enter`, charged to no rewind budget. A gate's own `blocked`
+hand-off inside the interval (verification's waiver, the human merge's
+person) parks with the lease released; its resume dispatches that gate
+again in place, so the owner's decision is not preceded by another
+sync/verification round (owner ruling 2026-11-24, 1A — the narrowing
+applies to gates only); any other park inside the interval re-enters at
+`enter`. The resumed dispatch takes the lease again first. A
 step inside the interval takes no single-step `resources: {locks: [merge]}`
 of its own: the interval's lease is the one lock. A wait for the lease is a
 `merge_lock_queued` fact, never a stall. The server lease
@@ -226,17 +222,8 @@ interval and names no step in the Go code. Develop and epic declare
 | `locks` | a list holding `merge` at most once: the dispatch takes the server landing lease of every task repo for its dispatch (the single-dispatch merge lock micro's merge and the integration lane's land hold — the same key and before-merge check as a declared `landing_lock` interval). `bar` is `WFC-112` with its rewrite: "the bar lock is gone; delete `bar` from resources.locks (a step that runs heavy commands declares `resources: {admission: heavy}`)" |
 
 Admission first, the lock after, all or nothing; released in reverse
-order when the dispatch ends. A step holding either is not kept warm while
-it awaits the owner: at its `pf step ask` the process ends and what it
-held is released, and the owner's reply resumes the session through a
-dispatch that takes them again. A daemon without the binding a declared
+order when the dispatch ends. A daemon without the binding a declared
 resource needs parks the step blocked naming it.
-
-The daemon never answers a step's question itself: an open ask waits for
-the owner's reply. Older capsules may carry a reply recorded under the
-retired author `daemon:auto-recommendation`; it is delivered like a reply
-but never counts as the owner's word (`--per-owner`, waive/rewind/
-force-fail and attrs writes reject it).
 
 ### hub keys
 
@@ -356,7 +343,6 @@ refused for its version (`WFC-101`).
 | `epic` | the lane's own work items are epics: the lane must also declare children_branch and resume_reset (the loader refuses the key without them, WFC-112); a first claim fixes the children branch substituted with the work item's own seq into runtime-state/target-branch.json as the record's checkout key — no target key, so every reader keeps its default-branch logic and the epic merges into the origin's default branch — and snapshots the item's children into runtime-state/children.json, which the driver re-checks against aihub before every dispatch; a sub-ticket's claim reads the parent's lane exactly as before |
 | `resume_reset` | the step id an owner-resumed epic's changed-children marker (runtime-state/epic-resume.json) resets the lane to — required when the lane declares epic and refused without it (WFC-112), and it must name a step of this lane: the runtime writes it into the marker and the driver lands it as one owner-class rewind, charged to no budget; the Go code names no step id (workflow contract ⑥) |
 | `exclusive` | one unfinished work item per project on the lane: the daemon's data-plane proxy reads it in the project's lane set (the built-in lanes, the project's installed public workflows, the workspace's user lanes) and forwards a work-item create on the lane (`pf file create --bundle <lane>`) to aihub exclusive, refused CORE-409 OPEN_ON_BUNDLE while another work item of the project on the lane is not done, failed or canceled; nothing else reads it |
-| `owner_asks` | whether a step of the lane may ask the owner at run time: the daemon's `pf step ask` reads it from the capsule's lane snapshot and refuses the call on a lane that does not declare it true; nothing else reads it |
 | `fits` | the machine-checkable part of what the lane fits: the station's preparation checks the analysis's expected paths and file count against it (the conf key's declared paths of each touched repository, the lane's globs, max_files) and makes a work item bound to a lane it does not fit a question for a person; the analysis prompt lists it beside each lane's description when it suggests a lane; nothing else reads it |
 
 A property is a declaration the code reads, never a lane's name: nothing
@@ -755,7 +741,6 @@ are wrong exits non-zero at once, naming why. The command's flags are
 | Subcommand | Kind | What the daemon does |
 |---|---|---|
 | `pf step handoff --status <s> --body @<file> [--evidence <path>]… [--to <step>] [--per-owner <at>] [--reason "<line>"] [--park <kind>] [--accepts <result file>]…` | async: the ledger is the truth, the socket notice best-effort | checks the call, stamps the section's header, appends it to `handoff.md` and reacts to the status ([The daemon's reactions](#the-daemons-reactions)) |
-| `pf step ask "<question>"` | async | records the question in `runtime-state/asks.jsonl`; the step ends its turn; the slot and resources are released; the owner's reply comes back into the same session |
 | `pf step recall` / `pf step memory show` / `pf step remember` | sync | the step's own project's memories through the daemon (the step holds no aihub key) |
 | `pf step hub <verb> …` | reads sync; writes pending | below |
 | `pf step heavy [--] <command>…` | sync (`heavy.enter`, `heavy.wait`, `heavy.renew`, `heavy.release`) | takes one slot of the Host's heavy-run queue for the command — the queue `admission: heavy` waits in — and runs it once granted; a dispatch already holding a slot re-enters at once; the slot ends with the command, 90 s after a killed command's last renewal, or with the dispatch's accepted hand-off; nothing is judged while it waits, and past half the shell-call bound it exits 75 with its place kept ([commands.md](commands.md)) |
@@ -965,7 +950,6 @@ with a reason not to change it says so in its body).
 | `fail` (a gate) | appends a rewind event and rewinds to `on_fail.target`, charged to `max_rewinds` unless `--per-owner` or the reason falls in the lane's `uncounted_rewinds` class (charged to nothing, counted on its own); when the budget that FAIL spends was already spent, the same write parks the work item (`rework exhausted: …`, naming the budget and the FAIL); a gate with no `on_fail` (the release lane's three) ends the work item `failed_gate` |
 | `blocked` | parks the work item (hub status `parked`) |
 | `cancel` / `waive` / `rewind` | ends the work item canceled / accepts the gate as passed and goes on, recording the waiver / appends a rewind event and rewinds to `--to` (charged to nothing) |
-| `pf step ask` | releases the slot and resources and waits; the reply resumes the same session |
 | an owner message while the step runs | delivered into the session; the agent reads it and, for anything beyond its own step, hands off with `--per-owner` |
 | an owner message to a parked work item | wakes the step below with the message; the daemon does not read it |
 
