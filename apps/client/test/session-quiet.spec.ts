@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { emit, emitRow, endedLabel, endedOrder, endTurn, fold, hostReplay, joinLastRound, lastRound, lastRoundOrder, open, order, replay,
-  routeHistory, runningLabel, runningOrder, thread } from './session-quiet.ts';
+  routeHistory, runningLabel, runningOrder, stoppedReadBackOrder, thread } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
 
 // #328: a turn the agent was woken in many times by background work does not fill the page. While it runs only the
@@ -104,19 +104,21 @@ test('as the host writes it now — a wake with nothing to note marked, not show
   }
 });
 
-test('stopped in its last round before an answer, the turn reads as it ran — the rounds before folded, the last one open — live and read back', async ({ page, request }) => {
+test('stopped in its last round before an answer, the turn reads as it ran — the rounds before folded, the last one open; read back, it ended on a call', async ({ page, request }) => {
   test.setTimeout(120_000);
   const rows = await joinLastRound(page, request, hostReplay);
   await expect.poll(() => order(page)).toEqual([...lastRoundOrder(hostReplay), 'working']);
   await page.getByRole('button', { name: '停止', exact: true }).click();
   rows.now = hostReplay.slice(0, -1);
   await expect(page.locator('.session-state')).not.toHaveText('运行中');
-  for (const pass of ['live', 'reload']) {
-    if (pass === 'reload') await reopen(page);
-    await expect.poll(() => order(page), { message: pass }).toEqual(lastRoundOrder(hostReplay));
-    await expect(fold(page)).toHaveAccessibleName(runningLabel);
-    await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
-  }
+  await expect.poll(() => order(page)).toEqual(lastRoundOrder(hostReplay));
+  await expect(fold(page)).toHaveAccessibleName(runningLabel);
+  await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
+  // A reload no longer knows of the stop: the turn ended on a call, folded under its last reply (pi-web).
+  await reopen(page);
+  await expect.poll(() => order(page)).toEqual(stoppedReadBackOrder(hostReplay));
+  await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*已唤醒 27 次 · 4 条消息 · 117 次工具调用 · 耗时 37 分 6 秒$/);
+  await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('with the host\'s pages of 50 rows (20 for a first read), a turn of 60 calls that just ended reads the same live and read back, its first calls before the page', async ({ page, request }) => {

@@ -4,10 +4,10 @@ import { formatDuration } from './format.ts';
  * A transcript's turns, as pi-web lays them out (ChatWindow, message-display.ts): each user message anchors a turn,
  * and a finished turn folds its process — the replies and tool calls before its final answer — under one line.
  *
- * The workstation's history keeps a reply's text and each tool call as rows of their own, so the final answer is the
- * turn's last reply with no tool row after it (pi-web's splitFinalAssistantBlocks over our rows). Thinking alone after it
- * does not undo it (pi-web findFinalAssistantIndex): it folds with the process, and so does the answer's own thinking,
- * so a folded turn shows its answer's text alone.
+ * The final answer is the turn's last reply with text (pi-web findFinalAssistantIndex). Thinking alone after it folds
+ * with the process, and so does the answer's own thinking, so a folded turn shows its answer's text alone. A turn that
+ * stopped on a call still folds under that reply; the rows after it show after it, as pi-web renders a group's messages
+ * past its final one.
  *
  * Only a user message anchors a turn. A round the agent runs without one — woken by background work that ended (its
  * notice row), or any other round the runtime starts by itself — continues the turn before it: its notice stays in
@@ -50,8 +50,8 @@ type TurnHead = { model?: ModelRef };
 type Heading<T> = { head?: TurnHead; switched: ReadonlySet<T> };
 
 /**
- * `final`: the turn's answer — its last reply with no tool call after it, once the turn is no longer in progress. Only
- * the answer's actions row holds 复制 and the time; the replies before it hold 复制 alone, under their text as well.
+ * `final`: the turn's answer — its last reply with text, once the turn is no longer in progress. Only the answer's
+ * actions row holds 复制 and the time; the replies before it hold 复制 alone, under their text as well.
  */
 type TurnLayout<T> = Heading<T> & { final?: T } & (
   | { kind: 'flat'; rows: T[] }
@@ -67,6 +67,8 @@ type TurnLayout<T> = Heading<T> & { final?: T } & (
     shown: T[];
     /** The round in progress, after the fold: open whether the process is folded or not. */
     current: T[];
+    /** The rows after the answer of a turn that stopped on a call: shown after it, outside the fold. */
+    after: T[];
     /** Rounds a wake started, and rounds a compaction started. */
     woken: number;
     compacted: number;
@@ -89,8 +91,18 @@ export const isAnchor = (row: TurnRow) => row.role === 'user';
 const sameRecordedModel = (a: ModelRef, b: ModelRef) => a.id === b.id && (!a.provider || !b.provider || a.provider === b.provider);
 
 const isReply = (row: TurnRow) => !row.tool && !row.silent && row.role === 'assistant';
-/** A row after which a reply is no answer: a call. Thinking alone is not (pi-web findFinalAssistantIndex). */
 const working = (row: TurnRow) => Boolean(row.tool);
+
+/**
+ * Rows' answer, as pi-web findFinalAssistantIndex: their last reply. The rows after it show after it when a call is among
+ * them; thinking alone folds.
+ */
+function answerOf<T extends TurnRow>(rows: readonly T[]): { final?: T; after: T[] } {
+  const at = rows.findLastIndex(isReply);
+  if (at < 0) return { after: [] };
+  const after = rows.slice(at + 1);
+  return { final: rows[at], after: after.some(working) ? after : [] };
+}
 
 /** The replies of `visible`, in order, whose model differs from the one shown before them (the head's first). */
 function switchedAmong<T extends TurnRow>(visible: readonly T[], headModel?: ModelRef): Set<T> {
@@ -155,20 +167,17 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
     const rounds = splitRounds(body);
     if (rounds.length > 1) return roundsLayout(rounds, { anchor, segment, head, last, running, interrupted });
     if (last && running) return { kind: 'flat', rows: segment, ...head };
-    const lastTool = body.findLastIndex(working);
-    const lastReply = body.findLastIndex(isReply);
-    if (lastReply < 0) return { kind: 'flat', rows: segment, ...head };
-    const final = lastReply > lastTool ? body[lastReply] : undefined;
-    const flat = { kind: 'flat' as const, rows: segment, final, ...head };
-    const process = final ? body.filter(row => row !== final) : body;
-    if (!process.length && !final?.thinking) return flat;
-    const durationMs = anchor?.timestamp !== undefined && final?.timestamp !== undefined && final.timestamp >= anchor.timestamp
+    const { final, after } = answerOf(body);
+    if (!final) return { kind: 'flat', rows: segment, ...head };
+    const process = body.filter(row => row !== final && !after.includes(row));
+    if (!process.length && !final.thinking) return { kind: 'flat', rows: segment, final, ...head };
+    const durationMs = anchor?.timestamp !== undefined && final.timestamp !== undefined && final.timestamp >= anchor.timestamp
       ? final.timestamp - anchor.timestamp : undefined;
-    const switchedFolded = switchedAmong(final ? [final] : [], head.head?.model);
-    const answered = Boolean(final) && !(last && interrupted);
+    const switchedFolded = switchedAmong([final], head.head?.model);
+    const answered = !(last && interrupted);
     return {
       kind: 'turn', anchor, process, final, durationMs, ...head,
-      finalSwitchedFolded: Boolean(final && switchedFolded.has(final)), switchedFolded, shown: [], current: [], woken: 0, compacted: 0,
+      finalSwitchedFolded: switchedFolded.has(final), switchedFolded, shown: [], current: [], after, woken: 0, compacted: 0,
       messages: process.filter(isReply).length,
       tools: process.filter(row => row.tool).length,
       answered, open: !answered,
@@ -177,9 +186,10 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
 }
 
 /**
- * A turn of several rounds (#328). Running, or ended with no answer (on a call, or stopped): the rounds before the last
- * one fold, the last one stays open after the fold — the same live and read back. Ended with an answer: everything but
- * the answer folds. Either way, folded, each earlier round's last reply shows after the head; the fold starts folded.
+ * A turn of several rounds. Running, stopped before an answer, or ended with no reply in its last round: the
+ * rounds before the last one fold, the last one stays open after the fold — the same live and read back. Ended with an answer: everything but the
+ * answer, and the calls after it, folds. Either way, folded, each earlier round's last reply shows after the head; the
+ * fold starts folded. The answer comes from the last round alone, as pi-web starts a group at each wake.
  */
 function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head, last, running, interrupted }: {
   anchor?: T; segment: T[]; head: Heading<T>; last: boolean; running: boolean; interrupted: boolean;
@@ -190,9 +200,12 @@ function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head,
   const woken = starts.filter(rows => rows.some(row => !row.compaction)).length;
   const compacted = starts.filter(rows => rows.some(row => row.compaction)).length;
   const body = rounds.flat();
-  const final = live ? undefined : roundAnswer(body);
+  // Stopped, the last round stays open as it ran instead.
+  const closing: { final?: T; after: T[] } = live || (last && interrupted) ? { after: [] } : answerOf(rounds.at(-1)!);
+  const final = closing.final ?? (live ? undefined : roundAnswer(body));
+  const after = closing.final ? closing.after : [];
   const opened = live || !final;
-  const process = opened ? earlier.flat() : body.filter(row => row !== final);
+  const process = opened ? earlier.flat() : body.filter(row => row !== final && !after.includes(row));
   const shown = earlier.flatMap(round => { const answer = roundAnswer(round); return answer && answer !== final ? [answer] : []; });
   const current = opened ? rounds.at(-1)! : [];
   if (!process.length && !final?.thinking) return { kind: 'flat', rows: segment, ...(final ? { final } : {}), ...head };
@@ -202,7 +215,7 @@ function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head,
   const answered = Boolean(final) && !(last && interrupted);
   return {
     kind: 'turn', anchor, process, final, durationMs, ...head,
-    finalSwitchedFolded: Boolean(final && switchedFolded.has(final)), switchedFolded, shown, current, woken, compacted,
+    finalSwitchedFolded: Boolean(final && switchedFolded.has(final)), switchedFolded, shown, current, after, woken, compacted,
     messages: process.filter(row => isReply(row) && !shown.includes(row)).length,
     tools: process.filter(row => row.tool).length,
     answered, open: false,
