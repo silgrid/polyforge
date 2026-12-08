@@ -247,7 +247,8 @@ export async function marketCopy(cli: CliContext, input: MarketCopyInput & { exp
 /** MarketInitRow: one official lane after an initialization — copied, installed, already present, or why not. */
 export interface MarketInitRow {
   name: string;
-  state: 'copied' | 'installed' | 'present' | 'conflict' | 'unavailable' | 'failed';
+  /** missing: what a dry run would copy or install */
+  state: 'copied' | 'installed' | 'missing' | 'present' | 'conflict' | 'unavailable' | 'failed';
   /** the version the routed Cell's AIHub installs now (0: none) */
   version: number;
   reason: string;
@@ -258,8 +259,9 @@ export interface MarketInitRow {
  * the market at url into the routed Cell's AIHub under its own name at the version the set names, and installed for
  * every project. A lane the AIHub already installs is left as it is; one it carries uninstalled at that version is
  * installed; another lane of that name is reported, never overwritten. Lane by lane: one failure stops no other.
+ * dryRun reads the AIHub and the market only: a lane to copy or install is `missing`.
  */
-export async function marketInit(cli: CliContext, url: string): Promise<MarketInitRow[]> {
+export async function marketInit(cli: CliContext, url: string, opts: { dryRun?: boolean } = {}): Promise<MarketInitRow[]> {
   const { root } = await hostLanes(cli, 'workflows market');
   const official = readOfficialSet(root);
   const lanes = official.lanes.filter((l) => l.kind === 'lane');
@@ -283,7 +285,8 @@ export async function marketInit(cli: CliContext, url: string): Promise<MarketIn
           row('conflict', 0, `this AIHub carries another lane named ${l.name}; install or rename it by hand`);
           continue;
         }
-        row('installed', (await workflowsInstall(cli, { name: l.name, version: v.version })).result.install.version);
+        if (opts.dryRun === true) row('missing', 0);
+        else row('installed', (await workflowsInstall(cli, { name: l.name, version: v.version })).result.install.version);
         continue;
       }
       const listed = await marketClient(url).marketWorkflow(l.name).catch((e: unknown) => {
@@ -295,7 +298,8 @@ export async function marketInit(cli: CliContext, url: string): Promise<MarketIn
         row('unavailable', 0, `the market ${url} has no version of ${l.name} this release shipped (${l.hash})`);
         continue;
       }
-      row('copied', (await marketCopy(cli, { url, name: l.name, version: v.version, expect: l.hash })).version.version);
+      if (opts.dryRun === true) row('missing', 0);
+      else row('copied', (await marketCopy(cli, { url, name: l.name, version: v.version, expect: l.hash })).version.version);
     } catch (e) {
       row(marketClosed(e) ? 'unavailable' : 'failed', 0, errorText(e));
     }

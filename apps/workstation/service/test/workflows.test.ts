@@ -1002,6 +1002,31 @@ test('工作流市场 takes the version this host\'s official set names, marks i
   assert.equal(done.body.contentHash, official, 'the copy keeps the official hash');
 });
 
+test('初始化车道 reads what each mapped AIHub lacks of the official lanes, then copies them from the market and installs them for every project', async t => {
+  const f = await fixture(t);
+  const tidy = { 'workflow.yaml': yaml('tidy'), 'steps/work.md': definition('work', 'Tidy.') };
+  const market = await fakeMarket(t, { tidy: [tidy] }, { tidy: [ContractVersion] });
+  await f.served.raw('/api/workflow-market/settings', { method: 'PUT', headers: { origin }, body: { url: market.url } });
+  const { encodeWorkflowArchive, workflowArchiveHash } = await import('@polyforge/pf-core/aihub');
+  const official = workflowArchiveHash(encodeWorkflowArchive(Object.entries(tidy).map(([path, text]) => ({ path, bytes: Buffer.from(text) }))));
+  await writeFile(join(f.builtin, '_official.json'), JSON.stringify({ version: 1, release: '0.3.0-rc.3', lanes: [{ name: 'tidy', kind: 'lane', hash: official, contract: ContractVersion }], history: [] }));
+
+  let status = await f.served.raw('/api/workflow-market/init');
+  assert.equal(status.status, 200, JSON.stringify(status.body));
+  assert.deepEqual([status.body.needed, status.body.cells], [true, [{ profile: 'cell-a', lanes: [{ name: 'tidy', state: 'missing', version: 0, reason: '' }] }]]);
+  assert.equal(f.registry.workflows.has('tidy'), false, 'a read copies nothing');
+  assert.equal((await f.served.raw('/api/workflow-market/init', { method: 'POST', headers: {}, body: {} })).status, 403);
+  const done = await f.served.raw('/api/workflow-market/init', { method: 'POST', headers: { origin }, body: {} });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.deepEqual([done.body.needed, done.body.cells[0].lanes.map((row: Data) => [row.name, row.state, row.version])], [false, [['tidy', 'copied', 1]]]);
+  assert.deepEqual([f.registry.installs.get('tidy')?.version], [1]);
+  status = await f.served.raw('/api/workflow-market/init');
+  assert.deepEqual([status.body.needed, status.body.cells[0].lanes[0].state], [false, 'present']);
+  await f.served.raw('/api/workflow-market/settings', { method: 'PUT', headers: { origin }, body: { url: null } });
+  status = await f.served.raw('/api/workflow-market/init');
+  assert.match(String(status.body.cells[0].issue), /工作流市场已在设置里关闭/);
+});
+
 test('工作流市场 names, per mapped AIHub, whether its own market is open and whether the page key is its admin; an admin opens and closes it', { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   await f.served.raw('/api/workflow-market/settings', { method: 'PUT', headers: { origin }, body: { url: null } });
