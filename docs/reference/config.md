@@ -295,7 +295,9 @@ each with its endpoint and next try; the station resends them), `sent/` and
 `rejected/` (directories `0700`, files `0600`). Which intake `pf feedback
 send` uses is no `cli.toml` key: `--endpoint`, else the environment's
 `PF_FEEDBACK_ENDPOINT`, else the one the build carries
-([commands](commands.md#pf-feedback--a-report-to-the-harness-maintainers)).
+([commands](commands.md#pf-feedback--a-report-to-the-harness-maintainers));
+the host page's 反馈 runs the same `pf feedback` inside the station, which
+passes its own `PF_FEEDBACK_ENDPOINT` on and carries the build's intake too.
 Every Cell, `default` included, writes under `cells/<profile>/`
 (`daemon-id`, `machine-key`, `runtime-state.json`, `claiming.json`,
 `submit-queue.json`, `manual-models.json`, `events/`, `git/`,
