@@ -1,13 +1,10 @@
 // carries: apps/workstation/service/feedback.ts
-// /api/feedback/{preview,send,list}, the page's 反馈 over the station's in-process pf feedback: a work item's draft
-// through its Cell (the page's error card and step come along), a session's chat only when ticked, a send to a fake
-// intake on 127.0.0.1 (run inside a network namespace) that lands in 「我的反馈」, a secret refused before anything is
-// stored, an unreachable intake keeping the report queued; a work item outside the scope and malformed bodies refused.
+// /api/feedback/{preview,issue}, the page's 反馈 over the station's in-process pf feedback: a work item's draft
+// through its Cell (the page's error card and step come along), a session's chat only when ticked, a reviewed draft
+// answered as a prefilled GitHub issue link with kept items only and nothing written under the data dir, a secret
+// refused; a work item outside the scope and malformed bodies refused.
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
-import { existsSync, readdirSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -23,35 +20,9 @@ const snapshot = {
   events: [{ at: '2026-12-08T10:00:00Z', kind: 'step_failed', body: { error: 'DAEMON-410 station gone' }, seq: 1 }], last_seq: 1,
 };
 
-/** A feedback intake that accepts every signed report (`down`: it answers 503) and reports their states. */
-async function intake(t: TestContext) {
-  const got: { headers: Record<string, unknown>; body: any }[] = [];
-  const state = { down: false };
-  const server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', chunk => chunks.push(chunk));
-    req.on('end', () => {
-      const answer = (status: number, value: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
-      if (state.down) return answer(503, { code: 'CORE-503', detail: 'down' });
-      if (!req.headers['x-pf-install-key'] || !req.headers['x-pf-signature']) return answer(401, { code: 'AUTH-401', detail: 'unsigned' });
-      if (req.method === 'GET') {
-        return answer(200, { reports: got.map(r => ({ feedback_id: `fb_${r.body.id}`, client_id: r.body.id, created_at: '2026-12-08T10:00:00Z', state: 'fixing' })) });
-      }
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      got.push({ headers: req.headers, body });
-      answer(201, { feedback_id: `fb_${body.id}`, work_item_slug: 'polyforge#90', merged: false });
-    });
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }));
-  return { got, state, endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
-}
-
-async function fixture(t: TestContext, endpoint?: string) {
+async function fixture(t: TestContext) {
   const s = fakeStation();
   t.after(() => s.close());
-  if (endpoint) (s.env as Record<string, string>).PF_FEEDBACK_ENDPOINT = endpoint;
   s.route('GET', '/status', ok({ version: 'v0.3.0-rc.3' }));
   s.route('GET', '/jobs/{wi}/watch', ok(snapshot));
   const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'team' }]);
@@ -88,45 +59,40 @@ test('a session\'s conversation is carried only when ticked; without a reachable
   assert.deepEqual(offline.body.draft.items.map((item: { id: string }) => item.id), ['system']);
 });
 
-test('a reviewed draft is sent signed, kept items only, and shows in 「我的反馈」 with the intake\'s state', T, async t => {
-  const hub = await intake(t);
-  const { s, served } = await fixture(t, hub.endpoint);
+test('a reviewed draft answers a prefilled GitHub issue link, kept items only; nothing is written', T, async t => {
+  const { s, served } = await fixture(t);
   const draft = { kind: 'bug', summary: '构建失败', expected: '能通过', versions: { pf: 'v0.3.0-rc.3' },
-    items: [{ id: 'system', label: 'System', content: 'os: linux' }, { id: 'events', label: 'Recent events', content: 'x', keep: false }] };
-  const sent = await post(served, '/api/feedback/send', { draft });
-  assert.equal(sent.status, 200, JSON.stringify(sent.body));
-  assert.deepEqual([sent.body.result.state, sent.body.result.work_item_slug], ['sent', 'polyforge#90']);
-  assert.equal(hub.got.length, 1);
-  assert.deepEqual(hub.got[0].body.context.map((item: { id: string }) => item.id), ['system']);
-  const listed = await served.raw('/api/feedback/list');
-  assert.equal(listed.status, 200);
-  assert.deepEqual(listed.body.reports.map((row: { summary: string; state: string }) => [row.summary, row.state]), [['构建失败', 'fixing']]);
-  assert.ok(existsSync(join(s.root, 'data', 'feedback', 'sent', `${sent.body.result.id}.json`)));
+    items: [{ id: 'system', label: 'System', content: 'os: linux' }, { id: 'events', label: 'Recent events', content: 'left out', keep: false }] };
+  const got = await post(served, '/api/feedback/issue', { draft });
+  assert.equal(got.status, 200, JSON.stringify(got.body));
+  const url = new URL(got.body.result.url);
+  assert.equal(`${url.origin}${url.pathname}`, 'https://github.com/silgrid/polyforge/issues/new');
+  assert.equal(url.searchParams.get('title'), '构建失败');
+  assert.match(url.searchParams.get('body') ?? '', /os: linux/);
+  assert.doesNotMatch(url.searchParams.get('body') ?? '', /left out/);
+  assert.equal(got.body.result.rest, '');
+  assert.equal(existsSync(join(s.root, 'data', 'feedback')), false);
 });
 
-test('a secret is refused before anything is stored; an intake that cannot answer keeps the report queued', T, async t => {
-  const hub = await intake(t);
-  const { s, served } = await fixture(t, hub.endpoint);
-  const secret = await post(served, '/api/feedback/send', { draft: { summary: 'x', items: [{ id: 'log', label: 'Log', content: 'token ghp_0123456789abcdefghijABCDEFGHIJ012345' }] } });
+test('a secret is refused naming the item; a draft without a summary is refused', T, async t => {
+  const { served } = await fixture(t);
+  const secret = await post(served, '/api/feedback/issue', { draft: { summary: 'x', items: [{ id: 'log', label: 'Log', content: 'token ghp_0123456789abcdefghijABCDEFGHIJ012345' }] } });
   assert.equal(secret.status, 422, JSON.stringify(secret.body));
   assert.equal(secret.body.code, 'CORE-422');
-  assert.match(secret.body.detail, /context\.log/);
-  assert.equal(existsSync(join(s.root, 'data', 'feedback', 'outbox')) && readdirSync(join(s.root, 'data', 'feedback', 'outbox')).length > 0, false);
-  hub.state.down = true;
-  const queued = await post(served, '/api/feedback/send', { draft: { summary: '断网时' } });
-  assert.equal(queued.status, 200, JSON.stringify(queued.body));
-  assert.equal(queued.body.result.state, 'queued');
-  assert.deepEqual(readdirSync(join(s.root, 'data', 'feedback', 'outbox')), [`${queued.body.result.id}.json`]);
+  assert.match(secret.body.detail, /items\.log/);
+  const empty = await post(served, '/api/feedback/issue', { draft: { summary: ' ' } });
+  assert.equal(empty.status, 400, JSON.stringify(empty.body));
 });
 
-test('a work item outside the scope, unknown fields and a bad screenshot are refused; only the three routes answer', T, async t => {
+test('a work item outside the scope and unknown fields are refused; only the two routes answer', T, async t => {
   const { served } = await fixture(t);
   assert.equal((await post(served, '/api/feedback/preview', { wi: 'team#7', profile: 'other' })).status, 403);
   assert.equal((await post(served, '/api/feedback/preview', { wi: 'team#7' })).status, 400);
   assert.equal((await post(served, '/api/feedback/preview', { include: ['mail'] })).status, 400);
   assert.equal((await post(served, '/api/feedback/preview', { secretPath: '/etc' })).status, 400);
-  assert.equal((await post(served, '/api/feedback/send', { draft: { summary: 'x' }, screenshot: 'not base64!' })).status, 400);
-  assert.equal((await served.raw('/api/feedback/send')).status, 405);
-  assert.equal((await post(served, '/api/feedback/list', {})).status, 405);
+  assert.equal((await post(served, '/api/feedback/issue', { draft: { summary: 'x' }, screenshot: 'aGk=' })).status, 400);
+  assert.equal((await served.raw('/api/feedback/issue')).status, 405);
+  assert.equal((await post(served, '/api/feedback/send', { draft: { summary: 'x' } })).status, 404);
+  assert.equal((await served.raw('/api/feedback/list')).status, 404);
   assert.equal((await served.raw('/api/feedback/other')).status, 404);
 });

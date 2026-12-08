@@ -384,8 +384,8 @@ func TestW159ClaudeD7(t *testing.T) {
 }
 
 // Candidates exhausted on claude: an unknown model on every candidate of
-// a claude-only chain blocks the work item.
-func TestW159ClaudeCandidatesExhaustedBlocks(t *testing.T) {
+// a claude-only chain puts the step into its model wait.
+func TestW159ClaudeCandidatesExhaustedWaits(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, w159Yaml)
@@ -402,8 +402,11 @@ func TestW159ClaudeCandidatesExhaustedBlocks(t *testing.T) {
 	d.pfWant(inst, -1, "submit", wi)
 	capDir := w079Capsule(t, inst, ws, wi)
 	w113WaitCapsule(t, capDir, 90*time.Second)
-	waitExecution(t, capDir, 180*time.Second, "the WI never blocked on exhausted claude candidates",
-		func(x *executionView) bool { return x.WorkflowStatus == "blocked" })
+	waitExecution(t, capDir, 180*time.Second, "the WI never began a model wait on exhausted claude candidates",
+		func(x *executionView) bool {
+			st := x.Steps["fix"]
+			return x.WorkflowStatus == "running" && st != nil && st.Supervision["model_waits"] == float64(1)
+		})
 	for _, e := range w159Spawns(t, capDir, "fakeclaude.jsonl") {
 		if m, _ := e["model"].(string); !strings.HasPrefix(m, "claude-") {
 			t.Fatalf("claude dispatched a non-claude id %q", m)
@@ -412,6 +415,7 @@ func TestW159ClaudeCandidatesExhaustedBlocks(t *testing.T) {
 	if len(w159Journal(t, capDir, "fakeclaude.jsonl")) == 0 {
 		t.Fatal("no claude dispatch happened")
 	}
+	pf471PauseAndCancel(t, d, inst, wi)
 }
 
 // ⑥ polyforge#175: the retired `harness` key refuses the claim

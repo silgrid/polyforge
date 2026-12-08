@@ -33,9 +33,9 @@ Nothing else. The split between the target faces is fixed (the architecture's ro
   route into its Runtime (lifecycle) and Observe (supervision) modules.
   The daemon is the station's engine, and the workstation launcher keeps the station running:
   no `pf` verb and no session starts, stops or supervises it.
-- **Feedback** (`feedback`): a report to the harness maintainers' feedback
-  intake, not to the Cell's AIHub — the one verb that leaves the Cell, signed by
-  this install's own feedback key; the user sees the draft and says yes before it is sent (`verbs/feedback.md`).
+- **Feedback** (`feedback`): a report to the harness maintainers as a public
+  GitHub issue, not to the Cell's AIHub — pf prints a prefilled link and the user submits it with their own
+  account; the user sees the draft and says yes before the link is made (`verbs/feedback.md`).
 - **Delivery** is not a verb — the workflow's own `publish` and `merge` steps (`verbs/ship.md`).
 
 Daemon mediation does not bypass any permission boundary: the request carries
@@ -116,7 +116,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | daemon status / what's this machine running / what's happening / global state / 看看什么情况 / 全局状态 / auto-pull on/off / max concurrent jobs / the daemon is down / 升级前自检 / 自动领取开关 / 调并发 | `verbs/ops.md` (the workstation launcher runs the station: no verb starts or stops it) | daemon |
 | what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |
 | any alerts / is a machine down / which model keeps rate-limiting / where alerts go / change an alert threshold / 有没有告警 / 哪台主机失联 / 哪个模型一直限流 / 告警发到哪个群 / 改告警阈值 | `verbs/fleet.md` (`pf fleet alerts`; `pf fleet alerts config` writes the settings, an AIHub admin only) | AIHub |
-| report this to the maintainers / send feedback / file a bug with the harness / did my feedback get fixed / 反馈一下 / 报给维护者 / 提个 bug / 我的反馈修了没 | `verbs/feedback.md` (preview → the user reviews and agrees → send; `pf feedback list` for the state) | feedback intake |
+| report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 提个 bug / 我的反馈在哪 | `verbs/feedback.md` (preview → the user reviews and agrees → `pf feedback issue` prints the GitHub link the user opens and submits) | GitHub (the user's browser) |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/doctor.md` (`pf workflows validate`) | CLI (the daemon's own loader) |
 | write a workflow / edit a custom lane / design a new bundle / 写工作流 / 改工作流 / 新建自定义工作流 | the host page's workflow editor (its Workflows view: an AI session drafts the lane, the checks gate every patch, a person reviews and publishes); a CLI user reads [docs/bundles.md](../../docs/bundles.md) and judges the draft with `pf workflows check` / `simulate` (`verbs/doctor.md`) | host page; CLI |

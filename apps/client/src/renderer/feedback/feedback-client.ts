@@ -2,6 +2,7 @@
 // ships only the service directory, so these shapes are kept in step with pf feedback's JSON by hand and by
 // client/test/feedback.spec.ts, which runs the dialog against the real route.
 import { fetchWithLogin } from '../host-login.ts';
+import { feedbackIssueNewUrl } from '../../shared/client-app-bridge.ts';
 import { object } from '../../shared/wire.ts';
 import type { FeedbackSeed } from './context.ts';
 
@@ -10,12 +11,8 @@ export type FeedbackDraft = {
   kind?: string; summary: string; expected?: string; error_code?: string;
   versions?: Record<string, string>; items?: FeedbackItem[];
 };
-export type FeedbackSent = { id: string; state: 'sent' | 'queued' | 'rejected' | string; endpoint: string; work_item_slug?: string; merged?: boolean; error?: string };
-export type FeedbackRow = {
-  id: string; created_at: string; summary: string; state: string;
-  work_item_slug?: string; fixed_in?: string; reason?: string; error?: string; next_at?: string;
-};
-export type FeedbackList = { reports: FeedbackRow[]; unreachable: string[] };
+/** The prefilled GitHub issue: `rest` is the body's part the link could not carry, "" when none. */
+export type FeedbackIssue = { title: string; url: string; rest: string };
 
 /** A refusal of the host, with pf's code and detail when it gave them. */
 export class FeedbackError extends Error {
@@ -32,12 +29,12 @@ const route = '/api/feedback';
 const str = (value: unknown): value is string => typeof value === 'string';
 const invalid = () => new FeedbackError('主机返回了无效的反馈数据。');
 
-async function request(path: string, body?: unknown): Promise<Record<string, unknown>> {
+async function request(path: string, body: unknown): Promise<Record<string, unknown>> {
   let response: Response;
   try {
     response = await fetchWithLogin(`${route}/${path}`, {
-      method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-      ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
   } catch {
     throw new FeedbackError('无法连接主机，请重试。');
@@ -76,33 +73,9 @@ export async function readDraft(seed: FeedbackSeed, include: readonly ('chat' | 
   };
 }
 
-export async function sendFeedback(draft: FeedbackDraft, screenshot?: string): Promise<FeedbackSent> {
-  const data = await request('send', { draft, ...(screenshot && { screenshot }) });
+export async function issueLink(draft: FeedbackDraft): Promise<FeedbackIssue> {
+  const data = await request('issue', { draft });
   const result = object(data.result);
-  if (!result || !str(result.id) || !str(result.state) || !str(result.endpoint)) throw invalid();
-  return result as FeedbackSent;
-}
-
-export async function readFeedbackList(): Promise<FeedbackList> {
-  const data = await request('list');
-  if (!Array.isArray(data.reports) || !Array.isArray(data.unreachable)) throw invalid();
-  const reports = data.reports.map(value => {
-    const row = object(value);
-    if (!row || !str(row.id) || !str(row.created_at) || !str(row.summary) || !str(row.state)) throw invalid();
-    return row as FeedbackRow;
-  });
-  return { reports, unreachable: data.unreachable.filter(str) };
-}
-
-/** A report's state as 「我的反馈」 says it. */
-export function feedbackState(row: FeedbackRow): string {
-  switch (row.state) {
-    case 'queued': return '待发送';
-    case 'rejected': return '未被接收';
-    case 'sent': case 'received': return '已收到';
-    case 'fixing': return '修复中';
-    case 'fixed': return row.fixed_in ? `已在 ${row.fixed_in} 修复` : '已修复';
-    case 'wontfix': return '不修复';
-    default: return row.state;
-  }
+  if (!result || !str(result.title) || !str(result.url) || !str(result.rest) || !result.url.startsWith(`${feedbackIssueNewUrl}?`)) throw invalid();
+  return { title: result.title, url: result.url, rest: result.rest };
 }

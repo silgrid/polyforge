@@ -144,7 +144,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     createDashboardRoute({ pf, cwd: workspace, scope: workspaces.scope, builtin: aihub.defaultCell }),
     // A paired phone's poll for its alert notifications: every serving Cell's open alert records (alerts.ts).
     createAlertsRoute({ pf, cwd: workspace }),
-    // 反馈: pf feedback's preview, send and list for the page's dialog and 「我的反馈」 (feedback.ts).
+    // 反馈: pf feedback's preview and issue link for the page's dialog (feedback.ts).
     createFeedbackRoute({ pf, cwd: workspace, scope: workspaces.scope })];
   const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
   // Paired phones (devices.ts): claim, device login and the host's own CA (host-ca.ts) run before the session check; the

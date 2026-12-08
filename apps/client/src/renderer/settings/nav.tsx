@@ -144,7 +144,7 @@ export const settingsNav: readonly SettingsNavGroup[] = [
       render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="workspaces" target={target} navigate={navigate} /> },
   ] },
   { id: 'help', pages: [
-    // 帮助与反馈: a report to the maintainers and 「我的反馈」 (SettingsFeedback.tsx); a phone has it too.
+    // 帮助与反馈: a report to the maintainers and 「我的反馈」, the user's GitHub issues (SettingsFeedback.tsx); a phone has it too.
     { id: 'feedback', label: '帮助与反馈', icon: 'bug', render: ({ props }) => <SettingsFeedback connected={connected(props)} /> },
   ] },
 ];

@@ -1,7 +1,7 @@
 // carries: apps/client/src/main/workstation-url.ts, apps/client/src/shared/client-app-bridge.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isExternalWebPage, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from '../src/main/workstation-url.ts';
+import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isExternalWebPage, isFeedbackIssuePage, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from '../src/main/workstation-url.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 
 const { err } = WORKSTATION_COPY;
@@ -110,6 +110,23 @@ test('设置 → 对外访问 opens only https pages on exactly login.tailscale.
     'https://login.tailscale.com./a/x', 'https://login-tailscale.com/a/x', 'https://tailscale.com/', 'javascript:alert(1)',
     'wss://login.tailscale.com/', 'login.tailscale.com/a/x', '']) {
     assert.equal(isTailscaleLoginPage(address), false, address);
+  }
+});
+
+test('a feedback issue page is the repository\'s new-issue form or the user\'s own issues, on github.com over https only', () => {
+  for (const address of [
+    'https://github.com/silgrid/polyforge/issues/new?title=x&body=y', 'https://github.com/silgrid/polyforge/issues/new',
+    'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me',
+  ]) {
+    assert.equal(isFeedbackIssuePage(address), true, address);
+  }
+  for (const address of [
+    'http://github.com/silgrid/polyforge/issues/new', 'https://github.com/other/polyforge/issues/new', 'https://github.com/silgrid/polyforge/issues/1',
+    'https://github.com/silgrid/polyforge/issues/new/choose', 'https://github.com.example.com/silgrid/polyforge/issues/new',
+    'https://user@github.com/silgrid/polyforge/issues/new', 'https://github.com:8443/silgrid/polyforge/issues/new',
+    'https://gist.github.com/silgrid/polyforge/issues/new', 'https://github.com/silgrid/polyforge/issues?q=is%3Aopen', 'javascript:alert(1)', '',
+  ]) {
+    assert.equal(isFeedbackIssuePage(address), false, address);
   }
 });
 

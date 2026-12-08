@@ -989,7 +989,7 @@ with a reason not to change it says so in its body).
 | two timeouts, or three exits in a row without a hand-off | the step that failed |
 | a pending write failed (`write_failed`) | nothing first: the writes are replayed, then the lane goes on |
 | a pause | the current step |
-| no agent can start (a broken model configuration, no candidate left) | nothing: it stays parked; `pf watch` and the panel show why and the `pf resume` / `pf cancel` lines to copy |
+| no agent can start (a broken model configuration) | nothing: it stays parked; `pf watch` and the panel show why and the `pf resume` / `pf cancel` lines to copy |
 
 The note the daemon sends the AIHub with a park opens with its kind,
 `parked:<kind>: <reason>`, so parks can be counted without reading their
@@ -1018,7 +1018,7 @@ step, which hands off with `--per-owner`.
 | What happened | The daemon |
 |---|---|
 | the process exited without `pf step handoff` | resumes the same session, reminding it to end with a hand-off; the third time in a row parks the work item |
-| a model error (an error, a missing model, too slow, stuck) | the next candidate; none left parks the work item |
+| a model error (an error, a missing model, too slow, stuck) | the next candidate; none left: the work item stays running and waits 5, 10, 20, 40, then every 60 minutes before retrying the first candidate in a new conversation, each wait a `model_wait` event (the reason, the model, the next try) for whoever reminds the owner to check the quota or the service; the count and the next try live in the capsule, so a restart neither restarts nor shortens a wait; an edit of the step's models applies at the next try; `pf pause` then `pf cancel` ends it |
 | a transient upstream failure or rate limit | retries the same model after a backoff (1 s, then 2 s), charged to nothing; the third in a row on one model switches to the next candidate in a new conversation (the prompt names the switch); the last candidate keeps retrying, the backoff doubling to at most 3 min |
 | a timeout (the step's wall time, or one tool call hung) | resumes once with the limit doubled; a second timeout parks the work item |
 | any other exit | resumes once; a second failure parks the work item |
@@ -1289,7 +1289,7 @@ analysis on the host page reads it; a step agent cannot.
 | `WFC-120` | `name` malformed or not the lane's directory name |
 | `WFC-121` | `description` missing or empty |
 | `WFC-122` | a user lane named like a built-in lane of its lane set (it never shadows the built-in lane) |
-| `WFC-123` | (claim) the work item's lane is not in its workspace's lane set (the built-in lanes and that workspace's user lanes), or a built-in pin's lane is neither in the host's Bundle nor an installed official lane of that name; the work item stays `ready` |
+| `WFC-123` | (claim) the work item's lane is not in its workspace's lane set (the built-in lanes and that workspace's user lanes); the work item stays `ready` |
 | `WFC-130` | step id malformed or duplicated |
 | `WFC-140` | `on_fail` on a non-gate step, or a target that is not an earlier step |
 | `WFC-190` | a step's definition file is missing |

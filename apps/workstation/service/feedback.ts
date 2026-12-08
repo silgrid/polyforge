@@ -1,6 +1,6 @@
-import { feedbackDir, list, preview, resolveEndpoint, send } from '@polyforge/pf-cli/verbs/feedback';
-import type { ListResult, PreviewInput, SendResult } from '@polyforge/pf-cli/verbs/feedback';
-import type { Draft, Fetch } from '@polyforge/pf-core/feedback';
+import { issue, preview } from '@polyforge/pf-cli/verbs/feedback';
+import type { IssueResult, PreviewInput } from '@polyforge/pf-cli/verbs/feedback';
+import type { Draft } from '@polyforge/pf-core/feedback';
 import { item as draftItem } from '@polyforge/pf-core/feedback';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
 import { cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, workspaceParam } from './data-scope.ts';
@@ -11,40 +11,35 @@ import type { Pf } from './station-pf.ts';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 // 反馈 (the page's FeedbackDialog): POST /api/feedback/preview builds the draft the user reviews, POST
-// /api/feedback/send sends the reviewed one, GET /api/feedback/list is 「我的反馈」. Each is `pf feedback` in process,
-// so the page, the routing skill and the CLI share one outbox and one install key. The page adds two items pf cannot
+// /api/feedback/issue answers the reviewed one's prefilled GitHub issue link, which the page opens; the user submits
+// it on GitHub. Each is `pf feedback` in process, so the page, the routing skill and the CLI check and shape a report
+// one way. The station sends nothing. The page adds two items pf cannot
 // gather itself — the error a card shows and, when the user ticks it, the session's recent conversation — as draft
 // items cut to pf's bounds.
 //
 // Reach: the host login only; a step or task agent holds none, and pf refuses `pf feedback` inside a step anyway.
 
 const previewTimeout = 20_000;
-const sendTimeout = 30_000;
-const listTimeout = 15_000;
+const issueTimeout = 10_000;
 const workItemRef = /^(?:wi_[A-Za-z0-9]{1,64}|[A-Za-z0-9][A-Za-z0-9_.-]{0,127}#[0-9]{1,19})$/;
 const stepId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const errorCode = /^[A-Z][A-Z0-9]{0,15}-[0-9A-Z_]{1,32}$/;
-// A screenshot of 1 MB as base64 and a draft at the intake's 256 KB, with room for JSON.
-const bodyLimit = 2 * 1024 * 1024;
+// A draft at GitHub's 64 K-character issue body, every character up to 4 UTF-8 bytes, with room for JSON.
+const bodyLimit = 512 * 1024;
 const maxText = 256 * 1024;
 
 const previewFailed = '无法生成反馈预览。';
-const sendFailed = '反馈没有发出。';
-const listFailed = '无法读取我的反馈。';
+const issueFailed = '无法生成 GitHub 链接。';
 
 /** What the route calls of pf: the `pf feedback` functions (a spec swaps in its own). */
 export type FeedbackOps = {
   preview(ctx: OpContext | null, cli: CliContext, input: PreviewInput, unreachable: Error | null): Promise<Draft>;
-  send(cli: CliContext, draft: Draft, screenshot: Uint8Array | null): Promise<SendResult>;
-  list(cli: CliContext): Promise<ListResult>;
+  issue(cli: CliContext, draft: Draft): Promise<IssueResult>;
 };
-
-const fetchFn: Fetch = (url, init) => fetch(url, { ...init, body: init.body?.slice() });
 
 export const pfFeedbackOps: FeedbackOps = {
   preview: (ctx, cli, input, unreachable) => preview(ctx, ctx ? cli.cfg.daemon.containerEngine : '', input, cli.env, cli.cwd, unreachable),
-  send: (cli, draft, screenshot) => send(feedbackDir(cli.env), draft, { endpoint: resolveEndpoint('', cli.env), screenshot, fetch: fetchFn, now: cli.now }),
-  list: cli => list(feedbackDir(cli.env), { fetch: fetchFn }),
+  issue: async (_cli, draft) => issue(draft),
 };
 
 function text(value: unknown, max: number): string | undefined {
@@ -69,12 +64,6 @@ function previewInput(body: Data) {
     workspace: workspaceParam(body.workspace ?? undefined),
     errorText: text(body.errorText, maxText), chatText: text(body.chatText, maxText), clientVersion: text(body.clientVersion, 64),
   };
-}
-
-function screenshotOf(value: unknown): Uint8Array | null {
-  if (value === undefined || value === null) return null;
-  if (typeof value !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) throw refused(400, '截图无效。');
-  return Buffer.from(value, 'base64');
 }
 
 export function createFeedbackRoute({ pf, cwd: root, scope, ops = pfFeedbackOps }: {
@@ -116,19 +105,9 @@ export function createFeedbackRoute({ pf, cwd: root, scope, ops = pfFeedbackOps 
   }
 
   return async (req, res, url, { verify }) => {
-    const route = /^\/api\/feedback\/(preview|send|list)$/.exec(url.pathname);
+    const route = /^\/api\/feedback\/(preview|issue)$/.exec(url.pathname);
     if (!route) return false;
     const action = route[1];
-    if (action === 'list') {
-      if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      if ([...url.searchParams.keys()].length) throw new HttpError(400, '查询参数无效。');
-      verify();
-      const result = await settled(pf.local('feedback list', { cwd: root }, cli => ops.list(cli), { timeoutMs: listTimeout }));
-      verify();
-      if (result instanceof PfRefusal) throw pfHttpError(result, listFailed, { extra: { detail: result.detail } });
-      json(res, 200, { reports: result.reports as unknown as Data[], unreachable: result.unreachable });
-      return true;
-    }
     if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
     let answer: Data;
     try {
@@ -140,11 +119,10 @@ export function createFeedbackRoute({ pf, cwd: root, scope, ops = pfFeedbackOps 
         answer = { draft: await draftFor(previewInput(body), verify) as unknown as Data };
       } else {
         const draft = record(body.draft);
-        if (!draft || Object.keys(body).some(key => key !== 'draft' && key !== 'screenshot')) throw refused(400, '反馈参数无效。');
-        const screenshot = screenshotOf(body.screenshot);
-        const result = await settled(pf.local('feedback send', { cwd: root }, cli => ops.send(cli, draft as unknown as Draft, screenshot),
-          { timeoutMs: sendTimeout }));
-        if (result instanceof PfRefusal) throw pfHttpError(result, sendFailed, { write: true, extra: { detail: result.detail } });
+        if (!draft || Object.keys(body).some(key => key !== 'draft')) throw refused(400, '反馈参数无效。');
+        const result = await settled(pf.local('feedback issue', { cwd: root }, cli => ops.issue(cli, draft as unknown as Draft),
+          { timeoutMs: issueTimeout }));
+        if (result instanceof PfRefusal) throw pfHttpError(result, issueFailed, { extra: { detail: result.detail } });
         answer = { result: result as unknown as Data };
       }
     } catch (error) { throw writeError(error); }

@@ -14,7 +14,7 @@ package test
 // smoke each:
 //
 //	ended without a hand-off -> TestV2OkEndedTurnWithoutResultRetriesSameModel
-//	model class              -> w33's TestW33ChainEndModelDeathBlocksAndResumeKeepsEndModel
+//	model class              -> pf471's TestPF471ModelWaitSurvivesKill9
 //	transient                -> v2_live_error_turn_d7_test.go
 //	timeout                  -> TestV2StepTimeoutLongTaskRelaxesThenBlocks
 //	other exit               -> v1_s17_recovery_budget_test.go

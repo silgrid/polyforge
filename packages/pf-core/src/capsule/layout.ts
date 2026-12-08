@@ -157,6 +157,8 @@ export interface StepSupervision {
   relaxed_wall_ms?: GoInt;
   next_dispatch?: string;
   resumed_at?: string;
+  model_waits?: GoInt;
+  model_wait_until?: string;
 }
 export const StepSupervision: GoType<StepSupervision> = go.struct('capsule.StepSupervision', () => [
   go.field('failure_count', go.int, 'omitempty'),
@@ -166,6 +168,8 @@ export const StepSupervision: GoType<StepSupervision> = go.struct('capsule.StepS
   go.field('relaxed_wall_ms', go.int, 'omitempty'),
   go.field('next_dispatch', go.string, 'omitempty'),
   go.field('resumed_at', go.string, 'omitempty'),
+  go.field('model_waits', go.int, 'omitempty'),
+  go.field('model_wait_until', go.string, 'omitempty'),
 ]);
 
 export interface Attempt {

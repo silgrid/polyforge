@@ -31,7 +31,17 @@ import { applyGateFailIntentLocked, applyIntentLocked } from './intent.ts';
 import { leaseInterval } from './landing.ts';
 import { failRewindBudgetSpent, uncountedFail } from './uncountedrewind.ts';
 import { OutcomeCompleted, OutcomeGateFailed, OutcomeIncomplete, OutcomeIntent, type StepResult } from './result.ts';
-import { applyStepFailedLocked, disposition, emit, FailDaemonRestart, FailDriverRelaunch, type FailureDecision, type StepFailure } from './supervision.ts';
+import {
+  applyStepFailedLocked,
+  disposition,
+  emit,
+  FailDaemonRestart,
+  FailDriverRelaunch,
+  ModelWaitEvent,
+  modelWaitBody,
+  type FailureDecision,
+  type StepFailure,
+} from './supervision.ts';
 
 // The workflow_status vocabulary (the driver's write-side aliases of capsule's).
 export const StatusRunning = capsule.WorkflowStatusRunning;
@@ -386,6 +396,8 @@ function applyUnblockLocked(d: DriverCore): void {
     sup.failure_count = 0;
     sup.long_task_timeouts = 0;
     sup.slow_model_timeouts = 0;
+    sup.model_waits = 0;
+    sup.model_wait_until = '';
     sup.next_dispatch = '';
   }
 }
@@ -870,7 +882,7 @@ export async function emitLocked(d: DriverCore, req: TransitionRequest, info: Ap
 
 /**
  * Go: failureEventsLocked — fills the step_failed body and queues the follow-up events (blocked,
- * candidate_switched, candidates_exhausted) the owner-facing log carries.
+ * candidate_switched, candidates_exhausted, model_wait) the owner-facing log carries.
  */
 function failureEventsLocked(req: TransitionRequest, info: AppliedInfo, body: Record<string, unknown>): void {
   const dec = info.failure;
@@ -898,10 +910,11 @@ function failureEventsLocked(req: TransitionRequest, info: AppliedInfo, body: Re
     body['candidates_exhausted'] = true;
     info.extra.push({
       kind: 'candidates_exhausted',
-      body: { step, cause: dec.cause, note: 'the candidate chain is spent: no usable model is left and the step blocks' },
+      body: { step, cause: dec.cause, note: 'the candidate chain is spent: no usable model is left and the step waits to retry its first candidate' },
     });
   }
   if (dec.noChain) body['no_candidate_chain'] = true;
+  if (dec.wait) info.extra.push({ kind: ModelWaitEvent, body: modelWaitBody(step, dec.cause, f.detail ?? '', info.candidate, dec.retryCandidate, dec.waitCount, dec.waitUntil, dec.backoffMs) });
   if (dec.block) {
     info.extra.push({ kind: 'blocked', body: { step, cause: dec.cause, reason: dec.blockReason, report: dec.report } });
   }

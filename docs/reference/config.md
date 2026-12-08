@@ -288,16 +288,6 @@ station stop: it becomes `interrupted`, the process group it names is
 killed when its environment carries the run's `PF_ENV_RUN`, and nothing
 is run again), `logs/<project>.<env>/` (each run's redacted output, `0600`)
 and `run/` (a run's temporary worktree).
-The Host root's `feedback/` belongs to `pf feedback`: `install.key` (this
-install's own Ed25519 feedback key, hex seed, `0600`, made on first use —
-never a Cell's `machine-key`), `outbox/` (reports the intake has not taken,
-each with its endpoint and next try; the station resends them), `sent/` and
-`rejected/` (directories `0700`, files `0600`). Which intake `pf feedback
-send` uses is no `cli.toml` key: `--endpoint`, else the environment's
-`PF_FEEDBACK_ENDPOINT`, else the one the build carries
-([commands](commands.md#pf-feedback--a-report-to-the-harness-maintainers));
-the host page's 反馈 runs the same `pf feedback` inside the station, which
-passes its own `PF_FEEDBACK_ENDPOINT` on and carries the build's intake too.
 Every Cell, `default` included, writes under `cells/<profile>/`
 (`daemon-id`, `machine-key`, `runtime-state.json`, `claiming.json`,
 `submit-queue.json`, `manual-models.json`, `events/`, `git/`,
@@ -840,7 +830,7 @@ too, until it is fixed. A manual `pf submit --models` list stays
 frozen for the work item. A switch decided by a death is announced by
 the existing `candidate_switched` event at that failure (cause: the death
 cause); a dispatch announces only `config_changed` or a switch it makes
-itself (an owner list edit after a chain-end death). Two `ended_without_result` deaths on one candidate (the
+itself (an owner list edit read at the retry after a model wait). Two `ended_without_result` deaths on one candidate (the
 turn ended cleanly, no envelope; rate-limit, upstream-transient and restart
 entries neither count nor break the streak, an accepted result resets it)
 rotate to the next candidate like a model error; at the chain end it counts
