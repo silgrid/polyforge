@@ -23,26 +23,30 @@ import (
 	"testing"
 )
 
-// pf89Declared is the component set the repository declares: the
-// ticket's hub / daemon / CLI / console / lane / skill, with
-// internal/common its own component (the owner's ruling of
-// 2026-11-17: it is where the cross-component contracts live, so a
-// change there counts as cross-component; the TS pf's shared library,
-// harness parsers and the page and workstation service's contract package
-// join it) and test/ and deploy/ left to the generic
-// division. Since the TS rewrite (#286 dev.29) the daemon is the station
-// and its engine, the CLI is packages/pf-cli and cmd/ holds only the
-// AIHub's entry. The dist component (polyforge#161's workstation image)
-// left with dist/workstation in v0.3.0 (#286), the Pi Web component with
-// pi-web/ in dev.30 (#286).
+// pf89Declared is the component set the repository declares: one per
+// package, app part and tree a lane works on alone, the station split in
+// two (its analysis and the rest), so two changes the scheduler keeps
+// apart are the ones that touch the same component. test/, deploy/,
+// docs/ and the other first-level directories are left to the generic
+// division.
 var pf89Declared = map[string][]string{
-	"hub":       {"internal/aihub", "cmd"},
-	"daemon":    {"packages/pf-station", "packages/pf-engine"},
-	"cli":       {"packages/pf-cli"},
-	"common":    {"internal/common", "packages/pf-core", "packages/harness", "packages/shared"},
-	"webui":     {"webui"},
-	"workflows": {"workflows"},
-	"skills":    {"skills"},
+	"core":             {"packages/pf-core"},
+	"cli":              {"packages/pf-cli"},
+	"engine":           {"packages/pf-engine"},
+	"station-analysis": {"packages/pf-station/src/analysis", "packages/pf-station/test/analysis"},
+	"station-engine":   {"packages/pf-station"},
+	"shared":           {"packages/shared"},
+	"harness":          {"packages/harness"},
+	"service":          {"apps/workstation/service"},
+	"workstation":      {"apps/workstation"},
+	"client-main":      {"apps/client/src/main", "apps/client/src/preload"},
+	"client-renderer":  {"apps/client"},
+	"android":          {"apps/android"},
+	"ios":              {"apps/ios"},
+	"go":               {"cmd", "internal"},
+	"release":          {"tools/release"},
+	"workflows":        {"workflows", "skills"},
+	"webui":            {"webui"},
 }
 
 func TestPF89RepoDeclaresItsComponents(t *testing.T) {

@@ -1,5 +1,5 @@
 // The station the work-item route tests run against (test/station-fake.ts): the AIHub's work items (the summary list,
-// one work item, a create) and the engine rows of one Cell (ops status, tasks, watch, transcript, override, answer,
+// one work item, a create) and the engine rows of one Cell (ops status, tasks, watch, transcript, override,
 // analysis). Each answer comes from `replies`, most specific first — `<profile>/<key>/<target>`, `<profile>/<key>`,
 // `<key>/<target>`, `<key>` — else from `baseline`; a reply is `{json}`, `{refuse: [code, detail, extra?]}` (a typed
 // refusal), `{status, text}` (a body that is no JSON), `{delay}` before it, `{never: true}` (no answer) and, for the
@@ -97,10 +97,7 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     const flag = body.skip === true ? '--skip' : body.skip === false ? '--unskip' : body.clear_models ? '--clear-models' : `--models=${(body.models ?? []).join(',')}`;
     return answer(req, 'override write', req.params.wi!, ['override', req.params.wi!, `--step=${body.step}`, flag]);
   });
-  // a parked work item: its door at AIHub (`door`), then the answer again with the wake (`answer wake`)
-  s.route('POST', '/jobs/{wi}/answer', req => answer(req, req.json().wake ? 'answer wake' : 'answer', req.params.wi!,
-    ['answer', req.params.wi!, `--text=${req.json().answer_text}`]));
-  s.hub('POST', '/api/v1/work-items/{wi}/resume-parked', req => answer(req, 'door', '', ['resume', req.path.split('/')[4]!]));
+  // a confirm's one PATCH of the work item (its lane bound, ready)
   s.hub('PATCH', '/api/v1/work-items/{wi}', req => answer(req, 'door', '', ['resume', req.path.split('/')[4]!]));
   s.route('POST', '/analysis/enqueue', () => ok({ state: 'scheduled', task_id: 'task_0123456789abcdef' }));
 

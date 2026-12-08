@@ -22,7 +22,6 @@ type Props = {
   /** Shows 执行 at a status, narrowed by a 「仅看」 tag. */
   onActive: (status: DashboardStatus, tag?: ActiveTag) => void;
   onItem: (row: Row) => void;
-  onAnswer: (wi: string) => void;
 };
 
 /** One number of the grid: what was counted, a button to 执行 when `to` is given. */

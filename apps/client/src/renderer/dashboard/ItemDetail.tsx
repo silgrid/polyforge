@@ -1,7 +1,7 @@
 // A work item's read-only detail (design v1 §5.3, v2 §5): its AIHub row, its current step on any machine (dev.31: its
 // host's live summary — step, harness and model), and its steps — this host's own job read every
 // 30 s, another machine's read once when the owner asks (the AIHub relays it, with a quota). The only ways out are
-// jumps: 「去答复 ›」, 「在「工单」中打开 ›」, 「去设置 › 工作空间」.
+// jumps: 「在「工单」中打开 ›」, 「去设置 › 工作空间」.
 import { useEffect, useRef, useState } from 'react';
 import type { JobDetail } from '../../shared/contract.ts';
 import type { DashboardItem, DashboardProject, Row } from '@polyforge/shared';
@@ -60,7 +60,7 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
   /** A phone: 「← #317 标题」 is the detail's one title row, the page's head hidden (polyforge#318 H-B4). */
   phone?: boolean;
   profile: string; row: Row; now: number; project?: DashboardProject;
-  onBack: () => void; onAnswer: (wi: string) => void; onOpenWorkItem?: (wi: string) => void;
+  onBack: () => void; onOpenWorkItem?: (wi: string) => void;
 }) {
   const read = usePolledRead(dashboardPaths.item(profile, row.id), readItem);
   const item = read.value?.item;

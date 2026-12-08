@@ -83,6 +83,13 @@ function subsections(text: string): { title: string; item: number; lines: string
   return out;
 }
 
+/** ReportItemLines: the body lines of item n of content's analysis report ([] when the section or the item is absent). */
+export function reportItemLines(content: string, n: number): string[] {
+  const { text, found } = analysisText(content);
+  if (!found) return [];
+  return subsections(text).filter((s) => s.item === n).flatMap((s) => s.lines);
+}
+
 /** The list items of lines (each item's text, continuation lines not joined). */
 function listItems(lines: string[]): string[] {
   const out: string[] = [];

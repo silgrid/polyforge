@@ -40,8 +40,7 @@ export function DialogCard({ request: { dialog, attempted }, session, onAnswer }
       setSubmission('submitted');
     } catch (failure) {
       setSubmission(failure instanceof CommandOutcomeUnknown ? 'unknown' : null);
-      // Refused (a lost login the page could not renew; the host recorded nothing): the answer can go again, as a
-      // work item answer says it (JobAnswer.tsx).
+      // Refused (a lost login the page could not renew; the host recorded nothing): the answer can go again.
       const reason = errorText(failure).trim();
       setError(failure instanceof WriteRefused ? `已拒绝：${reason}${/[。！？.!?]$/.test(reason) ? '' : '。'}${
         dialog.method === 'input' || dialog.method === 'editor' ? '原文已保留。' : '请重新选择。'}` : errorText(failure));

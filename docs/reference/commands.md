@@ -196,6 +196,36 @@ on the host that swept it, and a line in the station log when it listed,
 deleted or refused anything. `pf ops schedules disable branch-sweep` stops it
 on a host.
 
+**`pf ops envs`.** The environments the routed Cell's project declares
+(`.polyforge/envs/<name>.json`, [config.md](config.md)) and this host's
+values for them. `pf ops envs [list] [--project <p>]` lists each
+declaration on the repositories' default branches with its kind, its
+repository, each declared variable and credential as `set` or `MISSING`
+(a value is never shown), a refused declaration's reasons, an
+address-shaped literal's warning and this host's last deploy; `show
+<env>` adds the deploy and health commands and the last run's log path.
+`set <env> NAME=VALUE` sets a variable (`NAME=` removes it); `credential
+set <env> NAME` sets a credential from stdin — a no-echo prompt on a
+terminal, else all of stdin less one trailing newline; an empty value
+removes it; a `NAME=VALUE` argument is refused — so it is in no argv or
+shell history. `deploy <env> [--commit <c>] [--wi <wi>]` deploys a
+`personal` environment on this host and waits for it: refused
+`DAEMON-409` naming every missing variable and credential
+(`env dev: missing credential DEPLOY_TOKEN (set with pf ops envs
+credential set dev <NAME>, the value on stdin)`), for a `shared` or
+`production` environment, for a refused declaration, or while the same
+environment is deploying here; `DAEMON-404` when no repository declares
+it at the commit (default: the default branch's head; a sha or a branch
+name). It prints `ok`, `failed` (naming the step and its exit code) or
+`timeout`, the log path and the redacted tail of the output, and exits 1
+unless `ok`; `--wi` (the work item's project is used) appends the outcome
+to its attrs `env_deploy`. A deploy cut by a station stop is
+`interrupted` at the next start and is not run again. `--project` names
+the project when the Cell maps several. The routes are the station's `GET
+/ops/envs`, `GET /ops/envs/show` and `POST
+/ops/envs/{set,credential,deploy}` ([routes](uds-routes.md)); a step or
+task agent reaches none of them.
+
 ## The verb index
 
 The groups and their verbs in `pf help`'s order, generated from the CLI's
@@ -292,7 +322,16 @@ trimmed, starts with `# ` or `## ` — a code-block comment included) is
 refused `DAEMON-400` and the ticket is unchanged: items use `###` headings. A task carries its idle and tool windows like
 a step: a silent or stuck candidate is killed and the next candidate model
 starts from the ticket as it stands; a stopped analysis leaves a comment
-naming the cause and the last item written. A finished analysis task is
+naming the cause and the last item written. A finished analysis task that
+left the draft ticket with no report item runs once more under the same
+round; a second such run sends the ticket to needs_owner, its comment
+naming the two empty runs and the last run's final words. Before the
+decision the daemon writes the facts the report states — item 1's
+`组件：` names (`<repo>:<component>`) and its `底层：是|否` line — into the
+ticket's reserved attrs `components` and `foundational`
+(`PUT /work-items/{id}/analysis-facts`, on the round's machine-signed
+client); a report without both lines writes neither, and the daemon
+logs why. A finished analysis task is
 decided by the daemon, mechanically from the report (items 1, 2, 7, 8 and 9):
 questions that name a trigger (与已有裁定冲突、改变产品行为、删除数据或对外写入、
 凭据或权限、验收写不清), an acceptance criterion with no command and observable
