@@ -140,8 +140,8 @@ server's raw page; the merged document's rows carry the marks below beside
 <cursor>` when a next page exists (`--project` / `--readable` only). Human mode: `N work item(s)` + a table
 (SLUG, PROJECT, STATUS, SESSION, PRIORITY, BUNDLE, GOAL). When a row in preparation waits for an
 unfinished blocker, a WAITING-FOR column (before GOAL) names it (`polyforge#164
-(running)`; a failed or canceled blocker keeps it waiting until the edge
-is removed — `verbs/file.md`, Dependencies).
+(running)`; a failed or canceled blocker moves a ready row to
+`needs_owner` — `verbs/file.md`, Dependencies).
 
 In a shared directory without `--project` the list spans Cells: the
 header reads `N work item(s) across Cells alpha, beta`, the table gains a
