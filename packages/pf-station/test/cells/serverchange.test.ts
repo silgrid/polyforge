@@ -145,7 +145,7 @@ test('another AIHub or another user, an unreachable address, the default Cell, a
 
   const d = await alphaCell(t, 'default');
   d.fileOn(await meHub(t, { 'k-old': 'usr_1' }));
-  assert.match(await refusal(reloadConfig(d.core)), /default Cell never changes its AIHub in place/);
+  assert.match(await refusal(reloadConfig(d.core)), /never changes its AIHub in place; create a new profile for the other AIHub/);
 });
 
 test('a file back on the current address drops a pending change', T, async (t) => {

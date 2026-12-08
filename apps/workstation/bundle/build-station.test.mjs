@@ -42,7 +42,8 @@ test('a service module\'s import.meta.url names its station/ place, import.meta.
 test('the stamp reaches pf-cli\'s kernel version module, the one the station\'s /status reads', { timeout: 60_000 }, async t => {
   const kernel = fileURLToPath(new URL('../../../packages/pf-cli/src/kernel/version.ts', import.meta.url));
   const status = readFileSync(fileURLToPath(new URL('../../../packages/pf-station/src/engine/status.ts', import.meta.url)), 'utf8');
-  assert.match(status, /import \{ version \} from '@polyforge\/pf-cli\/kernel';/);
+  // status.ts takes `version` (and other names) from that module: whatever else it imports, the stamped binding is read
+  assert.match(status, /^import \{[^}]*\bversion\b[^}]*\} from '@polyforge\/pf-cli\/kernel';$/m);
   const root = await tree(t, { 'svc/main.ts': `import { versionJSON } from ${JSON.stringify(kernel)};\nconsole.log(versionJSON());\n` });
   const out = join(root, 'out');
   await buildStation({ out, version: 'v0.3.0-dev.29', commit: 'abc123', root: join(root, 'svc'), entries: { 'main.mjs': 'main.ts' } });
