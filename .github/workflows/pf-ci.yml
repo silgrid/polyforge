@@ -141,6 +141,12 @@ jobs:
       - name: git (the hardened-git tests drive a real one)
         run: apt-get update -q && apt-get install -y -q git
       - uses: actions/checkout@v4
+      # The runner creates the workspace as its own user, the container runs
+      # as root: git refuses a repository another user owns, and the tests
+      # that read this repository's HEAD keep the host's git config out, so
+      # a safe.directory entry would not reach them.
+      - name: The checkout owned by the container's user
+        run: chown -R "$(id -u):$(id -g)" .
       - name: The step scripts' unit tests
         run: |
           python3 --version
