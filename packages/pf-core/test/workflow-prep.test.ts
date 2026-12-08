@@ -12,10 +12,9 @@ import {
   laneFitProblems,
   appendDecided,
   canFailMarked,
-  cascadeComment,
-  cascadeMoves,
   checkableCriterion,
   confirmPlanAsked,
+  deadPredecessors,
   dropPlanReviewSection,
   neededCapabilities,
   parkedPredecessors,
@@ -157,21 +156,17 @@ test('appendDecided creates the section before the analysis, then appends to it'
   assert.equal(recommendationsAsDecided(r, '2026-12-07', 'owner'), '- 按建议（2026-12-07，owner）：用哪把钥匙？推荐：只读那把');
 });
 
-test('cascade: a ready row whose edge blocker failed or was canceled moves; parked, a child or another status does not', T, () => {
-  const rows = [
-    { id: 'wi_a', slug: 'p#1', status: 'ready', updated_at: 't1', waiting_for: [{ slug: 'p#9', status: 'failed' }] },
-    { id: 'wi_b', slug: 'p#2', status: 'ready', waiting_for: [{ slug: 'p#9', status: 'parked' }] },
-    { id: 'wi_c', slug: 'p#3', status: 'ready', waiting_for: [{ slug: 'p#8', status: 'canceled', via: 'child' }] },
-    { id: 'wi_d', slug: 'p#4', status: 'draft', waiting_for: [{ slug: 'p#9', status: 'failed' }] },
-    { id: 'wi_e', slug: 'p#5', status: 'ready', waiting_for: [{ slug: 'p#7', status: 'canceled' }, { slug: 'p#6', status: 'running' }] },
+test('dead and parked predecessors: edge blockers only, a child never', T, () => {
+  const waiting = [
+    { slug: 'p#9', status: 'failed' },
+    { slug: 'p#8', status: 'canceled', via: 'child' },
+    { slug: 'p#7', status: 'parked' },
+    { slug: 'p#6', status: 'running' },
+    { slug: 'p#5', status: 'canceled' },
   ];
-  const moves = cascadeMoves(rows);
-  assert.deepEqual(moves.map((m) => m.id), ['wi_a', 'wi_e']);
-  assert.deepEqual(moves[1]!.blockers, [{ slug: 'p#7', status: 'canceled' }]);
-  assert.deepEqual(parkedPredecessors(rows[1]!.waiting_for).map((w) => w.slug), ['p#9']);
-  assert.deepEqual(parkedPredecessors(rows[2]!.waiting_for), []);
-  const c = cascadeComment(moves[0]!);
-  for (const s of ['p#9（失败）', 'pf file dep rm', 'pf cancel p#1', 'pf file analysis answer p#1']) assert.ok(c.includes(s), s);
+  assert.deepEqual(deadPredecessors(waiting).map((w) => w.slug), ['p#9', 'p#5']);
+  assert.deepEqual(parkedPredecessors(waiting).map((w) => w.slug), ['p#7']);
+  assert.deepEqual(parkedPredecessors([{ slug: 'p#4', status: 'parked', via: 'child' }]), []);
 });
 
 test('analysisWaived: a dated 免分析 line opening the analysis section, nothing else', T, () => {

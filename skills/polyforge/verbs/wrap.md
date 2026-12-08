@@ -27,8 +27,10 @@ bundle is never closed this way, and an unbound parent only once all its
 children are terminal; a bundle-bound parent is an execution ticket like
 any other: it waits for its children to merge, runs its own workflow
 and is closed by its daemon (`verbs/file.md`, Parents and children).
-An unbound parent that is `ready` and whose children all finished is
-wrapped by a person: wrap it when the owner asks.
+An unbound parent that is `ready` and whose children all finished with
+none failed is closed by AIHub as its last child closes (or as it moves
+into ready), its note one line per child; wrap it yourself when a failed
+child leaves it to a person.
 
 **Closes arbitrate.** The human path is this verb (or `pause`); the
 workflow's own terminal exit is closed by the daemon's recovery engine.
