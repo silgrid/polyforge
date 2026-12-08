@@ -3385,6 +3385,21 @@ A running AIHub server looks after two things on its own disk:
   file under `backups/` is touched. `--backup-keep` below 1 is refused
   (exit 2).
 
+**The feedback intake** is closed unless the server starts with
+`--feedback-project <project>` (a project that does not exist stops the
+start). Open, an install of polyforge may send a problem report without
+an account, signed with its own feedback key (`POST /api/v1/feedback`),
+and read the state of the reports it sent (`GET /api/v1/feedback`). Each
+report becomes a draft work item in that project — reporter
+`usr_feedback`, source `human`, label `feedback`, `attrs.feedback` — or,
+while a report with the same error code and pf version has a work item
+that is not canceled, a comment on it. The server bounds senders in
+memory (3 reports per install per 10 minutes and 20 per day, 50 per
+address per day, 1000 per day in all: `CORE-429`), refuses a report over
+256 KiB of text or a 1 MiB screenshot (`CORE-413`) or carrying a
+secret-shaped value (`CORE-422`), and stores nothing for a refused one. A
+step agent cannot send: the install key lives in the station's data dir.
+
 ## The station's engine — what the daemon became (dev.29)
 
 The execution engine — runtime, driver and supervisor behind the local
