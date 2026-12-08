@@ -241,8 +241,6 @@ function hubAnswer(hubs, cell, method, path, query, body) {
       return [200, row];
     }
   }
-  // The public workflows this AIHub's projects installed: none.
-  if (method === 'GET' && path === '/api/v1/lane-installs') return [200, { installs: [] }];
   // Machines, an admin's read: the Cell's station as its last heartbeat told it, and every other machine that holds a
   // work item — staleMachine's heartbeat stopped a quarter of an hour ago.
   if (method === 'GET' && cell === 'default' && path === '/api/v1/machines') {
