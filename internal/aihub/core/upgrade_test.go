@@ -314,6 +314,7 @@ func upgradeStatements(block string) []string {
 // sqlVer0311 adds the AIHub-wide lane installs and the market's switch.
 // sqlVer0312 adds the feedback intake's installs and reports.
 // sqlVer0313 adds the project's max_running.
+// sqlVer0314 adds each user's primary machine.
 const (
 	sqlVer     = "v2.4.0"
 	sqlVer250  = "v2.5.0"
@@ -335,11 +336,12 @@ const (
 	sqlVer0311 = "v0.3.11"
 	sqlVer0312 = "v0.3.12"
 	sqlVer0313 = "v0.3.13"
+	sqlVer0314 = "v0.3.14"
 )
 
 // sqlVers lists every deploy/sql version in ascending order: a pre-#149
 // database needs all of them before the current code runs on it.
-var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311, sqlVer0312, sqlVer0313}
+var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311, sqlVer0312, sqlVer0313, sqlVer0314}
 
 // loadSQLFile reads one file of deploy/sql/v2.4.0/.
 func loadSQLFile(t *testing.T, name string) string { return loadSQLFileOf(t, sqlVer, name) }

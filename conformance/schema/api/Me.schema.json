@@ -8,6 +8,9 @@
     "id": {
       "type": "string"
     },
+    "primary_machine_id": {
+      "type": "string"
+    },
     "project_scope": {
       "type": "string"
     },

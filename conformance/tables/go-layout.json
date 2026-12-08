@@ -1964,6 +1964,12 @@
           "go": "ProjectScope",
           "type": "string",
           "omitempty": true
+        },
+        {
+          "name": "primary_machine_id",
+          "go": "PrimaryMachineID",
+          "type": "string",
+          "omitempty": true
         }
       ]
     },

@@ -294,6 +294,9 @@ type Me struct {
 	UserType     string `json:"user_type"` // human|machine
 	Role         string `json:"role"`      // admin|writer (global)
 	ProjectScope string `json:"project_scope,omitempty"`
+	// PrimaryMachineID is the machine that claims the work items this user
+	// executes; empty while they have registered none.
+	PrimaryMachineID string `json:"primary_machine_id,omitempty"`
 }
 
 // UserSummary is one row of the user search (GET

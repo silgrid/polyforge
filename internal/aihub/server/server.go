@@ -174,6 +174,11 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/fleet/live", s.auth(s.hFleetLive))
 	m.HandleFunc("GET /api/v1/machines", s.authAdmin(s.hListMachines))
 	m.HandleFunc("POST /api/v1/machines/{id}/rekey", s.authAdmin(s.hRekeyMachine))
+	// The caller names their primary machine, the one that claims the work
+	// items they execute (core.SetPrimaryMachine: a machine they operate).
+	// Reachability: a step agent cannot reach it — a step process holds no
+	// aihub key and the station's /aihub proxy refuses a step or task agent.
+	m.HandleFunc("PUT /api/v1/machines/{id}/primary", s.auth(s.hPrimaryMachine))
 	// cross-machine face: signed, timestamped, replay-protected
 	// (see machineface.go), each route recording its signatures in its own
 	// replay lane (A2). Reachability: a step agent cannot
@@ -1185,7 +1190,7 @@ func (s *Server) hSessionClaim(w http.ResponseWriter, r *http.Request, idn *iden
 	}
 	req.WorkItemID = g.id
 	// the gate first: a refused claim never creates the bare repo
-	if err := s.Sessions.ClaimGate(g.id, req.SessionID); err != nil {
+	if err := s.Sessions.ClaimGate(g.id, req.SessionID, req.MachineID); err != nil {
 		return err
 	}
 	if err := s.ensureBare(g.id); err != nil {
@@ -1497,7 +1502,8 @@ func (s *Server) hDelDep(w http.ResponseWriter, r *http.Request, idn *identity) 
 // Ready queue
 
 // hReadyQueue answers a project's ready queue: the three segments, or with
-// ?view=items (polyforge#295) the executable segment alone, slimmed. Either
+// ?view=items (polyforge#295) the executable segment alone, slimmed, and
+// with &machine=<id> each held_by judged as that machine would claim. Either
 // view is the same route behind the same read gate; a step agent cannot
 // reach it (it holds no AIHub key, and the station's /aihub proxy refuses
 // step and task tokens).
@@ -1510,12 +1516,20 @@ func (s *Server) hReadyQueue(w http.ResponseWriter, r *http.Request, idn *identi
 	if err := s.mustRead(idn, projectID, "project %q", project); err != nil {
 		return err
 	}
+	machine, forMachine := r.URL.Query()["machine"]
 	switch view := r.URL.Query().Get("view"); view {
 	case "":
+		if forMachine {
+			return core.Fail(api.ErrCoreBadInput, "", "machine is read only with view=%s", core.ReadyQueueViewItems)
+		}
 	case core.ReadyQueueViewItems:
 		// polyforge#295: the auto-pull's poll — the executable segment, its
 		// rows without content/attrs but with content_facts, the view echoed.
+		// With machine, held_by answers as that machine would claim.
 		q, err := s.WIs.ReadyQueueItems(project)
+		if forMachine {
+			q, err = s.WIs.ReadyQueueItemsFor(project, machine[0])
+		}
 		if err != nil {
 			return err
 		}
@@ -1631,6 +1645,15 @@ func (s *Server) hRekeyMachine(w http.ResponseWriter, r *http.Request, idn *iden
 		return err
 	}
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// hPrimaryMachine serves PUT /api/v1/machines/{id}/primary: answers the
+// caller's identity, primary_machine_id included.
+func (s *Server) hPrimaryMachine(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	if err := s.Admin.SetPrimaryMachine(idn.UserID, r.PathValue("id")); err != nil {
+		return err
+	}
+	return s.hMe(w, r, idn)
 }
 
 // machinesStaleAfter resolves the configured threshold (0 = default).

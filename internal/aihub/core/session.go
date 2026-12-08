@@ -235,7 +235,7 @@ func (m *SessionManager) Claim(wiID string, req api.SessionClaimRequest, callerI
 	}
 	defer tx.Rollback()
 
-	row, replay, err := claimGate(tx, wiID, req.SessionID)
+	row, replay, err := claimGate(tx, wiID, req.SessionID, req.MachineID)
 	if err != nil {
 		return nil, err
 	}
@@ -300,11 +300,11 @@ func (m *SessionManager) Claim(wiID string, req api.SessionClaimRequest, callerI
 // dependency-blocked, registration-only) never leaves an empty repo;
 // Claim's own transaction stays the authority. A claim that passes here
 // and then loses the CAS race still created (idempotently) the repo.
-func (m *SessionManager) ClaimGate(wiID, sessionID string) error {
+func (m *SessionManager) ClaimGate(wiID, sessionID, machineID string) error {
 	if strings.TrimSpace(sessionID) == "" {
 		return Fail(api.ErrCoreBadInput, "", "session_id required (the client-minted secret)")
 	}
-	_, _, err := claimGate(m.db, wiID, sessionID)
+	_, _, err := claimGate(m.db, wiID, sessionID, machineID)
 	return err
 }
 
@@ -312,7 +312,7 @@ func (m *SessionManager) ClaimGate(wiID, sessionID string) error {
 // holder's replay (replay true), else STALE_SESSION for a secret that
 // claimed before, else the joint gate, blockers and bundle legs, and last
 // the project-wide holds (claimhold.go).
-func claimGate(q holdQuerier, wiID, sessionID string) (*sessionRow, bool, error) {
+func claimGate(q holdQuerier, wiID, sessionID, machineID string) (*sessionRow, bool, error) {
 	hash := api.SessionHashHex(sessionID)
 	fp := api.SessionFingerprint(sessionID)
 	row, err := loadSessionRow(q, wiID)
@@ -339,7 +339,7 @@ func claimGate(q holdQuerier, wiID, sessionID string) (*sessionRow, bool, error)
 	if err := diagnoseClaimBundle(row); err != nil {
 		return nil, false, err
 	}
-	if err := claimHold(q, row.ProjectID, wiID); err != nil {
+	if err := claimHold(q, row.ProjectID, wiID, machineID); err != nil {
 		return nil, false, err
 	}
 	return row, false, nil
