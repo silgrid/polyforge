@@ -109,16 +109,6 @@ function validTimeout(key: CellTimeoutKey, value: unknown): value is string {
   return ns !== undefined && ns !== 0 && (key === 'stall_window' || ns > 0);
 }
 
-/**
- * A Cell file's [model] source (pf config list `model.source`): 'shared-default' or an absolute directory it declares, null
- * when it declares none, undefined when unreadable. pf reads it only when the Host starts.
- */
-function cellModelSource(doc: ReturnType<typeof record>): string | null | undefined {
-  const row = Array.isArray(doc?.items) ? doc.items.map(record).find(item => item?.key === 'model.source') : undefined;
-  if (row?.source === 'default') return null;
-  return row?.source === 'file' && typeof row.value === 'string' && row.value ? row.value : undefined;
-}
-
 /** A Cell file's timeout: the Go duration it sets, null when it inherits the default, undefined when unreadable. */
 function cellTimeout(doc: ReturnType<typeof record>, key: CellTimeoutKey): string | null | undefined {
   const row = Array.isArray(doc?.items) ? doc.items.map(record).find(item => item?.key === key) : undefined;
@@ -132,8 +122,7 @@ function sameDuration(a: string | null, b: string | null) {
 }
 
 /**
- * Why pf keeps a Cell's execution plane closed, by how its reason begins (pf daemon cells.go, main.go
- * unusableModelSource): a fixed code the page words and pairs with the fix. pf's text never reaches the page; a reason
+ * Why pf keeps a Cell's execution plane closed, by how its reason begins: a fixed code the page words and pairs with the fix. pf's text never reaches the page; a reason
  * this station does not know has no code (the page shows 已禁用 alone).
  */
 function executionDisabledReason(value: unknown) {
@@ -141,8 +130,6 @@ function executionDisabledReason(value: unknown) {
   // The station's own registry while its engine does not run (engine-state.ts localRegistry).
   if (value.startsWith(engineTextPrefix)) return 'engine-down' as const;
   if (value.startsWith('no workspace configured')) return 'no-workspace' as const;
-  if (value.startsWith('no model-credential source declared')) return 'no-model-source' as const;
-  if (value.startsWith('the declared model-credential source ')) return 'model-source-unusable' as const;
 }
 
 /** Every Cell the registry lists; undefined when one of them is not readable. */
@@ -523,10 +510,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     const builtinRecord = readBuiltinRecord(state);
     const cells = listed?.map((cell, index) => {
       const identity = cell.id === 'default' ? defaultCellIdentity(builtinRecord, defaultCellFacts(cellConfigs[index], cell.server)) : undefined;
-      // The default Cell's steps use the host's own credentials: its row reports no source to choose.
-      const modelSource = cell.id !== 'default' && cellConfigs[index] ? cellModelSource(cellConfigs[index]) : undefined;
-      return { ...cell, ...timeoutsOf(cellConfigs[index]), ...(modelSource !== undefined ? { modelSource } : {}),
-        ...(identity && identity !== 'foreign' ? { identity } : {}) };
+      return { ...cell, ...timeoutsOf(cellConfigs[index]), ...(identity && identity !== 'foreign' ? { identity } : {}) };
     });
     const workflows = workflowsFrom(workflowDoc);
     const stored = tiersFrom(tierDoc);
@@ -720,30 +704,6 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     return { kind: 'cell-timeout' as const, id, key: timeoutKey, value: confirmed };
   }
 
-  /**
-   * 「模型凭据来源」 (owner Q12): `config set model.source shared-default` or `config unset model.source` in the Cell's file,
-   * against the file read (`expected`, its hash). It applies once the Host starts again.
-   */
-  async function writeCellModelSource(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
-    const { id, source, expected } = input;
-    if (Object.keys(input).length !== 4 || typeof id !== 'string' || !profilePattern.test(id) || id === 'default' ||
-        (source !== 'shared-default' && source !== null) || (expected !== null && typeof expected !== 'string') || source === expected) {
-      throw new HttpError(400, 'AIHub 或模型凭据来源无效。');
-    }
-    const [listed, config] = await Promise.all([listCells(), orNone(cellConfig(id, true))]);
-    verify();
-    const hash = fileHash(config);
-    const cell = cellsFrom(listed)?.find(row => row.id === id);
-    if (!cell || !writableCell(cell) || !hash || hash === 'absent') throw new HttpError(409, '当前无法修改此 AIHub 配置。');
-    if (cellModelSource(config) !== expected) throw new HttpError(409, 'AIHub 模型凭据来源已变化，请刷新后重试。');
-    const receipt = await configWrite({ profile: id, cwd }, source === null ? { set: false, key: 'model.source', expectHash: hash }
-      : { set: true, key: 'model.source', value: source, expectHash: hash }, signal);
-    const confirmed = cellModelSource(await orNone(cellConfig(id, true)));
-    verify();
-    if (!receipt || confirmed !== source) throw new HttpError(409, '无法确认模型凭据来源已保存，请刷新配置后核对。');
-    return { kind: 'cell-model-source' as const, id, source: confirmed };
-  }
-
   async function addCell(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
     const { id, server, apiKey } = input;
     const origin = hubOrigin(server);
@@ -768,11 +728,8 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     if (existing) throw new HttpError(409, '此 AIHub 的配置已存在，请刷新列表核对。');
     if (existing === undefined) throw new HttpError(503, cellConfigUnavailable);
 
-    // `shared-default`: the Cell's steps use the default Cell's model credentials (pf syncs pi's auth.json/models.json from
-    // it; claude runs on ~/.claude for every Cell) — the host's one harness config. With no source pf keeps the Cell's
-    // execution plane closed, and `[model] source` is restart-only, so it is set here, at creation.
     const added = await settled(ready(() => pfCalls.local('cell add', { cwd }, cli => cellAdd(cli.hostContext(),
-      { profile: id, server: origin, modelSource: 'shared-default', apiKey }), { timeoutMs: 12_000, secret: apiKey, signal })));
+      { profile: id, server: origin, apiKey }), { timeoutMs: 12_000, secret: apiKey, signal })));
     const receipt = added instanceof PfRefusal ? undefined : record(jsonOf(added.applied));
     const applied = Array.isArray(receipt?.outcomes) && receipt.outcomes.some(entry => {
       const row = record(entry);
@@ -852,7 +809,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
      */
     async write(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
       if (input.kind !== 'tier' && input.kind !== 'cell-limit' && input.kind !== 'cell-add' && input.kind !== 'cell-timeout' &&
-          input.kind !== 'cell-model-source' && input.kind !== 'cell-rotate-key' && input.kind !== 'cell-remove' && input.kind !== 'host-capacity') {
+          input.kind !== 'cell-rotate-key' && input.kind !== 'cell-remove' && input.kind !== 'host-capacity') {
         throw new HttpError(400, '未提供可编辑的设置类型。');
       }
       if (writing) throw new HttpError(409, '已有一项主机设置正在写入。');
@@ -866,7 +823,6 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
           } finally { onCellsChanged?.(); }
         }
         if (input.kind === 'cell-timeout') return await writeCellTimeout(input, verify, signal);
-        if (input.kind === 'cell-model-source') return await writeCellModelSource(input, verify, signal);
         if (input.kind === 'host-capacity') return await writeCapacity(input, verify, signal);
         return await (input.kind === 'tier' ? writeTier(input, verify, signal) : writeCell(input, verify, signal));
       } finally { writing = false; }

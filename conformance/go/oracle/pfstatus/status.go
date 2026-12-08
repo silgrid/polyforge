@@ -83,7 +83,7 @@ type StatusResponse struct {
 	// only; absent on an older daemon.
 	BackgroundModelCalls *BackgroundCalls `json:"background_model_calls,omitempty"`
 	// ExecutionDisabled names why this Cell's execution plane is closed
-	// ("" = open): no workspace configured, no model-credential source.
+	// ("" = open): no workspace configured.
 	ExecutionDisabled string `json:"execution_disabled,omitempty"`
 	// Cells is the Host aggregate's per-Cell block (GET /status without a
 	// profile): one GET /profiles row per Cell. Absent on a Cell's own
@@ -133,17 +133,6 @@ type HarnessStatus struct {
 	// Credential is pi's step-agent auth.json fact ("set"/"unset");
 	// claude's credential facts stay SettingsEnv (the env block).
 	Credential string `json:"credential,omitempty"`
-	// Source is the harness's credential source directory: pi's is the
-	// Cell's model-credential source (the operator agent dir the
-	// step-agent dir is synced from; a named Cell's declared directory,
-	// or the default Cell's for shared-default); claude's is the
-	// operator's ~/.claude for every Cell (polyforge#292).
-	Source string `json:"source,omitempty"`
-	// SourceKind is the source's kind: "operator" (the default Cell's pi,
-	// and claude always), "shared-default", "directory" (a named Cell's
-	// declared absolute dir) or "none" (no declaration — the Cell's
-	// execution plane is closed).
-	SourceKind string `json:"source_kind,omitempty"`
 	// CredentialsFile is claude's fact of the operator's OAuth login in
 	// ~/.claude ("present"/"absent": .credentials.json; a macOS login
 	// lives in the Keychain and is not seen here). The file's contents
@@ -299,7 +288,7 @@ type ProfileInfo struct {
 	// before the first beat).
 	Heartbeat string `json:"heartbeat,omitempty"`
 	// ExecutionDisabled names why the Cell's execution plane is closed
-	// ("" = open): no workspace configured, no model-credential source.
+	// ("" = open): no workspace configured.
 	ExecutionDisabled string `json:"execution_disabled,omitempty"`
 	// CellMaxConcurrentJobs is the persisted optional Cell ceiling (0 =
 	// none); MaxConcurrent the effective one (0 = only the Host ceiling).

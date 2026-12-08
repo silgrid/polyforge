@@ -147,13 +147,11 @@ export type SettingsCell = {
   draining?: boolean;
   executionDisabled?: boolean;
   /** Why pf keeps the execution plane closed, when the host knows the reason (settings-service.ts executionDisabledReason). */
-  executionDisabledReason?: 'no-workspace' | 'no-model-source' | 'model-source-unusable' | 'engine-down';
+  executionDisabledReason?: 'no-workspace' | 'engine-down';
   heartbeat?: string;
   /** Go durations set in the Cell file; null inherits pf's default; undefined is unknown. */
   stepTimeout?: string | null;
   stallWindow?: string | null;
-  /** pf's [model] source in the Cell file: 'shared-default', an absolute directory, null for none; undefined is unknown. */
-  modelSource?: string | null;
   /**
    * The default Cell only: `builtin` the host's built-in AIHub (shown as 「内置 AIHub」, its key the host's own),
    * `placeholder` pf's unset default (never shown). Absent for any other Cell, a default the owner pointed elsewhere too.
@@ -161,8 +159,6 @@ export type SettingsCell = {
   identity?: 'builtin' | 'placeholder';
 };
 export type SettingsCellTimeout = { id: string; key: 'step_timeout' | 'stall_window'; value: string | null; expected: string | null };
-/** A Cell's [model] source written against the one read (`expected`); null removes it. */
-export type SettingsCellModelSource = { id: string; source: 'shared-default' | null; expected: string | null };
 export type SettingsCellInput = { id: string; server: string; apiKey: string };
 /** pf cell rotate-key's outcome (polyforge#289); the new key never comes back. */
 export type SettingsRotateStatus = 'pending-drain' | 'applied' | 'unchanged' | 'saved' | 'overridden';
@@ -278,8 +274,6 @@ export type SettingsViewProps = {
   onAddCell?: SettingsAction<SettingsCellInput>;
   onSetCellLimit?: SettingsAction<{ id: string; limit: number; expected: number }>;
   onSetCellTimeout?: SettingsAction<SettingsCellTimeout>;
-  /** Writes a Cell's model credential source (pf config set model.source); it applies once the host restarts. */
-  onSetCellModelSource?: SettingsAction<SettingsCellModelSource>;
   /** Who the host's key is on each AIHub, read while 设置 is open: AIHub › 用户 shows for an admin's AIHub. */
   usersAccess?: UsersAccessRead;
   /** Verifies and writes a Cell's new AIHub token through pf cell rotate-key. */

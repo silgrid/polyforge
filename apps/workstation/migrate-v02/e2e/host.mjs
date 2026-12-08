@@ -532,10 +532,9 @@ async function cmdImport() {
         const r = host.pf(argv);
         save(`external-${verb}.log`, `${line}\nexit ${r.status}\n${r.stdout}\n${r.stderr}`);
         if (verb === 'submit') {
-          // The Cell added in 设置 → AIHub declares the shared model source (settings-service.ts addCell passes
-          // --model-source shared-default), so its execution plane is on with no step by the owner and no restart.
-          check('③ resume (external): the Cell added in 设置 → AIHub runs work items (no model-source refusal)',
-            !r.stderr.includes('no model-credential source declared'), r.stderr.trim());
+          // Every Cell runs on the Settings › Harness credentials: the Cell added in 设置 → AIHub executes with no restart.
+          check('③ resume (external): the Cell added in 设置 → AIHub runs work items (execution not disabled)',
+            !r.stderr.includes('execution is disabled'), r.stderr.trim());
         }
         check(`③ resume (external): pf ${verb} (RESUME.md) exits 0`, r.status === 0, r.stderr);
       }

@@ -82,9 +82,7 @@ export function harnessCell(c: CellEngine): HarnessCell {
     piBin: c.cfg.piBin,
     claudeBin: c.live.getClaudeBin(),
     harnessRoot: c.rtCfg.harnessRoot ?? '',
-    operatorAgentDir: c.rtCfg.operatorAgentDir ?? c.cfg.operatorAgentDir,
     profile: c.profile === 'default' ? '' : c.profile,
-    modelSource: c.cfg.startupFile.modelSource,
   };
 }
 

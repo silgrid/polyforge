@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
 import type { WorkspaceIndex } from '@polyforge/shared';
 import { FailureReason } from '../ReadFailure.tsx';
-import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, InlineSelect, useInlineGroup } from './inline.tsx';
+import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from './inline.tsx';
 import type {
   SettingsCell, SettingsCellTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsTarget, SettingsViewProps,
 } from './types.ts';
@@ -244,7 +244,6 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
         : selected && <CellDetails key={selected.id} cell={selected} index={props.workspaces} navigate={navigate} admin={admin}
           readOnly={writable ? undefined : readOnlyReason(connected, selected)}
           onSave={writable ? onSetCellLimit : undefined} onSaveTimeout={writable ? props.onSetCellTimeout : undefined}
-          onSaveModelSource={writable ? props.onSetCellModelSource : undefined}
           rotate={connected && selected.state !== 'invalid' ? { run: props.onRotateCellKey } : undefined}
           remove={connected && selected.id !== 'default' && selected.state !== 'removed' ? {
             run: props.onRemoveCell, onRemoved: () => { select(undefined); level.close(); },
@@ -323,8 +322,6 @@ function validAIHubAddress(value: string) {
 
 const executionReasons: Record<NonNullable<SettingsCell['executionDisabledReason']>, string> = {
   'no-workspace': '没有映射工作空间',
-  'no-model-source': '未声明模型凭据来源',
-  'model-source-unusable': '声明的模型凭据来源不可用',
   'engine-down': '执行引擎未运行',
 };
 
@@ -337,27 +334,20 @@ function executionText(cell: SettingsCell) {
 
 /**
  * How a closed execution plane opens, under 「工单执行」. A workspace mapped to one of the Cell's projects opens it at once
- * (pf reload): 「去工作空间映射 ›」 goes there (S11). A model source is read only when the Host starts: it is set below.
+ * (pf reload): 「去工作空间映射 ›」 goes there (S11).
  */
 function executionHelp(cell: SettingsCell): string | undefined {
   if (!cell.executionDisabled) return;
   if (cell.executionDisabledReason === 'engine-down') return '按页顶原因修正后，执行引擎会自动恢复。';
-  if (modelSourceDisabled(cell)) {
-    return cell.modelSource === undefined ? '改模型凭据来源后需重启主机。' : '在下方「模型凭据来源」里选择，改后需重启主机。';
-  }
 }
 
-const modelSourceDisabled = (cell: SettingsCell) => Boolean(cell.executionDisabled) &&
-  (cell.executionDisabledReason === 'no-model-source' || cell.executionDisabledReason === 'model-source-unusable');
-
-function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTimeout, onSaveModelSource, rotate, remove }: {
+function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTimeout, rotate, remove }: {
   cell: SettingsCell; index?: WorkspaceIndex; navigate: Navigate;
   /** Its key is an admin's: in the Mac app, 「版本与升级」 shows (AihubUpgrade.tsx). */
   admin: boolean;
   /** Why its settings cannot be changed now; undefined while they can. */
   readOnly?: string;
   onSave: SettingsViewProps['onSetCellLimit']; onSaveTimeout: SettingsViewProps['onSetCellTimeout'];
-  onSaveModelSource: SettingsViewProps['onSetCellModelSource'];
   /** Present for a connected workstation's valid Cell; run is missing while settings reload. */
   rotate?: { run: SettingsViewProps['onRotateCellKey'] };
   /** Present for a connected workstation's Cell other than default that is not removed yet; run is missing while settings reload. */
@@ -379,16 +369,12 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTim
       <Row label="工单执行" help={executionHelp(cell)}>{executionText(cell)}
         {!phone && cell.executionDisabled && cell.executionDisabledReason === 'no-workspace' &&
           <Button size="small" onClick={() => navigate('workspaces', { section: 'bindings' })}>去工作空间映射 ›</Button>}</Row>
-      {/* A host that does not report the source (an older one) gets the command instead of the row. */}
-      {modelSourceDisabled(cell) && cell.modelSource === undefined && <LearnMore>在主机终端执行
-        <code>{` pf --profile ${cell.id} config set model.source shared-default `}</code>，再重启主机。</LearnMore>}
       <Row label="有效并发上限">{cell.effectiveLimit === 0 ? '沿用主机上限' : cell.effectiveLimit ?? '未知'}</Row>
       {cell.configPath && <Row label="配置文件"><code className="pf-settings-path">{cell.configPath}</code></Row>}
       {rotate && <RotateKey cell={cell} run={rotate.run} />}
     </Section>
     <AihubVersionSection server={cell.server} admin={admin} />
-    <CellConfig cell={cell} readOnly={readOnly} onSave={onSave} onSaveTimeout={onSaveTimeout}
-      modelSource={<ModelSource cell={cell} onSave={onSaveModelSource} />} />
+    <CellConfig cell={cell} readOnly={readOnly} onSave={onSave} onSaveTimeout={onSaveTimeout} />
     <Section title="工作空间映射">
       {paths?.length ? paths.map(path => {
         const projects = mappings?.get(path);
@@ -405,12 +391,11 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTim
 
 /**
  * 「运行参数」 (UI-COPY A23: the AIHub is the page's): a Cell's concurrency limit and timeouts, edited in place, written to its file on this host; `readOnly`
- * says why they cannot be changed now. `modelSource`: its model credential source row (none for the built-in AIHub,
- * whose source is the host's own).
+ * says why they cannot be changed now.
  */
-function CellConfig({ cell, readOnly, onSave, onSaveTimeout, modelSource }: {
+function CellConfig({ cell, readOnly, onSave, onSaveTimeout }: {
   cell: SettingsCell; readOnly?: string;
-  onSave: SettingsViewProps['onSetCellLimit']; onSaveTimeout: SettingsViewProps['onSetCellTimeout']; modelSource?: ReactNode;
+  onSave: SettingsViewProps['onSetCellLimit']; onSaveTimeout: SettingsViewProps['onSetCellTimeout'];
 }) {
   const limit = cell.limit;
   const saveLimit = onSave && limit !== undefined ? async (value: string) => {
@@ -437,7 +422,6 @@ function CellConfig({ cell, readOnly, onSave, onSaveTimeout, modelSource }: {
     {timeouts.map(({ key, label, hint, current, save }) => <InlineField key={key} label={label} mono
       value={current ? shortDuration(current) : ''} placeholder={current === undefined ? '未知' : '沿用默认值'}
       description={current === undefined ? '主机未报告此设置。' : hint} onSave={save} validate={value => timeoutProblem(key, value)} />)}
-    {modelSource}
   </Section>;
 }
 
@@ -454,26 +438,6 @@ function timeoutProblem(key: SettingsCellTimeout['key'], value: string) {
 
 function sameDuration(next: string | null, current: string | null) {
   return next === current || (next !== null && current !== null && durationNs(next) !== undefined && durationNs(next) === durationNs(current));
-}
-
-const modelSourceChoices = [
-  { value: 'shared-default', label: '与默认连接共用' },
-  { value: '', label: '未声明' },
-];
-
-/**
- * 「模型凭据来源」 (owner Q12, pf's [model] source): where this AIHub's steps get model credentials. pf reads it only
- * when the host starts, so a change applies after a restart. A directory a hand edit declared shows as it is, read only.
- */
-function ModelSource({ cell, onSave }: { cell: SettingsCell; onSave: SettingsViewProps['onSetCellModelSource'] }) {
-  const source = cell.modelSource;
-  if (source === undefined) return null;
-  if (source && source !== 'shared-default') {
-    return <Row label="模型凭据来源" help="由配置文件指定的目录；改后需重启主机。"><code className="pf-settings-path">{source}</code></Row>;
-  }
-  return <InlineSelect label="模型凭据来源" value={source ?? ''} options={modelSourceChoices}
-    description="改后需重启主机才生效。"
-    onChange={onSave && (async next => { await onSave({ id: cell.id, source: next === 'shared-default' ? next : null, expected: source }); })} />;
 }
 
 /** pf cell remove, in 危险操作: the Host stops the Cell (refused while it holds work), pf deletes its file, and its state dir stays. */
