@@ -186,7 +186,7 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
 }
 
 /**
- * A turn of several rounds (#328). Running, stopped before an answer, or ended with no reply in its last round: the
+ * A turn of several rounds. Running, stopped before an answer, or ended with no reply in its last round: the
  * rounds before the last one fold, the last one stays open after the fold — the same live and read back. Ended with an answer: everything but the
  * answer, and the calls after it, folds. Either way, folded, each earlier round's last reply shows after the head; the
  * fold starts folded. The answer comes from the last round alone, as pi-web starts a group at each wake.
