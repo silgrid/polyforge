@@ -5,8 +5,8 @@
 // (contract.ts). The loader (load.ts) judges a lane against exactly this;
 // test/workflow/registry-render.ts renders it as the text
 // testdata/contract.v<N>.golden pins and the lane file's keys as
-// workflows/_schema/workflow-<N>.schema.json. Frozen at dev.28 (workflow-1):
-// every string here is the Go registry's, byte for byte.
+// workflows/_schema/workflow-<N>.schema.json. Every string here is the Go
+// registry's, byte for byte.
 
 import { Claude, Pi } from './candidate.ts';
 import { ContractVersion } from './contract.ts';
