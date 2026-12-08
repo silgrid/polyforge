@@ -214,3 +214,57 @@ func TestUsageErrors(t *testing.T) {
 		t.Fatalf("a malformed rule is a usage error: rc %d\n%s", rc, out)
 	}
 }
+
+// The pull request title check counts as a work item number exactly what the
+// comment lint's ticket rules count, read from the base revision's conf.
+func TestTicketRefTitle(t *testing.T) {
+	dir := repo(t)
+	conf := testConf + "fail=ticket|(^|[^0-9A-Za-z&$/{#\\\\])#[0-9]{2,5}\\b\n"
+	base := commit(t, dir, map[string]string{".polyforge/comment-lint.conf": conf})
+	for _, c := range []struct {
+		title string
+		want  int
+	}{
+		{"proj#12: tighten the lock", 0},
+		{"Fix the doctor check (#344 R3-MAINPROT)", 0},
+		{"Fix the doctor check (#344)", 0},
+		{"Tighten the lock", 1},
+		{"", 1},
+		{"Fix #5", 1},
+		{"See https://example.invalid/x#123", 1},
+		{"owner 12-07 said so", 1},
+	} {
+		rc, out := lint(t, dir, "-ticket-ref", base, c.title)
+		if rc != c.want {
+			t.Errorf("title %q: rc %d, want %d\n%s", c.title, rc, c.want, out)
+		}
+		if rc == 1 && !strings.Contains(out, "names no work item") {
+			t.Errorf("title %q: the failure says what is missing:\n%s", c.title, out)
+		}
+	}
+	t.Setenv("GITHUB_ACTIONS", "true")
+	var buf bytes.Buffer
+	if rc := run([]string{"-ticket-ref", base, "Tighten the lock"}, &buf, &buf); rc != 1 || !strings.Contains(buf.String(), "::error::") {
+		t.Fatalf("under GitHub Actions the failure is an annotation: rc %d\n%s", rc, buf.String())
+	}
+}
+
+// Without a ticket rule to match against, the title check fails closed: a
+// required check that passes everything would protect nothing.
+func TestTicketRefFailsClosed(t *testing.T) {
+	dir := repo(t)
+	noConf := commit(t, dir, map[string]string{"a.go": "package a\n"})
+	if rc, out := lint(t, dir, "-ticket-ref", noConf, "proj#1: x"); rc != 2 {
+		t.Errorf("no conf: rc %d, want 2\n%s", rc, out)
+	}
+	noTicket := commit(t, dir, map[string]string{".polyforge/comment-lint.conf": "warn=version|\\bv[0-9]+\\b\n"})
+	if rc, out := lint(t, dir, "-ticket-ref", noTicket, "proj#1: x"); rc != 2 || !strings.Contains(out, "no ticket rule") {
+		t.Errorf("no ticket rule: rc %d, want 2\n%s", rc, out)
+	}
+	if rc, out := lint(t, dir, "-ticket-ref", "no-such-rev", "proj#1: x"); rc != 2 {
+		t.Errorf("unreadable revision: rc %d, want 2\n%s", rc, out)
+	}
+	if rc, out := lint(t, dir, "-ticket-ref", noTicket); rc != 2 {
+		t.Errorf("missing title argument: rc %d, want 2\n%s", rc, out)
+	}
+}
