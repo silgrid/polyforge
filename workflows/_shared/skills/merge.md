@@ -1,6 +1,6 @@
 ---
 name: merge
-description: Merge the published PRs at the verified heads with one pre-written script and register the landing record it writes for the work item's wrap (pf step hub wrap-attrs integration); a PR that moved, the default branch gained commits after verification when the verified result records a base, closed or was refused is this gate's FAIL back to sync. In the human-merge mode (the capsule's frozen step modes name this step human) the script never merges — the step takes the person's landing by the human landing rules and parks the work item for that person (exit 3, never a FAIL back to sync) while the PRs are not landed.
+description: Merge the published PRs at the verified heads with one pre-written script and register the landing record it writes for the work item's wrap (pf step hub wrap-attrs integration); the same script deletes the landed ticket branch where the repository's .polyforge/branch-sweep.conf says delete=true; a PR that moved, the default branch gained commits after verification when the verified result records a base, closed or was refused is this gate's FAIL back to sync. In the human-merge mode (the capsule's frozen step modes name this step human) the script never merges — the step takes the person's landing by the human landing rules and parks the work item for that person (exit 3, never a FAIL back to sync) while the PRs are not landed.
 commands: [merge.py]
 ---
 # merge
@@ -12,7 +12,10 @@ judges every PR before anything merges and merges each open one with
 `gh pr merge --merge --match-head-commit <verified head>`; a PR already merged is taken
 only by the landing rules (its branch side the verified head, or a merge commit on the
 default branch containing it). On a pass it also writes the landing record the work item
-closes with. You never merge by hand, and you never write the landing record yourself.
+closes with, and — where the base branch's `.polyforge/branch-sweep.conf` says
+`delete=true` — deletes each landed ticket branch from the remote (only at the landed head;
+a deletion that fails is in the result and never changes the exit code). You never merge
+by hand, never delete a branch yourself, and you never write the landing record yourself.
 
 **The human-merge mode** (polyforge#36): read `runtime-state/step-modes.json` — the step
 modes the claim froze from `steps.<project>.merge.by: human`; when it names your step
@@ -104,7 +107,9 @@ whose frozen modes name no mode runs the default of this skill unchanged.
   (`--park env`), or on exit 3 in the human-merge mode (`--park human-gate`).
 - **回应上一轮** (a later round): what the forge refused in the earlier round, and whether
   it lands now.
-- **结论**: each repo's PR and merge commit, or why the merge was refused.
+- **结论**: each repo's PR and merge commit, or why the merge was refused; on a pass, each
+  repo's `branch_deleted` (the head the ticket branch went at, from which it can be pushed
+  back) or `branch_kept` of the result.
 - **发现的问题和风险**: on a fail, the result's `summary` and each refused repo's `why` —
   what `sync` must merge again.
 - **关键决定和理由**: any merge made elsewhere that the landing rule took (`accepted: true`):
