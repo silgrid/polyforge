@@ -238,7 +238,7 @@ class GateCLITest(unittest.TestCase):
         with open(pins, "w", encoding="utf-8") as f:
             json.dump({"heads": {"app": head}, "gated": ["app"]}, f)
         m = run_main(ISO + ["--capsule", capsule, "--pins", pins, "--out", out], self.root,
-                     env={"PF_WI_ID": "wi_batch", "PF_ROUND": "r1"},
+                     env={"PF_WI_ID": "wi_batch", "PF_ROUND": "r1", "PF_DAEMON_ID": "m-gate"},
                      runtime=self.fb)
         self.assertEqual(m.exit, 0, m.stdout + m.stderr)
         res = self.result_of(out)
@@ -253,7 +253,8 @@ class GateCLITest(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(out), "logs", ".gitignore")),
                         "the logs beside --out are kept out of the chain")
         d = res["details"]
-        self.assertEqual(list(d), ["mode", "pins", "gated", "repos", "log_dir"])
+        self.assertEqual(list(d), ["mode", "pins", "gated", "repos", "log_dir", "machine"])
+        self.assertEqual(d["machine"], "m-gate", "the machine label the batch's record names the logs by")
         self.assertEqual(list(d["repos"]["app"]), ["head", "branch", "result"])
         self.assertEqual(d["repos"]["app"]["result"]["commit"], head)
         # outside a step the container is the gate's own
@@ -261,6 +262,7 @@ class GateCLITest(unittest.TestCase):
         self.assertEqual(m.exit, 0, m.stderr)
         labels = self.fb.starts[-1].labels
         self.assertEqual((labels[container.LABEL_DAEMON], labels[container.LABEL_WI]), (container.GATE_OWNER, gate.GATE_WI))
+        self.assertNotIn("machine", self.result_of(out)["details"], "a hand run has no machine label")
 
 
 

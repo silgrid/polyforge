@@ -192,6 +192,17 @@ class ReleaseBatchTest(GitCase):
         self.assertEqual((d["branch"], d["batch_result"], d["known_red_waived"]), ("main", "green", []))
         self.assertNotIn("version", d)
 
+    def test_a_batch_record_with_its_gates_releases_the_same(self) -> None:
+        # a record's per-command gate results are read by no release rule:
+        # an older release step meets them and decides as before
+        app, heads = self.owner_world()
+        b = batch("wi_b2", "green", {"app": heads["second"]}, "2026-11-18T08:00:00Z", seq=3)
+        b["attrs"]["integration_batch"]["gates"] = {"app": {"commit": heads["second"], "passed": True, "run": "gate", "commands": [
+            {"name": "unit", "phase": "full", "exit": 0, "log": "m1:artifacts/integrate/logs/app/1.log"}]}}
+        code, res, pins = self.resolve(FakeHub([b]))
+        self.assertEqual((code, res["verdict"]), (0, "pass"), res["summary"])
+        self.assertEqual(pins, {"batch": "wi_b2", "repos": {"app": heads["second"]}})
+
     def test_a_red_batch_after_the_green_one_refuses(self) -> None:
         _, heads = self.owner_world()
         hub = FakeHub([

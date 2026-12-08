@@ -136,7 +136,10 @@ later step's command needs travels in files, never in a body: `batch.json`, `lan
   (`artifacts/integrate/integration-batch.json`: `{result, branch, from, main, tags,
   new_red, landings: [{repo, sha, ticket, tickets, how, at}], landing_count, items, fixes,
   fix_tickets, culprits, known_red, flaky, refused,
-  empty, closed_at}` — `main` the batch's end per repo, the next batch's start). The
+  empty, closed_at, gates}` — `main` the batch's end per repo, the next batch's start;
+  `gates` per gated repo the deciding gate run's commands, each with its exit code and
+  its log as `<machine>:artifacts/…`, the machine label and the path inside the capsule,
+  never a host path). The
   lane's wrap step, after it, wraps the work item up (the shared `wrap` step: the
   conclusion, the run notes' marks, the follow-ups, the wrap summary).
 

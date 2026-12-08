@@ -1735,7 +1735,8 @@ records names the parallelism it ran at.
 Its result files name the script — `command` `gate.py` (`integrate.py
 close` reads only these), `version` `pfstep/1` — and keep the step
 command's details: `{mode, pins, gated, repos{head, branch, result, tag,
-tag_error}, tags, failed, incomplete, log_dir}` and the triage's; a run in a prepared
+tag_error}, tags, failed, incomplete, log_dir, machine}` (`machine` the
+step's `PF_DAEMON_ID`, absent on a hand run) and the triage's; a run in a prepared
 image records `image_digest`, `image_source` and `repo_digests` in its
 `result` (the image's local ID, which named it — `flag` or `param` — and
 its RepoDigests). A green
@@ -2478,7 +2479,12 @@ hold no credential.
   `main` — the batch's end per repo —, `tags` on a green batch, `landings`
   `[{repo, sha, ticket, tickets, how, at}]`,
   `landing_count`, `items`, `fixes`, `fix_tickets`, `culprits`,
-  `known_red`, `flaky`, `refused`/`empty`, `closed_at`). collect reads the
+  `known_red`, `flaky`, `refused`/`empty`, `closed_at`, and `gates`: per
+  gated repo the deciding gate run — the regate when the triage ran one —
+  as `{commit, passed, run, incomplete, commands: [{name, phase, exit,
+  timed_out, unmet, not_run, log}]}`, each `log` the gate's machine label
+  and the path inside the capsule, `<machine>:artifacts/…`, never a host
+  path; a log outside the capsule is left out). collect reads the
   hub through the step's own reads (`pf --json step hub list` / `get` on
   the `pf` of the step's `PATH`, for the capsule's `capsule.json` project
   and lane); `--pool <file>` names a file of work items instead. Exit 0

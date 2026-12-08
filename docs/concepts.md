@@ -1112,8 +1112,10 @@ with its own credentials (a step agent holds none) once the step hands off
   `integration_batch` (`result`, `new_red`, `branch`, `from`, `main` — the
   batch's end per repo, the next batch's start — `tags`, `landings` (each
   `{repo, sha, ticket, tickets, how, at}`, `at` its commit time), `landing_count`,
-  `items`, `fixes`, `fix_tickets`, `culprits`, `known_red`, `flaky`), which
-  the wrap merges into the work item's attrs.
+  `items`, `fixes`, `fix_tickets`, `culprits`, `known_red`, `flaky`, and
+  `gates` — per gated repo each gate command's exit code and its log as
+  `<machine>:<path in the capsule>`), which the wrap merges into the work
+  item's attrs.
 
 A fix ticket's develop verification runs the light tier like any ticket's:
 the red tests it fixes ride its change analysis, and the full bar is the
