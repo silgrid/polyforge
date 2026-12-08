@@ -51,7 +51,7 @@ import {
 } from './report.ts';
 import { seams } from './seams.ts';
 import { memoryPolicyCheck, scratchCheck, workspaceLayoutCheck } from './workspace.ts';
-import { staleInstalls, workspaceYamlCheck } from './yaml.ts';
+import { workspaceYamlCheck } from './yaml.ts';
 
 /** The env a run reads (the invocation's). */
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -216,8 +216,7 @@ export const doctorChecks: readonly CheckSpec[] = [
   { name: docChCommandPath, scope: 'cell', need: needConfig, run: commandPathCheck },
   {
     name: docChYaml, scope: 'cell', need: needMapping,
-    run: async (r) => workspaceYamlCheck(r.cfg.mapping, yamlKeyDirs(r), r.cfg.stepTiers, r.status.workflows_dir, r.sockOK,
-      await staleInstalls(r.cfg.mapping, r.status.workflows_dir, r.sockOK && r.reachOK, async () => proxyClient(r), r.env)),
+    run: (r) => workspaceYamlCheck(r.cfg.mapping, yamlKeyDirs(r), r.cfg.stepTiers, r.status.workflows_dir, r.sockOK),
   },
   { name: docChLanes, scope: 'cell', need: needMapping, run: workflowLanesCheck },
   { name: docChLanesAvailable, scope: 'cell', need: needMapping, run: lanesAvailableCheck },

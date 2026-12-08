@@ -1,7 +1,4 @@
-import { useEffect, useId, useState } from 'react';
-import { errorText } from '../../shared/contract.ts';
-import { LaneInitButton } from '../lane-init.tsx';
-import { readLaneInit } from '../workflow-client.ts';
+import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { SettingsOnboardingStep, SettingsPreferences, SettingsSessionFilter, SettingsViewProps } from './types.ts';
 import type { SettingsPageContext } from './nav.tsx';
@@ -135,27 +132,7 @@ function Onboarding({ props, navigate }: { props: SettingsViewProps; navigate: S
       help={go[id] || done?.workstation ? hint : '连接主机后才能新建会话。'}>
       <Button size="small" icon={<Icon name="arrow" />} disabled={!go[id]} onClick={go[id]}>{action}</Button>
     </Row>)}
-    {done?.workstation && <LanesStep index={onboardingSteps.length + 1} />}
   </Section>;
-}
-
-/**
- * 入门's last step on a connected host: 初始化车道. A host ships no lanes; the step reads whether each AIHub its
- * workspaces map still lacks the official ones (GET /api/workflow-market/init) and installs them in one click.
- */
-function LanesStep({ index }: { index: number }) {
-  const [read, setRead] = useState<{ needed?: boolean; error?: string }>({});
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    readLaneInit(controller.signal).then(value => { if (!controller.signal.aborted) setRead({ needed: value.needed }); },
-      error => { if (!controller.signal.aborted) setRead({ error: errorText(error) }); });
-    return () => controller.abort();
-  }, [round]);
-  return <Row label={<>{index}. 初始化车道{read.needed === false && <> <StatusBadge label="已完成" tone="green" /></>}</>}
-    help={read.error ? `无法读取工作流市场：${read.error}` : '从工作流市场安装这个版本的官方工作流，建工单时才有工作流可选。'}>
-    <LaneInitButton size="small" kind="secondary" onDone={() => setRound(value => value + 1)} />
-  </Row>;
 }
 
 export function PreferencesPage({ props, navigate }: { props: SettingsViewProps; navigate: SettingsPageContext['navigate'] }) {

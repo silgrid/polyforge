@@ -23,8 +23,7 @@ import {
   bundles, DefaultTierName, FileName, isPlaceholder, loadWorkspaceYAML, pathFor, PlaceholderPrefix, projectKeys, resolvePath, resolveSteps,
   staleKeys, StaleKeyHint, stepResolutionHarnesses, type Catalog, type Plan, type WorkspaceConfig,
 } from '@polyforge/pf-core/config';
-import { LaneSet, UserLanesError, type InstalledLane } from '@polyforge/pf-core/workflow';
-import { hostLaneCache, installsReader, type InstallsHub } from '../../shared/lanes.ts';
+import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
 import { extensionsPointer } from '../../kernel/command.ts';
 import { compareGo } from '@polyforge/pf-core/gostd';
 import { capRows, type Row } from './report.ts';
@@ -51,7 +50,6 @@ export function workspaceYamlCheck(
   catalog: Catalog,
   workflowsDir: string,
   daemonUp: boolean,
-  installedOf: ReadonlyMap<string, readonly InstalledLane[]> | null = null,
 ): Row {
   const fails: string[] = [];
   const { bad } = bundlesOf(new LaneSet(workflowsDir, ''));
@@ -88,7 +86,7 @@ export function workspaceYamlCheck(
     if (cfg !== null && (cfg.models?.size ?? 0) > 0) withSteps++;
     if (cfg?.tiers) retired.add(`${pathFor(ws)}: tiers`);
     if (workflowsDir === '') continue;
-    const set = LaneSet.forWorkspace(workflowsDir, ws, installedOf?.get(ws) ?? []);
+    const set = LaneSet.forWorkspace(workflowsDir, ws);
     let keys: string[] = [];
     try {
       keys = staleKeys(cfg, set) ?? [];
@@ -169,29 +167,4 @@ export function workspaceYamlCheck(
   if (workflowsDir === '' && !daemonUp) return ['warn', `${present} ${FileName} file(s) parse, but the per-step keys are unchecked: the daemon is unreachable, so its workflows dir is unknown`];
   if (workflowsDir === '') return ['warn', `${present} ${FileName} file(s) parse, but the per-step keys are unchecked: the daemon reported no workflows dir (an older daemon?)`];
   return ['pass', `${present} ${FileName} file(s) load; every per-step key is a step id of ${workflowsDir} and every candidate names its harness`];
-}
-
-/**
- * staleInstalls (review R4): per mapped workspace whose yaml names a step key the built-in and user lanes leave stale,
- * the public workflows the projects of those keys install (read through the station's /aihub proxy, each version
- * filled into this host's lane cache) — the set the row judges that workspace's keys over. Nothing is read for a
- * workspace with no stale key, or while the station or AIHub does not answer.
- */
-export async function staleInstalls(m: Plan, workflowsDir: string, reachable: boolean, hub: () => Promise<InstallsHub>, env: Readonly<Record<string, string | undefined>>): Promise<Map<string, InstalledLane[]>> {
-  const out = new Map<string, InstalledLane[]>();
-  if (!reachable || workflowsDir === '') return out;
-  const installs = installsReader(hub, hostLaneCache(env), { fetch: true });
-  for (const ws of m.workspaces()) {
-    let keys: string[];
-    try {
-      keys = staleKeys(loadWorkspaceYAML(ws), LaneSet.forWorkspace(workflowsDir, ws)) ?? [];
-    } catch {
-      continue;
-    }
-    const projects = [...new Set(keys.map((k) => k.split('.')[1] ?? '').filter((p) => p !== ''))];
-    const lanes: InstalledLane[] = [];
-    for (const p of projects) lanes.push(...(await installs(p)));
-    if (lanes.length > 0) out.set(ws, lanes);
-  }
-  return out;
 }

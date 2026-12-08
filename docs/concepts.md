@@ -237,8 +237,7 @@ filed it) and the project's **maintainers**. The reporter answers its
 prep questions, decides it when it is parked, concludes its pending
 run notes, cancels it and closes a ticket with no lane; a maintainer does all of that on any work item of
 the project, and alone approves (an AI-filed work item allowed to start,
-a release confirmed) and ends a held session — and a maintainer of any project, like an admin, installs the
-AIHub's lanes, which every project then may choose. A writer files work items and edits them, and a
+a release confirmed) and ends a held session. A writer files work items and edits them, and a
 host acts with its operator's writer key (claims, session ends, the
 prep moves of analysis). A reporter who leaves the project keeps the
 decisions on its own tickets. With one person in a project, that person
@@ -407,31 +406,17 @@ step with no file of its own falls back to the shared
 — user lanes, `<workspace>/.polyforge/workflows/<name>/` — which the work
 items of its projects resolve beside the installed ones (never in place of
 one: [workflow contract](reference/workflow-contract.md#user-lanes)).
-A team shares a bundle as a public workflow: published to its AIHub, one
-version installed for every project of it; a work item on it carries a pin to that
-version (written when it is bound to the lane, frozen by its first claim),
-and whichever machine claims it fetches the pinned version by its content
-hash into its own lane cache — a machine installs nothing itself
-([workflow contract](reference/workflow-contract.md#pinned-lanes-and-public-workflows)).
+Lanes live on each host. A host Bundle ships its release's lanes, which
+every engine start installs under the host's data dir, keeping a lane the
+owner edited ([workflow contract: installed lanes](reference/workflow-contract.md#installed-lanes));
+the owner edits, saves, restores and removes them on the host page's
+工作流. A work item records, at its first claim, the lane it runs and its
+content hash on the host that claims it
+([workflow contract](reference/workflow-contract.md#pinned-lanes)). A team
+shares a lane by keeping it in the project repository, as a user lane.
+AIHub keeps no lane: there is no publish, install or market.
 Authoring a custom bundle is
 [bundles: the bundle-authoring chapter](bundles.md).
-
-A bundle can also be shared through AIHub's workflow registry: the name
-and its versions live in AIHub (a published workflow — its name unique
-across the AIHub and seen by every member, its versions immutable, only
-its original publisher adds one), the choice lives there too (one install
-of one version, every project's), the pin lives on the
-work item (the version it binds, frozen at its first claim), and the run
-happens on whichever host claims it, which fetches the pinned version by
-its content hash. A host Bundle ships its release's lanes, which every
-engine start installs under the host's data dir, keeping a lane the owner
-edited ([workflow contract: installed lanes](reference/workflow-contract.md#installed-lanes));
-a work item is pinned at its first claim to the installed lane's content hash.
-An AIHub's admin may open its **workflow market** (`pf workflows market
---open`, or the switch on that AIHub in the host page's 工作流市场): anyone who reaches the
-AIHub then reads its active lanes without a key, and another AIHub's
-host copies one into its own AIHub as a new workflow (its source
-recorded) after reviewing it — the host page's 工作流市场.
 
 A lane's **analysis** (the host page's 分析 on a lane) reads the run
 summaries every host wrote to the AIHub when its work items left their
@@ -442,12 +427,12 @@ there are findings does the station of the workspace's AIHub ask a model
 (one task on the project's task models) for suggestions; a suggestion
 that names no finding is dropped, and the evidence shown is always the
 finding's. **改进** opens the editor with the chosen suggestions in the
-conversation's composer: the owner's own lane continues as its next
-version, anything else (a built-in lane, someone else's) as a copy, a
-local lane as a draft of it; publishing then offers the install that
-makes new work items use it, and 回到上一版 installs the version before.
+conversation's composer: an installed lane is edited under its own name
+(saving it replaces the installed lane, which new work items then run), a
+local lane is copied into a draft; a host running a development checkout's
+lanes copies an installed lane instead.
 
-The registry keeps lanes only; a host runs no timed jobs of its own and
+A host runs no timed jobs of its own and
 pulls ready work only when asked (`pf ops pull`, which the butler runs).
 The butler is one host session per mapped project: the host service only
 keeps it going (restarts, a new generation from its handover), while the

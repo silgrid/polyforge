@@ -141,7 +141,7 @@ no '未知步骤' resume_check "$S" nope "${BP[@]}"
 # ---------------------------------------------------------------- plans
 read -r -a FP <<< "$(plan_for full)"
 idx() { local i=0 s; for s in "${@:2}"; do [[ $s == "$1" ]] && { echo "$i"; return 0; }; i=$((i + 1)); done; echo -1; }
-eq 'bundle 计划（dev2 冻结：没有 smoke-amd64、publish-legacy）' 'preflight baseline freeze deps verify pf aihub package bundle-check migrate-e2e smoke-bundle knob-audit stage gates rehearse lanes publish-vm prune-vm docker-restore secret-scan handoff' plan_for bundle
+eq 'bundle 计划（dev2 冻结：没有 smoke-amd64、publish-legacy）' 'preflight baseline freeze deps verify pf aihub package bundle-check migrate-e2e smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for bundle
 no '未知模式' plan_for quick
 ok 'full 含 bundle 的全部步骤' bash -c 'for s in '"${BP[*]}"'; do [[ " '"${FP[*]}"' " == *" $s "* ]] || exit 1; done'
 for s in base images caddy installer mac drill verify-installer ssh-e2e smoke-local; do
@@ -156,8 +156,8 @@ for plan in BP FP; do
   ok "$plan：先冻结后验证" test "$(idx freeze "${p[@]}")" -lt "$(idx verify "${p[@]}")"
   ok "$plan：签名在核对之前" test "$(idx package "${p[@]}")" -lt "$(idx bundle-check "${p[@]}")"
   ok "$plan：Bundle 核对之后跑迁移端到端" test "$(idx bundle-check "${p[@]}")" -lt "$(idx migrate-e2e "${p[@]}")"
-  ok "$plan：stage → gates → rehearse → lanes → publish-vm → prune-vm（dev2 冻结：没有 publish-legacy、老格式冒烟）" bash -c '
-    [[ $1 == *" stage gates rehearse lanes publish-vm prune-vm "* && $1 != *" publish-legacy "* && $1 != *" smoke-amd64 "* && $1 != *" smoke-arm64 "* ]]' _ " ${p[*]} "
+  ok "$plan：stage → gates → rehearse → publish-vm → prune-vm（dev2 冻结：没有 publish-legacy、老格式冒烟）" bash -c '
+    [[ $1 == *" stage gates rehearse publish-vm prune-vm "* && $1 != *" publish-legacy "* && $1 != *" smoke-amd64 "* && $1 != *" smoke-arm64 "* ]]' _ " ${p[*]} "
   # Every check runs before anything is published: a failed smoke or test leaves the channel and /bundle/dev2 untouched.
   for s in verify verify-installer bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage gates rehearse; do
     [[ $(idx "$s" "${p[@]}") -ge 0 ]] || continue
@@ -169,7 +169,7 @@ for plan in BP FP; do
 done
 ok 'full：B 在主机镜像之前，镜像在 caddy、安装包、Mac 包之前' bash -c '[[ $1 == *" base images caddy installer mac "* ]]' _ " ${FP[*]} "
 ok 'full：Mac 包（mac 信封）在 stage 之前' test "$(idx mac "${FP[@]}")" -lt "$(idx stage "${FP[@]}")"
-eq 'full 计划（dev2 冻结：没有 smoke-amd64、smoke-arm64、publish-legacy）' 'preflight baseline freeze deps verify verify-installer pf aihub package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage gates rehearse lanes publish-vm prune-vm docker-restore secret-scan handoff' plan_for full
+eq 'full 计划（dev2 冻结：没有 smoke-amd64、smoke-arm64、publish-legacy）' 'preflight baseline freeze deps verify verify-installer pf aihub package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for full
 # SEEDLESS: three release types (bundle frequent, app clients, image rare) and full = all three once (dev.27).
 eq 'app 计划' 'preflight baseline freeze deps verify mac android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for app
 eq 'image 计划' 'preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for image
@@ -206,34 +206,15 @@ eq 'stage_kinds full' 'bundle-envelope aihub image mac android' stage_kinds full
 ok 'aihub 步：bundle、full 里紧跟 pf；image、app 没有' bash -c '. "$1"; for m in bundle full; do [[ " $(plan_for $m) " == *" pf aihub "* ]] || exit 1; done
   for m in image app; do [[ " $(plan_for $m) " != *" aihub "* ]] || exit 1; done' _ "$LIB/common.sh"
 ok 'aihub 步有标题、超时与停滞阈值' bash -c '. "$1"; [[ $(step_title aihub) != "?" ]] && step_limits aihub > /dev/null' _ "$LIB/common.sh"
-# The lanes step: the Bundle's official lanes into the public AIHub after it runs this release (server before client)
-# and before the channel publish; image and app runs ship no Bundle, a rehearsal stops before it.
-ok 'lanes 步：bundle、full 里在 rehearse 与 publish-vm 之间；image、app、site 没有；演练不跑' bash -c '. "$1"
-  for m in bundle full; do [[ " $(plan_for $m) " == *" rehearse lanes publish-vm "* ]] || exit 1; done
-  for m in image app site; do [[ " $(plan_for $m) " != *" lanes "* ]] || exit 1; done
+# Lanes live on each host (the Bundle's factory lanes, installed under its data dir): no step writes an AIHub's lanes.
+ok '没有 lanes 步：每种模式的计划与演练都没有' bash -c '. "$1"
+  for m in bundle full image app site; do [[ " $(plan_for $m) " != *" lanes "* ]] || exit 1; done
   [[ " $(rehearsal_plan full) " != *" lanes "* ]]' _ "$LIB/common.sh"
-ok 'lanes 步有标题、超时与停滞阈值' bash -c '. "$1"; [[ $(step_title lanes) != "?" ]] && step_limits lanes > /dev/null' _ "$LIB/common.sh"
 LC=$T/lanes-cfg
 mkdir -p "$LC"
-no 'lanes_config_ok：没配公开 AIHub → 失败' bash -c '. "$1"; LANES_HUB= LANES_KEY_FILE=$2/k lanes_config_ok' _ "$LIB/common.sh" "$LC"
-no 'lanes_config_ok：没配密钥文件 → 失败' bash -c '. "$1"; LANES_HUB=http://192.0.2.30:8080 LANES_KEY_FILE= lanes_config_ok' _ "$LIB/common.sh"
-printf 'fake\n' > "$LC/k"
-chmod 644 "$LC/k"
-no 'lanes_config_ok：密钥文件 0644 → 失败' bash -c '. "$1"; LANES_HUB=http://192.0.2.30:8080 LANES_KEY_FILE=$2/k lanes_config_ok' _ "$LIB/common.sh" "$LC"
-chmod 600 "$LC/k"
-ok 'lanes_config_ok：0600 的密钥文件 → 通过（只看权限）' bash -c '. "$1"; LANES_HUB=http://192.0.2.30:8080 LANES_KEY_FILE=$2/k lanes_config_ok' _ "$LIB/common.sh" "$LC"
-ln -s "$LC/k" "$LC/link"
-no 'lanes_config_ok：密钥文件是符号链接 → 失败' bash -c '. "$1"; LANES_HUB=http://192.0.2.30:8080 LANES_KEY_FILE=$2/link lanes_config_ok' _ "$LIB/common.sh" "$LC"
-ok '发布配置接受 PF_RELEASE_AIHUB_ORIGIN、PF_RELEASE_AIHUB_ADMIN_KEY（可选），映射到 LANES_HUB、LANES_KEY_FILE' bash -c '
-  cp "$PF_RELEASE_CONFIG" "$2/release.env" && printf "PF_RELEASE_AIHUB_ORIGIN=https://hub.example.org\nPF_RELEASE_AIHUB_ADMIN_KEY=%s/k\n" "$2" >> "$2/release.env" &&
-  chmod 600 "$2/release.env" && PF_RELEASE_CONFIG=$2/release.env bash -c ". \"\$1\"; [[ \$LANES_HUB == https://hub.example.org && \$LANES_KEY_FILE == $2/k ]]" _ "$1"' _ "$LIB/common.sh" "$LC"
-no '发布配置：PF_RELEASE_AIHUB_ORIGIN 带路径 → 拒绝' bash -c '
-  cp "$PF_RELEASE_CONFIG" "$2/bad.env" && printf "PF_RELEASE_AIHUB_ORIGIN=https://hub.example.org/api\n" >> "$2/bad.env" &&
-  chmod 600 "$2/bad.env" && PF_RELEASE_CONFIG=$2/bad.env bash -c ". \"\$1\"" _ "$1"' _ "$LIB/common.sh" "$LC"
-ok 'lanes 步（dry-run）：从签名 Bundle 读官方表、两架构比对、调 lanes.mjs，不连网' bash -c '
-  out=$(DRY=1 MODE=bundle VERSION=0.3.0-rc.3 TAG=rc3 PFX=x DIST_CHANNEL=dev W=/w L=/l bash "$1/steps/lanes.sh" 2>&1) &&
-  [[ $out == *"components/workflows.zip workflows/_official.json"* && $out == *"lanes.mjs"* &&
-     $out != *"--schedules"* ]]' _ "$LIB"
+ok '发布配置照收 PF_RELEASE_AIHUB_ORIGIN、PF_RELEASE_AIHUB_ADMIN_KEY（退役的 lanes 步的键），不检查、不读进变量' bash -c '
+  cp "$PF_RELEASE_CONFIG" "$2/release.env" && printf "PF_RELEASE_AIHUB_ORIGIN=https://hub.example.org/api\nPF_RELEASE_AIHUB_ADMIN_KEY=relative\n" >> "$2/release.env" &&
+  chmod 600 "$2/release.env" && PF_RELEASE_CONFIG=$2/release.env bash -c ". \"\$1\"; [[ -z \${PF_RELEASE_AIHUB_ORIGIN:-} && -z \${PF_RELEASE_AIHUB_ADMIN_KEY:-} ]]" _ "$1"' _ "$LIB/common.sh" "$LC"
 # live_official: the channel's live Bundle's official set (package passes it as --official-history).
 LO=$T/live-official
 mkdir -p "$LO/mroot"
@@ -248,7 +229,6 @@ with zipfile.ZipFile(sys.argv[1] + \"/without.zip\", \"w\") as z: z.writestr(\"w
   Z=without.zip live_official "$2/mroot" dev amd64 "$2/b.json" && [[ ! -e $2/b.json ]]' _ "$LIB/common.sh" "$LO"
 ok 'package：把频道上线 Bundle 的官方车道表作 --official-history 传给 package.mjs（演练不传）' bash -c '
   grep -q "live_official \"\$MIRROR_ROOT\" \"\$DIST_CHANNEL\"" "$1" && grep -q "\"\${history\[@\]}\"" "$1" && grep -q "(( ! REHEARSAL )) || break" "$1"' _ "$LIB/steps/package.sh"
-ok 'lanes.mjs：对假 AIHub 注册表的发布判定、阻断与重跑（lanes-test.mjs）' env -u NODE_ENV node --test "$HERE/lanes-test.mjs"
 no 'stage_kinds：未知模式' stage_kinds site
 ok 'builds_images：image、full' bash -c '. "$1"; builds_images image && builds_images full && ! builds_images bundle && ! builds_images app' _ "$LIB/common.sh"
 ok 'dev-release.sh 接受 app、image、--security（dry-run 列出计划）' bash -c '
@@ -1904,8 +1884,8 @@ ok '续跑：发布 worktree 不干净 → 拒绝' bash -c '[[ $1 != 0 ]] && gre
 rm -f "$FKR/apps/untracked"
 # ---------------------------------------------------------------- the rehearsal: dev-release.sh full --rehearsal, .polyforge/rehearse.sh
 ok 'rehearsal_plan full：full 的计划到 rehearse 为止（不发 VM、不修剪、不 handoff），再 docker-restore、secret-scan' bash -c '
-  . "$1"; r=$(rehearsal_plan full) f=$(plan_for full); [[ $r == "${f%% lanes *} docker-restore secret-scan" ]] &&
-  [[ " $r " != *" lanes "* && " $r " != *" publish-vm "* && " $r " != *" prune-vm "* && " $r " != *" handoff "* ]]' _ "$LIB/common.sh"
+  . "$1"; r=$(rehearsal_plan full) f=$(plan_for full); [[ $r == "${f%% publish-vm *} docker-restore secret-scan" ]] &&
+  [[ " $r " != *" publish-vm "* && " $r " != *" prune-vm "* && " $r " != *" handoff "* ]]' _ "$LIB/common.sh"
 eq 'rehearsal_version：rc.1 之后演练 rc.2' 0.3.0-rc.2 rehearsal_version 0.3.0-rc.1
 eq 'rehearsal_version：dev.31 之后演练 dev.32' 0.3.0-dev.32 rehearsal_version 0.3.0-dev.31
 no 'rehearsal_version：没有上一次发布 → 失败' rehearsal_version ''

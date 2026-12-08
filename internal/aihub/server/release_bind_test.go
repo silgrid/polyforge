@@ -15,7 +15,7 @@ import (
 )
 
 func TestReleaseLaneIsBoundOnlyByAMaintainersConfirmation(t *testing.T) {
-	e := newRegEnv(t)
+	e := newActorEnv(t)
 	create := func(key string, body map[string]any) (int, []byte, string) {
 		var wi struct {
 			ID string `json:"id"`
@@ -126,7 +126,7 @@ func TestReleaseLaneIsBoundOnlyByAMaintainersConfirmation(t *testing.T) {
 // an admin, a known red that is open or not fixed, a reason and an end
 // later than now; it lands in known_red.waived with who signed it.
 func TestKnownRedWaiverIsAMaintainers(t *testing.T) {
-	e := newRegEnv(t)
+	e := newActorEnv(t)
 	file := func(attrs map[string]any) string {
 		var wi struct {
 			ID string `json:"id"`

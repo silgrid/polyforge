@@ -11,7 +11,6 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LaneCache } from '@polyforge/pf-core/workflow';
 import { PfError } from '@polyforge/pf-core/errors';
 import { EvQueueFetchDenied } from '@polyforge/pf-engine/observe';
 import { executionDisabled, reloadConfig } from '../../src/cells/index.ts';
@@ -42,7 +41,6 @@ function engine(t: TestContext, clock: { now: number } = { now: Date.now() }, lo
   };
   const host = {
     admission: new VerifyQueue(1, 8),
-    laneCache: new LaneCache(join(dir, 'lanes')),
     dataDir: dir,
     env: {},
     pfDir: '',
@@ -50,7 +48,6 @@ function engine(t: TestContext, clock: { now: number } = { now: Date.now() }, lo
     upgradeDrainRefusal: () => null,
     loadFile: () => configOf(readFileSync(configPath, 'utf8'), configPath),
     crossCellConflict: () => '',
-    pinnedHashes: async () => [],
     log: (line: string) => void logs.push(line),
     now: () => new Date(clock.now),
   } as unknown as HostServices;

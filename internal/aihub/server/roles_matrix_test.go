@@ -114,7 +114,7 @@ func rolesGrant(caller string) *wiGrant {
 
 func TestWorkItemRolesMatrix(t *testing.T) {
 	tab := loadRolesTable(t)
-	e := newRegEnv(t)
+	e := newActorEnv(t)
 	alphaID := e.adminProjectID(t, "alpha")
 	// every claim cell leaves its work item running: the project's cap must not refuse one
 	maxRunning := core.MaxProjectRunning
@@ -167,9 +167,9 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 	}
 
 	// Every fixture first, so the ex-reporter still files its own tickets.
-	type cellFix struct{ wi, workflow string }
+	type cellFix struct{ wi string }
 	fix := map[string]cellFix{}
-	for i, d := range tab.Doors {
+	for _, d := range tab.Doors {
 		if _, gate := rolesGateDoors[d.Door]; gate {
 			// the answer and prep rows also run over the route: an answer
 			// leaves needs_owner, a prep move leaves draft
@@ -208,16 +208,6 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 				if code, raw := e.do(t, "POST", "/api/v1/work-items/"+f.wi+"/claim", e.key,
 					map[string]any{"session_id": strings.Repeat("d4", 16), "machine_id": ""}, nil); code != 200 {
 					t.Fatalf("claim %s: %d %s", name, code, raw)
-				}
-			case "lane_install", "lane_uninstall":
-				f.workflow = fmt.Sprintf("roles-%d-%s", i, strings.ReplaceAll(c, "_", "-"))
-				if code, raw, _ := e.publish(t, e.alice, f.workflow, regPublishBody(regLane(f.workflow), 0)); code != 201 {
-					t.Fatalf("publish %s: %d %s", f.workflow, code, raw)
-				}
-				if d.Door == "lane_uninstall" {
-					if code, raw, _ := e.install(t, e.key, f.workflow, api.WorkflowInstallRequest{}); code != 200 {
-						t.Fatalf("install %s: %d %s", f.workflow, code, raw)
-					}
 				}
 			default:
 				t.Fatalf("door %s has no fixture in this test", d.Door)
@@ -270,10 +260,6 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 				method, path, body = "POST", "/api/v1/work-items/"+f.wi+"/resume-parked", map[string]any{"to": api.StatusReady}
 			case "force_end":
 				method, path, body = "POST", "/api/v1/work-items/"+f.wi+"/force-end-session", map[string]any{"reason": "roles matrix"}
-			case "lane_install":
-				method, path, body = "PUT", "/api/v1/lane-installs/"+f.workflow, api.WorkflowInstallRequest{}
-			case "lane_uninstall":
-				method, path, body = "DELETE", "/api/v1/lane-installs/"+f.workflow, nil
 			}
 			code, raw := e.do(t, method, path, keys[c], body, nil)
 			if got := rolesVerdict(code); got != want {

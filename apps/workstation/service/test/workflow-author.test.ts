@@ -357,7 +357,6 @@ test('a real Pi runs the workflow-author session with exactly the wf_* tools, th
 }, async t => {
   const { createServer } = await import('node:http');
   const { createWorkflows } = await import('../workflows.ts');
-  const { stubScope } = await import('./data-routes.ts');
   const root = await mkdtemp(join(tmpdir(), 'pf-author-native-'));
   const home = join(root, 'home');
   const agentDir = join(home, '.pi', 'agent');
@@ -418,7 +417,7 @@ test('a real Pi runs the workflow-author session with exactly the wf_* tools, th
   });
   const sessionId = randomUUID();
   let draftId = '';
-  const workflows = createWorkflows({ state, pf: laneStation(root, builtin).pf, extension: authorExtension, registered: () => [{ path: ws }], scope: stubScope([], [ws]).scope, broadcast: () => {},
+  const workflows = createWorkflows({ state, pf: laneStation(root, builtin).pf, extension: authorExtension, registered: () => [{ path: ws }], scope: (await import('./data-routes.ts')).stubScope([], [ws]).scope, broadcast: () => {},
     sessions: { of: () => [sessionId], draftOf: () => draftId, busy: () => false, drop: () => {} } });
   const { serveRoute } = await import('./data-routes.ts');
   const served = await serveRoute(t, workflows.handle);

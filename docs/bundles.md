@@ -594,113 +594,55 @@ step that carries it.
 
 The host page's Workflows view keeps each revision of a draft in a mirror
 of a workspace (`<drafts>/<id>/rev/<n>/ws/.polyforge/workflows/<lane>/`), so
-`pf workflows validate` judges the draft as a user lane, and publishing it
-uploads the reviewed revision to AIHub as a public workflow's next version
-(below) — the same judgment and review as `pf workflows publish`. The view
-never writes a workspace: a user lane kept by hand stays as it is, and a
-draft copied from it is how it moves to AIHub.
+`pf workflows validate` judges the draft as a user lane; a draft that edits
+an installed lane keeps its revisions as an installed lane does
+(`<drafts>/<id>/rev/<n>/installed/<lane>/` beside a link to the host's
+`_shared/`), so it is judged as the engine will run it. The view never
+writes a workspace: a user lane kept by hand stays as it is.
 
-## Publishing and installing a workflow
+## The installed lanes and sharing a lane
 
-A workspace's user lane runs only on the hosts that map that workspace.
-To share a lane, publish it to AIHub's workflow registry: a published
-workflow has a name unique across the AIHub (the lane name rule, never a
-built-in lane's name) that everyone on the AIHub sees, versions that
-never change once published, and an original publisher: only that user
-adds versions; anyone else clones it into a workflow of their own. A
-lane is installed once for the whole AIHub: every project of it may then
-choose it. A host Bundle ships its release's lanes as factory lanes,
-with the shared trees and the official set naming them; every engine
-start installs them under the host's data dir, keeping a lane the owner
-edited ([Installed lanes](reference/workflow-contract.md#installed-lanes)).
+Lanes live on each host. A host Bundle ships its release's lanes as factory
+lanes, with the shared trees and the official set naming them; every
+engine start installs them under the host's data dir, keeping a lane the
+owner edited ([Installed lanes](reference/workflow-contract.md#installed-lanes)).
+`pf workflows` lists each installed lane's state: `factory` (as shipped),
+`modified` (edited), `update` (edited, and a newer factory version waits),
+`user` (the owner's own) or `retired` (no longer shipped).
 
-```
-pf workflows publish .polyforge/workflows/apidocs --install    # the first version, apidocs@v1, installed at once
-pf workflows publish .polyforge/workflows/apidocs --base v1    # the next one, reviewed against v1
-pf workflows clone develop --as my-develop --out .polyforge/workflows
-pf workflows clone apidocs@v1 --as my-apidocs --out .polyforge/workflows
-pf workflows install apidocs                                   # or apidocs@v2: install, upgrade, move
-pf workflows --installs                                        # the AIHub's installs, newer versions
-```
-
-- **Publish** judges the lane the way a claiming host will — the loader
-  over the host's built-in shared tree (`_shared` never travels: a public
-  lane's definitions, fragments and scripts fall back on the claiming
-  host's Bundle), then `pf workflows check` — and prints the whole diff
-  against the newest version and the review list before it uploads.
-  The name is the lane's name. The first version may carry `--install`
-  (an admin or a project maintainer): v1 is installed in the same step.
-  A new version names the newest version it was reviewed against
-  (`--base v<N>`); a stale one is refused, so two publishers never
-  overwrite each other unseen.
-- **Clone** derives a new workflow from a built-in lane of the host
-  (a development checkout's) or a public version (a deleted workflow's too, to take
-  over its maintenance): the files land as `<dir>/<new-name>/` with
-  their `name` changed, and clone prints the `publish` that creates the
-  new name with its derivation record (`--derived-from`). Nothing is
-  written to AIHub until that publish.
-- **Install** (an admin or a project maintainer) makes one version
-  choosable by every project's new work items; a work item pins the
-  version when it binds its lane and keeps it from its first claim on,
-  so the host that claims it — any host — fetches exactly that version
-  by its content hash. Installing a newer version is the upgrade: it
-  re-pins the work items that were never claimed (`--no-repin` keeps
-  them; a maintainer's re-pin reaches the projects it maintains), and
-  nothing upgrades on its own. **Uninstall** takes the choice away;
-  pinned work items keep running.
-- **Delete** (the publisher or an admin) retires a workflow for good: no
-  new install or pin, the name never reused, every version still
-  readable so a pinned work item still runs.
-- **The workflow market** (the host page's 工作流 › 工作流市场) lists every
-  lane of the AIHubs a workspace maps, and those of a public AIHub's
-  market (its admin opens it — `pf workflows market --open`, or the switch
-  on that AIHub's tab here; the host's 设置 › AIHub names it, or turns
-  it off). A lane of the public market is copied into your AIHub as a new
-  workflow after the same review — its content hash and every script
-  confirmed one by one — and installed for every project; the copy
-  records where it came from (`market:<origin>/<name>@v<N>#<hash>`), so
-  work items never depend on the public AIHub. The version a host takes
-  is the one its own release names as official (below), else the newest
-  whose `contract` this host reads; a lane none of whose versions runs
-  here is listed with the reason (for example 最新 v5 需要契约 3，本主机支持
-  1–2，请升级主机) and cannot be copied.
+- **Saving** (the host page's 保存到已安装 on a draft) replaces the
+  installed lane of the draft's name, or adds the draft as a new lane of
+  the owner's. The host judges the revision again and shows the whole diff
+  against the installed lane and the review list — every script in full,
+  every high-risk key, such as access looser than the default — and the
+  owner ticks each item before the save: saving is the confirmation of
+  what the lane may do on this host. A work item claimed afterwards runs
+  the saved lane; one already running keeps its capsule's copy.
+- **Restoring** an edited factory lane (换成出厂版本) shows the diff from
+  the installed files to the factory version first, then replaces them.
+  **Keeping** (保留我的) an edit when a newer factory version waits stops
+  offering that version; a later one is offered again.
+- **Removing** (删除) takes away one of the owner's own lanes, or a
+  factory lane the release no longer ships. A factory lane the release
+  ships is never removed — the next start would install it again — only
+  restored. A queued work item bound to a removed lane stays queued
+  (`WFC-123`) until it is re-bound.
 - **Official lanes.** A host Bundle carries `workflows/_official.json`,
   written when the Bundle is packed and covered by its signature:
   `{version: 1, release, lanes: [{name, kind: lane, hash, contract}],
-  history: [{name, hash, release}]}` — every lane the release ships with its content hash (the hash its market archive
-  carries, kept by a copy under its own name), and every official hash of
-  the releases before. A copy or an install of a version whose hash the
-  set names (this release's or an earlier one's) is official: the review
-  is a summary marked 官方 with nothing to confirm item by item, and its
-  looser access counts as confirmed on this host (the claim does not
-  park). Any other version — a copy under another name, a newer version
-  than the host's release, a third party's lane — keeps the full review.
-  A host without the file (a development checkout) or with one it cannot
-  read treats nothing as official.
-- **Initializing a host's lanes.** A new host has no lane until the
-  official ones are installed: `pf workflows market --init [--url
-  <market>]`, the host page's 工作流 › 初始化车道 (also a step of 设置 ›
-  入门, the fix of the health check's 可用的工作流 row, and the 建工单
-  dialog's pointer when no lane is offered) copies every official lane
-  the host's set names from the market — the public AIHub unless named —
-  into the AIHub at the version the set names and installs it for every
-  project. A lane the AIHub already installs is left as it is, one it
-  carries at that version is installed, another lane of that name is
-  reported and never overwritten. `pf doctor`'s `lanes available` row
-  warns while a mapped project has no lane. Offline, a team mirrors the
-  market: its admin initializes the team AIHub once and opens its market,
-  and every other host names the team AIHub as its market (设置 › AIHub)
-  or passes it as `--url`.
+  history: [{name, hash, release}]}` — every lane the release ships with
+  its content hash, and every official hash of the releases before. The
+  start's sync reads it: an installed lane whose content any release so
+  far shipped counts as untouched and follows the release.
+- **Sharing a lane.** A lane meant for a team goes into the project
+  repository as a user lane (`.polyforge/workflows/<lane>/`): every host
+  mapping that workspace runs it. AIHub keeps no lane — there is no
+  publish, install or market.
 - **A pin of an earlier release.** A work item pinned by an earlier
   release (`{source: builtin, name}` or `{source: public, …}`) runs the
   host's installed lane of that name, edited or not, and the claim records
   a `lane_changed` event; with no such lane the claim refuses it
   (`WFC-123`) and it stays queued.
-
-Clone and install judge the version on the host they run on and refuse
-access looser than the default unless it is confirmed (`--yes`). The
-commands' flags, documents and refusals are the [commands
-reference](reference/commands.md#pf-workflows-publishcloneinstalluninstalldeletemarket--the-aihub-workflow-registry)'s.
 
 ## Sedimenting a flow into a bundle
 

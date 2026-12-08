@@ -12,9 +12,8 @@ import type { Data } from './http.ts';
 import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from './station-pf.ts';
 import type { Pf, ReadFailure } from './station-pf.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
-import { dataDir, userHomeDir } from '@polyforge/pf-core/config';
 import { api, protocol, wistatus } from '@polyforge/pf-core/contract';
-import { installedLanes, laneCacheRoot, parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '@polyforge/pf-core/workflow';
+import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '@polyforge/pf-core/workflow';
 import { PfError } from '@polyforge/pf-core/errors';
 import { opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
 import { analysisEnqueue, analysisWanted, checkPlacementProject, fileAnalysisAnswer, fileAnalysisConfirm, fileReleaseConfirm, fileCreate, fileNoteList, fileShow, fileToReady,
@@ -548,13 +547,6 @@ async function createWork(ctx: OpContext, cli: CliContext, input: { project: str
     try {
       const { plan } = await cli.routedCellMapping();
       lane = laneFor(dir, plan, project, bundle);
-      // A lane neither built-in nor the workspace's: the AIHub's installed public workflows over this host's lane
-      // cache (as pf file create reads it — a lane not cached here reads as missing, i.e. requiring acceptance).
-      if (lane === null) {
-        const rows = (await (await cli.aihub()).laneInstalls().catch(() => null))?.installs ?? null;
-        const installed = installedLanes(rows, laneCacheRoot(dataDir(userHomeDir())));
-        if (installed.length) lane = laneFor(dir, plan, project, bundle, installed);
-      }
     } catch { lane = null; }
   }
   // a lane that needs no preparation readies the draft at once; one that needs it leaves that to the station

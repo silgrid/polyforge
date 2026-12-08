@@ -369,7 +369,7 @@ dropped by its adapter ([Versions and the drain](#versions-and-the-drain)).
 | `children_branch` | the branch-name template the daemon's claim of a sub-ticket reads from the PARENT's lane (the lane of the work item its `parent_id` names — never the sub-ticket's own): {seq} is the parent's seq and {project} its project name; the sub-ticket's first claim fixes the substituted branch into runtime-state/target-branch.json before the task repos are cloned, every (re-)claim checks the fixed value out (the carrier restore included) and the daemon creates the branch on each origin from the default branch tip with a non-forced push when the remote does not carry it; a claim that cannot read the parent or its lane is refused naming why; a parent whose lane declares none leaves the sub-ticket untouched |
 | `epic` | the lane's own work items are epics: the lane must also declare children_branch and resume_reset (the loader refuses the key without them, WFC-112); a first claim fixes the children branch substituted with the work item's own seq into runtime-state/target-branch.json as the record's checkout key — no target key, so every reader keeps its default-branch logic and the epic merges into the origin's default branch — and snapshots the item's children into runtime-state/children.json, which the driver re-checks against aihub before every dispatch; a sub-ticket's claim reads the parent's lane exactly as before |
 | `resume_reset` | the step id an owner-resumed epic's changed-children marker (runtime-state/epic-resume.json) resets the lane to — required when the lane declares epic and refused without it (WFC-112), and it must name a step of this lane: the runtime writes it into the marker and the driver lands it as one owner-class rewind, charged to no budget; the Go code names no step id (workflow contract ⑥) |
-| `exclusive` | one unfinished work item per project on the lane: the daemon's data-plane proxy reads it in the project's lane set (the built-in lanes, the project's installed public workflows, the workspace's user lanes) and forwards a work-item create on the lane (`pf file create --bundle <lane>`) to aihub exclusive, refused CORE-409 OPEN_ON_BUNDLE while another work item of the project on the lane is not done, failed or canceled; nothing else reads it |
+| `exclusive` | one unfinished work item per project on the lane: the daemon's data-plane proxy reads it in the project's lane set (the host's installed lanes, the workspace's user lanes) and forwards a work-item create on the lane (`pf file create --bundle <lane>`) to aihub exclusive, refused CORE-409 OPEN_ON_BUNDLE while another work item of the project on the lane is not done, failed or canceled; nothing else reads it |
 | `fits` | the machine-checkable part of what the lane fits: the station's preparation checks the analysis's expected paths and file count against it (the conf key's declared paths of each touched repository, the lane's globs, max_files) and makes a work item bound to a lane it does not fit a question for a person; the analysis prompt lists it beside each lane's description when it suggests a lane; nothing else reads it |
 
 A property is a declaration the code reads, never a lane's name: nothing
@@ -1411,7 +1411,7 @@ and judged by every rule on this page.
 | Rule | What holds |
 |---|---|
 | the lane set | a work item's lane is resolved in its lane set: its project → the workspace this machine maps it to → the host's installed lanes ([Installed lanes](#installed-lanes)) and that workspace's user lanes, a name resolving in that order. One daemon serving several workspaces resolves each work item in its own workspace's set |
-| no shadowing | a user lane may not carry a built-in lane's name (`WFC-122`); a user lane named like a public workflow its AIHub installs is shadowed by the install — the install runs, the user lane never does (`pf doctor` warns) |
+| no shadowing | a user lane may not carry an installed lane's name (`WFC-122`): the installed lane runs and the user lane never does |
 | shared files | a definition is the lane's own `steps/<id>.md`, else the built-in `_shared/steps/<id>.md`; fragments come from the built-in `_shared/` alone; a skill is the lane's own, else the built-in shared one. A `.polyforge/workflows/_shared/` is not a lane and nothing resolves in it |
 | a missing lane | a work item whose lane set lacks its lane is refused at the claim and stays `ready` (`WFC-123`) |
 | the snapshot | the claim copies the resolved lane and the built-in `_shared/` into the capsule, less `_shared/scripts/tests/` (the scripts' own unit tests, which nothing at runtime reads), plus each step's rendered definition under `workflows/_rendered/` (its marker records `source: workspace` and the content hash); from then on the work item reads its snapshot alone. An explicit `pf answer` of a parked work item is a re-claim and takes the lane its pin names as it is now (a user lane: the workspace's current content), except over a snapshot this pf cannot run as it stands — another contract version, or only keys this pf does not know ("When a lane is judged") |
@@ -1492,13 +1492,14 @@ start brings them in before anything runs:
 | the butler's handbook (`_butler/`) | synced as a factory lane is: an edit stays, a newer factory version is noted, and the owner may restore it |
 | a cut-short start | each lane is written to a `.tmp-` directory and renamed into place, the record last; the next start removes the leftovers and ends where a whole start would |
 | a lane that does not load | reported in the daemon log; the engine still starts, and a claim on that lane is refused |
+| the owner's changes | made on the host page (工作流), never by a `pf` verb: a draft is saved over the installed lane of its name or as a new lane of the owner's, after the owner ticked every review item (each script, each high-risk key); an edited factory lane is restored to its factory version, or kept when a newer factory version waits (that version is no longer offered); the owner's own lanes and factory lanes a release stopped shipping are removed — a factory lane the release ships is never removed, the next start would install it again. `pf workflows` lists each installed lane's state (`factory`, `modified`, `update`, `user`, `retired`) |
 
 A development checkout's `workflows/` (no `_official.json`) is run as it
 is. A workspace's user lanes stay in the workspace
 (`.polyforge/workflows/`, [User lanes](#user-lanes)); a team shares a lane
 by keeping it in the project repository.
 
-## Pinned lanes and public workflows
+## Pinned lanes
 
 A work item runs the lane its pin names. The pin records the version of
 the lane the work item ran, by content hash, on the host that runs it:
@@ -1510,17 +1511,16 @@ the lane the work item ran, by content hash, on the host that runs it:
 | the claim | a workspace pin takes that workspace's lane as it stands; any other pin — an installed one, or an earlier release's `builtin` or `public` one — takes the installed lane of its name as it stands on the claiming host. A lane that differs from the pin (another hash, an edit since, an earlier release's pin) runs as it is and is recorded as a `lane_changed` event (pinned → now). A host whose lane set lacks the lane refuses the claim and the work item stays `ready` (`WFC-123`: create the lane on the workflows page or restore the factory lane of that name) |
 | a changed lane | a claim whose lane differs from the capsule's snapshot (another host's lane, an edited lane) — or, on a first claim, from the pin — records a `lane_changed` event in the station's events log naming both; a re-claim also appends an event section to `handoff.md` |
 
-The registry keeps lanes only. A workflow an earlier AIHub kept as a
-schedule (kind `schedule`) is never listed, takes no new version, and a
-pin, a repin or an install naming it is refused `CORE-409
-WORKFLOW_KIND_MISMATCH`.
+AIHub keeps no lane: it serves no workflow catalog, publish, install,
+repin or market. The tables an earlier AIHub kept them in stay in its
+store, unread, so a rolled-back AIHub still finds them.
 
 ## When a lane is judged
 
 | When | What happens |
 |---|---|
 | `pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]` | the same loader over the given lanes or the workspace's lane set; every defect printed; any defect exits 1 |
-| `pf doctor` | the `workflow lanes` row: the built-in lanes load (fail), every mapped workspace's user lanes load (warn), a user lane shadowed by a public workflow its AIHub installs is listed (warn), work items in preparation whose lane is missing — in no source, the AIHub's installs included — are listed (warn, `WFC-123`) |
+| `pf doctor` | the `workflow lanes` row: the installed lanes load (fail), every mapped workspace's user lanes load (warn), work items in preparation whose lane is missing from the lane set are listed (warn, `WFC-123`) |
 | daemon start | a refused installed lane is reported in the daemon log, a refused user lane recorded as an event; either only makes itself unavailable |
 | claim | the lane the work item's pin names (none: the one its lane set resolves) must be one this host carries and must load here, under this host's engine and `_shared/`; otherwise nothing is claimed and the work item stays `ready`. The claim materializes the bytes it judged and writes `handoff.md`'s opening |
 | a start, restart or resume | a snapshot of the previous contract version runs through its adapter; a snapshot of a version outside the window parks the work item, kind `contract`, naming both versions: a newer one (`WFC-101`, a newer release claimed it) asks to upgrade pf, an older one (`WFC-100`, `WFC-102`, a `workflow.md`) asks to cancel and re-file it and names the docs/upgrade.md section; a resume parks it again |

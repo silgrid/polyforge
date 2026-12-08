@@ -1,17 +1,17 @@
 // rehearsal.test.ts — `pf workflows validate <path>/rehearsal.json` judges a repository's release rehearsal
 // declaration with the rehearsal loader: every defect with its RHS code and JSON path, exit 1 on any. pf runs as a child
-// process over temp directories (registry-fake.ts).
+// process over temp directories (bench.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FakeRegistry, pf, startBench } from './registry-fake.ts';
+import { pf, startBench } from './bench.ts';
 
 const T = { timeout: 60_000 };
 
 test('validate: a rehearsal.json is judged by the rehearsal loader, its defects with RHS codes', T, async () => {
-  const b = await startBench(new FakeRegistry());
+  const b = await startBench();
   try {
     const dir = join(b.dir, 'repo', '.polyforge');
     mkdirSync(dir, { recursive: true });

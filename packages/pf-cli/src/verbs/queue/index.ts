@@ -16,7 +16,7 @@ import { goQuote } from '@polyforge/pf-core/gostd';
 import type { Verb } from '../../kernel/command.ts';
 import { emit, finishAs, finishLine, itemList, MemorySearchHit, out, renderMemories } from '../../render/index.ts';
 import { errnoText } from '../../transport/uds.ts';
-import { hostLaneCache, installsReader, laneResolver, LaneMissing, missingLanesText, readHostFacts, type FactsReader, type InstallsOf } from '../../shared/lanes.ts';
+import { laneResolver, LaneMissing, missingLanesText, readHostFacts, type FactsReader } from '../../shared/lanes.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { checkPlacementProject, projectRequired, unboundProjectRequired } from '../../shared/placement.ts';
 import { queueMissingLanes } from './lanes.ts';
@@ -162,14 +162,9 @@ const queueVerb: Verb = {
   },
 };
 
-/** The project installs a queue's WFC-123 rows look a lane up in (through cli's /aihub proxy, this host's lane cache). */
-function cliInstalls(cli: CliContext): InstallsOf {
-  return installsReader(() => cli.aihub(), hostLaneCache(cli.env));
-}
-
 /** The WFC-123 line under the human queue table. */
 async function renderMissingLanes(cli: CliContext, facts: FactsReader, m: Plan, items: readonly WIView[]): Promise<void> {
-  const rows = await queueMissingLanes(facts, m, items, cliInstalls(cli));
+  const rows = await queueMissingLanes(facts, m, items);
   if (rows !== null && rows.length > 0) cli.stdout.write(`\n${missingLanesText(rows)}\n`);
 }
 
@@ -193,7 +188,7 @@ async function queueMerged(cli: CliContext, m: Plan, input: QueueInput): Promise
   const facts = cliFacts(cli);
   const items = await queueItems(await cli.opContext(), m, input, facts);
   if (cli.json) {
-    out(cli, queueDoc(items, await queueMissingLanes(facts, m, items, cliInstalls(cli)), input.summary === true));
+    out(cli, queueDoc(items, await queueMissingLanes(facts, m, items), input.summary === true));
     return;
   }
   cli.stdout.write(`${items.length} work item(s)\n`);
@@ -228,7 +223,7 @@ async function queueAcrossCells(cli: CliContext, cells: readonly string[], input
     }
     for (const it of got) it.cell = profile;
     items.push(...got);
-    missing.push(...((await queueMissingLanes(facts, m, got, cliInstalls(cctx))) ?? []));
+    missing.push(...((await queueMissingLanes(facts, m, got)) ?? []));
   }
   if (cli.json) {
     out(cli, queueDoc(items, missing.length > 0 ? missing : null, input.summary === true));

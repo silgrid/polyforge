@@ -13,14 +13,13 @@ import {
   bundles, DefaultKey, humanMergeSteps, loadFileConfig, loadWorkspaceYAML, resolveSteps, skippedSteps, stepParamSources, taskModels,
   type Catalog, type WorkspaceConfig,
 } from '@polyforge/pf-core/config';
-import { api, go, type GoType } from '@polyforge/pf-core/contract';
-import { Lane, LaneSet, Step, type GoInt } from '@polyforge/pf-core/workflow';
+import { go, type GoType } from '@polyforge/pf-core/contract';
+import { installedState, Lane, LaneSet, hasInstalledRecord, SourceInstalled, Step, type GoInt } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/index.ts';
 import { readHostFacts, stepsWritable, type DaemonFacts } from '../../shared/lanes.ts';
 import { cwdWorkspace, emitJSON, nonNil, S, sortedKeys, strs } from './common.ts';
 import { goList } from '@polyforge/pf-core/gostd';
 import { errorText } from '@polyforge/pf-core/errors';
-import { registryCli, workflowsCatalog, workflowsInstalls } from './registry.ts';
 
 /** effectiveChain: one effective chain and the level it came from. */
 export interface EffectiveChain {
@@ -55,8 +54,10 @@ export interface WorkflowStep {
 
 export interface WorkflowBundle {
   name: string;
-  /** builtin (the station's release) or workspace (a user lane of the --cwd workspace) */
+  /** installed (the host's installed lanes) or workspace (a user lane of the --cwd workspace) */
   source: string;
+  /** an installed lane's state on a host whose lanes its release installs: factory, modified, update, user or retired */
+  state?: string;
   description: string;
   max_rewinds: GoInt;
   resume_reset: string;
@@ -83,12 +84,6 @@ export interface WorkflowsDoc {
   task: Map<string, EffectiveChain> | null;
   bundles: WorkflowBundle[];
   bundle_errors: WorkflowBundleError[];
-  /** --public: the AIHub's public workflows by name, each with its newest version (absent without --public) */
-  catalog?: api.Workflow[] | null;
-  /** --installs: the AIHub's lane installs, each with its workflow's status and newest version (absent without --installs) */
-  installed?: api.WorkflowInstall[] | null;
-  /** why --public or --installs read nothing (an AIHub without the registry, an unreachable station); "" otherwise */
-  registry_reason?: string;
 }
 
 export const EffectiveChainT: GoType<EffectiveChain> = go.struct<EffectiveChain>('cli.effectiveChain', () => [go.field('models', strs), go.field('from', S)]);
@@ -99,7 +94,7 @@ export const WorkflowsDocT: GoType<WorkflowsDoc> = go.struct<WorkflowsDoc>('cli.
   go.field('projects', strs), go.field('project_cells', go.map(S), 'omitempty'), go.field('write_capable', go.bool),
   go.field('write_reason', S), go.field('task', go.map(EffectiveChainT), 'omitempty'),
   go.field('bundles', go.slice(go.struct('cli.workflowBundle', () => [
-    go.field('name', S), go.field('source', S), go.field('description', S, 'omitempty'), go.field('max_rewinds', go.int, 'omitempty'),
+    go.field('name', S), go.field('source', S), go.field('state', S, 'omitempty'), go.field('description', S, 'omitempty'), go.field('max_rewinds', go.int, 'omitempty'),
     go.field('resume_reset', S, 'omitempty'),
     go.field('defaults', go.struct('cli.workflowDefaults', () => [go.field('model_candidates', strs), go.field('effective', go.map(EffectiveChainT), 'omitempty')])),
     go.field('steps', go.slice(go.struct('cli.workflowStep', () => [
@@ -110,9 +105,6 @@ export const WorkflowsDocT: GoType<WorkflowsDoc> = go.struct<WorkflowsDoc>('cli.
     ]))),
   ]))),
   go.field('bundle_errors', go.slice(go.struct('cli.workflowBundleError', () => [go.field('bundle', S), go.field('reason', S)]))),
-  go.field('catalog', go.slice(api.Workflow), 'omitempty'),
-  go.field('installed', go.slice(api.WorkflowInstall), 'omitempty'),
-  go.field('registry_reason', S, 'omitempty'),
 ]);
 
 /** A listing step of a loaded step (the lane's own facts; the per-project ones come from fillEffective). */
@@ -128,29 +120,12 @@ export function bareStep(id: string): WorkflowStep {
   return { id, gate: false, on_fail: '', rewind_only: false, model_candidates: null, effective: null, skippable: false, skip: null, human_mergeable: false, by: null, params: null };
 }
 
-/** runWorkflows: the listing (args: the positionals; none allowed); --public and --installs add the AIHub groups. */
-export async function runWorkflows(cli: CliContext, opts: { cwd: string; installs: boolean; public: boolean }, args: string[]): Promise<void> {
+/** runWorkflows: the listing (args: the positionals; none allowed). */
+export async function runWorkflows(cli: CliContext, opts: { cwd: string }, args: string[]): Promise<void> {
   if (args.length !== 0) {
-    throw new Error(`workflows: unexpected arguments ${goList(args)} (the listing takes only --cwd <dir>, --installs and --public; the subcommands are \`validate\`, \`show\`, \`check\`, \`simulate\`, \`publish\`, \`clone\`, \`install\`, \`uninstall\`, \`delete\` or \`market\`)`);
+    throw new Error(`workflows: unexpected arguments ${goList(args)} (the listing takes only --cwd <dir>; the subcommands are \`validate\`, \`show\`, \`check\` or \`simulate\`)`);
   }
-  const doc = await workflowsList(cli, opts.cwd);
-  if (opts.public || opts.installs) await fillRegistry(cli, doc, opts);
-  emitJSON(cli, WorkflowsDocT, doc);
-}
-
-/**
- * fillRegistry: the listing's AIHub groups — the catalog of the AIHub's workflows (--public) and its lane installs
- * (--installs), each install carrying whether a newer version exists (latest_version > version) and whether its
- * author deleted it. A failure is the registry_reason field, as every degradation of the listing is.
- */
-export async function fillRegistry(cli: CliContext, doc: WorkflowsDoc, opts: { installs: boolean; public: boolean }): Promise<void> {
-  try {
-    registryCli(cli);
-    if (opts.public) doc.catalog = (await workflowsCatalog(cli)).workflows ?? [];
-    if (opts.installs) doc.installed = (await workflowsInstalls(cli)).installs ?? [];
-  } catch (e) {
-    doc.registry_reason = errorText(e);
-  }
+  emitJSON(cli, WorkflowsDocT, await workflowsList(cli, opts.cwd));
 }
 
 /** `pf workflows [--cwd <dir>]` without argv (the station's, F1): the listing document; cwdFlag "" = the built-in lanes alone. */
@@ -221,11 +196,13 @@ export function fillWorkflows(doc: WorkflowsDoc, facts: DaemonFacts, ws: string)
     doc.reason = `the workflows dir ${facts.workflowsDir} is unreadable: ${errorText(e)}`;
     return null;
   }
+  const states = installedStates(facts.workflowsDir);
   for (const name of sortedKeys(fms)) {
     const fm = fms.get(name)!;
     const { source } = set.resolve(name);
+    const state = source === SourceInstalled ? states.get(name) : undefined;
     const b: WorkflowBundle = {
-      name, source, description: fm.description, max_rewinds: fm.maxRewinds, resume_reset: fm.resumeReset,
+      name, source, ...(state !== undefined ? { state } : {}), description: fm.description, max_rewinds: fm.maxRewinds, resume_reset: fm.resumeReset,
       defaults: { model_candidates: fm.defaults?.modelCandidates ?? null, effective: null }, steps: [],
     };
     for (const s of fm.steps) b.steps.push(workflowStepOf(s));
@@ -233,6 +210,12 @@ export function fillWorkflows(doc: WorkflowsDoc, facts: DaemonFacts, ws: string)
   }
   for (const name of sortedKeys(bad)) doc.bundle_errors.push({ bundle: name, reason: errorText(bad.get(name)) });
   return fms;
+}
+
+/** installedStates: each installed lane's state, by name; none for a lane tree without a record (a development checkout). */
+function installedStates(dir: string): Map<string, string> {
+  if (!hasInstalledRecord(dir)) return new Map();
+  return new Map(installedState(dir).map((r) => [r.name, r.state]));
 }
 
 /**

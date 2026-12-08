@@ -35,7 +35,8 @@ export type Config = {
   skill?: string;
   /**
    * The engine's --workflows-dir as launched (src.ts sets it): in a Bundle the factory lanes, whose `_butler` the
-   * butler's 恢复出厂 copies back over the host's installed one (butler.ts).
+   * butler's 恢复出厂 copies back over the host's installed one (butler.ts) and whose lanes the 工作流 page restores
+   * (workflows.ts).
    */
   factoryWorkflows?: string;
   /** The workflow-author session's Pi extension (pi-extensions/workflow-author/index.ts; src.ts sets it, workflows.ts). */

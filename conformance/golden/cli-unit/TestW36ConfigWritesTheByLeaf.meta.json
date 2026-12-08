@@ -1,7 +1,7 @@
 {
-  "commit": "e81511de8fd4adf2f63de137268a490b4e2e45f2",
-  "describe": "v0.3.0-rc.2-353-ge81511de8",
+  "commit": "2bacc261a6732ad8f09e91223287452bbef9507a",
+  "describe": "v0.3.0-rc.2-444-g2bacc261a",
   "pf_under_test": "this tree's pf",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW18ValidateJudgesTheRoutedCellsLaneSet,TestW18WorkflowsListsTheRoutedCellsMapping,TestW286WorkflowsEffectiveChainsReadTheHostCatalog,TestW291CwdReadsAnswerTheUnion,TestW286WorkflowsShowBuiltinMirrorAndRefusals,TestW36ConfigWritesTheByLeaf,TestW433ValidateJudgesTheWorkspaceLaneSet,TestW521WorkflowsReportSkippableAndSkip,TestW78ConfigWorkflowsParams,TestW521ConfigSetSkip,TestWorkflowsReadDegradesOneBrokenBundle,TestWorkflowsReadListsBundlesAndSteps,TestWorkflowsReadListsLaneFacts,TestWorkflowsReadReportsWriteGate",
-  "recorded_at": "2026-12-08T13:29:29.061Z"
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestFileCreateAcceptanceCarrierAdvisory,TestStepsWriteRefusesAStaleKey,TestW286ListingRefusalNamesTheSubcommands,TestW433ConfigSetJudgesTheWorkspaceLaneSet,TestW36ConfigWritesTheByLeaf,TestW521ConfigSetSkip,TestWorkflowsUsageGlobalJSONBeforeVerb,TestW78ConfigSetStepParam",
+  "recorded_at": "2026-12-08T15:51:04.696Z"
 }
