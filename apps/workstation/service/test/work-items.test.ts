@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { deflateRawSync } from 'node:zlib';
 import { offlinePf, pfConcurrency } from '../station-pf.ts';
 import type { Pf } from '../station-pf.ts';
-import { createWorkItemsRoute } from '../work-items.ts';
+import { createWorkItemsRoute, workRow } from '../work-items.ts';
 import type { Pair } from '../workspace-index.ts';
 import { serveRoute, stubScope, unregistered } from './data-routes.ts';
 import { workItemsStation } from './work-items-station.ts';
@@ -1375,4 +1375,13 @@ test('confirming a version ticket is the release confirmation: the gate judged a
   // its detail names the version
   const detail = await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
   assert.equal(detail.body.item.version, 'v2');
+});
+
+test('a row says when its confirm needs a maintainer\'s approval: an AI\'s, a butler\'s without an executor', { timeout: 5000 }, () => {
+  const pair = { profile: 'fixture-cell', project: 'polyforge' };
+  const approval = (source: string, attrs?: Record<string, unknown>) => workRow({ ...row, source, ...(attrs ? { attrs } : {}) }, pair)?.approval;
+  assert.equal(approval('ai'), true);
+  assert.equal(approval('butler', {}), true);
+  assert.equal(approval('butler', { claim_for: 'usr_ops' }), undefined);
+  assert.equal(approval('human'), undefined);
 });

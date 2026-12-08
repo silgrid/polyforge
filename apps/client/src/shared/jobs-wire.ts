@@ -168,8 +168,10 @@ export type WorkRow = {
   wallMs?: number;
   /** How many work items name it their parent (the AIHub's summary row, polyforge#286); absent: none known. */
   childCount?: number;
-  /** Who started it: human, ai or schedule:<name>; absent: not sent. */
+  /** Who started it: human, ai or butler; absent: not sent. */
   source?: string;
+  /** Its confirm needs a maintainer's approval (the host applies pf's rule to its source and executor). */
+  approval?: true;
   /** Filed without a lane for its analysis to suggest one; `suggestedLane` the lane the analysis named, absent: none yet. */
   suggestLane?: true;
   suggestedLane?: string;
@@ -233,7 +235,7 @@ function workNotes(value: unknown): WorkNote[] | undefined {
 /** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
   const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
-    childCount, comments, source, notes, notesError, suggestLane, suggestedLane, prepAsks, blockerParked, version } = record(value);
+    childCount, comments, source, approval, notes, notesError, suggestLane, suggestedLane, prepAsks, blockerParked, version } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
       (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
@@ -254,6 +256,7 @@ export function workRow(value: unknown, task: boolean): WorkRow {
     ...(!task && typeof childCount === 'number' && Number.isSafeInteger(childCount) && childCount > 0 ? { childCount } : {}),
     ...(!task && thread ? { comments: thread } : {}),
     ...(!task && optionalText(source) ? { source: source as string } : {}),
+    ...(!task && approval === true ? { approval: true as const } : {}),
     ...(recorded ? { notes: recorded } : {}),
     ...(!task && optionalText(notesError) ? { notesError: notesError as string } : {}),
     ...(!task && suggestLane === true ? { suggestLane: true as const } : {}),

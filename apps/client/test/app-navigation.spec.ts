@@ -8,8 +8,8 @@ import { fontSize, fontWeight, px, screens } from './screens.ts';
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
 const composer = (page: Page) => selected(page).getByRole('textbox', { name: '消息', exact: true });
-const topJobs = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '工单', exact: true });
-const jobsPanel = (page: Page) => page.getByRole('complementary', { name: '工单', exact: true });
+const topJobs = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
+const jobsPanel = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
 const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 const project = (page: Page, dir: string) => rail(page).getByTitle(dir, { exact: true });
 
@@ -74,7 +74,7 @@ test('work-item navigation opens a full-width central page and the toolbar contr
 
   await topJobs(page).click();
   await expect(topJobs(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(jobsPanel(page).getByRole('tab', { name: /^工单/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(jobsPanel(page).getByRole('tab', { name: /^运行态/ })).toHaveAttribute('aria-selected', 'true');
   await expect(workNav).toHaveAttribute('aria-current', 'page');
   await expect(workPage).toBeVisible();
   await topJobs(page).click();
@@ -530,8 +530,8 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
 test('the jobs tool counts running work items; the top bar has no breadcrumb', async ({ page, request }) => {
   await signIn(page);
   await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
-  await expect(tool(page, '工单').locator('.shell-tool-count')).toHaveText('1');
-  await expect(tool(page, '工单')).toHaveAccessibleDescription('1 个工单进行中');
+  await expect(tool(page, '运行态').locator('.shell-tool-count')).toHaveText('1');
+  await expect(tool(page, '运行态')).toHaveAccessibleDescription('1 个工单进行中');
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   // No toolbar refresh or workstation shortcut: the list refreshes by pulling past its top with the wheel.
   await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: /刷新会话|主机设置/ })).toHaveCount(0);
@@ -550,9 +550,9 @@ test('the jobs tool counts running work items; the top bar has no breadcrumb', a
   // Scrolling down is no pull; a wheel gesture ends after 300ms without events.
   await page.mouse.wheel(0, 30);
   await page.waitForTimeout(500);
-  await expect(tool(page, '工单').locator('.shell-tool-count')).toHaveText('1');
+  await expect(tool(page, '运行态').locator('.shell-tool-count')).toHaveText('1');
   await page.mouse.wheel(0, -120);
-  await expect(tool(page, '工单').locator('.shell-tool-count')).toHaveCount(0);
+  await expect(tool(page, '运行态').locator('.shell-tool-count')).toHaveCount(0);
   await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
   await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
 });
@@ -650,16 +650,10 @@ test('side panels take focus, close with Esc, keep a choice per page, and make c
 });
 
 test('Esc that ends an input method composition in a panel text box keeps the panel open', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack' } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', butler: true } })).ok()).toBe(true);
   await signIn(page);
-  await expect(jobsPanel(page)).toBeVisible();
-  // Any text box of the panel slot: the shell's Esc reads where the focus is, not which panel holds it.
-  await jobsPanel(page).evaluate(panel => {
-    const box = document.createElement('textarea');
-    box.setAttribute('aria-label', '面板输入');
-    panel.append(box);
-  });
-  const reply = jobsPanel(page).getByRole('textbox', { name: '面板输入', exact: true });
+  // The butler's composer in the panel.
+  const reply = jobsPanel(page).locator('.butler-session').getByRole('textbox', { name: '消息' });
   await reply.fill('选第二个方案');
   // Chromium reports isComposing; some input methods only send keyCode 229.
   for (const init of [{ isComposing: true }, { keyCode: 229 }]) {

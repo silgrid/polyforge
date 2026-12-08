@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/shared';
 import { LiveReply } from '../../workstation/service/live-reply.ts';
+import { createButler } from './butler-fixture.mjs';
 
 const password = 'fixture-secret';
 const user = text => ({ role: 'user', content: [{ type: 'text', text }] });
@@ -771,7 +772,7 @@ export function createFixture({ tls, assets } = {}) {
   let remote; // 设置 → 常规 → 对外访问 (createRemote)
   let migrations; // 数据迁移 (createMigrations)
   let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails, lagEcho;
-  let job, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background, detachable;
+  let butler, job, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background, detachable;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it),
   // `{ dropSelf: true }` (the page's own stream missing from the answer) or `{ holds }` (host holds over the quiet ones;
@@ -879,6 +880,8 @@ export function createFixture({ tls, assets } = {}) {
     // The page's stream runs behind the history (a proxy buffering it): a prompt's or steer's user message is in the
     // history at once, its live echo held until /__fixture/lag-flush.
     lagEcho = options.lagEcho ?? false;
+    // 运行态's butlers and run details (test/butler-fixture.mjs); without the option the host has no butler rows.
+    butler = options.butler ? createButler(options.butler === true ? {} : options.butler, rows) : undefined;
     jobMode = options.jobMode;
     job = jobMode && {
       wi: 'wi_fixture1', slug: 'polyforge#999', profile: 'public', status: 'running',
@@ -1250,6 +1253,7 @@ export function createFixture({ tls, assets } = {}) {
       const input = ['POST', 'PATCH', 'PUT'].includes(method) ? JSON.parse((await Array.fromAsync(request)).join('') || 'null') : null;
       if (pathname === '/__fixture/reset' && method === 'POST') { reset(input ?? {}); return json(response, { ok: true }); }
       if (pathname === '/__fixture/trace' && method === 'GET') return json(response, calls);
+      if (pathname === '/__fixture/butler' && method === 'GET') return json(response, butler?.writes() ?? []);
       // 端口: the ports, and a dev server's page under /preview/<port>/ (the host forwards it, preview.ts), or the host's
       // 502 page for a port in previewDown.
       if (pathname === '/api/preview/ports' && method === 'GET') return json(response, { ports: previewPorts, origin: previewOrigin });
@@ -1521,6 +1525,8 @@ export function createFixture({ tls, assets } = {}) {
             return json(response, snapshot(), 202);
           }
         }
+        if (butler?.route(response, method, pathname, searchParams, input)) return;
+        if (pathname === '/api/butler' && method === 'GET') return json(response, { rows: [], handoverThreshold: 600_000 });
         if (pathname === '/api/polyforge/cards' && method === 'GET') {
           return json(response, { pfPresent: true, cards: job ? [{ job, goal: '验证桌面工单栏', currentStep: 'build' }] : [] });
         }

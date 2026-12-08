@@ -280,6 +280,13 @@ export class Workstation {
       state.sessions.set(session.id, session);
       return session;
     }
+    if (action === 'butlerSession') {
+      if (typeof input.cell !== 'string' || typeof input.project !== 'string') throw new Error('管家标识无效。');
+      const session = await state.api.butlerSession(input.cell, input.project);
+      if (this.active !== state) throw new Error('主机连接已切换。');
+      state.sessions.set(session.id, session);
+      return session;
+    }
     const id = input.id;
     const session = validId(id) ? state.sessions.get(id) : undefined;
     if (!session) throw new Error('会话不在当前主机的列表中。');

@@ -16,7 +16,7 @@ import { call } from './transport.ts';
 import { useAfterOutage } from './after-outage.ts';
 import { connectionLost, placeError } from './host-login.ts';
 import './lazy-styles.ts?of=./FileExplorer.tsx';
-import { JobsPane } from './JobsPane.tsx';
+import { butlerCount, RunPane, useButlers } from './RunPane.tsx';
 import { HostMemoryNotice } from './HostMemoryNotice.tsx';
 import './lazy-styles.ts?of=./dashboard/DashboardView.tsx';
 import './lazy-styles.ts?of=./MemoryView.tsx';
@@ -111,7 +111,7 @@ const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'w
 
 type Drawer = SidePanelChoice;
 type SidePanel = Exclude<Drawer, 'closed'>;
-const panelLabels = { jobs: '工单', messages: '团队消息', files: '文件', shell: '终端', debug: '调试' } as const;
+const panelLabels = { jobs: '运行态', messages: '团队消息', files: '文件', shell: '终端', debug: '调试' } as const;
 const panelIcons = { jobs: 'jobs', messages: 'message', files: 'folder', shell: 'terminal', debug: 'bug' } as const;
 /** The side panels' top bar icons: 调试 is a desktop's only (a phone's is 设置 › 主机 › 调试). */
 const deskTools: readonly SidePanel[] = ['jobs', 'messages', 'files', 'shell', 'debug'];
@@ -590,6 +590,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // 调试 saved on a desktop is no panel at a phone's width (a phone's 调试 is a settings page).
   const panel = phoneShell() ? phonePanel : phone && savedPanel === 'debug' ? 'closed' : savedPanel;
   const panelOpen = panel !== 'closed';
+  // The butlers' questions and stopped butlers count on the 运行态 button; the panel's tabs show the same read.
+  const butlers = useButlers(Boolean(connection), panelOpen && panel === 'jobs');
+  const attention = connection ? butlerCount(butlers) : 0;
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
   const leftWidth = leftSidebarWidth === undefined ? clamp(184, viewport * .16, 224) : clamp(176, leftSidebarWidth, 340);
   // Folding is a desktop's, where the rail sits beside the page; a phone's drawer and a narrow window's are never folded.
@@ -607,6 +610,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const workspaceState = connection && workspaceRead?.key === connection.key ? workspaceRead : undefined;
   const workspaceIndex = workspaceState?.index;
   const registered = workspaceIndex?.workspaces ?? [];
+  const runWorkspaces = useMemo(() => registered.filter(item => !item.disabled).map(item => item.path), [registered]);
   // Page tabs restored (or opened) without their workspace's name take the sidebar's; a name already right changes nothing.
   useEffect(() => {
     if (!workspaceIndex) return;
@@ -751,7 +755,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The data pages and panels (工单, 记忆, 团队消息) need a signed-in host.
   const dataBlocked = !connection ? connectPolyforgeHint : undefined;
   const teamUnreadLabel = !dataBlocked && teamUnread ? `${teamUnread} 条未读` : undefined;
-  const runningJobsLabel = runningJobs ? `${runningJobs} 个工单进行中` : undefined;
+  const runningJobsLabel = [runningJobs ? `${runningJobs} 个工单进行中` : '', attention ? `${attention} 件待你处理` : '']
+    .filter(Boolean).join('，') || undefined;
   const filesVisible = panelOpen && panel === 'files';
   const filesWorkspace = session && fileWorkspace?.sessionId === session.id ? fileWorkspace : undefined;
   // What the files panel reads: the session's directory, or that workspace's folder by its place id.
@@ -1724,6 +1729,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {teamUnread > 99 ? '99+' : teamUnread}</span>}
             {which === 'jobs' && runningJobs ? <span className="shell-tool-count" title={runningJobsLabel} aria-hidden="true">
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
+            {which === 'jobs' && attention ? <span className="shell-tool-attention-count" title={`${attention} 件待你处理`} aria-hidden="true">
+              {attention > 99 ? '99+' : attention}</span> : null}
           </button>)}
         {/* The theme menu (ThemeMenu.tsx): the four choices of 设置 › 界面 › 外观, picked and saved at once. */}
         <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />
@@ -1838,12 +1845,19 @@ export function App({ transport }: { transport: BrowserTransport }) {
       </div>
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>
         {panelOpen && <SidebarResize side="right" width={rightWidth} min={rightSidebarMin} max={rightMax} onResize={width => resizeSidebar('right', width)} />}
-        <JobsPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'} transport={transport}
+        <RunPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'} transport={transport}
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
-          onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel}
+          onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers}
           workspaceRevision={workspaceRevision}
           modelScope={settingsScope} onOpenAIHubSettings={() => openSettings('cells')}
-          onOpenWorkItem={openWorkItem} onOpenTask={openTask} icon={<Icon name="jobs" />} closeIcon={<Icon name="close" />} />
+          onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />} workspaces={runWorkspaces}
+          // The butler's session in the shell's own session component, as the workflow editor's.
+          renderButler={(butler, row) => connection && <SessionPanel transport={transport} connection={connection} sessionId={butler.id}
+            label={`${row.project} 的管家会话`} showLocation={false} session={butler}
+            composer={composers?.sessions.get(butler.id) ?? emptyComposer}
+            updateComposer={update => updateSessionComposer(connection.key, butler.id, update)}
+            sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking}
+            onManageConnections={() => openSettings('models', { section: 'auth' })} />} />
         {(filesVisible || keptFiles === filesKey) && <FileExplorer key={filesKey} hidden={!filesVisible}
           session={!connection || !session ? undefined : filesWorkspace
             ? { id: filesWorkspace.id, cwd: filesWorkspace.path, label: filesWorkspace.name, workspace: filesWorkspace.name }

@@ -21,6 +21,7 @@ import { AihubVersionSection } from './AihubUpgrade.tsx';
 import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
 import { hostLocation } from '../WorkspaceAdd.tsx';
 import { WorkflowMarketSettings } from './WorkflowMarketSettings.tsx';
+import { SettingsButler } from './SettingsButler.tsx';
 
 /** The AIHub pages (连接, 项目, 用户) and 工作空间: one mounted part while any of them shows (nav.tsx `mount`). */
 export type PolyforgeTab = 'cells' | 'projects' | 'users' | 'workspaces';
@@ -379,6 +380,7 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTim
     </Section>
     <AihubVersionSection server={cell.server} admin={admin} />
     <CellConfig cell={cell} readOnly={readOnly} onSave={onSave} onSaveTimeout={onSaveTimeout} />
+    <SettingsButler cell={cell.id} />
     <Section title="工作空间映射">
       {paths?.length ? paths.map(path => {
         const projects = mappings?.get(path);

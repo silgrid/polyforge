@@ -229,6 +229,10 @@ The order the system actually runs:
    a follow-up; what still needs your decision the wrap writes as a
    follow-up saying what is to be decided. Nobody concludes a note: read
    them in the work item's 「运行记录」, or with `pf file note list <id>`.
+   What a running work item needs from you the butler brings to you: the
+   host page's 运行态 panel (top-right) shows the running tickets as cards
+   on top and, below, each project's butler tab, where its 「待你确认」
+   items wait (the count is the badge on the 运行态 button and the tab).
 
 `pf wrap` is not the workflow's completion. It is the human close verb:
 closing a bundle-less ticket (a design, decision or tracking ticket that never

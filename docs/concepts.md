@@ -207,7 +207,10 @@ status the dispatch hands off with; the daemon stamps who wrote it and when.
 When the lane wraps, every note still open gets its kind's default mark —
 a choice is handled, the rest become follow-ups. Nobody concludes a note
 afterwards (`pf file note list` and the work item's 「运行记录」 read them):
-what needs a person goes to a work item, which waits on its owner.
+what needs a person goes to a work item, which waits on its owner. While a
+work item runs, its project's butler collects what needs the owner and lists
+it as 「待你确认」 in its tab of the host page's 运行态 panel, under the cards
+of the running tickets.
 
 A step runs its commands itself — the workflow scripts its skill names
 write result files, whose paths ride the hand-off as
