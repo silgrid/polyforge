@@ -19,9 +19,9 @@ import (
 	"sort"
 )
 
-// SourceBuiltin is the snapshot source of a lane the daemon's release
-// ships (its workflows dir).
-const SourceBuiltin = "builtin"
+// SourceInstalled is the snapshot source of a lane of the host's installed
+// lanes (its workflows dir).
+const SourceInstalled = "installed"
 
 // ContentHash answers the sha256 of a snapshot's content: its files'
 // root-relative slash paths, sorted, each followed by its bytes, every

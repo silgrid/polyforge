@@ -224,10 +224,6 @@ export function testHost(r: RuntimeCore, ws: string | Record<string, string> = '
       const res = laneSet(project).resolve(bundle);
       return res.ok ? { dir: res.dir, source: res.source, pin: null, backfill: false } : null;
     },
-    async refreshInstalls() {},
-    async unconfirmed() {
-      return [];
-    },
     async laneChanged(_j, source, before, after, why) {
       calls.push(`laneChanged ${source} ${before} ${after} (${why})`);
     },

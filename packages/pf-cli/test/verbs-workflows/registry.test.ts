@@ -288,7 +288,7 @@ test('the listing: --public adds the catalog, --installs the lane installs with 
   let r = await pf(b, ['workflows']);
   assert.equal(r.code, 0, r.stderr);
   let doc = JSON.parse(r.stdout) as { bundles: { name: string; source: string }[]; catalog?: { name: string; latest_version: number }[]; installed?: { name: string; version: number; latest_version: number; status: string }[]; registry_reason?: string };
-  assert.deepEqual(doc.bundles.map((x) => [x.name, x.source]), [['basic', 'builtin']]);
+  assert.deepEqual(doc.bundles.map((x) => [x.name, x.source]), [['basic', 'installed']]);
   assert.ok(!('catalog' in doc) && !('installed' in doc) && !('registry_reason' in doc));
   assert.deepEqual(b.hub, []);
   r = await pf(b, ['workflows', '--public', '--installs']);

@@ -18,7 +18,7 @@ import * as path from 'node:path';
 import {
   AgentsNotes, ClaudeNotes, DestAihub, DestDir, DestRepo, DestScratch, LayoutClose, LayoutOpen, ManagedClose, ManagedOpen,
   RawMaxAge, ReposDir, ScratchDir, ScratchRawDir, ScratchSessionsDir, ScratchTasksDir, init, isRepoClone, layoutBlock,
-  layoutSeams, layoutSection, layoutSectionText, notes, repoCloneDir, strayEntries,
+  layoutSeams, layoutSection, layoutSectionText, notes, repoCloneDir, strayEntries, WwwDir,
 } from '../src/layout/workspace.ts';
 import { ZeroTimeNs, rawBatchName, scratch, scratchSeams, taskScratch } from '../src/layout/scratch.ts';
 import { ErrDirSync } from '../src/atomicfile/index.ts';
@@ -643,4 +643,22 @@ test('TS: a relative workspace path works for scratch prune (the anchor resolves
   const rel = path.relative(process.cwd(), ws);
   assert.deepEqual(scratch(rel, now, true), { stale: ['raw/old'], stray: [], skipped: [] });
   assert.ok(enoent(path.join(ws, ScratchDir, ScratchRawDir, 'old')));
+});
+
+test('TS: init makes www/ and keeps what it holds; www/ is no stray; the layout block names it and its /files/ address', (t) => {
+  const ws = tempDir(t);
+  assert.equal(init(ws).www, 'created');
+  assert.ok(fs.lstatSync(path.join(ws, WwwDir)).isDirectory(), 'www/ not created');
+  fs.mkdirSync(path.join(ws, WwwDir, 'report'));
+  fs.writeFileSync(path.join(ws, WwwDir, 'report', 'index.html'), '<p>kept</p>');
+  assert.equal(init(ws).www, 'exists');
+  assert.equal(fs.readFileSync(path.join(ws, WwwDir, 'report', 'index.html'), 'utf8'), '<p>kept</p>');
+  assert.deepEqual(strayEntries(ws), []);
+  const text = layoutBlock().split('\n').map((l) => l.trim()).join(' ');
+  assert.ok(text.includes('`www/` — static pages for the browser'), text);
+  assert.ok(text.includes('`/files/<workspace>/<folder>/`'), text);
+  // A www that is not a plain directory is refused, as scratch is: never followed.
+  const linked = tempDir(t);
+  fs.symlinkSync(ws, path.join(linked, WwwDir));
+  assert.throws(() => init(linked), /www exists and is not a plain directory/);
 });

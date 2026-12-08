@@ -166,6 +166,8 @@ export type FileSearchResult = { matches: string[]; truncated: boolean } | { err
 export type WorkspaceSearchResult = { matches: Required<FileMatch>[]; truncated: boolean } | { error: string };
 export type FileLinkOutcome =
   | { kind: 'opened'; path: string; workspace?: FilesWorkspace }
+  /** A file of a workspace's www/: its static page address (wwwAddress), which opens as a web page. */
+  | { kind: 'web'; href: string }
   | { kind: 'choose'; matches: FileMatch[]; truncated: boolean }
   | { kind: 'message'; text: string };
 export type FileLinkDeps = {
@@ -178,6 +180,23 @@ export type FileLinkDeps = {
   searching?: () => void;
 };
 
+/**
+ * The static page address of `absolute` when it lies in the www/ folder of the workspace whose folder is `root`:
+ * /files/<root's name>/<the path below www/> (workstation/service/www.ts), each name escaped; undefined elsewhere.
+ */
+export function wwwAddress(root: string, absolute: string): string | undefined {
+  const below = sessionRelativePath(root, absolute);
+  if (!('path' in below) || (below.path !== 'www' && !below.path.startsWith('www/'))) return;
+  const name = root.replace(/\/+$/, '').split('/').at(-1);
+  if (!name) return;
+  const rest = below.path.slice(3).replace(/^\//, '');
+  return `/files/${[name, ...rest ? rest.split('/') : []].map(encodeURIComponent).join('/')}${rest ? '' : '/'}`;
+}
+
+/** A link's path in the session's own workspace's www/ (a relative path read from its root): its static page address. */
+export const ownWwwAddress = (place: FileLinkPlace, path: string) =>
+  wwwAddress(place.root, path.startsWith('/') ? path : `${place.root.replace(/\/$/, '')}/${path}`);
+
 const cutShort = (truncated: boolean) => truncated ? '（文件太多，只查找了一部分）' : '';
 
 /**
@@ -186,7 +205,8 @@ const cutShort = (truncated: boolean) => truncated ? '（文件太多，只查�
  * them it is refused. A relative one is tried from the session directory, then from the workspace root (in that
  * workspace when the root's reading leaves the session directory), then looked up by its suffix in the session
  * directory and at last in the host's other workspaces: one match opens, several are offered with their workspaces,
- * none is said. A failure that is not about the path (the host, the session) is said in the files panel's words and
+ * none is said. A path in a workspace's www/ — a relative one read from the session's workspace root, an absolute one
+ * in whichever registered workspace holds it — is not looked up: it opens as that workspace's static page. A failure that is not about the path (the host, the session) is said in the files panel's words and
  * ends the attempt.
  */
 export async function resolveFileLink(place: FileLinkPlace, target: FileLinkTarget, deps: FileLinkDeps): Promise<FileLinkOutcome> {
@@ -207,13 +227,17 @@ export async function resolveFileLink(place: FileLinkPlace, target: FileLinkTarg
     return 'error' in found ? failed(found.error) : found.matches[0];
   };
 
+  const page = ownWwwAddress(place, path);
+  if (page) return { kind: 'web', href: page };
   if (path.startsWith('/')) {
     const relative = sessionRelativePath(place.cwd, path);
     if ('path' in relative) return await attempt(relative) ?? nowhere();
     if (relative.reason === 'invalid') return { kind: 'message', text: `无法识别的文件路径：${path}` };
     const match = await holder(path);
     if (!match) return { kind: 'message', text: `${path} 不在本主机的工作空间里，文件栏只打开工作空间里的文件。` };
-    return 'kind' in match ? match : await attempt(match) ?? nowhere();
+    if ('kind' in match) return match;
+    const other = wwwAddress(match.workspace.path, path);
+    return other ? { kind: 'web', href: other } : await attempt(match) ?? nowhere();
   }
 
   const tried = new Set<string>();

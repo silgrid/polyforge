@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/FileLinks.tsx, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/file-link.ts, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/session-markdown.css, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-upload.ts, apps/client/src/renderer/open-in-files.ts, apps/workstation/service/files.ts
+// carries: apps/client/src/renderer/FileLinks.tsx, apps/client/src/renderer/preview-link.ts, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/file-link.ts, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/session-markdown.css, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-upload.ts, apps/client/src/renderer/open-in-files.ts, apps/workstation/service/files.ts
 // A reply's file paths open in the files panel (owner 12-04): inline code that reads as a path and a Markdown link to a
 // local file are links named 「在文件浏览器中打开 X」; a click finds the file (the session directory, else the host's search
 // by suffix) and opens it there at its line; several matches are offered, a miss and a path outside the workspace are
@@ -285,6 +285,36 @@ test('a web link to a repository file still opens the page; the icon after it op
   await expect(currentLine(page)).toHaveText('7');
 });
 
+/** A reply naming a page of the workspace's www/: relatively, by its absolute path, and as its /files/ address. */
+const wwwReply = [
+  '报告在 `www/report/index.html`，也就是 `/fixture/work/www/report/index.html`；网页地址 /files/work/report/ 。',
+  '',
+  '另有 `notes/www.md`。',
+].join('\n');
+
+/** The www/ paths open the /files/ page in a page of its own, no search and no 「找不到」; another path is as before. */
+async function wwwCase(page: Page, phone: boolean) {
+  await openReply(page, { phone, text: wwwReply, first: 'www/report/index.html' });
+  for (const name of ['www/report/index.html', '/fixture/work/www/report/index.html']) {
+    const popup = page.waitForEvent('popup');
+    await fileLink(page, name)[phone ? 'tap' : 'click']();
+    expect(new URL((await popup).url()).pathname).toBe('/files/work/report/index.html');
+    await expect(page.locator('.session-notices')).toBeEmpty();
+    await expect(explorer(page)).toBeHidden();
+  }
+  const address = thread(page).getByRole('link', { name: '/files/work/report/', exact: true });
+  await expect(address).toHaveAttribute('target', '_blank');
+  expect(new URL(await address.getAttribute('href') ?? '', origin).pathname).toBe('/files/work/report/');
+  await shoot(page, `www-${phone ? 390 : 1280}-reply`);
+  await fileLink(page, 'notes/www.md')[phone ? 'tap' : 'click']();
+  await expect(notice(page, 'notes/www.md')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 390 : 1280);
+}
+
+test('a path in the workspace\'s www/ opens its /files/ page, relative or absolute; other paths still open in the files panel', async ({ page }) => {
+  await wwwCase(page, false);
+});
+
 test.describe('phone app 390', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -339,5 +369,9 @@ test.describe('phone 390', () => {
   test('a path of another registered workspace opens there on a phone too, marked', async ({ page }) => {
     await ownerCase(page, true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+
+  test('a www/ path opens its /files/ page on a phone too', async ({ page }) => {
+    await wwwCase(page, true);
   });
 });

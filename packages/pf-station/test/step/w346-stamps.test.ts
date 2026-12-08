@@ -44,7 +44,7 @@ test("a step's filing: ai, a step declaring claim_for on the butler's work item 
   };
   hub.client.setMachineIdentity('m1', generateKeyPairSync('ed25519').privateKey);
   const asked: string[] = [];
-  const sink = stepHubSink(hub.client, null, async (step) => (asked.push(step), 'butler'));
+  const sink = stepHubSink(hub.client, async (step) => (asked.push(step), 'butler'));
   assert.equal(await sink.file(null, { verb: stepcall.HubFile, lane: 'develop', key: 'k1', project: 'p', goal: 'fix', content: 'c' }, 'gate'), 'p#9');
   assert.equal(JSON.parse(posted[0]!).source, 'butler');
   assert.deepEqual(asked, ['gate'], 'the stamp is asked for the filing step');

@@ -1,6 +1,6 @@
 // init.ts — `pf init [<workspace-dir>]`, the local half of workspace init
 // (polyforge#286 dev.29 C4; Go: internal/polyforge/cli/verbs_init.go). It
-// gives an existing workspace its runtime-artifact layout (scratch/, the
+// gives an existing workspace its runtime-artifact layout (scratch/, www/, the
 // layout section of the notes file's polyforge-managed block) and, for a
 // workspace a Cell maps, that Cell's own file's default
 // [memory_policy."<path>".default] block (idempotent; written in the writer
@@ -15,7 +15,7 @@ import { go, GoTyped, marshal } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { DefaultProfile, HostSet, initMemoryPolicy } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { init as initLayout, ScratchDir, type InitResult } from '@polyforge/pf-core/layout';
+import { init as initLayout, ScratchDir, WwwDir, type InitResult } from '@polyforge/pf-core/layout';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { out } from '../../render/index.ts';
@@ -41,6 +41,7 @@ const targetT = go.struct<InitTarget>('cli.initTarget', () => [
 const initFields = () => [
   go.field('workspace', go.string),
   go.field('scratch', go.string),
+  go.field('www', go.string),
   go.field('notes_file', go.string),
   go.field('notes_path', go.string),
   go.field('memory_policy', go.string),
@@ -126,7 +127,7 @@ export async function initWorkspace(cli: CliContext, input: { dir?: string; host
       hint = 'the running daemon refused the reload: ' + (err as Error).message;
     }
   }
-  const lines = [`workspace ${res.workspace}`, `  ${ScratchDir}/  ${res.scratch}`, `  ${res.notes_path}  layout section ${res.notes_file}`,
+  const lines = [`workspace ${res.workspace}`, `  ${ScratchDir}/  ${res.scratch}`, `  ${WwwDir}/  ${res.www}`, `  ${res.notes_path}  layout section ${res.notes_file}`,
     `  ${cfgPath}  [memory_policy.${gostd.goQuote(abs)}.default] ${policy}`, ...(hint !== '' ? [`  note: ${hint}`] : [])];
   return { doc: new GoTyped(oneT, { ...res, memory_policy: policy, hint }), lines };
 }
@@ -172,7 +173,7 @@ async function initCells(cli: CliContext, res: InitResult, ws: string, targets: 
       if (!noStationAnswer(err)) hints.push(`Cell ${t.profile}: the running daemon refused the reload: ${(err as Error).message}`);
     }
   }
-  const lines = [`workspace ${res.workspace}`, `  ${ScratchDir}/  ${res.scratch}`, `  ${res.notes_path}  layout section ${res.notes_file}`,
+  const lines = [`workspace ${res.workspace}`, `  ${ScratchDir}/  ${res.scratch}`, `  ${WwwDir}/  ${res.www}`, `  ${res.notes_path}  layout section ${res.notes_file}`,
     ...targets.map((t) => `  ${t.path}  [memory_policy.${gostd.goQuote(ws)}.default] ${t.memory_policy}`), ...hints.map((h) => `  note: ${h}`)];
   return { doc: new GoTyped(cellsT, { ...res, memory_policy: summary, cells: targets, hint: hints.join('; ') }), lines };
 }

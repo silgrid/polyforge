@@ -1,0 +1,7 @@
+{
+  "commit": "0368626532c77215f8dba63432590e6c5b0ede5b",
+  "describe": "v0.3.0-rc.2-374-g036862653",
+  "pf_under_test": "this tree's pf",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestDoctorNotesLayoutOutdatedWarns,TestDoctorMemoryPolicyWarnsUntilInit,TestDoctorWorkspaceLayoutCleanPasses,TestDoctorWorkspaceNotesWithoutLayoutWarns,TestDoctorWorkspaceAgentsNotes,TestInitVerb,TestW18InitWritesTheRoutedCellsPolicyFile,TestW291InitWritesEveryCellsFile",
+  "recorded_at": "2026-12-08T14:29:08.056Z"
+}

@@ -210,7 +210,7 @@ test('the shipped example reads as one ticket counted by hand', { timeout: 10_00
   const stats = laneStats([example]);
   const all = stats.overall;
   assert.equal(stats.skipped, 0);
-  assert.deepEqual(stats.versions, ['v4']);
+  assert.deepEqual(stats.versions, ['installed:5f0c1e2d']);
   assert.deepEqual(all.final, { done: 1, parked: 0, failed: 0 });
   assert.deepEqual(all.first_pass, { yes: 0, no: 1, unknown: 0, rate: 0, failed_tickets: ['demo#12'] });
   assert.deepEqual(all.rework, { '0': 0, '1': 1, '2': 0, '3+': 0, exhausted: 0 });
@@ -239,7 +239,7 @@ test('the fields and values this module reads are the schema\'s', { timeout: 10_
   assert.deepEqual(p.rewinds.items.properties.class.enum, ['charged', 'owner', 'uncounted', 'landing']);
   assert.deepEqual(p.review.properties.rounds.items.properties.verdict.enum, ['merge', 'fixup', 'redo']);
   assert.deepEqual(Object.keys(p.review.properties.rounds.items.properties.classes.properties), ['bug', 'ac_gap', 'regression', 'ruling', 'project_rule']);
-  assert.deepEqual(p.lane.properties.source.enum, ['builtin', 'workspace', 'public']);
+  assert.deepEqual(p.lane.properties.source.enum, ['installed', 'workspace']);
 });
 
 test('a version\'s rows are those of the tickets counted under it', { timeout: 10_000 }, () => {

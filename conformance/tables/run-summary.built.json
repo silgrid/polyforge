@@ -7,7 +7,7 @@
     "project": "demo"
   },
   "lane": {
-    "source": "builtin",
+    "source": "installed",
     "name": "demo",
     "version": null,
     "hash": "sha256:0123abcd",

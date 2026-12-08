@@ -79,8 +79,8 @@ func checkRunSummary(raw json.RawMessage, wiID, machineID string) (*runSummaryEn
 		return nil, bad("capsule.machine %q is not the signing machine %s", env.Capsule.Machine, machineID)
 	case env.Lane.Name == "":
 		return nil, bad("lane.name is required")
-	case env.Lane.Source != "builtin" && env.Lane.Source != "workspace" && env.Lane.Source != "public":
-		return nil, bad("lane.source %q is not builtin, workspace or public", env.Lane.Source)
+	case env.Lane.Source != api.LaneSourceInstalled && env.Lane.Source != api.LaneSourceWorkspace:
+		return nil, bad("lane.source %q is not installed or workspace", env.Lane.Source)
 	case env.Outcome.Status != api.StatusDone && env.Outcome.Status != api.StatusParked && env.Outcome.Status != api.StatusFailed:
 		return nil, bad("outcome.status %q is not done, parked or failed", env.Outcome.Status)
 	}

@@ -47,8 +47,6 @@ func TestRegistryKeepsLanesOnly(t *testing.T) {
 	r.wantErr(t, "a new version of a retired schedule", code, body, api.ErrCoreConflict, api.ReasonWorkflowKindMismatch, http.StatusConflict)
 	code, body, _ = r.install(t, r.maint, "oldsweep", api.WorkflowInstallRequest{})
 	r.wantErr(t, "a lane install of a retired schedule", code, body, api.ErrCoreConflict, api.ReasonWorkflowKindMismatch, http.StatusConflict)
-	code, body, _ = r.createPinned(t, r.alice, "oldsweep", publicPin(v))
-	r.wantErr(t, "a work item pinned to a retired schedule", code, body, api.ErrCoreConflict, api.ReasonWorkflowKindMismatch, http.StatusConflict)
 	var n int
 	if err := r.db.QueryRow(`SELECT COUNT(*) FROM workflow_versions WHERE name='oldsweep'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("the retired schedule's versions: %d %v", n, err)

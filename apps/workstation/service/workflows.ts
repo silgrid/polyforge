@@ -1141,7 +1141,8 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
         const bundle = record(raw);
         if (typeof bundle?.name === 'string') {
           const steps = Array.isArray(bundle.steps) ? bundle.steps.map(record) : [];
-          facts.set(`${bundle.source}\0${bundle.name}`, { description: typeof bundle.description === 'string' ? bundle.description : '',
+          // the page keys the host's installed lanes as its built-in list
+          facts.set(`${bundle.source === 'installed' ? 'builtin' : bundle.source}\0${bundle.name}`, { description: typeof bundle.description === 'string' ? bundle.description : '',
             steps: steps.length, stepIds: steps.flatMap(step => typeof step?.id === 'string' ? [step.id] : []) });
         }
       }

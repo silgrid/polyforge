@@ -32,10 +32,10 @@
       "additionalProperties": false,
       "required": ["source", "name", "version", "hash", "max_rewinds"],
       "properties": {
-        "source": {"description": "lane_pin.source.", "enum": ["builtin", "workspace", "public"]},
+        "source": {"description": "The source of the lane the capsule ran: installed (the host's installed lanes) or workspace.", "enum": ["installed", "workspace"]},
         "name": {"description": "lane_pin.name.", "type": "string", "minLength": 1},
-        "version": {"description": "lane_pin.version: the registry version of a public lane, null otherwise.", "type": ["integer", "null"], "minimum": 1},
-        "hash": {"description": "The content hash of the lane the capsule actually ran: lane_pin.hash for a public lane; a built-in or workspace lane's pin carries no hash, so the writer takes the capsule's sync/materialized.json content_hash (the hash of the lane snapshot it materialized) instead. Readers tell built-in lane versions apart by it; \"\" only when neither can be read.", "type": "string"},
+        "version": {"description": "Always null: a lane is told apart by its content hash.", "type": ["integer", "null"], "minimum": 1},
+        "hash": {"description": "The content hash of the lane the capsule actually ran: the capsule's sync/materialized.json content_hash (the hash of the lane snapshot it materialized). Readers tell lane versions apart by it; \"\" only when it cannot be read.", "type": "string"},
         "max_rewinds": {"description": "The pinned workflow.yaml's max_rewinds (the budget the charged rewinds count against).", "type": "integer", "minimum": 0}
       }
     },

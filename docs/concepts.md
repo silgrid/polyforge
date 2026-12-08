@@ -258,7 +258,9 @@ convention `pf init` writes: `.polyforge.yaml`, the workspace notes file,
 days, `tasks/` and `sessions/` kept 14 days, one directory per run, no
 loose file at its top level; `pf doctor` reports every entry outside
 the categories and every batch past its retention, and
-`--prune-scratch` removes only the stale batches). The notes file is
+`--prune-scratch` removes only the stale batches) and `www/` (static
+pages for the browser, one folder each, which the host serves at
+`/files/<workspace>/<folder>/`; never cleaned). The notes file is
 `AGENTS.md` when it exists, else
 `CLAUDE.md` — both names are supported permanently, and `pf init` creates
 `AGENTS.md` in a workspace with neither. Anything meant to be shared goes
@@ -421,9 +423,10 @@ its original publisher adds one), the choice lives there too (one install
 of one version, every project's), the pin lives on the
 work item (the version it binds, frozen at its first claim), and the run
 happens on whichever host claims it, which fetches the pinned version by
-its content hash. A host Bundle ships no lane, only the official set naming
-the versions its release made; a new host installs them from a market (初始化车道,
-`pf workflows market --init`) ([bundles: publishing and installing](bundles.md#publishing-and-installing-a-workflow)).
+its content hash. A host Bundle ships its release's lanes, which every
+engine start installs under the host's data dir, keeping a lane the owner
+edited ([workflow contract: installed lanes](reference/workflow-contract.md#installed-lanes));
+a work item is pinned at its first claim to the installed lane's content hash.
 An AIHub's admin may open its **workflow market** (`pf workflows market
 --open`, or the switch on that AIHub in the host page's 工作流市场): anyone who reaches the
 AIHub then reads its active lanes without a key, and another AIHub's

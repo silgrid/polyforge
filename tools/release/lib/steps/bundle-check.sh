@@ -8,8 +8,8 @@
 #  components        each unpacked alone into W/bundle-check/<arch>/x (members only under its own root); every tree
 #                    recomputed with stage 1's own pf-tree-v1 (launcher/tree.mjs) equals the payload's; bin/pf,
 #                    station/aihub/aihub (its aihub), station/skills/polyforge, station/skills/output-format,
-#                    workflows = W/pf-artifact/<arch>'s `_`-trees (no lane directory: a host installs the lanes from a
-#                    market) but workflows/_official.json, the packer's official set, whose
+#                    workflows = W/pf-artifact/<arch>/workflows file for file (the factory lanes and the `_` trees)
+#                    but workflows/_official.json, the packer's official set, whose
 #                    release and lanes equal pf-core's buildOfficialSet over W/pf-artifact/<arch>/workflows; station/station.mjs and station/hub-key.mjs = the snapshot's
 #                    bundle/build-station.mjs built again, stamped with bin/pf's own --json version (CONTRACT 附录 D);
 #                    station/src.ts = the snapshot's bundle/station-src.ts (the transition placeholder);
@@ -114,16 +114,17 @@ for arch in "${ARCHES[@]}"; do
   n_skill=$(same_tree "$x/station/skills/polyforge" "$W/pf-artifact/$arch/skills/polyforge")
   n_format=$(same_tree "$x/station/skills/output-format" "$W/pf-artifact/$arch/skills/output-format")
   n_flow=$(same_tree "$x/workflows" "$W/pf-artifact/$arch/workflows" _official.json)
-  lanes_in=$(cd "$x/workflows" && find . -mindepth 1 -maxdepth 1 -type d ! -name '_*' -printf '%f ')
-  [[ -z $lanes_in ]] || die "$arch workflows/ 带了车道目录：$lanes_in（车道从市场安装，Bundle 只带 _ 开头的目录）"
-  n_art=$(cd "$W/pf-artifact/$arch/workflows" && find . -path './_*/*' -type f | wc -l)
-  [[ $n_flow == "$n_art" ]] || die "$arch workflows/ 的 _ 目录有 $n_flow 个文件，pf 制品有 $n_art 个"
+  n_art=$(cd "$W/pf-artifact/$arch/workflows" && find . -type f | wc -l)
+  [[ $n_flow == "$n_art" ]] || die "$arch workflows/ 有 $n_flow 个文件（不算 _official.json），pf 制品有 $n_art 个"
   test -s "$x/workflows/_official.json" || die "$arch 缺 workflows/_official.json"
   node -e 'import(process.argv[1]).then(m => process.stdout.write(JSON.stringify((({ release, lanes }) => ({ release, lanes }))(m.buildOfficialSet(process.argv[2], process.argv[3])))))' \
     "$P/../packages/pf-core/src/workflow/official.ts" "$W/pf-artifact/$arch/workflows" "$VERSION" > "$W/bundle-check/$arch/official.json" ||
     die "$arch 无法重算官方车道表"
   cmp -s <(jq -cS '{release, lanes}' "$x/workflows/_official.json") <(jq -cS . "$W/bundle-check/$arch/official.json") ||
     die "$arch workflows/_official.json 的 release/lanes 与重算的不同"
+  lanes_in=$(cd "$x/workflows" && find . -mindepth 2 -maxdepth 2 -name workflow.yaml ! -path './_*' -printf '%h\n' | sed 's|^\./||' | LC_ALL=C sort | paste -sd' ')
+  [[ -n $lanes_in && $lanes_in == "$(jq -r '[.lanes[].name] | sort | join(" ")' "$x/workflows/_official.json")" ]] ||
+    die "$arch workflows/ 的出厂车道（$lanes_in）与官方表不一致"
   (cd "$x/station/launcher" && find . -type f -printf '%P\n' | LC_ALL=C sort) > "$W/bundle-check/$arch/launcher.txt"
   cmp "$W/launcher-source.txt" "$W/bundle-check/$arch/launcher.txt" || die "$arch station/launcher 的文件清单与快照不同"
   n_launcher=$(same_tree "$x/station/launcher" "$launcher")

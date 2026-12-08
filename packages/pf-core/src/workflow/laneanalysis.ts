@@ -16,7 +16,8 @@ export interface RunSummary {
   schema: string;
   written_at: string;
   work_item: { id: string; slug: string; project: string };
-  lane: { source: 'builtin' | 'workspace' | 'public'; name: string; version: number | null; hash: string; max_rewinds: number };
+  // builtin and public: summaries stored by earlier releases
+  lane: { source: 'installed' | 'workspace' | 'builtin' | 'public'; name: string; version: number | null; hash: string; max_rewinds: number };
   capsule: { id: string; machine: string; first_claim_at: string; session_claimed_at: string; session_ended_at: string };
   outcome: { status: 'done' | 'parked' | 'failed'; reason: string; reason_kind: ReasonKind };
   steps: {

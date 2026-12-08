@@ -46,8 +46,12 @@ test('TestDoctorWorkspaceLayoutCleanPasses', T, async () => {
   for (const d of ['.repo/polyforge', 'capsules/polyforge-1', '.polyforge/repo-map', '.pi']) mkdirSync(join(ws, d), { recursive: true });
   touch(join(ws, '.polyforge.yaml'), new Date());
   touch(join(ws, 'scratch', 'raw', 'b1', 'out.txt'), new Date());
+  // www/ with a page in it is part of the layout, never a stray and never cleaned.
+  touch(join(ws, 'www', 'report', 'index.html'), new Date(Date.now() - 400 * DAY));
   const { doc } = await doctorJSON(env);
   for (const name of ['workspace layout', 'workspace scratch']) assert.equal(find(doc, name).status, 'pass', find(doc, name).detail);
+  assert.ok(find(doc, 'workspace layout').detail.includes('scratch/, www/, .polyforge/'), find(doc, 'workspace layout').detail);
+  statSync(join(ws, 'www', 'report', 'index.html'));
 });
 
 test('TestDoctorWorkspaceLayoutWarnsWithDestination', T, async () => {

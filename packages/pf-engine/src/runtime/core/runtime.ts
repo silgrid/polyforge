@@ -20,8 +20,8 @@ import { ERROR_CODES, GoTyped, go, api, protocol, runnotes, wistatus } from '@po
 import { at } from '@polyforge/pf-core/crashpoint';
 import { PfError, WrappedError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
-  CodeLaneMissing, LaneSet, SharedDir, SourceBuiltin, SourcePublic, SourceWorkspace, WorkflowFile, asLoadError,
-  builtinStandIn, laneDirHash, lanePresent, loadLane, pinFor, pinText, samePin, type Lane,
+  CodeLaneMissing, LaneSet, SharedDir, SourceBuiltinPin, SourceInstalled, SourcePublic, SourceWorkspace, WorkflowFile, asLoadError,
+  laneDirHash, lanePresent, loadLane, pinFor, pinText, pinnedLaneDir, samePin, type Lane,
 } from '@polyforge/pf-core/workflow';
 import { readFile } from 'node:fs/promises';
 import {
@@ -36,7 +36,7 @@ import {
 import { Queue } from '../../supervise/index.ts';
 import { buildRunSummary, countNotes, type NotesCount } from './runsummary.ts';
 import {
-  PinUnreadable, RelMaterializeMarker, adoptStaged, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs,
+  RelMaterializeMarker, adoptStaged, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs,
   sealReadOnly, stageAdopt, stageCheckedLane, type SceneHost,
 } from '../scene/index.ts';
 import {
@@ -159,8 +159,6 @@ export function sceneHost(r: Runtime): SceneHost {
     checkBundle: (wi, project, bundle, pin) => checkBundle(r, wi, project, bundle, pin ?? null),
     bundleNotInstalled: (project, bundle, pin) => bundleNotInstalled(r, project, bundle, pin ?? null),
     resolveLane: (project, bundle, pin) => resolveLane(r, project, bundle, pin),
-    refreshInstalls: () => refreshInstalls(r),
-    unconfirmed: async (lane, hash) => (r.cfg.publicLanes ? r.cfg.publicLanes.unconfirmed(lane, hash) : []),
     laneChanged: (j, source, before, after, why) => laneChanged(r, j, source, before, after, why),
     claimRefused,
     call: (signal, wi, fn) => call(r, signal, wi, fn),
@@ -581,12 +579,8 @@ export async function claimPlaceholder(
   j.transcript = sessionPathFor(j.capsuleDir, fp);
   // the claim materializes the lane the pre-claim check judged; without one staged for this bundle and pin (a
   // journal replay, or an answer naming another lane or pin than the probe did) the lane is staged and judged now.
-  // A pre-claim verdict of unconfirmed looser keys is judged again too (polyforge#305 F4): this host may have
-  // confirmed them while the claim waited its turn or was on the wire, and the stale verdict would end the claim
-  // blocked on keys already confirmed; the pre-claim check stays the fast refusal before any claim.
   const pin = resp.work_item.lane_pin ?? null;
-  const stale = (opts.lane?.unconfirmed ?? []).length > 0;
-  if (opts.lane && !stale && opts.lane.bundle === j.bundleName && (pin === null || samePin(opts.lane.pin, pin))) {
+  if (opts.lane && opts.lane.bundle === j.bundleName && (pin === null || samePin(opts.lane.pin, pin))) {
     j.lane = opts.lane;
   } else {
     try {
@@ -594,18 +588,6 @@ export async function claimPlaceholder(
     } catch (ferr) {
       return abandonClaim(r, j, asErr(ferr), errorText(ferr));
     }
-  }
-  // a pinned version this Cell's credential cannot read ends blocked with the reason, before any capsule exists
-  if (j.lane?.unreadable) {
-    const note = `${j.lane.unreadable}; nothing ran and the work item is blocked — run it on a machine whose AIHub credential reads its project, or cancel it`;
-    return abandonClaim(r, j, new PfError(ERROR_CODES.ErrDaemonConflict, note), note);
-  }
-  // OD-AM15: a public version loosening access keys this host has not confirmed never runs silently — the claim
-  // ends blocked naming them, before any capsule exists; once confirmed here, pf answer claims it again
-  const unconfirmed = j.lane?.unconfirmed ?? [];
-  if (unconfirmed.length > 0) {
-    const note = relaxationNote(j.wi, j.project, j.lane!.pin ?? null, unconfirmed);
-    return abandonClaim(r, j, new PfError(ERROR_CODES.ErrDaemonConflict, note), note);
   }
   const ctl = new AbortController();
   // the clone runs under the caller's signal and the shutdown's: either aborts it, as does claimCancel
@@ -743,8 +725,6 @@ export async function checkBundle(r: Runtime, wi: string, project: string, bundl
   try {
     lane = await readLane(r, project, bundle, pin);
   } catch (err) {
-    // a pinned version this Cell cannot read is no pre-claim refusal: the claim ends the work item blocked with why
-    if (err instanceof PinUnreadable) return;
     ferr = err;
   }
   if (ferr === null && lane === null) ferr = bundleNotInstalled(r, project, bundle, pin);
@@ -754,47 +734,32 @@ export async function checkBundle(r: Runtime, wi: string, project: string, bundl
 /** LaneMissingDetail (runtime.go:1252): the WFC-123 refusal text of a lane the set does not carry. */
 export function laneMissingDetail(bundle: string, set: LaneSet): string {
   let where = `${set.builtin} has no ${bundle}/${WorkflowFile}`;
-  if (set.installed.length > 0) where += `, the project installs no public workflow of that name`;
   if (set.user !== '') where += `, and neither has the workspace's user lanes ${set.user}`;
   return `${CodeLaneMissing} the work item's lane ${bundle} is not in this daemon's lane set (${where}); nothing is claimed — re-bind a queued work item to an installed lane (pf file edit <wi> --bundle <lane>), cancel any other and file it again`;
 }
 
-/** pinMissingDetail: the WFC-123 refusal text of a pinned lane this host cannot carry (dev.31 REG-HOST). */
+/** pinMissingDetail: the WFC-123 refusal text of a pinned lane this host does not carry. */
 export function pinMissingDetail(bundle: string, pin: api.LanePin, set: LaneSet): string {
-  const tail = 'nothing is claimed — the work item stays queued for a host that carries it';
+  const tail = 'nothing is claimed — the work item stays queued';
   const what = `${CodeLaneMissing} the work item's lane ${bundle} is pinned to ${pinText(pin)}`;
-  if (pin.source === SourceBuiltin) {
-    return `${what}, and this host's release ships no such lane (${set.builtin} has no ${bundle}/${WorkflowFile}) nor does the project install the official lane ${bundle}: install the official lane ${bundle} from the workflow market; ${tail}`;
-  }
   if (pin.source === SourceWorkspace) {
     return `${what}, and ${set.user !== '' ? `the workspace's user lanes ${set.user} have no ${bundle}` : 'this host maps no workspace for its project'}; ${tail}`;
   }
-  if (pin.source === SourcePublic) {
-    if (set.builtin !== '' && lanePresent(set.builtin, bundle)) {
-      return `${what}, and this host's release ships a built-in lane named ${bundle}: a public workflow named like a built-in lane is not selectable here; ${tail}`;
-    }
-    return `${what}, and this daemon reads no AIHub workflow registry; ${tail}`;
+  if (pin.source !== SourceInstalled && pin.source !== SourceBuiltinPin && pin.source !== SourcePublic) {
+    return `${what}, a lane source this pf does not know; ${tail}`;
   }
-  return `${what}, a lane source this pf does not know; ${tail}`;
+  return `${what}, and this host's installed lanes (${set.builtin}) have no ${bundle}: create it on the workflows page or restore the factory lane of that name; ${tail}`;
 }
 
-/** Runtime.laneSet (runtime.go:1266): the built-in lanes, the project's installed public workflows (as last read) and the user lanes of its workspace. */
+/** Runtime.laneSet (runtime.go:1266): the host's installed lanes and the user lanes of the project's workspace. */
 export function laneSet(r: Runtime, project: string): LaneSet {
   let ws = '';
   try {
     ws = plan(r).workspaceFor(project);
   } catch {
-    ws = ''; // an unmapped project sees the built-in lanes alone
+    ws = ''; // an unmapped project sees the installed lanes alone
   }
-  return LaneSet.forWorkspace(r.cfg.workflowsDir ?? '', ws, r.cfg.publicLanes?.known() ?? []);
-}
-
-/** refreshInstalls: the AIHub's lane installs read now (best effort: a failed read keeps the last one). */
-export async function refreshInstalls(r: Runtime): Promise<void> {
-  if (!r.cfg.publicLanes || !r.cfg.workflowsDir) return;
-  await r.cfg.publicLanes.refresh().catch((err: unknown) => {
-    process.stderr.write(`runtime: the installed public workflows were not read (the last read stands): ${errorText(err)}\n`);
-  });
+  return LaneSet.forWorkspace(r.cfg.workflowsDir ?? '', ws);
 }
 
 /** Where one claim reads its lane: the directory and source, the pin it answers and whether that pin is a backfill. */
@@ -803,59 +768,35 @@ export interface ResolvedLane {
   source: string;
   pin: api.LanePin | null;
   backfill: boolean;
-  /** a workspace pin's bound content hash when the lane differs from it now (owner ruling ①: run it, record it) */
+  /** what the pin names when the lane here differs from it (a hash, or an earlier release's pin): it runs, recorded */
   boundHash?: string;
 }
 
 /**
- * resolveLane: the lane the work item runs (dev.31 REG-HOST, workflow-design §5.3) — its pin's source when it has
- * one (a built-in pin this host's Bundle, a public pin its version by content hash: the lane cache, else AIHub; a
- * workspace pin the workspace's lane as it stands, its drift from the pinned hash answered as boundHash), else the
- * name in the project's lane set as last read, with the pin a first claim writes. null when this host cannot carry
- * it; rejects a failed fetch.
+ * resolveLane: the lane the work item runs — its pin's (pinnedLaneDir: a workspace pin the workspace's lane, any
+ * other the installed lane of its name, as it stands here; a difference from the pin answered as boundHash), else
+ * the name in the project's lane set, with the pin a first claim writes. null when this host does not carry it.
  */
 export async function resolveLane(r: Runtime, project: string, bundle: string, pin: api.LanePin | null): Promise<ResolvedLane | null> {
-  let set = laneSet(r, project);
+  const set = laneSet(r, project);
   if (set.builtin === '') return null;
   if (pin === null) {
-    if (!set.resolve(bundle).ok && r.cfg.publicLanes) {
-      // a name in no source as last read: it may have been installed since (read again, at most every recentMs)
-      const installed = await r.cfg.publicLanes.recent().catch(() => null);
-      if (installed !== null) set = new LaneSet(set.builtin, set.user, installed);
-    }
     const res = set.resolve(bundle);
     if (!res.ok) return null;
     const own = pinFor(set, bundle);
-    if (res.source === SourcePublic && own !== null && r.cfg.publicLanes) await r.cfg.publicLanes.fetch(own.name, own.hash ?? '');
     return { dir: res.dir, source: res.source, pin: own, backfill: own !== null };
   }
-  if (pin.source === SourceBuiltin) {
-    if (lanePresent(set.builtin, bundle)) return { dir: join(set.builtin, bundle), source: SourceBuiltin, pin, backfill: false };
-    if (!r.cfg.publicLanes) return null;
-    let inst = builtinStandIn(set, bundle);
-    if (inst === null) {
-      // the installs as last read may predate the official lane's install (or this start)
-      const installed = await r.cfg.publicLanes.recent().catch(() => null);
-      if (installed !== null) inst = builtinStandIn(new LaneSet(set.builtin, set.user, installed), bundle);
-    }
-    if (inst === null) return null;
-    return { dir: await r.cfg.publicLanes.fetch(inst.name, inst.hash, inst.version), source: SourcePublic, pin, backfill: false };
+  const at = pinnedLaneDir(set, bundle, pin);
+  if (at === null) return null;
+  let now = '';
+  try {
+    now = laneDirHash(at.dir);
+  } catch {
+    now = '';
   }
-  if (pin.source === SourceWorkspace) {
-    if (set.user === '' || !lanePresent(set.user, bundle)) return null;
-    const dir = join(set.user, bundle);
-    // owner ruling ①: a workspace lane edited since the bind runs as it stands now; the drift is recorded
-    let now = '';
-    try {
-      now = laneDirHash(dir);
-    } catch {
-      now = '';
-    }
-    const drift = now !== '' && (pin.hash ?? '') !== '' && now !== pin.hash;
-    return { dir, source: SourceWorkspace, pin, backfill: false, ...(drift ? { boundHash: pin.hash } : {}) };
-  }
-  if (pin.source !== SourcePublic || lanePresent(set.builtin, bundle) || !r.cfg.publicLanes) return null;
-  return { dir: await r.cfg.publicLanes.fetch(pin.name, pin.hash ?? '', pin.version), source: SourcePublic, pin, backfill: false };
+  const hashed = pin.source === SourceInstalled || pin.source === SourceWorkspace;
+  const drift = hashed ? now !== '' && (pin.hash ?? '') !== '' && now !== pin.hash : true;
+  return { dir: at.dir, source: at.source, pin, backfill: false, ...(drift ? { boundHash: hashed ? pin.hash : pinText(pin) } : {}) };
 }
 
 /** Runtime.bundleNotInstalled (runtime.go:1277): the WFC-123 refusal; null when no workflows dir is configured. */
@@ -886,7 +827,6 @@ export async function refusedBundles(
     try {
       lane = await readLane(r, project, bundle, pin);
     } catch (e) {
-      if (e instanceof PinUnreadable) continue; // claimable: the claim ends it blocked with the reason
       err = asErr(e);
     }
     if (err === null && lane === null) err = bundleNotInstalled(r, project, bundle, pin);
@@ -904,14 +844,6 @@ export async function readLane(r: Runtime, project: string, bundle: string, pin:
   const error = asLoadError(res.dir, errors);
   if (error !== null) throw new WrappedError(`workflow bundle ${bundle} refused: `, error);
   return lane;
-}
-
-/** relaxationNote: the blocked reason of a claim whose public version loosens unconfirmed access keys (OD-AM15). */
-export function relaxationNote(wi: string, project: string, pin: api.LanePin | null, keys: readonly string[]): string {
-  const v = pin === null ? 'its lane' : `the public workflow ${pinText(pin)}`;
-  const install = pin === null ? '' : ` (pf workflows install ${pin.name}@v${pin.version ?? 0} --project ${project})`;
-  return `${v} loosens access keys this host has not confirmed: ${keys.join(', ')} — nothing ran and the work item is blocked; ` +
-    `confirm them on this host (the work item page's confirm and continue, or install or clone that version on this host${install}), then pf answer ${wi}`;
 }
 
 /** EvLaneChanged: the station event of a claim whose lane differs from what the work item ran or was bound to. */
@@ -1331,16 +1263,10 @@ export async function writeRunSummary(r: Runtime, j: JobCore, outcome: string, r
     } catch {
       notes = null;
     }
-    let laneVersion: number | null = null;
-    try {
-      laneVersion = (await r.hub.getWorkItem(j.wi)).lane_pin?.version ?? null;
-    } catch {
-      laneVersion = null;
-    }
     const now = new Date().toISOString();
     const summary = await buildRunSummary({
       capsuleDir: j.capsuleDir, bundle: j.bundleName, outcome, reason, machine: r.cfg.machineID ?? '',
-      laneVersion, notes, endedAt: now, writtenAt: now,
+      notes, endedAt: now, writtenAt: now,
     });
     await r.hub.writeRunSummary(j.wi, summary);
     at('seal.summary-written');

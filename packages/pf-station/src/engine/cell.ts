@@ -22,7 +22,7 @@ import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvUserLaneRefus
 import { sweepAskpass, sweepCarrierTemps } from '@polyforge/pf-engine/gitops';
 import { ErrClaimClosed, bundleKey, fill, isClaimDeferred, laneSet, newRuntime, runtimeFacade, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { CauseOperatorAttach, lifecycleCause, recoverLifecycle, terminateAgentHandle } from '@polyforge/pf-engine/runtime/recover';
-import { PublicLanes, cellPins, sweepAdoptResidue } from '@polyforge/pf-engine/runtime/scene';
+import { sweepAdoptResidue } from '@polyforge/pf-engine/runtime/scene';
 import {
   claudeConfigDir,
   defaultSpawner,
@@ -129,12 +129,8 @@ export interface HostServices {
   piEnv(): Readonly<Record<string, string>>;
   /** the directory of the station's own pf ("" = unknown) */
   pfDir: string;
-  /** the Host data dir (this host's lane confirmations live there) */
+  /** the Host data dir */
   dataDir: string;
-  /** the Host's cache of public workflow versions (dev.31 REG-HOST), shared by every Cell */
-  laneCache: workflow.LaneCache;
-  /** the hashes every serving Cell's unfinished capsules pin: the cache never evicts them (read when it evicts) */
-  pinnedHashes(): Promise<string[]>;
   log(line: string): void;
   now(): Date;
 }
@@ -159,8 +155,6 @@ export class CellEngine implements Cell {
   /** the capabilities this host has, per mapped workspace (the pull's judgement and the heartbeat's) */
   readonly capabilities: HostCapabilities;
   readonly #claimHeld = new Map<string, string>();
-  /** the Cell's view of the AIHub workflow registry: the projects' installs and the pinned versions (dev.31 REG-HOST) */
-  readonly publicLanes: PublicLanes;
   /** the work items sessions on this host hold by hand (no lane runs them) */
   readonly sessions: SessionClaims;
   readonly runCtl = new AbortController();
@@ -214,14 +208,6 @@ export class CellEngine implements Cell {
     this.verifyQ = host.admission;
     this.#slotCell = { profile: () => this.profile, executionDisabled: () => this.executionDisabled(), q: this.q };
     this.stepCell = this.#makeStepCell();
-    this.publicLanes = new PublicLanes({
-      hub: this.hub,
-      cache: host.laneCache,
-      dataDir: host.dataDir,
-      workflowsDir: cfg.workflowsDir,
-      keep: () => host.pinnedHashes(),
-      log: (line) => host.log(line),
-    });
     this.sessions = new SessionClaims({ dataDir: cfg.dataDir, hub: this.hub, machineID: () => this.cfg.machineID, log: (line) => host.log(line) });
     this.jobsCell = this.#makeJobsCell();
     this.rtCfg = {
@@ -240,7 +226,6 @@ export class CellEngine implements Cell {
       operatorAgentDirExplicit: cfg.operatorAgentDirExplicit,
       envSecrets: [cfg.apiKey],
       stepTiers: () => this.hostLive().getStepTiers(),
-      publicLanes: this.publicLanes,
     };
     this.core = new CellCore({
       profile: cfg.profile,
@@ -299,8 +284,9 @@ export class CellEngine implements Cell {
    * does it once its loops are live. Rejects with the refusal (configuration or on-disk state).
    */
   static async assemble(cfg: CellConfig, host: HostServices, python: string): Promise<CellEngine> {
-    // the installed lanes are the release's (J25): one the lane loader refuses refuses the start
-    await checkInstalledLanes(cfg.workflowsDir);
+    // an installed lane the owner may have edited: one the loader refuses is reported, and a claim on it refused
+    const defects = await checkInstalledLanes(cfg.workflowsDir);
+    if (defects.length > 0) host.log(`daemon: installed lanes the loader refuses (a work item on one is refused at its claim; \`pf workflows validate\` prints the same report):\n${defects.join('\n')}`);
     if (cfg.mapping === null || cfg.mapping.isEmpty()) {
       if (cfg.executionDisabled === '') cfg = { ...cfg, executionDisabled: execDisabledNoWorkspace };
     }
@@ -475,8 +461,6 @@ export class CellEngine implements Cell {
         return self.cfg.workflowsDir;
       },
       plan: () => this.plan(),
-      installedLanes: () => this.publicLanes.known(),
-      publicLaneDir: (name: string, hash: string) => this.publicLanes.cachedDir(name, hash),
       runSignal: () => this.runCtl.signal,
       shuttingDown: () => this.modes.shuttingDown(),
       drainRefusal: () => drainRefusal(this.core),
@@ -552,7 +536,7 @@ export class CellEngine implements Cell {
       loadFile: () => host.loadFile(this.profile),
       crossCellConflict: (plan) => host.crossCellConflict(this.profile, plan),
       reportUserLanes: () => void this.reportUserLanes(),
-      laneBinding: (project, bundle) => this.laneBinding(project, bundle),
+      laneExclusive: (project, bundle) => this.laneExclusive(project, bundle),
       liveJobs: () => this.liveJobs(),
       liveSlots: () => this.liveSlots(),
       liveCapabilities: () => this.capabilities.all(),
@@ -624,7 +608,7 @@ export class CellEngine implements Cell {
       limitsFunc: () => this.liveLimits(),
       textRulesFunc: () => this.#textRules(),
       admission: cellAdmission(this.verifyQ),
-      hubWrites: stepHubSink(this.hub, async (project, lane) => (await this.laneBinding(project, lane)).pin,
+      hubWrites: stepHubSink(this.hub,
         async (step) => stepFileSource(this.hub, wi, ((await capsuleLaneGraph(capsuleDir))?.hubAttrs(step) ?? []).includes(wistatus.ClaimForKey))),
       forge: cellForge({ commandEnv: () => this.commandEnvLines(), leases: intervalLeasesOf(this.leases), wi, capsuleDir }),
       intervalLeases: intervalLeasesOf(this.leases),
@@ -921,48 +905,16 @@ export class CellEngine implements Cell {
     return out;
   }
 
-  /**
-   * laneBinding (dev.31 REG-HOST, workflow-design §5.3 rule 1): what a bind of project's work item to lane carries —
-   * the lane set over the AIHub's installs read now resolves its pin and its `exclusive` declaration. No pin when
-   * this host cannot resolve the lane, the read fails, or AIHub has no registry (it refuses a re-bind naming a pin) —
-   * the bind then goes on as before, and its first claim backfills one where AIHub keeps pins.
-   */
-  async laneBinding(project: string, lane: string): Promise<workflow.LaneBinding> {
-    const none: workflow.LaneBinding = { pin: null, exclusive: false };
-    if (this.cfg.workflowsDir === '' || lane === '') return none;
-    let installed: workflow.InstalledLane[];
-    try {
-      const read = await this.publicLanes.fresh();
-      if (!read.registry) return none;
-      installed = read.lanes;
-    } catch {
-      return none;
-    }
+  /** laneExclusive: the lane project's work item is bound to declares `exclusive: true` in this host's lane set. */
+  async laneExclusive(project: string, lane: string): Promise<boolean> {
+    if (this.cfg.workflowsDir === '' || lane === '') return false;
     let ws = '';
     try {
       ws = this.plan().workspaceFor(project);
     } catch {
       ws = '';
     }
-    try {
-      return workflow.bindingFor(workflow.LaneSet.forWorkspace(this.cfg.workflowsDir, ws, installed), lane);
-    } catch {
-      return none;
-    }
-  }
-
-  /**
-   * pinnedHashes: this Cell's share of the host's lane-cache keep set — its runtime's jobs and the unfinished capsules
-   * of its workspaces (a blocked work item's included), public lanes only. The Host unions every serving Cell's.
-   */
-  pinnedHashes(): Promise<string[]> {
-    let roots: string[] = [];
-    try {
-      roots = this.plan().workspaces().map((ws) => join(ws, 'capsules'));
-    } catch {
-      roots = [];
-    }
-    return cellPins(this.rt?.jobs.values() ?? [], roots);
+    return workflow.laneExclusive(workflow.LaneSet.forWorkspace(this.cfg.workflowsDir, ws), lane);
   }
 
   /** Go reportUserLanes: a refused user lane is recorded once per lane and defect set. */
@@ -1154,14 +1106,14 @@ function requiresAcceptance(lane: workflow.Lane | null): boolean {
   return lane === null ? true : lane.requiresAcceptance();
 }
 
-/** Go checkInstalledLanes: every lane of the workflows dir loads, else the error naming every defect. */
-export async function checkInstalledLanes(dir: string): Promise<void> {
-  if (dir === '') return;
+/** checkInstalledLanes: the load error of every lane of the workflows dir that does not load; throws an unreadable dir. */
+export async function checkInstalledLanes(dir: string): Promise<string[]> {
+  if (dir === '') return [];
   let lanes: string[];
   try {
     lanes = workflow.laneDirs(dir);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw new Error(`daemon: the workflows dir ${dir} is unreadable: ${(err as Error).message}`);
   }
   const bad: string[] = [];
@@ -1169,9 +1121,7 @@ export async function checkInstalledLanes(dir: string): Promise<void> {
     const { errors } = workflow.load(l);
     if (errors.length > 0) bad.push(workflow.asLoadError(l, errors)!.message);
   }
-  if (bad.length > 0) {
-    throw new Error(`daemon: the installed lanes do not load under workflow contract ${workflow.ContractVersion} — a release defect; the daemon does not start (\`pf workflows validate\` prints the same report):\n${bad.join('\n')}`);
-  }
+  return bad;
 }
 
 /** E2 claimRepoNames over a bare hub (the analysis face's port). */
