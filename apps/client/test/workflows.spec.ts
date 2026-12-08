@@ -29,8 +29,11 @@ function show(name: string, source: 'builtin' | 'workspace', steps: StepIn[], ex
   };
 }
 
+// A model connection added in 设置 › Harness: its models sit under this internal key, which no page shows.
+const managedKey = 'polyforge-4d6e27dc-0b1c-4a7e-9a55-2f1d0c9e8b7a';
+const hostChain = [`pi:${managedKey}/glm-5.3:high`, 'pi:gw/sol', 'claude:claude-opus-5-5'];
 const developSteps: StepIn[] = [
-  { id: 'build', budget: { wall_minutes: 60, tool_minutes: 0 }, host_effective: { models: ['pi:gw/sol'], from: 'step_tiers.default' },
+  { id: 'build', budget: { wall_minutes: 60, tool_minutes: 0 }, host_effective: { models: hostChain, from: 'step_tiers.default' },
     skill: { name: 'build', description: '构建', file: '/release/workflows/_shared/skills/build.md', from: 'shared', commands: [] } },
   { id: 'review', gate: true, on_fail: 'build', host_effective: { models: ['pi:example-gateway/model-a'], from: 'bundle' } },
   { id: 'sync' },
@@ -132,6 +135,10 @@ type Options = {
   admin?: boolean;
   /** The local lane `notes` was published by the old editor: the one-time migration offers it. */
   migration?: boolean;
+  /** The projects the workspace maps on the AIHub `public` (default the fixture's polyforge). */
+  projects?: string[];
+  /** The host's Harness catalogs (GET /api/settings), which name the chain's models; none: the read fails. */
+  catalogs?: Json;
   /** team-review's v2 carries a step whose network access is looser than the default (OD-AM15). */
   looser?: boolean;
   /**
@@ -201,7 +208,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     registry: options.oldHub ? 'absent' : 'ok', ...(options.oldHub ? { issue: options.hubIssue ?? absentText } : {}), me: options.oldHub ? null : me,
     catalog: options.oldHub ? [] : [...publics.values()].filter(item => item.status === 'active').map(publicRow).sort((a, b) => a.name.localeCompare(b.name)),
     deleted: options.oldHub ? [] : [...publics.values()].filter(item => item.status === 'deleted').map(publicRow),
-    projects: ['polyforge'], canInstall: !options.oldHub && !options.noInstall,
+    projects: options.projects ?? ['polyforge'], canInstall: !options.oldHub && !options.noInstall,
     installs: options.oldHub ? [] : [...installs].map(([name, version]) => installRow(name, version)) }];
   // The public AIHub's market: one lane, tidy, with a script; copied into `public` under its name or another.
   const marketUrl = 'http://market.example';
@@ -325,6 +332,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     const body = method === 'GET' || method === 'DELETE' ? {} : (request.postDataJSON() ?? {}) as Json;
     if (method !== 'GET') bodies.push({ path: pathname, method, body });
     const workspace = searchParams.get('workspace') ?? '';
+    if (pathname === '/api/settings' && options.catalogs) return send({ harnessCatalogs: options.catalogs });
     if (pathname === '/api/workflows' && method === 'GET') {
       return send({ workspace, workflowsDir: '/release/workflows', builtin: ['develop', 'epic', 'integrate', 'micro', 'release'].map(name => row(name, 'builtin')),
         // By name, as the host lists them.
@@ -379,7 +387,8 @@ async function fakeHost(page: Page, options: Options = {}) {
       return send(started);
     }
     if (pathname === '/api/workflow-analyses' && method === 'GET') {
-      return send({ analyses: analyses.filter(item => item.lane === searchParams.get('lane')).map(item => ({ id: item.id, state: item.state })) });
+      return send({ analyses: analyses.filter(item => item.lane === searchParams.get('lane') && item.project === searchParams.get('project'))
+        .map(item => ({ id: item.id, state: item.state })) });
     }
     const analysisMatch = pathname.match(/^\/api\/workflow-analyses\/(la_[0-9a-f]+)$/);
     if (analysisMatch && method === 'GET') {
@@ -649,9 +658,10 @@ test('a built-in workflow is read-only: its DAG, step table, documents and check
   await expect(detail(page).locator('.wf-steps-source')).toHaveText('定义：内置 _shared');
   await expect(table.locator('tbody th small')).toHaveCount(0);
   await expect(table.locator('tr[data-step="build"]')).toContainText('build内置 _shared');
-  await expect(table.locator('tr[data-step="build"]')).toContainText('pi:gw/sol（主机默认回退链）');
+  // Without the host's model catalogs, each model by its own ID; a connection's internal key never shows.
+  await expect(table.locator('tr[data-step="build"]')).toContainText('glm-5.3 · 思考 高 → sol → claude-opus-5-5 · Claude Code（主机默认回退链）');
   await expect(table.locator('tr[data-step="review"]')).toContainText('门禁 · build');
-  await expect(table.locator('tr[data-step="review"]')).toContainText('pi:example-gateway/model-a（工作流自带（bundle））');
+  await expect(table.locator('tr[data-step="review"]')).toContainText('model-a（工作流自带（bundle））');
   await expect(table.locator('tr[data-step="merge"]')).toContainText('锁 merge');
   await expect(detail(page).getByRole('status').filter({ hasText: '校验通过' })).toBeVisible();
   // Documents: the README rendered, each step's definition (from _shared) folded.
@@ -1002,6 +1012,42 @@ test('a step\'s access shows in the step table and the inspector, and is edited 
 });
 
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
+
+// The host's Harness catalogs as 设置 reads them: a managed connection (named by providerName), a provider of the user's
+// own, Claude Code.
+const chainCatalogs = {
+  pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: managedKey, providerName: 'gmi-sub2' }, { id: 'sol', name: 'Sol', provider: 'gw' }],
+  claude: [{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }],
+};
+const namedChain = 'GLM 5.3 · gmi-sub2 · 思考 高 → Sol · gw → Claude Opus 5.5 · Claude Code（主机默认回退链）';
+
+/** 本机模型 of develop's build step names each model as 设置 does; the full candidates only in its title. */
+async function expectNamedChain(page: Page) {
+  await group(page, '内置工作流').getByRole('button', { name: /^develop/ }).click();
+  const cell = detail(page).getByRole('region', { name: '步骤表' }).locator('tr[data-step="build"] td[data-label="本机模型"]');
+  await expect(cell).toHaveText(namedChain);
+  await expect(cell.locator('[title]')).toHaveAttribute('title', hostChain.join(' → '));
+  await expect(detail(page)).not.toContainText(/polyforge-[0-9a-f]{8}/);
+}
+
+test('本机模型 names a chain\'s models as 设置 does: a managed connection by its name, never its polyforge-<uuid> key', async ({ page }, info) => {
+  await fakeHost(page, { catalogs: chainCatalogs });
+  await page.goto(url);
+  await expectNamedChain(page);
+  await page.screenshot({ path: info.outputPath('wf-chain-1440.png') });
+});
+
+test.describe('on a phone, 本机模型', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
+
+  test('names a chain\'s models on the step card as on a desktop', async ({ page }, info) => {
+    await fakeHost(page, { catalogs: chainCatalogs });
+    await page.goto(url);
+    await expectNamedChain(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: info.outputPath('wf-chain-390.png'), fullPage: true });
+  });
+});
 
 test.describe('on a phone', () => {
   // A touch screen at the phone layout (owner 12-04 Q4: workflows stay read-only on a phone; polyforge#318: no drafts).
@@ -1587,6 +1633,55 @@ test('分析 an installed lane someone else published: its statistics, versions,
   await expect(composer).toHaveValue(/^请按下面 1 条改进意见修改工作流 team-review。/);
   await expect(composer).toHaveValue(/证据：polyforge#2、polyforge#3、polyforge#4，共 5 次（发现 F2）\n   建议改动：在 build 的说明里加一份交付前自查清单/);
   await expect(composer).not.toHaveValue(/max_rewinds/);
+});
+
+test('分析 opens with the latest analysis\'s own choices — all projects, its window, its version — and another project with its own or the defaults', async ({ page }, info) => {
+  await fakeHost(page, { projects: ['polyforge', 'sandbox', 'web'], analyses: { starts: [], existing: [
+    analysisOf({ all_projects: true, version: 'v2', since: '2026-11-07T00:00:00Z' }),
+    analysisOf({ id: 'la_00000000000000b2', project: 'sandbox', since: '2026-06-10T00:00:00Z' })] } });
+  await page.goto(url);
+  await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+  await detail(page).getByRole('button', { name: '分析' }).click();
+  const dialog = analysisDialog(page, 'team-review');
+  const all = dialog.getByRole('checkbox', { name: '包括这个 AIHub 上我能读的所有项目' });
+  const days = dialog.getByRole('combobox', { name: '时间' });
+  const version = dialog.getByRole('combobox', { name: '版本' });
+  const choices = async (checked: boolean, window: string, picked: string) => {
+    await expect(all).toBeChecked({ checked });
+    await expect(days).toHaveValue(window);
+    await expect(version).toHaveValue(picked);
+  };
+  // Run over all readable projects, the last 30 days, v2: the choices say so, as the result line does.
+  await expect(dialog.locator('[data-analysis]')).toContainText('版本 v2 · 2026-11-07 至 2026-12-07 · 所有可读项目');
+  await choices(true, '30', 'v2');
+  await page.screenshot({ path: info.outputPath('analysis-choices-1440.png') });
+  // The owner may change them before 重新分析; another project reads its own latest.
+  await all.uncheck();
+  await days.selectOption('90');
+  await dialog.getByRole('combobox', { name: '项目' }).selectOption({ label: 'sandbox' });
+  await expect(dialog.locator('[data-analysis]')).toContainText('2026-06-10 至 2026-12-07 · 项目 sandbox');
+  await choices(false, '180', '');
+  // A project never analyzed: the defaults.
+  await dialog.getByRole('combobox', { name: '项目' }).selectOption({ label: 'web' });
+  await expect(dialog.getByText('这条工作流还没有分析过。')).toBeVisible();
+  await choices(false, '90', '');
+  await dialog.getByRole('combobox', { name: '项目' }).selectOption({ label: 'polyforge' });
+  await choices(true, '30', 'v2');
+});
+
+test.describe('on a phone, the latest analysis\'s choices', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
+
+  test('read with it, nothing to change', async ({ page }, info) => {
+    await fakeHost(page, { analyses: { starts: [], existing: [analysisOf({ all_projects: true })] } });
+    await page.goto(url);
+    await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+    await detail(page).getByRole('button', { name: '分析' }).click();
+    const dialog = analysisDialog(page, 'team-review');
+    await expect(dialog.locator('[data-analysis]')).toContainText('所有可读项目');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: info.outputPath('analysis-choices-390.png'), fullPage: true });
+  });
 });
 
 test('分析 says when there is nothing to improve, and too few tickets', async ({ page }) => {

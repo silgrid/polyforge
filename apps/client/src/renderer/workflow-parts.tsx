@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
+import { candidateName, candidateText } from './model-label.ts';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
+import type { SettingsHarnessCatalogs } from './settings/types.ts';
 import type { Chain, FileDiff, Finding, Lane, LaneStep } from './workflow-client.ts';
 import type { FileText, SimRun, Timeline } from './workflow-model.ts';
 import { accessSummary, accessText, timeline } from './workflow-model.ts';
@@ -10,6 +12,17 @@ export function chainSource(chain: Chain) {
   if (!chain.models.length) return 'Harness 缺省模型';
   if (chain.from === 'step_tiers.default') return '主机默认回退链';
   return `工作流自带（${chain.from || '占位'}）`;
+}
+
+/** The host's Harness catalogs, once read: they name a chain's models as 设置 does. */
+export const HostCatalogs = createContext<SettingsHarnessCatalogs | undefined>(undefined);
+
+/** 本机模型: each candidate by its model and connection, the full candidates left to the title. */
+function HostChain({ chain }: { chain: Chain }) {
+  const catalogs = useContext(HostCatalogs);
+  if (!chain.models.length) return <>{chainSource(chain)}</>;
+  return <span title={chain.models.join(' → ')}>
+    {`${chain.models.map(candidate => candidateText(candidateName(candidate, catalogs))).join(' → ')}（${chainSource(chain)}）`}</span>;
 }
 
 const flags = (step: LaneStep) => [step.waivable && '可豁免', step.skippable && '可跳过', step.rewind_only && '仅回退',
@@ -42,7 +55,7 @@ export function StepTable({ steps }: { steps: readonly LaneStep[] }) {
         <th scope="row"><code>{step.id}</code>{!shared && <small>定义：{source(step.definition.from)}</small>}</th>
         <td data-label="Skill">{step.skill ? <><code>{step.skill.name}</code><small>{source(step.skill.from)}</small></> : none}</td>
         <td data-label="门禁">{step.gate ? <>门禁{step.on_fail ? <> · <code>{step.on_fail}</code></> : ' · 失败即结束'}</> : none}</td>
-        <td data-label="本机模型">{step.host_effective.models.length ? `${step.host_effective.models.join(' → ')}（${chainSource(step.host_effective)}）` : chainSource(step.host_effective)}</td>
+        <td data-label="本机模型"><HostChain chain={step.host_effective} /></td>
         <td data-label="预算">{step.budget.wall_minutes ? `${step.budget.wall_minutes} 分钟` : <span className="wf-muted">未设</span>}</td>
         <td data-label="标记">{flags(step).length ? flags(step).join('、') : none}</td>
         <td data-label="资源">{[step.resources.admission && `准入 ${step.resources.admission}`, step.resources.locks.length && `锁 ${step.resources.locks.join(', ')}`,
@@ -60,7 +73,7 @@ export function StepInspector({ step, onClose }: { step: LaneStep; onClose: () =
   const rows = ([
     ['门禁', 'gate', step.gate ? '是' : '否'],
     ['失败回退至', 'on_fail', step.on_fail || '—'],
-    ['本机模型', 'host_effective', step.host_effective.models.length ? `${step.host_effective.models.join(' → ')}（${chainSource(step.host_effective)}）` : chainSource(step.host_effective)],
+    ['本机模型', 'host_effective', <HostChain chain={step.host_effective} />],
     ['预算', 'budget', step.budget.wall_minutes ? `${step.budget.wall_minutes} 分钟` : '未设'],
     ['标记', 'flags', flags(step).join('、') || '—'],
     ['Skill', 'skill', step.skill ? `${step.skill.name}（${source(step.skill.from)}）` : '—'],
