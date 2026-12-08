@@ -10,8 +10,8 @@
 #   local     v0.2.4 with its built-in AIHub: seed, upload the kit through Pi Web's file browser, export (probe → build),
 #             download the package through Pi Web (checked against its .sha256); then a v0.3 host's 「数据迁移」 pulls
 #             the package over SSH from the running v0.2.4 container and imports it (①②③)
-#   external  the same against a team AIHub the workstation reaches as hub.mige.test: the previous release's AIHub image
-#             serves the v0.2.4 side (v0.2.4 has no word for the newer store's draft status), then this build's aihub
+#   external  the same against a team AIHub the workstation reaches as hub.mige.test: the last AIHub image v0.2.4 works with
+#             (--team-hub-image) serves the v0.2.4 side (v0.2.4 has no word for the newer store's draft status), then this build's aihub
 #             migrates the store (deploy/sql, as a shared AIHub's upgrade does) and the import reads it
 #   v03       v0.3 → v0.3: 「⋯ → 导出」 on one host, 「数据迁移」 (the path typed by hand) on another
 # Docker resources are named ${MIGE_PREFIX}* (default pf-migrate-e2e-) and removed on exit unless --keep; v0.3 hosts
@@ -24,8 +24,8 @@
 # (2.1.326+) on this machine; docker, pi and claude are taken from PATH, else from $HOME/.local/bin.
 # Usage: run.sh --g-repo DIR [--g-ref REF] [--work DIR] [--only PHASES] [--keep]
 #               [--pf-artifact DIR] [--web DIR] [--fakepi-v03 F] [--fakepi-v024 F] [--v024-image IMAGE] [--team-hub-image IMAGE]
-#   --team-hub-image  the external phase's first AIHub (default ghcr.io/silgrid/polyforge-aihub:v0.3.0-rc.1); taken from
-#               this machine's images, never pulled
+#   --team-hub-image  the external phase's first AIHub, the last one v0.2.4 works with (the release kit passes its
+#               pinned MIGE_TEAM_HUB_IMAGE); required with the external phase; taken from this machine's images, never pulled
 #   --g-ref     the G commit pf and the fake harness are built from (default HEAD); v0.2.4 always from tag v0.2.4
 #   the prebuilt inputs skip their build; built inputs are cached in <work>/build, so phases can run one call at a time
 # Exit 0 when no check failed. The report is <work>/report.txt (PASS / FAIL / KNOWN = a defect outside the migration
@@ -36,7 +36,7 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 V=$(cd -- "$here/../../.." && pwd -P)
 P=${MIGE_PREFIX:-pf-migrate-e2e-}
 work='' g='' gref=HEAD only='kit,local,external,v03' keep=no artifact='' web='' fakepi3='' fakepi2='' image=''
-hubimage=ghcr.io/silgrid/polyforge-aihub:v0.3.0-rc.1
+hubimage=''
 while (($#)); do
   case $1 in
     --g-repo) g=$2; shift 2 ;; --g-ref) gref=$2; shift 2 ;; --work) work=$2; shift 2 ;; --only) only=$2; shift 2 ;; --keep) keep=yes; shift ;;
@@ -46,6 +46,7 @@ while (($#)); do
   esac
 done
 [[ -n $g || ( -n $artifact && -n $fakepi3 && -n $fakepi2 && -n $image ) ]] || { echo 'run.sh: --g-repo is required (or every prebuilt input)' >&2; exit 2; }
+[[ -n $hubimage || ,$only, != *,external,* ]] || { echo 'run.sh: the external phase needs --team-hub-image (the last AIHub image v0.2.4 works with)' >&2; exit 2; }
 work=${work:-$(mktemp -d "${TMPDIR:-/tmp}/pf-migrate-e2e.XXXXXX")}
 mkdir -p "$work"
 work=$(cd -- "$work" && pwd -P)

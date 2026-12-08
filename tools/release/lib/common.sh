@@ -48,6 +48,11 @@ LEGACY_IMAGE_arm64=polyforge-workstation-kiri:286-dev25-arm64
 M_VERSION=0.3.0-dev.26
 M_IMAGE_amd64=polyforge-workstation-kiri:286-dev26-amd64
 M_IMAGE_ID_amd64=sha256:3a13413d188b3905645572ac3ec35ece1307ece3bf35027e8efa37ed284aaabe
+# migrate-e2e's external mode: the team AIHub a v0.2.4 workstation prepares its data against. It must be the last AIHub
+# v0.2.4 still works with (later stores file new work items as draft, which v0.2.4 has no word for), not the previous
+# release: pinned by ID, never pulled; RELEASE_MIGE_TEAM_HUB_IMAGE and RELEASE_MIGE_TEAM_HUB_IMAGE_ID swap it.
+MIGE_TEAM_HUB_IMAGE=${RELEASE_MIGE_TEAM_HUB_IMAGE:-ghcr.io/silgrid/polyforge-aihub:v0.3.0-rc.1}
+MIGE_TEAM_HUB_IMAGE_ID=${RELEASE_MIGE_TEAM_HUB_IMAGE_ID:-sha256:1fdc7f86c763001e44f0e824a9b063f117cf46bd8c0f78667c985490bd844a79}
 BUNDLE_HTTP=pf286-dev-bundle-http                # the retired old channel's server: cleanup_prefix never removes it, should it still run
 # Caddy for the Linux HTTPS front: pinned by image ID and source digest (plan-v2 §4.2 installer.caddy), shipped as a
 # zstd docker save under deps/amd64/ and kept for good in ARTIFACTS/caddy (one file, its name never takes other bytes).
@@ -572,6 +577,12 @@ dryval() {   # dryval PLACEHOLDER CMD...: CMD's output, or PLACEHOLDER in a dry 
   local placeholder=$1
   shift
   if dry; then printf '%s' "$placeholder"; else "$@"; fi
+}
+mige_hub_image_ok() {   # migrate-e2e's team AIHub image (MIGE_TEAM_HUB_IMAGE*) is on this machine with its pinned ID
+  local id
+  id=$(docker image inspect --format '{{.Id}}' "$MIGE_TEAM_HUB_IMAGE" 2> /dev/null) || id=''
+  [[ $id == "$MIGE_TEAM_HUB_IMAGE_ID" ]] ||
+    { echo "$MIGE_TEAM_HUB_IMAGE 不在或 ID 不是 $MIGE_TEAM_HUB_IMAGE_ID（换镜像时 RELEASE_MIGE_TEAM_HUB_IMAGE 与 RELEASE_MIGE_TEAM_HUB_IMAGE_ID 一起给）"; return 1; }
 }
 
 # ---------------------------------------------------------------- per-step watchdog (RELFLOW D)
