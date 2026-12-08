@@ -29,7 +29,7 @@ import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
 import { HistoryImageSession } from './HistoryImages.tsx';
 import type { MessageLook } from './SessionTools.tsx';
 import type { ToolRun } from './tool-runs.ts';
-import { SessionRunningList } from './SessionRunningList.tsx';
+import { SessionStatus } from './SessionRunningList.tsx';
 import { SessionRunningDetail } from './SessionRunningDetail.tsx';
 import { WorktreeActionsContext } from './SubagentWorktree.tsx';
 import type { WorktreeActions } from './SubagentWorktree.tsx';
@@ -1891,8 +1891,6 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     </div>
     <div className="session-dock"><div className="session-dock-column">
       <div className="session-notices">
-        <SessionRunningList items={runningWork(tools, history.tools, tasks)} onOpen={key => setReveal({ key })}
-          onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))} />
         <SendQueueList ref={queuePanel} entries={queuedMessages} elsewhere={elsewhere} canRefresh={canRefresh}
           context={{ running: status.running, awaiting: status.awaiting, followUps, offline,
             blocked: pending?.phase === 'sending' ? 'sending' : pending && pending.phase !== 'sent' ? 'needs-user' : undefined }}
@@ -1923,7 +1921,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           <span title={place.title}>{place.text}</span>
           <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
         </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
-        <span className="session-state" data-tone={tone} role="status">{unavailable ? '只读' : needsConfirmation ? '待你确认' : state}</span>
+        <SessionStatus word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} tone={tone}
+          items={runningWork(tools, history.tools, tasks)} onOpen={key => setReveal({ key })}
+          onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))} />
         {needsConfirmation && showStop && !session.archived && stopButton}
         <button className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
           onClick={() => setSummaryOpen(open => !open)}>{summaryOpen ? '收起总结' : '总结'}</button>

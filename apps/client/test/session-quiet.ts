@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { runningButton, runningCount, runningList } from './running-popover.ts';
 
 // #328's replay (session-quiet.spec.ts, mobile-session-quiet.spec.ts): one turn of a real integrator session — a user
 // message, then 27 wakes over 40 minutes — desensitized (fixtures/session-quiet-replay.json: structure, roles, tool
@@ -96,7 +97,7 @@ export async function joinLastRound(page: Page, request: APIRequestContext, turn
   await routeHistory(page, 'seed-claude', () => rows.now);
   await emit(request, 'seed-claude', { type: 'agent_start' });
   await open(page, /^Claude 历史/);
-  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
   await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
   for (const [n, [entryId, row]] of turn.slice(start, -1).entries()) await emitRow(request, 'seed-claude', row, n, entryId);
   return rows;
@@ -107,7 +108,7 @@ export async function endTurn(page: Page, request: APIRequestContext, rows: { no
   rows.now = turn;
   const [entryId, last] = turn.at(-1)!;
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: { ...last, entryId } } })).ok()).toBe(true);
-  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('空闲');
 }
 
 const agentKey = (n: number) => `00000000-0000-4000-8000-${String(370 + n).padStart(12, '0')}`;
@@ -128,7 +129,7 @@ export async function runningSubagentsFold(page: Page, request: APIRequestContex
   await routeHistory(page, id, () => rows.now);
   await emit(request, id, { type: 'agent_start' });
   await open(page, name);
-  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
   await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain(id);
 
   await emit(request, id, { type: 'message_end', message: { ...plan, entryId: 'a1' } });
@@ -149,10 +150,10 @@ export async function runningSubagentsFold(page: Page, request: APIRequestContex
     isError: false, output: 'Async agent launched successfully.', agent: agent(n, 'running') }];
   rows.now = [['u1', ask], ['a1', plan], saved(1), saved(2), saved(3), ['a2', answer]];
   expect((await request.post('/__fixture/release', { data: { id, reply: { ...answer, entryId: 'a2' } } })).ok()).toBe(true);
-  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('空闲');
 
   // Answered: one fold holds the plan and the three sub-agents; nothing of them shows outside it. The list has all three.
-  const items = page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('listitem');
+  const items = (await runningList(page)).getByRole('listitem');
   await expect(items).toHaveText([/核对第 1 部分/, /核对第 2 部分/, /核对第 3 部分/]);
   await expect(thread(page).getByRole('article').filter({ hasText: '三个子 Agent 已在后台核对' })).toBeVisible();
   await expect(fold(page)).toHaveCount(1);
@@ -182,7 +183,7 @@ export async function runningSubagentsFold(page: Page, request: APIRequestContex
     await emit(request, id, { type: 'subagent_update', ...identity(n), agent: agent(n, 'completed', { result: `第 ${n} 部分无误。` }) });
     expect((await request.post('/__fixture/background', { data: { id, task: task(n, 'completed') } })).ok()).toBe(true);
   }
-  await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' })).toHaveCount(0);
+  await expect(runningCount(page)).toHaveCount(0);
   await expect(body.locator('details.session-tool .session-tool-status')).toHaveText(['已完成', '已完成', '已完成']);
   await expect(thread(page).locator('.session-tools > .session-tool-group')).toHaveCount(0);
 }
@@ -200,7 +201,7 @@ export async function backgroundLanes(page: Page, request: APIRequestContext, sh
   await routeHistory(page, 'seed-claude', () => rows.now);
   await emit(request, 'seed-claude', { type: 'agent_start' });
   await open(page, /^Claude 历史/);
-  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
   await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
   const lanes = [1, 2, 3, 4];
   const agent = (n: number, status: string) => ({ status, toolCount: 0, tools: [], background: true, agentId: `lane-${n}` });
@@ -216,7 +217,7 @@ export async function backgroundLanes(page: Page, request: APIRequestContext, sh
     isError: false, output: 'Async agent launched successfully.', agent: agent(n, 'running') }];
   rows.now = [['u1', ask], ...lanes.map(saved), ['a1', answer]];
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: { ...answer, entryId: 'a1' } } })).ok()).toBe(true);
-  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('空闲');
 
   const reply = thread(page).getByRole('article').filter({ hasText: answer.content[0].text });
   const folded = async (pass: string) => {
@@ -254,13 +255,13 @@ export async function backgroundLanes(page: Page, request: APIRequestContext, sh
   await emit(request, 'seed-claude', { type: 'agent_start' });
   await page.reload();
   await expect(thread(page).getByRole('article').filter({ hasText: done.content[0].text })).toBeVisible();
-  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
   await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
   // A lane of the first turn, sent again by the main agent, reports progress while this turn runs and after it.
   await emit(request, 'seed-claude', { type: 'subagent_update', ...identity(1), agent: agent(1, 'running') });
   rows.now = [['u2', next], ['a2', done], ['a3', say('assistant', '确认没有了。')]];
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: { ...say('assistant', '确认没有了。'), entryId: 'a3' } } })).ok()).toBe(true);
-  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('空闲');
   await expect(thread(page).locator('details.session-tool')).toHaveCount(0);
   await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*1 条消息$/);
 }
@@ -278,7 +279,7 @@ export async function thinkingTurn(page: Page, request: APIRequestContext, id: '
   await routeHistory(page, id, () => rows.now);
   await emit(request, id, { type: 'agent_start' });
   await open(page, name);
-  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
   await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain(id);
   const update = (assistantMessageEvent: object) => emit(request, id, { type: 'message_update', assistantMessageEvent });
   const at = Date.now();
@@ -325,7 +326,7 @@ export async function thinkingTurn(page: Page, request: APIRequestContext, id: '
     ['read', { type: 'tool', toolKey: read.toolKey, toolName: 'read', args: { path: 'checklist.md' }, ended: true, isError: false, output: 'ok' }],
     ['a3', answer]];
   expect((await request.post('/__fixture/release', { data: { id, reply: answer } })).ok()).toBe(true);
-  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('空闲');
 
   for (const pass of ['live', 'reload']) {
     if (pass === 'reload') {
@@ -395,14 +396,14 @@ export async function subagentWaiting(page: Page, request: APIRequestContext) {
   // A turn of the main session's runs, so the page watches the session's events.
   await emit(request, 'seed-claude', { type: 'agent_start' });
   await open(page, /^Claude 历史/);
-  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
   await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
   const seed = (task: object) => request.post('/__fixture/background', { data: { id: 'seed-claude', task: { taskId: 'wait-agent', kind: 'agent',
     label: '跑门禁', startedAt: Date.now() - 60_000, detail: 'transcript', ...task },
     transcript: { subagentType: 'general-purpose', messages: [{ role: 'user', content: 'Run the gates.' }] } } });
   const command = (taskId: string, label: string, status: string) => ({ taskId, label, startedAt: Date.now() - 30_000, status });
-  const items = page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('listitem');
   expect((await seed({ status: 'running' })).ok()).toBe(true);
+  const items = (await runningList(page)).getByRole('listitem');
   await expect(items).toHaveCount(1);
   await expect(items.first().locator('.session-running-state')).toHaveText('运行中');
   expect((await seed({ status: 'running', waiting: { since: Date.now() - 5_000,
@@ -420,18 +421,20 @@ export async function subagentWaiting(page: Page, request: APIRequestContext) {
   await expect(waiting.locator('.session-running-detail-waiting-label')).toHaveText(['跑 G2', 'run-g.sh G3']);
   await expect(waiting.locator('.session-running-detail-waiting-state')).toHaveText(['运行中', '运行中']);
   await expect(waiting.locator('pre, .session-running-detail-log')).toHaveCount(0);
-  // One reports: still waiting on the other.
+  // One reports: still waiting on the other, in the panel and (the popover opened again, which a press outside the panel
+  // closes it for) in the list.
   expect((await seed({ status: 'running', waiting: { since: Date.now() - 5_000,
     tasks: [command('wait-g2', '跑 G2', 'completed'), command('wait-g3', 'run-g.sh G3', 'running')] } })).ok()).toBe(true);
-  await expect(items.first().locator('.session-running-state')).toHaveText('· 等待后台任务（1）');
   await expect(waiting.locator('.session-running-detail-waiting-state')).toHaveText(['已完成', '运行中']);
+  await runningList(page);
+  await expect(items.first().locator('.session-running-state')).toHaveText('· 等待后台任务（1）');
   // It runs again: running, nothing waited for; then it ends and leaves the list.
   expect((await seed({ status: 'running' })).ok()).toBe(true);
   await expect(items.first()).not.toHaveAttribute('data-waiting', '');
   await expect(items.first().locator('.session-running-state')).toHaveText('运行中');
   await expect(waiting).toHaveCount(0);
   expect((await seed({ status: 'completed' })).ok()).toBe(true);
-  await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' })).toHaveCount(0);
+  await expect(runningCount(page)).toHaveCount(0);
   await expect(thread(page).locator('.session-notice-row')).toHaveCount(0);
 }
 
@@ -494,13 +497,13 @@ export async function contextColors(page: Page, request: APIRequestContext, shot
 export async function backgroundAfterSwitch(page: Page, request: APIRequestContext) {
   await emit(request, 'seed-claude', { type: 'agent_start' });
   await open(page, /^Claude 历史/);
-  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
   await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
   const task = { taskId: 'lane-x', kind: 'agent', label: 'R2 lane X', status: 'running', startedAt: Date.now() - 5_000 };
   expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task } })).ok()).toBe(true);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
-  await expect(page.locator('.session-state')).toHaveText('空闲');
-  const items = page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('listitem');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('空闲');
+  const items = (await runningList(page)).getByRole('listitem');
   await expect(items).toHaveText([/R2 lane X/]);
   const show = async (name: RegExp, answer: string) => {
     if ((page.viewportSize()?.width ?? 1280) < 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
@@ -509,10 +512,12 @@ export async function backgroundAfterSwitch(page: Page, request: APIRequestConte
   };
   await show(/^Pi 历史/, 'Pi 历史回答');
   await show(/^Claude 历史/, '流式回答完成');
-  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('空闲');
+  await runningList(page);
   await expect(items).toHaveText([/R2 lane X/]);
   // A reload opens it idle the same way.
   await page.reload();
   await show(/^Claude 历史/, '流式回答完成');
+  await runningList(page);
   await expect(items).toHaveText([/R2 lane X/]);
 }

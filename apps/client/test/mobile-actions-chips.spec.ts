@@ -8,7 +8,8 @@ import type { Locator, Page } from '@playwright/test';
 import { actions, body, buttons, checkPicker, expectKeyboardReach, expectShown, expectTimes, openNewSession, openThread, phoneApp,
   shot } from './actions-chips.ts';
 
-const elsewhere = (page: Page) => page.locator('.session-meta .session-state');
+// The meta row's start, clear of its buttons (the state, 总结).
+const elsewhere = (page: Page) => ({ tap: () => page.locator('.session-meta').tap({ position: { x: 4, y: 4 } }) });
 const touch = { height: 30, width: 44 };
 
 for (const shell of ['browser', 'android', 'ios'] as const) {

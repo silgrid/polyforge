@@ -1470,6 +1470,33 @@
   white-space: nowrap;
 }
 
+/* The state is a button (its popover lists the running sub-agents and tasks) in the look it had as a word. */
+.session-view .session-state {
+  position: relative;
+  z-index: 1;
+  min-height: 0;
+  border: 0;
+  cursor: pointer;
+}
+
+.session-view .session-state:is(:hover, [aria-expanded='true']) {
+  filter: brightness(.96);
+}
+
+/* A finger presses it anywhere within 44 px of height: the pill keeps its look, the row 10 px more room above it, inside
+   the dock's scrolling box that would clip the press area, which reaches up more than down, clear of the composer. */
+@media (any-pointer: coarse) {
+  .session-view .session-meta {
+    padding-top: 10px;
+  }
+
+  .session-view .session-state::before {
+    position: absolute;
+    inset: -16px -2px -8px;
+    content: '';
+  }
+}
+
 .session-state[data-tone='running'] {
   background: var(--blue-bg);
   color: var(--blue);

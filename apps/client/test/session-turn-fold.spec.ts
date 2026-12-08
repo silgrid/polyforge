@@ -4,6 +4,7 @@ import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { chooseTheme } from './theme-mist-fixture.ts';
 import { fontSize, fontWeight, screens } from './screens.ts';
 import { backgroundAfterSwitch, backgroundLanes, runningSubagentsFold } from './session-quiet.ts';
+import { runningButton, runningCount, runningList } from './running-popover.ts';
 
 // A finished turn folds its process — the replies and tool calls before its final answer — under one line, as pi-web
 // does; the turn in progress stays flat. Tool cards carry the design's header band, turns sit 25px apart, and running
@@ -134,7 +135,7 @@ test('the turn in progress stays flat and folds once its answer is read back; a 
   rows = [...rows, ['u3', user('检查配置')], ['a4', reply('先读配置。')], ['read2', tool(9, 'read', { path: 'workspace.yaml' })],
     ['a5', reply('流式回答完成')]];
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', entryId: 'a5' } })).ok()).toBe(true);
-  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('空闲');
   await expect(fold(page)).toHaveCount(2);
   const latest = fold(page).last();
   await expect(latest).toHaveAttribute('aria-expanded', 'false');
@@ -150,13 +151,13 @@ test('a stopped turn keeps its process open', async ({ page, request }) => {
   await openPi(page);
   await page.getByLabel('消息', { exact: true }).fill('检查配置');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
   expect((await said(request, '先读配置。', 'a1')).ok()).toBe(true);
   expect((await said(request, '已读到一半', 'a2')).ok()).toBe(true);
   rows = [...rows, ['u1', user('检查配置')], ['a1', reply('先读配置。')], ['read', tool(9, 'read', { path: 'workspace.yaml' })],
     ['a2', reply('已读到一半')]];
   await page.getByRole('button', { name: '停止', exact: true }).click();
-  await expect(page.locator('.session-state')).toHaveText('已暂停');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('已暂停');
   // Read back: the stored tool call is in place and the turn's messages are not repeated.
   await expect(thread(page).locator('details.session-tool')).toHaveCount(1);
   await expect(message(page, '已读到一半')).toHaveCount(1);
@@ -207,51 +208,85 @@ test('tool cards take pi-web\'s tone with a one-line header, and blocks sit 16px
   expect(await look()).toEqual(light);
 });
 
-test('running sub-agents list above the composer with their time, open their card, and leave the list when they end', async ({ page, request }) => {
+test('the state above the composer is a button: its popover lists the running sub-agents with their time and opens their card; it counts them', async ({ page, request }) => {
   await openPi(page);
   await expect(message(page, 'Pi 历史回答')).toBeVisible();
+  // Nothing running: no list above the composer; the state's popover says so.
+  const toggle = runningButton(page);
+  await expect(toggle).toHaveText('空闲');
+  await toggle.click();
+  await expect(page.locator('.session-running-popover')).toHaveText('没有在跑的子 Agent 或任务');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.session-running-popover')).toBeHidden();
   await page.getByLabel('消息', { exact: true }).fill('并行核对');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.locator('.session-state')).toHaveText('运行中');
-  const list = page.getByRole('list', { name: '运行中的子 Agent 和任务' });
-  await expect(list).toHaveCount(0);
+  await expect(toggle).toHaveText('运行中');
+  await expect(runningCount(page)).toHaveCount(0);
   const identity = (n: number) => ({ toolCallId: `agent-${n}`, toolName: 'Agent', toolKey: key(20 + n) });
   const running = { status: 'running', toolCount: 0, tools: [] };
   for (const n of [1, 2]) {
     expect((await emit(request, { type: 'tool_execution_start', ...identity(n), args: { description: `核对第 ${n} 部分`, run_in_background: true } })).ok()).toBe(true);
     expect((await emit(request, { type: 'subagent_update', ...identity(n), agent: running })).ok()).toBe(true);
   }
+  // The state counts them, in its colour; their list is not laid out above the composer.
+  await expect(toggle).toHaveText('运行中 · 2');
+  await expect(toggle).toHaveAttribute('data-tone', 'running');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' })).toHaveCount(0);
+  await expect(page.locator('.session-notices .session-running')).toHaveCount(0);
+
+  // Pressed, the popover opens over the button with the list as it was.
+  await toggle.click();
+  const list = page.getByRole('list', { name: '运行中的子 Agent 和任务' });
   const items = list.getByRole('button');
   await expect(items).toHaveCount(2);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect((await box(list)).y + (await box(list)).height).toBeLessThanOrEqual((await box(toggle)).y);
   await expect(items.first()).toContainText('核对第 1 部分');
   await expect(items.first()).toContainText('运行中');
   const time = items.first().locator('.session-running-time');
   await expect(time).toHaveText(/^\d+ 秒$/);
   const first = await time.textContent();
   await expect(time).not.toHaveText(first!, { timeout: 3_000 });
-  // The list sits above the meta row, in the dock.
-  expect((await box(list)).y).toBeLessThan((await box(page.locator('.session-meta'))).y);
+  // A press outside closes it; so does Esc, the focus back on the button; the keyboard opens it again.
+  await page.mouse.click(5, 5);
+  await expect(list).toHaveCount(0);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(items).toHaveCount(2);
+  await items.first().focus();
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press(' ');
+  await expect(items).toHaveCount(2);
 
+  // A row opens its card and closes the popover.
   await items.nth(1).click();
+  await expect(list).toHaveCount(0);
   const card = thread(page).locator(`details[data-tool-key="${key(22)}"]`);
   await expect(card).toHaveAttribute('open', '');
   await expect(card.locator('summary')).toBeFocused();
 
+  // Open, it follows the runs as they end and start.
+  await toggle.click();
   expect((await emit(request, { type: 'subagent_update', ...identity(1), agent: { ...running, status: 'completed', result: '第 1 部分无误。' } })).ok()).toBe(true);
   await expect(items).toHaveCount(1);
+  await expect(toggle).toHaveText('运行中 · 1');
   await expect(thread(page).locator(`details[data-tool-key="${key(21)}"] .session-tool-status`)).toHaveText('已完成');
   for (const n of [3, 4, 5, 6, 7, 8]) {
     expect((await emit(request, { type: 'tool_execution_start', ...identity(n), args: { description: `核对第 ${n} 部分` } })).ok()).toBe(true);
     expect((await emit(request, { type: 'subagent_update', ...identity(n), agent: running })).ok()).toBe(true);
   }
   await expect(items).toHaveCount(7);
-  const size = await list.evaluate(node => ({ height: node.getBoundingClientRect().height, scroll: node.scrollHeight }));
-  expect(size.height).toBeLessThanOrEqual(80);
-  expect(size.scroll).toBeGreaterThan(size.height);
+  await expect(toggle).toHaveText('运行中 · 7');
 
+  // All ended: no count, the open popover says none runs.
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
-  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(toggle).toHaveText('空闲');
   await expect(list).toHaveCount(0);
+  await expect(page.locator('.session-running-popover')).toHaveText('没有在跑的子 Agent 或任务');
 });
 
 for (const [id, detail] of [['seed-claude', true], ['seed-pi', false]] as const) {
@@ -264,14 +299,14 @@ test('background work lists as a task with its reported start; after a reload th
   await openPi(page);
   await page.getByLabel('消息', { exact: true }).fill('构建一下');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
   const bash = { toolCallId: 'bash-1', toolName: 'Bash', toolKey: key(40) };
   const startedAt = Date.now() - 65_000;
   expect((await emit(request, { type: 'tool_execution_start', ...bash, args: { command: 'npm run build', run_in_background: true } })).ok()).toBe(true);
   expect((await emit(request, { type: 'tool_execution_end', ...bash, isError: false, result: { content: [{ type: 'text', text: 'started' }] } })).ok()).toBe(true);
   const task = { type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running', startedAt, toolKey: bash.toolKey };
   expect((await emit(request, task)).ok()).toBe(true);
-  const list = page.getByRole('list', { name: '运行中的子 Agent 和任务' });
+  const list = await runningList(page);
   const item = list.getByRole('button');
   await expect(item).toHaveCount(1);
   await expect(item).toContainText('任务');
@@ -279,7 +314,7 @@ test('background work lists as a task with its reported start; after a reload th
   await expect(item.locator('.session-running-time')).toHaveText(/^1 分 \d+ 秒$/);
   // The turn ends; its background work runs on and stays listed.
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
-  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('空闲');
   await expect(item).toHaveCount(1);
 
   // A reload watches again: the workstation replays the running task, and the time still counts from its start.
@@ -287,11 +322,12 @@ test('background work lists as a task with its reported start; after a reload th
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await page.getByLabel('消息', { exact: true }).fill('再看看');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
   expect((await emit(request, task)).ok()).toBe(true);
+  await runningList(page);
   await expect(item.locator('.session-running-time')).toHaveText(/^1 分 \d+ 秒$/);
   expect((await emit(request, { ...task, status: 'completed' })).ok()).toBe(true);
-  await expect(list).toHaveCount(0);
+  await expect(runningCount(page)).toHaveCount(0);
 });
 
 // Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
