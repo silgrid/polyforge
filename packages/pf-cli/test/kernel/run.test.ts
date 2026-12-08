@@ -48,14 +48,20 @@ test('run: inside a step every data/management verb, doctor, and --profile are r
   assert.notEqual(one.stderr.includes('refused inside a workflow step'), true);
 });
 
-test('run: a task agent runs its reads and `task analysis-write` only', { timeout: 10_000 }, async () => {
+test('run: a task agent runs its reads, `task queue` and `task analysis-write` only', { timeout: 10_000 }, async () => {
   const env = { PF_TASK_ID: 'task_1', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' };
   const r = await runPf(['file', 'show', 'wi_x'], env);
   assert.deepEqual(r, {
     code: 1,
     stdout: '',
-    stderr: 'pf: DAEMON-403: pf file show wi_x refused inside a task agent: a task reads memories (`pf recall`, `pf memory show`), watch snapshots (`pf watch <wi> --once`) and, for a running analysis task, writes its own draft (`pf task analysis-write`) only (PF_TASK_ID=task_1 is set — unset it if this is not a task)\n',
+    stderr: 'pf: DAEMON-403: pf file show wi_x refused inside a task agent: a task reads memories (`pf recall`, `pf memory show`), watch snapshots (`pf watch <wi> --once`), its project\'s work items (`pf task queue`) and, for a running analysis task, writes its own draft (`pf task analysis-write`) only (PF_TASK_ID=task_1 is set — unset it if this is not a task)\n',
   });
+  // task queue passes the guard and goes to the station (here: no socket)
+  const q = await runPf(['task', 'queue'], env);
+  assert.equal(q.code, 1);
+  assert.ok(!q.stderr.includes('refused inside a task agent'), q.stderr);
+  const l = await runPf(['task', 'list'], env);
+  assert.match(l.stderr, /refused inside a task agent/);
   const v = await runPf(['version'], env);
   assert.deepEqual(v, { code: 0, stdout: 'dev\n', stderr: '' });
 });

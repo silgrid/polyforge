@@ -22,6 +22,11 @@
 //   POST /__conn/update {id, event}   the held turn of session `id` sends `event` (a thinking or call frame, say)
 //   POST /__conn/pace {start}         each runtime takes `start` ms to start, as a cold Harness does (0 by default)
 //   POST /__conn/ask {id}             the held turn of session `id` asks the owner a yes/no question (until it settles)
+//   POST /__conn/flood {id, count}    the held turn of session `id` reports its queue `count` times: the host's journal
+//                                     keeps no older event after enough of them, so a watch that lost its stream cannot
+//                                     catch up (host.ts journalEvents)
+//   POST /__conn/background {id, task} the runtime of session `id`, idle or not, reports background work `task` as it is
+//   POST /__conn/prompt {id, text}    session `id` runs prompt `text` as the host's own route takes it (its runtime starts)
 //   GET  /__conn/log                  the /api/ requests that reached the host: {method, url, replayed}
 //   GET  /__conn/sent?id=             the user messages in the session's history
 //   GET  /__conn/history?id=          every message of the session's history: [{role, text}]
@@ -48,12 +53,15 @@ await mkdir(workspace);
 await build({ configFile: 'vite.web.config.ts', logLevel: 'warn', build: { outDir: web, emptyOutDir: true, ...(process.env.CONN_NOMINIFY === '1' && { minify: false }) } });
 
 const held = new Map();
+// Each live runtime's event sink, by session: background work reports also between turns.
+const runtimes = new Map();
 const pace = { start: 0 };
 const assistant = text => ({ role: 'assistant', content: [{ type: 'text', text }], stopReason: 'stop', timestamp: Date.now() });
 const adapter = {
   available: async () => true,
   async start(input) {
     if (pace.start) await new Promise(resolve => setTimeout(resolve, pace.start));
+    runtimes.set(input.id, event => input.onEvent(event));
     return {
       async prompt(text) {
         input.onEvent({ type: 'agent_start' });
@@ -69,7 +77,10 @@ const adapter = {
       },
       async abort() { input.onEvent({ type: 'agent_settled', aborted: true }); },
       async answer() { /* no dialogs */ },
-      close() { held.delete(input.id); },
+      close() {
+        held.delete(input.id);
+        runtimes.delete(input.id);
+      },
     };
   },
 };
@@ -188,6 +199,21 @@ async function control(req, res, url) {
     case '/__conn/ask': {
       const turn = await heldTurn(input.id);
       turn.emit({ type: 'extension_ui_request', id: `ask-${input.id}`, method: 'confirm', title: '继续吗？', message: '确认后继续。' });
+      return answer(res, 200, { ok: true });
+    }
+    case '/__conn/flood': {
+      const turn = await heldTurn(input.id);
+      for (let i = 0; i < Number(input.count); i++) turn.emit({ type: 'queue_update', steering: [], followUp: [] });
+      return answer(res, 200, { ok: true });
+    }
+    case '/__conn/prompt': {
+      await host(`/api/agent/${input.id}`, 'POST', { type: 'prompt', message: input.text });
+      return answer(res, 200, { ok: true });
+    }
+    case '/__conn/background': {
+      const emit = runtimes.get(input.id);
+      if (!emit) return answer(res, 409, { error: `no runtime for ${input.id}` });
+      emit({ type: 'background_task', ...input.task });
       return answer(res, 200, { ok: true });
     }
     case '/__conn/settle': {

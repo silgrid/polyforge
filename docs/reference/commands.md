@@ -333,7 +333,20 @@ decision the daemon writes the facts the report states — item 1's
 ticket's reserved attrs `components` and `foundational`
 (`PUT /work-items/{id}/analysis-facts`, on the round's machine-signed
 client); a report without both lines writes neither, and the daemon
-logs why. A finished analysis task is
+logs why. Before each candidate's run the daemon clones every repository
+of the ticket from the workspace's `.repo/<repo>` into the task's
+`scratch/tasks/<task id>/head/<repo>` (`git clone --shared`, detached at
+the clone's `origin/<default branch>`, else its HEAD) and names the clones
+in the prompt: the analysis reads the code a change would start from,
+whatever branch the workspace clone is on; a repository that cannot be
+cloned is logged and left out. The report's item 4 compares the ticket,
+one by one, with the work items `pf task queue` lists and ends with one
+line `依赖：after #N[, after #M]` (or `依赖：无`); when the ticket is made
+ready — by the daemon's decision or by `pf file analysis confirm` — each
+`after #N` becomes the edge "#N blocks this ticket", written before the
+ready move so the claim waits for it (an existing edge is no change; the
+daemon logs a refused edge and decides on, while `confirm` stops with the
+refusal and writes nothing more). A finished analysis task is
 decided by the daemon, mechanically from the report (items 1, 2, 7, 8 and 9):
 questions that name a trigger (与已有裁定冲突、改变产品行为、删除数据或对外写入、
 凭据或权限、验收写不清), an acceptance criterion with no command and observable
@@ -1348,6 +1361,7 @@ pf task list [--json]
 pf task show <id> [--json]
 pf task cancel <id>
 pf task analysis-write --content <text|@file|->   (a running analysis task only)
+pf task queue [--q <keyword>] [--json]   (a running task only)
 ```
 
 A task is ONE fresh harness agent started from a prompt (no session
@@ -1401,6 +1415,19 @@ attempt reports its own; it is never persisted. The human `pf task show`
 text output is unchanged — `context` is a `--json` field. It is not
 `tokens_consumed`: that is the cumulative fresh budget spend, while
 `context` is the fill of the current conversation.
+
+`pf task queue` is a running task's one read of its project's work items
+(`GET /task/work-items`, `docs/reference/uds-routes.md`): every unfinished
+work item, and every one finished since the project's last release or 30
+days ago, whichever is earlier — the window's start is the header line's
+`since`; each with its status, goal, the analysis facts (`components`,
+`foundational`; `unknown` when not recorded) and its analysis's expected
+paths, and for a work item this machine runs, its current step and the
+files its capsule repos changed (`running here:`). `--q <keyword>` searches
+the work items finished before the window instead (slug, goal and content,
+case-insensitive, at most 20). `--json` re-emits the station's answer. The
+task's own ticket is not listed, and the project is always the task's own:
+outside a running task the station refuses it `DAEMON-403`.
 
 - **Trust: the same as a session agent's.** A task agent runs with the
   station user's own filesystem and network reach — there is no OS-level
@@ -1483,8 +1510,9 @@ text output is unchanged — `context` is a `--json` field. It is not
   50 and the last 7 days. Nothing is sent to aihub or memory, and a
   finished task is read through `pf task list|show` (dev.29 records no
   decision-feed entry for it, cut-list D1).
-- Inside a task, `pf recall`, `pf memory show`, `pf watch <wi> --once` and,
-  for a running analysis task, `pf task analysis-write` work; every other
+- Inside a task, `pf recall`, `pf memory show`, `pf watch <wi> --once`,
+  `pf task queue` and, for a running analysis task, `pf task analysis-write`
+  work; every other
   `pf` verb is refused with `DAEMON-403`. The refusal is an
   accident guard, not a boundary: no aihub key is placed in the spawn env and
   `pf` clears it in task mode, but the shared `HOME` keeps `cli.toml` (and
@@ -1801,6 +1829,7 @@ pf step memory show <id>
 pf step remember --type experience.wrap --title S [--tags a,b] <content | - | @file>
 pf step lock-check --repo <claim repo name>
 pf step heavy [--] <command> [args]...
+pf step env deploy <env>
 pf step hub get <wi>
 pf step hub list [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]
 pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]... [--relation KIND:ID]...
@@ -1866,6 +1895,29 @@ past it the verb exits **75** with nothing run, and the same line run
 again keeps its place for 90 s. The command sees both bounds shortened
 by the time it waited. A killed verb's slot ends 90 s after its last
 renewal; every slot of a dispatch ends with its accepted hand-off.
+
+`pf step env deploy <env>` (`env.deploy`) has the daemon deploy one
+environment the project's repositories declare (`.polyforge/envs/<env>.json`,
+[config.md](config.md#environment-declarations)) at the calling work
+item's commits — each capsule clone's HEAD, a repository the capsule does
+not hold at its default branch's head — and record the outcome on the work
+item (attrs `env_deploy`). The work item is the token's; the step names the
+environment and nothing else, and gets back the outcome and the redacted
+tail of the output: never a variable's or a credential's value, an address
+or a host path (the values stay in this host's files and reach only the
+deploy's own processes). A `personal` environment runs deploy and health; a
+`shared` one runs deploy, health and e2e under the project's AIHub lease of
+kind `env` — one run at a time across every host — and then its teardown,
+whatever came of the run (a teardown's failure is noted in the detail, never
+the result). A `production` environment is refused `DAEMON-409`. It prints
+`env <env> (<kind>) at <commit>: <result>: <detail>`, the evidence line and
+the tail. Exit **0** on `ok` and on `skipped` (this host holds no values for
+the environment: the detail names the missing ones, nothing ran, nothing is
+recorded), **1** on `failed` or `timeout`; a shared environment another run
+holds (`busy`, the holder named) is asked again every 10 s until half the
+step's shell-call bound, then exit **75**, and the same line run again asks
+anew. Reach: step agents only — a step deploys only for its own work item
+and never reads or sets a value (`pf ops envs` is the operator's face).
 
 Inside a workflow step only: the step's one way to
 reach the daemon, and through it aihub. Outside a step (no `PF_WI_ID` +
@@ -2864,11 +2916,18 @@ the param on the step; class `live`: composed at every dispatch)
 a step-key write needs the running station and the workflows dir it names
 (`CORE-501` otherwise; see the [config page](config.md)).
 
-**Cells.** A Cell is added, repaired, given a new key and removed in
+**Cells.** A Cell is added, repaired, given a new key, moved to another
+address of its AIHub and removed in
 the host page's Settings › AIHub, which writes its `cli-<profile>.toml` through the
 same writer and validator and has the Host apply it (`POST /profiles`;
 a key is verified against the Cell's AIHub identity first, `POST
-/profiles/{profile}/verify-key` — [UDS routes](uds-routes.md)). The Cell
+/profiles/{profile}/verify-key`; a new address is checked and registered
+first, `POST /profiles/{profile}/prepare-server`, and a refused apply puts
+the old address back — [UDS routes](uds-routes.md)). A new address is taken
+only for a named Cell and only when it answers the Cell's key with the Hub
+user its `identity.json` records; the mapping, key and settings stay, and
+the Cell switches once idle (the [config page](config.md), connection-change).
+On a phone the address is read only. The Cell
 lifecycle has no `pf` verb (cut-list O1): the api key never passes through
 a command line or a model. `pf ops status` shows each Cell's state.
 

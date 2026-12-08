@@ -1,0 +1,7 @@
+{
+  "commit": "4501aa57637760a825dc81549040f45e7d4db2b9",
+  "describe": "v0.3.0-rc.2-153-g4501aa576",
+  "pf_under_test": "lane R3-RELATIONS working tree",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestStepTaskRecallNoWriterFilter,TestSubmitAdoptRefusedInATask,TestVerbMemoryRedactUnreachableByAgents,TestVerbRememberNewFlagsStayRefusedToAgents,TestW72AnalysisWriteAllowedOnlyInAnalysisTask,TestTaskModeRoutesMemoryToTheTaskFaceAndRefusesTheRest",
+  "recorded_at": "2026-12-08T08:55:43.682Z"
+}

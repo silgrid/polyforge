@@ -1,6 +1,6 @@
 // cell.ts — the Cell lifecycle ops of this Host (polyforge#286 dev.29 C4;
 // Go: internal/polyforge/cli/verbs_cell.go). O-a (owner 12-04): the
-// lifecycle actions (add, update, repair, rotate-key, remove, cleanup) have
+// lifecycle actions (add, update, repair, rotate-key, set-server, remove, cleanup) have
 // no CLI verb any more — these ops are what the station's cells module (F1)
 // and the workstation launcher (F2: hub.mjs bindHubKey) call, with the same
 // checks, writes and Host requests the Go verbs made. `pf cell list`, the
@@ -227,6 +227,120 @@ export const cellRotateKey: Op<CellRotateKeyInput, RotateKeyResult> = async (ctx
   if (rr.outcomes !== null) res.outcomes = rr.outcomes;
   for (const o of rr.outcomes ?? []) {
     if (o.key === 'api_key') {
+      res.status = o.status;
+      res.detail = o.detail;
+    }
+  }
+  return res;
+};
+
+export interface CellSetServerInput {
+  /** a named Cell (the default Cell's address is the Host's own) */
+  profile: string;
+  /** the new address of the same AIHub */
+  server: string;
+}
+
+/** cellSetServer's answer. */
+export interface SetServerResult {
+  profile: string;
+  /** the Cell's file the address was written to */
+  path: string;
+  /** the new address, normalized */
+  server: string;
+  /** the Hub user the new address answers the Cell's key for */
+  hub_user: string;
+  /** the server outcome of the Host's apply (pending-drain), "unchanged", or "saved" when no station answered the apply */
+  status: string;
+  detail?: string;
+  outcomes: cli.ConfigKeyOutcome[];
+}
+
+/**
+ * `cell set-server`: the Host checks the new address (it must answer the Cell's key for the same AIHub user) and
+ * registers it, then the address is written into the Cell's file and the Host applies it. A refused check, or no
+ * station to ask, writes nothing; a refused apply puts the old address back, so the Cell keeps its connection.
+ */
+export const cellSetServer: Op<CellSetServerInput, SetServerResult> = async (ctx, input) => {
+  const { profile } = input;
+  const dir = cellDir(ctx);
+  if (profile === DefaultProfile) throw new Error("cell set-server: the default Cell's AIHub address is the Host's own; it is not changed in place");
+  if (validNamedProfile(profile) !== '') throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
+  const path = join(dir, cellFileName(profile));
+  let cur: string;
+  try {
+    cur = gostd.readGoText(path);
+  } catch (err) {
+    if ((err as { code?: string }).code === 'ENOENT') throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
+    throw new Error(`cell set-server: ${gostd.readFileError(path, err).message}`, { cause: err });
+  }
+  const server = gostd.trimSpace(input.server);
+  try {
+    normalizeServer(server);
+  } catch (err) {
+    throw new Error(`cell set-server: ${(err as Error).message} — nothing was written`, { cause: err });
+  }
+  const oldServer = parseConfigText(path, cur).server;
+  const setServer = (to: string) => (text: string): string => {
+    const c = new ConfigLines(text);
+    c.setFlat('server', to);
+    return c.toString();
+  };
+  try {
+    parseConfigText(path, setServer(server)(cur));
+  } catch (err) {
+    throw suffixed(new WrappedError('cell set-server: ', err), ' — nothing was written');
+  }
+  let raw: RawJSON;
+  try {
+    raw = await callEngine(ctx.engine, 'POST', `/profiles/${profile}/prepare-server`, { body: { server }, signal: ctx.signal });
+  } catch (err) {
+    if (!noStationAnswer(err)) throw err;
+    throw new PfError(ERROR_CODES.ErrDaemonGone, `cell set-server: no daemon answers (${(err as Error).message}), so the new address cannot be checked against Cell ${profile}'s AIHub identity — nothing was written; start the station and retry`);
+  }
+  let v: { server?: string; user?: string };
+  try {
+    v = JSON.parse(raw.toString('utf8')) as { server?: string; user?: string };
+  } catch (err) {
+    throw new Error(`cell set-server: unreadable prepare-server answer: ${(err as Error).message} — nothing was written`, { cause: err });
+  }
+  const res: SetServerResult = { profile, path, server: v.server ?? '', hub_user: v.user ?? '', status: 'unchanged', outcomes: [] };
+  let unchanged = false;
+  try {
+    unchanged = normalizeServer(oldServer) === res.server;
+  } catch {
+    unchanged = false;
+  }
+  if (unchanged) return res;
+  try {
+    await editConfigFile(path, setServer(server));
+  } catch (err) {
+    throw suffixed(new WrappedError('cell set-server: ', err), ' — the file keeps its old server');
+  }
+  let applied: RawJSON | null;
+  try {
+    applied = await hostCall(ctx, 'POST', '/profiles', { profile });
+  } catch (err) {
+    const ae = asPfError(err)!;
+    await editConfigFile(path, setServer(oldServer));
+    // the station drops what it registered once the file is back on the address it serves
+    await hostCall(ctx, 'POST', '/profiles', { profile }).catch(() => null);
+    throw new PfError(ae.code, `cell set-server: the Host did not apply the new address (${ae.detail}) — the file keeps its old server`);
+  }
+  if (applied === null) {
+    res.status = 'saved';
+    res.detail = 'no daemon answers the apply: the Host applies the file at its next start (the registered address change resumes there)';
+    return res;
+  }
+  let rr: cli.ConfigReloadResponse;
+  try {
+    rr = decode(cli.ConfigReloadResponse, applied.toString('utf8'));
+  } catch (err) {
+    throw new WrappedError(`cell set-server: the new address was written to ${path}, but the Host's apply answer is unreadable: `, err);
+  }
+  if (rr.outcomes !== null) res.outcomes = rr.outcomes;
+  for (const o of rr.outcomes ?? []) {
+    if (o.key === 'server') {
       res.status = o.status;
       res.detail = o.detail;
     }

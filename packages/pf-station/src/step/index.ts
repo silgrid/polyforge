@@ -1,5 +1,5 @@
 // @polyforge/pf-station/step — the station's step face (polyforge#286 dev.29 E1): POST /step/call (handoff, ask,
-// recall, memory.show, remember, lock-check, hub.<verb>) and the station-side pieces it shares — the hub writes'
+// recall, memory.show, remember, lock-check, hub.<verb>, heavy.<verb>, env.deploy) and the station-side pieces it shares — the hub writes'
 // sink, keyed filing, the claim-time recall snapshot, the session writer stamp, the Cell step environment.
 // Go: internal/polyforge/daemon/{stepcall,stephandoff,stephub,stepmem,memface,keyedfile,writerstamp,stepenv}.go.
 //
@@ -25,6 +25,7 @@ export { recallSnapshot, memSearch, snapshotExcerptRunes, type MemSearchHit } fr
 export { stampSessionWriter, memoryCreateBizPath } from './writerstamp.ts';
 export { cellStepEnv, configFile, deployEnvPath, stepPathNow, commandPathNow, commandEnv, type CellEnvSource } from './stepenv.ts';
 export { readCapsuleExecution, capsuleLaneGraph } from './lanegraph.ts';
+export { envVerb, capsuleCommits, VerbEnvDeploy } from './stepenvdeploy.ts';
 
 /** The step face's one row: POST /step/call at the Cell layer (Go daemon.stepCallRoute). */
 export const STEP_ROUTES: readonly Route<StepDeps>[] = Object.freeze([{ scope: 'cell', method: 'POST', path: '/step/call', handler: stepCallHandler }]);

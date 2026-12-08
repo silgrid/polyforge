@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Readable } from 'node:stream';
-import type { DebugStreams } from '@polyforge/shared';
+import type { BackgroundTask, DebugStreams } from '@polyforge/shared';
 import type { SessionHost } from './host.ts';
 import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
@@ -40,15 +40,18 @@ export type StreamsDebug = Omit<DebugStreams, 'max' | 'heartbeatMs' | 'maxQueued
  * (`{type:'stream', id, mine}`: what the page's HTTP/1.1 hint reads, debug()'s `mine` as a number); every later frame is a heartbeat,
  * `{channel, event}` (`{channel, seq, event}` for a session's event: its place in the session's journal, host.ts),
  * `{channel, end: true}` when the service ends a channel by itself, or a host-wide frame without a
- * channel (`broadcast`). A stream belongs to the
+ * channel (`broadcast`). The first frame's `backgrounds` (`[{session, task}]`) is every session's background work running
+ * then; each later report of it is broadcast as `{type:'background', session, task}` (station.ts), so a page sees all
+ * of it with no watch per session. A stream belongs to the
  * login that opened it. When it closes, its watches end and its terminals are detached: they keep running for a while,
  * and a later stream of the same login may attach them again (workspace-shell.ts).
  */
-export function createEventStreams({ active, session, host, shells }: {
+export function createEventStreams({ active, session, host, shells, backgrounds }: {
   active(token: string): boolean;
   session(id: string): Session | undefined;
   host(session: Session): SessionHost;
   shells: WorkspaceShell;
+  backgrounds(): { session: string; task: BackgroundTask }[];
 }) {
   const streams = new Map<string, Stream>();
   // Since the service started (the 调试 panel): streams opened, refused at maxStreams, and cut for their backlog.
@@ -95,7 +98,7 @@ export function createEventStreams({ active, session, host, shells }: {
     streams.set(id, stream);
     opened++;
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'x-accel-buffering': 'no' });
-    write(stream, { type: 'stream', id, mine: owned(token) });
+    write(stream, { type: 'stream', id, mine: owned(token), backgrounds: backgrounds() });
     // The client resets its idle timer on data frames, not on SSE comments.
     const heartbeat = setInterval(() => write(stream, { type: 'heartbeat' }), heartbeatMs);
     heartbeat.unref();

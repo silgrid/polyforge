@@ -11,7 +11,7 @@
 import type { Route, Router } from '../routes/index.ts';
 import type { SessionWriterStamp } from './proxy.ts';
 import type { CellRegistry } from './registry.ts';
-import { addProfileRoute, configCheckRoute, configReloadRoute, profilesRoute, proxyRoute, verifyKeyRoute } from './routes.ts';
+import { addProfileRoute, configCheckRoute, configReloadRoute, prepareServerRoute, profilesRoute, proxyRoute, verifyKeyRoute } from './routes.ts';
 
 export * from './files.ts';
 export * from './core.ts';
@@ -40,11 +40,12 @@ export interface CellsDeps {
   stampSessionWriter?: SessionWriterStamp | null;
 }
 
-/** The Cell face's rows: five Host rows and one Cell row. */
+/** The Cell face's rows: six Host rows and one Cell row. */
 export const CELLS_ROUTES: readonly Route<CellsDeps>[] = Object.freeze([
   { scope: 'host', method: 'GET', path: '/profiles', handler: profilesRoute },
   { scope: 'host', method: 'POST', path: '/profiles', handler: addProfileRoute },
   { scope: 'host', method: 'POST', path: '/profiles/{profile}/verify-key', handler: verifyKeyRoute },
+  { scope: 'host', method: 'POST', path: '/profiles/{profile}/prepare-server', handler: prepareServerRoute },
   { scope: 'host', method: 'POST', path: '/config/reload', handler: configReloadRoute },
   { scope: 'host', method: '', path: '/aihub/{path...}', handler: proxyRoute },
   { scope: 'cell', method: 'POST', path: '/config/check', handler: configCheckRoute },

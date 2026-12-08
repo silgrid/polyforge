@@ -189,6 +189,8 @@
 .shell-session-status .shell-icon { width: 12px; height: 12px; }
 .shell-session-spinner { color: var(--blue); animation: pf-spin .9s linear infinite; }
 .shell-session-status[data-activity='awaiting'] { color: var(--amber); }
+/* Idle with background work: the spinner, slower and muted, so a turn at work still stands out. */
+.shell-session-status[data-activity='background'] { color: var(--muted); animation-duration: 2.4s; }
 .shell-session-unread { position: relative; }
 .shell-session-unread::before, .shell-session-unread::after { content: ''; grid-area: 1 / 1; width: 6px; height: 6px; border-radius: 50%; }
 .shell-session-unread::before { background: var(--green); }

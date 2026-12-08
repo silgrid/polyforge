@@ -153,6 +153,11 @@ The complete variable table is in [the workflow contract's Scripts environment s
   the words and its reading. A round a FAIL opened
   changes the tree (or units.json), or states per point why not; `review` judges that.
   The session orchestrates fresh-context sub-agents (`workflows/_shared/build_subagents.md`; a pi build uses the daemon-owned worker when `pi_subagents` is on and records `main` when it is off). On pi the build session itself runs under the step guard (`docs/reference/workflow-contract.md`, "Environment"): a bash call that leaves a background job unwaited, or waits too long in one go, is blocked with the sanctioned shape, and a whole-suite test command the repository's own declaration runs in its full phase is blocked with the written fast-check form and the runner's name filter.
+  The step's `env_smoke` parameter (`PF_PARAM_ENV_SMOKE`, default empty) names a personal
+  environment the project's repositories declare: the build's close deploys it once through
+  the station (`pf step env deploy`, at the work item's pushed commits, with the claiming
+  host's own values), the outcome recorded on the work item (attrs `env_deploy`) and quoted
+  in the hand-off — evidence, never a gate; a host without the values skips it.
 - **review** (fresh, gate; skill `review`, tool window 20 minutes; its heavy commands take a
   slot of the heavy-run queue one by one through `pf step heavy`, the step itself takes
   none) — the shared review (`workflows/_shared/steps/review.md`) judges the diff against

@@ -1,7 +1,7 @@
 {
-  "commit": "021ff0758d52543eb6b6d68b20c36434d6f02ed5",
-  "describe": "v0.3.0-rc.2-131-g021ff0758",
-  "pf_under_test": "pf built from lane/rc3/CONTRACT (scripts/build.mjs)",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>'",
-  "recorded_at": "2026-12-08T08:36:53.405Z"
+  "commit": "7b9991615d29659cda1a04659e0a657f0a00e003",
+  "describe": "v0.3.0-rc.2-182-g7b9991615",
+  "pf_under_test": "pf built from the merge of polyforge/rc3 593a6b3c0 into lane/rc3/CONTRACT (scripts/build.mjs)",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
+  "recorded_at": "2026-12-08T09:17:51.537Z"
 }

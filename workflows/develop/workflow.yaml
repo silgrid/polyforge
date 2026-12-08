@@ -45,7 +45,12 @@ steps:
     # analysis; verify.py's built-in default (10) applies when the file
     # names none
     vars: { supplement_limit: "10" }
-    params: { pi_subagents: "off" }
+    # the step's `env_smoke` parameter, default empty: a value names a
+    # personal environment the project's repositories declare, which the
+    # build deploys once at its close through the station (its evidence on
+    # the work item, never a gate of the hand-off); it reaches the step as
+    # PF_PARAM_ENV_SMOKE
+    params: { pi_subagents: "off", env_smoke: "" }
   - id: review
     gate: true
     on_fail: { target: build }

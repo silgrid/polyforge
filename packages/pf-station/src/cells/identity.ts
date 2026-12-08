@@ -28,6 +28,10 @@ export interface CellIdentityInput {
 
 /** What the identity half decides (Go cfg.MachineID, APIKey, PendingAPIKey, FileAPIKey). */
 export interface CellIdentityResult {
+  /** the server the Cell starts on: the input's, or the recorded one while an address change drains */
+  server: string;
+  /** the AIHub address change (normalized) the Cell resumes draining ("" = none) */
+  pendingServer: string;
   machineID: string;
   apiKey: string;
   pendingAPIKey: string;
@@ -41,10 +45,11 @@ export interface CellIdentityResult {
  * persists the file's key.
  */
 export async function assembleCellIdentity(input: CellIdentityInput): Promise<CellIdentityResult> {
-  const { profile, dataDir, server, flagAPIKey, seed, explicit } = input;
+  const { profile, dataDir, flagAPIKey, seed, explicit } = input;
   const named = profile !== DefaultProfile;
   await mkdir(dataDir, { recursive: true, mode: 0o755 });
   const machineID = await resolveDaemonID(dataDir, seed, explicit);
+  const { server, pendingServer } = await resumeServerChange(dataDir, input.server);
   // identity is stable at every assembly: another server than the recorded one is another identity domain
   const why = await identityMismatch(profile, dataDir, server);
   if (why !== '') throw new Error(why);
@@ -74,7 +79,32 @@ export async function assembleCellIdentity(input: CellIdentityInput): Promise<Ce
       }
     }
   }
-  return { machineID, apiKey, pendingAPIKey, fileAPIKey };
+  return { server, pendingServer, machineID, apiKey, pendingAPIKey, fileAPIKey };
+}
+
+/**
+ * A registered AIHub address change at assembly: the file already on it while identity.json is not → the Cell starts
+ * on the recorded address and drains again; identity.json on it (switched) or the file not on it (never written) →
+ * the leftover registration is cleared and the file is judged as usual.
+ */
+async function resumeServerChange(dataDir: string, fileServer: string): Promise<{ server: string; pendingServer: string }> {
+  const rec = await readEffective(dataDir);
+  const pending = rec?.pendingServer ?? '';
+  if (rec === null || pending === '') return { server: fileServer, pendingServer: '' };
+  let file = '';
+  try {
+    file = normalizeServer(fileServer);
+  } catch {
+    file = '';
+  }
+  const id = await readIdentity(dataDir);
+  if (id !== null && file === pending && id.server !== pending) return { server: id.server, pendingServer: pending };
+  try {
+    await writeEffective(dataDir, { apiKey: rec.apiKey, pendingAPIKey: rec.pendingAPIKey, ...(rec.reverifyHeld === true && { reverifyHeld: true }) });
+  } catch (err) {
+    throw new Error(`clear the finished AIHub address change: ${(err as Error).message}`, { cause: err });
+  }
+  return { server: fileServer, pendingServer: '' };
 }
 
 /** Go recordIdentity: records the server (and the Hub user once known); answers a user mismatch ("" = consistent). */

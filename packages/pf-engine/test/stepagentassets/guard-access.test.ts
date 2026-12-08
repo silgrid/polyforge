@@ -137,7 +137,7 @@ test("an unreadable PF_STEP_ACCESS fails closed: every write and command is refu
 			const r = await call(h, tool, input, cap);
 			assert.ok(r?.block && r.reason.startsWith(ACCESS_BLOCKED + " — PF_STEP_ACCESS"), `${raw} ${tool}: ${r?.reason}`);
 		}
-		for (const command of ["pf step handoff --status blocked --body @artifacts/b.md", "pf step ask \"why\""]) {
+		for (const command of ["pf step handoff --status blocked --body @artifacts/b.md", "pf step note --kind risk --title why"]) {
 			assert.equal(await call(h, "bash", { command }, cap), undefined, `${raw}: ${command} stays open, so the step can report`);
 		}
 	}

@@ -21,7 +21,7 @@ test('readyOrder holds to conformance/tables/ready-order.json', { timeout: 10_00
 });
 
 const base: ClaimFacts = {
-  operator: 'usr_me', reporter: 'usr_other', claimFor: '', firstSeenMs: 0, nowMs: 0, graceMs: 600_000,
+  heldBy: '', operator: 'usr_me', reporter: 'usr_other', claimFor: '', firstSeenMs: 0, nowMs: 0, graceMs: 600_000,
   required: [], declared: new Set(['gui']), have: new Set<string>(), operatorsUp: new Set(['usr_me', 'usr_other', 'usr_fixer']),
 };
 
@@ -43,6 +43,12 @@ test('capabilities: undeclared, unchecked or missing ones keep a host off; decla
   assert.match(claimJudgement({ ...own, required: ['gui'], have: null }).reason, /not checked its capabilities yet/);
   assert.match(claimJudgement({ ...own, required: ['gui'] }).reason, /lacks the capabilities gui/);
   assert.equal(claimJudgement({ ...own, required: ['gui'], have: new Set(['gui']) }).claim, true);
+});
+
+test('a row AIHub holds is not claimed, whoever\'s it is and whatever the host has', { timeout: 10_000 }, () => {
+  const why = 'foundational alpha#2 goes first on component app:core';
+  assert.deepEqual(claimJudgement({ ...base, reporter: 'usr_me', heldBy: why }), { claim: false, reason: why });
+  assert.deepEqual(claimJudgement({ ...base, heldBy: why, required: ['gpu'] }), { claim: false, reason: why }, 'the hold is said before the capabilities');
 });
 
 test('parseCapabilities: the declaration\'s shape', { timeout: 10_000 }, () => {

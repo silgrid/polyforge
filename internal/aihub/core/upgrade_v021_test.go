@@ -176,6 +176,7 @@ func TestW30UpgradeV021ProjectsStatus(t *testing.T) {
 
 	// The current code on the migrated shape: reads and writes work and
 	// every project answers status 'active'.
+	applyUpgradesAfter(t, raw, sqlVer021)
 	if err := raw.Close(); err != nil {
 		t.Fatal(err)
 	}

@@ -25,6 +25,7 @@ export {
 export * from './analysis.ts';
 export * from './prep.ts';
 export * from './analysisfacts.ts';
+export * from './relations.ts';
 export * from './candidate.ts';
 export * from './releasegate.ts';
 export * from './rehearsal.ts';

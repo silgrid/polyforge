@@ -9,6 +9,7 @@ import type { token } from '@polyforge/pf-engine/seams';
 import type { Workflow } from '@polyforge/pf-engine/driver/state';
 import type { Cell } from '../routes/index.ts';
 import type { HeavyLeases } from '../resources/index.ts';
+import type { StepDeployAnswer, StepDeployRequest } from '../envs/index.ts';
 
 /**
  * The work item and dispatch a step caller runs under (Go stepJob, stepmem.go:34): the dispatch from the caller's
@@ -52,6 +53,8 @@ export interface StepCell {
   locateTranscript?: ((capsuleDir: string, entries: capsule.SpawnJournalEntry[]) => Promise<string>) | null;
   /** the command-level heavy-run leases over the Host's queue (`pf step heavy`); absent or null = none bound */
   heavy?: HeavyLeases | null;
+  /** a declared environment deployed for the calling work item (`pf step env deploy`); absent or null = none bound */
+  envDeploy?: ((req: StepDeployRequest) => Promise<StepDeployAnswer>) | null;
   /** Go d.stepHubAllow (tests bind fixtures); absent = the lane's whitelist (laneHubAllow); null = none */
   stepHubAllow?: ((j: StepJob) => Promise<readonly string[] | null>) | null;
   /** Go d.stepHubAttrs; absent = the lane's hub.attrs (laneHubAttrs); null = none */

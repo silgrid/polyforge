@@ -263,7 +263,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // An install or update ends after its request: the catalogs change with the harness binary.
   harnesses.onSettled(() => catalogsChanged(undefined));
   const events = createEventStreams({ active: token => auth.active(token), session: id => store.sessions.get(id),
-    host: session => hostFor(session), shells: workspaceShell });
+    host: session => hostFor(session), shells: workspaceShell,
+    backgrounds: () => [...hosts].flatMap(([session, host]) => host.backgroundTasks().map(task => ({ session, task }))) });
   // 主机页「工作流」(workflows.ts): lanes, drafts, publish; a draft's workflow-author session is a Pi session with only
   // the wf_* tools, created by POST /api/sessions and left out of the session list.
   const authorSessions = (draftId: string) => [...store.sessions.values()].filter(session => session.kind === 'workflow-author' && session.draftId === draftId);
@@ -395,7 +396,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     if (!host) {
       // A runtime killed by SIGKILL reads the OOM count at once: an OOM kill reaches the pages without the poll's wait.
       host = new SessionHost(store, session, session.kind === 'workflow-author' ? authorAdapter : adapters[session.harness], workspace,
-        () => void hostMemory.check().catch(() => undefined));
+        () => void hostMemory.check().catch(() => undefined), task => events.broadcast({ type: 'background', session: session.id, task }));
       hosts.set(session.id, host);
     }
     return host;
@@ -826,7 +827,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       if (path === '/api/settings/components' && method === 'GET') return json(res, 200, await settings.checkComponents(verify));
       if (path === '/api/settings/config' && method === 'POST') {
         const input = await readJson(req, 24 * 1024);
-        if ((input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-remove') && req.headers.origin !== origin.origin) {
+        if ((input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-server' || input.kind === 'cell-remove') && req.headers.origin !== origin.origin) {
           throw new HttpError(403, 'Workstation Origin required.');
         }
         verify();
@@ -882,10 +883,12 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     if (path === '/api/sessions' && method === 'GET') {
       const runningSessionIds: string[] = [];
       const awaitingSessionIds: string[] = [];
+      const backgroundSessionIds: string[] = [];
       const sessions = [...store.sessions.values()].filter(session => !session.kind).sort((a, b) => b.createdAt - a.createdAt).map(session => {
         const status = hosts.get(session.id)?.status();
         if (status?.running) runningSessionIds.push(session.id);
         if (status?.awaitingInput) awaitingSessionIds.push(session.id);
+        if (status?.background) backgroundSessionIds.push(session.id);
         const deleted = workspaces.deletedAt(session.cwd);
         const lastMessageAt = store.lastMessageAt(session);
         if (session.seenAt === undefined && !seenSince.has(session.id)) seenSince.set(session.id, lastMessageAt);
@@ -899,7 +902,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
           ...(deleted && { deletedWorkspace: deleted }),
         };
       });
-      return json(res, 200, { sessions, runningSessionIds, awaitingSessionIds, defaultCwd: workspace, ...(stationIssue && { stationIssue }) });
+      return json(res, 200, { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: workspace, ...(stationIssue && { stationIssue }) });
     }
     // POST /api/sessions {kind:'workflow-author', draftId}: the draft's one workflow-author session, made on the first
     // call (workflows.ts; lanes/D26-dist/WFS/interface.md §5). Its cwd is the draft's workspace; Pi runs in the draft.

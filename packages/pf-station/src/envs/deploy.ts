@@ -9,8 +9,9 @@
 // AIHub key. Their output is kept redacted: every credential value, then every secret shape, masked before it is
 // written or answered. The work item's evidence (attrs env_deploy) carries no address, value or log path.
 //
-// Only a personal environment deploys here: a shared one is deployed one batch at a time under its lane's lease, and a
-// production one only through the release.
+// By hand (deployEnv) only a personal environment deploys. A step's deploy (deployForStep) deploys its own work item's
+// commits: a personal environment as by hand, a shared one under the project's AIHub lease of kind env — one run at a
+// time across every host — with its e2e and then its teardown. A production one deploys only through the release.
 
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -37,13 +38,23 @@ export const EnvGitTimeoutMs = 300_000;
 /** The output a run keeps (its tail), and the tail an answer carries. */
 export const MaxRunOutputBytes = 4 << 20;
 export const LogTailChars = 4000;
+/** A teardown declares no timeout of its own. */
+export const TeardownTimeoutMs = 10 * 60_000;
 
 /** The AIHub calls a deploy makes (the Cell's machine-signed client). */
 export interface EnvsHub {
   getProject(idOrName: string): Promise<Buffer | null>;
   getWorkItem(idOrSlug: string): Promise<api.WorkItem>;
   writeAttrs(id: string, req: api.AttrsWriteRequest): Promise<api.WorkItem>;
+  /** a shared environment's lease (absent: no shared deploy here) */
+  acquireLease?(kind: string, req: api.LeaseAcquire): Promise<api.LeaseGrant>;
+  renewLease?(kind: string, req: api.LeaseAcquire): Promise<api.LeaseGrant>;
+  releaseLease?(kind: string, req: api.LeaseAcquire): Promise<api.LeaseGrant>;
 }
+
+/** The AIHub lease kind a shared environment's run holds, and how often it is renewed (its TTL is 300 s). */
+export const EnvLeaseKind = 'env';
+export const EnvLeaseRenewMs = 60_000;
 
 /** What the environments read from their Cell and Host. */
 export interface EnvsContext {
@@ -128,18 +139,21 @@ export interface FoundDecl {
   warnings: string[];
 }
 
-/** The declaration of env at commit ('' = each repository's default branch); exactly one repository may declare it. */
-export async function findDecl(c: EnvsContext, project: string, env: string, commit: string): Promise<FoundDecl> {
+/**
+ * The declaration of env at commit ('' = each repository's default branch), or per repository at commits[name] where
+ * that names one; exactly one repository may declare it.
+ */
+export async function findDecl(c: EnvsContext, project: string, env: string, commit: string, commits?: Readonly<Record<string, string>>): Promise<FoundDecl> {
   const found: FoundDecl[] = [];
   for (const r of await syncRepos(c, project)) {
-    const sha = await resolveCommit(r, commit);
+    const sha = await resolveCommit(r, commits !== undefined && Object.hasOwn(commits, r.name) ? commits[r.name]! : commit);
     if (sha === '') continue;
     const text = await git(r.dir, 'show', `${sha}:${EnvDeclDir}/${env}.json`).catch(() => null);
     if (text === null) continue;
     const got = checkEnvDecl(text);
     found.push({ repo: r, commit: sha, decl: got.decl, problems: got.problems, warnings: got.warnings });
   }
-  const where = commit === '' ? 'on its default branch' : `at ${commit}`;
+  const where = commits !== undefined ? "at the work item's commits" : commit === '' ? 'on its default branch' : `at ${commit}`;
   if (found.length === 0) throw new PfError(ERROR_CODES.ErrDaemonNotFound, `env ${env}: no repository of ${project} declares it ${where} (${EnvDeclDir}/${env}.json)`);
   if (found.length > 1) throw new PfError(ERROR_CODES.ErrDaemonConflict, `env ${env}: declared by several repositories of ${project} (${found.map((f) => f.repo.name).join(', ')}): keep one`);
   return found[0]!;
@@ -321,6 +335,110 @@ export async function deployEnv(c: EnvsContext, req: DeployRequest): Promise<Dep
   }
 }
 
+/** What a step's deploy is asked: its own work item and that work item's commit per repository. */
+export interface StepDeployRequest {
+  wi: string;
+  env: string;
+  /** repository name -> commit (a repository not named deploys its default branch's head) */
+  commits: Readonly<Record<string, string>>;
+}
+
+/**
+ * A step's deploy answer: the outcome and the redacted tail, never a value, an address or a host path. result is a
+ * run's (ok, failed, timeout), or skipped (this host lacks the environment's values) or busy (another run holds the
+ * shared environment's lease; detail names the holder).
+ */
+export interface StepDeployAnswer {
+  env: string;
+  kind: string;
+  repo: string;
+  commit: string;
+  result: string;
+  step: string;
+  exit: number | null;
+  detail: string;
+  log_tail: string;
+  evidence: string;
+}
+
+export const ResultSkipped = 'skipped';
+export const ResultBusy = 'busy';
+
+function leaseExtra(err: unknown, key: string): string {
+  const pe = asPfError(err);
+  if (pe === null || pe.extra === undefined) return '';
+  try {
+    const v = (JSON.parse(pe.extra.text) as Record<string, unknown>)[key];
+    return typeof v === 'string' ? v : '';
+  } catch {
+    return '';
+  }
+}
+
+/** deployForStep: one deploy a step asked for its own work item (a refusal throws a PfError before anything ran). */
+export async function deployForStep(c: EnvsContext, req: StepDeployRequest): Promise<StepDeployAnswer> {
+  const it = await c.hub.getWorkItem(req.wi);
+  const project = it.project;
+  checkTarget(project, req.env);
+  const key = `${project}/${req.env}`;
+  if (inflight.has(key)) throw new PfError(ERROR_CODES.ErrDaemonConflict, `env ${req.env} (${project}) is being deployed on this host already`);
+  inflight.add(key);
+  try {
+    const f = await findDecl(c, project, req.env, '', req.commits);
+    const base = { env: req.env, kind: f.decl?.kind ?? '', repo: f.repo.name, commit: f.commit, step: '', exit: null, log_tail: '', evidence: '' };
+    if (f.decl === undefined) throw new PfError(ERROR_CODES.ErrDaemonConflict, `env ${req.env}: the declaration in ${f.repo.name} at ${f.commit.slice(0, 12)} is refused: ${f.problems.join('; ')}`);
+    const decl = f.decl;
+    if (decl.kind === 'production') throw new PfError(ERROR_CODES.ErrDaemonConflict, `env ${req.env} is production: it deploys only through the release, never from a step`);
+    const vars = await readHostValues(c.configDir, project, req.env, 'vars');
+    const creds = await readHostValues(c.configDir, project, req.env, 'credentials');
+    const missing = missingText(req.env, decl, vars, creds);
+    // a host without the environment's values skips it: the deploy is evidence, and another host may hold them
+    if (missing !== '') return { ...base, result: ResultSkipped, detail: `env ${req.env} is not configured on this host (machine ${c.machineID()}), skipped: ${missing.slice(`env ${req.env}: `.length)}` };
+    let lease: { release(): Promise<void> } | null = null;
+    if (decl.kind === 'shared') {
+      const got = await takeEnvLease(c, project, req.env);
+      if ('busy' in got) return { ...base, result: ResultBusy, detail: got.busy };
+      lease = got;
+    }
+    try {
+      const ans = await run(c, project, req.env, f, decl, vars, creds, it.id);
+      const r = ans.record;
+      return { ...base, result: r.result, step: r.step, exit: r.exit, detail: r.detail, log_tail: ans.log_tail, evidence: ans.evidence };
+    } finally {
+      await lease?.release();
+    }
+  } finally {
+    inflight.delete(key);
+  }
+}
+
+/** The shared environment's lease for one run, renewed until released; busy names the holder. */
+async function takeEnvLease(c: EnvsContext, project: string, env: string): Promise<{ release(): Promise<void> } | { busy: string }> {
+  const hub = c.hub;
+  if (hub.acquireLease === undefined || hub.renewLease === undefined || hub.releaseLease === undefined) {
+    throw new PfError(ERROR_CODES.ErrDaemonInternal, `env ${env} is shared: this station holds no AIHub lease client to deploy it one run at a time`);
+  }
+  const rid = 'env_' + randomBytes(8).toString('hex');
+  const req = { key: env, request_id: rid, work_item: '', project } as api.LeaseAcquire;
+  let token: string;
+  try {
+    token = (await hub.acquireLease(EnvLeaseKind, req)).token ?? '';
+  } catch (err) {
+    if (leaseExtra(err, 'reason') === 'LEASE_HELD') return { busy: `env ${env} (${project}) is held by machine ${leaseExtra(err, 'machine_id') || '?'} until ${leaseExtra(err, 'expires_at') || '?'}` };
+    throw new PfError(ERROR_CODES.ErrDaemonConflict, `env ${env} is shared and its lease (kind ${EnvLeaseKind}) could not be taken: ${errorText(err)}`);
+  }
+  const held = { ...req, token } as api.LeaseAcquire;
+  const renew = setInterval(() => {
+    void hub.renewLease!(EnvLeaseKind, held).catch((err: unknown) => c.log(`daemon: env ${project}/${env}: lease renewal failed: ${errorText(err)}`));
+  }, EnvLeaseRenewMs);
+  return {
+    release: async () => {
+      clearInterval(renew);
+      await hub.releaseLease!(EnvLeaseKind, held).catch((err: unknown) => c.log(`daemon: env ${project}/${env}: lease release failed (it lapses by itself): ${errorText(err)}`));
+    },
+  };
+}
+
 async function run(c: EnvsContext, project: string, env: string, f: FoundDecl, decl: EnvDecl, vars: Record<string, string>, creds: Record<string, string>, wi: string): Promise<DeployAnswer> {
   const id = 'env_' + randomBytes(8).toString('hex');
   const stamp = c.now().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
@@ -334,14 +452,17 @@ async function run(c: EnvsContext, project: string, env: string, f: FoundDecl, d
   writeRecordSync(c.dataDir, rec);
   const out = new Output();
   const secrets = Object.values(creds);
+  let teardown = '';
+  const childEnv: Record<string, string> = {};
   try {
     await git(f.repo.dir, 'worktree', 'add', '--quiet', '--detach', '--force', tree, f.commit);
-    const childEnv: Record<string, string> = {};
     for (const k of CheckEnvAllowlist) if (c.env[k] !== undefined) childEnv[k] = c.env[k]!;
     for (const v of decl.vars) childEnv[v.name] = vars[v.name]!;
     for (const v of decl.credentials) childEnv[v.name] = creds[v.name]!;
     Object.assign(childEnv, { PF_ENV: env, PF_ENV_KIND: decl.kind, PF_ENV_PROJECT: project, PF_ENV_COMMIT: f.commit, [RunMarkerVar]: id });
     const steps: [string, EnvStep][] = [['deploy', decl.deploy], ...(decl.health ? [['health', decl.health] as [string, EnvStep]] : [])];
+    if (decl.kind === 'shared' && decl.e2e) steps.push(['e2e', decl.e2e]);
+    teardown = decl.kind === 'shared' && decl.teardown ? decl.teardown.run : '';
     for (const [name, s] of steps) {
       rec.step = name;
       out.add(Buffer.from(`== ${name}\n`));
@@ -365,6 +486,20 @@ async function run(c: EnvsContext, project: string, env: string, f: FoundDecl, d
     if (rec.result === ResultRunning) {
       rec.result = ResultOK;
       rec.detail = steps.map(([n]) => n).join(' and ') + ' passed';
+    }
+    // a shared environment is torn down whatever its run came to, so the next batch starts from nothing; the
+    // teardown's own failure is noted, never the run's result
+    if (teardown !== '') {
+      const ended = { step: rec.step, exit: rec.exit };
+      rec.step = 'teardown';
+      out.add(Buffer.from('== teardown\n'));
+      const r = await runStep(teardown, tree, childEnv, TeardownTimeoutMs, out, (pgid) => {
+        rec.pgid = pgid;
+        writeRecordSync(c.dataDir, rec);
+      });
+      rec.pgid = 0;
+      Object.assign(rec, ended);
+      if (r.timedOut || r.code !== 0) rec.detail += `; teardown ${r.timedOut ? `ran past ${TeardownTimeoutMs / 60_000} minutes and was killed` : `exited ${r.code}`}`;
     }
   } catch (err) {
     rec.result = ResultFailed;

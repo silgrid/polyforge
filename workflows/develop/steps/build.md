@@ -113,6 +113,13 @@ The close's order is fixed: the scoped selection green, then the facts, then the
    and its disposition to `artifacts/self-review.md` and fix what you can now (a new unit for a behaviour
    fix). Then review's doc-impact check, item by item: each document that describes what the change altered (the repository's README, its reference docs, upgrade notes, skill documents, the coupled obligations its `AGENTS.md` names) compared with the diff, and `artifacts/self-review.md` lists each document compared, its conclusion, and synced or no-change-needed with the reason.
    Last, push once more (the branch at HEAD) and re-run step 5 when the tree moved.
+7. **The optional deploy.** When `$PF_PARAM_ENV_SMOKE` is not empty — the project names a
+   personal environment its repositories declare — deploy it once, after the last push:
+   `pf step env deploy "$PF_PARAM_ENV_SMOKE"`. The station deploys this work item's pushed
+   commits with its own values and records the outcome on the work item; you get the outcome
+   line and a redacted tail. It is evidence, never a gate: a failed, timed-out or skipped
+   deploy does not stop your hand-off and is not fixed in this step — quote its outcome line
+   in your hand-off's 验证. Empty: skip this item.
 
 ## 完成判据 — done criteria
 

@@ -298,6 +298,41 @@ class HandoffTest(GitCase):
         self.assertEqual((ops, d["settled"]["fixed"]), ([], []))
 
 
+E2E_UNIT = {"repo": "app", "command": "e2e", "unit": "env:staging"}
+
+
+def known_e2e(wi_id: str, name: str) -> Dict[str, Any]:
+    return {"wi": wi_id, "name": name, "record": knownred.new_record(
+        "l2", "main", [dict(E2E_UNIT)], None, "env_or_flaky", "wi_old", "t0") | {"state": "open"}}
+
+
+class E2EHandoffTest(GitCase):
+    """The e2e on a shared environment: red makes the batch red even when
+    every repo passed, and goes the unattributed way (one env_or_flaky fix
+    ticket carrying it as a known red); a known red e2e is fixed only by a
+    batch whose e2e ran and passed."""
+
+    def test_a_red_e2e_is_a_red_batch_with_one_unattributed_fix_ticket(self) -> None:
+        o = outcome({"app": True}, [dict(E2E_UNIT, **{"class": "unattributed", "why": "the e2e failed"})])
+        o.e2e = {"env": "staging", "result": "failed", "detail": "e2e exited 3"}
+        ops, d = integrate.settle_outcome(batch_doc([]), o, "wi_b", "develop", "t1")
+        self.assertEqual((d["result"], d["new_red"]), ("red", True))
+        self.assertEqual([(t["category"], [x["unit"] for x in t["tests"]]) for t in d["tickets"]], [("env_or_flaky", ["env:staging"])])
+        self.assertEqual(len([o for o in ops if o["verb"] == "file"]), 1)
+
+    def test_a_known_red_e2e_settles_only_on_an_e2e_run(self) -> None:
+        o = outcome({"app": True}, [])
+        _, d = integrate.settle_outcome(batch_doc([], [known_e2e("wi_k", "p#8")]), o, "wi_b", "develop", "t1")
+        self.assertEqual((d["result"], d["settled"]["fixed"]), ("green", []), "no e2e ran: the record stands")
+        o.e2e = {"env": "staging", "result": "ok"}
+        ops, d = integrate.settle_outcome(batch_doc([], [known_e2e("wi_k", "p#8")]), o, "wi_b", "develop", "t1")
+        self.assertEqual((d["result"], d["settled"]["fixed"], ops[0]["value"]["state"]), ("green", ["p#8"], "fixed"))
+        o = outcome({"app": True}, [dict(E2E_UNIT, **{"class": "known_red"})])
+        o.e2e = {"env": "staging", "result": "failed"}
+        ops, d = integrate.settle_outcome(batch_doc([], [known_e2e("wi_k", "p#8")]), o, "wi_b", "develop", "t1")
+        self.assertEqual((d["result"], d["new_red"], d["settled"]["failing"], ops), ("red", False, ["p#8"], []))
+
+
 class CloseTest(World):
     def files(self, decision: str, passed: bool) -> List[str]:
         art = os.path.join(self.capsule, "artifacts", "integrate")
@@ -406,6 +441,24 @@ class CloseTest(World):
         self.assertEqual(res["exit"], 0, res["summary"])
         self.assertEqual(res["details"]["integration_batch"]["gates"], {"app": {"commit": "h1", "passed": True, "run": "regate", "commands": [
             {"name": "full-1", "phase": "full", "exit": 0, "log": "m1:artifacts/integrate/logs/regate/app/1.log"}]}})
+
+    def test_a_red_e2e_closes_red_and_is_recorded(self) -> None:
+        self.repo("app")
+        e2e = {"env": "staging", "kind": "shared", "repo": "app", "commit": "h1", "result": "failed", "step": "e2e", "exit": 3,
+               "detail": "e2e exited 3"}
+        details = {"mode": "capsule", "gated": ["app"], "e2e": e2e,
+                   "repos": {"app": {"head": "h1", "branch": "main", "result": {"commit": "h1", "passed": True, "commands": []}}}}
+        args = self.gate_files(details, {"units": [dict(E2E_UNIT, **{"class": "unattributed"})], "new_red": True})
+        res = self.call("close", FakeHub([]), *args)
+        self.assertEqual(res["exit"], 0, res["summary"])
+        r = res["details"]["integration_batch"]
+        self.assertEqual((r["result"], r["e2e"]), ("red", e2e))
+        art = os.path.join(self.capsule, "artifacts", "integrate")
+        with open(os.path.join(art, "gate-decision.json"), "w", encoding="utf-8") as f:
+            json.dump({"round": 1, "result": "green"}, f)
+        res = self.call("close", FakeHub([]), *args)
+        self.assertEqual(res["exit"], 2)
+        self.assertIn("the gate files give red", res["summary"])
 
     def test_no_gate_records_no_gates(self) -> None:
         self.repo("app")

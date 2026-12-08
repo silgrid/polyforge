@@ -9,8 +9,8 @@ import { InlineField } from './settings/inline.tsx';
 import { absoluteTime, relativeTime, useNow } from './session-time.ts';
 
 // The sidebar's session rows, after pi-web's session list (components/SessionSidebar.tsx SessionItem): the title over
-// the time of its latest message, a status before the title — a spinner while it runs, amber while it waits for an
-// answer, a green dot for messages the owner has not seen (ActivityMark, the session's tab shows the same) — and, on
+// the time of its latest message, a status before the title — a spinner while it runs (muted while only background
+// work runs), amber while it waits for an answer, a green dot for messages the owner has not seen (ActivityMark, the session's tab shows the same) — and, on
 // hover, a 「⋯」 menu to rename it in place, archive it or delete it. An archived row (the 已归档 list) offers 恢复 instead.
 
 /** The shell's icon (App.tsx): a plain session's mark and the 「⋯」 menu. */
@@ -42,9 +42,9 @@ export function RailMenu({ label, items, note, icon: Icon }: { label: string; it
  * dot for messages not seen yet. Hidden from a screen reader: the row or tab it sits in describes it (activityText).
  */
 export function ActivityMark({ activity }: { activity: SessionActivity }) {
-  if (activity === 'running') {
+  if (activity === 'running' || activity === 'background') {
     return <svg className="shell-session-status shell-session-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="2.8" strokeLinecap="round" data-activity="running" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3.8-7.4" /></svg>;
+      strokeWidth="2.8" strokeLinecap="round" data-activity={activity} aria-hidden="true"><path d="M21 12a9 9 0 1 1-3.8-7.4" /></svg>;
   }
   if (activity === 'awaiting') {
     return <svg className="shell-session-status" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"

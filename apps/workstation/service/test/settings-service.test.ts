@@ -447,6 +447,47 @@ test('refuses a token rotation with invalid input before running rotate-key', as
   assert.deepEqual(trace(), []);
 });
 
+const move = { kind: 'cell-server', id: 'second', server: 'https://hub-new.example.test' };
+
+test('moves a Cell to another address of its AIHub: checked first, switched when idle, pending while it holds work', async context => {
+  const { cwd, configDir, service, trace } = await setup(context);
+  await service.write(newCell, verify);
+  const file = join(configDir, 'cli-second.toml');
+  assert.deepEqual(await service.write(move, verify), { kind: 'cell-server', id: 'second', status: 'switched' });
+  assert.deepEqual(trace().filter(line => line.startsWith('|POST')).slice(-2), [
+    '|POST /profiles/second/prepare-server {"server":"https://hub-new.example.test"}', '|POST /profiles {"profile":"second"}',
+  ]);
+  assert.match(await readFile(file, 'utf8'), /server = "https:\/\/hub-new\.example\.test"/);
+  assert.equal((await service.read(verify)).cells?.find(cell => cell.id === 'second')?.server, 'https://hub-new.example.test/');
+  // the same address again: nothing written or applied
+  assert.deepEqual(await service.write(move, verify), { kind: 'cell-server', id: 'second', status: 'unchanged' });
+
+  await writeFile(join(cwd, 'drains'), '1');
+  assert.deepEqual(await service.write({ ...move, server: 'https://hub-3.example.test' }, verify), { kind: 'cell-server', id: 'second', status: 'pending' });
+  await rm(join(cwd, 'drains'));
+});
+
+test('refuses a Cell address change the AIHub does not confirm, for the default Cell or with invalid input; the file keeps its address', async context => {
+  const { configDir, service, trace } = await setup(context);
+  await service.write(newCell, verify);
+  const file = join(configDir, 'cli-second.toml');
+  const before = await readFile(file, 'utf8');
+  await assert.rejects(service.write({ ...move, server: 'https://other.example.test' }, verify), (error: Error & { status?: number; extra?: { code?: string } }) => {
+    assert.equal(error.status, 409);
+    assert.match(error.message, /another Hub user/);
+    assert.equal(error.extra?.code, 'DAEMON-409');
+    return true;
+  });
+  assert.equal(await readFile(file, 'utf8'), before);
+  const seen = trace().length;
+  await assert.rejects(service.write({ ...move, id: 'default' }, verify), { status: 400, message: /默认 AIHub 的地址由主机管理/ });
+  for (const part of [{ id: 'Bad' }, { server: 'ftp://x' }, { server: 'https://a b' }, { extra: 1 }]) {
+    await assert.rejects(service.write({ ...move, ...part }, verify), { status: 400 });
+  }
+  assert.deepEqual(trace().slice(seen), []);
+  await assert.rejects(service.write(move, () => { throw new Error('revoked'); }), /revoked/);
+});
+
 const removal = { kind: 'cell-remove', id: 'second' };
 
 test('removes a Cell through the cell remove op, which deletes its file and leaves it listed as removed', async context => {

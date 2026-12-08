@@ -185,6 +185,9 @@ test.describe('in the page, a phone browser', () => {
       await level(page, title, path, `返回${name}`);
       await expect(detail).toBeVisible();
       await expect(list).toBeHidden();
+      // a phone reads an AIHub's address; changing it is a computer's
+      await expect(detail.getByText('https://qa.example.test/')).toBeVisible();
+      await expect(detail.getByRole('button', { name: '修改', exact: true })).toHaveCount(0);
       // The object's name is said once, in the head.
       await expect(settings(page).getByRole('heading', { name: title, exact: true })).toHaveCount(1);
       expect(await misfits(page, title)).toEqual([]);

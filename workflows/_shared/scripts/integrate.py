@@ -41,7 +41,8 @@ tickets | unticketed and author, key, at}], landing_count, items:
 [{repo, command, unit}], previous, refused, empty, taken_at}
 
 handoff settles the gate's outcome: the result (green: the gate passed,
-or every failure was flaky and the regate passed; red: a repo failed —
+or every failure was flaky and the regate passed — its e2e on a shared
+environment too, when one ran; red: a repo failed, or the e2e did —
 `new_red` false when every failure left is an active known red; empty:
 nothing gated), one fix ticket per culprit landing (urgent, on --lane, relation
 fixes to the culprit's work item, claim_for its reporter, attrs
@@ -59,7 +60,8 @@ close assembles the batch's record (--record-out, the wrap attr
 integration_batch): {result, new_red (red only), branch, from, main, tags,
 landings: [{repo, sha, ticket, tickets, how, at}], landing_count, items,
 fixes, fix_tickets, culprits, known_red: {failing, fixed, not_fixed},
-flaky, refused, empty, closed_at, gates: {repo: {commit, passed, run,
+flaky, refused, empty, closed_at, e2e: {env, kind, repo, commit, result,
+step, exit, detail} (when the gate ran one), gates: {repo: {commit, passed, run,
 incomplete, commands: [{name, phase, exit, timed_out, unmet, not_run,
 log}]}}}. ``main`` is the batch's end per repo (land's pins), the next
 batch's start. ``gates`` is the deciding gate run (``run``: gate, or the
@@ -98,6 +100,8 @@ from pfstep.invoke import Invocation, Parser  # noqa: E402
 
 COMMAND = "integrate.py"
 GATE = "gate.py"
+# the triage unit of a red e2e on a shared environment (gate.py's)
+E2E_COMMAND = "e2e"
 LAND = "land.py"
 CAPSULE_JSON = "capsule.json"
 
@@ -636,6 +640,12 @@ class Outcome:
         self.repos: Dict[str, Any] = {}
         self.run = "gate"
         self.machine = ""
+        # the deciding run's e2e on a shared environment (None = none ran)
+        self.e2e: Optional[Dict[str, Any]] = None
+
+    def green(self) -> bool:
+        """Every judged repo passed, and the e2e too when one ran."""
+        return all(self.judged.values()) and (self.e2e is None or self.e2e.get("result") == "ok")
 
 
 def gate_outcome(gate_path: str, triage_path: str) -> Optional[Outcome]:
@@ -649,6 +659,7 @@ def gate_outcome(gate_path: str, triage_path: str) -> Optional[Outcome]:
     repos = raw if isinstance(raw := gdet.get("repos"), dict) else {}
     out = Outcome()
     out.machine = str(gdet.get("machine") or "")
+    det = gdet
     if triage_path and os.path.exists(triage_path):
         tenv, tdet = read_step_result(triage_path, GATE)
         if tdet.get("gate_run") == gate_run and tenv.get("round") == genv.get("round"):
@@ -659,7 +670,10 @@ def gate_outcome(gate_path: str, triage_path: str) -> Optional[Outcome]:
                 repos = regate["repos"]
                 out.run = "regate"
                 out.machine = str(regate.get("machine") or out.machine)
+                det = regate
     out.repos = repos
+    if isinstance(det.get("e2e"), dict):
+        out.e2e = dict(det["e2e"])
     for repo in sorted(repos):
         rd = repos[repo] if isinstance(repos[repo], dict) else {}
         res = rd.get("result") if isinstance(rd.get("result"), dict) else None
@@ -759,7 +773,7 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str], run: H
     except InputError as err:
         inv.summary = "an input is unreadable: %s" % err
         return 2
-    if out is not None and any(not v for v in out.judged.values()) and not out.triaged:
+    if out is not None and out.judged and not out.green() and not out.triaged:
         inv.summary = "the gate failed but no triage of this gate run is named (--triage): the reds cannot be judged"
         return 2
     ops, details = settle_outcome(bd, out, batch, ns.lane, now_stamp())
@@ -797,7 +811,7 @@ def settle_outcome(bd: Mapping[str, Any], out: Optional[Outcome], batch: str, la
     failing_ids = {knownred.id_of(unit_test(u)) for u in units}
     new_reds = [u for u in units if u.get("class") not in ("known_red", "flaky")]
     details["flaky"] = [{k: unit_test(u)[k] for k in ("repo", "command", "unit")} for u in units if u.get("class") == "flaky"]
-    details["result"] = rules.GREEN if all(out.judged.values()) else rules.RED
+    details["result"] = rules.GREEN if out.green() else rules.RED
     details["new_red"] = bool(new_reds)
 
     def reporter_of(slug: str) -> str:
@@ -843,9 +857,13 @@ def settle_outcome(bd: Mapping[str, Any], out: Optional[Outcome], batch: str, la
                                    "claim_for": claim, "relations": ft.relations()})
 
     def judged(t: Mapping[str, Any]) -> bool:
+        if t.get("command") == E2E_COMMAND:
+            return out.e2e is not None
         return str(t.get("repo")) in out.judged
 
     def failing(t: Mapping[str, Any]) -> bool:
+        if t.get("command") == E2E_COMMAND:
+            return knownred.id_of(t) in failing_ids
         return not out.judged.get(str(t.get("repo")), True) and knownred.id_of(t) in failing_ids
 
     def landed(k: knownred.Known) -> bool:
@@ -913,7 +931,7 @@ def close(inv: Invocation, args: List[str], environ: Mapping[str, str], run: Hub
         return 2
     if bd.get("refused") or out is None or not out.judged:
         files_say = rules.EMPTY
-    elif all(out.judged.values()):
+    elif out.green():
         files_say = rules.GREEN
     else:
         files_say = rules.RED
@@ -933,6 +951,8 @@ def close(inv: Invocation, args: List[str], environ: Mapping[str, str], run: Hub
         gates = gate_record(out, ns.capsule, out.machine or environ.get(stepenv.ENV_DAEMON_ID, ""))
         if gates:
             record["gates"] = gates
+        if out.e2e is not None:
+            record["e2e"] = out.e2e
     if recorded == rules.RED:
         record["new_red"] = bool(hd.get("new_red", True))
     lns = [ln for ln in bd.get("landings") or [] if isinstance(ln, dict)]

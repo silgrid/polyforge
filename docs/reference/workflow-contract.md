@@ -254,9 +254,20 @@ writes them when an analysis task finishes, from the report's item 1:
 its `组件：N 个（<repo>:<component>、…）` line and its `底层：是|否（<reason>）`
 line (foundational: the change alters a shared interface, a state name,
 a wire protocol or a storage schema others build on); a report without
-both writes neither. The route is
+both writes neither. Item 4's `依赖：after #N[, after #M]` line becomes
+the edges "#N blocks this ticket" when the ticket is made ready, written
+before the ready move. The route is
 not step-reachable: a step holds no AIHub key and no machine key. The
-ready queue's items view carries both on each row. A work item a step files (`pf step hub file`) is stamped
+ready queue's items view carries both on each row. AIHub's claim reads
+them, in the claim's own transaction so that two hosts claiming at once
+cannot both start conflicting work: within a project a ready work item
+is held while one of its components is taken by a running, wrapping or
+paused work item, while it is not foundational and a ready or in-flight
+foundational work item shares a component with it (unless that one waits
+on it, directly or through others), and while the project's running and
+wrapping work items reach its `max_running` (a project field, default
+8). A held claim is refused `CORE-409 CLAIM_HELD`; the items view says
+why on the row as `held_by`, and the auto-pull skips such a row. A work item a step files (`pf step hub file`) is stamped
 `source: ai` — save a step whose `hub.attrs` lists `claim_for` on a work
 item a schedule filed, whose filings keep that `schedule:<name>` — and
 starts `draft` like any other. Its `--relation KIND:ID` edges (`relations:
@@ -752,6 +763,7 @@ are wrong exits non-zero at once, naming why. The command's flags are
 | `pf step recall` / `pf step memory show` / `pf step remember` | sync | the step's own project's memories through the daemon (the step holds no aihub key) |
 | `pf step hub <verb> …` | reads sync; writes pending | below |
 | `pf step heavy [--] <command>…` | sync (`heavy.enter`, `heavy.wait`, `heavy.renew`, `heavy.release`) | takes one slot of the Host's heavy-run queue for the command — the queue `admission: heavy` waits in — and runs it once granted; a dispatch already holding a slot re-enters at once; the slot ends with the command, 90 s after a killed command's last renewal, or with the dispatch's accepted hand-off; nothing is judged while it waits, and past half the shell-call bound it exits 75 with its place kept ([commands.md](commands.md)) |
+| `pf step env deploy <env>` | sync (`env.deploy`), answered when the run ended | deploys one environment the project's repositories declare at the work item's commits (each capsule clone's HEAD) with this host's values, and appends the outcome to the work item's attrs `env_deploy`; the step names the environment only and gets the outcome and the redacted tail, never a value, an address or a host path. `personal`: deploy and health; `shared`: deploy, health and e2e under the project's AIHub lease of kind `env` (one run across every host), then teardown whatever came of it; `production` is refused. A host without the values answers `skipped` (exit 0, nothing run); a held shared environment is asked again until half the shell-call bound, then exit 75 ([commands.md](commands.md)). The develop lane's `build` runs it at its close when its `env_smoke` parameter names an environment (evidence, never a gate); the integrate lane's `gate.py` when the full gate's `e2e_env` does (a red e2e is a red gate) |
 | `pf step note --kind <k> --title "<line>" [--evidence "<…>"]… <why>` / `note list` / `note mark <id> --as <mark>` | sync, made at once | a run note on the step's own work item (any step, no `hub` declaration): a revocable choice (`decision`), a doubt passed on the safest default (`question`), something to watch (`notice`), a finding outside the work item (`out-of-scope`), a `risk`. The daemon takes the work item from the token and stamps the time; the note is kept whatever status the dispatch hands off with. When the lane wraps, every note still open gets its kind's default mark (`decision`, `question`, `risk` → `pending`, waiting for the owner; `notice`, `out-of-scope` → `follow_up`); `note mark` sets one earlier (`handled`, `pending`, `follow-up`, `dropped`) |
 | `pf step followup --title "<line>" [--area A] [--severity S] [--note <id>] [--recurs <fu id>] [<text>]` / `followup list [--mine]` | sync, made at once | the lane's wrap step only (any other step is `DAEMON-403`): one item its work item leaves for later, reported to the project's follow-up ledger through AIHub's signed report (the machine must hold the session while the work item wraps up). Items with the same fingerprint are one row; the same report again adds nothing; an unclaimed item reported a second time files a draft work item (source `ai`, following up this one, claiming the item) to encode it as a check, named in the answer. `followup list` reads the project's items (`--mine`: those this work item reported) |
 
