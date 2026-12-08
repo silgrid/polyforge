@@ -167,6 +167,20 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(flyout(page)).toHaveCount(0);
 });
 
+test('an answer while the butler\'s turn runs waits on its card until that turn ends, and the count drops', async ({ page }) => {
+  await openPane(page, { turnRunning: ['polyforge'] });
+  const tabs = pane(page).getByRole('tablist', { name: '项目管家' });
+  const butler = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
+  const ask = butler.getByRole('article', { name: /pf ops pull 还是/ });
+  await ask.getByRole('button', { name: '按建议：pf ops pull' }).click();
+  await expect(ask).toContainText('已答复，等管家这一轮结束后送达');
+  await expect(ask).toContainText('→ 你：pf ops pull');
+  await expect(ask).toHaveAttribute('data-done', 'true');
+  await expect(ask.getByRole('button')).toHaveCount(0);
+  await expect(tabs.getByRole('tab', { name: /^polyforge/ })).toHaveText('polyforge1');
+  expect(await writes(page)).toContainEqual({ action: 'answer', cell: 'default', project: 'polyforge', id: 'q1', option: 'pull' });
+});
+
 test('an analysis waiting for the owner is a 分析 card; its detail shows the conclusion and releases or answers it', async ({ page }, info) => {
   await openPane(page);
   const card = pane(page).getByRole('button', { name: /^分析 polyforge#480/ });

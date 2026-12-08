@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { dateMinute } from '../format.ts';
-import { readButlers, restartButler, saveHandoverThreshold } from '../butler-client.ts';
+import { openQuestions, readButlers, restartButler, saveHandoverThreshold } from '../butler-client.ts';
 import type { ButlerRow, ButlerState, ButlerView } from '../butler-client.ts';
 import { InlineField } from './inline.tsx';
 import { Button, Empty, Help, Row, Section } from './ui.tsx';
@@ -14,7 +14,7 @@ const kilo = (value: number) => `${Math.round(value / 1000)}k`;
 function ButlerLine({ row, onRestarted }: { row: ButlerRow; onRestarted: (row?: ButlerRow) => void }) {
   const [state, setState] = useState<{ busy?: true; error?: string }>({});
   const facts = [row.harness && row.model && `${row.harness} · ${row.model}`, row.context && `上下文 ${kilo(row.context.used)} / ${kilo(row.context.threshold)}`,
-    row.lastHandoverAt && `最近交接 ${dateMinute(row.lastHandoverAt)}`, row.pending.length > 0 && `待你确认 ${row.pending.length} 件`].filter(Boolean);
+    row.lastHandoverAt && `最近交接 ${dateMinute(row.lastHandoverAt)}`, openQuestions(row).length > 0 && `待你确认 ${openQuestions(row).length} 件`].filter(Boolean);
   return <Row label={row.project}>
     <span className="pf-settings-grow pf-butler-line" data-state={row.state}>
       <span className="pf-butler-state">● {states[row.state]}{row.reason && (row.state === 'stopped' || row.state === 'no-model') ? `：${row.reason}` : ''}</span>

@@ -5,11 +5,13 @@ package test
 // pf479_butler_e2e_test.go — the butler end to end: a real AIHub, the station
 // started from the release entry (the workstation service: its pages, its
 // sessions and the engine in one process, as the launcher starts it), the
-// butler's session run on a scripted Pi (fixtures/butler/fake-pi.mjs: the Pi
-// RPC the host's adapter reads, and a fixed rule set for a model), the step
-// agents played by fakepi. Nothing calls a model.
+// butler's session run on a scripted harness (fixtures/butler: the Pi RPC or
+// the Claude stream-json the host's adapters read, around one fixed rule set
+// for a model, brain.mjs), the step agents played by fakepi. Nothing calls a
+// model.
 //
-//   - TestPF479ButlerMainLine: the host starts one butler session for its
+//   - TestPF479ButlerMainLine (Pi) and TestPF479ButlerMainLineClaude: the
+//     host starts one butler session for its
 //     mapped project; its watcher (workflows/_butler/watch.mjs) pulls the
 //     ready ticket with `pf ops pull` — nobody submits it — and the model
 //     sleeps meanwhile; the step parks on a question; the watcher wakes the
@@ -18,7 +20,9 @@ package test
 //     which sends it to the step with `pf answer`, and the ticket runs to
 //     done; past the handover threshold the session writes its handover and
 //     the next generation opens from it; a killed session process comes back
-//     after the backoff, the same generation.
+//     after the backoff, the same generation. Under Claude the watcher also
+//     runs with its run limit (shortened for the test): each exit 75 is a turn
+//     that only starts it again — no item, no pf command.
 //   - TestPF479ButlerNoModelStartsNoSession: a project whose chain names no
 //     model this host runs gets no session, and its row says why.
 //   - TestPF479ButlerSourceSparesOnlyBatchRehearsalAndFixes: what the butler
@@ -59,8 +63,12 @@ type butlerHost struct {
 
 const butlerCell = "default"
 
-// butlerYaml gives the project a chain whose one candidate the scripted Pi lists.
-const butlerYaml = "steps:\n  e2e:\n    default: { models: [pi:fixture/butler-model] }\n"
+// butlerChains give the project a chain whose one candidate the scripted harness runs.
+var butlerChains = map[string]string{
+	"pi": "steps:\n  e2e:\n    default: { models: [pi:fixture/butler-model] }\n",
+	// the butler follows the default row; the lane's steps keep fakepi
+	"claude": "steps:\n  e2e:\n    default: { models: [claude:opus] }\n    fix: { models: [pi:fixture/butler-model] }\n    review: { models: [pi:fixture/butler-model] }\n",
+}
 
 func freeLoopbackPort(t *testing.T) int {
 	t.Helper()
@@ -73,20 +81,28 @@ func freeLoopbackPort(t *testing.T) int {
 }
 
 // newButlerHost starts the station; files are written under its state directory (PF_STATION_STATE) before it starts.
-func newButlerHost(t *testing.T, inst *v1Install, yaml string, files map[string]string, opts ...daemonOpt) *butlerHost {
+// claude names whether the host has the scripted Claude (else no claude at all); env goes to the station's
+// environment.
+func newButlerHost(t *testing.T, inst *v1Install, yaml string, files map[string]string, claude bool, env []string, opts ...daemonOpt) *butlerHost {
 	t.Helper()
 	root := v1Root(t)
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(filepath.Join(root, "test", "fixtures", "butler", "fake-pi.mjs"))
-	if err != nil {
-		t.Fatal(err)
+	fakes := t.TempDir()
+	for _, name := range []string{"brain.mjs", "fake-pi.mjs", "fake-claude.mjs"} {
+		raw, err := os.ReadFile(filepath.Join(root, "test", "fixtures", "butler", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(fakes, name), raw, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	fake := filepath.Join(t.TempDir(), "pi")
-	if err := os.WriteFile(fake, raw, 0o755); err != nil {
-		t.Fatal(err)
+	claudeBin := "/nonexistent/claude-test-guard"
+	if claude {
+		claudeBin = filepath.Join(fakes, "fake-claude.mjs")
 	}
 	h := &butlerHost{state: t.TempDir(), control: t.TempDir()}
 	port := freeLoopbackPort(t)
@@ -133,13 +149,14 @@ func newButlerHost(t *testing.T, inst *v1Install, yaml string, files map[string]
 		"PF_STATION_ORIGIN="+h.origin,
 		"PF_STATION_STATE="+h.state,
 		"PF_STATION_WORKSPACE="+h.d.workspace,
-		"PF_STATION_PI="+fake,
+		"PF_STATION_PI="+filepath.Join(fakes, "fake-pi.mjs"),
 		// never the machine's own claude
-		"PF_STATION_CLAUDE=/nonexistent/claude-test-guard",
+		"PF_STATION_CLAUDE="+claudeBin,
 		// the butler's pf (its watcher, its answers) reaches this station
 		"PF_DAEMON_SOCKET="+h.d.sock,
 		"FAKE_BUTLER_CONTROL="+h.control,
 	)
+	h.d.extraEnv = append(h.d.extraEnv, env...)
 	h.d.start()
 	jar, _ := cookiejar.New(nil)
 	h.http = &http.Client{Jar: jar, Timeout: 30 * time.Second}
@@ -155,6 +172,8 @@ func newButlerHost(t *testing.T, inst *v1Install, yaml string, files map[string]
 			t.Logf("watch.log:\n%s", log)
 			faults, _ := os.ReadFile(filepath.Join(h.control, "errors.log"))
 			t.Logf("scripted butler faults:\n%s", faults)
+			launches, _ := os.ReadFile(filepath.Join(h.control, "launches.jsonl"))
+			t.Logf("scripted Claude launches:\n%s", launches)
 		}
 	})
 	return h
@@ -225,6 +244,10 @@ type butlerRow struct {
 		Options []struct {
 			ID string `json:"id"`
 		} `json:"options"`
+		Answered *struct {
+			Reply string `json:"reply"`
+			At    string `json:"at"`
+		} `json:"answered"`
 	} `json:"pending"`
 }
 
@@ -265,6 +288,10 @@ type butlerTurn struct {
 	ID         string   `json:"id"`
 	Slug       string   `json:"slug"`
 	Code       int      `json:"code"`
+	Harness    string   `json:"harness"`
+	Watch      string   `json:"watch"`
+	Background string   `json:"background"`
+	Timeout    string   `json:"timeout"`
 	Out        string   `json:"out"`
 	Err        string   `json:"err"`
 	At         string   `json:"at"`
@@ -309,8 +336,33 @@ func (h *butlerHost) waitTurn(t *testing.T, kind string, n int, bound time.Durat
 // butlerWatch is the watcher's settings for a test: the same checks, seconds apart instead of minutes.
 const butlerWatch = `{"pullSeconds":1,"statusSeconds":1,"settleSeconds":1,"heartbeatSeconds":2}`
 
-func TestPF479ButlerMainLine(t *testing.T) {
+func TestPF479ButlerMainLine(t *testing.T) { butlerMainLine(t, "pi") }
+
+func TestPF479ButlerMainLineClaude(t *testing.T) { butlerMainLine(t, "claude") }
+
+// butlerLaunch is one start of the scripted Claude: --session-id for a new session, --resume for one it goes on with.
+type butlerLaunch struct {
+	Session string `json:"session"`
+	Mode    string `json:"mode"`
+	PID     int    `json:"pid"`
+}
+
+func (h *butlerHost) launches(t *testing.T) []butlerLaunch {
+	t.Helper()
+	raw, _ := os.ReadFile(filepath.Join(h.control, "launches.jsonl"))
+	var out []butlerLaunch
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var l butlerLaunch
+		if json.Unmarshal([]byte(line), &l) == nil {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func butlerMainLine(t *testing.T, harness string) {
 	inst := newV1Install(t)
+	claude := harness == "claude"
 	question := "fix needs the owner: keep the old wording or take the new one?"
 	wi := inst.newWI(t, "pf479: a ticket the butler pulls, whose step asks", []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "incomplete", "blocker": map[string]any{"reason": question, "park": "question"}},
@@ -318,24 +370,44 @@ func TestPF479ButlerMainLine(t *testing.T) {
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	}, nil)
 	t.Cleanup(func() { killOrphans(wi) })
-	// the context it reports is past the threshold from the start, and below the overrun at which the host would
-	// compose the handover itself: the session is asked at the end of its next turn
-	h := newButlerHost(t, inst, butlerYaml, map[string]string{
+	var env []string
+	if claude {
+		// the watcher's 25-minute run limit, as 3 s
+		env = append(env, "FAKE_BUTLER_MINUTES=0.05")
+	}
+	h := newButlerHost(t, inst, butlerChains[harness], map[string]string{
 		filepath.Join("butler", butlerCell, v1Project, "watch.json"): butlerWatch,
 		filepath.Join("butler", "settings.json"):                     `{"handoverThreshold":50000}`,
-	})
-	if err := os.WriteFile(filepath.Join(h.control, "tokens"), []byte("52000\n"), 0o600); err != nil {
-		t.Fatal(err)
+	}, claude, env)
+	// Past the threshold, and below the overrun at which the host would compose the handover itself, the session is
+	// asked at the end of a turn after the context was reported. Pi reports it after a turn: past from the start, the
+	// ask follows the wake, and generation 2 inherits the open item it answers. Claude reports it within a turn: past
+	// once the answer is in, the ask follows the next turn (a run-limit restart), and generation 2 inherits the
+	// decision.
+	overThreshold := func() {
+		if err := os.WriteFile(filepath.Join(h.control, "tokens"), []byte("52000\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !claude {
+		overThreshold()
 	}
 
 	// 1. one session for the one mapped project, its opening from the handbook, its watcher running
 	opening := h.waitTurn(t, "opening", 1, 60*time.Second)[0]
-	if opening.Generation != 1 || opening.Inherited != "" || opening.Actor != "butler" {
-		t.Fatalf("the first opening: %+v, want generation 1, nothing inherited, PF_ACTOR=butler", opening)
+	if opening.Generation != 1 || opening.Inherited != "" || opening.Actor != "butler" || opening.Harness != harness {
+		t.Fatalf("the first opening: %+v, want generation 1 on %s, nothing inherited, PF_ACTOR=butler", opening, harness)
 	}
+	// how the opening has the watcher run: Claude's background command, under its run limit, with the timeout the
+	// limit fits in; Pi's bg_run, unlimited
+	if claude && (opening.Background != "run_in_background" || opening.Timeout != "1800000" || !strings.Contains(opening.Watch, "--max-minutes 25")) ||
+		!claude && (opening.Background != "bg_run" || strings.Contains(opening.Watch, "--max-minutes")) {
+		t.Fatalf("the opening's watcher command on %s: %+v", harness, opening)
+	}
+	model := map[string]string{"pi": "fixture/butler-model", "claude": "opus"}[harness]
 	first := h.row(t)
-	if first.Cell != butlerCell || first.Project != v1Project || first.SessionID != opening.Session || first.Harness != "pi" ||
-		first.Model != "fixture/butler-model" || first.Generation != 1 {
+	if first.Cell != butlerCell || first.Project != v1Project || first.SessionID != opening.Session || first.Harness != harness ||
+		first.Model != model || first.Generation != 1 {
 		t.Fatalf("the butler row: %+v", first)
 	}
 	waitUntil(t, 30*time.Second, "the watcher's heartbeat", func() bool {
@@ -361,7 +433,10 @@ func TestPF479ButlerMainLine(t *testing.T) {
 		t.Fatalf("the wake: %+v, want the parked ticket among its events, the handbook printed, one item added", wake)
 	}
 	for _, turn := range h.turns(t) {
-		if turn.Kind != "opening" && turn.Kind != "wake" {
+		if turn.Kind == "wake" {
+			break
+		}
+		if turn.Kind != "opening" && turn.Kind != "renew" {
 			t.Fatalf("the model was woken before the park: %+v", turn)
 		}
 	}
@@ -376,13 +451,66 @@ func TestPF479ButlerMainLine(t *testing.T) {
 	}
 	fmt.Println("PASS B3 the park woke the butler; its 「待你确认」 is on the host's row (the badges' count)")
 
-	// 4. the answer through the host reaches the session, which sends it to the step with pf answer; the ticket runs on
+	// past the threshold: the session writes its handover, and generation 2 opens from it with what it carries
+	handedOver := func(carries ...string) butlerTurn {
+		t.Helper()
+		h.waitTurn(t, "handover", 1, 60*time.Second)
+		second := h.waitTurn(t, "opening", 2, 60*time.Second)[1]
+		if second.Generation != 2 || second.Session == opening.Session {
+			t.Fatalf("generation 2's opening: %+v", second)
+		}
+		for _, c := range carries {
+			if !strings.Contains(second.Inherited, c) {
+				t.Fatalf("generation 2's opening inherits no %q: %+v", c, second)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(h.dir(), "handover", "1.md")); err != nil {
+			t.Fatalf("generation 1's handover: %v", err)
+		}
+		if r := h.row(t); r.Generation != 2 || r.SessionID != second.Session || r.LastHandoverAt == "" {
+			t.Fatalf("the row after the handover: %+v", r)
+		}
+		return second
+	}
+	var second butlerTurn
+	if !claude {
+		second = handedOver(q.ID, slug)
+		fmt.Println("PASS B5 past the threshold the butler handed over; generation 2 opened with the open item")
+	}
+
+	// 4. the answer through the host reaches the session, which sends it to the step with pf answer; the ticket runs on.
+	// Under Claude it is given while a turn of the butler's own runs: it waits on its item, marked answered, and goes
+	// as the next prompt once that turn ends.
+	hold := filepath.Join(h.control, "hold")
+	if claude {
+		if err := os.WriteFile(hold, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.waitTurn(t, "holding", 1, 30*time.Second)
+	}
 	if code, body := h.call(t, "POST", "/api/butler/"+butlerCell+"/"+v1Project+"/answer", map[string]any{"id": q.ID, "option": "go"}); code != 200 {
 		t.Fatalf("POST answer: %d %v", code, body)
 	}
+	if claude {
+		held := h.row(t).Pending
+		if len(held) != 1 || held[0].ID != q.ID || held[0].Answered == nil || held[0].Answered.Reply != "选项 go「照步骤的建议继续」" {
+			t.Fatalf("the answer given mid-turn: %+v, want it on its item, marked answered", held)
+		}
+		time.Sleep(2 * time.Second)
+		if got := turnsOf(h.turns(t), "answer"); len(got) != 0 || inst.wiStatus(t, wi) != "parked" {
+			t.Fatalf("the answer reached the butler before its turn ended: %+v", got)
+		}
+		if err := os.Remove(hold); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println("PASS B4a Claude: an answer given mid-turn waits on its item, marked answered")
+	}
 	answer := h.waitTurn(t, "answer", 1, 30*time.Second)[0]
-	if answer.Code != 0 || answer.Slug != slug || answer.ID != q.ID {
+	if answer.Code != 0 || answer.Slug != slug || answer.ID != q.ID || !claude && answer.Session != second.Session {
 		t.Fatalf("the butler's pf answer: %+v", answer)
+	}
+	if claude {
+		overThreshold()
 	}
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	if kinds := h.d.eventKinds(t, wi); !contains(kinds, "owner_message") {
@@ -392,21 +520,10 @@ func TestPF479ButlerMainLine(t *testing.T) {
 		t.Fatalf("the answered item is still listed (%d)", got)
 	}
 	fmt.Println("PASS B4 the answer went through the butler's pf answer; the ticket ran to done")
-
-	// 5. past the threshold: the session writes its handover, and generation 2 opens from it
-	h.waitTurn(t, "handover", 1, 60*time.Second)
-	second := h.waitTurn(t, "opening", 2, 60*time.Second)[1]
-	if second.Generation != 2 || second.Session == opening.Session || !strings.Contains(second.Inherited, q.ID+"：用户选「照步骤的建议继续」") ||
-		!strings.Contains(second.Inherited, slug) {
-		t.Fatalf("generation 2's opening: %+v, want the handover's decision on %s", second, q.ID)
+	if claude {
+		second = handedOver(q.ID+"：用户选「照步骤的建议继续」", slug)
+		fmt.Println("PASS B5 past the threshold the butler handed over; generation 2 opened with its decision")
 	}
-	if _, err := os.Stat(filepath.Join(h.dir(), "handover", "1.md")); err != nil {
-		t.Fatalf("generation 1's handover: %v", err)
-	}
-	if r := h.row(t); r.Generation != 2 || r.SessionID != second.Session || r.LastHandoverAt == "" {
-		t.Fatalf("the row after the handover: %+v", r)
-	}
-	fmt.Println("PASS B5 past the threshold the butler handed over; generation 2 opened with its decisions")
 
 	// 6. the session's process killed: the host starts it again after its backoff, the same generation
 	raw, err := os.ReadFile(filepath.Join(h.control, "pids", second.Session))
@@ -427,6 +544,17 @@ func TestPF479ButlerMainLine(t *testing.T) {
 	if restart.Session != second.Session || restart.PID == pid || at.Sub(killed) < 4*time.Second {
 		t.Fatalf("the restart: %+v (%s after the kill), want the same session in a new process after the 5 s backoff", restart, at.Sub(killed))
 	}
+	if claude {
+		var mode string
+		for _, l := range h.launches(t) {
+			if l.PID == restart.PID {
+				mode = l.Mode
+			}
+		}
+		if mode != "--resume" {
+			t.Fatalf("the restarted Claude was launched %q, want --resume of its session", mode)
+		}
+	}
 	waitUntil(t, 30*time.Second, "the row to run again", func() bool {
 		r := h.row(t)
 		return r.State == "running" && r.Generation == 2 && r.SessionID == second.Session
@@ -437,11 +565,38 @@ func TestPF479ButlerMainLine(t *testing.T) {
 		return p > 0 && syscall.Kill(p, 0) == nil
 	})
 	fmt.Println("PASS B6 a killed session process came back after the backoff, the same generation, its watcher started again")
+
+	if !claude {
+		return
+	}
+	// 7. the run limit: each exit 75 was a turn that only started the watcher again
+	// past the restart too: the restarted process's watcher keeps its limit
+	h.waitTurn(t, "renew", 1+len(turnsOf(h.turns(t), "renew")), 30*time.Second)
+	renews := turnsOf(h.turns(t), "renew")
+	if len(renews) < 2 || renews[len(renews)-1].PID != restart.PID {
+		t.Fatalf("run-limit turns %+v, want several, the last in the restarted process %d", renews, restart.PID)
+	}
+	for _, r := range renews {
+		if r.Code != 75 || !strings.Contains(r.Out, "到时续起") || len(r.Added) != 0 {
+			t.Fatalf("a run-limit turn: %+v, want exit 75 with the restart line and nothing judged", r)
+		}
+	}
+	if n := strings.Count(func() string { raw, _ := os.ReadFile(filepath.Join(h.dir(), "watch.log")); return string(raw) }(), "run limit: exit 75"); n < len(renews) {
+		t.Fatalf("watch.log names %d run-limit exits, the butler turned on %d", n, len(renews))
+	}
+	if got := len(h.rows(t)[0].Pending); got != 0 {
+		t.Fatalf("a run-limit turn left %d items on the list", got)
+	}
+	answers := turnsOf(h.turns(t), "answer")
+	if len(answers) != 1 {
+		t.Fatalf("pf answer ran %d times, want only the relayed answer's", len(answers))
+	}
+	fmt.Println("PASS B7 Claude: each run-limit exit (75) was a turn that only started the watcher again")
 }
 
 func TestPF479ButlerNoModelStartsNoSession(t *testing.T) {
 	inst := newV1Install(t)
-	h := newButlerHost(t, inst, "steps:\n  e2e:\n    default: { models: [pi:fixture/not-listed, claude:claude-opus-5-5] }\n", nil)
+	h := newButlerHost(t, inst, "steps:\n  e2e:\n    default: { models: [pi:fixture/not-listed, claude:claude-opus-5-5] }\n", nil, false, nil)
 	var row butlerRow
 	waitUntil(t, 60*time.Second, "the butler row to say no model", func() bool {
 		rows := h.rows(t)
