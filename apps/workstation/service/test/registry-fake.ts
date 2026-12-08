@@ -33,6 +33,8 @@ export interface FakeRegistry {
    * store awaiting its database upgrade; false (the default): it answers the plain-text 404 too, a program before it
    */
   current: boolean;
+  /** the AIHub's workflow market is open (GET /api/v1/market; PUT, an admin's, sets it) */
+  market: boolean;
   /** seeds a version as `publisher` published it: files path → text */
   seed(name: string, files: Record<string, string>, publisher?: string, extra?: { derived_from?: string | null; policy_summary?: unknown }): Version;
 }
@@ -52,7 +54,7 @@ export function fakeRegistry(station: FakeStation, me: Me = { id: 'usr_owner', d
   const installs = new Map<string, Install>();
   const unclaimed = new Map<string, string[]>();
   const registry: FakeRegistry = {
-    workflows, installs, unclaimed, me, absent: false, absentOn: new Set(), current: false,
+    workflows, installs, unclaimed, me, absent: false, absentOn: new Set(), current: false, market: false,
     seed(name, files, publisher = 'usr_owner', extra = {}) {
       const entries = Object.entries(files).map(([path, text]) => ({ path, bytes: Buffer.from(text) }));
       return add(name, publisher, encodeWorkflowArchive(entries), extra.derived_from ?? null, extra.policy_summary ?? null);
@@ -76,6 +78,15 @@ export function fakeRegistry(station: FakeStation, me: Me = { id: 'usr_owner', d
 
   const found = (name: string) => workflows.get(name);
   station.hub('GET', '/api/v1/me', () => ok(registry.me));
+  station.hub('GET', '/api/v1/market', req => registry.absent || registry.absentOn.has(req.profile) ? notThere() : ok({ open: registry.market }));
+  station.hub('PUT', '/api/v1/market', req => {
+    if (registry.absent || registry.absentOn.has(req.profile)) return notThere();
+    if (registry.me.role !== 'admin') return refuse('AUTH-403', 'an admin opens or closes the market');
+    const body = (req.json() ?? {}) as { open?: unknown };
+    if (typeof body.open !== 'boolean') return refuse('CORE-400', 'open must be a boolean');
+    registry.market = body.open;
+    return ok({ open: registry.market });
+  });
   station.hub('GET', '/api/v1/fleet/live', () => registry.current
     ? ok({ as_of: now(), stale_after_seconds: 60, drop_after_seconds: 300, admin_view: false, machines: [] }) : notThere());
   station.hub('GET', '/api/v1/workflows', req => {

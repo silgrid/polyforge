@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { useAfterOutage } from './after-outage.ts';
 import { connectionLost, writeRefused } from './host-login.ts';
-import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
-import { copyFromMarket, hubName, marketCopyPreviewOf, readMarket, readMarketCopy, stalePreview } from './workflow-client.ts';
+import { Button, ConfirmActionDialog, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed, useConfirmAction } from './ui/index.ts';
+import { copyFromMarket, hubName, marketCopyPreviewOf, readMarket, readMarketCopy, setHubMarket, stalePreview } from './workflow-client.ts';
 import type { Market, MarketCopyPreview, MarketHub, MarketPublicRow } from './workflow-client.ts';
 import { looserText } from './workflow-install.tsx';
 import { reviewChecklist } from './workflow-model.ts';
@@ -17,7 +17,8 @@ const publicTab = ':market';
 /**
  * 工作流市场: every lane of the AIHubs the workspace maps — viewed in the page's detail, installed for every project —
  * and of the public AIHub's market (the host's setting, 设置 › AIHub), viewed and copied into a mapped AIHub after its
- * review. An http market is marked 未加密连接. A phone reads only.
+ * review. An http market is marked 未加密连接. Each mapped AIHub's own market says whether it is open; its admin switches
+ * it. A phone reads only.
  */
 export function WorkflowMarket({ workspace, readOnly, onClose, onView, onInstall, onChanged }: {
   workspace: string; readOnly: boolean; onClose: () => void;
@@ -58,7 +59,7 @@ export function WorkflowMarket({ workspace, readOnly, onClose, onView, onInstall
         </div>
         {pub?.url && pub.sameAs && <p className="wf-muted" role="note">公开的 AIHub 就是这个工作空间映射的 AIHub {pub.sameAs}，它的工作流都在那一页。</p>}
         {!pub?.url && <p className="wf-muted" role="note">公开的 AIHub 已在设置里关闭。</p>}
-        {hub ? <HubPane hub={hub} readOnly={readOnly} onView={name => onView(hub.profile, name)} onInstall={(name, version) => onInstall(hub.profile, name, version)} />
+        {hub ? <HubPane hub={hub} readOnly={readOnly} workspace={workspace} onSwitched={() => setRevision(value => value + 1)} onView={name => onView(hub.profile, name)} onInstall={(name, version) => onInstall(hub.profile, name, version)} />
           : active === publicTab && pub?.url ? <section aria-label="公开 AIHub" className="wf-market-pane">
             <p className="wf-muted"><code>{pub.url}</code>{!pub.encrypted && <small className="wf-badge" data-tone="red">未加密连接</small>}</p>
             {!pub.encrypted && <p className="wf-error" role="note">这个地址用 http，市场的内容在网络上不加密，可能被中途篡改：安装前请逐项核对内容哈希和每个脚本。</p>}
@@ -83,11 +84,12 @@ const hubOf = (market: Market, profile: string) => {
 };
 
 /** One mapped AIHub's lanes: installed or not, each viewed in the page or installed for every project. */
-function HubPane({ hub, readOnly, onView, onInstall }: {
-  hub: MarketHub; readOnly: boolean; onView: (name: string) => void; onInstall: (name: string, version: number) => void;
+function HubPane({ hub, readOnly, workspace, onSwitched, onView, onInstall }: {
+  hub: MarketHub; readOnly: boolean; workspace: string; onSwitched: () => void; onView: (name: string) => void; onInstall: (name: string, version: number) => void;
 }) {
   if (hub.registry !== 'ok') return <p className="wf-muted" role="note">{hub.issue}</p>;
   return <section aria-label={hubName(hub)} className="wf-market-pane">
+    {hub.market !== null && <MarketSwitch hub={hub} open={hub.market} readOnly={readOnly} workspace={workspace} onSwitched={onSwitched} />}
     {hub.rows.length ? <ul className="wf-market-rows">{hub.rows.map(row => <li key={row.name} data-market={row.name}>
       <span className="wf-row-text"><strong>{row.name}</strong><small>v{row.latest} · {row.publisher || row.publisherId}</small></span>
       <span className="wf-row-meta">
@@ -100,6 +102,40 @@ function HubPane({ hub, readOnly, onView, onInstall }: {
         onClick={() => onInstall(row.name, row.latest)}>{row.installed === row.latest ? '已安装' : row.installed !== null ? '升级…' : '安装…'}</Button>}
     </li>)}</ul> : <p className="wf-muted">这个 AIHub 还没有工作流</p>}
   </section>;
+}
+
+/**
+ * A mapped AIHub's own market: open, anyone who reaches that AIHub reads its active lanes without a key, so opening asks
+ * first; closing does not. Only its admin gets the switch, and not on a phone; AIHub checks the key again.
+ */
+function MarketSwitch({ hub, open, readOnly, workspace, onSwitched }: {
+  hub: MarketHub; open: boolean; readOnly: boolean; workspace: string; onSwitched: () => void;
+}) {
+  const name = hubName(hub);
+  const opening = useConfirmAction();
+  const [closing, setClosing] = useState(false);
+  async function close() {
+    setClosing(true);
+    try {
+      await setHubMarket(workspace, hub.profile, false);
+      toast(`已关闭 ${name} 的工作流市场`);
+      onSwitched();
+    } catch (error) {
+      toast(`没有关闭 ${name} 的工作流市场：${errorText(error)}`, { tone: 'error', durationMs: 8000 });
+    } finally {
+      setClosing(false);
+    }
+  }
+  const switchable = hub.admin && !readOnly;
+  return <div className="wf-market-switch" role="group" aria-label={`${name} 的工作流市场`}>
+    <span>工作流市场：{open ? '已开放' : '已关闭'}</span>
+    {switchable ? <input type="checkbox" role="switch" aria-label={`开放 ${name} 的工作流市场`} checked={open} disabled={closing || opening.busy}
+      onChange={event => { if (event.target.checked) opening.ask(true); else void close(); }} />
+      : !hub.admin && <small className="wf-muted">开关需 admin</small>}
+    <ConfirmActionDialog action={opening} title={`开放 ${name} 的工作流市场？`} confirmLabel="开放"
+      points={['任何能访问这个 AIHub 的人都能匿名读取它所有在用的工作流。', '之后随时可以关闭。']}
+      onConfirm={async () => { await setHubMarket(workspace, hub.profile, true); onSwitched(); }} result={`已开放 ${name} 的工作流市场`} />
+  </div>;
 }
 
 /**
