@@ -112,6 +112,50 @@ test('a report without the 底层 line: no facts write, one log line saying why,
   }
 });
 
+/** A runner whose first `silent` analysis tasks end with a narration and write nothing; later ones write the report. */
+function silentRunner(w: World, silent: number): (s: AbortSignal, spec: RunSpec, n: number) => Promise<RunOutcome> {
+  let runs = 0;
+  return async (_signal, spec) => {
+    runs++;
+    if (runs > silent) {
+      const res = await w.probeWrite(spec.taskID, report());
+      assert.equal(res.code, 200, res.body);
+    }
+    return { result: { report: runs > silent ? 'done' : '分析已经完成，结论见上。', tokens: 5, tokenCapped: false }, err: null };
+  };
+}
+
+test('an analysis task that completes without writing the report is retried once under the same round', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = silentRunner(w, 1);
+    assert.equal((await w.enqueue('wi_p')).state, 'scheduled');
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'ready');
+    assert.equal((await w.tasks.list()).length, 2, 'one retry, no more');
+    assert.deepEqual(w.hub.commentsOf('wi_p'), []);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a retry that again writes no report: the ticket waits on a person, the comment naming the two empty runs and the last words', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = silentRunner(w, 2);
+    assert.equal((await w.enqueue('wi_p')).state, 'scheduled');
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'needs_owner');
+    assert.equal((await w.tasks.list()).length, 2, 'the second empty run is not retried');
+    const comments = w.hub.commentsOf('wi_p');
+    assert.equal(comments.length, 1);
+    assert.match(comments[0]!, /\[分析报告不完整\] 分析任务连续两次结束都没写出报告/);
+    assert.match(comments[0]!, /分析已经完成，结论见上。/);
+  } finally {
+    await w.dispose();
+  }
+});
+
 test('a question that names a trigger: needs_owner, the marker kept, one comment with the question and the two ways on', T, async () => {
   const w = await world();
   try {

@@ -36,7 +36,7 @@ import {
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoCloneDir } from '@polyforge/pf-core/layout';
-import type { Task } from '@polyforge/pf-engine/task';
+import { reportTail, type Task } from '@polyforge/pf-engine/task';
 import type { AnalysisFace } from './face.ts';
 import { roundLost } from './rounds.ts';
 
@@ -119,6 +119,7 @@ export type PrepOutcome =
   | { kind: 'needs_owner'; asks: string[] }
   | { kind: 'plan_review'; round: number }
   | { kind: 'update' }
+  | { kind: 'retry' }
   | { kind: 'skipped'; why: string };
 
 /** DecideTicket: the outcome for t's ticket as it stands — pure but for the approval read. */
@@ -261,6 +262,20 @@ export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: 
 }
 
 /**
+ * Whether wi is still in draft with an analysis section holding none of the report's numbered items (a waiver is a
+ * report; a ticket that left draft has no decision left to retry for).
+ */
+async function endedWithoutReport(face: AnalysisFace, wi: string): Promise<boolean> {
+  let t: PrepTicket;
+  try {
+    t = await readPrepTicket(face, wi);
+  } catch {
+    return false;
+  }
+  return t.status === StatusDraft && !analysisWaived(t.content) && parsePrepReport(t.content).items.length === 0;
+}
+
+/**
  * Writes what the report states about the ticket — its components and whether it is foundational — under the round
  * this station holds. A report that does not state both, or a refused write, is logged and leaves the facts as they
  * were; the decision goes on either way.
@@ -300,14 +315,37 @@ export async function onAnalysisCompleted(face: AnalysisFace, task: Task): Promi
     face.ports.log(`daemon: prep decision of ${wi}: this station no longer holds its analysis round — no decision`);
     return { kind: 'skipped', why: 'no round' };
   }
-  // before the decision: a ticket made ready is claimable at once, and the claim reads the facts
-  if (mode !== ModePlanReview) await writeReportedFacts(face, wi);
+  let emptyTwice = false;
+  if (mode !== ModePlanReview) {
+    const empty = await endedWithoutReport(face, wi);
+    const key = wi + ' ' + face.rounds.requestID(wi);
+    if (empty && !face.emptyRetried.has(key)) {
+      // a model that ends with a narration instead of the report usually writes it on a second try
+      face.emptyRetried.add(key);
+      face.ports.log(`daemon: analysis ${task.id} of ${wi} ended without writing the report — retried once`);
+      try {
+        await face.continueRound(wi, task.spec.project, mode, task.spec.analysis_round ?? 0);
+        return { kind: 'retry' };
+      } catch (err) {
+        face.ports.log(`daemon: prep of ${wi}: the retry could not be scheduled: ${errorText(err)}`);
+      }
+    }
+    emptyTwice = empty;
+    face.emptyRetried.delete(key);
+    // before the decision: a ticket made ready is claimable at once, and the claim reads the facts
+    await writeReportedFacts(face, wi);
+  }
+  const emptyAsk = `[${TriggerReport}] 分析任务连续两次结束都没写出报告（已自动重试一次），最后一次的结尾是「${reportTail(task.report ?? '')}」`;
   const decide = mode === ModePlanReview
     ? async (t: PrepTicket): Promise<PrepOutcome> => {
       const after = afterReview(t);
       return after.kind === 'ready' ? decideTicket(face, t) : after;
     }
-    : (t: PrepTicket): Promise<PrepOutcome> => decideTicket(face, t);
+    : async (t: PrepTicket): Promise<PrepOutcome> => {
+      const out = await decideTicket(face, t);
+      if (!emptyTwice || out.kind !== 'needs_owner') return out;
+      return { kind: 'needs_owner', asks: [emptyAsk, ...out.asks.filter((a) => !a.startsWith(`[${TriggerReport}]`))] };
+    };
   const out = await applyDecision(face, wi, decide);
   if (out.kind === 'plan_review' || out.kind === 'update') {
     const nextMode = out.kind === 'plan_review' ? ModePlanReview : ModeUpdate;
