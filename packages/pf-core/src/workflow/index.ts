@@ -33,3 +33,4 @@ export { placeholders, render as renderTemplate, strayBraces } from './schedule-
 export * from './scheduleconfirm.ts';
 export * from './laneanalysis.ts';
 export * from './schedule-order.ts';
+export * from './envdecl.ts';

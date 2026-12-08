@@ -2449,7 +2449,11 @@ hold no credential.
   origin at HEAD with every unit's implementation commit inside a push
   `branch_push.py` recorded; and each `handoff_check=` the repository declares,
   run in the repo with `PF_CHANGE_BASE` set; a `handoff_exempt=` file takes no
-  added-line rule. A sub-item it cannot judge is a
+  added-line rule; and every file the change leaves under `.polyforge/envs/`
+  (D18): a secret-shaped literal anywhere there, or an environment
+  declaration `pf-env/1` refuses, is a hit, an address-shaped literal a
+  notice in `details.env_notices`
+  ([config](config.md#polyforgeenvsnamejson--environment-declarations)). A sub-item it cannot judge is a
   hit; the rules and their conf keys are read at the change's base,
   [config](config.md#polyforgeverify-scopeconf--the-verification-bar)). Exit 0: the
   facts hold; 1: a difference to class (`handoff`: a hit); 2: not judged.
