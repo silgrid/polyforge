@@ -18,6 +18,11 @@ export class TurnActivity {
     return [...this.items.values()].at(-1);
   }
 
+  /** The calls whose arguments are being written: each one's content index and its size so far. */
+  get calls(): [index: number, bytes: number][] {
+    return [...this.items].flatMap(([index, item]) => item.kind === 'toolcall' ? [[index, item.bytes] as [number, number]] : []);
+  }
+
   set(event: ActivityEvent, now = Date.now()) {
     const held = this.items.get(event.index);
     this.items.set(event.index, event.kind === 'thinking'

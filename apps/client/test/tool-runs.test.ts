@@ -40,6 +40,19 @@ test('after its turn ends, a read drops that turn\'s calls it does not hold too;
   assert.equal(held, state);
 });
 
+test('while the turn runs, a read drops the ended calls it does not hold that came before it started: they lie before its tail', () => {
+  const at = (state: ToolRuns, key: string, seq: number) => reduceToolRuns(
+    reduceToolRuns(state, { type: 'tool', toolCallId: `call-${key}`, toolName: 'Bash', toolKey: key, phase: 'start', seq }),
+    { type: 'tool', toolCallId: `call-${key}`, toolName: 'Bash', toolKey: key, phase: 'end', output: 'ok', isError: false, seq });
+  let state = reduceToolRuns(emptyToolRuns, { type: 'turn-start' });
+  state = at(at(state, 'early', 1), 'held', 2);
+  state = reduceToolRuns(state, { type: 'tool', toolCallId: 'call-bg', toolName: 'Bash', toolKey: 'bg', phase: 'start', seq: 3 });
+  state = at(state, 'late', 5);
+  // The read started after the 4th arrival: `early` lies before its tail, `held` is in it, `bg` runs, `late` came since.
+  assert.deepEqual(keys(reduceToolRuns(state, { type: 'history', keys: new Set(['held']), before: 4 })),
+    { previous: [], current: ['held', 'bg', 'late'] });
+});
+
 test('a sub-agent still running after its turn stays, to report its end', () => {
   let state = reduceToolRuns(emptyToolRuns, { type: 'turn-start' });
   state = call(state, 'agent', 'start');

@@ -118,7 +118,8 @@ test('a message refused by Claude\'s own turn and sent when it ended shows once,
   await composer(page).fill('等这一轮结束再发');
   await page.getByRole('button', { name: '引导', exact: true }).click();
   const waiting = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '等这一轮结束再发' });
-  await expect(waiting.getByRole('status')).toHaveText('本轮结束后发送');
+  await expect(waiting).toHaveAttribute('data-state', 'held');
+  await expect(waiting.getByRole('status')).toHaveCount(0);
   const own = { role: 'assistant', content: [{ type: 'text', text: '自行发起这一轮的回答' }], timestamp: Date.now() };
   await post(request, '/__fixture/release', { id: 'seed-claude', reply: own });
   // The turn ended: the message goes as the next prompt; the history holds it before the stream does.
