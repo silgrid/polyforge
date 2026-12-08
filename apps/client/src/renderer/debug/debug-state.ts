@@ -5,9 +5,9 @@
 import { debugSnapshotVersion, hostHolds } from '@polyforge/shared';
 import type { DebugHolds, DebugSessionRow, DebugSnapshot, DebugStream } from '@polyforge/shared';
 import type { ConnectionSource } from '../../shared/connection-status.ts';
-import { http1Connections } from '../connection-bar-state.ts';
+import { http1Connections, showAfterMs } from '../connection-bar-state.ts';
 import type { PageDebug } from '../../shared/page-debug.ts';
-import { idleTimeoutMs } from '../../shared/page-stream.ts';
+import { hostHeartbeatMs, idleTimeoutMs } from '../../shared/page-stream.ts';
 import { epochMs, isCount, isRecord } from '../../shared/wire.ts';
 import { formatBytes, formatDuration } from '../format.ts';
 
@@ -18,8 +18,10 @@ export const debugPollTimeoutMs = 5_000;
 export const streamChannels = 4;
 const occupiedMs = 1_000;
 const stuckMs = 25_000;
-const linkDownMs = 3_000;
-const silentMs = 20_000;
+/** A drop is an issue once the connection bar shows it. */
+const linkDownMs = showAfterMs;
+/** Two heartbeats missed: one short of the watchdog that ends the stream. */
+const silentMs = 2 * hostHeartbeatMs;
 const backlogBytes = 1024 * 1024;
 const nearCap = 56;
 const slowStartMs = 30_000;
@@ -270,9 +272,8 @@ export function debugIssues(input: DebugInput, name: (id: string) => string): De
 
   const live = connectedStream(page);
   if (live && live.lastFrameAt !== null && now - live.lastFrameAt >= silentMs) {
-    // The watchdog is three of the host's heartbeats (connection-timing.test.ts).
     add('stream-silent', 'warning', `事件流 ${formatDuration(now - live.lastFrameAt)}没有收到数据` +
-      `（主机每 ${idleTimeoutMs / 3 / 1000} 秒发一次心跳，${idleTimeoutMs / 1000} 秒无数据页面就会重连）`);
+      `（主机每 ${hostHeartbeatMs / 1000} 秒发一次心跳，${idleTimeoutMs / 1000} 秒无数据页面就会重连）`);
   }
 
   const snapshot = server.snapshot;
