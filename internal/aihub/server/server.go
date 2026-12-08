@@ -181,6 +181,11 @@ func (s *Server) routes() {
 	// daemon proxy, as a pending `pf step hub attrs` write the daemon makes
 	// when the step round hands off done.
 	m.HandleFunc("PATCH /api/v1/work-items/{id}/attrs", s.signedMachine(laneAttrs, s.hWriteAttrs))
+	// The analysis facts (components, foundational): the signed write of
+	// the machine holding the ticket's analysis lease (analysisfacts.go).
+	// Reachability: a step agent cannot reach it — it holds no aihub key
+	// and no machine key.
+	m.HandleFunc("PUT /api/v1/work-items/{id}/analysis-facts", s.signedMachine(laneAnalysisFacts, s.hWriteAnalysisFacts))
 	// Run notes (notes.go): the session holder's signed writes, reached by
 	// a step only through its station; the reads and a person's
 	// conclusion take a member key, which no step holds.
