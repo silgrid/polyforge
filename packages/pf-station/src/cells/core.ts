@@ -113,6 +113,14 @@ export interface CellPorts {
    * RuntimeFacade.reverifyHeld): the number released as gone (CORE-404); rejects when the runtime stopped first
    */
   reverifyHeld(): Promise<number>;
+  /** the profile of another serving Cell of this Host whose AIHub address normalizes to server ("" = none) */
+  serverHolder(server: string): string;
+  /**
+   * has the Host stop this Cell and start it again from its file (an AIHub address change, once idle): the server is
+   * captured at assembly by the hub client, the heartbeat and the git remote, so a fresh runtime takes the new one.
+   * Returns at once; the Host runs it after the caller's turn
+   */
+  reinstall(cause: string): void;
 }
 
 /** The forced rotation's timing (drain.ts switchIfRejected / rotationTick; tests shorten it). */
@@ -180,6 +188,8 @@ export interface CellCoreOptions {
   apiKey: string;
   /** Go cfg.PendingAPIKey */
   pendingAPIKey: string;
+  /** a verified AIHub address change waiting for the Cell to go idle ("" = none; assembleCellIdentity) */
+  pendingServer?: string;
   /** Go cfg.FileAPIKey: a file credential differing from the effective one ("" = none) */
   fileAPIKey: string;
   /** Go cfg.ExecutionDisabled at assembly ("" = open) */
@@ -216,6 +226,10 @@ export class CellCore {
   effectiveKey: string;
   /** Go d.pendingKey */
   pendingKey: string;
+  /** the AIHub address (normalized) the Cell moves to once idle ("" = none) */
+  pendingServer: string;
+  /** the address change was written and the Host is restarting this Cell: admissions stay refused until it stops */
+  serverSwitching = false;
   /** Go d.connNotice */
   connNotice = '';
   /** Go d.keyCheck */
@@ -267,6 +281,7 @@ export class CellCore {
     // Go daemon.go New :877-889
     this.effectiveKey = opts.apiKey;
     this.pendingKey = opts.pendingAPIKey;
+    this.pendingServer = opts.pendingServer ?? '';
     this.face = opts.face;
     this.execDisabled = opts.execDisabled;
     this.cellMaxConcurrentJobs = opts.cellMaxConcurrentJobs;

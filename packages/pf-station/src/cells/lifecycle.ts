@@ -10,7 +10,7 @@ import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '@polyforge/pf-core/contract';
 import { PfError, errorText } from '@polyforge/pf-core/errors';
 import type { Cell } from '../routes/index.ts';
-import { setConnNotice, verifyCandidateKey } from './drain.ts';
+import { prepareServerChange, setConnNotice, verifyCandidateKey } from './drain.ts';
 import { identityMismatch } from './files.ts';
 import { cellStarted } from './identity.ts';
 import type { CellEntry, CellRegistry } from './registry.ts';
@@ -138,4 +138,26 @@ export async function verifyCellKey(reg: CellRegistry, profile: string, apiKey: 
   const cell = reg.resolve(profile);
   const user = await verifyCandidateKey(reg.coreOf(cell), apiKey);
   return { profile, user };
+}
+
+/** POST /profiles/{profile}/prepare-server's half: the address check and registration on one serving Cell. */
+export async function prepareCellServer(reg: CellRegistry, profile: string, server: string): Promise<{ profile: string; server: string; user: string }> {
+  const cell = reg.resolve(profile);
+  return { profile, ...(await prepareServerChange(reg.coreOf(cell), server)) };
+}
+
+/**
+ * Stops a serving named Cell and starts it again from its file (its AIHub address changed once it was idle). A start
+ * that fails leaves the Cell invalid with the reason, as a repair would; the caller logs a rejection.
+ */
+export async function reinstallCell(reg: CellRegistry, profile: string, cause: string): Promise<void> {
+  if (profile === DefaultProfile) throw new Error('the default Cell is not restarted in place');
+  await reg.lifeLock.run(async () => {
+    const e = reg.entry(profile);
+    if (e === undefined || e.cell === null) return;
+    await reg.lifecycle.stop(e.cell, cause);
+    e.cell = null;
+    e.invalid = 'restarting: ' + cause;
+    await applyLocked(reg, profile);
+  });
 }

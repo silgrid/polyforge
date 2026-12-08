@@ -45,13 +45,13 @@ async function host(t: Parameters<typeof testHost>[0]) {
   return { ...h, second, router, call };
 }
 
-test('the six rows are registered and nothing else', T, (t) => {
+test('the seven rows are registered and nothing else', T, (t) => {
   const h = testHost(t);
   const router = new Router({ cells: h.reg });
   registerCells(router, { registry: h.reg, stampSessionWriter: null });
   const key = (r: { scope: string; method: string; path: string }) => `${r.scope} ${r.method} ${r.path}`;
   assert.deepEqual(router.routes().map(key), CELLS_ROUTES.map(key));
-  assert.equal(CELLS_ROUTES.length, 6);
+  assert.equal(CELLS_ROUTES.length, 7);
   assert.throws(() => registerCells(router, { registry: h.reg, stampSessionWriter: null }), /already has a handler/);
 });
 

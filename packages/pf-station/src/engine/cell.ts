@@ -11,7 +11,7 @@
 
 import { dirname, join } from 'node:path';
 import { AihubClient, type ReadyItem } from '@polyforge/pf-core/aihub';
-import { DefaultProfile, LiveState, Plan, type Config as FileConfig } from '@polyforge/pf-core/config';
+import { DefaultProfile, LiveState, Plan, normalizeServer, type Config as FileConfig } from '@polyforge/pf-core/config';
 import { protocol, wistatus, type api, type cli } from '@polyforge/pf-core/contract';
 import type { capsule } from '@polyforge/pf-core';
 import { PfError } from '@polyforge/pf-core/errors';
@@ -127,6 +127,8 @@ export interface HostServices {
   defaultLive(): LiveState | null;
   /** the all-Cells target facts (Go liveCellTargets) */
   cellTargets(): readonly CellTarget[];
+  /** stops the named Cell and starts it again from its file, after the caller's turn (an AIHub address change) */
+  reinstallCell(profile: string, cause: string): void;
   /** Go mappingConflict(profile, proposed) */
   crossCellConflict(profile: string, proposed: Plan): string;
   /** Go cfg.LoadFile: the Cell's file config (the Host file over a named Cell's) */
@@ -271,6 +273,7 @@ export class CellEngine implements Cell {
       startupFile: cfg.startupFile,
       apiKey: cfg.apiKey,
       pendingAPIKey: cfg.pendingAPIKey,
+      pendingServer: cfg.pendingServer ?? '',
       fileAPIKey: cfg.fileAPIKey,
       execDisabled: cfg.executionDisabled,
       cellMaxConcurrentJobs: cfg.cellMaxConcurrentJobs,
@@ -652,6 +655,18 @@ export class CellEngine implements Cell {
       },
       log: (line) => host.log(line),
       reverifyHeld: () => this.facade.reverifyHeld(this.runCtl.signal),
+      serverHolder: (server) => {
+        for (const t of host.cellTargets()) {
+          if (t.profile === this.profile) continue;
+          try {
+            if (normalizeServer(t.server) === server) return t.profile;
+          } catch {
+            // a Cell with no valid server holds none
+          }
+        }
+        return '';
+      },
+      reinstall: (cause) => host.reinstallCell(this.profile, cause),
     };
   }
 

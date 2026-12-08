@@ -3,7 +3,8 @@
 // (dev.30 ROUTES: the Host's and the Cell's POST /config/reload are one Host row).
 //
 // Reach (project rule: every entry states whether a step agent reaches it):
-//   - Host GET /profiles, POST /profiles, POST /profiles/{profile}/verify-key, POST /config/reload and
+//   - Host GET /profiles, POST /profiles, POST /profiles/{profile}/verify-key, POST /profiles/{profile}/prepare-server
+//     (the Cell lifecycle is the owner's: an agent never moves a Cell to another AIHub address), POST /config/reload and
 //     ANY /aihub/{path...}: the user face only — E0's guard refuses a step or task token DAEMON-403 before the
 //     handler (userOnly rows; /aihub adds "agents hold no AIHub access");
 //   - Cell POST /config/check: a write — the guard refuses a step or task token DAEMON-403.
@@ -16,13 +17,19 @@ import { cli, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { decodeBody } from '../jobs/body.ts';
 import { answerJSON, type RouteHandler, type RouteRequest } from '../routes/index.ts';
 import type { CellsDeps } from './index.ts';
-import { applyProfile, verifyCellKey } from './lifecycle.ts';
+import { applyProfile, prepareCellServer, verifyCellKey } from './lifecycle.ts';
 import { profilesResponse } from './profiles.ts';
 import { serveProxy, sessionWriterStamp } from './proxy.ts';
 import { checkMappingProposal, reloadConfig } from './reload.ts';
 
 const profileBody: GoType<{ profile?: string }> = go.struct('daemon.addProfileBody', () => [go.field('profile', go.string)]);
 const apiKeyBody: GoType<{ api_key?: string }> = go.struct('daemon.verifyKeyBody', () => [go.field('api_key', go.string)]);
+const serverBody: GoType<{ server?: string }> = go.struct('daemon.prepareServerBody', () => [go.field('server', go.string)]);
+const serverAnswer: GoType<{ profile: string; server: string; user: string }> = go.struct('daemon.prepareServerResponse', () => [
+  go.field('profile', go.string),
+  go.field('server', go.string),
+  go.field('user', go.string),
+]);
 const mappingEntry: GoType<{ workspace?: string; projects?: string[] | null }> = go.struct('cli.ConfigMappingEntry', () => [
   go.field('workspace', go.string),
   go.field('projects', go.slice(go.string)),
@@ -59,6 +66,14 @@ export function verifyKeyRoute(deps: CellsDeps): RouteHandler {
   return async (req) => {
     const body = decodeBody(apiKeyBody, req.body);
     return ok(cli.KeyVerifyResponse, await verifyCellKey(deps.registry, req.params['profile'] ?? '', body.api_key ?? ''));
+  };
+}
+
+/** Host POST /profiles/{profile}/prepare-server {"server"}: the address check and registration before the file is written. */
+export function prepareServerRoute(deps: CellsDeps): RouteHandler {
+  return async (req) => {
+    const body = decodeBody(serverBody, req.body);
+    return ok(serverAnswer, await prepareCellServer(deps.registry, req.params['profile'] ?? '', body.server ?? ''));
   };
 }
 

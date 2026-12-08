@@ -54,6 +54,8 @@ export interface CellConfig {
   server: string;
   apiKey: string;
   pendingAPIKey: string;
+  /** an AIHub address change the Cell resumes draining (normalized; absent = none) */
+  pendingServer?: string;
   fileAPIKey: string;
   /** cells/<profile> under the Host data dir */
   dataDir: string;
@@ -103,7 +105,7 @@ export function flagPinned(set: ReadonlySet<string>): Set<string> {
 }
 
 /** The Host-wide part every Cell's Config starts from (Go Main's `base`). */
-export type CellBase = Omit<CellConfig, 'profile' | 'configPath' | 'startupFile' | 'mapping' | 'server' | 'apiKey' | 'pendingAPIKey' | 'fileAPIKey' |
+export type CellBase = Omit<CellConfig, 'profile' | 'configPath' | 'startupFile' | 'mapping' | 'server' | 'apiKey' | 'pendingAPIKey' | 'pendingServer' | 'fileAPIKey' |
   'dataDir' | 'harnessRoot' | 'gitRemoteBase' | 'machineID' | 'executionDisabled' | 'cellMaxConcurrentJobs' | 'claudeBin'>;
 
 /** Go cellConfig: one Cell's Config from the Host base and its file (throws the refusal; the identity half is E5's). */
@@ -152,6 +154,7 @@ export async function cellConfig(base: CellBase, inp: CellBuildInput): Promise<C
     seed,
     explicit,
   });
+  server = id.server; // the recorded address while an address change drains
   let gitRemoteBase = inp.gitRemoteBase;
   if (gitRemoteBase === '' || named) gitRemoteBase = (server.endsWith('/') ? server.slice(0, -1) : server) + '/git';
   return {
@@ -163,6 +166,7 @@ export async function cellConfig(base: CellBase, inp: CellBuildInput): Promise<C
     server,
     apiKey: id.apiKey,
     pendingAPIKey: id.pendingAPIKey,
+    ...(id.pendingServer !== '' && { pendingServer: id.pendingServer }),
     fileAPIKey: id.fileAPIKey,
     claudeBin,
     dataDir,

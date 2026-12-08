@@ -21,7 +21,7 @@ import {
   type Plan,
 } from '@polyforge/pf-core/config';
 import { AcceptedWorkMarker, MigrationDirName, cellDir, checkLayout, initLayout } from '@polyforge/pf-core/layout';
-import { CELLS_ROUTES, CellRegistry, cellStarted, machineIDConflict, registerCells } from '../cells/index.ts';
+import { CELLS_ROUTES, CellRegistry, cellStarted, machineIDConflict, registerCells, reinstallCell } from '../cells/index.ts';
 import { ANALYSIS_ROUTES, registerAnalysis } from '../analysis/index.ts';
 import { JOBS_ROUTES, registerJobs } from '../jobs/index.ts';
 import { SCHEDULE_ROUTES, registerSchedules } from '../schedules/index.ts';
@@ -216,6 +216,15 @@ class Station implements EngineHost {
           out.push({ profile: e.profile, server: engineOf(e.cell).cfg.server, deployEnv: join(dirname(e.file), deployEnvFileName(e.profile)) });
         }
         return out;
+      },
+      reinstallCell: (profile: string, cause: string) => {
+        setImmediate(() => {
+          if (this.#shutdown !== null) return; // the station is going down: the next start runs on the new address
+          reinstallCell(this.#registry, profile, cause).then(
+            () => this.#opts.log(`daemon: Cell ${profile} restarted: ${cause}`),
+            (err: unknown) => this.#opts.log(`daemon: Cell ${profile} restart (${cause}): ${(err as Error).message}`),
+          );
+        });
       },
       crossCellConflict: (profile: string, proposed: Plan) => this.#registry.mappingConflict(profile, proposed),
       loadFile: (profile: string) => {
