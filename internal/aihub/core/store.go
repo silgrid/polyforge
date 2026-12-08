@@ -30,18 +30,12 @@ type DB struct {
 	registryAbsent bool
 }
 
-// RegistryPresent answers whether the store carries the workflow
-// registry's schema (deploy/sql/v0.3.1: its probe answered 0 at Open).
-// Transition code for a safe rollout: a shared AIHub runs a dev.31 binary
-// on a store deploy.sh has not migrated yet (it applies v0.3.1 only with
-// that tag), where Open creates the three registry tables (empty) but
-// never work_items.lane_pin. There the server registers no registry route
-// (an older AIHub's plain-text 404) and the work-item paths neither read
-// nor write lane_pin. Delete it — this field, the probe in Open and every
-// RegistryPresent branch — in the release after both shared AIHubs have
-// applied deploy/sql/v0.3.1 through deploy.sh and passed their acceptance
-// (owner 12-06), together with pf's registry-absence probe
-// (packages/pf-cli/src/verbs/workflows/registry.ts registryAbsence).
+// RegistryPresent answers whether the store carries deploy/sql/v0.3.1
+// (its probe answered 0 at Open), the version that added
+// work_items.lane_pin. Transition code for a safe rollout: on a store
+// deploy.sh has not migrated yet the work-item paths neither read nor
+// write lane_pin. Delete it — this field, the probe in Open and every
+// RegistryPresent branch — once both shared AIHubs carry v0.3.1.
 func (db *DB) RegistryPresent() bool { return !db.registryAbsent }
 
 // DDL is the Core schema. First boot installs it as-is; Open runs no

@@ -237,8 +237,7 @@ filed it) and the project's **maintainers**. The reporter answers its
 prep questions, decides it when it is parked, concludes its pending
 run notes, cancels it and closes a ticket with no lane; a maintainer does all of that on any work item of
 the project, and alone approves (an AI-filed work item allowed to start,
-a release confirmed) and ends a held session — and a maintainer of any project, like an admin, installs the
-AIHub's lanes, which every project then may choose. A writer files work items and edits them, and a
+a release confirmed) and ends a held session. A writer files work items and edits them, and a
 host acts with its operator's writer key (claims, session ends, the
 prep moves of analysis). A reporter who leaves the project keeps the
 decisions on its own tickets. With one person in a project, that person
