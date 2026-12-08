@@ -112,3 +112,49 @@ func TestPF468WorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
 	t.Cleanup(func() { killOrphans(next) })
 	pf468WaitDoneOn(t, inst, next, "m-c")
 }
+
+// pf468Primary names machine (once registered) its operator's primary host:
+// a scenario whose hosts all run on one key moves its work to another host
+// the way that user would, with `pf machines primary`.
+func pf468Primary(t *testing.T, inst *v1Install, machine string) {
+	t.Helper()
+	pf468Registered(t, inst, machine)
+	db := w11DB(t, inst)
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE users SET primary_machine_id=?1 WHERE id=(SELECT operator_id FROM machines WHERE id=?1)`, machine); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pf468AnyHost lifts every primary host until the returned restore runs: a
+// scenario that claims through the API for a machine that is no host.
+func pf468AnyHost(t *testing.T, inst *v1Install) (restore func()) {
+	t.Helper()
+	db := w11DB(t, inst)
+	defer db.Close()
+	saved := map[string]string{}
+	rows, err := db.Query(`SELECT id, primary_machine_id FROM users WHERE primary_machine_id IS NOT NULL`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id, m string
+		if err := rows.Scan(&id, &m); err != nil {
+			t.Fatal(err)
+		}
+		saved[id] = m
+	}
+	rows.Close()
+	if _, err := db.Exec(`UPDATE users SET primary_machine_id=NULL`); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		db := w11DB(t, inst)
+		defer db.Close()
+		for id, m := range saved {
+			if _, err := db.Exec(`UPDATE users SET primary_machine_id=?1 WHERE id=?2`, m, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

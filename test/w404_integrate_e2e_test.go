@@ -408,7 +408,10 @@ func (w *w404World) land(name, section string, files map[string]string) (wi, pr,
 	var b [32]byte
 	_, _ = rand.Read(b[:])
 	sid := hex.EncodeToString(b[:])
-	if _, err := w.inst.client.SessionClaim(api.SessionClaimRequest{WorkItemID: wi, SessionID: sid, MachineID: "w404-developer"}); err != nil {
+	restore := pf468AnyHost(t, w.inst)
+	_, err = w.inst.client.SessionClaim(api.SessionClaimRequest{WorkItemID: wi, SessionID: sid, MachineID: "w404-developer"})
+	restore()
+	if err != nil {
 		t.Fatalf("claim %s: %v", name, err)
 	}
 	in := map[string]any{"state": "landed",

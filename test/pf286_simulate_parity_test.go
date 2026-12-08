@@ -579,6 +579,7 @@ func pf286Parity(t *testing.T, laneName string) {
 		// its own machine too: a machine's key is its first daemon's
 		d := newV1Daemon(t, inst, optMachineID(fmt.Sprintf("m-e2e-%d", i)))
 		d.start()
+		pf468Primary(t, inst, fmt.Sprintf("m-e2e-%d", i))
 		pf286ProjectSwitch(t, inst, d, sc)
 		r := start(d, sc)
 		pf286Await(t, inst, []*pf286Live{r}, 10*time.Minute)

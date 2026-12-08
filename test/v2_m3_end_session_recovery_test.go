@@ -144,6 +144,7 @@ func TestV2M3EndSessionRecovery(t *testing.T) {
 	// Daemon B: another machine, another data dir, a PLAIN claim.
 	daemonB := newV1Daemon(t, inst, optMachineID("m-e2e-b"))
 	daemonB.start()
+	pf468Primary(t, inst, "m-e2e-b")
 	daemonB.pf(t, "submit", wi)
 	var sessB wiSession
 	waitUntil(t, 30*time.Second, "B never claimed the queued WI", func() bool {
