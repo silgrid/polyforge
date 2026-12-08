@@ -83,7 +83,32 @@ test('buildRunSummary: the capsule records as one pf-run-summary/1 document (the
     assert.deepEqual(s.review.rounds.map((r) => [r.round, r.verdict, r.blocking]), [[1, 'redo', null], [2, 'merge', 0]]);
     assert.equal(s.review.first_pass, false);
     assert.equal(s.outcome.reason_kind, 'rework_exhausted');
-    assert.deepEqual([s.usage.known_dispatches, s.usage.unknown_dispatches, s.usage.total.input], [4, 1, 175]);
+    assert.deepEqual([s.usage.known_dispatches, s.usage.unknown_dispatches, s.usage.total.input], [5, 1, 176], 'the rewind section counts');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('buildRunSummary: rewind, cancel and waive sections go to events, each kind its own list, their usage in the totals', T, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'rs-ev-'));
+  try {
+    await fixture(dir);
+    const extra =
+      section({ step: 'verification', round: 2, spawn: 3, startedAt: '2026-12-07T08:50:00Z', endedAt: '2026-12-07T08:51:00Z', duration: '1m0s', model: 'pi:glm', status: 'waive', language: 'zh-CN', usage: usage(7, 3) }) +
+      section({ step: 'merge', round: 1, spawn: 1, startedAt: '2026-12-07T08:52:00Z', endedAt: '2026-12-07T08:52:30Z', duration: '30s', model: 'claude:opus', status: 'cancel', language: 'en', usage: { ...usage(0, 0), known: false } });
+    await writeFile(join(dir, 'artifacts/handoff.md'), (await readFile(join(dir, 'artifacts/handoff.md'), 'utf8')) + extra);
+    const s = await buildRunSummary({
+      capsuleDir: dir, bundle: 'demo', outcome: 'parked', reason: '', machine: 'm-rs', laneVersion: null, notes: null,
+      endedAt: '2026-12-07T09:00:00Z', writtenAt: '2026-12-07T09:00:00Z',
+    });
+    assert.deepEqual(s.events.rewind.map((x) => `${x.step}/${x.round}/${x.dispatch}`), ['verification/1/2']);
+    assert.deepEqual(s.events.waive, [{ step: 'verification', round: 2, dispatch: 3, started_at: '2026-12-07T08:50:00Z', ended_at: '2026-12-07T08:51:00Z', duration_s: 60, model: 'pi:glm', usage: { input: 7, cache_read: 70, cache_write: 14, output: 3 } }]);
+    assert.deepEqual(s.events.cancel.map((x) => [x.step, x.usage]), [['merge', null]]);
+    assert.ok(s.steps.every((x) => !['rewind', 'cancel', 'waive'].includes(x.status)), 'steps keep the schema enum');
+    // the four step sections with usage, the rewind and the waive; the step section and the cancel without
+    assert.deepEqual([s.usage.known_dispatches, s.usage.unknown_dispatches, s.usage.total.input], [6, 2, 183]);
+    assert.equal(s.usage.by_step['verification']!.input, 5 + 1 + 7);
+    assert.equal(s.usage.by_model['pi:glm']!.input, 100 + 40 + 5 + 1 + 7);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -213,6 +213,7 @@ hands off `blocked` with the park `human-gate`.
 | Code | Severity | Rule | Meaning |
 |---|---|---|---|
 | `WFL-100` | error | load | the lane does not load (its `WFC-*` defects); nothing else was judged |
+| `WFL-101` | warning | load | the lane targets the previous workflow contract and loads through its adapter: move it to the current one |
 | `WFL-140` | info | S4 | the rewind bound: `max_rewinds` over the longest rewind range |
 | `WFL-141` | warning | S4 | overlapping rewind ranges share one `max_rewinds` budget |
 | `WFL-142` | info | S4 | a gate without `on_fail` ends the work item failed on a FAIL |

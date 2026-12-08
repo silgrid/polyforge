@@ -26,7 +26,7 @@ station's execution engine):
         steps/<id>.md        # shared step definitions
         skills/<name>.md     # shared skills
       _schema/               # not a bundle: the lane file's and the schedule
-        workflow-1.schema.json  # file's JSON Schemas
+        workflow-2.schema.json  # file's JSON Schemas
         schedule-1.schema.json
       _schedules/            # not a bundle: the built-in schedules the
         <name>/schedule.yaml # station runs (docs/reference/schedule-contract.md)
@@ -127,7 +127,8 @@ every lane is an agent step (the daemon runs no step
 itself); develop's verification runs `verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json` through its skill (the build's recorded unit runs ride along; every ticket runs the light tier, an integration batch's fix ticket too). The change analysis's listed tests run beside the plan, add-only, under its supplement cap. The line's `--reuse artifacts/build/scoped-close` reuses a command the build close ran green over the same head and working tree in an equal environment (`scripts/env-fingerprint`), and a check the repository registers with `release_check=` runs on the host when the change touches its paths — red, never skipped, where its prerequisite is missing. develop's `build` and `review`
 follow skills too: build records each unit's red-then-green run in
 `artifacts/build/units.json` and pushes its branch after each verified unit
-(its close running the `build` replay, `plan-conformance` and `carries` facts
+(every commit signed with the model's line, `PF_COMMIT_TRAILER` — the push
+refuses an unsigned one; its close running the `build` replay, `plan-conformance` and `carries` facts
 first, in the hand-off gate's one `facts.py handoff` line, the scoped selection
 `fast_checks.py --close-scoped` before them — in the repository's declared verification image when its
 HEAD carries `.polyforge/Dockerfile.verify`, the host close otherwise,
@@ -144,7 +145,7 @@ The steps, their order, their budgets and their candidates are declared
 in the lane's `workflow.yaml`, one YAML mapping — its `steps` array is the
 ONLY execution order; the lane's `README.md` is narrative the daemon
 never reads. A lane's `workflow.yaml` may open with the line
-`# yaml-language-server: $schema=../_schema/workflow-1.schema.json`, so
+`# yaml-language-server: $schema=../_schema/workflow-2.schema.json`, so
 an editor completes and checks its keys against the JSON Schema the
 release generates from the contract registry (`workflows/_schema/`;
 a user lane points at the installed release's copy); the loader stays
@@ -157,8 +158,10 @@ removed key at any level is refused, and `pf workflows validate
 <lane-dir>` prints every defect a lane has, each with its code, file:line
 and YAML path, before a claim ever meets it. The keys:
 
-- `contract: 1` — the workflow contract version the lane targets; a lane
-  of another version is refused (`WFC-101`) — a lane that is still a
+- `contract: 2` — the workflow contract version the lane targets; a
+  contract 1 lane still loads through an adapter (`pf workflows check`
+  warns `WFL-101` with what it rewrote), an older one is refused
+  (`WFC-102`), a newer one too (`WFC-101`) — a lane that is still a
   `workflow.md` (the lane file of the earlier releases) among them, with
   its rewrite: the frontmatter becomes `workflow.yaml`, the body
   `README.md` — and each key removed before contract 1 — `inputs`,
@@ -423,7 +426,7 @@ Three steps: scan the surface, regenerate the reference, verify the
 build. The `workflow.yaml` (its `steps` array is the execution order):
 
 ```
-contract: 1
+contract: 2
 name: apidocs
 description: Regenerate a repo's API reference docs from its code - scan the surface, regenerate the reference, verify the build. A small custom lane for a repeated docs flow.
 max_rewinds: 2

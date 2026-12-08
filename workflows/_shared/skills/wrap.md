@@ -12,30 +12,47 @@ ledger, and the work item's one wrap summary. You judge; the script writes. You 
 `pf step note mark`, `pf step followup`, `pf step remember` or `pf step hub wrap-attrs`
 yourself.
 
-The line, run exactly as written (no argument added or removed, no Bash timeout):
+The line that carries the record out, run exactly as written (no argument added or
+removed, no Bash timeout):
 
 `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/wrap.py" --json --out artifacts/wrap/result.json`
 
 ## 开工前读什么、核对什么 — before you start: what you read and check
 
-1. **The run's record.** `artifacts/handoff.md`: every step's section — what it did, what it
-   decided and why, what it found and left — and the daemon's event sections (rewinds).
-2. **The run notes.** `pf step note list`: every note the steps recorded, with its id, kind
-   and state. Each note still `open` needs your mark.
-3. **What the delivery leaves for later.** The leftovers the steps named (their hand-off
-   sections' open questions and known gaps), the delivery's own list when there is one (a
-   PR body's follow-up section, `artifacts/delivery.md`), the review's non-blocking
-   findings (`artifacts/review.json`, when the lane has a review).
-4. **The ledger as it stands.** `pf step followup list` (the project's items; `--mine` for
-   those this work item already reported — a wrap run again after an interruption finds
-   its earlier reports there and adds only what is missing, never the same item reworded).
-5. **The areas.** The component or area names the project declares for its repositories
-   (`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/components.py" --repo repos/<name> --json`); an
-   item's `area` is one of them, or empty when none fits.
-6. **An earlier wrap of this work item.** `artifacts/wrap/wrap.json` and
-   `artifacts/wrap/result.json` from a dispatch before this one (a retry, a restart, another
-   machine's re-claim): start from that record — keep what it says, complete what it lacks —
-   rather than writing a different one.
+First run, exactly as written:
+
+`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/wrap.py" --digest`
+
+It prints the run's record as one small JSON document (the same is in
+`artifacts/wrap/digest.json`; do not read that file again) and writes nothing
+through the daemon. Judge from it; open a source only where the digest marks a
+text `"truncated": true` and you need the rest, or where it names an `unavailable`
+read — then run that read yourself. It carries:
+
+1. **The run's record** (`artifacts/handoff.md`): the acceptance list; per step
+   section its title, model, duration and reason, and its conclusion, problems and
+   open items (`superseded: true` marks a step's earlier dispatch — kept short, a
+   later one answers it); the daemon's event sections (rewinds, the close).
+2. **The run notes** (`pf step note list`): every note still `open` in full — each
+   needs your mark — and the others counted by state.
+3. **What the delivery leaves for later**: the steps' problems and open items
+   above, the review's non-blocking findings (`artifacts/review.json`) and the head
+   of `artifacts/delivery.md` when there is one.
+4. **The ledger** (`pf step followup list`): `followups.mine`, the items this work
+   item already reported (a wrap run again after an interruption finds its earlier
+   reports there and adds only what is missing, never the same item reworded), and
+   `followups.project_open`, the project's other open items by id, title and area —
+   a `recurs` candidate; read an item's body (`pf step followup list --area <area>`)
+   only to confirm one.
+5. **An earlier wrap of this work item** (`earlier_wrap`: `wrap.json`,
+   `result.json` from a dispatch before this one — a retry, a restart, another
+   machine's re-claim): start from that record — keep what it says, complete what it
+   lacks — rather than writing a different one.
+
+Not in the digest: **the areas** — the component or area names the project
+declares for its repositories (`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/components.py"
+--repo repos/<name> --json`); an item's `area` is one of them, or empty when none
+fits.
 
 ## Procedure
 
@@ -75,7 +92,7 @@ The line, run exactly as written (no argument added or removed, no Bash timeout)
   work item filed to encode one as a check), the summary's memory id.
 - **发现的问题和风险**: the result's `problems`.
 - **Evidence**: `artifacts/wrap/wrap.json`, `artifacts/wrap/result.json`,
-  `artifacts/wrap/report.json`.
+  `artifacts/wrap/report.json`, `artifacts/wrap/digest.json`.
 
 ## Never
 

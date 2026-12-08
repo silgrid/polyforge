@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { CapsuleJSON, ExecutionJSON, HandoffMD, WorkItemJSON, DirWorkflows } from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { loadWorkflowGraph } from '../../driver/state/index.ts';
-import { labelsOf, LangEN, LangZhCN } from '../../stepcall/index.ts';
+import { labelsOf, LangEN, LangZhCN, StatusCancel, StatusRewind, StatusWaive } from '../../stepcall/index.ts';
 
 export const RunSummarySchemaTag = 'pf-run-summary/1';
 
@@ -26,6 +26,7 @@ const StepsMax = 500;
 const InfraMax = 500;
 const RewindsMax = 200;
 const RoundsMax = 50;
+const EventsMax = 200;
 const ReviewSchema = 'pf-review/1';
 
 export interface Usage {
@@ -46,6 +47,9 @@ export interface RunSummaryStep {
   model: string;
   usage: Usage | null;
 }
+
+/** A dispatch that handed off an owner's word (rewind, cancel, waive): a step entry without its status. */
+export type RunSummaryEvent = Omit<RunSummaryStep, 'status'>;
 
 /** The run notes as counted at the end (null when they could not be read). */
 export interface NotesCount {
@@ -78,6 +82,7 @@ export interface RunSummary {
   };
   verification: { rounds: { round: number; status: string; ran: number | null; reused: number | null }[]; first_red: boolean | null };
   notes: NotesCount | null;
+  events: { rewind: RunSummaryEvent[]; cancel: RunSummaryEvent[]; waive: RunSummaryEvent[] };
   usage: { known_dispatches: number; unknown_dispatches: number; total: Usage; by_step: Record<string, Usage>; by_model: Record<string, Usage> };
 }
 
@@ -202,6 +207,7 @@ function add(into: Usage, u: Usage): void {
 }
 
 const SectionStatuses = new Set(['done', 'fail', 'fixup', 'blocked']);
+const EventStatuses = new Set([StatusRewind, StatusCancel, StatusWaive]);
 const VerdictOfStatus: Record<string, string> = { done: 'merge', fixup: 'fixup', fail: 'redo' };
 const FindingClasses = new Set(['bug', 'ac_gap', 'regression', 'ruling', 'project_rule']);
 const AcceptanceResults = new Set(['pass', 'fail', 'undetermined', 'unreachable']);
@@ -230,19 +236,23 @@ export async function buildRunSummary(e: RunSummaryEnd): Promise<RunSummary> {
 
   const sections = stampedSections(handoff);
   const steps: RunSummaryStep[] = [];
+  const events: RunSummary['events'] = { rewind: [], cancel: [], waive: [] };
   for (const s of sections) {
-    if (!SectionStatuses.has(s.status)) continue;
-    steps.push({
+    const entry: RunSummaryEvent = {
       step: s.step,
       round: s.round,
       dispatch: s.dispatch,
-      status: s.status,
       started_at: rfc3339(s.started),
       ended_at: rfc3339(s.ended),
       duration_s: seconds(s.duration),
       model: s.model,
       usage: usageOf(s.usage),
-    });
+    };
+    if (SectionStatuses.has(s.status)) {
+      const { step, round, dispatch, ...rest } = entry;
+      steps.push({ step, round, dispatch, status: s.status, ...rest });
+    }
+    else if (EventStatuses.has(s.status)) events[s.status as keyof RunSummary['events']].push(entry);
   }
   const execSteps: Record<string, any> = exec['steps'] && typeof exec['steps'] === 'object' ? exec['steps'] : {};
   for (const [id, st] of Object.entries(execSteps)) {
@@ -307,8 +317,7 @@ export async function buildRunSummary(e: RunSummaryEnd): Promise<RunSummary> {
   const vr = [...verRounds.values()].sort((a, b) => a.round - b.round).slice(0, RoundsMax);
 
   const usage: RunSummary['usage'] = { known_dispatches: 0, unknown_dispatches: 0, total: zero(), by_step: {}, by_model: {} };
-  for (const s of steps) {
-    if (s.status === 'skipped') continue;
+  for (const s of [...steps.filter((x) => x.status !== 'skipped'), ...events.rewind, ...events.cancel, ...events.waive]) {
     if (s.usage === null) {
       usage.unknown_dispatches++;
       continue;
@@ -349,6 +358,7 @@ export async function buildRunSummary(e: RunSummaryEnd): Promise<RunSummary> {
     review: { rounds, first_pass: rounds.length === 0 ? null : rounds[0]!.verdict === 'merge', fixup: { runs: fixups.length, done: fixups.filter((s) => s.status === 'done').length } },
     verification: { rounds: vr, first_red: vr.length === 0 ? null : vr[0]!.status === 'fail' },
     notes: e.notes,
+    events: { rewind: events.rewind.slice(0, EventsMax), cancel: events.cancel.slice(0, EventsMax), waive: events.waive.slice(0, EventsMax) },
     usage,
   };
 }

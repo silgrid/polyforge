@@ -240,6 +240,11 @@
       "follow_up": 1
     }
   },
+  "events": {
+    "rewind": [],
+    "cancel": [],
+    "waive": []
+  },
   "usage": {
     "known_dispatches": 8,
     "unknown_dispatches": 1,

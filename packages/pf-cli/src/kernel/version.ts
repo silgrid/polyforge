@@ -4,7 +4,8 @@
 // build (scripts/build.mjs) defines __PF_VERSION__/__PF_COMMIT__; from
 // source they are "dev" and "".
 
-import { marshal, go } from '@polyforge/pf-core/contract';
+import { marshal, go, cli as cliTypes } from '@polyforge/pf-core/contract';
+import { ContractVersion, MinContractVersion } from '@polyforge/pf-core/workflow';
 import type { Verb } from './command.ts';
 
 declare const __PF_VERSION__: string | undefined;
@@ -17,15 +18,19 @@ export const commit: string = typeof __PF_COMMIT__ === 'string' ? __PF_COMMIT__ 
 /** protocol.Capabilities (internal/common/protocol/protocol.go:172): the capability list `pf --json version` reports. */
 export const capabilities: readonly string[] = ['cells-v1', 'config-host-cell-v1'];
 
-const VersionLine = go.struct<{ version: string; commit?: string; capabilities: readonly string[] | null }>('cli.versionLine', () => [
+/** The workflow contracts this build loads (`pf --json version`, GET /status). */
+export const contractRange: cliTypes.ContractRange = { min: MinContractVersion, max: ContractVersion };
+
+const VersionLine = go.struct<{ version: string; commit?: string; capabilities: readonly string[] | null; contract: cliTypes.ContractRange }>('cli.versionLine', () => [
   go.field('version', go.string),
   go.field('commit', go.string, 'omitempty'),
   go.field('capabilities', go.slice(go.string)),
+  go.field('contract', cliTypes.ContractRange),
 ]);
 
-/** verbs_version.go versionJSON: {"version","commit"?,"capabilities"} (no newline). */
+/** `pf --json version`: {"version","commit"?,"capabilities","contract":{"min","max"}} (no newline). */
 export function versionJSON(): string {
-  return marshal(VersionLine, { version, commit, capabilities: [...capabilities] });
+  return marshal(VersionLine, { version, commit, capabilities: [...capabilities], contract: contractRange });
 }
 
 /** `pf version` (verbs_version.go): NoConfigLoad, no flags, no face touched. */

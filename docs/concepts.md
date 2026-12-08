@@ -379,7 +379,11 @@ driver spawning step processes, the watch surface — reached over its
 unix-domain socket. The routing skill's verb table follows the split:
 `file`, `queue`, `cancel`, `recall`, `remember`, `memory` are data-plane
 verbs; `submit`, `watch`, `answer`, `pause`, `resume`, `wrap`, `ops` are
-execution-plane. One answer is reserved at every open question: `cancel`
+execution-plane. One verb stands outside both: `feedback` sends a problem
+report to the harness maintainers' feedback intake, signed by the install's
+own key and queued locally until the intake takes it
+([commands](reference/commands.md#pf-feedback--a-report-to-the-harness-maintainers)).
+One answer is reserved at every open question: `cancel`
 (the whole answer, any case). The driver states it in every question; the
 daemon first has the hub's cancel gate (reporter, maintainer or admin —
 the `pf cancel` rule for a running work item) authorize it, then the
@@ -1285,7 +1289,8 @@ setting:
   daemon checks only that the file parses), and the steps after it verify
   it. Its close runs the same facts first, in one line — `facts.py handoff` judges
   `plan-conformance`, `build` with the replay (each unit's run red at its test commit)
-  and `carries` in-process, beside the gate's own items — and hands off only on green. Before them its close runs the scoped selection
+  and `carries` in-process, beside the gate's own items (among them every commit ending
+  with the signature line naming the model, `PF_COMMIT_TRAILER`) — and hands off only on green. Before them its close runs the scoped selection
   verification plans — `fast_checks.py --close-scoped`, one shared
   implementation (every work item's verification runs the light tier),
   in the repository's declared verification image when its HEAD

@@ -1,7 +1,7 @@
 {
-  "commit": "93c1b4d392c5ed3a5d08457db1fa7b0e5367fae0",
-  "describe": "v0.3.0-rc.2-180-g93c1b4d39",
-  "pf_under_test": "this tree's TS pf (lane/rc3/ENVSLANES, packages/pf-cli/scripts/build.mjs)",
+  "commit": "603b0eaf672bc23e3f2519db873104df2ade05e8",
+  "describe": "v0.3.0-rc.2-236-g603b0eaf6",
+  "pf_under_test": "this tree's TS pf (G1 build)",
   "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
-  "recorded_at": "2026-12-08T08:59:58.066Z"
+  "recorded_at": "2026-12-08T09:23:11.486Z"
 }

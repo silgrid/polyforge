@@ -46,6 +46,16 @@ export const DependencyKinds = ['blocks', 'supersedes', 'related', 'fixes', 'fol
 
 /** The reserved attrs key of a held work item's current step, written only by the daemon holding its session. */
 export const CurrentStepKey = 'current_step';
+/** How a step ended, as current_step.last carries it; the Go hub (api.StepOutcomes) admits the same. */
+export const StepOutcomes = ['done', 'fixup', 'fail', 'rewind'] as const;
+export type StepOutcome = (typeof StepOutcomes)[number];
+/** The current_step value: the step under way and, when known, how the one before it ended. */
+export interface CurrentStepMark {
+  step: string;
+  since: string;
+  machine: string;
+  last?: { step: string; outcome: StepOutcome; ended_at: string };
+}
 /** The reserved attrs key naming whose host should claim a work item ({user, reason: "fixes:<culprit>"}): a step whose hub.attrs lists it writes it, the claim clears it. */
 export const ClaimForKey = 'claim_for';
 

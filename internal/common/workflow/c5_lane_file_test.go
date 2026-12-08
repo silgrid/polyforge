@@ -49,7 +49,7 @@ func TestC5Contract4LaneIsRefusedWithItsRewrite(t *testing.T) {
 			t.Fatalf("contract %q: defects %v, want one %s at %s", tc.contract, errs, workflow.CodeContractVersion, workflow.Contract4File)
 		}
 		for _, want := range []string{fmt.Sprintf("declares contract %d)", tc.want), fmt.Sprintf("implements contract %d", workflow.ContractVersion),
-			workflow.UpgradeSection, "workflow.yaml", "README.md", "`contract: 1`", "delete workflow.md"} {
+			workflow.UpgradeSection, "workflow.yaml", "README.md", fmt.Sprintf("`contract: %d`", workflow.ContractVersion), "delete workflow.md"} {
 			if !strings.Contains(errs[0].Msg, want) {
 				t.Errorf("contract %q: the refusal %q does not name %q", tc.contract, errs[0].Msg, want)
 			}

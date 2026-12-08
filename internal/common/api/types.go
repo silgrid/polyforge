@@ -211,9 +211,14 @@ const (
 const ClaimForKey = "claim_for"
 
 // CurrentStepKey is the reserved attrs key carrying a held work item's
-// current step {"step","since","machine"}: written only by the daemon
-// holding its session, cleared by the hub when the session ends.
+// current step {"step","since","machine","last"?}: written only by the
+// daemon holding its session, cleared by the hub when the session ends.
+// last {"step","outcome","ended_at"} is how the step before it ended.
 const CurrentStepKey = "current_step"
+
+// StepOutcomes are the values of current_step.last.outcome; the TS side
+// (pf-core contract wistatus.ts StepOutcomes) lists the same.
+var StepOutcomes = []string{"done", "fixup", "fail", "rewind"}
 
 // Priorities.
 const (

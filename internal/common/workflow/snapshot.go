@@ -5,8 +5,10 @@ package workflow
 // and records, in the snapshot's completion marker, the contract version
 // the lane targets, where it came from and a hash of its content; every
 // later read of the work item's lane reads that snapshot, never the
-// daemon's current tree. A snapshot whose contract version is not the
-// daemon's cannot run (the workflow blocks with kind `contract`).
+// daemon's current tree. A snapshot whose contract version the daemon
+// does not load — newer than ContractVersion, or older than
+// MinContractVersion — cannot run (the workflow blocks with kind
+// `contract`); one of the adapter window runs through its adapter.
 
 import (
 	"crypto/sha256"

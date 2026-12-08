@@ -84,9 +84,8 @@ func (r *goneRig) restore(t *testing.T) {
 	}
 }
 
-// watchShowsGone checks `pf watch <wi> --once --json` answers the release's work_item_gone event within 10 s. The
-// release drops the job before its event is written (and the station appends events asynchronously), so the event may
-// trail what waitReleased saw; the product promises the event, not its order against the job list.
+// watchShowsGone checks `pf watch <wi> --once --json` answers the release's work_item_gone event within 10 s (the
+// release writes the event before it drops the job; the poll only absorbs the watch face's own latency).
 func (r *goneRig) watchShowsGone(t *testing.T) {
 	t.Helper()
 	var out string

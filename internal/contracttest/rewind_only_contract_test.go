@@ -1,6 +1,6 @@
 package test
 
-// carries: docs/reference/workflow-contract.md, docs/bundles.md, docs/reference/config.md, packages/pf-cli/src/verbs/config/yaml.ts, workflows/_schema/workflow-1.schema.json, internal/contracttest/rewind_only_contract_test.go
+// carries: docs/reference/workflow-contract.md, docs/bundles.md, docs/reference/config.md, packages/pf-cli/src/verbs/config/yaml.ts, workflows/_schema/workflow-2.schema.json, internal/contracttest/rewind_only_contract_test.go
 
 // rewind_only_contract_test.go (polyforge#116, AC4): the `rewind_only`
 // step key is one contract across its four faces — the lane schema's
@@ -105,7 +105,7 @@ func TestPF116RewindOnlyContract(t *testing.T) {
 			} `json:"items"`
 		} `json:"properties"`
 	}
-	if err := json.Unmarshal([]byte(pf116DocRead(t, "workflows/_schema/workflow-1.schema.json")), &schema); err != nil {
+	if err := json.Unmarshal([]byte(pf116DocRead(t, "workflows/_schema/workflow-2.schema.json")), &schema); err != nil {
 		t.Fatalf("polyforge#116: the lane schema is not JSON: %v", err)
 	}
 	if p, ok := schema.Properties["steps"].Items.Properties["rewind_only"]; !ok || p.Type != "boolean" {

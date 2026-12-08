@@ -20,26 +20,24 @@ could use it.
 Register an incompatible change in the change that makes it: append one
 entry below, a level-two heading naming what changed, its body what the
 migration takes — for user lanes, for the work items in flight, for the
-deployment. The registry pin is red on an incompatible change the registry
-dump shows (a removed key, a new required key of an existing key set, a
-removed value) while this
-list has no entry; leave `ContractVersion` as it is.
+deployment — and the adapter mapping: how a lane of the current version is
+rewritten into the next one (a removed key dropped or mapped to its
+nearest meaning, a renamed key renamed), and what cannot be rewritten. The
+registry pin is red on an incompatible change the registry dump shows (a
+removed key, a new required key of an existing key set, a removed value)
+while this list has no entry; leave `ContractVersion` as it is.
 
 The release reads the entries (every line starting with a level-two
 heading marker). While there is one, the release is refused until a change
-bumps `ContractVersion` by one — writing every entry's migration and the
-drain into a new `docs/upgrade.md` section, regenerating the golden file,
-the baseline and the lane schema, moving every built-in lane's `contract:`
-— and empties this list, keeping this text. With no entry the release
-neither bumps the version nor drains.
-
-## The lane key `owner_asks` and the step key `protected_stop` are removed
-
-A step no longer asks the owner at run time (`pf step ask` is gone), so
-neither key means anything: a lane that still declares one is refused
-WFC-111 (unknown key). User lanes: delete the `owner_asks:` line and every
-`protected_stop:` line. Work items in flight: a develop, micro or epic work
-item claimed before the upgrade carries `protected_stop: true` in its lane
-snapshot and would park `contract` on the new build — let it finish or
-cancel it before upgrading. Deployment: the release bumps the contract
-version to 2 and drains as above.
+bumps `ContractVersion` by one — writing the adapter from the previous
+version (`contract_adapt.go` and `contract-adapt.ts`, the entries'
+mappings) with at least one vector in
+`conformance/tables/contract-adapt-vectors.json`, every entry's migration
+in a new `docs/upgrade.md` section, regenerating the golden file, the
+baseline and the lane schema, moving every built-in lane's `contract:` —
+and empties this list, keeping this text. `MinContractVersion` follows
+(the current version and the one before it load); the registry pin is red
+while a version of that window has no adapter or no vector. An adapter
+covers lane definitions only: a capsule or hand-off format the work items
+in flight rely on still drains. With no entry the release neither bumps
+the version nor drains.

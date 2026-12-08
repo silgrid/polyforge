@@ -267,7 +267,8 @@ The complete variable table is in [the workflow contract's Scripts environment s
   record is registered.
 - **wrap** (the lane's wrap step, `wrap: true`; skill `wrap`, `wrap.py`, 20 minutes; wrap
   attrs `wrap_report`) — runs while the work item is wrapping up (the daemon marks it so
-  before the dispatch): writes `artifacts/wrap/wrap.json` — the run's conclusion and
+  before the dispatch): reads the run's record from `wrap.py --digest` (the source only
+  where the digest cut it), writes `artifacts/wrap/wrap.json` — the run's conclusion and
   evidence, a mark for every run note still open, the follow-ups, the wrap summary — and
   its script carries it out (the note marks, `pf step followup`, `pf step remember`,
   `pf step hub wrap-attrs wrap_report`). It hands off `done` or `blocked` only; a pause

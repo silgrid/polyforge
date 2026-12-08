@@ -292,6 +292,16 @@ export const StatusJob: GoType<StatusJob> = go.struct("cli.StatusJob", () => [
   go.field("pause_settled", go.bool, 'omitempty'),
 ]);
 
+/** The workflow contracts a host loads: max is the one it implements, min the oldest its adapters read. */
+export interface ContractRange {
+  min: number;
+  max: number;
+}
+export const ContractRange: GoType<ContractRange> = go.struct("cli.ContractRange", () => [
+  go.field("min", go.int),
+  go.field("max", go.int),
+]);
+
 /** cli.StatusResponse */
 export interface StatusResponse {
   machine_id: string; // MachineID string
@@ -316,6 +326,7 @@ export interface StatusResponse {
   background_model_calls?: BackgroundCalls | null; // BackgroundModelCalls *cli.BackgroundCalls
   execution_disabled?: string; // ExecutionDisabled string
   cells?: ProfileInfo[] | null; // Cells []cli.ProfileInfo
+  contract?: ContractRange | null;
 }
 export const StatusResponse: GoType<StatusResponse> = go.struct("cli.StatusResponse", () => [
   go.field("machine_id", go.string),
@@ -340,6 +351,7 @@ export const StatusResponse: GoType<StatusResponse> = go.struct("cli.StatusRespo
   go.field("background_model_calls", go.ptr(BackgroundCalls), 'omitempty'),
   go.field("execution_disabled", go.string, 'omitempty'),
   go.field("cells", go.slice(ProfileInfo), 'omitempty'),
+  go.field("contract", go.ptr(ContractRange), 'omitempty'),
 ]);
 
 /** cli.SubmitResponse */
