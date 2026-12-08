@@ -433,6 +433,34 @@ ok 'mige_hub_image_ok：ID 不同 → 失败并说出镜像、钉值与覆盖用
 ok 'mige_hub_image_ok：镜像不在 → 失败' bash -c '. "$1"; docker() { return 1; }; ! mige_hub_image_ok > /dev/null' _ "$LIB/common.sh"
 ok 'preflight 与 migrate-e2e 都核对团队 AIHub 镜像（计划里有 migrate-e2e 时）' bash -c '
   grep -q "in_plan \"\$MODE\" migrate-e2e || verdict .*mige_hub_image_ok" "$1/steps/preflight.sh" && grep -q "mige_hub_image_ok" "$1/steps/migrate-e2e.sh"' _ "$LIB"
+# A rehearsal signs with a throwaway key on the test channel, so the M image's seed (dev key, dev channel) cannot verify
+# there: the m case runs on a derived image whose seed is re-signed with the run's key. A release never re-signs.
+ok 'smoke-bundle（dry-run，发布）：m 例不重签种子，不读私钥' bash -c '[[ $1 != *"--resign-seed"* && $1 != *"< "* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$SB"
+SBR=$(DRY=1 MODE=bundle REHEARSAL=1 W=/w L=/l VERSION=0.3.0-dev.27 TAG=rh-dev27 PFX=x FULL_IMAGE_amd64=img:seedless bash "$LIB/steps/smoke-bundle.sh" 2>&1)
+ok 'smoke-bundle（dry-run，演练）：m 例带 --resign-seed，一次性私钥只走 stdin；seedless 例不带' bash -c '
+  m=$(grep -F -- "--prefix xsb-m " <<< "$1"); s=$(grep -F -- "--prefix xsb-seedless " <<< "$1")
+  [[ $m == *"--resign-seed"*"< /w/rehearsal-key/private.pem > /l/smoke-bundle-m.log"* && $m == *"--channel test"* &&
+     -n $s && $s != *"--resign-seed"* && $s != *"< /w/"* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$SBR"
+RS=$T/resign
+mkdir -p "$RS"
+openssl genpkey -algorithm ed25519 -out "$RS/dev.pem" 2> /dev/null
+printf '{"schema":2,"kind":"bundle","channel":"dev","version":"0.3.0-dev.26","platform":"linux/amd64","published":"2026-12-02T18:51:29Z","requires":{"base":1},"components":[]}' > "$RS/payload"
+node "$APPS/workstation/channel/envelope.mjs" sign --name dev "$RS/payload" "$RS/env" < "$RS/dev.pem" > /dev/null
+jq -c '{schema: 1, envelope: .}' "$RS/env" > "$RS/seed.json"
+RS_ID=$(node "$APPS/workstation/channel/envelope.mjs" key-id --name test --public-key "$T/test-public.pem")
+resign() {   # resign CHANNEL KEY_ID OUT: msmoke.resign_seed_file on RS/seed.json with the test key on stdin
+  (cd "$LIB/smoke" && python3 -I -c 'import sys; sys.path.insert(0, "."); from msmoke import resign_seed_file
+resign_seed_file(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.stdin.buffer)' "$APPS" "$RS/seed.json" "$3" "$1" "$2" < "$T/test-private.pem")
+}
+ok 'msmoke resign_seed_file：用一次性私钥（stdin）重签 test 频道的种子' resign test "$RS_ID" "$RS/out.json"
+ok 'msmoke resign_seed_file：输出仍是 {schema:1, envelope}，验签通过且其余字段不变' bash -c '
+  jq -e ".schema == 1 and (.envelope | keys) == [\"key\",\"payload\",\"signature\"]" "$2/out.json" > /dev/null &&
+  jq .envelope "$2/out.json" > "$2/out-env" &&
+  node "$1/workstation/channel/envelope.mjs" verify --public-key "$3" --key-id "$4" --channel test --version 0.3.0-dev.26 "$2/out-env" > "$2/out-payload" &&
+  [[ $(jq -c "del(.channel)" "$2/out-payload") == $(jq -c "del(.channel)" "$2/payload") ]]' _ "$APPS" "$RS" "$T/test-public.pem" "$RS_ID"
+resign_refused() { ! resign "$@" > /dev/null 2>&1 && [[ ! -e $3 ]]; }   # resign_refused CHANNEL KEY_ID OUT: refused, OUT not written
+ok 'msmoke resign_seed_file：dev 频道拒绝重签，不写输出' resign_refused dev "$RS_ID" "$RS/out-dev.json"
+ok 'msmoke resign_seed_file：key id 与 stdin 的私钥对不上 → 拒绝，不写输出' resign_refused test test-0000000000000000 "$RS/out-id.json"
 ok 'smoke-local 与 drill：legacy 起点是 LEGACY_*（dev.25），不是上次 full' bash -c '
   grep -q -- "--old-image \"\$LEGACY_IMAGE_amd64\"" "$1/steps/smoke-local.sh" && grep -q -- "--old-image \"\$LEGACY_IMAGE_arm64\"" "$1/steps/drill.sh" &&
   ! grep -q "FULL_IMAGE_" "$1/steps/smoke-local.sh" "$1/steps/drill.sh"' _ "$LIB"
@@ -1370,7 +1398,7 @@ ok 'kiri/start.mjs 的启动参数仍是 smokelib 模仿的那组（--privileged
   grep -q "PF_STATION_USER=\${stationUser}\`, '"'"'--env'"'"', '"'"'IS_SANDBOX=1'"'"'" "$1"' _ "$APPS/workstation/kiri/start.mjs"
 ok 'msmoke：dev.25 的卷与回退后的老镜像、M（有种子）镜像按老方式起，本版本镜像按 dev.31 的方式' bash -c '
   grep -q "self.station(f.{label}-old., self.a.old_image, state, ws, legacy=True)" "$1" && grep -q "self.station(.ro-back., self.a.old_image, state, ws, legacy=True)" "$1" &&
-  grep -q "self.station(.cu., a.image, state, ws, cj, legacy=bool(a.seed_version))" "$1" && grep -q "Station(name, image, state, workspace, self.net, channel_json=channel, platform=self.a.platform," "$1" &&
+  grep -q "self.station(.cu., image, state, ws, cj, legacy=bool(a.seed_version))" "$1" && grep -q "Station(name, image, state, workspace, self.net, channel_json=channel, platform=self.a.platform," "$1" &&
   grep -q "legacy=legacy" "$1"' _ "$LIB/smoke/msmoke.py"
 ok 'tailscale-e2e：主机按 Linux 安装器的方式起（--privileged --user 0:0，PF_STATION_USER=0:0，只用 root）' bash -c '
   grep -q "def run_host(self, name, volumes, user=PF_LINUX_HOST, origin=PRIMARY):" "$1" &&
