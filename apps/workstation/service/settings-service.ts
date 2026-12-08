@@ -10,7 +10,7 @@ import { releaseVersion, nameProviders, piEfforts } from '@polyforge/shared';
 import type { Catalog } from '@polyforge/shared';
 import { piCatalog } from './adapters/pi-options.ts';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
-import { cellAdd, cellRemove, cellRotateKey } from '@polyforge/pf-cli/verbs/config';
+import { cellAdd, cellRemove, cellRotateKey, cellSetServer } from '@polyforge/pf-cli/verbs/config';
 import { workflowsList, WorkflowsDocT } from '@polyforge/pf-cli/verbs/workflows';
 import { cellRows, count, fileHash, readCellConfig, readHostConfig, readRegistry, registryTimeoutMs, serverUrl, writeConfig } from './cells.ts';
 import { profileName as profilePattern } from './data-scope.ts';
@@ -783,6 +783,36 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
   }
 
   /**
+   * Moves a named Cell to another address of its AIHub through the cell set-server op: the Host takes it only when the
+   * address answers the Cell's key for the same AIHub user, and switches once the Cell holds no work. The readback
+   * tells a Cell already serving there (switched) from one still draining (pending).
+   */
+  async function setCellServer(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
+    const { id, server } = input;
+    const origin = hubOrigin(server);
+    if (Object.keys(input).length !== 3 || typeof id !== 'string' || !profilePattern.test(id) || !origin) {
+      throw new HttpError(400, 'AIHub 名称或地址无效。');
+    }
+    if (id === 'default') throw new HttpError(400, '默认 AIHub 的地址由主机管理，不能修改。');
+    const result = await settled(ready(() => pfCalls.local('cell set-server', { cwd }, cli => cellSetServer(cli.hostContext(), { profile: id, server: origin }),
+      { timeoutMs: 20_000, signal })));
+    verify();
+    if (result instanceof PfRefusal) throw new HttpError(pfStatus(result), result.detail, { source: 'pf', ...(result.code ? { code: result.code } : {}) });
+    if (result.status === 'unchanged' || result.status === 'saved') return { kind: 'cell-server' as const, id, status: result.status };
+    const deadline = performance.now() + 8000;
+    do {
+      verify();
+      const cell = cellsFrom(await orNone(ready(() => readRegistry(pfCalls, cwd, true))))?.find(row => row.id === id);
+      verify();
+      if (cell?.server === `${origin}/` && cell.state === 'serving' && !cell.draining) return { kind: 'cell-server' as const, id, status: 'switched' as const };
+      // draining while it holds work: it switches by itself once idle, long after this request
+      if (cell?.draining && cell.state === 'serving' && ((cell.running ?? 0) > 0 || (cell.pending ?? 0) > 0)) break;
+      await delay(250);
+    } while (performance.now() < deadline);
+    return { kind: 'cell-server' as const, id, status: 'pending' as const };
+  }
+
+  /**
    * Removes a Cell through the cell remove op: pf deletes its file (its workspace mappings with it) and the Host applies
    * that by stopping the Cell; its state dir stays. The Host refuses one that still holds work (the file is put back);
    * any refusal is passed on as is.
@@ -809,17 +839,18 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
      */
     async write(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
       if (input.kind !== 'tier' && input.kind !== 'cell-limit' && input.kind !== 'cell-add' && input.kind !== 'cell-timeout' &&
-          input.kind !== 'cell-rotate-key' && input.kind !== 'cell-remove' && input.kind !== 'host-capacity') {
+          input.kind !== 'cell-rotate-key' && input.kind !== 'cell-server' && input.kind !== 'cell-remove' && input.kind !== 'host-capacity') {
         throw new HttpError(400, '未提供可编辑的设置类型。');
       }
       if (writing) throw new HttpError(409, '已有一项主机设置正在写入。');
       writing = true;
       try {
-        if (input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-remove') {
+        if (input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-server' || input.kind === 'cell-remove') {
           // Even a refused or unconfirmed attempt may have changed the registry: the workspace index reads it again.
           try {
             return input.kind === 'cell-add' ? await addCell(input, verify, signal) :
-              input.kind === 'cell-rotate-key' ? await rotateKey(input, verify, signal) : await removeCell(input, verify, signal);
+              input.kind === 'cell-rotate-key' ? await rotateKey(input, verify, signal) :
+                input.kind === 'cell-server' ? await setCellServer(input, verify, signal) : await removeCell(input, verify, signal);
           } finally { onCellsChanged?.(); }
         }
         if (input.kind === 'cell-timeout') return await writeCellTimeout(input, verify, signal);
