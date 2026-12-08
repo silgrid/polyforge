@@ -34,6 +34,7 @@ const DEV29_ROWS = [
   'host  /aihub/{path...}',
   'host POST /profiles',
   'host POST /profiles/{profile}/verify-key',
+  'host POST /profiles/{profile}/prepare-server',
   'host POST /config/reload',
   'cell POST /jobs/{wi}/answer',
   'cell POST /jobs/{wi}/claim',

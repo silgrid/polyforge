@@ -2890,11 +2890,18 @@ the param on the step; class `live`: composed at every dispatch)
 a step-key write needs the running station and the workflows dir it names
 (`CORE-501` otherwise; see the [config page](config.md)).
 
-**Cells.** A Cell is added, repaired, given a new key and removed in
+**Cells.** A Cell is added, repaired, given a new key, moved to another
+address of its AIHub and removed in
 the host page's Settings › AIHub, which writes its `cli-<profile>.toml` through the
 same writer and validator and has the Host apply it (`POST /profiles`;
 a key is verified against the Cell's AIHub identity first, `POST
-/profiles/{profile}/verify-key` — [UDS routes](uds-routes.md)). The Cell
+/profiles/{profile}/verify-key`; a new address is checked and registered
+first, `POST /profiles/{profile}/prepare-server`, and a refused apply puts
+the old address back — [UDS routes](uds-routes.md)). A new address is taken
+only for a named Cell and only when it answers the Cell's key with the Hub
+user its `identity.json` records; the mapping, key and settings stay, and
+the Cell switches once idle (the [config page](config.md), connection-change).
+On a phone the address is read only. The Cell
 lifecycle has no `pf` verb (cut-list O1): the api key never passes through
 a command line or a model. `pf ops status` shows each Cell's state.
 

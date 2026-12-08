@@ -2172,6 +2172,62 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
+test('moves a named Cell to another address of its AIHub behind 修改 and shows pf\'s outcome', async ({ page }, info) => {
+  await page.route(`${origin}/api/settings`, async route => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    await route.fulfill({ response, json: { ...snapshot, cells: [
+      { id: 'default', name: 'default', state: 'serving', server: 'https://hub.example.test/' },
+      { id: 'lab', name: 'lab', state: 'serving', server: 'http://10.0.0.1:8080/' },
+    ] } });
+  });
+  const replies: { status: number; json: unknown }[] = [];
+  const bodies: unknown[] = [];
+  await page.route(`${origin}/api/settings/config`, async route => {
+    const body = route.request().postDataJSON();
+    if (body?.kind !== 'cell-server') return route.continue();
+    bodies.push(body);
+    await route.fulfill(replies.shift()!);
+  });
+  await signIn(page);
+  await openSettings(page);
+  await goToSettings(page, '连接');
+  const detail = settings(page).getByRole('region', { name: 'AIHub 详情' });
+  const connection = detail.getByRole('region', { name: /^连接/ });
+  // the default Cell's address is the host's own: no 修改
+  await expect(connection.getByText('https://hub.example.test/')).toBeVisible();
+  await expect(connection.getByRole('button', { name: '修改', exact: true })).toHaveCount(0);
+  await settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^lab/ }).click();
+  await expect(connection.getByText('http://10.0.0.1:8080/')).toBeVisible();
+  await connection.getByRole('button', { name: '修改', exact: true }).click();
+  const address = connection.getByRole('textbox', { name: 'AIHub 地址', exact: true });
+  await expect(address).toHaveValue('http://10.0.0.1:8080/');
+  await expect(connection.getByText('须是同一 AIHub、同一用户；有工单时等空闲后切换。')).toBeVisible();
+  replies.push({ status: 409, json: { error: 'prepare-server: https://other.example.test:443 answers this Cell\'s api_key for another Hub user', source: 'pf', code: 'DAEMON-409' } });
+  await address.fill('https://other.example.test');
+  await address.press('Enter');
+  await expect(connection.getByRole('alert')).toHaveText('新地址未通过校验，未做更改。');
+  await expect(connection.locator('details')).toContainText('another Hub user');
+  await page.screenshot({ path: info.outputPath('client-settings-cell-server-refused.png') });
+  replies.push({ status: 200, json: { kind: 'cell-server', id: 'lab', status: 'pending' } });
+  await address.fill('https://hub-lab.example.test');
+  await address.press('Enter');
+  await expect(connection.getByText('已写入，AIHub 暂停接单，空闲后切换到新地址。')).toBeVisible();
+  await expect(connection.getByRole('textbox', { name: 'AIHub 地址', exact: true })).toHaveCount(0);
+  await connection.getByRole('button', { name: '修改', exact: true }).click();
+  replies.push({ status: 200, json: { kind: 'cell-server', id: 'lab', status: 'switched' } });
+  await connection.getByRole('textbox', { name: 'AIHub 地址', exact: true }).fill('https://hub-lab.example.test');
+  await connection.getByRole('textbox', { name: 'AIHub 地址', exact: true }).press('Enter');
+  await expect(connection.getByText('已切换到新地址。')).toBeVisible();
+  expect(bodies).toEqual([
+    { kind: 'cell-server', id: 'lab', server: 'https://other.example.test' },
+    { kind: 'cell-server', id: 'lab', server: 'https://hub-lab.example.test' },
+    { kind: 'cell-server', id: 'lab', server: 'https://hub-lab.example.test' },
+  ]);
+  // a phone only reads the address: mobile-settings-detail.spec.ts
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ page }, info) => {
   const dir = info.outputPath('station');
   const file = join(station.configDir, 'cli-team-dev.toml');

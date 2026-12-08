@@ -68,7 +68,11 @@ unbound: the station still serves the reads (`pf recall --project P`,
 (polyforge#286); a mapping added later applies without a restart. One
 host serves several AIHubs, one Cell per AIHub: Cells and their keys
 live in the host page's Settings › AIHub, and `pf --profile <name> …`
-addresses one. Two Cells may
+addresses one. When an AIHub moves to another address (an IP to an https
+domain), 修改 beside a Cell's AIHub 地址 there moves the Cell in place: the
+new address must answer the Cell's key for the same AIHub user, the
+workspace mapping and settings stay, and a Cell with work switches once it
+is idle (a phone shows the address only). Two Cells may
 map the same workspace directory when their projects there are disjoint;
 a command run there names its project (`--project`, a `<project>#<seq>`
 reference) or its Cell (`--profile`), else it is refused `DAEMON-400`

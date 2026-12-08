@@ -827,7 +827,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       if (path === '/api/settings/components' && method === 'GET') return json(res, 200, await settings.checkComponents(verify));
       if (path === '/api/settings/config' && method === 'POST') {
         const input = await readJson(req, 24 * 1024);
-        if ((input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-remove') && req.headers.origin !== origin.origin) {
+        if ((input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-server' || input.kind === 'cell-remove') && req.headers.origin !== origin.origin) {
           throw new HttpError(403, 'Workstation Origin required.');
         }
         verify();
