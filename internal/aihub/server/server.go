@@ -1502,7 +1502,7 @@ func (s *Server) hDelDep(w http.ResponseWriter, r *http.Request, idn *identity) 
 // Ready queue
 
 // hReadyQueue answers a project's ready queue: the three segments, or with
-// ?view=items (polyforge#295) the executable segment alone, slimmed, and
+// ?view=items the executable segment alone, slimmed, and
 // with &machine=<id> each held_by judged as that machine would claim. Either
 // view is the same route behind the same read gate; a step agent cannot
 // reach it (it holds no AIHub key, and the station's /aihub proxy refuses
