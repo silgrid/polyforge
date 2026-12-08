@@ -85,7 +85,7 @@ test('meta row and summary name the project and workstation', async ({ page }) =
   await expect(summary.getByRole('heading')).toHaveCount(0);
 
   await open(page);
-  await expect(location).toContainText('普通对话 · 开发工作机');
+  await expect(location).toContainText('对话 · 开发工作机');
 });
 
 test('memory references are removable pills and are appended to the sent prompt', async ({ page }, info) => {
