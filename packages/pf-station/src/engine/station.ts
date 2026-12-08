@@ -37,6 +37,7 @@ import { lookPath } from '@polyforge/pf-core/exec';
 import { CellEngine, NeedsOperatorError, wipLimitMs, type HostServices } from './cell.ts';
 import { cellConfig, flagPinned, type CellBase, type CellConfig } from './cellconfig.ts';
 import { acquireDataDirLock, type DataDirLock } from './datalock.ts';
+import { InstalledLanesDir, isFactorySource, syncInstalled } from '@polyforge/pf-core/workflow';
 import { ENGINE_EXIT, EngineRefusal, type EngineHost, type EngineOptions } from './host.ts';
 import type { EngineLaunch } from './launch.ts';
 import { ENGINE_ROUTES, UpgradeDrain, type HarnessProvider, type HostView } from './status.ts';
@@ -59,6 +60,22 @@ function defaultConfigPath(env: EngineOptions['env'], home: string): string {
 }
 
 /** Go cli.DataDir over the injected environment: $POLYFORGE_DATA_DIR, else <home>/.local/share/polyforge. */
+/**
+ * installedLanes: the workflows dir the engine runs. A Bundle's (a factory source) is brought into the host's installed
+ * lanes under dataDir first and the engine runs those; any other (a development checkout) runs as it is. A start
+ * whose installed lanes cannot be written is refused; the next start tries again.
+ */
+function installedLanes(workflowsDir: string, dataDir: string): string {
+  if (!isFactorySource(workflowsDir)) return workflowsDir;
+  const local = join(dataDir, InstalledLanesDir);
+  try {
+    syncInstalled(workflowsDir, local);
+  } catch (err) {
+    throw new EngineRefusal(`the installed lanes ${local} were not brought up to the release's ${workflowsDir}: ${(err as Error).message}`, ENGINE_EXIT.FAILURE, { cause: err });
+  }
+  return local;
+}
+
 function defaultDataDir(env: EngineOptions['env'], home: string): string {
   const d = env['POLYFORGE_DATA_DIR'] ?? '';
   return d !== '' ? d : join(home, '.local', 'share', 'polyforge');
@@ -419,7 +436,7 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions)
     throw new EngineRefusal((err as Error).message, ENGINE_EXIT.NEEDS_OPERATOR, { cause: err });
   }
   const displayName = launch.displayName !== '' ? launch.displayName : hostname();
-  const workflowsDir = resolve(opts.cwd, launch.workflowsDir !== '' ? launch.workflowsDir : 'workflows');
+  const workflowsDir = installedLanes(resolve(opts.cwd, launch.workflowsDir !== '' ? launch.workflowsDir : 'workflows'), dataDir);
   // the Host-only [daemon] knobs: an explicit flag (tests/dev) beats the table
   const set_ = launch.set;
   const ms = (ns: bigint): number => Number(ns / 1_000_000n);

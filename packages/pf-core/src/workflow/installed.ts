@@ -13,9 +13,13 @@
 
 import * as fs from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { at } from '../crashpoint/index.ts';
 import { join } from '../gostd/filepath.ts';
 import { laneDirHash } from './lanepin.ts';
 import { OfficialFile, officialOf, readOfficialSet, type OfficialSet } from './official.ts';
+
+/** InstalledLanesDir: the installed lanes' directory under the host data dir. */
+export const InstalledLanesDir = 'workflows';
 
 /** InstalledFile: the record of the installed lanes, beside them. */
 export const InstalledFile = '_installed.json';
@@ -102,7 +106,10 @@ function replace(src: string | null, local: string, name: string): void {
     fs.cpSync(src, staged, { recursive: true, verbatimSymlinks: true });
   }
   const old = join(local, `${tmpPrefix}old-${name}-${tag}`);
-  if (fs.existsSync(dst)) fs.renameSync(dst, old);
+  if (fs.existsSync(dst)) {
+    fs.renameSync(dst, old);
+    at('installed.lane-swapping');
+  }
   if (staged !== '') fs.renameSync(staged, dst);
   fs.rmSync(old, { recursive: true, force: true });
 }

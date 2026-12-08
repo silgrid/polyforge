@@ -124,12 +124,13 @@ test('error codes: the 41 of error-codes.json, DAEMON-* included', () => {
 
 test('crash points: the 31 the Go pf named, 21 the TS rewrite kept (plan-test §1.3, less the retired automatic reply), and the TS-only ones since', () => {
   assert.equal(CRASH_ENV, 'PF_CRASH_AT');
-  assert.equal(CRASHPOINTS.length, 35);
-  assert.equal(new Set(CRASHPOINTS.map((p) => p.point)).size, 35, 'no point twice');
+  assert.equal(CRASHPOINTS.length, 36);
+  assert.equal(new Set(CRASHPOINTS.map((p) => p.point)).size, 36, 'no point twice');
   // the TS-only points: seal.wrapping (the done close's two session ends), lanes.cache.staged (lanecache.ts), the run
   // notes' seal.notes-marked, the run summary's seal.summary-written,
-  // supersede.between (a release between its event and its dropped record)
-  assert.deepEqual(CRASHPOINTS.filter((p) => p.package.startsWith('packages/')).map((p) => p.point), ['seal.wrapping', 'lanes.cache.staged', 'seal.notes-marked', 'seal.summary-written', 'supersede.between']);
+  // supersede.between (a release between its event and its dropped record), installed.lane-swapping (installed.ts)
+  assert.deepEqual(CRASHPOINTS.filter((p) => p.package.startsWith('packages/')).map((p) => p.point),
+    ['seal.wrapping', 'lanes.cache.staged', 'seal.notes-marked', 'seal.summary-written', 'supersede.between', 'installed.lane-swapping']);
   const ts = CRASHPOINTS.filter((p) => p.ts && !p.package.startsWith('packages/'));
   assert.equal(ts.length, 20);
   const by = (pre: string) => ts.filter((p) => p.package.endsWith(pre)).length;
