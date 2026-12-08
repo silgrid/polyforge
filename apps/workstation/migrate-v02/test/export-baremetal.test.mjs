@@ -233,8 +233,11 @@ describe('round trip: a bare-metal package imported into a v0.3 workspace', () =
     assert.ok(posted.some(q => q.body.harness === 'claude' && q.body.title === 'Bare chat'));
     const resume = readFileSync(join(s.out, 'RESUME.md'), 'utf8');
     assert.ok(resume.includes('pf --profile team ops end-session wi_ext1') && resume.includes('pf --profile team submit wi_ext1'), resume);
+    const primary = resume.indexOf('pf --profile team machines primary m-newhost-team\n');
+    assert.ok(primary > resume.indexOf('ops end-session wi_ext1') && primary < resume.indexOf('pf --profile team submit wi_ext1'),
+      `this host is named the primary host before the submit: ${resume}`);
     const writes = s.calls().map(c => c.argv.filter(a => a !== '--json').filter((a, i, list) => a !== '--profile' && list[i - 1] !== '--profile').slice(0, 2).join(' '))
-      .filter(v => ['file create', 'file comment', 'file edit', 'remember', 'cancel', 'memory redact', 'submit'].includes(v) || v.startsWith('aihub'));
+      .filter(v => ['file create', 'file comment', 'file edit', 'remember', 'cancel', 'memory redact', 'submit', 'machines primary'].includes(v) || v.startsWith('aihub'));
     assert.deepEqual(writes, [], 'nothing is written to the team AIHub');
     for (const path of everyFile(s.ws)) assertClean(readFileSync(path, 'latin1'), path);
   });

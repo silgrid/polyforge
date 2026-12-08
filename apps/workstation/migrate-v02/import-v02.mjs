@@ -1048,6 +1048,16 @@ function whoami(ctx, profile) {
   return me;
 }
 
+/**
+ * The machine id PROFILE's daemon heartbeats with, or null when it does not answer. Read from the daemon: `pf config
+ * get machine_id` sees only the Cell file, where a Cell added in 设置 → AIHub has none (its id is the hostname default).
+ */
+function hostMachine(ctx, profile) {
+  const status = ctx.pf(['ops', 'status'], { profile });
+  const id = status.exit === 0 ? status.json?.machine_id : undefined;
+  return typeof id === 'string' && id !== '' ? id : null;
+}
+
 /** Project repos of TARGET (name → {url, description}), or null when pf cannot tell. */
 function projectRepos(ctx, target) {
   const shown = ctx.pf(['projects', 'get', target.project], { profile: target.profile });
@@ -1461,7 +1471,7 @@ function copyOut(ctx, src, rel) {
   copyFileSync(src, path);
 }
 
-function resumeMd(ctx, rows, deps, profile, fix, report = null) {
+function resumeMd(ctx, rows, deps, profile, fix, report = null, machine = null) {
   const pfp = profile ? `pf --profile ${profile}` : 'pf';
   const importRel = relative(ctx.workspace, ctx.importPath);
   const out = ['# 续跑清单（v0.2 导入）', '', `包 ${ctx.pkg8}。按顺序逐张处理；每张执行前先和用户确认。\`<导入脚本>\` 是 import-v02 skill 里的 import-v02.mjs。`, ''];
@@ -1488,8 +1498,10 @@ function resumeMd(ctx, rows, deps, profile, fix, report = null) {
       }
     } else {
       out.push(`- 工单仍在团队 AIHub 上（id 不变），lane \`${row.lane ?? '未知'}\`。先确认它是 v0.2 工作站上暂停的那张。`, '- 续跑：', '', '```',
-        `${pfp} ops end-session ${row.id} --reason "v0.2→v0.3 迁移"`, `${pfp} submit ${row.id}`, '```', '',
+        `${pfp} ops end-session ${row.id} --reason "v0.2→v0.3 迁移"`, `${pfp} machines primary ${machine ?? '<本机 machine id>'}`, `${pfp} submit ${row.id}`, '```', '',
         '- `pf ops end-session` 需要 AIHub 管理员或项目维护者；没有权限时请维护者执行这一步。',
+        '- `pf machines primary` 把这台主机设为你的主主机：工单只在执行人的主主机上领取，从 v0.2 迁来的人主主机通常还是先注册的 v0.2 工作站，不先设，`pf submit` 会被拒（waits for the primary host）。设一次就够；之后你执行的工单只在这台主机上领，旧主机不再领。',
+        ...(machine ? [] : [`- \`<本机 machine id>\` 换成这台主机的 id：\`${pfp} ops status\` 第一行 \`daemon:\` 后面的第一个词。`]),
         `- v0.2 停机前没有 pause 的，领取可能报 DAEMON-518：只能 \`pf answer ${row.id} --text "迁移后继续" --accept-lost-work\`（丢掉最后一次推送后的进度）或 \`pf cancel ${row.id}\`。`,
         '- 团队 AIHub 上先和团队确认没有别的机器会领走它。', '');
     }
@@ -2010,6 +2022,7 @@ export async function apply(ctx, decisionsPath) {
   const resumeRows = [];
   const depRows = [];
   let fix = null;
+  let machine = null;
   if (data) {
     ctx.targetRepos = plan.workItems.length ? projectRepos(ctx, target) : null;
     const infos = capsuleInfos(ctx, pkg, plan);
@@ -2132,6 +2145,7 @@ export async function apply(ctx, decisionsPath) {
     for (const wi of externalRows(ctx, manifest, target, me.id)) {
       resumeRows.push({ slug: wi.slug, id: wi.id, goal: wi.goal ?? null, lane: wi.lane ?? null, step: wi.step ?? null, mode: 'end-session', resumable: true });
     }
+    if (resumeRows.length) machine = hostMachine(ctx, target.profile);
   }
   // 10. the repositories, after the data: cloned to the same commits, unpushed commits on top (a failed clone is a row)
   await importRepos(ctx, pkg, plan, report);
@@ -2139,7 +2153,7 @@ export async function apply(ctx, decisionsPath) {
   report.environment = manifest.environment && pkg.manifest.entries.has(manifest.environment)
     ? (copyOut(ctx, join(pkg.dir, manifest.environment), 'environment-snapshot.json'), { snapshot: `${ctx.outRel}/environment-snapshot.json` }) : null;
   report.credentials = manifest.credentials;
-  writeOut(ctx, 'RESUME.md', resumeMd(ctx, resumeRows, depRows, target?.profile, fix, report));
+  writeOut(ctx, 'RESUME.md', resumeMd(ctx, resumeRows, depRows, target?.profile, fix, report, machine));
   writeAtomic(join(ctx.work, 'idmap.json'), JSON.stringify(idmap.toJSON(), null, 2));
   const result = { ok: true, command: 'apply', importId: ctx.importId, applyN, target, report,
     binding: { ok: binding.ok, problems: binding.problems },

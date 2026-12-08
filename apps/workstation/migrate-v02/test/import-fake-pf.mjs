@@ -28,7 +28,7 @@ while (rest[0]?.startsWith('--')) {
   if (rest[0] === '--json') { json = true; rest.shift(); } else if (rest[0] === '--profile') { profile = rest[1]; rest = rest.slice(2); } else break;
 }
 const verb = rest[0] === 'file' || rest[0] === 'memory' || rest[0] === 'cell' || rest[0] === 'config' || rest[0] === 'projects' || rest[0] === 'workflows'
-  ? `${rest[0]} ${rest[1]}` : rest[0];
+  || rest[0] === 'ops' ? `${rest[0]} ${rest[1]}` : rest[0];
 state.calls ??= {};
 state.calls[verb] = (state.calls[verb] ?? 0) + 1;
 const nth = state.calls[verb];
@@ -65,6 +65,12 @@ async function main() {
       return out({ items: Object.entries(map).map(([path, projects]) => ({ section: true, key: `[workspace."${path}"]`, value: projects })), file: { exists: true, sha256: '0'.repeat(64) } });
     }
     case 'whoami': return out({ id: state.me, display_name: 'Me', user_type: 'human', role: 'admin' });
+    case 'ops status': {
+      // a Cell's daemon names the machine id it heartbeats with (unset in the Cell file: the hostname default + -<profile>)
+      const cell = state.cells.find(c => c.profile === profile);
+      if (!cell) fail('DAEMON-404', `no Cell ${profile}`);
+      return out({ machine_id: cell.machine_id ?? `m-newhost-${profile}`, jobs: [] });
+    }
     case 'projects get': {
       const p = state.projects[f._[0]];
       if (!p) fail('CORE-404', `project ${f._[0]}`);
