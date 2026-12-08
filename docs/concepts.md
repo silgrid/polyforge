@@ -1152,7 +1152,10 @@ the `rehearse` lane on the newest default-branch commit, stopped before
 anything is published, on the one host holding the release environment —
 once a day when something landed, at once when a landing touched a release
 path or a fix for a rehearsal red landed, and whatever landed when that
-host's environment changed. The rehearsal records the commit it ran. A red
+host's environment changed. The rehearsal records the commit it ran and the
+commits it covers (back to the newest release-path change); once a branch
+rehearses, a version ticket's release gate passes only when the latest
+rehearsal is green and covers the commit being released. A red
 one is handed over like a red integration batch: known reds of source `l3`
 on urgent fix tickets for the culprit landing's reporter (found by
 bisecting the landings with the declared re-run), one re-run alone at the

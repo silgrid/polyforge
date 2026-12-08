@@ -928,7 +928,15 @@ version ticket in `draft` or `needs_owner` every ten minutes, and by
    done milestone ticket that landed is in a finished batch, and after the
    freeze every landing came through a lane (`how: record`; a landing's own
    `at` decides, else its batch's close) — the same batch and known-red rules
-   as the release lane's `release.py`;
+   as the release lane's `release.py`; and, on a branch that carries any
+   rehearsal record (attrs `rehearsal.branch`), the latest finished
+   rehearsal is green and covers the batch's pin — the pin is listed in its
+   repo's `covers`, the rehearsed head and the first-parent commits before it
+   back to the newest that changed a release path
+   (`PF-RELEASE-REHEARSAL_NOT_GREEN`: none finished, or the latest is not
+   green; `PF-RELEASE-REHEARSAL_STALE`: it names no repo of the batch, or
+   does not list the pin — a record without `covers` lists none). A branch
+   with no rehearsal record requires none, and the report says so;
 3. the milestone has no unresolved run note (`pf file note list
    --milestone M --unresolved`) other than the manual checks;
 4. every `## 已定` ruling is marked 【已落地 #N】 (N done), 【推迟 → M2 | #N】
