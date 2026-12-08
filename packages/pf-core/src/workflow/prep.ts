@@ -1,6 +1,6 @@
 // prep.ts — the mechanical half of a work item's preparation: reading the analysis report's fixed items, the size
 // that calls for a reviewed plan, whether each acceptance criterion is checkable, the plan review's verdict, the
-// goal-and-acceptance fingerprint a running work item is compared against, and the dependency cascade. Every
+// goal-and-acceptance fingerprint a running work item is compared against, and the predecessors that cannot finish. Every
 // judgment here is a parse of what the report or the ticket says; nothing asks a model.
 
 import { createHash } from 'node:crypto';
@@ -424,29 +424,4 @@ export function deadPredecessors(waiting: readonly WaitingEntry[] | null | undef
 /** The derived 「前置被搁置」 flag: the dependency edges whose blocker is parked. */
 export function parkedPredecessors(waiting: readonly WaitingEntry[] | null | undefined): WaitingEntry[] {
   return (waiting ?? []).filter((w) => (w.via ?? '') === '' && w.status === 'parked');
-}
-
-/** One cascade move: a ready work item whose blocker failed or was canceled goes to needs_owner. */
-export interface CascadeMove {
-  id: string;
-  slug: string;
-  updatedAt: string;
-  blockers: WaitingEntry[];
-}
-
-/** CascadeMoves: the ready rows of a list whose dependency blocker can no longer finish. */
-export function cascadeMoves(rows: readonly { id: string; slug: string; status: string; updated_at?: string; waiting_for?: WaitingEntry[] | null }[]): CascadeMove[] {
-  const out: CascadeMove[] = [];
-  for (const r of rows) {
-    if (r.status !== 'ready') continue;
-    const dead = deadPredecessors(r.waiting_for);
-    if (dead.length > 0) out.push({ id: r.id, slug: r.slug, updatedAt: r.updated_at ?? '', blockers: dead });
-  }
-  return out;
-}
-
-/** The comment a cascade move leaves: what happened and the three ways on. */
-export function cascadeComment(m: CascadeMove): string {
-  const what = m.blockers.map((b) => `${b.slug}（${b.status === 'failed' ? '失败' : '已取消'}）`).join('、');
-  return `前置票 ${what} 不会再完成，本票转为待人回答。三个出口：解除依赖继续（pf file dep rm <前置> ${m.slug}，再 pf file analysis confirm ${m.slug}）；一起取消（pf cancel ${m.slug}）；改方案（pf file analysis answer ${m.slug} --content …）。`;
 }

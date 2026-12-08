@@ -760,10 +760,10 @@ func TestRacePatchBundleVsClaim(t *testing.T) {
 	t.Logf("w140 race1: PATCH serialized first %d, claim first %d of 10 rounds", patchWins, claimFirst)
 }
 
-// polyforge#161: only a WRAPPED blocker releases its dependent. A failed
-// or canceled blocker keeps the dependent out of the ready queue, claim
-// keeps refusing DEPENDENCY_BLOCKED and the derived waiting_for names the
-// blocker; removing the edge is the way forward.
+// Only a WRAPPED blocker releases its dependent. A failed
+// or canceled blocker moves the ready dependent to needs_owner (settle.go),
+// out of the ready queue and unclaimable; removing the edge and confirming
+// it again is the way forward.
 func TestDependencyOnlyWrappedBlockerReleases(t *testing.T) {
 	env, m := sessionEnv(t)
 	inItems := func(id string) bool {
@@ -809,14 +809,17 @@ func TestDependencyOnlyWrappedBlockerReleases(t *testing.T) {
 	if inItems(depF) {
 		t.Fatalf("a failed blocker released its dependent into the ready queue")
 	}
-	if _, err := m.Claim(depF, api.SessionClaimRequest{SessionID: "22222222222222222222222222222222"}, env.UserID); !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "DEPENDENCY_BLOCKED" {
+	if _, err := m.Claim(depF, api.SessionClaimRequest{SessionID: "22222222222222222222222222222222"}, env.UserID); !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("claim behind a failed blocker: %v", err)
 	}
-	if w := waitingFor(depF); len(w) != 1 || w[0].Status != api.StatusFailed {
-		t.Fatalf("waiting_for behind a failed blocker = %+v", w)
+	if wi, _ := env.WIs.Get(depF, GetOptions{}); wi.Status != api.StatusNeedsOwner {
+		t.Fatalf("the dependent of a failed blocker waits for a person, got %s", wi.Status)
 	}
-	// Removing the edge releases it.
+	// Removing the edge and confirming again releases it.
 	if err := env.WIs.RemoveDependency(failedBlocker, depF, "blocks"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.WIs.Transition(depF, env.UserID, api.TransitionRequest{From: api.StatusNeedsOwner, To: api.StatusReady}); err != nil {
 		t.Fatal(err)
 	}
 	if !inItems(depF) || len(waitingFor(depF)) != 0 {
@@ -835,8 +838,8 @@ func TestDependencyOnlyWrappedBlockerReleases(t *testing.T) {
 	if inItems(depC) {
 		t.Fatalf("a canceled blocker released its dependent into the ready queue")
 	}
-	if w := waitingFor(depC); len(w) != 1 || w[0].Status != api.StatusCanceled {
-		t.Fatalf("waiting_for behind a canceled blocker = %+v", w)
+	if wi, _ := env.WIs.Get(depC, GetOptions{}); wi.Status != api.StatusNeedsOwner {
+		t.Fatalf("the dependent of a canceled blocker waits for a person, got %s", wi.Status)
 	}
 
 	// wrapped blocker releases
