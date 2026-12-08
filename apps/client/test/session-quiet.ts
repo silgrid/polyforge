@@ -308,7 +308,11 @@ export async function thinkingTurn(page: Page, request: APIRequestContext, id: '
   const first = { role: 'assistant', content: [thinking('先看清单，再核对第三项。', 2400), say('assistant', '先读清单。').content[0]], timestamp: at,
     entryId: 'a1' };
   await emit(request, id, { type: 'message_end', message: first });
-  if (shown) await expect(thread(page).getByRole('button', { name: '思考过程 · 已思考 2 秒' })).toHaveAttribute('aria-expanded', 'false');
+  // Folded, it reads as its first line and how long it thought.
+  if (shown) {
+    await expect(toggles).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggles).toHaveAccessibleName(/^思考过程：\s*先看清单，再核对第三项。\s*，已思考 2 秒$/);
+  }
   // Thinking before a call, with no text: a reply of its own. Each live reply names its history row, as the host stamps it.
   const quiet = { role: 'assistant', content: [thinking('要读 checklist.md。')], timestamp: at + 1, entryId: 'a2' };
   await emit(request, id, { type: 'message_end', message: quiet });
@@ -329,22 +333,21 @@ export async function thinkingTurn(page: Page, request: APIRequestContext, id: '
       if ((page.viewportSize()?.width ?? 1280) < 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
       await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name }).click();
     }
-    // Ended: the process folds, the reply of thinking alone counting as no message; the answer keeps its summary folded.
+    // Ended: the process folds, the reply of thinking alone counting as no message; the answer shows its text alone, its
+    // summary in the fold.
     await expect(fold(page), pass).toHaveAccessibleName(/^过程详情：\s*1 条消息 · 1 次工具调用$/);
     const final = thread(page).getByRole('article').filter({ hasText: '第三项缺少签字。' });
     await expect(final, pass).toBeVisible();
-    if (!shown) {
-      await expect(folds, pass).toHaveCount(0);
-      continue;
-    }
-    const summary = final.getByRole('button', { name: '思考过程 · 已思考 1 秒' });
-    await expect(summary, pass).toHaveAttribute('aria-expanded', 'false');
-    await summary.click();
-    await expect(final.locator('.session-thinking-body'), pass).toHaveText('第三项缺签字。');
-    // In the process: the first reply's summary and the reply of thinking alone.
+    await expect(folds, pass).toHaveCount(0);
+    if (!shown) continue;
+    // In the process: the first reply's summary, the reply of thinking alone with its call, the answer's summary last.
     await fold(page).click();
-    await expect(thread(page).locator('.session-process-body .session-thinking-toggle'), pass)
-      .toHaveText(['思考过程 · 已思考 2 秒', '思考过程']);
+    const inFold = thread(page).locator('.session-process-body .session-thinking-toggle');
+    await expect(inFold, pass).toHaveText(['思考过程：先看清单，再核对第三项。，已思考 2 秒', '思考过程：要读 checklist.md。',
+      '思考过程：第三项缺签字。，已思考 1 秒']);
+    await expect(thread(page).locator('.session-process-body .session-call details.session-tool'), pass).toHaveCount(1);
+    await inFold.last().click();
+    await expect(thread(page).locator('.session-process-body .session-thinking-body'), pass).toHaveText('第三项缺签字。');
   }
 }
 

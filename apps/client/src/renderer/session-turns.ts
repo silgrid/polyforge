@@ -5,7 +5,9 @@ import { formatDuration } from './format.ts';
  * and a finished turn folds its process — the replies and tool calls before its final answer — under one line.
  *
  * The workstation's history keeps a reply's text and each tool call as rows of their own, so the final answer is the
- * turn's last reply with no tool row after it (pi-web's splitFinalAssistantBlocks over our rows).
+ * turn's last reply with no tool row after it (pi-web's splitFinalAssistantBlocks over our rows). Thinking alone after it
+ * does not undo it (pi-web findFinalAssistantIndex): it folds with the process, and so does the answer's own thinking,
+ * so a folded turn shows its answer's text alone.
  *
  * Only a user message anchors a turn. A round the agent runs without one — woken by background work that ended (its
  * notice row), or any other round the runtime starts by itself — continues the turn before it: its notice stays in
@@ -29,6 +31,8 @@ export type TurnRow = {
   tool?: boolean;
   /** A reply that says nothing — its thinking alone: it folds with the process, is never the answer and counts as no message. */
   silent?: boolean;
+  /** A reply whose thinking shows: as the answer, its thinking goes into the fold, which it makes even with no process. */
+  thinking?: boolean;
   timestamp?: number;
   /** The model that wrote a reply, as recorded with it. */
   model?: ModelRef;
@@ -85,8 +89,8 @@ export const isAnchor = (row: TurnRow) => row.role === 'user';
 const sameRecordedModel = (a: ModelRef, b: ModelRef) => a.id === b.id && (!a.provider || !b.provider || a.provider === b.provider);
 
 const isReply = (row: TurnRow) => !row.tool && !row.silent && row.role === 'assistant';
-/** A row the model wrote after which the turn is still at work: a call, or thinking that said nothing yet. */
-const working = (row: TurnRow) => Boolean(row.tool || row.silent);
+/** A row after which a reply is no answer: a call. Thinking alone is not (pi-web findFinalAssistantIndex). */
+const working = (row: TurnRow) => Boolean(row.tool);
 
 /** The replies of `visible`, in order, whose model differs from the one shown before them (the head's first). */
 function switchedAmong<T extends TurnRow>(visible: readonly T[], headModel?: ModelRef): Set<T> {
@@ -156,8 +160,8 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
     if (lastReply < 0) return { kind: 'flat', rows: segment, ...head };
     const final = lastReply > lastTool ? body[lastReply] : undefined;
     const flat = { kind: 'flat' as const, rows: segment, final, ...head };
-    const process = final ? body.slice(0, lastReply) : body;
-    if (!process.length) return flat;
+    const process = final ? body.filter(row => row !== final) : body;
+    if (!process.length && !final?.thinking) return flat;
     const durationMs = anchor?.timestamp !== undefined && final?.timestamp !== undefined && final.timestamp >= anchor.timestamp
       ? final.timestamp - anchor.timestamp : undefined;
     const switchedFolded = switchedAmong(final ? [final] : [], head.head?.model);
@@ -191,7 +195,7 @@ function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head,
   const process = opened ? earlier.flat() : body.filter(row => row !== final);
   const shown = earlier.flatMap(round => { const answer = roundAnswer(round); return answer && answer !== final ? [answer] : []; });
   const current = opened ? rounds.at(-1)! : [];
-  if (!process.length) return { kind: 'flat', rows: segment, ...(final ? { final } : {}), ...head };
+  if (!process.length && !final?.thinking) return { kind: 'flat', rows: segment, ...(final ? { final } : {}), ...head };
   const durationMs = anchor?.timestamp !== undefined && final?.timestamp !== undefined && final.timestamp >= anchor.timestamp
     ? final.timestamp - anchor.timestamp : undefined;
   const switchedFolded = switchedAmong([...shown, ...current, ...(final ? [final] : [])], head.head?.model);
@@ -207,7 +211,7 @@ function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head,
 
 /**
  * The fold's line: 「已唤醒 W 次 · 上下文压缩 C 次 · N 条消息 · M 次工具调用 · 耗时 X」, leaving out the parts that are zero
- * or unknown.
+ * or unknown; 「思考过程」 when nothing is left (a fold of the answer's thinking alone).
  */
 export function processLabel({ messages, tools, durationMs, woken = 0, compacted = 0 }: {
   messages: number; tools: number; durationMs?: number; woken?: number; compacted?: number;
@@ -218,5 +222,5 @@ export function processLabel({ messages, tools, durationMs, woken = 0, compacted
     messages ? `${messages} 条消息` : '',
     tools ? `${tools} 次工具调用` : '',
     durationMs !== undefined ? `耗时 ${formatDuration(durationMs)}` : '',
-  ].filter(Boolean).join(' · ');
+  ].filter(Boolean).join(' · ') || '思考过程';
 }

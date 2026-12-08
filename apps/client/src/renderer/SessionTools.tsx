@@ -10,6 +10,7 @@ import { SessionIcon } from './SessionIcon.tsx';
 import { WorkingLine } from './TurnActivity.tsx';
 import type { TurnActivity } from './TurnActivity.tsx';
 import { CardWorktree } from './SubagentWorktree.tsx';
+import { ShowThinking } from './SessionMessage.tsx';
 import { isAnchor, layoutTurns, processLabel } from './session-turns.ts';
 import type { ToolRun, ToolRuns } from './tool-runs.ts';
 import './session-tools.css';
@@ -295,8 +296,24 @@ function ProcessFold({ id, label, defaultOpen, reveal, children, after }: {
 /** A row of the transcript: a message (rendered once its turn says whether it shows its model), a call, or a node. */
 type Row = {
   node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; role?: Message['role'] | 'notice'; key?: string;
-  timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean; silent?: boolean;
+  timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean; silent?: boolean; thinking?: boolean;
 };
+
+/**
+ * A folded turn's answer apart (pi-web getFinalAnswerViews): its text under the fold, its thinking at the end of the
+ * fold. Kept per message, so the rows render again only when the message changes (MessageRow is memoized).
+ */
+const answerViews = new WeakMap<Message, { answer: Message; thought: Message }>();
+function answerView(value: Message) {
+  let views = answerViews.get(value);
+  if (!views) {
+    const { thinking, thinkingMs, ...answer } = value;
+    // No entry ID: the answer's row keeps it, its key and its reading position.
+    const thought: Message = { role: 'assistant', text: '', ...(thinking ? { thinking } : {}), ...(thinkingMs ? { thinkingMs } : {}) };
+    answerViews.set(value, views = { answer, thought });
+  }
+  return views;
+}
 
 /**
  * How a reply reads in its turn: `switched` when it shows the model that wrote it, which differs from the one before it;
@@ -454,11 +471,13 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
       if (run.agent?.agentId === id || run.worktree?.agentId === id || (run.result ?? run.partial ?? '').includes(id)) return run;
     }
   };
+  const showThinking = useContext(ShowThinking);
   const reporting = new Set([...runs.live ? Array.from(runs.current.values(), run => run.key) : [], ...background ?? []]);
   const toolRow = (run: ToolRun): Row => ({ run, tool: true });
   const messageRow = (message: Message, index: number): Row => ({
     message: { value: message, index }, role: message.role, timestamp: message.timestamp, key: message.entryId ?? `index-${index}`,
     ...(message.role === 'assistant' && !message.text.trim() && !message.images?.length ? { silent: true } : {}),
+    ...(message.role === 'assistant' && showThinking && message.thinking ? { thinking: true } : {}),
     ...(message.model ? { model: { id: message.model, ...(message.provider ? { provider: message.provider } : {}) } } : {}),
   });
 
@@ -506,8 +525,17 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     for (let index = 0; index < list.length; index++) {
       const row = list[index];
       const { node, run, message } = row;
-      if (message) {
-        nodes.push(renderMessage(message.value, message.index, { switched: Boolean(switched?.has(row)), final: row === final }));
+      if (message && row.silent && list[index + 1]?.run && !list[index + 1].run!.agent) {
+        // Thinking alone and the calls it made: one model call, one card (pi-web MessageView: its blocks together).
+        const calls: ReactNode[] = [];
+        for (; list[index + 1]?.run && !list[index + 1].run!.agent; index++) calls.push(card(list[index + 1].run!, false));
+        nodes.push(<div key={`call:${row.key}`} className="session-call">
+          {renderMessage(message.value, message.index, { switched: false, final: false })}
+          {calls}
+        </div>);
+      } else if (message) {
+        const value = row === final && row.thinking ? answerView(message.value).answer : message.value;
+        nodes.push(renderMessage(value, message.index, { switched: Boolean(switched?.has(row)), final: row === final }));
       } else if (!run) {
         nodes.push(node);
       } else if (run.agent) {
@@ -541,6 +569,9 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     const rounds = `${turn.woken ? `:${turn.woken}` : ''}${turn.compacted ? `:c${turn.compacted}` : ''}`;
     const id = `${foldKey}:${turn.anchor?.key ?? 'head'}:${turn.answered ? `answered:${turn.messages}${rounds}` : 'open'}`;
     const { final, shown, current } = turn;
+    // The answer's thinking ends the fold, its text alone shows under it.
+    const thought = final?.thinking && final.message
+      ? renderMessage(answerView(final.message.value).thought, final.message.index, { switched: false, final: false }) : null;
     return [
       ...(turn.anchor ? renderRows([turn.anchor]) : []),
       // Re-keyed when the answer arrives, as pi-web does: a turn first shown unanswered folds once it is answered, and
@@ -556,6 +587,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
           ...renderRows(current, { switched: open ? turn.switched : turn.switchedFolded }),
           ...(final ? renderRows([final], { final, switched: open ? turn.switched : turn.switchedFolded }) : [])]}>
         {renderRows(turn.process, turn)}
+        {thought}
       </ProcessFold>,
     ];
   });

@@ -811,7 +811,8 @@
 }
 
 /* A reply's thinking summary above its text (pi-web ThinkingBlock): a muted line that opens the summary on a line in
-   the muted tone; open while the model thinks and no text has come. */
+   the muted tone; open while the model thinks and no text has come. Folded, the line is the summary's first line, cut
+   with an ellipsis, and how long it thought at the end. */
 .session-thinking {
   display: grid;
   min-width: 0;
@@ -833,6 +834,25 @@
   color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   text-align: start;
+}
+
+.session-view .session-thinking-toggle:has(> .session-thinking-preview) {
+  justify-self: stretch;
+}
+
+.session-thinking-preview {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-thinking-time {
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline-start: 8px;
+  font-variant-numeric: tabular-nums;
 }
 
 .session-view .session-thinking-toggle:not(:disabled):hover {
@@ -888,6 +908,17 @@
   --tool-fill: rgb(248 113 113 / .05);
   --tool-divider: rgb(248 113 113 / .25);
   --tool-name: #f87171;
+}
+
+/* One model call's thinking and the calls it made: one block, 6px apart inside (pi-web's message blocks). */
+.session-call {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+
+.session-call > .session-message .session-thinking {
+  margin-block-end: 0;
 }
 
 /* Consecutive calls stay together: 6px apart in the thread, as in an open process. */
