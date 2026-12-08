@@ -254,12 +254,13 @@ try {
   step('cancel: a second install on another port, Ctrl-C to its process group while it runs');
   const again = await core.connect(1, { ...target, auth: { method: 'key' } });
   const second = (again as { session: string }).session;
-  const plan2 = { ...plan, port: 18444, dataDir: '/srv/pf2/data', workspaceDir: '/srv/pf2/workspace' };
+  // 18444 is the first host's preview port (the installer publishes the next port beside --port): its own pair is free.
+  const plan2 = { ...plan, port: 18445, dataDir: '/srv/pf2/data', workspaceDir: '/srv/pf2/workspace' };
   const hang = await core.install(1, second, { name: '第二台', plan: plan2, key: { kind: 'new', key: `${key}-2` } });
   assert.equal(hang.ok, true, JSON.stringify(hang));
   const hangRun = (hang as { run: string }).run;
   for (const end = Date.now() + 120_000; !logOf(hangRun).some(line => /^(Starting the host|Loading|Copying)/.test(line)); await sleep(50)) {
-    if (Date.now() > end) throw new Error('second install never started');
+    if (Date.now() > end) throw new Error(`second install never started: ${logOf(hangRun).slice(-3).join(' | ')}`);
   }
   const ps = inside('ps -eo pgid,args');
   assert.ok(!ps.includes(`${key}-2`), 'the key is in no argv');
