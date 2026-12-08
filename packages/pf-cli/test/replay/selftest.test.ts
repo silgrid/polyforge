@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { request } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,7 @@ import { ruleFor } from './known.ts';
 import { fill, norm, type Layout } from './normalize.ts';
 import { replayTest } from './replay.ts';
 import { recordTest } from './record.ts';
+import { GOLDEN_DIR, REPO_ROOT } from './suite.ts';
 import { applyTreeDelta, syncTree, treeSockets } from './tree.ts';
 import type { TreeEntry } from './golden.ts';
 
@@ -437,5 +438,41 @@ describe('record (record.ts): the recording re-recorded from the pf under test',
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  // The meta is committed; a machine's directories in it leak and differ per lane.
+  test('the meta names no absolute path: not the pf built under a temp dir, its HOME, nor the tree', { timeout: 120_000 }, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cr-meta-abs-'));
+    try {
+      const build = join(dir, 'build');
+      mkdirSync(build);
+      writeFileSync(join(build, 'fake-pf.ts'), readFileSync(join(HERE, 'fixtures', 'fake-pf.ts')));
+      const golden = join(dir, 'golden');
+      mkdirSync(golden);
+      const builtPf = `'${process.execPath}' '${join(build, 'fake-pf.ts')}'`;
+      const record = (name: string, extra: string[]) => {
+        writeFileSync(join(golden, `${name}.jsonl`), treeGolden((l) => { (l[1] as { stdout: string }).stdout = 'not what it prints\n'; }));
+        const r = spawnSync(process.execPath, [join(HERE, 'record.ts'), '--pf', builtPf, '--golden', golden, '--only', name, ...extra], { encoding: 'utf8', timeout: 100_000 });
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        return readFileSync(join(golden, `${name}.meta.json`), 'utf8');
+      };
+      const metas = [
+        record('TestNoLabel', []),
+        record('TestPathLabel', ['--label', `pf from ${build} under ${homedir()}`, '--match', `${dir}|Test`]),
+      ];
+      for (const text of metas) {
+        for (const p of [dir, tmpdir(), homedir(), REPO_ROOT, process.execPath]) assert.ok(!text.includes(p), `meta names ${p}:\n${text}`);
+        assert.doesNotMatch(text, /(^|[\s'"=:,(])\/[^\s'"]/m, `meta holds an absolute path:\n${text}`);
+      }
+      assert.equal((JSON.parse(metas[0] as string) as Record<string, string>).pf_under_test, "this tree's pf");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('no committed meta names an absolute path', T, () => {
+    const files = readdirSync(GOLDEN_DIR).filter((f) => f.endsWith('.meta.json'));
+    assert.ok(files.length > 0);
+    for (const f of files) assert.doesNotMatch(readFileSync(join(GOLDEN_DIR, f), 'utf8'), /(^|[\s'"=:,(])\/[^\s'"]/m, f);
   });
 });

@@ -17,7 +17,8 @@
 // comment): what the test changed in the trees before and during a deleted run folds into the next kept run of the
 // test; a test left with no run and no run-0 request loses its file and its groups.json entry (a group left empty
 // goes too). Each rewritten recording gets <Test>.meta.json beside it, what it was recorded from (--label: how the
-// pf under test was built; default the --pf command); a deleted one loses it. MANIFEST.json is never rewritten:
+// pf under test was built; default "this tree's pf"; no absolute path, a path under the tree stays relative, any
+// other becomes <path>); a deleted one loses it. MANIFEST.json is never rewritten:
 // per-test provenance keeps lanes that re-record different tests out of each other's way.
 // Exit 0 = recorded; 1 = some run could not be recorded (timed out, killed, not started); 2 = bad usage.
 
@@ -322,6 +323,11 @@ function readDrops(file: string): Map<string, Set<number>> {
   return m;
 }
 
+// The meta is committed: a machine's directories in it leak and make lanes' records differ.
+function neutralPaths(s: string): string {
+  return s.split(REPO_ROOT + '/').join('').replace(/(^|[\s'"=:,(])\/[^\s'"]*/g, '$1<path>');
+}
+
 function git(...args: string[]): string {
   const r = spawnSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8' });
   return r.status === 0 ? r.stdout.trim() : '';
@@ -374,8 +380,8 @@ async function main(): Promise<number> {
     const meta = {
       commit,
       describe: git('describe', '--tags', '--always', commit),
-      pf_under_test: opt.label ?? opt.pf,
-      command: `node packages/pf-cli/test/replay/record.ts --pf '<pf>'${opt.drop !== undefined ? ' --drop <file>' : ''}${opt.only.length ? ' --only ' + opt.only.join(',') : ''}${opt.match ? ' --match ' + opt.match.source : ''}`,
+      pf_under_test: neutralPaths(opt.label ?? "this tree's pf"),
+      command: neutralPaths(`node packages/pf-cli/test/replay/record.ts --pf '<pf>'${opt.drop !== undefined ? ' --drop <file>' : ''}${opt.only.length ? ' --only ' + opt.only.join(',') : ''}${opt.match ? ' --match ' + opt.match.source.replaceAll('\\/', '/') : ''}`),
       recorded_at: new Date().toISOString(),
     };
     for (const x of outcomes) {
