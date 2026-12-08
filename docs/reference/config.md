@@ -1493,6 +1493,8 @@ absent file declares nothing.
 append_only=docs/upgrade.md
 pin=<pinned path> <holder path> [projected <list path>]
 list=<holder path> <comment prefix> <begin marker> <end marker>
+regen=<glob>|<command>
+regen_region=<glob>|<begin line>|<end line>
 ```
 
 - `append_only=<path>` — a file every change only appends to. When both
@@ -1510,9 +1512,27 @@ list=<holder path> <comment prefix> <begin marker> <end marker>
   keeps a list between the line `<comment prefix> <begin marker>` and the
   line `<comment prefix> <end marker>`, one whole `<comment prefix> ` line
   per entry, and each change appends one line at the end of it. The
-  convention is the repository's. This repository declares only
-  `append_only=docs/upgrade.md`: the file's test pins its frozen prefix,
-  which an append never moves, so it needs no pin and no list.
+  convention is the repository's. This repository declares no pin and no
+  list: `docs/upgrade.md`'s test pins its frozen prefix, which an append
+  never moves.
+- `regen=<glob>|<command>` — the files matching the glob (the shell-case
+  glob: `*` crosses `/`) are written by the command. A conflict in one is
+  settled by taking the integration side (the default branch's, at `sync`)
+  and running the command — `bash -c`, from the clone's root, the rest of
+  the line, `|` included — on the merged tree, once no other conflict is
+  left (with one left, the generated files stay conflicted and the sync
+  record names the command). The command may change only files some
+  `regen=` glob names, none may keep a conflict marker, and a failed
+  command leaves them real conflicts. Several conflicted files of one
+  command run it once. This repository declares its workflow goldens
+  (`conformance/golden/workflows/show/*.json`, recorded with
+  `PF_RECORD_GOLDEN=1`, and the lane-set dump) and the two documents whose
+  lists `tools/doclists` writes.
+- `regen_region=<glob>|<begin line>|<end line>` — a `regen=` file only
+  partly generated: only a conflicting hunk between a line starting with
+  `<begin line>` and the line `<end line>` takes the integration side; any
+  other hunk leaves the file a real conflict. Changes outside the regions
+  merge as git merges them.
 
 A pin or list holder's conflict is settled hunk by hunk, by two rules
 only: a hunk whose sides differ only in the declared pins' hashes takes the
@@ -1523,6 +1543,16 @@ lines, then the branch's. Nothing is ever spliced inside a line, and no line
 is taken for a comment by its look: a hunk where a side changed a line, or
 inserted one outside a declared region or without its prefix, is a real
 conflict.
+
+A `regen=` command is the one line that runs a command during a merge. It
+comes from the integration side's file, like every line here, but it runs
+over the merged tree — the branch's code included — with the sync step's
+trust, the same as the branch's own verification. A merge made by hand
+(the integration branch checked out, a branch merged into it) settles the
+same files with `cd workflows/_shared/scripts && python3 -m
+pfstep.gitmerge.regen --side ours --repo <clone>` once its other conflicts
+are resolved (exit 0: settled and staged, 1: a file left conflicted, the
+reason on stderr).
 
 A pin's inputs are untrusted: the pinned file and the list are the merge's
 own versions, the branch's bytes included. No pin runs a command: the hash
