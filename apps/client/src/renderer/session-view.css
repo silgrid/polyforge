@@ -88,7 +88,9 @@
   overflow-anchor: none;
 }
 
-/* 「回到最新消息」 over the thread's foot, centred, so it stays above the dock (the queue and the composer). */
+/* 「回到最新消息」 over the thread's foot, centred, so it stays above the dock (the queue and the composer). pi-web's
+   .chat-scroll-to-bottom: small and faint over the text, clear under the pointer or the keyboard's focus; it fades and
+   rises in and out. Hidden, it stays mounted for its fade but is out of reach (visibility). */
 .session-view .session-jump-latest {
   position: absolute;
   z-index: 2;
@@ -96,16 +98,35 @@
   inset-inline-start: 50%;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 50%;
   background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--desktop-menu-shadow);
-  transform: translateX(-50%);
+  color: var(--muted);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--text) 16%, transparent);
   cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(4px) scale(.96);
+  transition: opacity .16s ease, transform .16s ease, background .12s, color .12s, visibility 0s linear .16s;
+}
+
+.session-view .session-jump-latest[data-shown] {
+  opacity: .28;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateX(-50%);
+  transition: opacity .16s ease, transform .16s ease, background .12s, color .12s, visibility 0s;
+}
+
+.session-view .session-jump-latest[data-shown]:is(:hover, :focus-visible) {
+  opacity: 1;
+  background: var(--hover);
+  color: var(--text);
 }
 
 .session-jump-latest .session-icon {
@@ -113,20 +134,31 @@
   height: 16px;
 }
 
+/* The dot of a reply that came meanwhile: inside the button, it fades and clears with it. */
 .session-jump-unseen {
   position: absolute;
-  inset-block-start: 3px;
-  inset-inline-end: 3px;
-  width: 8px;
-  height: 8px;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--blue);
 }
 
+/* A finger: the same small circle, pressed anywhere within 44 px around it. */
 @media (pointer: coarse) {
-  .session-view .session-jump-latest {
-    width: 44px;
-    height: 44px;
+  .session-view .session-jump-latest::before {
+    position: absolute;
+    inset: -7px;
+    border-radius: 50%;
+    content: '';
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-view .session-jump-latest,
+  .session-view .session-jump-latest[data-shown] {
+    transform: translateX(-50%);
   }
 }
 

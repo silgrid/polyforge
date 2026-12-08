@@ -1857,9 +1857,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           </AgentDetailContext.Provider>
         </div>
       </section>
-      {distant && <button type="button" className="session-jump-latest" aria-label="回到最新消息" title="回到最新消息"
-        aria-description={unseen ? '有新消息' : undefined} onClick={jumpToLatest}>
-        <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>}
+      <button type="button" className="session-jump-latest" aria-label="回到最新消息" title="回到最新消息" data-shown={distant || undefined}
+        tabIndex={distant ? undefined : -1} aria-description={distant && unseen ? '有新消息' : undefined} onClick={jumpToLatest}>
+        <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>
       {phone && <div className="shell-pull" data-edge="bottom" aria-hidden="true" data-refreshing={refreshing || undefined}
         style={{ '--pull': refreshing ? 1 : historyPullUp.pull } as CSSProperties}>
         <small>{refreshing ? '正在刷新…' : historyPullUp.pull >= 1 ? '松开刷新' : '继续上拉刷新'}</small><span className="shell-pull-bar" />
