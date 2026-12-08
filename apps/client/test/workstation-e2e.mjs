@@ -1535,7 +1535,7 @@ async function run() {
     const writesBefore = hubWrites().length;
     const [pfNode, ...pfArgv] = withoutHostImage([process.execPath, '--conditions=source', '--disable-warning=ExperimentalWarning',
       '--input-type=module', '-e', `import { main } from ${JSON.stringify(join(repoDir, 'packages/pf-cli/src/main.ts'))}; await main(process.argv.slice(1));`,
-      '--', '--json', 'answer', localItem.id, '--text=继续修复。'], root);
+      '--', '--json', '--profile', 'default', 'answer', localItem.id, '--text=继续修复。'], root);
     const replied = await promisify(execFile)(pfNode, pfArgv, { cwd: project, timeout: 60_000, env: {
       PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), POLYFORGE_DATA_DIR: data,
       PF_DAEMON_SOCKET: socket } });
