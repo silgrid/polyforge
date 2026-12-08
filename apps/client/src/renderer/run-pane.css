@@ -33,7 +33,7 @@
   color: inherit; cursor: pointer; font: inherit; white-space: nowrap; }
 .run-butler-tab[aria-selected='true'] { background: var(--surface); font-weight: var(--pf-ui-medium, 500); }
 .run-badge { display: inline-block; min-width: 18px; height: 18px; margin-inline-start: 6px; padding: 0 5px; border-radius: 9px; background: var(--red);
-  color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+  color: #fff; font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 18px; text-align: center; }
 .run-butler { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .butler-status { display: flex; flex: none; flex-wrap: wrap; gap: 4px 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -43,7 +43,7 @@
 .butler-ask { padding: 8px 10px; border: 1.5px solid var(--amber); border-radius: 10px; background: var(--amber-bg); }
 .butler-ask[data-done] { opacity: .6; border-color: var(--line); background: var(--sub); }
 .butler-ask h4 { margin: 2px 0 4px; font-size: inherit; }
-.butler-tag { display: block; color: var(--muted); font-size: 11px; }
+.butler-tag { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .butler-ask-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .butler-ask-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .butler-ask-options [data-recommended] { border-color: var(--blue); background: var(--blue-bg); }
@@ -67,7 +67,7 @@
 .run-counts { margin-inline-start: 6px; color: var(--muted); font-weight: normal; }
 .run-legend { margin-top: 2px; }
 .run-dag-scroll { overflow-x: auto; }
-.run-dag { display: block; max-width: none; font: 11px var(--font, sans-serif); }
+.run-dag { display: block; max-width: none; font: calc(11px * var(--pf-ui-scale, 1)) var(--font); }
 .run-dag-forward { fill: none; stroke: var(--dim); }
 .run-dag-forward[data-branch] { stroke-dasharray: 3 2; }
 .run-dag-head { fill: var(--dim); }
@@ -100,10 +100,10 @@
   font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .run-round-reason { color: var(--red); }
 .run-log { max-height: 180px; margin: 0; padding: 6px 8px; overflow: auto; border-radius: 6px; background: var(--sub);
-  font: 11px var(--pf-font-mono, monospace); white-space: pre; }
+  font: calc(11px * var(--pf-ui-scale, 1)) var(--pf-font-mono); white-space: pre; }
 .run-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .butler-handbook-parts { display: flex; gap: 16px; margin-bottom: 6px; }
-.butler-handbook-text { width: 100%; min-height: 280px; font: 12px var(--pf-font-mono, monospace); resize: vertical; }
+.butler-handbook-text { width: 100%; min-height: 280px; font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); resize: vertical; }
 /* A phone's touch targets. */
 .run-pane[data-phone] :is(.butler-ask-options button, .butler-status .run-link, .run-butler-tab) { min-height: 44px; }
 .run-flyout[data-phone] .run-flyout-close { min-height: 44px; }
