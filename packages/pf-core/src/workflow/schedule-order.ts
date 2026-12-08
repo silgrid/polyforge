@@ -1,7 +1,7 @@
 // schedule-order.ts — what the built-in pull-ready schedule judges before a host claims a ready work item: the ready
-// order (the one the AIHub's ready queue answers too: conformance/tables/ready-order.json), whether AIHub holds it,
-// whose host claims first, and whether this host carries the capabilities the work item needs. Pure: the station supplies the clock, its
-// operator and the capabilities its checks found.
+// order (the one the AIHub's ready queue answers too: conformance/tables/ready-order.json), whether AIHub holds it
+// (for this host: its executor's primary host claims it), and whether this host carries the capabilities the work item
+// needs. Pure: the station supplies the capabilities its checks found.
 
 /** One row's order keys. */
 export interface OrderKeys {
@@ -31,20 +31,8 @@ export function readyOrder<T>(rows: readonly T[], keys: (r: T) => OrderKeys): T[
 
 /** What a claim judgement reads. */
 export interface ClaimFacts {
-  /** why AIHub would refuse the claim now (the ready row's held_by; '' = nothing holds it) */
+  /** why AIHub would refuse this host's claim now (the ready row's held_by asked for this machine; '' = nothing holds it) */
   heldBy: string;
-  /** this host's operator (its AIHub user id; '' unknown: no head start is kept — the host claims as any host) */
-  operator: string;
-  reporter: string;
-  /** the user whose host claims first ('' = the reporter's) */
-  claimFor: string;
-  /** when this host first saw the work item ready, and now (ms) */
-  firstSeenMs: number;
-  nowMs: number;
-  /** how long another host leaves it to the claimant's */
-  graceMs: number;
-  /** the users operating a host that is up (a fresh heartbeat); null: unknown. A claimant with no host up gets no head start. */
-  operatorsUp: ReadonlySet<string> | null;
   /** the capabilities the work item needs */
   required: readonly string[];
   /** the capability ids the project's repositories declare, and those this host's checks found (null: not judged yet) */
@@ -58,7 +46,7 @@ export interface ClaimJudgement {
   reason: string;
 }
 
-/** claimJudgement: AIHub's hold first, then capabilities (a host without them never claims), then the claimant's head start. */
+/** claimJudgement: AIHub's hold first, then capabilities (a host without them never claims). */
 export function claimJudgement(f: ClaimFacts): ClaimJudgement {
   if (f.heldBy !== '') return { claim: false, reason: f.heldBy };
   for (const c of f.required) {
@@ -69,11 +57,6 @@ export function claimJudgement(f: ClaimFacts): ClaimJudgement {
     const missing = f.required.filter((c) => !f.have!.has(c));
     if (missing.length > 0) return { claim: false, reason: `this host lacks the capabilities ${missing.join(', ')}` };
   }
-  const claimant = f.claimFor !== '' ? f.claimFor : f.reporter;
-  if (claimant === '' || f.operator === '' || claimant === f.operator) return { claim: true, reason: '' };
-  if (f.operatorsUp === null || !f.operatorsUp.has(claimant)) return { claim: true, reason: '' };
-  const left = f.firstSeenMs + f.graceMs - f.nowMs;
-  if (left > 0) return { claim: false, reason: `left to ${f.claimFor !== '' ? 'the assigned user' : 'its reporter'}'s host for ${Math.ceil(left / 1000)}s more` };
   return { claim: true, reason: '' };
 }
 
