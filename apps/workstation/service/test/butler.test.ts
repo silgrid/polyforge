@@ -204,6 +204,26 @@ test('past the threshold the butler is asked for a handover; the next generation
   assert.ok(f.butler.view()[0].lastHandoverAt);
 });
 
+test('a Claude session, whose turns end with agent_settled alone, runs and is asked for its handover as a Pi one is', { timeout: 10_000 }, async t => {
+  const f = fixture(t, { pairs: [{ workspace: '/ws/a', profile: 'default', project: 'alpha' }] });
+  f.ctx.chain = ['claude:claude-opus-5-5'];
+  await f.butler.reconcile();
+  await flush();
+  const [first] = f.of('alpha');
+  assert.equal(first.harness, 'claude');
+  const host = f.hosts.get(first.id)!;
+  host.emit({ type: 'context_usage', usedTokens: 610_000, contextWindow: 1_000_000 });
+  host.emit({ type: 'agent_settled', aborted: false });
+  await flush();
+  assert.equal(f.butler.view()[0].state, 'running');
+  assert.match(host.prompts.at(-1)!, /请按手册写交接/);
+  mkdirSync(join(f.dir('alpha'), 'handover'), { recursive: true });
+  writeFileSync(join(f.dir('alpha'), 'handover', '1.md'), '# 交接 1\n');
+  host.emit({ type: 'agent_settled', aborted: false });
+  await flush();
+  assert.equal(f.of('alpha')[0].butler!.generation, 2);
+});
+
 test('a smaller context window hands over before the threshold; an overdue handover is composed by the host', { timeout: 10_000 }, async t => {
   let clock = Date.parse('2026-12-08T10:00:00Z');
   const f = fixture(t, { pairs: [{ workspace: '/ws/a', profile: 'default', project: 'alpha' }], now: () => clock });
