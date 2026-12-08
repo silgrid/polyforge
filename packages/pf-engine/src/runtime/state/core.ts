@@ -156,7 +156,8 @@ export interface Config {
   endRetryMaxMs?: number;
   endRetryWindowMs?: number;
   sessionRevalidateEveryMs?: number;
-  eventTap?: ((wi: string, kind: string, body: Record<string, unknown>) => void) | null;
+  /** a promise it answers resolves once the event is written (tapDurable awaits it; tap does not) */
+  eventTap?: ((wi: string, kind: string, body: Record<string, unknown>) => unknown) | null;
   cancelRequested?: ((wi: string, intent: CancelIntent) => void) | null;
   releaseMonitor?: ((wi: string) => void | Promise<void>) | null;
   executionDisabled?: (() => string) | null;

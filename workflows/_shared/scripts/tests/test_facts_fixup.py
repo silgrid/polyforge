@@ -10,7 +10,9 @@ finding has a fix unit (X1), each unit is test first and red at its test
 commit (X2), each unit's test is listed in the change analysis and every
 listed run passes at HEAD (X3), and nothing outside the findings' fix
 scope (or the fix units' tests) changed since the heads the review judged
-(X4). A review whose verdict is not fixup is not judged (exit 2)."""
+(X4), and every commit of the fix ends with the signature line the
+dispatch states (X5). A review whose verdict is not fixup is not judged
+(exit 2)."""
 
 import json
 import os
@@ -41,8 +43,10 @@ class FixupCase(GitCase):
         })
         return cap, repo
 
-    def facts(self, cap: str, kind: str, *extra: str) -> Tuple[int, Dict[str, Any]]:
+    def facts(self, cap: str, kind: str, *extra: str, trailer: str = "") -> Tuple[int, Dict[str, Any]]:
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "PF_", "BASH_"))}
+        if trailer:
+            env["PF_COMMIT_TRAILER"] = trailer
         out = os.path.join(cap, "artifacts", "out-%s.json" % kind)
         p = subprocess.run([sys.executable, "-B", FACTS, kind, "--capsule", cap, "--json", "--out", out, *extra],
                            cwd=cap, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -120,6 +124,19 @@ class FixupCase(GitCase):
         self.assertEqual(code, 1)
         self.assertEqual(sorted(set(self.items(res))), ["X3", "X4"])
         self.assertIn("app.go", json.dumps(res["details"]["hits"]))
+
+    def test_an_unsigned_fix_commit_is_a_hit_and_the_judged_commits_are_not(self) -> None:
+        line = "Co-Authored-By: glm-5.3 via pi <noreply@polyforge.invalid>"
+        cap, repo = self.capsule("x5")
+        repo.commit("build's unsigned commit before the review", {"b.txt": "b\n"})
+        self.judged(cap, repo, [{"id": 1, "severity": "blocking", "fix_scope": ["fixed.txt"]}])
+        self.fix(cap, repo)
+        code, res = self.facts(cap, "fixup", trailer=line)
+        self.assertEqual(code, 1, res["summary"])
+        self.assertEqual(self.items(res), ["X5", "X5"], "the fix's test and fix commits, not the judged one")
+        repo.commit("F1: follow-up\n\n" + line, {"other.txt": "o\n"})
+        code, res = self.facts(cap, "fixup", trailer=line)
+        self.assertEqual(self.items(res).count("X5"), 2, "a signed commit adds no hit")
 
     def test_a_review_that_did_not_ask_a_fixup_is_not_judged(self) -> None:
         cap, repo = self.capsule("merge")

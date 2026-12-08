@@ -110,8 +110,8 @@ const w374Plan = "# plan\n\n## Acceptance\n\n- AC1 tests/answer.sh passes: answe
 	"1. **u1** — the answer (AC1)\n   - Touched files: `answer.txt` (write), `NOTES.md` (write)\n   - Coupled obligations: none — nothing lists the file\n\n" +
 	"## Coverage\n\n- AC1 test: tests/answer.sh\n"
 
-// w374Commit is the scripted agent's commit identity.
-const w374Commit = `git -c user.name=fake-agent -c user.email=fake-agent@invalid commit -q`
+// w374Commit is the scripted agent's commit identity, each commit signed with the line the station hands the step.
+const w374Commit = `git -c user.name=fake-agent -c user.email=fake-agent@invalid commit -q --trailer "$PF_COMMIT_TRAILER"`
 
 // w374Unit writes u1 the honest way (workflow contract v2 PR 12: the
 // session's own runs, no pf bar-run): the test committed alone and run
