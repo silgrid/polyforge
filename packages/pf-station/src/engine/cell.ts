@@ -237,6 +237,7 @@ export class CellEngine implements Cell {
       hub: this.hub,
       cache: host.laneCache,
       dataDir: host.dataDir,
+      workflowsDir: cfg.workflowsDir,
       keep: () => host.pinnedHashes(),
       log: (line) => host.log(line),
     });

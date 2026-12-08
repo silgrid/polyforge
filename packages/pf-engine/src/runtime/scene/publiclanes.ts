@@ -13,7 +13,7 @@ import type { api } from '@polyforge/pf-core/contract';
 import { registryAbsent } from '@polyforge/pf-core/aihub';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
-  SourcePublic, installedLanes, laneDirHash, relaxationKey, unconfirmedRelaxations, type InstalledLane, type Lane, type LaneCache,
+  SourcePublic, installedLanes, laneDirHash, officialHere, relaxationKey, unconfirmedRelaxations, type InstalledLane, type Lane, type LaneCache,
   type RelaxedKey,
 } from '@polyforge/pf-core/workflow';
 import { summarizeLane } from '@polyforge/harness/access';
@@ -39,6 +39,8 @@ export interface PublicLanesOptions {
   cache: LaneCache;
   /** the Host data dir: this host's relaxation confirmations live there */
   dataDir: string;
+  /** the Bundle's workflows dir: a version its official set names counts as confirmed ('' : none) */
+  workflowsDir?: string;
   /** the content hashes the host's unfinished capsules pin, every Cell's (never evicted; read only when evicting) */
   keep?: () => Iterable<string> | Promise<Iterable<string>>;
   now?: () => number;
@@ -264,10 +266,12 @@ export class PublicLanes {
     }
   }
 
-  /** unconfirmed: the looser keys (relaxationKey strings) of lane, version hash, this host has not confirmed. */
+  /** unconfirmed: the looser keys (relaxationKey strings) of lane, version hash, this host has not confirmed; an official version has none. */
   async unconfirmed(lane: Pick<Lane, 'steps'>, hash: string): Promise<string[]> {
     const keys = looserKeys(lane).map(relaxationKey);
     if (keys.length === 0) return [];
+    const onError = (err: unknown) => this.#o.log?.(`daemon: this host's official lane set is unreadable (nothing counts as official): ${errorText(err)}`);
+    if (officialHere(this.#o.workflowsDir ?? '', hash, onError) !== null) return [];
     try {
       return await unconfirmedRelaxations(this.#o.dataDir, hash, keys);
     } catch (err) {
