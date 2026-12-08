@@ -2,17 +2,20 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { JobRow, Session, TaskRow, Transport } from '../shared/contract.ts';
-import { runningTask } from '../shared/jobs-wire.ts';
+import { runningTask, workListing } from '../shared/jobs-wire.ts';
+import type { WorkRow } from '../shared/jobs-wire.ts';
+import { hostJson } from './host-login.ts';
 import { clockTime, stepLabel, WorkStatus } from './WorkStepPreview.tsx';
 import { answerButler, butlerAttention, readButlers, restartButler, rowAttention } from './butler-client.ts';
 import type { ButlerPending, ButlerRow, ButlerState, ButlerView } from './butler-client.ts';
 import { ButlerHandbook } from './ButlerHandbook.tsx';
-import { cardKey, RunFlyout } from './RunFlyout.tsx';
+import { cardKey, cardRef, RunFlyout } from './RunFlyout.tsx';
 import type { RunCard } from './RunFlyout.tsx';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
 import { usePhone } from './mobile-shell.ts';
 import { usePoll } from './poll.ts';
 import { call } from './transport.ts';
+import './jobs-pane.css';
 import './run-pane.css';
 
 /** How often the panel reads the running cards and the butlers while it shows; the top bar's count reads more slowly. */
@@ -46,16 +49,18 @@ const stateLabels: Record<ButlerState, string> = {
 };
 const kilo = (value: number) => value >= 1000 ? `${Math.round(value / 1000)}k` : String(value);
 const rowKey = (row: Pick<ButlerRow, 'cell' | 'project'>) => `${row.cell}/${row.project}`;
-const title = (card: RunCard) => card.kind === 'job' ? card.row.goal ?? '' : card.row.goal.split('\n').map(line => line.trim()).find(Boolean) ?? card.row.id;
-const ref = (card: RunCard) => card.kind === 'job' ? card.row.slug.replace(/^.*(#\d+)$/, '$1') : '任务';
+const title = (card: RunCard) => card.kind === 'task' ? card.row.goal.split('\n').map(line => line.trim()).find(Boolean) ?? card.row.id : card.row.goal ?? '';
+const ref = (card: RunCard) => card.kind === 'task' ? '任务' : (card.kind === 'job' ? card.row.slug : card.row.slug ?? card.row.id).replace(/^.*(#\d+)$/, '$1');
 const projectOf = (card: RunCard) => card.kind === 'job' ? card.row.project ?? card.row.slug.replace(/#\d+$/, '') : card.row.project;
+const cardLabel = (card: RunCard) => card.kind === 'task' ? `任务 ${card.row.id}` : card.kind === 'analysis' ? `分析 ${cardRef(card)}` : card.row.slug;
 
-/** The running work items and tasks this host reads, again while the panel shows. */
+/** The running work items and tasks this host reads while the panel shows. */
 function useCards(transport: Transport, connectionKey: string | undefined, open: boolean, revision: number) {
   const [jobs, setJobs] = useState<{ rows?: JobRow[]; error?: string; unconfigured?: boolean }>();
   const [tasks, setTasks] = useState<TaskRow[]>([]);
-  usePoll(async signal => {
-    if (!connectionKey) return;
+  const busy = Boolean(jobs?.rows?.length || tasks.length);
+  const read = async (signal: AbortSignal) => {
+    if (!connectionKey || !open) return;
     const [jobRead, taskRead] = await Promise.allSettled([call(transport, 'jobs', { key: connectionKey }), call(transport, 'tasks', { key: connectionKey })]);
     if (signal.aborted) return;
     if (jobRead.status === 'fulfilled') {
@@ -63,10 +68,36 @@ function useCards(transport: Transport, connectionKey: string | undefined, open:
       setJobs(result.jobs === null ? { error: result.reason || '无法读取工单列表。' } : { rows: result.jobs, unconfigured: result.unconfigured });
     } else setJobs(current => ({ rows: current?.rows, error: errorText(jobRead.reason) }));
     if (taskRead.status === 'fulfilled') setTasks((taskRead.value.tasks ?? []).filter(row => runningTask(row.status)));
-  }, open && connectionKey ? openPollMs : undefined, [transport, connectionKey, open, revision]);
+  };
+  // Read at opening and on 刷新; on the timer only while something runs (a quiet host is read when asked).
+  usePoll(read, undefined, [transport, connectionKey, open, revision]);
+  usePoll(read, open && connectionKey && busy ? openPollMs : undefined, [transport, connectionKey, open, revision], false);
   const cards = useMemo<RunCard[]>(() => [...(jobs?.rows ?? []).map(row => ({ kind: 'job' as const, row })),
     ...tasks.map(row => ({ kind: 'task' as const, row }))], [jobs?.rows, tasks]);
   return { cards, loading: !jobs, error: jobs?.error, unconfigured: jobs?.unconfigured };
+}
+
+/**
+ * The work items whose analysis waits for the owner (needs_owner with a lane or a lane to pick, not a version ticket —
+ * the ones the preparation decision answers), read through each registered workspace when the panel opens or refreshes.
+ */
+function useAnalyses(workspaces: readonly string[], open: boolean, revision: number) {
+  const [rows, setRows] = useState<{ row: WorkRow; workspace: string }[]>([]);
+  usePoll(async signal => {
+    if (!open || !workspaces.length) return;
+    const found = new Map<string, { row: WorkRow; workspace: string }>();
+    for (const workspace of workspaces) {
+      try {
+        const data = await hostJson(`/api/polyforge/work-items?${new URLSearchParams({ workspace, status: 'needs_owner' })}`, { signal });
+        for (const row of workListing(data, false).rows) {
+          if (row.status === 'needs_owner' && !row.version && (row.bundle || row.suggestLane)) found.set(`${row.profile}/${row.id}`, { row, workspace });
+        }
+      } catch { /* a workspace that cannot be read adds no card; the work page says why */ }
+      if (signal.aborted) return;
+    }
+    setRows([...found.values()]);
+  }, undefined, [workspaces.join('\n'), open, revision]);
+  return rows;
 }
 
 function Pending({ item, answered, onAnswer, onSpeak }: {
@@ -142,6 +173,8 @@ type Props = {
   closeIcon: ReactNode;
   workspaceRevision?: number;
   onOpenAIHubSettings?: () => void;
+  /** The registered workspaces: their work items whose analysis waits for the owner show as 分析 cards. */
+  workspaces?: readonly string[];
   /** The butler's session in the shell's own session component (its composer kept by App, like a conversation tab's). */
   renderButler: (session: Session, row: ButlerRow) => ReactNode;
 };
@@ -151,12 +184,15 @@ type Props = {
  * tab per project's butler — its state, its questions for the owner and its conversation.
  */
 export function RunPane({ connectionKey, transport, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, modelScope,
-  closeIcon, workspaceRevision = 0, onOpenAIHubSettings, renderButler }: Props) {
+  closeIcon, workspaceRevision = 0, onOpenAIHubSettings, workspaces = [], renderButler }: Props) {
   const phone = usePhone();
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
   const [revision, setRevision] = useState(0);
-  const { cards, loading, error, unconfigured } = useCards(transport, connectionKey, open, revision + workspaceRevision);
+  const { cards: running, loading, error, unconfigured } = useCards(transport, connectionKey, open, revision + workspaceRevision);
+  const analyses = useAnalyses(workspaces, open, revision + workspaceRevision);
+  const cards = useMemo<RunCard[]>(() => [...running, ...analyses.map(({ row, workspace }) => ({ kind: 'analysis' as const, row, workspace }))],
+    [running, analyses]);
   const [project, setProject] = useState('');
   const [selected, setSelected] = useState<string>();
   const [tab, setTab] = useState<string>();
@@ -199,16 +235,18 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
           </div>
           {error && <p className="run-error" role="alert">{error}</p>}
           {unconfigured ? <div className="jobs-note"><p>尚未关联 AIHub · 项目</p>
+            <p>在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的工单。</p>
             {onOpenAIHubSettings && <button type="button" className="shell-button jobs-link jobs-note-action" onClick={onOpenAIHubSettings}>打开 设置 → AIHub</button>}</div>
             : !loading && shown.length === 0 ? <p className="run-muted run-cards-empty">暂无运行中的工单</p>
             : <ul className="run-strip">{shown.map(item => {
               const key = cardKey(item);
               const parked = item.row.status === 'parked' || item.row.status === 'blocked';
               return <li key={key}><button type="button" className="run-card" aria-pressed={key === selected} data-parked={parked || undefined}
-                aria-label={`${item.kind === 'job' ? item.row.slug : `任务 ${item.row.id}`} ${title(item)}`.trim()}
+                aria-label={`${cardLabel(item)} ${title(item)}`.trim()} data-kind={item.kind}
                 onClick={() => setSelected(key === selected ? undefined : key)}>
                 <span className="run-card-head"><b>{ref(item)}</b>
-                  <small>{item.kind === 'job' && item.row.currentStep ? stepLabel(item.row.currentStep) : ''}</small></span>
+                  {item.kind === 'analysis' ? <small className="run-card-tag">分析</small>
+                    : <small>{item.kind === 'job' && item.row.currentStep ? stepLabel(item.row.currentStep) : ''}</small>}</span>
                 <span className="run-card-title">{title(item)}</span>
                 <WorkStatus value={item.row.status} />
               </button></li>;
@@ -258,6 +296,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
       </>}
     </div>
     {open && card && <RunFlyout card={card} anchor={pane} phone={phone} modelScope={modelScope} onClose={() => setSelected(undefined)}
+      onDecided={() => setRevision(value => value + 1)}
       onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} />}
     {handbook && <ButlerHandbook cell={handbook.cell} project={handbook.project} onClose={() => setHandbook(undefined)} />}
   </aside>;

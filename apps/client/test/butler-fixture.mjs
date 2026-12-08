@@ -69,6 +69,13 @@ export function butlerDefaults() {
       { seq: 2, spawn: 4, role: 'assistant', kind: 'tool_call', tool: 'Read', input: '{"path":"installed.ts"}', at: minutes(31) },
       { seq: 3, spawn: 4, role: 'assistant', kind: 'text', text: '正在写 syncFactory 的测试。', at: minutes(32) },
     ],
+    // Work items whose analysis waits for the owner (needs_owner), listed through the workspace that maps them.
+    analyses: [
+      { id: 'wi_ana480', slug: 'polyforge#480', project: 'polyforge', profile: 'default', status: 'needs_owner', bundle_name: 'develop',
+        goal: '删掉旧的任务页', source: 'human',
+        content: '# 删掉旧的任务页\n\n## 分析\n\n- 改 3 个文件，只动页面。\n- 建议：任务页的分析卡片挪进运行态。\n\n## 验收\n\n- 页面里没有旧入口。',
+        prepAsks: [{ trigger: '改变产品行为', text: '旧入口直接删，不留跳转？推荐：直接删。' }] },
+    ],
     handbook: { project: { text: '# polyforge 项目手册\n发版前先过集成批次。', updatedAt: minutes(-120) },
       general: { text: '# 通用手册\n需要人裁决的事一律问人。', modified: false, factoryUpdated: false } },
   };
@@ -125,6 +132,19 @@ export function createButler(options, sessions) {
       return send(response, { transcript: { work_item: searchParams.get('wi'), dispatches: [{ spawn: 4, step: 'review', harness: 'claude', round: 2,
         started_at: minutes(29), running: true }], selection: { step: searchParams.get('step'), spawns: [4] }, entries,
         total: state.transcript.length, next_after: state.transcript.at(-1)?.seq ?? 0, more: false } });
+    }
+    if (pathname === '/api/polyforge/work-items' && method === 'GET' && searchParams.get('status') === 'needs_owner') {
+      return send(response, { pairs: [], items: state.analyses.filter(row => row.status === 'needs_owner').map(({ content, prepAsks, ...row }) => row) });
+    }
+    const analysis = /^\/api\/polyforge\/work-items\/([^/]+)$/.exec(pathname)?.[1];
+    const analyzed = analysis && state.analyses.find(row => row.id === decodeURIComponent(analysis));
+    if (analyzed && method === 'GET') return send(response, { item: analyzed });
+    if (pathname === '/api/polyforge/prep' && method === 'POST') {
+      writes.push({ prep: input });
+      const row = state.analyses.find(item => item.id === input?.wi);
+      if (!row) return send(response, { ok: false, outcome: 'refused', error: '工单不在等人回答。' }, 409);
+      row.status = input.action === 'confirm' ? 'ready' : 'draft';
+      return send(response, { ok: true, action: input.action });
     }
     if (!pathname.startsWith('/api/butler')) return false;
     if (state.refuse) return send(response, { error: state.refuse }, 503);

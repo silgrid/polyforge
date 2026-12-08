@@ -610,6 +610,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const workspaceState = connection && workspaceRead?.key === connection.key ? workspaceRead : undefined;
   const workspaceIndex = workspaceState?.index;
   const registered = workspaceIndex?.workspaces ?? [];
+  const runWorkspaces = useMemo(() => registered.filter(item => !item.disabled).map(item => item.path), [registered]);
   // Page tabs restored (or opened) without their workspace's name take the sidebar's; a name already right changes nothing.
   useEffect(() => {
     if (!workspaceIndex) return;
@@ -1849,7 +1850,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers}
           workspaceRevision={workspaceRevision}
           modelScope={settingsScope} onOpenAIHubSettings={() => openSettings('cells')}
-          onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />}
+          onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />} workspaces={runWorkspaces}
           // The butler's session in the shell's own session component, as the workflow editor's.
           renderButler={(butler, row) => connection && <SessionPanel transport={transport} connection={connection} sessionId={butler.id}
             label={`${row.project} 的管家会话`} showLocation={false} session={butler}

@@ -1,0 +1,52 @@
+// carries: apps/client/src/renderer/RunPane.tsx, apps/client/src/renderer/RunFlyout.tsx, apps/client/src/renderer/StepSettings.tsx, apps/client/src/renderer/run-pane.css, apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/test/butler-fixture.mjs
+// 运行态 on a phone, once per phone width: the panel fills the screen, a tap on a card opens the run detail over the
+// whole screen with the step settings shown but not changed, and the butler's answers are touch targets.
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
+const pane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
+
+test.describe.configure({ timeout: 60_000 });
+
+test('the panel and the run detail fill the screen; step settings read only; answers are touch-size', async ({ page, request }, info) => {
+  expect((await request.post('/__fixture/reset', { data: { butler: true } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('3');
+  await tool(page).click();
+  const { width, height } = page.viewportSize()!;
+  const box = (await pane(page).boundingBox())!;
+  expect(box.x).toBeLessThanOrEqual(1);
+  expect(box.width).toBeGreaterThanOrEqual(width - 1);
+  const ask = pane(page).getByRole('article', { name: /pf ops pull 还是/ });
+  await ask.scrollIntoViewIfNeeded();
+  for (const button of await ask.getByRole('button').all()) {
+    const target = (await button.boundingBox())!;
+    expect(target.height).toBeGreaterThanOrEqual(44);
+    expect(target.x + target.width).toBeLessThanOrEqual(width);
+  }
+  if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-pane.png` });
+
+  await pane(page).getByRole('button', { name: /^polyforge#473/ }).click();
+  const detail = page.getByRole('dialog', { name: '运行详情 polyforge#473' });
+  await expect(detail).toBeVisible();
+  const full = (await detail.boundingBox())!;
+  // Over the whole panel, under the top bar as the panel is.
+  expect(full.x).toBeLessThanOrEqual(0);
+  expect(full.width).toBeGreaterThanOrEqual(width - 1);
+  expect(Math.abs(full.y - box.y)).toBeLessThanOrEqual(1);
+  expect(full.y + full.height).toBeGreaterThanOrEqual(height - 1);
+  await expect(detail.getByRole('img', { name: /^车道步骤图/ })).toBeVisible();
+  const table = detail.getByRole('region', { name: '步骤设置' });
+  await expect(table.locator('tr[data-step="review"]').getByRole('button', { name: '选择模型' })).toBeDisabled();
+  await expect(table.getByRole('checkbox', { name: '跳过 验证' })).toBeDisabled();
+  await expect(table.getByRole('button', { name: '＋回退模型' })).toHaveCount(0);
+  if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-detail.png` });
+  else await page.screenshot({ path: info.outputPath('phone-detail.png') });
+  await detail.getByRole('button', { name: '关闭运行详情' }).click();
+  await expect(detail).toHaveCount(0);
+  await expect(pane(page)).toBeVisible();
+});

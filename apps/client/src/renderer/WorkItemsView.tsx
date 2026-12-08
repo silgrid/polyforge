@@ -508,7 +508,7 @@ function LaneConfirm({ wi, profile, workspace, onResumed }: { wi: string; profil
  * (`suggested`: the lane its analysis named, '' none) is confirmed with a lane, the suggested one unless the person picks
  * another; the lane is bound in the same write.
  */
-function PrepDecision({ wi, profile, workspace, aiStarted, onDecided, suggested, asks }: {
+export function PrepDecision({ wi, profile, workspace, aiStarted, onDecided, suggested, asks }: {
   wi: string; profile: string; workspace?: string; aiStarted: boolean; onDecided: () => void; suggested?: string;
   asks?: readonly { trigger: string; text: string }[];
 }) {

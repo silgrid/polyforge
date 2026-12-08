@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/feedback/context.ts, apps/client/src/renderer/work-items-view.css, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/work-step-preview.css, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/scope-picker.css, apps/client/src/renderer/ReadFailure.tsx, apps/client/src/renderer/read-failure.css, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts
+// carries: apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/feedback/context.ts, apps/client/src/renderer/work-items-view.css, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/work-step-preview.css, apps/client/src/renderer/RunPane.tsx, apps/client/src/renderer/RunFlyout.tsx, apps/client/src/renderer/StepSettings.tsx, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/scope-picker.css, apps/client/src/renderer/ReadFailure.tsx, apps/client/src/renderer/read-failure.css, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
@@ -99,7 +99,7 @@ async function mock(page: Page, options: {
   failList?: boolean; tasksUnavailable?: boolean; partialList?: boolean;
   /** More ready rows to page through, `pageSize` (default 50) a page; `failPage`: the page at this offset fails once. */
   more?: number; pageSize?: number; failPage?: number;
-  /** wi_286 runs a job on this host: the jobs pane lists it. */
+  /** wi_286 runs a job on this host: the 运行态 pane lists it. */
   job?: boolean; unbound?: boolean; longDetail?: boolean;
   /** The session's workspace also maps `longProject`, which holds one work item with a long title (`longRow`). */
   long?: boolean;
@@ -291,6 +291,7 @@ async function mock(page: Page, options: {
       } });
     }
     if (pathname === '/api/web-auth') return send({ enabled: true, authenticated: true });
+    if (pathname === '/api/butler') return send({ rows: [], handoverThreshold: 600_000 });
     if (pathname === '/api/sessions') return send({ sessions: [] });
     if (pathname === '/api/harnesses') return send({ harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'missing' }] });
     if (options.job || options.pane) {
@@ -574,14 +575,14 @@ test('手机长工单保留首屏步骤，正文可完整展开', async ({ page 
 test('右栏从顶部单独开关，中央选中工单和步骤保持', async ({ page }) => {
   const { requests } = await mock(page, { job: true });
   const item = await openRunningItem(page);
-  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await expect(jobs).toBeHidden();
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '工单', exact: true }).click();
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true }).click();
   await expect(jobs).toBeVisible();
   await expect(page.getByRole('button', { name: '工单入口' })).toHaveAttribute('aria-current', 'page');
   await expect(item.getByRole('heading', { name: /#286/ })).toBeVisible();
   await expect(item.getByRole('button', { name: '审查', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await jobs.getByRole('button', { name: '关闭工单栏' }).click();
+  await jobs.getByRole('button', { name: '关闭运行态' }).click();
   await expect(jobs).toBeHidden();
   await expect(item.getByRole('heading', { name: /#286/ })).toBeVisible();
   expect(requests.filter(request => request === `GET /api/polyforge/work-items${scoped({ status: 'all' })}`)).toHaveLength(1);
@@ -1273,9 +1274,9 @@ test('建工单进行中按 Esc 或「取消」关闭：被拒绝时用错误提
 test('工单链接只执行一次：再进工单页不会重选，也不清掉此后设的筛选', async ({ page }) => {
   await mock(page, { pane: true });
   await page.goto(url + '?app=1');
-  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
-  await jobs.getByRole('button', { name: '完整工单' }).click();
+  await page.getByRole('dialog', { name: '运行详情 polyforge#286' }).getByRole('button', { name: '打开工单' }).click();
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
   // Leave through the sidebar (this fixture lists no session) and come back.
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '记忆', exact: true }).click();
@@ -1310,72 +1311,61 @@ test('其他项目或不在此主机的工单链接给出提示，映射项目�
   await expect(notice).toHaveCount(0);
 });
 
-test('运行工单侧栏：目标为标题、项目与当前步骤、全部步骤中文名，完整工单跳到工单页', async ({ page }, testInfo) => {
+test('运行态的票卡：编号、当前步骤与目标；点开详情读派发设置，「打开工单」跳到工单页', async ({ page }, testInfo) => {
   await mock(page, { pane: true });
   await page.goto(url + '?pane=1');
-  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
-  const row = jobs.getByRole('button', { name: /polyforge#286/ });
-  await expect(row).toContainText('#286 新 App 首期架构与最小闭环');
-  await expect(row.locator('small')).toHaveText('polyforge · 审查');
-  await row.click();
-  await expect(jobs.getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
-  const steps = jobs.getByRole('group', { name: '工单步骤' });
-  await expect(steps.getByRole('button')).toHaveText(['构建', '审查', '同步', '验证', '发布 PR', '合并']);
-  await expect(steps.getByRole('button', { name: '审查' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(jobs.getByRole('region', { name: '审查进度' })).toContainText('已完成 1/6 步');
-  await expect(jobs.getByRole('region', { name: '审查进度' }).locator('.step-facts')).toContainText('68,600 / 272,000 tokens · 25%');
-  await expect(jobs.getByText('当前主机接口暂不支持调整派发设置。')).toHaveCount(0);
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
+  const card = jobs.getByRole('button', { name: /polyforge#286/ });
+  await expect(card).toContainText('#286');
+  await expect(card).toContainText('审查');
+  await expect(card).toContainText('新 App 首期架构与最小闭环');
+  await card.click();
+  const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#286' });
+  await expect(flyout.getByRole('heading', { name: /新 App 首期架构与最小闭环/ })).toBeVisible();
+  await expect(flyout).toContainText('当前步骤审查');
+  const table = flyout.getByRole('region', { name: '步骤设置' }).getByRole('table');
+  await expect(table.locator('tbody tr')).toHaveCount(workflow.length);
+  await expect(table.locator('tr[data-step="review"]')).toHaveAttribute('aria-current', 'step');
+  await expect(table.locator('tr[data-step="build"]')).toContainText('build 已完成且不会再次派发');
   await page.screenshot({ path: testInfo.outputPath('client-running-job-pane.png') });
-  await jobs.getByRole('button', { name: '完整工单' }).click();
+  await flyout.getByRole('button', { name: '打开工单' }).click();
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
 });
 
-test('运行工单侧栏的「任务」只列运行中的任务，详情可跳到任务页', async ({ page }) => {
+test('运行态把运行中的任务也列成票卡，详情可跳到任务页', async ({ page }) => {
   const { requests } = await mock(page, { pane: true });
   await page.goto(url + '?pane=1');
-  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
-  const tabs = jobs.getByRole('tablist', { name: '工单', exact: true });
-  // Both counts are read once when the panel opens, the tab again when it is shown; the side panel reads every
-  // registered workspace (no workspace query).
-  await expect(tabs.getByRole('tab')).toHaveText(['工单1', '任务1', /^待确认/]);
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
+  // The side panel reads every registered workspace (no workspace query), once when it opens.
   await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(1);
-  await tabs.getByRole('tab', { name: /^任务/ }).click();
-  await expect(tabs.getByRole('tab', { name: /^任务/ })).toHaveAttribute('aria-selected', 'true');
+  const card = jobs.getByRole('button', { name: /^任务 task_0000000000002d81/ });
+  await expect(card).toContainText('分析会话工作台的导航');
+  await expect(card).toContainText('运行中');
+  await expect(jobs.getByRole('button', { name: /^任务 / })).toHaveCount(1);
+  await jobs.getByRole('button', { name: '刷新运行态', exact: true }).click();
   await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(2);
-  const rows = jobs.locator('.jobs-row');
-  await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText('分析会话工作台的导航');
-  await expect(rows).toContainText('polyforge');
-  await expect(rows).toContainText('运行中');
-  await jobs.getByRole('button', { name: '刷新任务', exact: true }).click();
-  await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(3);
-  await rows.click();
-  await expect(jobs.getByRole('heading', { name: '分析会话工作台的导航' })).toBeVisible();
-  await expect(jobs.getByRole('region', { name: '报告摘要' })).toContainText('暂无报告输出');
-  await jobs.getByRole('button', { name: '在任务页查看', exact: true }).click();
+  await card.click();
+  const flyout = page.getByRole('dialog', { name: '运行详情 task_0000000000002d81' });
+  await expect(flyout.getByRole('region', { name: '报告摘要' })).toContainText('暂无报告输出');
+  await flyout.getByRole('button', { name: '在任务页查看', exact: true }).click();
   await expect(page.getByRole('navigation', { name: '工作分类' }).getByRole('button', { name: '任务', exact: true }))
     .toHaveAttribute('aria-pressed', 'true');
   await expect(list(page, '任务').getByRole('button', { name: /分析会话工作台的导航/ })).toHaveAttribute('aria-pressed', 'true');
-  await jobs.getByRole('button', { name: '返回列表', exact: true }).click();
-  await expect(rows).toBeFocused();
-  await tabs.getByRole('tab', { name: /^工单/ }).click();
-  await expect(jobs.getByRole('button', { name: /polyforge#286/ })).toBeVisible();
 });
 
 // A task or a job that starts after the pane's first read shows up without the owner pressing 刷新.
-test('右栏打开时、切换页签时都重读；可见且有运行中的工单或任务时每 15 秒重读显示的页签，收起或页面在后台时不读', async ({ page }) => {
+test('运行态打开时读一次；可见且有运行中的工单或任务时每 15 秒重读，收起或页面在后台时不读', async ({ page }) => {
   await mock(page, { pane: true });
   let started = false;
   let running = true;
-  const reads = { cards: 0, tasks: 0, notes: 0 };
-  await page.route(url => ['/api/polyforge/cards', '/api/polyforge/tasks', '/api/polyforge/notes'].includes(url.pathname) && !url.search, route => {
+  const reads = { cards: 0, tasks: 0 };
+  await page.route(url => ['/api/polyforge/cards', '/api/polyforge/tasks'].includes(url.pathname) && !url.search, route => {
     const name = new URL(route.request().url()).pathname.split('/').at(-1) as keyof typeof reads;
     reads[name]++;
     if (name === 'cards') return route.fulfill({ json: { pfPresent: true, cards: running ? [{
       job: { wi: 'wi_286', slug: 'polyforge#286', profile: 'public', status: 'running' }, currentStep: 'review', goal: items[0].goal }] : [] } });
-    if (name === 'tasks') return route.fulfill({ json: { pairs: [], tasks: started ? [
+    return route.fulfill({ json: { pairs: [], tasks: started ? [
       { id: 'task_00000000000000a1', project: 'yingfang', goal: '后起的任务', status: 'running', profile: 'default' }] : [] } });
-    return route.fulfill({ json: { notes: [] } });
   });
   const seen = () => ({ ...reads });
   const visibility = (state: 'hidden' | 'visible') => page.evaluate(value => {
@@ -1384,62 +1374,51 @@ test('右栏打开时、切换页签时都重读；可见且有运行中的工�
   }, state);
   await page.clock.install();
   await page.goto(url + '?pane=1');
-  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
-  const tabs = jobs.getByRole('tablist', { name: '工单', exact: true });
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await expect(jobs.getByRole('button', { name: /polyforge#286/ })).toBeVisible();
-  await expect.poll(seen).toEqual({ cards: 1, tasks: 1, notes: 1 });
+  await expect.poll(seen).toEqual({ cards: 1, tasks: 1 });
 
-  // The task started after the pane opened: switching to its tab reads it.
+  // Something runs and the pane is shown: read every 15 s; the task started meanwhile shows up.
   started = true;
-  await tabs.getByRole('tab', { name: /^任务/ }).click();
-  await expect(jobs.locator('.jobs-row')).toContainText('后起的任务');
-  await tabs.getByRole('tab', { name: /^待确认/ }).click();
-  await tabs.getByRole('tab', { name: /^工单/ }).click();
-  await expect.poll(seen).toEqual({ cards: 2, tasks: 2, notes: 2 });
-
-  // Something runs and the pane is shown: its shown tab is read every 15 s.
   await page.clock.fastForward(15_000);
-  await expect.poll(seen).toEqual({ cards: 3, tasks: 2, notes: 2 });
+  await expect.poll(seen).toEqual({ cards: 2, tasks: 2 });
+  await expect(jobs.getByRole('button', { name: /后起的任务/ })).toBeVisible();
 
-  // Collapsed: no reads; opening it again reads every tab once.
-  await jobs.getByRole('button', { name: '关闭工单栏' }).click();
+  // Collapsed: no reads; opening it again reads once.
+  await jobs.getByRole('button', { name: '关闭运行态' }).click();
   await expect(jobs).toBeHidden();
   await page.clock.fastForward(45_000);
-  await page.getByRole('button', { name: '打开工单栏', exact: true }).click();
+  await page.getByRole('button', { name: '打开运行态', exact: true }).click();
   await expect(jobs).toBeVisible();
-  await expect.poll(seen).toEqual({ cards: 4, tasks: 3, notes: 3 });
+  await expect.poll(seen).toEqual({ cards: 3, tasks: 3 });
 
   // In the background: no reads; shown again, the reads go on.
   await visibility('hidden');
   await page.clock.fastForward(45_000);
+  await expect.poll(seen).toEqual({ cards: 3, tasks: 3 });
   await visibility('visible');
-  await page.clock.fastForward(15_000);
-  await expect.poll(seen).toEqual({ cards: 5, tasks: 3, notes: 3 });
+  await expect.poll(seen).toEqual({ cards: 4, tasks: 4 });
 
   // Nothing runs: no reads until the owner asks.
   running = false;
   started = false;
-  await jobs.getByRole('button', { name: '刷新工单', exact: true }).click();
-  await expect(jobs.getByText('暂无活动工单', { exact: true })).toBeVisible();
-  await tabs.getByRole('tab', { name: /^任务/ }).click();
-  await expect(jobs.getByText('暂无进行中的任务', { exact: true })).toBeVisible();
-  await expect.poll(seen).toEqual({ cards: 6, tasks: 4, notes: 3 });
+  await jobs.getByRole('button', { name: '刷新运行态', exact: true }).click();
+  await expect(jobs.getByText('暂无运行中的工单', { exact: true })).toBeVisible();
+  await expect.poll(seen).toEqual({ cards: 5, tasks: 5 });
   await page.clock.fastForward(45_000);
-  await expect.poll(seen).toEqual({ cards: 6, tasks: 4, notes: 3 });
+  await expect.poll(seen).toEqual({ cards: 5, tasks: 5 });
 });
 
-test('运行工单侧栏的下次派发设置经主机连接读写', async ({ page }) => {
+test('运行详情的步骤设置经主机连接读写', async ({ page }) => {
   const { overrides } = await mock(page, { pane: true });
   await page.goto(url + '?pane=1');
-  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
-  await jobs.getByRole('group', { name: '工单步骤' }).getByRole('button', { name: '合并' }).click();
-  const settings = jobs.getByRole('group', { name: '下次派发设置' });
-  await expect(settings).toContainText('下次派发：Harness 默认模型');
+  const settings = page.getByRole('dialog', { name: '运行详情 polyforge#286' }).getByRole('region', { name: '步骤设置' });
+  await expect(settings.locator('tr[data-step="merge"]')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('client-running-job-dispatch.png') });
-  await settings.getByRole('checkbox', { name: '启用', exact: true }).uncheck();
-  await settings.getByRole('button', { name: '保存' }).click();
-  await expect(settings.getByRole('status')).toHaveText('已保存 · 跳过此步骤');
+  await settings.getByRole('checkbox', { name: '跳过 合并', exact: true }).check();
+  await expect(settings.locator('tr[data-step="merge"]').getByRole('status')).toHaveText('已设为跳过');
   expect(overrides).toEqual([{ wi: 'wi_286', profile: 'public', step: 'merge', action: 'skip' }]);
 });
 

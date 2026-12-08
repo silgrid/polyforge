@@ -43,7 +43,7 @@ test('the running cards, a tab per project with its questions and session; an an
   const cards = pane(page).getByRole('region', { name: '正在运行' });
   await expect(cards.getByRole('button', { name: /^polyforge#\d+/ })).toHaveCount(2);
   await expect(cards.getByRole('button', { name: /sandbox#88/ })).toBeVisible();
-  await expect(cards.getByText('3 张')).toBeVisible();
+  await expect(cards.getByText('4 张')).toBeVisible();
   await cards.getByRole('combobox', { name: '按项目筛选' }).selectOption('sandbox');
   await expect(cards.getByRole('button', { name: /polyforge#/ })).toHaveCount(0);
   await cards.getByRole('combobox', { name: '按项目筛选' }).selectOption('');
@@ -165,6 +165,27 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await card.click();
   await card.click();
   await expect(flyout(page)).toHaveCount(0);
+});
+
+test('an analysis waiting for the owner is a 分析 card; its detail shows the conclusion and releases or answers it', async ({ page }, info) => {
+  await openPane(page);
+  const card = pane(page).getByRole('button', { name: /^分析 polyforge#480/ });
+  await expect(card).toContainText('分析');
+  await expect(card).toContainText('删掉旧的任务页');
+  await expect(card).toContainText('待人回答');
+  await card.click();
+  const detail = page.getByRole('dialog', { name: '分析详情 polyforge#480' });
+  await expect(detail.getByRole('region', { name: '分析结论' })).toContainText('建议：任务页的分析卡片挪进运行态。');
+  await expect(detail.getByRole('region', { name: '分析结论' })).not.toContainText('页面里没有旧入口');
+  await expect(detail.getByRole('list', { name: '问人清单' })).toContainText('旧入口直接删，不留跳转？');
+  await shot(page, info, 'desktop-analysis');
+  // 回答 needs words; 放行 accepts every recommendation, and the card leaves once the cards are read again.
+  await expect(detail.getByRole('button', { name: '回答并重新分析' })).toBeDisabled();
+  await detail.getByRole('button', { name: '按建议放行' }).click();
+  await expect(page.getByRole('dialog', { name: '分析详情 polyforge#480' })).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  expect((await writes(page)).flatMap(write => write.prep ? [write.prep] : []))
+    .toEqual([{ wi: 'wi_ana480', profile: 'default', workspace: '/fixture/work', action: 'confirm' }]);
 });
 
 test('手册: the project part and this host\'s general copy are edited; the general one goes back to the shipped copy', async ({ page }) => {

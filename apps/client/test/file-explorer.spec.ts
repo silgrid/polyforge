@@ -181,7 +181,7 @@ test('collapsing and reopening the panel keeps the expanded folders and the open
   await expect(tab(page, 'upgrade.md')).toHaveAttribute('aria-selected', 'true');
   await expect(fileView(page)).toContainText('首启记录');
 
-  await tools.getByRole('button', { name: '工单', exact: true }).click();
+  await tools.getByRole('button', { name: '运行态', exact: true }).click();
   await expect(explorer(page)).toBeHidden();
   await filesTool(page).click();
   await expect(fileView(page)).toContainText('首启记录');

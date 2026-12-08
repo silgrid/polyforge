@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SidePanelTabs.tsx, apps/client/src/renderer/side-panel-tabs.css, apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/session-panes.css, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/workspace-shell.css, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/file-explorer.css
+// carries: apps/client/src/renderer/SidePanelTabs.tsx, apps/client/src/renderer/side-panel-tabs.css, apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/session-panes.css, apps/client/src/renderer/RunPane.tsx, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/workspace-shell.css, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/file-explorer.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { routeFiles } from './file-explorer-fixture.ts';
@@ -11,7 +11,7 @@ const headers = {
   // The files panel opens in two columns at 1440 (owner 12-04): its tab header sits beside the tree's own header.
   jobs: '.jobs-pane > header', files: '.shell-files-panel header.side-tabs-head', messages: '.team-messages > header', shell: '.workspace-shell > header',
 } as const;
-const labels = { jobs: '工单', files: '文件', messages: '团队消息', shell: '终端' } as const;
+const labels = { jobs: '运行态', files: '文件', messages: '团队消息', shell: '终端' } as const;
 
 async function signIn(page: Page) {
   await page.goto('/');
@@ -70,9 +70,9 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
     if (/^\/api\/stream\/[\w-]+\/close$/.test(path)) closed.push(request.postDataJSON().channel);
   });
   await signIn(page);
-  const jobs = panel(page, '工单');
-  await expect(jobs.getByRole('tablist', { name: '工单' }).getByRole('tab')).toHaveText([/^工单/, /^任务/, /^待确认/]);
-  await expect(jobs.getByRole('tab', { name: /^工单/ })).toHaveAttribute('aria-selected', 'true');
+  const jobs = panel(page, '运行态');
+  await expect(jobs.getByRole('tablist', { name: '运行态' }).getByRole('tab')).toHaveText([/^运行态/]);
+  await expect(jobs.getByRole('tab', { name: /^运行态/ })).toHaveAttribute('aria-selected', 'true');
 
   await tool(page, '文件').click();
   await expect(jobs).toBeHidden();

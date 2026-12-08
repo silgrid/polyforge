@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { JobRow, TaskRow } from '../shared/contract.ts';
-import { taskElapsed } from '../shared/jobs-wire.ts';
+import type { WorkRow } from '../shared/jobs-wire.ts';
+import { taskElapsed, workRow } from '../shared/jobs-wire.ts';
+import { hostJson } from './host-login.ts';
+import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { dateMinute, formatDuration } from './format.ts';
 import { readRun } from './butler-client.ts';
 import type { RunView } from './butler-client.ts';
@@ -10,11 +13,13 @@ import { RunDag, runCounts } from './RunDag.tsx';
 import { StepSettings } from './StepSettings.tsx';
 import { StepTranscript } from './StepTranscript.tsx';
 import { candidateLabel, stepLabel, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
-import { dispatchClient, transcriptSource } from './WorkItemsView.tsx';
+import { dispatchClient, PrepDecision, transcriptSource } from './WorkItemsView.tsx';
 import { usePoll } from './poll.ts';
 
-export type RunCard = { kind: 'job'; row: JobRow } | { kind: 'task'; row: TaskRow };
-export const cardKey = (card: RunCard) => card.kind === 'job' ? `job:${card.row.profile}:${card.row.wi}` : `task:${card.row.profile}:${card.row.id}`;
+/** `analysis`: a work item whose analysis waits for the owner (needs_owner), read through one workspace that maps it. */
+export type RunCard = { kind: 'job'; row: JobRow } | { kind: 'task'; row: TaskRow } | { kind: 'analysis'; row: WorkRow; workspace: string };
+export const cardKey = (card: RunCard) => card.kind === 'job' ? `job:${card.row.profile}:${card.row.wi}` : `${card.kind}:${card.row.profile}:${card.row.id}`;
+export const cardRef = (card: RunCard) => card.kind === 'job' ? card.row.slug : card.kind === 'analysis' ? card.row.slug ?? card.row.id : card.row.id;
 
 /** How often an open detail reads its run again. */
 const pollMs = 10_000;
@@ -80,9 +85,10 @@ function JobDetail({ row, phone, modelScope, onOpenWorkItem }: { row: JobRow; ph
           <p className="run-muted run-legend">实线红箭头＝已发生的打回（带次数）；淡虚线＝可能的打回路径（最多 {run.lane.max_rewinds} 次，用完搁置等人）；
             ×N＝这一步跑了几次，●＝正在跑；灰色虚线框＝已设为跳过。</p>
         </section>
-        <StepSettings client={dispatch} models={models} current={current} overrides={run.overrides} readOnly={phone} refresh={0} />
-        <Rounds run={run} />
       </>}
+    {/* pf override answers without the run view: the settings stay usable while it cannot be read. */}
+    <StepSettings client={dispatch} models={models} current={current} overrides={run?.overrides ?? {}} readOnly={phone} refresh={0} />
+    {run && <Rounds run={run} />}
     {current && <section className="run-section" aria-label="当前 agent 实时">
       <h4>当前 agent 实时</h4>
       <StepTranscript key={`${row.wi}:${current}`} source={transcript} step={current} startable />
@@ -112,21 +118,63 @@ function TaskDetail({ row, onOpenTask }: { row: TaskRow; onOpenTask?: (task: Tas
   </>;
 }
 
+/** The body's 「分析」 section: the analysis's conclusion, up to the next second-level heading. */
+export function analysisSection(content: string | undefined): string | undefined {
+  const lines = (content ?? '').split('\n');
+  const start = lines.findIndex(line => /^##\s*分析\s*$/.test(line.trim()));
+  if (start < 0) return;
+  const end = lines.findIndex((line, index) => index > start && /^##\s/.test(line));
+  return lines.slice(start + 1, end < 0 ? undefined : end).join('\n').trim() || undefined;
+}
+
+/** A work item whose analysis waits for the owner: the conclusion and the existing preparation decision (放行 or 回答). */
+function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem }: {
+  row: WorkRow; workspace: string; onDecided: () => void; onOpenWorkItem?: (wi: string) => void;
+}) {
+  const [read, setRead] = useState<{ value?: WorkRow; error?: string }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const path = `/api/polyforge/work-items/${encodeURIComponent(row.id)}?${new URLSearchParams({ profile: row.profile, workspace })}`;
+    void hostJson(path, { signal: controller.signal }).then(
+      data => { if (!controller.signal.aborted) setRead({ value: workRow(data.item, false) }); },
+      error => { if (!controller.signal.aborted) setRead({ error: errorText(error) }); });
+    return () => controller.abort();
+  }, [row.id, row.profile, workspace]);
+  const item = read?.value;
+  const conclusion = analysisSection(item?.content);
+  return <>
+    <p className="run-muted">{[row.project, '分析已完成，等你确认'].join(' · ')}</p>
+    {!read ? <p className="run-muted" role="status">正在读取分析…</p>
+      : !item ? <p className="run-error" role="alert">无法读取分析：{read.error}</p>
+      : <>
+        <section className="run-section" aria-label="分析结论">
+          <h4>分析结论</h4>
+          {conclusion ? <div className="run-analysis"><SafeSessionMarkdown text={conclusion} /></div> : <p className="run-muted">正文里没有「分析」一节。</p>}
+        </section>
+        <PrepDecision wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.source === 'ai'} onDecided={onDecided}
+          suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} />
+      </>}
+    {onOpenWorkItem && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenWorkItem(row.id)}>打开工单</button></div>}
+  </>;
+}
+
 /**
  * The detail of one running card, beside the 运行态 panel on its left (a desktop) or over the whole screen (a phone).
  * Not modal: the panel stays usable; Esc or 关闭 closes it.
  */
-export function RunFlyout({ card, anchor, phone, modelScope, onClose, onOpenWorkItem, onOpenTask }: {
+export function RunFlyout({ card, anchor, phone, modelScope, onClose, onDecided, onOpenWorkItem, onOpenTask }: {
   card: RunCard; anchor: React.RefObject<HTMLElement | null>; phone: boolean; modelScope?: string; onClose: () => void;
+  /** An analysis card was decided: the cards are read again. */
+  onDecided: () => void;
   onOpenWorkItem?: (wi: string) => void; onOpenTask?: (task: TaskRow) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const [right, setRight] = useState<number>();
+  // A desktop's detail sits left of the panel; a phone's covers the panel, under the top bar as the panel is.
+  const [place, setPlace] = useState<CSSProperties>();
   useLayoutEffect(() => {
-    if (phone) return;
     const place = () => {
-      const left = anchor.current?.getBoundingClientRect().left;
-      if (left !== undefined) setRight(Math.max(0, window.innerWidth - left + 12));
+      const rect = anchor.current?.getBoundingClientRect();
+      if (rect) setPlace(phone ? { top: rect.top } : { right: Math.max(0, window.innerWidth - rect.left + 12) });
     };
     place();
     const resize = new ResizeObserver(place);
@@ -135,9 +183,9 @@ export function RunFlyout({ card, anchor, phone, modelScope, onClose, onOpenWork
     return () => { resize.disconnect(); window.removeEventListener('resize', place); };
   }, [anchor, phone]);
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, [card.kind, card.row]);
-  const title = card.kind === 'job' ? `${card.row.slug}${card.row.goal ? ` ${card.row.goal}` : ''}` : card.row.goal.split('\n')[0] || card.row.id;
-  return <div ref={box} className="run-flyout" role="dialog" aria-label={`运行详情 ${card.kind === 'job' ? card.row.slug : card.row.id}`} tabIndex={-1}
-    data-phone={phone || undefined} style={right === undefined ? undefined : { right } as CSSProperties}
+  const title = card.kind === 'task' ? card.row.goal.split('\n')[0] || card.row.id : `${cardRef(card)}${card.row.goal ? ` ${card.row.goal}` : ''}`;
+  return <div ref={box} className="run-flyout" role="dialog" aria-label={`${card.kind === 'analysis' ? '分析详情' : '运行详情'} ${cardRef(card)}`} tabIndex={-1}
+    data-phone={phone || undefined} style={place}
     onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
     <header className="run-flyout-head">
       <h3 title={title}>{title}</h3>
@@ -145,6 +193,8 @@ export function RunFlyout({ card, anchor, phone, modelScope, onClose, onOpenWork
       <button type="button" className="shell-button run-flyout-close" onClick={onClose} aria-label="关闭运行详情">✕ 关闭</button>
     </header>
     {card.kind === 'job' ? <JobDetail key={cardKey(card)} row={card.row} phone={phone} modelScope={modelScope} onOpenWorkItem={onOpenWorkItem} />
+      : card.kind === 'analysis' ? <AnalysisDetail key={cardKey(card)} row={card.row} workspace={card.workspace} onOpenWorkItem={onOpenWorkItem}
+        onDecided={() => { onDecided(); onClose(); }} />
       : <TaskDetail row={card.row} onOpenTask={onOpenTask} />}
   </div>;
 }
