@@ -7,8 +7,8 @@
 // Reach: every /api/butler route sits behind the host login, its writes also need the host page's Origin. A step agent
 // holds no host login, so it reaches none of them.
 
-import { readdirSync, readFileSync, statSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, statSync, mkdirSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { claudeEfforts, piEfforts } from '@polyforge/shared';
 import type { Catalog, HarnessPicks } from '@polyforge/shared';
 import { HttpError, json, readJson, record } from './http.ts';
@@ -19,6 +19,7 @@ import type { SessionHost } from './host.ts';
 import type { ButlerSessionKey, Harness, Session } from './store.ts';
 import type { Pair, RouteHandler } from './workspace-index.ts';
 import { DefaultKey, loadWorkspaceYAML } from '@polyforge/pf-core/config';
+import { EditableHostTrees, installedState, isFactorySource, restoreFactory } from '@polyforge/pf-core/workflow';
 import { stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
 import { readMemory, recall, remember } from '@polyforge/pf-cli/verbs/queue';
 import { jsonOf } from './station-pf.ts';
@@ -267,6 +268,7 @@ export function createButler(deps: ButlerDeps) {
       `- 交接目录：${handoverDir(pair)}，这一代的交接写成 ${generation}.md`,
       `- 记一件「待你确认」：${note} add --dir ${quote(state)} --title '<要你定什么>' --body '<背景与建议>' --option '<编号>=<选项>' …（建议的那个选项在编号后加 *）`,
       `- 划掉一件：${note} done --dir ${quote(state)} <编号>；看清单：${note} list --dir ${quote(state)}`,
+      `- 通用手册与内置脚本的副本：${dir}（可以改，下次唤醒生效；恢复出厂由用户在页面上做）`,
       '',
       '# 通用手册',
       '',
@@ -718,6 +720,40 @@ export function butlerPf(pf: Pf) {
         await pf.cell('butler handbook write', at(pair), ctx => remember(ctx, { project: pair.project, type: projectHandbookType,
           title: `${pair.project} 管家项目手册`, content: text }), { timeoutMs: pfTimeoutMs });
       },
+    },
+  };
+}
+
+/** The butler's tree among the lanes: the one host tree an owner may edit (installed.ts EditableHostTrees). */
+export const butlerTree = '_butler';
+const editableFiles = new Set(['handbook.md', 'watch.mjs', 'pending.mjs']);
+
+/**
+ * The butler's files as the host keeps them: the installed copy beside the installed lanes (the lanes directory the
+ * station runs, found by `dir`), which a sync never overwrites once edited, against the factory copy in the
+ * Bundle's lanes (`factory`, the engine's --workflows-dir). A station that runs a development checkout has no
+ * installed copy: it reports nothing edited and refuses edits and restores, so the page never writes the checkout.
+ */
+export function installedButlerFiles(factory: string | undefined, dir: ButlerFiles['dir']): ButlerFiles {
+  if (!EditableHostTrees.includes(butlerTree)) throw new Error(`${butlerTree} is no editable host tree`);
+  const installed = (dir: string) => factory !== undefined && isFactorySource(factory) && basename(dir) === butlerTree &&
+    dirname(dir) !== factory ? dirname(dir) : undefined;
+  const refuse = () => new HttpError(409, noCopy, { ok: false, outcome: 'refused' });
+  return {
+    dir,
+    state(dir) {
+      const local = installed(dir);
+      const row = local ? installedState(local).find(item => item.name === butlerTree) : undefined;
+      return { modified: row?.state === 'modified' || row?.state === 'update', factoryUpdated: row?.state === 'update' };
+    },
+    write(dir, name, text) {
+      if (!installed(dir) || !editableFiles.has(name)) throw refuse();
+      writeFileAtomic(join(dir, name), text, { mode: 0o644 });
+    },
+    restore(dir) {
+      const local = installed(dir);
+      if (!local || factory === undefined) throw refuse();
+      restoreFactory(factory, local, butlerTree);
     },
   };
 }

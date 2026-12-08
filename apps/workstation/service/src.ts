@@ -58,7 +58,7 @@ async function main(): Promise<void> {
     // run from source there is none and nothing is linked.
     config = { ...readConfig(), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)),
       workflowAuthorExtension: fileURLToPath(new URL('./pi-extensions/workflow-author/index.ts', import.meta.url)),
-      ociFixup: fileURLToPath(new URL('./adapters/oci-fixup.mjs', import.meta.url)) };
+      ociFixup: fileURLToPath(new URL('./adapters/oci-fixup.mjs', import.meta.url)), ...(launch ? { factoryWorkflows: launch.workflowsDir } : {}) };
   }
   catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : 'Invalid workstation configuration.'}\n`);
