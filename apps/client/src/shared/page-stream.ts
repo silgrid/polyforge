@@ -19,6 +19,11 @@ const closedText = '事件流已关闭。可刷新历史并重新连接会话。
 export const openTimeoutMs = 25_000;
 /** Three of the host's heartbeats (every 5 s, workstation/service/event-stream.ts heartbeatMs) without a frame: dropped. */
 export const idleTimeoutMs = 15_000;
+/**
+ * A page that stalled (a starved process, a busy or frozen tab) runs its due timers before the frames that came
+ * meanwhile are read: a watchdog that fires waits this much more, and any frame read by then keeps the stream.
+ */
+export const stallGraceMs = 50;
 
 /** What the stream's owner hears: its first frame came (`opened`); it ended (`lost`: by itself, with channels still on it). */
 export type StreamHooks = { opened(): void; ended(lost?: string): void };
@@ -210,7 +215,9 @@ export class PageStream {
   private async read() {
     let timedOut = false;
     const abort = () => { timedOut = true; this.controller.abort(); };
-    let timer = setTimeout(abort, openTimeoutMs);
+    // Each frame read replaces `timer`, so one read within the grace clears it.
+    const expire = () => { timer = setTimeout(abort, stallGraceMs); };
+    let timer = setTimeout(expire, openTimeoutMs);
     let text = closedText;
     let reason: StreamEnd = 'host';
     try {
@@ -218,7 +225,7 @@ export class PageStream {
       for await (const value of sse(body)) {
         if (this.ended) break;
         clearTimeout(timer);
-        timer = setTimeout(abort, idleTimeoutMs);
+        timer = setTimeout(expire, idleTimeoutMs);
         const frame = record(value);
         this.lastFrameAt = Date.now();
         if (frame.type === 'heartbeat') this.heartbeats++;
