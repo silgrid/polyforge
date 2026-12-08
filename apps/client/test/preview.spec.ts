@@ -88,11 +88,21 @@ async function openPorts(page: Page, count?: number) {
   return popover;
 }
 
-/** The phone's 「端口」 in the drawer: the dialog it opens. */
-async function openPhonePorts(page: Page) {
+/** The phone's 「端口」 in the drawer, an icon with the count on it as on a desktop: the dialog it opens. */
+async function openPhonePorts(page: Page, count?: number) {
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   const foot = rail(page).locator('.shell-rail-footer');
-  await expect(foot.getByRole('button')).toHaveText(['设置', '端口']);
+  await expect(foot.getByRole('button')).toHaveText(['', count ? `${count}` : '']);
+  if (count) {
+    const ports = foot.getByRole('button', { name: '端口', exact: true });
+    await expect(ports).toHaveAccessibleDescription(`${count} 个在监听`);
+    // On the icon's top right corner, not floating above it in the taller button.
+    const icon = (await ports.locator('.shell-icon').boundingBox())!;
+    const badge = (await ports.locator('.shell-preview-count').boundingBox())!;
+    expect(badge.x + badge.width / 2).toBeGreaterThan(icon.x + icon.width / 2);
+    expect(badge.y + badge.height / 2).toBeLessThan(icon.y + icon.height / 2);
+    expect(badge.y + badge.height / 2).toBeGreaterThanOrEqual(icon.y - 2);
+  }
   await foot.getByRole('button', { name: '端口', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '端口' });
   await expect(dialog).toBeVisible();
@@ -383,7 +393,7 @@ test.describe('on a 390 px phone', () => {
   test('「端口」 is at the drawer\'s foot, its rows name who started them and fit the screen, and a tap opens a new tab', async ({ page, request }) => {
     await reset(request, ports);
     await signIn(page);
-    const dialog = await openPhonePorts(page);
+    const dialog = await openPhonePorts(page, 2);
     const vite = dialog.getByRole('link', { name: '打开端口 5173 的预览' });
     await expect(vite).toBeVisible();
     await expect(vite).toContainText('work/app · Pi 历史');
