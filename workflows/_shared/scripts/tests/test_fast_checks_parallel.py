@@ -32,7 +32,7 @@ import fast_checks
 from pfstep import container
 from pfstep.container import ContainerError, ContainerSpec
 
-from .fakebox import FakeRuntime
+from .fakebox import FakeRuntime, image_path_with_go
 from .gitworld import GitCase, Repo, git
 from .test_fast_checks import ALWAYS_RED_TEST, FLAKY_GATE_TEST, env_without
 from .capsuleutil import TEST_DOCKERFILE
@@ -442,7 +442,7 @@ class CloseParallelTest(ParallelCase):
     def test_boxed_close_runs_each_group_in_its_own_container(self) -> None:
         self.close_repo(dockerfile=TEST_DOCKERFILE)
         fb = FakeRuntime(os.path.join(self.tmp, "box"))
-        fb.image_environ = ["PATH=" + os.environ.get("PATH", "/usr/bin:/bin"), "IMAGE_ONLY=from-image", "HOME=/root"]
+        fb.image_environ = ["PATH=" + image_path_with_go(), "IMAGE_ONLY=from-image", "HOME=/root"]
         code, res, said = self.run_close(runtime=fb)
         self.assertEqual(code, 0, (res.get("summary"), said[-500:]))
         self.assertEqual(res["details"].get("isolation"), "container")
@@ -461,7 +461,7 @@ class CloseParallelTest(ParallelCase):
     def test_a_group_container_that_cannot_start_is_not_judged(self) -> None:
         self.close_repo(dockerfile=TEST_DOCKERFILE)
         fb = SecondStartFails(os.path.join(self.tmp, "box"))
-        fb.image_environ = ["PATH=" + os.environ.get("PATH", "/usr/bin:/bin"), "HOME=/root"]
+        fb.image_environ = ["PATH=" + image_path_with_go(), "HOME=/root"]
         code, res, said = self.run_close(runtime=fb)
         self.assertEqual(code, 2, (res.get("summary"), said[-500:]))
         self.assertIn("not judged", res.get("summary", ""))
