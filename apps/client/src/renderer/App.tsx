@@ -70,6 +70,7 @@ import { localBridge } from './LocalUpdateStatus.tsx';
 import { onPhone, phoneShell, useBackLayer, usePhone } from './mobile-shell.ts';
 import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, setAppThemeSource, toast, useConfirmAction, useDocumentTheme } from './ui/index.ts';
 import { ThemeMenu } from './ThemeMenu.tsx';
+import { RailFlyout } from './RailFlyout.tsx';
 import { BackIcon } from './ui/icons.tsx';
 import './pull-refresh.css';
 import './app-shell.css';
@@ -327,7 +328,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // undefined follows the current session's group (else the first); null keeps every group collapsed.
   const [expandedGroup, setExpandedGroup] = useState<string | null>();
   const [generalExpanded, setGeneralExpanded] = useState(true);
-  // 工作空间 folds every workspace group at once, kept the way 普通对话's fold is (per connection, opened by a session in it).
+  // 工作空间 folds every workspace group at once, kept the way 对话's fold is (per connection, opened by a session in it).
   const [workspacesExpanded, setWorkspacesExpanded] = useState(true);
   const [railFoldChosen, setRailFoldChosen] = useState(storedRailFold);
   const restoredView = useRef<string>(undefined);
@@ -652,7 +653,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const groupKey = (row: Session) => row.workspace ? workspaceKey(row.workspace) : row.general ? ''
     : row.deletedWorkspace ? deletedKey(row.deletedWorkspace) : directoryKey(row.cwd);
   const workspaceName = (path: string) => registered.find(item => item.path === path)?.name ?? directoryLabel(path);
-  const groupLabel = (row: Session) => row.workspace ? workspaceName(row.workspace) : row.general ? '普通对话'
+  const groupLabel = (row: Session) => row.workspace ? workspaceName(row.workspace) : row.general ? '对话'
     : row.deletedWorkspace ? `${row.deletedWorkspace}（已删除）` : directoryLabel(row.cwd);
   // Sessions in use stay listed whatever the filter says.
   const inUse = new Set([...panes.flatMap(pane => pane.tabs.map(tab => tab.id)), ...running, ...awaiting]);
@@ -670,7 +671,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // without messages; a session this page created and the host has not listed yet is the newest. Ties keep the host's order.
   const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;
   const byLatest = (rows: Session[]) => rows.sort((a, b) => latest(b) - latest(a));
-  // 已归档: one group per place (workspace, 普通对话, directory) — two places may share a name —, sorted the same way,
+  // 已归档: one group per place (workspace, 对话, directory) — two places may share a name —, sorted the same way,
   // groups by their latest.
   const archivedGroups = [...Map.groupBy(all.filter(row => row.archived && !hidden(placed(row)) && matches(row)), row => groupKey(row))]
     .map(([key, rows]) => ({ key, label: groupLabel(rows[0]), rows: byLatest(rows) }))
@@ -715,6 +716,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     : (sessionPlace && groupKey(sessionPlace)) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);
+  const polyforgeOpen = !clientState.polyforgeFolded;
   // 已删除的工作空间 folds like 工作空间, its fold kept in the host's page state so a reload keeps it (polyforge#330).
   const deletedOpen = !clientState.deletedWorkspacesFolded || Boolean(term);
   const shownCount = generalRows.length + [...directoryRows.values(), ...deletedRows.values(), ...workspaceGroups.map(group => group.rows)]
@@ -1493,6 +1495,62 @@ export function App({ transport }: { transport: BrowserTransport }) {
     });
   }
 
+  const pageLinks = <>
+    <button className="shell-button" aria-label="工单入口" aria-current={workItemsOpen ? 'page' : undefined}
+      onClick={showWorkItems}><Icon name="jobs" /><span className="shell-rail-label">工单</span></button>
+    <button className="shell-button shell-memory-nav" aria-current={memoryOpen ? 'page' : undefined}
+      onClick={showMemory}><Icon name="folder" /><span className="shell-rail-label">记忆</span></button>
+    <button className="shell-button shell-workflows-nav" aria-current={workflowsOpen ? 'page' : undefined}
+      onClick={showWorkflows}><Icon name="flow" /><span className="shell-rail-label">工作流</span></button>
+    <button className="shell-button shell-aihub-nav" aria-current={aihubOpen ? 'page' : undefined}
+      onClick={showDashboard}><Icon name="grid" /><span className="shell-rail-label">AIHub</span></button>
+  </>;
+  const workspaceTools = <>
+    <button className="shell-button shell-icon-button shell-filter-toggle" aria-label="筛选会话" aria-expanded={showFilter} disabled={!connection}
+      onClick={() => { if (showFilter) setFilter(''); setShowFilter(!showFilter); }}><Icon name="search" /></button>
+    {/* Managing workspaces (add, 「⋯」, 添加为工作空间) is a desktop's: a phone does not render it. */}
+    {!phone && <button className="shell-button shell-icon-button" aria-label="添加工作空间" title="在主机根目录下添加工作空间" disabled={!connection}
+      onClick={() => openWorkspaceAdd()}><Icon name="plus" /></button>}
+  </>;
+  const filterField = <label className="shell-filter"><Icon name="search" /><input ref={filterInput} aria-label="筛选会话" placeholder="筛选会话"
+    value={filter} onChange={event => setFilter(event.target.value)} disabled={!connection} /></label>;
+  const workspaceGroupsView = <section className="shell-workspace-groups" aria-label="工作空间">
+    {workspaceGroups.map(({ path, rows, workspace }) => {
+      const key = workspaceKey(path);
+      const expanded = Boolean(term) || key === openGroup;
+      const name = workspace?.name ?? directoryLabel(path);
+      return <section className="shell-directory shell-workspace" key={key}>
+        <div className="shell-directory-head">
+          <button type="button" className="shell-button shell-directory-toggle" aria-expanded={expanded}
+            data-current={onConversationPage && sessionPlace?.workspace === path} title={path} onClick={() => toggleGroup(key)}>
+            <Icon name="folder" /><span className="shell-workspace-label"><span className="shell-workspace-name">{name}</span>
+              <small className="shell-workspace-tags">{workspaceTags(workspace, workspaceIndex)}</small></span>
+            <small className="shell-group-count">{rows.length}</small>
+          </button>
+          {/* 重命名, 停用 and 重新初始化 are 设置 › 工作空间's rows: the menu opens 设置 at them. */}
+          {workspace && !phone && <RailMenu icon={Icon} label={`${name} 工作空间菜单`} items={[
+            { label: '重命名', run: () => openSettings('workspaces', { workspace: path, focus: 'name' }) },
+            { label: '配置项目', run: () => configureWorkspace(path) },
+            { label: '重新初始化', run: () => openSettings('workspaces', { workspace: path, section: 'maintenance' }) },
+            { label: '停用', run: () => openSettings('workspaces', { workspace: path, focus: 'enabled' }) },
+            { label: '导入', run: () => showMigration(path) },
+            { label: '导出', run: () => void exportFrom(workspace) },
+            { label: '重建环境', run: () => showRebuild(path) },
+          ]} />}
+          <button className="shell-button shell-icon-button" aria-label={`在 ${name} 新建会话`} disabled={!canCreate}
+            onClick={() => newSession(layout.selected, path)}><Icon name="plus" /></button>
+        </div>
+        {expanded && <div className="shell-directory-rows">{rows.length ? renderSessionRows(rows)
+          : <p className="shell-list-note shell-group-empty">暂无会话</p>}</div>}
+  </section>;
+    })}
+    {connection && !term && !workspaceGroups.length && workspaceIndex &&
+      <p className="shell-list-note shell-group-empty">暂无工作空间</p>}
+  </section>;
+  const generalNew = <button className="shell-button shell-icon-button" aria-label="新建对话" title="在主机根目录中创建会话"
+    disabled={!canCreate} onClick={() => newSession(layout.selected, root)}><Icon name="plus" /></button>;
+  const generalRowsView = <div className="shell-directory-rows shell-general-rows">{renderSessionRows(generalRows)}
+    {connection && !term && !generalRows.length && <p className="shell-list-note shell-group-empty">暂无对话</p>}</div>;
   return <div className="app-shell" data-compact={compact || undefined} data-phone={phone || undefined}
     data-foot={onConversationPage || panelOpen ? 'surface' : undefined}
     data-rail-folded={railFolded || undefined} data-state-pending={!stateSettled || undefined} style={shellStyle}>
@@ -1511,27 +1569,33 @@ export function App({ transport }: { transport: BrowserTransport }) {
               <div className="shell-brand-text">Polyforge{workstationSettings.bundleVersion &&
                 <BrandVersion installed={workstationSettings.bundleVersion} news={updateNews} />}</div></> }} />
         : <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} /><div>Polyforge</div></>}</div>
-      <div className="shell-rail-links">
-        <button className="shell-button" aria-label="工单入口" title={railTitle('工单')} aria-current={workItemsOpen ? 'page' : undefined}
-          onClick={showWorkItems}><Icon name="jobs" /><span className="shell-rail-label">工单</span></button>
-        <button className="shell-button shell-memory-nav" title={railTitle('记忆')} aria-current={memoryOpen ? 'page' : undefined}
-          onClick={showMemory}><Icon name="folder" /><span className="shell-rail-label">记忆</span></button>
-        <button className="shell-button shell-workflows-nav" title={railTitle('工作流')} aria-current={workflowsOpen ? 'page' : undefined}
-          onClick={showWorkflows}><Icon name="flow" /><span className="shell-rail-label">工作流</span></button>
-        <button className="shell-button shell-aihub-nav" title={railTitle('AIHub')} aria-current={aihubOpen ? 'page' : undefined}
-          onClick={showDashboard}><Icon name="grid" /><span className="shell-rail-label">AIHub</span></button>
-      </div>
+      {/* The folded strip's three cards (a desktop's only): each opens its flyout beside the strip. */}
+      {railFolded && <div className="shell-fold-strip">
+        <RailFlyout label="polyforge" icon={<Icon name="grid" />}>{close => <>
+          <div className="shell-flyout-head"><span>polyforge</span></div>
+          <div className="shell-rail-links" onClick={close}>{pageLinks}</div></>}</RailFlyout>
+        <RailFlyout label="工作空间" icon={<Icon name="workspace" />}>{() => <>
+          <div className="shell-flyout-head"><span>工作空间</span>{workspaceTools}</div>
+          {showFilter && filterField}
+          <div className="shell-flyout-list">{workspaceGroupsView}</div></>}</RailFlyout>
+        <RailFlyout label="对话" icon={<Icon name="session" />}>{() => <>
+          <div className="shell-flyout-head"><span>对话</span>{generalNew}</div>
+          <div className="shell-flyout-list">{generalRowsView}</div></>}</RailFlyout>
+      </div>}
+      {/* polyforge: the four pages, one card beside 工作空间 and 对话; its fold is kept with the host's interface state. */}
+      <section className="shell-fold-section shell-polyforge-card" aria-label="polyforge">
+        <div className="shell-projects-heading">
+          <button type="button" className="shell-button shell-section-toggle" aria-expanded={polyforgeOpen}
+            onClick={() => clientStore.update({ polyforgeFolded: polyforgeOpen })}><Icon name={polyforgeOpen ? 'chevron' : 'arrow'} /><span>polyforge</span></button>
+        </div>
+        {polyforgeOpen && <div className="shell-rail-links">{pageLinks}</div>}
+      </section>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
           onClick={() => setWorkspacesExpanded(!workspacesExpanded)}><Icon name={workspacesOpen ? 'chevron' : 'arrow'} /><span>工作空间</span></button>
-        <button className="shell-button shell-icon-button shell-filter-toggle" aria-label="筛选会话" aria-expanded={showFilter} disabled={!connection}
-          onClick={() => { if (showFilter) setFilter(''); setShowFilter(!showFilter); }}><Icon name="search" /></button>
-        {/* Managing workspaces (add, 「⋯」, 添加为工作空间) is a desktop's (polyforge#318): a phone does not render it. */}
-        {!phone && <button className="shell-button shell-icon-button" aria-label="添加工作空间" title="在主机根目录下添加工作空间" disabled={!connection}
-          onClick={() => openWorkspaceAdd()}><Icon name="plus" /></button>}
+        {workspaceTools}
       </div>
-      {showFilter && <label className="shell-filter"><Icon name="search" /><input ref={filterInput} aria-label="筛选会话" placeholder="筛选会话"
-        value={filter} onChange={event => setFilter(event.target.value)} disabled={!connection} /></label>}
+      {showFilter && !railFolded && filterField}
       <div className="shell-session-list" aria-label="会话列表" {...listPull.handlers}>
         {/* The list's rows in one block, so the foot below can sit on the list's last line (.shell-list-foot). */}
         <div className="shell-list-main">
@@ -1558,48 +1622,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
           </section>)}
           {!archivedGroups.length && <p className="shell-list-note">没有匹配的已归档会话</p>}
         </section> : <>
-        {workspacesOpen && <section className="shell-workspace-groups" aria-label="工作空间">
-          {workspaceGroups.map(({ path, rows, workspace }) => {
-            const key = workspaceKey(path);
-            const expanded = Boolean(term) || key === openGroup;
-            const name = workspace?.name ?? directoryLabel(path);
-            return <section className="shell-directory shell-workspace" key={key}>
-              <div className="shell-directory-head">
-                <button type="button" className="shell-button shell-directory-toggle" aria-expanded={expanded}
-                  data-current={onConversationPage && sessionPlace?.workspace === path} title={path} onClick={() => toggleGroup(key)}>
-                  <Icon name={expanded ? 'chevron' : 'arrow'} /><Icon name="folder" /><span className="shell-workspace-label"><span className="shell-workspace-name">{name}</span>
-                    <small className="shell-workspace-tags">{workspaceTags(workspace, workspaceIndex)}</small></span>
-                  <small className="shell-group-count">{rows.length}</small>
-                </button>
-                {/* 重命名, 停用 and 重新初始化 are 设置 › 工作空间's rows (Q6): the menu opens 设置 at them. */}
-                {workspace && !phone && <RailMenu icon={Icon} label={`${name} 工作空间菜单`} items={[
-                  { label: '重命名', run: () => openSettings('workspaces', { workspace: path, focus: 'name' }) },
-                  { label: '配置项目', run: () => configureWorkspace(path) },
-                  { label: '重新初始化', run: () => openSettings('workspaces', { workspace: path, section: 'maintenance' }) },
-                  { label: '停用', run: () => openSettings('workspaces', { workspace: path, focus: 'enabled' }) },
-                  { label: '导入', run: () => showMigration(path) },
-                  { label: '导出', run: () => void exportFrom(workspace) },
-                  { label: '重建环境', run: () => showRebuild(path) },
-                ]} />}
-                <button className="shell-button shell-icon-button" aria-label={`在 ${name} 新建会话`} disabled={!canCreate}
-                  onClick={() => newSession(layout.selected, path)}><Icon name="plus" /></button>
-              </div>
-              {expanded && <div className="shell-directory-rows">{rows.length ? renderSessionRows(rows)
-                : <p className="shell-list-note shell-group-empty">暂无会话</p>}</div>}
-            </section>;
-          })}
-          {connection && !term && !workspaceGroups.length && workspaceIndex &&
-            <p className="shell-list-note shell-group-empty">暂无工作空间</p>}
-        </section>}
+        {workspacesOpen && workspaceGroupsView}
         <section className="shell-directory shell-general-group">
           <div className="shell-directory-head">
             <button className="shell-button shell-directory-toggle" aria-expanded={generalOpen}
-              onClick={() => setGeneralExpanded(!generalExpanded)}><Icon name={generalOpen ? 'chevron' : 'arrow'} /><span>普通对话</span></button>
-            <button className="shell-button shell-icon-button" aria-label="新建普通对话" title="在主机根目录中创建会话"
-              disabled={!canCreate} onClick={() => newSession(layout.selected, root)}><Icon name="plus" /></button>
+              onClick={() => setGeneralExpanded(!generalExpanded)}><Icon name={generalOpen ? 'chevron' : 'arrow'} /><span>对话</span></button>
+            {generalNew}
           </div>
-          {generalOpen && <div className="shell-directory-rows shell-general-rows">{renderSessionRows(generalRows)}
-            {connection && !term && !generalRows.length && <p className="shell-list-note shell-group-empty">暂无普通对话</p>}</div>}
+          {generalOpen && generalRowsView}
         </section>
         {directoryRows.size > 0 && <section className="shell-directory-section" aria-label="未初始化目录">
           <h2 className="shell-section-heading">未初始化目录</h2>
@@ -1610,7 +1640,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               <div className="shell-directory-head">
                 <button type="button" className="shell-button shell-directory-toggle" aria-expanded={expanded}
                   data-current={onConversationPage && sessionPlace && groupKey(sessionPlace) === key} title={cwd} onClick={() => toggleGroup(key)}>
-                  <Icon name={expanded ? 'chevron' : 'arrow'} /><span>{directoryLabel(cwd)}</span><small className="shell-group-count">{rows.length}</small>
+                  <span>{directoryLabel(cwd)}</span><small className="shell-group-count">{rows.length}</small>
                 </button>
                 {/* Only a first-level folder of the root can be a workspace. */}
                 {topFolder(root, cwd) && !phone && <button className="shell-button shell-icon-button" aria-label={`将 ${cwd} 添加为工作空间`}
@@ -1643,7 +1673,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
                 <button type="button" className="shell-button shell-directory-toggle" aria-expanded={expanded}
                   data-current={onConversationPage && sessionPlace && groupKey(sessionPlace) === key} title={`${name}（已删除，会话只读）`}
                   onClick={() => toggleGroup(key)}>
-                  <Icon name={expanded ? 'chevron' : 'arrow'} /><span>{name}</span><small className="shell-group-count">{rows.length}</small>
+                  <span>{name}</span><small className="shell-group-count">{rows.length}</small>
                 </button>
               </div>
               {expanded && <div className="shell-directory-rows">{rows.map(row => <div className="shell-deleted-row" key={row.id}>

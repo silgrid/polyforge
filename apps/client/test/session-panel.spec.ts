@@ -68,7 +68,7 @@ test('embedded by session id, the panel is a named region in the page, without t
   const region = panel(page);
   await expect(region.getByRole('region', { name: '会话历史' })).toContainText('历史提问');
   await expect(region.locator('.session-location')).toHaveCount(0);
-  await expect(region.getByText('普通对话 · ', { exact: false })).toHaveCount(0);
+  await expect(region.getByText('对话 · ', { exact: false })).toHaveCount(0);
   // The state and 总结 stay.
   await expect(region.locator('.session-state')).toHaveText('空闲');
   await expect(region.getByRole('button', { name: '总结', exact: true })).toBeVisible();
