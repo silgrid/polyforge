@@ -1,7 +1,7 @@
-// carries: workflows/_butler/watch.mjs workflows/_butler/pending.mjs
+// carries: workflows/_butler/watch.mjs workflows/_butler/pending.mjs workflows/_butler/handbook.md
 // The butler's shipped scripts against a fake pf: the watcher pulls without waking anyone, wakes once for a stopped
 // run (not again after a restart), leaves at its run limit with exit 75, files a ruled ticket only on the primary host;
-// pending.mjs keeps the list the host shows.
+// pending.mjs keeps the list the host shows; every pf command the handbook gives is one pf's own usage takes.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { run } from '@polyforge/pf-cli/kernel';
 
 const scripts = fileURLToPath(new URL('../../../../workflows/_butler/', import.meta.url));
 
@@ -17,7 +18,10 @@ const fakePf = `#!/usr/bin/env node
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const dir = process.env.FAKE_PF_DIR;
-const args = process.argv.slice(2).filter(arg => arg !== '--json');
+// As pf: --json is a global flag, before the verb.
+const raw = process.argv.slice(2);
+if (raw.indexOf('--json') > 0) { process.stderr.write('pf: unexpected argument "--json"\\n'); process.exit(2); }
+const args = raw.filter(arg => arg !== '--json');
 appendFileSync(join(dir, 'calls.log'), JSON.stringify({ args, actor: process.env.PF_ACTOR ?? null }) + '\\n');
 const name = args[0] === 'ops' ? 'ops-' + args[1] : args[0] === 'file' ? 'file-' + args[1] : args[0];
 try { process.stdout.write(readFileSync(join(dir, name + '.json'), 'utf8')); }
@@ -136,4 +140,53 @@ test('pending.mjs adds, lists and strikes out the questions the host shows', { t
   assert.equal((await f.node('pending.mjs', ['add', '--dir', f.dir, '--title', '第三件'])).out.trim(), 'q3', 'numbers are not reused');
   assert.deepEqual(JSON.parse((await f.node('pending.mjs', ['list', '--dir', f.dir, '--json'])).out).map((item: { id: string }) => item.id), ['q2', 'q3']);
   assert.equal((await f.node('pending.mjs', ['add', '--dir', f.dir])).code, 2);
+});
+
+/** The usage lines `pf help <verb>` prints, without their trailing comments. */
+async function usageOf(verb: string, home: string): Promise<string[]> {
+  let out = '';
+  const sink = { write(chunk: string | Uint8Array) { out += String(chunk); return true; } };
+  const code = await run(['help', verb], { stdin: { fd: 0, readAll: () => Buffer.alloc(0) }, stdout: sink as never, stderr: sink as never,
+    env: { HOME: home }, cwd: home });
+  assert.equal(code, 0, `pf help ${verb}: ${out}`);
+  const lines: string[] = [];
+  for (const raw of out.split('\n')) {
+    const line = raw.replace(/^usage: /, '').replace(/\s+#.*$/, '').trim();
+    if (!line) break;
+    if (line.startsWith(`pf ${verb}`)) lines.push(line);
+  }
+  return lines;
+}
+
+/** The flags an alternative of a usage line requires: those outside any [...]. */
+function requiredFlags(alternative: string): string[] {
+  let text = alternative;
+  for (let before = ''; before !== text;) { before = text; text = text.replace(/\[[^[\]]*\]/g, ''); }
+  return text.split(/\s+/).filter(word => word.startsWith('--'));
+}
+
+const literal = (word: string) => /^[a-z][a-z-]*$/.test(word);
+
+test('every pf command the handbook gives is one pf takes: its verb and subcommand exist, and a command written with arguments carries the flags pf requires', { timeout: 30_000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'butler-handbook-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const handbook = readFileSync(join(scripts, 'handbook.md'), 'utf8');
+  const commands = [...handbook.matchAll(/`(pf [^`]+)`/g)].map(match => match[1]);
+  assert.ok(commands.length >= 4, `the handbook gives pf commands: ${commands}`);
+  for (const command of commands) {
+    const words = command.split(/\s+/);
+    const usage = await usageOf(words[1], home);
+    assert.ok(usage.length, `${command}: pf has no verb ${words[1]}`);
+    const own = words.slice(2);
+    const subcommand = own.filter((word, index) => literal(word) && own.slice(0, index).every(literal));
+    const matching = usage.filter(line => {
+      const shape = line.split(/\s+/).slice(2);
+      return subcommand.every((word, index) => shape[index] === word);
+    });
+    assert.ok(matching.length, `${command}: pf ${words[1]} has no such subcommand (${usage.join(' / ')})`);
+    if (own.length === subcommand.length) continue;
+    const given = new Set(own.filter(word => word.startsWith('--')).map(word => word.split('=')[0]));
+    const takes = matching.some(line => line.split(' | ').some(alternative => requiredFlags(alternative).every(flag => given.has(flag))));
+    assert.ok(takes, `${command}: pf requires ${matching.map(line => requiredFlags(line).join(' ')).join(' or ')} (${matching.join(' / ')})`);
+  }
 });
