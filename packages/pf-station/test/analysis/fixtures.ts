@@ -57,6 +57,10 @@ export interface Ticket {
   /** the status_changed events the fake records for every transition */
   events?: { type: string; payload: unknown }[];
   attrs?: Record<string, unknown>;
+  /** the title (absent = 'the goal') */
+  goal?: string;
+  /** when it finished (absent = not finished) */
+  closedAt?: string;
 }
 
 /** One exchange the fake AIHub saw. */
@@ -103,6 +107,12 @@ export class Hub {
   readonly projectRepos = new Map<string, string[]>();
   /** the memory search answer */
   memAnswer = '{"items":[]}';
+  /** the dependency edges written (POST /work-items/{id}/dependencies) */
+  readonly deps: Array<{ blocking: string; blocked: string; kind: string }> = [];
+  /** a dependency write naming one of these blockers is refused CORE-404 */
+  readonly refuseBlockers = new Set<string>();
+  /** the page size the work-item list answers (the client asks for more: the pages still follow) */
+  listPageSize = 2;
   /** ticket id → its analysis round */
   readonly rounds = new Map<string, FakeRound>();
   /** the round clock (ms); null = the wall clock */
@@ -255,6 +265,24 @@ export class Hub {
       return json(200, JSON.stringify({ items: page.map((s) => ({ work_item_id: s.work_item.id, slug: s.work_item.slug, project: s.work_item.project,
         capsule_id: s.capsule.id, written_at: s.written_at, summary: s })), next_cursor: next }));
     }
+    if (p === '/api/v1/work-items' && x.method === 'GET') {
+      // newest first, as the AIHub; the cursor is the offset
+      const q = new URLSearchParams(query ?? '');
+      const rows = [...this.tickets.values()].filter((t) => !q.has('project') || t.project === q.get('project')).reverse();
+      const from = Number(q.get('after') ?? '0');
+      const page = rows.slice(from, from + this.listPageSize);
+      const next = from + this.listPageSize < rows.length ? String(from + this.listPageSize) : '';
+      return json(200, `{"items":[${page.map(ticketJSON).join(',')}],"total":${page.length},"next_cursor":${JSON.stringify(next)}}`);
+    }
+    if ((m = /^\/api\/v1\/work-items\/([^/]+)\/dependencies$/.exec(p)) && x.method === 'POST') {
+      const blocked = decodeURIComponent(m[1]!);
+      const req = JSON.parse(body) as { blocking_wi_id: string; kind: string };
+      if (this.refuseBlockers.has(req.blocking_wi_id)) return env(404, 'CORE-404', 'work item ' + req.blocking_wi_id);
+      if (!this.deps.some((d) => d.blocking === req.blocking_wi_id && d.blocked === blocked && d.kind === req.kind)) {
+        this.deps.push({ blocking: req.blocking_wi_id, blocked, kind: req.kind });
+      }
+      return json(200, '{}');
+    }
     if ((m = /^\/api\/v1\/work-items\/([^/]+)\/comments$/.exec(p)) && x.method === 'POST') {
       const id = decodeURIComponent(m[1]!);
       const req = JSON.parse(body) as { body?: string };
@@ -340,7 +368,7 @@ function ticketJSON(t: Ticket): string {
     seq: 1,
     project_id: 'prj_' + t.project,
     project: t.project,
-    goal: 'the goal',
+    goal: t.goal ?? 'the goal',
     content: t.content,
     parent_id: null,
     status: t.status,
@@ -354,7 +382,7 @@ function ticketJSON(t: Ticket): string {
     bundle_name: t.bundle,
     created_at: '2026-11-16T00:00:00Z',
     updated_at: t.updatedAt,
-    closed_at: null,
+    closed_at: t.closedAt ?? null,
     repo_inventory: t.repoInventory?.map((n) => ({ name: n })),
     ...(t.source !== undefined ? { source: t.source } : {}),
     ...(t.waitingFor !== undefined ? { waiting_for: t.waitingFor } : {}),
