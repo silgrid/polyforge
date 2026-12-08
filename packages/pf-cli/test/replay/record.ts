@@ -16,12 +16,13 @@
 // --drop FILE names runs to delete, one <Test>#<run> per line (a # at the line's start or after a space starts a
 // comment): what the test changed in the trees before and during a deleted run folds into the next kept run of the
 // test; a test left with no run and no run-0 request loses its file and its groups.json entry (a group left empty
-// goes too). MANIFEST.json records what was recorded from (--label: how the pf under test was built; default the
-// --pf command).
+// goes too). Each rewritten recording gets <Test>.meta.json beside it, what it was recorded from (--label: how the
+// pf under test was built; default the --pf command); a deleted one loses it. MANIFEST.json is never rewritten:
+// per-test provenance keeps lanes that re-record different tests out of each other's way.
 // Exit 0 = recorded; 1 = some run could not be recorded (timed out, killed, not started); 2 = bad usage.
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { basename, join } from 'node:path';
 import { compareStream } from './compare.ts';
@@ -369,10 +370,24 @@ async function main(): Promise<number> {
   const errors = outcomes.flatMap((x) => x.errors);
   const gone = outcomes.filter((x) => x.text === null).map((x) => x.name);
   if (!opt.dryRun && errors.length === 0) {
+    const commit = git('rev-parse', 'HEAD');
+    const meta = {
+      commit,
+      describe: git('describe', '--tags', '--always', commit),
+      pf_under_test: opt.label ?? opt.pf,
+      command: `node packages/pf-cli/test/replay/record.ts --pf '<pf>'${opt.drop !== undefined ? ' --drop <file>' : ''}${opt.only.length ? ' --only ' + opt.only.join(',') : ''}${opt.match ? ' --match ' + opt.match.source : ''}`,
+      recorded_at: new Date().toISOString(),
+    };
     for (const x of outcomes) {
       const file = join(opt.golden, `${x.name}.jsonl`);
-      if (x.text === null) rmSync(file);
-      else if (x.text !== readFileSync(file, 'utf8')) writeFileSync(file, x.text);
+      const metaFile = join(opt.golden, `${x.name}.meta.json`);
+      if (x.text === null) {
+        rmSync(file);
+        if (existsSync(metaFile)) rmSync(metaFile);
+      } else if (x.text !== readFileSync(file, 'utf8')) {
+        writeFileSync(file, x.text);
+        writeFileSync(metaFile, JSON.stringify(meta, null, 2) + '\n');
+      }
     }
     if (gone.length > 0 && opt.golden === GOLDEN_DIR) {
       const path = join(import.meta.dirname, 'groups.json');
@@ -383,26 +398,6 @@ async function main(): Promise<number> {
       }
       writeFileSync(path, JSON.stringify(groups, null, 1) + '\n');
     }
-    const mpath = join(opt.golden, 'MANIFEST.json');
-    let first: unknown;
-    try {
-      const m = JSON.parse(readFileSync(mpath, 'utf8')) as Record<string, unknown>;
-      first = m.first_recording ?? m;
-    } catch {
-      first = undefined;
-    }
-    const commit = git('rev-parse', 'HEAD');
-    const manifest = {
-      recording: 'cli-unit (re-recorded from a TS pf: packages/pf-cli/test/replay/record.ts)',
-      commit,
-      describe: git('describe', '--tags', '--always', commit),
-      pf_under_test: opt.label ?? opt.pf,
-      command: `node packages/pf-cli/test/replay/record.ts --pf '<pf>'${opt.drop !== undefined ? ' --drop <file>' : ''}${opt.only.length ? ' --only ' + opt.only.join(',') : ''}${opt.match ? ' --match ' + opt.match.source : ''}`,
-      format: 'packages/pf-cli/test/replay/golden.ts (file comment)',
-      files: loadGoldenDir(opt.golden).length,
-      ...(first !== undefined ? { first_recording: first } : {}),
-    };
-    writeFileSync(mpath, JSON.stringify(manifest, null, 2) + '\n');
   }
   const changed = outcomes.reduce((n, x) => n + x.changed.length, 0);
   const dropped = outcomes.reduce((n, x) => n + x.dropped.length, 0);

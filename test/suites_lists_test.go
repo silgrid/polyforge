@@ -2,10 +2,11 @@ package test
 
 // carries: test/suites/*, test/suites_lists_test.go
 
-// test/suites/*.txt name the tests a suite runs by hand (the kill -9 suite,
-// the production-entry suite); a gate runs them by exact name, so a renamed
-// or deleted test would silently drop out. Every name must be exactly one
-// top-level test of this package.
+// test/suites/<suite>.d/ name the tests a suite runs by hand (the kill -9
+// suite, the production-entry suite), one empty file per test so lanes that
+// add tests side by side never touch the same file; a gate runs them by exact
+// name, so a renamed or deleted test would silently drop out. Every name must
+// be exactly one top-level test of this package.
 
 import (
 	"fmt"
@@ -45,34 +46,38 @@ func suiteTests(t *testing.T, dir string) map[string]int {
 	return out
 }
 
-// suiteListProblems answers what is wrong with one list's text against the
-// package's tests.
-func suiteListProblems(list string, text string, tests map[string]int) []string {
+// suiteListProblems answers what is wrong with one suite directory against
+// the package's tests: every entry an empty regular file named after one
+// top-level test.
+func suiteListProblems(dir, rel string, tests map[string]int) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return []string{fmt.Sprintf("%s: %v", rel, err)}
+	}
 	var bad []string
-	seen := map[string]int{}
 	n := 0
-	for i, line := range strings.Split(text, "\n") {
-		name := strings.TrimSpace(line)
-		if name == "" || strings.HasPrefix(name, "#") {
+	for _, e := range entries {
+		at := rel + "/" + e.Name()
+		info, err := e.Info()
+		if err != nil {
+			bad = append(bad, fmt.Sprintf("%s: %v", at, err))
+			continue
+		}
+		if !info.Mode().IsRegular() || info.Size() != 0 {
+			bad = append(bad, fmt.Sprintf("%s: want an empty regular file named after the test", at))
 			continue
 		}
 		n++
-		at := fmt.Sprintf("%s:%d", list, i+1)
-		if prev, dup := seen[name]; dup {
-			bad = append(bad, fmt.Sprintf("%s: %s is listed twice (line %d too)", at, name, prev))
-			continue
-		}
-		seen[name] = i + 1
-		switch tests[name] {
+		switch tests[e.Name()] {
 		case 0:
-			bad = append(bad, fmt.Sprintf("%s: no top-level test %s in ./test — renamed or deleted? the gate would run one test fewer", at, name))
+			bad = append(bad, fmt.Sprintf("%s: no top-level test %s in ./test — renamed or deleted? the gate would run one test fewer", at, e.Name()))
 		case 1:
 		default:
-			bad = append(bad, fmt.Sprintf("%s: %s is declared in %d files", at, name, tests[name]))
+			bad = append(bad, fmt.Sprintf("%s: %s is declared in %d files", at, e.Name(), tests[e.Name()]))
 		}
 	}
 	if n == 0 {
-		bad = append(bad, list+": names no test")
+		bad = append(bad, rel+": names no test")
 	}
 	return bad
 }
@@ -80,46 +85,64 @@ func suiteListProblems(list string, text string, tests map[string]int) []string 
 func TestSuiteListsNameExistingTests(t *testing.T) {
 	root := e2e344Root(t)
 	tests := suiteTests(t, filepath.Join(root, "test"))
-	lists, err := filepath.Glob(filepath.Join(root, "test", "suites", "*.txt"))
+	entries, err := os.ReadDir(filepath.Join(root, "test", "suites"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Strings(lists)
 	var names []string
-	for _, l := range lists {
-		names = append(names, filepath.Base(l))
+	for _, e := range entries {
+		names = append(names, e.Name())
 	}
-	if strings.Join(names, " ") != "entry.txt kill9.txt" {
-		t.Fatalf("test/suites holds %v, want entry.txt and kill9.txt (a new list is added here and to AGENTS.md's enforcement table)", names)
+	sort.Strings(names)
+	if strings.Join(names, " ") != "entry.d kill9.d" {
+		t.Fatalf("test/suites holds %v, want entry.d and kill9.d (a new suite is added here and to AGENTS.md's enforcement table)", names)
 	}
-	for _, l := range lists {
-		b, err := os.ReadFile(l)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rel, _ := filepath.Rel(root, l)
-		for _, p := range suiteListProblems(filepath.ToSlash(rel), string(b), tests) {
+	for _, n := range names {
+		for _, p := range suiteListProblems(filepath.Join(root, "test", "suites", n), "test/suites/"+n, tests) {
 			t.Error(p)
 		}
 	}
 }
 
 // TestSuiteListsCatchADroppedTest: the check is red on a stale name, a
-// duplicate and an empty list.
+// name declared twice, an entry that is not an empty file and an empty suite.
 func TestSuiteListsCatchADroppedTest(t *testing.T) {
 	tests := map[string]int{"TestA": 1, "TestB": 2}
-	for text, want := range map[string]string{
-		"# c\nTestA\nTestGone\n": "no top-level test TestGone",
-		"TestA\n\nTestA\n":       "listed twice",
-		"TestB\n":                "declared in 2 files",
-		"# only a comment\n":     "names no test",
+	type entry struct {
+		name, body string
+		dir        bool
+	}
+	for _, c := range []struct {
+		entries []entry
+		want    string
+	}{
+		{[]entry{{name: "TestA"}, {name: "TestGone"}}, "no top-level test TestGone"},
+		{[]entry{{name: "TestB"}}, "declared in 2 files"},
+		{[]entry{{name: "TestA", body: "x\n"}}, "want an empty regular file"},
+		{[]entry{{name: "TestA", dir: true}}, "want an empty regular file"},
+		{nil, "names no test"},
 	} {
-		got := strings.Join(suiteListProblems("l.txt", text, tests), "\n")
-		if !strings.Contains(got, want) {
-			t.Errorf("%q: want a problem containing %q, got %q", text, want, got)
+		dir := t.TempDir()
+		for _, e := range c.entries {
+			p := filepath.Join(dir, e.name)
+			if e.dir {
+				if err := os.Mkdir(p, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(p, []byte(e.body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := strings.Join(suiteListProblems(dir, "l.d", tests), "\n")
+		if !strings.Contains(got, c.want) {
+			t.Errorf("%v: want a problem containing %q, got %q", c.entries, c.want, got)
 		}
 	}
-	if got := suiteListProblems("l.txt", "# c\nTestA\n", tests); len(got) != 0 {
-		t.Errorf("a good list has no problem, got %v", got)
+	good := t.TempDir()
+	if err := os.WriteFile(filepath.Join(good, "TestA"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := suiteListProblems(good, "l.d", tests); len(got) != 0 {
+		t.Errorf("a good suite has no problem, got %v", got)
 	}
 }
