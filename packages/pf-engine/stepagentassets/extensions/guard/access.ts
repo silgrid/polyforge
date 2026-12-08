@@ -18,7 +18,7 @@
 // tools' writes and direct commands are judged — a write a command makes,
 // or a command run indirectly (a script, bash -c), is not seen. A value
 // the guard cannot read fails closed: every write and command is refused
-// except `pf step …`, so the step can still ask or hand off.
+// except `pf step …`, so the step can still hand off or park.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
