@@ -373,6 +373,7 @@ export class CellEngine implements Cell {
       log: (line) => host.log(line),
       now: () => host.now().getTime(),
       admit: () => this.#ready && !this.modes.shuttingDown(),
+      workspaceConfig: (project) => this.facade.loadWorkspace(project),
     });
   }
 
@@ -956,9 +957,12 @@ export class CellEngine implements Cell {
     const present = new Set(items.map((x) => x.item.id));
     for (const id of [...this.#firstSeen.keys()]) if (!present.has(id)) this.#firstSeen.delete(id);
     for (const id of [...this.#claimHeld.keys()]) if (!present.has(id)) this.#claimHeld.delete(id);
-    const graceText = this.schedules.builtinParam(BuiltinPullReady, 'reporter_grace_minutes');
-    const graceMin = graceText === '' ? NaN : Number(graceText);
-    const graceMs = (Number.isFinite(graceMin) && graceMin >= 0 ? graceMin : DefaultReporterGraceMinutes) * 60_000;
+    const graces = new Map<string, number>();
+    for (const project of new Set(items.map((x) => x.item.project))) {
+      const graceText = await this.schedules.builtinParamFor(BuiltinPullReady, 'reporter_grace_minutes', project);
+      const graceMin = graceText === '' ? NaN : Number(graceText);
+      graces.set(project, (Number.isFinite(graceMin) && graceMin >= 0 ? graceMin : DefaultReporterGraceMinutes) * 60_000);
+    }
     if (now - this.#operatorsUp.at >= 60_000) {
       let set: Set<string> | null = null;
       try {
@@ -980,7 +984,7 @@ export class CellEngine implements Cell {
       const caps = this.capabilities.facts(ws);
       const j = workflow.claimJudgement({
         heldBy: claim.heldBy, operator: this.core.hb.operator, reporter: it.reporter ?? '', claimFor: claim.claimFor, firstSeenMs: this.#firstSeen.get(it.id)!, nowMs: now,
-        graceMs, operatorsUp: this.#operatorsUp.set, required: claim.capabilities, declared: caps.declared, have: caps.have,
+        graceMs: graces.get(it.project) ?? DefaultReporterGraceMinutes * 60_000, operatorsUp: this.#operatorsUp.set, required: claim.capabilities, declared: caps.declared, have: caps.have,
       });
       if (!j.claim) {
         // AIHub's hold and a capability reason are said once per work item and reason; the head start passes by itself
