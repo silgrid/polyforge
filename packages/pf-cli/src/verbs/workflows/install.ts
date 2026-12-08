@@ -10,7 +10,8 @@
 // The version is fetched and judged here before the install is written: the one lane loader reads it the way a
 // claiming host will (a user lane over this host's built-in shared tree) and its access summary is recomputed here,
 // never trusted from AIHub; a version looser than the default access is installed only when confirmed (--yes), and
-// a version this host cannot load is refused (its access cannot be judged here). The install names the judged
+// a version this host cannot load is refused (its access cannot be judged here). A version whose content hash this
+// host's official set names needs no confirmation: its release reviewed it. The install names the judged
 // version explicitly, so a version published meanwhile is never installed unjudged.
 //
 // Reach: the operator's pf and the host service (workflowsInstallPlan, workflowsInstall, workflowsUninstall); a step
@@ -20,7 +21,8 @@ import type { LaneAccessSummary, LooserKey } from '@polyforge/harness/access';
 import { WORKFLOW_NAME_RE } from '@polyforge/pf-core/aihub';
 import { api, go, type GoType } from '@polyforge/pf-core/contract';
 import { asPfError } from '@polyforge/pf-core/errors';
-import { SourceWorkspace } from '@polyforge/pf-core/workflow';
+import { officialHere, SourceWorkspace, type OfficialMatch } from '@polyforge/pf-core/workflow';
+import { errorText } from '@polyforge/pf-core/errors';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import { workflowsCheck, type CheckReview } from './check.ts';
 import { emitJSON, onlyFlags, S, stringFlag } from './common.ts';
@@ -54,6 +56,8 @@ export interface InstallPlan {
   from: api.WorkflowInstall | null;
   policy_summary: LaneAccessSummary | null;
   looser: LooserKey[];
+  /** the version's content hash is in this host's official set: its looser access needs no confirmation */
+  official: OfficialMatch | null;
   /** check's review list over the version: every script, every high-risk key */
   review: CheckReview[];
   /** the diff from the installed version (every file added for a new install) */
@@ -85,13 +89,14 @@ export async function workflowsInstallPlan(cli: CliContext, input: WorkflowsInst
   });
   if (judged.summary === null) blockers.push(`this host's lane loader cannot read ${at} (${contractText(judged.errors)}), so its access cannot be judged here — install it from a host whose release reads it`);
   const looser = [...(judged.summary?.looser ?? [])];
-  const wait = looserRefusal(at, looser, input.confirmRelaxations === true);
+  const official = officialHere(root, pv.version.content_hash, (e) => cli.stderr.write(`note: this host's official lane set is unreadable (${errorText(e)})\n`));
+  const wait = looserRefusal(at, looser, input.confirmRelaxations === true || official !== null);
   if (wait !== null) blockers.push(wait);
   let before = new Map<string, string>();
   if (from !== null && from.version !== version) before = textMap((await readPublicVersion(hub, { name: input.name, version: from.version }, pv.workflow)).files);
   const after = from !== null && from.version === version ? before : textMap(pv.files);
   return {
-    name: input.name, version, content_hash: pv.version.content_hash, status: pv.workflow.status, latest: pv.workflow.latest_version, from, policy_summary: judged.summary, looser, review: judged.review,
+    name: input.name, version, content_hash: pv.version.content_hash, status: pv.workflow.status, latest: pv.workflow.latest_version, from, policy_summary: judged.summary, looser, official, review: judged.review,
     diff: from !== null && from.version === version ? [] : diffFiles(before, after), repin_unclaimed: input.repinUnclaimed ?? true, blockers,
   };
 }
@@ -116,7 +121,8 @@ async function sendInstall(cli: CliContext, plan: InstallPlan): Promise<api.Work
     if (asPfError(e)?.code === 'AUTH-403') throw withHint(e, 'a lane is installed for every project by an admin or a project maintainer, with an unscoped key');
     throw e;
   }
-  // A plan with looser keys reaches here only confirmed (a blocker otherwise): this host keeps that confirmation.
+  // A plan with looser keys reaches here only confirmed or official (a blocker otherwise); an official one is recorded
+  // too, so a host rolled back to a release that has no official set does not ask again.
   await confirmHere(cli, { name: plan.name, version: plan.version, hash: plan.content_hash }, plan.looser);
   return result;
 }
@@ -124,15 +130,17 @@ async function sendInstall(cli: CliContext, plan: InstallPlan): Promise<api.Work
 // ---- the CLI face ---------------------------------------------------------------------
 
 interface InstallDoc {
-  plan: Omit<InstallPlan, 'policy_summary' | 'review'> & { policy_summary: unknown; review: unknown };
+  plan: Omit<InstallPlan, 'policy_summary' | 'review' | 'official'> & { policy_summary: unknown; review: unknown; official: OfficialMatch | null };
   result: api.WorkflowInstallResult | null;
 }
 
 const LooserT = go.struct<LooserKey>('access.LooserKey', () => [go.field('step', S), go.field('key', S), go.field('value', S)]);
+const OfficialT = go.struct<OfficialMatch>('workflow.OfficialMatch', () => [go.field('name', S), go.field('release', S)]);
 const InstallDocT: GoType<InstallDoc> = go.struct<InstallDoc>('cli.installDoc', () => [
   go.field('plan', go.struct('cli.installPlan', () => [
     go.field('name', S), go.field('version', go.int), go.field('content_hash', S), go.field('status', S),
     go.field('latest', go.int), go.field('from', go.ptr(api.WorkflowInstall)), go.field('policy_summary', go.any), go.field('looser', go.slice(LooserT)),
+    go.field('official', go.ptr(OfficialT), 'omitempty'),
     go.field('review', go.any), go.field('diff', go.slice(FileDiffT)), go.field('repin_unclaimed', go.bool), go.field('blockers', go.slice(S)),
   ])),
   go.field('result', go.ptr(api.WorkflowInstallResult)),
@@ -146,6 +154,7 @@ function installText(plan: InstallPlan, result: api.WorkflowInstallResult | null
     : `${plan.from.version < plan.version ? 'upgrade' : 'move'} ${plan.name} for every project of this AIHub: v${plan.from.version} → v${plan.version}\n`;
   if (plan.latest > plan.version) b += `  a newer version exists: v${plan.latest}\n`;
   b += plan.looser.length === 0 ? '  access: no step loosens the default\n' : `  access: looser than the default — ${looserText(plan.looser)}\n`;
+  if (plan.official !== null) b += `  official: released with ${plan.official.release || 'this host'}; nothing to confirm\n`;
   for (const r of plan.review) b += r.kind === 'script' ? `  review  script ${r.path} sha256 ${r.sha256}\n` : `  review  key ${r.path} = ${r.value}\n`;
   if (plan.from !== null) for (const d of plan.diff) b += `  ${d.status.padEnd(8)} ${d.path} +${d.added} −${d.removed}\n`;
   for (const r of plan.blockers) b += `blocked: ${r}\n`;
