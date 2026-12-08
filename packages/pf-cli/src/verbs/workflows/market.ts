@@ -337,7 +337,8 @@ export async function runWorkflowsMarket(cli: CliContext, fs: FlagSet, args: str
   const off = fs.lookup('close')!.value.string() === 'true';
   const init = fs.lookup('init')!.value.string() === 'true';
   const url = fs.lookup('url')!.value.string();
-  if ([on, off, init].filter(Boolean).length > 1) throw new Error('workflows market: --open, --close and --init exclude each other');
+  if (on && off) throw new Error('workflows market: --open and --close exclude each other');
+  if (init && (on || off)) throw new Error('workflows market: --init excludes --open and --close');
   if (url !== '' && !init) throw new Error('workflows market: --url names the market --init copies from');
   registryCli(cli);
   if (init) {

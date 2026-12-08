@@ -1,7 +1,7 @@
 {
-  "commit": "021ff0758d52543eb6b6d68b20c36434d6f02ed5",
-  "describe": "v0.3.0-rc.2-131-g021ff0758",
-  "pf_under_test": "pf built from lane/rc3/CONTRACT (scripts/build.mjs)",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>'",
-  "recorded_at": "2026-12-08T08:36:53.405Z"
+  "commit": "63787fa76daa46e7ebbe6dc81f6f4bb69e36b4a1",
+  "describe": "v0.3.0-rc.2-303-g63787fa76",
+  "pf_under_test": "lane NOBUILTIN build.mjs",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestWorkflowsUsageGlobalJSONBeforeVerb",
+  "recorded_at": "2026-12-08T10:22:36.703Z"
 }
