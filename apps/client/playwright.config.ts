@@ -14,6 +14,14 @@ import { defineConfig } from '@playwright/test';
 // cores the 1-minute load leaves free, 1 to 6 (a conservative share of a shared machine); `--workers N` can only lower
 // it, as there are only that many servers. Each worker runs this file once more with TEST_PARALLEL_INDEX set (its slot)
 // and sees CLIENT_FIXTURE_PORT as its own server's port from then on, as do the specs it loads and what they spawn.
+// Chromium under a non-UTF-8 locale (a shell or container without LANG) saves a non-ASCII download name as
+// "download"; the specs must not depend on the caller's locale. Everything here inherits it: workers, the browsers
+// they launch, the servers. LC_ALL masks LC_CTYPE, so a non-UTF-8 LC_ALL is replaced too.
+const utf8 = (value: string | undefined) => /utf-?8/i.test(value ?? '');
+if (!utf8(process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG)) {
+  process.env.LC_CTYPE = 'C.UTF-8';
+  if (process.env.LC_ALL) process.env.LC_ALL = 'C.UTF-8';
+}
 const SLOT_PORTS = 20;
 const basePort = Number(process.env.CLIENT_FIXTURE_PORT || 31866);
 const workers = Number(process.env.CLIENT_BROWSER_WORKERS)
