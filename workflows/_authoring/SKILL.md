@@ -110,7 +110,6 @@ when none) over the commands the step runs and the routes on each exit.
 | `uncounted_rewinds` | `{reason_contains, max}`: a class of gate FAILs whose rewinds spend no budget, counted on their own toward `max` |
 | `acceptance` | `required` (default) or `none`: whether a work item must list acceptance criteria before it runs |
 | `exclusive` | one unfinished work item per project on the lane |
-| `owner_asks` | `true` lets a step ask the owner at run time (`pf step ask`); absent, every such call is refused |
 | `fits` | the machine-checkable part of what the lane fits: `conf_paths` (a verify-scope conf key each touched repository declares its fitting paths under), `paths` (repository-relative globs), `max_files`; the preparation checks the analysis's expected paths against it |
 | `landing_lock` | `{enter, exit}`: the step range run under the landing lease of the work item's repositories |
 | `defaults` | `{model_candidates, access}`: the fallback models (below the workspace yaml and the host default chain) and the `access` every step takes for a key it does not declare |
@@ -130,7 +129,6 @@ when none) over the commands the step runs and the routes on each exit.
 | `rewind_only` | the step runs only after a rewind covers it; a gate's rewind range must cover it |
 | `fixup_only` | the step runs only when the gate right before it hands off `fixup` (its pass with a targeted fix owed), else it is skipped; it and that gate both declare `on_fail` |
 | `human_mergeable` | a project may declare the step's work done by a person (`by: human`) |
-| `protected_stop` | the step's question stops for the owner alone: no automatic reply answers it |
 | `wrap` | the lane's wrap step: its last step, run while the work item wraps up (no gate, never skipped, one per lane) |
 | `budget` | `{wall_minutes, tool_minutes}`: the step's time budget |
 | `model_candidates` | the step's own `<harness>:<model>[:<effort>]` chain; without it the step runs on the workspace yaml's lists, else the host default chain |
@@ -170,9 +168,10 @@ These are stricter than the contract and hold for every lane you write:
   `fast_check_proof.command`, `facts_proof.command`, and
   `access.network` set to `open` (wider than the default `off`). Add one
   only when the flow needs it, and say why.
-- Put a `protected_stop` step before every step that lands work (one
-  holding the merge lock, a human-mergeable one, the landing interval's
-  exit) when the owner must approve it.
+- When the owner must approve a step that lands work (one holding the
+  merge lock, a human-mergeable one, the landing interval's exit), have
+  that step park the work item for approval (`pf step handoff --status
+  blocked --park approval`); the owner's word wakes it.
 - Never name a product, a project or a repository in a lane meant to
   serve more than one: read what a repository declares, with a generic
   default.

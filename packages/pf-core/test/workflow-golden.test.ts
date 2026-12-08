@@ -145,7 +145,7 @@ function showDoc(abs: string, lane: Lane, errors: ContractError[], hostEffective
       const def = lane.definitionFile(s.id);
       return {
         id: s.id, index: i, gate: s.gate, on_fail: s.onFailTarget, waivable: s.waivable, skippable: s.skippable,
-        rewind_only: s.rewindOnly, protected_stop: s.protectedStop, human_mergeable: s.humanMergeable,
+        rewind_only: s.rewindOnly, human_mergeable: s.humanMergeable,
         model_candidates: nn(s.modelCandidates),
         budget: { wall_minutes: s.wallMinutes, tool_minutes: s.toolMinutes },
         resources: s.resources ? { admission: s.resources.admission, locks: nn(s.resources.locks) } : { admission: '', locks: [] },
