@@ -847,6 +847,7 @@
    with an ellipsis, and how long it thought at the end. */
 .session-thinking {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 4px;
   margin-block-end: 6px;
@@ -870,6 +871,7 @@
 
 .session-view .session-thinking-toggle:has(> .session-thinking-preview) {
   justify-self: stretch;
+  min-width: 0;
 }
 
 .session-thinking-preview {
@@ -945,6 +947,7 @@
 /* One model call's thinking and the calls it made: one block, 6px apart inside (pi-web's message blocks). */
 .session-call {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 6px;
 }

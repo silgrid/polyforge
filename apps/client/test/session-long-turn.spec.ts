@@ -108,3 +108,22 @@ test("thinking after a turn's answer folds with its process: nothing but the ans
   await expect.poll(() => layout(page)).toEqual(['user', 'fold', 'say:看完了。']);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
 });
+
+test('a long thinking line keeps its time inside the column on a 360 px screen: the line ends in an ellipsis', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  const long = '核对第 3 项：先读 item-3.md，看签字和日期是否齐全，再对照总表里的编号与金额。';
+  const rows: Row[] = [['u1', say('user', '核对')],
+    ['s1', { role: 'assistant', content: [thinking(long, 4200)] }],
+    ['t1', { type: 'tool', toolKey: toolKey(91), toolName: 'read', args: { path: 'item-3.md' }, ended: true, isError: false, output: 'ok' }],
+    ['a1', { role: 'assistant', content: [thinking(long, 3000), say('assistant', '齐了。').content[0]] }]];
+  await routeHistory(page, 'seed-claude', () => rows);
+  await open(page, /^Claude 历史/);
+  await fold(page).click();
+  const lines = thread(page).locator('.session-process-body .session-thinking');
+  await expect(lines).toHaveCount(2);
+  for (const line of await lines.all()) {
+    const [box, time] = [await line.boundingBox(), await line.locator('.session-thinking-time').boundingBox()];
+    expect(time!.x + time!.width).toBeLessThanOrEqual(box!.x + box!.width + 0.5);
+    expect(await line.locator('.session-thinking-preview').evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+  }
+});
