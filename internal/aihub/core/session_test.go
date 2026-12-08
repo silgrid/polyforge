@@ -700,7 +700,11 @@ func TestRacePatchBundleVsClaim(t *testing.T) {
 	env, m := sessionEnv(t)
 	const original, renamed = "w140-race1-original", "w140-race1-renamed"
 	patchWins, claimFirst := 0, 0
-	for i := 0; i < 10; i++ {
+	rounds := 10 // every round's claim stays running: the project's cap must allow them all
+	if _, err := env.Admin.PatchProject("alpha", ProjectPatchRequest{MaxRunning: &rounds}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < rounds; i++ {
 		wi, err := fileWI(env, CreateRequest{
 			Project: "alpha", Goal: "w140 race1", Reporter: env.UserID,
 			BundleName: strPtrTest(original),

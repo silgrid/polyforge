@@ -22,7 +22,7 @@ import { Plan, configOf, tempDir } from '../cells/harness.ts';
 
 const T = { timeout: 30_000 };
 
-function engine(t: TestContext, clock: { now: number } = { now: Date.now() }): { e: CellEngine; unbind: () => Promise<unknown> } {
+function engine(t: TestContext, clock: { now: number } = { now: Date.now() }, logs: string[] = []): { e: CellEngine; unbind: () => Promise<unknown> } {
   const dir = tempDir(t, 'pf305-wave-');
   const ws = join(dir, 'ws');
   const dataDir = join(dir, 'cells', 'default');
@@ -51,7 +51,7 @@ function engine(t: TestContext, clock: { now: number } = { now: Date.now() }): {
     loadFile: () => configOf(readFileSync(configPath, 'utf8'), configPath),
     crossCellConflict: () => '',
     pinnedHashes: async () => [],
-    log: () => {},
+    log: (line: string) => void logs.push(line),
     now: () => new Date(clock.now),
   } as unknown as HostServices;
   const Ctor = CellEngine as unknown as new (cfg: CellConfig, host: HostServices, role: string) => CellEngine;
@@ -70,13 +70,13 @@ function engine(t: TestContext, clock: { now: number } = { now: Date.now() }): {
   return { e, unbind };
 }
 
-const ready = (id: string, over: { priority?: string; reporter?: string; waitedBy?: number; capabilities?: string[]; claimFor?: string; createdAt?: string } = {}) => ({
+const ready = (id: string, over: { priority?: string; reporter?: string; waitedBy?: number; capabilities?: string[]; claimFor?: string; createdAt?: string; heldBy?: string } = {}) => ({
   item: {
     id, slug: `proj#${id}`, project: 'proj', status: 'ready', priority: over.priority ?? 'normal', bundle_name: 'develop', updated_at: '2026-12-06T10:00:00Z',
     created_at: over.createdAt ?? '2026-12-06T09:00:00Z', reporter: over.reporter ?? '',
   },
   facts: { acceptance: true, analysis: true, analysis_unconfirmed: false },
-  claim: { waitedBy: over.waitedBy ?? 0, capabilities: over.capabilities ?? [], claimFor: over.claimFor ?? '' },
+  claim: { waitedBy: over.waitedBy ?? 0, capabilities: over.capabilities ?? [], claimFor: over.claimFor ?? '', heldBy: over.heldBy ?? '' },
 });
 
 test('TestPF305AutoWaveEnqueuesNothingOnAPlaneClosedWhileItAwaitsTheHub (B8)', T, async (t) => {
@@ -151,6 +151,19 @@ test('a work item needing a capability nobody declares is never claimed here', T
   (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => [ready('wi_gui', { reporter: 'usr_me', capabilities: ['gui'] })];
   await e.fetchAutoWave();
   assert.equal(e.q.isPending('wi_gui'), false);
+});
+
+test('a row AIHub holds is skipped without spending a slot, its reason logged once', T, async (t) => {
+  const logs: string[] = [];
+  const { e } = engine(t, undefined, logs);
+  const why = 'component app:core is taken by proj#7 (running)';
+  (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => [
+    ready('wi_held', { priority: 'urgent', heldBy: why }), ready('wi_a'), ready('wi_b'),
+  ];
+  await e.fetchAutoWave();
+  assert.deepEqual(['wi_held', 'wi_a', 'wi_b'].map((id) => e.q.isPending(id)), [false, true, true], 'the held row took a slot or was claimed');
+  await e.fetchAutoWave();
+  assert.deepEqual(logs.filter((l) => l.includes(why)), [`daemon: auto-pull leaves proj#wi_held to another host: ${why}`], 'the hold is logged once');
 });
 
 test('a reporter with no host up gets no head start', T, async (t) => {

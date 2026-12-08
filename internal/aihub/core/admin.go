@@ -937,9 +937,9 @@ func (m *AdminManager) CreateProject(req CreateProjectRequest, creatorID string)
 func (m *AdminManager) GetProject(idOrName string) (*api.Project, error) {
 	var p api.Project
 	var repos string
-	err := m.db.QueryRow(`SELECT id, name, description, status, repos, created_at, updated_at
+	err := m.db.QueryRow(`SELECT id, name, description, status, repos, created_at, updated_at, max_running
 		FROM projects WHERE id=?1 OR name=?1`, idOrName).
-		Scan(&p.ID, &p.Name, &p.Description, &p.Status, &repos, &p.CreatedAt, &p.UpdatedAt)
+		Scan(&p.ID, &p.Name, &p.Description, &p.Status, &repos, &p.CreatedAt, &p.UpdatedAt, &p.MaxRunning)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
 	}
@@ -1177,6 +1177,13 @@ func (m *AdminManager) PatchProject(idOrName string, req ProjectPatchRequest) (*
 		}
 		sets = append(sets, "repos=?")
 		args = append(args, string(blob))
+	}
+	if req.MaxRunning != nil {
+		if *req.MaxRunning < 1 || *req.MaxRunning > MaxProjectRunning {
+			return nil, Fail(api.ErrCoreBadInput, "", "max_running must be 1..%d (got %d)", MaxProjectRunning, *req.MaxRunning)
+		}
+		sets = append(sets, "max_running=?")
+		args = append(args, *req.MaxRunning)
 	}
 	args = append(args, projectID)
 	if _, err := tx.Exec(`UPDATE projects SET `+strings.Join(sets, ",")+` WHERE id=?`, args...); err != nil {

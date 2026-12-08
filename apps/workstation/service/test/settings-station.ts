@@ -10,11 +10,13 @@
 //   add is not applied and its file is gone;
 // - `slow-reload`: the reload takes 6 s, longer than a read's time limit;
 // - `pending`: the reload reports the change applies at the next start (`not-running`);
-// - `holds-work`: the Host refuses a Cell removal (DAEMON-409).
+// - `holds-work`: the Host refuses a Cell removal (DAEMON-409);
+// - `drains`: a Cell moved to another address keeps draining on its old one (it holds a running job).
+// A Cell moved to https://other.example.test is refused as another Hub user's AIHub.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { HostSet, withEnv } from '@polyforge/pf-core/config';
+import { HostSet, normalizeServer, withEnv } from '@polyforge/pf-core/config';
 import { fakeStation, ok, refuse } from './station-fake.ts';
 import type { FakeStation } from './station-fake.ts';
 
@@ -52,6 +54,8 @@ export function settingsStation(dir: string, configHome: string, initial: Settin
   const overrides = new Map<string, Record<string, unknown>>();
   /** The named Cells the Host has seen: a removal of any other is an unknown profile. */
   const known = new Set<string>();
+  /** The address each named Cell serves, once applied: a file naming another one is an address change. */
+  const served = new Map<string, string>();
   const s = fakeStation({ root: dir, configHome, cells: {}, running: () => !knob('saved-only') });
   write(initial);
 
@@ -96,6 +100,13 @@ export function settingsStation(dir: string, configHome: string, initial: Settin
       return refuse('DAEMON-500', 'fixture: the Cell could not be applied');
     }
     if (existsSync(file)) {
+      const server = cells().cells.find(cell => cell.profile === profile)?.cfg?.server ?? '';
+      const before = served.get(profile);
+      served.set(profile, server);
+      if (known.has(profile) && before !== undefined && before !== server) {
+        if (knob('drains')) overrides.set(profile, { file, server: before, valid: true, workspaces: [], state: 'serving', draining: true, running: 1, pending: 0 });
+        return ok({ outcomes: [{ key: 'server', class: 'connection-change', status: 'pending-drain', detail: 'pending: the AIHub address change drains' }] });
+      }
       known.add(profile);
       removed.delete(profile);
       return ok({ outcomes: [{ key: `cell ${profile}`, class: '', status: 'applied' }] });
@@ -104,6 +115,13 @@ export function settingsStation(dir: string, configHome: string, initial: Settin
     known.delete(profile);
     removed.set(profile, file);
     return ok({ outcomes: [{ key: `cell ${profile}`, class: '', status: 'removed', detail: 'its file is gone; the state dir is kept' }] });
+  }, 'host');
+  s.route('POST', '/profiles/{profile}/prepare-server', req => {
+    const server = String(req.json()?.server ?? '');
+    if (server.startsWith('https://other.example.test')) {
+      return refuse('DAEMON-409', 'prepare-server: https://other.example.test:443 answers this Cell\'s api_key for another Hub user — nothing was applied');
+    }
+    return ok({ profile: req.params.profile, server: normalizeServer(server), user: 'usr_root' });
   }, 'host');
   s.route('POST', '/profiles/{profile}/verify-key', req => {
     const key = String(req.json()?.api_key ?? '');

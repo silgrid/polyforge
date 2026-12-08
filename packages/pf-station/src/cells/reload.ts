@@ -28,7 +28,7 @@ import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '@polyforge/pf-core/contract';
 import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import type { CellCore } from './core.ts';
-import { KeyAppliedOutcome, KeyRemovedOutcome, checkConnectionChange } from './drain.ts';
+import { KeyAppliedOutcome, KeyRemovedOutcome, checkConnectionChange, checkServerChange } from './drain.ts';
 
 /** Go execDisabledNoWorkspace. */
 export const ExecDisabledNoWorkspace =
@@ -81,9 +81,12 @@ async function reloadLocked(core: CellCore): Promise<cli.ConfigReloadResponse> {
     const removal = checkMappingRemoval(core, next.mapping);
     if (removal !== null) throw new PfError(ERROR_CODES.ErrDaemonConflict, removal.detail);
     // the connection check is the last refusal: on success it records an adopted key or a pending rotation
+    let serverOutcome: string;
     let connOutcome: string;
     try {
-      connOutcome = await checkConnectionChange(core, newServer, newKey);
+      serverOutcome = await checkServerChange(core, newServer, newKey);
+      // while an address change drains, the key rules hold against the address the Cell still serves
+      connOutcome = await checkConnectionChange(core, core.pendingServer !== '' ? core.server : newServer, newKey);
     } catch (err) {
       throw new PfError(ERROR_CODES.ErrDaemonConflict, asPfError(err)?.detail ?? errorText(err));
     }
@@ -114,7 +117,14 @@ async function reloadLocked(core: CellCore): Promise<cli.ConfigReloadResponse> {
       }
       if (key === 'server' || key === 'api_key') {
         // the connection's own rules (drain.ts)
-        if (key !== 'api_key' || connOutcome === '') continue;
+        if (key === 'server') {
+          if (serverOutcome !== '') {
+            pending.push(key);
+            add(key, ClassConnection, 'pending-drain', serverOutcome);
+          }
+          continue;
+        }
+        if (connOutcome === '') continue;
         if (connOutcome === KeyAppliedOutcome) {
           add(key, ClassConnection, 'applied', connOutcome);
         } else if (connOutcome === KeyRemovedOutcome) {

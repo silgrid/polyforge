@@ -106,6 +106,10 @@ export interface FakeRuntime {
   reverifies: number;
   reverifyReleased: number;
   reverifyFail: Error | null;
+  /** the other Cells' addresses serverHolder answers (normalized address → profile; absent: none) */
+  serverHolders?: Map<string, string>;
+  /** the causes the Cell asked the Host to restart it for */
+  reinstalls?: string[];
 }
 
 /** CellPorts over a FakeRuntime and a FakeHub; newHub answers hubs[key] ?? a FakeHub on that key. */
@@ -165,6 +169,10 @@ export function fakePorts(hub: CellHub, live: LiveState, rt: FakeRuntime, newHub
       rt.reverifies++;
       if (rt.reverifyFail !== null) throw rt.reverifyFail;
       return rt.reverifyReleased;
+    },
+    serverHolder: (server) => rt.serverHolders?.get(server) ?? '',
+    reinstall: (cause) => {
+      (rt.reinstalls ??= []).push(cause);
     },
   };
 }

@@ -100,6 +100,7 @@ export interface FakeStation {
 
 const engineRows: [string, string, Scope][] = [
   ['GET', '/profiles', 'host'], ['POST', '/profiles', 'host'], ['POST', '/profiles/{profile}/verify-key', 'host'],
+  ['POST', '/profiles/{profile}/prepare-server', 'host'],
   ['GET', '/status', 'host'], ['POST', '/config/reload', 'host'],
   ['POST', '/config/check', 'cell'], ['GET', '/jobs/{wi}/watch', 'cell'], ['GET', '/jobs/{wi}/transcript', 'cell'],
   ['GET', '/jobs/{wi}/overrides', 'cell'], ['POST', '/jobs/{wi}/overrides', 'cell'], ['POST', '/jobs/{wi}/answer', 'cell'],
