@@ -289,6 +289,12 @@ type StepSupervision struct {
 	// retry pacing) do not reach across it, and no backoff owed by an
 	// earlier death survives it.
 	ResumedAt string `json:"resumed_at,omitempty"`
+	// ModelWaits counts the waits the step began because no candidate
+	// model was usable; it picks the next wait's rung of the ladder.
+	ModelWaits int `json:"model_waits,omitempty"`
+	// ModelWaitUntil ends the current such wait (RFC3339Nano), so a
+	// restarted driver serves what is left instead of a fresh wait.
+	ModelWaitUntil string `json:"model_wait_until,omitempty"`
 }
 
 // NextDispatchFresh is the StepSupervision.NextDispatch value that

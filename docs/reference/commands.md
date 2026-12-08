@@ -3685,8 +3685,10 @@ clock runs at all — N included — and no job slot is held. `pf ops status` th
 handoff` inside `--model-error-grace` (test/dev-only) is `model_error`
 when it ended on a model error — model class with `model_hung`,
 `step_timeout_slow_model` and an exit naming a model, allowance or auth
-problem: the next candidate at once, and none left parks the work item
-(no agent can start) — or `ended_without_result` when it ended normally:
+problem: the next candidate at once, and none left waits 5, 10, 20, 40,
+then every 60 minutes and retries the first candidate in a new
+conversation (`model_wait`; the wait survives a restart; the work item
+stays running) — or `ended_without_result` when it ended normally:
 the same session resumes with the reminder to end with a hand-off, and
 the third in a row parks. `rate_limited` and `upstream_transient` retry
 the same model after a backoff of 1 s, doubling to at most 3 min, never

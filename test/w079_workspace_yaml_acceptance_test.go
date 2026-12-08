@@ -661,23 +661,22 @@ const w079ProviderErr = `upstream provider error: model "fake/w079-missing" not 
 // failures advance the pointer along the yaml per-project step-id list,
 // and the pin is capped at the list end — never beyond, never wrapping.
 // Under workflow contract 4 (design #483 §7) a model-class death switches
-// to the next candidate at once and, with no candidate left, BLOCKS the
-// step (no same-model retry): on a two-entry list the second failure lands
-// on the last entry and parks the work item with a "no usable model"
-// reason naming it; the owner's `pf resume` re-dispatches the step on that
-// same last entry (the cap holds across the resume). RED
+// to the next candidate at once and, with no candidate left, the step
+// waits to retry the list head (no same-model retry, never beyond the
+// list): on a two-entry list the second failure lands on the last entry
+// and the step begins its model wait; the scenario cancels it there. RED
 // pre-implementation (the effective list is the bundle's).
 func TestW079RotationAdvancesAndCapsOnEffectiveList(t *testing.T) {
 	cases := []struct {
 		name      string
 		yamlEntry string
 		want      string
-		// capped: the second failure spends the list, so the step blocks
-		// on its last entry and the scenario resumes it
+		// capped: the second failure spends the list on its last entry, so
+		// the step waits and the scenario cancels it
 		capped bool
 	}{
 		{"two failures pin the third entry", "fix: { models: [pi:w079r-a, pi:w079r-b, pi:w079r-c] }", "w079r-c", false},
-		{"two failures on a two-entry list cap at the end", "fix: { models: [pi:w079r-a, pi:w079r-b] }", "w079r-b", true},
+		{"two failures on a two-entry list end at its last entry and wait", "fix: { models: [pi:w079r-a, pi:w079r-b] }", "w079r-b", true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -702,9 +701,9 @@ func TestW079RotationAdvancesAndCapsOnEffectiveList(t *testing.T) {
 			capDir := w079Capsule(t, inst, ws, wi)
 			w113WaitCapsule(t, capDir, 90*time.Second)
 			if c.capped {
-				w079RequireCappedBlock(t, capDir, c.want)
-				inst.waitWIStatus(t, wi, "parked", 60*time.Second)
-				d.pfWant(inst, -1, "resume", wi)
+				w079RequireCappedWait(t, capDir, c.want)
+				pf471PauseAndCancel(t, d, inst, wi)
+				return
 			}
 			w113WaitCompleted(t, capDir, 300*time.Second)
 			inst.waitWIStatus(t, wi, "done", 90*time.Second)
@@ -720,28 +719,27 @@ func TestW079RotationAdvancesAndCapsOnEffectiveList(t *testing.T) {
 	}
 }
 
-// w079RequireCappedBlock asserts the cap of contract 4's rotation on the
-// effective list: the model-class death on its last entry blocked the
-// work item at once (no candidate left, design #483 §7) with a "no usable
-// model" reason naming that entry, the step still pins it — never beyond
-// the list, never wrapped back to its head — and fix was dispatched only
-// twice (no same-model retry of the model error).
-func w079RequireCappedBlock(t *testing.T, capDir, last string) {
+// w079RequireCappedWait asserts the end of contract 4's rotation on the
+// effective list: the second model-class death landed on its last entry
+// (never beyond the list, never wrapped), fix was dispatched only twice
+// (no same-model retry of the model error) and the step, still running,
+// waits to retry the list head.
+func w079RequireCappedWait(t *testing.T, capDir, last string) {
 	t.Helper()
-	waitExecution(t, capDir, 180*time.Second, "the model-class death on the list's last entry never blocked", func(x *executionView) bool {
-		return x.WorkflowStatus == "blocked"
+	waitExecution(t, capDir, 180*time.Second, "the model-class death on the list's last entry never began a model wait", func(x *executionView) bool {
+		st := x.Steps["fix"]
+		return st != nil && st.Supervision["model_waits"] == float64(1)
 	})
-	reason := readExecution(t, capDir).BlockedReason
-	for _, needle := range []string{"no usable model", last} {
-		if !strings.Contains(reason, needle) {
-			t.Fatalf("the capped block reason %q does not name %q", reason, needle)
-		}
+	x := readExecution(t, capDir)
+	if x.WorkflowStatus != "running" {
+		t.Fatalf("workflow %q during the model wait, want running", x.WorkflowStatus)
 	}
-	if got := w079Model(t, capDir, "fix"); got != last {
-		t.Fatalf("fix model at the block %q, want the list's last entry %q — the pin must cap at the end, never wrap", got, last)
+	att := x.Steps["fix"].Attempts
+	if len(att) == 0 || att[len(att)-1]["candidate"] != "pi:"+last {
+		t.Fatalf("fix's last death %v, want it on the list's last entry %q — never beyond, never wrapped", att, last)
 	}
 	if n := len(w222Steps(t, capDir, "fix")); n != 2 {
-		t.Fatalf("fix was dispatched %d times before the block, want 2 (a model-class death with no candidate left blocks: no same-model retry)", n)
+		t.Fatalf("fix was dispatched %d times before the wait, want 2 (no same-model retry of a model-class death)", n)
 	}
 }
 

@@ -1,10 +1,10 @@
 // The supervision rules through the loop (polyforge#286 dev.29 D2c): ports of internal/polyforge/driver/
-// supervision_rules_test.go by name — a live model_error switches at once, the chain's end blocks, an
+// supervision_rules_test.go by name — a live model_error switches at once, an
 // ended-without-hand-off resumes then blocks at three, a throttle retries the same model after the doubling backoff.
 //
 // D2e adds the other 13 by name: the timeout and other-exit rows, the class separation, the allowance and outage
 // texts, the backoff ladder and RetryOwed read from the ledger, the restart that serves (or skips) an owed wait,
-// and the owner's continue / list edit after a block.
+// and the owner's continue after a block. The chain's end is modelwait.test.ts's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -26,7 +26,6 @@ import {
   FailRateLimited,
   FailToolHung,
   FailUpstreamTransient,
-  NoUsableModelBlockPrefix,
   retryOwed,
   StatusBlocked,
   StatusCompleted,
@@ -107,35 +106,6 @@ test('TestModelErrorSwitchesAtOnce', { timeout: 20_000 }, async () => {
     assert.deepEqual(waits, []);
   } finally {
     await env.cleanup();
-  }
-});
-
-test('TestModelClassWithNoCandidateLeftBlocks', { timeout: 30_000 }, async (t) => {
-  for (const [name, list, noChain] of [
-    ["the list's end", ['a'], false],
-    ['no list', [], true],
-  ] as const) {
-    await t.test(name, async () => {
-      const waits: number[] = [];
-      const env = await chainEnv('s', waits, ...list);
-      try {
-        env.sp.script = [{ hold: true }, done()];
-        const feeding = feedVerdicts(env, [gateway502]);
-        await run(env.d, bg());
-        await feeding;
-        const x = await execOf(env);
-        assert.equal(x.workflow_status, StatusBlocked);
-        assert.ok((x.blocked_reason ?? '').startsWith(NoUsableModelBlockPrefix) && (x.blocked_reason ?? '').includes('pf resume'), x.blocked_reason);
-        assert.equal(env.sp.dispatched().length, 1, 'no same-model retry at the chain end');
-        const fails = failed(env);
-        assert.equal(fails.length, 1);
-        assert.equal(fails[0]!.disposition, 'blocked');
-        assert.equal('no_candidate_chain' in fails[0]!, noChain);
-        assert.deepEqual(waits, []);
-      } finally {
-        await env.cleanup();
-      }
-    });
   }
 });
 
@@ -600,16 +570,10 @@ test('TestOwnerResumeWaivesTheOwedRetry', T, async () => {
   const rec = new WaitRecorder();
   const env = await chainEnvWith((c) => void (c.sleep = rec.sleep), 's', 'a');
   try {
-    env.sp.script = [throttle429(), { hold: true }, done()];
-    const feeding = (async () => {
-      await waitUntil('dispatch 2', () => env.sp.spawns.length >= 2);
-      const sp = env.sp.spawns[1]!;
-      env.link.verdict({ kind: 'step_dead', step: sp.stepID ?? '', spawnN: sp.spawnN ?? 0, cause: 'model_error', evidence: 'error turn', turnError: gateway502 });
-    })();
+    env.sp.script = [throttle429(), failEntryFor(FailExitOther), failEntryFor(FailExitOther), done()];
     await run(env.d, bg());
-    await feeding;
     const x = await execOf(env);
-    assert.equal(x.workflow_status, StatusBlocked, 'blocked (no candidate left)');
+    assert.equal(x.workflow_status, StatusBlocked, 'blocked (the second other-class exit)');
     assert.equal(retryOwed(x, new Date())[0], 0, 'a blocked step shows no pending retry');
     await resumeCurrent(env.d);
     const after = await execOf(env);
@@ -641,32 +605,6 @@ test('TestOwnerContinueStartsFreshStreaks', T, async () => {
       'the post-continue step_failed is a resumed, once-counted retry',
     );
     assert.equal((await execOf(env)).workflow_status, StatusCompleted);
-  } finally {
-    await env.cleanup();
-  }
-});
-
-test('TestListEditThenResumeSwitchesAfterABlock', T, async () => {
-  const rec = new WaitRecorder();
-  let list = ['pi:a'];
-  // Go listEditEnv: the dispatch-time candidate list is read from list (an owner edit between dispatches changes it)
-  const env = await runEnv([spec('s')], (c) => {
-    c.sleep = rec.sleep;
-    c.compose = async () => new Map([['s', list]]);
-  });
-  try {
-    env.sp.script = [{ hold: true }, done()];
-    const feeding = feedVerdicts(env, [gateway502]);
-    await run(env.d, bg());
-    await feeding;
-    const x = await execOf(env);
-    assert.equal(x.workflow_status, StatusBlocked);
-    assert.ok((x.blocked_reason ?? '').startsWith(NoUsableModelBlockPrefix), x.blocked_reason);
-    list = ['pi:a', 'pi:b']; // the owner edits the list ...
-    await resumeCurrent(env.d); // ... and continues
-    await run(env.d, bg());
-    assert.deepEqual(models(env), ['a', 'b'], "the edited list's next candidate runs at once");
-    assert.equal((await execOf(env)).workflow_status, StatusCompleted, 'completed on b');
   } finally {
     await env.cleanup();
   }
