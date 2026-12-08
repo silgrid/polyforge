@@ -32,6 +32,8 @@ station's execution engine):
         <name>/schedule.yaml # station runs (docs/reference/schedule-contract.md)
       _authoring/            # not a bundle: the authoring skill the host
         SKILL.md            # page's Workflows view gives its AI session
+      _official.json         # not a bundle: the official lane set, written
+                             # when the Bundle is packed (below)
       develop/               # a shipped bundle
         workflow.yaml        # the lane: the steps, their order, budgets, candidates
         README.md            # the lane's narrative (the daemon never reads it)
@@ -656,7 +658,25 @@ pf workflows --installs                                        # the AIHub's ins
   workflow after the same review — its content hash and every script
   confirmed one by one — and installed for every project; the copy
   records where it came from (`market:<origin>/<name>@v<N>#<hash>`), so
-  work items never depend on the public AIHub.
+  work items never depend on the public AIHub. The version a host takes
+  is the one its own release names as official (below), else the newest
+  whose `contract` this host reads; a lane none of whose versions runs
+  here is listed with the reason (for example 最新 v5 需要契约 3，本主机支持
+  1–2，请升级主机) and cannot be copied.
+- **Official lanes.** A host Bundle carries `workflows/_official.json`,
+  written when the Bundle is packed and covered by its signature:
+  `{version: 1, release, lanes: [{name, kind: lane|schedule, hash,
+  contract}], history: [{name, hash, release}]}` — every lane and schedule
+  the release ships with its content hash (the hash its market archive
+  carries, kept by a copy under its own name), and every official hash of
+  the releases before. A copy or an install of a version whose hash the
+  set names (this release's or an earlier one's) is official: the review
+  is a summary marked 官方 with nothing to confirm item by item, and its
+  looser access counts as confirmed on this host (the claim does not
+  park). Any other version — a copy under another name, a newer version
+  than the host's release, a third party's lane — keeps the full review.
+  A host without the file (a development checkout) or with one it cannot
+  read treats nothing as official.
 
 Clone and install judge the version on the host they run on and refuse
 access looser than the default unless it is confirmed (`--yes`). The

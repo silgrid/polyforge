@@ -81,7 +81,9 @@ pf [--json] workflows market [--open | --close]
   the default is written only with `--yes` — show the owner the looser
   keys the refusal names and let them decide. A confirmed public
   version's keys are recorded on this host, so its pinned work items run
-  here instead of stopping blocked.
+  here instead of stopping blocked. An install of a version this host's
+  release names as official (the plan says `official: released with
+  <release>`) needs no `--yes`.
 - **uninstall** removes the lane's install: a new work item can no
   longer choose it; its pinned work items keep running it.
 - **delete** (the publisher or an admin) takes the workflow out of the
