@@ -1,0 +1,965 @@
+{
+ "comment": "pf-env/1 declarations and what checkEnvDecl (packages/pf-core/src/workflow/envdecl.ts) and check (workflows/_shared/scripts/pfstep/envdecl.py) answer; doc is serialized compactly (JSON.stringify), then each ⟦NAME⟧ is replaced by fill[NAME]: prefix + repeat × times, so no secret-shaped literal sits in this file",
+ "fill": {
+  "GH": {
+   "prefix": "ghp_",
+   "repeat": "Zz9",
+   "times": 12
+  },
+  "AWS": {
+   "prefix": "AKIA",
+   "repeat": "Q7",
+   "times": 8
+  }
+ },
+ "vectors": [
+  {
+   "desc": "a minimal personal environment",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [],
+   "warnings": []
+  },
+  {
+   "desc": "a shared environment with every optional step",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "shared",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_URL",
+      "purpose": "base URL"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ],
+    "health": {
+     "run": "curl -fsS \"$TARGET_URL/health\"",
+     "timeout_minutes": 2
+    },
+    "teardown": {
+     "run": "./teardown.sh"
+    },
+    "e2e": {
+     "run": "npm run e2e",
+     "timeout_minutes": 30
+    },
+    "requires": [
+     "release-env"
+    ]
+   },
+   "problems": [],
+   "warnings": []
+  },
+  {
+   "desc": "a production environment, no vars or credentials",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "production",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [],
+    "credentials": []
+   },
+   "problems": [],
+   "warnings": []
+  },
+  {
+   "desc": "loopback and variables are no address",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "curl http://localhost:8080/x http://127.0.0.1:9/ http://[::1]:3/ ssh \"$USER@$HOST\" bind 0.0.0.0",
+     "timeout_minutes": 5
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [],
+   "warnings": []
+  },
+  {
+   "desc": "an image pinned by digest is no secret",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "docker pull app@sha256:abababababababababababababababababababababababababababababababab",
+     "timeout_minutes": 5
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [],
+   "warnings": []
+  },
+  {
+   "desc": "a github token in a command refuses",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "TOKEN=⟦GH⟧ ./deploy.sh",
+     "timeout_minutes": 5
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "deploy.run: carries a secret-shaped literal (github_token): keep the value on the host and declare only its name"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a key in a purpose and an unknown key both refuse",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "⟦AWS⟧"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ],
+    "extra": "x"
+   },
+   "problems": [
+    "vars[0].purpose: carries a secret-shaped literal (aws_access_key): keep the value on the host and declare only its name",
+    "extra: unknown key (want format, kind, deploy, vars, credentials, health, teardown, e2e, requires)"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a secret under an unknown key still names its field",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ],
+    "notes": {
+     "token": "⟦GH⟧"
+    }
+   },
+   "problems": [
+    "notes.token: carries a secret-shaped literal (github_token): keep the value on the host and declare only its name",
+    "notes: unknown key (want format, kind, deploy, vars, credentials, health, teardown, e2e, requires)"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a secret a repeated key dropped is still found",
+   "text": "{\"format\":\"pf-env/1\",\"kind\":\"personal\",\"kind\":\"personal\",\"deploy\":{\"run\":\"⟦GH⟧\",\"run\":\"./d.sh\",\"timeout_minutes\":1},\"vars\":[],\"credentials\":[],\"format\":\"pf-env/1\"}",
+   "problems": [
+    "declaration: carries a secret-shaped literal (github_token): keep the value on the host and declare only its name"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "not JSON",
+   "text": "{\"format\": \"pf-env/1\",",
+   "problems": [
+    "declaration: not valid JSON"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "not JSON, with a secret",
+   "text": "{\"token\": \"⟦GH⟧\"",
+   "problems": [
+    "declaration: carries a secret-shaped literal (github_token): keep the value on the host and declare only its name",
+    "declaration: not valid JSON"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "NaN is not JSON",
+   "text": "{\"format\":\"pf-env/1\",\"x\":NaN}",
+   "problems": [
+    "declaration: not valid JSON"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a list is no declaration",
+   "text": "[]",
+   "problems": [
+    "declaration: want an object"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "the wrong format",
+   "doc": {
+    "format": "pf-env/2",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "format: want \"pf-env/1\""
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a missing kind",
+   "doc": {
+    "format": "pf-env/1",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "kind: missing"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "an unknown kind",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "staging",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "kind: want personal, shared or production"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a missing deploy",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "deploy: missing"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "deploy without timeout",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./d.sh"
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "deploy.timeout_minutes: missing"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "an unknown key inside deploy",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./d.sh",
+     "timeout_minutes": 1,
+     "retries": 2
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "deploy.retries: unknown key (want run, timeout_minutes)"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a blank command",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": " \n",
+     "timeout_minutes": 1
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "deploy.run: want a command of 1–4000 characters"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a fractional timeout",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./d.sh",
+     "timeout_minutes": 1.5
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "deploy.timeout_minutes: want a whole number of minutes, 1–1440"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a whole float timeout reads as whole",
+   "text": "{\"format\":\"pf-env/1\",\"kind\":\"personal\",\"deploy\":{\"run\":\"./d.sh\",\"timeout_minutes\":2.0},\"vars\":[],\"credentials\":[]}",
+   "problems": [],
+   "warnings": []
+  },
+  {
+   "desc": "a boolean timeout",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./d.sh",
+     "timeout_minutes": true
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "deploy.timeout_minutes: want a whole number of minutes, 1–1440"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a timeout past a day",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./d.sh",
+     "timeout_minutes": 1441
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "deploy.timeout_minutes: want a whole number of minutes, 1–1440"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "e2e outside a shared environment",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ],
+    "e2e": {
+     "run": "npm run e2e",
+     "timeout_minutes": 3
+    }
+   },
+   "problems": [
+    "e2e: only a shared environment runs e2e"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "teardown takes no timeout",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ],
+    "teardown": {
+     "run": "./t.sh",
+     "timeout_minutes": 3
+    }
+   },
+   "problems": [
+    "teardown.timeout_minutes: unknown key (want run)"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a lower-case value name",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "target",
+      "purpose": "p"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "vars[0].name: want ^[A-Z][A-Z0-9_]{1,63}$"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a name in vars and credentials",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "p"
+     }
+    ]
+   },
+   "problems": [
+    "credentials[0].name: TARGET_HOST is declared twice (vars and credentials share one name space)"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a two-line purpose",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "a\nb"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "vars[0].purpose: want one line of 1–200 characters"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "vars is not a list",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": {
+     "TARGET_HOST": "x"
+    },
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "vars: want a list of at most 100 entries"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a requires entry that is no capability id",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ],
+    "requires": [
+     "GUI"
+    ]
+   },
+   "problems": [
+    "requires[0]: want a capability id, ^[a-z][a-z0-9-]{0,39}$"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "a capability listed twice",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ],
+    "requires": [
+     "gui",
+     "gui"
+    ]
+   },
+   "problems": [
+    "requires[1]: gui is listed twice"
+   ],
+   "warnings": []
+  },
+  {
+   "desc": "an IPv4 literal only warns",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "scp app 10.20.30.40:/srv",
+     "timeout_minutes": 5
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [],
+   "warnings": [
+    "deploy.run: an address-shaped literal (ip address): name a variable and keep the value on the host"
+   ]
+  },
+  {
+   "desc": "an IPv6 literal only warns",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ],
+    "health": {
+     "run": "ping -c1 fe80::1:2",
+     "timeout_minutes": 1
+    }
+   },
+   "problems": [],
+   "warnings": [
+    "health.run: an address-shaped literal (ip address): name a variable and keep the value on the host"
+   ]
+  },
+  {
+   "desc": "a URL host, a user@host and a home path warn per field",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "rsync -a dist/ deploy@build.example.com:/home/deploy/app && curl https://api.example.com/hook",
+     "timeout_minutes": 5
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "like /Users/me/site"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [],
+   "warnings": [
+    "deploy.run: an address-shaped literal (url host, user@host, home path): name a variable and keep the value on the host",
+    "vars[0].purpose: an address-shaped literal (home path): name a variable and keep the value on the host"
+   ]
+  },
+  {
+   "desc": "versions, times and action commands are no address",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "npx tool@1.2.3 && echo ::add-mask:: && date 12:30:45 && v1.2.3.4x",
+     "timeout_minutes": 5
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [],
+   "warnings": []
+  },
+  {
+   "desc": "warnings and problems together",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "lab",
+    "deploy": {
+     "run": "ssh 192.168.1.9 deploy",
+     "timeout_minutes": 5
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "the host to deploy to"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "kind: want personal, shared or production"
+   ],
+   "warnings": [
+    "deploy.run: an address-shaped literal (ip address): name a variable and keep the value on the host"
+   ]
+  },
+  {
+   "desc": "a non-ASCII purpose counts characters",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机部署目标主机"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [],
+   "warnings": []
+  },
+  {
+   "desc": "a too long non-ASCII purpose",
+   "doc": {
+    "format": "pf-env/1",
+    "kind": "personal",
+    "deploy": {
+     "run": "./deploy.sh \"$TARGET_HOST\"",
+     "timeout_minutes": 10
+    },
+    "vars": [
+     {
+      "name": "TARGET_HOST",
+      "purpose": "部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部部"
+     }
+    ],
+    "credentials": [
+     {
+      "name": "DEPLOY_TOKEN",
+      "purpose": "the deploy API token"
+     }
+    ]
+   },
+   "problems": [
+    "vars[0].purpose: want one line of 1–200 characters"
+   ],
+   "warnings": []
+  }
+ ]
+}
