@@ -150,9 +150,11 @@ on its `pf ops status --json` row) does not keep the Host busy
 queue every 5 seconds and claims what it has room for. One look now is the
 station's `POST /ops/pull` (the user face only, no verb; [routes](uds-routes.md)).
 The station runs nothing else on a timer: a work item a silent host holds
-is returned with `pf ops end-session`, and a merged ticket's branch, a
-parent whose children finished and a release's gate are a person's (or the
-butler's) to act on.
+is returned with `pf ops end-session`, and a merged ticket's branch and a
+release's gate are a person's (or the butler's) to act on. AIHub itself, in
+the transaction of the status change, moves a ready work item whose
+blocker failed or was canceled to needs_owner and closes a ready parent
+with no lane whose children all finished, none failed.
 
 **`pf ops envs`.** The environments the routed Cell's project declares
 (`.polyforge/envs/<name>.json`, [config.md](config.md)) and this host's
