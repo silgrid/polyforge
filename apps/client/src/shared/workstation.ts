@@ -1,3 +1,4 @@
+import { hostBackgroundLost } from './background-store.ts';
 import { connectionLink } from './connection-status.ts';
 import type { ConnectionLink } from './connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, TurnRefused, WriteRefused } from './contract.ts';
@@ -595,6 +596,7 @@ export class Workstation {
           state.link.up();
         },
         ended: lost => {
+          hostBackgroundLost();
           if (state.stream === stream) state.stream = undefined;
           if (this.active !== state) return;
           if (lost) {

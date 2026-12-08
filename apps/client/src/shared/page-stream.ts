@@ -19,6 +19,11 @@ const closedText = '事件流已关闭。可刷新历史并重新连接会话。
 export const openTimeoutMs = 25_000;
 /** Three of the host's heartbeats (every 5 s, workstation/service/event-stream.ts heartbeatMs) without a frame: dropped. */
 export const idleTimeoutMs = 15_000;
+/**
+ * A page that stalled (a starved process, a busy or frozen tab) runs its due timers before the frames that came
+ * meanwhile are read: a watchdog that fires waits this much more, and any frame read by then keeps the stream.
+ */
+export const stallGraceMs = 50;
 
 /** What the stream's owner hears: its first frame came (`opened`); it ended (`lost`: by itself, with channels still on it). */
 export type StreamHooks = { opened(): void; ended(lost?: string): void };
@@ -94,8 +99,8 @@ type HostNoticeListener = (frame: Record<string, unknown>) => void;
 const hostNotices = new Set<HostNoticeListener>();
 
 /**
- * Listens to the host-wide frames of every page stream: those without a channel other than `stream` and the heartbeat,
- * such as `{type:'host-memory'}`. Returns the unsubscribe.
+ * Listens to the host-wide frames of every page stream: those without a channel other than the heartbeat, such as
+ * `{type:'host-memory'}`, and each stream's first frame, `{type:'stream'}`. Returns the unsubscribe.
  */
 export function onHostNotice(listener: HostNoticeListener): () => void {
   hostNotices.add(listener);
@@ -210,7 +215,9 @@ export class PageStream {
   private async read() {
     let timedOut = false;
     const abort = () => { timedOut = true; this.controller.abort(); };
-    let timer = setTimeout(abort, openTimeoutMs);
+    // Each frame read replaces `timer`, so one read within the grace clears it.
+    const expire = () => { timer = setTimeout(abort, stallGraceMs); };
+    let timer = setTimeout(expire, openTimeoutMs);
     let text = closedText;
     let reason: StreamEnd = 'host';
     try {
@@ -218,7 +225,7 @@ export class PageStream {
       for await (const value of sse(body)) {
         if (this.ended) break;
         clearTimeout(timer);
-        timer = setTimeout(abort, idleTimeoutMs);
+        timer = setTimeout(expire, idleTimeoutMs);
         const frame = record(value);
         this.lastFrameAt = Date.now();
         if (frame.type === 'heartbeat') this.heartbeats++;
@@ -230,6 +237,7 @@ export class PageStream {
           countLoginStreams(Number.isSafeInteger(frame.mine) && (frame.mine as number) >= 1 ? { stream: this, mine: frame.mine as number } : undefined);
           this.id.resolve(frame.id);
           this.hooks.opened();
+          for (const listener of hostNotices) try { listener(frame); } catch { /* the notice is lost */ }
           continue;
         }
         if (frame.channel === undefined && frame.type !== 'heartbeat') {

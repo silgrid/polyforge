@@ -362,7 +362,7 @@ function fakeResponse() {
 
 test('the stream counts: opened, refused at 64, cut for a backlog; the self mark needs the same login', { timeout: 10_000 }, () => {
   const shells = new WorkspaceShell(tmpdir(), () => true);
-  const events = createEventStreams({ active: () => true, session: () => undefined, host: () => { throw new Error('no host'); }, shells });
+  const events = createEventStreams({ active: () => true, session: () => undefined, host: () => { throw new Error('no host'); }, shells, backgrounds: () => [] });
   const responses = Array.from({ length: 64 }, (_, i) => {
     const res = fakeResponse();
     events.open(res as unknown as ServerResponse, i < 2 ? 'mine' : 'theirs');
