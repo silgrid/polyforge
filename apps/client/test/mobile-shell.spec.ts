@@ -312,7 +312,7 @@ test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyf
   expect(await toasts()).toEqual([]);
 });
 
-// The top bar in the app (dev.30 M-NAV, design M-DESIGN): 工单, 团队消息, 文件, the terminal and the theme menu, each 36 px
+// The top bar in the app: 工单, 团队消息, 文件, the terminal and the theme menu, each 36 px
 // wide and touching, all inside the window at 360 px too; files and the terminal open over the whole width, and back
 // closes them.
 test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; files and the terminal open full width and back closes them',
