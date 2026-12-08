@@ -222,7 +222,7 @@ export async function checkServerChange(core: CellCore, newServer: string, newKe
 async function verifyServerChange(core: CellCore, next: string, what: string, cur: string): Promise<string> {
   if (core.profile === '' || core.profile === DefaultProfile) {
     throw conflict(
-      `${what}: the server changed from ${cur} to ${next} — the default Cell never changes its AIHub in place (its address is the Host's own); nothing was applied`,
+      `${what}: the server changed from ${cur} to ${next} — a Cell never changes its AIHub in place; create a new profile for the other AIHub (this Cell keeps serving ${cur}; nothing was applied)`,
     );
   }
   if (core.pendingKey !== '') {
