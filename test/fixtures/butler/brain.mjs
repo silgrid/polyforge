@@ -33,6 +33,11 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
+/** Ends a watcher and the pf it may be running: it leads a process group of its own. */
+function end(pid) {
+  try { process.kill(-pid, 'SIGTERM'); } catch { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } }
+}
+
 /**
  * One session's model. `selfTurn(work)` is the front end's turn of its own (the harness's wake): it runs `work`, which
  * answers the reply text, inside a turn.
@@ -71,11 +76,12 @@ export function createBrain({ sessionId, harness, selfTurn }) {
     if (!memory.watch || watcher) return;
     const lock = memory.dir ? join(memory.dir, 'watch.pid') : '';
     const old = lock && existsSync(lock) ? Number(readFileSync(lock, 'utf8').trim()) : 0;
-    if (old > 0 && old !== process.pid && alive(old)) { try { process.kill(old, 'SIGTERM'); } catch { /* gone */ } }
+    if (old > 0 && old !== process.pid && alive(old)) end(old);
     for (let i = 0; i < 50 && old > 0 && alive(old); i++) spawnSync('sleep', ['0.1']);
     const minutes = process.env.FAKE_BUTLER_MINUTES;
     const command = minutes ? memory.watch.replace(/--max-minutes \d+/, `--max-minutes ${minutes}`) : memory.watch;
-    const child = spawn('sh', ['-c', command], { stdio: ['ignore', 'pipe', 'pipe'] });
+    // exec: the watcher is the group's leader, so its pid in watch.pid names the group
+    const child = spawn('sh', ['-c', `exec ${command}`], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     watcher = child;
     let out = '';
     child.stdout.on('data', chunk => { out += chunk; });
@@ -161,11 +167,14 @@ export function createBrain({ sessionId, harness, selfTurn }) {
     return '收到。';
   }
 
+  // A harness's background task ends with its process; a kill -9 of this one leaves it to the next process (startWatch).
+  process.on('exit', () => { if (watcher?.pid) end(watcher.pid); });
+  for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(signal, () => process.exit(143));
   return {
     prompt,
     tokens() {
       try { return Number(readFileSync(join(control, 'tokens'), 'utf8').trim()) || 10_000; } catch { return 10_000; }
     },
-    stop() { watcher?.kill('SIGTERM'); },
+    stop() { if (watcher?.pid) end(watcher.pid); },
   };
 }
