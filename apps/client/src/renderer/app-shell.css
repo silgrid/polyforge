@@ -31,10 +31,8 @@
 /* A press on a drag region never reaches the page: while the version popover is open the two rows do not move the
    window, so a click there closes it (SettingsVersionPopover.tsx). */
 :root[data-titlebar='inset']:has(.pf-version:popover-open) :is(.shell-topbar, .shell-brand) { -webkit-app-region: no-drag; }
-:root[data-titlebar='inset'] .shell-brand {
-  padding-inline-start: max(12px, var(--titlebar-inset));
-  padding-bottom: calc(var(--shell-brand-height) - var(--shell-lights-height));
-}
+/* Windowed, the mark and name centre in the whole block, beside the traffic lights rather than in their row. */
+:root[data-titlebar='inset'] .shell-brand { padding-inline-start: max(12px, var(--titlebar-inset)); }
 /* Full screen hides the traffic lights: the mark and name centre in the whole block (owner 12-06, polyforge#313); the
    window keeps the lights' row (only full screen was off, owner's choice). */
 :root[data-titlebar='inset'][data-fullscreen] .shell-brand { padding-bottom: 0; }
@@ -126,8 +124,8 @@
 .shell-rail-links .shell-button[aria-current='page'] { color: var(--text); background: var(--nav-active); }
 .shell-projects-heading { display: flex; align-items: center; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold, 700); min-height: 20px; }
 .shell-projects-heading .shell-icon-button { min-height: 20px; }
-/* 工作空间 and 普通对话 are one level of section title (owner 2026-12-01): 12px/700 muted, each folds its groups with a
-   chevron, and both start at the rail's edge so their chevrons and names line up. */
+/* polyforge, 工作空间 and 对话 are one level of section title: 12px/700 muted, each folds its groups with a
+   chevron, and all start at the rail's edge so their chevrons and names line up. */
 .shell-section-toggle { flex: 1; min-width: 0; justify-content: start; gap: 6px; }
 .shell-section-toggle .shell-icon { width: 13px; height: 13px; }
 .shell-section-toggle, .shell-general-group > .shell-directory-head > .shell-directory-toggle { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold, 700); color: var(--muted); }
@@ -170,10 +168,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Every group's sessions — a workspace's, 普通对话's, a directory's — hang off its header by one indent and guide line. */
+/* Every group's sessions — a workspace's, 对话's, a directory's — hang off its header by one indent and guide line. */
 .shell-directory-rows { display: grid; gap: 1px; margin: 2px 0 4px 10px; padding-inline-start: 4px; border-inline-start: 1px solid var(--line); }
 .shell-general-group { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 3px; }
-/* 普通对话 reads as a section title, as 工作空间 does (its type is with .shell-section-toggle); its rows keep the group indent. */
+/* 对话 reads as a section title, as 工作空间 does (its type is with .shell-section-toggle); its rows keep the group indent. */
 /* A session row (SessionRows.tsx, after pi-web's session list): a status before the title, the latest message's time under
    it, and the 「⋯」 at its end. The item carries the row's background, so the menu shares it. */
 .shell-session-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: 4px; }
@@ -317,6 +315,36 @@
 :root[data-titlebar='inset'] .app-shell[data-rail-folded] .shell-topbar {
   padding-inline-start: max(10px, calc(var(--titlebar-inset) - var(--shell-rail-width))); }
 
+/* Two cards side by side in rank, polyforge (the four pages) then 工作空间, then 对话: a card's chevron folds it; its
+   items carry no arrow and start one indent in, under the card's name. */
+.shell-polyforge-card { flex: none; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.shell-polyforge-card .shell-rail-links { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
+.shell-rail-links .shell-button { padding-inline-start: 25px; }
+:is(.shell-workspace, .shell-directory-section .shell-directory, .shell-deleted-section .shell-directory) > .shell-directory-head > .shell-directory-toggle {
+  padding-inline-start: 25px; }
+.shell-workspace > .shell-directory-rows { margin-inline-start: 31px; }
+.shell-general-rows { margin-inline-start: 12px; }
+/* The folded strip: polyforge, 工作空间 and 对话 as icons; each opens its flyout beside the strip. */
+.app-shell[data-rail-folded] .shell-polyforge-card { display: none; }
+.shell-fold-strip { display: grid; gap: 2px; justify-items: center; }
+.shell-fold-card > .shell-icon-button { width: 36px; min-height: 32px; }
+.shell-fold-card > .shell-icon-button[aria-expanded='true'] { color: var(--text); background: var(--nav-active); }
+.shell-fold-card > .shell-icon-button .shell-icon { width: 16px; height: 16px; }
+.shell-flyout { position: fixed; z-index: 20; left: calc(var(--shell-rail-width) + 4px); width: 264px; max-height: calc(100dvh - 16px);
+  overflow: auto; padding: 4px 6px 6px; border: 1px solid var(--line); border-radius: var(--desktop-menu-radius);
+  background: var(--sub); box-shadow: var(--desktop-menu-shadow); line-height: 1.55; }
+.shell-flyout-head { display: flex; align-items: center; gap: 1px; min-height: 28px; padding-inline-start: 6px; color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold, 700); }
+.shell-flyout-head > span { flex: 1; }
+.app-shell[data-rail-folded] .shell-flyout .shell-filter { display: flex; }
+.shell-flyout .shell-flyout-head .shell-filter-toggle { opacity: 1; }
+.shell-flyout .shell-rail-links { border: 0; margin: 0; padding: 0; }
+.app-shell[data-rail-folded] .shell-flyout .shell-rail-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+/* In a flyout the card's name is its head, with no chevron before it: its items start at the head's edge. */
+.app-shell[data-rail-folded] .shell-flyout .shell-rail-links .shell-button { justify-content: start; padding-inline: 6px; }
+.shell-flyout .shell-workspace > .shell-directory-head > .shell-directory-toggle { padding-inline-start: 6px; }
+.shell-flyout .shell-workspace > .shell-directory-rows { margin-inline-start: 12px; }
+
 .shell-topbar {
   grid-column: 3;
   grid-row: 1;
@@ -450,16 +478,18 @@
 @media (max-width: 350px) {
   .shell-station-menu summary .shell-icon:first-child { display: none; }
 }
-/* A phone: the host is its icon (its name in the menu and the button's name) and its state's dot, never
-   squeezed by the tools beside it. */
-.app-shell[data-phone] .shell-station-menu { flex: none; }
-.app-shell[data-phone] .shell-station-menu summary :is(span:not(.shell-station-dot), .shell-icon:last-child) { display: none; }
-.app-shell[data-phone] .shell-station-menu summary { justify-content: center; min-width: 40px; }
-.app-shell[data-phone] .shell-station-menu summary .shell-icon:first-child { display: block; width: 18px; height: 18px; }
+/* A phone: the host's icon, its state's dot, its short name and the chevron; the name gives way first (cut with an
+   ellipsis), then at the narrowest width the icon, never the tools beside it. */
+.app-shell[data-phone] .shell-station-menu { flex: 0 1 auto; min-width: 0; max-width: none; }
+.app-shell[data-phone] .shell-station-menu summary { justify-content: start; min-width: 40px; gap: 4px; padding-inline: 6px 4px; }
+.app-shell[data-phone] .shell-station-menu summary .shell-icon:first-child { display: block; flex: none; width: 18px; height: 18px; }
+.app-shell[data-phone] .shell-station-menu summary span:not(.shell-station-dot) { order: 2; flex: 0 1 auto; max-width: none; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
+.app-shell[data-phone] .shell-station-menu summary svg:last-of-type { order: 3; flex: none; }
+.app-shell[data-phone] .shell-mobile-nav { flex: none; }
 .shell-station-dot { display: none; }
-.app-shell[data-phone] .shell-station-menu summary { position: relative; }
-.app-shell[data-phone] .shell-station-dot { position: absolute; inset-block-start: 7px; inset-inline-end: 7px; display: block; width: 7px; height: 7px;
+.app-shell[data-phone] .shell-station-dot { order: 1; display: block; flex: none; width: 7px; height: 7px;
   border-radius: 50%; background: var(--green); }
+@media (max-width: 370px) { .app-shell[data-phone] .shell-station-menu summary .shell-icon:first-child { display: none; } }
 .app-shell[data-phone] .shell-station-dot[data-state='down'] { background: var(--amber); }
 .app-shell[data-phone] .shell-station-dot[data-state='off'] { background: var(--red); }
 
@@ -520,7 +550,7 @@
   .shell-rail .shell-workspace-name { font-size: calc(14px * var(--pf-ui-scale, 1)); }
   .shell-brand { margin-bottom: 3px; }
   /* The page links 36 px, touching: a fifth less than the drawer's other one-line rows, so the sessions start higher. */
-  .shell-rail-links { gap: 0; padding-bottom: 2px; margin-bottom: 2px; }
+  .shell-rail-links, .shell-polyforge-card { gap: 0; padding-bottom: 2px; margin-bottom: 2px; }
   .shell-rail-links .shell-button { min-height: 36px; }
   .shell-rail .shell-directory { margin-block: 0; }
   .shell-rail .shell-directory-rows { gap: 0; margin-block: 1px 2px; }

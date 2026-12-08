@@ -208,11 +208,11 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   expect(await style(page, 'html', '--titlebar-inset')).toBe('78px');
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('78px');
   expect((await page.locator('.shell-brand-mark').boundingBox())!.x).toBeGreaterThanOrEqual(78);
-  // The traffic lights centre in the brand block's top 48px (main/window-chrome.ts y 16), and so do its mark and name; the
-  // block itself reaches the session tab bar's bottom line (42 + 32); the toolbar beside it is 42px.
+  // The traffic lights centre in the brand block's top 48px (main/window-chrome.ts y 16); the mark and name centre in the
+  // whole block beside them, which reaches the session tab bar's bottom line (42 + 32); the toolbar beside it is 42px.
   expect((await page.locator('.shell-brand').boundingBox())!.height).toBe(74);
   const mark = (await page.locator('.shell-brand-mark').boundingBox())!;
-  expect(Math.abs(mark.y + mark.height / 2 - 24)).toBeLessThanOrEqual(1);
+  expect(Math.abs(mark.y + mark.height / 2 - 37)).toBeLessThanOrEqual(1);
   expect((await page.locator('.shell-topbar').boundingBox())!.height).toBe(42);
   expect(await style(page, '.shell-topbar', '-webkit-app-region')).toBe('drag');
   // The brand row is only the mark, so it moves the window too; every control in the toolbar stays clickable.
@@ -223,8 +223,8 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   await page.locator('.shell-station-menu summary').click();
   expect(await style(page, '.shell-station-popover', '-webkit-app-region')).toBe('no-drag');
   await page.keyboard.press('Escape');
-  // Full screen hides the traffic lights, and their room goes with them: the mark and name centre in the whole 74px
-  // block then (owner 12-06, polyforge#313), as in a browser; out of full screen they go back to the lights' row.
+  // Full screen hides the traffic lights, and their room goes with them: the mark and name move to the block's left edge,
+  // still centred in it, as in a browser; out of full screen they go back beside the lights.
   await page.evaluate(() => (window as unknown as { fullScreen: (on: boolean) => void }).fullScreen(true));
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('12px');
   await expect(page.locator('html')).toHaveAttribute('data-fullscreen', '');
@@ -235,7 +235,7 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('78px');
   await expect(page.locator('html')).not.toHaveAttribute('data-fullscreen');
   const windowed = (await page.locator('.shell-brand-mark').boundingBox())!;
-  expect(Math.abs(windowed.y + windowed.height / 2 - 24)).toBeLessThanOrEqual(1);
+  expect(Math.abs(windowed.y + windowed.height / 2 - 37)).toBeLessThanOrEqual(1);
   // With the sidebar folded away the toolbar is the window's top left (the lights sit 3px below its 42px centre).
   await page.setViewportSize({ width: 700, height: 800 });
   expect(await style(page, '.shell-topbar', 'padding-left')).toBe('78px');
@@ -287,7 +287,7 @@ test('chrome stays out of a selection: Ctrl/⌘+A selects the conversation, not 
   const selected = await page.evaluate(() => getSelection()?.toString() ?? '');
   expect(selected).toContain('历史提问');
   expect(selected).toContain('Pi 历史回答');
-  for (const chrome of ['工作空间', '普通对话', '会话导航', '刷新会话']) expect(selected, chrome).not.toContain(chrome);
+  for (const chrome of ['工作空间', '对话', '会话导航', '刷新会话']) expect(selected, chrome).not.toContain(chrome);
   // The composer stays an ordinary text field.
   const composer = page.getByRole('textbox', { name: '消息', exact: true });
   await composer.fill('可选中的草稿');
@@ -392,10 +392,10 @@ test('the rail\'s foot is 设置, 端口 and 收起侧栏 as icons together at i
   expect(boxes[2].left).toBeGreaterThan(boxes[1].right);
 });
 
-// 收起侧栏 folds the rail to a strip of icons — the brand's, the four pages', 设置, 端口 and 展开侧栏, each titled —,
-// the workspaces and sessions out of it; the fold is this device's (its storage), kept over a reload, and 展开侧栏 or
-// the keyboard brings the rail back at its width.
-test('收起侧栏 folds the rail to a strip of titled icons, kept over a reload; 展开侧栏 brings it back', async ({ page }) => {
+// 收起侧栏 folds the rail to a strip of icons — the brand's, the three cards' (polyforge, 工作空间, 对话; each opens a
+// flyout, rail-cards.spec.ts), 设置, 端口 and 展开侧栏 —, the pages' links, workspaces and sessions out of it; the fold is
+// this device's (its storage), kept over a reload, and 展开侧栏 or the keyboard brings the rail back at its width.
+test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展开侧栏 brings it back', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   const width = Math.round((await rail(page).boundingBox())!.width);
@@ -405,18 +405,18 @@ test('收起侧栏 folds the rail to a strip of titled icons, kept over a reload
   const folded = async () => {
     expect(Math.round((await rail(page).boundingBox())!.width)).toBeLessThanOrEqual(56);
     await expect(rail(page).locator('.shell-session-list')).toBeHidden();
-    await expect(rail(page).locator('.shell-projects-heading')).toBeHidden();
+    await expect(rail(page).locator('.shell-projects-heading:visible')).toHaveCount(0);
     await expect(rail(page).locator('.shell-brand-mark')).toBeVisible();
     await expect(rail(page).locator('.shell-brand-text')).toBeHidden();
     await expect(page.getByRole('separator', { name: '调整会话导航宽度' })).toHaveCount(0);
-    for (const [name, title] of [['工单入口', '工单'], ['记忆', '记忆'], ['工作流', '工作流'], ['AIHub', 'AIHub'], ['设置', '设置'],
-      ['端口', '端口'], ['展开侧栏', '展开侧栏']]) {
+    for (const name of ['polyforge', '工作空间', '对话', '设置', '端口', '展开侧栏']) {
       const button = rail(page).getByRole('button', { name, exact: true });
       await expect(button).toBeVisible();
-      await expect(button).toHaveAttribute('title', title);
+      if (['设置', '端口', '展开侧栏'].includes(name)) await expect(button).toHaveAttribute('title', name);
       const box = (await button.boundingBox())!;
       expect(box.x + box.width, name).toBeLessThanOrEqual(56);
     }
+    for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toHaveCount(0);
     expect((await page.locator('.shell-topbar').boundingBox())!.x).toBeLessThanOrEqual(62);
   };
   await folded();
