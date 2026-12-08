@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/host-login.ts, apps/client/src/renderer/browser-transport.ts, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/settings/aihub-client.ts, apps/client/src/renderer/settings/workstation-settings-client.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts
+// carries: apps/client/src/renderer/host-login.ts, apps/client/src/renderer/browser-transport.ts, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/settings/aihub-client.ts, apps/client/src/renderer/settings/workstation-settings-client.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/RunPane.tsx, apps/client/src/renderer/WorkItemParts.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
@@ -37,7 +37,7 @@ async function enterKey(page: Page) {
  * The login expires at the first GET of any of `urls` (the page's own read): the cookie goes, and that read gets the
  * station's 401. Whatever else the page reads meanwhile meets the lost login too and waits for the same prompt.
  */
-async function expireAt(page: Page, ...urls: string[]) {
+async function expireAt(page: Page, ...urls: (string | ((url: URL) => boolean))[]) {
   let expired = false;
   for (const url of urls) {
     await page.route(url, async route => {
@@ -71,7 +71,9 @@ test('memory: the workspaces and memory reads that meet an expired login wait fo
 
 test('work items: the list read that meets an expired login waits for the key, then lists', async ({ page, request }) => {
   await signIn(page);
-  await expireAt(page, '**/api/polyforge/work-items?*');
+  // The 运行态 panel beside the conversation reads the analyses waiting for the owner (status=needs_owner) as it opens:
+  // the login expires at the work page's own list read.
+  await expireAt(page, url => url.pathname === '/api/polyforge/work-items' && url.searchParams.get('status') !== 'needs_owner');
   await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
   await enterKey(page);
   await expect(page.getByRole('region', { name: '工单列表', exact: true })).toContainText('检查 polyforge 的发布说明');
