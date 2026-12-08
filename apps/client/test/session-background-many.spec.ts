@@ -1,0 +1,101 @@
+// carries: apps/client/src/shared/background-store.ts, apps/client/src/renderer/session-activity.ts, apps/client/src/renderer/SessionRows.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/App.tsx, apps/workstation/service/event-stream.ts, apps/workstation/service/host.ts, apps/workstation/service/station.ts
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+
+// Six idle sessions with background work open at once — four panes and two more tabs — against a real host service
+// (test/conn-host-server.mjs): a page watches at most four sessions, yet the host reports every session's background
+// work to the page's one stream, so each one's status follows at once: the panes' running count, and for all six the
+// tab's and the sidebar row's mark. The session list is frozen after its first read, so no poll can be what updates them.
+
+const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 3;
+const base = `http://127.0.0.1:${port}`;
+let server: ChildProcess | undefined;
+const names = ['后台一', '后台二', '后台三', '后台四', '后台五', '后台六'];
+
+test.describe.configure({ mode: 'serial' });
+test.use({ viewport: { width: 2200, height: 980 } });
+
+test.beforeAll(async () => {
+  test.setTimeout(180_000);
+  server = spawn(process.execPath, ['test/conn-host-server.mjs'], { env: { ...process.env, CONN_PORT: String(port) }, stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise<void>((resolve, reject) => {
+    server!.once('exit', code => reject(new Error(`conn-host-server exited ${code}`)));
+    server!.stdout!.on('data', chunk => { if (String(chunk).includes('listening')) resolve(); });
+  });
+});
+test.afterAll(() => { server?.kill('SIGTERM'); });
+
+async function control(page: Page, path: string, data: Record<string, unknown> = {}) {
+  const response = await page.request.post(`${base}/__conn/${path}`, { data });
+  expect(response.ok(), `${path}: ${await response.text()}`).toBe(true);
+  return response.json() as Promise<Record<string, unknown>>;
+}
+const task = (n: number, status = 'running') => ({ taskId: `bg-${n}`, kind: 'bash', label: `npm run job-${n}`, status, startedAt: Date.now() });
+const sidebar = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const row = (page: Page, name: string) => sidebar(page).getByRole('button', { name: new RegExp(`^${name}`) }).first();
+const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
+const marked = (place: Locator) => place.locator('[data-activity="background"]');
+const panes = (page: Page) => page.locator('.conversation-pane');
+const count = (pane: Locator) => pane.locator('.session-meta .session-state-count');
+
+async function split(pane: Locator) {
+  await pane.locator('summary[aria-label="窗格布局"]').click();
+  await pane.getByRole('button', { name: '上下分屏', exact: true }).click();
+}
+
+test('six idle sessions with background work: every one\'s tab and sidebar mark, and each pane\'s count, follow at once', async ({ page }) => {
+  test.setTimeout(120_000);
+  const ids: string[] = [];
+  for (const [i, name] of names.entries()) {
+    const { id } = await control(page, 'session', { name }) as { id: string };
+    ids.push(id);
+    await control(page, 'prompt', { id, text: `准备 ${name}` });
+    await control(page, 'background', { id, task: task(i + 1) });
+  }
+  // The sidebar's list read every 5 s answers as its first read did from then on.
+  let frozen: string | undefined;
+  await page.route(url => url.pathname === '/api/sessions', async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    frozen ??= await (await route.fetch()).text();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: frozen });
+  });
+
+  await page.goto(`${base}/app/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('conn-fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await row(page, names[0]).click();
+  for (const name of names.slice(1, 4)) {
+    await split(page.locator('.conversation-pane[data-selected="true"]'));
+    await row(page, name).click();
+  }
+  await expect(panes(page)).toHaveCount(4);
+  for (const name of names.slice(4)) await row(page, name).click();
+  // Panes show 一, 二, 三 and 六; 四 and 五 are tabs behind 六.
+  await expect(tab(page, names[5])).toHaveAttribute('aria-selected', 'true');
+  for (const pane of [0, 1, 2, 3]) await expect(count(panes(page).nth(pane))).toHaveText(' · 1');
+  for (const name of names) {
+    await expect(marked(row(page, name)), `${name} in the sidebar`).toHaveCount(1);
+    await expect(marked(tab(page, name)), `${name}'s tab`).toHaveCount(1);
+  }
+
+  // Each change shows within 2 s, panes or not.
+  const soon = { timeout: 2_000 };
+  await control(page, 'background', { id: ids[4], task: task(5, 'completed') });
+  await expect(marked(row(page, names[4]))).toHaveCount(0, soon);
+  await expect(marked(tab(page, names[4]))).toHaveCount(0, soon);
+  await control(page, 'background', { id: ids[3], task: task(14) });
+  await control(page, 'background', { id: ids[3], task: task(4, 'completed') });
+  await control(page, 'background', { id: ids[4], task: task(15) });
+  await expect(marked(tab(page, names[4]))).toHaveCount(1, soon);
+  await expect(marked(row(page, names[3]))).toHaveCount(1, soon);
+  await control(page, 'background', { id: ids[1], task: task(12) });
+  await expect(count(panes(page).nth(1))).toHaveText(' · 2', soon);
+  await control(page, 'background', { id: ids[5], task: task(6, 'failed') });
+  await expect(count(panes(page).nth(3))).toHaveCount(0, soon);
+  await expect(marked(tab(page, names[5]))).toHaveCount(0, soon);
+  await expect(marked(row(page, names[5]))).toHaveCount(0, soon);
+  for (const name of [names[0], names[1], names[2], names[3], names[4]]) await expect(marked(row(page, name))).toHaveCount(1);
+});

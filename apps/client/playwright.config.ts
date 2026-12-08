@@ -6,8 +6,9 @@ import { defineConfig } from '@playwright/test';
 // Parallel slots: every Playwright worker has a fixture server of its own (a spec drives that server's state through
 // /__fixture/reset, /__fixture/emit and the like, so two workers on one server would step on each other). The runner
 // starts one server per slot, slot i on base + SLOT_PORTS·i, the base CLIENT_FIXTURE_PORT (default 31866); a spec's own
-// servers sit on that slot's next ports (pwa-host +1, connection-offline +7, session-reply-replay +8, engine-down +11,
-// session-turn-status +9, debug-pool +13, pool-hint +14 and +15, session-activity +16, host-cookie-ports +17 and +18;
+// servers sit on that slot's next ports (pwa-host +1, session-gap-stale +2, session-background-many +3,
+// connection-offline +7, session-reply-replay +8, engine-down +11, session-turn-status +9, debug-pool +13,
+// pool-hint +14 and +15, session-activity +16, host-cookie-ports +17 and +18;
 // test/playwright-slots.test.ts keeps every offset below SLOT_PORTS), so a slot
 // owns a block of SLOT_PORTS ports. The worker count is CLIENT_BROWSER_WORKERS, by default a quarter of the
 // cores the 1-minute load leaves free, 1 to 6 (a conservative share of a shared machine); `--workers N` can only lower

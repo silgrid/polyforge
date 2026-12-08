@@ -1,0 +1,67 @@
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/shared/workstation.ts, apps/workstation/service/event-stream.ts, apps/workstation/service/host.ts
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+// The page against a real host service behind a proxy that takes the network away (test/conn-host-server.mjs): a reply
+// that was streaming when the connection dropped, then ended while the page was away, with more than the host keeps
+// since, comes back as a turn still running with no reply being written. The half reply the page showed goes as soon
+// as the history read holds the whole one: it never waits for the turn's next reply, and the reply shows once.
+
+const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 2;
+const base = `http://127.0.0.1:${port}`;
+let server: ChildProcess | undefined;
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async () => {
+  test.setTimeout(180_000);
+  server = spawn(process.execPath, ['test/conn-host-server.mjs'], { env: { ...process.env, CONN_PORT: String(port) }, stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise<void>((resolve, reject) => {
+    server!.once('exit', code => reject(new Error(`conn-host-server exited ${code}`)));
+    server!.stdout!.on('data', chunk => { if (String(chunk).includes('listening')) resolve(); });
+  });
+});
+test.afterAll(() => { server?.kill('SIGTERM'); });
+
+async function control(page: Page, path: string, data: Record<string, unknown> = {}) {
+  const response = await page.request.post(`${base}/__conn/${path}`, { data });
+  expect(response.ok(), `${path}: ${await response.text()}`).toBe(true);
+  return response.json() as Promise<Record<string, unknown>>;
+}
+const hostLog = async (page: Page) => (await (await page.request.get(`${base}/__conn/log`)).json()) as { method: string; url: string }[];
+
+test('a gap the host cannot fill while the turn runs a tool drops the stale half reply with the history read, once', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { id } = await control(page, 'session', { name: '缺口' }) as { id: string };
+  await page.goto(`${base}/app/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('conn-fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('button', { name: /^缺口/ }).first().click();
+  const pane = page.locator('.conversation-pane[data-selected="true"]');
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 缺口');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(pane.getByText('hold 缺口', { exact: true })).toBeVisible();
+  await control(page, 'emit', { id, text: '甲乙半截' });
+  await expect(pane.locator('[data-streaming]')).toContainText('甲乙半截');
+
+  await control(page, 'network', { offline: true });
+  // Away: the reply ends with a call, the call starts, and the host's journal moves past everything the page saw.
+  await control(page, 'event', { id, event: { type: 'message_end', message: { role: 'assistant', stopReason: 'toolUse', timestamp: Date.now(),
+    content: [{ type: 'text', text: '甲乙半截写完' }, { type: 'toolCall', id: 'call-gap', name: 'bash', arguments: { command: 'sleep 60' } }] } } });
+  await control(page, 'event', { id, event: { type: 'tool_execution_start', toolCallId: 'call-gap', toolName: 'bash', args: { command: 'sleep 60' } } });
+  await control(page, 'flood', { id, count: 2100 });
+  const before = (await hostLog(page)).length;
+  await control(page, 'network', { offline: false });
+
+  // The watch could not catch up: the page reads the history, which holds the whole reply.
+  await expect.poll(async () => (await hostLog(page)).slice(before).some(row => row.method === 'GET' && row.url.startsWith(`/api/sessions/${id}`)),
+    { timeout: 30_000 }).toBe(true);
+  await expect(pane.getByText('甲乙半截写完', { exact: true })).toHaveCount(1, { timeout: 15_000 });
+  await expect(pane.locator('[data-streaming]')).toHaveCount(0, { timeout: 5_000 });
+  await expect(pane.getByText('甲乙半截', { exact: true })).toHaveCount(0);
+  // The turn still runs its call.
+  await expect(pane.getByRole('button', { name: '停止', exact: true })).toBeVisible();
+});
