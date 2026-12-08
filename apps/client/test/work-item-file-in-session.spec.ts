@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/work-ref.ts, apps/client/src/renderer/SafeSessionMarkdown.tsx
+// carries: apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/work-ref.ts, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/WorkItemParts.tsx
 // 建工单's 「在会话里建」: beside the form, a new session in the workspace of this host that maps the chosen AIHub·项目,
 // its message box holding the opening words; none mapped says so and opens nothing, several are offered. A reply's
 // `project#N` opens that work item on the work page.
