@@ -1,7 +1,6 @@
 // Go: internal/polyforge/driver/relay.go — the owner-message relay (workflow contract v2, design §2.2 and §5.2,
 // orchestration O-9; polyforge#286 dev.29 D2d). The owner talks to the CURRENT step's agent at any time: the
-// message is appended to runtime-state/asks.jsonl first (a reply while an ask of the current dispatch is open, a
-// message otherwise) and the owner_message event emitted; then a live dispatch takes it through the harness's own
+// message is appended to runtime-state/asks.jsonl first and the owner_message event emitted; then a live dispatch takes it through the harness's own
 // message channel, or — no live process — the plan pass resumes the session with it in the first prompt. A message
 // counts as DELIVERED only when its marker is observed in the harness's stream (the delivery watch).
 //
@@ -17,7 +16,6 @@ import { at as crashAt } from '@polyforge/pf-core/crashpoint';
 import type { driver } from '../../seams/index.ts';
 import type { Delivery } from '../../spawn/index.ts';
 import type { WakeUp } from '../../supervise/index.ts';
-import { fact } from '../loop/index.ts';
 import { ownerMessageText, type RelayRun } from '../prompt/index.ts';
 import {
   StatusBlocked,
@@ -25,15 +23,13 @@ import {
   isTerminalStatus,
   stamp,
   stepOf,
-  wakeLoopLocked,
   type DriverCore,
   type RelayRequest,
   type RelayTaken,
 } from '../state/index.ts';
-import { ownerWait } from './ask.ts';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { errText, hasCause, wrapText } from './internal.ts';
-import { endedAwaitingOwner } from './wake.ts';
+import { endedBlockedBeforeMessage } from './wake.ts';
 
 /**
  * Go's unbuffered relay channel, on TS's queue: a request the loop has taken (relayTake started on it) is
@@ -83,7 +79,7 @@ async function firstOf<T>(p: Promise<T>, ms: number, signal: AbortSignal): Promi
   }
 }
 
-/** EvOwnerMessage: an owner message was recorded for the current step — `{at, step, spawn_n, kind, ask_at?, by, text}`. */
+/** EvOwnerMessage: an owner message was recorded for the current step — `{at, step, spawn_n, kind, by, text}`. */
 export const EvOwnerMessage = 'owner_message';
 /**
  * EvDelivered: an owner message reached the step's conversation — `{at, msg_at, step, spawn_n, kind, disposition,
@@ -103,12 +99,21 @@ export const relayTakeBound = 20_000;
 /** How long a caller waits for the delivery confirmation before answering "accepted, confirmation pending", in ms. */
 export const relayConfirmBound = 3_000;
 
+/** DefaultRelayPoll is how often a running dispatch re-checks its owner-message deliveries, in ms. */
+export const DefaultRelayPoll = 1000;
+
+/** The dispatch poll interval of the relay's delivery check in ms (cfg.relayPollMs, else DefaultRelayPoll). */
+export function relayPollMs(d: DriverCore): number {
+  const ms = d.cfg.relayPollMs ?? 0;
+  return ms > 0 ? ms : DefaultRelayPoll;
+}
+
 /** The disposition of a message no live process took: the plan pass resumes the session with it. */
 export const dispositionResume = 'resume';
 
 /**
  * Go: ErrInvalidOwnerMessage — marks an owner message refused for its own shape (empty, over
- * capsule.MaxOwnerMessageBytes, the reserved automatic-reply identity): the station answers DAEMON-400. Compare with
+ * capsule.MaxOwnerMessageBytes): the station answers DAEMON-400. Compare with
  * isInvalidOwnerMessage (the wrapping errors carry it on their `cause` chain).
  */
 export const ErrInvalidOwnerMessage: Error = new Error('invalid owner message');
@@ -160,39 +165,9 @@ export function validateOwnerMessage(text: string): void {
   }
 }
 
-/** The refusal of the daemon's reserved automatic-reply identity as a normal answer's author. */
-function reservedIdentity(by: string): Error {
-  return wrapText(`driver: ${ErrInvalidOwnerMessage.message}: ${gostd.goQuote(by)} is the daemon's reserved automatic-reply identity; a normal answer may not record it`, ErrInvalidOwnerMessage);
-}
-
-/**
- * Go: OwnerMessageLine — the asks.jsonl line of one owner message to dispatch n of step stamped at, as the record
- * reads now (a reply naming the ask when one of that dispatch is open, else a message); by "" records "owner".
- * Nothing is written. Rejects for the reserved identity (ErrInvalidOwnerMessage) and an unreadable record.
- */
-export async function ownerMessageLine(
-  capsuleDir: string,
-  step: string,
-  n: number,
-  text: string,
-  by: string,
-  at: string,
-): Promise<capsule.AskLine> {
-  if (by === '') by = 'owner';
-  if (by === capsule.AutoAnswerBy) throw reservedIdentity(by);
-  let lines: capsule.AskLine[];
-  try {
-    lines = await capsule.readAsks(capsuleDir);
-  } catch (err) {
-    throw new WrappedError(`driver: the ask record is unreadable: `, err);
-  }
-  const line: capsule.AskLine = { at, step, spawn: n, kind: capsule.AskKindMessage, text, by };
-  const open = capsule.openAsk(lines, step, n);
-  if (open !== null) {
-    line.kind = capsule.AskKindReply;
-    line.ask_at = open.at ?? '';
-  }
-  return line;
+/** Go: OwnerMessageLine — the asks.jsonl message line of one owner message to dispatch n of step stamped at; by "" records "owner". */
+export function ownerMessageLine(step: string, n: number, text: string, by: string, at: string): capsule.AskLine {
+  return { at, step, spawn: n, kind: capsule.AskKindMessage, text, by: by === '' ? 'owner' : by };
 }
 
 /** Go: RecordOwnerMessage — appends ownerMessageLine's line to the capsule's asks.jsonl and answers it. */
@@ -204,7 +179,7 @@ export async function recordOwnerMessage(
   by: string,
   at: string,
 ): Promise<capsule.AskLine> {
-  const line = await ownerMessageLine(capsuleDir, step, n, text, by, at);
+  const line = ownerMessageLine(step, n, text, by, at);
   try {
     await capsule.appendAsk(capsuleDir, line);
   } catch (err) {
@@ -223,7 +198,6 @@ export function ownerMessageEvent(line: capsule.AskLine): Record<string, unknown
     by: line.by ?? '',
     text: line.text ?? '',
   };
-  if (line.ask_at) body.ask_at = line.ask_at;
   return body;
 }
 
@@ -238,10 +212,6 @@ export async function ownerMessage(d: DriverCore, signal: AbortSignal, text: str
     validateOwnerMessage(text);
   } catch (err) {
     throw new OwnerMessageError(errText(err), zeroAck(), { cause: err });
-  }
-  if (by === capsule.AutoAnswerBy) {
-    const err = reservedIdentity(by);
-    throw new OwnerMessageError(err.message, zeroAck(), { cause: err });
   }
   if (d.wi.capsuleDir === '') throw new OwnerMessageError('driver: no capsule to record the owner message in', zeroAck());
   const state = await d.mu.run(() => {
@@ -265,12 +235,10 @@ export async function ownerMessage(d: DriverCore, signal: AbortSignal, text: str
     throw new OwnerMessageError(`driver: the workflow is ${status}; no step agent to talk to`, zeroAck());
   }
   if (cur === '' || st === null || st.status !== capsule.StepInProgress || Number(st.dispatch ?? 0) === 0) {
-    throw new OwnerMessageError(`driver: no step agent is running or waiting for the owner (step ${gostd.goQuote(cur)})`, zeroAck());
+    throw new OwnerMessageError(`driver: no step agent is running (step ${gostd.goQuote(cur)})`, zeroAck());
   }
   const step = cur;
   const n = Number(st.dispatch);
-  // The record's read-check-append is one serialized section with the daemon's automatic reply (polyforge#239):
-  // whoever appends first wins, and the loser writes nothing extra.
   let line: capsule.AskLine;
   try {
     line = await d.askWriteMu.run(() => recordOwnerMessage(d.wi.capsuleDir, step, n, text, by, stamp(d)));
@@ -287,15 +255,12 @@ export async function ownerMessage(d: DriverCore, signal: AbortSignal, text: str
     spawn_n: n,
     delivered: false,
   };
-  if (line.ask_at) res.ask_at = line.ask_at;
 
-  // the delivery: a live dispatch takes the request itself (its wait loop owns the process); none alive — the warm
-  // window ran out, the driver is between dispatches — and the plan pass resumes the session with the message in
-  // its first prompt
+  // the delivery: a live dispatch takes the request itself (its wait loop owns the process); none alive — the
+  // driver is between dispatches — and the next dispatch carries the message in its first prompt
   const live = d.liveStep === step && d.liveSpawn > 0;
   if (!live) {
     res.disposition = dispositionResume;
-    wakeLoopLocked(d);
     return res;
   }
   const req = newRelayRequest(line);
@@ -434,21 +399,12 @@ export async function markDelivered(
   return true;
 }
 
-/** Go: noteMessageResume — the step's next dispatch resumes its conversation with the owner messages alone. */
-export function noteMessageResume(d: DriverCore, stepID: string): void {
-  d.messageResume = stepID;
-}
-
 /**
- * Go: takeMessageResume — answers and clears the note for the step about to dispatch, or (no note) derives the same
- * fact from the capsule's records (endedAwaitingOwner reads the spawn journal, the call ledger and asks.jsonl).
- * Async: D2c/interface.md §4 expected a boolean; the record fallback is file I/O.
+ * Go: takeMessageResume — whether the step about to dispatch resumes a conversation that ended handed off blocked
+ * with the owner's message not yet in it (endedBlockedBeforeMessage reads the spawn journal and the call ledger).
  */
 export async function takeMessageResume(d: DriverCore, stepID: string): Promise<boolean> {
-  const ok = d.messageResume === stepID;
-  d.messageResume = '';
-  if (ok) return true;
-  return endedAwaitingOwner(d.wi.capsuleDir, stepID, await undeliveredMessages(d, stepID));
+  return endedBlockedBeforeMessage(d.wi.capsuleDir, stepID, await undeliveredMessages(d, stepID));
 }
 
 /** Go: setLive — records (or clears, n = 0) the dispatch whose wait loop takes relay requests. */
@@ -479,8 +435,6 @@ export async function relayTake(
   signal: AbortSignal,
   rl: RelayState,
   req: RelayRequest,
-  awaiting: boolean,
-  leaveAwaiting: () => void,
 ): Promise<boolean> {
   if (abandoned.has(req)) return true; // the sender gave up before the loop took it: Go's send never happened
   received.add(req);
@@ -499,12 +453,6 @@ export async function relayTake(
   } catch (err) {
     answer(req, { err: err instanceof Error ? err : new Error(String(err)) });
     return false;
-  }
-  if (awaiting) {
-    leaveAwaiting();
-    ownerWait(d, false);
-    fact(d, { kind: 'step_owner_wait', step: rl.stepID, spawnN: rl.n, waiting: false });
-    d.parked = null; // the ask is replied: the dispatch is unsettled again
   }
   rl.pending.push({ line, delivery: dl, req });
   answer(req, { delivery: dl });

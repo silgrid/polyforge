@@ -107,7 +107,7 @@ export async function workflowsSimulateFor(cli: CliContext, laneDir: string, opt
       } catch (e) {
         runs.push({
           name: simulate.scenarioName(f), file: f, auto: '', ok: false, error: 'the scenario does not load: ' + errorText(e), final: '', steps: [],
-          asks: 0, rewinds: 0, timeline: [], expect: null, mismatches: [],
+          rewinds: 0, timeline: [], expect: null, mismatches: [],
         });
         continue;
       }

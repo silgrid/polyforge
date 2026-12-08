@@ -190,11 +190,11 @@
 .wf-lane-cell[data-status='skipped'] { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
 .wf-lane-cell i { font-style: normal; }
 .wf-lane-cell[data-resume] { text-decoration: underline dotted; }
-.wf-lane-cell [data-mark='ask'] { color: var(--blue); }
+.wf-lane-cell [data-mark='human'] { color: var(--blue); }
 .wf-events { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .wf-events li { display: flex; gap: 8px; align-items: baseline; }
 .wf-events li > small { flex: none; width: 2.2em; color: var(--muted); text-align: end; }
-.wf-events li[data-kind='rewind'], .wf-events li[data-kind='ask'], .wf-events li[data-kind='protected_stop'] { font-weight: var(--pf-ui-medium, 600); }
+.wf-events li[data-kind='rewind'] { font-weight: var(--pf-ui-medium, 600); }
 
 /* The publish review: wider than a large dialog; each script is marked red and shown in full. */
 .desktop-dialog.wf-publish { width: min(980px, calc(100% - 24px)); }

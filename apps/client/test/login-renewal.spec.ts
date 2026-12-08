@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/host-login.ts, apps/client/src/renderer/LoginRenewal.tsx, apps/client/src/renderer/browser-transport.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/JobAnswer.tsx
+// carries: apps/client/src/renderer/host-login.ts, apps/client/src/renderer/LoginRenewal.tsx, apps/client/src/renderer/browser-transport.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/JobsPane.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 
@@ -14,8 +14,6 @@ const row = (page: Page) => jobsPane(page).getByRole('button', { name: /polyforg
 async function trace(request: APIRequestContext) {
   return await (await request.get('/__fixture/trace')).json() as { method: string; pathname: string; answer?: unknown }[];
 }
-const answerPosts = async (request: APIRequestContext) =>
-  (await trace(request)).filter(entry => entry.method === 'POST' && entry.pathname === '/api/polyforge/answer').map(entry => entry.answer);
 
 async function signIn(page: Page) {
   await page.goto('/');
@@ -90,50 +88,6 @@ test('a browser asks once for the key when the work items read meets an expired 
   // One prompt: every read that met the 401 meanwhile waited for it.
   const logins = (await trace(page.request)).filter(entry => entry.pathname === '/api/web-auth' && entry.method === 'POST');
   expect(logins).toHaveLength(3);
-});
-
-test('an answer the host refused at its login check is sent again once after the key, and recorded once', async ({ page, request }) => {
-  await signIn(page);
-  await openJobs(page);
-  await row(page).click();
-  await expect(jobsPane(page).getByText('请确认下一步。', { exact: true })).toBeVisible();
-  // The login expires between the preflight reads and the answer: the station's 401 for a write it did not run.
-  let refused = 0;
-  await page.route('**/api/polyforge/answer', async route => {
-    if (refused++) return route.continue();
-    await page.context().clearCookies();
-    return route.fulfill({ status: 401, json: { error: '主机登录已失效，请重新登录。', accepted: false, ok: false, outcome: 'refused' } });
-  });
-  await jobsPane(page).getByRole('textbox').fill('只发一遍');
-  await jobsPane(page).getByRole('button', { name: /提交答复/ }).click();
-  await prompt(page).getByLabel('主机密钥').fill('fixture-secret');
-  await prompt(page).getByRole('button', { name: '登录', exact: true }).click();
-  await expect(jobsPane(page).getByText(/已记录答复/)).toBeVisible();
-  expect(refused).toBe(2);
-  expect(await answerPosts(request)).toEqual([{ wi: 'wi_fixture1', profile: 'public', text: '只发一遍' }]);
-});
-
-test('a cancelled prompt refuses the answer with the reason and keeps the text; 「重新登录」 asks again', async ({ page, request }) => {
-  await signIn(page);
-  await openJobs(page);
-  await row(page).click();
-  await jobsPane(page).getByRole('textbox').fill('稍后再发');
-  await page.context().clearCookies();
-  await jobsPane(page).getByRole('button', { name: /提交答复/ }).click();
-  await prompt(page).getByRole('button', { name: '稍后', exact: true }).click();
-  await expect(prompt(page)).toHaveCount(0);
-  await expect(jobsPane(page).getByText('已拒绝：登录已过期，请重新输入主机密钥。原文已保留。')).toBeVisible();
-  await expect(jobsPane(page).getByRole('textbox')).toHaveValue('稍后再发');
-  expect(await answerPosts(request)).toEqual([]);
-  // No prompt comes back by itself; the notice signs in again, after which the work items read again.
-  const notice = page.getByRole('alert').filter({ hasText: '登录已过期' }).filter({ has: page.getByRole('button', { name: '重新登录' }) });
-  await expect(notice).toBeVisible();
-  await notice.getByRole('button', { name: '重新登录' }).click();
-  await prompt(page).getByLabel('主机密钥').fill('fixture-secret');
-  await prompt(page).getByRole('button', { name: '登录', exact: true }).click();
-  await expect(notice).toHaveCount(0);
-  await refreshJobs(page).click();
-  await expect(jobsPane(page).getByText('请确认下一步。', { exact: true })).toBeVisible();
 });
 
 test('the prompt closes on ×, Esc or 稍后 while it signs in: the sign-in is aborted and the waiting read fails as cancelled', async ({ page }, info) => {

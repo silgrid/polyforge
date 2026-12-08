@@ -159,7 +159,8 @@ const root = realpathSync(tempDir('b2-cx-'));
 for (const e of table.tree) {
   const p = join(root, e.path);
   if (e.type === 'dir') mkdirSync(p);
-  else writeFileSync(p, e.text ?? '');
+  // the frozen lanes still declare the retired protected_stop key; the loader refuses it now
+  else writeFileSync(p, (e.text ?? '').replace(/^\s*protected_stop: .*\n/gm, ''));
   chmodSync(p, parseInt(e.mode, 8));
 }
 

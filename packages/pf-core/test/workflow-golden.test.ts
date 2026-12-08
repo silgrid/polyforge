@@ -44,7 +44,7 @@ const ParamT = go.struct('cli.stepParam', () => [go.field('value', S), go.field(
 const AccessT = go.struct('cli.showAccess', () => [go.field('files', S, 'omitempty'), go.field('network', S, 'omitempty'), go.field('deny', strs, 'omitempty')]);
 const ShowStepT = go.struct('cli.showStep', () => [
   go.field('id', S), go.field('index', go.int), go.field('gate', go.bool), go.field('on_fail', S), go.field('waivable', go.bool),
-  go.field('skippable', go.bool), go.field('rewind_only', go.bool), go.field('fixup_only', go.bool, 'omitempty'), go.field('protected_stop', go.bool), go.field('human_mergeable', go.bool),
+  go.field('skippable', go.bool), go.field('rewind_only', go.bool), go.field('fixup_only', go.bool, 'omitempty'), go.field('human_mergeable', go.bool),
   go.field('model_candidates', strs),
   go.field('budget', go.struct('cli.showBudget', () => [go.field('wall_minutes', go.int), go.field('tool_minutes', go.int)])),
   go.field('resources', go.struct('cli.showResources', () => [go.field('admission', S), go.field('locks', strs)])),
@@ -145,7 +145,7 @@ function showDoc(abs: string, lane: Lane, errors: ContractError[], hostEffective
       const def = lane.definitionFile(s.id);
       return {
         id: s.id, index: i, gate: s.gate, on_fail: s.onFailTarget, waivable: s.waivable, skippable: s.skippable,
-        rewind_only: s.rewindOnly, protected_stop: s.protectedStop, human_mergeable: s.humanMergeable,
+        rewind_only: s.rewindOnly, human_mergeable: s.humanMergeable,
         model_candidates: nn(s.modelCandidates),
         budget: { wall_minutes: s.wallMinutes, tool_minutes: s.toolMinutes },
         resources: s.resources ? { admission: s.resources.admission, locks: nn(s.resources.locks) } : { admission: '', locks: [] },

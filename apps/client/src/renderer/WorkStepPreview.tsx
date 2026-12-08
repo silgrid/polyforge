@@ -29,8 +29,7 @@ export const stepLabel = (name: string) => stepLabels.get(name) ?? name;
 // completed, capped, failed, interrupted). A job waiting on this host's queue is 排队中.
 const statuses = new Map<string, string>([
   ...workItemStatuses.map(s => [s.value, s.label] as [string, string]),
-  ['pending', '待执行'], ['queued', '排队中'], ['in_progress', '运行中'], ['needs_input', '等待答复'],
-  ['awaiting_owner', '等待答复'], ['completed', '已完成'], ['blocked', '搁置'],
+  ['pending', '待执行'], ['queued', '排队中'], ['in_progress', '运行中'], ['completed', '已完成'], ['blocked', '搁置'],
   ['failed_gate', '门禁失败'], ['skipped', '已跳过'], ['cancelled', '已取消'],
   ['capped', '已达上限'], ['interrupted', '已中断'],
 ]);
@@ -49,8 +48,7 @@ export const endedStatus = (status: string) => terminalWorkItemStatuses.includes
 const eventLabels = new Map([
   ['step_started', '开始执行'], ['step_completed', '步骤完成'], ['step_ended', '步骤结束'], ['dispatch_ended', '本次派发结束'],
   ['step_failed', '步骤失败'], ['step_skipped', '跳过步骤'], ['step_queued', '步骤入队'],
-  ['step_retry_wait', '等待重试'], ['step_waiting_human', '等待人工处理'], ['step_owner_wait', '等待负责人答复'],
-  ['question_asked', '发出待答问题'], ['owner_message', '记录负责人消息'], ['delivered', '消息已投递'],
+  ['step_retry_wait', '等待重试'], ['owner_message', '记录负责人消息'], ['delivered', '消息已投递'],
 ]);
 
 const harnessLabels = { pi: 'Pi', claude: 'Claude Code' } as const;
@@ -304,9 +302,9 @@ export function StepNavigation({ steps, selected, current, onSelect }: {
  * `transcript` source, the step agent's conversation. `shownStatus`: the work item's status its title already shows —
  * the current step's record does not say it again (UI-COPY R2); another step's, or a different one, it does.
  */
-export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, dispatch, models, transcript, refresh = 0, variant,
+export function StepProgress({ detail, selected, onSelect, dispatch, models, transcript, refresh = 0, variant,
   shownStatus, progressAbove = false }: {
-  detail: JobDetail; selected?: string; onSelect: (name: string) => void; hiddenQuestionStep?: string;
+  detail: JobDetail; selected?: string; onSelect: (name: string) => void;
   dispatch?: DispatchClient; models?: DispatchModels; transcript?: TranscriptSource; refresh?: number; variant: 'page' | 'pane';
   shownStatus?: string;
   /** The progress line is said above, beside the status (a phone's answer view, UI audit J-B1): no 「进度」 row here. */
@@ -316,7 +314,6 @@ export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, d
   const step = steps.find(item => item.name === selected) ?? steps.find(item => item.name === detail.currentStep) ?? steps[0];
   const Heading = variant === 'page' ? 'h3' : 'h4';
   const events = step ? (detail.events ?? []).filter(event => event.step === step.name) : [];
-  const receipts = step ? (detail.replyReceipts ?? []).filter(receipt => receipt.step === step.name) : [];
   const current = step && step.name === detail.currentStep;
   const usage = current && detail.context ? contextLabel(detail.context) : undefined;
   const model = current ? detail.context?.stats?.model : undefined;
@@ -342,17 +339,9 @@ export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, d
             <span title={kind}>{eventLabels.get(kind) ?? kind}</span>
           </li>)}
         </ol> : <p className="step-empty">暂无步骤事件</p>}
-        {receipts.length > 0 && <ul className="step-receipts" aria-label="答复回执">{receipts.map(({ askedAt, recordedAt, deliveredAt }) =>
-          <li key={recordedAt}><strong>{deliveredAt ? '答复已投递' : '答复已记录，投递待确认'}</strong>
-            <small>提问 <time dateTime={askedAt}>{clockTime.format(new Date(askedAt))}</time>
-              {' · '}答复 <time dateTime={recordedAt}>{clockTime.format(new Date(recordedAt))}</time>
-              {deliveredAt && <>{' · '}投递 <time dateTime={deliveredAt}>{clockTime.format(new Date(deliveredAt))}</time></>}</small>
-          </li>)}</ul>}
       </div>
       {transcript && <StepTranscript key={`${transcript.key}:${step.name}`} source={transcript} step={step.name}
         startable={startable(step.status) && !endedStatus(detail.status)} />}
-      {hiddenQuestionStep && <p className="step-question-note">待答问题位于 <button type="button"
-        onClick={() => onSelect(hiddenQuestionStep)}>{stepLabel(hiddenQuestionStep)}</button> 步骤。</p>}
     </section> : <p className="step-empty">暂无执行步骤</p>}
   </div>;
 }

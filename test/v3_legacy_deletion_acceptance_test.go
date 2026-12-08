@@ -33,8 +33,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
 )
 
 // ---------------------------------------------------------------------------
@@ -279,24 +277,6 @@ func v3StepStatus(exec map[string]any, step string) string {
 	return s
 }
 
-// v3OpenAsk answers the stamp of a step's open ask in the capsule's
-// asks.jsonl ("" when none or unreadable).
-func v3OpenAsk(capDir, step string) string {
-	lines, err := capsule.ReadAsks(capDir)
-	if err != nil {
-		return ""
-	}
-	for i := len(lines) - 1; i >= 0; i-- {
-		if l := lines[i]; l.Kind == capsule.AskKindAsk && l.Step == step {
-			if open := capsule.OpenAsk(lines, step, l.Spawn); open != nil {
-				return open.At
-			}
-			return ""
-		}
-	}
-	return ""
-}
-
 // ---------------------------------------------------------------------------
 // Scenario S3 — the driver-only lifecycle on a production-shaped argv.
 // ---------------------------------------------------------------------------
@@ -311,12 +291,13 @@ func v3OpenAsk(capDir, step string) string {
 // spawner core, the claim lane and the recovery window are all exercised.
 func TestV3DriverLifecycleProductionArgv(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
-	// Ordinals: 1 fix asks the owner and completes on the reply in the
-	// same dispatch; 2 review (delayed envelope — the kill window); 3
-	// review again (the post-restart re-dispatch).
+	// Ordinals: 1 fix holds until released, taking an owner message
+	// meanwhile; 2 review (delayed envelope — the kill window); 3 review
+	// again (the post-restart re-dispatch).
+	hold := t.TempDir()
 	wi := inst.newWI(t, "v3: driver-only lifecycle on a production argv",
 		[]map[string]any{
-			askAction("fix", "Which variant should the lifecycle take?", map[string]any{"do": "envelope", "id": "fix", "outcome": "completed"}),
+			holdAction("fix", hold),
 			{"do": "envelope", "id": "review", "outcome": "completed", "ms": 4000},
 			{"do": "envelope", "id": "review", "outcome": "completed"},
 		}, nil)
@@ -343,17 +324,15 @@ func TestV3DriverLifecycleProductionArgv(t *testing.T) {
 		return err == nil
 	})
 
-	// The driver drives: fix asks the owner and parks on the open ask
-	// (asks.jsonl), the owner replies through the real CLI, and the step
-	// takes the reply.
-	waitUntil(t, 60*time.Second, "fix never parked on its ask", func() bool {
-		return v3OpenAsk(capDir, "fix") != ""
-	})
+	// The driver drives: fix holds, the owner's message reaches it through
+	// the real CLI, and the released step goes on.
+	waitHeld(t, hold, 60*time.Second)
 	aout, acode := v3PfCode(t, inst, d.sock, "answer", wi,
 		"--text", "Take the driver-only variant.", "--by", "usr_root")
 	if acode != 0 || !strings.Contains(aout, "recorded for step") {
 		t.Fatalf("pf answer through the live bridge: exit %d, output %q", acode, aout)
 	}
+	releaseHold(t, hold)
 
 	// The kill window: crash the daemon hard while review is mid-step —
 	// its derivation born and journaled. in_progress alone is not that:
@@ -419,16 +398,14 @@ func nonEmptyLines(s string) []string {
 // TestV3AnswerWithoutLiveBridgeFailsFast pins the answer criterion's
 // posture: `pf answer` against a daemon that holds NO live bridge handle
 // for the WI fails fast — non-zero exit, a surfaced error, no success
-// marker — and the open ask is untouched on the daemon that holds the
-// job. The construction is deterministic instead of racing the
-// recovery window: daemon-1 owns the parked WI (live bridge), and the
+// marker — and nothing is recorded in the capsule of the daemon that holds
+// the job. The construction is deterministic instead of racing the
+// recovery window: daemon-1 owns the held WI (live bridge), and the
 // answer is pointed at a second, idle daemon that has no job for it.
 func TestV3AnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 	inst := newV1Install(t)
-	wi := inst.newWI(t, "v3: answer fail-fast with no live bridge handle",
-		[]map[string]any{
-			askAction("fix", "Which lane takes the fail-fast check?", nil),
-		}, nil)
+	hold := t.TempDir()
+	wi := inst.newWI(t, "v3: answer fail-fast with no live bridge handle", []map[string]any{holdAction("fix", hold)}, nil)
 
 	sock1 := filepath.Join(t.TempDir(), "s1", "d.sock")
 	d1 := v3StartDaemon(t, inst, sock1, t.TempDir(), t.TempDir(), "m-v3a1")
@@ -438,11 +415,7 @@ func TestV3AnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 		t.Fatalf("submit: exit %d, output %q", code, out)
 	}
 	capDir := d1.capsuleDir(inst, wi)
-	var askAt string
-	waitUntil(t, 60*time.Second, "fix never parked on its ask", func() bool {
-		askAt = v3OpenAsk(capDir, "fix")
-		return askAt != ""
-	})
+	waitHeld(t, hold, 60*time.Second)
 
 	// A second daemon on its own socket/data/workspace: it holds no job
 	// and no bridge handle for the WI (daemon-1's live claim keeps the
@@ -462,9 +435,9 @@ func TestV3AnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 	if strings.Contains(aout, "recorded for step") {
 		t.Fatalf("pf answer reported a relay with no live bridge handle: %q", aout)
 	}
-	// The open ask is untouched.
-	if got := v3OpenAsk(capDir, "fix"); got != askAt {
-		t.Fatalf("the open ask changed under the failed answer: got %q, want %q", got, askAt)
+	// Nothing was recorded for the held step.
+	if lines := v26dAsks(t, capDir); len(lines) != 0 {
+		t.Fatalf("the failed answer left lines in the record: %+v", lines)
 	}
 }
 

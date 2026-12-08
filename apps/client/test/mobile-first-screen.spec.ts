@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/work-items-view.css, apps/client/src/renderer/WorkflowsView.tsx, apps/client/src/renderer/workflow-view.css, apps/client/src/renderer/dashboard/*, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/JobAnswer.tsx, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/SessionPanes.tsx, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/MemoryView.tsx, apps/client/test/phone-fixture.ts
+// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/work-items-view.css, apps/client/src/renderer/WorkflowsView.tsx, apps/client/src/renderer/workflow-view.css, apps/client/src/renderer/dashboard/*, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/SessionPanes.tsx, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/MemoryView.tsx, apps/client/test/phone-fixture.ts
 // A phone's first screen (polyforge#318, UI audit R5): on each page the Android app shows, its first content starts
 // within the screen's first 35% and at most two rows of controls stand above it (a title row and one of controls), at
 // each phone width at that phone's real height (phone-fixture.ts phoneHeights). The audit measured dev.31 at 34–70% on
@@ -38,10 +38,10 @@ test('AIHub: 运行态势, 我的工单, then a work item\'s detail', async ({ p
   await expectFirstScreen(page, '.dash-detail .dash-fields', 'AIHub 工单详情');
 });
 
-test('回答提问: the waiting question right under the work item\'s title', async ({ page }) => {
+test('a running work item: its status and steps right under its title', async ({ page }) => {
   await tool(page, '工单').click();
   await page.locator('#workstation-panels').getByText('#999', { exact: false }).first().click();
-  await expectFirstScreen(page, '#workstation-panels .jobs-question', '回答视图');
+  await expectFirstScreen(page, '#workstation-panels .jobs-detail-meta', '工单详情');
 });
 
 test('会话 and 记忆 keep their first screen', async ({ page }) => {

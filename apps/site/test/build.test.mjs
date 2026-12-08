@@ -178,7 +178,7 @@ test('home page: structure, concise copy (owner 12-03), secondary download detai
   assert.ok(index.includes('<a class="button big" href="#modes">看看三种用法</a>'), 'hero second button → the three modes');
   assert.ok(index.includes('<h2 id="features-title">每个部分，都是为了让工作按流程推进</h2>') && !index.includes('让团队按流程协作'), 'features title fits every mode');
   assert.ok(index.includes('多智能体协作平台') && !index.includes('团队级') && index.includes('class="wf wf-wide"') && index.includes('class="wf wf-tall"'));
-  assert.ok(index.includes('随时看清个人和团队的项目进度') && ['排队中', '运行中', '等待答复', '已完成'].every(s => index.includes(s)));
+  assert.ok(index.includes('随时看清个人和团队的项目进度') && ['排队中', '运行中', '搁置', '已完成'].every(s => index.includes(s)));
   for (const name of ['团队记忆', 'Harness', '内置 AIHub', '团队 AIHub', '主机', '本机', '远程主机', '「AIHub · 项目」', 'Tailscale', 'iPhone', 'Android']) assert.ok(index.includes(name), name);
 
   // Length rules: hero = headline + one sub-line ≤ 40; section leads ≤ 35; bullets ≤ 18, at most 3 per list; feature cards one line ≤ 28.

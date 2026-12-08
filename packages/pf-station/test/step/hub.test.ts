@@ -139,7 +139,6 @@ test("TestC4AttrsPerOwnerCarriesTheOwnersMessage: an attrs write on the owner's 
   });
   await f.ownerSays('collect', '2026-11-11T08:00:00Z', '上一轮的话');
   await f.ownerSays('close', '2026-11-11T09:10:00Z', '给 close 的话');
-  await capsule.appendAsk(f.capDir, { at: '2026-11-11T09:20:00Z', step: 'collect', spawn: 1, kind: capsule.AskKindAsk, text: '清还是修？' });
   await capsule.appendAsk(f.capDir, { at: '2026-11-11T09:30:00Z', step: 'collect', spawn: 1, kind: capsule.AskKindMessage, text: '清掉 wi_s。\n  原样照抄。', by: 'u_alice' });
   await f.ownerSays('collect', '2026-11-11T09:40:00Z', 'wi_t 也清掉');
   f.as('collect', 3);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobExecution, jobList, jobTranscript, listFailure, parseCandidate, refusalReason,
+  jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobExecution, jobList, jobTranscript, listFailure, parseCandidate,
   runningTask, taskElapsed, taskList, workflowSteps, workListing, workRow,
 } from '../src/shared/jobs-wire.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
@@ -10,16 +10,13 @@ import { Workstation } from '../src/shared/workstation.ts';
 const wi = 'wi_A1';
 const askedAt = '2026-11-10T10:00:00.000001Z';
 const at = '2026-11-10T10:00:01.000000123Z';
-const question = { id: askedAt, question: '  选哪一个？\n', step: 'build', askedAt };
-const card = (profile?: string, status = 'needs_input') => ({
+const card = (profile?: string, status = 'running') => ({
   job: { wi, slug: 'work', profile, status }, goal: '目标', currentStep: 'build', progress: { available: false, entries: [] },
 });
 const snapshot = {
   wi, slug: 'work', workflowStatus: 'running', currentStep: 'build',
   steps: [{ name: 'build', status: 'in_progress', startedAt: askedAt }, { name: 'test', status: 'pending' }],
-  pendingQuestion: question,
 };
-const ack = { kind: 'reply', at, askAt: askedAt, step: 'build', delivered: false, disposition: 'queued' };
 const opts = { address: 'https://work.example', auth: 'cookie', password: 'mock' };
 const cardResponse = () => Response.json({ pfPresent: true, cards: [card('lab')] });
 const detailResponse = () => Response.json({ status: snapshot });
@@ -31,7 +28,6 @@ function mockStation() {
     cards: (): Response | Promise<Response> => cardResponse(),
     running: (): Response | Promise<Response> => Response.json({ running: 2 }),
     detail: (): Response | Promise<Response> => detailResponse(),
-    answer: (): Response | Promise<Response> => Response.json({ ok: true, ack }),
     override: (_url: URL, _init: RequestInit): Response | Promise<Response> => Response.json({}, { status: 404 }),
   };
   const fetchImpl: typeof fetch = async (input, init = {}) => {
@@ -49,7 +45,6 @@ function mockStation() {
       case '/api/polyforge/cards': return mock.cards();
       case '/api/polyforge/running': return mock.running();
       case '/api/polyforge/watch': return mock.detail();
-      case '/api/polyforge/answer': return mock.answer();
       case '/api/polyforge/override': return mock.override(url, init);
       default: throw new Error('Unexpected mock path');
     }
@@ -63,19 +58,9 @@ function mockStation() {
   return { calls, mock, ws, connect };
 }
 
-function submit(key: string, profile = 'lab') {
-  return { key, wi, profile, expected: question, text: '- 保留原文\r\n\n  ' };
-}
-
 function kind(reply: Awaited<ReturnType<Workstation['call']>>) {
   assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'kind' in reply.value);
   return reply.value.kind;
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => { resolve = done; });
-  return { promise, resolve };
 }
 
 test('cards projects explicit Cells and distinguishes empty, unavailable and ambiguous rows', async t => {
@@ -138,7 +123,7 @@ test('detail pins the Cell and projects the real watch shape', async t => {
   t.after(() => ws.close());
   const key = await connect();
   assert.deepEqual(await ws.call('jobDetail', { key, profile: 'default', wi }), { ok: true, value: {
-    wi, slug: 'work', status: 'running', currentStep: 'build', question,
+    wi, slug: 'work', status: 'running', currentStep: 'build',
     steps: [{ name: 'build', status: 'in_progress' }, { name: 'test', status: 'pending' }],
   } });
   assert.equal(calls[0].url.pathname + calls[0].url.search, `/api/polyforge/watch?wi=${wi}&profile=default`);
@@ -146,181 +131,23 @@ test('detail pins the Cell and projects the real watch shape', async t => {
   assert.deepEqual(await ws.call('jobDetail', { key, profile: 'default', wi }), { ok: true, value: null });
 });
 
-test('answer preflights cards and watch, reuses credentials and sends only verbatim owner text with explicit profile', async t => {
-  const { ws, connect, calls, mock } = mockStation();
-  t.after(() => ws.close());
-  const key = await connect();
-  for (const profile of ['lab', 'default']) {
-    calls.length = 0;
-    mock.cards = () => Response.json({ pfPresent: true, cards: [card('lab'), card('default')] });
-    const input = submit(key, profile);
-    assert.deepEqual(await ws.call('jobAnswer', input), { ok: true, value: { kind: 'ack', ack } });
-    assert.deepEqual(calls.map(({ url, init }) => [init.method, url.pathname + url.search]), [
-      ['GET', '/api/polyforge/cards'], ['GET', `/api/polyforge/watch?wi=${wi}&profile=${profile}`], ['POST', '/api/polyforge/answer'],
-    ]);
-    for (const { init } of calls) {
-      assert.equal(init.redirect, 'error');
-      assert.equal(init.credentials, 'omit');
-      assert.equal(new Headers(init.headers).get('cookie'), 'pi_web_session=mock.token');
-    }
-    assert.equal(new Headers(calls[2].init.headers).get('content-type'), 'application/json');
-    assert.deepEqual(JSON.parse(String(calls[2].init.body)), { wi, profile, text: input.text });
-  }
-});
-
-test('invalid inputs and stale connection keys cause no network requests', async t => {
-  const { ws, connect, calls } = mockStation();
-  t.after(() => ws.close());
-  const key = await connect();
-  for (const patch of [
-    { wi: 'my-slug' }, { wi: `${wi}\n` }, { wi: 'wi_A?profile=lab' }, { wi: `wi_${'A'.repeat(65)}` },
-    { profile: 'Default' }, { profile: 'lab/other' }, { profile: undefined }, { profile: 'a'.repeat(33) },
-    { text: ' ' }, { text: 'text\0text' }, { text: 'text\u001b' }, { text: '字'.repeat(16_001) },
-    { expected: { ...question, id: '' } }, { expected: { ...question, id: 'id bad' } },
-    { expected: { ...question, askedAt: 1 } },
-  ]) assert.equal(kind(await ws.call('jobAnswer', { ...submit(key), ...patch })), 'refused');
-  assert.equal(kind(await ws.call('jobAnswer', submit('stale'))), 'refused');
-  assert.deepEqual(await ws.call('jobDetail', { key, wi: '../x', profile: 'lab' }), { ok: true, value: null });
-  assert.deepEqual(calls, []);
-});
-
-test('preflight blocks outdated questions, ended work, missing profile and malformed reads before any write', async t => {
-  const { ws, connect, calls, mock } = mockStation();
-  t.after(() => ws.close());
-  const key = await connect();
-  for (const patch of [
-    { pendingQuestion: { ...question, id: 'new-id' } },
-    { pendingQuestion: { ...question, question: question.question.trim() } },
-    { pendingQuestion: { ...question, step: 'test' } },
-    { pendingQuestion: { ...question, askedAt: '2026-11-11T10:00:00Z' } },
-    { pendingQuestion: { id: question.id, question: question.question } },
-    { pendingQuestion: undefined }, { workflowStatus: 'completed' }, { currentStep: 'test' },
-  ]) {
-    mock.detail = () => Response.json({ status: { ...snapshot, ...patch } });
-    assert.equal(kind(await ws.call('jobAnswer', submit(key))), 'changed');
-  }
-  for (const response of [
-    () => Response.json({ status: { ...snapshot, pendingQuestion: { question: question.question } } }),
-    () => Response.json({ status: { ...snapshot, steps: ['build'] } }),
-    () => Response.json({ status: { ...snapshot, profile: 'default' } }),
-    () => Response.json({ status: snapshot, error: 'inconsistent response' }),
-    () => Response.json({ status: null, error: 'unavailable' }),
-    () => new Response('{', { headers: { 'content-type': 'application/json' } }),
-    () => new Response('login required', { status: 401 }),
-  ]) {
-    mock.detail = response;
-    assert.equal(kind(await ws.call('jobAnswer', submit(key))), 'refused');
-  }
-  mock.detail = detailResponse;
-  mock.cards = () => Response.json({ pfPresent: true, cards: [card()] });
-  assert.equal(kind(await ws.call('jobAnswer', submit(key, 'default'))), 'refused');
-  mock.cards = () => Response.json({ pfPresent: true, cards: [card('default'), card('lab', 'done')] });
-  assert.equal(kind(await ws.call('jobAnswer', submit(key, 'lab'))), 'changed');
-  assert.ok(calls.every(call => call.init.method === 'GET'));
-});
-
-test('recorded message ack remains an ack even if the current step changed after preflight', async t => {
-  const { ws, connect, mock } = mockStation();
-  t.after(() => ws.close());
-  const key = await connect();
-  const messageAck = { kind: 'message', at, delivered: false, disposition: 'wake', step: 'test' };
-  mock.answer = () => Response.json({ ok: true, ack: messageAck });
-  assert.deepEqual(await ws.call('jobAnswer', submit(key)), { ok: true, value: { kind: 'ack', ack: messageAck } });
-});
-
-test('an answer is refused only when the workstation marks outcome refused; anything else stays unknown', async t => {
-  const { ws, connect, mock } = mockStation();
-  t.after(() => ws.close());
-  const key = await connect();
-  for (const [status, error] of [
-    [409, 'DAEMON-409: the park’s agent cannot start (nothing was recorded)'],
-    [403, '工单所属项目不属于此工作空间。'],
-    [404, '未找到此工单。'],
-  ] as const) {
-    mock.answer = () => Response.json({ ok: false, outcome: 'refused', error }, { status });
-    assert.deepEqual(await ws.call('jobAnswer', submit(key)), { ok: true, value: { kind: 'refused', message: error } }, String(status));
-  }
-  for (const response of [
-    () => { throw new DOMException('mock post timed out', 'TimeoutError'); },
-    () => new Response('{', { headers: { 'content-type': 'application/json' } }),
-    () => Response.json({ ok: true, ack: { kind: 'message', delivered: false } }),
-    () => Response.json({ ok: true, ack: { ...ack, delivered: 'no' } }),
-    // A familiar refusal text without the workstation's outcome is not proof that nothing was recorded.
-    () => Response.json({ ok: false, error: 'DAEMON-409: the park’s agent cannot start', reason: 'WAKE_CANNOT_START' }, { status: 409 }),
-    () => Response.json({ ok: false, error: 'Forbidden' }, { status: 403 }),
-    () => Response.json({ ok: false, outcome: 'unknown', error: '无法确认工单答复是否已记录。' }, { status: 502 }),
-    () => Response.json({ ok: false, outcome: 'refused', error: '' }, { status: 409 }),
-  ]) {
-    mock.answer = response;
-    assert.equal(kind(await ws.call('jobAnswer', submit(key))), 'unknown');
-  }
-});
-
-test('a refusal carries the short Chinese reason it ends with; English-only or long text carries none', () => {
-  assert.equal(refusalReason('DAEMON-409: execution is disabled on this Cell: 当前 AIHub 禁用了运行。'), '当前 AIHub 禁用了运行。');
-  assert.equal(refusalReason(`answer: ${wi} is parked blocked; opening its door was refused, so nothing was recorded:\nCORE-403: 当前身份无权恢复工单。`),
-    '当前身份无权恢复工单。');
-  assert.equal(refusalReason(`DAEMON-409: no live driver for work item ${wi}: 当前没有运行步骤。`), '当前没有运行步骤。');
-  assert.equal(refusalReason(' 已有工单答复正在处理，请等待并刷新工单。\n'), '已有工单答复正在处理，请等待并刷新工单。');
-  assert.equal(refusalReason('DAEMON-404: work item is not running on this daemon'), undefined);
-  assert.equal(refusalReason('DAEMON-409: driver: the workflow is done; no step agent to talk to'), undefined);
-  assert.equal(refusalReason(`CORE-409: ${'一二三四五六七八九十'.repeat(4)}`), '一二三四五六七八九十'.repeat(4));
-  assert.equal(refusalReason(`CORE-409: ${'一二三四五六七八九十'.repeat(4)}。`), undefined);
-});
-
-test('disconnect and reconnect during preflight prevents the old POST', async t => {
-  const { ws, connect, calls, mock } = mockStation();
-  t.after(() => ws.close());
-  const key = await connect();
-  const started = deferred<void>();
-  const watch = deferred<Response>();
-  mock.detail = () => { started.resolve(); return watch.promise; };
-  const old = ws.call('jobAnswer', submit(key));
-  await started.promise;
-  const nextKey = await connect();
-  assert.notEqual(nextKey, key);
-  watch.resolve(detailResponse());
-  assert.equal(kind(await old), 'refused');
-  assert.ok(calls.every(call => call.init.method === 'GET'));
-  mock.detail = detailResponse;
-  assert.equal(kind(await ws.call('jobAnswer', submit(nextKey))), 'ack');
-});
-
-test('the in-flight guard prevents parallel POSTs to the same Cell/WI', async t => {
-  const { ws, connect, calls, mock } = mockStation();
-  t.after(() => ws.close());
-  const key = await connect();
-  const started = deferred<void>();
-  const post = deferred<Response>();
-  mock.answer = () => { started.resolve(); return post.promise; };
-  const first = ws.call('jobAnswer', submit(key));
-  await started.promise;
-  assert.equal(kind(await ws.call('jobAnswer', submit(key))), 'refused');
-  assert.equal(calls.filter(call => call.init.method === 'POST').length, 1);
-  post.resolve(Response.json({ ok: true, ack }));
-  assert.equal(kind(await first), 'ack');
-});
-
-test('cards and watch carry the running step, open question, in-flight model and context usage', () => {
+test('cards and watch carry the running step, in-flight model and context usage', () => {
   // A step's context use in the session's shape (@polyforge/shared ContextUsage).
   const context = { usedTokens: 68_600, contextWindow: 272_000, stats: { model: 'gpt-6.1-sol' } };
-  assert.deepEqual(jobList({ pfPresent: true, cards: [{ ...card('lab'), question: '选哪一个？', model: 'pi:gpt-6.1-sol:high',
+  assert.deepEqual(jobList({ pfPresent: true, cards: [{ ...card('lab'), model: 'pi:gpt-6.1-sol:high',
     context: { ...context, asOf: 'ignored' } }] }).jobs, [
-    { wi, slug: 'work', profile: 'lab', status: 'needs_input', goal: '目标', currentStep: 'build', question: '选哪一个？',
+    { wi, slug: 'work', profile: 'lab', status: 'running', goal: '目标', currentStep: 'build',
       model: 'pi:gpt-6.1-sol:high', context },
   ]);
   // Unreadable display facts are dropped; the card stays.
-  assert.deepEqual(jobList({ pfPresent: true, cards: [{ ...card('lab'), question: 'a\nb', model: 7, context: { usedTokens: -1 } }] }).jobs,
-    [{ wi, slug: 'work', profile: 'lab', status: 'needs_input', goal: '目标', currentStep: 'build' }]);
-  const receipt = { step: 'build', askedAt, recordedAt: at, deliveredAt: at };
+  assert.deepEqual(jobList({ pfPresent: true, cards: [{ ...card('lab'), model: 7, context: { usedTokens: -1 } }] }).jobs,
+    [{ wi, slug: 'work', profile: 'lab', status: 'running', goal: '目标', currentStep: 'build' }]);
   const detail = jobDetail({ status: { ...snapshot, context, updatedAt: '2026-11-10T10:00:02Z',
     declared_steps: [{ id: 'build', skippable: false }, { id: 'test' }, { id: 'merge', skippable: true }, { id: 7 }],
-    events: [{ at, kind: 'step_started', step: 'build' }, { at: 'later', kind: 'x' }],
-    replyReceipts: [receipt, { step: 'build', askedAt: 'bad', recordedAt: at }] } }, wi, 'lab');
+    events: [{ at, kind: 'step_started', step: 'build' }, { at: 'later', kind: 'x' }] } }, wi, 'lab');
   assert.ok(detail);
   assert.deepEqual(detail.declaredSteps, [{ id: 'build', skippable: false }, { id: 'test', skippable: false }, { id: 'merge', skippable: true }]);
   assert.deepEqual(detail.events, [{ at, kind: 'step_started', step: 'build' }]);
-  assert.deepEqual(detail.replyReceipts, [receipt]);
   assert.deepEqual(detail.context, context);
   assert.equal(detail.updatedAt, '2026-11-10T10:00:02Z');
   assert.deepEqual(workflowSteps(detail), [{ name: 'build', status: 'in_progress' }, { name: 'test', status: 'pending' }, { name: 'merge', status: 'pending' }]);
@@ -476,13 +303,13 @@ test('a list the host could not read carries the host\'s reason and detail to co
 
 test('the 工单 page\'s rows: a work item keeps its lane as bundle, a task its times; a row that does not name itself is refused', { timeout: 10_000 }, () => {
   const item = { id: wi, project: 'sandbox', goal: '目标', status: 'running', profile: 'lab', slug: 'sandbox#7', bundle_name: 'develop',
-    currentStep: 'build', awaiting: true, childCount: 2, updatedAt: '2026-12-04T19:15:00Z', model: 'pi:glm', startedAt: '2026-12-04T19:15:00Z' };
+    currentStep: 'build', childCount: 2, updatedAt: '2026-12-04T19:15:00Z', model: 'pi:glm', startedAt: '2026-12-04T19:15:00Z' };
   assert.deepEqual(workRow(item, false), { id: wi, project: 'sandbox', goal: '目标', status: 'running', profile: 'lab', slug: 'sandbox#7',
     bundle: 'develop', summary: undefined, content: undefined, updatedAt: '2026-12-04T19:15:00Z', currentStep: 'build', model: undefined,
-    startedAt: undefined, endedAt: undefined, wallMs: undefined, awaiting: true, childCount: 2 });
+    startedAt: undefined, endedAt: undefined, wallMs: undefined, childCount: 2 });
   const task = workRow({ id: 't1', project: 'sandbox', goal: '收集', status: 'completed', profile: 'lab', summary: '完成', model: 'pi:glm',
-    startedAt: '2026-12-04T19:15:00Z', endedAt: '2026-12-04T19:16:09Z', wallMs: 69_400, bundle_name: 'develop', awaiting: true }, true);
-  assert.deepEqual([task.bundle, task.slug, task.awaiting, task.summary, task.model, task.wallMs], [undefined, undefined, undefined, '完成', 'pi:glm', 69_400]);
+    startedAt: '2026-12-04T19:15:00Z', endedAt: '2026-12-04T19:16:09Z', wallMs: 69_400, bundle_name: 'develop' }, true);
+  assert.deepEqual([task.bundle, task.slug, task.summary, task.model, task.wallMs], [undefined, undefined, '完成', 'pi:glm', 69_400]);
   for (const bad of [{ ...item, id: '..' }, { ...item, slug: ' ' }, { ...item, profile: 'Lab' }, { ...item, project: '' }, { ...item, status: 1 }, null]) {
     assert.throws(() => workRow(bad, false), /主机返回了无效的记录。/);
   }

@@ -54,20 +54,12 @@ test('TestSubmittedButUnregisteredWIShowsQueuedNotAnError', T, () => {
   assert.equal(stateLabel(snap), StateQueued);
 });
 
-test('TestOnceShowsQuestionTextOnExplicitRequest', T, () => {
+test('a running step shows no question: a step asks no one', T, () => {
   const snap = running('wi_1', 's1');
-  snap.execution!.pending_question = { id: 'q-1', step: 's1', question: 'Which database?' };
   snap.events = [ev(3, 'step_started')];
   const out = formatOnce(snap, new Date(), 8);
-  for (const want of ['needs input', 'q-1', 'Which database?', 'step_started']) assert.ok(out.includes(want), `${want} in ${out}`);
-});
-
-test('TestOnceStripsControlCharsFromQuestionText', T, () => {
-  const snap = running('wi_1', 's1');
-  snap.execution!.pending_question = { id: 'q-1', step: 's1', question: 'Which\x1b[2J database?\r\nsecond\tline\x07\u009b31m' };
-  const out = formatOnce(snap, new Date(), 8);
-  assert.ok(!/[\x1b\x07\r\u009b]/.test(out), out);
-  assert.ok(out.includes('Which[2J database?\n  second line31m'), out);
+  assert.equal(stateLabel(snap), 'running');
+  assert.ok(!out.includes('question') && !out.includes('needs input') && out.includes('step_started'), out);
 });
 
 test('the status line speaks the work item state words the queue shows: done and parked, never completed or blocked', T, () => {

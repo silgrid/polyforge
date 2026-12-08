@@ -1,8 +1,7 @@
 // execfaces.test.ts — execFaces, the status face's per-job reading of execution.json that E6's statusJobs takes
 // (polyforge#286 dev.29 E3; Go internal/polyforge/daemon/watchsnap.go execFaces). Go tests it only through
 // GET /status (E6's); this pins the export's filter and its keying: only a running job with a live agent and a capsule
-// is read, a job whose reading is the zero face is not keyed, an open `pf ask` of the current dispatch is its
-// question id.
+// is read, and a job whose reading is the zero face is not keyed.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +19,7 @@ async function capsuleWith(dir: string, ex: capsule.Execution, asks: capsule.Ask
   return dir;
 }
 
-test('execFaces keys a running job with an open ask by its question id, a quiet one by its current step; paused, agentless, capsuleless and stepless jobs are not keyed', T, async (t) => {
+test('execFaces keys a running job by its current step; paused, agentless, capsuleless and stepless jobs are not keyed', T, async (t) => {
   const root = await tempDir(t);
   const running: capsule.Execution = {
     work_item_id: 'wi_ask',
@@ -28,11 +27,10 @@ test('execFaces keys a running job with an open ask by its question id, a quiet 
     current_step: 'build',
     steps: { build: { status: 'in_progress', dispatch: 2, round: 3, step_started_at: '2026-12-04T09:59:00Z' } },
   };
-  const ask: capsule.AskLine = { at: '2026-12-04T10:00:00Z', step: 'build', spawn: 2, kind: 'ask', text: 'which branch?' };
-  const asking = await capsuleWith(join(root, 'ask'), running, [ask]);
+  const asking = await capsuleWith(join(root, 'ask'), running);
   const quiet = await capsuleWith(join(root, 'quiet'), { ...running, work_item_id: 'wi_quiet' });
-  const paused = await capsuleWith(join(root, 'paused'), running, [ask]);
-  const agentless = await capsuleWith(join(root, 'agentless'), running, [ask]);
+  const paused = await capsuleWith(join(root, 'paused'), running);
+  const agentless = await capsuleWith(join(root, 'agentless'), running);
   const stepless = await capsuleWith(join(root, 'stepless'), { work_item_id: 'wi_stepless', workflow_status: 'running' });
   const rt = fakeRT([
     jobInfo({ workItem: 'wi_ask', capsuleDir: asking }),
@@ -43,25 +41,13 @@ test('execFaces keys a running job with an open ask by its question id, a quiet 
     jobInfo({ workItem: 'wi_nocapsule', capsuleDir: '' }),
   ]);
   const faces = await execFaces({ rt }, new Date('2026-12-04T10:01:00Z'), testFns());
-  // the live summary (FLEET) reads the same file: the step, its round and dispatch start, the ask's stamp and text
+  // the live summary (FLEET) reads the same file: the step, its round and dispatch start
   const step = { step: 'build', round: 3, stepStartedAt: '2026-12-04T09:59:00Z' };
   assert.deepEqual(
     [...faces.entries()],
     [
-      ['wi_ask', { questionID: '2026-12-04T10:00:00Z', retryInMs: 0, retryCause: '', questionSince: '2026-12-04T10:00:00Z', questionText: 'which branch?', ...step }],
-      ['wi_quiet', { questionID: '', retryInMs: 0, retryCause: '', questionSince: '', questionText: '', ...step }],
+      ['wi_ask', { retryInMs: 0, retryCause: '', ...step }],
+      ['wi_quiet', { retryInMs: 0, retryCause: '', ...step }],
     ],
   );
-});
-
-test('execFaces: a replied ask is no longer open', T, async (t) => {
-  const root = await tempDir(t);
-  const ex: capsule.Execution = { workflow_status: 'running', current_step: 'build', steps: { build: { status: 'in_progress', dispatch: 1 } } };
-  const dir = await capsuleWith(root, ex, [
-    { at: '2026-12-04T10:00:00Z', step: 'build', spawn: 1, kind: 'ask', text: 'go?' },
-    { at: '2026-12-04T10:00:05Z', step: 'build', spawn: 1, kind: 'reply', ask_at: '2026-12-04T10:00:00Z', text: 'yes', by: 'usr_1' },
-  ]);
-  const faces = await execFaces({ rt: fakeRT([jobInfo({ workItem: 'wi_r', capsuleDir: dir })]) }, new Date(), testFns());
-  assert.equal(faces.get('wi_r')?.questionID, '', 'no open ask');
-  assert.equal(faces.get('wi_r')?.questionText, '');
 });

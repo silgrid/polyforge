@@ -109,9 +109,6 @@ for (const sc of file.scenarios) {
           case 'cands':
             d.cands = op.cands ? new Map(Object.entries(op.cands)) : null;
             break;
-          case 'parked':
-            d.parked = op.parked ?? null;
-            break;
           case 'break_persist':
             await breakPersist(d.execPath);
             break;

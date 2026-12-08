@@ -127,7 +127,7 @@ Cell-scoped command: `--profile`, else `PF_PROFILE`, else the cwd's mapped
 Cell, else `default` — in a directory several Cells map, the Cell mapping
 the reference's project (`<project>#<seq>`; a `wi_…` id there is refused
 `DAEMON-400`). What needs the owner across every Cell is `pf ops status`
-(each job row names its `profile`, a `needs_input` job its question)
+(each job row names its `profile`)
 followed by `pf watch <wi> --once` on the one at hand; dev.29 removed the
 Host-wide decision feed (cut-list D1).
 
@@ -769,16 +769,15 @@ every host that reports to that AIHub, read only.
 
 Each host's station sends a live summary with its machine heartbeat once
 the heartbeat's receipt carries `telemetry_version` ≥ 1: per Cell its
-jobs — state (`claiming`, `running`, `needs_input`, `recovering`,
-`sealing`, `paused`), step and round, harness, model and effort, when the
+jobs — state (`claiming`, `running`, `recovering`, `sealing`,
+`paused`), step and round, harness, model and effort, when the
 step's dispatch started, `throttled` (the dispatch waits out a rate-limit
 backoff; such a job names the step's candidate as its harness and model,
-`pi` alone for pi's default model), the context percent, and for `needs_input` the waiting question
-(its id, since when, a summary cut to 200 characters on the host) — its
+`pi` alone for pi's default model) and the context percent — its
 slots (`max`, `busy`, `pending`, `tasks_max`, `tasks_busy`) and its drain
 (`upgrade`, `connection` while an API key rotation drains it, or empty).
 The summary is the station's `GET /status` jobs projected, no separate
-state. It goes every 60 s, and a change of a job's state, step or question
+state. It goes every 60 s, and a change of a job's state or step
 sends the next beat early: 5 s after the change and never sooner than 5 s
 after the previous beat, so a Cell beats at most 130 times per 600 s. An
 AIHub whose receipt carries no `telemetry_version` (one that predates it)
@@ -804,11 +803,11 @@ any|reported|assigned|ran`).
 drop_after_seconds, admin_view, machines: [{machine_id, operator_id?,
 received_at, as_of, age_seconds, stale, slots?, drain?, jobs: [{wi, state,
 step?, round?, spawn_n?, harness?, model?, effort?, step_started_at?,
-throttled, context_pct?, question?, project, slug}]}]}`. The human face is
+throttled, context_pct?, project, slug}]}]}`. The human face is
 a header line (the stamp, the counts, which view), the machine table in
 the admin view (`MACHINE OPERATOR SLOTS PENDING TASKS DRAIN AGE`) and one
 row per job (`WORK ITEM PROJECT MACHINE STATE STEP MODEL STEP AGE NOTE`;
-the note names `throttled`, a stale machine and the waiting question).
+the note names `throttled` and a stale machine).
 
 An AIHub that predates the view answers `CORE-404` and the verb fails
 `fleet live: this AIHub has no live fleet view (…: the AIHub predates it)
@@ -928,7 +927,15 @@ version ticket in `draft` or `needs_owner` every ten minutes, and by
    done milestone ticket that landed is in a finished batch, and after the
    freeze every landing came through a lane (`how: record`; a landing's own
    `at` decides, else its batch's close) — the same batch and known-red rules
-   as the release lane's `release.py`;
+   as the release lane's `release.py`; and, on a branch that carries any
+   rehearsal record (attrs `rehearsal.branch`), the latest finished
+   rehearsal is green and covers the batch's pin — the pin is listed in its
+   repo's `covers`, the rehearsed head and the first-parent commits before it
+   back to the newest that changed a release path
+   (`PF-RELEASE-REHEARSAL_NOT_GREEN`: none finished, or the latest is not
+   green; `PF-RELEASE-REHEARSAL_STALE`: it names no repo of the batch, or
+   does not list the pin — a record without `covers` lists none). A branch
+   with no rehearsal record requires none, and the report says so;
 3. the milestone has no unresolved run note (`pf file note list
    --milestone M --unresolved`) other than the manual checks;
 4. every `## 已定` ruling is marked 【已落地 #N】 (N done), 【推迟 → M2 | #N】
@@ -1748,7 +1755,6 @@ tag's `runner` is `gate.py`, its `runner_version` `2`.
 pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file
                 [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"]
                 [--park question|human-gate|approval|env] [--accepts <result file>]...
-pf step ask "<question>" | pf step ask - (stdin)
 pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
 pf step memory show <id>
 pf step remember --type experience.wrap --title S [--tags a,b] <content | - | @file>
@@ -1877,14 +1883,6 @@ command's face.
   evidence) over the body verbatim, then reacts to the status. The ledger
   records the accepted hand-off; editing `handoff.md` changes nothing
   recorded.
-- `ask` records the dispatch's question in `runtime-state/asks.jsonl`
-  (`{at, step, spawn, kind: "ask", text}`) under the dispatch the daemon
-  resolved; the command prints **now end your turn**. `ask` registers no
-  flags: `-h` and `--help` print its usage on stdout and exit 0 with no
-  call, and a question whose first word starts with `-` (the lone `-`
-  stdin marker excepted) is refused locally, exit 1, before any call —
-  the refusal hints to put the `-` word in quotes inside the question, or
-  to read the question from stdin with `-`.
 - `recall`, `memory show` and `remember` are the calling step's own
   project's memories through the daemon (the step holds no aihub key);
   `remember` is the wrap-summary write — stamped with the dispatch's
@@ -1933,24 +1931,12 @@ command's face.
   becomes a `follow_up`; a mark it cannot make only logs. People read and
   conclude the notes with `pf file note` (below).
 
-What follows an ask is the daemon's: an ask of the current dispatch that no
-reply closes parks the step **awaiting the owner** — the `awaiting_owner`
-event carries the question verbatim (the host page's Work items view and
-panel show it with an answer box), `pf
-watch <wi> --once` prints it as the step's pending question, the job's
-running slot and the step's resources are released, nothing of the
-dispatch is judged (silence, the tool window and T are not counted while
-the owner is asked), and the process stays resident for the warm window
-(`[daemon] ask_warm_window`, default `15m`) — except a dispatch that holds
-declared resources or the landing lock (a step inside the lane's
-`landing_lock` interval): its process is ended at once, the lock is
-released while the owner decides, and the reply resumes the session in a
-new dispatch that takes the lock again first. The owner's reply — `pf
-answer <wi> --text "<words>"`, or the job card's input box — reaches the
-same session through the owner-message relay (below). A process that
-exits with **neither** a hand-off **nor** an open ask is resumed in the
-same session and reminded to end with `pf step handoff`; the third time in
-a row parks the work item (hub status `parked`).
+A step that needs a person's decision hands off `blocked` with the park
+that names it (`--park question`, `approval`, `human-gate` or `env`): the
+work item parks and its slot and resources are free; the owner's `pf
+answer` wakes it (below). A process that exits without a hand-off is
+resumed in the same session and reminded to end with `pf step handoff`;
+the third time in a row parks the work item (hub status `parked`).
 
 ## `pf watch <wi> --transcript` — a step agent's conversation
 
@@ -2048,8 +2034,8 @@ session, the workstation, a task agent — can.
 pf answer <wi> --text "<your words>" [--by <user>]
 ```
 
-At any time while a step's agent is running or waiting for you, or while
-the work item is parked — no question id — the words go to that agent
+At any time while a step's agent is running, or while the work item is
+parked, the words go to that agent
 (the owner-message relay; it also wakes a parked
 work item, below). The daemon reads none
 of them (P0): no option, no reserved word (`cancel` here is just a word;
@@ -2057,40 +2043,27 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
 
 - **Recorded first.** One line appended to the capsule's
   `runtime-state/asks.jsonl`, keyed by its own `at`: `{at, step, spawn,
-  kind: "reply", ask_at, text, by}` while the current dispatch's `pf step
-  ask` is open (the reply closes the ask: the step is no longer waiting),
-  `kind: "message"` otherwise (an interjection into the running turn);
-  `step` and `spawn` are the step addressed and the dispatch current when
-  you wrote. The `owner_message` event (`at`, `step`, `spawn_n`, `kind`,
-  `ask_at`, `by`, `text` — the words verbatim) follows the line. `--by`
-  defaults to the configured user. `--by daemon:auto-recommendation` is
-  refused DAEMON-400 and nothing is recorded: that author is reserved for
-  the automatic replies older capsules may carry (the daemon no longer
-  writes any), which are delivered like a reply but are never an owner
-  authorization (`--per-owner`, waive/rewind/force-fail, attrs reject them).
-- **Delivered next.** The step process is alive — idle after its ask
-  (inside the warm window), or mid-turn: the message goes into that
-  process through its harness's own channel (claude: a stream-json user
-  message; pi: a `prompt` command with `steer`), framed as `Owner reply
-  to your question (ask <ask_at>) from <by>:` / `Owner message from
-  <by>:`, then the words verbatim, then the delivery marker
+  kind: "message", text, by}`; `step` and `spawn` are the step addressed
+  and the dispatch current when you wrote. The `owner_message` event
+  (`at`, `step`, `spawn_n`, `kind`, `by`, `text` — the words verbatim)
+  follows the line. `--by` defaults to the configured user.
+- **Delivered next.** The step process is alive: the message goes into
+  that process through its harness's own channel (claude: a stream-json
+  user message; pi: a `prompt` command with `steer`), framed as `Owner
+  message from <by>:`, then the words verbatim, then the delivery marker
   `[pf-msg:<at>]` on its own last line. The first line never starts with
   `/`, which pi would otherwise read as an extension command (and refuse
   on its steer path): an owner's `/foo` reaches the model as words.
   Idle, the message opens the agent's next turn at once (`started`);
   mid-turn, the harness queues it and hands it to the model at the turn's
   next boundary (`queued`: claude right after the current tool call, pi
-  after the current assistant turn). A step that was awaiting the owner
-  is running again from the acceptance: the warm window stops, the
-  running slot is taken back, supervision judges again and the wait is
-  charged to nothing (the whole wait is an observation gap: neither
-  silence nor T counts it). The process is gone — the warm window ended
-  it, it crashed, the daemon restarted: the daemon resumes the same
-  session (claude `--resume`, pi `--session`) as a new dispatch of the
-  step — a new `spawn_n`, the identity its hand-off is stamped with —
-  whose first message is the undelivered owner messages: alone, when the
-  conversation ended awaiting the owner (it holds the prompt and the
-  question already); as the `# Owner messages` section of the full prompt
+  after the current assistant turn). The process is gone — it crashed,
+  the daemon restarted, the step handed off `blocked`: the step's next
+  dispatch resumes the same session (claude `--resume`, pi `--session`)
+  — a new `spawn_n`, the identity its hand-off is stamped with — whose
+  first message is the undelivered owner messages: alone, when the
+  conversation ended with its `blocked` hand-off (it holds the prompt
+  already); as the `# Owner messages` section of the full prompt
   when the session cannot be resumed (another harness, a gone session, a
   retry after a death, a daemon restart).
 - **Delivered means observed.** A message counts as delivered only once
@@ -2102,18 +2075,17 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   kind: "delivered", msg_at}` and the `delivered` event (`msg_at`, `step`,
   `spawn_n` — the dispatch that took it —, `kind`, `disposition`: started
   / queued / prompt, `confirmed_by`: lifecycle_started / user_message /
-  turn_started, `command_id`). A daemon restart replays exactly the reply
-  and message lines no delivered line names, into the step's next
+  turn_started, `command_id`). A daemon restart replays exactly the message
+  lines no delivered line names, into the step's next
   dispatch; a message whose step is over is never delivered.
-- **What it prints.** `reply to ask <ask_at> recorded for step <s>
-  (dispatch <n>, at <at>): delivered to the step's agent` — or `…
-  queued by the step process (a turn is running); delivered at the turn's
-  next boundary`, `… no step process is alive; the daemon resumes the
-  session to deliver it`, `… the step process did not take it (<why>);
-  the step's next dispatch carries it`; `message recorded for step …` for
-  an interjection. The command waits at most 3 s for the delivery proof.
-  `--json` answers the daemon's ack: `{status, at, kind, ask_at?, step,
-  spawn_n, delivered, disposition?, note?}`.
+- **What it prints.** `message recorded for step <s> (dispatch <n>, at
+  <at>): delivered to the step's agent` — or `… queued by the step
+  process (a turn is running); delivered at the turn's next boundary`,
+  `… no step process is alive; the step's next dispatch carries it`,
+  `… the step process did not take it (<why>); the step's next dispatch
+  carries it`. The command waits at most 3 s for the delivery proof.
+  `--json` answers the daemon's ack: `{status, at, kind, step, spawn_n,
+  delivered, disposition?, note?}`.
 - **Wakes a parked work item.** A work item parked or paused is
   no longer refused: the message wakes the step concerned — the step's own
   session when it handed off `blocked`; the step that failed after two
@@ -2122,8 +2094,8 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   `cleanup_failed` park (polyforge#200), the step-end process sweep
   re-runs first and the lane continues the way the park's reason says —
   a kept hand-off settles without re-running the step (no dispatch reads
-  the words), a failed dispatch retries (its dispatch carries them), an
-  open ask re-enters with the answer; after a pause, the current step. The daemon never reads the words to decide. The
+  the words), a failed dispatch retries (its dispatch carries them); after a pause,
+  the current step. The daemon never reads the words to decide. The
   wake is the owner's door: the command first asks the daemon, which names
   the park (`{status: parked, park, wake}`) and records nothing; then it
   opens, with your own key, the door `pf resume` opens (a parked work
@@ -2140,19 +2112,17 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
 - **Refused, nothing written.** No step agent to talk to — the workflow
   is terminal, or the daemon does not hold the work item — `DAEMON-409`;
   empty words, or over 64 KiB
-  (`DAEMON-400`); a request naming a question id or an option
-  (`DAEMON-400`: the fields of an earlier answer shape, gone together with
-  the reserved `cancel` answer); a disabled Cell
+  (`DAEMON-400`); a request with any other field (`DAEMON-400`); a
+  disabled Cell
   (`DAEMON-409`).
-- **The question stays the agent's.** The daemon never judges whether
-  your words answered it: the agent reads them in its next turn and goes
+- **The decision stays the agent's.** The daemon never judges what your
+  words mean: the agent reads them in its next turn and goes
   on, parks again, or hands off what you asked for — a
   cancel, a waiver or a send-back, citing your message (`--per-owner`).
   `pf watch <wi> --once` lists
   `owner_message` and `delivered` among the events.
 - **Reach.** The daemon's `POST /jobs/{wi}/answer`
-  (docs/reference/uds-routes.md): the owner's `pf` and the host page's
-  answer box (Work items view and panel); a step or task token is refused `DAEMON-403`.
+  (docs/reference/uds-routes.md): the owner's `pf`; a step or task token is refused `DAEMON-403`.
 
 ## The commands a step runs — the workflow's scripts
 
@@ -3015,7 +2985,7 @@ every lane key (`description`, `acceptance` — `required` when undeclared —,
 `exclusive`, `max_rewinds`, `uncounted_rewinds`, `landing_lock`, `epic`,
 `children_branch`, `resume_reset`, `defaults`), its steps in declared order
 with every step key (`gate`, `on_fail`, `waivable`, `skippable`,
-`rewind_only`, `protected_stop`, `human_mergeable`,
+`rewind_only`, `human_mergeable`,
 `model_candidates`, `budget`, `resources`,
 `hub` with the daemon's `allowed` whitelist, `wrap_attrs`,
 `fast_check_proof`, `facts_proof`, `params`, `vars`), where each step's
@@ -3063,8 +3033,7 @@ workspace's yaml for each of its projects, or a lane list of real models
 (`WFL-170`; a configuration that does not load, `WFL-171`); a lane or
 step that still declares the retired `defaults.tiers` or `model_tier`
 (`WFL-172`, a warning: accepted and never read, polyforge#316); `exclusive`
-(`WFL-180`) and a merge-class step with no `protected_stop` step before it
-(`WFL-181`);
+(`WFL-180`);
 the epic keys a custom lane may not declare (`WFL-190`), a step without
 `budget.wall_minutes` (`WFL-191`), a file outside the authoring layout —
 `workflow.yaml`, `README.md`, `steps/*.md`, `skills/*.md`,
@@ -3106,14 +3075,12 @@ runs — a step's result is the scenario's word, done when it says nothing.
 The `pf step handoff` rules the daemon applies are kept: a fail is a
 gate's, a fail on a spent rewind budget parks the run (`blocked`), a waive is a
 waivable gate's. The document is `{ok, contract, lane, dir, source,
-scenarios: [{name, file, auto, ok, error, final, steps, asks, rewinds,
+scenarios: [{name, file, auto, ok, error, final, steps, rewinds,
 timeline, expect, mismatches}]}`: `final` is `completed`, `failed_gate`,
-`cancelled`, `blocked`, `awaiting_owner` or `limit` (200 dispatches or 30 s
-without a stop); `timeline` is the run's record — `step_start`, `handoff`,
-`rewind`, `ask`, `protected_stop`, `landing_lock`, `skipped`, `wrap`,
-`stop`. A person answers after the step went idle, so an ask inside the
-landing-lock interval releases the lock: a gate resumes in place, any
-other step re-enters the interval at its enter step. A fail on a spent
+`cancelled`, `blocked` or `limit` (200 dispatches or 30 s without a
+stop); `timeline` is the run's record — `step_start`, `handoff` (a
+`blocked` one names its `park`: `human-gate` for a step a person does,
+`by: human`), `rewind`, `landing_lock`, `skipped`, `wrap`, `stop`. A fail on a spent
 rewind budget rewinds once more and stops the run `blocked`. A scenario is
 invalid when it names a step the lane lacks, a fail on a non-gate, a skip,
 `by` or param the step does not declare, or an unknown key. A scenario that is invalid, hits a bound

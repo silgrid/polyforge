@@ -28,10 +28,10 @@ function summarize(sc: Scenario): unknown {
     name: sc.name, description: sc.description, goal: sc.workItem.goal, body: sc.workItem.body,
     attrs: sc.workItem.attrs && sc.workItem.attrs.size > 0 ? [...sc.workItem.attrs.keys()].sort() : null,
     project: obj(sc.project.steps, (ps) => ({ skip: ps.skip, by: ps.by, params: ps.params && obj(ps.params, (v) => v) })),
-    script: sc.script && obj(sc.script, (list) => list && list.map((o) => ({ kind: o.kind, text: o.text, answer: o.answer, has_answer: o.hasAnswer }))),
+    script: sc.script && obj(sc.script, (list) => list && list.map((o) => ({ kind: o.kind, text: o.text }))),
     expect: sc.expect && {
       steps: sc.expect.steps, final: sc.expect.final,
-      asks: sc.expect.asks === null ? null : Number(sc.expect.asks), rewinds: sc.expect.rewinds === null ? null : Number(sc.expect.rewinds),
+      rewinds: sc.expect.rewinds === null ? null : Number(sc.expect.rewinds),
     },
   };
 }
@@ -41,12 +41,13 @@ test('scenario vectors: Load and Validate answer what the Go simulate package an
   mkdirSync(join(dir, 'workflows', '_shared'), { recursive: true });
   for (const [rel, text] of Object.entries(table.lane)) {
     mkdirSync(dirname(join(laneDir, rel)), { recursive: true });
-    writeFileSync(join(laneDir, rel), text);
+    writeFileSync(join(laneDir, rel), text.replace(/^\s*protected_stop: .*\n/gm, ''));
   }
   const { lane, errors } = load(laneDir);
   assert.deepEqual(errors, []);
   assert.ok(table.cases.length >= 300);
   let retired = 0;
+  let asking = 0;
   table.cases.forEach((c, i) => {
     const cdir = join(dir, 'c' + i);
     mkdirSync(cdir);
@@ -59,19 +60,48 @@ test('scenario vectors: Load and Validate answer what the Go simulate package an
       retired++;
       return;
     }
+    if (askKey.test(c.yaml)) {
+      // a scripted question, its answer or an expected count of them: a step asks no one, so the reader refuses each
+      assert.throws(() => loadScenario(path), what);
+      asking++;
+      return;
+    }
     let sc: Scenario;
     try {
       sc = loadScenario(path);
     } catch (e) {
-      assert.equal(syntax((e as Error).message.replaceAll(cdir, '<dir>')), syntax(c.error), what);
+      assert.equal(syntax((e as Error).message.replaceAll(cdir, '<dir>')), syntax(withoutAskOutcome(c.error)), what);
       return;
     }
     assert.equal('', c.error, what);
-    assert.deepEqual(summarize(sc), withoutOwner(c.scenario), what);
-    assert.deepEqual(validateScenario(sc, lane!), c.problems, what);
+    assert.deepEqual(summarize(sc), withoutAnswer(withoutOwner(c.scenario)), what);
+    assert.deepEqual(validateScenario(sc, lane!), withoutAwaitingFinal(c.problems), what);
   });
   assert.ok(retired > 0);
+  assert.ok(asking > 0);
 });
+
+/** A yaml key of the retired question: an ask outcome, its answer, an expected count. */
+const askKey = /(^|[{\s,])(ask|answer|asks):/m;
+
+/** Go's outcome refusal without the retired ask outcome it listed. */
+function withoutAskOutcome(msg: string): string {
+  return msg.replace(', {ask: <question>})', ')').replace(', blocked, ask (got', ', blocked (got');
+}
+
+/** Go's problems without the retired awaiting_owner final state they listed. */
+function withoutAwaitingFinal(problems: string[] | null): string[] | null {
+  return problems && problems.map((p) => p.replace(', blocked, awaiting_owner', ', blocked'));
+}
+
+/** Go's decoded scenario without the retired answer members and question count. */
+function withoutAnswer(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(withoutAnswer);
+  if (v !== null && typeof v === 'object') {
+    return Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'answer' && k !== 'has_answer' && k !== 'asks').map(([k, x]) => [k, withoutAnswer(x)]));
+  }
+  return v;
+}
 
 /** Go's decoded scenario without the retired owner member of each scripted outcome. */
 function withoutOwner(v: unknown): unknown {

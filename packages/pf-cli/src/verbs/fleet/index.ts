@@ -26,8 +26,8 @@ const fleetVerb: Verb = {
     'Cell\'s AIHub sees it — read only.\n\n' +
     'live reads AIHub\'s live view (GET /api/v1/fleet/live): every job running\n' +
     'on a host that reports a live summary with its heartbeat — its state, step\n' +
-    'and round, harness and model, how long the step\'s dispatch has run, a\n' +
-    'rate-limit backoff (throttled) and a waiting question. A host reports\n' +
+    'and round, harness and model, how long the step\'s dispatch has run and a\n' +
+    'rate-limit backoff (throttled). A host reports\n' +
     'within about 10 s of a change and at least every 60 s; a summary older\n' +
     'than 120 s is marked stale and one older than 5 minutes is gone. AIHub\n' +
     'lists only the jobs of work items the key may read; an AIHub admin\'s\n' +

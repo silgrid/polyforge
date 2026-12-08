@@ -68,9 +68,9 @@ class RehearsalWorld(World):
         os.chmod(os.path.join(fake, "docker"), 0o755)
         self.env = {"PF_WI_ID": "wi_r", "PF_ROUND": "1", "PATH": fake + ":/usr/bin:/bin"}
 
-    def declare(self, repo: str) -> str:
+    def declare(self, repo: str, contract: str = CONTRACT) -> str:
         s = self.seeds[repo]
-        write(s, {".polyforge/rehearsal.json": CONTRACT})
+        write(s, {".polyforge/rehearsal.json": contract})
         git(s, "add", "-A")
         git(s, "commit", "-q", "-m", "declare the rehearsal")
         git(s, "push", "-q", "origin", "main")
@@ -107,10 +107,13 @@ class ContractTest(World):
         c = rehearsal.contract_of(CONTRACT)
         self.assertEqual(c["run"], ["sh", "rehearse.sh"])
         self.assertEqual(c["timeout_minutes"], 5)
+        self.assertEqual(c["release_paths"], [])
         for bad in ({"contract": 2}, {"contract": 1, "run": {"command": ["x"]}},
                     {"contract": 1, "run": {"command": []}, "rerun": {"command": ["x"]}},
                     {"contract": 1, "run": {"command": ["x"], "timeout_minutes": 0}, "rerun": {"command": ["x"]}},
-                    {"contract": 1, "run": {"command": ["x"], "timeout_minutes": 181}, "rerun": {"command": ["x"]}}):
+                    {"contract": 1, "run": {"command": ["x"], "timeout_minutes": 181}, "rerun": {"command": ["x"]}},
+                    {"contract": 1, "run": {"command": ["x"]}, "rerun": {"command": ["x"]}, "release_paths": "tools/**"},
+                    {"contract": 1, "run": {"command": ["x"]}, "rerun": {"command": ["x"]}, "release_paths": [""]}):
             with self.assertRaises(rehearsal.ContractError):
                 rehearsal.contract_of(json.dumps(bad))
 
@@ -162,6 +165,26 @@ class RunTest(RehearsalWorld):
         self.assertEqual([ln["tickets"] for ln in d["landings"]], [["p#1"], ["p#2"]])
         self.assertEqual(d["items"]["p#2"]["reporter"], "usr_b")
         self.assertEqual(git(os.path.join(self.capsule, "repos", "app"), "rev-parse", "HEAD"), head)
+
+    def test_it_covers_the_head_back_to_the_newest_release_path_change(self) -> None:
+        self.repo("app")
+        declared = self.declare("app", json.dumps(dict(json.loads(CONTRACT), release_paths=["rel/**", "a.txt"])))
+        touched = self.merge("app", "a", "Merge a\n\np#1: a")
+        b = self.merge("app", "b", "Merge b\n\np#2: b")
+        head = self.merge("app", "c", "Merge c\n\np#3: c")
+        fake = FakeRehearsal(lambda: os.path.join(self.capsule, "repos", "app"), ["verify"])
+        res = self.call("run", FakeHub([]), runner=fake)
+        self.assertEqual(res["exit"], 0, res.get("summary"))
+        self.assertEqual(res["details"]["repos"]["app"]["covers"], [head, b, touched],
+                         "a merge that changed a release path is the oldest commit covered; the declaration before it is not")
+        self.assertNotIn(declared, res["details"]["repos"]["app"]["covers"])
+
+    def test_no_release_paths_covers_the_whole_first_parent_history(self) -> None:
+        base = self.repo("app")
+        declared = self.declare("app")
+        head = self.merge("app", "a", "Merge a\n\np#1: a")
+        res = self.call("run", FakeHub([]), runner=FakeRehearsal(lambda: os.path.join(self.capsule, "repos", "app"), ["verify"]))
+        self.assertEqual(res["details"]["repos"]["app"]["covers"], [head, declared, base])
 
     def test_no_declaration_anywhere_is_none(self) -> None:
         self.repo("app")
@@ -299,6 +322,7 @@ class CloseTest(RehearsalWorld):
         self.assertEqual(rec["repos"]["app"]["env_fingerprint"], "f" * 64, "the fingerprint the trigger computed, recorded as it is")
         self.assertEqual(rec["repos"]["app"]["commit"], culprit)
         self.assertEqual(rec["repos"]["app"]["from"], start)
+        self.assertEqual(rec["repos"]["app"]["covers"][0], culprit, "the commits the rehearsal covers, its head first")
         self.assertEqual(rec["culprits"][0]["commit"], culprit)
 
     def test_a_decision_handoff_contradicts_is_refused(self) -> None:

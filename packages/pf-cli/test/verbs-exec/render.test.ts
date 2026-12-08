@@ -130,10 +130,10 @@ test('renderStatus: CANDIDATE, RETRY, VERIFY and ORIGIN appear only while some j
     'reload: pending restart: a, b; overridden by flag: c\n' +
     'tasks: 1/2 running (completed 3, capped 4, failed 5, interrupted 6)\n' +
     'workspaces: /a, /b\n\n' +
-    'WORK ITEM  STATUS   SESSION  SPAWN  AGENT PID  QUESTION  STEP-AGE  LAST-WORK  CANDIDATE  RETRY                  VERIFY           ORIGIN\n' +
-    '---------  -------  -------  -----  ---------  --------  --------  ---------  ---------  ---------------------  ---------------  ------\n' +
-    'p#1        running  -        -      -          -         62:05     00:05      pi:x       retry in 2m: upstream  queued #2: gate  chat\n' +
-    'wi_2       queued   -        -      -          -         -         -          -          retry in 7s            -                -\n');
+    'WORK ITEM  STATUS   SESSION  SPAWN  AGENT PID  STEP-AGE  LAST-WORK  CANDIDATE  RETRY                  VERIFY           ORIGIN\n' +
+    '---------  -------  -------  -----  ---------  --------  ---------  ---------  ---------------------  ---------------  ------\n' +
+    'p#1        running  -        -      -          62:05     00:05      pi:x       retry in 2m: upstream  queued #2: gate  chat\n' +
+    'wi_2       queued   -        -      -          -         -          -          retry in 7s            -                -\n');
 });
 
 test('formatRFC3339, goV, sortStrings: Go time.Format(RFC3339), fmt %v, sort.Strings', { timeout: 10_000 }, () => {

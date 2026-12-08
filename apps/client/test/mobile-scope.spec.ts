@@ -61,10 +61,10 @@ test('the top bar: the host, four tools and the theme menu, no session name; tab
   await expect(drawer(page).getByRole('button', { name: '在 work 新建会话', exact: true })).toBeVisible();
 });
 
-test('回答提问 has no 「下次派发设置」', async ({ page }) => {
+test('a running work item\'s detail on a phone has no 「下次派发设置」', async ({ page }) => {
   await tool(page, '工单').click();
   await page.locator('#workstation-panels').getByText('#999', { exact: false }).first().click();
-  await expect(page.locator('#workstation-panels .jobs-question')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#workstation-panels .jobs-detail-meta')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('group', { name: '下次派发设置' })).toHaveCount(0);
   // The status and the steps one row (UI audit J-B1): no 「进度」 row of its own under it.
   await expect(page.locator('#workstation-panels .jobs-detail-meta')).toContainText(/已完成 \d+\/\d+ 步/);
@@ -75,10 +75,10 @@ test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under �
   await fromDrawer(page, 'AIHub');
   const dash = page.getByRole('main', { name: 'AIHub', exact: true });
   await expect(dash.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button')).toHaveText(['运行态势', '我的工单']);
-  // 运行态势's cards (UI audit H-B5): running, ready, awaiting an answer, lost and throttled.
-  await expect(dash.locator('.dash-overview > .dash-metrics > .dash-metric')).toHaveCount(5);
+  // 运行态势's cards (UI audit H-B5): running, ready, lost and throttled.
+  await expect(dash.locator('.dash-overview > .dash-metrics > .dash-metric')).toHaveCount(4);
   expect(await dash.locator('.dash-overview > .dash-metrics > .dash-metric').evaluateAll(cards => cards.map(card => card.getAttribute('aria-label'))))
-    .toEqual(['我的运行中', '我的就绪', '待我答复', '失联', '限流中']);
+    .toEqual(['我的运行中', '我的就绪', '失联', '限流中']);
   await expect(dash.getByRole('group', { name: '视角' })).toHaveCount(0);
   await expect(dash.getByRole('combobox', { name: '项目' })).toHaveCount(0);
   await expect(dash.getByRole('button', { name: /去设置/ })).toHaveCount(0);

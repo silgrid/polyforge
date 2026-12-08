@@ -283,13 +283,13 @@ test('TestW78ResumePiSubagentsCapability', { timeout: 60_000 }, async (t) => {
 // The owner-message leaves (relay.go, taken by this lane).
 
 test('TestOwnerMessageTextGuardsSlashAndCarriesTheMarker', { timeout: 5_000 }, () => {
-  const reply: AskLine = { at: '2026-11-10T21:00:00.000000001Z', step: 'fix', spawn: 1, kind: 'reply', ask_at: '2026-11-10T20:59:00Z', text: '/lean\nand keep the tests', by: 'usr_root' };
+  const reply: AskLine = { at: '2026-11-10T21:00:00.000000001Z', step: 'fix', spawn: 1, kind: 'message', text: '/lean\nand keep the tests', by: 'usr_root' };
   const m = ownerMessageText(reply);
   assert.equal(m.key, reply.at);
   const text = messageText(m);
   assert.ok(!text.startsWith('/') && !text.trim().startsWith('/'), 'the delivered text never starts with a slash');
   assert.ok(text.includes('\n/lean\nand keep the tests'), "the owner's words verbatim");
-  assert.ok(text.includes('(ask ' + reply.ask_at + ')') && text.includes('from usr_root'));
+  assert.ok(text.startsWith('Owner message from usr_root:\n'), text);
   const lines = text.replace(/\n+$/, '').split('\n');
   assert.equal(lines[lines.length - 1], messageMarker(reply.at!), 'the marker is the last line');
   const msg: AskLine = { at: '2026-11-10T21:01:00Z', step: 'fix', spawn: 1, kind: 'message', text: 'also run the e2e' };
@@ -329,7 +329,7 @@ test('TestDeliveryWatchProofs', { timeout: 5_000 }, async () => {
 
 test('TestOwnerMessagesPromptForms', { timeout: 5_000 }, () => {
   const msgs: AskLine[] = [
-    { at: '2026-11-10T21:00:00.000000001Z', step: 'fix', spawn: 1, kind: 'reply', ask_at: '2026-11-10T20:59:00Z', text: 'lean', by: 'usr_root' },
+    { at: '2026-11-10T21:00:00.000000001Z', step: 'fix', spawn: 1, kind: 'message', text: 'lean', by: 'usr_root' },
     { at: '2026-11-10T21:00:05Z', step: 'fix', spawn: 1, kind: 'message', text: 'and keep the tests' },
   ];
   const short = assembleStepPrompt({ wiID: 'wi', stepID: 'fix', spawnN: 2, capsuleRoot: '/c', definition: 'do', ownerMessages: msgs, shortMessageResume: true });

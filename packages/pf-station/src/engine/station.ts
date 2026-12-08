@@ -395,7 +395,6 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions)
   const ms = (ns: bigint): number => Number(ns / 1_000_000n);
   const stepTimeoutMs = !set_.has('step-timeout') && host.daemon.stepTimeout !== 0n ? ms(host.daemon.stepTimeout) : launch.stepTimeoutMs;
   const stallWindowMs = !set_.has('stall-window') && host.daemon.stallWindow !== 0n ? ms(host.daemon.stallWindow) : launch.stallWindowMs;
-  const askWarmWindowMs = !set_.has('ask-warm-window') && host.daemon.askWarmWindow !== 0n ? ms(host.daemon.askWarmWindow) : launch.askWarmWindowMs;
   const harnessRoot = !set_.has('harness-root') && host.daemon.harnessRoot !== '' ? host.daemon.harnessRoot : launch.harnessRoot;
   const operatorAgentDir = !set_.has('operator-agent-dir') && host.daemon.operatorAgentDir !== '' ? host.daemon.operatorAgentDir : launch.operatorAgentDir;
   const maxConcurrent = !set_.has('max-concurrent-jobs') && host.daemon.maxConcurrentJobs > 0 ? host.daemon.maxConcurrentJobs : launch.maxConcurrentJobs;
@@ -423,7 +422,6 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions)
       stepTimeoutMs,
       stallWindowMs,
       modelErrorGraceMs: launch.modelErrorGraceMs,
-      askWarmWindowMs,
       revalidateEveryMs: launch.revalidateEveryMs,
     },
   };

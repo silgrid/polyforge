@@ -16,10 +16,8 @@ import type { Sink } from '../../src/pendingwrites/index.ts';
 import { handoffOf, read as readLedger } from '../../src/stepcall/index.ts';
 import { stepOf } from '../../src/driver/state/index.ts';
 import {
-  awaitParkedAsk,
   newRelayState,
   ownerMessage,
-  parkedAsk,
   relayConfirm,
   settleHandoff,
   undeliveredMessages,
@@ -36,7 +34,7 @@ const signal = AbortSignal.timeout(20_000);
 
 switch (mode) {
   case 'owner': {
-    // the owner's message to a step parked on its ask, no live process
+    // the owner's message to a step in progress between dispatches, no live process
     const { d } = await testEnv(noT, [spec('fix'), spec('review')], { log }, { dir, wiID: 'wi_run' });
     await ownerMessage(d, signal, 'take A', 'alice');
     break;

@@ -4,7 +4,7 @@
 package observe
 
 // Event kinds emitted by the supervisor. Driver events (step_started,
-// step_done, needs_input, answered, interrupted, rewind, terminal,
+// step_done, owner_message, delivered, interrupted, rewind, terminal,
 // step_dead, step_failed, blocked, ...)
 // land in the same log through the
 // daemon binding — a supervisor verdict is recorded there, by the driver

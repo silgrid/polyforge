@@ -35,11 +35,11 @@ export function estimateUpdatedTokens(previous: Estimate | undefined, text: stri
   return tokens + estimateTokens(text.slice(from));
 }
 
-/** A streaming reply's tokens over its text blocks, each counted again only for what it added since the last count. */
+/** A streaming reply's tokens over its blocks (by any key), each counted again only for what it added since the last count. */
 export class TokenEstimate {
   private estimates = new Map<string, Estimate>();
 
-  count(blocks: Readonly<Record<number, string>>): number {
+  count(blocks: Readonly<Record<string, string>>): number {
     const next = new Map<string, Estimate>();
     let total = 0;
     for (const [index, text] of Object.entries(blocks)) {

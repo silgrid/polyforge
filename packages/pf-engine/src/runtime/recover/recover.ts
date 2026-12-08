@@ -295,9 +295,6 @@ export async function startEngine(r: Runtime, signal: AbortSignal, j: JobCore, i
     replanned: await replannedSinceClose(r, j),
     enterWrapping: () => r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status: wistatus.StatusWrapping }),
     interruptedCause,
-    ownerWait: (waiting: boolean) => {
-      j.ownerWait = waiting;
-    },
   };
   const h = await starter(signal, input);
   // A bridge handle fronts no child process group (its pid() answers the station's own pid): recorded as 0.
@@ -306,7 +303,6 @@ export async function startEngine(r: Runtime, signal: AbortSignal, j: JobCore, i
   j.agent = h;
   j.agentPID = pid;
   j.agentStartedAt = h.startedAt();
-  j.ownerWait = false; // a fresh derivation holds its slot until its driver says otherwise
   if (stopped(r, signal)) {
     try {
       await killAgentTree(r, j);

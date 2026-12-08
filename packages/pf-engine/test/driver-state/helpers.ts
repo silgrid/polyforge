@@ -89,7 +89,6 @@ export interface VecOp {
   op: string;
   req?: VecReq;
   cands?: Record<string, string[]>;
-  parked?: capsule.AskLine;
 }
 
 export interface VecScenario {

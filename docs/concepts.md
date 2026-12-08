@@ -193,16 +193,12 @@ person must take — against a ruling, unasked behaviour, data loss, outside
 writes, credentials, an interface or a stored format, an unclear acceptance,
 with no safe default — parks the work item (`pf step handoff --status blocked
 --park question`, the question in the body). The owner's words — `pf answer
-<wi> --text "<words>"` or the job card, at any time — are recorded in the
+<wi> --text "<words>"`, at any time — are recorded in the
 capsule and relayed verbatim into that agent's conversation, never read by
 the daemon. An owner message to a parked work item wakes the step concerned. What the owner wants beyond the
 step's own work (cancel the work item, waive a FAIL, send the work back)
 the agent hands off with that status and `--per-owner`, citing the
 message.
-
-The daemon never answers a question for the owner: a lane that still
-declares `owner_asks: true` waits for the owner's own reply (no shipped
-lane does).
 
 What a step chose, doubted or noticed without needing the owner it records
 as a **run note** of its own work item (`pf step note`): a revocable choice,
@@ -1152,7 +1148,10 @@ the `rehearse` lane on the newest default-branch commit, stopped before
 anything is published, on the one host holding the release environment —
 once a day when something landed, at once when a landing touched a release
 path or a fix for a rehearsal red landed, and whatever landed when that
-host's environment changed. The rehearsal records the commit it ran. A red
+host's environment changed. The rehearsal records the commit it ran and the
+commits it covers (back to the newest release-path change); once a branch
+rehearses, a version ticket's release gate passes only when the latest
+rehearsal is green and covers the commit being released. A red
 one is handed over like a red integration batch: known reds of source `l3`
 on urgent fix tickets for the culprit landing's reporter (found by
 bisecting the landings with the declared re-run), one re-run alone at the

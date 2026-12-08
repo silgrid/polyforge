@@ -1,22 +1,18 @@
 // live.test.ts — the live summary's job projection (polyforge#286 dev.31 FLEET; ARCH-TELEMETRY §2.2): one GET /status
 // row (its /status job, its execution.json reading, its in-flight dispatch) onto api.MachineLiveJob — the step from the
-// execution file, the harness, model and effort from the dispatch's candidate, throttled from a rate-limit backoff, the
-// question only for needs_input with its summary cut at 200 characters.
+// execution file, the harness, model and effort from the dispatch's candidate, throttled from a rate-limit backoff.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { cli } from '@polyforge/pf-core/contract';
 import type { Activity } from '@polyforge/pf-engine/observe';
-import { liveJob, questionSummary, QuestionSummaryRunes, type LiveRow } from '../../src/engine/live.ts';
+import { liveJob, type LiveRow } from '../../src/engine/live.ts';
 import type { ExecFace } from '../../src/watch/index.ts';
 
 const T = { timeout: 10_000 };
 
 const face = (o: Partial<ExecFace> = {}): ExecFace => ({
-  questionID: '',
   retryInMs: 0,
   retryCause: '',
-  questionSince: '',
-  questionText: '',
   step: 'implement',
   round: 2,
   stepStartedAt: '2026-12-05T09:00:00.5Z',
@@ -92,32 +88,4 @@ test('between dispatches (a backoff): the harness and model are the step\'s cand
   // a dispatch in flight names its own candidate, not the file's; no backoff and no dispatch: none
   assert.equal(liveJob(row({}, face({ candidate: 'pi:glm-5.3' }), act())).model, 'claude-opus-5-5');
   assert.equal(liveJob(row({}, face({ candidate: 'pi:glm-5.3' }), null)).harness, undefined);
-});
-
-test('needs_input carries the question: its id and stamp, the text cut to 200 characters; another state carries none', T, () => {
-  const long = '问'.repeat(250);
-  const j = liveJob(
-    row(
-      { status: 'needs_input', needs_input: true, question_id: '2026-12-05T10:00:00Z' },
-      face({ questionID: '2026-12-05T10:00:00Z', questionSince: '2026-12-05T10:00:00Z', questionText: long }),
-      act(),
-    ),
-  );
-  assert.equal(j.question!.id, '2026-12-05T10:00:00Z');
-  assert.equal(j.question!.since, '2026-12-05T10:00:00Z');
-  assert.equal([...j.question!.summary].length, QuestionSummaryRunes);
-  assert.ok(j.question!.summary.endsWith('…'));
-  assert.equal(
-    liveJob(row({ status: 'paused' }, face({ questionID: 'q', questionSince: 'q', questionText: 'x' }), null)).question,
-    undefined,
-    'only needs_input carries a question',
-  );
-});
-
-test('questionSummary: up to 200 characters verbatim (code points, not UTF-16 units); longer is cut with a mark', T, () => {
-  assert.equal(questionSummary('which branch?'), 'which branch?');
-  const emoji = '😀'.repeat(200);
-  assert.equal(questionSummary(emoji), emoji, '200 astral characters are 200, kept whole');
-  const cut = questionSummary('a'.repeat(201));
-  assert.equal(cut, 'a'.repeat(199) + '…');
 });

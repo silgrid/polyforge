@@ -51,19 +51,20 @@ import (
 // releases it — automatically or through the exercised doors.
 func TestW217DirectCancelStaleDaemonHold(t *testing.T) {
 	inst := newV1Install(t)
+	// The fix step holds (one long tool call): the shape the operator
+	// pause lands on (the retention retains the record, the session row
+	// stays).
+	hold := t.TempDir()
 	wi := inst.newWI(t, "w217: direct cancel vs the daemon hold (retained paused record)",
 		[]map[string]any{
-			// The fix step asks the owner and parks on the open ask: the
-			// designed-still shape the operator pause lands on (the
-			// retention retains the record, the session row stays).
-			askAction("fix", "w217: park here so the pause retention holds.", nil),
+			holdAction("fix", hold),
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
 			{"do": "envelope", "id": "review", "outcome": "completed"},
 		}, nil)
 	d := newV1Daemon(t, inst)
 	d.start()
 	d.pf(t, "submit", wi)
-	waitAsk(t, d, wi, 30*time.Second)
+	waitHeld(t, hold, 30*time.Second)
 
 	// The operator pause: the daemon RETAINS the record paused — the
 	// reported held shape. The hub keeps the session row (clean_pause).

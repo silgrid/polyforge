@@ -72,10 +72,22 @@ function longHistory(): Row[] {
   return rows;
 }
 
-async function routeHistory(page: Page, rows: Row[]) {
-  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
-    messages: rows.map(([, row]) => row), entryIds: rows.map(([id]) => id), oldestEntryId: rows[0]?.[0], hasMore: false,
-  } } }));
+/** The rows the turn added, as the host records them: a read after the turn holds them, as it holds the rows before. */
+let added: Row[] = [];
+async function routeHistory(page: Page, history: Row[]) {
+  added = [];
+  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => {
+    const rows = [...history, ...added];
+    return route.fulfill({ json: { sessionId: 'seed-pi', context: {
+      messages: rows.map(([, row]) => row), entryIds: rows.map(([id]) => id), oldestEntryId: rows[0]?.[0], hasMore: false,
+    } } });
+  });
+}
+
+/** Ends the turn with the fixture's answer, which the history then holds too. */
+async function release(request: APIRequestContext) {
+  added.push(['live-answer', { role: 'assistant', content: [{ type: 'text', text: '流式回答完成' }], timestamp: Date.now() }]);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', entryId: 'live-answer' } })).ok()).toBe(true);
 }
 
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
@@ -94,6 +106,9 @@ async function startStreaming(page: Page) {
   if ((page.viewportSize()?.width ?? 1280) < 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await expect(thread(page).getByText('模块 239', { exact: true })).toBeVisible();
+  // The prompt's echo names the row the history keeps it under.
+  expect((await page.request.post('/__fixture/prompt-rows', { data: { id: 'seed-pi', rows: ['live-prompt'] } })).ok()).toBe(true);
+  added.push(['live-prompt', { role: 'user', content: '总结全部模块', timestamp: Date.now() }]);
   await page.getByLabel('消息', { exact: true }).fill('总结全部模块');
   // Enter is a line break on a phone: its 发送 sends.
   if ((page.viewportSize()?.width ?? 1280) < 700) await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -216,7 +231,7 @@ test('completed messages do not re-render while a reply streams into a long sess
   expect((await readCounts(page)).completed).toBe(0);
   // The streamed Markdown still renders, and the turn ends with its answer in place of the streaming row.
   await expect(streamingRow(page).locator('li')).toHaveCount(5);
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await release(request);
   await expect(streamingRow(page)).toHaveCount(0);
   await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
   await expect(thread(page).getByText('总结全部模块', { exact: true })).toBeVisible();
@@ -229,7 +244,7 @@ test('a turn\'s end re-renders none of the messages the history held before it: 
   expect(before.size).toBeGreaterThan(400);
   await resetCounts(page);
   // The turn ends: the page reads the history again (its tail, the new rows with it) and its status.
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await release(request);
   await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
   await page.waitForTimeout(1_000);
   const { keys } = await readCounts(page);

@@ -71,8 +71,25 @@ test('a reply of thinking alone folds with the process and counts as no message;
   assert.deepEqual(shape([user('u'), silent('s1'), tool('t'), reply('a1'), silent('s2'), tool('t2'), reply('a2')]), [
     { anchor: 'u', process: ['s1', 't', 'a1', 's2', 't2'], final: 'a2', messages: 1, tools: 2, durationMs: undefined, answered: true },
   ]);
-  // Thinking after the last text, then nothing: the turn did not answer.
-  assert.deepEqual(shape([user('u'), reply('a1'), silent('s')]).map(turn => 'final' in turn ? turn.final : 'flat'), [undefined]);
+  // Thinking after the last text does not undo the answer (pi-web findFinalAssistantIndex): it folds with the process,
+  // nothing shows under the answer.
+  assert.deepEqual(shape([user('u'), silent('s1'), tool('t'), reply('a1'), silent('s2')]), [
+    { anchor: 'u', process: ['s1', 't', 's2'], final: 'a1', messages: 0, tools: 1, durationMs: undefined, answered: true },
+  ]);
+  assert.deepEqual(shape([user('u'), reply('a1'), silent('s')]), [
+    { anchor: 'u', process: ['s'], final: 'a1', messages: 0, tools: 0, durationMs: undefined, answered: true },
+  ]);
+});
+
+test("an answer's own thinking folds: a turn of one reply with thinking shows a fold over its text", () => {
+  const thought = (id: string): Row => ({ id, role: 'assistant', thinking: true });
+  assert.deepEqual(shape([user('u'), thought('a')]), [
+    { anchor: 'u', process: [], final: 'a', messages: 0, tools: 0, durationMs: undefined, answered: true },
+  ]);
+  // Without thinking to fold it stays flat.
+  assert.deepEqual(shape([user('u'), reply('a')]), [{ flat: ['u', 'a'] }]);
+  // Running, nothing folds yet.
+  assert.deepEqual(shape([user('u'), thought('a')], { running: true, interrupted: false }), [{ flat: ['u', 'a'] }]);
 });
 
 test('every call before the answer folds and counts, a sub-agent still running among them (the running list is its live place)', () => {

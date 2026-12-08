@@ -10,6 +10,7 @@ import { HistoryImages } from './HistoryImages.tsx';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { SessionIcon } from './SessionIcon.tsx';
 import { fileKind, previewSessionFile, sentAttachments } from './session-upload.ts';
+import type { TurnActivity } from './TurnActivity.tsx';
 import { TokenEstimate, rateTier, streamRateKey, streamRateStart, streamTokensPerSecond } from './stream-token-rate.ts';
 import type { RateTier, StreamRateStart } from './stream-token-rate.ts';
 import type { FilePreview, SentAttachment } from './session-upload.ts';
@@ -39,6 +40,8 @@ export class StreamedReply {
   private readonly listeners = new Set<(text: string) => void>();
 
   get blocks(): Readonly<Blocks> { return this.current; }
+  /** Its thinking blocks, shown or not. */
+  get thoughtBlocks(): Readonly<Blocks> { return this.thoughts; }
 
   /**
    * Returns whether the reply shows now (`shows`). Whole blocks (not a change of the current ones) start another reply,
@@ -59,6 +62,11 @@ export class StreamedReply {
   think(index: number, text: string): boolean {
     this.thoughts = { ...this.thoughts, [index]: (this.thoughts[index] ?? '') + text };
     return this.changed();
+  }
+
+  /** The model wrote something of it: text, or thinking (shown or not). */
+  get writes(): boolean {
+    return this.text !== '' || this.thinking !== '';
   }
 
   /** There is text, or thinking to show. */
@@ -157,29 +165,38 @@ const tierTitle: Record<RateTier, string> = {
 
 /**
  * The streaming reply's estimated output tokens and, once it has streamed for half a second, its tokens per second, beside
- * the head's model while it streams (pi-web MessageView.tsx:740-825). The rate's start is kept per reply
+ * the head's model while it streams (pi-web MessageView.tsx:740-825). As pi-web getTokenEstimateText they count its text,
+ * its thinking (shown or not) and the arguments of the calls it writes; the page has only a call's size, at four bytes a
+ * token, and keeps it counted once the call is written, as the reply's block it is. The rate's start is kept per reply
  * (stream-token-rate.ts), so a view that shows the reply again — with its text so far — goes on with the same measurement.
  */
-export function StreamRate({ reply }: { reply: StreamedReply }) {
+export function StreamRate({ reply, activity }: { reply: StreamedReply; activity?: TurnActivity }) {
   const [tokens, setTokens] = useState(0);
   const [rate, setRate] = useState<number | null>(null);
   useEffect(() => {
     let generation = reply.generation;
     let estimate = new TokenEstimate();
+    let calls = new Map<number, number>();
     let start: StreamRateStart | null = null;
     let count = 0;
     const read = () => {
       if (reply.generation !== generation) {
         generation = reply.generation;
         estimate = new TokenEstimate();
+        calls = new Map();
         start = null;
         setRate(null);
       }
-      count = estimate.count(reply.blocks);
+      for (const [index, bytes] of activity?.calls ?? []) calls.set(index, Math.max(calls.get(index) ?? 0, bytes));
+      const blocks: Record<string, string> = {};
+      for (const [index, text] of Object.entries(reply.blocks)) blocks[`text:${index}`] = text;
+      for (const [index, text] of Object.entries(reply.thoughtBlocks)) blocks[`thinking:${index}`] = text;
+      count = estimate.count(blocks) + [...calls.values()].reduce((sum, bytes) => sum + bytes / 4, 0);
       setTokens(count);
     };
     read();
     const unsubscribe = reply.subscribe(read);
+    const unwatch = activity?.subscribe(read);
     const tick = setInterval(() => {
       if (count === 0) return;
       const now = Date.now();
@@ -189,9 +206,10 @@ export function StreamRate({ reply }: { reply: StreamedReply }) {
     }, 300);
     return () => {
       unsubscribe();
+      unwatch?.();
       clearInterval(tick);
     };
-  }, [reply]);
+  }, [reply, activity]);
   const shown = Math.round(tokens);
   if (shown <= 0) return null;
   const tier = rate === null ? null : rateTier(rate);
@@ -244,21 +262,32 @@ function thinkingPieces(text: string): string[] {
   return pieces;
 }
 
+/** The first line of a thinking summary, its Markdown marks left out: the folded summary's line (pi-web getThinkingPreview). */
+export function thinkingPreview(text: string): string {
+  const line = text.trimStart().match(/^[^\r\n]{0,240}/u)?.[0].trimEnd() ?? '';
+  return line.replace(/^(?:#{1,6}\s+|>\s*)/, '').replace(/(\*\*|__|`)/g, '').trim();
+}
+
 /**
  * A reply's thinking summary above its text (pi-web ThinkingBlock): open while the model thinks and no text has come
- * (`live`), then one line 「思考过程 · 已思考 N 秒」; a press opens or closes it, which it keeps while the row lasts.
+ * (`live`), then one line, the summary's first line and how long it thought (rounded, none under half a second); a press
+ * opens or closes it, which it keeps while the row lasts.
  */
 function ThinkingFold({ text, durationMs, live }: { text: string; durationMs?: number; live: boolean }) {
   const [chosen, setChosen] = useState<boolean>();
   const open = chosen ?? live;
   const bodyId = useId();
   const pieces = useMemo(() => open ? thinkingPieces(text) : [], [open, text]);
+  const seconds = !live && durationMs ? Math.round(durationMs / 1000) : 0;
+  const preview = open ? '' : thinkingPreview(text);
   return <div className="session-thinking" data-open={open || undefined} data-live={live || undefined}>
     <button type="button" className="session-thinking-toggle" aria-expanded={open} aria-controls={open ? bodyId : undefined}
-      onClick={() => setChosen(!open)}>
+      title="思考过程" onClick={() => setChosen(!open)}>
       <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
         aria-hidden="true"><polyline points="4 2.5 7.5 6 4 9.5" /></svg>
-      <span>思考过程{!live && durationMs ? ` · 已思考 ${formatDuration(durationMs)}` : ''}</span>
+      {preview ? <span className="session-thinking-preview"><span className="session-sr-only">思考过程：</span>{preview}</span>
+        : <span>思考过程</span>}
+      {seconds > 0 && <span className="session-thinking-time"><span className="session-sr-only">，已思考 </span>{formatDuration(seconds * 1000)}</span>}
     </button>
     {open && <div id={bodyId} className="session-thinking-body">{pieces.map((piece, index) => <div key={index}>{piece}</div>)}</div>}
   </div>;

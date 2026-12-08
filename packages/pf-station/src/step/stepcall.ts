@@ -101,7 +101,7 @@ export function stepRound(ex: capsule.Execution | null, step: string): number {
  */
 export function stepCallChecks(verb: string): boolean {
   if (verb.startsWith(stepcall.VerbHubPrefix)) return stepcall.isHubWrite(verb.slice(stepcall.VerbHubPrefix.length));
-  return verb === stepcall.VerbHandoff || verb === stepcall.VerbAsk;
+  return verb === stepcall.VerbHandoff;
 }
 
 /** A per-capsule FIFO lock (Go stepCallLocks: a sync.Map of mutexes). Held across that capsule's file I/O only. */
@@ -220,8 +220,6 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON | undefined): P
   switch (true) {
     case verb === stepcall.VerbHandoff:
       return handoffVerb(sc, args);
-    case verb === stepcall.VerbAsk:
-      return askVerb(sc, args);
     case verb === stepcall.VerbRecall:
       return recallVerb(sc, args);
     case verb === stepcall.VerbMemoryShow: {
@@ -244,12 +242,11 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON | undefined): P
   }
   return answerError(
     ERROR_CODES.ErrDaemonBadInput,
-    `no pf step verb ${gostd.goQuote(verb)} (the verbs: handoff, ask, recall, memory.show, remember, lock-check, hub.<verb>, heavy.<verb>, note.add, note.list, note.mark, followup.add, followup.list)`,
+    `no pf step verb ${gostd.goQuote(verb)} (the verbs: handoff, recall, memory.show, remember, lock-check, hub.<verb>, heavy.<verb>, note.add, note.list, note.mark, followup.add, followup.list)`,
   );
 }
 
 const MemoryShowArgs: GoType<{ id?: string }> = go.struct('', () => [go.field('id', go.string)]);
-const AskArgs: GoType<{ text?: string }> = go.struct('', () => [go.field('text', go.string)]);
 const LockCheckArgs: GoType<{ repo?: string }> = go.struct('', () => [go.field('repo', go.string)]);
 const RecallArgs: GoType<{ q?: string; type?: string; tags?: string[] | null; limit?: number | bigint; match?: string }> = go.struct('', () => [
   go.field('q', go.string),
@@ -258,53 +255,6 @@ const RecallArgs: GoType<{ q?: string; type?: string; tags?: string[] | null; li
   go.field('limit', go.int),
   go.field('match', go.string),
 ]);
-
-/**
- * Go askVerb, `pf step ask`: the dispatch's question to the owner, appended to the capsule's asks.jsonl under the
- * dispatch the token names (the driver parks the step on it as on `pf ask`). A second question while one of the
- * dispatch is open is refused.
- */
-async function askVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
-  // A lane snapshot that cannot be read takes no question either: the step still has the hand-off.
-  const wf = await sc.deps.driver.laneGraph(sc.j.capsuleDir);
-  if (wf === null || !wf.ownerAsks) {
-    return answerError(
-      ERROR_CODES.ErrDaemonBadInput,
-      'ask: this lane takes no questions at run time: record what you decided or doubt with `pf step note` and go on; a decision only a person can take is `pf step handoff --status blocked`, naming the question',
-    );
-  }
-  const a = decodeArgs(AskArgs, raw);
-  const text = gostd.trimSpace(a.text ?? '');
-  const n = Buffer.byteLength(gostd.encodeGoString(text));
-  if (text === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'ask: the question is empty');
-  if (n > capsule.MaxAskBytes) {
-    return answerError(
-      ERROR_CODES.ErrDaemonBadInput,
-      `ask: the question is ${n} bytes, over the ${capsule.MaxAskBytes}-byte bound: ask the one thing you need and put the detail in an artifact`,
-    );
-  }
-  if (!text.isWellFormed()) return answerError(ERROR_CODES.ErrDaemonBadInput, 'ask: the question is not valid UTF-8');
-  let lines: capsule.AskLine[];
-  try {
-    lines = await capsule.readAsks(sc.j.capsuleDir);
-  } catch (e) {
-    return answerError(ERROR_CODES.ErrDaemonInternal, 'ask: ' + (e as Error).message);
-  }
-  const open = capsule.openAsk(lines, sc.j.step, sc.j.attempt);
-  if (open !== null) {
-    return answerError(
-      ERROR_CODES.ErrDaemonConflict,
-      `ask: this dispatch already has an open question (asked ${open.at ?? ''}): end your turn so the owner can answer it; ask again only after the reply`,
-    );
-  }
-  const line: capsule.AskLine = { at: stepcall.stampOf(sc.now()), step: sc.j.step, spawn: sc.j.attempt, kind: capsule.AskKindAsk, text };
-  try {
-    await capsule.appendAsk(sc.j.capsuleDir, line);
-  } catch (e) {
-    return answerError(ERROR_CODES.ErrDaemonInternal, 'ask: ' + (e as Error).message);
-  }
-  return answerValue(200, capsule.AskLine, line);
-}
 
 /**
  * Go lockCheckVerb, `pf step lock-check --repo <claim repo name>`: the station renews the ticket's landing lease of

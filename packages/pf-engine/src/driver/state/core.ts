@@ -20,7 +20,7 @@
 import type { capsule } from '@polyforge/pf-core';
 import type { driver } from '../../seams/index.ts';
 import type { Delivery } from '../../spawn/index.ts';
-import { Queue, WakeUp } from '../../supervise/index.ts';
+import { Queue } from '../../supervise/index.ts';
 import type { Workflow } from './workflow.ts';
 
 // ---------------------------------------------------------------------------
@@ -53,15 +53,13 @@ export const GoZeroTimeNs = -62135596800n * 1_000_000_000n;
 // handoff.go, relay.go: the field types DriverCore carries for D2d.
 
 /** Go: cleanupParkFlavor (handoff.go:87) — the path a cleanup_failed park sits on. */
-export type CleanupParkFlavor = 0 | 1 | 2 | 3;
+export type CleanupParkFlavor = 0 | 1 | 2;
 /** no cleanup_failed park (the zero value) */
 export const cleanupParkNone: CleanupParkFlavor = 0;
 /** the dispatch handed off; the park keeps the hand-off for the resume to settle */
 export const cleanupParkKeptHandoff: CleanupParkFlavor = 1;
 /** the dispatch died or exited without a hand-off */
 export const cleanupParkFailedDispatch: CleanupParkFlavor = 2;
-/** the dispatch asked the owner; the ask stays open */
-export const cleanupParkOpenAsk: CleanupParkFlavor = 3;
 
 /** Go: relayTaken (relay.go:293) — how the harness took a relayed message. */
 export interface RelayTaken {
@@ -104,7 +102,7 @@ export interface DriverCore {
   claimRepos: string[] | null;
   /** serializes every transition (the single write entry) */
   mu: SerialLock;
-  /** serializes asks.jsonl's read-check-append pairs of the relay and the automatic reply */
+  /** serializes the relay's appends to asks.jsonl */
   askWriteMu: SerialLock;
   spawnN: number;
   /** execution.json exists on disk (loaded, or written by the init transition) */
@@ -117,23 +115,14 @@ export interface DriverCore {
   params: Map<string, Map<string, string>> | null;
   /** a transition's persist failed: memory may be ahead of execution.json; every further transition answers it */
   failed: Error | null;
-  /** the "state changed, re-plan" signal to a Run loop parked on an open question (coalescing) */
-  wake: WakeUp;
   /** the wall time (ms) of finished dispatches not yet written into the step's cumulative runtime */
   unbooked: Map<string, number>;
-  /** the question id step_waiting_human was last sent for */
-  waitingAnnounced: string;
-  /** the stamp of the ask the awaiting_owner event was last emitted for in this driver life */
-  inputEventFor: string;
   /** the flavor of the cleanup_failed park the resume just unblocked (cleanupParkNone = none) */
   resumeCleanupPark: CleanupParkFlavor;
-  /** the open ask of the current dispatch the driver last read from asks.jsonl (null = none) */
-  parked: capsule.AskLine | null;
   /** owner messages to the live dispatch's wait loop (Go: an unbuffered chan; see interface.md on abandonment) */
   relay: Queue<RelayRequest>;
   liveStep: string;
   liveSpawn: number;
-  messageResume: string;
   /** the landing-lock interval's held lease group (null = none) */
   leaseHold: driver.IntervalLease | null;
   leaseReentry: boolean;
@@ -193,16 +182,11 @@ export function newDriverCore(init: DriverCoreInit): DriverCore {
     cands: null,
     params: null,
     failed: null,
-    wake: new WakeUp(),
     unbooked: new Map(),
-    waitingAnnounced: '',
-    inputEventFor: '',
     resumeCleanupPark: cleanupParkNone,
-    parked: null,
     relay: new Queue<RelayRequest>(),
     liveStep: '',
     liveSpawn: 0,
-    messageResume: '',
     leaseHold: null,
     leaseReentry: false,
     leaseHolds: 0,

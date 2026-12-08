@@ -9,7 +9,7 @@
 import { join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { ERROR_CODES, GoRawJSON, go, marshal, protocol, type GoType, type api } from '@polyforge/pf-core/contract';
-import { AutoAnswerBy, ExecutionJSON, WorkflowStatusBlocked, WorkflowStatusRunning, appendAsk } from '@polyforge/pf-core/capsule';
+import { ExecutionJSON, WorkflowStatusBlocked, WorkflowStatusRunning, appendAsk } from '@polyforge/pf-core/capsule';
 import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import type { capsule } from '@polyforge/pf-core';
 import { PfError, errorText } from '@polyforge/pf-core/errors';
@@ -79,13 +79,6 @@ export function answerRoute(deps: JobsDeps): RouteHandler {
     const p = decodeStrict(AnswerPayload, req.body);
     const text = p.answer_text ?? '';
     const by = p.answered_by ?? '';
-    // the automatic reply's reserved author (polyforge#239): a normal `pf answer` may not claim it
-    if (by === AutoAnswerBy) {
-      return answerError(
-        ERROR_CODES.ErrDaemonBadInput,
-        'answered_by ' + AutoAnswerBy + " is reserved for the daemon's automatic reply; pf answer may not impersonate it",
-      );
-    }
     // the message continues a run: a disabled Cell refuses it
     const disabled = cell.execDisabledRefusal();
     if (disabled !== null) return answerErrorOf(disabled);
@@ -211,12 +204,7 @@ async function answerParked(
   // the record first, then the wake: a paused work item's line lands in its retained scene before the in-place
   // resume; a blocked one's rides the claim and lands in the claimed scene before the engine starts
   const at = formatRFC3339NanoUTC(BigInt(ctx.now().getTime()) * 1_000_000n);
-  let line: capsule.AskLine;
-  try {
-    line = await engine.ownerMessageLine(dir, wk.step, wk.spawn, text, by, at);
-  } catch (err) {
-    return answerError(ERROR_CODES.ErrDaemonInternal, errorText(err));
-  }
+  const line = engine.ownerMessageLine(wk.step, wk.spawn, text, by, at);
   await wakePark(ctx, wi, park, dir, line, originOf(p.origin));
   const body = engine.ownerMessageEvent(line);
   body['park'] = park;
@@ -226,7 +214,6 @@ async function answerParked(
     status: 'accepted',
     at: line.at ?? '',
     kind: line.kind ?? '',
-    ask_at: line.ask_at ?? '',
     step: line.step ?? '',
     spawn_n: Number(line.spawn ?? 0),
     delivered: false,

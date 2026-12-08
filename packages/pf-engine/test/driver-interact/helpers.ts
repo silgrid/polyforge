@@ -238,17 +238,6 @@ export class FixedClock {
   }
 }
 
-/** Go: ownerWaits — every cfg.ownerWait call in order. */
-export class OwnerWaits {
-  readonly calls: boolean[] = [];
-  readonly set = (w: boolean): void => {
-    this.calls.push(w);
-  };
-  last(): boolean | null {
-    return this.calls.length === 0 ? null : this.calls[this.calls.length - 1]!;
-  }
-}
-
 /** Go: waitUntil — polls cond every 2 ms for up to 5 s. */
 export async function waitUntil(what: string, cond: () => boolean | Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 5000;
@@ -259,13 +248,6 @@ export async function waitUntil(what: string, cond: () => boolean | Promise<bool
   throw new Error(`timed out waiting for ${what}`);
 }
 
-/** A question card's text. */
-export const askCardText =
-  '| 问题 | 推荐选项 | 理由 | 重点关注程度 |\n' +
-  '|---|---|---|---|\n' +
-  '| 1. 格式 | A：JSON | 可审计 | ★ |\n' +
-  '| 2. 重试 | B：两次 | 有界 | ★★ |\n';
-
 /** runtime-state/work-item.json with content. */
 export async function writeWorkItem(dir: string, content: string, extra: Partial<capsule.WorkItemDoc> = {}): Promise<void> {
   const doc: capsule.WorkItemDoc = { id: 'wi_run', project: 'proj', goal: 'g', content, ...extra };
@@ -274,14 +256,8 @@ export async function writeWorkItem(dir: string, content: string, extra: Partial
   await writeFile(path, marshal(capsule.WorkItemDoc, doc));
 }
 
-/** The work item, an execution with step in progress under n and its ask at base-1m. */
-export async function seedAskCapsule(
-  dir: string,
-  step: string,
-  n: number,
-  base: string,
-  content = 'ordinary ticket',
-): Promise<capsule.AskLine> {
+/** The work item and an execution with step in progress under dispatch n. */
+export async function seedStepCapsule(dir: string, step: string, n: number, content = 'ordinary ticket'): Promise<void> {
   await writeWorkItem(dir, content);
   const ex: capsule.Execution = {
     work_item_id: 'wi_run',
@@ -292,10 +268,6 @@ export async function seedAskCapsule(
   const path = join(dir, capsule.ExecutionJSON);
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, marshal(capsule.Execution, ex));
-  const b = Date.parse(base);
-  const ask: capsule.AskLine = { at: rfc(b - 60_000), step, spawn: n, kind: capsule.AskKindAsk, text: askCardText };
-  await capsule.appendAsk(dir, ask);
-  return ask;
 }
 
 /** time.Time.UTC().Format(time.RFC3339Nano) of epoch milliseconds. */
@@ -303,20 +275,13 @@ export function rfc(ms: number): string {
   return gostd.formatRFC3339NanoUTC(BigInt(ms) * 1_000_000n);
 }
 
-export interface AskEnv extends TestEnv {
-  ow: OwnerWaits;
+export interface RelayEnv extends TestEnv {
   link: Link;
 }
 
-/** Go: askEnv — wi_run over dir, lane [fix, review], a link, the warm window, a 5 ms ask poll and an owner-wait recorder. */
-export async function askEnv(t: TestContext, dir: string, warmMs: number, extra: Partial<driver.Config> = {}): Promise<AskEnv> {
-  const ow = new OwnerWaits();
+/** wi_run over dir, lane [fix, review], a link and a 5 ms relay poll. */
+export async function relayEnv(t: TestContext, dir: string, extra: Partial<driver.Config> = {}): Promise<RelayEnv> {
   const link = new Link('wi_run');
-  const e = await testEnv(
-    t,
-    [spec('fix'), spec('review')],
-    { link, limits: { askWarmWindowMs: warmMs }, askPollMs: 5, ownerWait: ow.set, ...extra },
-    { dir, wiID: 'wi_run' },
-  );
-  return { ...e, ow, link };
+  const e = await testEnv(t, [spec('fix'), spec('review')], { link, relayPollMs: 5, ...extra }, { dir, wiID: 'wi_run' });
+  return { ...e, link };
 }

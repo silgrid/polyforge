@@ -20,7 +20,7 @@ import { formatRFC3339NanoUTC, isNotExist, pathEscape } from '@polyforge/pf-core
 import { decode, go, GoRawJSON, marshal, protocol } from '@polyforge/pf-core/contract';
 import type { driver } from '../seams/index.ts';
 
-// Event kinds emitted by the supervisor. Driver events (step_started, step_done, needs_input, answered,
+// Event kinds emitted by the supervisor. Driver events (step_started, step_done, owner_message, delivered,
 // interrupted, rewind, terminal, step_dead, step_failed, blocked, ...) land in the same log through the station
 // binding — a supervisor verdict is recorded there, by the driver that consumes it.
 export const EvJobStarted = 'job_started';

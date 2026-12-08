@@ -77,16 +77,14 @@ func v4ErrCode(t *testing.T, body string) (code, detail string) {
 // by internal/polyforge/daemon/answer_failfast_test.go.
 func TestV4AnswerRouteErrorsUseStandardEnvelope(t *testing.T) {
 	inst := newV1Install(t)
+	hold := t.TempDir()
 	wi := inst.newWI(t, "v4 d12: answer route standard error envelope",
-		[]map[string]any{
-			askAction("fix", "v4: park for the answer-route arms.", map[string]any{"do": "envelope", "id": "fix", "outcome": "completed"}),
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		}, nil)
+		[]map[string]any{holdAction("fix", hold), {"do": "envelope", "id": "review", "outcome": "completed"}}, nil)
 	t.Cleanup(func() { killOrphans(wi) })
 	d := newV1Daemon(t, inst)
 	d.start()
 	d.pf(t, "submit", wi)
-	waitAsk(t, d, wi, 60*time.Second)
+	waitHeld(t, hold, 60*time.Second)
 
 	// arm 1: an undecodable body — 400, DAEMON-* envelope
 	status, body := v4PostDaemon(t, d.sock, "POST", "/jobs/"+wi+"/answer", "{not json")
@@ -131,17 +129,15 @@ func TestV4StepAgentDedicatedAgentDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	hold := t.TempDir()
 	wi := inst.newWI(t, "v4 iso: dedicated step agent directory",
-		[]map[string]any{
-			askAction("fix", "v4: park so the spawn ledger is inspectable.", map[string]any{"do": "envelope", "id": "fix", "outcome": "completed"}),
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		}, nil)
+		[]map[string]any{holdAction("fix", hold), {"do": "envelope", "id": "review", "outcome": "completed"}}, nil)
 	t.Cleanup(func() { killOrphans(wi) })
 
 	d := newV1Daemon(t, inst)
 	d.start()
 	d.pf(t, "submit", wi)
-	waitAsk(t, d, wi, 90*time.Second)
+	waitHeld(t, hold, 90*time.Second)
 
 	var agentDir string
 	for _, e := range fakeJournal(t, d.capsuleDir(wi)) {
@@ -163,33 +159,5 @@ func TestV4StepAgentDedicatedAgentDirectory(t *testing.T) {
 	}
 	if _, serr := os.Stat(filepath.Join(agentDir, "settings.json")); !os.IsNotExist(serr) {
 		t.Fatalf("the dedicated agent directory carries a settings.json (packages would load): %v", serr)
-	}
-}
-
-// TestV4AskWaitNotCountedIntoT: the wall time a step spends awaiting the
-// owner on its open `pf ask` must not enter the step's cumulative runtime
-// T (T counts agent running time only).
-func TestV4AskWaitNotCountedIntoT(t *testing.T) {
-	inst := newV1Install(t)
-	wi := inst.newWI(t, "v4: the ask wait is not agent runtime", plan([]map[string]any{
-		askAction("fix", "should the wait count into T?", map[string]any{"do": "envelope", "id": "fix", "outcome": "completed"}),
-	}), nil)
-	d := newV1Daemon(t, inst)
-	d.start()
-	t.Cleanup(func() { killOrphans(wi) })
-	d.pf(t, "submit", wi)
-	capDir := d.capsuleDir(wi)
-
-	waitAsk(t, d, wi, 60*time.Second)
-	// The owner takes their time: a wait far longer than the step's agent
-	// turns.
-	time.Sleep(6 * time.Second)
-	replyOwner(t, d, wi, "No — only agent runtime counts.")
-	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-
-	x := readExecution(t, capDir)
-	wall, _ := x.Steps["fix"].BudgetConsumed["wall_ms"].(float64)
-	if wall >= 5000 {
-		t.Fatalf("SYMPTOM: fix booked %vms of wall — the 6s owner wait leaked into T (agent runtime is ~2s)", wall)
 	}
 }

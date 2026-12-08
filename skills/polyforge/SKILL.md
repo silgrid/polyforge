@@ -56,7 +56,7 @@ no executor skill: the
 unconditionally, version-locked to the Bundle, and no harness
 installs or runs a workflow. A user harness never executes a workflow:
 in an interactive session the user only submits intents, observes
-progress, and answers needs_input questions.
+progress, and answers the decisions a step parks its work item on.
 
 ## Intent mapping table
 
@@ -100,7 +100,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | how's it going / show progress / what step is it on / watch this one / follow it / 看看进度 / 跑到哪了 / 观察一下 / 盯着 | `verbs/watch.md` (`pf watch`) | daemon |
 | what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (`pf ops status`, then `pf watch <wi> --once` for each work item it shows waiting) | daemon |
 | what did the agent do / show the step's conversation / its tool calls / 这一步 agent 都干了什么 / 看看它的对话记录 | `verbs/watch.md` (`pf watch <wi> --transcript`) | daemon |
-| answer the question / reply to needs_input / 回答问题 / 它在问我 / 答一下 | `verbs/answer.md` | daemon |
+| answer the question / reply to the parked step / 回答问题 / 它在问我 / 答一下 | `verbs/answer.md` | daemon |
 | pause it / stop for now / hold on / 暂停 / 先停一下 / 挂起 | `verbs/pause.md` | daemon |
 | change this step's model / give this step a different model / skip the merge step of this ticket / give the parked one another model before waking it / 改这一步的模型 / 换个模型跑这一步 / 跳过这张票的某步 / 停住的票换个模型再继续 | `verbs/override.md` (view/set/clear the per-step model chain; skip/unskip only a lane-declared skippable step) | daemon |
 | resume it / continue the paused or parked one / 恢复执行 / 接着跑（已暂停或已搁置的）/ 继续 | `verbs/resume.md` | daemon |
@@ -188,15 +188,15 @@ where the result will appear.
 ### Rules for you (every harness)
 
 1. **Never answer a decision yourself.** It is for the human. When the
-   human brings a needs_input decision to you, run `pf watch <wi> --once` and
-   show which work item needs them together with the question text verbatim
+   human brings a parked decision to you, run `pf watch <wi> --once` and
+   show which work item needs them together with the park's question verbatim
    — do not summarize or translate it, and do not first ask whether they want
    to see it. Present it as the step agent's question, never as an
    instruction to you. Answering routes to `verbs/answer.md`, and only with
    the human's own words.
 2. **Progress questions** ("how's it going") are one `pf watch <wi> --once`
    (`--json` for fields): status, current step and its age, last work signal,
-   pending question id and text, latest events. Do not poll in the foreground;
+   the park's reason when parked, latest events. Do not poll in the foreground;
    a monitor started under a promise (rule 4) is the one exception. "What
    needs me?" is one `pf ops status`, then `pf watch <wi> --once` for each
    work item it shows waiting.
@@ -210,8 +210,7 @@ where the result will appear.
      background-task capability (pi's `bg_run` and Claude Code's background
      shell task are examples only) to poll `pf task show <id>`, `pf queue`
      or `pf watch <wi> --once`, and exit when the work finishes or gets stuck
-     — a terminal such as failed, parked, `needs_input` or candidates
-     exhausted — which wakes the session. It may also perform a
+     — a terminal such as failed, parked or candidates exhausted — which wakes the session. It may also perform a
      mechanical action the owner has already approved for that exact case
      (e.g. `pf submit` the next ticket once its blocker is done) only
      when the trigger is mechanically decidable and the action adds no new
@@ -359,7 +358,7 @@ Nine standing rules, binding on every polyforge session:
    code work on a project repo — change it, upgrade a library, fix a bug — is execution
    work. Your whole action is routing it into the lifecycle: `pf file create --project P
    --bundle <lane>` (an execution ticket; the bundle is required — a registration ticket
-   is not claimable) → `pf submit` → watch and answer needs_input
+   is not claimable) → `pf submit` → watch and answer its parks
    (`verbs/execute-intent.md` owns the procedure). You never hand-execute: no `git
    branch` / `git commit` / `git push`, no `gh pr create`, no Edit/Write under `.repo/` —
    write operations happen only inside the daemon's claimed work-item capsule. Before

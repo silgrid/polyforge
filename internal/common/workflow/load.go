@@ -89,9 +89,6 @@ type Lane struct {
 	// it must name a step of this lane (the runtime writes it into the
 	// marker, the driver rewinds to it; polyforge#117 r4).
 	ResumeReset string
-	// OwnerAsks is the lane's `owner_asks`: a step of the lane may ask
-	// the owner at run time (false when undeclared).
-	OwnerAsks bool
 	// Fits is the lane's `fits`: the machine-checkable part of what the
 	// lane fits (nil when undeclared).
 	Fits *LaneFits
@@ -286,10 +283,6 @@ type Step struct {
 	// (`steps.<project>.<step>.by: human` in its workspace yaml,
 	// polyforge#36).
 	HumanMergeable bool
-	// ProtectedStop is `protected_stop` (default false): the step's
-	// question is a human stop the daemon's automatic reply never answers
-	// (polyforge#239) — an owner-only stop the gate flag cannot express.
-	ProtectedStop bool
 	// Wrap is `wrap` (default false): the lane's wrap step, run while the
 	// work item wraps up.
 	Wrap bool
@@ -506,9 +499,6 @@ func (l *loader) load() *Lane {
 				l.at(CodeInvalidValue, file, off, n, "children_branch", "%s", msg)
 			}
 		}
-	}
-	if n, ok := keys["owner_asks"]; ok {
-		lane.OwnerAsks, _ = l.boolValue(file, off, n, "owner_asks")
 	}
 	if n, ok := keys["fits"]; ok {
 		lane.Fits = l.fits(file, off, n)
@@ -1112,9 +1102,6 @@ func (l *loader) step(file string, off int, n *yaml.Node, path string, seen map[
 	}
 	if v, ok := keys["human_mergeable"]; ok {
 		s.HumanMergeable, _ = l.boolValue(file, off, v, join(path, "human_mergeable"))
-	}
-	if v, ok := keys["protected_stop"]; ok {
-		s.ProtectedStop, _ = l.boolValue(file, off, v, join(path, "protected_stop"))
 	}
 	if v, ok := keys["wrap"]; ok {
 		s.Wrap, _ = l.boolValue(file, off, v, join(path, "wrap"))

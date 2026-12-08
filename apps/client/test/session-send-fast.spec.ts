@@ -248,7 +248,7 @@ test('a message queued before a reload shows at once and the next one queues beh
   // The queue of key v1 is read into the current one once.
   const rows = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem');
   await expect(rows.filter({ hasText: '旧的待发' })).toHaveCount(1);
-  await expect(rows.filter({ hasText: '旧的待发' }).getByRole('button', { name: '撤回', exact: true })).toBeVisible();
+  await expect(rows.filter({ hasText: '旧的待发' }).getByRole('button', { name: '编辑', exact: true })).toBeVisible();
   await composer(page).fill('新消息');
   await sendButton(page).click();
   await expect(rows.filter({ hasText: '新消息' }).getByRole('status')).toHaveText('离线 · 恢复后发送');
@@ -278,7 +278,8 @@ test('a steer on its way is not taken for an earlier prompt the agent reads mean
   await expect(message(page, '更早排队的后续消息')).toHaveCount(1);
   await expect(steer.getByRole('status')).toHaveText('正在发送…');
   release();
-  await expect(steer.getByRole('status')).toHaveText('本轮结束后发送');
+  await expect(steer).toHaveAttribute('data-state', 'held');
+  await expect(steer.getByRole('status')).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 });

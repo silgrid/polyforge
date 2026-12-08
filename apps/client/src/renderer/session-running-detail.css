@@ -495,3 +495,41 @@ code.session-running-detail-kind {
 .session-running-detail-waiting li[data-status='running'] .session-running-detail-waiting-state { color: var(--session-kind); }
 .session-running-detail-waiting li[data-status='completed'] .session-running-detail-waiting-state { color: var(--green); }
 .session-running-detail-waiting li[data-status='failed'] .session-running-detail-waiting-state { color: var(--red); }
+
+/* The state's popover above the composer: the running list, or a line that none runs. */
+.session-running-popover {
+  position: fixed;
+  inset: auto;
+  width: max-content;
+  min-width: min(260px, 100%);
+  margin: 0;
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-menu-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--desktop-menu-shadow);
+}
+
+/* In the popover the list is one column and the popover scrolls, not the list. */
+.session-running-popover .session-running {
+  grid-template-columns: minmax(0, 1fr);
+  max-height: none;
+  overflow: visible;
+}
+
+.session-running-empty {
+  margin: 0;
+  padding: 4px 6px;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+@media (max-width: 700px), (any-pointer: coarse) {
+  .session-view .session-running-popover .session-running button {
+    min-height: 44px;
+  }
+}
