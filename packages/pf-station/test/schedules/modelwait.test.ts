@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { api } from '@polyforge/pf-core/contract';
-import { stallLocal, type ModelWaitHub } from '../../src/schedules/index.ts';
+import { modelWait, type ModelWaitHub } from '../../src/schedules/index.ts';
 
 const T = { timeout: 30_000 };
 const NoModel = 'no usable model: step fix: a model-class death (model_error) on "pi:gw/m-b" and the step\'s candidate list is spent';
@@ -74,7 +74,7 @@ test('a parked no-usable-model work item waits its rung, then resumes with a cou
   try {
     s.hub.parked = [{ id: 'wi_1', slug: 'p#1', seal: 'm-self' }];
     capsule(s.ws, 'p#1', 'blocked', NoModel);
-    const look = stallLocal(s.deps);
+    const look = modelWait(s.deps);
     await look(run());
     assert.deepEqual(s.hub.resumed, [], 'first seen: the 5-minute wait starts');
     s.advance(4 * 60_000);
@@ -87,7 +87,7 @@ test('a parked no-usable-model work item waits its rung, then resumes with a cou
 
     // it parks again: the next wait is the next rung (10 minutes), and a restart keeps the count
     s.hub.parked = [{ id: 'wi_1', slug: 'p#1', seal: 'm-self' }];
-    const again = stallLocal(s.deps);
+    const again = modelWait(s.deps);
     await again(run());
     s.advance(9 * 60_000);
     await again(run());
@@ -107,7 +107,7 @@ test('a job on the same model still rate-limited moves the wait one rung on', T,
     s.hub.parked = [{ id: 'wi_1', slug: 'p#1', seal: 'm-self' }];
     capsule(s.ws, 'p#1', 'blocked', NoModel);
     s.hub.throttled = [{ harness: 'pi', model: 'gw/m-b' }];
-    const look = stallLocal(s.deps);
+    const look = modelWait(s.deps);
     await look(run());
     s.advance(5 * 60_000);
     await look(run());
@@ -134,7 +134,7 @@ test('another park reason, another host\'s seal, or no capsule here: left alone'
     ];
     capsule(s.ws, 'p#1', 'blocked', 'step review ended without `pf step handoff` 3 times in a row');
     capsule(s.ws, 'p#2', 'blocked', NoModel);
-    const look = stallLocal(s.deps);
+    const look = modelWait(s.deps);
     await look(run());
     s.advance(3600_000);
     await look(run());
@@ -149,7 +149,7 @@ test('the ladder caps at its last rung, however many resumes', T, async () => {
   const s = setup();
   try {
     capsule(s.ws, 'p#1', 'blocked', NoModel);
-    const look = stallLocal(s.deps);
+    const look = modelWait(s.deps);
     for (let i = 1; i <= 7; i++) {
       s.hub.parked = [{ id: 'wi_1', slug: 'p#1', seal: 'm-self' }];
       await look(run({ backoff: '1m,2m' }));

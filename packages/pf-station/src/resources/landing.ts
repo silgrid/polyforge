@@ -109,6 +109,8 @@ export class LeaseManager implements Leases {
   #recovered = false;
   /** releases started and not yet answered, per work item (Go's release blocks until they are) */
   readonly #releasing = new Map<string, Set<Promise<void>>>();
+  /** per work item, its acquisitions waiting in the server's queue now */
+  readonly #queued = new Map<string, number>();
 
   constructor(hub: LeaseHub, journalPath: string, opts?: LeaseManagerOptions) {
     this.#hub = hub;
@@ -160,6 +162,10 @@ export class LeaseManager implements Leases {
     if (!c.leases.has(repo)) throw new Error(`the landing lock of ${wi} is not held for repository ${goQuote(repo)}: no merge may run`);
     await this.#renewCycle(signal, c);
   }
+  /** wi waits in the server's queue for a landing lease now */
+  queuedFor(wi: string): boolean {
+    return (this.#queued.get(wi) ?? 0) > 0;
+  }
   /** Go Release: gives wi's whole group back (idempotent) */
   release(wi: string): void {
     const c = this.#cycles.get(wi);
@@ -208,6 +214,23 @@ export class LeaseManager implements Leases {
    * the server grants it.
    */
   async #acquire(signal: AbortSignal, c: LeaseCycle, branch: string, repo: string, queued: ((q: driver.LeaseQueue) => void) | null): Promise<void> {
+    let waiting = false;
+    try {
+      await this.#acquireQueued(signal, c, branch, repo, (q) => {
+        if (!waiting) this.#queued.set(c.wi, (this.#queued.get(c.wi) ?? 0) + 1);
+        waiting = true;
+        queued?.(q);
+      });
+    } finally {
+      if (waiting) {
+        const n = (this.#queued.get(c.wi) ?? 1) - 1;
+        if (n <= 0) this.#queued.delete(c.wi);
+        else this.#queued.set(c.wi, n);
+      }
+    }
+  }
+
+  async #acquireQueued(signal: AbortSignal, c: LeaseCycle, branch: string, repo: string, queued: (q: driver.LeaseQueue) => void): Promise<void> {
     const rid = leaseRequestID();
     try {
       await this.#journal.add({ request_id: rid, kind: leaseKind, work_item: c.wi, cycle: c.cycle });
@@ -241,7 +264,7 @@ export class LeaseManager implements Leases {
           // the event's position is the first queue position; a later poll does not move the ticket in the display
           if (position === 0) position = g.position ?? 0;
           // the queued answer carries no server time (Q15): no local stamp
-          queued?.({ repo, branch, position: g.position ?? 0, since: null, cycle: c.cycle });
+          queued({ repo, branch, position: g.position ?? 0, since: null, cycle: c.cycle });
           try {
             await sleep(this.#pollMs, undefined, { signal, ref: false });
           } catch {

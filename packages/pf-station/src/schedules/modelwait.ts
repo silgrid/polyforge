@@ -1,4 +1,4 @@
-// modelwait.ts — the built-in handler stall-local: a work item this host parked because no candidate model of its
+// modelwait.ts — the first half of the built-in handler stall-local (stalllocal.ts): a work item this host parked because no candidate model of its
 // step was usable is resumed by itself once the model may be back. Each such park waits one rung of the ladder
 // (params.backoff, default 5m,10m,20m,40m,60m; the last rung repeats, without a bound on the count); when the wait is
 // over and a job on the step's model is still rate-limited somewhere (the alert's own predicate over the AIHub live
@@ -28,8 +28,6 @@ import { pathName } from '@polyforge/pf-engine/runtime/core';
 import { readExecutionFile } from '../jobs/watchsnap.ts';
 import type { BuiltinRun } from './landingbatches.ts';
 
-/** The handler's name (a Bundle schedule's run.builtin). */
-export const BuiltinStallLocal = 'stall-local';
 /** The waits before each automatic resume when the schedule's params name none. */
 export const DefaultBackoff = '5m,10m,20m,40m,60m';
 export const ModelWaitFile = join('schedules', 'model-wait.json');
@@ -89,18 +87,18 @@ function subjectOf(candidate: string): string {
   }
 }
 
-/** stallLocal: the handler (global: one run looks at every project this Cell serves). */
-export function stallLocal(d: ModelWaitDeps): (run: BuiltinRun) => Promise<void> {
+/** modelWait: the model wait (global: one run looks at every project this Cell serves). */
+export function modelWait(d: ModelWaitDeps): (run: BuiltinRun) => Promise<void> {
   const now = d.now ?? Date.now;
   const path = join(d.dataDir, ModelWaitFile);
   return async (run) => {
-    const waits = ladder(run.params['backoff']);
     const store = await load(path);
     const before = JSON.stringify(store);
     const t = now();
     const self = d.machineID();
     let limited: Set<string> | null = null;
     for (const project of d.projects()) {
+      const waits = ladder(((await run.paramsFor?.(project)) ?? run.params)['backoff']);
       let ws: string;
       try {
         ws = d.workspaceFor(project);
