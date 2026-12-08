@@ -30,8 +30,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 const pf450Token = "pf450-cred-Hq7Lx2Vb9Rz4Kt6M"
