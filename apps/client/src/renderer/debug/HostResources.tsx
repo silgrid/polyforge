@@ -1,6 +1,6 @@
 // The 调试 panel's 主机资源 card (polyforge#315; client README「调试面板」), a desktop's only: what this host's container
 // may use and uses — CPU against its limit, memory used and cached, the network, each disk and the container's reads
-// and writes — from GET /api/workstation/resources every 5 s while it shows and the page is visible (owner 12-06). The
+// and writes — from GET /api/workstation/resources every 5 s while it shows and the page is visible. The
 // curves cover the chosen window: one read with `?window=` brings the host's history, the reads after it append. The
 // window is this host's choice (its origin's localStorage). It says that this is not the machine under the host: the
 // Mac app goes to 设置 › 此主机 › 资源与安装, a browser gets the docker update command for the server.
