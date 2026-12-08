@@ -151,3 +151,36 @@ test('a dev checkout is no factory source; a broken record is read as none', T, 
   syncInstalled(src, local);
   assert.equal(installedState(local)[0]!.state, 'factory');
 });
+
+test('the butler\'s handbook syncs as a lane does: an edit stays and is flagged, an untouched one follows, restore resets it', T, () => {
+  const d = tmp();
+  const src = join(d, 'bundle');
+  const local = join(d, 'workflows');
+  const handbook = (root: string) => join(root, '_butler', 'handbook.md');
+  const v1 = factory(src, '0.3.0-a', { micro: 'name: micro\n' });
+  write(handbook(src), 'handbook a\n');
+  syncInstalled(src, local);
+  assert.equal(fs.readFileSync(handbook(local), 'utf8'), 'handbook a\n');
+  assert.equal(installedState(local).find((r) => r.name === '_butler')!.state, 'factory');
+  // untouched: the next release's handbook replaces it
+  const v2 = factory(src, '0.3.0-b', { micro: 'name: micro\n' }, v1);
+  write(handbook(src), 'handbook b\n');
+  syncInstalled(src, local);
+  assert.equal(fs.readFileSync(handbook(local), 'utf8'), 'handbook b\n');
+  // edited: kept through the next release, flagged, restorable
+  write(handbook(local), 'handbook b, the owner\'s\n');
+  factory(src, '0.3.0-c', { micro: 'name: micro\n' }, v2);
+  write(handbook(src), 'handbook c\n');
+  syncInstalled(src, local);
+  assert.equal(fs.readFileSync(handbook(local), 'utf8'), 'handbook b, the owner\'s\n');
+  const row = installedState(local).find((r) => r.name === '_butler')!;
+  assert.equal(row.state, 'update');
+  assert.equal(row.update, laneDirHash(join(src, '_butler')));
+  restoreFactory(src, local, '_butler');
+  assert.equal(fs.readFileSync(handbook(local), 'utf8'), 'handbook c\n');
+  // a release without the handbook keeps the host's copy
+  factory(src, '0.3.0-d', { micro: 'name: micro\n' });
+  syncInstalled(src, local);
+  assert.ok(fs.existsSync(handbook(local)));
+  assert.equal(installedState(local).find((r) => r.name === '_butler')!.state, 'retired');
+});

@@ -4,6 +4,7 @@
 //
 //   <local>/_*                the host program's trees (_shared, _schema, _authoring, _official.json): the release's, whole
 //   <local>/<lane>/           an installed lane, a factory one or the owner's own
+//   <local>/_butler/          the butler's handbook: synced as a lane is (the owner may edit it and restore it)
 //   <local>/_installed.json   {version:1, release, lanes:{<name>:{factory_hash, origin, update?, retired?}}}
 //   <local>/.tmp-*            a lane being swapped in; whatever is left of one at the next sync is removed
 //
@@ -53,6 +54,9 @@ export interface InstalledRow {
 
 const tmpPrefix = '.tmp-';
 
+/** EditableHostTrees: the `_` trees an owner may edit; a sync treats each as a factory lane, never replacing an edit. */
+export const EditableHostTrees: readonly string[] = ['_butler'];
+
 /** isFactorySource: dir is a Bundle's workflows dir (the packer writes its official set); a dev checkout is not. */
 export function isFactorySource(dir: string): boolean {
   try {
@@ -81,9 +85,10 @@ function writeInstalled(local: string, rec: InstalledRecord): void {
   fs.renameSync(tmp, join(local, InstalledFile));
 }
 
+/** laneNames: the lane directories under root and the editable host trees it carries, in name order. */
 function laneNames(root: string): string[] {
   return fs.readdirSync(root, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && !e.name.startsWith('_') && !e.name.startsWith('.'))
+    .filter((e) => e.isDirectory() && !e.name.startsWith('.') && (!e.name.startsWith('_') || EditableHostTrees.includes(e.name)))
     .map((e) => e.name)
     .sort();
 }
@@ -127,9 +132,9 @@ export function syncInstalled(factory: string, local: string): InstalledRecord {
   for (const n of fs.readdirSync(local)) if (n.startsWith(tmpPrefix)) fs.rmSync(join(local, n), { recursive: true, force: true });
   const before = readInstalled(local);
   // the host program's trees: exactly the release's
-  const shipped = new Set(fs.readdirSync(factory).filter((n) => n.startsWith('_')));
+  const shipped = new Set(fs.readdirSync(factory).filter((n) => n.startsWith('_') && !EditableHostTrees.includes(n)));
   for (const n of fs.readdirSync(local)) {
-    if (n.startsWith('_') && n !== InstalledFile && !shipped.has(n)) fs.rmSync(join(local, n), { recursive: true, force: true });
+    if (n.startsWith('_') && n !== InstalledFile && !shipped.has(n) && !EditableHostTrees.includes(n)) fs.rmSync(join(local, n), { recursive: true, force: true });
   }
   for (const n of shipped) {
     const src = join(factory, n);

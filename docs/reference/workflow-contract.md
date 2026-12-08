@@ -1484,6 +1484,7 @@ start brings them in before anything runs:
 | an untouched factory lane | one unchanged since its last install, or whose content any release so far shipped (the official set's history), is replaced by the release's |
 | an edited factory lane | kept as the owner left it; the record (`_installed.json`) notes the newer factory version, and the owner restores the factory lane or keeps theirs |
 | the owner's own lanes, and factory lanes a release stopped shipping | kept |
+| the butler's handbook (`_butler/`) | synced as a factory lane is: an edit stays, a newer factory version is noted, and the owner may restore it |
 | a cut-short start | each lane is written to a `.tmp-` directory and renamed into place, the record last; the next start removes the leftovers and ends where a whole start would |
 | a lane that does not load | reported in the daemon log; the engine still starts, and a claim on that lane is refused |
 
