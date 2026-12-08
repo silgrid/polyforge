@@ -107,3 +107,6 @@
 /* A phone's touch targets. */
 .run-pane[data-phone] :is(.butler-ask-options button, .butler-status .run-link, .run-butler-tab) { min-height: 44px; }
 .run-flyout[data-phone] .run-flyout-close { min-height: 44px; }
+/* Titles take the screen's bold, small text never under 11px (the shell's type rules). */
+:is(.run-pane, .run-flyout) :is(b, strong, h3, h4, th) { font-weight: var(--pf-ui-bold, 700); }
+:is(.run-pane, .run-flyout) small { font-size: calc(11px * var(--pf-ui-scale, 1)); }

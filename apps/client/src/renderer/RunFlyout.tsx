@@ -182,7 +182,9 @@ export function RunFlyout({ card, anchor, phone, modelScope, onClose, onDecided,
     window.addEventListener('resize', place);
     return () => { resize.disconnect(); window.removeEventListener('resize', place); };
   }, [anchor, phone]);
-  useEffect(() => { box.current?.focus({ preventScroll: true }); }, [card.kind, card.row]);
+  // Focus moves in when a card opens, not when a refresh brings the same card again.
+  const key = cardKey(card);
+  useEffect(() => { box.current?.focus({ preventScroll: true }); }, [key]);
   const title = card.kind === 'task' ? card.row.goal.split('\n')[0] || card.row.id : `${cardRef(card)}${card.row.goal ? ` ${card.row.goal}` : ''}`;
   return <div ref={box} className="run-flyout" role="dialog" aria-label={`${card.kind === 'analysis' ? '分析详情' : '运行详情'} ${cardRef(card)}`} tabIndex={-1}
     data-phone={phone || undefined} style={place}

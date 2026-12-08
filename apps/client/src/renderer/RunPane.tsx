@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
-import type { JobRow, Session, TaskRow, Transport } from '../shared/contract.ts';
+import type { JobRow, ListFailure, Session, TaskRow, Transport } from '../shared/contract.ts';
+import { useAfterOutage } from './after-outage.ts';
+import { connectionLost, hostJson } from './host-login.ts';
+import { ListNote } from './ReadFailure.tsx';
 import { runningTask, workListing } from '../shared/jobs-wire.ts';
 import type { WorkRow } from '../shared/jobs-wire.ts';
-import { hostJson } from './host-login.ts';
 import { clockTime, stepLabel, WorkStatus } from './WorkStepPreview.tsx';
 import { answerButler, butlerAttention, readButlers, restartButler, rowAttention } from './butler-client.ts';
 import type { ButlerPending, ButlerRow, ButlerState, ButlerView } from './butler-client.ts';
@@ -56,25 +58,29 @@ const cardLabel = (card: RunCard) => card.kind === 'task' ? `任务 ${card.row.i
 
 /** The running work items and tasks this host reads while the panel shows. */
 function useCards(transport: Transport, connectionKey: string | undefined, open: boolean, revision: number) {
-  const [jobs, setJobs] = useState<{ rows?: JobRow[]; error?: string; unconfigured?: boolean }>();
+  const [jobs, setJobs] = useState<{ rows?: JobRow[]; error?: string; reason?: string; failure?: ListFailure; unconfigured?: boolean }>();
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const busy = Boolean(jobs?.rows?.length || tasks.length);
+  // A read that got no answer leaves what the panel shows; it reads again once the connection is back.
+  const outage = useAfterOutage();
   const read = async (signal: AbortSignal) => {
     if (!connectionKey || !open) return;
     const [jobRead, taskRead] = await Promise.allSettled([call(transport, 'jobs', { key: connectionKey }), call(transport, 'tasks', { key: connectionKey })]);
     if (signal.aborted) return;
     if (jobRead.status === 'fulfilled') {
       const result = jobRead.value;
-      setJobs(result.jobs === null ? { error: result.reason || '无法读取工单列表。' } : { rows: result.jobs, unconfigured: result.unconfigured });
-    } else setJobs(current => ({ rows: current?.rows, error: errorText(jobRead.reason) }));
+      setJobs(result.jobs === null ? { error: result.reason || '无法读取工单列表。', failure: result.failure }
+        : { rows: result.jobs, reason: result.reason, failure: result.failure, unconfigured: result.unconfigured });
+    } else if (connectionLost(jobRead.reason)) outage.lost();
+    else setJobs({ error: errorText(jobRead.reason) });
     if (taskRead.status === 'fulfilled') setTasks((taskRead.value.tasks ?? []).filter(row => runningTask(row.status)));
   };
   // Read at opening and on 刷新; on the timer only while something runs (a quiet host is read when asked).
-  usePoll(read, undefined, [transport, connectionKey, open, revision]);
+  usePoll(read, undefined, [transport, connectionKey, open, revision, outage.again]);
   usePoll(read, open && connectionKey && busy ? openPollMs : undefined, [transport, connectionKey, open, revision], false);
   const cards = useMemo<RunCard[]>(() => [...(jobs?.rows ?? []).map(row => ({ kind: 'job' as const, row })),
     ...tasks.map(row => ({ kind: 'task' as const, row }))], [jobs?.rows, tasks]);
-  return { cards, loading: !jobs, error: jobs?.error, unconfigured: jobs?.unconfigured };
+  return { cards, loading: !jobs, error: jobs?.error, reason: jobs?.reason, failure: jobs?.failure, unconfigured: jobs?.unconfigured };
 }
 
 /**
@@ -189,7 +195,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
   const [revision, setRevision] = useState(0);
-  const { cards: running, loading, error, unconfigured } = useCards(transport, connectionKey, open, revision + workspaceRevision);
+  const { cards: running, loading, error, reason, failure, unconfigured } = useCards(transport, connectionKey, open, revision + workspaceRevision);
   const analyses = useAnalyses(workspaces, open, revision + workspaceRevision);
   const cards = useMemo<RunCard[]>(() => [...running, ...analyses.map(({ row, workspace }) => ({ kind: 'analysis' as const, row, workspace }))],
     [running, analyses]);
@@ -229,15 +235,17 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
       {!connectionKey ? <p className="jobs-note">未连接主机</p> : <>
         <section className="run-cards" aria-label="正在运行">
           <div className="run-cards-head">
-            <b>正在运行</b><span className="run-muted">{loading ? '读取中…' : `${shown.length} 张`}</span>
+            <b>正在运行</b>{!loading && !error && <span className="run-muted">{shown.length} 张</span>}
             {projects.length > 1 && <select aria-label="按项目筛选" value={project} onChange={event => setProject(event.target.value)}>
               <option value="">全部项目</option>{projects.map(name => <option key={name} value={name}>{name}</option>)}</select>}
           </div>
-          {error && <p className="run-error" role="alert">{error}</p>}
-          {unconfigured ? <div className="jobs-note"><p>尚未关联 AIHub · 项目</p>
+          {loading ? <ListNote className="jobs-note" kind="loading">正在读取工单列表…</ListNote>
+            : error ? <ListNote className="jobs-note" kind="error" failure={failure}>{error}</ListNote>
+            : unconfigured ? <div className="jobs-note"><p>尚未关联 AIHub · 项目</p>
             <p>在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的工单。</p>
             {onOpenAIHubSettings && <button type="button" className="shell-button jobs-link jobs-note-action" onClick={onOpenAIHubSettings}>打开 设置 → AIHub</button>}</div>
-            : !loading && shown.length === 0 ? <p className="run-muted run-cards-empty">暂无运行中的工单</p>
+            : <>{reason && <ListNote className="jobs-note" kind="loading" failure={failure}>{reason}</ListNote>}
+            {shown.length === 0 ? <p className="run-muted run-cards-empty">暂无运行中的工单</p>
             : <ul className="run-strip">{shown.map(item => {
               const key = cardKey(item);
               const parked = item.row.status === 'parked' || item.row.status === 'blocked';
@@ -250,7 +258,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
                 <span className="run-card-title">{title(item)}</span>
                 <WorkStatus value={item.row.status} />
               </button></li>;
-            })}</ul>}
+            })}</ul>}</>}
         </section>
         <section className="run-butlers" aria-label="管家">
           {butlers.error && !butlers.view ? <p className="run-error" role="alert">无法读取管家：{butlers.error}</p>
