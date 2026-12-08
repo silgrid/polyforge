@@ -19,6 +19,8 @@
 //	                    raw/ (raw data, 3 days), tasks/ (background
 //	                    tasks, 14 days), sessions/ (sessions, 14 days);
 //	                    no loose file at its top level
+//	  www/              static pages for the browser, served by the host at
+//	                    /files/<workspace>/…; never cleaned
 //
 // `pf init` applies it (init); `pf doctor` lints it (strayEntries, notes,
 // layoutSection, layoutSectionText, scratch). Nothing here moves or
@@ -42,6 +44,7 @@ export const ScratchDir = 'scratch';
 export const CapsulesDir = 'capsules';
 export const ReposDir = '.repo';
 export const GeneratedDir = '.polyforge';
+export const WwwDir = 'www';
 
 // The two names the workspace notes file goes by (notes picks one).
 export const AgentsNotes = 'AGENTS.md';
@@ -90,7 +93,7 @@ export function repoCloneDir(ws: string, name: string): string {
  * names — those are disposable.
  */
 const rootAllowed: ReadonlySet<string> = new Set([
-  CapsulesDir, ScratchDir, AgentsNotes, ClaudeNotes, 'CLAUDE.local.md',
+  CapsulesDir, ScratchDir, WwwDir, AgentsNotes, ClaudeNotes, 'CLAUDE.local.md',
   // A Go workspace file at the root ties the .repo/ clones together.
   'go.work', 'go.work.sum',
 ]);
@@ -204,6 +207,10 @@ const LAYOUT_BLOCK = [
   '  `pf doctor` reports every entry outside the categories and',
   '  every batch past its retention; `pf doctor --prune-scratch`',
   '  removes only stale batches inside the categories, nothing else;',
+  '- `www/` — static pages for the browser (reports, prototypes, charts),',
+  '  one folder each with its files beside it; the host serves',
+  '  `www/<folder>/` at `/files/<workspace>/<folder>/` (`<workspace>` is',
+  '  this folder\'s name); nothing cleans it;',
   '- `.polyforge/` — polyforge-generated files only, and',
   '  `.polyforge/workflows/<lane>/` — this workspace\'s own workflow lanes (user lanes).',
   '',
@@ -289,6 +296,8 @@ export interface InitResult {
   workspace: string;
   /** created | exists */
   scratch: string;
+  /** created | exists */
+  www: string;
   /** created | inserted | updated | unchanged */
   notes_file: string;
   /** the notes file chosen (notes): AGENTS.md | CLAUDE.md */
@@ -297,19 +306,20 @@ export interface InitResult {
 export const InitResult: GoType<InitResult> = go.struct('workspace.InitResult', () => [
   go.field('workspace', go.string),
   go.field('scratch', go.string),
+  go.field('www', go.string),
   go.field('notes_file', go.string),
   go.field('notes_path', go.string),
 ]);
 
 /**
- * init gives an existing workspace directory its local layout: scratch/
- * and the layout section of the notes file notes() picks (upsertLayout;
+ * init gives an existing workspace directory its local layout: scratch/,
+ * www/ and the layout section of the notes file notes() picks (upsertLayout;
  * written atomically with its mode kept, through a symlink to its
  * target). A CLAUDE.md that carries a second polyforge-managed block
  * beside AGENTS.md is refused before anything is written. Idempotent.
  */
 export function init(root: string): InitResult {
-  const res: InitResult = { workspace: root, scratch: '', notes_file: '', notes_path: '' };
+  const res: InitResult = { workspace: root, scratch: '', www: '', notes_file: '', notes_path: '' };
   if (!stat(root).isDirectory()) throw new Error(`${root} is not a directory`);
   const { name, dup } = notes(root);
   if (dup) {
@@ -317,6 +327,7 @@ export function init(root: string): InitResult {
   }
   const { created } = ensureScratch(root);
   res.scratch = created ? 'created' : 'exists';
+  res.www = ensurePlainDir(join(root, WwwDir)) ? 'created' : 'exists';
 
   let notesPath = join(root, name);
   let isLink = false;
