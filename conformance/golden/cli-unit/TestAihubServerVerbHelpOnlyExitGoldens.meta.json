@@ -1,0 +1,7 @@
+{
+  "commit": "084b68599d77fa5330c83215f43d3f8b021381aa",
+  "describe": "v0.3.0-rc.2-74-g084b68599",
+  "pf_under_test": "lane FBHUB build.mjs",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestAihubServerVerbHelpOnlyExitGoldens",
+  "recorded_at": "2026-12-08T07:52:16.164Z"
+}

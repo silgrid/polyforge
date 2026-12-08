@@ -18,15 +18,26 @@ import (
 // row. A blank body, an unknown work item and a reply_to that names no
 // comment on that same work item are refused before anything is written.
 func (m *WIManager) AddComment(wiID, author string, req api.AddCommentRequest) (*api.Comment, error) {
-	if strings.TrimSpace(req.Body) == "" {
-		return nil, Fail(api.ErrCoreBadInput, "", "comment body required")
-	}
 	tx, err := m.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
+	c, err := addCommentTx(tx, wiID, author, req)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
 
+// addCommentTx is AddComment inside the caller's transaction.
+func addCommentTx(tx *sql.Tx, wiID, author string, req api.AddCommentRequest) (*api.Comment, error) {
+	if strings.TrimSpace(req.Body) == "" {
+		return nil, Fail(api.ErrCoreBadInput, "", "comment body required")
+	}
 	var one int
 	if err := tx.QueryRow(`SELECT 1 FROM work_items WHERE id=?1`, wiID).Scan(&one); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -60,9 +71,6 @@ func (m *WIManager) AddComment(wiID, author string, req api.AddCommentRequest) (
 	}
 	if _, err := tx.Exec(`INSERT INTO wi_comments(id, work_item_id, author, body, reply_to, created_at)
 		VALUES (?1,?2,?3,?4,?5,?6)`, id, wiID, author, req.Body, reply, now); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return &api.Comment{ID: id, Author: author, Body: req.Body, ReplyTo: req.ReplyTo, CreatedAt: now}, nil

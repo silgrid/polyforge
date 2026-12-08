@@ -80,6 +80,10 @@
      {
       "name": "python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts",
       "via": ".polyforge/verify-scope.conf: scoped_command=workflows/_shared/scripts/*"
+     },
+     {
+      "name": "GOWORK=off go run ./tools/affected-specs -run",
+      "via": ".polyforge/verify-scope.conf: scoped_command=* (every path; the tool picks the specs, none when no spec is reached)"
      }
     ],
     "e2e_run_names": [
@@ -133,7 +137,7 @@
     "pkg": 1,
     "run": 1,
     "e2e_names": 48,
-    "conf": 1
+    "conf": 2
    }
   }
  ]
