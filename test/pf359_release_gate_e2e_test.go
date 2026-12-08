@@ -11,11 +11,47 @@ package test
 // cutoff a create into the milestone goes to the next one.
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 )
+
+// pf359Call sends one JSON request with the install's admin key and decodes
+// a 200 answer into out (nil: ignored); any other answer fails the test.
+func pf359Call(t *testing.T, inst *v1Install, method, path string, body, out any) {
+	t.Helper()
+	var rdr io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rdr = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, inst.url+path, rdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+inst.adminKey)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated {
+		t.Fatalf("%s %s: %d %s", method, path, res.StatusCode, raw)
+	}
+	if out != nil {
+		if err := json.Unmarshal(raw, out); err != nil {
+			t.Fatalf("%s %s: decode %s: %v", method, path, raw, err)
+		}
+	}
+}
 
 type pf359WI struct {
 	ID         string         `json:"id"`
@@ -31,7 +67,7 @@ type pf359WI struct {
 func pf359Get(t *testing.T, inst *v1Install, id string) pf359WI {
 	t.Helper()
 	var w pf359WI
-	alertCall(t, inst, "GET", "/api/v1/work-items/"+id, nil, &w)
+	pf359Call(t, inst, "GET", "/api/v1/work-items/"+id, nil, &w)
 	return w
 }
 
@@ -39,7 +75,7 @@ func pf359File(t *testing.T, inst *v1Install, body map[string]any) pf359WI {
 	t.Helper()
 	body["project"] = v1Project
 	var w pf359WI
-	alertCall(t, inst, "POST", "/api/v1/work-items", body, &w)
+	pf359Call(t, inst, "POST", "/api/v1/work-items", body, &w)
 	return w
 }
 

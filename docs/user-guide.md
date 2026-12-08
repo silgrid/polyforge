@@ -419,13 +419,10 @@ The human moves, when a run is not simply going:
   recovered by an admin or a project maintainer: end the stuck session, then
   submit it again on a healthy machine ([pf ops](../skills/polyforge/verbs/ops.md)
   owns the move).
-- **Alerts**: nobody has to watch a page to learn that a machine went
-  silent with work in hand or that a model keeps rate-limiting. The hosts of
-  AIHub admins look every minute and post 「【告警】…」 and, once it is
-  over, 「【已恢复】…」 to the team group the admins chose; `pf fleet
-  alerts` lists what is open and `pf fleet alerts config` shows or changes
-  the group and the thresholds (an admin only). When every admin host is
-  down, no host can tell the team that a machine went silent. The Android
+- **Alerts**: no host looks for a silent machine or a rate-limiting model
+  at present; `pf fleet alerts` lists the records an earlier host opened
+  and `pf fleet alerts config` shows or changes the group and the
+  thresholds (an admin only). The Android
   app notifies them too while it runs (in the background with 「后台保持连接」),
   and its 设置 → 告警通知 mutes them on that phone.
 - **A suspicious machine**: `pf doctor` is the diagnostic first stop: config,

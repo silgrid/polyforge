@@ -885,33 +885,10 @@ the last 30 days`; `--json` prints AIHub's answer as is: `{alerts: [{id,
 key, kind, subject, detail, opened_at, opened_by, cleared_at?,
 cleared_by?}]}`.
 
-Who raises them: each Cell's station on a host whose AIHub key is an
-admin's looks at its AIHub every 60 s (settings, `GET /machines`, the
-admin view of `GET /fleet/live`, the open records) and judges two
-conditions on the host:
-
-- `machine_lost` (subject: the machine id) — the machine's last heartbeat
-  is at least the machine-lost minutes old (default 10), younger than
-  7 days, and held a work item (`live_wi_ids`); it clears once the
-  machine's heartbeat is younger than 120 s, or the machine is gone from
-  the table.
-- `rate_limit` (subject: `<harness>/<model>`) — a fresh live summary
-  shows a job of that model `throttled` at every look for the rate-limit
-  minutes (default 5; a look without one starts the window again); it
-  clears after 10 minutes without one. The windows live in the station's
-  memory: a restart starts them again.
-
-AIHub keeps at most one open record per `kind:subject`; an open is atomic
-and a clear conditional, so with several admin hosts looking at once one
-of them changes a record, and only that request posts its team message —
-`【告警】…` or `【已恢复】…` — to the settings' group, in the same
-transaction (no group, a deleted group or a patrolling admin not in it:
-the record still changes, the station logs why no message went). A host
-whose key is not an admin's (`AUTH-403`) or whose AIHub answers the
-router's 404 stops looking for an hour, with one log line; another failed
-look is logged once until a look succeeds. When every admin host is down
-— or a team's only host is the silent one — nobody raises
-`machine_lost`.
+Who raises them: no station looks for them at present (the station's
+alert patrol is gone); the records an earlier host opened stay readable,
+and AIHub's open and clear doors (`machine_lost`, subject a machine id;
+`rate_limit`, subject `<harness>/<model>`) are unchanged.
 
 `pf fleet alerts config [--group G] [--machine-lost-minutes N]
 [--rate-limit-minutes N] [--json]` prints the settings (`GET
