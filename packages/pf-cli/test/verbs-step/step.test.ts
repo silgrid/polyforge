@@ -1,6 +1,5 @@
-// step.test.ts — `pf step` beyond the goldens: the question's byte bound
-// and UTF-8 check on stdin (the golden's argv case cannot reach node, CR
-// "utf8"), memory show's two faces, the hub writes' JSON as Go marshals it,
+// step.test.ts — `pf step` beyond the goldens: ask is no subcommand,
+// memory show's two faces, the hub writes' JSON as Go marshals it,
 // and the step context: the token rides as the Bearer, no Cell is resolved
 // or named, and outside a step nothing is sent.
 
@@ -9,8 +8,6 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MaxAskBytes as capsuleMaxAskBytes } from '@polyforge/pf-core/capsule';
-import { MaxAskBytes } from '../../src/verbs/step/verbs_step.ts';
 import { memoryWriterLine } from '../../src/shared/memory.ts';
 import { GoRawJSON } from '@polyforge/pf-core/contract';
 import { fakeStation, runPf, type Answer, type Seen } from './station.ts';
@@ -30,24 +27,10 @@ async function inStep(handler: (verb: string, args: Record<string, unknown>, req
   }
 }
 
-test('MaxAskBytes is capsule.MaxAskBytes (kept local so the step path loads no capsule module)', T, () => {
-  assert.equal(MaxAskBytes, capsuleMaxAskBytes);
-});
-
-test('pf step ask: the bound counts bytes, stdin is trimmed and must be UTF-8; nothing refused reaches the station', T, async () => {
-  await inStep(() => ({ body: '{"at":"2026-11-11T10:00:00Z","step":"build","spawn":2}' }), async (env, seen) => {
-    const r = await runPf(['step', 'ask', '-'], env, { stdin: Buffer.from([0x20, 0x71, 0xff, 0xfe, 0x0a]) });
-    assert.deepEqual(r, { code: 1, stdout: '', stderr: 'pf: ask: the question is not valid UTF-8\n' });
-    const wide = '中'.repeat(2731); // 8193 bytes, 2731 characters
-    assert.deepEqual(await runPf(['step', 'ask', wide], env), { code: 1, stdout: '', stderr: `pf: ask: the question is 8193 bytes, over the 8192-byte bound: ask the one thing you need and put the detail in an artifact\n` });
-    // stdin is read to the bound + 1: a longer one reports 8193
-    assert.match((await runPf(['step', 'ask', '-'], env, { stdin: 'x'.repeat(20000) })).stderr, /^pf: ask: the question is 8193 bytes, over the 8192-byte bound/);
+test('pf step ask is no subcommand: a step asks no one, and nothing reaches the station', T, async () => {
+  await inStep(() => ({ body: '{}' }), async (env, seen) => {
+    assert.deepEqual(await runPf(['step', 'ask', 'which way?'], env), { code: 1, stdout: '', stderr: 'pf: step: unknown subcommand "ask" (see `pf help step`)\n' });
     assert.equal(seen.length, 0);
-    const ok = await runPf(['step', 'ask', '-'], env, { stdin: '\n' + 'y'.repeat(8192) }); // exactly bound + 1 bytes read, the trimmed question at the bound
-    assert.equal(ok.code, 0, ok.stderr);
-    assert.equal(ok.stdout, 'asked (step build, spawn 2, 2026-11-11T10:00:00Z): now end your turn — the daemon shows the question to the owner and brings the reply back into this session\n');
-    assert.equal(seen.length, 1);
-    assert.equal(seen[0]!.body, `{"args":{"text":"${'y'.repeat(8192)}"},"verb":"ask"}`);
   });
 });
 
@@ -132,9 +115,9 @@ test('step context: the token is the Bearer and no Cell is resolved or named; wi
     const n = seen.length;
     const outside = 'pf: step: runs inside a workflow step only (PF_WI_ID and PF_DAEMON_ID are not set): it is a step\'s entry point into the daemon that started it\n';
     // a token alone is no step (Go: step mode is both markers)
-    assert.deepEqual(await runPf(['step', 'ask', 'q'], { PF_DAEMON_SOCKET: env.PF_DAEMON_SOCKET!, PF_STEP_TOKEN: 'pfst_x' }), { code: 1, stdout: '', stderr: outside });
-    assert.deepEqual(await runPf(['step', 'ask', 'q'], { PF_DAEMON_SOCKET: env.PF_DAEMON_SOCKET!, PF_WI_ID: 'wi_st', PF_STEP_TOKEN: 'pfst_x' }), { code: 1, stdout: '', stderr: outside });
-    const prof = await runPf(['--profile', 'alpha', 'step', 'ask', 'q'], tok);
+    assert.deepEqual(await runPf(['step', 'recall', 'q'], { PF_DAEMON_SOCKET: env.PF_DAEMON_SOCKET!, PF_STEP_TOKEN: 'pfst_x' }), { code: 1, stdout: '', stderr: outside });
+    assert.deepEqual(await runPf(['step', 'recall', 'q'], { PF_DAEMON_SOCKET: env.PF_DAEMON_SOCKET!, PF_WI_ID: 'wi_st', PF_STEP_TOKEN: 'pfst_x' }), { code: 1, stdout: '', stderr: outside });
+    const prof = await runPf(['--profile', 'alpha', 'step', 'recall', 'q'], tok);
     assert.equal(prof.code, 1);
     assert.match(prof.stderr, /^pf: DAEMON-403: --profile alpha refused inside a workflow step or task/);
     assert.equal(seen.length, n);

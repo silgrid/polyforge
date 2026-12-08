@@ -1,8 +1,7 @@
 // render.ts — the human form of one `pf watch <wi> --once` snapshot
 // (polyforge#286 dev.29 C6; Go: internal/polyforge/watcher/render.go):
-// the state, the current step and its age, the last work signal, the
-// pending question (the one place its text is shown) and the latest
-// events. Agent-authored text is stripped of control characters; ids are
+// the state, the current step and its age, the last work signal and the
+// latest events. Agent-authored text is stripped of control characters; ids are
 // reduced to a safe charset.
 
 import { StepInProgress, WorkflowStatusRunning } from '@polyforge/pf-core/capsule';
@@ -14,7 +13,6 @@ import { safeID, statusClass } from './decision.ts';
 /** Labels of the derived work item state. */
 export const StateQueued = 'queued/preparing';
 export const StateRunning = 'running';
-export const StateNeeds = 'needs input';
 const maxFieldWidth = 60;
 
 /** A decoded Go map: a Map or a plain object (own keys only). */
@@ -36,7 +34,6 @@ export function stateLabel(s: protocol.WatchSnapshot): string {
   if (!ex) return StateQueued;
   const ws = ex.workflow_status ?? '';
   if (statusClass.has(ws)) return statusClass.get(ws)!;
-  if (ex.pending_question && (ex.pending_question.id ?? '') !== '') return StateNeeds;
   if (ws === '' || ws === 'running') return StateRunning;
   return clean(ws);
 }
@@ -95,11 +92,6 @@ export function formatOnce(s: protocol.WatchSnapshot, now: Date, maxEvents: numb
     if (p.recent_files && p.recent_files.length > 0) b += `files:      ${clean(p.recent_files.join(', '))}\n`;
     if (p.tool_calls !== null && p.tool_calls !== undefined) b += `tool calls: ${p.tool_calls}\n`;
     if (p.wait_calls !== null && p.wait_calls !== undefined) b += `wait calls: ${p.wait_calls} (${p.wait_seconds ?? 0}s)\n`;
-  }
-  const q = ex?.pending_question;
-  if (q && (q.id ?? '') !== '') {
-    b += `question:   ${clean(q.id)} (step ${clean(q.step ?? '')})\n`;
-    b += `  ${cleanMultiline(q.question ?? '').replaceAll('\n', '\n  ')}\n`;
   }
   let evs = s.events ?? [];
   if (maxEvents > 0 && evs.length > maxEvents) evs = evs.slice(evs.length - maxEvents);

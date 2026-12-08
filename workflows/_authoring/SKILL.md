@@ -232,7 +232,6 @@ enter step.
 | `WFL-171` | info | S7 | the machine's or the workspace's configuration does not load: models not judged |
 | `WFL-172` | warning | S7 | a retired key (model_tier, defaults.tiers): accepted and never read |
 | `WFL-180` | info | S8 | `exclusive`: one unfinished work item per project |
-| `WFL-181` | info | S8 | a step that lands work has no protected stop before it |
 | `WFL-190` | error | S10 | an epic key in a custom lane |
 | `WFL-191` | error | S10 | a step without `budget.wall_minutes` |
 | `WFL-192` | error | S10 | a file outside the layout |

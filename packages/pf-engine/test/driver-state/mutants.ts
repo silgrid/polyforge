@@ -47,8 +47,6 @@ const MUTANTS: readonly Mutant[] = [
   { id: 'slow-model-twice', file: 'supervision.ts', from: 'Number(st.supervision.slow_model_timeouts ?? 0) >= 1)', to: 'Number(st.supervision.slow_model_timeouts ?? 0) >= 2)' },
   // the pending advance is owed only while the anchor is the model that died
   { id: 'pending-ignores-anchor', file: 'candidates.ts', from: "if (a.cause !== CauseInfraFailure || (a.candidate ?? '') !== anchor) return [0, ''];", to: "if (a.cause !== CauseInfraFailure) return [0, ''];" },
-  // an open ask of the current dispatch settles it (no interruption archive)
-  { id: 'parked-any-spawn', file: 'ask.ts', from: '&& BigInt(p.spawn ?? 0) === BigInt(st.dispatch ?? 0)', to: '' },
 ];
 
 const pkg = fileURLToPath(new URL('../../', import.meta.url));

@@ -208,7 +208,6 @@ test('read face: info/list/idle/busy answer from the tables while a turn runs (G
     assert.equal(inf.state, StateRunning);
     assert.equal(inf.spawnN, 1);
     assert.equal(inf.capsuleDir.endsWith('/capsules/proj-7'), true, inf.capsuleDir);
-    assert.equal(inf.awaitingOwner, false);
     assert.equal(inf.pauseSettled, false);
     assert.deepEqual(inf.origin, { kind: 'submit' });
     // the slug resolves through the alias the start registered
@@ -217,9 +216,6 @@ test('read face: info/list/idle/busy answer from the tables while a turn runs (G
     assert.equal(face.info('proj#7')?.workItem, 'wi_rf');
     assert.equal(face.canonicalID('proj#99'), 'proj#99');
     assert.equal(face.resolve('proj#99'), '');
-    // the engine's owner-wait flag reaches awaitingOwner while a live agent holds the job
-    rig.engine.starts[0]!.ownerWait?.(true);
-    assert.equal(face.info('wi_rf')?.awaitingOwner, true);
     // busy/idle while a turn of the work item runs, by either spelling; reads never wait on it
     const g = new Gate();
     const turn = call(r, null, 'wi_rf', () => g.pass());

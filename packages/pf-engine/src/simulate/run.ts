@@ -13,10 +13,10 @@ import {
   agentRewindCount, loadWorkflow, stepOf, type DriverCore, type Outcome as RoutedOutcome, type Workflow,
 } from '../driver/state/index.ts';
 import { newDriver, run as runDriver, snapshot } from '../driver/loop/index.ts';
-import { EvAwaitingOwner, EvLeaseGranted, EvLeaseReleased } from '../driver/interact/index.ts';
-import { StatusBlocked, StatusCancel, StatusDone, StatusFail, StatusFixup, StatusWaive, type Handoff } from '../stepcall/index.ts';
+import { EvLeaseGranted, EvLeaseReleased } from '../driver/interact/index.ts';
+import { ParkHumanGate, StatusBlocked, StatusCancel, StatusDone, StatusFail, StatusFixup, StatusWaive, type Handoff } from '../stepcall/index.ts';
 import {
-  FinalAwaitingOwner, FinalBlocked, FinalCancelled, FinalCompleted, FinalFailedGate, FinalLimit, OutcomeAsk, OutcomeBlocked, OutcomeFixup,
+  FinalBlocked, FinalCancelled, FinalCompleted, FinalFailedGate, FinalLimit, OutcomeBlocked, OutcomeFixup,
   OutcomeDone, OutcomeFail, validate, type Expect, type Outcome, type Scenario,
 } from './scenario.ts';
 import { errorText } from '@polyforge/pf-core/errors';
@@ -47,9 +47,7 @@ export interface Event {
   count?: number | null;
   max?: number | null;
   class?: string;
-  who?: string;
-  why?: string;
-  answer?: string;
+  park?: string;
   action?: string;
   reason?: string;
 }
@@ -63,7 +61,6 @@ export interface Result {
   error: string;
   final: string;
   steps: string[];
-  asks: number;
   rewinds: number;
   timeline: Event[];
   expect: Expect | null;
@@ -73,7 +70,6 @@ export interface Result {
 export const ExpectT: GoType<Expect> = go.struct<Expect>('simulate.Expect', () => [
   go.field('steps', go.slice(go.string), 'omitempty'),
   go.field('final', go.string, 'omitempty'),
-  go.field('asks', go.ptr(go.int), 'omitempty'),
   go.field('rewinds', go.ptr(go.int), 'omitempty'),
 ]);
 
@@ -90,9 +86,7 @@ export const EventT: GoType<Event> = go.struct<Event>('simulate.Event', () => [
   go.field('count', go.ptr(go.int), 'omitempty'),
   go.field('max', go.ptr(go.int), 'omitempty'),
   go.field('class', go.string, 'omitempty'),
-  go.field('who', go.string, 'omitempty'),
-  go.field('why', go.string, 'omitempty'),
-  go.field('answer', go.string, 'omitempty'),
+  go.field('park', go.string, 'omitempty'),
   go.field('action', go.string, 'omitempty'),
   go.field('reason', go.string, 'omitempty'),
 ]);
@@ -105,16 +99,14 @@ export const ResultT: GoType<Result> = go.struct<Result>('simulate.Result', () =
   go.field('error', go.string),
   go.field('final', go.string),
   go.field('steps', go.slice(go.string)),
-  go.field('asks', go.int),
   go.field('rewinds', go.int),
   go.field('timeline', go.slice(EventT)),
   go.field('expect', go.ptr(ExpectT)),
   go.field('mismatches', go.slice(go.string)),
 ]);
 
-// The implicit ask of a step a person does (`by: human`).
-const humanQuestion = "this step's work is done by a person (by: human)";
-const humanAnswer = 'done by a person';
+// The park of a step a person does (`by: human`): the step hands its work to that person.
+const humanReason = "this step's work is done by a person (by: human)";
 
 /** simWI is the temporary capsule's work item id. */
 const simWI = 'wi_simulate';
@@ -123,8 +115,6 @@ const simWI = 'wi_simulate';
 export const KindStepStart = 'step_start';
 export const KindHandoff = 'handoff';
 export const KindRewind = 'rewind';
-export const KindAsk = 'ask';
-export const KindProtectedStop = 'protected_stop';
 export const KindLandingLock = 'landing_lock';
 export const KindSkipped = 'skipped';
 export const KindWrap = 'wrap';
@@ -137,7 +127,7 @@ export const KindStop = 'stop';
  */
 export async function run(signal: AbortSignal, lane: Lane, sc: Scenario, opt: Options = {}): Promise<Result> {
   const res: Result = {
-    name: sc.name, file: sc.file, auto: sc.auto, ok: false, error: '', final: '', steps: [], asks: 0, rewinds: 0, timeline: [],
+    name: sc.name, file: sc.file, auto: sc.auto, ok: false, error: '', final: '', steps: [], rewinds: 0, timeline: [],
     expect: sc.expect, mismatches: [],
   };
   const problems = validate(sc, lane);
@@ -171,10 +161,6 @@ export async function run(signal: AbortSignal, lane: Lane, sc: Scenario, opt: Op
         case KindStepStart:
           res.steps.push(ev.step);
           break;
-        case KindAsk:
-        case KindProtectedStop:
-          res.asks++;
-          break;
         case KindRewind:
           res.rewinds++;
           break;
@@ -197,26 +183,8 @@ function judge(e: Expect | null, res: Result): string[] {
   if (e === null) return out;
   if (e.steps !== null && e.steps.join(',') !== res.steps.join(',')) out.push(`steps: want [${e.steps.join(' ')}], got [${res.steps.join(' ')}]`);
   if (e.final !== '' && e.final !== res.final) out.push(`final: want ${e.final}, got ${res.final}`);
-  if (e.asks !== null && Number(e.asks) !== res.asks) out.push(`asks: want ${e.asks}, got ${res.asks}`);
   if (e.rewinds !== null && Number(e.rewinds) !== res.rewinds) out.push(`rewinds: want ${e.rewinds}, got ${res.rewinds}`);
   return out;
-}
-
-/** PendingReply is an answered ask's reply, appended once the driver parks on the ask (a person answers after the step went idle). */
-interface PendingReply {
-  line: capsule.AskLine;
-}
-
-/** PendingAsk is one ask a stub dispatch wrote, until the driver noticed it. */
-interface PendingAsk {
-  step: string;
-  who: string;
-  question: string;
-  answer: string;
-  hasAnswer: boolean;
-  protected: boolean;
-  noticed: PromiseWithResolvers<void>;
-  isNoticed: boolean;
 }
 
 /**
@@ -237,20 +205,14 @@ class SimRun {
 
   events: Event[] = [];
   cursor = new Map<string, number>();
-  humanAsked = new Set<string>();
-  pending = new Map<string, PendingAsk>();
-  parkPending = false;
-  reply: PendingReply | null = null;
+  humanParked = new Set<string>();
   rewindsSeen = 0;
   wrap: Event | null = null;
   dispatches = 0;
-  lastStampNs = 0n;
   final = '';
   finalStep = '';
   finalReason = '';
   err = '';
-  /** the reply appends in flight (ownerWait is synchronous; the record write is not) */
-  appends: Promise<void>[] = [];
 
   constructor(lane: Lane, wf: Workflow, sc: Scenario, capsuleDir: string, bundle: string) {
     this.lane = lane;
@@ -266,8 +228,7 @@ class SimRun {
   }
 
   /**
-   * Go: (*run).run — drives the workflow to a stop: a terminal or blocked workflow (run resolves), an unanswered ask
-   * the driver parked on, or a bound.
+   * Go: (*run).run — drives the workflow to a stop: a terminal or blocked workflow (run resolves) or a bound.
    */
   async run(parent: AbortSignal, timeoutMs: number): Promise<void> {
     const ac = new AbortController();
@@ -287,7 +248,6 @@ class SimRun {
       clearTimeout(timer);
       parent.removeEventListener('abort', onParent);
       ac.abort();
-      await Promise.allSettled(this.appends);
     }
   }
 
@@ -306,10 +266,9 @@ class SimRun {
         bundleDir: this.bundle,
         spawner: { spawnStep: (sig, sp) => this.spawnStep(sig, sp) },
         log: { append: (wi, kind, body) => this.append(wi, kind, body) },
-        askPollMs: 2,
+        relayPollMs: 2,
         intervalLeases: leases,
         forge,
-        ownerWait: (waiting) => this.ownerWait(waiting),
         params: async () => params,
       });
     } catch (e) {
@@ -351,7 +310,7 @@ class SimRun {
     }
   }
 
-  /** Go: stopLocked — records the run's stop at a human point or a bound and cancels it. */
+  /** Go: stopLocked — records the run's stop at a bound and cancels it. */
   stopLocked(final: string, step: string, reason: string): void {
     if (this.final === '') {
       this.final = final;
@@ -359,40 +318,6 @@ class SimRun {
       this.finalReason = reason;
     }
     this.ac?.abort();
-  }
-
-  /**
-   * Go: ownerWait — the driver's slot signal: true at a step that awaits the owner. Once a stub dispatch ended idle
-   * after asking, the next true is the plan pass parking on that ask (its landing lock released): an answered ask
-   * gets its reply now — the way `pf answer` appends it, a person answering after the step went idle — and the
-   * driver re-plans (resuming a gate in place, re-entering the interval at its enter step for any other step); an
-   * unanswered one stops the run there. The reply line lands asynchronously (Go appends it inside this call): the
-   * driver's park re-reads the record every ask poll, so it finds the reply on a later read.
-   */
-  ownerWait(waiting: boolean): void {
-    if (!waiting) return;
-    if (this.parkPending) {
-      this.stopLocked(FinalAwaitingOwner, this.finalStep, this.finalReason);
-      return;
-    }
-    const p = this.reply;
-    if (p === null) return;
-    this.reply = null;
-    p.line.at = this.stamp();
-    this.appends.push(
-      capsule.appendAsk(this.capsule, p.line).catch((e: unknown) => {
-        this.err = "the owner's reply cannot be recorded: " + errorText(e);
-        this.ac?.abort();
-      }),
-    );
-  }
-
-  /** Go: stamp — a fresh, strictly increasing RFC 3339 stamp for an asks line (the key every reply names). */
-  stamp(): string {
-    let ns = BigInt(Date.now()) * 1_000_000n;
-    if (ns <= this.lastStampNs) ns = this.lastStampNs + 1_000n;
-    this.lastStampNs = ns;
-    return gostd.formatRFC3339NanoUTC(ns);
   }
 
   /**
@@ -443,17 +368,6 @@ class SimRun {
         this.events.push(ev);
         break;
       }
-      case EvAwaitingOwner: {
-        const p = this.pending.get(str('ask_at'));
-        if (p === undefined) return; // a re-announcement of an ask already on the timeline
-        this.pending.delete(str('ask_at'));
-        const ev: Event = { seq: 0, kind: p.protected ? KindProtectedStop : KindAsk, step: p.step, who: p.who, why: p.question };
-        if (p.hasAnswer) ev.answer = p.answer;
-        this.events.push(ev);
-        p.isNoticed = true;
-        p.noticed.resolve();
-        break;
-      }
       case EvLeaseGranted: {
         const ex = await this.execution();
         if (ex !== null) this.reentries(ex); // a re-entry lands before the interval's lock is taken again
@@ -474,8 +388,8 @@ class SimRun {
   }
 
   /**
-   * Go: reentries — adds the rewinds ex records that no driver event announced (a landing-lock re-entry: the lock
-   * released for an ask of a non-gate step, the interval re-run from its enter step, charged to no budget) before
+   * Go: reentries — adds the rewinds ex records that no driver event announced (a landing-lock re-entry: the
+   * interval re-run from its enter step, charged to no budget) before
    * the lock grant or step start that follows them. A gate FAIL's rewind is announced by the driver's own rewind
    * event, which lands in the same write as the record, before either.
    */
@@ -494,7 +408,7 @@ class SimRun {
 
   /**
    * Go: stubSpawner.SpawnStep — the in-process stub step agent: each dispatch takes the step's next scripted
-   * outcome (done past the list), or — the first dispatch of a step a person does — asks that person.
+   * outcome (done past the list), or — the first dispatch of a step a person does — parks it for that person.
    */
   async spawnStep(_signal: AbortSignal, sp: driver.StepSpawn): Promise<driver.StepRun> {
     const id = sp.stepID ?? '';
@@ -506,44 +420,37 @@ class SimRun {
       this.stopLocked(FinalLimit, id, `the run reached ${this.max} dispatches without a stop`);
       throw new Error('simulate: the dispatch bound is reached');
     }
-    if (this.projectStep(id).by === 'human' && !this.humanAsked.has(id)) {
-      this.humanAsked.add(id);
-      return new StubRun(this, sp, { kind: OutcomeAsk, text: humanQuestion, answer: humanAnswer, hasAnswer: true }, 'person');
+    if (this.projectStep(id).by === 'human' && !this.humanParked.has(id)) {
+      this.humanParked.add(id);
+      return new StubRun(sp, { kind: OutcomeBlocked, text: humanReason }, this, ParkHumanGate);
     }
-    let o: Outcome = { kind: OutcomeDone, text: '', answer: '', hasAnswer: false };
+    let o: Outcome = { kind: OutcomeDone, text: '' };
     const list = this.sc.script?.get(id) ?? [];
     const at = this.cursor.get(id) ?? 0;
     if (at < list.length) {
       o = list[at]!;
       this.cursor.set(id, at + 1);
     }
-    return new StubRun(this, sp, o, 'owner');
+    return new StubRun(sp, o, this, '');
   }
 }
 
-/**
- * errIdle is a stub dispatch's end after it asked: the process went idle with no hand-off (the driver keeps the
- * ask; the owner's reply resumes the step).
- */
-const errIdle = new Error('simulate: the step ended its turn after asking');
-
 /** Go: stubRun — one stub dispatch. */
 class StubRun implements driver.StepRun {
-  readonly #r: SimRun;
   readonly #sp: driver.StepSpawn;
   readonly #o: Outcome;
-  readonly #who: string;
+  readonly #r: SimRun;
+  /** the park kind a blocked hand-off names ("" = the default) */
+  readonly #park: string;
 
-  constructor(r: SimRun, sp: driver.StepSpawn, o: Outcome, who: string) {
-    this.#r = r;
+  constructor(sp: driver.StepSpawn, o: Outcome, r: SimRun, park: string) {
     this.#sp = sp;
     this.#o = o;
-    this.#who = who;
+    this.#r = r;
+    this.#park = park;
   }
 
-  async wait(signal: AbortSignal): Promise<driver.StepResult> {
-    const r = this.#r;
-    const id = this.#sp.stepID ?? '';
+  async wait(_signal: AbortSignal): Promise<driver.StepResult> {
     const o = this.#o;
     switch (o.kind) {
       case OutcomeFail:
@@ -551,9 +458,7 @@ class StubRun implements driver.StepRun {
       case OutcomeFixup:
         return this.#handoff({ status: StatusFixup, reason: o.text });
       case OutcomeBlocked:
-        return this.#handoff({ status: StatusBlocked, reason: o.text });
-      case OutcomeAsk:
-        return this.#ask(signal, o.text, o.answer, o.hasAnswer);
+        return this.#handoff(this.#park === '' ? { status: StatusBlocked, reason: o.text } : { status: StatusBlocked, reason: o.text, park: this.#park });
     }
     return this.#handoff({ status: StatusDone, reason: o.text });
   }
@@ -561,52 +466,13 @@ class StubRun implements driver.StepRun {
   /** Go: handoff — records the dispatch's hand-off and answers it as the call ledger's accepted hand-off would reach the driver. */
   #handoff(h: Handoff): driver.StepResult {
     const stepID = this.#sp.stepID ?? '';
-    this.#r.events.push({ seq: 0, kind: KindHandoff, step: stepID, status: h.status, summary: h.reason ?? '', per_owner: (h.per_owner ?? '') !== '' });
+    const ev: Event = { seq: 0, kind: KindHandoff, step: stepID, status: h.status, summary: h.reason ?? '', per_owner: (h.per_owner ?? '') !== '' };
+    if ((h.park ?? '') !== '') ev.park = h.park;
+    this.#r.events.push(ev);
     return {
       wiID: simWI, stepID, spawnN: this.#sp.spawnN ?? 0, outcome: '' as RoutedOutcome, output: null, blocker: null, intent: null,
       submittedAt: new Date(), handoff: h, handoffCall: 0,
     };
-  }
-
-  /**
-   * Go: ask — writes the dispatch's ask the way `pf ask` does, waits until the driver marks the step awaiting the
-   * owner, and ends the turn idle; the reply is appended once the driver parks on the ask (ownerWait), and an
-   * unanswered ask stops the run there.
-   */
-  async #ask(signal: AbortSignal, question: string, answer: string, hasAnswer: boolean): Promise<driver.StepResult> {
-    const r = this.#r;
-    const id = this.#sp.stepID ?? '';
-    const at = r.stamp();
-    const spec = r.lane.step(id);
-    const p: PendingAsk = {
-      step: id, who: this.#who, question, answer, hasAnswer, protected: spec !== null && spec.protectedStop,
-      noticed: Promise.withResolvers<void>(), isNoticed: false,
-    };
-    r.pending.set(at, p);
-    await capsule.appendAsk(r.capsule, { at, step: id, spawn: this.#sp.spawnN ?? 0, kind: capsule.AskKindAsk, text: question });
-    if (!p.isNoticed) {
-      // the driver may end the wait the moment it marks the step awaiting (a step holding declared resources keeps
-      // no warm window): a noticed ask is still answered, so the plan pass that parks on it finds the reply
-      const aborted = Promise.withResolvers<void>();
-      const onAbort = (): void => aborted.resolve();
-      if (signal.aborted) onAbort();
-      else signal.addEventListener('abort', onAbort, { once: true });
-      try {
-        await Promise.race([p.noticed.promise, aborted.promise]);
-      } finally {
-        signal.removeEventListener('abort', onAbort);
-      }
-      if (!p.isNoticed) throw signal.reason;
-    }
-    if (!hasAnswer) {
-      r.parkPending = true;
-      r.finalStep = id;
-      r.finalReason = question;
-      throw errIdle;
-    }
-    const by = this.#who === 'person' ? 'person' : 'owner';
-    r.reply = { line: { step: id, spawn: this.#sp.spawnN ?? 0, kind: capsule.AskKindReply, ask_at: at, text: answer, by } };
-    throw errIdle;
   }
 
   async terminate(_boundMs: number): Promise<void> {}

@@ -374,7 +374,7 @@ func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
 	alpha := newV1Install(t)
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
-	wi := alpha.newWI(t, "w350 disabled answer", w348ParkedPlan("go on in a disabled Cell?"), nil)
+	wi := alpha.newWI(t, "w350 disabled answer", w348HeldPlan(t.TempDir()), nil)
 	wsAlpha := t.TempDir()
 	w348WorkspaceYAML(t, wsAlpha, "e2e")
 	h := w348NewHost(t)
@@ -384,7 +384,7 @@ func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit: exit %d (%q)", code, out)
 	}
-	w348WaitJobStatus(t, h, "alpha", wi, "needs_input", 30*time.Second)
+	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
 	h.stop()
 	// Drop the model source; the restart applies it (as in S10).
 	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
@@ -396,7 +396,6 @@ func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
 	if reason, _ := w348ProfileRow(t, body, "alpha")["execution_disabled"].(string); !strings.Contains(reason, "no model-credential source") {
 		t.Fatalf("the restarted Cell is not disabled for the missing model source: %v", reason)
 	}
-	w348WaitJobStatus(t, h, "alpha", wi, "needs_input", 30*time.Second)
 	out, code := h.pf("", "--profile", "alpha", "answer", wi, "--text", "yes")
 	if code == 0 {
 		t.Fatalf("an answer continued work in an execution-disabled Cell: %q", out)
@@ -404,14 +403,10 @@ func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
 	if !strings.Contains(out, "DAEMON-409") || !strings.Contains(strings.ToLower(out), "no model-credential source") {
 		t.Fatalf("the answer refusal must be DAEMON-409 naming the execution-disabled reason: %q", out)
 	}
-	// Nothing started: the ask stays open on the Cell's job.
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		j := w348WaitJobStatus(t, h, "alpha", wi, "needs_input", 5*time.Second)
-		if st, _ := j["status"].(string); st != "needs_input" {
-			t.Fatalf("the refused answer moved the job to %q", st)
-		}
-		time.Sleep(200 * time.Millisecond)
+	// Nothing continued: the refused message reached no step and the work item did not end.
+	time.Sleep(3 * time.Second)
+	if st := alpha.wiStatus(t, wi); st == "done" {
+		t.Fatalf("the refused answer let the work item end: %s", st)
 	}
 	fmt.Println("PASS S14")
 }

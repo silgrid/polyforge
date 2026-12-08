@@ -22,14 +22,13 @@ import type { driver } from '../../seams/index.ts';
 import type { ExecCommitted } from '../../supervise/index.ts';
 import { StatusFixup } from '../../stepcall/handoff.ts';
 import { setStep, stepOf, type DriverCore } from './core.ts';
-import { parseOutput, rewindActivated, rewindTargetCause, stamp, verdictFor, wakeLoopLocked, capsuleIDFor } from './driver.ts';
+import { parseOutput, rewindActivated, rewindTargetCause, stamp, verdictFor, capsuleIDFor } from './driver.ts';
 import { pendingAdvance } from './candidates.ts';
 import { applyEpicResumeLocked } from './epicguard.ts';
 import { applyReplanLocked } from './specguard.ts';
 import { reworkExhaustedReason, stepBlockedReason } from './handoff.ts';
 import { applyGateFailIntentLocked, applyIntentLocked } from './intent.ts';
 import { leaseInterval } from './landing.ts';
-import { parkedAskLocked } from './ask.ts';
 import { failRewindBudgetSpent, uncountedFail } from './uncountedrewind.ts';
 import { OutcomeCompleted, OutcomeGateFailed, OutcomeIncomplete, OutcomeIntent, type StepResult } from './result.ts';
 import { applyStepFailedLocked, disposition, emit, FailDaemonRestart, FailDriverRelaunch, type FailureDecision, type StepFailure } from './supervision.ts';
@@ -223,13 +222,11 @@ export async function transition(d: DriverCore, req: TransitionRequest): Promise
         'driver: execution.json persist failed; the driver stops and the restart recovers from disk: ',
         persistErr,
       );
-      wakeLoopLocked(d);
       throw d.failed;
     }
     d.initialized = true;
     if (req.kind === TransStepStart) d.spawnN = spawnN;
     await emitLocked(d, req, info);
-    wakeLoopLocked(d);
     if (d.cfg.link) {
       // the commit boundary: the supervisor pushes the capsule on this notice (it does not poll execution.json)
       const f: ExecCommitted = { kind: 'exec_committed', version: Number(d.exec.version), step: d.exec.current_step ?? '' };
@@ -715,13 +712,12 @@ function applyClaimReentryLocked(d: DriverCore): void {
 
 /**
  * Go: unsettledStepLocked — the current step when the workflow runs, the step is in_progress and its dispatch
- * never settled (dispatch set) — not by an open ask either; null otherwise.
+ * never settled (dispatch set); null otherwise.
  */
 export function unsettledStepLocked(d: DriverCore): capsule.Step | null {
   if (d.exec.workflow_status !== StatusRunning) return null;
   const st = stepOf(d.exec, d.exec.current_step ?? '');
   if (st === null || st.status !== capsule.StepInProgress || Number(st.dispatch ?? 0) === 0) return null;
-  if (parkedAskLocked(d, st)) return null; // settled by its open ask: the step awaits the owner
   return st;
 }
 

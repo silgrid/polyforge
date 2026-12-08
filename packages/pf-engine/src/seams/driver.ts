@@ -63,7 +63,7 @@ export interface Config {
    * Answers the epic's children as aihub holds them now (null = the work item is not an epic, or its lane runs no
    * re-check): the driver calls it before EVERY dispatch (the merge's included) and compares the answer with the
    * claim's immutable snapshot (capsule ChildrenJSON) — a child that failed or was canceled, or one the snapshot
-   * does not carry, parks the workflow blocked on the driver's own authority, no question asked (polyforge#117).
+   * does not carry, parks the workflow blocked on the driver's own authority (polyforge#117).
    */
   epicChildren?: (() => Promise<capsule.EpicChild[] | null>) | null;
   /**
@@ -141,13 +141,8 @@ export interface Config {
    * dispatches; null = none (tests, an embedded driver), and the wrap step runs with the work item running.
    */
   enterWrapping?: (() => Promise<void>) | null;
-  /**
-   * Tells the runtime whether this work item's step waits on the owner (`pf ask`): true while an ask of the
-   * current dispatch is open — the slot accounting then counts no running slot for the job. null = no accounting.
-   */
-  ownerWait?: ((waiting: boolean) => void) | null;
-  /** How often a running dispatch's asks.jsonl is re-read (0 = DefaultAskPoll, 1 s; the owner ruling bounds it at 2 s). */
-  askPollMs?: number;
+  /** How often a running dispatch re-checks its owner-message deliveries (0 = DefaultRelayPoll, 1 s). */
+  relayPollMs?: number;
   /**
    * Makes the hub writes a step round registered pending (`pf step hub`) when it hands off done. null = none: a
    * round with a pending write parks write_failed (tests).
@@ -234,8 +229,8 @@ export interface StepSpawn {
    */
   ownerMessages?: capsule.AskLine[] | null;
   /**
-   * The step's previous dispatch ended awaiting the owner with its process gone, so a resume of its conversation
-   * sends the owner messages alone; a resume that degrades to a new conversation sends the full prompt with them.
+   * The step's previous dispatch handed off blocked and the owner's message is not in its conversation yet, so a
+   * resume of that conversation sends the owner messages alone; a resume that degrades to a new conversation sends the full prompt with them.
    */
   messageResume?: boolean;
   /**

@@ -328,8 +328,6 @@
   "TestWrapFailOnBlockedPrintsResumeOrCancelHint"
  ],
  "verbs_step": [
-  "TestStepAskChecksTheQuestion",
-  "TestStepAskHelpAndFlagLikeBody",
   "TestStepHandoffPostsTheCall",
   "TestStepHubAndAskPostTheirCalls",
   "TestStepSubactionHelpReachesNoDaemon",

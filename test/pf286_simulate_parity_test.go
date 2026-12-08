@@ -16,11 +16,10 @@ package test
 //
 //   - the step path: every dispatch, in order (the driver's step_started
 //     events against the simulator's timeline);
-//   - the stop: completed, failed_gate, blocked, cancelled, or parked on
-//     an unanswered question (awaiting_owner) — and at which step;
-//   - the steps recorded skipped, the rewinds' targets in order, the
-//     number of questions put to the owner, and the landing lock's path
-//     (taken and given back, with the reason, between the dispatches).
+//   - the stop: completed, failed_gate, blocked or cancelled;
+//   - the steps recorded skipped, the rewinds' targets in order and the
+//     landing lock's path (taken and given back, with the reason, between
+//     the dispatches).
 //
 // The fake agent is scripted BY STEP (fakepi's plan.ByStep): the Kth
 // dispatch of a step plays the scenario's Kth outcome for that step and a
@@ -33,17 +32,13 @@ package test
 // (`wrap_attrs`, moved to the last running step when the tail is skipped)
 // registers it before its done; a gate whose budget is spent hands off its
 // fail and the work item parks; a rewind target reworked twice checks its
-// premises before its done; a step a person does asks the person
-// first and the test answers through `pf answer`; skip and by-human are the
-// project's own switches, written with `pf config set` into the workspace
-// yaml the claim freezes. The simulator's step goes idle the moment it asks
-// and a person answers after it did; the daemons run with a one-second
-// `--ask-warm-window` so the real step does the same, and the test answers
-// (or calls the run parked) only once the asking dispatch ended and the
-// landing lock it held is given back.
+// premises before its done; a step a person does parks the work item for
+// that person (human-gate); skip and by-human are the project's own
+// switches, written with `pf config set` into the workspace yaml the claim
+// freezes.
 //
 // The lanes are the shipped tree as it is (inst.keepDeliver: no step
-// stripped), save `owner_asks: true` for the person's ask. The project has one local task repository (the landing lock
+// stripped). The project has one local task repository (the landing lock
 // guards its default branch); no step changes it, so no done needs a proof.
 //
 // Known differences: none today. A difference the simulator should not
@@ -78,13 +73,6 @@ var pf286ParityLanes = []string{"develop", "epic", "integrate", "micro", "rehear
 // two agree on every generated scenario of every shipped lane.
 var pf286ParityExpected = map[string]string{}
 
-// pf286HumanAnswer is the person's reply to a by-human step's question.
-const pf286HumanAnswer = "done by a person"
-
-// pf286Quiet is how long a run parked on an unanswered question must stay
-// still (no dispatch after the question) before it counts as stopped there.
-const pf286Quiet = 5 * time.Second
-
 // pf286SimDoc is the part of `pf workflows simulate`'s document the parity
 // reads.
 type pf286SimDoc struct {
@@ -100,7 +88,6 @@ type pf286SimResult struct {
 	Error    string          `json:"error"`
 	Final    string          `json:"final"`
 	Steps    []string        `json:"steps"`
-	Asks     int             `json:"asks"`
 	Rewinds  int             `json:"rewinds"`
 	Timeline []pf286SimEvent `json:"timeline"`
 }
@@ -117,11 +104,9 @@ type pf286SimEvent struct {
 // pf286Run is one run as the parity compares it.
 type pf286Run struct {
 	Final   string   `json:"final"`
-	StopAt  string   `json:"stop_at,omitempty"` // awaiting_owner: the step the question is from
 	Steps   []string `json:"steps"`
 	Skipped []string `json:"skipped"`
 	Rewinds []string `json:"rewinds"` // each rewind's target, in order
-	Asks    int      `json:"asks"`
 	// Locked is the landing lock's path: every dispatch's step id, the
 	// lock taken ("lock+") and given back ("lock-(<reason>)") in order;
 	// empty on a lane without a landing lock
@@ -130,7 +115,7 @@ type pf286Run struct {
 
 // simRun reads the simulator's result as a pf286Run.
 func (r pf286SimResult) run() pf286Run {
-	out := pf286Run{Final: r.Final, Steps: nonNilStrs(r.Steps), Skipped: []string{}, Rewinds: []string{}, Asks: r.Asks, Locked: []string{}}
+	out := pf286Run{Final: r.Final, Steps: nonNilStrs(r.Steps), Skipped: []string{}, Rewinds: []string{}, Locked: []string{}}
 	locked := false
 	for _, e := range r.Timeline {
 		switch e.Kind {
@@ -147,10 +132,6 @@ func (r pf286SimResult) run() pf286Run {
 			out.Skipped = append(out.Skipped, e.Step)
 		case "rewind":
 			out.Rewinds = append(out.Rewinds, e.Target)
-		case "stop":
-			if e.Status == "awaiting_owner" {
-				out.StopAt = e.Step
-			}
 		}
 	}
 	if !locked {
@@ -173,9 +154,6 @@ func (want pf286Run) diff(got pf286Run) []string {
 	if want.Final != got.Final {
 		out = append(out, fmt.Sprintf("stop: simulate %s, real %s", want.Final, got.Final))
 	}
-	if want.StopAt != got.StopAt {
-		out = append(out, fmt.Sprintf("stop step: simulate %q, real %q", want.StopAt, got.StopAt))
-	}
 	if !slices.Equal(want.Steps, got.Steps) {
 		out = append(out, fmt.Sprintf("steps:\n    simulate [%s]\n    real     [%s]", strings.Join(want.Steps, " "), strings.Join(got.Steps, " ")))
 	}
@@ -184,9 +162,6 @@ func (want pf286Run) diff(got pf286Run) []string {
 	}
 	if !slices.Equal(want.Rewinds, got.Rewinds) {
 		out = append(out, fmt.Sprintf("rewind targets: simulate %v, real %v", want.Rewinds, got.Rewinds))
-	}
-	if want.Asks != got.Asks {
-		out = append(out, fmt.Sprintf("questions to the owner: simulate %d, real %d", want.Asks, got.Asks))
 	}
 	if !slices.Equal(want.Locked, got.Locked) {
 		out = append(out, fmt.Sprintf("landing lock path:\n    simulate [%s]\n    real     [%s]", strings.Join(want.Locked, " "), strings.Join(got.Locked, " ")))
@@ -285,10 +260,9 @@ func pf286Plan(t *testing.T, lane *workflow.Lane, sc *pf286Scenario) map[string]
 			byStep[target] = reworked
 		}
 	case "human":
-		ask := map[string]any{"id": sc.step, "end_turn": true,
-			"run":        []string{"pf step ask " + shellQuote("this step's work is done by a person (by: human): reply once it is done")},
-			"on_message": done(sc.step)}
-		byStep[sc.step] = []map[string]any{ask}
+		park := map[string]any{"id": sc.step, "outcome": "incomplete",
+			"blocker": map[string]any{"park": "human-gate", "reason": "this step's work is done by a person (by: human)"}}
+		byStep[sc.step] = []map[string]any{park}
 	default:
 		t.Fatalf("scenario %s: the generated kind %q has no real-run translation in this test", sc.sim.Name, sc.kind)
 	}
@@ -358,48 +332,36 @@ func pf286Scenarios(t *testing.T, lane *workflow.Lane, doc pf286SimDoc) []*pf286
 
 // pf286Live is one scenario's real run in flight.
 type pf286Live struct {
-	sc       *pf286Scenario
-	wi       string
-	d        *v1Daemon
-	capDir   string
-	answered map[string]bool // the asks (ask_at) this test answered
-	stopped  bool
-	got      pf286Run
-	stillAt  time.Time // when the run was first seen parked on its current unanswered ask
-	stillAsk string
+	sc      *pf286Scenario
+	wi      string
+	d       *v1Daemon
+	capDir  string
+	stopped bool
+	got     pf286Run
 }
 
 // pf286Event is the part of a driver event's body the parity reads.
 type pf286Event struct {
-	Step    string `json:"step"`
-	AskAt   string `json:"ask_at"`
-	Reason  string `json:"reason"`
-	Outcome string `json:"outcome"`
+	Step   string `json:"step"`
+	Reason string `json:"reason"`
 }
 
-// observe reads the run's events and record; it answers a by-human step's
-// question once the step went idle over it, and reports the run stopped at a
-// terminal workflow, or parked on a question nobody will answer: the asking
-// dispatch ended, the landing lock given back, and nothing more for
-// pf286Quiet.
+// observe reads the run's events and record and reports the run stopped at
+// a terminal or parked workflow (the landing lock given back).
 func (p *pf286Live) observe(t *testing.T, inst *v1Install) {
 	t.Helper()
 	if p.capDir == "" {
 		p.capDir = p.d.capsuleDir(p.wi)
 	}
 	got := pf286Run{Steps: []string{}, Skipped: []string{}, Rewinds: []string{}, Locked: []string{}}
-	asks := map[string]string{} // ask_at → step
-	var askOrder []string
-	lastStart, lastAsk, lastIdle := -1, -1, -1
 	locked, held := false, false
-	for i, e := range p.d.eventsOf(t, p.wi) {
+	for _, e := range p.d.eventsOf(t, p.wi) {
 		var b pf286Event
 		_ = json.Unmarshal(e.Body, &b)
 		switch e.Kind {
 		case "step_started":
 			got.Steps = append(got.Steps, b.Step)
 			got.Locked = append(got.Locked, b.Step)
-			lastStart = i
 		case "step_skipped":
 			got.Skipped = append(got.Skipped, b.Step)
 		case "merge_lock_granted":
@@ -408,22 +370,11 @@ func (p *pf286Live) observe(t *testing.T, inst *v1Install) {
 		case "merge_lock_released":
 			locked, held = true, false
 			got.Locked = append(got.Locked, "lock-("+b.Reason+")")
-		case "awaiting_owner":
-			if _, seen := asks[b.AskAt]; !seen && b.AskAt != "" {
-				asks[b.AskAt] = b.Step
-				askOrder = append(askOrder, b.AskAt)
-			}
-			lastAsk = i
-		case "dispatch_ended":
-			if b.Outcome == "awaiting_owner" {
-				lastIdle = i
-			}
 		}
 	}
 	if !locked {
 		got.Locked = []string{}
 	}
-	got.Asks = len(askOrder)
 	x, err := readExecutionFile(p.capDir)
 	if err != nil {
 		return // not claimed yet
@@ -455,44 +406,7 @@ func (p *pf286Live) observe(t *testing.T, inst *v1Install) {
 			p.d.settleClose(p.wi)
 		}
 		p.got, p.stopped = got, true
-		return
 	}
-	// parked: the last dispatch asked, its process ended over the question
-	// (the warm window is over) and the landing lock, if it was held, is
-	// given back — the simulator's park (a person answers after the step
-	// went idle)
-	if len(askOrder) == 0 || lastAsk < lastStart || lastIdle < lastAsk || held {
-		p.stillAsk = ""
-		return // running
-	}
-	at := askOrder[len(askOrder)-1]
-	if p.answered[at] {
-		return // answered: the run goes on
-	}
-	if p.sc.kind == "human" && asks[at] == p.sc.step && len(p.answered) == 0 {
-		out := p.d.pf(t, "answer", p.wi, "--text", pf286HumanAnswer, "--by", "usr_root")
-		if !strings.Contains(out, "reply to ask "+at) {
-			t.Fatalf("scenario %s: pf answer must reply to the person's question %s: %s", p.sc.sim.Name, at, out)
-		}
-		p.answered[at] = true
-		return
-	}
-	if p.stillAsk != at {
-		p.stillAsk, p.stillAt = at, time.Now()
-		return
-	}
-	if time.Since(p.stillAt) >= pf286Quiet {
-		got.Final, got.StopAt = "awaiting_owner", asks[at]
-		p.got, p.stopped = got, true
-	}
-}
-
-// pf286WarmWindow keeps a step process that asked resident for one second
-// (`--ask-warm-window`, default 15m): the simulator's step goes idle the
-// moment it asks and a person answers after it did, so the real run is
-// observed — and answered — the same way.
-func pf286WarmWindow(d *v1Daemon) {
-	d.extraArgs = append(d.extraArgs, "--ask-warm-window", "1s")
 }
 
 // pf286Simulate runs `pf workflows simulate <laneDir> --auto` (the real pf
@@ -609,9 +523,6 @@ func pf286Parity(t *testing.T, laneName string) {
 	remote := newTaskRemote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "demo", URL: remote.url}})
 	inst.keepDeliver = true
-	// the simulator's person asks (its model of a by-human step): the
-	// lane copy takes the question the shipped lane would refuse
-	inst.ownerAsks = []string{laneName}
 	laneDir := filepath.Join(inst.workflowsPath(), laneName)
 	lane, errs := workflow.Load(laneDir)
 	if len(errs) > 0 || lane == nil {
@@ -624,7 +535,7 @@ func pf286Parity(t *testing.T, laneName string) {
 	start := func(d *v1Daemon, sc *pf286Scenario) *pf286Live {
 		wi := pf286File(t, inst, laneName, sc)
 		d.pf(t, "submit", wi)
-		r := &pf286Live{sc: sc, wi: wi, d: d, answered: map[string]bool{}}
+		r := &pf286Live{sc: sc, wi: wi, d: d}
 		runs = append(runs, r)
 		return r
 	}
@@ -632,7 +543,7 @@ func pf286Parity(t *testing.T, laneName string) {
 	// or — an exclusive lane holds a project to one unfinished work item —
 	// one after another, a parked one paused and cancelled before the next
 	// is filed
-	main := newV1Daemon(t, inst, pf286WarmWindow)
+	main := newV1Daemon(t, inst)
 	main.start()
 	var batch []*pf286Live
 	for _, sc := range scenarios {
@@ -642,14 +553,6 @@ func pf286Parity(t *testing.T, laneName string) {
 		if lane.Exclusive && len(runs) > 0 && runs[len(runs)-1].got.Final == "blocked" {
 			// the parked one holds the exclusive slot: cancelled before the next is filed
 			prev := runs[len(runs)-1].wi
-			main.pf(t, "cancel", prev)
-			waitUntil(t, 120*time.Second, "the parked exclusive work item "+prev+" canceled", func() bool { return inst.wiStatus(t, prev) == "canceled" })
-		}
-		if lane.Exclusive && len(runs) > 0 && runs[len(runs)-1].got.Final == "awaiting_owner" {
-			// the parked one is still running: paused (its session ends), then cancelled, before the next is filed
-			prev := runs[len(runs)-1].wi
-			main.pf(t, "pause", prev)
-			waitUntil(t, 120*time.Second, "the parked exclusive work item "+prev+" paused", func() bool { return inst.wiStatus(t, prev) == "paused" })
 			main.pf(t, "cancel", prev)
 			waitUntil(t, 120*time.Second, "the parked exclusive work item "+prev+" canceled", func() bool { return inst.wiStatus(t, prev) == "canceled" })
 		}
@@ -669,7 +572,7 @@ func pf286Parity(t *testing.T, laneName string) {
 			continue
 		}
 		// its own machine too: a machine's key is its first daemon's
-		d := newV1Daemon(t, inst, pf286WarmWindow, optMachineID(fmt.Sprintf("m-e2e-%d", i)))
+		d := newV1Daemon(t, inst, optMachineID(fmt.Sprintf("m-e2e-%d", i)))
 		d.start()
 		pf286ProjectSwitch(t, inst, d, sc)
 		r := start(d, sc)

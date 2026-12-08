@@ -20,12 +20,10 @@ export interface Defaults {
   toolMs?: number;
   /** T, cumulative per step (default 90m, the #117 lesson). */
   stepTimeoutMs?: number;
-  /** N: the driver between steps (not waiting on a human) for longer than this is stalled (default 10m). */
+  /** N: the driver between steps for longer than this is stalled (default 10m). */
   driverStallMs?: number;
   /** Rule 1's grace after an error-ended turn (default 1m). */
   modelErrorGraceMs?: number;
-  /** How long a step process that asked the owner is kept resident for the reply (default DefaultAskWarmWindow). */
-  askWarmWindowMs?: number;
   /** The slow-model judgement's single-call bounds (polyforge#51; 0 = the documented defaults). */
   slowModelMedianLatencyMs?: number;
   slowModelP90LatencyMs?: number;
@@ -33,9 +31,6 @@ export interface Defaults {
 
 /** Defaults after fillDefaults: every key present; silenceMs may stay 0. */
 export type FilledDefaults = Required<Defaults>;
-
-/** The documented warm window of a step awaiting the owner: ~15 minutes (owner ruling Q9). ms. */
-export const DefaultAskWarmWindow = 15 * 60_000;
 
 /** Rule 4's single-call latency bounds (polyforge#51), the [daemon] keys' documented defaults. ms. */
 export const DefaultSlowModelMedianLatency = 60_000;
@@ -59,7 +54,6 @@ export function fillDefaults(d: Defaults): FilledDefaults {
     stepTimeoutMs: pos(d.stepTimeoutMs, 90 * 60_000),
     driverStallMs: pos(d.driverStallMs, 10 * 60_000),
     modelErrorGraceMs: pos(d.modelErrorGraceMs, DefaultModelErrorGrace),
-    askWarmWindowMs: pos(d.askWarmWindowMs, DefaultAskWarmWindow),
     slowModelMedianLatencyMs: pos(d.slowModelMedianLatencyMs, DefaultSlowModelMedianLatency),
     slowModelP90LatencyMs: pos(d.slowModelP90LatencyMs, DefaultSlowModelP90Latency),
   };

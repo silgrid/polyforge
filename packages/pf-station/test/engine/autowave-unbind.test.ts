@@ -36,7 +36,7 @@ function engine(t: TestContext, clock: { now: number } = { now: Date.now() }): {
     profile: 'default', displayName: 'default', socketPath: join(dir, 'd.sock'), flagPinned: new Set(), workflowsDir: '',
     piBin: '', claudeBin: '', operatorAgentDir: join(dir, 'agent'), operatorAgentDirExplicit: false, python: '', containerEngine: '',
     maxConcurrent: 2, cellMaxConcurrentJobs: 0, recallTopK: 0, auto: true, heartbeatEveryMs: 60_000, launcher: '', envWarnings: [],
-    supervision: { silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, askWarmWindowMs: 0, revalidateEveryMs: 0 },
+    supervision: { silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, revalidateEveryMs: 0 },
     configPath, startupFile, mapping: Plan.build([{ workspace: ws, projects: ['proj'] }]), server: 'http://hub.test:8420', apiKey: 'k',
     pendingAPIKey: '', fileAPIKey: 'k', dataDir, harnessRoot: '', gitRemoteBase: '', machineID: 'm-test', executionDisabled: '',
   };

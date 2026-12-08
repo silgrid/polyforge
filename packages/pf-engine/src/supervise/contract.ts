@@ -4,8 +4,7 @@
 // The two sides live in the same engine process and talk through one Link per
 // work item:
 //
-//   - driver -> supervisor FACTS (step_started, step_waiting_human,
-//     step_ended, plus the additive exec_committed commit boundary notice and
+//   - driver -> supervisor FACTS (step_started, step_ended, plus the additive exec_committed commit boundary notice and
 //     step_retry_wait backoff declaration): an unbounded per-WI queue, the
 //     sender never blocks and a fact is never dropped;
 //   - supervisor -> driver VERDICTS (step_dead, driver_stalled): the same
@@ -42,14 +41,12 @@ export const CauseStepTimeoutSlowModel = 'step_timeout_slow_model'; // rule 4b
 export const CauseRateLimited = 'rate_limited';
 
 /** How a dispatch ended, as reported by step_ended. */
-export type Outcome = 'result' | 'exited_without_result' | 'awaiting_owner';
+export type Outcome = 'result' | 'exited_without_result';
 
 /** The dispatch delivered a result envelope. */
 export const OutcomeResult: Outcome = 'result';
 /** The process is gone (or was killed on a verdict / cancellation) and no usable envelope landed. */
 export const OutcomeExitedWithoutResult: Outcome = 'exited_without_result';
-/** The dispatch asked the owner and its process is gone with the ask still open (PR 6d). */
-export const OutcomeAwaitingOwner: Outcome = 'awaiting_owner';
 
 /**
  * The per-dispatch judging limits the driver sends with step_started (relaxed
@@ -96,14 +93,6 @@ export interface StepStarted {
   resumed?: boolean;
 }
 
-/** The driver parked on a human question; no dispatch timer runs while it lasts. */
-export interface StepWaitingHuman {
-  readonly kind: 'step_waiting_human';
-  step: string;
-  spawnN: number;
-  questionId: string;
-}
-
 /** The driver holds a daemon-run verification in the heavy-run admission queue. */
 export interface StepQueued {
   readonly kind: 'step_queued';
@@ -112,20 +101,8 @@ export interface StepQueued {
 }
 
 /**
- * The dispatch's agent asked the owner and waits for the reply while its
- * process stays resident; waiting=true stops every rule, false resumes them.
- */
-export interface StepOwnerWait {
-  readonly kind: 'step_owner_wait';
-  step: string;
-  spawnN: number;
-  waiting: boolean;
-  askAt?: string;
-}
-
-/**
  * The dispatch's agent waits for a command-level heavy-run slot (`pf step heavy`) while its process stays resident;
- * like an owner wait, waiting=true stops every rule and false resumes them.
+ * waiting=true stops every rule and false resumes them.
  */
 export interface StepHeavyWait {
   readonly kind: 'step_heavy_wait';
@@ -163,8 +140,6 @@ export interface ExecCommitted {
 /** One driver -> supervisor message. */
 export type Fact =
   | StepStarted
-  | StepWaitingHuman
-  | StepOwnerWait
   | StepHeavyWait
   | StepQueued
   | StepEnded

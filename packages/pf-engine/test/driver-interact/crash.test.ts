@@ -14,7 +14,7 @@ import { capsule } from '@polyforge/pf-core';
 import { EnvVar } from '@polyforge/pf-core/crashpoint';
 import { append, read as readLedger } from '../../src/stepcall/index.ts';
 import { EvDelivered, EvOwnerMessage } from '../../src/driver/interact/index.ts';
-import { asks, mustInit, mustStart, needs, readExec, seedAskCapsule, spec, tempDir, testEnv } from './helpers.ts';
+import { asks, mustInit, mustStart, needs, readExec, seedStepCapsule, spec, tempDir, testEnv } from './helpers.ts';
 
 const child = new URL('./crash-child.ts', import.meta.url).pathname;
 
@@ -59,13 +59,12 @@ async function hubWrites(dir: string): Promise<number> {
 
 test('G3 driver.owner_message: the message is recorded once and delivered once across the kill', { timeout: 60_000 }, async (t) => {
   const dir = await tempDir(t);
-  const ask = await seedAskCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z');
+  await seedStepCapsule(dir, 'fix', 1);
 
   const killed = await life('owner', dir, 'driver.owner_message:fix');
   assert.equal(killed.signal, 'SIGKILL', `the child died at the crash point (code ${killed.code}): ${killed.stderr}`);
-  const replies = (await asks(dir)).filter((l) => l.kind === capsule.AskKindReply && l.by === 'alice');
-  assert.equal(replies.length, 1, 'the record holds the reply');
-  assert.equal(replies[0]!.ask_at, ask.at, 'a reply to the open ask');
+  const replies = (await asks(dir)).filter((l) => l.kind === capsule.AskKindMessage && l.by === 'alice');
+  assert.equal(replies.length, 1, 'the record holds the message');
   assert.equal((await events(dir)).filter((e) => e.kind === EvOwnerMessage).length, 1, 'the record, then its event, then the kill');
 
   for (let i = 0; i < 2; i++) {
@@ -73,7 +72,7 @@ test('G3 driver.owner_message: the message is recorded once and delivered once a
     assert.equal(restart.code, 0, restart.stderr);
   }
   const lines = await asks(dir);
-  assert.equal(lines.filter((l) => l.kind === capsule.AskKindReply && l.by === 'alice').length, 1, 'recorded exactly once');
+  assert.equal(lines.filter((l) => l.kind === capsule.AskKindMessage && l.by === 'alice').length, 1, 'recorded exactly once');
   const delivered = lines.filter((l) => l.kind === capsule.AskKindDelivered);
   assert.equal(delivered.length, 1, 'delivered exactly once: the second restart finds nothing undelivered');
   assert.equal(delivered[0]!.msg_at, replies[0]!.at);

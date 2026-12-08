@@ -51,7 +51,7 @@ func newGoneRig(t *testing.T) *goneRig {
 	}
 	alpha.restartAihub()
 	dropIdleHubConns()
-	wi := alpha.newWI(t, "pf305 parked job", w348ParkedPlan("hold through the restore"), nil)
+	wi := alpha.newWI(t, "pf305 held job", w348HeldPlan(t.TempDir()), nil)
 	wsAlpha := t.TempDir()
 	h := w348NewHost(t)
 	h.writeHost(def.url, def.adminKey, 3, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
@@ -60,7 +60,7 @@ func newGoneRig(t *testing.T) *goneRig {
 	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit alpha job: exit %d (%q)", code, out)
 	}
-	w348WaitJobStatus(t, h, "alpha", wi, "parked", 30*time.Second)
+	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
 	return &goneRig{rotdrainRig: rotdrainRig{h: h, alpha: alpha, plans: plans, wsAlpha: wsAlpha, wi: wi}, snapshot: snapshot}
 }
 

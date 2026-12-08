@@ -9,7 +9,7 @@
 // later lane reads them there. The daemon writes the record, never a step.
 
 import { go, type GoType } from '@polyforge/pf-core/contract';
-import { AskKindMessage, AskKindReply, type AskLine, type GoInt } from '@polyforge/pf-core/capsule';
+import { AskKindMessage, type AskLine, type GoInt } from '@polyforge/pf-core/capsule';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import { Red, type AcceptedReds } from './acceptedreds.ts';
 import { StatusWaive, VerbHandoff } from './handoff.ts';
@@ -69,7 +69,7 @@ export const Release: GoType<Release> = go.struct('stepcall.Release', () => [
 /** Every release of the run, oldest first, with the owner message it rests on; a message the record lacks throws. */
 export function releases(records: readonly AcceptedReds[], asks: readonly AskLine[]): Release[] {
   return records.map(r => {
-    const msg = asks.find(a => (a.kind === AskKindReply || a.kind === AskKindMessage) && (a.at ?? '') === r.per_owner);
+    const msg = asks.find(a => a.kind === AskKindMessage && (a.at ?? '') === r.per_owner);
     if (!msg) throw new Error(`the release of ${r.step} cites owner message ${goQuote(r.per_owner)}, which the ask record does not hold`);
     return {
       step: r.step, round: r.round ?? 0, spawn_n: r.spawn_n ?? 0, owner_words: msg.text ?? '', owner_by: msg.by ?? '',
@@ -87,7 +87,7 @@ export function releases(records: readonly AcceptedReds[], asks: readonly AskLin
 export function waivers(lines: readonly Line[], asks: readonly AskLine[]): Waiver[] {
   const byAt = new Map<string, AskLine>();
   for (const a of asks) {
-    if (a.kind === AskKindReply || a.kind === AskKindMessage) byAt.set(a.at ?? '', a);
+    if (a.kind === AskKindMessage) byAt.set(a.at ?? '', a);
   }
   const out: Waiver[] = [];
   for (const l of lines) {

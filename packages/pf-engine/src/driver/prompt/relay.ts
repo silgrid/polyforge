@@ -4,7 +4,7 @@
 // reads; the relayRun face (:306-314) the adapter's run implements; the two delivery-proof names (:84-85). The
 // relay state machine itself (relayRequest, relayState, awaitDispatch's relay arm) is D2d's.
 
-import { AskKindReply, type AskLine } from '@polyforge/pf-core/capsule';
+import type { AskLine } from '@polyforge/pf-core/capsule';
 import { decode, go, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
 import { Claude } from '@polyforge/pf-core/harness';
 import { DispositionStarted, messageText, type Delivery, type Message } from '../../spawn/index.ts';
@@ -17,11 +17,10 @@ export const confirmedUser = 'user_message';
 
 /**
  * Go: ownerMessageText — one recorded owner message framed for delivery: a neutral first line naming who speaks
- * (and, for a reply, the ask it answers by its stamp), then the owner's words verbatim; key = the line's `at`.
+ * then the owner's words verbatim; key = the line's `at`.
  */
 export function ownerMessageText(l: AskLine): Message {
   let head = 'Owner message';
-  if (l.kind === AskKindReply) head = 'Owner reply to your question (ask ' + (l.ask_at ?? '') + ')';
   if (l.by) head += ' from ' + l.by;
   return { key: l.at ?? '', text: head + ':\n' + (l.text ?? '') };
 }

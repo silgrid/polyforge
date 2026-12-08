@@ -2,15 +2,15 @@ package test
 
 // v1_s17: the queue-fetch denial signal, driver/envelope edition. A
 // auto-on daemon runs on a DEDICATED machine key (a machine user's api
-// key, not the bootstrap admin key), claims a wave member whose driver
-// parks on an open needs_input question (the parked envelope agent), and
+// key, not the bootstrap admin key), claims a wave member whose step holds
+// its dispatch open (one long tool call), and
 // then mid-run the admin revokes that key (`pf api-keys revoke`). The
 // next wave fetch is authorization-denied (aihub 401), and the daemon
 // must NOT silently idle and must NOT crash: a typed queue_fetch_denied event
 // lands in the durable events log (daemon scope, exactly once per
-// healthy→denied episode) and is readable from the parked member's
+// healthy→denied episode) and is readable from the held member's
 // observe view; the process stays alive, the UDS face keeps answering,
-// auto stays on, and the parked member is undisturbed.
+// auto stays on, and the held member is undisturbed.
 import (
 	"encoding/json"
 	"strings"
@@ -81,27 +81,16 @@ func TestV1S17AutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 		t.Fatalf("api-keys create incomplete: %q", raw)
 	}
 
-	// The wave member: claimed by the drain wave; its step asks the owner
-	// and stays parked on the open ask for the rest of the test.
-	wiA := inst.newWI(t, "s17: drain wave member parks on an ask",
-		[]map[string]any{
-			askAction("fix", "s17: park here (the test never replies).", nil),
-		}, nil)
+	// The wave member: claimed by the drain wave; its step holds for the
+	// rest of the test.
+	hold := t.TempDir()
+	wiA := inst.newWI(t, "s17: drain wave member holds", []map[string]any{holdAction("fix", hold)}, nil)
 
 	d := newV1Daemon(t, inst, optAuto(), optAPIKey(issued.Plain))
 	d.start()
 
-	// The wave claims A on its own (5s wave period) and A parks. The
-	// poll tolerates "not monitored yet": until the wave claims the
-	// ticket the watch snapshot is not Known by design.
-	var askAt string
-	waitUntil(t, 60*time.Second, "wave member never parked on its ask", func() bool {
-		s := watchSoft(d, wiA)
-		if s != nil && s.Execution != nil && s.Execution.PendingQuestion != nil {
-			askAt = s.Execution.PendingQuestion.ID
-		}
-		return askAt != ""
-	})
+	// The wave claims A on its own (5s wave period) and A holds.
+	waitHeld(t, hold, 60*time.Second)
 
 	// Determinism guard: the key is still valid, so no denial signal
 	// exists yet.
@@ -156,10 +145,12 @@ func TestV1S17AutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 		t.Fatalf("daemon exited after key revocation (log tail: %s)", d.logTail())
 	}
 
-	// The parked member is undisturbed: same ask on the QUESTION column,
-	// still open on the durable face.
-	waitQuestion(t, d, wiA, askAt, 10*time.Second)
-	if ask := openAskOn(t, d.capsuleDir(wiA), "fix", 1); ask.At != askAt {
-		t.Fatalf("parked member disturbed by the revocation: %+v", ask)
+	// The held member is undisturbed: its first dispatch still runs fix.
+	x := readExecution(t, d.capsuleDir(wiA))
+	if x.WorkflowStatus != "running" || x.Steps["fix"] == nil || x.Steps["fix"].Status != "in_progress" {
+		t.Fatalf("held member disturbed by the revocation: %+v", x)
+	}
+	if n := len(spawnJournal(t, d.capsuleDir(wiA))); n != 1 {
+		t.Fatalf("held member re-dispatched after the revocation: %d dispatches", n)
 	}
 }

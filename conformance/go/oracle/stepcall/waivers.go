@@ -41,7 +41,7 @@ type Waiver struct {
 func Waivers(lines []Line, asks []capsule.AskLine) ([]Waiver, error) {
 	byAt := map[string]capsule.AskLine{}
 	for _, a := range asks {
-		if a.Kind == capsule.AskKindReply || a.Kind == capsule.AskKindMessage {
+		if a.Kind == capsule.AskKindMessage {
 			byAt[a.At] = a
 		}
 	}
