@@ -1,0 +1,71 @@
+{
+ "comment": "Contract adapter vectors, read by the TS loader (packages/pf-core/test/workflow-contract-adapt.test.ts) and the Go loader (internal/common/workflow/contract_adapt_test.go). An adapt vector's lane, written as lane/workflow.yaml over the shared files, loads as its want lane does (the loaded lane and its defects, but the directory, the declared contract and the adapted record) and records adapted {from, notes}. A refuse vector's lane is refused with the code. Every version of [MinContractVersion, ContractVersion) has at least one adapt vector.",
+ "shared": {
+  "_shared/steps/work.md": "---\nname: work\ndescription: test definition work\n---\n\nDo work.\n",
+  "_shared/steps/check.md": "---\nname: check\ndescription: test definition check\n---\n\nDo check.\n",
+  "_shared/steps/fix.md": "---\nname: fix\ndescription: test definition fix\n---\n\nDo fix.\n"
+ },
+ "adapt": [
+  {
+   "name": "v1-owner-asks-and-protected-stop",
+   "from": 1,
+   "lane": "contract: 1\nname: lane\ndescription: a lane\nowner_asks: true\nmax_rewinds: 2\nsteps:\n  - id: work\n    protected_stop: true\n  - id: check\n    gate: true\n    protected_stop: false\n    on_fail: { target: work }\n",
+   "want": "contract: 2\nname: lane\ndescription: a lane\nmax_rewinds: 2\nsteps:\n  - id: work\n  - id: check\n    gate: true\n    on_fail: { target: work }\n",
+   "notes": [
+    "owner_asks dropped: a step no longer asks the owner at run time; a step that needs a person hands off blocked and the work item parks until someone answers",
+    "protected_stop dropped: it guarded a stop the run-time question made; nothing replaces it (a gate is protected on its own)",
+    "a step definition that still runs pf step ask fails at that call (unknown subcommand): hand off blocked with a park instead"
+   ]
+  },
+  {
+   "name": "v1-without-the-removed-keys",
+   "from": 1,
+   "lane": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n  - id: fix\n",
+   "want": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n  - id: fix\n",
+   "notes": [
+    "owner_asks dropped: a step no longer asks the owner at run time; a step that needs a person hands off blocked and the work item parks until someone answers",
+    "protected_stop dropped: it guarded a stop the run-time question made; nothing replaces it (a gate is protected on its own)",
+    "a step definition that still runs pf step ask fails at that call (unknown subcommand): hand off blocked with a park instead"
+   ]
+  },
+  {
+   "name": "v1-flow-style",
+   "from": 1,
+   "lane": "{contract: 1, name: lane, description: a lane, owner_asks: false, steps: [{id: work, protected_stop: true}]}\n",
+   "want": "{contract: 2, name: lane, description: a lane, steps: [{id: work}]}\n",
+   "notes": [
+    "owner_asks dropped: a step no longer asks the owner at run time; a step that needs a person hands off blocked and the work item parks until someone answers",
+    "protected_stop dropped: it guarded a stop the run-time question made; nothing replaces it (a gate is protected on its own)",
+    "a step definition that still runs pf step ask fails at that call (unknown subcommand): hand off blocked with a park instead"
+   ]
+  },
+  {
+   "name": "v1-other-defects-stay",
+   "from": 1,
+   "lane": "contract: 1\nname: lane\ndescription: a lane\nowner_asks: true\nbogus: 1\nsteps:\n  - id: work\n    protected_stop: true\n    wall: 3\n",
+   "want": "contract: 2\nname: lane\ndescription: a lane\nbogus: 1\nsteps:\n  - id: work\n    wall: 3\n",
+   "notes": [
+    "owner_asks dropped: a step no longer asks the owner at run time; a step that needs a person hands off blocked and the work item parks until someone answers",
+    "protected_stop dropped: it guarded a stop the run-time question made; nothing replaces it (a gate is protected on its own)",
+    "a step definition that still runs pf step ask fails at that call (unknown subcommand): hand off blocked with a park instead"
+   ]
+  }
+ ],
+ "refuse": [
+  {
+   "name": "retired-0",
+   "lane": "contract: 0\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n",
+   "code": "WFC-102"
+  },
+  {
+   "name": "retired-negative",
+   "lane": "contract: -1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n",
+   "code": "WFC-102"
+  },
+  {
+   "name": "newer-3",
+   "lane": "contract: 3\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n",
+   "code": "WFC-101"
+  }
+ ]
+}

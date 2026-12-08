@@ -97,6 +97,37 @@ test('a snapshot whose only defects are unknown keys parks kind contract', { tim
   assert.deepEqual([...new Set(errors.map((e) => e.code))].sort(), [workflow.CodeUnknownKey, workflow.CodeInvalidValue].sort());
 });
 
+// A work item the previous release claimed keeps its lane snapshot of the previous contract, with the keys that
+// contract still had: the adapter reads it, so the start runs it instead of parking it.
+test('a snapshot of the previous contract runs through its adapter', { timeout: 20_000 }, async (t) => {
+  const prev = workflow.ContractVersion - 1;
+  assert.equal(prev, workflow.MinContractVersion);
+  const dir = await editedSnapshotCapsule(t, (y) => y
+    .replace(`contract: ${workflow.ContractVersion}\n`, `contract: ${prev}\nowner_asks: true\n`)
+    .replace(/^( {2}- id: [a-z-]+\n)/gm, '$1    protected_stop: true\n'));
+  assert.equal(await snapshotContractMismatch(dir), '');
+  const { lane, errors } = workflow.load(dir);
+  assert.deepEqual(errors, []);
+  assert.equal(lane!.adapted?.from, prev);
+});
+
+// The park says which way the snapshot is foreign: an earlier pf's asks to re-file and names the upgrade section, a
+// newer pf's asks to upgrade pf.
+test('a contract park tells an earlier pf\'s snapshot from a newer pf\'s', { timeout: 20_000 }, async (t) => {
+  const earlier = (r: string) => contractBlocked(r) && r.includes('an earlier pf claimed the work item') && r.includes('file it again') && !r.includes('upgrade pf') && r.includes(workflow.UpgradeSection);
+  const newer = (r: string) => contractBlocked(r) && r.includes('a newer pf claimed the work item') && r.includes('upgrade pf');
+  const at = (v: number, extra = '') => editedSnapshotCapsule(t, (y) => y.replace(`contract: ${workflow.ContractVersion}\n`, `contract: ${v}\n`).replace(/^( {2}- id: fix\n)/m, `$1${extra}`));
+  const retired = await snapshotContractMismatch(await at(workflow.MinContractVersion - 1));
+  assert.ok(earlier(retired) && retired.includes(workflow.CodeContractRetired) && retired.includes(`targets workflow contract ${workflow.MinContractVersion - 1}`), retired);
+  const ahead = await snapshotContractMismatch(await at(workflow.ContractVersion + 1));
+  assert.ok(newer(ahead) && ahead.includes(workflow.CodeContractVersion), ahead);
+  // keys the adapter does not drop in a previous-contract snapshot: an earlier pf wrote them
+  const oldKey = await snapshotContractMismatch(await at(workflow.MinContractVersion, '    g4_unknown_key: true\n'));
+  assert.ok(earlier(oldKey) && oldKey.includes('steps[0](fix).g4_unknown_key') && oldKey.includes(workflow.CodeUnknownKey), oldKey);
+  const newKey = await snapshotContractMismatch(await at(workflow.ContractVersion, '    g4_unknown_key: true\n'));
+  assert.ok(newer(newKey) && newKey.includes('steps[0](fix).g4_unknown_key'), newKey);
+});
+
 test('contract block texts are Go\'s', { timeout: 5_000 }, () => {
   assert.equal(BlockerKindContract, 'contract');
   assert.equal(contractReasonPrefix, 'contract: ');

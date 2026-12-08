@@ -1,0 +1,5 @@
+contract: 0
+name: wfc-102
+description: a lane targeting a contract older than the adapter window
+steps:
+  - id: work

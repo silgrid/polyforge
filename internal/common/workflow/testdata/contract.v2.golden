@@ -1,9 +1,9 @@
-contract 1
+contract 2
 
 [lane keys]
 acceptance: required|none (default required): whether a work item on the lane must list an acceptance criterion before it runs
 children_branch: string: the branch-name template the daemon checks a sub-ticket of this lane's work items out on — it must carry {seq} (the parent's seq), may carry {project} (the parent's project name), and its substituted name must be a legal git branch ref (WFC-112 otherwise)
-contract: int, required, == ContractVersion
+contract: int, required, MinContractVersion..ContractVersion (an earlier one is read through an adapter)
 defaults: map {model_candidates, tiers, access}
 description: string, required, non-empty
 epic: bool (default false): the lane's own work items are epics — the lane must also declare children_branch and resume_reset (WFC-112 otherwise), and a first claim checks such a work item out on the children branch substituted with its own seq, records no fixed target (it merges into the origin's default branch) and snapshots its children
@@ -113,7 +113,8 @@ resume_reset: the step id an owner-resumed epic's changed-children marker (runti
 
 [error codes]
 WFC-100: `contract` missing
-WFC-101: `contract` is not the version this daemon implements, or the lane is a workflow.md (the lane file of the earlier releases)
+WFC-101: `contract` is newer than the version this daemon implements, or the lane is a workflow.md (the lane file of the earlier releases)
+WFC-102: `contract` is older than the oldest version this daemon still reads through an adapter (MinContractVersion)
 WFC-110: workflow.yaml missing, unparsable or not one mapping, a duplicate key, or a workflow.md beside it
 WFC-111: unknown or removed key (at any level)
 WFC-112: a value of the wrong type or outside its range

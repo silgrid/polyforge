@@ -14,7 +14,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ERROR_CODES, type api } from '@polyforge/pf-core/contract';
 import { PfError, WrappedError, asPfError } from '@polyforge/pf-core/errors';
-import { CodeLaneMissing, LaneSet, SharedDir, WorkflowFile, type Lane } from '@polyforge/pf-core/workflow';
+import { CodeLaneMissing, ContractVersion, LaneSet, SharedDir, WorkflowFile, type Lane } from '@polyforge/pf-core/workflow';
 import { jobFromRecord, newRuntimeCore, type Config, type JobCore, type RuntimeCore } from '../../src/runtime/state/index.ts';
 import type { SceneHost } from '../../src/runtime/scene/index.ts';
 import type { runtime } from '../../src/seams/index.ts';
@@ -84,7 +84,7 @@ export function write(p: string, body: string | Uint8Array, mode = 0o644): void 
 
 /** Workflow-test lane helpers (internal/common/workflow/workflowtest). */
 export function laneHeader(name: string): string {
-  return `contract: 1\nname: ${name}\ndescription: test lane ${name}\n`;
+  return `contract: ${ContractVersion}\nname: ${name}\ndescription: test lane ${name}\n`;
 }
 export function definition(id: string, ...vars: string[]): string {
   let s = `---\nname: ${id}\ndescription: test definition ${id}\n---\n\nRun ${id}.\n`;

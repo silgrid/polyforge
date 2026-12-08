@@ -14,7 +14,7 @@ import { DEFAULT_MARKET_URL, registryAbsent } from '@polyforge/pf-core/aihub';
 import type { api } from '@polyforge/pf-core/contract';
 import { dataDir, userHomeDir } from '@polyforge/pf-core/config';
 import { asPfError } from '@polyforge/pf-core/errors';
-import { confirmLaneRelaxations, relaxationKey, unconfirmedRelaxations } from '@polyforge/pf-core/workflow';
+import { ContractVersion, confirmLaneRelaxations, relaxationKey, unconfirmedRelaxations } from '@polyforge/pf-core/workflow';
 import { stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
 import type { CliContext } from '@polyforge/pf-cli/kernel';
 import { resume as resumeOp } from '@polyforge/pf-cli/verbs/exec';
@@ -240,7 +240,7 @@ function blank(name: string): Files {
   return new Map([
     ['README.md', `# ${name}\n\n草稿。\n`],
     ['steps/work.md', '---\nname: work\ndescription: 完成工单要求的工作。\n---\n\n完成工单正文描述的工作；交接时说明做了什么、如何验证。\n'],
-    ['workflow.yaml', `contract: 1\nname: ${name}\ndescription: ${name}（自定义工作流）\nsteps:\n  - id: work\n    budget: { wall_minutes: 30 }\n`],
+    ['workflow.yaml', `contract: ${ContractVersion}\nname: ${name}\ndescription: ${name}（自定义工作流）\nsteps:\n  - id: work\n    budget: { wall_minutes: 30 }\n`],
   ]);
 }
 

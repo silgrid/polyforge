@@ -96,8 +96,8 @@ func writeLifecycleLane(t *testing.T, wfDir string) {
 			t.Fatal(err)
 		}
 	}
-	yaml := `# yaml-language-server: $schema=../_schema/workflow-1.schema.json
-contract: 1
+	yaml := `# yaml-language-server: $schema=../_schema/workflow-2.schema.json
+contract: 2
 name: pflifecycle
 description: "Two agent steps - the production subagent lifecycle proof (polyforge#200): the first step calls the daemon-owned worker and hands off done, the second step runs long enough that the step-end sweep of the FIRST step is judged while the lane is still mid-flight (a residue that only the WI-end cleanup would collect is caught here)."
 steps:

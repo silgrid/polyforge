@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-102"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 2,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-102\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-102\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-102\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-102/workflow.yaml\",\n          \"line\": 1,\n          \"path\": \"contract\",\n          \"message\": \"the lane targets contract 0, which this daemon no longer reads: it implements contract 2 and reads contract 1 through an adapter — migrate the lane (see docs/upgrade.md, section \\\"v0.3.0, workflow contract 2: a contract 1 lane runs through an adapter (polyforge#437, rc.3)\\\")\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

@@ -161,12 +161,12 @@ function showDoc(abs: string, lane: Lane, errors: ContractError[], hostEffective
   };
 }
 
-test('validate goldens: the 29 WFC fixtures rebuild byte for byte', () => {
+test('validate goldens: the 30 WFC fixtures rebuild byte for byte', () => {
   const back = process.cwd();
   process.chdir(repo);
   try {
     const cases = goldens('validate');
-    assert.equal(cases.length, 29);
+    assert.equal(cases.length, 30);
     for (const [file, g] of cases) {
       const d = g['argv'][3] as string;
       const { errors } = load(d);

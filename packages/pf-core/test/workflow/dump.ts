@@ -45,9 +45,10 @@ const StepT = go.struct('workflow.Step', () => [
   go.field('Hub', strs), go.field('HubAttrs', strs), go.field('WrapAttrs', strs), go.field('FastCheckProof', go.ptr(ProofT)),
   go.field('FactsProof', go.ptr(ProofT)), go.field('RecordProof', go.ptr(ProofT)), go.field('Params', go.map(S)), go.field('Access', go.ptr(AccessT), 'omitempty'),
 ]);
+const AdaptedT = go.struct('workflow.Adapted', () => [go.field('From', go.int), go.field('Notes', strs)]);
 const FitsT = go.struct('workflow.LaneFits', () => [go.field('ConfPaths', S), go.field('Paths', strs), go.field('MaxFiles', go.int)]);
-const LaneT = go.struct('workflow.Lane', () => [
-  go.field('Dir', S), go.field('Shared', S), go.field('Contract', go.int), go.field('Name', S), go.field('Description', S),
+export const LaneT = go.struct('workflow.Lane', () => [
+  go.field('Dir', S), go.field('Shared', S), go.field('Contract', go.int), go.field('Adapted', go.ptr(AdaptedT), 'omitempty'), go.field('Name', S), go.field('Description', S),
   go.field('MaxRewinds', go.int), go.field('UncountedRewinds', go.ptr(UncountedT)), go.field('Exclusive', go.bool),
   go.field('Acceptance', S), go.field('ChildrenBranch', S), go.field('Epic', go.bool), go.field('ResumeReset', S),
   go.field('Fits', go.ptr(FitsT)), go.field('LeaseInterval', go.ptr(LeaseT)), go.field('Defaults', go.ptr(DefaultsT)), go.field('Steps', go.slice(StepT)),
@@ -71,10 +72,10 @@ function goAccess(a: StepAccess | undefined): unknown {
   return a === undefined ? null : { Files: a.files ?? '', Network: a.network ?? '', Deny: a.deny ?? null };
 }
 
-function goLane(l: Lane | null): unknown {
+export function goLane(l: Lane | null): unknown {
   if (l === null) return null;
   return {
-    Dir: l.dir, Shared: l.shared, Contract: l.contract, Name: l.name, Description: l.description, MaxRewinds: l.maxRewinds,
+    Dir: l.dir, Shared: l.shared, Contract: l.contract, Adapted: l.adapted && { From: l.adapted.from, Notes: l.adapted.notes }, Name: l.name, Description: l.description, MaxRewinds: l.maxRewinds,
     UncountedRewinds: l.uncountedRewinds && { ReasonContains: l.uncountedRewinds.reasonContains, Max: l.uncountedRewinds.max },
     Exclusive: l.exclusive, Acceptance: l.acceptance, ChildrenBranch: l.childrenBranch, Epic: l.epic, ResumeReset: l.resumeReset,
     Fits: l.fits && { ConfPaths: l.fits.confPaths, Paths: l.fits.paths, MaxFiles: l.fits.maxFiles },
