@@ -9,8 +9,8 @@
 // AIHub key. Their output is kept redacted: every credential value, then every secret shape, masked before it is
 // written or answered. The work item's evidence (attrs env_deploy) carries no address, value or log path.
 //
-// Only a personal environment deploys here: a shared one belongs to the integrate lane's batch and a production one
-// to the release lane.
+// Only a personal environment deploys here: a shared one is deployed one batch at a time under its lane's lease, and a
+// production one only through the release.
 
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -309,7 +309,7 @@ export async function deployEnv(c: EnvsContext, req: DeployRequest): Promise<Dep
     if (f.decl === undefined) throw new PfError(ERROR_CODES.ErrDaemonConflict, `env ${req.env}: the declaration in ${f.repo.name} at ${f.commit.slice(0, 12)} is refused: ${f.problems.join('; ')}`);
     const decl = f.decl;
     if (decl.kind !== 'personal') {
-      throw new PfError(ERROR_CODES.ErrDaemonConflict, `env ${req.env} is ${decl.kind}: only a personal environment deploys by hand (${decl.kind === 'shared' ? 'a shared one is deployed by the integrate lane\'s batch' : 'production deploys through the release lane'})`);
+      throw new PfError(ERROR_CODES.ErrDaemonConflict, `env ${req.env} is ${decl.kind}: only a personal environment deploys by hand (${decl.kind === 'shared' ? 'a shared one is deployed one batch at a time by its lane' : 'production deploys only through the release'})`);
     }
     const vars = await readHostValues(c.configDir, project, req.env, 'vars');
     const creds = await readHostValues(c.configDir, project, req.env, 'credentials');
