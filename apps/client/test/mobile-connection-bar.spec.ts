@@ -63,15 +63,15 @@ test('in the Android app the shell reports its reconnecting to the page: a short
   const shell = (down: boolean) => page.evaluate(value => (window as Shell).__pfConn!(value), down);
 
   await shell(true);
-  await page.waitForTimeout(1_500);
+  await page.waitForTimeout(1_000);
   await shell(false);
   await page.waitForTimeout(2_500);
-  expect(await page.evaluate(() => (window as Shell).__pfBarSeen ?? null), 'a 1.5 s outage shows nothing').toBeNull();
+  expect(await page.evaluate(() => (window as Shell).__pfBarSeen ?? null), 'a 1 s outage shows nothing').toBeNull();
 
   const started = await page.evaluate(() => performance.now());
   await shell(true);
   await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
-  expect(await page.evaluate(() => (window as Shell).__pfBarSeen!) - started).toBeGreaterThanOrEqual(2_900);
+  expect(await page.evaluate(() => (window as Shell).__pfBarSeen!) - started).toBeGreaterThanOrEqual(1_900);
   await expect(bar(page)).toHaveAttribute('data-sources', 'shell');
   await expect(page.getByText(barText)).toHaveCount(1);
   await expect(page.getByText(oldNotices)).toHaveCount(0);

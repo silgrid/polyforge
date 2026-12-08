@@ -7,6 +7,7 @@ import type { DebugHolds, DebugSessionRow, DebugSnapshot, DebugStream } from '@p
 import type { ConnectionSource } from '../../shared/connection-status.ts';
 import { http1Connections } from '../connection-bar-state.ts';
 import type { PageDebug } from '../../shared/page-debug.ts';
+import { idleTimeoutMs } from '../../shared/page-stream.ts';
 import { epochMs, isCount, isRecord } from '../../shared/wire.ts';
 import { formatBytes, formatDuration } from '../format.ts';
 
@@ -269,7 +270,9 @@ export function debugIssues(input: DebugInput, name: (id: string) => string): De
 
   const live = connectedStream(page);
   if (live && live.lastFrameAt !== null && now - live.lastFrameAt >= silentMs) {
-    add('stream-silent', 'warning', `事件流 ${formatDuration(now - live.lastFrameAt)}没有收到数据（主机每 10 秒发一次心跳，30 秒无数据页面就会重连）`);
+    // The watchdog is three of the host's heartbeats (connection-timing.test.ts).
+    add('stream-silent', 'warning', `事件流 ${formatDuration(now - live.lastFrameAt)}没有收到数据` +
+      `（主机每 ${idleTimeoutMs / 3 / 1000} 秒发一次心跳，${idleTimeoutMs / 1000} 秒无数据页面就会重连）`);
   }
 
   const snapshot = server.snapshot;

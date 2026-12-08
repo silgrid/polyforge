@@ -1,5 +1,5 @@
 // carries: apps/client/src/renderer/ConnectionBar.tsx, apps/client/src/renderer/connection-bar.css, apps/client/src/renderer/connection-bar-state.ts, apps/client/src/shared/connection-status.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/main.tsx
-// The page's one connection bar (polyforge#286 CONN-BAR, owner 2026-12-04): a drop that recovers within 3 s shows
+// The page's one connection bar (polyforge#286 CONN-BAR, owner 2026-12-04): a drop that recovers within 2 s shows
 // nothing, a longer one shows 「网络断开，正在重连…」 with 「立即重试」 at the top of the page and nowhere else, and
 // 「已重新连接」 for a moment once the host answers again. The session area no longer speaks of the network.
 import { expect, test } from '@playwright/test';
@@ -43,7 +43,7 @@ async function runningSession(page: Page, url = '/') {
 const now = (page: Page) => page.evaluate(() => performance.now());
 const firstSeen = (page: Page) => page.evaluate(() => (window as Window & { __pfBarSeen?: number }).__pfBarSeen ?? null);
 
-test('a dropped stream that is back within 3 s shows no bar and no notice in the session', async ({ page, request }) => {
+test('a dropped stream that is back within 2 s shows no bar and no notice in the session', async ({ page, request }) => {
   await runningSession(page);
   // One refused watch: the session is back on its second try, about a second later.
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 1, missedText: '断线期间完成的消息' } });
@@ -54,13 +54,13 @@ test('a dropped stream that is back within 3 s shows no bar and no notice in the
   await expect(page.getByText(oldNotices)).toHaveCount(0);
 });
 
-test('a long drop shows the one bar at the top after 3 s; 「立即重试」 brings the session back and 「已重新连接」 goes by itself', async ({ page, request }) => {
+test('a long drop shows the one bar at the top after 2 s; 「立即重试」 brings the session back and 「已重新连接」 goes by itself', async ({ page, request }) => {
   await runningSession(page);
   const dropped = await now(page);
   // Three refused watches: the session's own tries run out and it waits (SessionView retryDelays).
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 3 } });
   await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
-  expect((await firstSeen(page))! - dropped, 'not before 3 s').toBeGreaterThanOrEqual(2_900);
+  expect((await firstSeen(page))! - dropped, 'not before 2 s').toBeGreaterThanOrEqual(1_900);
   await expect(bar(page)).toHaveAttribute('data-sources', /\bsession\b/);
   // One place: the bar; the session area says nothing of the network.
   await expect(page.getByText(barText)).toHaveCount(1);

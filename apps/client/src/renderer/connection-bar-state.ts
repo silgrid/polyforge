@@ -1,15 +1,15 @@
 // What the page's one connection bar (ConnectionBar.tsx) shows, from the connection state (shared/connection-status.ts)
-// and the time: nothing for a drop that is back within 3 s (10 s while only short requests are down), 「网络断开，正在
+// and the time: nothing for a drop that is back within 2 s (5 s while only short requests are down), 「网络断开，正在
 // 重连…」 after that, and 「已重新连接」 for a moment once every link is up again; while it shows nothing, the HTTP/1.1
 // hint (poolHint). Pure: the component feeds it and sleeps until `wake`.
 
 /** A drop shorter than this shows nothing. */
-export const showAfterMs = 3_000;
+export const showAfterMs = 2_000;
 /**
  * The same while only short requests go unanswered: on a mobile link one request can stall for a few seconds while the
  * event stream, retransmitted, carries on.
  */
-export const requestShowAfterMs = 10_000;
+export const requestShowAfterMs = 5_000;
 /** How long 「已重新连接」 stays. */
 export const restoredMs = 2_000;
 

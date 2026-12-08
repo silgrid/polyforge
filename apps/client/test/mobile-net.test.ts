@@ -39,7 +39,7 @@ test('an answer to any short request brings every request link up', { timeout: 5
   assert.equal(store.snapshot().down, false, 'a reporter gone no longer counts');
 });
 
-test('while down the host is asked after 2, 4, then every 5 s from each probe\'s start; an answer stops it, 立即重试 asks at once', { timeout: 5_000 }, async () => {
+test('while down the host is asked after 1, 2, then every 2 s from each probe\'s start; an answer stops it, 立即重试 asks at once', { timeout: 5_000 }, async () => {
   const store = new ConnectionStatus(() => 1);
   const clock = manualTimers();
   let answer = false;
@@ -64,12 +64,12 @@ test('while down the host is asked after 2, 4, then every 5 s from each probe\'s
   assert.equal(clock.due.length, 0, 'nothing more is asked once it answered');
 });
 
-test('a probe gives up before the next one starts: at most one is in flight (HTTP/1.1 has six connections a host)', { timeout: 5_000 }, () => {
-  assert.equal(probeTimeoutMs, 3_000);
-  assert.ok(probeTimeoutMs < Math.min(...probeMs.slice(1)));
+test('a probe gives up by the time the next one starts: at most one is in flight (HTTP/1.1 has six connections a host)', { timeout: 5_000 }, () => {
+  assert.equal(probeTimeoutMs, 2_000);
+  assert.ok(probeTimeoutMs <= Math.min(...probeMs.slice(1)));
 });
 
-test('the bar waits 10 s while only short requests are down, 3 s once anything else is', { timeout: 5_000 }, () => {
+test('the bar waits 5 s while only short requests are down, 2 s once anything else is', { timeout: 5_000 }, () => {
   const since = 1_000;
   const requests = nextBar(hiddenBar, { down: true, since, sources: ['request'] }, since + showAfterMs);
   assert.equal(requests.state.phase, 'hidden');

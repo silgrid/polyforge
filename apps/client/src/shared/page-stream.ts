@@ -16,9 +16,10 @@ export type ChannelListener = {
 };
 
 const closedText = '事件流已关闭。可刷新历史并重新连接会话。';
-export const openTimeoutMs = 25_000;
-/** Three of the host's heartbeats (every 5 s, workstation/service/event-stream.ts heartbeatMs) without a frame: dropped. */
-export const idleTimeoutMs = 15_000;
+/** Room for a phone's radio waking cold and a TLS handshake; a stream not open by then is opened again. */
+export const openTimeoutMs = 10_000;
+/** Three of the host's heartbeats (every 2 s, workstation/service/event-stream.ts heartbeatMs) without a frame: dropped. */
+export const idleTimeoutMs = 6_000;
 /**
  * A page that stalled (a starved process, a busy or frozen tab) runs its due timers before the frames that came
  * meanwhile are read: a watchdog that fires waits this much more, and any frame read by then keeps the stream.
@@ -29,10 +30,10 @@ export const stallGraceMs = 50;
 export type StreamHooks = { opened(): void; ended(lost?: string): void };
 
 /**
- * Longer than one heartbeat missed: a stream this quiet when the page comes back or the network changes has likely died
- * without a close (a phone's network switched or slept), so it is not left to the 15 s watchdog.
+ * One heartbeat and a round trip: a stream this quiet when the page comes back or the network changes has likely died
+ * without a close (a phone's network switched or slept), so it is not left to the watchdog (idleTimeoutMs).
  */
-export const wakeStaleMs = 8_000;
+export const wakeStaleMs = 3_000;
 const liveStreams = new Set<PageStream>();
 
 /**
