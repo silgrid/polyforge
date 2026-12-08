@@ -56,11 +56,12 @@ class HandoffCase(GitCase):
         return hw.capsule(self.tmp, name, base)
 
     def sound_unit(self, cap: str, repo: Repo, writes: List[str],
-                   analysis: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                   analysis: Optional[Dict[str, Any]] = None, sign: str = "") -> Dict[str, Any]:
         """One unit whose test is red at its test commit and green after
         the implementation, with a conformant plan and analysis."""
-        test = repo.commit("u1: test", {"test/check_test.sh": UNIT_TEST})
-        impl = repo.commit("u1: impl", {"answer.txt": "42\n"})
+        tail = "\n\n" + sign if sign else ""
+        test = repo.commit("u1: test" + tail, {"test/check_test.sh": UNIT_TEST})
+        impl = repo.commit("u1: impl" + tail, {"answer.txt": "42\n"})
         write(cap, {
             "artifacts/plan.md": plan(writes),
             "artifacts/build/units.json": json.dumps([
@@ -72,10 +73,12 @@ class HandoffCase(GitCase):
         hw.complete(cap, repo)
         return {"test": test, "impl": impl}
 
-    def run_handoff(self, cap: str, *extra: str) -> Tuple[int, Dict[str, Any]]:
+    def run_handoff(self, cap: str, *extra: str, trailer: str = "") -> Tuple[int, Dict[str, Any]]:
         out = os.path.join(cap, "artifacts", "build", "handoff-facts", "app.json")
         os.makedirs(os.path.dirname(out), exist_ok=True)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "PF_", "BASH_"))}
+        if trailer:
+            env["PF_COMMIT_TRAILER"] = trailer
         argv = [sys.executable, "-B", FACTS, "handoff", "--capsule", cap, "--json", "--out", out, *extra]
         p = subprocess.run(argv, cwd=cap, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if not os.path.exists(out):
@@ -100,6 +103,26 @@ class HandoffCase(GitCase):
         self.assertEqual(res["details"]["relaxations"], [])
         self.assertEqual(res["details"]["checks"],
                          {"build": 0, "plan-conformance": 0, "carries": 0, "analysis": 0})
+
+    def test_d19_each_unsigned_commit_is_a_hit_when_the_dispatch_states_a_line(self) -> None:
+        line = "Co-Authored-By: glm-5.3 via pi <noreply@polyforge.invalid>"
+        cap, repo = self.capsule("unsigned")
+        u = self.sound_unit(cap, repo, ["answer.txt"])
+        code, res = self.run_handoff(cap, trailer=line)
+        self.assertEqual(code, 1, res["summary"])
+        d19 = [h for h in res["details"]["hits"] if h["item"] == "D19"]
+        self.assertEqual([h["reason"][:len("commit ") + 12] for h in d19], ["commit " + u["test"][:12], "commit " + u["impl"][:12]])
+        self.assertIn(line, d19[0]["reason"])
+        self.assertEqual(self.items(res), ["D19", "D19"], "nothing else of the sound unit is a hit")
+        # the same commits with no line stated (a run outside a dispatch): nothing judged
+        code, res = self.run_handoff(cap)
+        self.assertEqual(code, 0, res["summary"])
+
+    def test_d19_signed_commits_pass_whatever_model_signed_them(self) -> None:
+        cap, repo = self.capsule("signed")
+        self.sound_unit(cap, repo, ["answer.txt"], sign="Co-Authored-By: kimi-k3 via claude <noreply@polyforge.invalid>")
+        code, res = self.run_handoff(cap, trailer="Co-Authored-By: glm-5.3 via pi <noreply@polyforge.invalid>")
+        self.assertEqual(code, 0, res["summary"])
 
     def test_d1_a_test_green_at_its_test_commit_is_a_hit(self) -> None:
         cap, repo = self.capsule("d1")

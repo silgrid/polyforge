@@ -1103,6 +1103,11 @@ export function tap(r: Runtime, wi: string, kind: string, body: Record<string, u
   r.cfg.eventTap?.(wi, kind, body);
 }
 
+/** tap, resolved once the event is written: for an event that must be on disk before the state it reports. */
+export async function tapDurable(r: Runtime, wi: string, kind: string, body: Record<string, unknown>): Promise<void> {
+  await r.cfg.eventTap?.(wi, kind, body);
+}
+
 /** claimDeferredError (runtime.go:1525): the DAEMON-410 answer of a start the shutdown stopped. */
 export function claimDeferredError(wi: string): PfError {
   return new PfError(
@@ -1144,12 +1149,15 @@ export async function supersede(
   } catch (err) {
     process.stderr.write(`runtime: ${j.wi}: superseded capsule quarantine failed (scene left in place): ${errorText(err)}\n`);
   }
-  dropJob(r, j);
-  await persistLog(r, j.wi);
   const body: Record<string, unknown> = { session_fingerprint: j.sessionFingerprint, note };
   if (detail !== '') body['detail'] = detail;
   if (currentFP !== '') body['current_fingerprint'] = currentFP;
-  tap(r, j.wi, kind, body);
+  // the event lands before the record goes: a crash between them leaves the record, and the restart's verify
+  // releases it again (the event may repeat, it is never lost)
+  await tapDurable(r, j.wi, kind, body);
+  at('supersede.between');
+  dropJob(r, j);
+  await persistLog(r, j.wi);
 }
 
 /** Runtime.releaseMonitor (runtime.go:1579): stops wi's observe monitor and waits until it is gone. */

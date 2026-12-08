@@ -6,6 +6,20 @@ Usage (from the capsule root, or with --capsule)::
 
     wrap.py [--capsule DIR] [--wrap artifacts/wrap/wrap.json]
         [--json] [--out artifacts/wrap/result.json]
+    wrap.py --digest [--capsule DIR] [--out artifacts/wrap/digest.json]
+
+--digest writes nothing through the daemon: it reads what the step judges
+from — the hand-off document, the run notes, the ledger, the review, the
+delivery note, an earlier wrap — and writes the parts the wrap needs as one
+small record (schema pf-wrap-digest/1), printed on stdout as well: per
+stamped section its header facts and its conclusion, problems and open
+items; the event sections; the acceptance list; the open run notes in full
+and the others counted; this work item's ledger reports and the project's
+open items (id, title, area); the review's non-blocking findings; the
+delivery note's head; an earlier wrap.json and result.json. Each text is
+cut to a limit and marked ``truncated`` where it was, so the step reads the
+source only there. A daemon read that fails is named in ``unavailable``.
+Exit 0: written. Exit 2: the hand-off document is unreadable.
 
 The record the step writes::
 
@@ -67,6 +81,21 @@ MARKS = ("handled", "pending", "follow-up", "dropped")
 NOTE_STATE = {"handled": "handled", "pending": "pending", "follow-up": "follow_up", "dropped": "dropped"}
 SUMMARY_MAX = 2048
 TIMEOUT = 600.0
+DIGEST_SCHEMA = "pf-wrap-digest/1"
+DEFAULT_DIGEST = "artifacts/wrap/digest.json"
+HANDOFF = "artifacts/handoff.md"
+# the digest's size the limits are lowered toward (bytes of its JSON); every limit halves until it fits or bottoms out
+DIGEST_BUDGET = 24 * 1024
+LEDGER_MAX = 60
+
+# a stamped section's header rows and the body headings the digest keeps, in both hand-off languages
+HEADER_ROWS = {"Step": "step", "步骤": "step", "Round": "round", "轮次": "round", "Dispatch": "dispatch",
+               "派发": "dispatch", "Status": "status", "状态": "status", "Duration": "duration", "耗时": "duration",
+               "Model": "model", "模型": "model", "Reason": "reason", "原因": "reason"}
+BODY_PARTS = {"Conclusion": "conclusion", "结论": "conclusion",
+              "Problems and risks found": "problems", "发现的问题和风险": "problems",
+              "For downstream, and what is open": "open", "给下游与未决": "open"}
+ACCEPTANCE_TITLES = ("Acceptance (verbatim from the work item)", "验收清单（工单原文）")
 
 # Step runs ``pf --json step <args>`` and answers (exit code, stdout, stderr).
 Step = Callable[[List[str]], Tuple[int, bytes, bytes]]
@@ -256,14 +285,170 @@ def remember(summary: Dict[str, str], step: Step, problems: List[str]) -> str:
     return ""
 
 
+def clip(text: str, limit: int) -> Dict[str, Any]:
+    """text cut to limit characters, marked when it was."""
+    text = text.strip()
+    if len(text) <= limit:
+        return {"text": text}
+    return {"text": text[:limit], "truncated": True}
+
+
+def handoff_parts(doc: str) -> Tuple[str, List[Dict[str, Any]]]:
+    """The acceptance list and every section after the opening, in order:
+    a stamped one as its header rows and body parts, an event as its text."""
+    chunks = doc.split("\n---\n\n## ")
+    acceptance = ""
+    for title in ACCEPTANCE_TITLES:
+        mark = "## " + title + "\n"
+        if mark in chunks[0]:
+            acceptance = chunks[0].split(mark, 1)[1].split("\n## ", 1)[0]
+    out: List[Dict[str, Any]] = []
+    for chunk in chunks[1:]:
+        title, _, rest = chunk.partition("\n")
+        rows: Dict[str, str] = {}
+        parts: Dict[str, str] = {}
+        current = ""
+        for line in rest.split("\n"):
+            if line.startswith("### "):
+                current = BODY_PARTS.get(line[4:].strip(), "")
+                if current:
+                    parts[current] = ""
+                continue
+            if current:
+                parts[current] += line + "\n"
+            elif not parts and line.startswith("| ") and line.endswith(" |"):
+                cells = line[2:-2].split(" | ", 1)
+                if len(cells) == 2 and cells[0] in HEADER_ROWS and HEADER_ROWS[cells[0]] not in rows:
+                    rows[HEADER_ROWS[cells[0]]] = cells[1].replace("\\|", "|")
+        if "step" in rows and "status" in rows:
+            out.append({"title": title.strip(), "header": rows, "body": parts})
+        else:
+            out.append({"title": title.strip(), "event": rest})
+    return acceptance, out
+
+
+def daemon_json(step: Step, args: List[str], key: str, unavailable: List[str]) -> List[Dict[str, Any]]:
+    code, out, err = step(args)
+    if code != 0:
+        unavailable.append("pf step %s: %s" % (" ".join(args), refusal(err)))
+        return []
+    try:
+        items = json.loads(out or b"{}").get(key) or []
+    except (ValueError, AttributeError):
+        unavailable.append("pf step %s: the answer is not JSON" % " ".join(args))
+        return []
+    return [x for x in items if isinstance(x, dict)]
+
+
+def read_optional(path: str) -> Optional[str]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def digest(cap: str, step: Step) -> Dict[str, Any]:
+    """The wrap's reading in one record (see the module text); raises
+    OSError when the hand-off document cannot be read."""
+    with open(os.path.join(cap, HANDOFF), encoding="utf-8") as fh:
+        acceptance, sections = handoff_parts(fh.read())
+    unavailable: List[str] = []
+    notes = daemon_json(step, ["note", "list"], "notes", unavailable)
+    mine = daemon_json(step, ["followup", "list", "--mine", "--state", "all"], "followups", unavailable)
+    ledger = daemon_json(step, ["followup", "list"], "followups", unavailable)
+    review = None
+    raw = read_optional(os.path.join(cap, "artifacts", "review.json"))
+    if raw is not None:
+        try:
+            review = json.loads(raw)
+        except ValueError:
+            unavailable.append("artifacts/review.json: not JSON")
+    delivery = read_optional(os.path.join(cap, "artifacts", "delivery.md"))
+    earlier = {}
+    for name in ("wrap.json", "result.json"):
+        text = read_optional(os.path.join(cap, "artifacts", "wrap", name))
+        if text is not None:
+            earlier[name] = text
+    mine_ids = {f.get("id") for f in mine}
+
+    # a step's later dispatch supersedes its earlier ones: those keep a quarter of the room
+    latest = {sec["header"]["step"]: i for i, sec in enumerate(sections) if "header" in sec}
+
+    def build(limit: int) -> Dict[str, Any]:
+        secs: List[Dict[str, Any]] = []
+        for i, sec in enumerate(sections):
+            if "event" in sec:
+                secs.append({"title": sec["title"], "event": clip(sec["event"], limit)})
+                continue
+            room = limit if latest.get(sec["header"]["step"]) == i else max(150, limit // 4)
+            # the title already names the step, round, dispatch and status
+            h = {k: v for k, v in sec["header"].items() if k in ("duration", "model", "reason")}
+            if "model" in h:
+                h["model"] = h["model"].rsplit("/", 1)[-1]
+            if "reason" in h:
+                h["reason"] = clip(h["reason"], room)["text"]
+            secs.append({"title": sec["title"], "header": h, "superseded": room != limit,
+                         "body": {k: clip(v, room) for k, v in sec["body"].items()}})
+        state: Dict[str, int] = {}
+        for n in notes:
+            state[str(n.get("state", ""))] = state.get(str(n.get("state", "")), 0) + 1
+        findings = []
+        if isinstance(review, dict):
+            for f in review.get("findings") or []:
+                if isinstance(f, dict) and f.get("severity") == "non-blocking":
+                    findings.append({"id": f.get("id"), "class": f.get("class", ""), "where": f.get("where", ""),
+                                     "detail": clip(str(f.get("detail", "")), limit)})
+        others = [{"id": f.get("id", ""), "title": f.get("title", ""), "area": f.get("area", "")}
+                  for f in ledger if f.get("id") not in mine_ids]
+        ledger_max = max(LEDGER_MAX // 4, LEDGER_MAX * limit // 1600)
+        return {
+            "schema": DIGEST_SCHEMA,
+            "acceptance": clip(acceptance, limit * 2),
+            "sections": secs,
+            "notes": {"open": [{"id": n.get("id", ""), "kind": n.get("kind", ""), "title": n.get("title", ""),
+                                "body": clip(str(n.get("body", "")), limit)} for n in notes if n.get("state") == "open"],
+                      "by_state": state},
+            "followups": {"mine": [{"id": f.get("id", ""), "title": f.get("title", ""), "area": f.get("area", ""),
+                                    "state": f.get("state", "")} for f in mine],
+                          "project_open": others[:ledger_max], "project_open_truncated": len(others) > ledger_max},
+            "review_non_blocking": findings,
+            "delivery": None if delivery is None else clip(delivery, limit * 2),
+            "earlier_wrap": {k: clip(v, limit * 3) for k, v in earlier.items()},
+            "unavailable": unavailable,
+        }
+
+    limit = 1600
+    rec = build(limit)
+    while limit > 400 and len(json.dumps(rec, ensure_ascii=False).encode("utf-8")) > DIGEST_BUDGET:
+        limit //= 2
+        rec = build(limit)
+    return rec
+
+
 def main(argv: Optional[List[str]] = None, step: Optional[Step] = None) -> int:
     p = argparse.ArgumentParser(prog="wrap.py")
     p.add_argument("--capsule", default=".")
     p.add_argument("--wrap", default=DEFAULT_WRAP)
     p.add_argument("--json", action="store_true")
-    p.add_argument("--out", default=DEFAULT_OUT)
+    p.add_argument("--digest", action="store_true")
+    p.add_argument("--out", default="")
     a = p.parse_args(argv)
     cap = os.path.abspath(a.capsule)
+    if a.digest:
+        try:
+            rec = digest(cap, step or pf_step(dict(os.environ)))
+        except OSError as e:
+            print("wrap: digest: %s: %s" % (HANDOFF, e), file=sys.stderr)
+            return 2
+        out = os.path.join(cap, a.out or DEFAULT_DIGEST)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "w", encoding="utf-8") as fh:
+            json.dump(rec, fh, ensure_ascii=False, indent=1)
+            fh.write("\n")
+        print(json.dumps(rec, ensure_ascii=False))
+        return 0
+    a.out = a.out or DEFAULT_OUT
     try:
         with open(os.path.join(cap, a.wrap), encoding="utf-8") as fh:
             rec = json.load(fh)

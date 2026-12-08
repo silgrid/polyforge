@@ -445,7 +445,8 @@ the step runs (`<capsule>/workflows/<lane>`) and the shared tree beside it
 verdict routed the rewind, by that verdict); a resume, a crash
 re-dispatch and an owner's answer stay in the round. `PF_STEP` and
 `PF_SPAWN` name the dispatch itself — the step id and the spawn ordinal
-(the spawn journal's `spawn_n`). Every step also carries its work
+(the spawn journal's `spawn_n`); `PF_COMMIT_TRAILER` is the signature
+line its commits end with, naming the model it runs on. Every step also carries its work
 item's Cell facts: `PF_CELL` is the Cell's name (`default` for the Host's
 own, else the named Cell's profile), `PF_CELL_SERVER` is that Cell's
 server as configured, and `PF_DEPLOY_ENV` is the deploy configuration

@@ -175,6 +175,7 @@ test('stepEnvAdditions: dispatch identity and params (stepenv.go:336-341)', { ti
   }, 'pi', '');
   assert.deepEqual(Object.entries(add), [
     ['TMPDIR', stepTMPLink('/c')], ['PF_CAPSULE', '/c'], ['PF_STEP', 'build'], ['PF_SPAWN', '4'],
+    ['PF_COMMIT_TRAILER', 'Co-Authored-By: default model via pi <noreply@polyforge.invalid>'],
     ['PF_PARAM_IMAGE', 'golang:1.24'], ['PF_PARAM_PI_SUBAGENTS', 'on'], ['PF_PARAM_ZETA', '1'],
   ]);
   // a named step without a spawn ordinal states neither
