@@ -79,6 +79,11 @@ export function readInstalled(local: string): InstalledRecord {
   return { version: 1, release: '', lanes: {} };
 }
 
+/** hasInstalledRecord: local is a host's installed lane tree (it carries the record); a development checkout is not. */
+export function hasInstalledRecord(local: string): boolean {
+  return fs.existsSync(join(local, InstalledFile));
+}
+
 function writeInstalled(local: string, rec: InstalledRecord): void {
   const tmp = join(local, `${tmpPrefix}${InstalledFile}-${randomBytes(4).toString('hex')}`);
   fs.writeFileSync(tmp, JSON.stringify(rec, null, 2) + '\n', { mode: 0o644 });

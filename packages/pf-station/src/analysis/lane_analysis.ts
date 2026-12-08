@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { registryAbsent } from '@polyforge/pf-core/aihub';
+import { AihubError } from '@polyforge/pf-core/aihub';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import {
@@ -245,7 +245,7 @@ export async function laneAnalysisStartRoute(face: AnalysisFace, req: RouteReque
   try {
     read = await readSummaries(face, parsed, since, until);
   } catch (err) {
-    if (registryAbsent(err)) {
+    if (err instanceof AihubError && err.code === 'HTTP-404') {
       return answerError(ERROR_CODES.ErrDaemonHubUnavailable, 'this AIHub keeps no run summaries (its version predates them): upgrade it to analyze lanes');
     }
     return answerError(ERROR_CODES.ErrDaemonHubUnavailable, 'reading the run summaries failed: ' + (err as Error).message);

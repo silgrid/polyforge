@@ -11,13 +11,16 @@ import * as fs from 'node:fs';
 import type { LanePin } from '../contract/gen/api.ts';
 import { join } from '../gostd/filepath.ts';
 import { contentHash, SourceInstalled } from './snapshot.ts';
-import { SourcePublic, SourceWorkspace, loadLane, type LaneSet } from './laneset.ts';
+import { SourceWorkspace, loadLane, type LaneSet } from './laneset.ts';
 import { asLoadError } from './contract.ts';
 import { lanePresent } from './workflow.ts';
 import type { Lane } from './load.ts';
 
 /** SourceBuiltinPin: the pin source of a built-in lane, which stored pins of earlier releases carry (read, never written). */
 export const SourceBuiltinPin = 'builtin';
+
+/** SourcePublicPin: the pin source of a lane an earlier release's AIHub registry served (read, never written). */
+export const SourcePublicPin = 'public';
 
 /** laneDirFiles: every regular file under a lane directory, as lane-relative slash paths. */
 export function laneDirFiles(dir: string): string[] {
@@ -64,7 +67,7 @@ export function laneExclusive(set: LaneSet, name: string): boolean {
 export function pinnedLaneDir(set: LaneSet, bundle: string, pin: LanePin): { dir: string; source: string } | null {
   if (set.builtin === '') return null;
   if (pin.source === SourceWorkspace) return set.user !== '' && lanePresent(set.user, bundle) ? { dir: join(set.user, bundle), source: SourceWorkspace } : null;
-  if (pin.source !== SourceInstalled && pin.source !== SourceBuiltinPin && pin.source !== SourcePublic) return null;
+  if (pin.source !== SourceInstalled && pin.source !== SourceBuiltinPin && pin.source !== SourcePublicPin) return null;
   return lanePresent(set.builtin, bundle) ? { dir: join(set.builtin, bundle), source: SourceInstalled } : null;
 }
 
@@ -83,7 +86,7 @@ export function pinnedLane(set: LaneSet, bundle: string, pin: LanePin): Lane | n
 /** pinText: a pin as a person reads it — installed:develop#sha256:…, workspace:mine#sha256:… (builtin:develop, public:x@v3 stored earlier) */
 export function pinText(pin: LanePin | null | undefined): string {
   if (pin === null || pin === undefined) return 'none';
-  if (pin.source === SourcePublic) return `public:${pin.name}@v${pin.version ?? 0}`;
+  if (pin.source === SourcePublicPin) return `public:${pin.name}@v${pin.version ?? 0}`;
   if (pin.source === SourceInstalled || pin.source === SourceWorkspace) return `${pin.source}:${pin.name}#${pin.hash ?? ''}`;
   return `${pin.source}:${pin.name}`;
 }
