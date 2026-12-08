@@ -658,12 +658,6 @@
           "omitempty": true
         },
         {
-          "name": "question",
-          "go": "MachineLiveJob.Question",
-          "type": "*api.MachineLiveQuestion",
-          "omitempty": true
-        },
-        {
           "name": "project",
           "go": "Project",
           "type": "string"
@@ -1585,32 +1579,6 @@
           "go": "ContextPct",
           "type": "*float64",
           "omitempty": true
-        },
-        {
-          "name": "question",
-          "go": "Question",
-          "type": "*api.MachineLiveQuestion",
-          "omitempty": true
-        }
-      ]
-    },
-    "api/MachineLiveQuestion.schema.json": {
-      "title": "github.com/silgrid/polyforge/internal/common/api.MachineLiveQuestion",
-      "fields": [
-        {
-          "name": "id",
-          "go": "ID",
-          "type": "string"
-        },
-        {
-          "name": "since",
-          "go": "Since",
-          "type": "string"
-        },
-        {
-          "name": "summary",
-          "go": "Summary",
-          "type": "string"
         }
       ]
     },

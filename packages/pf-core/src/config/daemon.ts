@@ -30,7 +30,6 @@ export function minPythonString(): string {
 export interface DaemonSettings {
   stepTimeout: bigint;
   stallWindow: bigint;
-  askWarmWindow: bigint;
   harnessRoot: string;
   operatorAgentDir: string;
   python: string;
@@ -54,7 +53,7 @@ export interface DaemonSettings {
 /** Every daemon default (the zero value). */
 export function zeroDaemonSettings(): DaemonSettings {
   return {
-    stepTimeout: 0n, stallWindow: 0n, askWarmWindow: 0n,
+    stepTimeout: 0n, stallWindow: 0n,
     harnessRoot: '', operatorAgentDir: '', python: '', maxConcurrentJobs: 0, maxConcurrentTasks: 0,
     maxConcurrentBars: 0, barLoadThreshold: 0, commandPath: '', containerEngine: '', cellMaxConcurrentJobs: 0,
     machineID: '', heartbeatEvery: 0n, agentLanguage: '', transientErrorPatterns: null, modelErrorPatterns: null,
@@ -80,7 +79,7 @@ export class DaemonKeyError extends Error {
 
 /** The [daemon] key names in the key model's order (config_keys.go knownDaemonKeyNames). */
 export const DaemonKeyNames: readonly string[] = [
-  'step_timeout', 'stall_window', 'ask_warm_window',
+  'step_timeout', 'stall_window',
   'harness_root', 'operator_agent_dir', 'python', 'container_engine', 'max_concurrent_jobs',
   'max_concurrent_tasks', 'max_concurrent_bars', 'bar_load_threshold', 'command_path',
   'cell_max_concurrent_jobs', 'machine_id', 'heartbeat_every', 'agent_language',
@@ -177,14 +176,6 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
         s.barLoadThreshold = f;
         break;
       }
-      case 'ask_warm_window': {
-        const v = quoted(kv.val, kv.line);
-        if (v === null) throw refuse('must be a quoted Go duration, e.g. "15m"');
-        const d = parseDuration(v);
-        if (d === null || d <= 0n) throw refuse(`${goQuote(v)} is not a positive Go duration (e.g. "15m", "1h")`);
-        s.askWarmWindow = d;
-        break;
-      }
       case 'command_path': {
         const v = quoted(kv.val, kv.line);
         if (v === null) throw refuse('must be a quoted PATH value, e.g. "/usr/local/go/bin:/usr/bin:/bin"');
@@ -231,6 +222,8 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
       case 'ask_auto_reply_timeout':
         // refused by name rather than as unknown, so an upgraded host's operator learns what to delete
         throw refuse('removed: the daemon no longer answers a step\'s question by itself; delete this line');
+      case 'ask_warm_window':
+        throw refuse('removed: a step no longer asks the owner and waits for the reply, so no process is kept for one; delete this line');
       default:
         if (coreFlatKeys.has(kv.key)) {
           throw refuse('a top-level key: move it above the [daemon] header (every key below the header belongs to the table)');
