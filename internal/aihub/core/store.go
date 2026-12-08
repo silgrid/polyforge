@@ -583,6 +583,34 @@ CREATE TABLE IF NOT EXISTS run_summaries (
 );
 CREATE INDEX IF NOT EXISTS idx_run_summaries_lane ON run_summaries(lane_name, session_ended_at);
 CREATE INDEX IF NOT EXISTS idx_run_summaries_wi ON run_summaries(work_item_id, capsule_id);
+
+-- The feedback intake (deploy/sql/v0.3.12; core/feedback.go).
+-- feedback_installs: one row per install key a report was accepted from;
+-- the id is derived from the key. feedback_reports: one row per accepted
+-- report — the work item it filed, or with comment_id the comment it
+-- became — keyed per install by the install's own report id, so a resend
+-- is answered from its row.
+CREATE TABLE IF NOT EXISTS feedback_installs (
+  install_id   TEXT PRIMARY KEY,
+  public_key   TEXT NOT NULL,
+  first_seen   TEXT NOT NULL,
+  last_seen    TEXT NOT NULL,
+  last_ip_hash TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS feedback_reports (
+  id              TEXT PRIMARY KEY,
+  install_id      TEXT NOT NULL REFERENCES feedback_installs(install_id),
+  client_id       TEXT NOT NULL,
+  work_item_id    TEXT NOT NULL REFERENCES work_items(id),
+  comment_id      TEXT,
+  sig             TEXT NOT NULL DEFAULT '',
+  screenshot_type TEXT,
+  screenshot      BLOB,
+  created_at      TEXT NOT NULL,
+  UNIQUE (install_id, client_id)
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_reports_sig ON feedback_reports(sig, work_item_id);
+CREATE INDEX IF NOT EXISTS idx_feedback_reports_install ON feedback_reports(install_id, created_at);
 `
 
 // Open opens (creating if needed) the Core database at

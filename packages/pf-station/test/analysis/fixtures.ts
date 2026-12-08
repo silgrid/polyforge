@@ -225,6 +225,21 @@ export class Hub {
       if (this.leaseDelayMs > 0) await new Promise((r) => setTimeout(r, this.leaseDelayMs));
       return this.#lease(m[1]!, machine, body);
     }
+    if ((m = /^\/api\/v1\/work-items\/([^/]+)\/analysis-facts$/.exec(p)) && x.method === 'PUT') {
+      // the AIHub's rule: only the machine holding the ticket's live analysis round writes its facts
+      const id = decodeURIComponent(m[1]!);
+      let machine = '';
+      for (let i = 0; i < x.headers.length; i += 2) if (x.headers[i]!.toLowerCase() === 'x-pf-machine-id') machine = x.headers[i + 1]!;
+      const t = this.tickets.get(id);
+      if (t === undefined) return env(404, 'CORE-404', 'work item not found');
+      const r = this.roundOf(id);
+      if (r === undefined || r.machine !== machine) {
+        return json(409, JSON.stringify({ code: 'CORE-409', detail: `machine ${machine} does not hold the analysis lease of ${id}`, extra: { reason: 'ANALYSIS_LEASE_NOT_HELD' } }));
+      }
+      const req = JSON.parse(body) as { components: string[]; foundational: boolean };
+      t.attrs = { ...(t.attrs ?? {}), components: [...req.components].sort(), foundational: req.foundational };
+      return json(200, ticketJSON(t));
+    }
     if (p === '/api/v1/run-summaries' && x.method === 'GET') {
       if (this.runSummaries === null) return { status: 404, headers: { 'content-type': ['text/plain; charset=utf-8'] }, body: Buffer.from('404 page not found\n') };
       const q = new URLSearchParams(query ?? '');
