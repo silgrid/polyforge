@@ -1176,7 +1176,9 @@ the work item again with a plain submit. A holder that stops
 heartbeating is fenced without anyone: the built-in schedule
 `stall-watch` returns its running or wrapping work items to `ready`
 after 10 minutes of silence, which AIHub confirms against its own
-heartbeat record (a paused one and a session's are left alone).
+heartbeat record (a paused one and a session's are left alone); a
+host's own job whose step shows no sign of work for longer than its
+recent runs took is returned to `ready` by its host's `stall-local`.
 
 ### Machine identity and conversations (cross-machine face)
 
@@ -1289,8 +1291,8 @@ setting:
   daemon checks only that the file parses), and the steps after it verify
   it. Its close runs the same facts first, in one line — `facts.py handoff` judges
   `plan-conformance`, `build` with the replay (each unit's run red at its test commit)
-  and `carries` in-process, beside the gate's own items (among them every commit ending
-  with the signature line naming the model, `PF_COMMIT_TRAILER`) — and hands off only on green. Before them its close runs the scoped selection
+  and `carries` in-process, beside the gate's own items — and hands off only on green. Among
+  those items (D19), every commit ends with the signature line naming the model, `PF_COMMIT_TRAILER`. Before them its close runs the scoped selection
   verification plans — `fast_checks.py --close-scoped`, one shared
   implementation (every work item's verification runs the light tier),
   in the repository's declared verification image when its HEAD

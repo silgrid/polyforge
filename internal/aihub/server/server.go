@@ -54,6 +54,9 @@ type Server struct {
 	// Feedback files the intake's reports; its routes exist only after
 	// EnableFeedback (feedback.go).
 	Feedback *core.FeedbackManager
+	// PublishAdminOnly keeps registry publishes to admins: a public AIHub
+	// lists the market without letting every account publish into it.
+	PublishAdminOnly bool
 
 	// StaleAfter is the machines liveness threshold used by the machines
 	// read face: a machine whose last_heartbeat_at is older than this is

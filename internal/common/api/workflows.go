@@ -129,6 +129,9 @@ const (
 	// has not opened the market (an AIHub without the market answers the
 	// router's plain-text 404 instead).
 	ReasonMarketClosed = "MARKET_CLOSED"
+	// ReasonRegistryPublishAdmin: AUTH-403, a publish by a non-admin on an
+	// AIHub deployed with PF_AIHUB_REGISTRY_PUBLISH=admin.
+	ReasonRegistryPublishAdmin = "REGISTRY_PUBLISH_ADMIN"
 )
 
 // LanePin is a work item's pinned lane: written when the work item binds

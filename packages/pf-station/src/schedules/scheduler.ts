@@ -8,12 +8,17 @@
 // The clock ticks every second; a schedule whose run is still going skips its next fire. An interval fires one
 // interval after the schedule entered the catalog and every interval after its last start; a cron expression fires
 // at each matching UTC minute. Nothing here is persisted but the run log: a restart starts the intervals afresh.
+//
+// A run's params are the schedule's declared ones, each overridden by the project's workspace yaml
+// (schedules.<project>.<name>.params), read at every run so an edit needs no restart. Only declared params are
+// overridden; a global schedule reads a project's values through run.paramsFor.
 
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { decodeWorkflowArchive, workflowArchiveHash } from '@polyforge/pf-core/aihub';
 import type { api } from '@polyforge/pf-core/contract';
+import type { WorkspaceConfig } from '@polyforge/pf-core/config';
 import { errorText } from '@polyforge/pf-core/errors';
 import {
   BuiltinSchedulesDir, builtinOn, cronMatches, isConfirmed, loadSchedule, nextCron, parseCron, readScheduleRecord, ScheduleScopeGlobal, scheduleDirs,
@@ -82,6 +87,8 @@ export interface SchedulerDeps {
   now(): number;
   /** false while the Cell must start nothing (shutting down) */
   admit(): boolean;
+  /** the project's workspace yaml (null = none); a refusal leaves the declared params */
+  workspaceConfig?(project: string): Promise<WorkspaceConfig | null>;
 }
 
 interface Clock {
@@ -132,9 +139,25 @@ export class Scheduler {
     return this.#entries;
   }
 
-  /** builtinParam: a built-in schedule's parameter as the Bundle declares it ('' when absent). */
-  builtinParam(name: string, key: string): string {
-    return this.#entries.find((e) => e.source === SourceBuiltin && e.name === name)?.schedule?.params[key] ?? '';
+  /** paramsFor: declared, each param the project's workspace yaml sets for the schedule name taking its value. */
+  async paramsFor(name: string, declared: Readonly<Record<string, string>>, project: string): Promise<Record<string, string>> {
+    const out = { ...declared };
+    if (project === '' || this.#d.workspaceConfig === undefined) return out;
+    let set: Map<string, string> | undefined;
+    try {
+      set = (await this.#d.workspaceConfig(project))?.schedules?.get(project)?.get(name);
+    } catch {
+      return out;
+    }
+    for (const [k, v] of set ?? []) if (Object.hasOwn(out, k)) out[k] = v;
+    return out;
+  }
+
+  /** builtinParamFor: a built-in schedule's parameter for project, the Bundle's value under its workspace yaml ('' when absent). */
+  async builtinParamFor(name: string, key: string, project: string): Promise<string> {
+    const s = this.#entries.find((e) => e.source === SourceBuiltin && e.name === name)?.schedule;
+    if (s === undefined || s === null) return '';
+    return (await this.paramsFor(name, s.params, project))[key] ?? '';
   }
 
   lastRun(key: string): RunRecord | null {
@@ -298,7 +321,10 @@ export class Scheduler {
             return null;
           }
           try {
-            await this.#d.builtins[s.builtin]!({ name: s.name, project: e.project, params: s.params, fire: at });
+            // a global run reads no yaml before its handler starts: a project's values come through paramsFor
+            const params = e.project === '' ? { ...s.params } : await this.paramsFor(s.name, s.params, e.project);
+            const paramsFor = (project: string) => this.paramsFor(s.name, s.params, project);
+            await this.#d.builtins[s.builtin]!({ name: s.name, project: e.project, params, fire: at, paramsFor });
           } finally {
             await lock?.release();
           }
@@ -306,7 +332,7 @@ export class Scheduler {
         }
         const runs = await this.#log.read().catch(() => [] as RunRecord[]);
         const rec = await runOnce({
-          schedule: s, source: e.source, project: e.project, cwd: e.cwd, fire: at, firedToday: firedToday(runs, s.name, e.project, at),
+          schedule: { ...s, params: await this.paramsFor(s.name, s.params, e.project) }, source: e.source, project: e.project, cwd: e.cwd, fire: at, firedToday: firedToday(runs, s.name, e.project, at),
           env: this.#d.env, hub: this.#d.hub, submit: (wi) => this.#d.submit(wi), log: this.#d.log, now: this.#d.now,
         });
         c.last = rec;

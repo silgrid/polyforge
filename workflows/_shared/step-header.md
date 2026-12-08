@@ -88,16 +88,6 @@ an item id — anything you pass to a command, or check a command's result again
 from the result file (or the file your skill names) that carries it. Bodies carry judgment
 and context; files carry data.
 
-## Your commits
-
-Every commit you make in a task repo ends its message with the line `$PF_COMMIT_TRAILER`
-holds, verbatim — for example `git commit -m "<subject>" -m "$PF_COMMIT_TRAILER"`. It names
-the model you run on; the commit's author is the git identity this machine gives the
-repository, so never set one yourself (no `--author`, `-c user.*` or `GIT_AUTHOR_*`). A
-push and your gate's facts refuse a commit without the line; a commit not yet pushed takes
-it by amending its message alone (`git commit --amend`, nothing else changed — then take
-its new id wherever you recorded the old one).
-
 ## `pf step` — your one way to the owner and the daemon
 
 - `pf step recall [--any] '<keywords>'`, `pf step memory show <id>`, `pf step remember …`

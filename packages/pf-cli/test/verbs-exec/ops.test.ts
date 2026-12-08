@@ -214,3 +214,9 @@ test('opsConfig / drain / wrap / pause / resume-paused bodies (Go struct shapes)
   await assert.rejects(d.resumePaused(e, 'w', 'u'), /^WrappedError: decode the resume-paused answer: /);
   assert.equal(e.seen[6]!.body, '{"origin":{"owner":"u"}}');
 });
+
+test('ops usage: end-session names every caller the AIHub admits — admin, maintainer, or a writer operating the holder machine', { timeout: 10_000 }, async () => {
+  const { opsVerb } = await import('../../src/verbs/exec/verbs_daemon.ts');
+  const line = opsVerb.usage.split('\n').find((l) => l.startsWith('pf ops end-session '))!;
+  assert.match(line, /# admin\/maintainer, or a project writer operating the holder's machine: force-end a stuck holder's session/);
+});

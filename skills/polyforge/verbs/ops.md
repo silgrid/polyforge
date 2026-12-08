@@ -156,7 +156,8 @@ analysis check does not re-apply to such a ticket (its history shows it
 already ran, polyforge#47). A work item whose holding host stopped
 heartbeating needs no one: the built-in `stall-watch` schedule returns it
 to `ready` after 10 minutes of silence (a paused one and a session's are
-left alone). Failures: `AUTH-403`
+left alone), and a job whose step shows no sign of work past its limit
+is returned to `ready` by its own host's `stall-local`. Failures: `AUTH-403`
 (not admin/maintainer nor the holding machine's operator), `CORE-409` (`NOT_HELD`: not running/paused, nothing to
 end), `CORE-410` (terminal).
 

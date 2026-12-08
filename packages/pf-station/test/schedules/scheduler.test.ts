@@ -290,6 +290,53 @@ test('a built-in schedule with a lock runs its handler only while it holds the l
   }
 });
 
+test('a project\'s workspace yaml overrides the declared params of a schedule; absent, the declared ones run', T, async () => {
+  const root = tmp();
+  try {
+    const wf = join(root, 'workflows');
+    writeSchedule(join(wf, '_schedules'), 'watch', 'contract: 1\nname: watch\ndescription: d\ntrigger:\n  every: 60s\nparams:\n  after: 10m\n  keep: "1"\nrun:\n  builtin: watch\n');
+    writeSchedule(join(wf, '_schedules'), 'glob', 'contract: 1\nname: glob\ndescription: d\nscope: global\ntrigger:\n  every: 60s\nparams:\n  wait: "10"\nrun:\n  builtin: glob\n');
+    const hub = Object.assign(new FakeHub(), { projectSchedules: async () => ({ kind: 'schedule', installs: [] }), workflowArchive: async () => Buffer.alloc(0) });
+    const runs: string[] = [];
+    const yamls: Record<string, string> = {
+      p: 'schedules:\n  p:\n    watch: { params: { after: 3m, undeclared: "x" } }\n    glob: { params: { wait: "2" } }\n',
+      q: '',
+    };
+    let reads = 0;
+    const { loadWorkspaceYAMLBytes } = await import('@polyforge/pf-core/config');
+    const sch = new Scheduler({
+      dataDir: join(root, 'data'), workflowsDir: wf, projects: () => ['p', 'q', 'r'], workspaceFor: () => root, workspaces: () => [],
+      hub,
+      builtins: {
+        watch: async (run) => void runs.push(`${run.project}:${JSON.stringify(run.params)}`),
+        glob: async (run) => {
+          for (const p of ['p', 'q', 'r']) runs.push(`glob ${p}:${(await run.paramsFor!(p))['wait']}`);
+          runs.push(`glob own:${run.params['wait']}`);
+        },
+      },
+      submit: async () => {}, env: {}, log: () => {}, now: () => Date.now(), admit: () => true,
+      workspaceConfig: async (project) => {
+        reads++;
+        if (project === 'r') throw new Error('refused');
+        return loadWorkspaceYAMLBytes(yamls[project] ?? '', '/w/.polyforge.yaml');
+      },
+    });
+    await sch.refresh();
+    for (const e of sch.entries()) await sch.fire(e, new Date());
+    assert.deepEqual(runs.sort(), [
+      'glob own:10', 'glob p:2', 'glob q:10', 'glob r:10',
+      'p:{"after":"3m","keep":"1"}', 'q:{"after":"10m","keep":"1"}', 'r:{"after":"10m","keep":"1"}',
+    ]);
+    assert.equal(await sch.builtinParamFor('glob', 'wait', 'p'), '2');
+    assert.equal(await sch.builtinParamFor('glob', 'wait', 'q'), '10');
+    yamls['p'] = '';
+    assert.equal(await sch.builtinParamFor('glob', 'wait', 'p'), '10', 'the yaml is read at every run');
+    assert.ok(reads > 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('host capabilities: a repository\'s declaration, each check run in its clone, a refused file said once', T, async () => {
   const root = tmp();
   try {

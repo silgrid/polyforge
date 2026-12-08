@@ -14,6 +14,10 @@
 //	      skip: true|false               # switch the step off (skippable steps)
 //	      by: human                      # the step's takeover mode
 //	      params: { <name>: <value> }    # the step's param values
+//	schedules:                           # optional section
+//	  <project-name>:
+//	    <schedule-name>:                 # a built-in, workspace or installed schedule
+//	      params: { <name>: <value> }    # values for params the schedule declares
 //	tiers:                               # retired (polyforge#316): parsed, never read
 //	  <project-name>:
 //	    <tier>: { models: [...] }
@@ -25,6 +29,10 @@
 // release reads it (the next workflow contract bump).
 //
 // An absent, empty or comments-only file answers null (absent-equivalent).
+// A `schedules:` entry naming no schedule, or a param its schedule does not
+// declare, governs nothing (the station only overrides declared params) and is
+// a doctor warn, not a refusal: another Cell sharing the file may run it.
+//
 // Any other key at any level, a duplicate key, a type mismatch, an empty
 // entry, a bad candidate, the retired `harness` and removed `attrs` keys and
 // the removed `integrate:` section are refusals naming the yaml path.
@@ -50,6 +58,8 @@ export const FileName = '.polyforge.yaml';
 export { DefaultKey };
 /** The bundle-less step id of the one-shot task agent. */
 export const TaskKey = 'task';
+/** The section of per-project schedule param values. */
+export const SchedulesKey = 'schedules';
 /** The retired section of per-project tier lists (parsed, never read; doctor warns). */
 export const TiersKey = 'tiers';
 /** The removed section of the daemon's automatic batch trigger. */
@@ -91,6 +101,8 @@ export interface WorkspaceConfig {
   params: Map<string, Map<string, Map<string, string>>> | null;
   /** project → tier → candidate list (null when the section is absent): retired, read by nothing but doctor's warning. */
   tiers: Map<string, Map<string, string[]>> | null;
+  /** project → schedule name → param name → value (null when the section is absent or null). */
+  schedules: Map<string, Map<string, Map<string, string>>> | null;
 }
 
 /** The typed load failure: the file that refused and the reason. */
@@ -170,7 +182,8 @@ function parse(raw: Uint8Array): { cfg: WorkspaceConfig | null; reason: string }
   if (top.reason !== '') return { cfg: null, reason: top.reason };
   let stepsNode: Node | null = null;
   let tiersNode: Node | null = null;
-  const cfg: WorkspaceConfig = { models: null, skip: null, by: null, params: null, tiers: null };
+  let schedulesNode: Node | null = null;
+  const cfg: WorkspaceConfig = { models: null, skip: null, by: null, params: null, tiers: null, schedules: null };
   for (const kv of top.value!) {
     switch (kv.key) {
       case 'steps':
@@ -181,11 +194,14 @@ function parse(raw: Uint8Array): { cfg: WorkspaceConfig | null; reason: string }
       case TiersKey:
         tiersNode = kv.val;
         break;
+      case SchedulesKey:
+        schedulesNode = kv.val;
+        break;
       case SummarizeKey:
       case MemoryPolicyKey:
         return { cfg: null, reason: legacyReason(root) };
       default:
-        return { cfg: null, reason: `unknown top-level key ${goQuote(kv.key)} (only \`steps\` and \`tiers\`)` };
+        return { cfg: null, reason: `unknown top-level key ${goQuote(kv.key)} (only \`steps\`, \`schedules\` and \`tiers\`)` };
     }
   }
   if (tiersNode !== null && !isNull(tiersNode)) {
@@ -193,8 +209,13 @@ function parse(raw: Uint8Array): { cfg: WorkspaceConfig | null; reason: string }
     if (t.reason !== '') return { cfg: null, reason: t.reason };
     cfg.tiers = t.value;
   }
+  if (schedulesNode !== null && !isNull(schedulesNode)) {
+    const sc = schedulesSection(schedulesNode);
+    if (sc.reason !== '') return { cfg: null, reason: sc.reason };
+    cfg.schedules = sc.value;
+  }
   if (stepsNode === null || isNull(stepsNode)) {
-    if (cfg.tiers === null) return { cfg: null, reason: '' };
+    if (cfg.tiers === null && cfg.schedules === null) return { cfg: null, reason: '' };
     return { cfg, reason: '' };
   }
   if (stepsNode.kind !== MappingNode) return { cfg: null, reason: 'steps: must be a mapping of project → step entries' };
@@ -250,10 +271,10 @@ function parse(raw: Uint8Array): { cfg: WorkspaceConfig | null; reason: string }
   return { cfg, reason: '' };
 }
 
-/** ProjectKeys: every project the file keys (steps.<project> and tiers.<project>), sorted. */
+/** ProjectKeys: every project the file keys (steps.<project>, schedules.<project> and tiers.<project>), sorted. */
 export function projectKeys(c: WorkspaceConfig | null): string[] | null {
   if (c === null) return null;
-  const seen = new Set<string>([...(c.models?.keys() ?? []), ...(c.tiers?.keys() ?? [])]);
+  const seen = new Set<string>([...(c.models?.keys() ?? []), ...(c.schedules?.keys() ?? []), ...(c.tiers?.keys() ?? [])]);
   return [...seen].sort(compareGo);
 }
 
@@ -287,6 +308,37 @@ function tiersSection(n: Node): Parsed<Map<string, Map<string, string[]>>> {
       const list = modelsList(mn, tw);
       if (list.reason !== '') return fail(list.reason);
       pm.set(tkv.key, list.value!);
+    }
+  }
+  return ok(out);
+}
+
+function schedulesSection(n: Node): Parsed<Map<string, Map<string, Map<string, string>>>> {
+  if (n.kind !== MappingNode) return fail(SchedulesKey + ': must be a mapping of project → schedule entries');
+  const byProject = mapping(n, SchedulesKey);
+  if (byProject.reason !== '') return fail(byProject.reason);
+  const out = new Map<string, Map<string, Map<string, string>>>();
+  for (const pkv of byProject.value!) {
+    const where = SchedulesKey + '.' + pkv.key;
+    const pn = pkv.val;
+    if (isNull(pn) || (pn.kind === MappingNode && pn.content.length === 0)) return fail(where + ': entry is empty — name a schedule (`pull-ready: { params: {...} }`), or remove it');
+    if (pn.kind !== MappingNode) return fail(where + ': must be a mapping of schedule name → `{ params: {...} }`');
+    const names = mapping(pn, where);
+    if (names.reason !== '') return fail(names.reason);
+    const pm = new Map<string, Map<string, string>>();
+    out.set(pkv.key, pm);
+    for (const skv of names.value!) {
+      const sw = where + '.' + skv.key;
+      if (isNull(skv.val) || (skv.val.kind === MappingNode && skv.val.content.length === 0)) return fail(sw + ': entry is empty — declare `params`, or remove it');
+      if (skv.val.kind !== MappingNode) return fail(sw + ': must be `{ params: { <name>: <value> } }`');
+      const keys = mapping(skv.val, sw);
+      if (keys.reason !== '') return fail(keys.reason);
+      for (const kv of keys.value!) {
+        if (kv.key !== 'params') return fail(`${sw}.${kv.key}: not allowed (a schedule entry's one key is \`params\`)`);
+        const p = paramValues(kv.val, sw + '.params');
+        if (p.reason !== '') return fail(p.reason);
+        pm.set(skv.key, p.value!);
+      }
     }
   }
   return ok(out);
@@ -473,6 +525,26 @@ export function staleKeys(cfg: WorkspaceConfig | null, set: LaneSet): string[] |
     }
   }
   return stale.sort(compareGo);
+}
+
+/**
+ * StaleScheduleKeys: the schedules entries of cfg that govern nothing over known (schedule name → its declared
+ * params), sorted: `schedules.<project>.<name>` for a name known lacks, `schedules.<project>.<name>.params.<param>`
+ * for a param its schedule does not declare.
+ */
+export function staleScheduleKeys(cfg: WorkspaceConfig | null, known: ReadonlyMap<string, ReadonlySet<string>>): string[] {
+  const out: string[] = [];
+  for (const [project, names] of cfg?.schedules ?? []) {
+    for (const [name, params] of names) {
+      const declared = known.get(name);
+      if (declared === undefined) {
+        out.push(`${SchedulesKey}.${project}.${name}`);
+        continue;
+      }
+      for (const k of params.keys()) if (!declared.has(k)) out.push(`${SchedulesKey}.${project}.${name}.params.${k}`);
+    }
+  }
+  return out.sort(compareGo);
 }
 
 /** SkippedSteps: the lane's steps the project switches off (only steps the lane declares skippable), in lane order. */

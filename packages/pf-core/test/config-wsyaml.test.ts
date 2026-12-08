@@ -91,7 +91,7 @@ test('TestLoadRefusals', () => {
     ['duplicate project key', 'steps:\n  e2e:\n    code: { models: [pi:a] }\n  e2e:\n    code: { models: [pi:b] }\n', ['e2e']],
     ['duplicate step key', 'steps:\n  e2e:\n    code: { models: [pi:a] }\n    code: { models: [pi:b] }\n', ['code']],
     ['duplicate steps key', 'steps:\n  e2e:\n    code: { models: [pi:a] }\nsteps:\n  x:\n    code: { models: [pi:b] }\n', ['steps']],
-    ['legacy top-level models', 'models:\n  e2e:\n    default: [a]\n', ['unknown top-level key "models" (only `steps` and `tiers`)']],
+    ['legacy top-level models', 'models:\n  e2e:\n    default: [a]\n', ['unknown top-level key "models" (only `steps`, `schedules` and `tiers`)']],
     ['legacy models beside steps', 'steps:\n  e2e:\n    default: { models: [pi:a] }\nmodels:\n  e2e:\n    code: [b]\n', ['unknown top-level key "models"']],
     ['unknown sub-key', 'steps:\n  e2e:\n    fix: { models: [pi:a], modles: [b] }\n', ['steps.e2e.fix.modles', "a step entry's keys are `models`"]],
     ['retired harness key', 'steps:\n  e2e:\n    fix: { models: [claude:claude-opus-5-5], harness: claude }\n', ["steps.e2e.fix.harness: the `harness` key was removed — move it into each model candidate's prefix"]],
@@ -262,5 +262,40 @@ test('TestW479IntegrateSectionRefused', () => {
   const doc = readFileSync(join(repoRoot, 'docs', 'reference', 'config.md'), 'utf8');
   assert.ok(doc.split(/\s+/).join(' ').includes(IntegrateRemovedHint), 'docs/reference/config.md quotes the hint');
   assert.equal(load(steps)!.models!.get('p')!.get('default')!.length, 1);
-  assert.ok(refusal('workflow_defaults: {}\n').message.includes('only `steps` and `tiers`'));
+  assert.ok(refusal('workflow_defaults: {}\n').message.includes('only `steps`, `schedules` and `tiers`'));
+});
+
+test('schedules: a project\'s values for the declared params of a schedule, read beside steps', { timeout: 30_000 }, () => {
+  const cfg = load('schedules:\n  p:\n    pull-ready: { params: { reporter_grace_minutes: "2" } }\n    stall-local:\n      params:\n        backoff: 1m,2m\n        stuck_floor: "45m"\n  q:\n    stall-watch: { params: { offline_after: 20m } }\n')!;
+  assert.equal(cfg.models, null);
+  assert.deepEqual([...cfg.schedules!.get('p')!.get('stall-local')!], [['backoff', '1m,2m'], ['stuck_floor', '45m']]);
+  assert.equal(cfg.schedules!.get('p')!.get('pull-ready')!.get('reporter_grace_minutes'), '2');
+  assert.equal(cfg.schedules!.get('q')!.get('stall-watch')!.get('offline_after'), '20m');
+  assert.deepEqual(projectKeys(cfg), ['p', 'q']);
+  const both = load('steps:\n  p:\n    default: { models: [pi:a] }\nschedules:\n  r:\n    any-name: { params: { x: "1" } }\n')!;
+  assert.deepEqual(both.models!.get('p')!.get('default'), ['pi:a']);
+  assert.deepEqual(projectKeys(both), ['p', 'r']);
+  assert.equal(load('schedules:\n'), null);
+  assert.equal(load('steps:\n  p:\n    default: { models: [pi:a] }\n')!.schedules, null);
+});
+
+test('schedules: every shape outside the grammar is a refusal naming its yaml path', { timeout: 30_000 }, () => {
+  const cases: [string, string, string][] = [
+    ['not a map', 'schedules: [p]\n', 'schedules: must be a mapping of project → schedule entries'],
+    ['empty project', 'schedules:\n  p:\n', 'schedules.p: entry is empty'],
+    ['project a list', 'schedules:\n  p: [a]\n', 'schedules.p: must be a mapping of schedule name → `{ params: {...} }`'],
+    ['entry a scalar', 'schedules:\n  p:\n    pull-ready: 5\n', 'schedules.p.pull-ready: must be `{ params: { <name>: <value> } }`'],
+    ['empty entry', 'schedules:\n  p:\n    pull-ready: {}\n', 'schedules.p.pull-ready: entry is empty'],
+    ['unknown key', 'schedules:\n  p:\n    pull-ready: { every: 5s }\n', "schedules.p.pull-ready.every: not allowed (a schedule entry's one key is `params`)"],
+    ['empty params', 'schedules:\n  p:\n    pull-ready: { params: {} }\n', 'schedules.p.pull-ready.params: is empty'],
+    ['bad param name', 'schedules:\n  p:\n    pull-ready: { params: { Grace: "1" } }\n', 'schedules.p.pull-ready.params.Grace: "Grace" is not a param name'],
+    ['number value', 'schedules:\n  p:\n    pull-ready: { params: { reporter_grace_minutes: 5 } }\n', 'schedules.p.pull-ready.params.reporter_grace_minutes: must be a string (quote it)'],
+    ['duplicate name', 'schedules:\n  p:\n    a: { params: { x: "1" } }\n    a: { params: { x: "2" } }\n', 'schedules.p.a: duplicate key'],
+    ['duplicate param', 'schedules:\n  p:\n    a: { params: { x: "1", x: "2" } }\n', 'schedules.p.a.params.x: duplicate key'],
+    ['duplicate section', 'schedules:\n  p:\n    a: { params: { x: "1" } }\nschedules:\n  q:\n    a: { params: { x: "1" } }\n', 'schedules: duplicate key'],
+  ];
+  for (const [name, yaml, needle] of cases) {
+    const err = refusal(yaml);
+    assert.ok(err.message.includes(needle), `${name}: ${err.message} does not name ${needle}`);
+  }
 });
