@@ -62,7 +62,7 @@ params:
 | `action` | 1 to 10 entries, each exactly one of `file`, `submit`, `comment`, `msg` (`SCH-150`); required with `check` |
 | `limits` | `{per_run, per_day, open}`, each bounded (`SCH-112`) |
 | `idempotency_key` | a template, required when an action files: two runs — two hosts, a retry after a crash — that render the same key file one work item |
-| `params` | `<name>: <one-line string>` (≤ 256 bytes), read as `{{params.<name>}}` |
+| `params` | `<name>: <one-line string>` (≤ 256 bytes), read as `{{params.<name>}}`; a project overrides a declared one in its workspace yaml, `schedules.<project>.<name>.params` ([config.md](config.md)), read at every run |
 | `run` | `{builtin: <handler>, opt_in}`: a built-in schedule's station handler instead of `check` and `action`; `opt_in: true` keeps it off on every host until that host's `pf ops schedules enable <name>`; a schedule of yours declaring `run` is `SCH-140` |
 
 ### Actions
@@ -168,6 +168,27 @@ half-written.
   with its operator's key, then its own claim. The count and the next
   time live in `<data-dir>/schedules/model-wait.json` (a restart keeps
   both); an entry goes once its work item was not seen parked for a day.
+  The same run then ends this host's stuck jobs: a running job whose step
+  showed no sign of work — the latest of its execution record's, session
+  and log files' modification times, the step's start, the harness's last
+  real work and the AIHub's `current_step.since` — for longer than its
+  limit has its agent tree killed (10 s bound), its task repos'
+  uncommitted work pushed as WIP (60 s bound; skipped when the tree
+  outlived the kill), and its own session ended through `POST
+  /work-items/{id}/force-end-session` (its operator holds the machine), the
+  reason naming the step, the idle minutes and the limit; the host's
+  session check then quarantines the capsule and drops the job, and the
+  work item is `ready` for any host. The limit is the longest of the last
+  30 accepted runs of the same lane and step in the host's workspace, or
+  with fewer than 5 of them 3 × the step's `wall_minutes` and at least
+  120 minutes, clamped to [`params.stuck_floor`, `params.stuck_ceiling`]
+  (default `30m`, `6h`). Left alone: a job in a retry backoff (a rate
+  limit included), queued for a heavy-run slot or the landing lock, one
+  with no live agent, and one a session claimed. A failed force-end is
+  retried alone at the next run. Killing the tree looks to the engine
+  like the agent dying, so it may relaunch the step before the force-end
+  lands; that relaunch is refused at its first push and ended by the
+  session check.
 - `rehearsal` (the built-in `l3-rehearsal`, opt-in, `lock: true`): per
   project, each repo's `.polyforge/rehearsal.json` on its default branch
   (read through `<data-dir>/rehearsal-cache/<project>/`), only on a host

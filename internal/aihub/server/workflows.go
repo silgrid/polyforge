@@ -171,10 +171,14 @@ func (s *Server) laneInstaller(idn *identity, what string) (core.Viewer, error) 
 // hPublishWorkflow serves POST /api/v1/workflows/{name}/versions: base 0
 // creates the name (with install, a lane installed for every project at
 // once, under the lane install's gate) and base N adds N+1 (the original
-// publisher only).
+// publisher only). With PublishAdminOnly only an admin publishes.
 func (s *Server) hPublishWorkflow(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	if err := registryWriter(idn); err != nil {
 		return err
+	}
+	if s.PublishAdminOnly && idn.Role != "admin" {
+		return core.Fail(api.ErrAuthForbidden, api.ReasonRegistryPublishAdmin,
+			"this AIHub takes workflow publishes from an admin only (its deployment sets PF_AIHUB_REGISTRY_PUBLISH=admin): publish to your team's AIHub instead")
 	}
 	// strict: a client that still names a scope must be refused, not
 	// published for every project

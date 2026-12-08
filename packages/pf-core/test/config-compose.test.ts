@@ -86,6 +86,7 @@ function cfgOf(o: { models?: Obj<Obj<string[]>>; tiers?: Obj<Obj<string[]>>; par
     by: null,
     params: o.params ? new Map(Object.entries(o.params).map(([p, v]) => [p, map2(v)])) : null,
     tiers: o.tiers ? map2(o.tiers) : null,
+    schedules: null,
   };
 }
 

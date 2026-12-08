@@ -417,7 +417,8 @@ test('`.polyforge.yaml`: the TS loader reads one corpus as Go\'s workspace loade
   const { path, cases } = table.wsyaml;
   let failures = 0;
   let cut = 0;
-  cases.forEach(({ text, go }, i) => {
+  cases.forEach(({ text, go: frozen }, i) => {
+    let go = frozen;
     const b = encodeGoString(text);
     const ts = tsAnswer(() => ({ ok: true, config: dumpWS(loadWorkspaceYAMLBytes(b, path)) }));
     if (ts.ok === false) {
@@ -431,6 +432,8 @@ test('`.polyforge.yaml`: the TS loader reads one corpus as Go\'s workspace loade
         }
       }
     }
+    // the `schedules:` section came after Go: its unknown-key refusal lists one more section
+    go = JSON.parse(JSON.stringify(go).replaceAll('(only `steps` and `tiers`)', '(only `steps`, `schedules` and `tiers`)')) as Answer;
     const goReason = String(go.reason ?? '');
     if (goReason.endsWith(MigrateHintSuffix + '"')) {
       // dev.29 cut D6 (`pf config migrate` deleted): the same refusal — each retired

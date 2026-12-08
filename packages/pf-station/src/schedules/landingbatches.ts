@@ -39,6 +39,8 @@ export interface BuiltinRun {
   project: string;
   params: Readonly<Record<string, string>>;
   fire: Date;
+  /** a project's params (a global schedule's run: the declared ones under that project's workspace yaml) */
+  paramsFor?(project: string): Promise<Readonly<Record<string, string>>>;
 }
 
 /** The AIHub calls the trigger makes (the Cell's machine-signed client). */

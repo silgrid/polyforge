@@ -257,6 +257,22 @@ file — so a command line deploy and the Mac app's upgrade never run at
 once, and both print the plan once more as `@plan<TAB><key><TAB><value>`
 lines (`from`, `to`, `sql`, `backup`, `prune`).
 
+### Who publishes workflows (PF_AIHUB_REGISTRY_PUBLISH)
+
+A shared AIHub's workflow registry takes publishes from every human
+user's key not scoped to a project. The public AIHub, where the project
+releases its official lanes and everyone else only reads the market,
+keeps publishing to its admins: set `PF_AIHUB_REGISTRY_PUBLISH=admin` in
+the AIHub container's environment (the compose file's `environment:`;
+`deploy/docker-compose.yml` passes the variable through). Any other key's
+publish — a new name or a later version — is then refused with
+`AUTH-403` and `extra.reason` `REGISTRY_PUBLISH_ADMIN`; reads, installs
+and deletes are unchanged. Unset or empty keeps today's rule; any other
+value stops the AIHub at start (exit 2), so a misspelt switch never leaves
+the registry open. It is a process setting, not data: no table changes,
+and an AIHub of an earlier release ignores the variable. A team AIHub
+leaves it unset, so its members publish edited lanes there.
+
 ### Domain and HTTPS (域名与 HTTPS)
 
 A shared AIHub can be served at a domain over HTTPS: set
@@ -512,6 +528,21 @@ passes only once the latest finished rehearsal of its branch is green and
 covers the commit the release batch pins — it ran at that commit, or at a
 first-parent descendant with no release path changed in between
 ([workflow contract](workflow-contract.md#release-rehearsal)).
+
+A bundle or full run also publishes the release's official lanes to the
+public AIHub's workflow market, in its `lanes` step, after the public
+AIHub runs the release and before the channel publish (server before
+client: `--until rehearse`, deploy the public AIHub, `--resume lanes`).
+It reads the lane set the signed Bundle carries
+(`workflows/_official.json`) and, per lane and per schedule that comes
+with a lane, skips one whose content hash the registry already has and
+otherwise publishes the next version on the newest one as its base; it
+can run again. It writes nothing while the market is closed (an admin
+opens it), while its key is not an unscoped human admin's, or while a
+name is deleted, of the other kind or another publisher's. Its key is a
+file named in the release config (`PF_RELEASE_AIHUB_ADMIN_KEY`), read at
+run time and never printed. Rolling back needs nothing on the AIHub: a
+host installs the versions its own Bundle's set names.
 
 The Bundle channel carries the shared AIHub too, from rc.1
 (polyforge#302): the bundle and full runs build its image per

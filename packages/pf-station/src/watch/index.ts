@@ -29,7 +29,7 @@ export {
   type WatchFace,
   type LeaseSnaps,
 } from './deps.ts';
-export { type ExecFace, execFaces } from './watchsnap.ts';
+export { type ExecFace, capsuleWorkflow, execFaces } from './watchsnap.ts';
 export { queryLoop } from './query.ts';
 
 /** registerWatch's dependencies plus the face's one relayed-snapshot cache per Cell. */

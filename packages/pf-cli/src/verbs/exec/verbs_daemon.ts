@@ -807,7 +807,7 @@ export const opsVerb: Verb = {
     'pf ops auto [on|off]    # off = only explicit pf submit; on = the daemon also pulls the ready queue itself (bare = show)\n' +
     'pf ops max [N]          # max concurrent jobs on this machine, N >= 1; lasts until the daemon restarts, and a `pf config set` that changes [daemon] max_concurrent_jobs overrides it (last action wins); bare = show\n' +
     'pf ops drain --upgrade [--force]  # the Host-level upgrade drain (polyforge#160): from here on new submits, automatic claims and task spawns are refused (DAEMON-409) while running work goes on; an idle Host answers and it is safe to upgrade, a busy one refuses until --force (in-flight sessions are interrupted and resume after the restart); the refusal ends with the daemon restart — Host-level, takes no --profile\n' +
-    'pf ops end-session <wi> --reason <text>  # admin/maintainer: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)\n' +
+    'pf ops end-session <wi> --reason <text>  # admin/maintainer, or a project writer operating the holder\'s machine: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)\n' +
     schedulesUsage + '\n' +
     envsUsage,
   setup() {},
@@ -897,7 +897,8 @@ async function opsDrain(cli: CliContext, engine: EngineTransport, args: string[]
 /**
  * Go opsEndSession: `pf ops end-session <wi> --reason <text>` — the
  * recovery door for a dead or stuck holder, at aihub with the caller's key
- * (admin or project maintainer); the WI is ready again.
+ * (admin, project maintainer, or a project writer operating the holder
+ * machine); the WI is ready again.
  */
 async function opsEndSession(cli: CliContext, args: string[]): Promise<void> {
   const f = new FlagSet('pf ops end-session', cli.stderr);
