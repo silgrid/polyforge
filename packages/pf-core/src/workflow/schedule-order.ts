@@ -1,6 +1,6 @@
 // schedule-order.ts — what the built-in pull-ready schedule judges before a host claims a ready work item: the ready
-// order (the one the AIHub's ready queue answers too: conformance/tables/ready-order.json), whose host claims first,
-// and whether this host carries the capabilities the work item needs. Pure: the station supplies the clock, its
+// order (the one the AIHub's ready queue answers too: conformance/tables/ready-order.json), whether AIHub holds it,
+// whose host claims first, and whether this host carries the capabilities the work item needs. Pure: the station supplies the clock, its
 // operator and the capabilities its checks found.
 
 /** One row's order keys. */
@@ -31,6 +31,8 @@ export function readyOrder<T>(rows: readonly T[], keys: (r: T) => OrderKeys): T[
 
 /** What a claim judgement reads. */
 export interface ClaimFacts {
+  /** why AIHub would refuse the claim now (the ready row's held_by; '' = nothing holds it) */
+  heldBy: string;
   /** this host's operator (its AIHub user id; '' unknown: no head start is kept — the host claims as any host) */
   operator: string;
   reporter: string;
@@ -56,8 +58,9 @@ export interface ClaimJudgement {
   reason: string;
 }
 
-/** claimJudgement: capabilities first (a host without them never claims), then the claimant's head start. */
+/** claimJudgement: AIHub's hold first, then capabilities (a host without them never claims), then the claimant's head start. */
 export function claimJudgement(f: ClaimFacts): ClaimJudgement {
+  if (f.heldBy !== '') return { claim: false, reason: f.heldBy };
   for (const c of f.required) {
     if (!f.declared.has(c)) return { claim: false, reason: `it needs the capability ${JSON.stringify(c)}, which no repository of the project declares` };
   }

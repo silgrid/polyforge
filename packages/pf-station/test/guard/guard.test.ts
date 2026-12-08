@@ -117,6 +117,7 @@ test('a task token: reads, /task/memories/* and POST /task/analysis-write only (
   assert.match(h, /^Bearer pftk_/);
   assert.equal(decide(reg, 'GET', '/task/memories/search', h), '');
   assert.equal(decide(reg, 'GET', '/task/memories/mem_1', h), '');
+  assert.equal(decide(reg, 'GET', '/task/work-items', h), '');
   assert.equal(decide(reg, 'GET', '/jobs/wi_t/watch', h), '');
   assert.equal(decide(reg, 'POST', '/task/analysis-write', h), '');
   for (const p of ['/step/call', '/task/cancel/t1', '/jobs/wi_t/answer', '/analysis/enqueue']) {

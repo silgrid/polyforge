@@ -62,7 +62,7 @@ const DEV29_ROWS = [
   'cell POST /task/analysis-write',
 ];
 
-/** The rows added since that table: this host's schedules (`pf ops schedules`) and environments (`pf ops envs`), the lane analysis and the session claims (`pf submit --session`). */
+/** The rows added since that table: this host's schedules (`pf ops schedules`) and environments (`pf ops envs`), the lane analysis, the session claims (`pf submit --session`) and an analysis task's work item list (`pf task queue`). */
 const ADDED_ROWS = [
   'cell GET /ops/schedules',
   'cell POST /ops/schedules/enable',
@@ -79,6 +79,7 @@ const ADDED_ROWS = [
   'cell POST /jobs/{wi}/session-claim',
   'cell POST /jobs/{wi}/session-note',
   'cell GET /jobs/{wi}/session-notes',
+  'cell GET /task/work-items',
 ];
 
 /** The Cell copies dev.30 merged into their Host rows: only the Host's forward reached them. */
