@@ -151,7 +151,7 @@ function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem }: {
           <h4>分析结论</h4>
           {conclusion ? <div className="run-analysis"><SafeSessionMarkdown text={conclusion} /></div> : <p className="run-muted">正文里没有「分析」一节。</p>}
         </section>
-        <PrepDecision wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.source === 'ai'} onDecided={onDecided}
+        <PrepDecision wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.approval === true} onDecided={onDecided}
           suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} />
       </>}
     {onOpenWorkItem && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenWorkItem(row.id)}>打开工单</button></div>}

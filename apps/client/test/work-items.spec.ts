@@ -114,7 +114,8 @@ async function mock(page: Page, options: {
   /** A blocked work item wi_290 pinned to a public version whose step loosens network access this host has not confirmed. */
   laneConfirm?: boolean;
   /** A work item wi_291 waiting on a person's answers (needs_owner), started by a person or an AI, or filed without a lane for its analysis to suggest one (micro). */
-  prep?: 'human' | 'ai' | 'butler' | 'suggest';
+  /** `butler-claim`: a butler's fix ticket filed for an operator (attrs.claim_for), which the AIHub releases without approval. */
+  prep?: 'human' | 'ai' | 'butler' | 'butler-claim' | 'suggest';
   /** A ready work item wi_292 whose dependency blocker is parked for a person (前置被搁置). */
   parkedBlocker?: boolean;
   /** A version ticket wi_293 of milestone v2 the release gate handed over (needs_owner); 'refused': the host refuses its confirmation. */
@@ -136,7 +137,10 @@ async function mock(page: Page, options: {
       bundle_name: 'net-x', updatedAt: at }] : []),
     ...(options.prep ? [{ id: 'wi_291', slug: 'polyforge#291', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '默认关闭遥测',
       updatedAt: at, prepAsks: [{ trigger: '改变产品行为', text: '遥测默认开还是关？推荐：关' }],
-      ...(options.prep === 'suggest' ? { source: 'human', suggestLane: true, suggestedLane: 'micro' } : { bundle_name: 'develop', source: options.prep }) }] : []),
+      // The host's row says whether a confirm needs a maintainer's approval (pf-core's rule on source and attrs.claim_for).
+      ...(options.prep === 'suggest' ? { source: 'human', suggestLane: true, suggestedLane: 'micro' }
+        : { bundle_name: 'develop', source: options.prep === 'butler-claim' ? 'butler' : options.prep,
+          ...(options.prep === 'ai' || options.prep === 'butler' ? { approval: true } : {}) }) }] : []),
     ...(options.version ? [{ id: 'wi_293', slug: 'polyforge#293', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '发版 v2',
       updatedAt: at, version: 'v2', source: 'schedule:release-ticket' }] : []),
     ...(options.parkedBlocker ? [{ id: 'wi_292', slug: 'polyforge#292', project: 'polyforge', profile: 'public', status: 'ready', goal: '接着做发布说明',
@@ -1110,6 +1114,17 @@ test('管家建的待人回答工单也要先勾「同意立项」才能放行',
   await confirm.click();
   await expect(page.getByText('已按建议放行，工单转为就绪')).toBeVisible();
   expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'confirm', approve: true }]);
+});
+
+test('管家替执行人建的修红票（带 claim_for）免同意，直接按建议放行', async ({ page }) => {
+  const { preps } = await mock(page, { prep: 'butler-claim' });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  const box = detail(page).getByRole('group', { name: '待人回答' });
+  await expect(box.getByText('同意立项')).toHaveCount(0);
+  await box.getByRole('button', { name: '按建议放行' }).click();
+  await expect(page.getByText('已按建议放行，工单转为就绪')).toBeVisible();
+  expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'confirm' }]);
 });
 
 test('建工单可选「由分析建议」：不带车道建票并请分析建议；待人回答时默认选中建议的车道，一键绑定并放行', async ({ page }) => {
