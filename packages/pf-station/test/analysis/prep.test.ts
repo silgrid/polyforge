@@ -180,6 +180,21 @@ test('an analysis task that completes without writing the report is retried once
   }
 });
 
+test('a task that wrote any draft, even one with no numbered item, is not retried: its draft is decided as it stands', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = writingRunner(w, () => '1. 范围：只写了一行');
+    assert.equal((await w.enqueue('wi_p')).state, 'scheduled');
+    await settled(w);
+    assert.equal((await w.tasks.list()).length, 1, 'no retry');
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'needs_owner');
+    assert.ok(w.hub.content('wi_p').includes('1. 范围：只写了一行'), 'the draft stays');
+    assert.ok(!w.logs.some((l) => l.includes('retried once')), w.logs.join('\n'));
+  } finally {
+    await w.dispose();
+  }
+});
+
 test('a retry that again writes no report: the ticket waits on a person, the comment naming the two empty runs and the last words', T, async () => {
   const w = await world();
   try {

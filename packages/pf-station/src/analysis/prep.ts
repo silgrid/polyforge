@@ -21,6 +21,7 @@ import {
   type Lane,
   type PrepReport,
   analysisFactsOf,
+  analysisText,
   analysisWaived,
   confirmAnalysisSection,
   confirmPlanAsked,
@@ -279,8 +280,9 @@ export async function writeAfterEdges(face: AnalysisFace, t: Pick<PrepTicket, 'i
 }
 
 /**
- * Whether wi is still in draft with an analysis section holding none of the report's numbered items (a waiver is a
- * report; a ticket that left draft has no decision left to retry for).
+ * Whether wi is still in draft and its task wrote nothing into the analysis section: no line but the unconfirmed
+ * marker. Any draft, however incomplete, is the task's answer and is decided as it stands (a ticket that left draft
+ * has no decision left to retry for).
  */
 async function endedWithoutReport(face: AnalysisFace, wi: string): Promise<boolean> {
   let t: PrepTicket;
@@ -289,7 +291,9 @@ async function endedWithoutReport(face: AnalysisFace, wi: string): Promise<boole
   } catch {
     return false;
   }
-  return t.status === StatusDraft && !analysisWaived(t.content) && parsePrepReport(t.content).items.length === 0;
+  if (t.status !== StatusDraft) return false;
+  const { text, found } = analysisText(confirmAnalysisSection(t.content).content);
+  return !found || text.trim() === '';
 }
 
 /**
