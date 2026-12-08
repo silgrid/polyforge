@@ -197,16 +197,14 @@ The interval is closed: the driver takes the server landing lease of the
 ticket's repositories at its target branch before the `enter` step first
 dispatches, holds it across the interval's dispatches (the daemon renews
 it on the server clock) and releases it when the `exit` step is done or
-the workflow leaves the interval. A lease loss and an ask of a non-gate step release the group and re-enter
-at `enter`, charged to no rewind budget; a gate's ask (verification's
-waiver, the human merge's person) resumes that gate in place, so the
-owner's decision is not preceded by another sync/verification round
-(owner ruling 2026-11-24, 1A — the narrowing applies to gates only). A
-gate's own `blocked` hand-off inside the interval parks the same way: its
-resume dispatches that gate again in place; any other park inside the
-interval re-enters at `enter`. Either
-way the asking process keeps no warm window and the lease is released
-while the owner decides; the reply's dispatch takes it again first. A
+the workflow leaves the interval. A lease loss releases the group and
+re-enters at `enter`, charged to no rewind budget. A gate's own `blocked`
+hand-off inside the interval (verification's waiver, the human merge's
+person) parks with the lease released; its resume dispatches that gate
+again in place, so the owner's decision is not preceded by another
+sync/verification round (owner ruling 2026-11-24, 1A — the narrowing
+applies to gates only); any other park inside the interval re-enters at
+`enter`. The resumed dispatch takes the lease again first. A
 step inside the interval takes no single-step `resources: {locks: [merge]}`
 of its own: the interval's lease is the one lock. A wait for the lease is a
 `merge_lock_queued` fact, never a stall. The server lease
@@ -224,17 +222,8 @@ interval and names no step in the Go code. Develop and epic declare
 | `locks` | a list holding `merge` at most once: the dispatch takes the server landing lease of every task repo for its dispatch (the single-dispatch merge lock micro's merge and the integration lane's land hold — the same key and before-merge check as a declared `landing_lock` interval). `bar` is `WFC-112` with its rewrite: "the bar lock is gone; delete `bar` from resources.locks (a step that runs heavy commands declares `resources: {admission: heavy}`)" |
 
 Admission first, the lock after, all or nothing; released in reverse
-order when the dispatch ends. A step holding either is not kept warm while
-it awaits the owner: at its `pf step ask` the process ends and what it
-held is released, and the owner's reply resumes the session through a
-dispatch that takes them again. A daemon without the binding a declared
+order when the dispatch ends. A daemon without the binding a declared
 resource needs parks the step blocked naming it.
-
-The daemon never answers a step's question itself: an open ask waits for
-the owner's reply. Older capsules may carry a reply recorded under the
-retired author `daemon:auto-recommendation`; it is delivered like a reply
-but never counts as the owner's word (`--per-owner`, waive/rewind/
-force-fail and attrs writes reject it).
 
 ### hub keys
 
@@ -743,7 +732,6 @@ are wrong exits non-zero at once, naming why. The command's flags are
 | Subcommand | Kind | What the daemon does |
 |---|---|---|
 | `pf step handoff --status <s> --body @<file> [--evidence <path>]… [--to <step>] [--per-owner <at>] [--reason "<line>"] [--park <kind>] [--accepts <result file>]…` | async: the ledger is the truth, the socket notice best-effort | checks the call, stamps the section's header, appends it to `handoff.md` and reacts to the status ([The daemon's reactions](#the-daemons-reactions)) |
-| `pf step ask "<question>"` | async | records the question in `runtime-state/asks.jsonl`; the step ends its turn; the slot and resources are released; the owner's reply comes back into the same session |
 | `pf step recall` / `pf step memory show` / `pf step remember` | sync | the step's own project's memories through the daemon (the step holds no aihub key) |
 | `pf step hub <verb> …` | reads sync; writes pending | below |
 | `pf step heavy [--] <command>…` | sync (`heavy.enter`, `heavy.wait`, `heavy.renew`, `heavy.release`) | takes one slot of the Host's heavy-run queue for the command — the queue `admission: heavy` waits in — and runs it once granted; a dispatch already holding a slot re-enters at once; the slot ends with the command, 90 s after a killed command's last renewal, or with the dispatch's accepted hand-off; nothing is judged while it waits, and past half the shell-call bound it exits 75 with its place kept ([commands.md](commands.md)) |
@@ -951,7 +939,6 @@ with a reason not to change it says so in its body).
 | `fail` (a gate) | appends a rewind event and rewinds to `on_fail.target`, charged to `max_rewinds` unless `--per-owner` or the reason falls in the lane's `uncounted_rewinds` class (charged to nothing, counted on its own); when the budget that FAIL spends was already spent, the same write parks the work item (`rework exhausted: …`, naming the budget and the FAIL); a gate with no `on_fail` (the release lane's three) ends the work item `failed_gate` |
 | `blocked` | parks the work item (hub status `parked`) |
 | `cancel` / `waive` / `rewind` | ends the work item canceled / accepts the gate as passed and goes on, recording the waiver / appends a rewind event and rewinds to `--to` (charged to nothing) |
-| `pf step ask` | releases the slot and resources and waits; the reply resumes the same session |
 | an owner message while the step runs | delivered into the session; the agent reads it and, for anything beyond its own step, hands off with `--per-owner` |
 | an owner message to a parked work item | wakes the step below with the message; the daemon does not read it |
 

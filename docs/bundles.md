@@ -579,14 +579,12 @@ expect:
 `script` lists, per step, the outcome of each of its dispatches in order:
 `done` (or `{done: <summary>}`), `{fixup: <reason>}` (a gate's pass that
 runs the `fixup_only` step after it), `{fail: <reason>}` (a gate's),
-`{blocked: <reason>}` or `{ask: <question>, answer: <reply>}`; past the
-list a step hands off done. A fail on a spent rewind budget rewinds once
+or `{blocked: <reason>}`; past the list a step hands off done. A fail on a spent rewind budget rewinds once
 more and stops the run `blocked`, as the work item would park. `project.steps.<step>` sets what a project's workspace yaml would:
 `skip: true` on a skippable step, `by: human` on a human-mergeable one,
 `params`. `expect` names what the run must come to — the steps started, in
 order (`steps`), the final state (`final`: `completed`, `failed_gate`,
-`cancelled`, `blocked` or `awaiting_owner`), the number of asks and of
-rewinds — and a scenario whose expect does not hold fails. Check reads
+`cancelled` or `blocked`) and the number of rewinds — and a scenario whose expect does not hold fails. Check reads
 the same files statically: each is a valid scenario of the lane, and on a
 lane that requires acceptance each criterion of its work item names the
 step that carries it.

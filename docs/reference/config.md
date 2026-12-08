@@ -96,7 +96,6 @@ one partition; `packages/pf-core/src/config/cellcfg.ts` owns it):
 | `claude_bin` | flat | Cell | live | execution configuration |
 | `step_timeout` | `[daemon]` | Cell | live | execution configuration |
 | `stall_window` | `[daemon]` | Cell | live | execution configuration |
-| `ask_warm_window` | `[daemon]` | Cell | restart-only | how long a step process that asked the owner (`pf step ask`) stays resident for the reply |
 | `command_path` | `[daemon]` | Cell | live | the PATH of the commands the daemon runs in-process, and of every step process behind the daemon's `pf` directory and the harness binary's |
 | `cell_max_concurrent_jobs` | `[daemon]` | Cell | live | optional per-Cell ceiling; absent = no extra limit. A reload applies it to the Cell's admission at once, clamped to the Host ceiling (`max_concurrent_jobs`); unset (or `0`) falls back to the Host's current ceiling. A raise admits queued work up to the new value, a lower value only stops new starts (nothing is killed); other Cells are untouched. `GET /profiles` reports the applied value and the effective `max_concurrent` |
 | `machine_id` | `[daemon]` | Cell | restart-only | seeds `cells/<profile>/daemon-id`; the file wins once written |
@@ -304,7 +303,6 @@ built-in default. At most one table per file.
 [daemon]
 step_timeout = "45m"                 # --step-timeout: Go duration, > 0
 stall_window = "10m"                 # --stall-window: Go duration, non-zero; negative disables
-ask_warm_window = "15m"              # --ask-warm-window: Go duration, > 0
 harness_root = "/srv/polyforge/h"    # --harness-root: absolute path
 operator_agent_dir = "/home/u/.pi/agent"  # --operator-agent-dir: absolute path
 python = "/usr/bin/python3"         # no flag: absolute path, Python >= 3.9
@@ -320,14 +318,15 @@ command_path = "/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"  # no flag: abso
 agent_language = "zh-CN"            # no flag: quoted "en" or "zh-CN"
 ```
 
-Every key is optional (absent = the daemon default). The keys and their
-defaults:
+Every key is optional (absent = the daemon default). `ask_warm_window` is
+refused by name, naming the line to delete: a step no longer asks the owner
+and waits for the reply, so no process is kept resident for one. The keys
+and their defaults:
 
 | Key | Flag | Default | Controls |
 | --- | --- | --- | --- |
 | `step_timeout` | `--step-timeout` | `90m` | T: the cumulative step runtime bound across a step's dispatches. |
 | `stall_window` | `--stall-window` | `10m` | N: the driver between steps (not waiting on a human) for longer than this is judged stalled; a negative value disables it. |
-| `ask_warm_window` | `--ask-warm-window` | `15m` | How long a step process that asked the owner (`pf step ask`, docs/reference/commands.md) is kept resident for the reply before the daemon ends it (stdin closed, then the signal); the step stays awaiting the owner either way and the reply resumes the session. While it waits the job holds no running slot and nothing of the dispatch is judged. A dispatch that holds declared resources or the landing lock (a step inside the lane's `landing_lock` interval) keeps no warm window: it is ended at once and the lock released while the owner decides. Restart-only. |
 | `harness_root` | `--harness-root` | `<data-dir>` | Parent root of the step harness dirs: `<root>/step-agent` (the dedicated step agent dir), `/step-agent-sessions` (pi sessions) and `/summarize-cwd` (the working directory of the summarize lane's one-shot dispatches, never the daemon's `$HOME` cwd). Claude has no dir here: claude steps run on the operator's `~/.claude` ([`claude_bin`](#claude_bin)). Host-only: every Cell, the default one included, keeps its own harness dirs under `<harness_root>/cells/<profile>/` (the `[model] source` row), so the doctor's `cells` object answers each Cell's own config roots (85a2, polyforge#142). Replaces the former `--harness-sessions-root`, which is refused. |
 | `operator_agent_dir` | `--operator-agent-dir` | `~/.pi/agent` | `auth.json` and `models.json` are copied from this source; embedded worker agents/extensions are not copied from it; a configured source without readable `auth.json` refuses startup. |
 | `python` | — | `python3` on the daemon's `PATH` | The interpreter a workflow's step scripts run under — every step process gets it as `PF_PYTHON`, and a skill runs a script as `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/<name>.py"` (docs/reference/workflow-contract.md, "Scripts"). The daemon resolves it once at its start — this key, else `python3` on the station's own `PATH` (the launcher's, not an interactive shell's) — and asks the interpreter for its version: a missing interpreter, one that does not answer, or one older than 3.9 refuses the start naming the source, the path, the version and this key; a set value is never replaced by the `PATH`'s. A quoted absolute path. `pf doctor`'s `python3` row judges the same rule from the shell it runs in. Host-only, restart-only. |
@@ -438,10 +437,7 @@ the step runs (`<capsule>/workflows/<lane>`) and the shared tree beside it
 verdict routed the rewind, by that verdict); a resume, a crash
 re-dispatch and an owner's answer stay in the round. `PF_STEP` and
 `PF_SPAWN` name the dispatch itself — the step id and the spawn ordinal
-(the spawn journal's `spawn_n`) — the identity `pf step ask` records its
-question under in the capsule's `runtime-state/asks.jsonl`, so the daemon
-knows which dispatch asked (a question belongs to one dispatch: a later
-dispatch of the step never inherits it). Every step also carries its work
+(the spawn journal's `spawn_n`). Every step also carries its work
 item's Cell facts: `PF_CELL` is the Cell's name (`default` for the Host's
 own, else the named Cell's profile), `PF_CELL_SERVER` is that Cell's
 server as configured, and `PF_DEPLOY_ENV` is the deploy configuration

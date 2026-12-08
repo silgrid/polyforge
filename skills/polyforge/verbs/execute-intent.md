@@ -5,7 +5,7 @@ it, upgrade a library, fix a bug, add a capability. The session agent never
 performs that work. Its whole action is routing it into the polyforge
 lifecycle: an execution ticket (`pf file create --bundle <lane>`) → `pf
 submit` → the daemon claims it, clones the repos into its capsule and the Go
-driver runs the lane's steps; you observe (`pf watch`) and answer needs_input
+driver runs the lane's steps; you observe (`pf watch`) and answer its parks
 with the owner's own words.
 
 ## Triggers
@@ -107,7 +107,7 @@ it" of an existing work item → `verbs/submit.md`.
    the owner's dated 「免分析」 — and the acceptance and analysis checks of
    `verbs/submit.md` (the analysis check there owns the 9-item report
    format, the boundary against grilling and the pre-submit confirmation
-   rule). Then watch and answer needs_input (`verbs/answer.md`); the publish
+   rule). Then watch and answer its parks (`verbs/answer.md`); the publish
    step's owner-review park is human-only (`verbs/ship.md`), and so are a
    develop build's parks (after the plan: the owner resumes it in free text
    that the build reads).

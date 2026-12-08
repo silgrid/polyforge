@@ -196,22 +196,17 @@ script:
   <step id>:                        # each dispatch's outcome, in order; then done
     - fail: <reason>                # a gate's FAIL
     - blocked: <reason>
-    - {ask: <question>, answer: <reply>}
 expect:
   steps: [<step id>, ...]           # the steps started, in order
-  final: completed                  # completed | failed_gate | cancelled | blocked | awaiting_owner
-  asks: 0
+  final: completed                  # completed | failed_gate | cancelled | blocked
   rewinds: 1
 ```
 
 On a lane that requires acceptance, every criterion of the sample work
 item names the step that carries it (`— carried by <step id>`), a step
 that runs in the first round. A fail on a spent budget stops the run
-`blocked`, as the work item would park; an ask without an answer stops the run
-awaiting the owner. An answer
-arrives after the step went idle: inside the landing interval, a gate's
-question resumes the gate, any other step's re-runs the interval from its
-enter step.
+`blocked`, as the work item would park; a step a person does (`by: human`)
+hands off `blocked` with the park `human-gate`.
 
 ### Lint codes
 
