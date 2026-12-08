@@ -255,10 +255,10 @@ async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
   const started = Date.now();
   const bound = callBoundMs(cli.env);
   const maxWait = bound > 0 ? Math.min(heavyMaxWaitMs, Math.floor(bound / 2)) : heavyMaxWaitMs;
-  const engine = await cli.engine();
   for (;;) {
     const left = bound > 0 ? bound - (Date.now() - started) : envMaxCallMs;
-    const raw = await callEngine(engine, 'POST', '/step/call', { body: { verb: 'env.deploy', args: { env } }, timeoutMs: Math.max(left, 1000) });
+    const engine = await cli.engine(Math.max(left, 1000));
+    const raw = await callEngine(engine, 'POST', '/step/call', { body: { verb: 'env.deploy', args: { env } } });
     const a = decode(EnvDeployAnswer, gostd.decodeGoString(raw)) ?? {};
     if (a.result === 'busy') {
       cli.stderr.write(`pf step env deploy: ${a.detail ?? ''}\n`);
