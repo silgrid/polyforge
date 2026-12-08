@@ -12,8 +12,7 @@ package test
 //     notes — a choice (decision), a doubt taken the safe way (question), a
 //     finding (notice, out of scope) — and `pf step ask` is no subcommand
 //     at all; the lane lands, and the
-//     wrap marks what a person should look at pending and the rest a
-//     follow-up. The fourth case, a park, is every converted lane test's
+//     wrap marks the choice handled and the rest a follow-up. The fourth case, a park, is every converted lane test's
 //     (w374, v2_micro, v2_12, w36).
 //   - TestPF355ParkResumeAndCancel: a park's exits. A park of kind env is
 //     resumed by `pf resume` once fixed — the hub's blocked note carries
@@ -76,9 +75,9 @@ func TestPF355FourCasesOnTheShippedMicroLane(t *testing.T) {
 	}
 	fmt.Println("PASS F1 pf step ask is no subcommand on the shipped micro lane")
 
-	// the notes: the wrap marks a choice and a doubt pending, a finding a
+	// the notes: the wrap marks a choice handled, a doubt and a finding a
 	// follow-up
-	want := map[string]string{"decision": "pending", "question": "pending", "notice": "follow_up", "out_of_scope": "follow_up"}
+	want := map[string]string{"decision": "handled", "question": "follow_up", "notice": "follow_up", "out_of_scope": "follow_up"}
 	notes := runNotesOf(t, x.inst, wi)
 	if len(notes) != len(want) {
 		t.Fatalf("notes = %+v, want the four fix recorded", notes)
@@ -91,7 +90,7 @@ func TestPF355FourCasesOnTheShippedMicroLane(t *testing.T) {
 	if got, _ := x.inst.client.GetWorkItem(wi); got == nil || got.Attrs["integration"] == nil {
 		t.Fatalf("the lane must land: %+v", got)
 	}
-	fmt.Println("PASS F2 the four kinds marked by the wrap: decision and question pending, notice and out-of-scope follow-up")
+	fmt.Println("PASS F2 the four kinds marked by the wrap: decision handled, question, notice and out-of-scope follow-up")
 }
 
 func TestPF355ParkResumeAndCancel(t *testing.T) {

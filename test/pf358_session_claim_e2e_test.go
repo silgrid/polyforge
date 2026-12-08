@@ -89,8 +89,8 @@ func TestPF358SessionClaimToWrap(t *testing.T) {
 		t.Fatalf("after wrap: %s, want done", st)
 	}
 	notes := runNotesOf(t, inst, wi)
-	if len(notes) != 1 || notes[0].Step != "session" || notes[0].MachineID != d.machineID || notes[0].State != "pending" {
-		t.Fatalf("the session's note = %+v, want one, step session, marked pending by the wrap", notes)
+	if len(notes) != 1 || notes[0].Step != "session" || notes[0].MachineID != d.machineID || notes[0].State != "handled" {
+		t.Fatalf("the session's note = %+v, want one, step session, marked handled by the wrap", notes)
 	}
 }
 
