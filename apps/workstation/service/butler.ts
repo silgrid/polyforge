@@ -1,0 +1,723 @@
+// 管家: one long-running session per project this host maps, and the host routes the 运行态 panel and 设置 › AIHub
+// read it through. This module only keeps the sessions going — it starts each project's session, starts it again after
+// its runtime died, and opens the next generation from a handover. Pulling ready work and watching the runs is the
+// session's own background script (workflows/_butler/watch.mjs), which wakes the session's model only when something
+// needs judging; the daemon keeps no schedule of its own.
+//
+// Reach: every /api/butler route sits behind the host login, its writes also need the host page's Origin. A step agent
+// holds no host login, so it reaches none of them.
+
+import { readdirSync, readFileSync, statSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { claudeEfforts, piEfforts } from '@polyforge/shared';
+import type { Catalog, HarnessPicks } from '@polyforge/shared';
+import { HttpError, json, readJson, record } from './http.ts';
+import type { Data } from './http.ts';
+import { isProfile, isProject } from './data-scope.ts';
+import { readSmallFile, writeFileAtomic } from './state-file.ts';
+import type { SessionHost } from './host.ts';
+import type { ButlerSessionKey, Harness, Session } from './store.ts';
+import type { Pair, RouteHandler } from './workspace-index.ts';
+import { DefaultKey, loadWorkspaceYAML } from '@polyforge/pf-core/config';
+import { stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
+import { readMemory, recall, remember } from '@polyforge/pf-cli/verbs/queue';
+import { jsonOf } from './station-pf.ts';
+import type { Pf } from './station-pf.ts';
+
+export type ButlerState = 'running' | 'starting' | 'restarting' | 'stopped' | 'no-model';
+export type ButlerOption = { id: string; label: string; recommended?: boolean };
+export type ButlerPending = { id: string; at: string; title: string; body?: string; slug?: string; step?: string; options: ButlerOption[] };
+
+/** The shipped files a butler runs from (its handbook and scripts), as this host keeps them. */
+export type ButlerFiles = {
+  /** The directory of handbook.md, watch.mjs and pending.mjs; undefined while the station cannot say. */
+  dir(pair: Pair): Promise<string | undefined>;
+  /** The general handbook's copy against the shipped one; both false where the host keeps no editable copy. */
+  state(dir: string): { modified: boolean; factoryUpdated: boolean };
+  /** Writes the editable copy of `name`; throws an HttpError where there is none. */
+  write(dir: string, name: string, text: string): void;
+  /** Puts `name` back to the shipped copy. */
+  restore(dir: string, name: string): void;
+};
+
+/** The project's own part of the handbook, kept in AIHub. */
+export type ProjectHandbook = {
+  read(pair: Pair): Promise<{ text: string; updatedAt?: string } | undefined>;
+  write(pair: Pair, text: string): Promise<void>;
+};
+
+export type ButlerSessions = {
+  all(): Iterable<Session>;
+  get(id: string): Session | undefined;
+  create(harness: Harness, cwd: string, requested: HarnessPicks, key: ButlerSessionKey): Session;
+  host(session: Session): SessionHost;
+  /** Stops the session's runtime; the session and its history stay. */
+  stop(id: string): void;
+};
+
+export type ButlerDeps = {
+  state: string;
+  pairs(): Promise<readonly Pair[] | undefined>;
+  disabled(workspace: string): boolean;
+  /** The project's model chain, `<harness>:<model>[:<effort>]` first to last; null when none is declared. */
+  chain(pair: Pair): Promise<readonly string[] | null>;
+  available(harness: Harness): Promise<boolean>;
+  catalog(harness: Harness, cwd: string): Promise<Catalog | null>;
+  files: ButlerFiles;
+  handbook: ProjectHandbook;
+  sessions: ButlerSessions;
+  now?: () => number;
+  /** The watchdog's period; 0 runs none (tests call tick()). */
+  tickMs?: number;
+  log?: (line: string) => void;
+};
+
+const defaultThreshold = 600_000;
+const minThreshold = 50_000;
+const maxThreshold = 2_000_000;
+const maxFailures = 5;
+const firstBackoffMs = 5_000;
+const maxBackoffMs = 5 * 60_000;
+/** A handover the model has not written by then is composed by the host. */
+const handoverWaitMs = 10 * 60_000;
+const handoverOverrun = 1.15;
+/** A model whose window is smaller than the threshold hands over before it compacts. */
+const windowShare = 0.85;
+const heartbeatStaleMs = 2 * 60_000;
+const guardEveryMs = 10 * 60_000;
+/** Claude stops a background command after 30 minutes unless the call asks for more: the script ends before that. */
+const claudeScriptMinutes = 25;
+const maxPendingBytes = 256 * 1024;
+const maxTextBytes = 256 * 1024;
+
+const notRunning = '这个项目的管家没有在运行。';
+const noCopy = '主机还没有可改的通用手册副本。';
+
+type Row = {
+  pair: Pair;
+  state: ButlerState;
+  reason?: string;
+  sessionId?: string;
+  failures: number;
+  timer?: ReturnType<typeof setTimeout>;
+  unwatch?: () => void;
+  /** When the host asked for a handover; the handover file is the generation's own. */
+  handoverAskedAt?: number;
+  handoverDue?: boolean;
+  lastPromptAt?: number;
+  lastGuardAt?: number;
+  starting?: Promise<void>;
+};
+
+const keyOf = (cell: string, project: string) => `${cell}\0${project}`;
+const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+const iso = (ms: number) => new Date(ms).toISOString();
+
+function textOf(path: string, max = maxTextBytes): string | undefined {
+  const file = readSmallFile(path, max);
+  return file.kind === 'file' ? file.bytes.toString('utf8') : undefined;
+}
+
+function mtime(path: string): number | undefined {
+  try { return statSync(path).mtimeMs; } catch { return; }
+}
+
+/** A `<harness>:<model>[:<effort>]` candidate as session picks, or undefined when it does not read. */
+export function candidatePicks(candidate: string): { harness: Harness; requested: HarnessPicks; model: string } | undefined {
+  const colon = candidate.indexOf(':');
+  if (colon < 0) return;
+  const harness = candidate.slice(0, colon).trim();
+  if (harness !== 'pi' && harness !== 'claude') return;
+  let model = candidate.slice(colon + 1).trim();
+  let effort: string | undefined;
+  const last = model.lastIndexOf(':');
+  const efforts: readonly string[] = harness === 'pi' ? piEfforts : claudeEfforts;
+  if (last >= 0 && efforts.includes(model.slice(last + 1).trim())) {
+    effort = model.slice(last + 1).trim();
+    model = model.slice(0, last).trim();
+  }
+  if (!model) return;
+  const slash = harness === 'pi' ? model.indexOf('/') : -1;
+  const ref = slash > 0 ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : { id: model };
+  if (!ref.id) return;
+  return { harness, model, requested: { model: ref, ...(effort ? { effort } : {}) } };
+}
+
+/** The pending list the session's pending.mjs keeps: the items that read, the others left out. */
+export function readPending(path: string): ButlerPending[] {
+  const text = textOf(path, maxPendingBytes);
+  if (text === undefined) return [];
+  let doc: Data | undefined;
+  try { doc = record(JSON.parse(text)); } catch { return []; }
+  const items = Array.isArray(doc?.items) ? doc.items : [];
+  const words = (value: unknown, max: number) => typeof value === 'string' && value.trim() && value.length <= max ? value : undefined;
+  return items.flatMap((value): ButlerPending[] => {
+    const item = record(value);
+    const id = words(item?.id, 32);
+    const title = words(item?.title, 500);
+    const at = words(item?.at, 40);
+    if (!item || !id || !/^[A-Za-z0-9_-]+$/.test(id) || !title || !at || Number.isNaN(Date.parse(at))) return [];
+    const options = (Array.isArray(item.options) ? item.options : []).flatMap(option => {
+      const row = record(option);
+      const key = words(row?.id, 32);
+      const label = words(row?.label, 200);
+      return key && label ? [{ id: key, label, ...(row?.recommended === true ? { recommended: true } : {}) }] : [];
+    });
+    const body = words(item.body, 8000);
+    const slug = words(item.slug, 200);
+    const step = words(item.step, 64);
+    return [{ id, at, title, options, ...(body ? { body } : {}), ...(slug ? { slug } : {}), ...(step ? { step } : {}) }];
+  });
+}
+
+/** Drops item `id` from the pending list file; answers the item, or undefined when it is not there. */
+function takePending(path: string, id: string): ButlerPending | undefined {
+  const text = textOf(path, maxPendingBytes);
+  if (text === undefined) return;
+  let doc: Data | undefined;
+  try { doc = record(JSON.parse(text)); } catch { return; }
+  if (!doc || !Array.isArray(doc.items)) return;
+  const item = readPending(path).find(row => row.id === id);
+  if (!item) return;
+  writeFileAtomic(path, `${JSON.stringify({ ...doc, items: doc.items.filter(row => record(row)?.id !== id) }, null, 2)}\n`, { mode: 0o600 });
+  return item;
+}
+
+export function createButler(deps: ButlerDeps) {
+  const now = deps.now ?? Date.now;
+  const log = deps.log ?? (line => process.stderr.write(`${line}\n`));
+  const root = join(deps.state, 'butler');
+  const rows = new Map<string, Row>();
+  let closed = false;
+  let reconciling: Promise<void> | undefined;
+  let again = false;
+
+  const dirOf = (pair: Pair) => join(root, pair.profile, pair.project);
+  const handoverDir = (pair: Pair) => join(dirOf(pair), 'handover');
+  const settingsFile = join(root, 'settings.json');
+
+  function threshold(): number {
+    const doc = record((() => { try { return JSON.parse(textOf(settingsFile, 4096) ?? '{}'); } catch { return {}; } })());
+    const value = doc?.handoverThreshold;
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= minThreshold && value <= maxThreshold ? value : defaultThreshold;
+  }
+
+  /** The project's butler sessions, newest generation first. */
+  function sessionsOf(pair: Pair): Session[] {
+    return [...deps.sessions.all()].filter(session => session.kind === 'butler' && session.butler?.cell === pair.profile &&
+      session.butler.project === pair.project).sort((a, b) => b.butler!.generation - a.butler!.generation);
+  }
+
+  const generationOf = (row: Row) => (row.sessionId && deps.sessions.get(row.sessionId)?.butler?.generation) || sessionsOf(row.pair)[0]?.butler?.generation || 0;
+
+  function lastHandover(pair: Pair): { n: number; path: string; at: number } | undefined {
+    let names: string[] = [];
+    try { names = readdirSync(handoverDir(pair)); } catch { return; }
+    const n = Math.max(0, ...names.flatMap(name => /^([1-9][0-9]{0,8})\.md$/.exec(name)?.[1] ?? []).map(Number));
+    if (!n) return;
+    const path = join(handoverDir(pair), `${n}.md`);
+    const at = mtime(path);
+    return at === undefined ? undefined : { n, path, at };
+  }
+
+  /** The first candidate of the project's chain this host can run. */
+  async function model(pair: Pair): Promise<{ harness: Harness; requested: HarnessPicks; model: string } | string> {
+    let chain: readonly string[] | null;
+    try { chain = await deps.chain(pair); }
+    catch (error) { return `读不到项目的模型链：${error instanceof Error ? error.message : String(error)}`; }
+    if (!chain?.length) return '项目没有配置模型链（steps.<项目>.default.models 或主机默认链）';
+    for (const candidate of chain) {
+      const picks = candidatePicks(candidate);
+      if (!picks || !await deps.available(picks.harness).catch(() => false)) continue;
+      if (picks.harness === 'pi') {
+        const catalog = await deps.catalog('pi', pair.workspace).catch(() => null);
+        const ref = picks.requested.model!;
+        if (catalog && !catalog.models.some(item => item.id === ref.id && (ref.provider === undefined || item.provider === ref.provider))) continue;
+      }
+      return picks;
+    }
+    return '项目的模型链里没有本机可用的模型';
+  }
+
+  function scripts(dir: string, pair: Pair, harness: Harness) {
+    const state = dirOf(pair);
+    const limit = harness === 'claude' ? ` --max-minutes ${claudeScriptMinutes}` : '';
+    const watch = `node ${quote(join(dir, 'watch.mjs'))} --dir ${quote(state)} --project ${quote(pair.project)} --handbook ${quote(join(dir, 'handbook.md'))}${limit}`;
+    const pending = `node ${quote(join(dir, 'pending.mjs'))}`;
+    const how = harness === 'claude' ? '用 Bash 工具的 run_in_background 在后台运行（timeout 填 1800000）' : '用 bg_run 在后台运行';
+    return { watch, pending, how, state };
+  }
+
+  /** The new generation's first prompt: where everything is, what the last one left, and the script to start. */
+  async function opening(row: Row, harness: Harness, generation: number): Promise<string> {
+    const { pair } = row;
+    const dir = await deps.files.dir(pair);
+    if (!dir) throw new Error('主机读不到管家的出厂文件目录');
+    const general = textOf(join(dir, 'handbook.md')) ?? '（读不到通用手册）';
+    const project = await deps.handbook.read(pair).catch(() => undefined);
+    cacheProjectHandbook(pair, project?.text);
+    const previous = lastHandover(pair);
+    const handover = previous ? textOf(previous.path) : undefined;
+    const pending = readPending(join(dirOf(pair), 'pending.json'));
+    const { watch, pending: note, how, state } = scripts(dir, pair, harness);
+    return [
+      `你是项目 ${pair.project}（AIHub ${pair.profile}）的管家，这是第 ${generation} 代会话。下面依次是通用手册、项目手册、上一代的交接和待你确认清单。`,
+      '',
+      `- 本项目的状态目录：${state}`,
+      `- 交接目录：${handoverDir(pair)}，这一代的交接写成 ${generation}.md`,
+      `- 记一件「待你确认」：${note} add --dir ${quote(state)} --title '<要你定什么>' --body '<背景与建议>' --option '<编号>=<选项>' …（建议的那个选项在编号后加 *）`,
+      `- 划掉一件：${note} done --dir ${quote(state)} <编号>；看清单：${note} list --dir ${quote(state)}`,
+      '',
+      '# 通用手册',
+      '',
+      general.trim(),
+      '',
+      '# 项目手册',
+      '',
+      project?.text.trim() || '无',
+      '',
+      `# 上一代的交接${previous ? `（${previous.n}.md）` : ''}`,
+      '',
+      handover?.trim() || '无',
+      '',
+      '# 待你确认清单',
+      '',
+      pending.length ? pending.map(item => `- ${item.id}：${item.title}`).join('\n') : '无',
+      '',
+      `按手册起盯事件脚本：${how}：`,
+      '',
+      watch,
+    ].join('\n');
+  }
+
+  /** The project handbook beside the script, which prints it at each wake (the session cannot read AIHub memory there). */
+  function cacheProjectHandbook(pair: Pair, text: string | undefined) {
+    try {
+      mkdirSync(dirOf(pair), { recursive: true, mode: 0o700 });
+      writeFileAtomic(join(dirOf(pair), 'project-handbook.md'), text?.trim() ? `${text.trim()}\n` : '', { mode: 0o600 });
+    } catch { /* the wake then says 无 and points at the opening */ }
+  }
+
+  /** The handover the host writes when the model did not: the six sections from what the host itself knows. */
+  function mechanicalHandover(row: Row, generation: number): void {
+    const { pair } = row;
+    const state = dirOf(pair);
+    const pending = readPending(join(state, 'pending.json'));
+    const beat = mtime(join(state, 'heartbeat.json'));
+    const tail = (textOf(join(state, 'watch.log'), 2 * 1024 * 1024) ?? '').trimEnd().split('\n').slice(-20).join('\n');
+    const text = [
+      `# 交接 ${generation}`,
+      '',
+      '## 现状',
+      `主机代写：第 ${generation} 代没有按时写交接（会话 ${row.sessionId ?? '无'}）。现状请醒来后用 pf 命令重新读。`,
+      '',
+      '## 做过的决定',
+      '无（上一代未写交接；它的会话记录仍在）',
+      '',
+      '## 待你确认',
+      pending.length ? pending.map(item => [`**待你确认 ${item.id}：${item.title}**`, ...item.body ? [item.body] : [],
+        ...item.options.map(option => `  - ${option.id}：${option.label}${option.recommended ? '（建议）' : ''}`)].join('\n')).join('\n') : '无',
+      '',
+      '## 在跑与等待的票',
+      '无（主机不知道；醒来后查看）',
+      '',
+      '## 脚本与环境',
+      `盯事件脚本最近一次心跳：${beat ? iso(beat) : '无'}`,
+      ...tail ? ['脚本日志末尾：', '```', tail, '```'] : [],
+      '',
+      '## 下一步',
+      '1. 按手册起盯事件脚本。',
+      '2. 读现状，逐件核对待你确认清单。',
+      '',
+    ].join('\n');
+    mkdirSync(handoverDir(pair), { recursive: true, mode: 0o700 });
+    writeFileAtomic(join(handoverDir(pair), `${generation}.md`), text, { mode: 0o600 });
+  }
+
+  function clearTimer(row: Row) {
+    if (row.timer) clearTimeout(row.timer);
+    row.timer = undefined;
+  }
+
+  function detach(row: Row) {
+    row.unwatch?.();
+    row.unwatch = undefined;
+  }
+
+  function prompt(row: Row, host: SessionHost, text: string) {
+    host.prompt(text);
+    row.lastPromptAt = now();
+  }
+
+  /** Follows the session's events: its context use, its turns' ends and its runtime's exits. */
+  function attach(row: Row, session: Session) {
+    detach(row);
+    const host = deps.sessions.host(session);
+    const unsubscribe = host.subscribe(event => {
+      if (row.sessionId !== session.id) return;
+      if (event.type === 'context_usage') {
+        const used = typeof event.usedTokens === 'number' ? event.usedTokens : 0;
+        if (row.handoverAskedAt === undefined && used >= limitOf(event.contextWindow)) row.handoverDue = true;
+        if (row.handoverAskedAt !== undefined && used >= limitOf(event.contextWindow) * handoverOverrun) void handover(row, true);
+      }
+      if (event.type === 'prompt_done') {
+        if (event.aborted !== true) {
+          row.failures = 0;
+          if (row.state !== 'running') row.state = 'running';
+          row.reason = undefined;
+        }
+        queueMicrotask(() => void settle(row));
+      }
+    }, false);
+    const unexit = host.watchExit(() => { if (row.sessionId === session.id) failed(row, '会话进程退出了'); });
+    row.unwatch = () => { unsubscribe(); unexit(); };
+  }
+
+  function limitOf(window: unknown): number {
+    const value = threshold();
+    return typeof window === 'number' && window > 0 ? Math.min(value, Math.floor(window * windowShare)) : value;
+  }
+
+  /** After a turn: a handover written moves to the next generation; one due is asked for. */
+  async function settle(row: Row) {
+    const session = row.sessionId ? deps.sessions.get(row.sessionId) : undefined;
+    if (!session || closed || rows.get(keyOf(row.pair.profile, row.pair.project)) !== row) return;
+    const host = deps.sessions.host(session);
+    if (host.status().running) return;
+    const generation = session.butler!.generation;
+    if (row.handoverAskedAt !== undefined && lastHandover(row.pair)?.n === generation) return void handover(row, false);
+    if (row.handoverDue && row.handoverAskedAt === undefined) {
+      row.handoverDue = false;
+      row.handoverAskedAt = now();
+      try {
+        prompt(row, host, `（主机）上下文已到交接阈值。请按手册写交接：写到 ${join(handoverDir(row.pair), `${generation}.md`)}，写完就结束这一轮，下一代会自动开始。`);
+      } catch { /* the watchdog composes the handover when the wait runs out */ }
+    }
+  }
+
+  /** Opens the next generation from this one's handover, composing it first when `compose` (the model did not write it). */
+  async function handover(row: Row, compose: boolean) {
+    const session = row.sessionId ? deps.sessions.get(row.sessionId) : undefined;
+    if (!session || row.starting) return;
+    const generation = session.butler!.generation;
+    if (lastHandover(row.pair)?.n !== generation) {
+      if (!compose) return;
+      try { mechanicalHandover(row, generation); }
+      catch (error) { log(`butler ${row.pair.profile}/${row.pair.project}: could not write the handover: ${String(error)}`); return; }
+    }
+    detach(row);
+    deps.sessions.stop(session.id);
+    row.handoverAskedAt = undefined;
+    row.handoverDue = false;
+    row.sessionId = undefined;
+    await start(row, { next: true });
+  }
+
+  function failed(row: Row, reason: string) {
+    if (closed || row.state === 'stopped' || row.timer) return;
+    row.failures++;
+    if (row.failures >= maxFailures) {
+      row.state = 'stopped';
+      row.reason = `连续 ${row.failures} 次没能拉起：${reason}`;
+      if (row.sessionId) deps.sessions.stop(row.sessionId);
+      return;
+    }
+    row.state = 'restarting';
+    row.reason = reason;
+    const delay = Math.min(firstBackoffMs * 2 ** (row.failures - 1), maxBackoffMs);
+    row.timer = setTimeout(() => { row.timer = undefined; void start(row, {}); }, delay);
+    row.timer.unref?.();
+  }
+
+  /**
+   * Starts the project's session: the newest generation again (its runtime resumes the native conversation), or a new
+   * generation when there is none, the handover asks for one (`next`) or the chain now runs on another Harness.
+   */
+  function start(row: Row, { next = false }: { next?: boolean }): Promise<void> {
+    if (row.starting) return row.starting;
+    row.starting = (async () => {
+      if (closed) return;
+      const picked = await model(row.pair);
+      if (typeof picked === 'string') {
+        row.state = 'no-model';
+        row.reason = picked;
+        return;
+      }
+      if (row.state !== 'restarting') row.state = 'starting';
+      const latest = sessionsOf(row.pair)[0];
+      let session = !next && latest?.harness === picked.harness ? latest : undefined;
+      let text: string;
+      if (session) {
+        text = '（主机）会话重新拉起了（进程退出或主机重启）。按手册确认盯事件脚本在跑，没在跑就按开场输入里的命令重起；不用回复。';
+      } else {
+        const generation = (latest?.butler?.generation ?? 0) + 1;
+        if (latest && lastHandover(row.pair)?.n !== latest.butler!.generation) {
+          try { mechanicalHandover({ ...row, sessionId: latest.id }, latest.butler!.generation); } catch { /* the opening says 无 */ }
+        }
+        if (latest) deps.sessions.stop(latest.id);
+        text = await opening(row, picked.harness, generation);
+        mkdirSync(dirOf(row.pair), { recursive: true, mode: 0o700 });
+        session = deps.sessions.create(picked.harness, row.pair.workspace, picked.requested,
+          { cell: row.pair.profile, project: row.pair.project, generation });
+      }
+      row.sessionId = session.id;
+      attach(row, session);
+      const host = deps.sessions.host(session);
+      if (host.status().running) return;
+      prompt(row, host, text);
+    })().catch(error => {
+      row.starting = undefined;
+      failed(row, error instanceof Error ? error.message : String(error));
+    }).finally(() => { row.starting = undefined; });
+    return row.starting;
+  }
+
+  /** Brings the rows in line with the projects this host maps: one butler each, none for a project no longer mapped. */
+  async function reconcile(): Promise<void> {
+    if (reconciling) { again = true; return reconciling; }
+    reconciling = (async () => {
+      do {
+        again = false;
+        const pairs = await deps.pairs().catch(() => undefined);
+        if (!pairs || closed) return;
+        const wanted = new Map(pairs.filter(pair => isProfile(pair.profile) && isProject(pair.project))
+          .map(pair => [keyOf(pair.profile, pair.project), pair]));
+        for (const [key, row] of rows) {
+          const pair = wanted.get(key);
+          if (pair && pair.workspace === row.pair.workspace && !deps.disabled(pair.workspace)) continue;
+          stopRow(row);
+          rows.delete(key);
+        }
+        for (const [key, pair] of wanted) {
+          if (deps.disabled(pair.workspace)) continue;
+          let row = rows.get(key);
+          if (!row) {
+            row = { pair, state: 'starting', failures: 0 };
+            rows.set(key, row);
+            void start(row, {});
+          } else if (row.state === 'no-model') void start(row, {});
+        }
+      } while (again && !closed);
+    })().finally(() => { reconciling = undefined; });
+    return reconciling;
+  }
+
+  function stopRow(row: Row) {
+    clearTimer(row);
+    detach(row);
+    if (row.sessionId) deps.sessions.stop(row.sessionId);
+  }
+
+  /** The watchdog: a runtime gone while idle, a handover overdue, a script whose heartbeat stopped. */
+  function tick(): void {
+    if (closed) return;
+    const at = now();
+    for (const row of rows.values()) {
+      if (row.starting || row.timer || row.state === 'stopped' || row.state === 'no-model') continue;
+      const session = row.sessionId ? deps.sessions.get(row.sessionId) : undefined;
+      if (!session) { void start(row, {}); continue; }
+      const host = deps.sessions.host(session);
+      const status = host.status();
+      if (row.handoverAskedAt !== undefined && (lastHandover(row.pair)?.n === session.butler!.generation ? !status.running : at - row.handoverAskedAt >= handoverWaitMs)) {
+        void handover(row, true);
+        continue;
+      }
+      if (status.running || host.held) continue;
+      if (host.debug().runtime === 'none' && row.state === 'running') { failed(row, '会话进程不在了'); continue; }
+      const beat = mtime(join(dirOf(row.pair), 'heartbeat.json'));
+      const quiet = (since: number | undefined) => since === undefined || at - since >= heartbeatStaleMs;
+      if (row.state === 'running' && quiet(beat) && quiet(row.lastPromptAt) && (row.lastGuardAt === undefined || at - row.lastGuardAt >= guardEveryMs)) {
+        row.lastGuardAt = at;
+        try { prompt(row, host, '（主机）盯事件脚本没在跑（心跳停了两分钟以上）：按手册和开场输入里的命令在后台重起它，确认在跑后结束这一轮。'); }
+        catch { /* busy: the next tick tries again */ }
+      }
+    }
+  }
+
+  function view(row: Row): Data {
+    const session = row.sessionId ? deps.sessions.get(row.sessionId) : undefined;
+    const used = session?.contextUsage?.usedTokens;
+    const last = lastHandover(row.pair);
+    const model = session?.requested?.model;
+    return {
+      cell: row.pair.profile, project: row.pair.project, state: row.state, ...(row.reason ? { reason: row.reason } : {}),
+      ...(session ? { sessionId: session.id, cwd: session.cwd, harness: session.harness } : {}),
+      ...(model ? { model: model.provider ? `${model.provider}/${model.id}` : model.id } : {}),
+      generation: session?.butler?.generation ?? generationOf(row),
+      ...(typeof used === 'number' ? { context: { used, threshold: limitOf(session?.contextUsage?.contextWindow) } } : {}),
+      ...(last ? { lastHandoverAt: iso(last.at) } : {}),
+      pending: readPending(join(dirOf(row.pair), 'pending.json')),
+    };
+  }
+
+  function rowOf(cell: string, project: string): Row {
+    const row = rows.get(keyOf(cell, project));
+    if (!row) throw new HttpError(404, '这个项目在本机没有管家。', { ok: false, outcome: 'refused' });
+    return row;
+  }
+
+  async function restart(row: Row): Promise<void> {
+    clearTimer(row);
+    row.failures = 0;
+    row.reason = undefined;
+    row.handoverAskedAt = undefined;
+    row.handoverDue = false;
+    if (row.sessionId) deps.sessions.stop(row.sessionId);
+    row.state = 'starting';
+    await start(row, {});
+  }
+
+  async function answer(row: Row, input: Data): Promise<void> {
+    const id = input.id;
+    const option = input.option;
+    const text = input.text;
+    const keys = Object.keys(input).sort().join(',');
+    if (typeof id !== 'string' || !(keys === 'id,option' ? typeof option === 'string' : keys === 'id,text' && typeof text === 'string' && text.trim() && text.length <= 8000)) {
+      throw new HttpError(400, '请给出要回答的那一件和选项或答复。', { ok: false, outcome: 'refused' });
+    }
+    const session = row.sessionId ? deps.sessions.get(row.sessionId) : undefined;
+    if (!session || row.state === 'stopped' || row.state === 'no-model') throw new HttpError(409, notRunning, { ok: false, outcome: 'refused' });
+    const file = join(dirOf(row.pair), 'pending.json');
+    const item = readPending(file).find(row => row.id === id);
+    if (!item) throw new HttpError(404, '清单里没有这一件（也许已经答复过）。', { ok: false, outcome: 'refused' });
+    const chosen = typeof option === 'string' ? item.options.find(row => row.id === option) : undefined;
+    if (typeof option === 'string' && !chosen) throw new HttpError(400, '没有这个选项。', { ok: false, outcome: 'refused' });
+    const reply = chosen ? `选项 ${chosen.id}「${chosen.label}」` : `「${(text as string).trim()}」`;
+    const message = `（用户在运行态里答复）待你确认 ${item.id}「${item.title}」：${reply}。照答复执行，做完说一句做了什么；这一件主机已从清单划掉。`;
+    const host = deps.sessions.host(session);
+    if (host.status().running) await host.deliver(message, 'followUp', []);
+    else prompt(row, host, message);
+    takePending(file, item.id);
+  }
+
+  async function handbookOf(cell: string, project: string): Promise<Data> {
+    const row = rowOf(cell, project);
+    const dir = await deps.files.dir(row.pair);
+    const general = dir ? textOf(join(dir, 'handbook.md')) : undefined;
+    const projectPart = await deps.handbook.read(row.pair).catch(() => undefined);
+    return {
+      project: { text: projectPart?.text ?? '', ...(projectPart?.updatedAt ? { updatedAt: projectPart.updatedAt } : {}) },
+      general: { text: general ?? '', ...(dir ? deps.files.state(dir) : { modified: false, factoryUpdated: false }) },
+    };
+  }
+
+  const segment = (value: string) => { try { return decodeURIComponent(value); } catch { return ''; } };
+
+  const handle: RouteHandler = async (req, res, url, { verify, origin }) => {
+    const path = url.pathname;
+    if (path !== '/api/butler' && !path.startsWith('/api/butler/')) return false;
+    const method = req.method ?? 'GET';
+    const write = method !== 'GET' && method !== 'HEAD';
+    if (write && req.headers.origin !== origin.origin) throw new HttpError(403, '需要主机页面发起的请求（Origin）。', { ok: false, outcome: 'refused' });
+    const reply = (body: Data) => { verify(); json(res, 200, body); return true; };
+    if (path === '/api/butler' && method === 'GET') {
+      verify();
+      return reply({ handoverThreshold: threshold(), rows: [...rows.values()].map(view) });
+    }
+    if (path === '/api/butler/settings' && method === 'PUT') {
+      const input = await readJson(req, 1024);
+      verify();
+      const value = input.handoverThreshold;
+      if (Object.keys(input).length !== 1 || typeof value !== 'number' || !Number.isSafeInteger(value) || value < minThreshold || value > maxThreshold) {
+        throw new HttpError(400, `交接阈值须是 ${minThreshold} 到 ${maxThreshold} 之间的整数。`, { ok: false, outcome: 'refused' });
+      }
+      mkdirSync(root, { recursive: true, mode: 0o700 });
+      writeFileAtomic(settingsFile, `${JSON.stringify({ handoverThreshold: value })}\n`, { mode: 0o600 });
+      return reply({ handoverThreshold: threshold() });
+    }
+    if (path === '/api/butler/handbook' && method === 'GET') {
+      const cell = url.searchParams.get('cell') ?? '';
+      const project = url.searchParams.get('project') ?? '';
+      verify();
+      return reply(await handbookOf(cell, project));
+    }
+    if ((path === '/api/butler/handbook' && method === 'PUT') || (path === '/api/butler/handbook/restore' && method === 'POST')) {
+      const input = await readJson(req, maxTextBytes + 1024);
+      verify();
+      const { cell, project, part, text } = input;
+      if (typeof cell !== 'string' || typeof project !== 'string') throw new HttpError(400, '请指定 AIHub 和项目。', { ok: false, outcome: 'refused' });
+      const row = rowOf(cell, project);
+      if (path.endsWith('/restore')) {
+        const dir = await deps.files.dir(row.pair);
+        if (!dir) throw new HttpError(409, noCopy, { ok: false, outcome: 'refused' });
+        deps.files.restore(dir, 'handbook.md');
+      } else if (typeof text !== 'string' || Buffer.byteLength(text) > maxTextBytes || (part !== 'project' && part !== 'general')) {
+        throw new HttpError(400, '手册内容无效。', { ok: false, outcome: 'refused' });
+      } else if (part === 'general') {
+        const dir = await deps.files.dir(row.pair);
+        if (!dir) throw new HttpError(409, noCopy, { ok: false, outcome: 'refused' });
+        deps.files.write(dir, 'handbook.md', text);
+      } else {
+        try { await deps.handbook.write(row.pair, text); cacheProjectHandbook(row.pair, text); }
+        catch (error) {
+          if (error instanceof HttpError) throw error;
+          throw new HttpError(502, `没能写入项目手册：${error instanceof Error ? error.message : String(error)}`, { ok: false, outcome: 'unknown' });
+        }
+      }
+      return reply(await handbookOf(cell, project));
+    }
+    const action = /^\/api\/butler\/([^/]+)\/([^/]+)\/(restart|answer)$/.exec(path);
+    if (action && method === 'POST') {
+      const input = await readJson(req, 16 * 1024);
+      verify();
+      const row = rowOf(segment(action[1]), segment(action[2]));
+      if (action[3] === 'restart') await restart(row);
+      else await answer(row, input);
+      return reply({ row: view(row) });
+    }
+    throw new HttpError(405, 'Method not allowed.');
+  };
+
+  const timer = deps.tickMs === 0 ? undefined : setInterval(tick, deps.tickMs ?? 30_000);
+  timer?.unref?.();
+
+  return {
+    handle,
+    reconcile,
+    tick,
+    /** The rows as GET /api/butler answers them. */
+    view: () => [...rows.values()].map(view),
+    close(): void {
+      closed = true;
+      if (timer) clearInterval(timer);
+      for (const row of rows.values()) { clearTimer(row); detach(row); }
+    },
+  };
+}
+
+/** The memory type of a project's handbook part; its newest memory is the one in force. */
+export const projectHandbookType = 'rule.butler';
+const pfTimeoutMs = 20_000;
+
+/**
+ * What the butler reads through the station's pf: the project's model chain (`steps.<project>.default.models`, else the
+ * host default chain), the project handbook in AIHub, and the directory its shipped files are in (`_butler` beside the
+ * lanes the station runs).
+ */
+export function butlerPf(pf: Pf) {
+  const at = (pair: Pair) => ({ profile: pair.profile, cwd: pair.workspace });
+  return {
+    chain: (pair: Pair) => pf.cell('butler models', at(pair), async (_ctx, cli) => {
+      const own = loadWorkspaceYAML(pair.workspace)?.models?.get(pair.project)?.get(DefaultKey);
+      return own ?? cli.cfg.stepTiers?.get('default') ?? null;
+    }, { timeoutMs: pfTimeoutMs }),
+    dir: (pair: Pair) => pf.cell('butler files', at(pair), async (_ctx, cli) => {
+      const root = await stationWorkflowsDir(cli);
+      return root ? join(root, '_butler') : undefined;
+    }, { timeoutMs: pfTimeoutMs }).catch(() => undefined),
+    handbook: {
+      read: (pair: Pair) => pf.cell('butler handbook', at(pair), async ctx => {
+        const page = record(jsonOf(await recall(ctx, { project: pair.project, type: projectHandbookType, limit: 1, sort: 'updated' })));
+        const first = record(Array.isArray(page?.items) ? page.items[0] : undefined);
+        if (typeof first?.id !== 'string') return undefined;
+        const shown = await readMemory(ctx, first.id);
+        return { text: shown.body.toString('utf8'), ...(typeof first.updated_at === 'string' ? { updatedAt: first.updated_at } : {}) };
+      }, { timeoutMs: pfTimeoutMs }),
+      write: async (pair: Pair, text: string) => {
+        if (!text.trim()) throw new HttpError(400, '项目手册不能为空。', { ok: false, outcome: 'refused' });
+        await pf.cell('butler handbook write', at(pair), ctx => remember(ctx, { project: pair.project, type: projectHandbookType,
+          title: `${pair.project} 管家项目手册`, content: text }), { timeoutMs: pfTimeoutMs });
+      },
+    },
+  };
+}
