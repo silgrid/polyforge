@@ -165,7 +165,7 @@ import threading
 import time
 import traceback
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple
+from typing import AbstractSet, Any, Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -2537,9 +2537,9 @@ def run_e2e(gate: Gate, env_name: str) -> Tuple[Dict[str, Any], str]:
         return rec, "%s%s" % (why, ": " + clip(tail, 400) if tail else "")
     rec = {k: doc[k] for k in E2E_KEYS if k in doc}
     rec["env"] = env_name
-    tail = doc.get("log_tail")
-    if isinstance(tail, str) and tail:
-        gate.say("the e2e's output (tail, redacted):\n" + tail.rstrip("\n"))
+    out_tail = doc.get("log_tail")
+    if isinstance(out_tail, str) and out_tail:
+        gate.say("the e2e's output (tail, redacted):\n" + out_tail.rstrip("\n"))
     if rec["result"] in ("ok", "failed", "timeout"):
         return rec, ""
     return rec, "%s: %s" % (rec["result"], rec.get("detail") or "")
@@ -2733,14 +2733,14 @@ def triage_mode(a: argparse.Namespace, env: Dict[str, str], inv: Invocation, gat
     return code
 
 
-def triage_e2e(inv: Invocation, td: Dict[str, Any], e2e: Mapping[str, Any], pins: Pins, known: Sequence[str]) -> int:
+def triage_e2e(inv: Invocation, td: Dict[str, Any], e2e: Mapping[str, Any], pins: Pins, known: AbstractSet[str]) -> int:
     """The triage of a gate whose only red is its e2e: one unit, left out
     when an active known red carries it, else unattributed (a shared
     environment is not redeployed per landing to bisect it)."""
     env_name = str(e2e.get("env") or "")
     repo = str(e2e.get("repo") or (pins.gated[0] if pins.gated else ""))
     u: Dict[str, Any] = {"repo": repo, "command": E2E_COMMAND, "unit": "env:" + env_name}
-    is_known = knownred.id_of(u) in set(known)
+    is_known = knownred.id_of(u) in known
     u["class"] = CLASS_KNOWN_RED if is_known else CLASS_UNATTRIBUTED
     u["why"] = "the e2e on the shared environment %s failed: %s" % (env_name, e2e.get("detail") or e2e.get("result"))
     td["repos"] = [repo]
