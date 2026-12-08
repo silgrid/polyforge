@@ -8,10 +8,35 @@ removed, only while no container references them, as the engine does."""
 
 import os
 import shutil
+import subprocess
 import threading
+import unittest
 from typing import IO, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from pfstep.container import ContainerError, ContainerSpec, ImageIdentity, ImageMissing
+
+
+def image_path_with_go() -> str:
+    """The host PATH with the real go toolchain's bin directory first, for
+    a fake image whose commands call go. The fake runs them under env -i
+    with HOME=/root, where a version manager's shim (mise, asdf) on PATH
+    cannot find its installs and fails; the toolchain's own binary needs
+    no HOME. Raises unittest.SkipTest, saying why, when the host has no
+    usable go."""
+    host = os.environ.get("PATH", "/usr/bin:/bin")
+    if shutil.which("go") is None:
+        raise unittest.SkipTest("go is not on PATH: the fake image's go list cannot run")
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        c = subprocess.run(["go", "env", "GOROOT"], cwd=here, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise unittest.SkipTest("go env GOROOT did not run (%s): the fake image has no usable go" % e)
+    goroot = c.stdout.strip()
+    gobin = os.path.join(goroot, "bin")
+    if c.returncode != 0 or not goroot or not os.access(os.path.join(gobin, "go"), os.X_OK):
+        raise unittest.SkipTest("go env GOROOT gave no go binary (exit %d: %s): the fake image has no usable go"
+                                % (c.returncode, (c.stderr or c.stdout).strip()[-300:]))
+    return gobin + os.pathsep + host
 
 
 class FakeRuntime:
