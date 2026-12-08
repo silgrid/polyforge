@@ -48,7 +48,7 @@ function end(text) {
 
 const brain = catalog ? undefined : createBrain({ sessionId, harness: 'pi', selfTurn: work => queue(async () => {
   begin(undefined);
-  end(work());
+  end(await work());
 }) });
 
 let buffer = '';

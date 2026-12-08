@@ -40,9 +40,13 @@ function heard(user) {
   appendFileSync(transcript, `${JSON.stringify({ sessionId: id, type: 'user', message: { role: 'user', content: user } })}\n`);
 }
 
+/** A turn starts with its init: the host counts the session running from there. */
+function begin() {
+  emit({ type: 'system', subtype: 'init', model, tools: ['Bash', 'Read', 'Write', 'Edit'] });
+}
+
 function turn(text) {
   turns += 1;
-  emit({ type: 'system', subtype: 'init', model, tools: ['Bash', 'Read', 'Write', 'Edit'] });
   emit({ type: 'assistant', parent_tool_use_id: null, message: { id: `msg_${process.pid}_${turns}`, role: 'assistant', model,
     content: [{ type: 'text', text }], usage: { input_tokens: brain.tokens(), output_tokens: 10 } } });
   emit({ type: 'result', subtype: 'success', modelUsage: { [model]: { contextWindow: 1_000_000 } } });
@@ -54,7 +58,8 @@ const brain = createBrain({ sessionId: id, harness: 'claude', selfTurn: work => 
   tasks += 1;
   emit({ type: 'system', subtype: 'task_notification', task_id: `watch-${process.pid}-${tasks}`, status: 'completed', summary: 'watch.mjs' });
   heard('(task notification: watch.mjs)');
-  turn(work());
+  begin();
+  turn(await work());
 }) });
 
 const reply = (requestId, response) => emit({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } });
@@ -70,6 +75,7 @@ for await (const line of input) {
       : frame.message.content.filter(block => block.type === 'text').map(block => block.text).join('\n');
     void serial(async () => {
       heard(text);
+      begin();
       turn(brain.prompt(text));
     });
   } else if (frame.type === 'control_request') {

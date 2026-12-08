@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { laneGraph } from '../src/renderer/lane-graph.ts';
-import { butlerAttention, butlerView, runView } from '../src/renderer/butler-client.ts';
+import { butlerAttention, butlerView, openQuestions, runView } from '../src/renderer/butler-client.ts';
 import type { RunLaneStep } from '../src/renderer/butler-client.ts';
 
 const step = (id: string, extra: Partial<RunLaneStep> = {}): RunLaneStep =>
@@ -78,6 +78,16 @@ test('the button counts each pending question and each butler that is not runnin
   assert.deepEqual(rows.map(row => row.project), ['alpha', 'beta']);
   assert.equal(rows[0].pending.length, 1);
   assert.equal(butlerAttention(rows), 2);
+});
+
+test('a question answered while the butler\'s turn runs keeps its answer and no longer counts for the owner', { timeout: 5000 }, () => {
+  const { rows } = butlerView({ rows: [{ cell: 'default', project: 'alpha', state: 'running', generation: 1, pending: [
+    { id: 'q1', at: '2026-12-08T09:52:00Z', title: '选哪个？', options: [], answered: { reply: '选项 a「按建议」', at: '2026-12-08T09:53:00Z' } },
+    { id: 'q2', at: '2026-12-08T09:54:00Z', title: '还有一件', options: [], answered: { reply: '', at: 'never' } },
+  ] }] });
+  assert.deepEqual(rows[0].pending.map(item => item.answered), [{ reply: '选项 a「按建议」', at: '2026-12-08T09:53:00Z' }, undefined]);
+  assert.deepEqual(openQuestions(rows[0]).map(item => item.id), ['q2']);
+  assert.equal(butlerAttention(rows), 1);
 });
 
 test('a butler row takes the cell and project names the host takes, and drops the others', { timeout: 5000 }, () => {

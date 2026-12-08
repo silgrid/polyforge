@@ -6,7 +6,8 @@
 //
 // FAKE_BUTLER_CONTROL (inherited from the station) is the test's directory: pids/<session>, memory/<session>.json
 // (what the session learned, so a restarted process resumes it), tokens (the context the session reports),
-// turns.jsonl (one line per turn: its kind and what it did), errors.log (a fault of the fake itself).
+// turns.jsonl (one line per turn: its kind and what it did), errors.log (a fault of the fake itself), hold (while it
+// exists, a run-limit turn stays open: a test answers into a running turn).
 // FAKE_BUTLER_MINUTES, when set, runs the watcher with that run limit in place of the opening's --max-minutes, so a
 // test sees the limit's exit in seconds; the opening's own command is what the turn records.
 
@@ -40,7 +41,7 @@ function end(pid) {
 
 /**
  * One session's model. `selfTurn(work)` is the front end's turn of its own (the harness's wake): it runs `work`, which
- * answers the reply text, inside a turn.
+ * answers the reply text (or a promise of it), inside a turn.
  */
 export function createBrain({ sessionId, harness, selfTurn }) {
   const memoryFile = control ? join(control, 'memory', `${sessionId}.json`) : '';
@@ -67,7 +68,7 @@ export function createBrain({ sessionId, harness, selfTurn }) {
     memory.inherited = handover && handover[1].trim() !== '无' ? handover[1].trim() : '';
     // the items the last generation left open: their tickets, from the titles this rule set writes
     const open = /# 待你确认清单\n\n([\s\S]*?)\n\n/.exec(text)?.[1] ?? '';
-    for (const [, item, slug] of open.matchAll(/^- (q\d+)：(\S+) 的步骤在等人回答$/gm)) memory.asked[item] = slug;
+    for (const [, item, slug] of open.matchAll(/^- (q\d+)：(\S+) 的步骤在等人回答/gm)) memory.asked[item] = slug;
     remember();
   }
 
@@ -95,9 +96,18 @@ export function createBrain({ sessionId, harness, selfTurn }) {
   /** The watcher's exit, read as the handbook says: the run limit is only started again; events are judged. */
   function woken(code, out) {
     if (code === 75) {
-      record({ kind: 'renew', code, out: out.trim().split('\n')[0] ?? '' });
-      startWatch();
-      return '按手册只重起了盯事件脚本。';
+      const renew = () => {
+        record({ kind: 'renew', code, out: out.trim().split('\n')[0] ?? '' });
+        startWatch();
+        return '按手册只重起了盯事件脚本。';
+      };
+      const hold = control ? join(control, 'hold') : '';
+      if (!hold || !existsSync(hold)) return renew();
+      record({ kind: 'holding' });
+      return (async () => {
+        while (existsSync(hold)) await new Promise(resolve => setTimeout(resolve, 100));
+        return renew();
+      })();
     }
     if (!out.includes('# 本次事件')) {
       record({ kind: 'watch-exit', code });
