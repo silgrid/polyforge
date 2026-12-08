@@ -15,7 +15,7 @@ import { base, join } from '../gostd/filepath.ts';
 import { GoOSError } from '../gostd/oserr.ts';
 import { readFile } from '../gostd/fs.ts';
 import { load, loadUser, type Lane, type LoadResult } from './load.ts';
-import { SourceBuiltin } from './snapshot.ts';
+import { SourceInstalled } from './snapshot.ts';
 import { laneDirs, lanePresent, SharedDir, WorkflowFile } from './workflow.ts';
 import { laneCacheDir } from './lanecache.ts';
 
@@ -176,7 +176,7 @@ export class LaneSet {
   /** Resolve: the directory and source of the lane name in the set (built-in first, then installed, then user). */
   resolve(name: string): { dir: string; source: string; ok: boolean } {
     if (this.builtin === '') return { dir: '', source: '', ok: false };
-    if (lanePresent(this.builtin, name)) return { dir: join(this.builtin, name), source: SourceBuiltin, ok: true };
+    if (lanePresent(this.builtin, name)) return { dir: join(this.builtin, name), source: SourceInstalled, ok: true };
     const inst = this.installedLane(name);
     if (inst !== null) return { dir: inst.dir, source: SourcePublic, ok: true };
     if (this.user !== '' && lanePresent(this.user, name)) return { dir: join(this.user, name), source: SourceWorkspace, ok: true };
@@ -201,7 +201,7 @@ export class LaneSet {
   builtinLanes(): SetLane[] {
     return laneDirsIfAny(this.builtin).map((d) => {
       const { lane, errors } = load(d);
-      return { name: base(d), dir: d, source: SourceBuiltin, lane, errors, shadowed: false };
+      return { name: base(d), dir: d, source: SourceInstalled, lane, errors, shadowed: false };
     });
   }
 
@@ -216,7 +216,7 @@ export class LaneSet {
       const sl: SetLane = { name: l.name, dir: l.dir, source: SourcePublic, lane, errors, shadowed: false, version: l.version, hash: l.hash };
       if (lanePresent(this.builtin, l.name)) {
         sl.shadowed = true;
-        sl.shadowedBy = SourceBuiltin;
+        sl.shadowedBy = SourceInstalled;
       }
       return sl;
     });
@@ -236,7 +236,7 @@ export class LaneSet {
       }
       if (lanePresent(this.builtin, name)) {
         sl.shadowed = true;
-        sl.shadowedBy = SourceBuiltin;
+        sl.shadowedBy = SourceInstalled;
         const file = join(d, WorkflowFile);
         sl.errors = [{ code: CodeShadowsBuiltin, file, line: nameLine(file), path: 'name',
           message: 'a built-in lane is named ' + name + ': a user lane never shadows it, so every work item bound to ' + name + ' runs the built-in lane and this one never runs — rename it (its directory and name)' }, ...sl.errors];

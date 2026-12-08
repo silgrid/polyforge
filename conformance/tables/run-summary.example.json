@@ -7,9 +7,9 @@
     "project": "demo"
   },
   "lane": {
-    "source": "public",
+    "source": "installed",
     "name": "develop",
-    "version": 4,
+    "version": null,
     "hash": "sha256:5f0c1e2d",
     "max_rewinds": 2
   },

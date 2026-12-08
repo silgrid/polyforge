@@ -9,9 +9,6 @@
 
 export type { ResolvedLane, SceneHost } from './host.ts';
 export {
-  PinUnreadable, PublicLanes, capsulePins, cellPins, hostPins, installsTTLMs, looserKeys, type PublicLanesHub, type PublicLanesOptions,
-} from './publiclanes.ts';
-export {
   dirExists, ensureWorkItemFile, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs, sceneSeams,
   sealReadOnly, writeCapsuleGitignore,
 } from './scene.ts';

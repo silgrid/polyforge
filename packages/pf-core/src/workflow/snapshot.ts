@@ -7,8 +7,8 @@ import { join } from '../gostd/filepath.ts';
 import { readFile } from '../gostd/fs.ts';
 import { sortedGo } from '../gostd/text.ts';
 
-/** SourceBuiltin: the snapshot source of a lane the release ships. */
-export const SourceBuiltin = 'builtin';
+/** SourceInstalled: the snapshot source of a lane of the host's installed lanes (its workflows dir). */
+export const SourceInstalled = 'installed';
 
 /**
  * ContentHash: the sha256 of a snapshot's content — its files'

@@ -95,7 +95,7 @@ pf [--json] workflows market [--open | --close | --init [--url <market>]]
   `--close` stops it. Only when the owner asks; opening exposes every
   published lane of the AIHub — say so before running it.
   `--init` gives a host its first lanes: every official lane its release
-  names (a host ships no lane) is copied from the market (`--url`, else
+  names is copied from the market (`--url`, else
   the public AIHub) into this AIHub at that version and installed for
   every project; a lane already there is left as it is, and any lane it
   cannot take exits 1 naming why. It writes the AIHub: run it when the

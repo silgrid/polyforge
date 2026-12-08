@@ -35,10 +35,9 @@ import { TokenRegistry } from '@polyforge/pf-engine/token';
 import { defaultMaxConcurrentJobs, probePython, resolvePython } from '@polyforge/pf-core/config';
 import { lookPath } from '@polyforge/pf-core/exec';
 import { CellEngine, NeedsOperatorError, wipLimitMs, type HostServices } from './cell.ts';
-import { LaneCache, laneCacheRoot } from '@polyforge/pf-core/workflow';
-import { hostPins } from '@polyforge/pf-engine/runtime/scene';
 import { cellConfig, flagPinned, type CellBase, type CellConfig } from './cellconfig.ts';
 import { acquireDataDirLock, type DataDirLock } from './datalock.ts';
+import { InstalledLanesDir, isFactorySource, syncInstalled } from '@polyforge/pf-core/workflow';
 import { ENGINE_EXIT, EngineRefusal, type EngineHost, type EngineOptions } from './host.ts';
 import type { EngineLaunch } from './launch.ts';
 import { ENGINE_ROUTES, UpgradeDrain, type HarnessProvider, type HostView } from './status.ts';
@@ -61,6 +60,22 @@ function defaultConfigPath(env: EngineOptions['env'], home: string): string {
 }
 
 /** Go cli.DataDir over the injected environment: $POLYFORGE_DATA_DIR, else <home>/.local/share/polyforge. */
+/**
+ * installedLanes: the workflows dir the engine runs. A Bundle's (a factory source) is brought into the host's installed
+ * lanes under dataDir first and the engine runs those; any other (a development checkout) runs as it is. A start
+ * whose installed lanes cannot be written is refused; the next start tries again.
+ */
+function installedLanes(workflowsDir: string, dataDir: string): string {
+  if (!isFactorySource(workflowsDir)) return workflowsDir;
+  const local = join(dataDir, InstalledLanesDir);
+  try {
+    syncInstalled(workflowsDir, local);
+  } catch (err) {
+    throw new EngineRefusal(`the installed lanes ${local} were not brought up to the release's ${workflowsDir}: ${(err as Error).message}`, ENGINE_EXIT.FAILURE, { cause: err });
+  }
+  return local;
+}
+
 function defaultDataDir(env: EngineOptions['env'], home: string): string {
   const d = env['POLYFORGE_DATA_DIR'] ?? '';
   return d !== '' ? d : join(home, '.local', 'share', 'polyforge');
@@ -127,8 +142,6 @@ class Station implements EngineHost {
   readonly #build: (profile: string, file: FileConfig) => Promise<CellConfig>;
   readonly #python: string;
   readonly #pfDir: string;
-  /** the Host's cache of public workflow versions, one for every Cell (dev.31 REG-HOST) */
-  readonly #laneCache: LaneCache;
   #server: StationServer | null = null;
   #lock: DataDirLock | null = null;
   #shutdown: Promise<void> | null = null;
@@ -143,7 +156,6 @@ class Station implements EngineHost {
     this.#python = python;
     this.#pfDir = pfDir;
     this.#build = build;
-    this.#laneCache = new LaneCache(laneCacheRoot(dataDir));
     this.#harnesses = opts.harnesses ?? null;
     this.done = new Promise((res) => (this.#doneResolve = res));
     this.#hostSlots = new HostSlots(maxConcurrent > 0 ? maxConcurrent : defaultMaxConcurrentJobs(), () => this.#serving().map((c) => c.slotCell()));
@@ -265,9 +277,6 @@ class Station implements EngineHost {
       piEnv: () => this.#opts.piEnv?.() ?? {},
       pfDir: this.#pfDir,
       dataDir: this.dataDir,
-      laneCache: this.#laneCache,
-      // R1: one cache for the Host, so its keep set is every serving Cell's pins, not the downloading Cell's alone
-      pinnedHashes: () => hostPins(this.#serving().map((c) => () => c.pinnedHashes())),
       log: (line: string) => this.#opts.log(line),
       now: () => this.#now(),
     };
@@ -340,8 +349,6 @@ class Station implements EngineHost {
     } catch (err) {
       throw new EngineRefusal((err as Error).message, ENGINE_EXIT.FAILURE, { cause: err });
     }
-    // a public workflow download a kill -9 cut short left only its temporary directory: it goes, the next claim fetches again
-    await this.#laneCache.sweepTemps().catch((err: unknown) => log(`station: the lane cache's leftover downloads were not swept: ${(err as Error).message}`));
     await recoverDeploys(this.dataDir, this.#now(), log).catch((err: unknown) => log(`station: the interrupted environment deploys were not recovered: ${(err as Error).message}`));
     try {
       await stampServedLayout(this.dataDir, this.#now());
@@ -429,7 +436,7 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions)
     throw new EngineRefusal((err as Error).message, ENGINE_EXIT.NEEDS_OPERATOR, { cause: err });
   }
   const displayName = launch.displayName !== '' ? launch.displayName : hostname();
-  const workflowsDir = resolve(opts.cwd, launch.workflowsDir !== '' ? launch.workflowsDir : 'workflows');
+  const workflowsDir = installedLanes(resolve(opts.cwd, launch.workflowsDir !== '' ? launch.workflowsDir : 'workflows'), dataDir);
   // the Host-only [daemon] knobs: an explicit flag (tests/dev) beats the table
   const set_ = launch.set;
   const ms = (ns: bigint): number => Number(ns / 1_000_000n);

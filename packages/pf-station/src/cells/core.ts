@@ -93,11 +93,10 @@ export interface CellPorts {
   /** Go d.reportUserLanes */
   reportUserLanes(): void;
   /**
-   * What a bind of project's work item to lane carries (dev.31 REG-HOST: the lane set over the project's installs read
-   * fresh): its pin (null when this host cannot resolve the lane — the bind goes on with no pin) and whether the lane
-   * declares `exclusive: true`, an installed public lane's included.
+   * Whether the lane project's work item is bound to declares `exclusive: true` in this host's lane set (false when
+   * it does not resolve). A bind writes no pin: the first claim pins the lane on the host that runs it.
    */
-  laneBinding(project: string, lane: string): Promise<workflow.LaneBinding>;
+  laneExclusive(project: string, lane: string): Promise<boolean>;
   /** the heartbeat's live jobs (FLEET, dev.31): this Cell's GET /status rows projected (engine/live.ts) */
   liveJobs(): Promise<api.MachineLiveJob[]>;
   /** the heartbeat's live slots: this Cell's job ceiling, held and pending slots, its task limit and running tasks */

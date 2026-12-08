@@ -49,12 +49,14 @@ import (
 	"regexp"
 )
 
-// Lane pin sources: a built-in lane (the claiming host's Bundle), a
-// workspace-local lane (only a host mapping that workspace runs it) and a
-// public workflow version from the registry.
+// Lane pin sources: a lane of the executing host's installed lanes, by
+// content hash, and a workspace-local lane (only a host mapping that
+// workspace runs it). Builtin and Public are the sources stored pins of
+// earlier releases carry: read, never written.
 const (
-	LaneSourceBuiltin   = "builtin"
+	LaneSourceInstalled = "installed"
 	LaneSourceWorkspace = "workspace"
+	LaneSourceBuiltin   = "builtin"
 	LaneSourcePublic    = "public"
 )
 

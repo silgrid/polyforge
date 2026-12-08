@@ -74,30 +74,15 @@ func (e *laneEnv) mustRetiredSchedule(t *testing.T, name string) api.WorkflowVer
 	return v
 }
 
-func (e *laneEnv) createIn(t *testing.T, project, bundle string, pin *api.LanePin) (int, []byte, api.WorkItem) {
-	t.Helper()
-	var wi api.WorkItem
-	code, raw := e.do(t, "POST", "/api/v1/work-items", e.alice,
-		map[string]any{"project": project, "goal": "pinned " + bundle, "bundle_name": bundle, "lane_pin": pin}, &wi)
-	return code, raw, wi
-}
-
 func TestLaneInstallServesEveryProject(t *testing.T) {
 	e := newLaneEnv(t)
 	v1 := e.mustPublish(t, e.alice, "demo", regLane("v1"), 0)
-	for _, project := range []string{"alpha", "beta"} {
-		code, body, _ := e.createIn(t, project, "demo", publicPin(v1))
-		e.wantErr(t, "a pin before the install in "+project, code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
-	}
 	code, body, res := e.install(t, e.maint, "demo", api.WorkflowInstallRequest{})
 	if code != http.StatusOK || res.Install.Version != 1 || res.Install.ProjectID != "" || res.Install.Kind != api.WorkflowKindLane {
 		t.Fatalf("alpha's maintainer installs the lane: %d %s", code, body)
 	}
 	for _, project := range []string{"alpha", "beta"} {
-		code, body, wi := e.createIn(t, project, "demo", publicPin(v1))
-		if code != http.StatusCreated || wi.LanePin == nil || *wi.LanePin != *publicPin(v1) {
-			t.Fatalf("a pin after the one install in %s: %d %s", project, code, body)
-		}
+		wi := e.storedPinIn(t, e.alice, project, "demo", publicPin(v1))
 		if code, body := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/claim", e.key,
 			map[string]string{"session_id": "s-" + project, "machine_id": "m1"}, nil); code != http.StatusOK {
 			t.Fatalf("claim in %s: %d %s", project, code, body)
@@ -116,8 +101,6 @@ func TestLaneInstallServesEveryProject(t *testing.T) {
 	}
 	code, body = e.do(t, "DELETE", "/api/v1/lane-installs/demo", e.bmaint, nil, nil)
 	e.wantErr(t, "uninstall again", code, body, api.ErrCoreNotFound, "", http.StatusNotFound)
-	code, body, _ = e.createIn(t, "beta", "demo", publicPin(v1))
-	e.wantErr(t, "a pin after the uninstall", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
 }
 
 func TestLaneInstallGate(t *testing.T) {
@@ -160,8 +143,8 @@ func TestLaneInstallRepinsWhereTheInstallerMaintains(t *testing.T) {
 	e := newLaneEnv(t)
 	v1 := e.mustPublish(t, e.alice, "demo", regLane("v1"), 0)
 	e.install(t, e.key, "demo", api.WorkflowInstallRequest{})
-	_, _, inAlpha := e.createIn(t, "alpha", "demo", publicPin(v1))
-	_, _, inBeta := e.createIn(t, "beta", "demo", publicPin(v1))
+	inAlpha := e.storedPinIn(t, e.alice, "alpha", "demo", publicPin(v1))
+	inBeta := e.storedPinIn(t, e.alice, "beta", "demo", publicPin(v1))
 	v2 := e.mustPublish(t, e.alice, "demo", regLane("v2"), 1)
 	code, body, res := e.install(t, e.maint, "demo", api.WorkflowInstallRequest{RepinUnclaimed: true})
 	if code != http.StatusOK || res.Install.Version != 2 || !slices.Equal(res.Repinned, []string{inAlpha.ID}) {

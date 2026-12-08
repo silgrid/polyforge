@@ -114,7 +114,7 @@
       "path": "sync/materialized.json",
       "kind": "file",
       "mode": "0444",
-      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"installed\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
      },
      {
       "path": "workflows",
@@ -329,7 +329,7 @@
       "path": "sync/materialized.json",
       "kind": "file",
       "mode": "0444",
-      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"installed\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
      },
      {
       "path": "workflows",
@@ -576,7 +576,7 @@
       "path": "sync/materialized.json",
       "kind": "file",
       "mode": "0444",
-      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"installed\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
      },
      {
       "path": "workflows",
@@ -808,7 +808,7 @@
       "path": "sync/materialized.json",
       "kind": "file",
       "mode": "0444",
-      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"installed\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
      },
      {
       "path": "workflows",
@@ -964,7 +964,7 @@
       "path": "sync/materialized.json",
       "kind": "file",
       "mode": "0444",
-      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 0,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:f96a50c146e6e1985f99e14f4e70b69a15d661eebc8b325c1f63c399315bccd7\",\n  \"targets\": [\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.md\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 0,\n  \"source\": \"installed\",\n  \"content_hash\": \"sha256:f96a50c146e6e1985f99e14f4e70b69a15d661eebc8b325c1f63c399315bccd7\",\n  \"targets\": [\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.md\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
      },
      {
       "path": "workflows",
@@ -1116,7 +1116,7 @@
       "path": "sync/materialized.json",
       "kind": "file",
       "mode": "0444",
-      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 9,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:dab072125a3f14fca65c3de44b7dd52570baa51b49bd5534de07a117d8ed6327\",\n  \"targets\": [\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 9,\n  \"source\": \"installed\",\n  \"content_hash\": \"sha256:dab072125a3f14fca65c3de44b7dd52570baa51b49bd5534de07a117d8ed6327\",\n  \"targets\": [\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
      },
      {
       "path": "workflows",
@@ -1257,7 +1257,7 @@
       "path": "sync/materialized.json",
       "kind": "file",
       "mode": "0444",
-      "text": "{\n  \"bundle_name\": \"two-step\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:f906f155a1f02a5b6249fac9aa3bb1c42bb8d708190b5ad575c64271f4c8f538\",\n  \"targets\": [\n    \"workflows/_rendered/deliver.md\",\n    \"workflows/_rendered/plan.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/two-step/steps/plan.md\",\n    \"workflows/two-step/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+      "text": "{\n  \"bundle_name\": \"two-step\",\n  \"contract\": 1,\n  \"source\": \"installed\",\n  \"content_hash\": \"sha256:f906f155a1f02a5b6249fac9aa3bb1c42bb8d708190b5ad575c64271f4c8f538\",\n  \"targets\": [\n    \"workflows/_rendered/deliver.md\",\n    \"workflows/_rendered/plan.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/two-step/steps/plan.md\",\n    \"workflows/two-step/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
      },
      {
       "path": "workflows",
@@ -2248,7 +2248,7 @@
       "path": "sync/materialized.json",
       "kind": "file",
       "mode": "0444",
-      "text": "{\n  \"bundle_name\": \"empty\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:56c5bed39566dcca98d2da628610db6c6cc61e15d1de057b704344bb6f2fadc9\",\n  \"targets\": [\n    \"workflows/_rendered/close.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/close.md\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/empty/README.md\",\n    \"workflows/empty/notes/a.md\",\n    \"workflows/empty/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+      "text": "{\n  \"bundle_name\": \"empty\",\n  \"contract\": 1,\n  \"source\": \"installed\",\n  \"content_hash\": \"sha256:56c5bed39566dcca98d2da628610db6c6cc61e15d1de057b704344bb6f2fadc9\",\n  \"targets\": [\n    \"workflows/_rendered/close.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/close.md\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/empty/README.md\",\n    \"workflows/empty/notes/a.md\",\n    \"workflows/empty/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
      },
      {
       "path": "workflows",
@@ -2550,7 +2550,7 @@
       "path": "sync/materialized.json",
       "kind": "file",
       "mode": "0444",
-      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"installed\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
      },
      {
       "path": "workflows",

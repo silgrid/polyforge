@@ -307,9 +307,6 @@ function deepEqualJSON(a: unknown, b: unknown): boolean {
   return ka.every((k) => Object.hasOwn(b, k) && deepEqualJSON((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
-/** The pin a bind of project's work item to lane writes (the Cell's lanePin); null when none resolves. */
-export type LanePinOf = (project: string, lane: string) => Promise<api.LanePin | null>;
-
 /** The client the sink writes through: the Cell's (Go stepHubSink.client). */
 type SinkHub = Pick<AihubClient, 'listWorkItems' | 'createWorkItem' | 'writeAttrs' | 'getWorkItem'> & Partial<Pick<AihubClient, 'createWorkItemStamped'>>;
 
@@ -334,17 +331,15 @@ export async function stepFileSource(hub: Pick<AihubClient, 'getWorkItem'>, wi: 
  * work item filed idempotently by its key's body line (fileKeyed), and the signed attrs write, tolerating its own
  * repeat.
  */
-export function stepHubSink(hub: SinkHub | StepHub | null, lanePin: LanePinOf | null = null, sourceOf: ((step: string) => Promise<string>) | null = null): Sink {
+export function stepHubSink(hub: SinkHub | StepHub | null, sourceOf: ((step: string) => Promise<string>) | null = null): Sink {
   const client = (): SinkHub => {
     if (hub === null) throw new Error("this daemon's aihub client cannot make a step's hub writes");
     return hub;
   };
   return {
-    // a step's filing pins its lane as the station's create proxy does (dev.31 REG-HOST; none resolves: no pin)
     async file(_signal, op, step) {
-      const pin = lanePin === null || !op.lane ? null : await lanePin(op.project ?? '', op.lane).catch(() => null);
       const source = sourceOf === null ? '' : await sourceOf(step);
-      return fileKeyed(client(), op.project ?? '', op.lane ?? '', op.key ?? '', op.goal ?? '', op.content ?? '', op.priority ?? '', op.labels ?? null, pin, source, op.relations ?? null);
+      return fileKeyed(client(), op.project ?? '', op.lane ?? '', op.key ?? '', op.goal ?? '', op.content ?? '', op.priority ?? '', op.labels ?? null, source, op.relations ?? null);
     },
     /**
      * Writes op's attrs key through AIHub's signed PATCH /work-items/{id}/attrs. A fence refusal (CORE-409) whose

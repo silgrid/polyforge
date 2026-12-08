@@ -13,7 +13,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { ChildrenJSON, EpicResumeJSON, TargetBranchJSON } from '@polyforge/pf-core/capsule';
 import { asPfError } from '@polyforge/pf-core/errors';
-import { ContractVersion, SourceBuiltin, SourceWorkspace, contentHash, laneDirs, loadStrict, readDefinition, splitFrontmatter } from '@polyforge/pf-core/workflow';
+import { ContractVersion, SourceInstalled, SourceWorkspace, contentHash, laneDirs, loadStrict, readDefinition, splitFrontmatter } from '@polyforge/pf-core/workflow';
 import { commitPush } from '../../src/gitops/index.ts';
 import {
   RelMaterializeMarker, epicChildrenProvider, materializationComplete, materialize, prepareCapsule, sealReadOnly,
@@ -247,7 +247,7 @@ test('TestMaterializeSetCompleteShape', { timeout: 60_000 }, async (t) => {
   const m = marker(j.capsuleDir);
   assert.equal(m.bundle_name, 'demo-bundle');
   assert.equal(m.contract, ContractVersion);
-  assert.equal(m.source, SourceBuiltin);
+  assert.equal(m.source, SourceInstalled);
   assert.equal(m.content_hash, contentHash(j.capsuleDir, m.targets));
   assert.deepEqual(m.targets, want);
   assert.ok(fs.readFileSync(path.join(j.capsuleDir, '.gitignore'), 'utf8').split('\n').includes('/sync/'));
@@ -532,7 +532,7 @@ test('TestW433UserLaneNeverShadowsABuiltin', { timeout: 60_000 }, async (t) => {
   const s = await g.start('wi_w433s', 'pa');
   const lane = loadStrict(path.join(s.capsuleDir, 'workflows', 'demo-bundle'));
   assert.ok(lane.steps.some((x) => x.id === 'builtin-step') && !lane.steps.some((x) => x.id === 'alpha'));
-  assert.equal(marker(s.capsuleDir).source, SourceBuiltin);
+  assert.equal(marker(s.capsuleDir).source, SourceInstalled);
 });
 
 

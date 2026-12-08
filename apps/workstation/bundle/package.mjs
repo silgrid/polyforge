@@ -438,16 +438,11 @@ const usage = 'Usage: node package.mjs --version V --channel C --arch amd64|arm6
   + '  [--official-history PREVIOUS_OFFICIAL_JSON] < PRIVATE_KEY_PEM';
 const single = ['version', 'channel', 'arch', 'pf-artifact', 'aihub-sha256', 'web', 'out', 'published', 'requires-base', 'key-name', 'expect-key-id', 'launcher',
   'migrate', 'stage0', 'security', 'official-history'];
-/** The official lane set (pf-core workflow/official.ts) the Bundle carries in place of the lanes, covered by its signature. */
-export const OFFICIAL_ENTRY = 'workflows/_official.json';
 /**
- * Whether a workflows entry of the pf artifact rides in the Bundle: the `_`-trees (shared tree, schemas, authoring
- * kit) do; a lane does not — a host installs the official lanes from a market, and the
- * official set, built from the artifact's lanes, names their versions.
+ * The official set (pf-core workflow/official.ts) of the factory lanes the Bundle carries, covered by its signature: a
+ * host's start installs the lanes and tells an untouched one from an edited one by it (workflow/installed.ts).
  */
-export function bundledWorkflow(name) {
-  return /^workflows\/_[^/]*\//.test(name);
-}
+export const OFFICIAL_ENTRY = 'workflows/_official.json';
 const required = ['version', 'channel', 'arch', 'pf-artifact', 'aihub-sha256', 'web', 'out', 'published', 'requires-base', 'key-name'];
 
 function parseArgs(args) {
@@ -514,8 +509,7 @@ async function main(args) {
     throw new Error('Expected at least one workflows/<lane>/workflow.yaml file.');
   }
   if (workflowEntries.some(entry => entry[1] === OFFICIAL_ENTRY)) throw new Error(`${OFFICIAL_ENTRY} is written by the packer, not taken from the pf artifact.`);
-  const shippedWorkflows = workflowEntries.filter(entry => bundledWorkflow(entry[1]));
-  if (!shippedWorkflows.some(entry => entry[1].startsWith('workflows/_shared/'))) throw new Error('Expected workflows/_shared/, the tree every lane falls back on.');
+  if (!workflowEntries.some(entry => entry[1].startsWith('workflows/_shared/'))) throw new Error('Expected workflows/_shared/, the tree every lane falls back on.');
   // skills/polyforge and skills/output-format come from the commit that built pf, like workflows/.
   const skillEntries = [];
   for (const name of artifactSkills) {
@@ -535,7 +529,7 @@ async function main(args) {
   try {
     const official = await officialEntry(workflows, version, o['official-history'], built);
     await pack({ o, version, channel, arch, base, stage0, security, origins, artifact, web, launcherInput, migrateInput, built,
-      entries: [pf, aihub, webIndex, ...webEntries, ...shippedWorkflows, official, ...skillEntries], stamp });
+      entries: [pf, aihub, webIndex, ...webEntries, ...workflowEntries, official, ...skillEntries], stamp });
   } finally { await rm(built, { recursive: true, force: true }); }
 }
 

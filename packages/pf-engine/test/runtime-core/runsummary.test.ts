@@ -34,7 +34,7 @@ async function fixture(dir: string): Promise<void> {
   };
   await put('capsule.json', { work_item_id: 'wi_rs1', capsule_id: 'cap_rs1', project: 'demo', bundle_name: 'demo', repos: {}, created_at: '2026-12-07T08:00:00Z' });
   await put('runtime-state/work-item.json', { id: 'wi_rs1', slug: 'demo#7', project: 'demo', goal: 'g', content: null, labels: null, priority: 'normal', milestone: null, bundle_name: 'demo', updated_at: 't' });
-  await put('sync/materialized.json', { bundle_name: 'demo', contract: 1, source: 'builtin', content_hash: 'sha256:0123abcd', targets: [], completed_at: '2026-12-07T08:00:30Z' });
+  await put('sync/materialized.json', { bundle_name: 'demo', contract: 1, source: 'installed', content_hash: 'sha256:0123abcd', targets: [], completed_at: '2026-12-07T08:00:30Z' });
   await put('workflows/demo/workflow.yaml', 'contract: 1\nname: demo\ndescription: A test lane.\nmax_rewinds: 2\nsteps:\n  - id: build\n  - id: review\n    gate: true\n    on_fail: { target: build }\n  - id: verification\n  - id: merge\n    skippable: true\n');
   await put('runtime-state/execution.json', {
     capsule_id: 'cap_rs1', work_item_id: 'wi_rs1', current_step: 'verification', workflow_status: 'blocked',
@@ -69,14 +69,14 @@ test('buildRunSummary: the capsule records as one pf-run-summary/1 document (the
   try {
     await fixture(dir);
     const s = await buildRunSummary({
-      capsuleDir: dir, bundle: 'demo', outcome: 'parked', reason: '', machine: 'm-rs', laneVersion: 9,
+      capsuleDir: dir, bundle: 'demo', outcome: 'parked', reason: '', machine: 'm-rs',
       notes: { total: 2, by_kind: { decision: 1, notice: 1 }, by_state: { pending: 1, follow_up: 1 } },
       endedAt: '2026-12-07T09:00:00Z', writtenAt: '2026-12-07T09:00:00Z',
     });
     const text = JSON.stringify(s, null, 2) + '\n';
     if (process.env['PF_RECORD_GOLDEN'] === '1') await writeFile(builtGolden, text);
     assert.equal(text, await readFile(builtGolden, 'utf8'), 'the built summary differs from conformance/tables/run-summary.built.json (PF_RECORD_GOLDEN=1 rewrites it)');
-    assert.equal(s.lane.version, null, 'a built-in lane carries no registry version');
+    assert.equal(s.lane.version, null, 'a lane carries no registry version');
     assert.deepEqual(s.steps.map((x) => `${x.step}/${x.round}/${x.status}`), ['build/1/done', 'review/1/fail', 'build/2/done', 'review/2/done', 'verification/1/fail', 'merge/0/skipped']);
     assert.equal(s.steps[1]!.duration_s, 510);
     assert.equal(s.steps[4]!.ended_at, null);
@@ -98,7 +98,7 @@ test('buildRunSummary: rewind, cancel and waive sections go to events, each kind
       section({ step: 'merge', round: 1, spawn: 1, startedAt: '2026-12-07T08:52:00Z', endedAt: '2026-12-07T08:52:30Z', duration: '30s', model: 'claude:opus', status: 'cancel', language: 'en', usage: { ...usage(0, 0), known: false } });
     await writeFile(join(dir, 'artifacts/handoff.md'), (await readFile(join(dir, 'artifacts/handoff.md'), 'utf8')) + extra);
     const s = await buildRunSummary({
-      capsuleDir: dir, bundle: 'demo', outcome: 'parked', reason: '', machine: 'm-rs', laneVersion: null, notes: null,
+      capsuleDir: dir, bundle: 'demo', outcome: 'parked', reason: '', machine: 'm-rs', notes: null,
       endedAt: '2026-12-07T09:00:00Z', writtenAt: '2026-12-07T09:00:00Z',
     });
     assert.deepEqual(s.events.rewind.map((x) => `${x.step}/${x.round}/${x.dispatch}`), ['verification/1/2']);

@@ -41,6 +41,7 @@ export type CrashpointFamily =
   | "seal.summary-written"
   | "seal.wrapping"
   | "lanes.cache.staged"
+  | "installed.lane-swapping"
   | "supersede.between";
 
 export interface CrashpointInfo {
@@ -94,4 +95,6 @@ export const CRASHPOINTS: readonly CrashpointInfo[] = [
   { point: "seal.summary-written", family: "seal.summary-written", package: "packages/pf-engine/src/runtime/core", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
   // a release (supersede) between its two durable writes, the event and the dropped record: the next start must still show the event
   { point: "supersede.between", family: "supersede.between", package: "packages/pf-engine/src/runtime/core", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
+  // TS only: an installed lane being swapped for the release's, its old directory set aside and the new one not yet in place
+  { point: "installed.lane-swapping", family: "installed.lane-swapping", package: "packages/pf-core/src/workflow", file: "packages/pf-core/src/workflow/installed.ts", ts: true },
 ];

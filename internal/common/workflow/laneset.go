@@ -69,7 +69,7 @@ func (s LaneSet) Resolve(name string) (dir, source string, ok bool) {
 		return "", "", false
 	}
 	if LanePresent(s.Builtin, name) {
-		return filepath.Join(s.Builtin, name), SourceBuiltin, true
+		return filepath.Join(s.Builtin, name), SourceInstalled, true
 	}
 	if s.User != "" && LanePresent(s.User, name) {
 		return filepath.Join(s.User, name), SourceWorkspace, true
@@ -144,7 +144,7 @@ func (s LaneSet) builtinLanes() ([]SetLane, error) {
 	out := make([]SetLane, 0, len(dirs))
 	for _, d := range dirs {
 		lane, errs := Load(d)
-		out = append(out, SetLane{Name: filepath.Base(d), Dir: d, Source: SourceBuiltin, Lane: lane, Errors: errs})
+		out = append(out, SetLane{Name: filepath.Base(d), Dir: d, Source: SourceInstalled, Lane: lane, Errors: errs})
 	}
 	return out, nil
 }

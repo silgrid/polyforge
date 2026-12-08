@@ -1,20 +1,23 @@
-// lanepin.ts — a work item's lane pin (polyforge#286 dev.31 REG-HOST; design inv/dev31/workflow-design.md §5.3
-// rules 1–2; docs/reference/workflow-contract.md, "Pinned lanes"): which lane a work item runs, written when it is
-// bound to a lane (the station's create and re-bind proxy, a step's keyed filing) and frozen by its first claim.
+// lanepin.ts — a work item's lane pin (docs/reference/workflow-contract.md, "Pinned lanes"): which lane version a
+// work item runs, written by its first claim on the host that executes it and frozen from then on.
 //
-//   {source: builtin, name}                 the claiming host's Bundle lane, else its installed official lane of that name
-//   {source: public, name, version, hash}   one public workflow version, fetched by its content hash
-//   {source: workspace, name, hash}         a workspace's user lane (hash: its directory's content when bound)
+//   {source: installed, name, hash}   a lane of the executing host's installed lanes (hash: its content when claimed)
+//   {source: workspace, name, hash}   a workspace's user lane (hash: its content when claimed)
+//
+// A stored pin of an earlier release (builtin, public) runs the same-named installed lane; a claim records the change.
+// That reading goes once no unclaimed work item can carry such a pin (the store refuses to write one).
 
 import * as fs from 'node:fs';
 import type { LanePin } from '../contract/gen/api.ts';
 import { join } from '../gostd/filepath.ts';
-import { contentHash, SourceBuiltin } from './snapshot.ts';
-import { SourcePublic, SourceWorkspace, loadLane, type InstalledLane, type LaneSet } from './laneset.ts';
+import { contentHash, SourceInstalled } from './snapshot.ts';
+import { SourcePublic, SourceWorkspace, loadLane, type LaneSet } from './laneset.ts';
 import { asLoadError } from './contract.ts';
-import { officialHere } from './official.ts';
 import { lanePresent } from './workflow.ts';
 import type { Lane } from './load.ts';
+
+/** SourceBuiltinPin: the pin source of a built-in lane, which stored pins of earlier releases carry (read, never written). */
+export const SourceBuiltinPin = 'builtin';
 
 /** laneDirFiles: every regular file under a lane directory, as lane-relative slash paths. */
 export function laneDirFiles(dir: string): string[] {
@@ -32,80 +35,42 @@ export function laneDirHash(dir: string): string {
   return contentHash(dir, laneDirFiles(dir));
 }
 
-/** pinFor: the pin of the lane name as set resolves it, null when the set does not carry it (or its directory is unreadable). */
+/** pinFor: the pin a first claim writes for the lane name as set resolves it; null when the set does not carry it (or it is unreadable). */
 export function pinFor(set: LaneSet, name: string): LanePin | null {
   const r = set.resolve(name);
-  if (!r.ok) return null;
-  if (r.source === SourceBuiltin) return { source: SourceBuiltin, name };
-  if (r.source === SourcePublic) {
-    const inst = set.installedLane(name);
-    return inst === null ? null : { source: SourcePublic, name, version: inst.version, hash: inst.hash };
+  if (!r.ok || (r.source !== SourceInstalled && r.source !== SourceWorkspace)) return null;
+  try {
+    return { source: r.source, name, hash: laneDirHash(r.dir) };
+  } catch {
+    return null;
   }
-  if (r.source === SourceWorkspace) {
-    try {
-      return { source: SourceWorkspace, name, hash: laneDirHash(r.dir) };
-    } catch {
-      return null;
-    }
-  }
-  return null;
 }
 
-/** LaneBinding: what a bind of a work item to a lane carries — its pin and whether the lane holds one open item per project. */
-export interface LaneBinding {
-  pin: LanePin | null;
-  /** the lane declares `exclusive: true` (any source: built-in, installed public, user) */
-  exclusive: boolean;
-}
-
-/** bindingFor: the pin of the lane name as set resolves it and its `exclusive` declaration (false when it does not load). */
-export function bindingFor(set: LaneSet, name: string): LaneBinding {
-  const pin = pinFor(set, name);
-  if (pin === null) return { pin: null, exclusive: false };
-  let exclusive = false;
+/** laneExclusive: the lane name as set resolves it declares `exclusive: true` (false when it does not load). */
+export function laneExclusive(set: LaneSet, name: string): boolean {
   try {
     const { lane, error } = set.load(name);
-    exclusive = error === null && lane !== null && lane.exclusive;
+    return error === null && lane !== null && lane.exclusive;
   } catch {
-    exclusive = false;
+    return false;
   }
-  return { pin, exclusive };
 }
 
 /**
- * pinnedLaneDir: where the lane a pin names is read in set — a built-in pin the set's built-in lane (else its stand-in
- * install, builtinStandIn, from the directory publicDir answers), a workspace pin
- * the set's user lane, a public pin the directory publicDir answers for its version (null when absent there, or when
- * a built-in lane carries the name: not selectable here). null when the set does not carry it.
+ * pinnedLaneDir: where the lane a pin names is read in set — a workspace pin the set's user lane, any other the
+ * installed lane of its name (an installed pin's hash may differ: the lane runs as it is here and the claim records
+ * it). null when the set does not carry it, or for a source this pf does not know.
  */
-export function pinnedLaneDir(set: LaneSet, bundle: string, pin: LanePin, publicDir: (name: string, hash: string) => string | null): { dir: string; source: string } | null {
+export function pinnedLaneDir(set: LaneSet, bundle: string, pin: LanePin): { dir: string; source: string } | null {
   if (set.builtin === '') return null;
-  if (pin.source === SourceBuiltin) {
-    if (lanePresent(set.builtin, bundle)) return { dir: join(set.builtin, bundle), source: SourceBuiltin };
-    const inst = builtinStandIn(set, bundle);
-    const dir = inst === null ? null : publicDir(inst.name, inst.hash);
-    return dir === null ? null : { dir, source: SourcePublic };
-  }
   if (pin.source === SourceWorkspace) return set.user !== '' && lanePresent(set.user, bundle) ? { dir: join(set.user, bundle), source: SourceWorkspace } : null;
-  if (pin.source !== SourcePublic || lanePresent(set.builtin, bundle)) return null;
-  const dir = publicDir(pin.name, pin.hash ?? '');
-  return dir === null ? null : { dir, source: SourcePublic };
+  if (pin.source !== SourceInstalled && pin.source !== SourceBuiltinPin && pin.source !== SourcePublic) return null;
+  return lanePresent(set.builtin, bundle) ? { dir: join(set.builtin, bundle), source: SourceInstalled } : null;
 }
 
-/**
- * builtinStandIn: what a built-in pin of name runs when this host's Bundle ships no such lane — the project's install
- * of that name, provided the Bundle's official set names its content hash (this release's or an earlier one's), so it
- * is the lane a release shipped under that name. null otherwise: the work item stays queued.
- */
-export function builtinStandIn(set: LaneSet, name: string): InstalledLane | null {
-  if (set.builtin === '' || lanePresent(set.builtin, name)) return null;
-  const inst = set.installedLane(name);
-  return inst !== null && officialHere(set.builtin, inst.hash) !== null ? inst : null;
-}
-
-/** pinnedLane: the lane a pin names, loaded over set's built-in shared tree; null when not carried or it does not load. */
-export function pinnedLane(set: LaneSet, bundle: string, pin: LanePin, publicDir: (name: string, hash: string) => string | null): Lane | null {
-  const r = pinnedLaneDir(set, bundle, pin, publicDir);
+/** pinnedLane: the lane a pin names, loaded over set's shared tree; null when not carried or it does not load. */
+export function pinnedLane(set: LaneSet, bundle: string, pin: LanePin): Lane | null {
+  const r = pinnedLaneDir(set, bundle, pin);
   if (r === null) return null;
   try {
     const { lane, errors } = loadLane(r.dir, r.source, set.shared());
@@ -115,11 +80,11 @@ export function pinnedLane(set: LaneSet, bundle: string, pin: LanePin, publicDir
   }
 }
 
-/** pinText: a pin as a person reads it — builtin:develop, public:my-lane@v3, workspace:mine#sha256:… */
+/** pinText: a pin as a person reads it — installed:develop#sha256:…, workspace:mine#sha256:… (builtin:develop, public:x@v3 stored earlier) */
 export function pinText(pin: LanePin | null | undefined): string {
   if (pin === null || pin === undefined) return 'none';
   if (pin.source === SourcePublic) return `public:${pin.name}@v${pin.version ?? 0}`;
-  if (pin.source === SourceWorkspace) return `workspace:${pin.name}#${pin.hash ?? ''}`;
+  if (pin.source === SourceInstalled || pin.source === SourceWorkspace) return `${pin.source}:${pin.name}#${pin.hash ?? ''}`;
   return `${pin.source}:${pin.name}`;
 }
 

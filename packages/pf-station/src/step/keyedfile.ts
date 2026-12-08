@@ -43,7 +43,6 @@ export async function fileKeyed(
   content: string,
   priority: string,
   labels: string[] | null,
-  pin: api.LanePin | null = null,
   source = '',
   relations: Relation[] | null = null,
 ): Promise<string> {
@@ -63,7 +62,6 @@ export async function fileKeyed(
   }
   const req = {
     project, goal, content, priority, labels, bundle_name: bundle,
-    ...(pin !== null ? { lane_pin: pin } : {}),
     ...(relations !== null && relations.length > 0 ? { relations } : {}),
   };
   // the station's stamp rides a signed create; without one (a test client) the create is plain

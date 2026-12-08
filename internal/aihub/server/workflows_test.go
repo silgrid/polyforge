@@ -166,6 +166,24 @@ func (r *regEnv) getWI(t *testing.T, id string) api.WorkItem {
 	return wi
 }
 
+// storedPinIn files a work item in project on bundle and stores pin as an
+// earlier release wrote it: the store no longer accepts a public or builtin
+// pin on a write, but reads and re-pins the ones it holds.
+func (e *srvEnv) storedPinIn(t *testing.T, key, project, bundle string, pin *api.LanePin) api.WorkItem {
+	t.Helper()
+	var wi api.WorkItem
+	if code, raw := e.do(t, "POST", "/api/v1/work-items", key,
+		map[string]any{"project": project, "goal": "pinned " + bundle, "bundle_name": bundle}, &wi); code != http.StatusCreated {
+		t.Fatalf("create %s: %d %s", bundle, code, raw)
+	}
+	raw, _ := json.Marshal(pin)
+	if _, err := e.db.Exec(`UPDATE work_items SET lane_pin=?1 WHERE id=?2`, string(raw), wi.ID); err != nil {
+		t.Fatal(err)
+	}
+	wi.LanePin = pin
+	return wi
+}
+
 func publicPin(v api.WorkflowVersion) *api.LanePin {
 	return &api.LanePin{Source: api.LaneSourcePublic, Name: v.Name, Version: v.Version, Hash: v.ContentHash}
 }
@@ -360,10 +378,7 @@ func TestRegistryTombstone(t *testing.T) {
 	if code, body, _ := r.install(t, r.maint, "demo", api.WorkflowInstallRequest{}); code != http.StatusOK {
 		t.Fatalf("install: %d %s", code, body)
 	}
-	code, body, pinned := r.createPinned(t, r.alice, "demo", publicPin(v2))
-	if code != http.StatusCreated {
-		t.Fatalf("create pinned: %d %s", code, body)
-	}
+	pinned := r.storedPinIn(t, r.alice, "alpha", "demo", publicPin(v2))
 
 	var first, second api.Workflow
 	if code, body := r.do(t, "DELETE", "/api/v1/workflows/demo", r.key, nil, &first); code != http.StatusOK || first.Status != api.WorkflowDeleted {
@@ -400,10 +415,8 @@ func TestRegistryTombstone(t *testing.T) {
 		t.Fatalf("the install of a tombstone: %+v", list)
 	}
 	// no new install, no new pin, no new version, the name never reused
-	code, body, _ = r.install(t, r.maint, "demo", api.WorkflowInstallRequest{Version: 1})
+	code, body, _ := r.install(t, r.maint, "demo", api.WorkflowInstallRequest{Version: 1})
 	r.wantErr(t, "install a tombstone", code, body, api.ErrCoreConflict, api.ReasonWorkflowDeleted, http.StatusConflict)
-	code, body, _ = r.createPinned(t, r.alice, "demo", publicPin(v2))
-	r.wantErr(t, "pin a tombstone", code, body, api.ErrCoreConflict, api.ReasonWorkflowDeleted, http.StatusConflict)
 	code, body, _ = r.publish(t, r.alice, "demo", regPublishBody(regLane("v3"), 2))
 	r.wantErr(t, "a version of a tombstone", code, body, api.ErrCoreConflict, api.ReasonWorkflowDeleted, http.StatusConflict)
 	code, body, _ = r.publish(t, r.bob, "demo", regPublishBody(regLane("new"), 0))
@@ -427,17 +440,17 @@ func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 
 	// work items on v1: unclaimed ones in each preparation status (ready,
 	// draft, needs_owner), one claimed, one on a builtin lane
-	_, _, queued := r.createPinned(t, r.alice, "demo", publicPin(v1))
-	_, _, drafted := r.createPinned(t, r.alice, "demo", publicPin(v1))
-	_, _, asking := r.createPinned(t, r.alice, "demo", publicPin(v1))
+	queued := r.storedPinIn(t, r.alice, "alpha", "demo", publicPin(v1))
+	drafted := r.storedPinIn(t, r.alice, "alpha", "demo", publicPin(v1))
+	asking := r.storedPinIn(t, r.alice, "alpha", "demo", publicPin(v1))
 	for wi, to := range map[string]string{drafted.ID: api.StatusDraft, asking.ID: api.StatusNeedsOwner} {
 		if code, body := r.do(t, "POST", "/api/v1/work-items/"+wi+"/transition", r.key,
 			api.TransitionRequest{From: api.StatusReady, To: to}, nil); code != http.StatusOK {
 			t.Fatalf("to %s: %d %s", to, code, body)
 		}
 	}
-	_, _, claimed := r.createPinned(t, r.alice, "demo", publicPin(v1))
-	_, _, builtin := r.createPinned(t, r.alice, "develop", &api.LanePin{Source: api.LaneSourceBuiltin, Name: "develop"})
+	claimed := r.storedPinIn(t, r.alice, "alpha", "demo", publicPin(v1))
+	builtin := r.storedPinIn(t, r.alice, "alpha", "develop", &api.LanePin{Source: api.LaneSourceBuiltin, Name: "develop"})
 	if code, body := r.do(t, "POST", "/api/v1/work-items/"+claimed.ID+"/claim", r.key,
 		map[string]string{"session_id": "s-claimed", "machine_id": "m1"}, nil); code != http.StatusOK {
 		t.Fatalf("claim: %d %s", code, body)
@@ -485,8 +498,6 @@ func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 	if code != http.StatusOK || len(res.Repinned) != 0 || r.getWI(t, queued.ID).LanePin.Version != 2 {
 		t.Fatalf("a move without repin: %d %+v %s", code, res, body)
 	}
-	code, body, _ = r.createPinned(t, r.alice, "demo", publicPin(v2))
-	r.wantErr(t, "a pin that is not the install", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
 
 	var removed api.WorkflowInstall
 	if code, body := r.do(t, "DELETE", "/api/v1/lane-installs/demo", r.maint, nil, &removed); code != http.StatusOK || removed.Version != 1 {
@@ -494,121 +505,6 @@ func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 	}
 	code, body = r.do(t, "DELETE", "/api/v1/lane-installs/demo", r.maint, nil, nil)
 	r.wantErr(t, "uninstall again", code, body, api.ErrCoreNotFound, "", http.StatusNotFound)
-	code, body, _ = r.createPinned(t, r.alice, "demo", publicPin(v1))
-	r.wantErr(t, "pin an uninstalled workflow", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
-}
-
-func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
-	r := newRegEnv(t)
-	v1 := r.mustPublish(t, r.alice, "demo", regLane("v1"), 0)
-	r.install(t, r.maint, "demo", api.WorkflowInstallRequest{})
-	hash := "sha256:" + strings.Repeat("c", 64)
-	for _, c := range []struct {
-		what   string
-		bundle string
-		pin    api.LanePin
-	}{
-		{"a builtin pin with a version", "develop", api.LanePin{Source: "builtin", Name: "develop", Version: 1}},
-		{"a workspace pin without a hash", "mine", api.LanePin{Source: "workspace", Name: "mine"}},
-		{"a public pin without a version", "demo", api.LanePin{Source: "public", Name: "demo", Hash: v1.ContentHash}},
-		{"an unknown source", "demo", api.LanePin{Source: "cloud", Name: "demo"}},
-		{"a pin naming another lane", "develop", api.LanePin{Source: "builtin", Name: "integrate"}},
-	} {
-		code, body, _ := r.createPinned(t, r.alice, c.bundle, &c.pin)
-		r.wantErr(t, c.what, code, body, api.ErrCoreBadInput, "", http.StatusBadRequest)
-	}
-	code, body := r.do(t, "POST", "/api/v1/work-items", r.alice,
-		map[string]any{"project": "alpha", "goal": "no bundle", "lane_pin": api.LanePin{Source: "builtin", Name: "develop"}}, nil)
-	r.wantErr(t, "a pin without a bundle", code, body, api.ErrCoreBadInput, "", http.StatusBadRequest)
-	unknown := &api.LanePin{Source: "public", Name: "nosuch", Version: 1, Hash: hash}
-	code, body, _ = r.createPinned(t, r.alice, "nosuch", unknown)
-	r.wantErr(t, "a public pin naming an unknown workflow", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
-	wrongHash := publicPin(v1)
-	wrongHash.Hash = hash
-	code, body, _ = r.createPinned(t, r.alice, "demo", wrongHash)
-	r.wantErr(t, "a public pin with another hash", code, body, api.ErrCoreConflict, "", http.StatusConflict)
-	code, body, ws := r.createPinned(t, r.alice, "mine", &api.LanePin{Source: "workspace", Name: "mine", Hash: hash})
-	if code != http.StatusCreated || ws.LanePin == nil || ws.LanePin.Hash != hash {
-		t.Fatalf("a workspace pin: %d %s", code, body)
-	}
-
-	// PATCH inside the R2 window: pin, rename (the pin goes), unpin
-	_, _, wi := r.createPinned(t, r.alice, "develop", &api.LanePin{Source: "builtin", Name: "develop"})
-	patch := func(fields map[string]any) (int, []byte, api.WorkItem) {
-		var out api.WorkItem
-		code, body := r.do(t, "PATCH", "/api/v1/work-items/"+wi.ID, r.alice, fields, &out)
-		return code, body, out
-	}
-	code, body, got := patch(map[string]any{"bundle_name": "demo", "lane_pin": publicPin(v1)})
-	if code != http.StatusOK || got.LanePin == nil || *got.LanePin != *publicPin(v1) {
-		t.Fatalf("rebind with a pin: %d %s", code, body)
-	}
-	code, body, got = patch(map[string]any{"bundle_name": "develop"})
-	if code != http.StatusOK || got.LanePin != nil {
-		t.Fatalf("a rename without a pin keeps the old lane's pin: %d %s", code, body)
-	}
-	code, body, got = patch(map[string]any{"lane_pin": api.LanePin{Source: "builtin", Name: "develop"}})
-	if code != http.StatusOK || got.LanePin == nil {
-		t.Fatalf("pin the current bundle: %d %s", code, body)
-	}
-	code, body, _ = patch(map[string]any{"lane_pin": api.LanePin{Source: "builtin", Name: "demo"}})
-	r.wantErr(t, "a pin naming another lane", code, body, api.ErrCoreBadInput, "", http.StatusBadRequest)
-	code, body, got = patch(map[string]any{"bundle_name": "develop"})
-	if code != http.StatusOK || got.LanePin == nil {
-		t.Fatalf("the same bundle again drops the pin: %d %s", code, body)
-	}
-	code, body, got = patch(map[string]any{"lane_pin": nil})
-	if code != http.StatusOK || got.LanePin != nil {
-		t.Fatalf("unpin: %d %s", code, body)
-	}
-
-	// the first claim backfills an empty pin; afterwards it is frozen
-	claim := func(id, session string, pin *api.LanePin) (int, []byte) {
-		body := map[string]any{"session_id": session, "machine_id": "m1"}
-		if pin != nil {
-			body["lane_pin"] = pin
-		}
-		return r.do(t, "POST", "/api/v1/work-items/"+id+"/claim", r.key, body, nil)
-	}
-	_, _, bare := r.createPinned(t, r.alice, "demo", nil)
-	if code, body := claim(bare.ID, "s-bad", &api.LanePin{Source: "public", Name: "demo", Version: 1, Hash: hash}); code != http.StatusConflict {
-		t.Fatalf("a first claim with a bad pin: %d %s", code, body)
-	}
-	// a pin naming an unknown workflow on a claim: 409, never the claim
-	// route's missing-work-item 404
-	_, _, typo := r.createPinned(t, r.alice, "typo", nil)
-	code, body = claim(typo.ID, "s-typo", &api.LanePin{Source: "public", Name: "typo", Version: 1, Hash: hash})
-	r.wantErr(t, "a first claim pinning an unknown workflow", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
-	if got := r.getWI(t, bare.ID); got.Status != api.StatusReady || got.LanePin != nil {
-		t.Fatalf("a refused claim wrote: %+v", got)
-	}
-	if code, body := claim(bare.ID, "s-bare", publicPin(v1)); code != http.StatusOK {
-		t.Fatalf("a first claim with a pin: %d %s", code, body)
-	}
-	if got := r.getWI(t, bare.ID); got.LanePin == nil || *got.LanePin != *publicPin(v1) {
-		t.Fatalf("the backfilled pin: %+v", got.LanePin)
-	}
-	code, body = r.do(t, "PATCH", "/api/v1/work-items/"+bare.ID, r.alice, map[string]any{"lane_pin": nil}, nil)
-	r.wantErr(t, "a pin after the first claim", code, body, api.ErrCoreBadInput, "IMMUTABLE", http.StatusBadRequest)
-	if !strings.Contains(string(body), "lane_pin") {
-		t.Fatalf("the frozen-pin refusal does not name lane_pin: %s", body)
-	}
-
-	// a work item claimed first without a pin is never backfilled later
-	_, _, late := r.createPinned(t, r.alice, "demo", nil)
-	if code, body := claim(late.ID, "s-late-1", nil); code != http.StatusOK {
-		t.Fatalf("claim: %d %s", code, body)
-	}
-	if code, body := r.do(t, "POST", "/api/v1/work-items/"+late.ID+"/force-end-session", r.key,
-		map[string]string{"reason": "test"}, nil); code != http.StatusOK {
-		t.Fatalf("force-end: %d %s", code, body)
-	}
-	if code, body := claim(late.ID, "s-late-2", publicPin(v1)); code != http.StatusOK {
-		t.Fatalf("re-claim: %d %s", code, body)
-	}
-	if got := r.getWI(t, late.ID); got.LanePin != nil {
-		t.Fatalf("a later claim backfilled: %+v", got.LanePin)
-	}
 }
 
 func TestRepinOnlyABlockedPublicPin(t *testing.T) {
@@ -616,7 +512,7 @@ func TestRepinOnlyABlockedPublicPin(t *testing.T) {
 	v1 := r.mustPublish(t, r.alice, "demo", regLane("v1"), 0)
 	r.mustPublish(t, r.alice, "demo", regLane("v2"), 1)
 	r.install(t, r.maint, "demo", api.WorkflowInstallRequest{Version: 1})
-	_, _, wi := r.createPinned(t, r.alice, "demo", publicPin(v1))
+	wi := r.storedPinIn(t, r.alice, "alpha", "demo", publicPin(v1))
 	repin := func(id string, v int64) (int, []byte, api.WorkItem) {
 		var out api.WorkItem
 		code, body := r.do(t, "POST", "/api/v1/work-items/"+id+"/repin", r.alice, api.LaneRepinRequest{Version: v}, &out)
@@ -667,7 +563,7 @@ func TestRepinOnlyABlockedPublicPin(t *testing.T) {
 		t.Fatalf("the repin event: %+v %s", last, last.Payload)
 	}
 	// a builtin pin is never re-pinned
-	_, _, b := r.createPinned(t, r.alice, "develop", &api.LanePin{Source: "builtin", Name: "develop"})
+	b := r.storedPinIn(t, r.alice, "alpha", "develop", &api.LanePin{Source: "builtin", Name: "develop"})
 	r.do(t, "POST", "/api/v1/work-items/"+b.ID+"/claim", r.key, map[string]string{"session_id": "s-b", "machine_id": "m1"}, nil)
 	r.do(t, "POST", "/api/v1/work-items/"+b.ID+"/session-end", r.key, map[string]string{"session_id": "s-b", "status": "parked"}, nil)
 	code, body, _ = repin(b.ID, 2)
