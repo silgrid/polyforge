@@ -75,7 +75,7 @@ test.describe('in the page, a phone browser', () => {
     // 界面, 主机 and AIHub under their titles, Harness untitled; no desktop page (polyforge#318: 工作空间 is a computer's).
     await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'AIHub']);
     const phoneList = await listed(page);
-    expect(phoneList.map(([title, first]) => [title, first])).toEqual([['界面', '外观'], ['主机', '此主机'], ['', 'Harness'], ['AIHub', '连接']]);
+    expect(phoneList.map(([title, first]) => [title, first])).toEqual([['界面', '外观'], ['主机', '此主机'], ['', 'Harness'], ['AIHub', '连接'], ['', '帮助与反馈']]);
     // The desktop's table: wider than a phone the same window shows the desktop's navigation, its first level made of
     // the same groups (dev.31 SETLAYOUT, dev.29's layout): 界面 and 主机 a row each, the pages standing alone, AIHub one row
     // (连接, 项目 and 用户 its tabs); 主机 › 调试 is a phone's entry to the 调试 panel (a desktop's is the top bar's icon).
@@ -84,7 +84,7 @@ test.describe('in the page, a phone browser', () => {
     await page.setViewportSize({ width: 1000, height });
     await expect(settings(page)).not.toHaveAttribute('data-phone');
     await expect(head(page).getByRole('button', { name: '关闭设置', exact: true })).toBeVisible();
-    await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间']);
+    await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间', '帮助与反馈']);
     await page.setViewportSize({ width, height });
     await expect(settings(page)).toHaveAttribute('data-phone', 'true');
     await level(page, '设置', undefined, '关闭设置');

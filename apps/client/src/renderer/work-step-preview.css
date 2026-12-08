@@ -84,6 +84,9 @@
 
 .step-record { overflow: hidden; }
 .step-record-header { display: flex; align-items: center; justify-content: space-between; gap: 7px; min-height: 40px; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+/* 「反馈这个问题」 on a failed step: a text button beside its status. */
+.step-feedback { margin-left: auto; padding: 0; border: 0; background: none; color: var(--blue); font: inherit; cursor: pointer; }
+.step-feedback:hover { text-decoration: underline; }
 .step-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 7px 8px 0; font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .step-facts div { display: flex; gap: 6px; min-width: 0; }
 .step-facts dt { color: var(--muted); }

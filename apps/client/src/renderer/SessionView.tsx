@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/shared';
 import { hostBackground, onHostBackground } from '../shared/background-store.ts';
@@ -55,6 +55,7 @@ import { deliveryFor, draftOf, fromQueued, kindLabel, nextToSend, pendingStatus,
 import type { PendingDraft, PendingSend } from './pending-send.ts';
 import { call } from './transport.ts';
 import { toast } from './ui/index.ts';
+import { FeedbackContext } from './feedback/context.ts';
 import './pull-refresh.css';
 import './session-view.css';
 
@@ -416,6 +417,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   }, []);
   const summaryId = useId();
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const feedback = useContext(FeedbackContext);
   const [turnTarget, setTurnTarget] = useState<string>();
   const turnPrefix = useId();
   const rail = useRef<HTMLElement>(null);
@@ -1945,6 +1947,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         {needsConfirmation && showStop && !session.archived && stopButton}
         <button className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
           onClick={() => setSummaryOpen(open => !open)}>{summaryOpen ? '收起总结' : '总结'}</button>
+        {feedback && <button className="session-plain" type="button" onClick={() => feedback({ workspace: session.workspace ?? undefined,
+          chat: () => recentConversation(messages) })}>反馈</button>}
       </div>
       <SessionSummary id={summaryId} open={summaryOpen} messages={messages} history={history} cwd={session.cwd} location={location} />
       {composerOpen && <form ref={composerForm} className="session-composer" data-running={status.running && !needsConfirmation || undefined}
@@ -2002,6 +2006,12 @@ function readPosition(el: HTMLElement, follow: boolean): ReadingPosition {
   }
   const item = items[low];
   return { follow, top: el.scrollTop, anchor: item ? { key: item.dataset.messageKey!, offset: item.getBoundingClientRect().top - top } : undefined };
+}
+
+/** The conversation a report may carry when the user ticks it: the latest messages' words, oldest first. */
+function recentConversation(messages: readonly Message[]): string {
+  return messages.filter(message => message.text.trim()).slice(-20)
+    .map(message => `${message.role}: ${sentAttachments(message.text).text.trim()}`).join('\n\n');
 }
 
 function excerpt(text: string, limit: number) {

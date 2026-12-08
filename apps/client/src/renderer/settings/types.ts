@@ -17,6 +17,7 @@ export type SettingsPage =
   | 'models'
   | 'cells' | 'projects' | 'users'
   | 'workspaces'
+  | 'feedback'
   | 'debug';
 /**
  * What an opening puts the focus on once it shows: `key` the selected host's or AIHub's key field, `pair` 对外访问 › 手机's

@@ -303,12 +303,14 @@ export function StepNavigation({ steps, selected, current, onSelect }: {
  * the current step's record does not say it again (UI-COPY R2); another step's, or a different one, it does.
  */
 export function StepProgress({ detail, selected, onSelect, dispatch, models, transcript, refresh = 0, variant,
-  shownStatus, progressAbove = false }: {
+  shownStatus, progressAbove = false, onFeedback }: {
   detail: JobDetail; selected?: string; onSelect: (name: string) => void;
   dispatch?: DispatchClient; models?: DispatchModels; transcript?: TranscriptSource; refresh?: number; variant: 'page' | 'pane';
   shownStatus?: string;
   /** The progress line is said above, beside the status (a phone's answer view, UI audit J-B1): no 「进度」 row here. */
   progressAbove?: boolean;
+  /** A failed step's record offers 「反馈这个问题」 about that step. */
+  onFeedback?: (step: string) => void;
 }) {
   const steps = workflowSteps(detail);
   const step = steps.find(item => item.name === selected) ?? steps.find(item => item.name === detail.currentStep) ?? steps[0];
@@ -317,6 +319,8 @@ export function StepProgress({ detail, selected, onSelect, dispatch, models, tra
   const current = step && step.name === detail.currentStep;
   const usage = current && detail.context ? contextLabel(detail.context) : undefined;
   const model = current ? detail.context?.stats?.model : undefined;
+  const failed = step && (step.status === 'failed_gate' || events.at(-1)?.kind === 'step_failed'
+    || (current && detail.status === 'failed_gate'));
   return <div className="step-preview" data-variant={variant}>
     {steps.length > 0 && <StepNavigation steps={steps} selected={step?.name} current={detail.currentStep} onSelect={onSelect} />}
     {/* the region keeps the step's name for a screen reader; on screen the pressed step button names it (UI-COPY R2) */}
@@ -328,7 +332,9 @@ export function StepProgress({ detail, selected, onSelect, dispatch, models, tra
       {dispatch && <Dispatch client={dispatch} step={step.name} refresh={refresh} models={models} />}
       <div className="step-record">
         <div className="step-record-header"><span>步骤记录</span>
-          {!(current && shownStatus !== undefined && statusLabel(shownStatus) === statusLabel(step.status)) && <WorkStatus value={step.status} />}</div>
+          {!(current && shownStatus !== undefined && statusLabel(shownStatus) === statusLabel(step.status)) && <WorkStatus value={step.status} />}
+          {failed && onFeedback && <button type="button" className="step-feedback" onClick={() => onFeedback(step.name)}>
+            反馈这个问题</button>}</div>
         {(model || usage) && <dl className="step-facts">
           {model && <div><dt>当前模型</dt><dd>{model}</dd></div>}
           {usage && <div><dt>上下文用量</dt><dd>{usage}</dd></div>}

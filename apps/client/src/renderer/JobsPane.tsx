@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { FeedbackContext } from './feedback/context.ts';
 import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { JobDetail, JobRow, ListFailure, TaskRow, Transport } from '../shared/contract.ts';
@@ -191,6 +192,7 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
   const revisionRef = useRef(0);
   const [listRead, setListRead] = useState<ListRead<JobRow>>();
   const [selected, setSelected] = useState<JobRow>();
+  const feedback = useContext(FeedbackContext);
   const [stepName, setStepName] = useState<string>();
   const [detailRead, setDetailRead] = useState<Read<JobDetail> & { row: JobRow; startedAt: number }>();
   const pane = useRef<HTMLElement>(null);
@@ -407,7 +409,8 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
           {!detail ? <PaneNote kind="loading">正在读取工单详情…</PaneNote>
             : detail.error !== undefined ? <PaneNote kind="error">{detail.error || '无法读取工单详情。'}</PaneNote> : steps.length ? <StepProgress detail={detail.value} selected={step?.name} onSelect={setStepName}
               dispatch={dispatch} models={models} refresh={revision + openings} variant="pane"
-              shownStatus={detailStatus(row ?? selected)} progressAbove={phone} />
+              shownStatus={detailStatus(row ?? selected)} progressAbove={phone}
+              onFeedback={feedback && (step => feedback({ wi: selected.wi, profile: selected.profile, step }))} />
               : <PaneNote>暂无步骤记录</PaneNote>}
           <details className="jobs-meta">
             <summary>工单信息</summary>
