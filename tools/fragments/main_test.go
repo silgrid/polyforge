@@ -104,3 +104,54 @@ func TestAdoptCheckAssembleOnACheckout(t *testing.T) {
 		t.Fatalf("an unknown command is a usage error")
 	}
 }
+
+// TestComposedRunsTheCommandOnTheAssembledTree: composed clones HEAD into a
+// throwaway tree, assembles the fragments there and runs the command in it,
+// so a red only the assembled file shows (a reader of a fragment's path, an
+// order the fragments break) is caught before a release; the checkout
+// itself is left as it was and the tree is removed.
+func TestComposedRunsTheCommandOnTheAssembledTree(t *testing.T) {
+	dir := t.TempDir()
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	git(t, dir, "init", "-q", "-b", "main")
+	write(t, dir, ".polyforge/fragments.conf", "doc=docs/notes.md docs/notes.d\nsection=^## v[0-9]+\\.[0-9]+\\.[0-9]+,\nkey=\\(p#([0-9]+)[,)]\n", false)
+	released := "# Notes\n\n## v1.0.0, first (p#1)\n"
+	write(t, dir, "docs/notes.md", released, false)
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "one")
+	git(t, dir, "tag", "v1.0.0")
+	write(t, dir, "docs/notes.d/12.md", "\n## v1.0.1, second (p#12, rc.2)\n\ntext\n", false)
+	write(t, dir, "build/out.txt", "built\n", false)
+	git(t, dir, "add", "docs")
+	git(t, dir, "commit", "-q", "-m", "two")
+
+	// Green on the checkout, red once assembled: the fragment's path is gone.
+	readsFragment := "test -f docs/notes.d/12.md"
+	if rc, out := cli(t, "-C", dir, "composed", readsFragment); rc != 1 || !strings.Contains(out, "exit status 1") {
+		t.Fatalf("a reader of a fragment's path must be red in the composed tree: rc %d\n%s", rc, out)
+	}
+	// The assembled file holds the section, committed, the tag still known.
+	if rc, out := cli(t, "-C", dir, "composed", "grep -q 'second (p#12' docs/notes.md && test -z \"$(git status --porcelain)\" && git describe --tags --abbrev=0 | grep -qx v1.0.0"); rc != 0 {
+		t.Fatalf("the composed tree must hold the assembled, committed file: rc %d\n%s", rc, out)
+	}
+	// -with carries an untracked path over; a missing one is refused.
+	if rc, out := cli(t, "-C", dir, "composed", "-with", "build/out.txt", "grep -qx built build/out.txt"); rc != 0 {
+		t.Fatalf("-with: rc %d\n%s", rc, out)
+	}
+	if rc, out := cli(t, "-C", dir, "composed", "-with", "build/none", "true"); rc != 1 || !strings.Contains(out, "build/none") {
+		t.Fatalf("-with a missing path: rc %d\n%s", rc, out)
+	}
+	if rc, _ := cli(t, "-C", dir, "composed"); rc != 2 {
+		t.Fatal("composed without a command is a usage error")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "docs/notes.md")); string(b) != released {
+		t.Fatal("composed must leave the checkout's file alone")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "docs/notes.d/12.md")); err != nil {
+		t.Fatal("composed must leave the checkout's fragments alone")
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Fatalf("composed must remove its tree, found %s", left[0].Name())
+	}
+}

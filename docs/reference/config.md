@@ -1416,6 +1416,19 @@ before the release ships the engine. Glob values (`forced_full`, `exclude`,
 (`workflows/_shared/scripts/scope_ready.py`) reads this file (never
 executes it).
 
+For example, this repository's own conf runs a tool that picks what a
+change reaches as a scoped command, widens a release check to every file
+its smoke runs, and repeats the pinned-text tests on the tree a release
+will tag as a named full-phase check
+([contributing](../contributing.md#verification-tiers), "This repository's
+post-merge checks"):
+
+```
+scoped_command=*|GOWORK=off go run ./tools/affected-specs -run
+release_check=test-local|apps/workstation/kiri/start.mjs,apps/workstation/service/*,apps/client/src/preload/*,apps/client/src/*/local-*.ts|bash tools/release/lib/run-check.sh test-local
+check=fragments-composed|full|GOWORK=off go run ./tools/fragments composed -with webui/dist "GOWORK=off go test -count=1 ./internal/... && …"
+```
+
 The two micro keys are the `micro` lane's declaration and its own glob
 grammar: a `micro_path` pattern is case-sensitive and slash-separated, `*`
 matches within one path segment, `**` crosses `/` (zero or more segments), and
