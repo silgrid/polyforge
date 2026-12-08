@@ -3251,8 +3251,9 @@ AIHub keeps the workflows users publish: a name unique across the AIHub
 (the lane name rule, `^[a-z][a-z0-9-]{0,39}$`) that every key of the
 AIHub sees, versions that never change once published, and one install
 per lane for the whole AIHub — every project of it may choose an
-installed lane. The built-in lanes are not in it — they ship with the
-host Bundle. The name, its versions and the install live in AIHub, the
+installed lane. A host Bundle ships no lane, only the official set naming
+the versions its release made: a host installs those from a market
+(`market --init`). The name, its versions and the install live in AIHub, the
 pin lives on the work item (`lane_pin`, written when it binds its lane,
 frozen at its first claim) and the run happens on the claiming host,
 which fetches the pinned version by its content hash
@@ -3269,6 +3270,7 @@ prints the document named below.
 | `uninstall <name>` | (a schedule: `--project <p>`) | Removes the lane's install: a new work item can no longer choose it; its pinned work items keep running it. `--json`: the removed install. |
 | `delete <name>` | `--yes` (required) | Tombstones the workflow (its publisher or an admin, with an unscoped key): out of the catalog, no new install, no new pin, its name never reused; every version stays readable and pinned work items still run. `--json`: the workflow. |
 | `market` | `--open` or `--close` (an admin); neither reads | This AIHub's workflow market switch (`GET`/`PUT /api/v1/market`). Open, anyone who reaches the AIHub reads its active lanes without a key (`GET /api/v1/market/workflows[/{name}[/versions/{n}]]`, `/api/v1/market/archives/{hash}`; a schedule or a tombstone is never listed); closed (the default) those reads answer `CORE-404` with `extra.reason` `MARKET_CLOSED`. The host page's 工作流市场 lists another AIHub's open market and copies a lane of it into this AIHub after its review, and shows each mapped AIHub's switch (an admin's, the same `PUT`). `--json`: `{open}`. |
+| `market --init` | `[--url <market>]` (default the public AIHub); excludes `--open`/`--close` | A host's first lanes: every official lane its Bundle's `workflows/_official.json` names and its workflows dir does not ship is copied from that market at the version the set names into this AIHub (the publish path, installed for every project; the official hash needs no item-by-item confirmation) — a lane this AIHub already installs is left as it is (`present`), one it carries uninstalled at that version is installed (`installed`), another lane of that name is reported (`conflict`), one the market lacks or a closed market `unavailable`, any other refusal `failed`. One line per lane, `<name> <state> [v<N>] [— <reason>]`; `--json`: `{lanes: [{name, state, version, reason?}]}`. Exit 1 when any lane is `conflict`, `unavailable` or `failed`; `--url` without `--init` is refused. The host page's 初始化车道 runs the same. |
 
 **Schedules.** The registry keeps schedules ([schedule
 contract](schedule-contract.md)) beside the lanes: one name space, the

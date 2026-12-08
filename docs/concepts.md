@@ -424,8 +424,9 @@ its original publisher adds one), the choice lives there too (one install
 of one version, every project's), the pin lives on the
 work item (the version it binds, frozen at its first claim), and the run
 happens on whichever host claims it, which fetches the pinned version by
-its content hash. The built-in lanes stay in the host Bundle: a host runs
-its own ([bundles: publishing and installing](bundles.md#publishing-and-installing-a-workflow)).
+its content hash. A host Bundle ships no lane, only the official set naming
+the versions its release made; a new host installs them from a market (初始化车道,
+`pf workflows market --init`) ([bundles: publishing and installing](bundles.md#publishing-and-installing-a-workflow)).
 An AIHub's admin may open its **workflow market** (`pf workflows market
 --open`, or the switch on that AIHub in the host page's 工作流市场): anyone who reaches the
 AIHub then reads its active lanes without a key, and another AIHub's

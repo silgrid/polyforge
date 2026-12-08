@@ -34,7 +34,8 @@ station's execution engine):
         SKILL.md            # page's Workflows view gives its AI session
       _official.json         # not a bundle: the official lane set, written
                              # when the Bundle is packed (below)
-      develop/               # a shipped bundle
+      develop/               # a lane (the repository's workflows/ only: a
+                             # host Bundle ships no lane directory)
         workflow.yaml        # the lane: the steps, their order, budgets, candidates
         README.md            # the lane's narrative (the daemon never reads it)
         fragments/<name>.md  # long vars, read through vars_files
@@ -611,8 +612,10 @@ built-in lane's name) that everyone on the AIHub sees, versions that
 never change once published, and an original publisher: only that user
 adds versions; anyone else clones it into a workflow of their own. A
 lane is installed once for the whole AIHub: every project of it may then
-choose it. The built-in lanes are not in the registry: they ship with
-the host Bundle, and a host runs its own.
+choose it. A host Bundle ships no lane: it carries the shared trees and
+the official set naming the lanes its release made, and a host installs
+those from a market (**Initializing a host's lanes**, below). Only a
+development checkout's `workflows/` holds built-in lanes.
 
 ```
 pf workflows publish .polyforge/workflows/apidocs --install    # the first version, apidocs@v1, installed at once
@@ -634,7 +637,7 @@ pf workflows --installs                                        # the AIHub's ins
   (`--base v<N>`); a stale one is refused, so two publishers never
   overwrite each other unseen.
 - **Clone** derives a new workflow from a built-in lane of the host
-  (its Bundle) or a public version (a deleted workflow's too, to take
+  (a development checkout's) or a public version (a deleted workflow's too, to take
   over its maintenance): the files land as `<dir>/<new-name>/` with
   their `name` changed, and clone prints the `publish` that creates the
   new name with its derivation record (`--derived-from`). Nothing is
@@ -678,6 +681,25 @@ pf workflows --installs                                        # the AIHub's ins
   than the host's release, a third party's lane — keeps the full review.
   A host without the file (a development checkout) or with one it cannot
   read treats nothing as official.
+- **Initializing a host's lanes.** A new host has no lane until the
+  official ones are installed: `pf workflows market --init [--url
+  <market>]`, the host page's 工作流 › 初始化车道 (also a step of 设置 ›
+  入门, the fix of the health check's 可用的工作流 row, and the 建工单
+  dialog's pointer when no lane is offered) copies every official lane
+  the host's set names from the market — the public AIHub unless named —
+  into the AIHub at the version the set names and installs it for every
+  project. A lane the AIHub already installs is left as it is, one it
+  carries at that version is installed, another lane of that name is
+  reported and never overwritten. `pf doctor`'s `lanes available` row
+  warns while a mapped project has no lane. Offline, a team mirrors the
+  market: its admin initializes the team AIHub once and opens its market,
+  and every other host names the team AIHub as its market (设置 › AIHub)
+  or passes it as `--url`.
+- **A built-in pin on an upgraded host.** A work item pinned to a built-in
+  lane (`{source: builtin, name}`) runs, on a host whose Bundle no longer
+  ships that lane, the project's install of that name whose content hash
+  the host's official set names; with no such install the claim refuses it
+  (`WFC-123`, naming the official lane to install) and it stays queued.
 
 Clone and install judge the version on the host they run on and refuse
 access looser than the default unless it is confirmed (`--yes`). The
