@@ -213,3 +213,17 @@ test('a stored point that does not read leaves the session out, its meta.json as
   assert.match(reports.join(''), new RegExp(session.id));
   assert.equal(await readFile(file, 'utf8'), written);
 });
+
+test('a butler session keeps its project and generation; a butler key that does not read leaves the session out', { timeout: 5_000 }, async t => {
+  const state = await stateDir(t);
+  const made = new SessionStore(state).create('claude', '/work', undefined, { kind: 'butler', butler: { cell: 'default', project: 'alpha', generation: 2 } });
+  const bad = new SessionStore(state).create('pi', '/work', undefined, { kind: 'butler', butler: { cell: 'default', project: 'beta', generation: 1 } });
+  const metaFile = join(state, 'sessions', bad.id, 'meta.json');
+  const meta = JSON.parse(await readFile(metaFile, 'utf8'));
+  await writeFile(metaFile, JSON.stringify({ ...meta, butler: { ...meta.butler, generation: 0 } }));
+  const { store, reports } = start(t, state);
+  assert.deepEqual(store.sessions.get(made.id)?.butler, { cell: 'default', project: 'alpha', generation: 2 });
+  assert.equal(store.sessions.get(made.id)?.kind, 'butler');
+  assert.equal(store.sessions.has(bad.id), false);
+  assert.match(reports.join(''), new RegExp(bad.id));
+});

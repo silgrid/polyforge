@@ -78,6 +78,7 @@ import { maxUploadBytes, storeUpload } from './uploads.ts';
 import { createWorkItemsRoute } from './work-items.ts';
 import { createRunNotesRoute } from './run-notes.ts';
 import { createWorkflows } from './workflows.ts';
+import { butlerPf, createButler } from './butler.ts';
 import { createLaneAnalysis } from './lane-analysis.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { createWorkspaces } from './workspaces.ts';
@@ -283,6 +284,34 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // 车道分析 (lane-analysis.ts): the station of the workspace's AIHub counts a lane's runs and asks a model.
   routes.push(createLaneAnalysis({ pf, scope: workspaces.scope }).handle);
   const authorAdapter = workflows.adapter(adapters.pi);
+  // 管家 (butler.ts): one session per project this host maps. Its routes sit behind the host login, so a step agent
+  // reaches none of them.
+  const butlerReads = butlerPf(pf);
+  const butler = createButler({ state, pairs: () => workspaces.scope.pairs(), disabled: path => workspaces.disabledAt(path),
+    chain: butlerReads.chain, available, catalog: (harness, cwd) => adapters[harness].catalog?.(cwd) ?? Promise.resolve(null),
+    handbook: butlerReads.handbook,
+    files: {
+      dir: butlerReads.dir,
+      state: () => ({ modified: false, factoryUpdated: false }),
+      write: () => { throw new HttpError(409, '主机还没有可改的通用手册副本。', { ok: false, outcome: 'refused' }); },
+      restore: () => { throw new HttpError(409, '主机还没有可改的通用手册副本。', { ok: false, outcome: 'refused' }); },
+    },
+    sessions: {
+      all: () => store.sessions.values(),
+      get: id => store.sessions.get(id),
+      create: (harness, cwd, requested, key) => store.create(harness, cwd, { requested }, { kind: 'butler', butler: key }),
+      host: session => hostFor(session),
+      stop: id => { hosts.get(id)?.close(); hosts.delete(id); },
+    } });
+  routes.push(butler.handle);
+  // Mapping, model and Harness changes all arrive as writes: each one lets the butlers line up with them again.
+  let butlerAlign: ReturnType<typeof setTimeout> | undefined;
+  const alignButlers = () => {
+    if (closing || butlerAlign) return;
+    butlerAlign = setTimeout(() => { butlerAlign = undefined; void butler.reconcile(); }, 2_000);
+    butlerAlign.unref?.();
+  };
+  harnesses.onSettled(alignButlers);
   // The sidebar workspace menu's 「导出」 (import-v02-upload.ts) and 数据迁移 (migrations.ts: /api/migrations, its jobs, the export kit).
   routes.push(createImportV02Upload({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text) }).handle);
   const migrations = createMigrations({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text), kit: config.skill && join(config.skill, '..', '..', 'migrate-v02') }); routes.push(migrations.handle);
@@ -398,8 +427,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     let host = hosts.get(session.id);
     if (!host) {
       // A runtime killed by SIGKILL reads the OOM count at once: an OOM kill reaches the pages without the poll's wait.
+      // A butler session's pf runs as the butler (PF_ACTOR: pf refuses it the admin verbs) on its project's Cell.
+      const env = session.kind === 'butler' && session.butler ? { PF_ACTOR: 'butler', PF_PROFILE: session.butler.cell } : undefined;
       host = new SessionHost(store, session, session.kind === 'workflow-author' ? authorAdapter : adapters[session.harness], workspace,
-        () => void hostMemory.check().catch(() => undefined), task => events.broadcast({ type: 'background', session: session.id, task }));
+        () => void hostMemory.check().catch(() => undefined), task => events.broadcast({ type: 'background', session: session.id, task }), env);
       hosts.set(session.id, host);
     }
     return host;
@@ -696,7 +727,12 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         admitWrite();
       }
       return await handleApi(req, res, url, origin, token, agent, admitWrite);
-    } finally { if (writing) writes.delete(writing); }
+    } finally {
+      if (writing) {
+        writes.delete(writing);
+        alignButlers();
+      }
+    }
   }
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL, token: string,
@@ -1237,6 +1273,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     hostMemory.stop();
     resourceSampler.stop();
     events.close();
+    butler.close();
+    clearTimeout(butlerAlign);
     for (const host of hosts.values()) host.close();
     preview.close(); // open WebSocket tunnels; server.closeAllConnections() does not see them
     await migrations.close(); // transfers stop, their state stays; the next start resumes them
@@ -1249,5 +1287,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
 
   // 主机启动后自动重装 (system-packages.ts): never awaited, never on the start's path.
   systemPackages.startup();
+  void butler.reconcile();
   return { server, close, origins };
 }

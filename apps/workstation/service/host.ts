@@ -114,15 +114,17 @@ export class SessionHost {
   /**
    * `onKilled`: the runtime was killed (SIGKILL), so the host's memory events are read at once rather than at the next poll.
    * `onBackground`: each background work report this host publishes, also to pages that do not watch the session.
+   * `env`: variables each runtime of this session starts with (RuntimeInput.env).
    */
   constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string, onKilled?: () => void,
-    onBackground?: (task: BackgroundTask) => void) {
+    onBackground?: (task: BackgroundTask) => void, env?: Readonly<Record<string, string>>) {
     this.store = store;
     this.session = session;
     this.adapter = adapter;
     this.workspace = workspace;
     this.onKilled = onKilled;
     this.onBackground = onBackground;
+    this.env = env;
   }
 
   private readonly store: SessionStore;
@@ -131,6 +133,17 @@ export class SessionHost {
   private readonly workspace: string;
   private readonly onKilled?: () => void;
   private readonly onBackground?: (task: BackgroundTask) => void;
+  private readonly env?: Readonly<Record<string, string>>;
+  private readonly exitWatchers = new Set<() => void>();
+
+  /**
+   * Calls `listener` each time a runtime of this session exits on its own (a crash, a kill), idle or not; a close the
+   * host asked for is no such exit. The butler supervisor restarts its sessions by it.
+   */
+  watchExit(listener: () => void): () => void {
+    this.exitWatchers.add(listener);
+    return () => this.exitWatchers.delete(listener);
+  }
 
   status() {
     const running = this.turn !== undefined;
@@ -619,6 +632,7 @@ export class SessionHost {
       runtime = await this.adapter.start({
         id: this.session.id, cwd: this.session.cwd, stateDir, requested: this.session.requested,
         access: this.session.access, ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
+        ...(this.env ? { env: this.env } : {}),
         authorizePermissionApplication: () => this.authorizeCommand(),
         saveImage: image => this.store.saveImage(this.session.id, image),
         onEvent: event => this.onEvent(slot, event),
@@ -626,7 +640,9 @@ export class SessionHost {
           const killed = killedExit.test(error?.message ?? '');
           this.lastExit = { at: Date.now(), killed };
           if (killed) this.onKilled?.();
+          const own = this.slot === slot && !slot.retiring;
           this.interrupt(slot, killed ? killedMessage : 'Runtime exited before the prompt completed.', true);
+          if (own) for (const listener of this.exitWatchers) listener();
         },
       });
     } catch (error) {

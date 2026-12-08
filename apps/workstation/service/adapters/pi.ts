@@ -208,7 +208,7 @@ class PiRuntime implements Runtime {
     // over them, and last the session's marker (preview.ts sessionMarker), by which 端口 names this session for a server
     // its tools start. A restricted Pi keeps its minimal environment (it has no shell).
     this.child = spawn(launch.command, launch.args, { cwd: restricted?.cwd ?? hosted?.cwd ?? input.cwd,
-      env: restricted?.env ?? { ...childEnv(), ...variables, ...hosted?.env, ...policyEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
+      env: restricted?.env ?? { ...childEnv(), ...variables, ...input.env, ...hosted?.env, ...policyEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
     this.child.once('exit', (code, signal) => { this.exitStatus = { code, signal }; });
     // The end of stderr is the exit's diagnostic; a restricted Pi's is not kept.
     this.frames = attachPi(this.child, record => this.read(record), {
