@@ -319,8 +319,8 @@ test('every stream hears each session\'s background work without watching it: a 
   after.abort();
 });
 
-test('the host sends a heartbeat every 5 s', () => {
-  assert.equal(heartbeatMs, 5_000);
+test('the host sends a heartbeat every 2 s', () => {
+  assert.equal(heartbeatMs, 2_000);
 });
 
 test('each session event carries its seq; a watch naming the last seq it saw gets only the events it missed, then live ones', async t => {

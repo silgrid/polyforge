@@ -137,9 +137,10 @@ test('requests stuck, the link down, the stream retrying or silent: each by its 
   assert.match(issue(quiet({ page: stuck }), 'requests-stuck')!.text, /1 个请求超过 25 秒仍未应答（最久 25 秒，POST \/api\/agent）/);
   assert.equal(issue(quiet({ page: page(value => { value.requests.inFlight = [{ method: 'GET', route: 'other', startedAt: now - 24_999 }]; }) }), 'requests-stuck'), undefined);
 
-  assert.match(issue(quiet({ connection: { down: true, since: now - 3_000, sources: ['stream', 'request'], pending: 2 } }), 'link-down')!.text,
-    /连接已断开 3 秒（事件流、短请求）/);
-  assert.equal(issue(quiet({ connection: { down: true, since: now - 2_999, sources: ['stream'], pending: 0 } }), 'link-down'), undefined);
+  // The same moment the connection bar shows (connection-bar-state.ts showAfterMs).
+  assert.match(issue(quiet({ connection: { down: true, since: now - 2_000, sources: ['stream', 'request'], pending: 2 } }), 'link-down')!.text,
+    /连接已断开 2 秒（事件流、短请求）/);
+  assert.equal(issue(quiet({ connection: { down: true, since: now - 1_999, sources: ['stream'], pending: 0 } }), 'link-down'), undefined);
 
   const retrying = page(value => {
     value.stream = { ...value.stream!, ended: true };
@@ -161,8 +162,11 @@ test('requests stuck, the link down, the stream retrying or silent: each by its 
   assert.equal(streamState(attempting), 'connecting');
   assert.equal(streamState(page()), 'connected');
 
-  assert.equal(issue(quiet({ page: page(value => { value.stream!.lastFrameAt = now - 20_000; }) }), 'stream-silent')?.tone, 'warning');
-  assert.equal(issue(quiet({ page: page(value => { value.stream!.lastFrameAt = now - 19_999; }) }), 'stream-silent'), undefined);
+  // Two heartbeats missed: before the watchdog's three end the stream.
+  const silent = issue(quiet({ page: page(value => { value.stream!.lastFrameAt = now - 4_000; }) }), 'stream-silent');
+  assert.equal(silent?.tone, 'warning');
+  assert.equal(silent!.text, '事件流 4 秒没有收到数据（主机每 2 秒发一次心跳，6 秒无数据页面就会重连）');
+  assert.equal(issue(quiet({ page: page(value => { value.stream!.lastFrameAt = now - 3_999; }) }), 'stream-silent'), undefined);
   assert.equal(issue(quiet({ page: page(value => { value.stream = { ...value.stream!, id: null, openedAt: null, lastFrameAt: now - 25_000 }; }) }),
     'stream-silent'), undefined, 'a stream still connecting is not silent');
 });
