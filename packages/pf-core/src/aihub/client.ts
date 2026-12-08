@@ -404,7 +404,7 @@ const WorkItems = go.struct<{ items?: api.WorkItem[] | null }>('aihubclient.item
  */
 type ReadyRowWire = api.WorkItem & {
   content_facts?: api.ContentFacts; waited_by?: number; required_capabilities?: string[] | null; claim_for?: string;
-  components?: string[] | null; foundational?: boolean;
+  components?: string[] | null; foundational?: boolean; held_by?: string;
 };
 const ReadyRow = go.struct<ReadyRowWire>('aihubclient.readyRow', () => [
   ...api.WorkItem.fields!(),
@@ -414,6 +414,7 @@ const ReadyRow = go.struct<ReadyRowWire>('aihubclient.readyRow', () => [
   go.field('claim_for', go.string, 'omitempty'),
   go.field('components', go.slice(go.string)),
   go.field('foundational', go.bool),
+  go.field('held_by', go.string, 'omitempty'),
 ]);
 const ReadyRows = go.struct<{ view?: string; items?: ReadyRowWire[] | null }>('aihubclient.readyRows', () => [
   go.field('view', go.string),
@@ -424,8 +425,11 @@ const ReadyRows = go.struct<{ view?: string; items?: ReadyRowWire[] | null }>('a
 export interface ReadyItem {
   item: api.WorkItem;
   facts: api.ContentFacts;
-  /** the claim facts: how many wait on it, the capabilities a claiming host must declare, whose host claims first ('' = its reporter's) */
-  claim: { waitedBy: number; capabilities: string[]; claimFor: string };
+  /**
+   * the claim facts: how many wait on it, the capabilities a claiming host must declare, whose host claims first ('' = its
+   * reporter's), and why AIHub would refuse its claim now ('' = nothing holds it)
+   */
+  claim: { waitedBy: number; capabilities: string[]; claimFor: string; heldBy: string };
   /** the analysis facts its analysis round wrote; absent when none were written */
   analysis?: AnalysisFacts;
 }
@@ -733,10 +737,10 @@ export class AihubClient {
   async readyItems(project: string): Promise<ReadyItem[]> {
     const a = await this.#typed(ReadyRows, 'GET', '/api/v1/projects/' + p(project) + '/ready-queue?view=items');
     const slim = a.view === 'items';
-    return (a.items ?? []).map(({ content_facts, waited_by, required_capabilities, claim_for, components, foundational, ...item }) => ({
+    return (a.items ?? []).map(({ content_facts, waited_by, required_capabilities, claim_for, components, foundational, held_by, ...item }) => ({
       item,
       facts: slim ? (content_facts ?? { acceptance: false, analysis: false, analysis_unconfirmed: false }) : contentFactsOf(item.content ?? ''),
-      claim: { waitedBy: Number(waited_by ?? 0), capabilities: required_capabilities ?? [], claimFor: claim_for ?? '' },
+      claim: { waitedBy: Number(waited_by ?? 0), capabilities: required_capabilities ?? [], claimFor: claim_for ?? '', heldBy: held_by ?? '' },
       ...(components ? { analysis: { components, foundational: foundational === true } } : {}),
     }));
   }

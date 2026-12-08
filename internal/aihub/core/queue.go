@@ -25,6 +25,8 @@ type ReadyQueue struct {
 	// waited counts, per executable work item, the unfinished work items
 	// that wait on it (the items view's waited_by).
 	waited map[string]int
+	// held is the items view's held_by, per executable work item.
+	held map[string]string
 }
 
 // ReadyQueueViewItems is the ?view= value of the ready queue's items-only
@@ -62,6 +64,9 @@ type ReadyRow struct {
 	// (analysisfacts.go): components null when never written.
 	Components   []string `json:"components"`
 	Foundational bool     `json:"foundational"`
+	// HeldBy says why a claim of it would be refused CLAIM_HELD now
+	// (claimhold.go); empty when nothing holds it.
+	HeldBy string `json:"held_by,omitempty"`
 }
 
 // RequiredCapabilitiesKey is the attrs key listing the capabilities a
@@ -111,6 +116,7 @@ func SlimReadyItems(q *ReadyQueue) *ReadyItems {
 		row := ReadyRow{WIView: v, ContentFacts: workflow.ContentFactsOf(content), WaitedBy: q.waited[v.ID],
 			RequiredCapabilities: capabilitiesOf(v.Attrs), ClaimFor: claimForOf(v.Attrs)}
 		row.Components, row.Foundational = analysisFactsOf(v.Attrs)
+		row.HeldBy = q.held[v.ID]
 		row.Content = nil
 		row.Attrs = nil
 		out.Items = append(out.Items, row)
@@ -251,6 +257,18 @@ func (m *WIManager) readyQueue(project string, itemsOnly bool) (*ReadyQueue, err
 	}
 	if q.waited, err = waitedBy(m.db, projectID); err != nil {
 		return nil, err
+	}
+	if len(q.Items) > 0 {
+		hv, err := loadHoldView(m.db, projectID)
+		if err != nil {
+			return nil, err
+		}
+		q.held = make(map[string]string, len(q.Items))
+		for _, v := range q.Items {
+			if q.held[v.ID], err = hv.heldBy(m.db, v.ID); err != nil {
+				return nil, err
+			}
+		}
 	}
 	sort.SliceStable(q.Items, func(i, j int) bool { return readyLess(&q.Items[i], &q.Items[j], q.waited) })
 	for _, list := range [][]WIView{q.Running, q.Paused} {

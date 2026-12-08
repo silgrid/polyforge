@@ -310,8 +310,9 @@ func (m *SessionManager) ClaimGate(wiID, sessionID string) error {
 
 // claimGate is the claim's eligibility diagnosis on one snapshot: the
 // holder's replay (replay true), else STALE_SESSION for a secret that
-// claimed before, else the joint gate, blockers and bundle legs.
-func claimGate(q queryRower, wiID, sessionID string) (*sessionRow, bool, error) {
+// claimed before, else the joint gate, blockers and bundle legs, and last
+// the project-wide holds (claimhold.go).
+func claimGate(q holdQuerier, wiID, sessionID string) (*sessionRow, bool, error) {
 	hash := api.SessionHashHex(sessionID)
 	fp := api.SessionFingerprint(sessionID)
 	row, err := loadSessionRow(q, wiID)
@@ -336,6 +337,9 @@ func claimGate(q queryRower, wiID, sessionID string) (*sessionRow, bool, error) 
 		return nil, false, Fail(api.ErrCoreConflict, "DEPENDENCY_BLOCKED", dependencyBlockedDetail)
 	}
 	if err := diagnoseClaimBundle(row); err != nil {
+		return nil, false, err
+	}
+	if err := claimHold(q, row.ProjectID, wiID); err != nil {
 		return nil, false, err
 	}
 	return row, false, nil
