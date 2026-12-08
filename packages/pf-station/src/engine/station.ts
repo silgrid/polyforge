@@ -26,6 +26,7 @@ import { ANALYSIS_ROUTES, registerAnalysis } from '../analysis/index.ts';
 import { JOBS_ROUTES, registerJobs } from '../jobs/index.ts';
 import { SCHEDULE_ROUTES, registerSchedules } from '../schedules/index.ts';
 import { ENVS_ROUTES, recoverDeploys, registerEnvs } from '../envs/index.ts';
+import { FeedbackResender } from '../feedback/index.ts';
 import { HostSlots, VerifyQueue } from '../resources/index.ts';
 import { Router, type Cell, type RoutePattern } from '../routes/index.ts';
 import { listenStation, type StationServer } from '../server/index.ts';
@@ -130,6 +131,7 @@ class Station implements EngineHost {
   /** the Host's cache of public workflow versions, one for every Cell (dev.31 REG-HOST) */
   readonly #laneCache: LaneCache;
   #server: StationServer | null = null;
+  #feedback: FeedbackResender | null = null;
   #lock: DataDirLock | null = null;
   #shutdown: Promise<void> | null = null;
   #doneResolve!: (code: number) => void;
@@ -349,6 +351,8 @@ class Station implements EngineHost {
       this.#doneResolve(refusal.exitCode);
       throw refusal;
     }
+    this.#feedback = new FeedbackResender({ dataDir: this.dataDir, fetch: (url, init) => fetch(url, init), now: () => this.#now(), log });
+    this.#feedback.start();
     log(`daemon: Host serving ${this.#serving().length} Cell(s) on ${this.socket}`);
   }
 
@@ -367,6 +371,7 @@ class Station implements EngineHost {
 
   async #runShutdown(cause: string): Promise<void> {
     this.#opts.log(`daemon: Host shutdown: cause=${cause}`);
+    this.#feedback?.stop();
     await this.#shutdownCells(cause);
     await this.#server?.close().catch(() => {});
     const timedOut = this.#serving().filter((c) => c.drainTimedOut);
