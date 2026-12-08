@@ -91,12 +91,13 @@ import {
 import type { Cell } from '../routes/index.ts';
 import {
   BuiltinAlertsScan, BuiltinBranchSweep, BuiltinFollowupSweep, BuiltinLandingBatches, BuiltinParentWrap, BuiltinPrepCascade, BuiltinPullReady, BuiltinRehearsal,
-  BuiltinStallLocal, BuiltinStallWatch, HostCapabilities, Scheduler, followupSweep, landingBatches, parentWrap, rehearsalTrigger, stallLocal, stallWatch,
+  BuiltinStallLocal, BuiltinStallWatch, HostCapabilities, Scheduler, followupSweep, landingBatches, modelWait, parentWrap, rehearsalTrigger, stallLocal, stallWatch,
+  stuckJobs,
 } from '../schedules/index.ts';
 import { BuiltinReleaseGate, BuiltinReleaseTicket, ReleasePatrol } from '../release/patrol.ts';
 import { BranchSweep } from '../schedules/branchsweep.ts';
 import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
-import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
+import { capsuleWorkflow, execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
 import { execDisabledNoWorkspace } from './cellconfig.ts';
 import { liveJob, type LiveRow } from './live.ts';
@@ -358,15 +359,44 @@ export class CellEngine implements Cell {
           now: () => host.now(),
         }),
         [BuiltinStallWatch]: stallWatch({ hub: this.hub, machineID: () => cfg.machineID, log: (line) => host.log(line) }),
-        [BuiltinStallLocal]: stallLocal({
-          hub: this.hub,
-          dataDir: cfg.dataDir,
-          machineID: () => cfg.machineID,
-          projects: () => this.#planOr((pl) => pl.projects(), []),
-          workspaceFor: (project) => this.plan().workspaceFor(project),
-          enqueue: submitHere,
-          log: (line) => host.log(line),
-        }),
+        [BuiltinStallLocal]: stallLocal(
+          modelWait({
+            hub: this.hub,
+            dataDir: cfg.dataDir,
+            machineID: () => cfg.machineID,
+            projects: () => this.#planOr((pl) => pl.projects(), []),
+            workspaceFor: (project) => this.plan().workspaceFor(project),
+            enqueue: submitHere,
+            log: (line) => host.log(line),
+          }),
+          stuckJobs({
+            hub: this.hub,
+            jobs: () => this.facade.list().filter((ji) => ji.state === StateRunning).map((ji) => ({
+              workItem: ji.workItem, slug: ji.slug, project: ji.project, capsuleDir: ji.capsuleDir, sessionFingerprint: ji.sessionFingerprint,
+              transcript: ji.transcript, live: ji.agent !== null,
+            })),
+            waiting: async (job) => {
+              if (this.verifyQ.queuedFor(job.workItem)) return 'queued for a heavy-run slot';
+              if (this.leases?.queuedFor(job.workItem)) return 'queued for the landing lock';
+              const face = (await execFaces(this.jobsCell, host.now())).get(job.workItem);
+              return face !== undefined && (face.retryInMs > 0 || face.retryCause !== '') ? `retry backoff (${face.retryCause})` : '';
+            },
+            lastWork: async (wi) => (await this.obs.activities()).get(wi)?.lastWorkAt,
+            workspaceFor: (project) => this.plan().workspaceFor(project),
+            wallMinutes: async (dir, step) => Number((await capsuleWorkflow(dir))?.step(step)?.wallMinutes ?? 0),
+            kill: async (wi, boundMs) => {
+              try {
+                await terminateAgentHandle(this.facade.info(wi)?.agent ?? null, boundMs);
+                return true;
+              } catch {
+                return false;
+              }
+            },
+            saveWIP: (signal, wi) => this.facade.saveTaskWIP(signal, wi),
+            log: (line) => host.log(line),
+            now: () => host.now().getTime(),
+          }),
+        ),
       },
       submit: submitHere,
       env: host.env,
