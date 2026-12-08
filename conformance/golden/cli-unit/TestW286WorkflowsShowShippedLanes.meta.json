@@ -1,0 +1,7 @@
+{
+  "commit": "8cb9e1b87541e23838ba2ff877de5d674d88f2b2",
+  "describe": "v0.3.0-rc.2-59-g8cb9e1b87",
+  "pf_under_test": "lane ENVSDECL build of 8cb9e1b87",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
+  "recorded_at": "2026-12-08T07:31:03.899Z"
+}
