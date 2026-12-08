@@ -302,9 +302,8 @@ weights, no preemption), a job waiting for a human with no live process
 releases its slot, and every Cell's one-off tasks share their own Host
 bound — `[daemon] max_concurrent_tasks`, default 2, applied right
 after a config write (polyforge#74: tasks take no job slot).
-A named Cell's execution plane opens only with a usable `[model] source`
-declaration (credential material only is shared); otherwise it stays
-disabled with a visible reason while its data plane serves. A Cell with no
+Every Cell runs on the models and credentials set in Settings › Harness
+(credential material only is shared). A Cell with no
 workspace is **unbound** (polyforge#286): the same split — reads served,
 nothing executed — until a workspace is mapped, applied right after the
 write; removing

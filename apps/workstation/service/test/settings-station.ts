@@ -71,7 +71,7 @@ export function settingsStation(dir: string, configHome: string, initial: Settin
       const invalid = key.startsWith('fixture-invalid');
       rows.push({ profile: cell.profile, file: cell.path, server: cell.cfg?.server, valid: true, workspaces: [], machine_id: 'fixture-new-id',
         heartbeat: invalid ? `unauthorized: ${key}` : 'ok', state: invalid ? 'degraded' : 'serving',
-        execution_disabled: cell.cfg?.modelSource ? 'no workspace configured' : 'no model-credential source declared', api_key: key });
+        execution_disabled: 'no workspace configured', api_key: key });
     }
     for (const [profile, file] of removed) {
       if (rows.some(row => row.profile === profile)) continue;

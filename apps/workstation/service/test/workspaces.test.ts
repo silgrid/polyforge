@@ -187,9 +187,8 @@ test('a new folder is made 0750, registered 0600 and gets the unmapped first ini
   assert.equal((await (await f.start()).call('GET', '/api/workspaces')).body.hostRoot, null);
 });
 
-test('Cells whose execution pf keeps closed for want of a model source still read: the index lists every Cell and their mappings', async t => {
-  // owner 12-04: three Cells, two of them (polyforge, gmi-aihub) without a model-credential source (daemon.log).
-  const noSource = 'no model-credential source declared for this Cell';
+test('Cells whose execution pf keeps closed still read: the index lists every Cell and their mappings', async t => {
+  const noSource = 'execution closed for a reason this index does not judge';
   const f = await fixture(t, { default: {}, polyforge: { executionDisabled: noSource }, 'gmi-aihub': { executionDisabled: noSource } });
   const { call } = await f.start();
   const path = join(f.root, 'proj');

@@ -967,7 +967,7 @@ test('maintenance rejects active startup, native work, turns and dialogs while k
   }
   assert.equal((await raw(`/api/agent/${id}/lease`, { method: 'POST', headers: { cookie } })).status, 200);
   assert.equal((await postAgent(raw, id, cookie, { type: 'get_harness_options' })).status, 200);
-  for (const path of ['/api/settings/config', '/api/team-messages', '/api/polyforge/answer',
+  for (const path of ['/api/settings/config', '/api/team-messages', '/api/polyforge/prep',
     '/api/settings/claude-login', '/api/stream/00000000-0000-4000-8000-000000000000/shell']) {
     assert.equal((await raw(path, { method: 'POST', headers: { cookie } })).status, 409, path);
   }
@@ -1755,9 +1755,8 @@ test('a refusal before any route says a write request wrote nothing, like the da
   config.origin = new URL(maintenanceOrigin);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
   const refused = { ok: false, outcome: 'refused' };
-  // answer, prep, override, file create, team and workspace writes: each refused before its route runs.
+  // prep, override, file create, team and workspace writes: each refused before its route runs.
   const writes: [string, string, unknown][] = [
-    ['POST', '/api/polyforge/answer', { wi: 'wi_x', profile: 'default', text: 'yes' }],
     ['POST', '/api/polyforge/prep', { wi: 'wi_x', profile: 'default', action: 'confirm' }],
     ['POST', '/api/polyforge/override', { wi: 'wi_x', profile: 'default', step: 'build' }],
     ['POST', '/api/polyforge/work-items', { title: 'x' }],

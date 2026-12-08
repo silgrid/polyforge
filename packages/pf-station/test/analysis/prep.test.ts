@@ -15,6 +15,7 @@ interface ReportParts {
   lane?: string;
   est?: string;
   comp?: string;
+  found?: string;
   ac?: string;
   asks?: string;
   plan?: string;
@@ -24,7 +25,7 @@ interface ReportParts {
 function report(p: ReportParts = {}): string {
   return [
     '### 1. 改动范围', '', '- src/a.ts', '', p.est ?? '估算：app 新增 1 个文件、修改 2 个文件、单元 2 个', p.comp ?? '组件：1 个（core）',
-    p.paths ?? '涉及路径：app:src/a.ts', '',
+    ...(p.found === undefined ? [] : [p.found]), p.paths ?? '涉及路径：app:src/a.ts', '',
     '### 2. 验收', '', p.ac ?? '- AC1 运行 (proof: `go test ./x`, run in app; expect: PASS) [能失败]', '',
     '### 3. 断言旧行为的已有测试与文档', '', '无', '', '### 4. 与其他未完成票的依赖或冲突', '', '无', '', '### 5. 相关记忆', '', '无', '',
     '### 6. 风险', '', '无', '', '### 7. 已定（原型验证）', '', '无', '',
@@ -75,6 +76,81 @@ test('a clean report: one PATCH strips the marker and moves draft→ready under 
     assert.ok(decision[0]!.lease_fence, 'the decision carries the round fence');
     assert.equal(w.hub.roundOf('wi_p'), undefined, 'the round is released');
     assert.deepEqual(w.hub.commentsOf('wi_p'), []);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('the report states its components and 底层: the facts are written under the round before the decision', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = writingRunner(w, () => report({ comp: '组件：2 个（app:web、core）', found: '底层：是（改了存储 schema）' }));
+    assert.equal((await w.enqueue('wi_p')).state, 'scheduled');
+    await settled(w);
+    const t = w.hub.tickets.get('wi_p')!;
+    assert.equal(t.status, 'ready');
+    assert.deepEqual(t.attrs, { components: ['app:core', 'app:web'], foundational: true });
+    const order = w.hub.calls.map((c) => c.method + ' ' + c.path).filter((c) => c.endsWith('/analysis-facts') || c.startsWith('PATCH'));
+    assert.deepEqual(order.slice(-2), ['PUT /api/v1/work-items/wi_p/analysis-facts', 'PATCH /api/v1/work-items/wi_p'], 'the facts land before the ticket is made ready');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a report without the 底层 line: no facts write, one log line saying why, the decision unchanged', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = writingRunner(w, () => report());
+    assert.equal((await w.enqueue('wi_p')).state, 'scheduled');
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'ready');
+    assert.equal(w.hub.tickets.get('wi_p')!.attrs, undefined);
+    assert.equal(w.hub.calls.filter((c) => c.path.endsWith('/analysis-facts')).length, 0);
+    assert.ok(w.logs.some((l) => l.includes('analysis facts of wi_p: not written') && l.includes('底层')), w.logs.join('\n'));
+  } finally {
+    await w.dispose();
+  }
+});
+
+/** A runner whose first `silent` analysis tasks end with a narration and write nothing; later ones write the report. */
+function silentRunner(w: World, silent: number): (s: AbortSignal, spec: RunSpec, n: number) => Promise<RunOutcome> {
+  let runs = 0;
+  return async (_signal, spec) => {
+    runs++;
+    if (runs > silent) {
+      const res = await w.probeWrite(spec.taskID, report());
+      assert.equal(res.code, 200, res.body);
+    }
+    return { result: { report: runs > silent ? 'done' : '分析已经完成，结论见上。', tokens: 5, tokenCapped: false }, err: null };
+  };
+}
+
+test('an analysis task that completes without writing the report is retried once under the same round', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = silentRunner(w, 1);
+    assert.equal((await w.enqueue('wi_p')).state, 'scheduled');
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'ready');
+    assert.equal((await w.tasks.list()).length, 2, 'one retry, no more');
+    assert.deepEqual(w.hub.commentsOf('wi_p'), []);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a retry that again writes no report: the ticket waits on a person, the comment naming the two empty runs and the last words', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = silentRunner(w, 2);
+    assert.equal((await w.enqueue('wi_p')).state, 'scheduled');
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'needs_owner');
+    assert.equal((await w.tasks.list()).length, 2, 'the second empty run is not retried');
+    const comments = w.hub.commentsOf('wi_p');
+    assert.equal(comments.length, 1);
+    assert.match(comments[0]!, /\[分析报告不完整\] 分析任务连续两次结束都没写出报告/);
+    assert.match(comments[0]!, /分析已经完成，结论见上。/);
   } finally {
     await w.dispose();
   }

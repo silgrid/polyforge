@@ -87,9 +87,8 @@ from its `--config` file: the config reference's
 [`[daemon]` section](reference/config.md#daemon--the-daemon-knobs).
 Each key is either Host-only (only `cli.toml` may carry it) or a Cell key
 (`cli.toml` for the default Cell, `cli-<profile>.toml` for a named Cell);
-the one partition, including a named Cell's `[model] source` model-credential
-declaration (an extension point: a Cell names `shared-default` or its own
-absolute credential directory; only credential material is shared), is the config reference's
+the one partition (no Cell declares model credentials of its own: every Cell
+uses the Settings › Harness ones), is the config reference's
 [Host and Cells section](reference/config.md#host-and-cells--clitoml-and-cli-profiletoml).
 
 ### Claude binary
