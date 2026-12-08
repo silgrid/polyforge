@@ -16,8 +16,13 @@ pushed, never forced. Each repo pushed or already at HEAD appends one line
 ``{repo, branch, sha, unit, at}`` to ``artifacts/build/pushes.jsonl`` —
 the record the hand-off gate reads (facts.py handoff, D16).
 
+A commit to push whose message lacks the dispatch's signature line
+(``PF_COMMIT_TRAILER``, pfstep/signature.py) stops that repo's push: it
+is not on origin yet, so its message can still take the line.
+
 Exit 0: every repo with a commit of its own is on origin at HEAD. Exit 1:
-an origin branch diverged (both shas named). Exit 2: not judged — origin
+an origin branch diverged (both shas named), or a commit to push is
+unsigned (each sha and the line named). Exit 2: not judged — origin
 cannot be read or the push failed, or the invocation is unusable.
 """
 
@@ -31,10 +36,10 @@ import argparse  # noqa: E402
 import datetime  # noqa: E402
 import json  # noqa: E402
 import traceback  # noqa: E402
-from typing import Any, Dict, List, Mapping, Optional, Tuple  # noqa: E402
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple  # noqa: E402
 
 from facts import claim_repos  # noqa: E402
-from pfstep import git, runner  # noqa: E402
+from pfstep import git, runner, signature  # noqa: E402
 from pfstep.handoffgate import PUSHES, branch_of  # noqa: E402
 from pfstep.invoke import Invocation, Parser  # noqa: E402
 
@@ -50,6 +55,13 @@ def _git(d: str, *args: str, timeout: float = git.READ_TIMEOUT) -> Tuple[str, st
     return c.stdout.decode("utf-8", "replace").strip(), ""
 
 
+def _read(d: str, args: Sequence[str]) -> Tuple[str, Optional[str]]:
+    c = git.run(d, *args, timeout=git.READ_TIMEOUT)
+    if c.exit_code != 0 or c.error or c.timed_out:
+        return "", c.error or ("timed out" if c.timed_out else c.stderr.decode("utf-8", "replace").strip() or "exit %d" % c.exit_code)
+    return c.stdout.decode("utf-8", "replace"), None
+
+
 def run(inv: Invocation, a: argparse.Namespace) -> int:
     cap = os.path.abspath(a.capsule)
     if not os.path.exists(os.path.join(cap, "capsule.json")):
@@ -60,6 +72,7 @@ def run(inv: Invocation, a: argparse.Namespace) -> int:
     pushed: List[Dict[str, Any]] = []
     diverged: List[str] = []
     errors: List[str] = []
+    sign = signature.wanted(inv.env)
     for name in claim_repos(cap):
         d = os.path.join(cap, "repos", name)
         if not os.path.isdir(d):
@@ -92,6 +105,18 @@ def run(inv: Invocation, a: argparse.Namespace) -> int:
                     entry["remote"] = remote
                     diverged.append("repos/%s: origin's %s is %s, no ancestor of HEAD %s — moved outside this work"
                                     " item; nothing pushed" % (name, branch, remote[:12], head[:12]))
+                    continue
+            if sign:
+                bare, why4 = signature.unsigned(lambda args: _read(d, args), ["HEAD", "--not", "--remotes=origin"])
+                if why4:
+                    entry["why"] = "the commits to push are unreadable: " + why4
+                    errors.append("repos/%s: %s" % (name, entry["why"]))
+                    continue
+                if bare:
+                    entry["state"] = "unsigned"
+                    entry["unsigned"] = bare
+                    diverged.append("repos/%s: commit(s) %s do not end with the signature line `%s`; give each message"
+                                    " that line (not yet pushed), take the new ids, push again" % (name, ", ".join(x[:12] for x in bare), sign))
                     continue
             _, why3 = _git(d, "push", "--quiet", "origin", "HEAD:refs/heads/" + branch, timeout=PUSH_TIMEOUT)
             if why3:

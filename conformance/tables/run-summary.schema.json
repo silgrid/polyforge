@@ -4,7 +4,7 @@
   "description": "One work item's run on one capsule, summed up mechanically by the host that holds its session and written to the AIHub at every session end that leaves the capsule: done (after the wrap step), parked and failed. A summary is cumulative over its capsule: a later summary of the same (work_item.id, capsule.id) supersedes the earlier one for every field but outcome, so a reader takes the latest per capsule for the counts and every summary's outcome for the parked history (a ticket parked, resumed and finished has two). A work item that went back to draft runs again on a new capsule; its capsules' latest summaries add up. Numbers only: no prompt, transcript, diff or note text is copied; the free texts are the engine's own reasons, capped. Every field's description names its source; the writer fills a field it cannot read with null (or the empty value its type allows) and never with an estimate. At most 64 KiB serialized.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "written_at", "work_item", "lane", "capsule", "outcome", "steps", "infra_failures", "rewinds", "review", "verification", "notes", "usage"],
+  "required": ["schema", "written_at", "work_item", "lane", "capsule", "outcome", "steps", "infra_failures", "rewinds", "review", "verification", "notes", "events", "usage"],
   "x-reason-prefixes": [
     {"prefix": "rework exhausted: ", "kind": "rework_exhausted"},
     {"prefix": "parked:rework-exhausted: ", "kind": "rework_exhausted"},
@@ -197,14 +197,25 @@
         }
       ]
     },
+    "events": {
+      "description": "Source: the daemon-stamped sections of artifacts/handoff.md whose status carries out an owner's word (rewind, cancel, waive), one list per status in document order. They are not steps entries (steps.status keeps its enum); their usage is in the usage sums.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rewind", "cancel", "waive"],
+      "properties": {
+        "rewind": {"description": "Sections with status rewind.", "type": "array", "maxItems": 200, "items": {"$ref": "#/$defs/event"}},
+        "cancel": {"description": "Sections with status cancel.", "type": "array", "maxItems": 200, "items": {"$ref": "#/$defs/event"}},
+        "waive": {"description": "Sections with status waive.", "type": "array", "maxItems": 200, "items": {"$ref": "#/$defs/event"}}
+      }
+    },
     "usage": {
-      "description": "Source: the sums of steps[*].usage. A dispatch that ended without a hand-off (an ask, an infra failure) is never stamped and is not in the sums; the pre-claim analysis runs elsewhere and is not here either.",
+      "description": "Source: the sums of steps[*].usage and events.*[*].usage. A dispatch that ended without a hand-off (an ask, an infra failure) is never stamped and is not in the sums; the pre-claim analysis runs elsewhere and is not here either.",
       "type": "object",
       "additionalProperties": false,
       "required": ["known_dispatches", "unknown_dispatches", "total", "by_step", "by_model"],
       "properties": {
-        "known_dispatches": {"description": "steps entries (not skipped) whose usage is known.", "type": "integer", "minimum": 0},
-        "unknown_dispatches": {"description": "steps entries (not skipped) whose usage is null.", "type": "integer", "minimum": 0},
+        "known_dispatches": {"description": "steps entries (not skipped) and events entries whose usage is known.", "type": "integer", "minimum": 0},
+        "unknown_dispatches": {"description": "steps entries (not skipped) and events entries whose usage is null.", "type": "integer", "minimum": 0},
         "total": {"description": "The known usages summed.", "$ref": "#/$defs/usage"},
         "by_step": {"description": "The known usages summed per step id.", "type": "object", "additionalProperties": {"$ref": "#/$defs/usage"}},
         "by_model": {"description": "The known usages summed per model.", "type": "object", "additionalProperties": {"$ref": "#/$defs/usage"}}
@@ -212,6 +223,22 @@
     }
   },
   "$defs": {
+    "event": {
+      "description": "One stamped section of an owner's-word status: the steps entry's rows without the status (the list names it).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["step", "round", "dispatch", "started_at", "ended_at", "duration_s", "model", "usage"],
+      "properties": {
+        "step": {"description": "Section row 步骤/Step.", "type": "string", "minLength": 1},
+        "round": {"description": "Section row 轮次/Round.", "type": "integer", "minimum": 0},
+        "dispatch": {"description": "Section row 派发/Dispatch.", "type": "integer", "minimum": 0},
+        "started_at": {"description": "Section row 开始/Started; null when the row says unknown.", "type": ["string", "null"], "format": "date-time"},
+        "ended_at": {"description": "Section row 结束/Ended; null as started_at.", "type": ["string", "null"], "format": "date-time"},
+        "duration_s": {"description": "Section row 耗时/Duration in whole seconds; null when absent.", "type": ["integer", "null"], "minimum": 0},
+        "model": {"description": "Section row 模型/Model (\"\" when absent).", "type": "string"},
+        "usage": {"description": "Section row Token 用量/Token usage; null when it says unknown.", "oneOf": [{"type": "null"}, {"$ref": "#/$defs/usage"}]}
+      }
+    },
     "usage": {
       "description": "Token counts as the hand-off header stamps them (stepcall usage): numbers only.",
       "type": "object",

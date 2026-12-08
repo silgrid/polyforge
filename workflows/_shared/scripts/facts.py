@@ -191,7 +191,8 @@ file. Details:
    not_judged: [{item, reason}], findings, judged_heads}
 Exit 0: no hit. Exit 1: a hit (X1 a finding without its fix unit, X2 a
 unit's test-first shape or red replay, X3 an analysis entry missing or
-failing, X4 a change outside the declared scope). Exit 2: the review
+failing, X4 a change outside the declared scope, X5 a commit of the fix
+without the signature line — pfstep/signature.py). Exit 2: the review
 record, its proof or the fix units are unreadable, or the review's
 verdict is not fixup.
 
@@ -232,7 +233,10 @@ and the change's added lines (pfstep/reconcile.py, pfstep/handoffgate.py):
   D17 each `handoff_check=` the repository declares;
   D18 every file the change leaves under `.polyforge/envs/`: a
       secret-shaped literal, or a declaration pf-env/1 refuses (an
-      address-shaped literal is only a notice, `env_notices`).
+      address-shaped literal is only a notice, `env_notices`);
+  D19 every commit of the change (no merge, none the daemon authored)
+      ends with a signature line of PF_COMMIT_TRAILER's shape
+      (pfstep/signature.py; not judged when the variable is unset).
 Rules and conf keys: pfstep/handoffgate.py; the conf is read at the
 change's base. Details:
   {checks: {<kind>: <exit>}, hits: [{item, repo, unit, path, reason}],
@@ -264,7 +268,7 @@ from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Seq
 
 from pfstep import container, deadline, duration, git, goglob, gotext, layout, runner, secretpat  # noqa: E402
 from pfstep import brief as briefdoc  # noqa: E402
-from pfstep import handoffgate, reconcile, targetbranch  # noqa: E402
+from pfstep import handoffgate, reconcile, signature, targetbranch  # noqa: E402
 from pfstep.analysis import read_analysis, selected_problem, static_problem  # noqa: E402
 from pfstep import godecode as gd  # noqa: E402
 from pfstep.gotext import clip_list, clip_runes, clip_text, fields, quote, short, trim_space  # noqa: E402
@@ -3043,6 +3047,19 @@ def _handoff_line(h: Mapping[str, Any]) -> str:
     return clip_runes(" ".join(bits) + ": " + str(h.get("reason", "")), 400)
 
 
+def _signature_hits(item: str, rdir: str, name: str, base: str, environ: Mapping[str, str]) -> List[Dict[str, Any]]:
+    """The step's commits in base..HEAD without the signature line, one hit
+    each (none when the dispatch states no line)."""
+    want = signature.wanted(environ)
+    if not want:
+        return []
+    shas, why = signature.unsigned(lambda a: run_git(rdir, *a), [base + "..HEAD"])
+    if why:
+        return [_handoff_hit(item, "not judged: the commits' messages are unreadable: " + why, repo=name)]
+    return [_handoff_hit(item, "commit %s does not end with the signature line; its message needs the line `%s` before it is pushed"
+                         % (sha[:12], want), repo=name) for sha in shas]
+
+
 def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
             runtime: Optional[container.ContainerRuntime]) -> int:
     """The mechanical facts a build's done gate reads: the existing
@@ -3256,7 +3273,7 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
 
     # D12–D15: the added-line lints and the relaxed gates; D16: the
     # per-unit push; D17: the repository's declared hand-off checks;
-    # D18: the environment declarations.
+    # D18: the environment declarations; D19: the commits' signature line.
     today = datetime.datetime.now(datetime.timezone.utc).date()
     approvals = handoffgate.Approvals(len(decided_items(content)), lambda: handoffgate.run_notes(environ))
     relaxations: List[Dict[str, Any]] = []
@@ -3291,6 +3308,7 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
         if conf.checks:
             hits.extend(handoffgate.run_checks(rdir, name, base, conf.checks, environ,
                                                max(10.0, min(600.0, deadline_at - time.time()))))
+        hits.extend(_signature_hits("D19", rdir, name, base, environ))
 
     d: Dict[str, Any] = {"checks": checks, "hits": hits, "relaxations": relaxations, "test_weakened": weakened}
     if conf_problems:
@@ -3306,7 +3324,7 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
             tail = " — and %d more (the whole list in the result file)" % (named - len(shown))
         inv.summary = "%d hand-off gate hit(s): %s%s" % (named, "; ".join(shown), tail)
         return 1
-    inv.summary = "every mechanical fact passes (D1–D18; %d relaxation(s) approved, %d test_weakened hunk(s) left for review)" % (
+    inv.summary = "every mechanical fact passes (D1–D19; %d relaxation(s) approved, %d test_weakened hunk(s) left for review)" % (
         len(relaxations), len(weakened))
     if env_notices:
         inv.summary += "; %d environment declaration notice(s) in env_notices" % len(env_notices)
@@ -3470,6 +3488,11 @@ def fixup(inv: Invocation, args: List[str], environ: Mapping[str, str],
         for ent in ad.get("entries") or []:
             if ent.get("status") == "fail":
                 hits.append(_handoff_hit("X3", "%s: %s" % (ent.get("id", ""), ent.get("problem", "")), repo=str(ent.get("repo", ""))))
+
+    # X5: every commit of the fix carries the signature line.
+    for name in c.repos:
+        if judged.get(name, ""):
+            hits.extend(_signature_hits("X5", os.path.join(c.repos_dir, name), name, judged[name], environ))
 
     # X4: the fix stays inside the declared scope.
     scope: Set[str] = set()

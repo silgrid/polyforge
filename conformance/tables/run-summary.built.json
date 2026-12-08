@@ -179,14 +179,35 @@
       "follow_up": 1
     }
   },
+  "events": {
+    "rewind": [
+      {
+        "step": "verification",
+        "round": 1,
+        "dispatch": 2,
+        "started_at": null,
+        "ended_at": null,
+        "duration_s": 1,
+        "model": "pi:glm",
+        "usage": {
+          "input": 1,
+          "cache_read": 10,
+          "cache_write": 2,
+          "output": 1
+        }
+      }
+    ],
+    "cancel": [],
+    "waive": []
+  },
   "usage": {
-    "known_dispatches": 4,
+    "known_dispatches": 5,
     "unknown_dispatches": 1,
     "total": {
-      "input": 175,
-      "cache_read": 1750,
-      "cache_write": 350,
-      "output": 85
+      "input": 176,
+      "cache_read": 1760,
+      "cache_write": 352,
+      "output": 86
     },
     "by_step": {
       "build": {
@@ -202,18 +223,18 @@
         "output": 10
       },
       "verification": {
-        "input": 5,
-        "cache_read": 50,
-        "cache_write": 10,
-        "output": 5
+        "input": 6,
+        "cache_read": 60,
+        "cache_write": 12,
+        "output": 6
       }
     },
     "by_model": {
       "pi:glm": {
-        "input": 145,
-        "cache_read": 1450,
-        "cache_write": 290,
-        "output": 75
+        "input": 146,
+        "cache_read": 1460,
+        "cache_write": 292,
+        "output": 76
       },
       "claude:opus": {
         "input": 30,

@@ -25,7 +25,7 @@ import { lookPath } from '@polyforge/pf-core/exec';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';
 import { siblingShared } from '@polyforge/pf-core/workflow';
 import {
-  EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, EnvParamPrefix,
+  EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvCommitTrailer, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, EnvParamPrefix,
   EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvStepAccess, EnvToolWindow, envParamName,
 } from '@polyforge/pf-engine/spawn';
 import { EnvStepToken, EnvTaskToken } from '@polyforge/pf-engine/token';
@@ -40,6 +40,8 @@ import { daemonEnvAllowed, envNameRe } from './env.ts';
  * - the dispatch tokens PF_STEP_TOKEN / PF_TASK_TOKEN (plan-arch §3, TS-SPLIT F4);
  * - a pi step's compiled access PF_STEP_ACCESS (polyforge#286 dev.31; workflow-contract.md "Environment"): the step
  *   guard's input, not a credential.
+ * - a step's commit signature line PF_COMMIT_TRAILER (workflow-contract.md "Environment"): the model's name, not a
+ *   credential.
  * The names K0's spawn and token modules declare are taken from there.
  */
 export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
@@ -47,7 +49,7 @@ export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
   EnvCapsule, EnvLaneDir, EnvSharedDir, EnvPython,
   EnvCell, EnvCellServer, EnvDeployEnv, EnvCellTargets, EnvContainerEngine,
   'PF_TASK_ID', EnvScratchDir, EnvScratchRawDir,
-  EnvStepToken, EnvTaskToken, EnvStepAccess,
+  EnvStepToken, EnvTaskToken, EnvStepAccess, EnvCommitTrailer,
 ]);
 
 /** A step param's variable prefix (common/spawn EnvParamPrefix, K0's): PF_PARAM_ + the name upper-cased. */
@@ -279,6 +281,9 @@ export interface StepEnvParams {
   spawnN?: number;
   params?: Readonly<Record<string, string>> | null;
   toolWindowMs?: number;
+  /** the candidate the dispatch runs ("" = the harness's default model) and its harness, for PF_COMMIT_TRAILER */
+  model?: string;
+  harness?: string;
 }
 
 /**
@@ -309,10 +314,20 @@ export async function stepEnvAdditions(
   if (p.stepID && (p.spawnN ?? 0) > 0) {
     out[EnvStep] = p.stepID;
     out[EnvSpawn] = String(p.spawnN);
+    out[EnvCommitTrailer] = commitTrailer(p.model ?? '', p.harness ?? '');
   }
   const params = p.params ?? {};
   for (const name of Object.keys(params).sort(byteOrder)) out[envParamName(name)] = params[name]!;
   return out;
+}
+
+/**
+ * A step's commit signature line (EnvCommitTrailer): the candidate's model without its provider (a generated
+ * provider name says nothing to a reader), "default model" when none is pinned.
+ */
+export function commitTrailer(model: string, harness: string): string {
+  const name = model.slice(model.lastIndexOf('/') + 1) || 'default model';
+  return `Co-Authored-By: ${name} via ${harness || 'pi'} <noreply@polyforge.invalid>`;
 }
 
 /** Go's slices.Sorted over string keys: byte-wise (the param names are ASCII). */
