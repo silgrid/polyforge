@@ -78,7 +78,7 @@ import { createFeedbackRoute } from './feedback.ts';
 import { maxUploadBytes, storeUpload } from './uploads.ts';
 import { createWorkItemsRoute } from './work-items.ts';
 import { createWorkflows } from './workflows.ts';
-import { butlerPf, createButler } from './butler.ts';
+import { butlerPf, createButler, installedButlerFiles } from './butler.ts';
 import { createLaneAnalysis } from './lane-analysis.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { createWorkspaces } from './workspaces.ts';
@@ -275,7 +275,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // 主机页「工作流」(workflows.ts): lanes, drafts, saving to the installed lanes; a draft's workflow-author session is a Pi session with only
   // the wf_* tools, created by POST /api/sessions and left out of the session list.
   const authorSessions = (draftId: string) => [...store.sessions.values()].filter(session => session.kind === 'workflow-author' && session.draftId === draftId);
-  const workflows = createWorkflows({ state, pf, extension: config.workflowAuthorExtension, factory: config.factoryLanes,
+  const workflows = createWorkflows({ state, pf, extension: config.workflowAuthorExtension, factory: config.factoryWorkflows,
     registered: () => workspaces.registered(), scope: workspaces.scope,
     broadcast: frame => events.broadcast(frame), sessions: {
       of: draftId => authorSessions(draftId).map(session => session.id),
@@ -293,12 +293,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const butler = createButler({ state, pairs: () => workspaces.scope.pairs(), disabled: path => workspaces.disabledAt(path),
     chain: butlerReads.chain, available, catalog: (harness, cwd) => adapters[harness].catalog?.(cwd) ?? Promise.resolve(null),
     handbook: butlerReads.handbook,
-    files: {
-      dir: butlerReads.dir,
-      state: () => ({ modified: false, factoryUpdated: false }),
-      write: () => { throw new HttpError(409, '主机还没有可改的通用手册副本。', { ok: false, outcome: 'refused' }); },
-      restore: () => { throw new HttpError(409, '主机还没有可改的通用手册副本。', { ok: false, outcome: 'refused' }); },
-    },
+    files: installedButlerFiles(config.factoryWorkflows, butlerReads.dir),
     sessions: {
       all: () => store.sessions.values(),
       get: id => store.sessions.get(id),

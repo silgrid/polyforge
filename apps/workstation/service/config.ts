@@ -33,10 +33,14 @@ export type Config = {
   engineDown?: () => string | undefined;
   /** The Bundle's polyforge skill the station links into the harnesses' user-level skill directories (src.ts sets it). */
   skill?: string;
+  /**
+   * The engine's --workflows-dir as launched (src.ts sets it): in a Bundle the factory lanes, whose `_butler` the
+   * butler's 恢复出厂 copies back over the host's installed one (butler.ts) and whose lanes the 工作流 page restores
+   * (workflows.ts).
+   */
+  factoryWorkflows?: string;
   /** The workflow-author session's Pi extension (pi-extensions/workflow-author/index.ts; src.ts sets it, workflows.ts). */
   workflowAuthorExtension?: string;
-  /** The Bundle's workflows dir the engine installs its lanes from (src.ts: the launch's --workflows-dir; workflows.ts restores from it). */
-  factoryLanes?: string;
   /** oci-fixup.mjs (adapters/; src.ts sets it), which linkCli copies beside Kiri's docker CLI (container-engine-install.ts). */
   ociFixup?: string;
   /**
