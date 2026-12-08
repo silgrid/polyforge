@@ -22,7 +22,9 @@ version (`pf --json version` adds the protocol `capabilities` list:
 down; a build stamped with its source commit — the development builds,
 polyforge#136 — adds `commit`, the source commit the build was cut from, as
 one more field of the same machine line, omitted on a release build whose
-tag already names the commit).
+tag already names the commit; and `contract: {min, max}`, the workflow
+contracts the build loads — `max` the one it implements, `min` the oldest
+its adapters read).
 
 **`pf` and the station (dev.29, polyforge#286).** `pf` is the command line
 only: a single-file program the host's Node runs. Everything that executes —
@@ -2950,7 +2952,8 @@ each lane — its `workflow.yaml` — through the daemon's own loader and
 prints every defect with its `WFC-*` code, file:line and YAML path
 ([workflow contract reference](workflow-contract.md)); any defect exits 1.
 A lane that is still a `workflow.md` (the lane file of the earlier releases) is `WFC-101` with its
-rewrite. With no lane
+rewrite. A lane of the previous contract loads through its adapter; an
+older one is `WFC-102`, a newer one `WFC-101`. With no lane
 directory it judges the lane set of the workspace — `--workspace`, else the
 mapped workspace holding the working directory, through the `[workspace]`
 mapping of the Cell the invocation routes to (cli.toml for the default
