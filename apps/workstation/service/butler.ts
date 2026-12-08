@@ -362,7 +362,8 @@ export function createButler(deps: ButlerDeps) {
         if (row.handoverAskedAt === undefined && used >= limitOf(event.contextWindow)) row.handoverDue = true;
         if (row.handoverAskedAt !== undefined && used >= limitOf(event.contextWindow) * handoverOverrun) void handover(row, true);
       }
-      if (event.type === 'prompt_done') {
+      // A turn's end: Claude's runtime reports agent_settled alone, Pi's also prompt_done; settle() takes either twice.
+      if (event.type === 'prompt_done' || event.type === 'agent_settled') {
         if (event.aborted !== true) {
           row.failures = 0;
           if (row.state !== 'running') row.state = 'running';
