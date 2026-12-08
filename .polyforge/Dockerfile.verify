@@ -22,6 +22,10 @@ FROM node:24.22.2-bookworm AS node
 
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
+# ubuntu sets no locale, and the container passes the host's LANG only when
+# the host has one: under C, Chromium saves a non-ASCII download name as
+# "download" and the desktop page's download specs fail.
+ENV LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash binutils build-essential ca-certificates curl file git gh jq make \
       procps psmisc python3 python3-pip rsync tmux unzip xz-utils \
