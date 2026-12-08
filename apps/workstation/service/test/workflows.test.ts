@@ -879,13 +879,13 @@ test('the workflow-author extension registers exactly the wf_* tools and asks th
  * A public AIHub's market over loopback HTTP: its anonymous routes as AIHub answers them (open, or closed by its admin),
  * serving `lanes` (name → versions of files) published by Pub; `tamper` serves a version's archive with other bytes.
  */
-async function fakeMarket(t: TestContext, lanes: Record<string, Record<string, string>[]>) {
+async function fakeMarket(t: TestContext, lanes: Record<string, Record<string, string>[]>, contracts: Record<string, number[]> = {}) {
   const { createServer } = await import('node:http');
   const { encodeWorkflowArchive, workflowArchiveHash } = await import('@polyforge/pf-core/aihub');
   const state = { open: true, tamper: false, seen: [] as string[] };
   const versions = Object.entries(lanes).map(([name, all]) => ({ name, all: all.map((files, i) => {
     const archive = encodeWorkflowArchive(Object.entries(files).map(([path, text]) => ({ path, bytes: Buffer.from(text) })));
-    return { archive, meta: { name, version: i + 1, content_hash: workflowArchiveHash(archive), contract: 1, size: archive.length, published_at: '2026-12-07T00:00:00Z' } };
+    return { archive, meta: { name, version: i + 1, content_hash: workflowArchiveHash(archive), contract: contracts[name]?.[i] ?? 1, size: archive.length, published_at: '2026-12-07T00:00:00Z' } };
   }) }));
   const view = (lane: (typeof versions)[number], full: boolean) => ({ name: lane.name, publisher_name: 'Pub', created_at: '2026-12-07T00:00:00Z',
     latest_version: lane.all.length, latest: lane.all.at(-1)!.meta, ...full ? { versions: lane.all.map(v => v.meta) } : {} });
@@ -969,6 +969,37 @@ test('工作流市场 lists the mapped AIHub\'s lanes and the public market\'s; 
   assert.deepEqual([body.public.state, body.public.issue, body.public.rows], ['closed', '这个 AIHub 没有开放工作流市场。', []]);
   await set(null);
   assert.deepEqual((await view()).public, { url: null });
+});
+
+test('工作流市场 takes the version this host\'s official set names, marks it 官方 and asks no item-by-item review; a lane no version of which runs here says why', async t => {
+  const f = await fixture(t);
+  const tidy = { 'workflow.yaml': yaml('tidy'), 'steps/work.md': definition('work', 'Tidy.\nRun scripts/tidy.py.'), 'scripts/tidy.py': 'print("tidy")\n' };
+  const tidy2 = { ...tidy, 'scripts/tidy.py': 'print("tidy 2")\n' };
+  const market = await fakeMarket(t, { tidy: [tidy, tidy2], ahead: [{ 'workflow.yaml': yaml('ahead'), 'steps/work.md': definition('work', 'A.') }] },
+    { tidy: [ContractVersion, ContractVersion], ahead: [ContractVersion + 1] });
+  await f.served.raw('/api/workflow-market/settings', { method: 'PUT', headers: { origin }, body: { url: market.url } });
+  const { encodeWorkflowArchive, workflowArchiveHash } = await import('@polyforge/pf-core/aihub');
+  const official = workflowArchiveHash(encodeWorkflowArchive(Object.entries(tidy).map(([path, text]) => ({ path, bytes: Buffer.from(text) }))));
+  await writeFile(join(f.builtin, '_official.json'), JSON.stringify({ version: 1, release: '0.3.0-rc.3', lanes: [{ name: 'tidy', kind: 'lane', hash: official, contract: ContractVersion }], history: [] }));
+
+  const body = (await f.served.raw(f.q('/api/workflow-market'))).body;
+  const rows = Object.fromEntries((body.public.rows as Data[]).map(row => [row.name, row]));
+  assert.deepEqual([rows.tidy!.version, rows.tidy!.latest, rows.tidy!.newer, rows.tidy!.contentHash, rows.tidy!.official], [1, 2, 2, official, { name: 'tidy', release: '0.3.0-rc.3' }]);
+  assert.deepEqual([rows.ahead!.version, rows.ahead!.official, rows.ahead!.unavailable], [0, null, `最新 v1 需要契约 ${ContractVersion + 1}，本主机支持 ${ContractVersion - 1}–${ContractVersion}，请升级主机。`]);
+
+  const q = `/api/workflow-market/copy?profile=cell-a&url=${encodeURIComponent(market.url)}&name=tidy&version=1`;
+  const preview = await f.served.raw(f.q(q));
+  assert.equal(preview.status, 200, JSON.stringify(preview.body));
+  assert.deepEqual([preview.body.ok, preview.body.contentHash, preview.body.official], [true, official, { name: 'tidy', release: '0.3.0-rc.3' }]);
+  // under another name the copy is another content: a third party's, reviewed item by item
+  assert.equal((await f.served.raw(f.q(`${q}&as=tidy-mine`))).body.official, null);
+  assert.equal((await f.served.raw(f.q(`/api/workflow-market/copy?profile=cell-a&url=${encodeURIComponent(market.url)}&name=tidy&version=2`))).body.official, null);
+  const refused = await f.served.raw(f.q(`/api/workflow-market/copy?profile=cell-a&url=${encodeURIComponent(market.url)}&name=ahead`));
+  assert.ok((refused.status ?? 0) >= 400 && /declares workflow contract/.test(String(refused.body.error)), JSON.stringify(refused.body));
+  const done = await f.served.raw('/api/workflow-market/copy', { method: 'POST', headers: { origin },
+    body: { workspace: f.ws, profile: 'cell-a', url: market.url, name: 'tidy', version: 1, contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash } });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(done.body.contentHash, official, 'the copy keeps the official hash');
 });
 
 test('工作流市场 names, per mapped AIHub, whether its own market is open and whether the page key is its admin; an admin opens and closes it', { timeout: 60_000 }, async t => {

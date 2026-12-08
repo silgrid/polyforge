@@ -434,9 +434,12 @@ async function fileDigest(path) {
 
 const usage = 'Usage: node package.mjs --version V --channel C --arch amd64|arm64 --pf-artifact DIR --aihub-sha256 HEX --web DIR\n'
   + '  --out DIR --published YYYY-MM-DDTHH:MM:SSZ --requires-base N --key-name NAME [--expect-key-id ID]\n'
-  + '  [--origin https://… (repeatable, 1–8)] [--launcher DIR] [--migrate DIR] [--stage0 N (default 2)] [--security true|false] < PRIVATE_KEY_PEM';
+  + '  [--origin https://… (repeatable, 1–8)] [--launcher DIR] [--migrate DIR] [--stage0 N (default 2)] [--security true|false]\n'
+  + '  [--official-history PREVIOUS_OFFICIAL_JSON] < PRIVATE_KEY_PEM';
 const single = ['version', 'channel', 'arch', 'pf-artifact', 'aihub-sha256', 'web', 'out', 'published', 'requires-base', 'key-name', 'expect-key-id', 'launcher',
-  'migrate', 'stage0', 'security'];
+  'migrate', 'stage0', 'security', 'official-history'];
+/** The official lane set (pf-core workflow/official.ts) the Bundle carries beside its lanes, covered by its signature. */
+export const OFFICIAL_ENTRY = 'workflows/_official.json';
 const required = ['version', 'channel', 'arch', 'pf-artifact', 'aihub-sha256', 'web', 'out', 'published', 'requires-base', 'key-name'];
 
 function parseArgs(args) {
@@ -502,6 +505,7 @@ async function main(args) {
   if (!workflowEntries.some(entry => /^workflows\/[^/]+\/workflow\.yaml$/.test(entry[1]))) {
     throw new Error('Expected at least one workflows/<lane>/workflow.yaml file.');
   }
+  if (workflowEntries.some(entry => entry[1] === OFFICIAL_ENTRY)) throw new Error(`${OFFICIAL_ENTRY} is written by the packer, not taken from the pf artifact.`);
   // skills/polyforge and skills/output-format come from the commit that built pf, like workflows/.
   const skillEntries = [];
   for (const name of artifactSkills) {
@@ -518,9 +522,23 @@ async function main(args) {
     skillEntries.push(...entries);
   }
   const built = await mkdtemp(join(tmpdir(), 'pf-station-build-'));
-  try { await pack({ o, version, channel, arch, base, stage0, security, origins, artifact, web, launcherInput, migrateInput, built,
-    entries: [pf, aihub, webIndex, ...webEntries, ...workflowEntries, ...skillEntries], stamp }); }
-  finally { await rm(built, { recursive: true, force: true }); }
+  try {
+    const official = await officialEntry(workflows, version, o['official-history'], built);
+    await pack({ o, version, channel, arch, base, stage0, security, origins, artifact, web, launcherInput, migrateInput, built,
+      entries: [pf, aihub, webIndex, ...webEntries, ...workflowEntries, official, ...skillEntries], stamp });
+  } finally { await rm(built, { recursive: true, force: true }); }
+}
+
+/**
+ * The official set of the lanes under WORKFLOWS for VERSION, written under SCRATCH as the Bundle entry OFFICIAL_ENTRY;
+ * HISTORY, the previous release's _official.json, carries its official hashes forward.
+ */
+async function officialEntry(workflows, version, history, scratch) {
+  const { buildOfficialSet, parseOfficialSet } = await import('../../../packages/pf-core/src/workflow/official.ts');
+  const previous = history === undefined ? null : parseOfficialSet(await readFile(resolve(history), 'utf8'));
+  const file = join(scratch, '_official.json');
+  await writeFile(file, JSON.stringify(buildOfficialSet(workflows, version, previous), null, 2) + '\n');
+  return fileEntry(file, OFFICIAL_ENTRY, 0o644);
 }
 
 /** Builds the station into BUILT, then lays out, signs and writes the Bundle (main's second half). */

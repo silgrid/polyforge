@@ -23,6 +23,11 @@
 // Defaults are the ARCH scale of dev.31's measurement: 10 hosts × 3
 // projects polled every 5 s (6 requests/s), each project 50 ready,
 // 100 running and 10 paused tickets of 18 KB.
+//
+// -mode claim measures the claim's project-wide holds instead (claim.go),
+// at each of -scales (multiples of the live project's size):
+//
+//	GOWORK=off go run ./tools/measure-ready-queue -mode claim -scales 1,10
 package main
 
 import (
@@ -53,7 +58,28 @@ func main() {
 	paused := flag.Int("paused", 10, "paused tickets per project")
 	body := flag.Int("body", 18*1024, "ticket body bytes")
 	n := flag.Int("n", 60, "measured requests per view (after 5 warm-up ones)")
+	mode := flag.String("mode", "queue", "queue: the ready queue's cost per view; claim: the claim's holds (claim.go)")
+	scales := flag.String("scales", "1,10", "claim mode: multiples of the live project's size, comma-separated")
+	threshold := flag.Duration("threshold", 50*time.Millisecond, "claim mode: the p95 a components table is weighed against")
+	index := flag.Bool("index", false, "claim mode: add an index on work_items(project_id, status) before measuring")
+	explain := flag.Bool("explain", false, "claim mode: print each attrs query's plan")
+	keep := flag.String("keep", "", "claim mode: keep each scale's database under this directory (scale-<k>) instead of a removed temporary one")
 	flag.Parse()
+	if *mode == "claim" {
+		var ks []int
+		for _, f := range strings.Split(*scales, ",") {
+			var k int
+			if _, err := fmt.Sscanf(strings.TrimSpace(f), "%d", &k); err != nil || k < 1 {
+				log.Fatalf("-scales: %q is no positive integer", f)
+			}
+			ks = append(ks, k)
+		}
+		runClaim(ks, *body, *n, *threshold, claimOptions{view: true, index: *index, explain: *explain, keep: *keep})
+		return
+	}
+	if *mode != "queue" {
+		log.Fatalf("-mode: %q is neither queue nor claim", *mode)
+	}
 
 	dir, err := os.MkdirTemp("", "measure-ready-queue-")
 	if err != nil {

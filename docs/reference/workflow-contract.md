@@ -237,8 +237,12 @@ For example, the integrate lane's full-gate step: `hub: { verbs: [get, list, bat
 
 Two attrs keys are reserved and refused to every step whatever its
 `hub.attrs` says (`DAEMON-403`): `current_step` (the holding daemon writes
-`{step, since, machine}` as each step starts; AIHub clears it when the
-session ends) and `parked_seal` (AIHub's own). A third, `claim_for`
+`{step, since, machine, last?}` as each step starts, `last`
+`{step, outcome, ended_at}` being how the step before it ended — `done`,
+`fixup`, `fail` or `rewind`, absent for a driver's first step since its
+start; AIHub copies each mark into its `attrs_written` event, so the
+events replay the step history, the last step's end being the session's;
+AIHub clears it when the session ends) and `parked_seal` (AIHub's own). A third, `claim_for`
 (`{user, reason: "fixes:<id>"}`, the user a fix ticket is to be claimed
 for), is a step's only when its `hub.attrs` lists it, as any key; AIHub
 checks its shape, takes it only on a work item in preparation and clears
@@ -1476,7 +1480,7 @@ registry. A work item runs the lane its pin names:
 | the pin | written when the work item is bound to a lane — a create or a re-bind through the station (`pf file create --bundle`, the page, `pf file edit --bundle`) and a step's `pf step hub file --lane`: `{source: builtin, name}`, `{source: public, name, version, hash}` (the AIHub's installed version), or `{source: workspace, name, hash}` (the user lane's content hash then). A lane the binding station cannot resolve, or an AIHub without the registry, writes none: the work item's first claim then writes the pin its lane set resolves (AIHub keeps it only on that first claim) |
 | frozen | the first claim freezes the pin, as it freezes `bundle_name`; an upgrade of the install re-pins the unclaimed work items (by default, `--no-repin` keeps them; an admin's in every project, a maintainer's in the projects it maintains) and never a claimed one; `pf resume <wi> --lane-version vN` moves a parked work item's public pin explicitly (recorded as `lane_repinned`, old version to new) |
 | the claim | any host claims it by the pin: a built-in pin takes the claiming host's Bundle lane; a public pin takes its version by content hash — the host's lane cache, else AIHub (the archive is re-hashed before it is used: another hash refuses the claim); a workspace pin takes that workspace's lane as it stands, and a lane edited since the bind runs as it is now, recorded as a `lane_changed` event (bound hash → now). A host that cannot carry the pin (a public name its release ships a built-in lane of, a built-in lane its release lacks, no mapped workspace with the user lane) refuses the claim and the work item stays `ready` (`WFC-123`). A version AIHub answers "not found" to the claiming machine's credential (a store that lacks it) parks the work item with the reason, before any capsule exists |
-| looser access | a public version whose steps loosen an access key past the built-in default runs on a host only once that host's operator confirmed those keys (on the work item page, or by installing or cloning that version on that host); unconfirmed, the claim parks the work item naming the keys (`<step>.<key>=<value>`), before any capsule exists — confirm, then `pf resume` |
+| looser access | a public version whose steps loosen an access key past the built-in default runs on a host only once that host's operator confirmed those keys (on the work item page, or by installing or cloning that version on that host); unconfirmed, the claim parks the work item naming the keys (`<step>.<key>=<value>`), before any capsule exists — confirm, then `pf resume`. A version whose content hash the host Bundle's official set names (`workflows/_official.json`, [bundles](../bundles.md)) counts as confirmed; a set the host cannot read confirms nothing |
 | a changed lane | a claim whose lane differs from the capsule's snapshot (another host Bundle, an edited user lane, an explicit re-pin) — or, on a first claim of a user lane, from the content the work item was bound to — records a `lane_changed` event in the station's events log naming both content hashes; a re-claim also appends an event section to `handoff.md` |
 | deleted | a workflow its author deleted stays runnable for the work items pinned to it (its versions stay readable by hash) and is no longer selectable for a new one |
 | the cache | `<data-dir>/lanes/<hex>/<name>/` on the claiming host, read-only, filled by the station with its Cell's credential (a step never reaches the registry); bounded at 256 MiB, least recently used first, never a version a local unfinished capsule pins; a download a kill -9 cut short leaves only a temporary directory, removed at the next start |

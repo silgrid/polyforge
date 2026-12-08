@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { encodeWorkflowArchive, workflowArchiveHash, type WorkflowArchiveFile } from '@polyforge/pf-core/aihub';
 import type { api } from '@polyforge/pf-core/contract';
 import {
-  LaneCache, confirmLaneRelaxations, laneDirHash, unconfirmedRelaxations, relaxationKey, type Lane,
+  LaneCache, OfficialFile, confirmLaneRelaxations, laneDirHash, unconfirmedRelaxations, relaxationKey, type Lane,
 } from '@polyforge/pf-core/workflow';
 import { RTStarted, checkBundle, refusedBundles, start } from '@polyforge/pf-engine/runtime/core';
 import { PfError } from '@polyforge/pf-core/errors';
@@ -329,6 +329,31 @@ test('a workspace pin whose lane was edited since the bind: the first claim runs
     assert.equal(p2.rig.events.filter((e) => e.kind === 'lane_changed').length, 0);
   } finally {
     await p2.done();
+  }
+});
+
+test('a version the Bundle\'s official set names loosens nothing this host must confirm; a set that cannot be read trusts nothing', { timeout: 10_000 }, async () => {
+  const lane = { steps: [{ id: 'fix', access: { network: 'open' } }] } as unknown as Lane;
+  const dir = fs.mkdtempSync(join(tmpdir(), 'reghost-official-'));
+  try {
+    const workflowsDir = join(dir, 'workflows');
+    fs.mkdirSync(workflowsDir);
+    const lines: string[] = [];
+    const pl = new PublicLanes({
+      hub: { laneInstalls: async () => ({ kind: 'lane', installs: [] }), workflowArchive: async () => Buffer.alloc(0) },
+      cache: new LaneCache(join(dir, 'lanes')), dataDir: dir, workflowsDir, log: (l) => lines.push(l),
+    });
+    const ours = `sha256:${'1'.repeat(64)}`;
+    const theirs = `sha256:${'2'.repeat(64)}`;
+    assert.deepEqual(await pl.unconfirmed(lane, ours), ['fix.network=open'], 'no set: nothing is official');
+    fs.writeFileSync(join(workflowsDir, OfficialFile), JSON.stringify({ version: 1, release: 'r', lanes: [{ name: 'x', kind: 'lane', hash: ours, contract: 2 }], history: [] }));
+    assert.deepEqual(await pl.unconfirmed(lane, ours), []);
+    assert.deepEqual(await pl.unconfirmed(lane, theirs), ['fix.network=open']);
+    fs.writeFileSync(join(workflowsDir, OfficialFile), '{');
+    assert.deepEqual(await pl.unconfirmed(lane, ours), ['fix.network=open']);
+    assert.ok(lines.some((l) => /official lane set is unreadable/.test(l)));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

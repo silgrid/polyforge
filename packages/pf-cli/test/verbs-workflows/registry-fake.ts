@@ -92,7 +92,7 @@ export class FakeRegistry {
   forced: { method: string; prefix: string; status: number; body: string }[] = [];
 
   /** seed: a published version straight into the store (archive bytes as encodeWorkflowArchive made them). */
-  seed(name: string, archive: Buffer, opts: { publisher?: string; derivedFrom?: string | null; policy?: unknown; kind?: 'lane' | 'schedule' } = {}): number {
+  seed(name: string, archive: Buffer, opts: { publisher?: string; derivedFrom?: string | null; policy?: unknown; kind?: 'lane' | 'schedule'; contract?: number } = {}): number {
     let w = this.workflows.get(name);
     if (!w) {
       w = {
@@ -102,7 +102,7 @@ export class FakeRegistry {
       this.workflows.set(name, w);
     }
     const v: Version = {
-      name, version: w.versions.length + 1, content_hash: 'sha256:' + createHash('sha256').update(archive).digest('hex'), contract: 1,
+      name, version: w.versions.length + 1, content_hash: 'sha256:' + createHash('sha256').update(archive).digest('hex'), contract: opts.contract ?? 1,
       built_against: 'v0.3.0-test', size: archive.length, published_at: T0, archive, ...(opts.policy !== undefined ? { policy_summary: opts.policy } : {}),
     };
     w.versions.push(v);

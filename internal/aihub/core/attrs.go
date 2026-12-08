@@ -12,8 +12,9 @@ package core
 //     must hold the named JSON value, an absent path reading as null, or
 //     the write is CORE-409 ATTRS_IF_MISMATCH and nothing is written), and
 //     records one attrs_written event per write carrying the key, the
-//     machine that signed the request and, when the write carries out the
-//     owner's word, that owner message (copied, never read);
+//     machine that signed the request (for current_step the value too)
+//     and, when the write carries out the owner's word, that owner
+//     message (copied, never read);
 //   - filters a list on attrs paths (ParseAttrFilters: GET
 //     /work-items?attr=<path>:<value>, repeatable; the attr at the path is
 //     that string).
@@ -34,6 +35,7 @@ import (
 	"errors"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -154,6 +156,11 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 		return nil, err
 	}
 	payload := map[string]any{"key": req.Key, "machine_id": machine}
+	// The step history is replayed from these events, so the mark's value
+	// rides along; other keys' values may be large and stay out.
+	if stepMark {
+		payload["value"] = value
+	}
 	if om := req.OwnerMessage; om != nil {
 		payload["owner_message"] = map[string]any{"words": om.Words, "by": om.By, "at": om.At}
 	}
@@ -168,7 +175,9 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 
 // checkCurrentStep admits a current_step write: the work item is held
 // (running, paused or wrapping) by a session on the signing machine, and
-// the value is null or {"step","since","machine"} naming that machine.
+// the value is null or {"step","since","machine","last"?} naming that
+// machine, last {"step","outcome","ended_at"} with outcome one of
+// api.StepOutcomes.
 func checkCurrentStep(tx *sql.Tx, id, status, machine string, value any) error {
 	var held sql.NullString
 	if err := tx.QueryRow(`SELECT session_machine FROM work_items WHERE id=?1 AND session_hash IS NOT NULL`, id).Scan(&held); err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -185,11 +194,29 @@ func checkCurrentStep(tx *sql.Tx, id, status, machine string, value any) error {
 	step, _ := obj["step"].(string)
 	since, _ := obj["since"].(string)
 	mach, _ := obj["machine"].(string)
-	if !ok || len(obj) != 3 || step == "" || mach != machine {
-		return Fail(api.ErrCoreBadInput, "", "%s is {\"step\", \"since\", \"machine\"} naming the signing machine", api.CurrentStepKey)
+	last, hasLast := obj["last"]
+	keys := 3
+	if hasLast {
+		keys = 4
+	}
+	if !ok || len(obj) != keys || step == "" || mach != machine {
+		return Fail(api.ErrCoreBadInput, "", "%s is {\"step\", \"since\", \"machine\", \"last\"?} naming the signing machine", api.CurrentStepKey)
 	}
 	if _, err := time.Parse(time.RFC3339, since); err != nil {
 		return Fail(api.ErrCoreBadInput, "", "%s.since %q is not an RFC3339 timestamp", api.CurrentStepKey, since)
+	}
+	if !hasLast {
+		return nil
+	}
+	lo, ok := last.(map[string]any)
+	lstep, _ := lo["step"].(string)
+	outcome, _ := lo["outcome"].(string)
+	ended, _ := lo["ended_at"].(string)
+	if !ok || len(lo) != 3 || lstep == "" || !slices.Contains(api.StepOutcomes, outcome) {
+		return Fail(api.ErrCoreBadInput, "", "%s.last is {\"step\", \"outcome\", \"ended_at\"}, outcome one of %s", api.CurrentStepKey, strings.Join(api.StepOutcomes, ", "))
+	}
+	if _, err := time.Parse(time.RFC3339, ended); err != nil {
+		return Fail(api.ErrCoreBadInput, "", "%s.last.ended_at %q is not an RFC3339 timestamp", api.CurrentStepKey, ended)
 	}
 	return nil
 }
