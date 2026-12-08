@@ -98,4 +98,3 @@
   overflow-wrap: anywhere;
 }
 .jobs-task-report p { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-
