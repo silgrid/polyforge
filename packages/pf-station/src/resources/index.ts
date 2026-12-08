@@ -1,4 +1,4 @@
-// @polyforge/pf-station/resources — the station's resource face (polyforge#286 dev.29 E4): the admission, the
+// @polyforge/pf-station/resources — the station's resource face: the admission, the
 // submit queue (persisted, replayed), the Host's two-level job slots, the heavy-run admission, the landing-lease manager and its watch cache, and the forge binding. Go: internal/polyforge/daemon/{modes,landing,
 // landingcache,hostslots,verifyqueue,forge}.go and the submit waiters of daemon.go.
 //

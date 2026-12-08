@@ -1,11 +1,11 @@
-// modes.ts — the admission, the pending-job (submit) queue and its state file (polyforge#286 dev.29 E4). Go:
+// modes.ts — the admission, the pending-job (submit) queue and its state file. Go:
 // internal/polyforge/daemon/modes.go.
 //
 // A Cell has no switch and no timer of its own: work arrives by an explicit pf submit or by a pull someone asks for
 // (POST /ops/pull, the butler's script); ONE number caps the concurrent jobs. The heartbeat still says auto while
 // pulls keep arriving. Jobs/attempts bookkeeping is the runtime's state file, never duplicated.
 //
-// On-disk format is frozen (at dev.28, plan-arch §5.1; kept for a rollback): <DataDir>/submit-queue.json
+// On-disk format is frozen (an older station reads it after a rollback): <DataDir>/submit-queue.json
 // {version, entries[qEntry]}, MarshalIndent("", "  ") without a trailing newline, 0600, atomic. An older station's
 // daemon-state.json {version, auto} is neither read nor written: it stays as it was for a rollback.
 // Times are kept as the Go time text they were read or stamped with, so a Go-written entry rewrites byte-identically.

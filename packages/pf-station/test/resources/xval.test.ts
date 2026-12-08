@@ -1,4 +1,4 @@
-// xval.test.ts — gate G4 for the submit queue (polyforge#286 dev.29 E4): the TS port against
+// xval.test.ts — gate G4 for the submit queue: the TS port against
 // the dev.28 Go daemon's own queue code, frozen. conformance/tables/e4-queue-xval-vectors.json holds what the Go side
 // (conformance/go/e4xval: the daemon's jobQueue, persistQueue, loadPersistedQueue, replaySubmitQueue and state-file
 // code behind an export overlay, TZ=Asia/Shanghai, so +08:00 stamps with nanoseconds) wrote and answered at the

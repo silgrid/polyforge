@@ -4,7 +4,7 @@
 -- `pf aihub migrate` to a host's built-in AIHub, as ONE SQLite transaction
 -- (see docs/upgrade.md). SQLite cannot change a CHECK in place, so
 -- work_items is rebuilt (create, copy, drop, rename, with the runner's
--- connection having foreign_keys OFF, as for v0.3.2) and its indexes are
+-- connection having foreign_keys OFF, as for the earlier rebuild) and its indexes are
 -- created again. Every row keeps its bytes; only the source CHECK admits
 -- butler. The last statements fail the transaction when the rebuilt table
 -- breaks a foreign key.

@@ -1,4 +1,4 @@
-// modes.test.ts — the admission, the submit queue and its state file (polyforge#286 dev.29 E4; Go:
+// modes.test.ts — the admission, the submit queue and its state file (Go:
 // internal/polyforge/daemon/modes.go). The queue-level Go tests are ported by name (modes_test.go,
 // b8_async_dispatch_test.go, restart_queue_test.go, autowave_b3_repro_test.go); the red-green slice is the replay of
 // a submit-queue.json the Go daemon wrote (fixtures/go-submit-queue.json: e4xval, TZ=Asia/Shanghai, +08:00 stamps).
