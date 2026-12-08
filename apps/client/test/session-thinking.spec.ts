@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import { thinkingTurn } from './session-quiet.ts';
 
-// A reply's thinking summary shows above it: open while the model thinks, one line once the reply's text comes, kept in
+// A reply's thinking summary shows above it: one line, folded while the model thinks too, open on a press, kept in
 // the history; 显示思考过程 (设置 › 使用偏好) turns it off, leaving 「思考中」 while the model thinks.
 
 test.beforeEach(async ({ request }) => {
@@ -10,7 +10,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 for (const id of ['seed-pi', 'seed-claude'] as const) {
-  test(`${id}: a thinking summary streams open above its reply, folds once the text comes and stays in the history`, async ({ page, request }) => {
+  test(`${id}: a thinking summary streams folded above its reply, opens on a press and stays in the history`, async ({ page, request }) => {
     await thinkingTurn(page, request, id);
   });
 }

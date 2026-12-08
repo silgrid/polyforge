@@ -188,8 +188,16 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   await expect(page.getByText('Claude 历史回答', { exact: true })).toBeVisible();
   await expect(cards).toHaveCount(0);
 
-  // The page above loads by itself as well: the stored tools of both pages.
+  // The page above loads by itself as well: the stored tools of both pages. The turn stopped on the new turn's call:
+  // folded under its last reply, that call shown after it; opened, all four.
   async function expectStoredTools() {
+    await expect(page.getByText('Pi 历史回答', { exact: true })).toBeVisible();
+    await expect(read.last().locator('summary')).toContainText('new turn');
+    const toggle = thread.locator('.session-process-toggle');
+    if (await toggle.getAttribute('aria-expanded') === 'false') {
+      await expect(cards).toHaveCount(1);
+      await toggle.click();
+    }
     await expect(cards).toHaveCount(4);
     await expect(loadOlder).toHaveCount(0);
     await expect(write).toHaveAttribute('data-state', 'unknown');
@@ -348,6 +356,12 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   running = false;
   await emit({ type: 'agent_settled' });
   await expect(page.getByText('空闲', { exact: true })).toBeVisible();
+  // The turn stopped on that call: the calls before the reply fold, the call after it shows under it.
+  const process = page.getByRole('region', { name: '会话历史' }).locator('.session-process-toggle');
+  await expect(process).toHaveAttribute('aria-expanded', 'false');
+  await expect(liveAgent.locator('.session-tool-status')).toHaveText('已完成');
+  await expect(unfinished).toHaveCount(0);
+  await process.click();
   await expect(unfinished.locator('.session-tool-status')).toHaveText('结果未知');
   await expect(unfinished).toHaveAttribute('data-state', 'unknown');
   await expect(unfinished.locator('li')).toHaveText(['读取 narrow.md结果未知']);

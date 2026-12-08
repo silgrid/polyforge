@@ -83,6 +83,15 @@ const read = (rows: Row[]) => rows.flatMap(([, row]) => kind(row) === 'tool' ? [
   ? row.source === 'wake' ? [] : ['notice'] : [`say:${(row.content as { text: string }[])[0].text}`]);
 /** Its last round open after the rounds before, folded: running (the at-work line after it), or stopped before its answer. */
 export const lastRoundOrder = (rows: Row[]) => ['user', 'fold', 'head', ...shownReplies, ...read(rows.slice(lastRoundOf(rows), -1))];
+/**
+ * Read back stopped before its answer, where nothing marks the stop: it ended on a call, so its last round's last reply is
+ * the answer and the calls after it show under it.
+ */
+export const stoppedReadBackOrder = (rows: Row[]) => {
+  const stopped = rows.slice(0, -1);
+  const answer = stopped.findLastIndex(([, row]) => kind(row) === 'assistant');
+  return ['user', 'fold', 'head', ...shownReplies, ...read(stopped.slice(answer))];
+};
 /** Running its last round, which the page joined as it started: that round's notices, calls and reply open after them. */
 export const runningOrder = [...lastRoundOrder(replay), 'working'];
 export const runningLabel = /^过程详情：\s*已唤醒 27 次 · 4 条消息 · 110 次工具调用$/;
@@ -268,7 +277,7 @@ export async function backgroundLanes(page: Page, request: APIRequestContext, sh
 
 /**
  * A turn's thinking summaries (the turn's replies as Pi streams them, and Claude through its adapter): the first streams
- * open above its reply and folds to one line once its text comes; thinking before a call is a reply of its own; ended, the
+ * folded above its reply, one line that follows it, and opens on a press; thinking before a call is a reply of its own; ended, the
  * turn folds and its answer keeps its summary on one line, also read back. `shown`: 显示思考过程 is on; off, no summary
  * shows, only the at-work line while the model thinks.
  */
@@ -291,11 +300,19 @@ export async function thinkingTurn(page: Page, request: APIRequestContext, id: '
   await update({ type: 'thinking_start', contentIndex: 0 });
   await update({ type: 'thinking_delta', contentIndex: 0, delta: '先看清单，' });
   if (shown) {
+    // While the model thinks the summary stays folded, as pi-web's default: one line, its first.
     await expect(toggles).toHaveCount(1);
+    await expect(toggles).toHaveAttribute('aria-expanded', 'false');
+    await expect(folds.locator('.session-thinking-body')).toHaveCount(0);
+    await expect(toggles).toHaveAccessibleName(/^思考过程：\s*先看清单，$/);
+    // A press opens it, and it follows the stream; another folds it again.
+    await toggles.click();
     await expect(toggles).toHaveAttribute('aria-expanded', 'true');
     await expect(folds.locator('.session-thinking-body')).toHaveText('先看清单，');
     await update({ type: 'thinking_delta', contentIndex: 0, delta: '再核对第三项。' });
     await expect(folds.locator('.session-thinking-body')).toHaveText('先看清单，再核对第三项。');
+    await toggles.click();
+    await expect(toggles).toHaveAttribute('aria-expanded', 'false');
   } else {
     await update({ type: 'thinking_delta', contentIndex: 0, delta: '再核对第三项。' });
     await expect(thread(page).locator('.session-working')).toContainText('思考中');
@@ -304,7 +321,7 @@ export async function thinkingTurn(page: Page, request: APIRequestContext, id: '
   await update({ type: 'thinking_end', contentIndex: 0 });
   await update({ type: 'text_delta', contentIndex: 1, delta: '先读清单。' });
   await expect(thread(page).getByRole('article').filter({ hasText: '先读清单。' })).toBeVisible();
-  // Its text came: the summary folds to one line.
+  // Its text came: the summary stays one line.
   if (shown) await expect(toggles).toHaveAttribute('aria-expanded', 'false');
   const first = { role: 'assistant', content: [thinking('先看清单，再核对第三项。', 2400), say('assistant', '先读清单。').content[0]], timestamp: at,
     entryId: 'a1' };
