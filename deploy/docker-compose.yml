@@ -22,6 +22,11 @@ services:
     stop_grace_period: 15s
     container_name: aihub
     ports: ["8080:8080"]
+    environment:
+      # admin: only an admin publishes workflows (the public AIHub's setting);
+      # unset or empty: every human user's unscoped key, as before. Any other
+      # value stops the AIHub at start.
+      PF_AIHUB_REGISTRY_PUBLISH: ${PF_AIHUB_REGISTRY_PUBLISH:-}
     volumes: ["<your-data-dir>:/data"]
     restart: unless-stopped
     healthcheck:
