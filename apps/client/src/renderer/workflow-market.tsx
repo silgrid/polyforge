@@ -65,10 +65,15 @@ export function WorkflowMarket({ workspace, readOnly, onClose, onView, onInstall
             {!pub.encrypted && <p className="wf-error" role="note">这个地址用 http，市场的内容在网络上不加密，可能被中途篡改：安装前请逐项核对内容哈希和每个脚本。</p>}
             {pub.state !== 'ok' ? <p className="wf-muted" role="note">{pub.issue}</p>
               : pub.rows.length ? <ul className="wf-market-rows">{pub.rows.map(row => <li key={row.name} data-market={row.name}>
-                <span className="wf-row-text"><strong>{row.name}</strong><small>v{row.latest} · {row.publisher || '-'}</small></span>
-                <span className="wf-row-meta">{row.copies.map(copy => <small key={copy.profile} className="wf-badge" data-tone="green">
+                <span className="wf-row-text"><strong>{row.name}</strong><small>v{row.version || row.latest} · {row.publisher || '-'}</small>
+                  {row.unavailable && <small className="wf-error">{row.unavailable}</small>}</span>
+                <span className="wf-row-meta">
+                  {row.official && <small className="wf-badge" data-tone="blue">官方</small>}
+                  {row.newer > 0 && <small className="wf-badge" data-tone="amber">有新版本 v{row.newer}</small>}
+                  {row.copies.map(copy => <small key={copy.profile} className="wf-badge" data-tone="green">
                   {copy.installed ? `已安装到 ${hubOf(market, copy.profile)}${copy.name !== row.name ? `（${copy.name}）` : ''}` : `已复制到 ${hubOf(market, copy.profile)}`}</small>)}</span>
-                <Button size="small" disabled={!installTargets.length} title={installTargets.length ? undefined : '这个工作空间没有能装工作流的 AIHub。'}
+                <Button size="small" disabled={!installTargets.length || row.version === 0}
+                  title={row.unavailable ?? (installTargets.length ? undefined : '这个工作空间没有能装工作流的 AIHub。')}
                   onClick={() => setCopying(row)}>{readOnly ? '查看' : '查看并安装…'}</Button>
               </li>)}</ul> : <p className="wf-muted">这个市场还没有工作流</p>}
           </section> : !tabs.length ? <p className="wf-muted">这个工作空间没有映射 AIHub。</p> : null}
@@ -141,8 +146,8 @@ function MarketSwitch({ hub, open, readOnly, workspace, onSwitched }: {
 /**
  * 从公开 AIHub 安装: the market lane copied into a mapped AIHub as a new lane (its name, or another the person gives),
  * installed for every project of it. The host reads the version, checks its archive against its content hash and
- * judges it here; the content hash, every script and every high-risk key are confirmed one by one — whatever the
- * source — before anything is written.
+ * judges it here; the content hash, every script and every high-risk key are confirmed one by one before anything is
+ * written — unless the copy's content hash is in this host's official set (its release reviewed it): then a summary.
  */
 function MarketCopy({ workspace, url, row, hubs, readOnly, onClose, onDone }: {
   workspace: string; url: string; row: MarketPublicRow; hubs: readonly MarketHub[]; readOnly: boolean; onClose: () => void; onDone: () => void;
@@ -161,7 +166,7 @@ function MarketCopy({ workspace, url, row, hubs, readOnly, onClose, onDone }: {
     const controller = new AbortController();
     setPreview({ key });
     setConfirmed(new Set());
-    readMarketCopy({ workspace, profile, url, name: row.name, version: row.latest, as }, controller.signal)
+    readMarketCopy({ workspace, profile, url, name: row.name, version: row.version, as }, controller.signal)
       .then(value => { if (!controller.signal.aborted) setPreview({ key, value }); }, error => {
         if (controller.signal.aborted) return;
         if (connectionLost(error)) outage.lost();
@@ -171,7 +176,7 @@ function MarketCopy({ workspace, url, row, hubs, readOnly, onClose, onDone }: {
   }, [key, outage.again]); // eslint-disable-line react-hooks/exhaustive-deps
   const current = preview?.key === key ? preview.value : undefined;
   const hub = hubs.find(item => item.profile === profile);
-  const items = current ? [{ id: `hash:${current.contentHash}`, kind: 'hash' as const, title: current.contentHash,
+  const items = current && !current.official ? [{ id: `hash:${current.contentHash}`, kind: 'hash' as const, title: current.contentHash,
     detail: `${current.source.name}@v${current.source.version} 的内容哈希，复制后记为来源 ${current.source.derivedFrom}` }, ...reviewChecklist(current.review)] : [];
   const ready = Boolean(current?.ok) && !readOnly && Boolean(hub?.canInstall) && items.every(item => confirmed.has(item.id)) && !state.sending;
   async function copy() {
@@ -198,7 +203,7 @@ function MarketCopy({ workspace, url, row, hubs, readOnly, onClose, onDone }: {
     <Button onClick={onClose}>取消</Button>
     {!readOnly && <Button kind="primary" disabled={!ready} onClick={() => void copy()}>{state.sending ? '正在安装…' : '复制并安装'}</Button>}
   </>}>
-    <p className="wf-muted">把公开 AIHub 上的 <code>{row.name}</code> v{row.latest} 复制到你的 AIHub，作为一个新的工作流安装给所有项目；之后跑工单不再依赖公开 AIHub。</p>
+    <p className="wf-muted">把公开 AIHub 上的 <code>{row.name}</code> v{row.version} 复制到你的 AIHub，作为一个新的工作流安装给所有项目；之后跑工单不再依赖公开 AIHub。</p>
     {hubs.length > 1 && <Field label="安装到"><select aria-label="安装到" value={profile} disabled={Boolean(state.sending)}
       onChange={event => setProfile(event.target.value)}>{hubs.map(item => <option key={item.profile} value={item.profile}>{hubName(item)}</option>)}</select></Field>}
     {hub && !hub.canInstall && !readOnly && <p className="wf-error" role="note">安装工作流要 {hubName(hub)} 的管理员或项目维护者。</p>}
@@ -207,14 +212,18 @@ function MarketCopy({ workspace, url, row, hubs, readOnly, onClose, onDone }: {
       onKeyDown={event => { if (event.key === 'Enter' && laneName.test(typed)) setAs(typed); }} /></Field>
     {preview?.key === key && preview.error ? <ErrorDetail>{`无法读取市场里的 ${row.name}：${preview.error}`}</ErrorDetail>
       : !current ? <p className="wf-muted" role="status">正在读取并校验 {row.name}…</p> : <>
-        {!current.encrypted && <p className="wf-error" role="note"><small className="wf-badge" data-tone="red">未加密连接</small> 内容经 http 传来，请逐项核对内容哈希和每个脚本。</p>}
+        {!current.encrypted && !current.official && <p className="wf-error" role="note"><small className="wf-badge" data-tone="red">未加密连接</small> 内容经 http 传来，请逐项核对内容哈希和每个脚本。</p>}
         {state.stale && <p className="wf-error" role="alert">市场里的版本在审阅期间变了，下面是新的预览，请重新审阅。</p>}
         {current.blockers.map(item => <p key={item} className="wf-error" role="alert">不能安装：{item}</p>)}
         {current.looser.length > 0 && <section className="wf-publish-section" aria-label="放宽项">
           <p className="wf-error">它有比默认宽松的步骤权限：</p>
           <ul>{current.looser.map(item => <li key={`${item.step}:${item.key}`}>{looserText(item)}</li>)}</ul>
         </section>}
-        <section aria-label="需要逐项确认" className="wf-publish-section">
+        {current.official ? <section aria-label="官方工作流" className="wf-publish-section">
+          <h3><small className="wf-badge" data-tone="blue">官方</small> 不必逐项确认</h3>
+          <p className="wf-muted">内容哈希 <code>{current.contentHash}</code> 在本主机发布 {current.official.release || ''} 随附的官方工作流清单里，它的脚本和高风险项已随发布审阅。</p>
+          {current.review.length > 0 && <p className="wf-muted">含 {current.review.length} 个脚本或高风险项，可在下面的全部文件里查看。</p>}
+        </section> : <section aria-label="需要逐项确认" className="wf-publish-section">
           <h3>需要逐项确认（{items.length}）</h3>
           <ul className="wf-review-items">{items.map(item => <li key={item.id} data-kind={item.kind}>
             <label><input type="checkbox" checked={confirmed.has(item.id)} disabled={Boolean(state.sending) || readOnly} aria-label={`已审阅 ${item.title}`}
@@ -226,7 +235,7 @@ function MarketCopy({ workspace, url, row, hubs, readOnly, onClose, onDone }: {
               <span><strong>{item.kind === 'hash' ? '内容哈希 ' : item.kind === 'script' ? '脚本 ' : '高风险 '}{item.title}</strong><small>{item.detail}</small></span></label>
             {'content' in item && item.content !== undefined && <pre className="wf-script">{item.content}</pre>}
           </li>)}</ul>
-        </section>
+        </section>}
         <section aria-label="全部文件" className="wf-publish-section"><h3>全部文件</h3><DiffView files={current.diff} label="市场工作流内容" /></section>
       </>}
     {state.error && <ErrorDetail detail={state.detail}>{state.error}</ErrorDetail>}

@@ -160,6 +160,11 @@ type Options = {
    * or turned off in 设置. Its one lane `tidy` copies into the AIHub `public`.
    */
   market?: 'open' | 'closed' | 'off';
+  /**
+   * This host's official set names tidy v1 (the market's newest is v2): its row and its copy under its own name are
+   * 官方; the market also lists `ahead`, whose only version needs a newer host.
+   */
+  marketOfficial?: boolean;
   /** The page's key may not install lanes on the AIHub `public` (neither its admin nor a maintainer of polyforge). */
   noInstall?: boolean;
   /** The AIHub `public`'s own workflow market is open (GET /api/v1/market there); its admin switches it. */
@@ -220,6 +225,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     return { workspace: home, profile: 'public', url: marketUrl, encrypted: false, as, source: { name: 'tidy', version: 1, content_hash: 'sha256:tidy1',
       derived_from: `market:${marketUrl}/tidy@v1#sha256:tidy1` }, name: as, base: 0, version: 1, exists: taken, status: '', publisher: '', latest: 0, install: true,
       contentHash: as === 'tidy' ? 'sha256:tidy1' : `sha256:${as}`, reviewHash: `review-${as}`, derivedFrom: `market:${marketUrl}/tidy@v1#sha256:tidy1`, looser: [],
+      official: options.marketOfficial && as === 'tidy' ? { name: 'tidy', release: '0.3.0-rc.3' } : null,
       ok: !taken, blockers: taken ? [`${as} is already published (newest v1)`] : [], findings: [],
       review: [{ kind: 'script', path: 'scripts/tidy.py', sha256: 'cc33', size: 14, referenced_by: [{ step: 'tidy', via: 'definition' }], text: tidyFiles['scripts/tidy.py'] }],
       diff: diff({}, tidyFiles) };
@@ -440,7 +446,10 @@ async function fakeHost(page: Page, options: Options = {}) {
         .map(item => ({ profile: 'public', name: item.name, installed: installs.get(item.name) ?? null }));
       return send({ workspace, hubs: hubRows, public: options.market === 'off' ? { url: null } : { url: marketUrl, encrypted: false, sameAs: null,
         state: options.market === 'closed' ? 'closed' : 'ok', ...options.market === 'closed' ? { issue: '这个 AIHub 没有开放工作流市场。' } : {},
-        rows: options.market === 'closed' ? [] : [{ name: 'tidy', publisher: '公开', latest: 1, contentHash: 'sha256:tidy1', publishedAt: 't', copies }] } });
+        rows: options.market === 'closed' ? [] : options.marketOfficial ? [
+          { name: 'ahead', publisher: '公开', latest: 1, version: 0, newer: 0, official: null, unavailable: '最新 v1 需要契约 3，本主机支持 1–2，请升级主机。', contentHash: '', publishedAt: 't', copies: [] },
+          { name: 'tidy', publisher: '公开', latest: 2, version: 1, newer: 2, official: { name: 'tidy', release: '0.3.0-rc.3' }, contentHash: 'sha256:tidy1', publishedAt: 't', copies }]
+          : [{ name: 'tidy', publisher: '公开', latest: 1, contentHash: 'sha256:tidy1', publishedAt: 't', copies }] } });
     }
     if (pathname === '/api/workflow-market' && method === 'PUT') {
       // AIHub alone decides: only its admin switches its market.
@@ -1370,6 +1379,37 @@ test('工作流市场 lists the AIHub\'s lanes and the public AIHub\'s: one is v
   await copy.getByRole('textbox', { name: '名字' }).fill('tidy-2');
   await copy.getByRole('textbox', { name: '名字' }).press('Enter');
   await expect(copy.getByRole('alert')).toHaveCount(0);
+  await expect(copy.getByRole('region', { name: '需要逐项确认' })).toContainText('内容哈希 sha256:tidy-2');
+});
+
+test('工作流市场: the version this host\'s release names is 官方 and copies after a summary, nothing to tick; a lane no version of which runs here says why', async ({ page }, info) => {
+  const { bodies } = await fakeHost(page, { market: 'open', marketOfficial: true });
+  await page.goto(url);
+  await page.getByRole('button', { name: '工作流市场' }).click();
+  await market(page).getByRole('tab', { name: '公开 AIHub' }).click();
+  const pub = market(page).getByRole('region', { name: '公开 AIHub' });
+  const tidy = pub.locator('li[data-market="tidy"]');
+  await expect(tidy).toContainText('v1 · 公开');
+  await expect(tidy).toContainText('官方有新版本 v2');
+  const ahead = pub.locator('li[data-market="ahead"]');
+  await expect(ahead).toContainText('最新 v1 需要契约 3，本主机支持 1–2，请升级主机。');
+  await expect(ahead.getByRole('button', { name: '查看并安装…' })).toBeDisabled();
+  await page.screenshot({ path: info.outputPath('wfmarket-official-1440.png') });
+  await tidy.getByRole('button', { name: '查看并安装…' }).click();
+  const copy = page.getByRole('dialog', { name: '从公开 AIHub 安装 tidy' });
+  const summary = copy.getByRole('region', { name: '官方工作流' });
+  await expect(summary).toContainText('官方 不必逐项确认');
+  await expect(summary).toContainText('sha256:tidy1');
+  await expect(copy.getByRole('region', { name: '需要逐项确认' })).toHaveCount(0);
+  await expect(copy.getByRole('checkbox')).toHaveCount(0);
+  await expect(copy).not.toContainText('请逐项核对内容哈希和每个脚本');
+  await copy.getByRole('button', { name: '复制并安装' }).click();
+  await expect(copy).toBeHidden();
+  expect(bodies.filter(item => item.path === '/api/workflow-market/copy').map(item => [item.body.name, item.body.version, item.body.contentHash])).toEqual([['tidy', 1, 'sha256:tidy1']]);
+  // Under another name the copy is other content: reviewed item by item.
+  await market(page).getByRole('region', { name: '公开 AIHub' }).locator('li[data-market="tidy"]').getByRole('button', { name: '查看并安装…' }).click();
+  await copy.getByRole('textbox', { name: '名字' }).fill('tidy-2');
+  await copy.getByRole('textbox', { name: '名字' }).press('Enter');
   await expect(copy.getByRole('region', { name: '需要逐项确认' })).toContainText('内容哈希 sha256:tidy-2');
 });
 

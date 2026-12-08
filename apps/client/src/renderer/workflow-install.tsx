@@ -48,14 +48,15 @@ export function InstallDialog({ profile, hub, name, version, workspace, onClose,
   const upgrade = from !== null && !same;
   // Back to an older version: the same install, read as going back.
   const back = upgrade && from!.version > current!.version;
-  const ready = Boolean(current) && !current!.blockers.length && (!current!.looser.length || confirmed) && !state.sending;
+  // An official version was reviewed by the release this host runs: its looser access asks nothing more.
+  const ready = Boolean(current) && !current!.blockers.length && (!current!.looser.length || confirmed || current!.official !== null) && !state.sending;
 
   async function install() {
     if (!current) return;
     setState({ sending: true });
     try {
       const done = await installWorkflow({ profile, name, version: current.version, repinUnclaimed: upgrade ? repin : true, workspace,
-        confirmRelaxations: current.looser.length > 0 && confirmed });
+        confirmRelaxations: current.looser.length > 0 && (confirmed || current.official !== null) });
       toast(`已${back ? '换回' : upgrade ? '升级' : '安装'} ${name} v${done.install.version}，所有项目都可以选它${done.repinned.length ? `，改钉了 ${done.repinned.length} 张工单` : ''}`);
       if (!closed.current) onDone();
     } catch (error) {
@@ -76,13 +77,14 @@ export function InstallDialog({ profile, hub, name, version, workspace, onClose,
         {same && <p className="wf-muted" role="status">已安装 v{current.version}。</p>}
         {current.latest > current.version && <p className="wf-muted">已有更新的 v{current.latest}。</p>}
         {current.blockers.map(item => <p key={item} className="wf-error" role="alert">不能安装：{item}</p>)}
+        {current.official && <p className="wf-muted" role="note"><small className="wf-badge" data-tone="blue">官方</small> 这个版本随本主机的发布 {current.official.release || ''} 一起审阅过，不必逐项确认。</p>}
         <section className="wf-publish-section" aria-label="放宽项">
           <h3>步骤权限</h3>
           {current.looser.length ? <>
             <p className="wf-error">这个版本有比默认宽松的步骤权限：</p>
             <ul>{current.looser.map(item => <li key={`${item.step}:${item.key}`}>{looserText(item)}</li>)}</ul>
-            <label className="wf-review-all"><input type="checkbox" checked={confirmed} disabled={Boolean(state.sending)}
-              onChange={event => setConfirmed(event.target.checked)} />我已确认这些放宽项</label>
+            {!current.official && <label className="wf-review-all"><input type="checkbox" checked={confirmed} disabled={Boolean(state.sending)}
+              onChange={event => setConfirmed(event.target.checked)} />我已确认这些放宽项</label>}
           </> : <p className="wf-muted">没有比默认宽松的步骤权限。</p>}
         </section>
         <section className="wf-publish-section" aria-label="审阅清单">
