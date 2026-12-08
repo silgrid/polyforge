@@ -1,7 +1,8 @@
 // The host's 管家 routes and a running work item's run view as the fake host answers them (src/renderer/butler-client.ts
 // names the shapes). `reset({ butler })` takes `{ rows, handoverThreshold, cards, runs, dispatch, transcript, handbook,
 // refuse }`; each butler row with a `sessionId` gets a session of kind 'butler' the session list leaves out, as the
-// host keeps it out (like a workflow-author session), seeded with `messages`.
+// host keeps it out (like a workflow-author session), seeded with `messages`. `turnRunning` names the projects whose
+// butler takes an answer as the host does while a Claude turn runs: kept on its item, marked answered.
 
 const minutes = n => new Date(Date.parse('2026-12-08T10:00:00Z') + n * 60_000).toISOString();
 
@@ -173,7 +174,10 @@ export function createButler(options, sessions) {
     if (!row || method !== 'POST') return send(response, { error: 'Not found.' }, 404);
     writes.push({ action, cell, project, ...input });
     if (action === 'restart') Object.assign(row, { state: 'starting', generation: row.generation });
-    if (action === 'answer') row.pending = row.pending.filter(item => item.id !== input?.id);
+    if (action === 'answer' && state.turnRunning?.includes(row.project)) {
+      row.pending = row.pending.map(item => item.id !== input?.id ? item : { ...item, answered: {
+        reply: `选项 ${input.option}「${item.options.find(option => option.id === input.option)?.label ?? ''}」`, at: new Date().toISOString() } });
+    } else if (action === 'answer') row.pending = row.pending.filter(item => item.id !== input?.id);
     return send(response, { row: view(row) });
   }
   return { route, writes: () => writes };

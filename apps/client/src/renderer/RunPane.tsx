@@ -106,15 +106,19 @@ function useAnalyses(workspaces: readonly string[], open: boolean, revision: num
   return rows;
 }
 
+/** The host's wording of a held answer (选项 id「label」 or 「text」) as the owner gave it. */
+const heldReply = (reply: string) => /^选项 \S+「([\s\S]*)」$/.exec(reply)?.[1] ?? /^「([\s\S]*)」$/.exec(reply)?.[1] ?? reply;
+
 function Pending({ item, answered, onAnswer, onSpeak }: {
   item: ButlerPending; answered?: string; onAnswer: (option: { id: string; label: string }) => Promise<void>; onSpeak: () => void;
 }) {
   const [state, setState] = useState<{ busy?: true; error?: string }>({});
   const tag = ['待你确认', clockTime.format(new Date(item.at)), item.slug, item.step && `${stepLabel(item.step)} 步`].filter(Boolean).join(' · ');
-  return <article className="butler-ask" data-done={answered !== undefined || undefined} aria-label={`待你确认：${item.title}`}>
-    <small className="butler-tag">{answered !== undefined ? `已回答 · ${clockTime.format(new Date(item.at))}` : tag}</small>
+  const reply = answered ?? (item.answered && heldReply(item.answered.reply));
+  return <article className="butler-ask" data-done={reply !== undefined || undefined} aria-label={`待你确认：${item.title}`}>
+    <small className="butler-tag">{item.answered ? '已答复，等管家这一轮结束后送达' : answered !== undefined ? `已回答 · ${clockTime.format(new Date(item.at))}` : tag}</small>
     <h4>{item.title}</h4>
-    {answered !== undefined ? <p>→ 你：{answered}</p> : <>
+    {reply !== undefined ? <p>→ 你：{reply}</p> : <>
       {item.body && <p className="butler-ask-body">{item.body}</p>}
       <div className="butler-ask-options">
         {item.options.map(option => <button type="button" key={option.id} className="shell-button" data-recommended={option.recommended || undefined}
@@ -285,6 +289,8 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
                   {active.pending.map(item => <Pending key={item.id} item={item} onSpeak={speak}
                     onAnswer={async option => {
                       const row = await answerButler(active.cell, active.project, item.id, { option: option.id });
+                      // Held on its item until the butler's turn ends: the host's row shows it so.
+                      if (row?.pending.some(other => other.id === item.id && other.answered)) return butlers.replace(row);
                       setAnswered(current => [...current, { row: rowKey(active), item, label: option.label }]);
                       const after = row ?? active;
                       butlers.replace({ ...after, pending: after.pending.filter(other => other.id !== item.id) });

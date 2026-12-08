@@ -10,9 +10,13 @@ import type { DagStep } from './workflow-dag.tsx';
 /** `no-model`: no candidate of the project's model chain can run, so no session starts; `stopped`: restarts gave up. */
 export type ButlerState = 'running' | 'starting' | 'restarting' | 'stopped' | 'no-model';
 export type ButlerOption = { id: string; label: string; recommended?: boolean };
-/** A question the butler holds for the owner (its local pending list): the context, its advice and the choices. */
+/**
+ * A question the butler holds for the owner (its local pending list): the context, its advice and the choices.
+ * `answered`: answered while the butler's turn runs; the host sends it once that turn ends and the item goes.
+ */
 export type ButlerPending = {
   id: string; at: string; title: string; body?: string; slug?: string; step?: string; options: ButlerOption[];
+  answered?: { reply: string; at: string };
 };
 export type ButlerRow = {
   cell: string; project: string; state: ButlerState; reason?: string;
@@ -77,8 +81,11 @@ function pending(value: unknown): ButlerPending | undefined {
     const label = text(option.label);
     return key && label ? [{ id: key, label, ...(option.recommended === true ? { recommended: true } : {}) }] : [];
   });
+  const held = record(row.answered);
+  const reply = text(held.reply);
   return { id, at: row.at, title, options, ...(text(row.body) ? { body: text(row.body) } : {}),
-    ...(text(row.slug) ? { slug: text(row.slug) } : {}), ...(validStep(row.step) ? { step: row.step } : {}) };
+    ...(text(row.slug) ? { slug: text(row.slug) } : {}), ...(validStep(row.step) ? { step: row.step } : {}),
+    ...(reply && isoTime(held.at) ? { answered: { reply, at: held.at } } : {}) };
 }
 
 export function butlerRow(value: unknown): ButlerRow | undefined {
@@ -173,7 +180,10 @@ async function rowWrite(route: string, body: unknown): Promise<ButlerRow | undef
 }
 
 export const restartButler = (cell: string, project: string) => rowWrite(path(cell, project, 'restart'), {});
-/** An answer to one pending question: the host hands it to that project's butler session as its next prompt. */
+/**
+ * An answer to one pending question: the host hands it to that project's butler session as its next prompt, or, while
+ * a turn runs that takes nothing in, keeps it on the item (`answered`) until the turn ends.
+ */
 export const answerButler = (cell: string, project: string, id: string, answer: { option: string } | { text: string }) =>
   rowWrite(path(cell, project, 'answer'), { id, ...answer });
 
@@ -208,6 +218,8 @@ export async function readRun(wi: string, profile: string, signal?: AbortSignal)
 }
 
 /** The 运行态 button's count: every question waiting for the owner, and each butler that is not running. */
+/** The questions still waiting for the owner: one answered mid-turn waits for the butler, not for them. */
+export const openQuestions = (row: ButlerRow) => row.pending.filter(item => !item.answered);
 export const butlerAttention = (rows: readonly ButlerRow[]) =>
-  rows.reduce((sum, row) => sum + row.pending.length + (row.state === 'stopped' || row.state === 'no-model' ? 1 : 0), 0);
+  rows.reduce((sum, row) => sum + openQuestions(row).length + (row.state === 'stopped' || row.state === 'no-model' ? 1 : 0), 0);
 export const rowAttention = (row: ButlerRow) => butlerAttention([row]);
