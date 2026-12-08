@@ -6,6 +6,7 @@ import { MemoryView } from '../src/renderer/MemoryView.tsx';
 import { WorkItemsView } from '../src/renderer/WorkItemsView.tsx';
 import type { WorkItemFocus } from '../src/renderer/WorkItemsView.tsx';
 import { ToastHost } from '../src/renderer/ui/index.ts';
+import { FeedbackContext } from '../src/renderer/feedback/context.ts';
 import { call, workstationTransport } from '../src/renderer/transport.ts';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
@@ -51,7 +52,10 @@ function Fixture() {
   const query = new URLSearchParams(location.search);
   const [view, setView] = useState(query.get('view') === 'memory' ? 'memory' : 'work');
   const [opened, setOpened] = useState('');
-  return <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px' } as React.CSSProperties}>
+  // What a 「反馈」 of the page asked the dialog for, the way App's FeedbackProvider is asked.
+  const [feedback, setFeedback] = useState('');
+  return <FeedbackContext.Provider value={seed => setFeedback(JSON.stringify(seed))}>
+  <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px' } as React.CSSProperties}>
     <div className="shell-rail">
       <div className="shell-brand">Polyforge</div>
       <nav className="shell-rail-links" aria-label="Fixture 导航">
@@ -73,8 +77,9 @@ function Fixture() {
       {view === 'session' && <h1>会话</h1>}
     </div></div>
     <output className="shell-visually-hidden" aria-label="打开的运行工单">{opened}</output>
+    <output className="shell-visually-hidden" aria-label="反馈">{feedback}</output>
     <ToastHost />
-  </div>;
+  </div></FeedbackContext.Provider>;
 }
 
 async function renderFixture() {
