@@ -2141,9 +2141,10 @@ sed -i '/^autoUpdater$/d' "$VMP/out/main/index.js"
 printf '检查更新…\n' >> "$VMP/out/main/index.js"
 cat >> "$VMP/out/main/index.js" <<'JS'
 const previewPath = (url) => /^\/preview\/[1-9][0-9]{0,4}\//.test(url.pathname) && Number(url.pathname.split("/")[2]) <= 65535 && !/%(?:2f|5c)/i.test(url.pathname);
+const filesPath = (url) => /^\/files\/[^/]+\//.test(url.pathname) && !/%(?:2f|5c)/i.test(url.pathname);
 function isPreviewPage(origin, address) {
   const url = URL.parse(address);
-  return !!url && onHostName(origin, url) && previewPath(url);
+  return !!url && onHostName(origin, url) && (previewPath(url) || filesPath(url));
 }
 const isolatedPreferences = {
   sandbox: true,
@@ -2215,7 +2216,8 @@ no 'verify-mac.py --static：主机页的子框架可以重定向到任意地址
 no 'verify-mac.py --static：网页标签的框架可以是主机页自己的源（同源 iframe 碰得到应用桥）→ 失败' vmp_variant same-origin-frame 's#return !!url \&\& url.origin !== origin \&\& onHostName#return !!url \&\& onHostName#'
 no 'verify-mac.py --static：onHostName 不再比主机名 → 失败' vmp_variant hostname 's#url.hostname === home.hostname \&\& ##'
 no 'verify-mac.py --static：预览窗口放行任意新窗口 → 失败' vmp_variant open 's|    return { action: "deny" };|    return { action: "allow" };|'
-no 'verify-mac.py --static：isPreviewPage 不再限于主机名 → 失败' vmp_variant origin 's/return !!url \&\& onHostName(origin, url) \&\& previewPath(url);/return !!url \&\& previewPath(url);/'
+no 'verify-mac.py --static：isPreviewPage 不再限于主机名 → 失败' vmp_variant origin 's/return !!url \&\& onHostName(origin, url) \&\& (previewPath(url) || filesPath(url));/return !!url \&\& (previewPath(url) || filesPath(url));/'
+no 'verify-mac.py --static：/files/ 页面不再限于 /files/<工作空间>/ → 失败' vmp_variant files 's|^const filesPath = (url) => /^\\/files\\/\[^/\]+\\//.test(url.pathname)|const filesPath = (url) => /^\\//.test(url.pathname)|'
 no 'verify-mac.py --static：主机页不经 isPreviewPage 就开预览 → 失败' vmp_variant caller 's|    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);|    openPreview(origin, contents.session, url, showHost);|'
 no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' vmp_variant other '$ a const extra = new electron.BrowserWindow({});'
 no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'
