@@ -523,6 +523,11 @@ func pf286Parity(t *testing.T, laneName string) {
 	remote := newTaskRemote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "demo", URL: remote.url}})
 	inst.keepDeliver = true
+	// the scenarios without a project switch are all submitted at once and run side by side: more than the
+	// project's default cap on running work items
+	if err := inst.client.Do("PATCH", "/api/v1/projects/"+v1Project, map[string]any{"max_running": 1000}, nil); err != nil {
+		t.Fatalf("raise the project's max_running: %v", err)
+	}
 	laneDir := filepath.Join(inst.workflowsPath(), laneName)
 	lane, errs := workflow.Load(laneDir)
 	if len(errs) > 0 || lane == nil {
