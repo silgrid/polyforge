@@ -163,6 +163,8 @@ export type SettingsCellInput = { id: string; server: string; apiKey: string };
 /** pf cell rotate-key's outcome (polyforge#289); the new key never comes back. */
 export type SettingsRotateStatus = 'pending-drain' | 'applied' | 'unchanged' | 'saved' | 'overridden';
 export type SettingsRotateResult = { status: SettingsRotateStatus; detail?: string };
+/** pf cell set-server's outcome as the workstation reads it back: serving there, still draining, no change, or saved for the next start. */
+export type SettingsServerStatus = 'switched' | 'pending' | 'unchanged' | 'saved';
 /** The sidebar session filter kept in the client state (../session-filter.ts). */
 export type SettingsSessionFilter = { hideRules: readonly string[]; showFiltered: boolean; recentDays: number };
 /**
@@ -278,6 +280,8 @@ export type SettingsViewProps = {
   usersAccess?: UsersAccessRead;
   /** Verifies and writes a Cell's new AIHub token through pf cell rotate-key. */
   onRotateCellKey?: (input: { id: string; apiKey: string }) => Promise<SettingsRotateResult>;
+  /** Moves a named Cell to another address of its AIHub through pf cell set-server (the same AIHub and user only). */
+  onSetCellServer?: (input: { id: string; server: string }) => Promise<{ status: SettingsServerStatus }>;
   /** Removes a Cell through pf cell remove (never default): the Host stops it and pf deletes its file. */
   onRemoveCell?: SettingsAction<{ id: string }>;
   sessionFilter?: SettingsSessionFilter;

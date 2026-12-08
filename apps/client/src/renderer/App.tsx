@@ -1907,6 +1907,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
         void loadWorkspaces(connection.key, true);
         return result;
       })}
+      onSetCellServer={connection && workstationSettings.onSetCellServer && (async input => {
+        const result = await workstationSettings.onSetCellServer!(input);
+        void loadWorkspaces(connection.key, true);
+        return result;
+      })}
       onRemoveCell={connection && workstationSettings.onRemoveCell && (async input => {
         await workstationSettings.onRemoveCell?.(input);
         void loadWorkspaces(connection.key, true);
