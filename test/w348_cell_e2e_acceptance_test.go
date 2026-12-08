@@ -242,6 +242,8 @@ type w348Host struct {
 	logf    *os.File
 	logPath string
 	wait    chan error
+	// stationEnv is added to the environment of the station w348LaunchWithPlans starts (a crash point)
+	stationEnv []string
 }
 
 func w348NewHost(t *testing.T) *w348Host {
@@ -1520,6 +1522,7 @@ func w348LaunchWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string, 
 		"GIT_COMMITTER_NAME=pf-e2e",
 		"GIT_COMMITTER_EMAIL=pf-e2e@invalid",
 	}
+	cmd.Env = append(cmd.Env, h.stationEnv...)
 	cmd.Dir = h.dataDir
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)

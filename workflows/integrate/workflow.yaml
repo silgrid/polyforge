@@ -1,5 +1,5 @@
-# yaml-language-server: $schema=../_schema/workflow-1.schema.json
-contract: 1
+# yaml-language-server: $schema=../_schema/workflow-2.schema.json
+contract: 2
 name: integrate
 description: The integration lane - one work item per batch over one target branch. Landings reach the branch on their own (a lane's merge, a session's, a person's); this lane gates what landed since the branch's last batch and never blocks a landing. A person files a batch. Six agent steps, none of which asks anyone - collect pins each repo's branch head and takes every first-parent commit since the last batch as a landing (with the branch's active known reds and the tests judged flaky before), repair and its review run only after a rewind covers them (rewind_only; the gate's red hands the batch back when every new red is attributed and fixable by touching only tests or documentation - the repair fixes them on one local branch per repo off the pinned heads, the review judges the branch), land lands those repair branches under the merge lock and writes the gate's pins, full-gate runs the full test gate once on the pins - a pass tags the green head green/<YYYYMMDD>-<n> - triages a red (known reds left out, the flaky standard, blame by landing) and hands a red it does not repair over as one urgent fix ticket per culprit landing with the reds registered as known reds, close records the batch for the wrap. One unfinished batch per branch. The lane's last step, wrap, runs while the work item wraps up - it writes the run's conclusion, marks the run notes, reports the follow-ups and writes the wrap summary.
 max_rewinds: 3
@@ -39,7 +39,12 @@ steps:
     # steps.<project>.full-gate.params.audit to "off" (or a ticket
     # override); no key of a repository's verify-scope.conf can turn it
     # off. The value reaches gate.py as PF_PARAM_AUDIT.
-    params: { image: "", audit: "on" }
+    # The step's `e2e_env` parameter, default empty: a value names a
+    # shared environment the project's repositories declare; once every
+    # repo passed, and before any green tag, the gate has the station
+    # deploy the pins there and run its e2e, one batch at a time — a red
+    # e2e is a red batch. The value reaches gate.py as PF_PARAM_E2E_ENV.
+    params: { image: "", audit: "on", e2e_env: "" }
     hub: { verbs: [get, list, batch, file], attrs: [known_red, claim_for] }
   - id: close
     skill: close

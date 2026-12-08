@@ -1,8 +1,9 @@
 // contractblock.ts — Go: internal/polyforge/driver/contractblock.go (polyforge#286 dev.29 D2b): a capsule whose lane
 // snapshot this station cannot run as it stands parks blocked with kind `contract` — one write naming why — and runs
 // nothing (the start, D2c); a resume parks it again (the wake, D2d); the watch face (E) renders the kind. The
-// snapshot targets another workflow contract version (the reason names both and the upgrade section), or (dev.30
-// PARKKEY) its only defects are keys this pf does not know — a newer pf claimed the work item before a rollback.
+// snapshot targets a workflow contract version outside the adapter window (the reason names both and the upgrade
+// section), or (dev.30 PARKKEY) its only defects are keys this pf does not know — a newer pf claimed the work item
+// before a rollback, or an earlier one wrote keys its adapter does not drop.
 
 import { readFile } from 'node:fs/promises';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
@@ -10,7 +11,7 @@ import { Execution } from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { decode } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
-import { CodeUnknownKey, ContractVersion, UpgradeSection, foreignSnapshot, load } from '@polyforge/pf-core/workflow';
+import { CodeUnknownKey, ContractVersion, MinContractVersion, UpgradeSection, foreignSnapshot, load } from '@polyforge/pf-core/workflow';
 import { StatusBlocked, capsuleIDFor, marshalExecution } from '../state/index.ts';
 
 /** Go: BlockerKindContract — the blocked kind of a capsule whose lane snapshot this station cannot run as it stands. */
@@ -33,23 +34,38 @@ const unknownKeysShown = 3;
 
 /**
  * Go: snapshotContractMismatch — the contract block's reason when the lane snapshot at bundleDir cannot run here as
- * it stands ("" when it can, or when its defects are not only unknown keys): it targets a contract version other
- * than workflow.ContractVersion, or carries keys this pf does not know (foreignSnapshot).
+ * it stands ("" when it can — a snapshot of the adapter window included — or when its defects are not only unknown
+ * keys). The reason tells the two directions apart: a newer pf's snapshot (a newer contract, or keys this pf does not
+ * know yet) asks to upgrade pf; an earlier pf's (no contract, a retired one, a workflow.md, or keys its adapter does
+ * not drop) asks to re-file and names the upgrade section.
  */
 export async function snapshotContractMismatch(bundleDir: string): Promise<string> {
   const f = foreignSnapshot(load(bundleDir));
   if (f === null) return '';
+  const section = `see docs/upgrade.md, section ${gostd.goQuote(UpgradeSection)}`;
   if (f.code === CodeUnknownKey) {
     const more = f.keys.length - unknownKeysShown;
     const keys = f.keys.slice(0, unknownKeysShown).join(', ') + (more > 0 ? ` and ${more} more` : '');
+    if (f.older) {
+      return (
+        `${contractReasonPrefix}the capsule's lane snapshot (workflow contract ${f.contract}) uses keys this pf (workflow contract ${ContractVersion}) no longer reads and its adapter does not drop: ${keys} (${f.code}) — ` +
+        `an earlier pf claimed the work item; it cannot run here: cancel the work item and file it again — ${section}`
+      );
+    }
     return (
       `${contractReasonPrefix}the capsule's lane snapshot uses keys this pf (workflow contract ${ContractVersion}) does not know: ${keys} (${f.code}) — ` +
       'a newer pf claimed the work item; it cannot run here: upgrade pf, or cancel the work item and file it again'
     );
   }
+  if (f.older) {
+    return (
+      `${contractReasonPrefix}the capsule's lane snapshot targets workflow contract ${f.contract}, which this daemon no longer runs: it implements contract ${ContractVersion} and reads contract ${MinContractVersion} through an adapter (${f.code}) — ` +
+      `an earlier pf claimed the work item; it cannot run here: cancel the work item and file it again — ${section}`
+    );
+  }
   return (
-    `${contractReasonPrefix}the capsule's lane snapshot targets workflow contract ${f.contract}, this daemon implements contract ${ContractVersion} (${f.code}); ` +
-    `it cannot run here — see docs/upgrade.md, section ${gostd.goQuote(UpgradeSection)}`
+    `${contractReasonPrefix}the capsule's lane snapshot targets workflow contract ${f.contract}, this daemon implements contract ${ContractVersion} (${f.code}) — ` +
+    `a newer pf claimed the work item; it cannot run here: upgrade pf, or cancel the work item and file it again — ${section}`
   );
 }
 

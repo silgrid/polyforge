@@ -2222,6 +2222,12 @@
           "name": "updated_at",
           "go": "UpdatedAt",
           "type": "string"
+        },
+        {
+          "name": "max_running",
+          "go": "MaxRunning",
+          "type": "int",
+          "omitempty": true
         }
       ]
     },
@@ -2349,6 +2355,12 @@
           "name": "repos",
           "go": "Repos",
           "type": "*[]api.ProjectRepo",
+          "omitempty": true
+        },
+        {
+          "name": "max_running",
+          "go": "MaxRunning",
+          "type": "*int",
           "omitempty": true
         }
       ]

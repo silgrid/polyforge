@@ -38,6 +38,7 @@ const sevInfo = 'info';
 /** lintCodes: the one table of the WFL codes — severity, the design's static check, meaning. */
 export const lintCodes: ReadonlyMap<string, { severity: string; rule: string; meaning: string }> = new Map([
   ['WFL-100', { severity: sevError, rule: 'load', meaning: 'the lane does not load (its WFC defects: pf workflows validate); no other rule ran' }],
+  ['WFL-101', { severity: sevWarning, rule: 'load', meaning: 'the lane targets the previous workflow contract and loads through its adapter: move it to the current one' }],
   ['WFL-140', { severity: sevInfo, rule: 'S4', meaning: 'the rewind bound: max_rewinds over the longest rewind range' }],
   ['WFL-141', { severity: sevWarning, rule: 'S4', meaning: 'overlapping rewind ranges share one max_rewinds budget' }],
   ['WFL-142', { severity: sevInfo, rule: 'S4', meaning: 'a gate without on_fail ends the work item failed_gate on a FAIL' }],
@@ -444,6 +445,10 @@ export function workflowsCheck(input: WorkflowsCheckInput): CheckReport {
     let scenarios = input.scenarios;
     if (scenarios === '' && isDir(join(sl.dir, 'tests'))) scenarios = join(sl.dir, 'tests');
     lane.scenarios = scenarios;
+    const ad = sl.lane.adapted;
+    for (const note of ad?.notes ?? []) {
+      l.add('WFL-101', file, sl.lane.keyLine('contract'), 'contract', `contract ${ad!.from} read through its adapter (this pf implements contract ${ContractVersion}): ${note}`);
+    }
     l.rewinds();
     l.reachability();
     l.acceptance(scenarios);

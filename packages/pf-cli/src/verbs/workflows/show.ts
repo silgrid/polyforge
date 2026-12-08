@@ -99,6 +99,8 @@ export interface ShowDoc {
   resume_reset: string;
   /** the YAML path of every retired key the lane declares (the capability tier's, polyforge#316): accepted, never read */
   retired_keys: string[] | null;
+  /** how a lane of the previous contract was read: the contract it declares and its adapter's notes (null for a current lane) */
+  adapted: { from: number; notes: string[] } | null;
   defaults: { model_candidates: string[]; effective: Map<string, EffectiveChain>; access?: ShowAccess };
   steps: ShowStep[];
   files: LaneFile[];
@@ -148,6 +150,7 @@ export const ShowDocT: GoType<ShowDoc> = go.struct<ShowDoc>('cli.showDoc', () =>
   go.field('uncounted_rewinds', go.ptr(go.struct('cli.showUncounted', () => [go.field('reason_contains', S), go.field('max', go.int)]))),
   go.field('landing_lock', go.ptr(go.struct('cli.showInterval', () => [go.field('enter', S), go.field('exit', S)]))),
   go.field('epic', go.bool), go.field('children_branch', S), go.field('resume_reset', S), go.field('retired_keys', strs, 'omitempty'),
+  go.field('adapted', go.ptr(go.struct('cli.showAdapted', () => [go.field('from', go.int), go.field('notes', strs)])), 'omitempty'),
   go.field('defaults', go.struct('cli.showDefaults', () => [
     go.field('model_candidates', strs), go.field('effective', go.map(EffectiveChainT)),
     go.field('access', go.ptr(AccessT), 'omitempty'),
@@ -264,6 +267,7 @@ function fillShow(sl: JudgedLane, workspace: string | null, projects: string[]):
     uncounted_rewinds: lane.uncountedRewinds && { reason_contains: lane.uncountedRewinds.reasonContains, max: lane.uncountedRewinds.max },
     landing_lock: lane.leaseInterval && { enter: lane.leaseInterval.enter, exit: lane.leaseInterval.exit },
     epic: lane.epic, children_branch: lane.childrenBranch, resume_reset: lane.resumeReset, retired_keys: retired.length > 0 ? retired : null,
+    adapted: lane.adapted && { from: lane.adapted.from, notes: lane.adapted.notes },
     defaults: { model_candidates: nonNil(lane.defaults?.modelCandidates), effective: new Map(), access: lane.defaults?.access },
     steps: lane.steps.map((_, i) => showStepOf(lane, i)),
     files: [],

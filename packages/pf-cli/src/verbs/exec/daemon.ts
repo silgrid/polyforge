@@ -167,6 +167,11 @@ export function taskCancel(engine: EngineTransport, id: string): Promise<RawJSON
   return callEngine(engine, 'POST', '/task/cancel/' + pathEscape(id), { body: {} });
 }
 
+/** GET /task/work-items: the running task's project's work items an analysis compares against (q = a keyword search among older finished ones). */
+export function taskWorkItems(engine: EngineTransport, q: string): Promise<RawJSON> {
+  return callEngine(engine, 'GET', '/task/work-items', q !== '' ? { query: 'q=' + encodeURIComponent(q) } : {});
+}
+
 /** Go TaskAnalysisWrite: the running analysis task's one write (its draft of the `## 分析` section). */
 export function taskAnalysisWrite(engine: EngineTransport, content: string): Promise<RawJSON> {
   return callEngine(engine, 'POST', '/task/analysis-write', { body: { content } });

@@ -264,3 +264,43 @@ test('confirm on a draft (its analysis still running, or not decided yet) is ref
   }
   sc.cleanup();
 });
+
+test('confirm writes the blocks edges item 4\'s 依赖 line names before the ready move; a refused edge stops the confirm', T, async () => {
+  const withDeps = (status: string) => JSON.stringify({ id: 'wi_abc', slug: 'polyforge#42', project: 'polyforge', status, updated_at: 't1',
+    content: '## 背景\n\nx\n\n## 验收\n\n- AC1 x\n\n' + analysis + '\n### 4. 与其他未完成票的依赖或冲突\n\n依赖：after #7, after #8\n' });
+  const sc = scratch();
+  const st = await startStation(sc.dir, {
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: withDeps('needs_owner') },
+    'POST /aihub/api/v1/work-items/wi_abc/dependencies': { status: 200, body: '{}' },
+    'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: withDeps('ready') },
+  });
+  try {
+    const r = await runPf(['file', 'analysis', 'confirm', 'pf-42'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
+    assert.equal(r.code, 0, r.stderr);
+    const writes = st.seen.filter((s) => s.method !== 'GET').map((s) => `${s.method} ${s.path} ${s.method === 'POST' ? s.body : ''}`.trim());
+    assert.deepEqual(writes, [
+      'POST /aihub/api/v1/work-items/wi_abc/dependencies {"blocking_wi_id":"polyforge#7","kind":"blocks"}',
+      'POST /aihub/api/v1/work-items/wi_abc/dependencies {"blocking_wi_id":"polyforge#8","kind":"blocks"}',
+      'PATCH /aihub/api/v1/work-items/wi_abc',
+    ]);
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+  const sc2 = scratch();
+  const st2 = await startStation(sc2.dir, {
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: withDeps('needs_owner') },
+    'POST /aihub/api/v1/work-items/wi_abc/dependencies': { status: 404, body: '{"code":"CORE-404","detail":"work item polyforge#7"}' },
+  });
+  try {
+    const r = await runPf(['file', 'analysis', 'confirm', 'pf-42'], { ...sc2.env, PF_DAEMON_SOCKET: st2.socket });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /依赖 line names polyforge#7.*was not confirmed/);
+    assert.equal(st2.seen.filter((s) => s.method === 'PATCH').length, 0);
+  } finally {
+    await st2.close();
+    sc2.cleanup();
+  }
+});

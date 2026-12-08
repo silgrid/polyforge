@@ -67,6 +67,12 @@ const LeaseKindAnalysis = "analysis"
 // while the run lasts, and lapses on its own when the host goes away.
 const LeaseKindSchedule = "schedule"
 
+// LeaseKindEnv is the kind of a shared environment's lease: one batch
+// deploys to and tests against a project's shared environment at a time,
+// across every machine; the lease is renewed while the run lasts and
+// lapses on its own when the host goes away.
+const LeaseKindEnv = "env"
+
 // DefaultLeaseKinds is the built-in kind table: the landing lock's
 // decided 300 s lease and 60 s waiter liveness, and the analysis round —
 // the same 300 s lease, so a machine that dies holding a round blocks the
@@ -76,6 +82,7 @@ func DefaultLeaseKinds() map[string]LeaseConfig {
 		"landing":         {TTL: 300 * time.Second, WaiterTTL: 60 * time.Second, RequireSession: true},
 		LeaseKindAnalysis: {TTL: 300 * time.Second, Exclusive: true, WorkItemKey: true},
 		LeaseKindSchedule: {TTL: 120 * time.Second, Exclusive: true, ProjectKey: true},
+		LeaseKindEnv:      {TTL: 300 * time.Second, Exclusive: true, ProjectKey: true},
 	}
 }
 

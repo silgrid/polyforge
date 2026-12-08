@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SettingsCapacity, SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsComponentsCheck, SettingsHarnessChange, SettingsHarnessDefaults,
-  SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsSnapshot, SettingsTier,
+  SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsSnapshot, SettingsTier,
   SettingsViewProps } from './types.ts';
 import { connectionLost, HostError, hostJson, hostText } from '../host-login.ts';
 import { useReadAgain } from '../after-outage.ts';
@@ -172,6 +172,24 @@ async function rotateCellKey({ id, apiKey }: { id: string; apiKey: string }): Pr
   }
   const detail = typeof result.detail === 'string' && !result.detail.includes(apiKey) ? result.detail.slice(0, 500) : '';
   return { status: result.status as SettingsRotateStatus, ...(detail ? { detail } : {}) };
+}
+
+const serverStatuses = new Set<unknown>(['switched', 'pending', 'unchanged', 'saved'] satisfies SettingsServerStatus[]);
+
+/** pf cell set-server: the host checks the new address before pf writes it; its refusal reads as pf's detail. */
+async function setCellServer({ id, server }: { id: string; server: string }): Promise<{ status: SettingsServerStatus }> {
+  let result: Record<string, unknown>;
+  try {
+    result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-server', id, server });
+  } catch (error) {
+    if (error instanceof HostError && error.status === 503) throw new Error('Polyforge 服务未运行，无法校验新地址，未做更改。', { cause: error });
+    throw error instanceof HostError && error.outcome !== 'unknown' && error.status === 409
+      ? error.reworded('新地址未通过校验，未做更改。', error.message) : error;
+  }
+  if (result.kind !== 'cell-server' || result.id !== id || !serverStatuses.has(result.status)) {
+    throw new Error('无法确认地址是否已修改，请刷新列表核对。');
+  }
+  return { status: result.status as SettingsServerStatus };
 }
 
 /** pf cell remove: the workstation refuses the default Cell itself; pf refuses a Cell that still holds work. */
@@ -397,6 +415,11 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     refresh();
     return result;
   } : undefined;
+  const onSetCellServer: SettingsViewProps['onSetCellServer'] = active && !loading && !error && current?.snapshot ? async input => {
+    const result = await setCellServer(input);
+    refresh();
+    return result;
+  } : undefined;
   const onRemoveCell: SettingsViewProps['onRemoveCell'] = active && !loading && !error && current?.snapshot ? async input => {
     await removeCell(input);
     refresh();
@@ -426,6 +449,7 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     onSetCellLimit,
     onSetCellTimeout,
     onRotateCellKey,
+    onSetCellServer,
     onRemoveCell,
   };
 }

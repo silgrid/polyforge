@@ -10,10 +10,18 @@ import { chooseTheme } from './theme-mist-fixture.ts';
 const fence = (language: string, code: string) => ['```' + language, code, '```'].join('\n');
 
 /** Opens the Pi history session with one assistant reply (on a phone through the session navigation). */
-async function reply(page: Page, text: string) {
-  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
-    messages: [{ role: 'user', content: '画图' }, { role: 'assistant', content: text }], entryIds: ['u', 'a'], hasMore: false,
+const historyRoute = /\/api\/sessions\/seed-pi(?:\/context)?\?/;
+/** The session's history as the host answers it: `turns`, each a prompt and its reply. */
+async function history(page: Page, turns: [string, string][]) {
+  await page.unroute(historyRoute);
+  await page.route(historyRoute, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
+    messages: turns.flatMap(([prompt, answer]) => [{ role: 'user', content: prompt }, { role: 'assistant', content: answer }]),
+    entryIds: turns.flatMap((_, i) => [`u${i}`, `a${i}`]), hasMore: false,
   } } }));
+}
+
+async function reply(page: Page, text: string) {
+  await history(page, [['画图', text]]);
   await page.goto('/');
   await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '主机设置' });
@@ -340,6 +348,8 @@ test('while the reply streams a diagram fence is its code, 预览 disabled until
   await expect(card.locator('pre')).toHaveText(`${svg}\n`);
 
   const text = `流式\n\n${fence('svg', svg)}\n`;
+  // The host's history holds the turn once it ended: the read at its end shows it (a read is the truth, as in pi-web).
+  await history(page, [['画图', '先看结构。'], ['画一张图', text]]);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', reply: { role: 'assistant', content: [{ type: 'text', text }] } } })).ok()).toBe(true);
   await expect(streaming).toHaveCount(0);
   const settled = page.getByRole('region', { name: '会话历史' }).locator('.session-diagram').last();

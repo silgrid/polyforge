@@ -19,9 +19,9 @@ import {
 } from '../yaml/index.ts';
 import { normalizeCandidate, CandidateError } from './candidate.ts';
 import {
-  CodeContractMissing, CodeContractVersion, CodeDefinitionFront, CodeDefinitionMissing, CodeDescription,
+  CodeContractMissing, CodeContractRetired, CodeContractVersion, CodeDefinitionFront, CodeDefinitionMissing, CodeDescription,
   CodeInvalidValue, CodeLaneFile, CodeMissingKey, CodeModelCandidate, CodeName, CodeOnFail, CodePlaceholder,
-  CodeSkill, CodeStepID, CodeUnknownKey, ContractVersion, SessionStepID, UpgradeSection, asLoadError, sortErrors, type ContractError,
+  CodeSkill, CodeStepID, CodeUnknownKey, ContractVersion, MinContractVersion, SessionStepID, UpgradeSection, asLoadError, sortErrors, type ContractError,
 } from './contract.ts';
 import {
   bytesOf, goStr, lstat, trimRightBytes, trimSpaceBytes, type GoStr,
@@ -37,6 +37,7 @@ import {
   resourcesKeys, stepKeys, uncountedRewindsKeys, wrapAttrName, wrapAttrNameSrc, type KeySpec,
 } from './registry.ts';
 import { childrenBranchDefect } from './childrenbranch.ts';
+import { adaptLane, declaredContract, type Adapted } from './contract-adapt.ts';
 import { parseSkill, readSkillIn, skillPathIn, type Skill } from './skill.ts';
 import {
   Contract4File, SharedDir, WorkflowFile, replacePlaceholders, sharedFragmentIn, siblingShared,
@@ -52,7 +53,7 @@ export function goInt(b: bigint): GoInt {
 }
 
 /** Contract4Hint: the rewrite of a lane that carries a workflow.md. */
-export const Contract4Hint = 'workflow contract 1 reads workflow.yaml: move workflow.md\'s frontmatter (the YAML between its --- fences) into workflow.yaml with `contract: 1`, its Markdown body into README.md, and delete workflow.md';
+export const Contract4Hint = 'workflow contract 1 reads workflow.yaml: move workflow.md\'s frontmatter (the YAML between its --- fences) into workflow.yaml with `contract: 2`, its Markdown body into README.md, and delete workflow.md';
 
 /** MaxParamValueBytes bounds one parameter's value. */
 export const MaxParamValueBytes = 256;
@@ -238,6 +239,8 @@ export class Lane {
   dir: string;
   shared: string;
   contract: GoInt = 0;
+  /** how a lane of an earlier contract was rewritten into the current one (null for a current lane) */
+  adapted: Adapted | null = null;
   name = '';
   description = '';
   maxRewinds: GoInt = 0;
@@ -385,6 +388,8 @@ export class Loader {
     if (root === null) return null;
     const off = 0;
     const lane = new Lane(this.dir, this.shared);
+    const declared = declaredContract(root);
+    if (declared !== null) lane.adapted = adaptLane(root, declared);
     const keys = this.mapping(file, off, root, '', laneKeys, removedKeys.get('lane'));
     lane.setNodes(keys);
 
@@ -395,8 +400,10 @@ export class Loader {
       const v = this.intValue(file, off, cn, 'contract');
       if (v !== null) {
         lane.contract = v;
-        if (v !== ContractVersion) {
-          this.at(CodeContractVersion, file, off, cn, 'contract', `the lane targets contract ${v}, this daemon implements contract ${ContractVersion} (see docs/upgrade.md, section ${goQuote(UpgradeSection)})`);
+        if (v > ContractVersion) {
+          this.at(CodeContractVersion, file, off, cn, 'contract', `the lane targets contract ${v}, this daemon implements contract ${ContractVersion} (contracts ${MinContractVersion}–${ContractVersion} load; see docs/upgrade.md, section ${goQuote(UpgradeSection)})`);
+        } else if (v < MinContractVersion) {
+          this.at(CodeContractRetired, file, off, cn, 'contract', `the lane targets contract ${v}, which this daemon no longer reads: it implements contract ${ContractVersion} and reads contract ${MinContractVersion} through an adapter — migrate the lane (see docs/upgrade.md, section ${goQuote(UpgradeSection)})`);
         }
       }
     }
@@ -1579,12 +1586,17 @@ export function loadUser(dir: string, shared: string): LoadResult {
  * (WFC-100 / WFC-101), or one whose only defects are keys this pf does not know (WFC-111 — a newer pf wrote it).
  */
 export interface ForeignSnapshot {
-  /** WFC-100 or WFC-101 (another contract version), WFC-111 (unknown keys) */
+  /** WFC-100, WFC-101 or WFC-102 (a contract version this pf does not load), WFC-111 (unknown keys) */
   code: string;
   /** the contract version the snapshot declares (0 when it declares none) */
   contract: GoInt;
   /** WFC-111: the YAML path of every unknown key, in file order */
   keys: string[];
+  /**
+   * whether an earlier pf wrote it (no contract, a retired one, a workflow.md, or keys an older contract had that its
+   * adapter does not drop) rather than a newer one: the park tells the owner to re-file, not to upgrade
+   */
+  older: boolean;
 }
 
 /**
@@ -1593,10 +1605,13 @@ export interface ForeignSnapshot {
  */
 export function foreignSnapshot({ lane, errors }: LoadResult): ForeignSnapshot | null {
   const contract = lane !== null ? lane.contract : 0;
-  const other = errors.find((e) => e.code === CodeContractMissing || e.code === CodeContractVersion);
-  if (other !== undefined) return { code: other.code, contract, keys: [] };
+  const other = errors.find((e) => e.code === CodeContractMissing || e.code === CodeContractVersion || e.code === CodeContractRetired);
+  if (other !== undefined) {
+    const older = other.code !== CodeContractVersion || base(other.file) === Contract4File || contract < ContractVersion;
+    return { code: other.code, contract, keys: [], older };
+  }
   if (lane === null || errors.length === 0 || errors.some((e) => e.code !== CodeUnknownKey)) return null;
-  return { code: CodeUnknownKey, contract, keys: errors.map((e) => e.path) };
+  return { code: CodeUnknownKey, contract, keys: errors.map((e) => e.path), older: contract < ContractVersion };
 }
 
 /** LoadStrict: load, the defects thrown as one LoadError. */

@@ -45,6 +45,12 @@ export interface EffectiveConnection {
    * an older station's decoder ignores the field)
    */
   reverifyHeld?: boolean;
+  /**
+   * a verified change of the Cell's AIHub address (normalized) waiting for the Cell to go idle; registered before the
+   * Cell's file names it, so a start finding the file on it resumes the drain instead of refusing the file (omitempty:
+   * an older station's decoder ignores it and refuses the file's other server as another identity domain)
+   */
+  pendingServer?: string;
 }
 
 const identityType: GoType<{ server: string; user?: string }> = go.struct('daemon.cellIdentity', () => [
@@ -52,10 +58,11 @@ const identityType: GoType<{ server: string; user?: string }> = go.struct('daemo
   go.field('user', go.string, 'omitempty'),
 ]);
 
-const effectiveType: GoType<{ api_key: string; pending_api_key?: string; reverify_held?: boolean }> = go.struct('daemon.effectiveConnection', () => [
+const effectiveType: GoType<{ api_key: string; pending_api_key?: string; reverify_held?: boolean; pending_server?: string }> = go.struct('daemon.effectiveConnection', () => [
   go.field('api_key', go.string),
   go.field('pending_api_key', go.string, 'omitempty'),
   go.field('reverify_held', go.bool, 'omitempty'),
+  go.field('pending_server', go.string, 'omitempty'),
 ]);
 
 const chosenRoleType: GoType<{ role: string }> = go.struct('daemon.chosenRole', () => [go.field('role', go.string)]);
@@ -123,12 +130,17 @@ export async function readEffective(dir: string): Promise<EffectiveConnection | 
   }
   const e = decodeOrNull(effectiveType, raw);
   if (e === null || (e.api_key ?? '') === '') return null;
-  return { apiKey: e.api_key, pendingAPIKey: e.pending_api_key ?? '', ...(e.reverify_held === true && { reverifyHeld: true }) };
+  return {
+    apiKey: e.api_key,
+    pendingAPIKey: e.pending_api_key ?? '',
+    ...(e.reverify_held === true && { reverifyHeld: true }),
+    ...((e.pending_server ?? '') !== '' && { pendingServer: e.pending_server }),
+  };
 }
 
 /** Go writeEffective: json.Marshal + "\n", 0600, atomically (dir created 0755). */
 export async function writeEffective(dir: string, e: EffectiveConnection): Promise<void> {
-  const text = marshal(effectiveType, { api_key: e.apiKey, pending_api_key: e.pendingAPIKey, reverify_held: e.reverifyHeld === true }) + '\n';
+  const text = marshal(effectiveType, { api_key: e.apiKey, pending_api_key: e.pendingAPIKey, reverify_held: e.reverifyHeld === true, pending_server: e.pendingServer ?? '' }) + '\n';
   await writeAsync(join(dir, EffectiveFile), gostd.encodeGoString(text), 0o600);
 }
 

@@ -52,7 +52,7 @@ function sharedBase(): Record<string, FileSpec> {
   };
 }
 
-const HEAD = 'contract: 1\nname: lane\ndescription: a lane\n';
+const HEAD = 'contract: 2\nname: lane\ndescription: a lane\n';
 const STEPS = 'steps:\n  - id: work\n';
 
 /** A case of one lane `lane` over the shared base: its workflow.yaml and extra files. */
@@ -78,22 +78,22 @@ add(
   lane('file/two-docs', HEAD + STEPS + '---\nmore: 1\n'),
   lane('file/two-docs-second-bad', HEAD + STEPS + '---\n[unclosed\n'),
   lane('file/doc-end-then-garbage', HEAD + STEPS + '...\n'),
-  lane('file/parse-error-tab', 'contract: 1\n\tname: lane\n'),
-  lane('file/parse-error-mapping', 'contract: 1\nname: lane: x\n'),
-  lane('file/parse-error-unclosed-quote', 'contract: 1\nname: "lane\n'),
-  lane('file/sequence-root', '- contract: 1\n'),
+  lane('file/parse-error-tab', 'contract: 2\n\tname: lane\n'),
+  lane('file/parse-error-mapping', 'contract: 2\nname: lane: x\n'),
+  lane('file/parse-error-unclosed-quote', 'contract: 2\nname: "lane\n'),
+  lane('file/sequence-root', '- contract: 2\n'),
   lane('file/scalar-root', 'just text\n'),
   lane('file/dup-top-key', HEAD + 'description: again\n' + STEPS),
   lane('file/unknown-top-key', HEAD + 'harness: pi\nfoo: 1\n' + STEPS),
   lane('file/bom-crlf', '﻿' + (HEAD + STEPS).replace(/\n/g, '\r\n')),
-  lane('file/flow-style', '{contract: 1, name: lane, description: "a lane", steps: [{id: work}]}\n'),
-  lane('file/anchor-alias-value', 'contract: 1\nname: &n lane\ndescription: *n\nsteps:\n  - id: work\n'),
-  lane('file/unknown-alias', 'contract: 1\nname: *nope\n'),
+  lane('file/flow-style', '{contract: 2, name: lane, description: "a lane", steps: [{id: work}]}\n'),
+  lane('file/anchor-alias-value', 'contract: 2\nname: &n lane\ndescription: *n\nsteps:\n  - id: work\n'),
+  lane('file/unknown-alias', 'contract: 2\nname: *nope\n'),
   lane('file/merge-key-step', HEAD + 'steps:\n  - &base\n    id: work\n  - <<: *base\n    id: check\n'),
-  lane('file/explicit-tags', 'contract: !!int "1"\nname: !!str lane\ndescription: !custom a lane\nsteps:\n  - id: !!str work\n'),
+  lane('file/explicit-tags', 'contract: !!int "2"\nname: !!str lane\ndescription: !custom a lane\nsteps:\n  - id: !!str work\n'),
   lane('file/tag-int-bad', 'contract: !!int abc\n' + 'name: lane\ndescription: d\n' + STEPS),
   lane('file/not-utf8', HEAD.replace('a lane', 'a l\xffne') + STEPS),
-  { name: 'file/not-utf8-bytes', files: { ...sharedBase(), 'lane/workflow.yaml': B([...Buffer.from('contract: 1\nname: lane\ndescription: a '), 0xff, 0xfe, ...Buffer.from('\nsteps:\n  - id: work\n')]) }, ops: [{ kind: 'load', dir: 'lane' }] },
+  { name: 'file/not-utf8-bytes', files: { ...sharedBase(), 'lane/workflow.yaml': B([...Buffer.from('contract: 2\nname: lane\ndescription: a '), 0xff, 0xfe, ...Buffer.from('\nsteps:\n  - id: work\n')]) }, ops: [{ kind: 'load', dir: 'lane' }] },
   { name: 'file/missing-lane-dir', files: sharedBase(), ops: [{ kind: 'load', dir: 'lane' }, { kind: 'load', dir: 'nowhere/deeper' }] },
   { name: 'file/yaml-is-dir', files: { ...sharedBase(), 'lane/workflow.yaml': { dir: true } }, ops: [{ kind: 'load', dir: 'lane' }] },
   { name: 'file/yaml-symlink', files: { ...sharedBase(), 'real.yaml': T(HEAD + STEPS), 'lane/workflow.yaml': { symlink: '../real.yaml' } }, ops: [{ kind: 'load', dir: 'lane' }] },
@@ -112,19 +112,20 @@ add(
 );
 
 // --- lane keys ---------------------------------------------------------------
-for (const [n, v] of [['missing', null], ['string', '"1"'], ['two', '2'], ['float', '1.0'], ['huge', '99999999999999999999'],
+for (const [n, v] of [['missing', null], ['string', '"1"'], ['zero', '0'], ['one', '1'], ['two', '2'], ['three', '3'], ['float', '1.0'], ['huge', '99999999999999999999'],
   ['maxint', '9223372036854775807'], ['neg-zero', '-0'], ['hex', '0x1'], ['octal', '0o1'], ['old-octal', '01'], ['null', '~'],
   ['seq', '[1]'], ['map', '{a: 1}'], ['underscore', '1_0'], ['plus', '+1'], ['bool', 'true'], ['alias', '*x']] as const) {
   const line = v === null ? '' : `contract: ${v}\n`;
   add(lane(`lane/contract-${n}`, (n === 'alias' ? 'anchor: &x 1\n' : '') + line + 'name: lane\ndescription: a lane\n' + STEPS));
 }
+add(lane('lane/contract-one-adapted', 'contract: 1\nname: lane\ndescription: a lane\nowner_asks: true\nsteps:\n  - id: work\n    protected_stop: true\n'));
 for (const [n, v] of [['missing', null], ['number', '123'], ['upper', 'Lane'], ['other', 'other'], ['empty', '""'], ['long', 'a'.repeat(41)], ['quoted-ok', '"lane"']] as const) {
   const line = v === null ? '' : `name: ${v}\n`;
-  add(lane(`lane/name-${n}`, 'contract: 1\n' + line + 'description: a lane\n' + STEPS));
+  add(lane(`lane/name-${n}`, 'contract: 2\n' + line + 'description: a lane\n' + STEPS));
 }
 for (const [n, v] of [['missing', null], ['blank', '"  "'], ['seq', '[a]'], ['number', '7'], ['block', '|\n  multi\n  line'], ['nbsp', '" "'], ['nel', '"\u0085"'], ['bom', '"﻿"']] as const) {
   const line = v === null ? '' : `description: ${v}\n`;
-  add(lane(`lane/description-${n}`, 'contract: 1\nname: lane\n' + line + STEPS));
+  add(lane(`lane/description-${n}`, 'contract: 2\nname: lane\n' + line + STEPS));
 }
 add(
   lane('lane/defaults-not-map', HEAD + 'defaults: [a]\n' + STEPS),
@@ -346,7 +347,7 @@ const userFiles = (): Record<string, FileSpec> => ({
   'builtin/other/workflow.md': T('---\ncontract: 1\n---\n'),
   'builtin/_hidden/workflow.yaml': T(HEAD + STEPS),
   'builtin/afile': T('x\n'),
-  'ws/.polyforge/workflows/lane/workflow.yaml': T('contract: 1\nname: lane\n\nname: again\ndescription: d\n' + STEPS),
+  'ws/.polyforge/workflows/lane/workflow.yaml': T('contract: 2\nname: lane\n\nname: again\ndescription: d\n' + STEPS),
   'ws/.polyforge/workflows/mine/workflow.yaml': T(HEAD.replace('name: lane', 'name: mine') + 'steps:\n  - id: work\n    skill: run\n  - id: nodef\n    skill: noskill\n'),
   'ws/.polyforge/workflows/other/workflow.yaml': T(HEAD.replace('name: lane', 'name: other') + STEPS),
   'ws/.polyforge/workflows/_x/workflow.yaml': T(HEAD + STEPS),

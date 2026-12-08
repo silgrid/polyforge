@@ -4,9 +4,9 @@
 // removed (each with its rewrite), the lane properties and the error codes
 // (contract.ts). The loader (load.ts) judges a lane against exactly this;
 // test/workflow/registry-render.ts renders it as the text
-// testdata/contract.v1.golden pins and the lane file's keys as
-// workflows/_schema/workflow-1.schema.json. Frozen at dev.28 (workflow-1):
-// every string here is the Go registry's, byte for byte.
+// testdata/contract.v<N>.golden pins and the lane file's keys as
+// workflows/_schema/workflow-<N>.schema.json. Every string here is the Go
+// registry's, byte for byte.
 
 import { Claude, Pi } from './candidate.ts';
 import { ContractVersion } from './contract.ts';
@@ -201,7 +201,7 @@ export const stepKeys = new Map<string, KeySpec>([
 
 /** laneKeys: the closed key set of a workflow.yaml. */
 export const laneKeys = new Map<string, KeySpec>([
-  ["contract", spec("int, required, == ContractVersion", true, {"const": ContractVersion})],
+  ["contract", spec("int, required, MinContractVersion..ContractVersion (an earlier one is read through an adapter)", true, {"const": ContractVersion})],
   ["name", spec("string, required, ^[a-z][a-z0-9-]{0,39}$, == directory name", true, pattern(idPatternSrc))],
   ["description", spec("string, required, non-empty", true, pattern("\\S"))],
   ["max_rewinds", spec("int >= 0; required when any step declares on_fail, refused otherwise", false, {"type": "integer", "minimum": 0})],

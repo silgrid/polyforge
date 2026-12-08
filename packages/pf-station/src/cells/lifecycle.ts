@@ -5,13 +5,13 @@
 // PATCH/DELETE /profiles (TS-SPLIT §9.1 R-1/R-3) and cleanup (Y4); a removal stays reachable as a reload of a profile
 // whose file is gone.
 
-import { DefaultProfile, HostSet, validName } from '@polyforge/pf-core/config';
+import { DefaultProfile, HostSet, normalizeServer, validName } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '@polyforge/pf-core/contract';
 import { PfError, errorText } from '@polyforge/pf-core/errors';
 import type { Cell } from '../routes/index.ts';
-import { setConnNotice, verifyCandidateKey } from './drain.ts';
-import { identityMismatch } from './files.ts';
+import { prepareServerChange, setConnNotice, verifyCandidateKey } from './drain.ts';
+import { identityMismatch, readEffective } from './files.ts';
 import { cellStarted } from './identity.ts';
 import type { CellEntry, CellRegistry } from './registry.ts';
 import { cellPlan, heldWork, reloadConfig } from './reload.ts';
@@ -56,8 +56,11 @@ async function applyLocked(reg: CellRegistry, profile: string): Promise<cli.Conf
       `unknown profile ${q}: no Cell file ${reg.cellPath(profile)} exists — write it (or add the Cell in the host page's 设置 › AIHub) first`, // E5-1
     );
   }
-  const why = await identityMismatch(profile, reg.cellDataDir(profile), c.cfg?.server ?? '');
-  if (why !== '') throw conflict(why);
+  // a serving Cell's reload judges a changed server itself (drain.ts checkServerChange)
+  if (e === undefined || e.cell === null) {
+    const why = await identityMismatch(profile, reg.cellDataDir(profile), c.cfg?.server ?? '');
+    if (why !== '' && !(await registeredServer(reg.cellDataDir(profile), c.cfg?.server ?? ''))) throw conflict(why);
+  }
   if (c.invalid !== '') {
     // a serving Cell keeps serving its last valid runtime; an absent or broken one stays (or becomes) visibly invalid
     let serving: Cell | null = null;
@@ -114,6 +117,17 @@ async function applyLocked(reg: CellRegistry, profile: string): Promise<cli.Conf
   return { outcomes: [{ key: 'cell ' + profile, status: 'applied', detail: 'the Cell serves (no Host restart)' }] };
 }
 
+/** server (normalized) is the address change registered in dir: the assembly resumes it (identity.ts). */
+async function registeredServer(dir: string, server: string): Promise<boolean> {
+  let norm: string;
+  try {
+    norm = normalizeServer(server);
+  } catch {
+    return false;
+  }
+  return ((await readEffective(dir))?.pendingServer ?? '') === norm;
+}
+
 /** Go removeLocked: stops a Cell that holds no work and keeps its state dir (the caller holds reg.lifeLock). */
 export async function removeLocked(reg: CellRegistry, profile: string): Promise<void> {
   if (profile === DefaultProfile) {
@@ -138,4 +152,26 @@ export async function verifyCellKey(reg: CellRegistry, profile: string, apiKey: 
   const cell = reg.resolve(profile);
   const user = await verifyCandidateKey(reg.coreOf(cell), apiKey);
   return { profile, user };
+}
+
+/** POST /profiles/{profile}/prepare-server's half: the address check and registration on one serving Cell. */
+export async function prepareCellServer(reg: CellRegistry, profile: string, server: string): Promise<{ profile: string; server: string; user: string }> {
+  const cell = reg.resolve(profile);
+  return { profile, ...(await prepareServerChange(reg.coreOf(cell), server)) };
+}
+
+/**
+ * Stops a serving named Cell and starts it again from its file (its AIHub address changed once it was idle). A start
+ * that fails leaves the Cell invalid with the reason, as a repair would; the caller logs a rejection.
+ */
+export async function reinstallCell(reg: CellRegistry, profile: string, cause: string): Promise<void> {
+  if (profile === DefaultProfile) throw new Error('the default Cell is not restarted in place');
+  await reg.lifeLock.run(async () => {
+    const e = reg.entry(profile);
+    if (e === undefined || e.cell === null) return;
+    await reg.lifecycle.stop(e.cell, cause);
+    e.cell = null;
+    e.invalid = 'restarting: ' + cause;
+    await applyLocked(reg, profile);
+  });
 }

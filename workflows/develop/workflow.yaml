@@ -1,5 +1,5 @@
-# yaml-language-server: $schema=../_schema/workflow-1.schema.json
-contract: 1
+# yaml-language-server: $schema=../_schema/workflow-2.schema.json
+contract: 2
 name: develop
 description: The default development lane - build → review → (fixup) → sync → verification → publish → merge → wrap. One build session plans against the work item's acceptance criteria, writes each unit's test red before its implementation turns it green, records each unit's run in artifacts/build/units.json and reviews itself; review judges the change in a fresh context against its brief (the acceptance criteria, the decided rulings, the approved plan) on five blocking classes, runs every criterion, backs every blocking finding with a reproduced run and ends in merge, fixup or redo - fixup runs the fixup step, a one-round targeted fix whose facts line checks every finding has a test-first fix inside its declared scope, and a fix it cannot target goes back to build; sync, verification, publish and merge are mechanical agent steps, each following a shared skill that runs one pre-written command (sync.py, verify.py, merge.py) and checking what the step before it handed off first - sync merges the default branch in and resolves a real conflict in place, verification runs the tier the work item's own attrs decide (the light tier, or the full bar on an integration batch's fix ticket) beside the change analysis's listed tests, add-only, publish pushes the branch and opens the PR, merge merges it into the default branch and registers the landing record, and the integration lane runs the full gate over what landed. No release slot. The lane's last step, wrap, runs while the work item wraps up - it writes the run's conclusion, marks the run notes, reports the follow-ups and writes the wrap summary.
 max_rewinds: 2
@@ -45,7 +45,12 @@ steps:
     # analysis; verify.py's built-in default (10) applies when the file
     # names none
     vars: { supplement_limit: "10" }
-    params: { pi_subagents: "off" }
+    # the step's `env_smoke` parameter, default empty: a value names a
+    # personal environment the project's repositories declare, which the
+    # build deploys once at its close through the station (its evidence on
+    # the work item, never a gate of the hand-off); it reaches the step as
+    # PF_PARAM_ENV_SMOKE
+    params: { pi_subagents: "off", env_smoke: "" }
   - id: review
     gate: true
     on_fail: { target: build }

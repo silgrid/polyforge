@@ -31,10 +31,10 @@ import {
   type Catalog, type StepResolution,
 } from '../src/config/compose.ts';
 import {
-  bundlelessKey, DefaultKey, FileName, loadWorkspaceYAML, staleKeys, StaleKeyHint, TaskKey, type WorkspaceConfig,
+  bundlelessKey, DefaultKey, FileName, loadWorkspaceYAML, staleKeys, StaleKeyHint, StaleKeySection, TaskKey, type WorkspaceConfig,
 } from '../src/config/wsyaml.ts';
 import {
-  CodeDefinitionMissing, ContractVersion, Lane, LaneSet, load, loadStrict, MaxParamValueBytes, Step, UpgradeSection,
+  CodeDefinitionMissing, ContractVersion, Lane, LaneSet, load, loadStrict, MaxParamValueBytes, Step,
 } from '../src/workflow/index.ts';
 import type { StepOverrides } from '../src/capsule/overrides.ts';
 
@@ -586,15 +586,15 @@ test('TestW432StaleKeysLoadAndAreNamed', () => {
   const stale = staleKeys(cfg, new LaneSet(stepsDir(), ''));
   assert.equal(stale?.join(','), 'steps.b.grilll,steps.e2e.defaults,steps.e2e.root-cause,steps.e2e.verify-judge');
   assert.equal(bundlelessKey('verify-judge'), false, 'verify-judge is no key of its own any more');
-  assert.ok(StaleKeyHint.includes('section "' + UpgradeSection + '"') && StaleKeyHint.includes('verification'));
+  assert.ok(StaleKeyHint.includes('section "' + StaleKeySection + '"') && StaleKeyHint.includes('verification'));
   assert.deepStrictEqual(compose(shippedLane('develop'), cfg, 'e2e', null)!.get('verification'), ['pi:d'], 'a stale key governs nothing');
 });
 
 test('TestStaleKeyHintNamesTheUpgradeSection', () => {
   const doc = readFileSync(join(repoRoot, 'docs', 'upgrade.md'), 'utf8');
-  const at = doc.indexOf('\n## ' + UpgradeSection + '\n');
-  assert.ok(at >= 0, `docs/upgrade.md has no section ${UpgradeSection}`);
-  let body = doc.slice(at + 1).slice(('## ' + UpgradeSection).length);
+  const at = doc.indexOf('\n## ' + StaleKeySection + '\n');
+  assert.ok(at >= 0, `docs/upgrade.md has no section ${StaleKeySection}`);
+  let body = doc.slice(at + 1).slice(('## ' + StaleKeySection).length);
   const end = body.indexOf('\n## ');
   if (end >= 0) body = body.slice(0, end);
   const flat = body.split(/\s+/).filter((w) => w !== '').join(' ');

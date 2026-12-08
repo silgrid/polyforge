@@ -256,6 +256,10 @@ type Project struct {
 	Members   []ProjectMember `json:"members"`
 	CreatedAt string          `json:"created_at"`
 	UpdatedAt string          `json:"updated_at"`
+	// MaxRunning caps the project's running and wrapping work items: a
+	// claim past it is refused CLAIM_HELD. Always at least 1 on a store
+	// that has the column.
+	MaxRunning int `json:"max_running,omitempty"`
 }
 
 type ProjectRepo struct {
@@ -401,6 +405,7 @@ type ProjectPatchRequest struct {
 	Members       *[]ProjectMember `json:"members,omitempty"`
 	RemoveMembers *[]string        `json:"remove_members,omitempty"`
 	Repos         *[]ProjectRepo   `json:"repos,omitempty"`
+	MaxRunning    *int             `json:"max_running,omitempty"`
 }
 
 // MachineHeartbeat is the POST /api/v1/machines/heartbeat body: machine

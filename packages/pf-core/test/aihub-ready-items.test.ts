@@ -93,6 +93,20 @@ test('readyItems: the analysis facts ride the row; a row without them has none',
   assert.deepEqual(got.map((x) => x.analysis), [{ components: ['app:core', 'app:ui'], foundational: true }, undefined]);
 });
 
+test('readyItems: held_by rides the claim facts; a row nothing holds answers \'\'', { timeout: 10_000 }, async () => {
+  const facts = { acceptance: true, analysis: true, analysis_unconfirmed: false };
+  const body = JSON.stringify({
+    project: 'alpha', view: 'items',
+    items: [
+      row('wi_1', { content: null, attrs: null, content_facts: facts, held_by: 'component app:core is taken by alpha#3 (running)' }),
+      row('wi_2', { content: null, attrs: null, content_facts: facts }),
+    ],
+  });
+  const c = new AihubClient('http://hub.invalid', 'k', { transport: recorder(200, body).transport });
+  const got = await c.readyItems('alpha');
+  assert.deepEqual(got.map((x) => x.claim.heldBy), ['component app:core is taken by alpha#3 (running)', '']);
+});
+
 test('writeAnalysisFacts: a signed PUT of both facts under the work item', { timeout: 10_000 }, async () => {
   const r = recorder(200, JSON.stringify(row('wi_1', { content: null, attrs: { components: ['app:core'], foundational: false } })));
   const c = new AihubClient('http://hub.invalid', 'k', { transport: r.transport });

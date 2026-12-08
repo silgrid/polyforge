@@ -93,6 +93,16 @@ written. Details: ``{mode, pins, gated, repos: {repo: {head, branch,
 result, tag, tag_error}}, tags, failed, incomplete, log_dir, machine}``,
 ``machine`` the step's ``PF_DAEMON_ID`` (absent on a hand run).
 
+With the full gate's ``e2e_env`` parameter set (``PF_PARAM_E2E_ENV``, the
+name of a shared environment the project's repositories declare), once
+every gated repo passed and before any green tag, the pins are deployed
+there and its e2e run — by the station, ``pf step env deploy <env>``,
+which holds the environment's lease, its values and its credentials; the
+gate gets only the outcome. ``details.e2e`` records it (``{env, kind,
+repo, commit, result, step, exit, detail}``); a failed or timed-out e2e is
+a red gate (exit 1, no tag), a skip (this host lacks the environment's
+values), a held environment or a call that fails is not judged (exit 2).
+
 ``--triage`` (the command produces the facts, the agent decides)
 triages the red repos of ``--gate`` (this script's result for the same
 pins) in the gate's container, over the batch (``--batch``: collect's
@@ -118,7 +128,10 @@ gate, gate_run, repos, baselines, units: [{repo, command, unit, kind,
 file, class, item, commit, root, why, base, outside, rerun, log,
 signature, excerpt}], classes, all_flaky, new_red, regate, log_dir}`` —
 a unit's ``item`` is the landing key it is attributed to, ``commit`` that
-landing's commit. ``integrate.py handoff`` turns them into the batch's
+landing's commit. A gate whose only red is its e2e triages to one unit
+(``command`` ``e2e``, ``unit`` ``env:<env>``): ``known_red`` when an
+active known red carries it, else ``unattributed`` — a shared environment
+is not redeployed per landing to bisect it. ``integrate.py handoff`` turns them into the batch's
 fix tickets and known-red writes.
 
 A green tag (``--mark-green``, after a pass only) is an annotated tag
@@ -145,13 +158,14 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import threading
 import time
 import traceback
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple
+from typing import AbstractSet, Any, Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -232,6 +246,14 @@ GREEN_PUSH_TRIES = 5
 # The lane's identity: the integrate lane's green tags carry it as their
 # tagger, never the host's (the daemon's commit identity).
 LANE_TAGGER = "polyforge daemon <daemon@polyforge.invalid>"
+
+# The e2e on a shared environment: the unit a red one triages to (its
+# command, and its unit env:<name>), the step parameter naming the
+# environment, and the call's exit status when another run holds it.
+E2E_COMMAND = "e2e"
+E2E_PARAM_ENV = "PF_PARAM_E2E_ENV"
+E2E_HELD_EXIT = 75
+E2E_KEYS = ("env", "kind", "repo", "commit", "result", "step", "exit", "detail")
 
 # The pf.verify.wi label of a gate's container outside a step.
 GATE_WI = "gate"
@@ -2169,6 +2191,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--remote", default=None, help="with --mark-green: the remote the green tag is pushed to (default origin)")
     p.add_argument("--plan-only", action="store_true", help="run no command: print the plan the gate would run, its digest and"
                    " the runner identity as JSON")
+    p.add_argument("--e2e-env", default="", help="with --capsule: after every repo passed, deploy the pins to this shared"
+                   " environment and run its e2e through pf step env deploy (default: the step's e2e_env parameter,"
+                   " PF_PARAM_E2E_ENV; empty: none)")
     p.add_argument("--capsule", default="", help="the batch capsule root (repos/<name> clones): gate the pinned heads of --pins")
     p.add_argument("--pins", default="", help="with --capsule: the pins (a result file: its heads and its details' gated; or"
                    " {heads, gated})")
@@ -2381,10 +2406,16 @@ def run(a: argparse.Namespace, env: Dict[str, str], inv: Invocation, runtime: Op
     g = Git(env)
     if a.triage:
         return triage_mode(a, env, inv, gate, g, capsule, pins, logs, remote)
-    d, line, code = capsule_mode(gate, g, capsule, pins, a.pins, logs, a.mark_green, a.summary or "", remote, inv)
+    d, line, code = capsule_mode(gate, g, capsule, pins, a.pins, logs, a.mark_green, a.summary or "", remote, inv,
+                                 e2e_env_of(a, env))
     inv.res.details, inv.res.summary = d, line
     inv.res.heads = {repo: rd["head"] for repo, rd in d["repos"].items()}
     return code
+
+
+def e2e_env_of(a: argparse.Namespace, env: Mapping[str, str]) -> str:
+    """The shared environment the capsule mode's e2e runs on ("" = none)."""
+    return (a.e2e_env or env.get(E2E_PARAM_ENV, "")).strip()
 
 
 def clone_mode(a: argparse.Namespace, env: Dict[str, str], inv: Invocation, gate: Gate, remote: str) -> int:
@@ -2457,7 +2488,7 @@ def repo_detail(head: str, branch: str) -> Dict[str, Any]:
     return {"head": head, "branch": branch, "result": None}
 
 
-GATE_KEYS = ("mode", "pins", "gated", "repos", "tags", "failed", "incomplete", "log_dir", "machine")
+GATE_KEYS = ("mode", "pins", "gated", "repos", "e2e", "tags", "failed", "incomplete", "log_dir", "machine")
 REPO_KEYS = ("head", "branch", "result", "tag", "tag_error")
 TRIAGE_KEYS = ("pins", "gate", "repos", "baselines", "units", "classes", "all_flaky", "new_red", "regate", "log_dir", "gate_run")
 
@@ -2475,16 +2506,47 @@ def gate_details(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def capsule_mode(gate: Gate, g: Git, capsule: str, pins: Pins, pins_path: str, log_root: str, mark: bool, summary: str,
-                 remote: str, inv: Invocation) -> Tuple[Dict[str, Any], str, int]:
-    """Every gated repo's pinned head gated in the batch capsule's clones:
-    the details, the summary line and the exit code (the invocation's logs
-    appended)."""
-    d, line, code = _capsule_mode(gate, g, capsule, pins, pins_path, log_root, mark, summary, remote, inv)
+                 remote: str, inv: Invocation, e2e_env: str = "") -> Tuple[Dict[str, Any], str, int]:
+    """Every gated repo's pinned head gated in the batch capsule's clones,
+    then the e2e on e2e_env ("" = none): the details, the summary line and
+    the exit code (the invocation's logs appended)."""
+    d, line, code = _capsule_mode(gate, g, capsule, pins, pins_path, log_root, mark, summary, remote, inv, e2e_env)
     return gate_details(d), line, code
 
 
+def run_e2e(gate: Gate, env_name: str) -> Tuple[Dict[str, Any], str]:
+    """The station's deploy of the pins to the shared environment env_name
+    and its e2e: the record and, when it was not judged, why ("")."""
+    rec: Dict[str, Any] = {"env": env_name, "result": ""}
+    pf = shutil.which("pf", path=gate.cmd_env.get("PATH", ""))
+    if pf is None:
+        return rec, "the pf binary is not found on PATH (the station deploys the environment)"
+    gate.say("the e2e on the shared environment %s" % env_name)
+    left = max(gate.until - time.time(), 1.0)
+    c = proc.run([pf, "--json", "step", "env", "deploy", env_name], env=gate.cmd_env, timeout=left)
+    stderr = c.stderr.decode("utf-8", "replace").strip()
+    try:
+        doc = json.loads(c.stdout.decode("utf-8", "replace"))
+    except ValueError:
+        doc = None
+    if not isinstance(doc, dict) or not isinstance(doc.get("result"), str):
+        why = c.error or ("exit status %d" % c.exit_code)
+        if c.exit_code == E2E_HELD_EXIT:
+            why += ": another run holds the environment"
+        tail = stderr.split("\n")[-1] if stderr else ""
+        return rec, "%s%s" % (why, ": " + clip(tail, 400) if tail else "")
+    rec = {k: doc[k] for k in E2E_KEYS if k in doc}
+    rec["env"] = env_name
+    out_tail = doc.get("log_tail")
+    if isinstance(out_tail, str) and out_tail:
+        gate.say("the e2e's output (tail, redacted):\n" + out_tail.rstrip("\n"))
+    if rec["result"] in ("ok", "failed", "timeout"):
+        return rec, ""
+    return rec, "%s: %s" % (rec["result"], rec.get("detail") or "")
+
+
 def _capsule_mode(gate: Gate, g: Git, capsule: str, pins: Pins, pins_path: str, log_root: str, mark: bool, summary: str,
-                  remote: str, inv: Invocation) -> Tuple[Dict[str, Any], str, int]:
+                  remote: str, inv: Invocation, e2e_env: str = "") -> Tuple[Dict[str, Any], str, int]:
     repos: Dict[str, Dict[str, Any]] = {}
     d: Dict[str, Any] = {"mode": "capsule", "pins": pins_path, "gated": list(pins.gated), "repos": repos, "log_dir": log_root}
     # the machine label beside the logs: the batch's record names a log by
@@ -2538,6 +2600,16 @@ def _capsule_mode(gate: Gate, g: Git, capsule: str, pins: Pins, pins_path: str, 
     if failed:
         return d, "the gate failed in " + "; ".join("%s: %s" % (r, fail_summary(results[r])) for r in failed), 1
     line = "the gate passed in " + ", ".join(pins.gated)
+    # the e2e runs on pins every repo passed, before any tag: a green tag
+    # marks a batch whose e2e passed too
+    if e2e_env:
+        rec, why = run_e2e(gate, e2e_env)
+        d["e2e"] = rec
+        if why:
+            return d, "%s; not judged: the e2e on %s: %s" % (line, e2e_env, why), 2
+        if rec["result"] != "ok":
+            return d, "%s, but the e2e on %s failed: %s" % (line, e2e_env, rec.get("detail") or rec["result"]), 1
+        line += "; the e2e on %s passed" % e2e_env
     if not mark:
         return d, line, 0
     tags: Dict[str, str] = {}
@@ -2597,6 +2669,9 @@ def triage_mode(a: argparse.Namespace, env: Dict[str, str], inv: Invocation, gat
         if not res.incomplete and not res.passed:
             reds.append(repo)
             red_results[repo] = res
+    ge2e = gd.get("e2e") if isinstance(gd.get("e2e"), dict) else None
+    if not reds and ge2e is not None and ge2e.get("result") in ("failed", "timeout"):
+        return triage_e2e(inv, td, ge2e, pins, known)
     if not reds:
         inv.res.summary = "nothing to triage: no gated repo's gate failed in " + a.gate
         return 2
@@ -2651,11 +2726,32 @@ def triage_mode(a: argparse.Namespace, env: Dict[str, str], inv: Invocation, gat
         return 1
     gate.say("every failure re-ran green (flaky): the full gate runs once more")
     d, line, code = capsule_mode(gate, g, capsule, pins, a.pins, os.path.join(log_root, "regate"), a.mark_green,
-                                 a.summary or "", remote, inv)
+                                 a.summary or "", remote, inv, e2e_env_of(a, env))
     td["regate"] = d
     inv.res.details = ordered(td, TRIAGE_KEYS)
     inv.res.summary = "every failure re-ran green (%s); the full gate ran once more: %s" % (tally, line)
     return code
+
+
+def triage_e2e(inv: Invocation, td: Dict[str, Any], e2e: Mapping[str, Any], pins: Pins, known: AbstractSet[str]) -> int:
+    """The triage of a gate whose only red is its e2e: one unit, left out
+    when an active known red carries it, else unattributed (a shared
+    environment is not redeployed per landing to bisect it)."""
+    env_name = str(e2e.get("env") or "")
+    repo = str(e2e.get("repo") or (pins.gated[0] if pins.gated else ""))
+    u: Dict[str, Any] = {"repo": repo, "command": E2E_COMMAND, "unit": "env:" + env_name}
+    is_known = knownred.id_of(u) in known
+    u["class"] = CLASS_KNOWN_RED if is_known else CLASS_UNATTRIBUTED
+    u["why"] = "the e2e on the shared environment %s failed: %s" % (env_name, e2e.get("detail") or e2e.get("result"))
+    td["repos"] = [repo]
+    td["units"] = [u]
+    td["classes"] = {u["class"]: 1}
+    td["new_red"] = not is_known
+    inv.res.heads.update(pins.heads)
+    inv.res.details = ordered(td, TRIAGE_KEYS)
+    what = "no new red: the e2e is a known red" if is_known else "the red stands"
+    inv.res.summary = "%s: the e2e on %s failed (1 %s)" % (what, env_name, u["class"])
+    return 1
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ import type { WorkspaceIndex } from '@polyforge/shared';
 import { FailureReason } from '../ReadFailure.tsx';
 import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from './inline.tsx';
 import type {
-  SettingsCell, SettingsCellTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsTarget, SettingsViewProps,
+  SettingsCell, SettingsCellTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsTarget, SettingsViewProps,
 } from './types.ts';
 import { Button, DangerZone, Empty, failureDetail, Help, Icon, LearnMore, PageHead, PageTabs, Row, Section, useDetailLevel } from './ui.tsx';
 import type { BadgeTone, PageNotice, PageTab } from './ui.tsx';
@@ -245,6 +245,8 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
           readOnly={writable ? undefined : readOnlyReason(connected, selected)}
           onSave={writable ? onSetCellLimit : undefined} onSaveTimeout={writable ? props.onSetCellTimeout : undefined}
           rotate={connected && selected.state !== 'invalid' ? { run: props.onRotateCellKey } : undefined}
+          move={connected && !phone && selected.id !== 'default' && selected.state !== 'invalid' && selected.state !== 'removed'
+            ? { run: props.onSetCellServer } : undefined}
           remove={connected && selected.id !== 'default' && selected.state !== 'removed' ? {
             run: props.onRemoveCell, onRemoved: () => { select(undefined); level.close(); },
           } : undefined} />}</section>
@@ -341,7 +343,7 @@ function executionHelp(cell: SettingsCell): string | undefined {
   if (cell.executionDisabledReason === 'engine-down') return '按页顶原因修正后，执行引擎会自动恢复。';
 }
 
-function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTimeout, rotate, remove }: {
+function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTimeout, rotate, move, remove }: {
   cell: SettingsCell; index?: WorkspaceIndex; navigate: Navigate;
   /** Its key is an admin's: in the Mac app, 「版本与升级」 shows (AihubUpgrade.tsx). */
   admin: boolean;
@@ -350,6 +352,8 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTim
   onSave: SettingsViewProps['onSetCellLimit']; onSaveTimeout: SettingsViewProps['onSetCellTimeout'];
   /** Present for a connected workstation's valid Cell; run is missing while settings reload. */
   rotate?: { run: SettingsViewProps['onRotateCellKey'] };
+  /** Present for a connected workstation's named, valid Cell on a wide screen (a phone only reads the address). */
+  move?: { run: SettingsViewProps['onSetCellServer'] };
   /** Present for a connected workstation's Cell other than default that is not removed yet; run is missing while settings reload. */
   remove?: { run: SettingsViewProps['onRemoveCell']; onRemoved: () => void };
 }) {
@@ -363,7 +367,7 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTim
     <PageHead object title={name} badge={{ label: <>{cell.state ? states[cell.state] ?? cell.state : '状态未知'}{cell.draining && ' · 等待排空'}</>,
       tone: cell.state ? stateTones[cell.state] : undefined }} description={cell.description} />
     <Section title="连接" scope="host">
-      <Row label="AIHub 地址"><code>{cell.server ?? '未提供'}</code></Row>
+      {move ? <MoveServer cell={cell} run={move.run} /> : <Row label="AIHub 地址"><code>{cell.server ?? '未提供'}</code></Row>}
       <Row label="机器 ID"><code>{cell.machineId ?? '未知'}</code></Row>
       <Row label="最近心跳">{cell.heartbeat === 'ok' ? '正常' : cell.heartbeat === 'error' ? '异常' : '未知'}</Row>
       <Row label="工单执行" help={executionHelp(cell)}>{executionText(cell)}
@@ -453,6 +457,45 @@ function RemoveCell({ cell, run, onRemoved }: { cell: SettingsCell; run: Setting
       points={['停止此 AIHub，删除地址、密钥和映射。', '本机历史保留，可在终端彻底清除。', '有工单或任务时会被拒绝，不做更改。']}
       more={<LearnMore>彻底清除：<code>{`pf cell cleanup ${cell.id} --confirm ${cell.id}`}</code></LearnMore>} />}
   </DangerZone>;
+}
+
+const moveText: Record<SettingsServerStatus, string> = {
+  switched: '已切换到新地址。',
+  pending: '已写入，AIHub 暂停接单，空闲后切换到新地址。',
+  unchanged: 'AIHub 已在使用此地址。',
+  saved: '已写入，主机重启后切换。',
+};
+
+/** pf cell set-server: the host checks the new address answers for the same AIHub and user before pf writes it. */
+function MoveServer({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['onSetCellServer'] }) {
+  const [editing, setEditing] = useState(false);
+  const [moved, setMoved] = useState<SettingsServerStatus>();
+  const [detail, setDetail] = useState('');
+  if (!editing) {
+    return <>
+      <Row label="AIHub 地址"><code>{cell.server ?? '未提供'}</code>
+        <Button size="small" disabled={!run} onClick={() => { setMoved(undefined); setDetail(''); setEditing(true); }}>修改</Button></Row>
+      {moved && <p className="pf-settings-muted" role="status">{moveText[moved]}</p>}
+    </>;
+  }
+  return <div className="pf-settings-move" data-settings-target="server">
+    <InlineField label="AIHub 地址" value={cell.server ?? ''} mono inputMode="url" autoFocus placeholder="https://hub.example.com"
+      description="须是同一 AIHub、同一用户；有工单时等空闲后切换。"
+      validate={server => validAIHubAddress(server) ? undefined : '请输入 AIHub 的 HTTP(S) 根地址，不含路径、参数或凭据。'}
+      onSave={run && (async server => {
+        setDetail('');
+        try {
+          const status = (await run({ id: cell.id, server })).status;
+          setMoved(status);
+          setEditing(false);
+        } catch (failure) {
+          setDetail(failureDetail(failure));
+          throw failure;
+        }
+      })} />
+    <Button size="small" onClick={() => { setDetail(''); setEditing(false); }}>取消</Button>
+    {detail && <details className="desktop-error-detail pf-settings-rotate-detail"><summary>详情</summary><pre>{detail}</pre></details>}
+  </div>;
 }
 
 const rotateText: Record<SettingsRotateStatus, string> = {

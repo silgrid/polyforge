@@ -12,7 +12,7 @@
 //   - POST /ops/config, POST /ops/drain: the user face only — the E0 guard refuses a step or task token DAEMON-403
 //     before the handler.
 
-import { version } from '@polyforge/pf-cli/kernel';
+import { contractRange, version } from '@polyforge/pf-cli/kernel';
 import { formatDuration } from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, cli, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
@@ -111,6 +111,7 @@ export async function statusSnapshot(c: CellEngine, withHarnesses: boolean, harn
     machine_face: faceStatus(c.core),
     tasks: await c.tasks.summarize(),
     execution_disabled: c.executionDisabled(),
+    contract: contractRange,
   };
   if (withHarnesses && harnesses !== null) s.harnesses = await harnesses(harnessCell(c));
   return s;

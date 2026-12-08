@@ -11,6 +11,9 @@
     "id": {
       "type": "string"
     },
+    "max_running": {
+      "type": "integer"
+    },
     "members": {
       "items": {
         "$ref": "ProjectMember.schema.json"

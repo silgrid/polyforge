@@ -16,14 +16,22 @@
 // other answer leaves the drain as it was. The start probes before the runtime reconciles (startRotation), the
 // dispatch tick while a rotation waits on held work (rotationTick); a kill -9 at any point resumes from the record.
 // Reach: station code only — no route, no step agent; the probes go out to the Cell's AIHub with its own keys.
+//
+// An AIHub address change (a named Cell only) takes the same drain: the new address must answer GET /api/v1/me for
+// the Cell's effective key with the Hub user identity.json records — the same AIHub reached another way; another
+// AIHub or user, or no answer, is refused and nothing changes. Verified, it is registered (pending_server) before
+// the Cell's file names it, so a kill -9 between the steps resumes the drain instead of refusing the file; once
+// safe-idle the identity is rewritten and the Host restarts the Cell on its file. The drain is kept even though the
+// AIHub is the same one: running capsules hold `<server>/git` remotes written at their claim.
 
 import { createHash } from 'node:crypto';
-import { normalizeServer } from '@polyforge/pf-core/config';
+import { DefaultProfile, normalizeServer } from '@polyforge/pf-core/config';
+import { at as crashAt } from '@polyforge/pf-core/crashpoint';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
 import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import type { CellCore } from './core.ts';
-import { readEffective, readIdentity, writeEffective } from './files.ts';
+import { readEffective, readIdentity, writeEffective, writeIdentity } from './files.ts';
 import { heartbeatRequest } from './heartbeat.ts';
 
 /** Go keyCheckTTL: how long a successful identity check of one credential stands. */
@@ -39,8 +47,13 @@ export const KeyRemovedOutcome =
 const conflict = (detail: string) => new PfError(ERROR_CODES.ErrDaemonConflict, detail);
 const internal = (detail: string) => new PfError(ERROR_CODES.ErrDaemonInternal, detail);
 
+/** The reload outcome of a verified AIHub address change. */
+export const ServerPendingOutcome =
+  'pending: the AIHub address change (same AIHub, same Hub user) drains — new submits wait, the Host restarts the Cell on the new address by itself once idle';
+
 /** Go pendingChange: the Cell's pending connection change ("" = none). */
 export function pendingChange(core: CellCore): string {
+  if (core.pendingServer !== '') return `AIHub address change to ${core.pendingServer} (same AIHub, same Hub user) waits for the Cell to go idle`;
   if (core.pendingKey === '') return '';
   return 'api_key rotation (same identity) waits for the Cell to go idle';
 }
@@ -151,6 +164,140 @@ export async function checkConnectionChange(core: CellCore, newServer: string, n
 }
 
 /**
+ * A reload's AIHub address rules (run before checkConnectionChange): the outcome to report ("" = no change), or a
+ * PfError refusal that changed nothing. A file back on the current address drops a pending change.
+ */
+export async function checkServerChange(core: CellCore, newServer: string, newKey: string): Promise<string> {
+  let cur: string;
+  try {
+    cur = normalizeServer(core.server);
+  } catch {
+    return '';
+  }
+  let next: string;
+  try {
+    next = normalizeServer(newServer);
+  } catch (err) {
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errorText(err));
+  }
+  const keyChanged = newKey !== '' && newKey !== core.effectiveKey && newKey !== core.pendingKey;
+  if (next === cur) {
+    if (core.pendingServer === '') return ''; // a registration the file never followed is the next start's to clear
+    // the file is back on the current address: the change is dropped
+    if (core.serverSwitching) throw conflict(`config reload: this Cell is restarting on ${core.pendingServer}; reload once it serves there (nothing was applied)`);
+    try {
+      await persistConnection(core, core.effectiveKey, core.pendingKey, core.reverifyHeld, '');
+    } catch (err) {
+      throw internal('config reload: persist the dropped address change: ' + errorText(err));
+    }
+    core.pendingServer = '';
+    return '';
+  }
+  if (next === core.pendingServer) {
+    if (keyChanged) {
+      throw conflict(`config reload: the api_key changed while the AIHub address change to ${next} drains — change the key once the Cell serves there (nothing was applied)`);
+    }
+    return '';
+  }
+  if (core.serverSwitching) throw conflict(`config reload: this Cell is restarting on ${core.pendingServer}; change its address once it serves there (nothing was applied)`);
+  if (keyChanged) {
+    throw conflict('config reload: the server and the api_key changed together — a Cell changes one at a time (nothing was applied)');
+  }
+  await verifyServerChange(core, next, 'config reload', cur);
+  core.pendingServer = next;
+  core.connNotice = '';
+  try {
+    await persistConnection(core, core.effectiveKey, core.pendingKey);
+  } catch (err) {
+    core.pendingServer = '';
+    throw internal('config reload: persist the pending address change: ' + errorText(err));
+  }
+  return ServerPendingOutcome;
+}
+
+/**
+ * The checks before a Cell moves to next (normalized, ≠ the current address): a named Cell, no key rotation
+ * draining, no other Cell on next, and next answering the effective key for the recorded Hub user. Changes nothing.
+ */
+async function verifyServerChange(core: CellCore, next: string, what: string, cur: string): Promise<string> {
+  if (core.profile === '' || core.profile === DefaultProfile) {
+    throw conflict(
+      `${what}: the server changed from ${cur} to ${next} — the default Cell never changes its AIHub in place (its address is the Host's own); nothing was applied`,
+    );
+  }
+  if (core.pendingKey !== '') {
+    throw conflict(`${what}: an api_key rotation still drains — change the AIHub address once the Cell switched (nothing was applied)`);
+  }
+  const holder = core.ports.serverHolder(next);
+  if (holder !== '') {
+    throw conflict(`${what}: Cell ${holder} already serves ${next} — two Cells never share one AIHub (nothing was applied)`);
+  }
+  const recorded = (await readIdentity(core.dataDir))?.user ?? '';
+  if (recorded === '') {
+    throw conflict(`${what}: this Cell's Hub user is not recorded yet (no heartbeat answered it) — retry once it has (nothing was applied)`);
+  }
+  if (core.effectiveKey === '') {
+    throw conflict(`${what}: this Cell holds no api_key to verify the new address with (nothing was applied)`);
+  }
+  let user: string;
+  try {
+    user = meUser(await core.ports.newHub(next, core.effectiveKey, core.rotationTiming.timeoutMs).me());
+  } catch (err) {
+    throw conflict(
+      `${what}: ${next} did not verify this Cell's api_key (${errorText(err)}) — a Cell moves only to an address that answers for its AIHub and Hub user; this Cell keeps serving ${cur} (nothing was applied)`,
+    );
+  }
+  if (user !== recorded) {
+    throw conflict(
+      `${what}: ${next} answers this Cell's api_key for another Hub user (${user === '' ? 'none' : user}, the Cell's is ${recorded}) — that is another AIHub or another user: create a new profile for it; this Cell keeps serving ${cur} (nothing was applied)`,
+    );
+  }
+  return user;
+}
+
+/** The user id of a GET /api/v1/me answer ("" = none). */
+function meUser(raw: unknown): string {
+  const text = raw instanceof Uint8Array ? Buffer.from(raw).toString('utf8') : typeof raw === 'string' ? raw : '';
+  try {
+    const doc = JSON.parse(text) as { id?: unknown };
+    return typeof doc.id === 'string' ? doc.id : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The check before the Cell's file names a new AIHub address (POST /profiles/{profile}/prepare-server): verified as a
+ * reload would, then registered so a start finding the file on it resumes the change. The current address is no
+ * change. Answers the normalized address and the Hub user; a refusal registers nothing.
+ */
+export async function prepareServerChange(core: CellCore, server: string): Promise<{ server: string; user: string }> {
+  let next: string;
+  try {
+    next = normalizeServer(server);
+  } catch (err) {
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'prepare-server: ' + errorText(err) + '; nothing was changed');
+  }
+  let cur: string;
+  try {
+    cur = normalizeServer(core.server);
+  } catch (err) {
+    throw conflict('prepare-server: this Cell has no AIHub server (' + errorText(err) + '); nothing was changed');
+  }
+  return core.applyLock.run(async () => {
+    if (next === cur || next === core.pendingServer) return { server: next, user: (await readIdentity(core.dataDir))?.user ?? '' };
+    if (core.serverSwitching) throw conflict(`prepare-server: this Cell is restarting on ${core.pendingServer}; change its address once it serves there (nothing was changed)`);
+    const user = await verifyServerChange(core, next, 'prepare-server', cur);
+    try {
+      await persistConnection(core, core.effectiveKey, core.pendingKey, core.reverifyHeld, next);
+    } catch (err) {
+      throw internal('prepare-server: register the address change: ' + errorText(err));
+    }
+    return { server: next, user };
+  });
+}
+
+/**
  * Go keyUsers: the Hub user a credential answers for (verr: it could not be verified) and the Hub user the Cell
  * belongs to ("" = not known yet): the recorded identity first, else the last heartbeat's.
  */
@@ -255,9 +402,9 @@ async function verifyKeyUser(core: CellCore, server: string, key: string): Promi
   return res.operator_id;
 }
 
-/** The connection record as the Cell holds it: apiKey and pending, the forced rotation's mark kept (ROTDRAIN). */
-async function persistConnection(core: CellCore, apiKey: string, pending: string, reverifyHeld = core.reverifyHeld): Promise<void> {
-  await writeEffective(core.dataDir, { apiKey, pendingAPIKey: pending, reverifyHeld });
+/** The connection record as the Cell holds it: apiKey and pending, the forced rotation's mark and the address change kept. */
+async function persistConnection(core: CellCore, apiKey: string, pending: string, reverifyHeld = core.reverifyHeld, pendingServer = core.pendingServer): Promise<void> {
+  await writeEffective(core.dataDir, { apiKey, pendingAPIKey: pending, reverifyHeld, ...(pendingServer !== '' && { pendingServer }) });
 }
 
 /** Go safeIdle: no job record, no queued or in-flight submit, no admitting reservation, no admitted task. */
@@ -270,6 +417,10 @@ export async function maybeSwitchConnection(core: CellCore): Promise<void> {
   const release = core.applyLock.tryLock();
   if (release === null) return; // a reload is deciding the connection: the next tick retries
   try {
+    if (core.pendingServer !== '') {
+      if (!core.serverSwitching && safeIdle(core)) await switchServer(core);
+      return;
+    }
     const pending = core.pendingKey;
     if (pending === '') return;
     // the idle decision and the admissions run on one event loop: no admission can land between it and the switch
@@ -280,6 +431,49 @@ export async function maybeSwitchConnection(core: CellCore): Promise<void> {
   } finally {
     release();
   }
+}
+
+/**
+ * The address switch of an idle Cell (the caller holds applyLock): identity.json first — from then on a start runs on
+ * the new address — then the record without the change, then the Host's restart of the Cell. Admissions stay refused
+ * until the old runtime stopped. A file no longer naming the address drops the change.
+ */
+async function switchServer(core: CellCore): Promise<void> {
+  const next = core.pendingServer;
+  let fileServer = '';
+  try {
+    fileServer = normalizeServer(core.ports.loadFile().server);
+  } catch {
+    fileServer = '';
+  }
+  if (fileServer !== next) {
+    try {
+      await persistConnection(core, core.effectiveKey, core.pendingKey, core.reverifyHeld, '');
+    } catch (err) {
+      core.ports.log(`daemon: persist the dropped address change (the next tick retries): ${errorText(err)}`);
+      return;
+    }
+    core.pendingServer = '';
+    core.ports.log(`daemon: Cell ${core.profile} drops its address change to ${next}: its file no longer names it`);
+    return;
+  }
+  try {
+    const id = await readIdentity(core.dataDir);
+    await writeIdentity(core.dataDir, { server: next, user: id?.user ?? '' });
+  } catch (err) {
+    core.ports.log(`daemon: record the new AIHub address (the next tick retries): ${errorText(err)}`);
+    return;
+  }
+  crashAt('cell.server-switch.identity-written');
+  try {
+    await persistConnection(core, core.effectiveKey, core.pendingKey, core.reverifyHeld, '');
+  } catch (err) {
+    // the identity names the new address already: the next start clears the record's leftover
+    core.ports.log(`daemon: clear the switched address change from the record: ${errorText(err)}`);
+  }
+  core.serverSwitching = true;
+  core.ports.log(`daemon: Cell ${core.profile} moves to ${next} (it was idle): the Host restarts it on the new address`);
+  core.ports.reinstall(`its AIHub address changed to ${next}`);
 }
 
 /** The switch itself (the caller holds applyLock): the record first (with mark), then the client and memory. */

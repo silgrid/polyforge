@@ -3,8 +3,8 @@
 //
 //	POST /step/call   {verb, args}
 //
-// verb: handoff | ask | recall | memory.show | remember | lock-check | hub.<verb> | heavy.<verb> | note.add | note.list | note.mark |
-// followup.add | followup.list.
+// verb: handoff | ask | recall | memory.show | remember | lock-check | hub.<verb> | heavy.<verb> | env.deploy | note.add | note.list |
+// note.mark | followup.add | followup.list.
 //
 // The call is appended to the capsule's call ledger (runtime-state/step-calls.jsonl, @polyforge/pf-engine/stepcall)
 // BEFORE it runs — a ledger that cannot be written runs nothing — and what it came to (ok, refused, failed; an
@@ -28,12 +28,15 @@ import { readCapsuleExecution } from './lanegraph.ts';
 import { decodeArgs } from './args.ts';
 import { handoffVerb } from './stephandoff.ts';
 import { heavyVerb } from './stepheavy.ts';
+import { envVerb } from './stepenvdeploy.ts';
 import { hubVerb } from './stephub.ts';
 import { followupVerb } from './stepfollowup.ts';
 import { noteVerb } from './stepnote.ts';
 import { forwardMemoryRead, forwardMemorySearchQuery, stepCaller, stepRememberAs, StepRememberRequest } from './stepmem.ts';
 import { defaultDriverReadings } from './driver.ts';
 import type { ResolvedStepDeps, StepCell, StepDeps, StepJob } from './types.ts';
+
+const VerbEnvPrefix = 'env.';
 
 /** maxStepCallBytes bounds one call's request. */
 export const maxStepCallBytes = 1 << 20;
@@ -235,6 +238,8 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON | undefined): P
       return hubVerb(sc, verb.slice(stepcall.VerbHubPrefix.length), args);
     case verb.startsWith(stepcall.VerbHeavyPrefix):
       return heavyVerb(sc, verb.slice(stepcall.VerbHeavyPrefix.length), args);
+    case verb.startsWith(VerbEnvPrefix):
+      return envVerb(sc, verb.slice(VerbEnvPrefix.length), args);
     case verb === stepcall.VerbNoteAdd || verb === stepcall.VerbNoteList || verb === stepcall.VerbNoteMark:
       return noteVerb(sc, verb, args);
     case verb === stepcall.VerbFollowupAdd || verb === stepcall.VerbFollowupList:
@@ -242,7 +247,7 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON | undefined): P
   }
   return answerError(
     ERROR_CODES.ErrDaemonBadInput,
-    `no pf step verb ${gostd.goQuote(verb)} (the verbs: handoff, recall, memory.show, remember, lock-check, hub.<verb>, heavy.<verb>, note.add, note.list, note.mark, followup.add, followup.list)`,
+    `no pf step verb ${gostd.goQuote(verb)} (the verbs: handoff, recall, memory.show, remember, lock-check, hub.<verb>, heavy.<verb>, env.deploy, note.add, note.list, note.mark, followup.add, followup.list)`,
   );
 }
 
