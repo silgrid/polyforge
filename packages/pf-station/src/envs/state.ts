@@ -27,7 +27,7 @@ export interface DeployRecord {
   commit: string;
   wi: string;
   result: string;
-  /** the step that ended it: deploy or health ('' while running, or when nothing ran) */
+  /** the step that ended it: deploy, health or e2e (teardown while one runs; '' while running, or when nothing ran) */
   step: string;
   exit: number | null;
   detail: string;
