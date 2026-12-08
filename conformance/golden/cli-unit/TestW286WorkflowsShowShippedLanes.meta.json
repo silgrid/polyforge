@@ -1,0 +1,7 @@
+{
+  "commit": "3160bdb0e80576dd5d6ce478971fbdf96d2e04a2",
+  "describe": "v0.3.0-rc.2-37-g3160bdb0e",
+  "pf_under_test": "this tree's TS pf (merge of polyforge/rc3 e68f02627 into lane/rc3/NOASK, packages/pf-cli/scripts/build.mjs)",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
+  "recorded_at": "2026-12-08T07:52:56.093Z"
+}

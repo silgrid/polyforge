@@ -241,7 +241,16 @@ session ends) and `parked_seal` (AIHub's own). A third, `claim_for`
 (`{user, reason: "fixes:<id>"}`, the user a fix ticket is to be claimed
 for), is a step's only when its `hub.attrs` lists it, as any key; AIHub
 checks its shape, takes it only on a work item in preparation and clears
-it at the claim. A work item a step files (`pf step hub file`) is stamped
+it at the claim. Two more, `components` (`["<repo>:<component>", …]`,
+deduplicated and sorted, at most 32) and `foundational` (a boolean), are
+the facts a ticket's analysis round found: AIHub takes them only through
+`PUT /work-items/{id}/analysis-facts`, both at once, signed by the
+machine holding the ticket's live analysis lease (another machine is
+`CORE-409 ANALYSIS_LEASE_NOT_HELD`); a create, an attrs write (a step's
+included, whatever its `hub.attrs` says) and a session end carrying
+either key are refused `CORE-400 ANALYSIS_FACTS_RESERVED`. The route is
+not step-reachable: a step holds no AIHub key and no machine key. The
+ready queue's items view carries both on each row. A work item a step files (`pf step hub file`) is stamped
 `source: ai` — save a step whose `hub.attrs` lists `claim_for` on a work
 item a schedule filed, whose filings keep that `schedule:<name>` — and
 starts `draft` like any other. Its `--relation KIND:ID` edges (`relations:
@@ -798,7 +807,9 @@ are wrong exits non-zero at once, naming why. The command's flags are
   set; the close's reconcile file, pinned tests and test-quality lines; an
   added fixed wait, non-hermetic test line or swallowed error; a relaxed gate
   without the sign-off its `pf-relax:` line cites; the branch not pushed at
-  HEAD after each unit; a failing `handoff_check=`; a sub-item not judged —
+  HEAD after each unit; a failing `handoff_check=`; a secret-shaped literal
+  under `.polyforge/envs/` or an environment declaration `pf-env/1` refuses
+  (an address-shaped literal only a notice); a sub-item not judged —
   `docs/reference/commands.md`, facts.py) refuse the hand-off and are returned
   one line each; the same exemptions as `fast_check_proof` apply, and
   `--per-owner` releases a red the change did not cause;

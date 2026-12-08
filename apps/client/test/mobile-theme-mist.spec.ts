@@ -1,7 +1,7 @@
 // carries: apps/client/src/renderer/style.css, apps/client/src/renderer/ui/theme.ts, apps/client/src/renderer/ui/window-chrome.ts, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/pwa.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/client/src/renderer/ThemeMenu.tsx
 // 设置 → 主题 → 雾青 on a phone: the four swatches share one row, and the page takes pi-web mist's colours; the Android
-// app hears it as light with its canvas, for the colour behind its system bars. 设置 › 外观 is a phone's one place for
-// the theme: its top bar has no theme menu (polyforge#318).
+// app hears it as light with its canvas, for the colour behind its system bars. The top bar's theme menu, the desktop's,
+// picks the same choice as 设置 › 外观.
 import { expect, test } from '@playwright/test';
 import { androidShim } from './android-shim.ts';
 import { colour, mist, mistTokens, pickTheme, savedTheme, settingsDialog, signIn, themeButton, themeColours, tokens } from './theme-mist-fixture.ts';
@@ -83,8 +83,9 @@ test('in the Android app each palette reaches the app as its scheme with its can
   expect(await themes()).toHaveLength(5);
 });
 
-test('on a phone the top bar has no theme menu', async ({ page }) => {
+test('on a phone the top bar\'s theme menu sits after the tools and names the choice 设置 › 外观 shows', async ({ page }) => {
   await signIn(page);
-  await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button').first()).toBeVisible();
-  await expect(themeButton(page)).toHaveCount(0);
+  const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
+  await expect(tools.last()).toHaveAccessibleName(/^主题：/);
+  await expect(themeButton(page)).toHaveCount(1);
 });

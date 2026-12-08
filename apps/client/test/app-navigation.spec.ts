@@ -201,7 +201,7 @@ test('sidebar plus opens a tab directly in the selected pane and preserves navig
     await route.continue();
   });
   const projectAdd = rail(page).getByRole('button', { name: '在 work 新建会话', exact: true });
-  const generalAdd = rail(page).getByRole('button', { name: '新建普通对话', exact: true });
+  const generalAdd = rail(page).getByRole('button', { name: '新建对话', exact: true });
   const projectRows = rail(page).locator('.shell-directory').filter({
     has: page.getByRole('button', { name: '在 work 新建会话', exact: true }),
   });
@@ -290,11 +290,12 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     const root = page.locator('html');
     const fontSize = () => root.evaluate(node => node.style.getPropertyValue('--pf-chat-font-size'));
     const send = page.locator('.conversation-pane[data-session="seed-pi"]').getByRole('button', { name: '发送', exact: true });
-    const jump = page.getByRole('combobox', { name: '跳到会话窗格' });
+    const splits = page.getByRole('region', { name: '会话分屏区域' });
+    const overflows = () => splits.evaluate(node => node.scrollWidth > node.clientWidth + 1);
     const row = rail(page).getByRole('button', { name: 'Pi 历史', exact: false });
     await selected(page).locator('summary[aria-label="窗格布局"]').click();
     await selected(page).getByRole('button', { name: '左右分屏', exact: true }).click();
-    await expect(jump).toBeVisible();
+    await expect.poll(overflows).toBe(true);
     await expect(root).toHaveAttribute('data-chat-width', 'tiled');
     expect(await fontSize()).toBe('14px');
     await expect(send).toHaveAttribute('aria-keyshortcuts', 'Enter');
@@ -320,7 +321,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
       await expect(root).toHaveAttribute('data-chat-width', 'narrow');
       expect(await fontSize()).toBe('18px');
       await expect(send).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
-      await expect(jump).toBeVisible();
+      await expect.poll(overflows).toBe(true);
       expect(await page.locator('.conversation-pane').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width))))
         .toEqual([1980, 1980]);
       await expect(page.locator('.app-shell')).toHaveAttribute('data-compact', 'true');
@@ -676,7 +677,7 @@ test('workspace groups expand one at a time, follow the opened session, and the 
   await signIn(page);
   await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'true');
   await expect(project(page, '/fixture/alpha')).toHaveAttribute('aria-expanded', 'false');
-  await expect(rail(page).locator('.shell-general-group').getByText('暂无普通对话', { exact: true })).toBeVisible();
+  await expect(rail(page).locator('.shell-general-group').getByText('暂无对话', { exact: true })).toBeVisible();
   await rail(page).getByRole('button', { name: '在 alpha 新建会话', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
@@ -691,16 +692,16 @@ test('workspace groups expand one at a time, follow the opened session, and the 
   await expect(project(page, '/fixture/alpha')).toHaveAttribute('aria-expanded', 'true');
   await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'false');
   await project(page, '/fixture/alpha').click();
-  await expect(rail(page).locator('.shell-directory-toggle[aria-expanded="true"]')).toHaveText(['普通对话']);
+  await expect(rail(page).locator('.shell-directory-toggle[aria-expanded="true"]')).toHaveText(['对话']);
 });
 
-test('工作空间 folds every workspace group at once, as 普通对话 folds its rows; a search or a workspace session unfolds it', async ({ page, request }) => {
+test('工作空间 folds every workspace group at once, as 对话 folds its rows; a search or a workspace session unfolds it', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: {
     sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }],
   } })).ok()).toBe(true);
   await signIn(page);
   const spaces = rail(page).getByRole('button', { name: '工作空间', exact: true });
-  const general = rail(page).getByRole('button', { name: '普通对话', exact: true });
+  const general = rail(page).getByRole('button', { name: '对话', exact: true });
   const groups = rail(page).getByRole('region', { name: '工作空间', exact: true });
   const generalRow = rail(page).locator('.shell-general-rows').getByRole('button', { name: '根目录闲聊 Pi', exact: true });
   await expect(spaces).toHaveAttribute('aria-expanded', 'true');
@@ -763,21 +764,21 @@ test('the sidebar groups sessions into workspaces with their Cell projects, gene
   await expect(loose.getByRole('button', { name: '将 /fixture/scratch/tmp 添加为工作空间', exact: true })).toHaveCount(0);
 });
 
-test('a workspace header shows its folder, its name over its projects, and its count and 「+」 on the right; its rows and 普通对话 rows share one indent and guide line', async ({ page, request }) => {
+test('a workspace header shows its folder, its name over its projects, and its count and 「+」 on the right; its rows and 对话 rows hang one indent off their header\'s first icon', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: {
     sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }],
   } })).ok()).toBe(true);
   await signIn(page);
   const box = async (locator: Locator) => (await locator.boundingBox())!;
   const workHead = project(page, '/fixture/work');
-  const generalHead = rail(page).getByRole('button', { name: '普通对话', exact: true });
+  const generalHead = rail(page).getByRole('button', { name: '对话', exact: true });
   const workRow = rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true });
   const generalRow = rail(page).locator('.shell-general-rows').getByRole('button', { name: '根目录闲聊 Pi', exact: true });
 
-  // A session row's icon and title start the same distance right of its group header in both groups, with a 1px guide
-  // line between the header's left edge and the row.
+  // A session row's icon and title start the same distance right of its group header's first icon (a workspace's folder,
+  // 对话's chevron) in both groups, with a 1px guide line between that icon and the row.
   const indent = async (head: Locator, row: Locator) => {
-    const left = (await box(head)).x;
+    const left = (await box(head.locator('svg').first())).x;
     const guide = await row.evaluate(node => {
       const rows = node.closest('.shell-directory-rows')!;
       const style = getComputedStyle(rows);
@@ -797,16 +798,15 @@ test('a workspace header shows its folder, its name over its projects, and its c
   expect(general.color).toBe(work.color);
   for (const edge of ['guide', 'icon', 'title'] as const) expect(Math.abs(general[edge] - work[edge])).toBeLessThanOrEqual(1);
 
-  // The workspace header: chevron, then a folder, then the name over its 「AIHub · 项目」 line. Its name stands a level
-  // above a session's title (owner 12-06, polyforge#313): bold and a pixel larger, both in the text colour.
+  // The workspace header: a folder (no arrow: whether it is open shows by its rows), then the name over its
+  // 「AIHub · 项目」 line. Its name stands a level above a session's title: bold and a pixel larger, both in the text colour.
   const icons = workHead.locator('svg');
-  await expect(icons).toHaveCount(2);
+  await expect(icons).toHaveCount(1);
   const name = workHead.locator('.shell-workspace-name');
   const tags = workHead.locator('.shell-workspace-tags');
   await expect(name).toHaveText('work');
   await expect(tags).toHaveText('未配置项目');
-  const [chevron, folder, nameBox, tagsBox] = await Promise.all([box(icons.nth(0)), box(icons.nth(1)), box(name), box(tags)]);
-  expect(folder.x).toBeGreaterThanOrEqual(chevron.x + chevron.width);
+  const [folder, nameBox, tagsBox] = await Promise.all([box(icons.nth(0)), box(name), box(tags)]);
   expect(nameBox.x).toBeGreaterThanOrEqual(folder.x + folder.width);
   expect(Math.abs(tagsBox.x - nameBox.x)).toBeLessThanOrEqual(1);
   expect(tagsBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1);
@@ -822,7 +822,7 @@ test('a workspace header shows its folder, its name over its projects, and its c
   await expect(count).toHaveText('3');
   const countBox = await box(count);
   const workPlus = await box(rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }));
-  const generalPlus = await box(rail(page).getByRole('button', { name: '新建普通对话', exact: true }));
+  const generalPlus = await box(rail(page).getByRole('button', { name: '新建对话', exact: true }));
   expect(countBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width);
   expect(countBox.x + countBox.width).toBeLessThanOrEqual(workPlus.x);
   expect(Math.abs(workPlus.x + workPlus.width - (generalPlus.x + generalPlus.width))).toBeLessThanOrEqual(1);
@@ -1091,7 +1091,7 @@ test('已删除的工作空间 sits at the foot of the session list and folds as
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
   await expect(group).toBeVisible();
 
-  // At the foot: the section and the note under it end where the list ends, well below 普通对话 on a short list.
+  // At the foot: the section and the note under it end where the list ends, well below 对话 on a short list.
   const bottomOf = async (locator: Locator) => { const value = (await locator.boundingBox())!; return value.y + value.height; };
   const atFoot = async () => {
     const listBox = (await list.boundingBox())!;
@@ -1219,10 +1219,10 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     }
     // A session row in the regular weight (owner 12-06, polyforge#313): its workspace's bold name stands above it.
     expect(await type(row)).toMatchObject({ size: fontSize(screen, 12), weight: '400' });
-    // 工作空间 and 普通对话 are one level of section title (owner 2026-12-01): both 12px/700 in the muted colour, each with
+    // 工作空间 and 对话 are one level of section title: both 12px/700 in the muted colour, each with
     // its chevron, the two chevrons and the two names in one column.
     const spaces = rail(page).getByRole('button', { name: '工作空间', exact: true });
-    const general = rail(page).getByRole('button', { name: '普通对话', exact: true });
+    const general = rail(page).getByRole('button', { name: '对话', exact: true });
     for (const item of [spaces, general]) expect(await type(item)).toMatchObject({ size: fontSize(screen, 12), weight: fontWeight(screen, 700, 12) });
     const color = (locator: Locator) => locator.evaluate(node => getComputedStyle(node).color);
     const workNav = rail(page).getByRole('button', { name: '工单入口' });

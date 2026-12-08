@@ -830,7 +830,7 @@ async function run() {
 
     const tablist = page.getByRole('tablist', { name: '会话标签', exact: true });
     const initialTabs = await tablist.getByRole('tab').count();
-    for (const name of ['在 project 新建会话', '新建普通对话']) {
+    for (const name of ['在 project 新建会话', '新建对话']) {
       await page.getByRole('button', { name, exact: true }).click();
       await check(tablist.getByRole('tab')).toHaveCount(initialTabs + 1);
       await check(page.getByRole('dialog', { name: '新建会话', exact: true })).toHaveCount(0);

@@ -10,12 +10,12 @@ export function shortHostName(name: string) {
 }
 
 /**
- * The 「工作空间 · 主机」 line over the composer: the project (else 普通对话) and the short host; its title carries the full
+ * The 「工作空间 · 主机」 line over the composer: the project (else 对话) and the short host; its title carries the full
  * host name and the working directory. Without a location, the working directory, else the harness.
  */
 export function sessionPlace(location: { project?: string; workstation: string } | undefined, cwd: string, harness: string) {
   if (!location) return { text: cwd || harness, title: cwd || harness };
-  const project = location.project || '普通对话';
+  const project = location.project || '对话';
   const full = `${project} · ${location.workstation}`;
   return { text: `${project} · ${shortHostName(location.workstation)}`, title: cwd ? `${full}\n${cwd}` : full };
 }

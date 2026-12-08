@@ -68,6 +68,8 @@ export type ClientState = ShellPreferences & {
   sessionRecentDays: number;
   /** The sidebar's 已删除的工作空间 folded (polyforge#330): kept here so a reload keeps it; unset is unfolded. */
   deletedWorkspacesFolded?: boolean;
+  /** The sidebar's polyforge card folded: kept here so a reload keeps it; unset is unfolded. */
+  polyforgeFolded?: boolean;
   /** Expanded directories of the file panel per session, relative to its working directory (always open itself). */
   fileTrees: Readonly<Record<string, readonly string[]>>;
   /** Open file tabs of the file panel per session, in tab order; `active` is the shown file, '' the tree. */
@@ -113,6 +115,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   if (typeof saved.showFilteredSessions === 'boolean') result.showFilteredSessions = saved.showFilteredSessions;
   if (typeof saved.fileTreeHidden === 'boolean') result.fileTreeHidden = saved.fileTreeHidden;
   if (typeof saved.deletedWorkspacesFolded === 'boolean') result.deletedWorkspacesFolded = saved.deletedWorkspacesFolded;
+  if (typeof saved.polyforgeFolded === 'boolean') result.polyforgeFolded = saved.polyforgeFolded;
   const days = recentDays(saved.sessionRecentDays);
   if (days !== undefined) result.sessionRecentDays = days;
   const trees = saved.fileTrees;

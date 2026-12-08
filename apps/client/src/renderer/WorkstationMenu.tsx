@@ -45,14 +45,24 @@ export type WorkstationMenuProps = {
 
 /** A row as the menu draws it: the Mac app's host or the phone app's, its second line and the mark after it. */
 type Row = { id: string; name: string; hint: string; current: boolean; badge?: string };
+/** An address without its tailnet suffix: the scheme, the host's first label and a port that is not the default. */
+function shortOrigin(origin: string) {
+  try {
+    const url = new URL(origin);
+    return `${url.protocol}//${shortHostName(url.hostname)}${url.port ? `:${url.port}` : ''}`;
+  } catch {
+    return origin;
+  }
+}
 const macBadges: Partial<Record<ClientWorkstation['status'], string>> = { offline: menu.offline, 'host-mismatch': menu.hostMismatch };
 const macRow = (row: ClientWorkstation): Row => ({
-  id: row.id, name: row.name, hint: row.local ? menu.localHint : row.origin, current: row.current, badge: macBadges[row.status],
+  id: row.id, name: shortHostName(row.name), hint: row.local ? menu.localHint : shortOrigin(row.origin), current: row.current,
+  badge: macBadges[row.status],
 });
 const phoneBadges: Partial<Record<AppHost['status'], string>> = { offline: menu.offline, refused: menu.refused, revoked: menu.revoked };
 /** The app's reason (offline, refused) under the name, else its address; a host that removed this phone: pair again. */
 const phoneRow = (row: AppHost): Row => ({
-  id: row.id, name: row.name, hint: row.status === 'revoked' ? menu.revokedHint : row.detail ?? row.origin, current: row.current,
+  id: row.id, name: shortHostName(row.name), hint: row.status === 'revoked' ? menu.revokedHint : row.detail ?? shortOrigin(row.origin), current: row.current,
   badge: phoneBadges[row.status],
 });
 
@@ -66,7 +76,7 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
   const [phoneList, setPhoneList] = useState<AppHost[]>();
   const [phoneOpening, setPhoneOpening] = useState<AppHost>();
   const current = phone ? phoneList?.find(row => row.current) : hosts?.current;
-  const name = current?.name ?? shortHostName(own.name);
+  const name = shortHostName(current?.name ?? own.name);
   const listed = phone ? phoneList?.map(phoneRow) : hosts?.rows?.map(macRow);
   const rows = listed?.length ? listed : undefined;
   const opening = phone ? phoneOpening : hosts?.opening;

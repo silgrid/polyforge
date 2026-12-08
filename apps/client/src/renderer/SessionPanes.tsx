@@ -211,12 +211,11 @@ function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: 
 }
 
 export function SessionPanes(props: Props) {
-  const { layout, narrow, dispatch, minPaneWidth, icon: Icon } = props;
+  const { layout, narrow, dispatch, minPaneWidth } = props;
   const viewport = useRef<HTMLDivElement>(null);
   const focusAfter = useRef<{ pane: number; target: string }>(undefined);
   const revealed = useRef({ revision: layout.reveal, narrow });
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [left, setLeft] = useState(0);
   const panes = listPanes(layout.tree);
   const single = narrow || panes.length === 1;
   const minimumWidth = minSize(layout.tree, 'columns', minPaneWidth);
@@ -266,8 +265,7 @@ export function SessionPanes(props: Props) {
   }, [layout.selected, layout.reveal, narrow]);
 
   return <div className="pane-workspace" data-single={single} data-split={panes.length > 1}>
-    <div ref={viewport} className="pane-viewport" tabIndex={overflow ? 0 : undefined} role="region" aria-label="会话分屏区域"
-      onScroll={event => setLeft(event.currentTarget.scrollLeft)}>
+    <div ref={viewport} className="pane-viewport" tabIndex={overflow ? 0 : undefined} role="region" aria-label="会话分屏区域">
       <div className="pane-canvas" style={single ? undefined : { width: overflow ? width : '100%', height: height > size.height ? height : '100%' }}>
         {items.map(item => <div key={item.node.id} className="pane-placement" style={item.rect}
           hidden={narrow && item.node.id !== layout.selected}>
@@ -276,16 +274,5 @@ export function SessionPanes(props: Props) {
         </div>)}
       </div>
     </div>
-    {overflow && <div className="pane-overflow-nav">
-      <button type="button" className="shell-button shell-icon-button pane-prev" aria-label="向左滚动窗格" disabled={left < 1}
-        onClick={() => viewport.current?.scrollBy({ left: -size.width })}><Icon name="arrow" /></button>
-      <select aria-label="跳到会话窗格" value={layout.selected} onChange={event => {
-        const pane = Number(event.target.value);
-        revealPane(pane);
-        dispatch({ type: 'select', pane });
-      }}>{panes.map((pane, index) => <option key={pane.id} value={pane.id}>{paneLabel(pane, index)}</option>)}</select>
-      <button type="button" className="shell-button shell-icon-button" aria-label="向右滚动窗格" disabled={left >= width - size.width - 1}
-        onClick={() => viewport.current?.scrollBy({ left: size.width })}><Icon name="arrow" /></button>
-    </div>}
   </div>;
 }

@@ -11,7 +11,6 @@ const tabs = (page: Page) => explorer(page).getByRole('tablist', { name: '文件
 const tab = (page: Page, name: string) => tabs(page).getByRole('tab', { name, exact: true });
 const fileView = (page: Page) => explorer(page).locator('.file-view');
 const entry = (page: Page, name: string) => explorer(page).getByRole('button', { name, exact: true });
-const jump = (page: Page, label: string) => page.getByRole('combobox', { name: '跳到会话窗格' }).selectOption({ label });
 const openSession = (page: Page, title: string) => page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: title }).click();
 const filesTool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true });
 
@@ -66,7 +65,7 @@ test('the selected split owns the tree, its file tabs and draft insertion', asyn
   await expect(composer(page, 'seed-claude')).toHaveValue('右侧草稿 @"docs/design brief #1.md" ');
   await expect(composer(page, 'seed-pi')).toHaveValue('左侧草稿');
 
-  await jump(page, 'Pi 历史');
+  await openSession(page, 'Pi 历史');
   await expect(tabs(page).getByRole('tab')).toHaveCount(1);
   await expect(fileView(page)).toHaveCount(0);
   await openFile(page, 'upgrade.md');
@@ -122,12 +121,12 @@ test('late directory and file responses stay in their original pane scope', asyn
     await expect(entry(page, 'docs')).toBeVisible();
     await expect(entry(page, '旧目录')).toHaveCount(0);
 
-    await jump(page, 'Pi 历史');
+    await openSession(page, 'Pi 历史');
     await openFile(page, 'upgrade.md');
     await expect.poll(() => requests.some(request => request.id === 'seed-pi' && request.endpoint === 'file-preview')).toBe(true);
     await expect(fileView(page).getByText('正在读取文件…', { exact: true })).toBeVisible();
     const cancelledPreview = page.waitForEvent('requestfailed', request => request.url().includes('/seed-pi/file-preview?'));
-    await jump(page, 'Claude 历史');
+    await openSession(page, 'Claude 历史');
     await cancelledPreview;
     await openFile(page, 'upgrade.md');
     await expect(fileView(page).locator('.session-markdown')).toHaveText('右侧窗格中的独立文件。');
