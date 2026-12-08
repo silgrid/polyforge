@@ -1285,7 +1285,7 @@ analysis on the host page reads it; a step agent cannot.
 | `WFC-120` | `name` malformed or not the lane's directory name |
 | `WFC-121` | `description` missing or empty |
 | `WFC-122` | a user lane named like a built-in lane of its lane set (it never shadows the built-in lane) |
-| `WFC-123` | (claim) the work item's lane is not in its workspace's lane set (the built-in lanes and that workspace's user lanes), or a built-in pin's lane is neither in the host's Bundle nor an installed official lane of that name; the work item stays `ready` |
+| `WFC-123` | (claim) the work item's lane is not in its workspace's lane set (the built-in lanes and that workspace's user lanes); the work item stays `ready` |
 | `WFC-130` | step id malformed or duplicated |
 | `WFC-140` | `on_fail` on a non-gate step, or a target that is not an earlier step |
 | `WFC-190` | a step's definition file is missing |
