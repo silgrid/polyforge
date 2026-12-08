@@ -65,7 +65,9 @@
 /* 主机资源 (HostResources.tsx): tiles of a title and the value now, a line under it, then a curve, the memory ring or the
    disks' bars. Lines 2px in --blue (the first) and dashed --muted (the second), each named in a legend. */
 .debug-resources { display: grid; gap: 8px; min-width: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.debug-resources-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .debug-resources h3 { margin: 0; font-size: 1em; font-weight: 600; color: var(--muted); }
+.debug-resources-head select { max-width: 60%; }
 .debug-resources-note { margin: 0; color: var(--muted); }
 .debug-resources-note[data-tone='warning'] { color: var(--amber); }
 .debug-resources-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -80,6 +82,7 @@
 .debug-chart path { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .debug-chart path[data-line='1'] { stroke: var(--muted); stroke-dasharray: 4 3; }
 .debug-chart-base { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.debug-chart-axis { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 0.9em; font-variant-numeric: tabular-nums; }
 .debug-chart-limit { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
 .debug-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 0; list-style: none; color: var(--muted); }
 .debug-legend > * { display: inline-flex; align-items: center; gap: 4px; }
