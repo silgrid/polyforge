@@ -73,7 +73,7 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await expect(lower).toHaveAttribute('data-session', 'fixture-1');
   await message(lower).fill('右下新会话的草稿');
-  await expect(page.getByRole('complementary', { name: '工单', exact: true })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: '运行态', exact: true })).toBeVisible();
 
   const boxes = await panes(page).evaluateAll(nodes => nodes.map(node => {
     const { x, y, width, height } = node.getBoundingClientRect();

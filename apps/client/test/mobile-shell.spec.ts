@@ -105,7 +105,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   // The phone apps offer the files panel and the terminal too (dev.30 M-NAV): the top bar's four tools.
   await expect(tool(page, '文件')).toBeVisible();
   await expect(tool(page, '终端')).toBeVisible();
-  await expect(tool(page, '工单')).toBeVisible();
+  await expect(tool(page, '运行态')).toBeVisible();
   // An app before dev.30 (no listHosts) has no host switcher in the page: its own host list switches hosts (AND2).
   await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(0);
   // The top bar's buttons follow its 15% shorter height (owner 2026-12-03): 37 px, a 32 px target at least
@@ -314,7 +314,7 @@ test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; 
     const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
     await expect(tools).toHaveCount(5);
     expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-      .toEqual(['工单', '团队消息', '文件', '终端', '主题：跟随系统']);
+      .toEqual(['运行态', '团队消息', '文件', '终端', '主题：跟随系统']);
     const width = page.viewportSize()!.width;
     const boxes = [];
     for (const button of await tools.all()) {
@@ -382,7 +382,7 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     const summary = menu.locator('summary');
     await expect(summary).toBeVisible();
     // At the top bar's left, beside the drawer button; the four tools still fit.
-    expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '工单').boundingBox())!.x);
+    expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '运行态').boundingBox())!.x);
     await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
     await fitsWidth(page);
 
@@ -551,8 +551,8 @@ test('back closes the overlays top first: dialog, menu, drawer, panel, then hist
   await expect(rail(page)).toBeHidden();
 
   // The side panel lies over the conversation: back closes it, then the conversation shows the session list.
-  await tool(page, '工单').click();
-  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
+  await tool(page, '运行态').click();
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await expect(jobs).toBeVisible();
   expect(await back(page)).toBe(true);
   await expect(jobs).toBeHidden();

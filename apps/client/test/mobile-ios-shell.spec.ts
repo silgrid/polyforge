@@ -37,7 +37,7 @@ const rail = (page: Page) => page.getByRole('complementary', { name: '会话导�
 const navButton = (page: Page) => page.getByRole('button', { name: '会话导航', exact: true });
 const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
-const jobsPane = (page: Page) => page.getByRole('complementary', { name: '工单', exact: true });
+const jobsPane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
 const prompt = (page: Page) => page.getByRole('dialog', { name: '登录已过期，请重新输入主机密钥' });
 
 /**
@@ -126,7 +126,7 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
       // The phone apps offer the files panel and the terminal too (dev.30 M-NAV), the same on the iPhone.
       await expect(tool(page, '文件')).toBeVisible();
       await expect(tool(page, '终端')).toBeVisible();
-      await expect(tool(page, '工单')).toBeVisible();
+      await expect(tool(page, '运行态')).toBeVisible();
       // The app's saved hosts switch from the top bar's host menu (owner 12-05 「乙」, the shim's listHosts …).
       await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(1);
       // The status bar and the home indicator stay clear: the page pads itself (the app lays the WKWebView under both).
@@ -186,7 +186,7 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
       expect(await swipe(page)).toBe(true);
       await expect(rail(page)).toBeHidden();
 
-      await tool(page, '工单').click();
+      await tool(page, '运行态').click();
       await expect(jobsPane(page)).toBeVisible();
       expect(await swipe(page)).toBe(true);
       await expect(jobsPane(page)).toBeHidden();
@@ -215,11 +215,11 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
     test('a lost login: the iPhone app logs the device in again through reauth, no key prompt, no reload', async ({ page }) => {
       await iosApp(page);
       await signIn(page);
-      await tool(page, '工单').click();
+      await tool(page, '运行态').click();
       const row = jobsPane(page).getByRole('button', { name: /polyforge#999/ });
       await expect(row).toBeVisible();
       await page.context().clearCookies();
-      await jobsPane(page).getByRole('button', { name: /刷新.*工单/ }).click();
+      await jobsPane(page).getByRole('button', { name: /刷新运行态/ }).click();
       await expect(row).toBeVisible();
       await expect(jobsPane(page).getByRole('alert')).toHaveCount(0);
       await expect.poll(async () => (await messages(page)).filter(message => (message as { t: string }).t === 'reauth')).toEqual([{ t: 'reauth' }]);
@@ -230,10 +230,10 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
     test('a device the host removed: the page says the app could not sign in, no key prompt', async ({ page }) => {
       await iosApp(page, { refuse: true });
       await signIn(page);
-      await tool(page, '工单').click();
+      await tool(page, '运行态').click();
       await expect(jobsPane(page).getByRole('button', { name: /polyforge#999/ })).toBeVisible();
       await page.context().clearCookies();
-      await jobsPane(page).getByRole('button', { name: /刷新.*工单/ }).click();
+      await jobsPane(page).getByRole('button', { name: /刷新运行态/ }).click();
       await expect(jobsPane(page).getByRole('alert')).toContainText('登录已过期，App 未能重新登录主机。');
       await expect(prompt(page)).toHaveCount(0);
     });
