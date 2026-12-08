@@ -145,7 +145,6 @@ function world(over: Partial<GateInputs> = {}): GateInputs {
     batches: [{ id: 'wi_b', status: 'done', attrs: { integration_batch: { branch: 'main', result: 'green', closed_at: '2026-12-07T10:00:00Z', main: { app: 'a'.repeat(40) } } } }],
     knownReds: [],
     rehearsals: [],
-    unresolvedNotes: [],
     notesOf: () => [],
     statusOf: (r) => (r === '#2' ? 'done' : null),
     branch: 'main',
@@ -166,9 +165,12 @@ test('release gate: a finished, green, settled milestone passes items 1–5', { 
 test('release gate: each item fails on its own and the report names it', { timeout: 10_000 }, () => {
   const fails = (inp: GateInputs) => evaluateReleaseGate(inp).items.filter((i) => !i.ok).map((i) => i.id);
   const base = world();
-  // 1: a parked ticket of the milestone
+  // 1 and 3: a parked ticket of the milestone waits for a person
   const parked = world({ milestoneItems: [...base.milestoneItems, { id: 'wi_3', slug: 'p#3', status: 'parked', milestone: 'v2' }] });
-  assert.deepEqual(fails(parked), ['1']);
+  assert.deepEqual(fails(parked), ['1', '3']);
+  assert.match(evaluateReleaseGate(parked).items[2]!.details.join('\n'), /p#3：parked/);
+  // 1 only: a running ticket waits for nobody
+  assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, { id: 'wi_3', slug: 'p#3', status: 'running', milestone: 'v2' }] })), ['1']);
   assert.deepEqual(evaluateReleaseGate(parked).blockers, ['p#3']);
   assert.equal(evaluateReleaseGate(parked).milestoneFinished, false);
   // 1: a second open version ticket of the milestone
@@ -182,18 +184,18 @@ test('release gate: each item fails on its own and the report names it', { timeo
   assert.deepEqual(fails(world({ knownReds: [red()] })), ['2']);
   assert.deepEqual(fails(world({ knownReds: [red({ reason: 'r', by: 'u', until: '2026-12-07T11:00:00Z' })] })), ['2']);
   assert.deepEqual(fails(world({ knownReds: [red({ reason: 'r', by: 'u', until: '2026-12-08T00:00:00Z' })] })), []);
-  // 3: an unresolved note; unreadable notes fail 3 and 5
-  const note: GateNote = { id: 'n1', work_item_id: 'wi_2', title: '选了旧格式', state: 'pending' };
-  assert.deepEqual(fails(world({ unresolvedNotes: [note] })), ['3']);
-  assert.deepEqual(fails(world({ unresolvedNotes: null })), ['3', '5']);
+  // 3: a ticket waiting for a person's answer; the version ticket itself is not counted
+  assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, { id: 'wi_3', slug: 'p#3', status: 'needs_owner', milestone: 'v2' }] })), ['1', '3']);
+  assert.deepEqual(fails(world({ release: { ...base.release, status: 'needs_owner' }, milestoneItems: [{ ...base.release, status: 'needs_owner' }, base.milestoneItems[1]!] })), []);
   // 4: an untagged ruling
   assert.deepEqual(fails(world({ release: { ...base.release, content: '## 已定\n- 一条\n' } })), ['4']);
-  // 5: a manual check without a record, then with an open one, then concluded
+  // 5: a manual check without a record fails; any record of it passes, whatever its mark; unreadable notes fail
   const manual: GateWorkItem = { id: 'wi_4', slug: 'p#4', status: 'done', milestone: 'v2', content: '## 验收\n- AC1 x\n- AC2 y [人工核对: review]\n' };
-  const rec: GateNote = { id: 'n2', work_item_id: 'wi_4', title: '人工核对 AC2: y', state: 'pending' };
+  const rec: GateNote = { id: 'n2', work_item_id: 'wi_4', title: '人工核对 AC2: y', state: 'open' };
   assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, manual] })), ['5']);
-  assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, manual], unresolvedNotes: [rec], notesOf: () => [rec] })), ['5']);
-  assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, manual], notesOf: () => [{ ...rec, state: 'agreed' }] })), []);
+  assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, manual], notesOf: () => [rec] })), []);
+  assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, manual], notesOf: () => [{ ...rec, state: 'handled' }] })), []);
+  assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, manual], notesOf: () => null })), ['5']);
 });
 
 test('release gate 2e: a branch that rehearses releases only a commit its latest green rehearsal covers', { timeout: 10_000 }, () => {

@@ -4,7 +4,6 @@ import type { Locator, Page } from '@playwright/test';
 import { chooseTheme } from './theme-mist-fixture.ts';
 import { expectBrandMark } from './brand-mark.ts';
 import { fontSize, fontWeight, px, screens } from './screens.ts';
-import { fixtureNotes } from './run-notes-fixture.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
@@ -651,12 +650,16 @@ test('side panels take focus, close with Esc, keep a choice per page, and make c
 });
 
 test('Esc that ends an input method composition in a panel text box keeps the panel open', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', notes: fixtureNotes.slice(0, 1) } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack' } })).ok()).toBe(true);
   await signIn(page);
-  await jobsPanel(page).getByRole('tab', { name: /待确认/ }).click();
-  const note = jobsPanel(page).getByRole('article', { name: /保留旧缓存/ });
-  await note.getByRole('button', { name: '不同意', exact: true }).click();
-  const reply = note.getByLabel(/理由/);
+  await expect(jobsPanel(page)).toBeVisible();
+  // Any text box of the panel slot: the shell's Esc reads where the focus is, not which panel holds it.
+  await jobsPanel(page).evaluate(panel => {
+    const box = document.createElement('textarea');
+    box.setAttribute('aria-label', '面板输入');
+    panel.append(box);
+  });
+  const reply = jobsPanel(page).getByRole('textbox', { name: '面板输入', exact: true });
   await reply.fill('选第二个方案');
   // Chromium reports isComposing; some input methods only send keyCode 229.
   for (const init of [{ isComposing: true }, { keyCode: 229 }]) {

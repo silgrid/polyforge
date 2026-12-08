@@ -1353,7 +1353,7 @@ const cell = value => String(value ?? '—').replace(/\|/g, '\\|').replace(/\r?\
 const NOTE_KINDS = { decision: '自行决定', question: '待确认', notice: '注意点', out_of_scope: '范围外', risk: '风险' };
 const NOTE_STATES = { open: '未整理', handled: '已处理', pending: '待确认', follow_up: '尾巴', dropped: '不处理', agreed: '已同意',
   disagreed: '已不同意', deferred: '已延后' };
-const NOT_IN_TAB = '导入的运行记录不会写进这台主机 AIHub 的运行记录，「待确认」页签里看不到它们；要处理的请在这里按评论处理。';
+const NOT_IN_TAB = '导入的运行记录不会写进这台主机 AIHub 的运行记录；要处理的请在这里按评论处理。';
 
 /** A fenced block for TEXT: a fence longer than any backtick run inside it. */
 function fenced(text) {

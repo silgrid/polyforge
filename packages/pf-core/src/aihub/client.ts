@@ -1127,20 +1127,16 @@ export class AihubClient {
   workItemNotesRaw(id: string): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/work-items/' + wi(id) + '/notes');
   }
-  /** One page of the notes the filter selects (state: '' every note, 'unresolved', or a state). */
+  /** One page of the notes the filter selects (state: '' every note, or a state). */
   listNotesRaw(f: NoteFilter): Promise<Buffer | null> {
     const q = new URLSearchParams();
-    const set: Record<string, string | undefined> = { after: f.after, milestone: f.milestone, project: f.project, related: f.related ? '1' : '', state: f.state };
+    const set: Record<string, string | undefined> = { after: f.after, milestone: f.milestone, project: f.project, state: f.state };
     for (const k of Object.keys(set).sort()) if (set[k]) q.set(k, set[k]!);
     const s = q.toString();
     return this.#raw('GET', '/api/v1/notes' + (s ? '?' + s : ''));
   }
   note(noteID: string): Promise<api.RunNote> {
     return this.#typed(api.RunNote, 'GET', '/api/v1/notes/' + p(noteID));
-  }
-  /** A person agrees with, or defers, a note (a disagreement files its follow-up with resolves_note). */
-  resolveNoteRaw(noteID: string, req: api.RunNoteResolve): Promise<Buffer | null> {
-    return this.#raw('POST', '/api/v1/notes/' + p(noteID) + '/resolve', new GoTypedBody(api.RunNoteResolve, req));
   }
 
   // ---- run summaries (api/runsummaries.go) ----------------------------------

@@ -174,17 +174,6 @@ export type TaskRow = {
 export type ListFailure = { reason: string; detail?: string };
 /** A run note's kind, as the step recorded it. */
 export type NoteKind = 'decision' | 'question' | 'notice' | 'out_of_scope' | 'risk';
-/** One run note waiting for the owner (the 「待确认」 tab), of the AIHub `profile`; `wi`/`slug`/`goal` its work item. */
-export type NoteRow = {
-  profile: string; id: string; wi: string; slug: string; goal: string; ticketStatus: string; kind: NoteKind; title: string; body: string;
-  evidence: string; step: string; round: number; notedAt: string; state: string;
-};
-/** The owner's conclusion of a note: agree; disagree, saying why (a follow-up work item is filed); defer to one target. */
-export type NoteDecision = { decision: 'agree'; reason?: string } | { decision: 'disagree'; reason: string }
-  | { decision: 'defer'; reason?: string; deferMilestone?: string; deferWi?: string };
-/** `refused`: nothing was recorded; `unknown`: whether it was cannot be told (read the list again before retrying). */
-export type NoteResolveResult = { kind: 'done'; state: string; followupWi?: string } | { kind: 'refused'; message: string }
-  | { kind: 'unknown'; message: string };
 type JobEvent = { at: string; kind: string; step?: string };
 export type JobDetail = {
   wi: string;
@@ -271,11 +260,6 @@ type Operations = {
    * `reason` is the sentence the pane shows; `failure` the host's own reason under it, when it reported one.
    */
   jobs: [{ key: string }, { jobs: JobRow[] | null; reason?: string; failure?: ListFailure; unconfigured?: true }];
-  /** The run notes waiting for the signed-in owner across the workspaces' AIHubs (the 「待确认」 tab). */
-  notes: [{ key: string }, { notes: NoteRow[] | null; reason?: string; failure?: ListFailure; unconfigured?: true }];
-  /** How many notes wait for the owner; null when the host cannot tell. */
-  pendingNotes: [{ key: string }, number | null];
-  noteResolve: [{ key: string; profile: string; note: string; change: NoteDecision }, NoteResolveResult];
   /** How many of the jobs `jobs` lists are running or waiting for an answer; null when the workstation cannot tell. */
   runningJobs: [{ key: string }, number | null];
   /** Every task of the workspaces the host has registered; null with a reason when none could be read. */

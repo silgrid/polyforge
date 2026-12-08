@@ -1350,7 +1350,7 @@ export const RECORD_FIELDS = {
     F('evidence', 'string', false, '证据'), F('step', 'string', false, '记录时的步骤'), F('round', 'integer', false, '步骤的轮次'),
     F('spawn', 'integer', false, '派发序号'), F('machine_id', 'string', false, '会话所在机器'), F('noted_at', 'string', false, `记录${TIME}（主机的时间戳）`),
     F('created_at', 'string', false, `写入${TIME}`),
-    F('state', 'string', false, 'open/handled/pending/follow_up/dropped/agreed/disagreed/deferred'), F('mark_reason', 'string', true, '收尾标记的理由'),
+    F('state', 'string', false, 'open/handled/follow_up/dropped（旧库还可能有 pending/agreed/disagreed/deferred）'), F('mark_reason', 'string', true, '收尾标记的理由'),
     F('marked_at', 'string', true, `收尾标记${TIME}`), F('resolution_reason', 'string', true, '处理结论的理由'),
     F('resolved_by', 'string', true, '处理人用户 id'), F('resolved_at', 'string', true, `处理${TIME}`),
     F('resolved_basis', 'string', true, 'reporter/maintainer/admin'), F('followup_wi_id', 'string', true, '不同意时建的后续工单 id'),
@@ -1416,10 +1416,14 @@ export function readAihub(dbPath, want, { between = () => {} } = {}) {
       out.comments = all('SELECT seq, id, work_item_id, author, body, reply_to, created_at FROM wi_comments ORDER BY seq')
         .map(row => ({ ...row, author: user(row.author) }));
       out.events = events;
-      // a store from before run notes has no table, and its package no notes file
-      if (columns('wi_notes').size) {
+      // a store from before run notes has no table, and its package no notes file; a store whose notes take no
+      // person's conclusion (deploy/sql/v0.3.16) exports those fields empty
+      const noteColumns = columns('wi_notes');
+      if (noteColumns.size) {
+        const concluded = ['resolution_reason', 'resolved_by', 'resolved_at', 'resolved_basis', 'followup_wi_id', 'defer_milestone', 'defer_wi_id']
+          .map(name => noteColumns.has(name) ? name : `NULL AS ${name}`).join(', ');
         out.notes = all(`SELECT id, work_item_id, kind, title, body, evidence, step, round, spawn, machine_id, noted_at, created_at, state, mark_reason,
-          marked_at, resolution_reason, resolved_by, resolved_at, resolved_basis, followup_wi_id, defer_milestone, defer_wi_id
+          marked_at, ${concluded}
           FROM wi_notes ORDER BY noted_at, id`).map(row => ({ ...row, resolved_by: user(row.resolved_by) }));
       }
     }

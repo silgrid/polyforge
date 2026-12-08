@@ -71,7 +71,7 @@ def record(**over: Any) -> Dict[str, Any]:
         "schema": "pf-wrap/1",
         "conclusion": "landed; review passed in round 2",
         "evidence": ["artifacts/review.json"],
-        "marks": [{"note": "win_1", "as": "pending", "reason": "a choice to confirm"},
+        "marks": [{"note": "win_1", "as": "handled", "reason": "chose the old flag, said so in the hand-off"},
                   {"note": "win_2", "as": "follow-up"}],
         "followups": [{"title": "retry budget is not logged", "area": "core", "note": "win_2"}],
         "summary": {"title": "demo#7: did it", "body": "做了什么\n"},
@@ -94,8 +94,9 @@ class WrapTest(unittest.TestCase):
     def test_checks_before_any_write(self) -> None:
         for rec, want in [
             (record(schema="x"), "schema is not pf-wrap/1"),
-            (record(marks=[{"note": "win_1", "as": "pending"}]), "open note win_2 needs exactly one mark"),
-            (record(marks=[{"note": "win_1", "as": "pending"}, {"note": "win_2", "as": "follow-up"}], followups=[]),
+            (record(marks=[{"note": "win_1", "as": "handled"}]), "open note win_2 needs exactly one mark"),
+            (record(marks=[{"note": "win_1", "as": "pending"}, {"note": "win_2", "as": "follow-up"}]), "as one of handled, follow-up, dropped"),
+            (record(marks=[{"note": "win_1", "as": "handled"}, {"note": "win_2", "as": "follow-up"}], followups=[]),
              "no follow-up cites it"),
             (record(marks=record()["marks"] + [{"note": "win_9", "as": "dropped"}]), "does not have"),
             (record(summary={"title": "t", "body": "x" * 3000}), "at most 2048"),
@@ -117,7 +118,7 @@ class WrapTest(unittest.TestCase):
             rep = json.load(fh)
         self.assertEqual(rep["followups"], ["fu_1"])
         self.assertEqual(rep["memory"], "mem_1")
-        self.assertEqual(rep["notes"], {"handled": 1, "pending": 1, "follow-up": 1, "dropped": 0})
+        self.assertEqual(rep["notes"], {"handled": 2, "follow-up": 1, "dropped": 0})
         again = list(d.calls)
         code, res = wrap.apply(self.cap, record(summary={"title": "demo#7: did it", "body": "另一份\n"}), d)
         self.assertEqual(code, 0, res)

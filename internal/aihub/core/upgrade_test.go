@@ -314,6 +314,7 @@ func upgradeStatements(block string) []string {
 // sqlVer0311 adds the AIHub-wide lane installs and the market's switch.
 // sqlVer0313 adds the project's max_running.
 // sqlVer0314 adds each user's primary machine.
+// sqlVer0316 drops the run notes' conclusions.
 const (
 	sqlVer     = "v2.4.0"
 	sqlVer250  = "v2.5.0"
@@ -335,11 +336,12 @@ const (
 	sqlVer0311 = "v0.3.11"
 	sqlVer0313 = "v0.3.13"
 	sqlVer0314 = "v0.3.14"
+	sqlVer0316 = "v0.3.16"
 )
 
 // sqlVers lists every deploy/sql version in ascending order: a pre-#149
 // database needs all of them before the current code runs on it.
-var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311, sqlVer0313, sqlVer0314}
+var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311, sqlVer0313, sqlVer0314, sqlVer0316}
 
 // loadSQLFile reads one file of deploy/sql/v2.4.0/.
 func loadSQLFile(t *testing.T, name string) string { return loadSQLFileOf(t, sqlVer, name) }
@@ -371,7 +373,9 @@ func applyLaterUpgrades(t *testing.T, db *sql.DB) {
 // applyUpgradesAfter applies every deploy/sql version strictly AFTER
 // afterVer, in ascending order — the per-version round-trips run the
 // CURRENT code, and the current code needs the whole chain, so a fixture
-// that stops at its own release applies the rest before that leg.
+// that stops at its own release applies the rest before that leg. A
+// version whose probe answers 0 is skipped, as the window skips it: a
+// fixture the current code opened already carries the Core DDL's shape.
 func applyUpgradesAfter(t *testing.T, db *sql.DB, afterVer string) {
 	t.Helper()
 	seen := false
@@ -380,7 +384,7 @@ func applyUpgradesAfter(t *testing.T, db *sql.DB, afterVer string) {
 			seen = true
 			continue
 		}
-		if seen {
+		if seen && sqlProbe(t, db, v) != 0 {
 			applySQLText(t, db, loadSQLFileOf(t, v, "upgrade.sql"))
 		}
 	}

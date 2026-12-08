@@ -1337,7 +1337,7 @@ test('运行工单侧栏的「任务」只列运行中的任务，详情可跳�
   const tabs = jobs.getByRole('tablist', { name: '工单', exact: true });
   // Both counts are read once when the panel opens, the tab again when it is shown; the side panel reads every
   // registered workspace (no workspace query).
-  await expect(tabs.getByRole('tab')).toHaveText(['工单1', '任务1', /^待确认/]);
+  await expect(tabs.getByRole('tab')).toHaveText(['工单1', '任务1']);
   await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(1);
   await tabs.getByRole('tab', { name: /^任务/ }).click();
   await expect(tabs.getByRole('tab', { name: /^任务/ })).toHaveAttribute('aria-selected', 'true');
@@ -1367,15 +1367,14 @@ test('右栏打开时、切换页签时都重读；可见且有运行中的工�
   await mock(page, { pane: true });
   let started = false;
   let running = true;
-  const reads = { cards: 0, tasks: 0, notes: 0 };
-  await page.route(url => ['/api/polyforge/cards', '/api/polyforge/tasks', '/api/polyforge/notes'].includes(url.pathname) && !url.search, route => {
+  const reads = { cards: 0, tasks: 0 };
+  await page.route(url => ['/api/polyforge/cards', '/api/polyforge/tasks'].includes(url.pathname) && !url.search, route => {
     const name = new URL(route.request().url()).pathname.split('/').at(-1) as keyof typeof reads;
     reads[name]++;
     if (name === 'cards') return route.fulfill({ json: { pfPresent: true, cards: running ? [{
       job: { wi: 'wi_286', slug: 'polyforge#286', profile: 'public', status: 'running' }, currentStep: 'review', goal: items[0].goal }] : [] } });
-    if (name === 'tasks') return route.fulfill({ json: { pairs: [], tasks: started ? [
+    return route.fulfill({ json: { pairs: [], tasks: started ? [
       { id: 'task_00000000000000a1', project: 'yingfang', goal: '后起的任务', status: 'running', profile: 'default' }] : [] } });
-    return route.fulfill({ json: { notes: [] } });
   });
   const seen = () => ({ ...reads });
   const visibility = (state: 'hidden' | 'visible') => page.evaluate(value => {
@@ -1387,19 +1386,18 @@ test('右栏打开时、切换页签时都重读；可见且有运行中的工�
   const jobs = page.getByRole('complementary', { name: '工单', exact: true });
   const tabs = jobs.getByRole('tablist', { name: '工单', exact: true });
   await expect(jobs.getByRole('button', { name: /polyforge#286/ })).toBeVisible();
-  await expect.poll(seen).toEqual({ cards: 1, tasks: 1, notes: 1 });
+  await expect.poll(seen).toEqual({ cards: 1, tasks: 1 });
 
   // The task started after the pane opened: switching to its tab reads it.
   started = true;
   await tabs.getByRole('tab', { name: /^任务/ }).click();
   await expect(jobs.locator('.jobs-row')).toContainText('后起的任务');
-  await tabs.getByRole('tab', { name: /^待确认/ }).click();
   await tabs.getByRole('tab', { name: /^工单/ }).click();
-  await expect.poll(seen).toEqual({ cards: 2, tasks: 2, notes: 2 });
+  await expect.poll(seen).toEqual({ cards: 2, tasks: 2 });
 
   // Something runs and the pane is shown: its shown tab is read every 15 s.
   await page.clock.fastForward(15_000);
-  await expect.poll(seen).toEqual({ cards: 3, tasks: 2, notes: 2 });
+  await expect.poll(seen).toEqual({ cards: 3, tasks: 2 });
 
   // Collapsed: no reads; opening it again reads every tab once.
   await jobs.getByRole('button', { name: '关闭工单栏' }).click();
@@ -1407,14 +1405,14 @@ test('右栏打开时、切换页签时都重读；可见且有运行中的工�
   await page.clock.fastForward(45_000);
   await page.getByRole('button', { name: '打开工单栏', exact: true }).click();
   await expect(jobs).toBeVisible();
-  await expect.poll(seen).toEqual({ cards: 4, tasks: 3, notes: 3 });
+  await expect.poll(seen).toEqual({ cards: 4, tasks: 3 });
 
   // In the background: no reads; shown again, the reads go on.
   await visibility('hidden');
   await page.clock.fastForward(45_000);
   await visibility('visible');
   await page.clock.fastForward(15_000);
-  await expect.poll(seen).toEqual({ cards: 5, tasks: 3, notes: 3 });
+  await expect.poll(seen).toEqual({ cards: 5, tasks: 3 });
 
   // Nothing runs: no reads until the owner asks.
   running = false;
@@ -1423,9 +1421,9 @@ test('右栏打开时、切换页签时都重读；可见且有运行中的工�
   await expect(jobs.getByText('暂无活动工单', { exact: true })).toBeVisible();
   await tabs.getByRole('tab', { name: /^任务/ }).click();
   await expect(jobs.getByText('暂无进行中的任务', { exact: true })).toBeVisible();
-  await expect.poll(seen).toEqual({ cards: 6, tasks: 4, notes: 3 });
+  await expect.poll(seen).toEqual({ cards: 6, tasks: 4 });
   await page.clock.fastForward(45_000);
-  await expect.poll(seen).toEqual({ cards: 6, tasks: 4, notes: 3 });
+  await expect.poll(seen).toEqual({ cards: 6, tasks: 4 });
 });
 
 test('运行工单侧栏的下次派发设置经主机连接读写', async ({ page }) => {
@@ -2673,14 +2671,13 @@ test('工单评论按时间排、按 Markdown 显示，回复先引出所回的�
   await expect(detail(page).getByRole('region', { name: '评论' })).toHaveCount(0);
 });
 
-test('工单详情列出运行记录：类型、状态、步骤与时间、正文与证据、收尾与结论；没有就不显示，读不到写原因', async ({ page }, testInfo) => {
+test('工单详情列出运行记录：类型、状态、步骤与时间、正文与证据、收尾；没有就不显示，读不到写原因', async ({ page }, testInfo) => {
   await mock(page, { notes: {
     wi_280: [
-      { id: 'win_a', kind: 'decision', state: 'pending', title: '选了保守的默认值', body: '两种做法都可以，选了可撤销的那种。', evidence: 'go test ./... → 0',
-        step: 'build', round: 2, notedAt: '2026-11-29T09:40:00Z', markReason: '要维护者拍板' },
-      { id: 'win_b', kind: 'out_of_scope', state: 'disagreed', title: '旧脚本也有同样的问题', notedAt: '2026-11-29T09:45:00Z',
-        resolutionReason: '另开票处理', followupWi: 'wi_299' },
-      { id: 'win_c', kind: 'risk', state: 'deferred', title: '并发写可能丢一条', notedAt: '2026-11-29T09:50:00Z', deferMilestone: 'rc.3' },
+      { id: 'win_a', kind: 'decision', state: 'handled', title: '选了保守的默认值', body: '两种做法都可以，选了可撤销的那种。', evidence: 'go test ./... → 0',
+        step: 'build', round: 2, notedAt: '2026-11-29T09:40:00Z', markReason: '交接里写明了' },
+      { id: 'win_b', kind: 'out_of_scope', state: 'follow_up', title: '旧脚本也有同样的问题', notedAt: '2026-11-29T09:45:00Z' },
+      { id: 'win_c', kind: 'risk', state: 'dropped', title: '并发写可能丢一条', notedAt: '2026-11-29T09:50:00Z', markReason: '已有锁' },
     ],
     wi_286: '无法读取此工单的运行记录：AIHub 的版本还没有运行记录。',
   } });
@@ -2691,16 +2688,16 @@ test('工单详情列出运行记录：类型、状态、步骤与时间、正�
   const rows = notes.getByRole('listitem');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toHaveAccessibleName('自行决定：选了保守的默认值');
-  await expect(rows.nth(0).locator('.work-run-note-state')).toHaveText('待确认');
+  await expect(rows.nth(0).locator('.work-run-note-state')).toHaveText('已处理');
   await expect(rows.nth(0).locator('.work-run-note-meta')).toHaveText(/^步骤 build · 第 2 轮 · .+$/);
   await expect(rows.nth(0)).toContainText('两种做法都可以，选了可撤销的那种。');
   await expect(rows.nth(0).getByRole('region', { name: '证据' })).toHaveText('go test ./... → 0');
-  await expect(rows.nth(0).locator('.work-run-note-outcome')).toHaveText('收尾：要维护者拍板');
-  await expect(rows.nth(1).locator('.work-run-note-state')).toHaveText('已不同意');
-  await expect(rows.nth(1).locator('.work-run-note-outcome')).toHaveText('结论：另开票处理 · 后续工单 wi_299');
+  await expect(rows.nth(0).locator('.work-run-note-outcome')).toHaveText('收尾：交接里写明了');
+  await expect(rows.nth(1).locator('.work-run-note-state')).toHaveText('尾巴');
+  await expect(rows.nth(1).locator('.work-run-note-outcome')).toHaveCount(0);
   await expect(rows.nth(2)).toHaveAccessibleName('风险：并发写可能丢一条');
-  await expect(rows.nth(2).locator('.work-run-note-outcome')).toHaveText('延后到 rc.3');
-  // Read-only: no answer is given here (the 「待确认」 tab concludes a note).
+  await expect(rows.nth(2).locator('.work-run-note-state')).toHaveText('不处理');
+  // Read-only: nobody concludes a note.
   await expect(notes.getByRole('button')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('client-work-run-notes-1440x980.png') });
   // A work item whose notes could not be read says why; the rest of its detail is there.

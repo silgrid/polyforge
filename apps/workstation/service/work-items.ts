@@ -90,7 +90,7 @@ const commentCap = 64 * 1024;
 // The run notes a detail carries: AIHub keeps at most 200 per work item; each text at most this long.
 const noteTextCap = 8 * 1024;
 const noteKinds = new Set(['decision', 'question', 'notice', 'out_of_scope', 'risk']);
-const noteStates = new Set(['open', 'handled', 'pending', 'follow_up', 'dropped', 'agreed', 'disagreed', 'deferred']);
+const noteStates = new Set(['open', 'handled', 'follow_up', 'dropped']);
 const notesUnavailable = '无法读取此工单的运行记录';
 const eventLimit = 40;
 const watchedJobs = 16;
@@ -174,7 +174,7 @@ export function workComments(value: unknown) {
 
 /**
  * A work item's run notes as `pf file note list <wi>` carries them (api.RunNote), oldest first: what the page shows of
- * each — its kind and state, the agent's text, where it was noted, the wrap's mark and a person's conclusion. One the
+ * each — its kind and state, the agent's text, where it was noted and the wrap's mark. One the
  * page cannot show (no id or time, an unknown kind or state, a title that is no text) is left out; none is undefined.
  */
 export function workNotes(value: unknown) {
@@ -187,9 +187,7 @@ export function workNotes(value: unknown) {
     if (!raw || !id || !notedAt || !title || !noteKinds.has(raw.kind as string) || !noteStates.has(raw.state as string)) return [];
     const text = (key: string) => cappedText(raw[key], noteTextCap) || undefined;
     const round = Number.isSafeInteger(raw.round) && (raw.round as number) > 0 ? raw.round as number : undefined;
-    const optional = { body: text('body'), evidence: text('evidence'), step: line(raw.step, 64), round, markReason: text('mark_reason'),
-      resolutionReason: text('resolution_reason'), followupWi: line(raw.followup_wi, 128), deferMilestone: line(raw.defer_milestone),
-      deferWi: line(raw.defer_wi, 128) };
+    const optional = { body: text('body'), evidence: text('evidence'), step: line(raw.step, 64), round, markReason: text('mark_reason') };
     return [{ id, kind: raw.kind as string, state: raw.state as string, title, notedAt,
       ...Object.fromEntries(Object.entries(optional).filter(([, field]) => field !== undefined && field !== '')) }];
   }).sort((a, b) => Date.parse(a.notedAt) - Date.parse(b.notedAt));

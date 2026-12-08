@@ -3,10 +3,9 @@ import type { InitResult, SessionCommands, WorkspaceAddRequest, WorkspaceDeleteP
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from './contract.ts';
 import { probeTimeoutMs, requestAnswered, requestReporter } from './request-links.ts';
 import type { RequestReporter } from './request-links.ts';
-import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, NoteDecision, NoteResolveResult, Output, Session, SessionList } from './contract.ts';
+import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
 import { trackedFetch } from './page-debug.ts';
 import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
-import { noteList, noteResolveBody, noteResolved } from './notes-wire.ts';
 import { backgroundOutput, backgroundTranscript, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from './wire.ts';
 import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from './contract.ts';
 import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from './contract.ts';
@@ -452,36 +451,6 @@ export class PiWeb {
       if (expired(error) || noAnswer(error)) throw error;
       return { tasks: null, reason: '无法读取任务列表，请检查连接。' };
     }
-  }
-
-  /** The 「待确认」 tab: the run notes waiting for the owner, every AIHub of the host's workspaces. */
-  async notes(): Promise<Output<'notes'>> {
-    try {
-      return noteList(await this.json('/api/polyforge/notes', 'GET', undefined, listReadTimeout));
-    } catch (error) {
-      if (expired(error)) throw error;
-      return { notes: null, reason: '无法读取待确认的运行记录，请检查连接。' };
-    }
-  }
-
-  /** The count beside the tab and the top bar's mark: how many notes the list holds; null when it cannot be read. */
-  async pendingNotes(): Promise<number | null> {
-    const read = await this.notes();
-    return read.notes === null ? null : read.notes.length;
-  }
-
-  async noteResolve(profile: string, note: string, change: NoteDecision): Promise<NoteResolveResult> {
-    try {
-      const result = noteResolved(await this.json('/api/polyforge/notes/resolve', 'POST', noteResolveBody(profile, note, change), 35_000));
-      if (result) return result;
-    } catch (error) {
-      if (expired(error)) throw error;
-      if (error instanceof HttpError) {
-        const message = jobRefusal(error.payload);
-        if (message) return { kind: 'refused', message };
-      }
-    }
-    return { kind: 'unknown', message: '无法确认处理结果是否已记录，请刷新核对，勿重复提交。' };
   }
 
   /** The top bar's count: one `pf ops status` on the workstation, no per-job watch. */

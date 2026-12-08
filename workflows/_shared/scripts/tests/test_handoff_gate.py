@@ -242,27 +242,10 @@ class RelaxTest(GateCase):
         cap, _ = self.build("d15-expired", extra=self.skip_test(exc), work_item=wi, plan_md=md)
         self.refused(cap, "D15", "2000-01-01")
 
-    def fake_pf(self, notes: List[Dict[str, Any]]) -> str:
-        d = self.new_dir("bin")
-        p = os.path.join(d, "pf")
-        with open(p, "w", encoding="utf-8") as f:
-            f.write("#!/bin/sh\nif [ \"$2\" = step ] && [ \"$3\" = note ] && [ \"$4\" = list ]; then\n"
-                    "  cat <<'EOF'\n%s\nEOF\n  exit 0\nfi\necho \"fake pf: $*\" >&2\nexit 1\n" % json.dumps({"notes": notes}))
-        os.chmod(p, os.stat(p).st_mode | stat.S_IXUSR)
-        return d
-
-    def test_d15_an_exception_approved_by_an_agreed_run_note_passes(self) -> None:
+    def test_d15_a_run_note_approves_nothing(self) -> None:
         exc = " // pf-relax: upstream outage; until=2999-01-01; by=maintainer; approval=note:win_1"
         cap, _ = self.build("d15-note", extra=self.skip_test(exc))
-        bin_dir = self.fake_pf([{"id": "win_1", "state": "agreed", "resolved_by": "maintainer"}])
-        res = self.passes(cap, env_over={"PATH": bin_dir + os.pathsep + os.environ.get("PATH", "")})
-        self.assertEqual(res["details"]["relaxations"][0]["approval"], "note:win_1")
-
-    def test_d15_a_run_note_not_agreed_is_a_hit(self) -> None:
-        exc = " // pf-relax: upstream outage; until=2999-01-01; by=maintainer; approval=note:win_1"
-        cap, _ = self.build("d15-note-open", extra=self.skip_test(exc))
-        bin_dir = self.fake_pf([{"id": "win_1", "state": "open"}])
-        self.refused(cap, "D15", "win_1", env_over={"PATH": bin_dir + os.pathsep + os.environ.get("PATH", "")})
+        self.refused(cap, "D15", "not decided:<n>")
 
     def test_d15_a_raised_timeout_is_a_relaxation(self) -> None:
         base = {"app.go": "package app\n", "ci/job.yaml": "steps:\n  - run: make\n    timeout_minutes: 10\n"}

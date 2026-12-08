@@ -1352,7 +1352,7 @@ export async function writeRunSummary(r: Runtime, j: JobCore, outcome: string, r
 /**
  * The wrap's default marks: every run note the run left open gets its kind's default (runnotes.DEFAULT_MARK); a
  * note a step already marked keeps its mark (only_open), so a repeated seal marks nothing twice. Best effort: a
- * note left open still counts as unresolved once the work item is done, so a failure only logs.
+ * note left open holds nothing back, so a failure only logs.
  */
 export async function markOpenNotes(hub: Pick<seams.Aihub, 'workItemNotes' | 'markNote'>, wi: string): Promise<number> {
   let marked = 0;

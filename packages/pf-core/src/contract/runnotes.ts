@@ -5,7 +5,7 @@
 export const KINDS = ['decision', 'question', 'notice', 'out_of_scope', 'risk'] as const;
 export type Kind = (typeof KINDS)[number];
 
-export const MARKS = ['handled', 'pending', 'follow_up', 'dropped'] as const;
+export const MARKS = ['handled', 'follow_up', 'dropped'] as const;
 export type Mark = (typeof MARKS)[number];
 
 /** The kinds' Chinese names, which `pf step note --kind` takes as well. */
@@ -20,21 +20,20 @@ export const KIND_ALIASES: Readonly<Record<string, Kind>> = Object.freeze({
 /** The marks' Chinese names, which `pf step note mark --as` takes as well. */
 export const MARK_ALIASES: Readonly<Record<string, Mark>> = Object.freeze({
   已处理: 'handled',
-  待确认: 'pending',
   尾巴: 'follow_up',
   不处理: 'dropped',
 });
 
 /**
- * The wrap's mark of a note still open: what a person should look at (a choice to review, a doubt, a risk) waits
- * as pending, what is only to be followed up becomes a follow-up.
+ * The wrap's mark of a note still open: a choice the run made is handled by the run; anything else is left for
+ * later as a follow-up (nobody concludes a note afterwards).
  */
 export const DEFAULT_MARK: Readonly<Record<Kind, Mark>> = Object.freeze({
-  decision: 'pending',
-  question: 'pending',
+  decision: 'handled',
+  question: 'follow_up',
   notice: 'follow_up',
   out_of_scope: 'follow_up',
-  risk: 'pending',
+  risk: 'follow_up',
 });
 
 /** A kind as written (its English word, '-' for '_', or its Chinese name); null = none. */

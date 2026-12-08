@@ -99,29 +99,3 @@
 }
 .jobs-task-report p { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
-/* 「待确认」: the run notes waiting for the owner, by work item. */
-.notes-attention { flex: none; width: 7px; height: 7px; margin-inline-start: 4px; border-radius: 50%; background: var(--amber); }
-.notes-group { padding: 10px; }
-.notes-group + .notes-group { border-top: 1px solid var(--line); }
-.notes-group-head { display: flex; align-items: baseline; gap: 8px; }
-.notes-group-head h3 { flex: 1; min-width: 0; margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
-.notes-item { display: grid; gap: 6px; margin-top: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.notes-item-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
-.notes-item-head h4 { flex: 1 1 12em; min-width: 0; margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
-.notes-kind { flex: none; padding: 0 6px; border-radius: 6px; color: var(--amber); background: var(--amber-bg);
-  font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 18px; }
-.notes-kind:is([data-kind='notice'], [data-kind='out_of_scope'], [data-kind='open']) { color: var(--muted); background: var(--hover); }
-.notes-meta { margin: 0; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.notes-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.notes-evidence { margin: 0; max-height: 10em; overflow: auto; padding: 6px 8px; border-radius: 6px; background: var(--hover);
-  white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.notes-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.notes-actions .shell-button { min-height: 32px; padding-inline: 12px; }
-.notes-form { display: grid; gap: 6px; }
-.notes-form label { display: grid; gap: 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.notes-form fieldset { display: flex; gap: 12px; margin: 0; padding: 0; border: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.notes-form fieldset label { display: flex; align-items: center; gap: 4px; }
-.notes-form :is(textarea, input[type='text']) { width: 100%; min-width: 0; box-sizing: border-box; }
-.notes-result { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.notes-result[data-kind='error'] { color: var(--red); }
-.jobs-pane[data-phone] .notes-actions .shell-button { min-height: 44px; }

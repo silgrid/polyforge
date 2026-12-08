@@ -35,7 +35,7 @@ description: Imports a migration package (pf-v02-export/2, or /1 from an older e
    - 包从哪来：照 `origin` 说——v0.2 工作站的导出、v0.2 裸机 pf 的导出（pf 直接跑在机器上，没有工作站容器；AIHub 是团队 AIHub），或另一台 v0.3 主机的导出（都是同一种包，导入方式相同），以及导出时的版本（v0.2 工作站：镜像、组件、pf；裸机：只有 pf；v0.3：镜像及其基础层、Bundle、pf）。`origin` 里写「未知」的就说未知，不要猜。
    - `recordsSource.schemaVersions` 只用来补充说明来源库的版本状态（例如「v0.2.1–v0.2.4 的结构都在」），不影响导入。
    - 来源 `source.mode`：`local` 是 v0.2 的内置 AIHub，工单、评论、记忆会作为新记录写进这里绑定的项目，id 会变，原作者和原时间写在正文开头；`external` 是团队 AIHub，工单和记忆本来就在服务器上，这里只导入会话、文件和仓库。
-   - 包里带了多少条记录，用 `recordCounts`（导出端写的各类条数）；会导入什么，用 `counts`：会话数、新文件数、与现有文件相同的文件数、冲突数、仓库数、scratch 条目数、未完成工单数、评论数、运行记录条数（`notes`，未完成工单的）、记忆数；只作参考的已关闭工单数、其他项目的记忆数、团队消息会话数。包里有运行记录时要说明：它们不会成为这台主机 AIHub 的运行记录，每张导入的工单上加一条评论原样抄录，参考资料里每张工单也有「运行记录」一节；**「待确认」页签里看不到这些导入的条目**，要处理的在评论里处理。
+   - 包里带了多少条记录，用 `recordCounts`（导出端写的各类条数）；会导入什么，用 `counts`：会话数、新文件数、与现有文件相同的文件数、冲突数、仓库数、scratch 条目数、未完成工单数、评论数、运行记录条数（`notes`，未完成工单的）、记忆数；只作参考的已关闭工单数、其他项目的记忆数、团队消息会话数。包里有运行记录时要说明：它们不会成为这台主机 AIHub 的运行记录，每张导入的工单上加一条评论原样抄录，参考资料里每张工单也有「运行记录」一节；要处理的在评论里处理。
    - 没带过来的，照 `notCarried` 逐条说（含「可重建的内容自动排除」和「scratch 只带了文档」的几项）；`excluded` 里 `reason` 为 `credential` 的只报名字，说明凭据文件不会迁移，需要在 v0.3 重新登录或配置。
    - 要重新登录的凭据：`credentials` 每项报 `name` 和 `purpose`（`declared` 是仓库的环境声明要求的）。只有新格式（`package.format` 为 `pf-v02-export/2`）的包有这份名单。
    - 仓库：`repos[]` 每个仓库一行，按 `action` 讲：`clone` 从 `from`（旧主机记下的远端）克隆到旧主机的同一提交，再套上包里远端没有的提交；`fetch` 仓库已存在，旧主机的分支取到 `refs/heads/v02/*`（`capsules/`、`scratch/` 下的仓库取到 `into` 那个仓库的 `refs/heads/v02/<原路径>/*`（路径里以 `.` 开头的段改成 `_`，例如 `.repo/app` 的 `main` 是 `refs/heads/v02/_repo/app/main`）），不自动合并；`worktree` 是 capsule 里的 worktree，它检出的分支随 `of` 那个仓库的提交一起来（落在 `into`），不重建目录；`reference` 只把 bundle 放进 `v02-import/<包8>/` 供参考；`skip` 不动。克隆要用这台主机的 git 凭据。
@@ -70,7 +70,7 @@ description: Imports a migration package (pf-v02-export/2, or /1 from an older e
    - 仓库：新 clone 几个（停在旧主机的同一提交）、取了分支的几个；已存在的仓库，旧主机的分支放在 `refs/heads/v02/*`，没有自动合并；远端在导出后前进、和旧主机分叉的分支，克隆停在远端的版本，旧主机的版本在 `refs/heads/v02/<原路径>/<分支>`（`repos.notes` 有写真实的名字）；远端前进了而旧主机没有新提交的分支，停在远端更新的提交上，`repos.notes` 写了两边的提交号，要照说；`repos.notes` 照说；`repos.failed` 每行是没导入成功的仓库、原因 `reason`、`retry` 和 `bundle`（未推送提交的 bundle 拷到了这里）：`retry` 为 true 的（网络、凭据、远端暂时不可达）请用户修好后让你再运行一次第 4 步的命令，只重试这些；为 false 的（缺依赖的提交，重试没用）照 RESUME.md 里的步骤手工从 bundle 取回；
    - 凭据：`credentials` 逐项提醒用户在这台主机重新登录（`RESUME.md` 末尾也列了）；
    - 环境快照：`environment.snapshot` 不为 null 时，告诉用户旧主机装了什么记在这个文件里；
-   - 工单、评论、记忆各写了多少条，运行记录抄成了几条评论（`noteComments`，「待确认」页签里看不到它们）；参考资料在 `paths.output`；
+   - 工单、评论、记忆各写了多少条，运行记录抄成了几条评论（`noteComments`）；参考资料在 `paths.output`；
    - 续跑清单：`paths.resume`（即 `RESUME.md`），把 `resume[]` 每张票一行讲给用户。
    - 最后一步，重建环境：导入只带数据，开发环境要按各仓库的声明在这台主机上重建。请用户在工作空间菜单打开「⋯ → 重建环境」，看清单、勾选后执行（这一页只有用户能操作，你不能替他执行）；有环境快照时，页面在各项旁边显示旧主机的版本。再提醒一遍上面要重新登录的凭据。
 6. **续跑**（每张都先问用户）：照 `RESUME.md` 逐张处理。

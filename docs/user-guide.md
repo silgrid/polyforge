@@ -182,7 +182,7 @@ The order the system actually runs:
    drives it from there (the mechanism is the design docs' [execution
    section](design/polyforge-vnext/reference.md#7-execution-)'s subject).
 3. **Parks and run notes.** A running step asks you nothing: its choices
-   and doubts are run notes (the 待确认 tab: agree, disagree, or later), and
+   and doubts are run notes (the work item's 运行记录), and
    it parks the work item only on a decision that is yours — the question,
    its recommendation and evidence in the park. `pf watch <id> --once` shows
    the park's reason, and `pf ops status` lists the work item with it.
@@ -225,13 +225,10 @@ The order the system actually runs:
    is never a verb you run.
 7. **Run notes.** What a step chose, doubted or noticed on its own it
    records as a run note of the work item (`pf step note`) and goes on. When
-   the run wraps, choices, doubts and risks wait as **pending** for you, the
-   rest become follow-ups. The host page's jobs panel lists the pending ones
-   in its 「待确认」 tab, an amber mark on the tab and on the 工单 button while
-   any wait: agree, disagree (one sentence; a follow-up work item is filed)
-   or defer it to a milestone or a work item. From a terminal:
-   `pf file note list --unresolved --related` and `pf file note resolve
-   <note> --agree | --defer --milestone <m>`.
+   the run wraps, its choices are marked handled and everything else becomes
+   a follow-up; what still needs your decision the wrap writes as a
+   follow-up saying what is to be decided. Nobody concludes a note: read
+   them in the work item's 「运行记录」, or with `pf file note list <id>`.
 
 `pf wrap` is not the workflow's completion. It is the human close verb:
 closing a bundle-less ticket (a design, decision or tracking ticket that never
@@ -294,7 +291,7 @@ The lane runs build, then review, sync, verification, publish and merge:
 - **build** plans against the acceptance criteria. It does not grill the
   ticket (that happened in the session that filed it) and asks you nothing
   while it runs: its choices and doubts are run notes you review afterwards
-  (the 待确认 tab), and it parks the work item only on a decision that is
+  (the work item's 运行记录), and it parks the work item only on a decision that is
   yours, right after the plan — a dead end or contradiction no ruling
   settles, a plan that changes behaviour the ticket does not ask for, a
   ticket carrying `confirm_plan: true` with no approved plan, or a ticket

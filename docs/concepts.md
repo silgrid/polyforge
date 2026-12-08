@@ -166,7 +166,7 @@ and passing result or a behavior change without its row in the close's
 reconcile file; a pinned test the change analysis omits or a unit without its
 test-quality lines; an added fixed wait, non-hermetic test line or swallowed
 error; a relaxed gate whose `pf-relax:` exception cites no sign-off (a decided
-ruling, or a run note a maintainer agreed to — without one the build hands off
+ruling of the ticket — without one the build hands off
 `blocked` and the work item parks); the branch not pushed at HEAD after each
 verified unit; a failing `handoff_check=`; a secret-shaped literal under
 `.polyforge/envs/` or an environment declaration it refuses (an
@@ -202,12 +202,9 @@ a doubt it went past on the safest default, something to watch, a finding
 outside the work item, a risk. A note is stored at once and stays whatever
 status the dispatch hands off with; the daemon stamps who wrote it and when.
 When the lane wraps, every note still open gets its kind's default mark —
-choices, doubts and risks wait as **pending** for the owner, the rest become
-follow-ups — and the work item's reporter, a project maintainer or an admin
-agrees with a pending note, disagrees (which files a follow-up work item) or
-defers it to a milestone or a work item (`pf file note`, the host page's
-「待确认」 tab). A note no wrap marked, on a work item that stopped, waits the
-same way; a release reads the unresolved ones of its milestone.
+a choice is handled, the rest become follow-ups. Nobody concludes a note
+afterwards (`pf file note list` and the work item's 「运行记录」 read them):
+what needs a person goes to a work item, which waits on its owner.
 
 A step runs its commands itself — the workflow scripts its skill names
 write result files, whose paths ride the hand-off as
@@ -240,8 +237,7 @@ host acts with its operator's writer key (claims, session ends, the
 prep moves of analysis). A reporter who leaves the project keeps the
 decisions on its own tickets. With one person in a project, that person
 is its maintainer and every door is open to them. AIHub judges each
-door and records on the decision's event — on a concluded run note, in
-its `resolved_basis` — what the right rested on (`admin`, `maintainer`,
+door and records on the decision's event what the right rested on (`admin`, `maintainer`,
 `reporter`, `writer`), so no reader re-derives a role. The full matrix, caller by door, is
 `conformance/tables/wi-roles.json`; the hub is tested against it cell by
 cell.
@@ -1111,8 +1107,8 @@ A milestone is a version, and its **version ticket** releases it: an
 unbound work item carrying the version's scope, its plan (mainline branch,
 cutoff, next milestone) and its rulings. The host files it, then judges it
 — the **release gate** — while it is in preparation: the milestone's work
-items all finished, the latest batch releasable, no unresolved run note,
-every ruling reconciled, every manual check concluded. When all of it holds
+items all finished, none waiting for a person, the latest batch
+releasable, every ruling reconciled, every manual check recorded. When all of it holds
 the ticket waits on a maintainer, whose confirmation alone binds it to the
 release lane; the lane then asks nobody, parks the ticket when it stops
 before the version is claimed, and fails it only after. From the moment the
