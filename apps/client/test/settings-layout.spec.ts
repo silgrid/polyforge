@@ -51,7 +51,7 @@ test('the first column lists seven rows on one line each; 界面 and 主机 list
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
-  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间']);
+  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间', '帮助与反馈']);
   // No group titles, no row on two lines, and nothing to scroll in it at 1280×800.
   await expect(nav(page).locator('.pf-settings-nav-title')).toHaveCount(0);
   for (const row of await nav(page).getByRole('button').all()) expect((await box(row)).height).toBeLessThanOrEqual(32);

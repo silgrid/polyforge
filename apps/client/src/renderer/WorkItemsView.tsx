@@ -1,6 +1,7 @@
 import { terminalWorkItemStatuses, unfinishedWorkItemStatuses, workItemStatuses } from '@polyforge/shared';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { FeedbackContext } from './feedback/context.ts';
 import { errorText } from '../shared/contract.ts';
 import {
   jobDispatchResult, jobDispatchView, jobExecution, jobTranscript, runningTask, taskElapsed, validWorkItem, workflowSteps, workListing, workRow,
@@ -394,6 +395,9 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, models }: 
     [watchable, Boolean(read?.value), item.id, profile, workspace]); // eslint-disable-line react-hooks/exhaustive-deps
   const updatedAt = progress?.updatedAt ?? item.updatedAt ?? row.updatedAt;
   const elapsed = task ? taskElapsed(item) : undefined;
+  const feedback = useContext(FeedbackContext);
+  const feedbackOn = watchable && feedback ? (step?: string) => feedback({ wi: item.id, profile, ...(workspace && { workspace }), ...(step && { step }) })
+    : undefined;
   return <>
     <div className="work-card work-detail-summary">
       {!phone && <button type="button" className="shell-button work-link work-detail-back" data-back-action onClick={onList}><BackIcon />返回列表</button>}
@@ -436,6 +440,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, models }: 
         <div className="work-execution-actions">
           {watchable && read?.value && <button type="button" className="shell-button work-link" onClick={execution.retry}
             disabled={!execution.read} aria-label="刷新执行步骤">刷新</button>}
+          {feedbackOn && <button type="button" className="shell-button work-link" onClick={() => feedbackOn()}>反馈</button>}
           {canOpen && <button type="button" className="shell-button work-link" onClick={() => onOpenRunning(item.id)}>
             <NextIcon />打开运行工单
           </button>}
@@ -449,7 +454,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, models }: 
               : executed?.note ? <Note>{executed.note}</Note>
               : progress && steps.length ? <div className="work-execution-body">
                 <StepProgress detail={progress} selected={step} onSelect={setSelectedStep}
-                  dispatch={dispatch} models={models} transcript={transcript} refresh={execution.version} variant="page" shownStatus={status} />
+                  dispatch={dispatch} models={models} transcript={transcript} refresh={execution.version} variant="page" shownStatus={status}
+                  onFeedback={feedbackOn} />
               </div> : <Note>暂无执行步骤</Note>}
     </section>}
     {!task && (item.notes || item.notesError) && <WorkRunNotes notes={item.notes} error={item.notesError} retry={retry} />}

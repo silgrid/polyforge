@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ClaudeLogin } from './ClaudeLogin.tsx';
 import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from './SettingsInterface.tsx';
 import { SettingsEnvironment } from './SettingsEnvironment.tsx';
+import { SettingsFeedback } from './SettingsFeedback.tsx';
 import { SettingsGitPage } from './SettingsGitHub.tsx';
 import { SettingsHealth } from './SettingsHealth.tsx';
 import { harnessSummary, SettingsModels } from './SettingsModels.tsx';
@@ -141,6 +142,10 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   { id: 'workspaces', pages: [
     { id: 'workspaces', label: '工作空间', icon: 'folder', mount: 'aihub', desktopOnly: true, scope: 'host', notices: engine,
       render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="workspaces" target={target} navigate={navigate} /> },
+  ] },
+  { id: 'help', pages: [
+    // 帮助与反馈: a report to the maintainers and 「我的反馈」 (SettingsFeedback.tsx); a phone has it too.
+    { id: 'feedback', label: '帮助与反馈', icon: 'bug', render: ({ props }) => <SettingsFeedback connected={connected(props)} /> },
   ] },
 ];
 

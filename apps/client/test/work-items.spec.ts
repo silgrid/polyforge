@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/work-items-view.css, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/work-step-preview.css, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/scope-picker.css, apps/client/src/renderer/ReadFailure.tsx, apps/client/src/renderer/read-failure.css, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts
+// carries: apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/feedback/context.ts, apps/client/src/renderer/work-items-view.css, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/work-step-preview.css, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/scope-picker.css, apps/client/src/renderer/ReadFailure.tsx, apps/client/src/renderer/read-failure.css, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
@@ -504,6 +504,22 @@ test('移动工单列表、未配置状态和空执行快照', async ({ page }, 
   await subpage(page, '任务').click();
   await expect(page.getByText('无法读取任务。')).toBeVisible();
   await expect(list(page, '任务')).toHaveCount(0);
+});
+
+test('工单详情带「反馈」；失败的步骤记录带「反馈这个问题」，带上工单、AIHub、工作空间与步骤', async ({ page }) => {
+  const { setWatch } = await mock(page);
+  setWatch('wi_284', { status: { wi: 'wi_284', slug: 'sandbox#284', workflowStatus: 'failed_gate', currentStep: 'build', updatedAt: at,
+    steps: [{ name: 'build', status: 'failed_gate' }], events: [{ at, step: 'build', kind: 'step_started' }, { at, step: 'build', kind: 'step_failed' }] } });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#286/ }).click();
+  // A step that did not fail offers no report of its own.
+  await expect(detail(page).getByRole('button', { name: '反馈这个问题' })).toHaveCount(0);
+  await list(page).getByRole('button', { name: /#284/ }).click();
+  const feedback = page.getByLabel('反馈');
+  await detail(page).getByRole('button', { name: '反馈', exact: true }).click();
+  await expect(feedback).toHaveText(JSON.stringify({ wi: 'wi_284', profile: 'lab', workspace: home }));
+  await detail(page).getByRole('region', { name: '构建进度' }).getByRole('button', { name: '反馈这个问题' }).click();
+  await expect(feedback).toHaveText(JSON.stringify({ wi: 'wi_284', profile: 'lab', workspace: home, step: 'build' }));
 });
 
 async function openRunningItem(page: Page) {

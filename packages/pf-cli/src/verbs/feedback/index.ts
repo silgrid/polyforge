@@ -45,7 +45,9 @@ async function opContextOrNull(cli: CliContext): Promise<{ ctx: OpContext | null
   }
 }
 
-const fetchFn: fbt.Fetch = (url, init) => fetch(url, init);
+// A copy of the body is an ArrayBuffer-backed view, the body type the DOM's fetch typing also accepts (the page's
+// typecheck reads this file through the service).
+const fetchFn: fbt.Fetch = (url, init) => fetch(url, { ...init, body: init.body?.slice() });
 
 function readInput(cli: CliContext, from: string): string {
   if (from === '-') return cli.stdin.readAll().toString('utf8');

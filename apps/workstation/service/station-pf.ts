@@ -28,10 +28,11 @@ export const pfTimedOut = 'pf 未在时限内返回。';
 /** Where pf finds its CLI config (the host's Cells), its data dir and its daemon socket; the browser terminal gets them too. */
 export const pfConfigEnvironment = ['XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET'] as const;
 /**
- * The only environment pf sees: its config, data dir and daemon socket — never a service secret, nor PF_USER_ID or
- * PF_PROFILE: a page's call names its Cell, and its user is that Cell file's user_id.
+ * The only environment pf sees: its config, data dir and daemon socket, and the feedback intake a host may name —
+ * never a service secret, nor PF_USER_ID or PF_PROFILE: a page's call names its Cell, and its user is that Cell
+ * file's user_id.
  */
-const pfEnvironment = ['PATH', 'HOME', ...pfConfigEnvironment] as const;
+const pfEnvironment = ['PATH', 'HOME', ...pfConfigEnvironment, 'PF_FEEDBACK_ENDPOINT'] as const;
 
 export function pfEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(pfEnvironment.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
