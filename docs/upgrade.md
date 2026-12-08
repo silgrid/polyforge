@@ -8173,3 +8173,1141 @@ works as before.
 This changes only the page. It needs no host, AIHub or data change and has
 nothing to migrate. Going back to rc.1 restores the old behaviour: the
 pane reads once, then only on 刷新.
+
+## v0.3.0, a step asks no one: `pf step ask`, the owner wait and their keys are gone (polyforge#397, rc.3)
+
+Since rc.2 no shipped lane asked the owner while a step ran: a decision only
+a person can take parks the work item with its question, and `pf answer`
+wakes it. rc.3 removes what was left of the asking mechanism.
+
+- **`pf step ask` is gone.** `pf step ask …` answers `step: unknown
+  subcommand "ask"`, and the station refuses the `ask` verb. A step that
+  needs a person hands off `blocked` with its park (`--park question`,
+  `approval`, `human-gate` or `env`).
+- **The owner wait is gone**: the `awaiting_owner` state and event, the warm
+  window that kept an asking process resident, and the owner-wait facts.
+  `[daemon] ask_warm_window` is refused by name when a configuration file
+  still carries it (`pf config` and the station's start name the line):
+  delete the line. The `--ask-warm-window` engine flag is gone.
+- **Lane keys.** The lane key `owner_asks` and the step key `protected_stop`
+  are removed; a lane that still declares either is refused as an unknown
+  key (`WFC-111`). The shipped develop, micro and epic lanes drop their
+  `protected_stop` lines. User lanes: delete every `owner_asks:` and
+  `protected_stop:` line. The change is workflow contract 2; a contract 1
+  lane that still carries either key loads through the contract 1 adapter,
+  which drops them (see the workflow contract 2 section).
+- **Wire fields.** `pf watch --once` (and `GET /jobs/{wi}/watch`) carries no
+  `pending_question`; a job is never `needs_input`; a fleet live row
+  (`pf fleet live`) carries no `question`; `pf status` has no QUESTION
+  column. `pf answer` records `kind: "message"` lines only, and its ack has
+  no `ask_at`. A script that read any of these reads the park's reason
+  instead (`pf watch <wi> --once`).
+- **`pf workflows simulate`.** A scenario has no `ask` outcome and no `asks`
+  count, and a run never ends `awaiting_owner`. A step a person does
+  (`by: human`) hands off `blocked` with the park `human-gate` (the
+  `handoff` event names it), so its run ends `blocked`.
+- **The host page.** The 工单 page has no 「等待答复」 status filter and no
+  answer box; the AIHub dashboard has no 「等待答复」/「待我答复」 count and no
+  本机待答/他机待答 reasons.
+
+Before upgrading: no work item may be waiting for an owner's answer. Run
+`pf ops status` and `pf queue --status running`; answer or cancel any work
+item still awaiting the owner. A develop, micro or epic work item claimed
+before the upgrade keeps `protected_stop` in its contract 1 lane snapshot;
+rc.3 reads it through the contract 1 adapter, so the work item keeps
+running and the lanes need no drain (a capsule or hand-off change another
+section names still does).
+
+Rolling back to rc.2: rc.2 reads rc.3's records (message-only lines);
+rc.2's page shows 0 waiting answers. rc.3's lanes and lane snapshots declare
+contract 2, which rc.2 refuses: see the workflow contract 2 section.
+
+## v0.3.0, AIHub keeps what an analysis round found about a work item (polyforge#404, rc.3)
+
+AIHub reserves two attrs keys for the facts a work item's analysis round
+finds: `components`, the `"<repo>:<component>"` names it touches
+(deduplicated and sorted, at most 32), and `foundational`, whether it
+changes something others build on. The one way to write them is the new
+signed route `PUT /api/v1/work-items/{id}/analysis-facts`, both at once,
+from the machine holding that work item's live analysis lease; another
+machine is refused `CORE-409 ANALYSIS_LEASE_NOT_HELD`. A create, an attrs
+write (a step's `pf step hub attrs` included) and a session end carrying
+either key are refused `CORE-400 ANALYSIS_FACTS_RESERVED`. The ready
+queue's items view carries both on each row (`components` is `null` until
+written). A step agent cannot reach the route: it holds no AIHub key.
+
+Nothing is migrated: no table or column changes and no stored value
+changes shape, so there is no `deploy/sql` directory. Only a lane that
+wrote its own attrs key named `components` or `foundational` is affected;
+none of the built-in lanes does. Going back to rc.2: rc.2 has no such
+route (404) and takes both keys as plain attrs; the values written stay
+in the work item's attrs and rc.2 ignores them.
+
+## v0.3.0, an analysis compares its ticket with the project's work items and records what it waits for (polyforge#404, rc.3)
+
+A running task can list its own project's work items with `pf task queue`
+(the station route `GET /task/work-items`, task token only, read only):
+every unfinished work item and every one finished since the last release
+or 30 days ago, whichever is earlier, each with its analysis facts and
+expected paths, and for a work item this machine runs, its current step
+and changed files; `--q <keyword>` searches the older finished ones.
+Before an analysis task runs, the station clones each of the ticket's
+repositories at its default branch's head into the task's scratch
+directory and names the clones in the prompt.
+
+The report's item 4 now compares the ticket with each overlapping work
+item and ends with one line `依赖：after #N[, after #M]` or `依赖：无`. When
+the ticket is made ready — by the station's decision or by
+`pf file analysis confirm` — each `after #N` is written as the edge
+"#N blocks this ticket" before the ready move, so the claim waits for
+#N. `confirm` stops, writing nothing more, when the AIHub refuses such an
+edge (an unknown or ended work item, a cycle): correct the line and
+confirm again. A report without the line writes no edge, as before.
+
+Nothing is migrated and no stored shape changes: the edges are ordinary
+`blocks` dependencies. Going back to rc.2: rc.2 has no `GET /task/work-items`
+(404) and no `pf task queue`, does not clone, ignores the 依赖 line and
+writes no edge; edges already written stay and hold their tickets as any
+`blocks` edge.
+
+## v0.3.0, a claim waits for a busy component, a foundational work item and the project's cap (polyforge#404, rc.3)
+
+AIHub now judges three holds inside the claim's own transaction, so two
+hosts claiming at once cannot both start conflicting work items. Within a
+project, a ready work item is not claimed while:
+
+- one of its analysis `components` is taken by a work item that is
+  running, wrapping or paused;
+- it is not `foundational` and a foundational work item that is ready (on
+  a lane) or in flight shares a component with it — unless that
+  foundational work item waits on it, directly or through others;
+- the project's running and wrapping work items reach its `max_running`.
+
+A work item whose analysis wrote no components meets only the cap. A held
+claim is refused `CORE-409 CLAIM_HELD`, its detail saying what holds it —
+a host's auto-pull and `pf submit` alike. The ready queue's items view
+carries the same text on each held row as `held_by`, and a host's
+auto-pull skips such a row, logging the reason once.
+
+`max_running` is a new project field, default 8, from 1 to 1000: the
+project answer carries it and `PATCH /api/v1/projects/{p}` with
+`{"max_running": N}` sets it (a project maintainer or an admin; a step
+agent cannot reach it, it holds no AIHub key). The column ships as
+`deploy/sql/v0.3.13` (purely additive, one transaction, run-once by its
+probe — `0` once the column exists); every existing project takes 8:
+
+```sql
+-- deploy/sql/v0.3.13/upgrade.sql — the project's cap on running work items.
+ALTER TABLE projects ADD COLUMN max_running INTEGER NOT NULL DEFAULT 8
+  CHECK (max_running BETWEEN 1 AND 1000);
+```
+
+Rolling back:
+
+- A shared AIHub whose deploy fails after the switch runs the version's
+  `rollback.sql` in the same window: the column goes with the caps set
+  there, and the rc.2 binary schedules without holds.
+- A host's built-in AIHub going back to rc.2: the rc.2 `pf` does not embed
+  v0.3.13, refuses the store as `aihub-schema-newer`, and the launcher
+  restores the snapshot taken before the upgrade.
+- An rc.2 host on an rc.3 AIHub does not read `held_by`: it may still try
+  a held work item and meet `CLAIM_HELD`, recorded as a refused submit;
+  nothing is claimed twice.
+
+## v0.3.0, a release waits for a green rehearsal that covers it (polyforge#435, rc.3)
+
+A version ticket's release gate (item 2 of `## 发版门禁`) now also reads
+the release rehearsals of its branch. Once the branch carries any
+rehearsal record, the gate passes only when the latest finished rehearsal
+is green and covers the commit the release batch pins: that commit is the
+rehearsed head, or a first-parent ancestor of it with no change to a
+release path in between. Otherwise item 2 names
+`PF-RELEASE-REHEARSAL_NOT_GREEN` (no rehearsal finished, or the latest is
+not green) or `PF-RELEASE-REHEARSAL_STALE` (the latest names no repo of
+the batch, or does not cover its pin), and the ticket stays in `draft`. A
+branch with no rehearsal record requires none; the report says so.
+
+The rehearse lane now records, per repo, `covers`: the commits it vouches
+for, newest first, from its head back to the newest one that changed a
+release path (at most 500). A rehearsal recorded before this change has no
+`covers` and covers nothing, so the first release after the upgrade needs
+one new green rehearsal of the branch. This repository's release paths
+also take the host service (`apps/workstation/service/**`),
+`apps/workstation/test-host.mjs` and the client's local page interface
+(the launcher, the local workstation bridge, the browser transport, the
+renderer entry, `local-*.ts` and the client's build config), so a landing
+there fires a rehearsal at once.
+
+Nothing is migrated: the record is a work item's attrs value, no table or
+column changes and no `deploy/sql` directory ships. Going back to rc.2:
+rc.2's gate does not read rehearsals and its rehearse lane ignores
+`covers`; the field written stays in the attrs and nothing reads it.
+
+## v0.3.0, a phone's top bar has the theme menu again and shows the host's short name (polyforge#409, rc.3)
+
+A phone's top bar gains the desktop's theme menu after its four tools,
+36 px wide like them and touching them; a tap opens it and a pick is
+applied and saved at once, the same choice as 设置 › 外观. The tools keep
+rc.2's size and spacing. The host button at the left now shows the
+current host's short name beside its icon and state dot: a tailnet
+suffix (`.tailXXXX.ts.net`) is never shown, a long name is cut with an
+ellipsis, and below 370 px the icon gives way, never the name or the
+tools. The host list shows short names and addresses without the
+tailnet suffix, on a phone and in the Mac app alike.
+
+This changes only the page. It needs no host, AIHub or data change and has
+nothing to migrate. Going back to rc.2 brings the old top bar back.
+
+## v0.3.0, a Cell moves to another address of its AIHub in place (polyforge#415, rc.3)
+
+Settings › AIHub shows 修改 beside a named Cell's AIHub 地址 (a phone only
+reads it). Use it when an AIHub you reach at `http://<IP>:8080` gets an https
+domain: the Cell keeps its workspace mapping, key, ceiling and timeouts
+instead of being removed and added again.
+
+- **Same AIHub, same user only.** The new address must answer the Cell's
+  current key (`GET /api/v1/me`) with the Hub user the Cell's `identity.json`
+  records. Another AIHub, another user, an address that does not answer or
+  one another Cell already uses is refused and nothing changes. The default
+  Cell's address stays the Host's own.
+- **A Cell with work switches once idle.** Until then it refuses new submits
+  and automatic claims (`DAEMON-409`, as a key rotation does) and `pf cell
+  list` keeps showing the old address; then the Host restarts the Cell on the
+  new one. Ended capsules kept from before still name the old address in their
+  git remote; only a manual fetch in one of them fails once the old address
+  is gone.
+- **New on disk.** The pending change is recorded as `pending_server` in
+  `cells/<profile>/effective-connection.json`, written before the Cell file
+  names the address so a crash between the steps resumes it.
+
+Rolling back to rc.2: a Cell that already switched works as before. A Cell
+caught mid-change (its file on the new address, `identity.json` still on the
+old one) is refused by rc.2 with the new-profile message; put the old address
+back in its `cli-<profile>.toml` (or let rc.3 finish the switch first) and it
+serves again.
+
+## v0.3.0, the sidebar's foot keeps its icons together at the right (polyforge#417, rc.3)
+
+On a desktop the sidebar's foot now reads, from the left, 设置, 端口 and
+收起侧栏, all three together at the right end; 设置 and 端口 used to sit at
+the left with 收起侧栏 alone at the right. It stays one line at the
+narrowest sidebar, and the folded strip is unchanged. A phone's drawer
+foot is now the same two icons, 设置 and 端口 with the count of listening
+ports on its corner, at the right end, each a 44 px square, instead of
+two buttons with words. Their accessible names stay 「设置」 and 「端口」.
+
+This changes only the page. It needs no host, AIHub or data change and has
+nothing to migrate. Going back to rc.2 brings the old foot back.
+
+## v0.3.0, the sidebar's top is two cards, polyforge and 工作空间; 普通对话 is 对话 (polyforge#419, rc.3)
+
+The sidebar's four page links (工单, 记忆, 工作流, AIHub) now sit in a
+card of their own, 「polyforge」, above 「工作空间」 and in rank with it;
+对话 follows both. The polyforge card is open at first and its fold is
+kept in the host's interface state (`polyforgeFolded`), so a reload keeps
+it. A card's items — the four links, the workspaces, the rows under
+未初始化目录 and 已删除的工作空间 — no longer carry an arrow; they start
+one indent in, under the card's name, and an open workspace shows by its
+sessions under it. 「普通对话」 is now 「对话」 everywhere on the page,
+「新建普通对话」 included.
+
+The folded strip now holds three icons, polyforge, 工作空间 and 对话, in
+place of the four page links; pointing at one (or focusing or pressing
+it) opens a flyout beside the strip with that card's items, the
+workspaces' sessions and the filter included. In the Mac app's window
+mode the brand's icon and name centre in the whole brand block, beside
+the traffic lights rather than in their row.
+
+This changes only the page. It needs no host, AIHub or data change and has
+nothing to migrate. Going back to rc.2 brings the old sidebar back; an
+rc.2 page ignores `polyforgeFolded` in the saved interface state.
+
+## v0.3.0, signed step commits, a cheaper wrap, owner-word sections in the run summary, a release that keeps its event (polyforge#421, rc.3)
+
+- **Step commits name their model.** Every named step gets
+  `PF_COMMIT_TRAILER` (`Co-Authored-By: <model> via <harness>
+  <noreply@polyforge.invalid>`, the model without its provider, `default
+  model` when none is pinned) and the build skill and the fixup step ask
+  each commit to end with it. `branch_push.py` refuses to push a commit without such a line
+  (exit 1; not pushed yet, so its message can still take the line),
+  `facts.py handoff` reports it as D19 and `facts.py fixup` as X5. Merge
+  commits and the daemon's own are not judged, nor anything when the
+  variable is unset. The author stays the git identity the station's
+  `HOME` gives the repository's remote (设置 › 主机 › Git 与 GitHub).
+- **The wrap step reads a digest.** `wrap.py --digest` prints and writes
+  `artifacts/wrap/digest.json` (`pf-wrap-digest/1`): the acceptance list,
+  each stamped section's header facts with its conclusion, problems and
+  open items (a step's earlier dispatches shorter), the events, the open
+  run notes, the work item's ledger reports and the project's open items
+  by title, the review's non-blocking findings, the delivery note's head
+  and an earlier wrap, every text cut and marked. The wrap skill judges
+  from it and opens a source only where it was cut.
+- **The run summary lists owner-word sections.** `pf-run-summary/1`
+  gains a required `events` object: the stamped sections whose status is
+  `rewind`, `cancel` or `waive`, one list each, every entry a `steps`
+  entry without its status; their tokens count in the usage sums. The
+  schema tag stays: the AIHub judges only the envelope, so an rc.2 AIHub
+  stores these summaries and an rc.2 reader ignores the field.
+- **A release no longer loses its event.** A work item released because
+  another session holds it or the AIHub no longer has it
+  (`session_superseded`, `session_released`, `work_item_gone`), and a seal
+  finished locally (`seal_finished_locally`), write the event before they
+  drop the job record. A station killed between the two releases the work
+  item again at its next start, so the event may appear twice; before, it
+  could be lost.
+
+## v0.3.0, every Cell runs on the Settings › Harness credentials; [model] source is retired (polyforge#425, rc.3)
+
+A named Cell no longer declares where its model credentials come from.
+Every Cell, named or not, runs on the models and credentials set in
+Settings › Harness: pi's `auth.json` and `models.json` are copied from the
+Host `operator_agent_dir` into the Cell's own harness root, and claude
+steps run on the operator's `~/.claude`, as `shared-default` did before. A
+Cell is never closed for want of a credential source any more
+(`execution disabled: no model-credential source declared` is gone), a
+Cell added in Settings › AIHub or by writing its file executes as soon as
+it maps a workspace, with no Host restart, and the 「模型凭据来源」 row and
+its restart note are gone from Settings › AIHub.
+
+The `[model]` table is retired. A file that still carries one, in a named
+Cell's file or in `cli.toml`, loads as before and the table is never read,
+whatever it declares — a directory a Cell used to run on is no longer
+used. `pf doctor`'s config row for that file turns warn and names the
+table; delete it by hand or with `pf --profile <cell> config unset
+model.source`. `pf config set model.source` and `pf config get
+model.source` refuse with the retirement. The harness facts in `pf
+doctor --json` (`cells.<cell>.harnesses`) and `GET /status?harnesses=1` no
+longer carry `source` and `source_kind`.
+
+Rolling back to rc.2: rc.3 writes no `[model]` table, so a Cell added on
+rc.3 has none, and rc.2 starts that Cell with its execution plane closed
+(`no model-credential source declared`), its data plane serving. Before
+the rollback, add `[model]` with `source = "shared-default"` to each such
+`cli-<profile>.toml` (or set it in rc.2's Settings › AIHub and restart the
+Host). Files that kept their `[model]` table run on rc.2 as before.
+
+## v0.3.0, 主机资源 curves cover a chosen time window (polyforge#426, rc.3)
+
+The 调试 panel's 主机资源 card has a time choice beside its title: 最近 5
+分钟 (the default), 10 分钟, 15 分钟, 60 分钟, 6 小时 or 24 小时, kept per
+host in that host page's browser storage. Opening the panel now shows the
+chosen window at once instead of starting an empty curve: the host
+service samples CPU, network and disk read/write every 5 s from its start
+and keeps them in memory only (the last hour at 5 s, 24 hours as 1-minute
+averages, bounded), and `GET /api/workstation/resources?window=5m|10m|15m|1h|6h|24h`
+returns that window as `history`. Without the query the read answers as
+before. The host keeps nothing on disk: after a restart the curves start
+again, and a window that reaches back before the start says
+「自主机启动起记录（…），更早的部分留空」. Memory and disk values are
+unchanged by the window.
+
+Nothing to migrate: no AIHub, data or configuration change. Going back to
+rc.2 brings the 5-minute curve that starts when the panel opens; an rc.2
+host answers a `window` query with 400, and its own page never sends one.
+
+## v0.3.0, the analysis records each ticket's components and whether it is foundational (polyforge#431, rc.3)
+
+The pre-submit analysis report's item 1 gains a line after `组件：`:
+`底层：是（<reason>）` or `底层：否（<reason>）` — 是 when the change alters a
+shared interface, a state name, a wire protocol or a storage schema
+others build on. The `组件：` line now names each component as
+`<repo>:<component>` (a bare name on a single-repository ticket takes
+that repository). When an analysis task finishes, the station writes the
+two lines into the ticket's reserved attrs `components` and
+`foundational`, before deciding the ticket; a report without both lines
+writes neither and the station log says why. An analysis task that
+finishes without writing any report item is run once more under the same
+round; a second empty run sends the ticket to needs_owner with the reason
+and the run's last words, instead of the bare incomplete-report question.
+
+This repository's `.polyforge/verify-scope.conf` divides it into 17
+components (one per package and app part, the station's analysis apart
+from the rest of the station) instead of 7, so a ticket's component count
+for the plan-review rule may be higher than before.
+
+Nothing is migrated and no stored shape changes. Going back to rc.2: rc.2
+ignores the 底层 line and the qualified names (it reads only the count),
+never writes the facts, and does not retry an empty analysis; facts
+already written stay in attrs, unread.
+
+## v0.3.0, workflow contract 2: a contract 1 lane runs through an adapter (polyforge#437, rc.3)
+
+The workflow contract moves from 1 to 2: contract 2 removes the lane key
+`owner_asks` and the step key `protected_stop` (a step no longer asks the
+owner at run time). Every shipped lane now declares `contract: 2`, and the
+lane schema is `workflows/_schema/workflow-2.schema.json`.
+
+- **A contract 1 lane still loads.** The daemon implements contract 2 and
+  reads contract 1 through an adapter: before the loader judges a
+  `contract: 1` lane, the adapter drops `owner_asks` and every
+  `protected_stop`. Nothing replaces either: a step that needs a person
+  hands off `blocked` with its park and the work item waits until someone
+  answers, and a gate is protected on its own. Every other rule applies as
+  to a contract 2 lane.
+- **What cannot be rewritten.** The adapter rewrites `workflow.yaml` only.
+  A step definition or skill that still runs `pf step ask` fails at that
+  call (`step: unknown subcommand "ask"`); the step header's blocked
+  hand-off applies. Rewrite such text to hand off `blocked` with a park.
+- **Where it shows.** `pf workflows check` warns `WFL-101` once per adapter
+  note (the lane still passes), and `pf --json workflows show` carries
+  `adapted: {from, notes}`. Move a user lane to contract 2 by deleting its
+  `owner_asks:` and `protected_stop:` lines and setting `contract: 2`.
+- **The window.** The daemon loads the current contract and the one before
+  it (`MinContractVersion`). An older lane is refused `WFC-102` naming this
+  section; a newer one stays `WFC-101`. `pf --json version` and `GET
+  /status` report the range as `contract: {min, max}`.
+- **A `contract` park says which way.** A work item whose lane snapshot
+  this release cannot run still parks with kind `contract`; the reason now
+  tells an earlier release's snapshot (no contract, a retired one, a
+  `workflow.md`, or keys the adapter does not drop: cancel and re-file it,
+  naming this section) from a newer release's (a newer contract, or keys
+  this release does not know yet: upgrade pf).
+
+Work items in flight: no drain for the lanes. A work item claimed before the
+upgrade keeps its lane snapshot of contract 1, and the adapter reads it, so
+it keeps running instead of parking with kind `contract`. The capsule and
+hand-off formats need their own drain where another section says so.
+
+Rolling back to rc.2: rc.2 implements contract 1 alone. A lane that declares
+`contract: 2` is refused there (`WFC-101`), and a work item rc.3 claimed
+keeps a contract 2 snapshot, which rc.2 parks with kind `contract` naming
+both versions; cancel and re-file it after the rollback, or let it finish
+before rolling back. A user lane moved to contract 2 must go back to
+`contract: 1` to run on rc.2 (it carries neither removed key, so only the
+number changes).
+
+## v0.3.0, environment declarations: `.polyforge/envs/<name>.json` (polyforge#449, rc.3)
+
+A repository may now declare the environments it can be deployed to, one
+file each: `.polyforge/envs/<name>.json`, `"format": "pf-env/1"` — the
+kind (`personal`, `shared`, `production`), the `deploy` command and its
+bound, optional `health`, `teardown` and (shared only) `e2e`, and the
+names and purposes of the `vars` and `credentials` the host supplies.
+The file holds how, never where or the keys (docs/reference/config.md,
+「`.polyforge/envs/<name>.json` — environment declarations」). This
+release only reads and checks declarations; nothing deploys yet.
+
+- The build hand-off gate (`facts.py handoff`) has an item D18: a
+  secret-shaped literal in any file a change leaves under
+  `.polyforge/envs/`, or a declaration `pf-env/1` refuses (an unknown key
+  or value, a bad name), refuses the hand-off; an address-shaped literal
+  (an IP, a URL's host, a `user@host`, a home path; loopback never
+  counts) is a notice in `details.env_notices` and the summary.
+- `pf doctor` has a row `environment declarations` after `host
+  prerequisites`: `fail` for a refused declaration, `warn` for an
+  address-shaped literal, `pass` otherwise (also when no mapped
+  repository declares one).
+
+Nothing to migrate: no AIHub, data or configuration change, and a
+repository without `.polyforge/envs/` sees only the new `pass` row.
+Going back to rc.2 drops the doctor row and the gate item; rc.2 never
+reads `.polyforge/envs/`.
+
+## v0.3.0, deploying a personal environment: `pf ops envs` (polyforge#450, rc.3)
+
+A personal environment a repository declares (`.polyforge/envs/<name>.json`,
+`"kind": "personal"`) can now be deployed from this host:
+`pf ops envs deploy <env> [--commit <c>] [--wi <wi>]`. The station reads
+the declaration at the commit from its own bare copy of the project's
+repositories, runs `deploy` and then `health` in a temporary checkout,
+and answers `ok`, `failed` or `timeout` with the redacted tail of the
+output (docs/reference/commands.md, 「`pf ops envs`」).
+
+- This host's values live in `~/.config/polyforge/envs/<project>.<env>.vars`
+  and `.credentials`, `0600` JSON files written only by `pf ops envs set
+  <env> NAME=VALUE` and `pf ops envs credential set <env> NAME` (the value
+  from stdin). A file others can read is refused. They are not committed,
+  not sent to the AIHub and not in a migration package: set them again on
+  a new host.
+- A credential reaches only the deploy's processes; output is redacted
+  before it is kept or answered, and `--wi` appends only `env`, `kind`,
+  `commit`, `result`, `at` and `machine` to the work item's attrs
+  `env_deploy`.
+- A `shared` or `production` environment is refused here; a deploy cut by
+  a station stop is marked `interrupted` at the next start and never run
+  again by itself.
+- New station routes `GET /ops/envs`, `GET /ops/envs/show`,
+  `POST /ops/envs/{set,credential,deploy}`, for a human session only.
+- New data under the data dir: `envs/` (bare copies, last-deploy records,
+  redacted logs).
+
+Nothing to migrate: no AIHub schema or data change (`env_deploy` is an
+ordinary attrs key). Going back to rc.2 drops `pf ops envs` and its
+routes (`DAEMON-404`); rc.2 never reads `envs/` in the data dir or the
+config dir — remove them by hand if wanted — and shows `env_deploy` as
+any other attrs key.
+
+## v0.3.0, environments in the lanes: `pf step env deploy`, develop's smoke deploy, integrate's e2e (polyforge#451, rc.3)
+
+A step can now have the station deploy a declared environment for its own
+work item: `pf step env deploy <env>` deploys at the work item's commits
+(each capsule clone's HEAD) with this host's values and records the outcome
+on the work item (attrs `env_deploy`); the step gets the outcome and the
+redacted tail, never a value (docs/reference/commands.md, 「`pf step`」).
+
+- A `personal` environment runs deploy and health; a `shared` one runs
+  deploy, health and e2e under the project's AIHub lease of the new kind
+  `env` (300 s, renewed while the run lasts, one run across every host),
+  then its teardown whatever came of it; a `production` one is refused. A
+  host without the environment's values answers `skipped` and runs nothing.
+- develop: the build step's new parameter `env_smoke` (default empty)
+  names a personal environment the build deploys once at its close —
+  evidence on the work item, never a gate of the hand-off. Set it with
+  `steps.<project>.build.params.env_smoke` in the workspace config.
+- integrate: the full-gate step's new parameter `e2e_env` (default empty)
+  names a shared environment: once every repo passed, and before any green
+  tag, the gate deploys the batch's pins there and runs its e2e. A red e2e
+  is a red batch (no green tag): it goes to the fix ticket for the reds no
+  landing is blamed for (`env_or_flaky`), or counts as a known red when
+  one carries it. The gate's result records `details.e2e`, the batch's
+  record `e2e`. A skip or a held environment leaves the gate not judged.
+- New step call verb `env.deploy` (step agents only).
+
+Nothing to migrate: no AIHub schema change — the lease kind lives in the
+server's built-in table, and `e2e` and `env_deploy` are ordinary attrs
+keys. Going back to rc.2: an rc.2 AIHub refuses the kind `env`
+(`CORE-400`), so a shared environment's deploy fails with that named and
+the integrate gate stays not judged; an rc.2 station refuses the verb
+(`no pf step verb "env.deploy"`); an rc.2 lane declares neither
+parameter — remove `env_smoke` and `e2e_env` from the workspace config
+before going back.
+
+## v0.3.0, the step mark says how the previous step ended (polyforge#452, rc.3)
+
+- **`current_step` carries `last`.** As each step starts, the station now
+  writes `{step, since, machine, last}`: `last` is `{step, outcome,
+  ended_at}`, how the step before it ended (`done`, `fixup`, `fail` or
+  `rewind`). The first step a station runs for a work item after its own
+  start carries no `last`. AIHub refuses a `last` of another shape
+  (`CORE-400`).
+- **The `attrs_written` event of a `current_step` write carries the
+  value.** The work item's events now replay its step history: each mark's
+  `last`, then the step it starts; the last step's end is the session's
+  end. Other keys' events are unchanged.
+- **Rollback to rc.2.** No stored data changes shape for an rc.2 AIHub: it
+  reads the extra `last` and `value` without complaint. An rc.2 AIHub
+  refuses an rc.3 station's mark that carries `last` (`CORE-400`); the
+  station logs the refusal and the step goes on, as with any failed mark.
+
+## v0.3.0, feedback becomes a GitHub issue the user submits (polyforge#467, rc.3)
+
+A problem report to the harness maintainers is a public GitHub issue on
+the harness repository, submitted by the user with their own GitHub
+account; polyforge sends nothing itself. `pf feedback preview` gathers
+the draft as before (versions, the system and container engine, a work
+item's state, steps and recent events, a log's tail; the conversation and
+code changes only when asked for). `pf feedback issue --from FILE|-`
+checks the reviewed draft for secret-shaped text (`CORE-422` naming the
+item) and prints a prefilled new-issue link; a body too long for the link
+is cut and the rest is printed below it, to paste into the issue. The
+user's own issues there are their report list. The routing skill's
+`feedback` verb shows the draft, says the issue is public and hands over
+the link on the user's yes (still 19 routing verbs).
+
+The host page's 反馈 dialog says 「将公开发布到 GitHub」, and 「到 GitHub 提交」
+opens the prefilled page (the desktop app hands it to the system browser;
+it lets through only that page and the user's issue list); a rest too
+long for the link goes to the clipboard. 设置 › 帮助与反馈 › 「我的反馈」
+links to the user's GitHub issues. A screenshot is pasted on the GitHub
+page.
+
+Nothing of this release's earlier feedback design ships: no
+`pf feedback send` or `pf feedback list`, no AIHub feedback intake
+(`--feedback-project`, its tables, `deploy/sql/v0.3.12`), no install
+feedback key, no local outbox and no station resend; `PF_FEEDBACK_ENDPOINT`
+and `PF_BUILD_FEEDBACK_ENDPOINT` mean nothing.
+
+Rolling back to rc.2: rc.2 has no `pf feedback` and no 反馈; nothing on
+disk or in the AIHub changes with this release's feedback.
+
+## v0.3.0, a work item runs on its executor's primary host (polyforge#468, rc.3)
+
+A work item now runs on the host of the person it belongs to. Its
+**executor** is its `assignee`; with none, the user its `attrs.claim_for`
+names; with neither, its reporter. Each user has one **primary host**: the
+first machine they register, until they name another. AIHub judges this
+inside the claim's own transaction, before the component, foundational and
+`max_running` holds: a machine other than the executor's primary host is
+refused `CORE-409 CLAIM_HELD`, its detail `waits for the primary host <m>
+of its executor <name> (<usr>)` — a host's auto-pull and `pf submit` alike.
+When the primary host is offline the work item waits; nothing hands it to
+another host. A user who registered no machine holds nothing, and their
+work items go to any host.
+
+- Change the executor: `pf file edit <wi> --assignee <usr_id>` (`""`
+  clears it: back to the reporter), on a work item in draft, needs_owner
+  or ready; `PATCH /api/v1/work-items/{id}` takes `assignee`. A claim
+  still sets the assignee to the claimant.
+- Change your primary host: `pf machines primary <machine>` names a
+  machine you operate (`PUT /api/v1/machines/{id}/primary`); `pf machines
+  primary` alone shows it, and `GET /api/v1/me` carries it as
+  `primary_machine_id`. A step agent reaches neither: it holds no AIHub
+  key.
+- The ready queue's items view takes `?machine=<id>`: each row's
+  `held_by` then also says when it waits for its executor's primary host.
+  A host's auto-pull asks for its own machine and skips such rows.
+
+The host's ten-minute head start for the reporter's host (`pull-ready`'s
+`reporter_grace_minutes`, and the per-minute read of which hosts are up)
+is gone: the primary host rule replaces it.
+
+The column ships as `deploy/sql/v0.3.14` (one transaction, run-once by its
+probe — `0` once the column exists). No machine row records when it
+registered, so the upgrade gives a user who operates machines, among those
+heard from in the last day, the one inserted first; when none was heard
+from, the one heard from last. Check yours with `pf machines primary`
+after the upgrade:
+
+```sql
+-- deploy/sql/v0.3.14/upgrade.sql — each user's primary machine.
+ALTER TABLE users ADD COLUMN primary_machine_id TEXT;
+
+UPDATE users SET primary_machine_id = COALESCE(
+  (SELECT m.id FROM machines m
+    WHERE m.operator_id = users.id
+      AND m.last_heartbeat_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')
+    ORDER BY m.rowid LIMIT 1),
+  (SELECT m.id FROM machines m
+    WHERE m.operator_id = users.id
+    ORDER BY m.last_heartbeat_at DESC, m.rowid LIMIT 1));
+```
+
+Rolling back:
+
+- A shared AIHub whose deploy fails after the switch runs the version's
+  `rollback.sql` in the same window: the column goes, and the rc.2 binary
+  lets any host claim.
+- A host's built-in AIHub going back to rc.2: the rc.2 `pf` does not embed
+  v0.3.14, refuses the store as `aihub-schema-newer`, and the launcher
+  restores the snapshot taken before the upgrade.
+- An rc.2 host on an rc.3 AIHub asks the ready queue without `machine`:
+  it may try a work item another host executes and meet `CLAIM_HELD`,
+  recorded as a refused submit; nothing is claimed twice.
+
+## v0.3.0, the daemon runs no schedules (polyforge#469, rc.3)
+
+- **The schedule mechanism is gone.** A host runs no built-in schedule
+  any more (`pull-ready`, `alerts-scan`, `branch-sweep`, `prep-cascade`,
+  `parent-wrap`, `followup-sweep`, `stall-watch`, `stall-local`,
+  `integrate-trigger`, `l3-rehearsal`, `release-ticket`, `release-gate`),
+  and user schedules go with it: `pf ops schedules`, a workspace's
+  `.polyforge/schedules/`, `pf workflows publish|clone|install|uninstall`
+  of a schedule (`--project` is gone from `pf workflows`), the schedule
+  contract and its schema. `pf workflows validate` judges lanes and
+  rehearsal declarations only.
+- **No auto-pull either.** A host no longer claims ready work by itself:
+  the auto-pull timer and `pf ops auto` are gone (polyforge#475 below).
+  Until the butler ships, ready work runs when someone pulls it, `pf ops
+  pull`, or submits it, `pf submit <wi>`.
+- **What is no longer automatic.** A silent host's work item is returned
+  with `pf ops end-session`; a dead blocker's dependents and a parent
+  whose children finished are handled by AIHub itself (below); integration batches, rehearsals and version
+  tickets are filed by a person (or by the butler once it ships); `pf file release check` judges the gate
+  and writes nothing. The merge step still deletes a landed ticket branch
+  where `.polyforge/branch-sweep.conf` says `delete=true`; a canceled
+  work item's branch is no longer deleted. No host raises an alert any more (a
+  silent machine, a rate-limiting model): `pf fleet alerts` lists the
+  records an earlier host opened.
+- **The AIHub registry keeps lanes only.** A publish or a catalog read
+  naming `kind=schedule` is `CORE-400`, the per-project install routes
+  (`/api/v1/projects/{id}/workflows…`) are gone, and so is the `schedule`
+  lease kind. Workflows an earlier AIHub kept as schedules stay in the
+  store, never listed and never run (no `deploy/sql` change).
+- **`pf ops end-session`'s usage line** names every caller the AIHub
+  admits: admin, maintainer, or a project writer operating the holder's
+  machine.
+
+Nothing to do before upgrading. Left over and safe to delete by hand: a
+host's `<data-dir>/schedules/`, `schedule-confirmations.json`,
+`landing-cache/`, `rehearsal-cache/` and `branch-sweep/`; a workspace's
+`.polyforge/schedules/` (`pf doctor` now lists it as an entry outside the
+workspace layout). A `.polyforge.yaml` with a `schedules:` section is
+refused as an unknown key, as on rc.2.
+
+Rolling back to rc.2: its Bundle carries its own schedules and data-dir
+files again, and the AIHub's data is unchanged. An rc.2 host on an rc.3
+AIHub cannot take a schedule's lease or read a project's schedule
+installs: its locked schedules' runs fail and installed ones do not load,
+while its other built-in schedules run.
+
+## v0.3.0, AIHub moves a dead dependency's dependents and closes finished parents itself (polyforge#470, rc.3)
+
+Two moves a host's built-in schedules made once a minute or every ten
+minutes are now made by AIHub, in the transaction of the status change
+that calls for them:
+
+- **A ready work item whose `blocks` blocker failed or was canceled** moves
+  to `needs_owner` (note `前置票取消或失败`, no actor) with a comment by the
+  person or host that closed the blocker, naming the three ways on. The
+  same holds when such a work item is moved into ready again while the edge
+  stands: it goes straight back to `needs_owner`. Remove the edge first
+  (`pf file dep rm <blocker> <work item>`), then confirm it.
+- **A ready parent with no lane whose children all finished, none failed**,
+  is closed `done` (a `work_item_closed` event with no actor, its note one
+  line per child) as its last child closes, or as it is moved into ready.
+  A failed child still leaves the parent to a person.
+
+Nothing is stored differently and no wire shape changes; no step is needed
+on upgrade. Rolling back to rc.2 brings the built-in schedules back, which
+make the same moves again a minute later.
+
+## v0.3.0, a step with no usable model waits and retries instead of parking (polyforge#471, rc.3)
+
+When a model error leaves a step with no candidate model to switch to, the
+work item no longer parks with `no usable model: …`. It stays running and
+retries the step's first candidate in a new conversation after 5, 10, 20,
+40, then every 60 minutes. Rate limits are unchanged: the third in a row on
+one model still switches to the next candidate.
+
+- **Each wait is a `model_wait` event** in the station's event log: the
+  step, the cause and reason, the model that died, the candidate it will
+  retry, the count and the next try (`until`). A restart serves what is
+  left of the same wait (the event again, with `resumed: true`).
+- **The count and the next try live in the capsule**: `execution.json`
+  gains `model_waits` and `model_wait_until` under the step's
+  `supervision`. A station restart or a kill -9 neither restarts the count
+  nor shortens a wait. The owner's continue of a blocked step resets the
+  count.
+- **A waiting work item holds its job slot** while it waits, as any running
+  one does. `pf pause` then `pf cancel` ends it; an edit of the step's
+  `models` in `.polyforge.yaml` applies at the next try.
+- **Work items rc.2 parked with `no usable model: …`** stay parked after
+  the upgrade: `pf answer` them (or `pf cancel`).
+- **Rolling back to rc.2**: rc.2 ignores the two new fields. A work item
+  that was waiting is dispatched again on rc.2 at once, on the head of the
+  list; a later chain-end death parks it the rc.2 way.
+
+## v0.3.0, the merge step deletes the landed ticket branch (polyforge#472, rc.3)
+
+- **Where `.polyforge/branch-sweep.conf` says `delete=true`, the delivery
+  lanes' merge step now deletes the ticket branch it just landed.** Right
+  after every PR landed, `merge.py` reads the setting from the target
+  branch and deletes each repository's ticket branch from the remote —
+  compare-and-set on the landed head, only when that head is in the
+  target branch. The merge result's `details.repos[]` gains
+  `branch_deleted` (the head it went at; the summary names the push that
+  brings it back) or `branch_kept` (why it stays). A refused or failed
+  deletion is recorded there and in the summary and never fails the step.
+- **Nothing to do for a repository without the file or with
+  `delete=false`**: its branches stay, as before. The file takes
+  `delete=` alone: a `canceled_days=` line left from the retired
+  branch sweep makes the read fail and the merge step keeps the branch
+  (recorded in its result) — delete the line.
+- **Rollback to rc.2.** No stored format changes: an rc.2 merge step
+  simply deletes nothing, and an rc.2 reader of the merge result ignores
+  the two extra keys. A branch deleted by rc.3 is pushed back with the
+  command the result names.
+
+## v0.3.0, a host runs its installed lanes; a work item is pinned at its first claim (polyforge#473, rc.3)
+
+A host's lanes now live on the host: `<data-dir>/workflows/`, the workflows
+dir its engine runs. The host Bundle ships its release's lanes again, as
+factory lanes beside the shared tree and their official set
+(`workflows/_official.json`); every engine start brings them in.
+
+- **First start after the upgrade.** The station copies the factory lanes,
+  `_butler/`, `_shared/`, `_schema/`, `_authoring/` and `_official.json` into
+  `<data-dir>/workflows/` and records them in `_installed.json`. Nothing to
+  do by hand. A development checkout's `workflows/` (no `_official.json`) is
+  still run as it is.
+- **Later upgrades.** A lane nobody changed follows the release. A lane
+  edited on the host is kept as it is; `_installed.json` notes the newer
+  factory version, and the owner restores the factory lane or keeps theirs.
+  Lanes the owner added, and factory lanes a release stops shipping, stay.
+  The butler's handbook (`_butler/`) is kept the same way: an edit stays
+  and the owner may restore the factory version.
+  A start cut short (kill -9, power loss) leaves only `.tmp-` entries; the
+  next start removes them and finishes.
+- **A lane that does not load** (for example an edited lane with a mistake)
+  no longer stops the engine: the daemon log names it and a claim on it is
+  refused. Before, any built-in lane that did not load refused the start.
+- **Pins.** A bind (`pf file create --bundle`, the page, `pf file edit
+  --bundle`, a step's `pf step hub file --lane`) writes no `lane_pin`. The
+  first claim writes `{source: installed, name, hash}` (or `{source:
+  workspace, name, hash}`), the content hash of the lane the claiming host
+  ran. AIHub refuses `builtin` and `public` pins on every write
+  (`CORE-400`).
+- **Queued work items pinned by an earlier release** (`builtin:<lane>` or
+  `public:<lane>@vN`) run the host's installed lane of that name, edited or
+  not, and the claim records a `lane_changed` event (the old pin → the
+  hash it ran). A host without a lane of that name refuses the claim
+  (`WFC-123`: create the lane on the workflows page or restore the factory
+  lane of that name) and the work item stays queued.
+- **The engine no longer reads public workflows.** It neither fetches pinned
+  versions from AIHub nor checks `lane-confirmations.json`; the `lanes/`
+  cache and that file stay on disk untouched. `pf workflows --json` and
+  `validate` name the installed lanes' source `installed` (was `builtin`).
+- **Run summaries** carry `lane.source` `installed` or `workspace`, and
+  `lane.version` is always `null`; AIHub refuses another source.
+
+**Upgrade and roll back the AIHub and its hosts together.** An rc.2 host
+backfills a `builtin` pin on every first claim; an rc.3 AIHub refuses it
+(`CORE-400`), so an rc.2 host cannot claim from an rc.3 AIHub, and an
+rc.3 host's run summaries and pins are refused by an rc.2 AIHub.
+
+Rolling back to rc.2: rc.2 ignores `<data-dir>/workflows/` and runs its own
+Bundle's lanes. A work item filed under rc.3 and never claimed carries no
+pin and runs on rc.2 as before. One an rc.3 host already claimed carries
+`{source: installed, …}`, frozen by that claim: an rc.2 host refuses its
+claim (`WFC-123`: a lane source it does not know) and it stays queued —
+cancel and file it again, or upgrade again. An rc.2 AIHub refuses such a
+pin on a write and refuses an rc.3 run summary (`CORE-400`). No AIHub
+table or column changed.
+
+## v0.3.0, AIHub keeps no lane: the workflow registry, the market and `pf workflows publish|clone|install|uninstall|delete|market` go (polyforge#474, rc.3)
+
+AIHub no longer serves a workflow catalog, publish, lane install, repin or
+market: every `/api/v1/workflows*`, `/api/v1/workflow-archives/*`,
+`/api/v1/lane-installs*`, `/api/v1/work-items/{id}/repin` and
+`/api/v1/market*` route answers the router's 404, and
+`PF_AIHUB_REGISTRY_PUBLISH` is no longer read. The registry's tables and
+rows stay in the store, unread (no `deploy/sql` version: an AIHub of an
+earlier release rolled back onto the store still finds them).
+`work_items.lane_pin` is the work item's own record and stays.
+
+`pf workflows` keeps the listing, `validate`, `show`, `check` and
+`simulate`; `publish`, `clone`, `install`, `uninstall`, `delete`,
+`market`, the listing's `--public` and `--installs` and `show
+<name>@v<N>` are gone. The listing names each installed lane's `state`
+(`factory`, `modified`, `update`, `user`, `retired`) on a host whose
+release installs its lanes. `pf doctor`'s `workflow lanes` and `lanes
+available` rows judge the installed lanes and the workspaces' user lanes
+only; `lanes available` no longer points at `pf workflows market --init`.
+
+The host page's 工作流 edits this host's installed lanes: a draft named
+like an installed lane and started from it edits that lane, and
+「保存到已安装」 replaces it once the owner ticked every script and
+high-risk key of a fresh review (looser access among them — the
+`<data-dir>/lane-confirmations.json` of earlier releases is no longer read
+and stays as it is). An edited factory lane is restored to its factory
+version (its diff shown first) or kept when a newer factory version
+waits; the owner's own lanes and factory lanes a release stopped shipping
+are removed — a factory lane the release ships is never removed. The
+page's 工作流市场, 初始化车道, public workflow details, install and
+upgrade dialogs, the one-time migration of dev.30's published lanes and
+the work item's 确认并继续 are gone, with their host routes
+(`/api/public-workflows/*`, `/api/workflow-installs*`,
+`/api/workflow-market*`, `/api/workflow-migrations`,
+`/api/workflow-confirmations`, a draft's `…/publish`); a draft's
+`published` record reads as never saved. 设置 › 使用偏好 › 入门 has three
+steps again.
+
+The release kit has no `lanes` step: a host installs its own release's
+lanes. A release config's `PF_RELEASE_AIHUB_ORIGIN` and
+`PF_RELEASE_AIHUB_ADMIN_KEY` are accepted and ignored; delete them.
+
+Rolling back to rc.2 restores its registry routes over the tables left in
+place. As with the installed lanes (polyforge#473), the AIHub and the hosts
+go up and down together.
+
+## v0.3.0, the butler's source; a host pulls only when asked (polyforge#475, rc.3)
+
+- **No auto-pull of its own.** A host no longer looks at the ready queue
+  by itself: the 5-second timer, `pf ops auto on|off` and the station's
+  `--auto` launch flag are gone, and `POST /ops/config` with `auto` is refused
+  `DAEMON-400`. `pf ops pull [--project P]` pulls once now — what it
+  enqueued and what it left to another host (`POST /ops/pull` answers
+  `{"enqueued":[…],"held":[{"work_item","reason"}]}`); the butler runs it
+  every few seconds. **Until the butler ships, nothing claims ready work
+  automatically**: run `pf ops pull`, or `pf submit <wi>`. `pf ops status`
+  and the machines heartbeat still say `auto` — while a pull arrived in
+  the last minute. A host's `daemon-state.json` is no longer read or
+  written (it stays for a rollback; delete it by hand once on rc.3).
+- **The butler's source.** A work item records `source` `butler` when pf
+  runs as the butler (`PF_ACTOR=butler`; the station's `/aihub` proxy
+  keeps that stamp, any other create through it is `ai`). Only a
+  `butler` create with a lane is filed `ready` (`CORE-400
+  READY_NEEDS_BUTLER`, renamed from `READY_NEEDS_SCHEDULE`); a new
+  `schedule:<name>` source is refused, older rows keep theirs and `pf
+  queue --source schedule` still lists them. A step that names
+  `claim_for` on the butler's work item files its fix as `butler` too. A
+  person approves the butler's work items as an AI's, save such a fix;
+  its batch and rehearsal tickets are filed `ready`. `pf file create
+  --ready --idem <key>` is the butler's only: on a lane the project's
+  `.polyforge/butler.conf` lists (`ready_lanes=`; nothing declared,
+  nothing is filed ready), from the user's primary host. The butler is
+  refused `pf aihub`, `pf config set|unset`, `pf ops drain`, `pf file
+  release`, `pf api-keys` and `pf users`.
+
+The source column's CHECK ships as `deploy/sql/v0.3.15` (one transaction,
+run-once by its probe — `0` once the CHECK admits `butler`). SQLite cannot
+change a CHECK in place, so `work_items` is rebuilt with every row's bytes
+kept:
+
+```sql
+-- deploy/sql/v0.3.15/upgrade.sql — the butler's work-item source.
+CREATE TABLE work_items_v0315 (
+  id           TEXT PRIMARY KEY,
+  seq          INTEGER NOT NULL,
+  project_id   TEXT NOT NULL REFERENCES projects(id),
+  goal         TEXT NOT NULL,
+  content      TEXT,
+  parent_id    TEXT REFERENCES work_items(id),
+  status       TEXT NOT NULL DEFAULT 'draft'
+               CHECK (status IN ('draft','needs_owner','ready','running','paused',
+                                 'parked','wrapping','done','canceled','failed')),
+  priority     TEXT NOT NULL DEFAULT 'normal'
+               CHECK (priority IN ('low','normal','high','urgent')),
+  milestone    TEXT,
+  labels       TEXT NOT NULL DEFAULT '[]',
+  attrs        TEXT NOT NULL DEFAULT '{}',
+  reporter     TEXT NOT NULL REFERENCES users(id),
+  assignee     TEXT REFERENCES users(id),
+  waiting_on   TEXT,
+  bundle_name  TEXT,
+  source       TEXT NOT NULL DEFAULT 'human'
+               CHECK (source IN ('human','ai','butler') OR source GLOB 'schedule:[a-z]*'),
+  repo_inventory TEXT,
+  lane_pin     TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL,
+  closed_at    TEXT,
+  session_hash        TEXT,
+  session_fingerprint TEXT,
+  session_machine     TEXT,
+  session_started_at  TEXT,
+  clean_pause         INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (project_id, seq)
+);
+INSERT INTO work_items_v0315 (id, seq, project_id, goal, content, parent_id, status, priority,
+  milestone, labels, attrs, reporter, assignee, waiting_on, bundle_name, source, repo_inventory,
+  lane_pin, created_at, updated_at, closed_at, session_hash, session_fingerprint, session_machine,
+  session_started_at, clean_pause)
+SELECT id, seq, project_id, goal, content, parent_id, status, priority,
+  milestone, labels, attrs, reporter, assignee, waiting_on, bundle_name, source, repo_inventory,
+  lane_pin, created_at, updated_at, closed_at, session_hash, session_fingerprint, session_machine,
+  session_started_at, clean_pause
+  FROM work_items;
+DROP TABLE work_items;
+ALTER TABLE work_items_v0315 RENAME TO work_items;
+CREATE INDEX idx_wi_status     ON work_items(status, priority DESC, created_at);
+CREATE INDEX idx_wi_assignee   ON work_items(assignee) WHERE status IN ('running','paused','parked','wrapping');
+CREATE INDEX idx_wi_waiting_on ON work_items(waiting_on) WHERE waiting_on IS NOT NULL;
+CREATE INDEX idx_wi_parent     ON work_items(parent_id) WHERE parent_id IS NOT NULL;
+CREATE INDEX idx_wi_milestone  ON work_items(project_id, milestone) WHERE milestone IS NOT NULL;
+CREATE TEMP TABLE work_items_v0315_fk_check (violations INTEGER NOT NULL CHECK (violations = 0));
+INSERT INTO work_items_v0315_fk_check (violations)
+SELECT COUNT(*) FROM pragma_foreign_key_check('work_items');
+DROP TABLE work_items_v0315_fk_check;
+```
+
+Rolling back:
+
+- A shared AIHub whose deploy fails after the switch runs the version's
+  `rollback.sql` in the same window: the table goes back to the older
+  CHECK and a `butler` row becomes `ai` (the older binary asks a person
+  to approve it).
+- A host's built-in AIHub going back to rc.2: the rc.2 `pf` does not embed
+  v0.3.15, refuses the store as `aihub-schema-newer`, and the launcher
+  restores the snapshot taken before the upgrade.
+- An rc.2 host keeps its own auto switch and timer (its
+  `daemon-state.json` is as it left it); an rc.2 `pf ops auto` against an
+  rc.3 station is refused `DAEMON-400`.
+
+## v0.3.0, nobody concludes a run note any more (polyforge#476, rc.3)
+
+Run notes stay what a step recorded and how the wrap marked it; the
+person's conclusion on top of them is gone.
+
+- **Marks.** The wrap marks a note `handled`, `follow_up` or `dropped`;
+  `pending` is gone (`pf step note mark --as pending` and its Chinese name
+  待确认 are refused `DAEMON-400`, AIHub refuses the state `CORE-400`). A
+  note the wrap leaves open gets its kind's default: `decision` →
+  `handled`, every other kind → `follow_up`. A choice or doubt a person
+  still has to decide is a follow-up of the ledger whose title says what
+  is to be decided. The note kind `question` (待确认 as a kind name) stays.
+- **Gone:** `pf file note resolve` (agree, defer, disagree),
+  `pf file note list --unresolved` and `--related`, `POST
+  /api/v1/notes/{nid}/resolve`, a work item create's `resolves_note`
+  (now an unknown field the create ignores), `GET /api/v1/notes`'s
+  `related` and `state=unresolved`, the note fields `resolution_reason`,
+  `resolved_by`, `resolved_at`, `resolved_basis`, `followup_wi`,
+  `defer_milestone`, `defer_wi`, and the host page's 「待确认」 tab, its
+  `/api/polyforge/notes` routes and the jobs button's amber mark.
+  `pf file note list [<id>] [--project P] [--milestone M] [--state S]`
+  and a work item detail's 运行记录 remain, read-only.
+- **Release gate.** Item 3 is now 「没有待人回答或搁置的票」: no ticket of
+  the milestone other than the version ticket is `needs_owner` or
+  `parked`. Item 5 is 「每个人工核对项都有记录」: every `[人工核对]`
+  acceptance item of a done ticket has its run note titled
+  `人工核对 ACn`, whatever its mark (what the check found is written in
+  the record).
+- **A relaxed gate's approval.** A `pf-relax:` exception cites
+  `approval=decided:<n>` only; `approval=note:<id>` (a note a maintainer
+  agreed to) is a hit now.
+
+The store change ships as `deploy/sql/v0.3.16` (one transaction, run-once
+by its probe — `0` once `wi_notes` has no `resolution_reason`). Every note
+that was `pending`, `agreed`, `disagreed` or `deferred`, or carried a
+conclusion, is copied first (its id, state and the seven conclusion
+columns) to `wi_notes_v0316_bak`, then becomes `handled`:
+
+```sql
+-- deploy/sql/v0.3.16/upgrade.sql — run notes without a person's conclusion.
+CREATE TABLE wi_notes_v0316_bak (
+  id                TEXT PRIMARY KEY,
+  state             TEXT NOT NULL,
+  resolution_reason TEXT,
+  resolved_by       TEXT,
+  resolved_at       TEXT,
+  resolved_basis    TEXT,
+  followup_wi_id    TEXT,
+  defer_milestone   TEXT,
+  defer_wi_id       TEXT
+);
+INSERT INTO wi_notes_v0316_bak (id, state, resolution_reason, resolved_by, resolved_at, resolved_basis,
+  followup_wi_id, defer_milestone, defer_wi_id)
+SELECT id, state, resolution_reason, resolved_by, resolved_at, resolved_basis,
+       followup_wi_id, defer_milestone, defer_wi_id
+  FROM wi_notes
+ WHERE state IN ('pending','agreed','disagreed','deferred')
+    OR resolution_reason IS NOT NULL OR resolved_by IS NOT NULL OR resolved_at IS NOT NULL
+    OR resolved_basis IS NOT NULL OR followup_wi_id IS NOT NULL
+    OR defer_milestone IS NOT NULL OR defer_wi_id IS NOT NULL;
+CREATE TABLE wi_notes_v0316 (
+  id                TEXT PRIMARY KEY,
+  work_item_id      TEXT NOT NULL REFERENCES work_items(id),
+  kind              TEXT NOT NULL CHECK (kind IN ('decision','question','notice','out_of_scope','risk')),
+  title             TEXT NOT NULL,
+  body              TEXT NOT NULL DEFAULT '',
+  evidence          TEXT NOT NULL DEFAULT '',
+  step              TEXT NOT NULL DEFAULT '',
+  round             INTEGER NOT NULL DEFAULT 0,
+  spawn             INTEGER NOT NULL DEFAULT 0,
+  machine_id        TEXT NOT NULL,
+  dedup             TEXT NOT NULL,
+  noted_at          TEXT NOT NULL,
+  created_at        TEXT NOT NULL,
+  state             TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','handled','follow_up','dropped')),
+  mark_reason       TEXT,
+  marked_at         TEXT,
+  UNIQUE (work_item_id, dedup)
+);
+INSERT INTO wi_notes_v0316 (id, work_item_id, kind, title, body, evidence, step, round, spawn,
+  machine_id, dedup, noted_at, created_at, state, mark_reason, marked_at)
+SELECT id, work_item_id, kind, title, body, evidence, step, round, spawn,
+       machine_id, dedup, noted_at, created_at,
+       CASE WHEN state IN ('pending','agreed','disagreed','deferred') THEN 'handled' ELSE state END,
+       mark_reason, marked_at
+  FROM wi_notes;
+DROP INDEX IF EXISTS idx_wi_notes_state;
+DROP TABLE wi_notes;
+ALTER TABLE wi_notes_v0316 RENAME TO wi_notes;
+CREATE INDEX idx_wi_notes_state ON wi_notes(state, work_item_id);
+CREATE TEMP TABLE v0316_fk_check (violations INTEGER NOT NULL CHECK (violations = 0));
+INSERT INTO v0316_fk_check (violations)
+SELECT COUNT(*) FROM pragma_foreign_key_check('wi_notes');
+DROP TABLE v0316_fk_check;
+```
+
+Rolling back:
+
+- A shared AIHub whose deploy fails after the switch runs the version's
+  `rollback.sql` in the same window: `wi_notes` is rebuilt in its v0.3.4
+  shape, every backed-up note gets its state and conclusion back from
+  `wi_notes_v0316_bak`, and the backup table goes. A note written after
+  the upgrade keeps its row.
+- A host's built-in AIHub going back to rc.2: the rc.2 `pf` does not embed
+  v0.3.16, refuses the store as `aihub-schema-newer`, and the launcher
+  restores the snapshot taken before the upgrade.
+- The backup table stays in an upgraded store until a later version drops
+  it; nothing reads it but `rollback.sql`.
+
+**`pf resume` is gone: `pf answer` is the one way to talk to a running
+work item.** `pf answer <id> --text "<words>"` sends the words to the
+current step and, when the work item is parked or paused, continues it
+first: the parked door and this machine's claim, or a paused one's
+`clean_pause` cleared and its holder's in-place resume — also when this
+machine holds no scene of it, or its agent could not start when it parked
+(the station refuses the message `DAEMON-409 WAKE_BY_CLAIM` or
+`WAKE_CANNOT_START`, and the command continues the work item by a claim —
+which parks it again when the cause is not fixed — then sends the words;
+when the step does not run yet it says the words were not recorded). The butler uses it; a person asks the butler, though
+nothing refuses a person who runs it.
+
+- `pf resume <id>` → `pf answer <id> --text "<why it goes on>"`.
+- `pf resume <id> --accept-lost-work` → `pf answer <id> --text "…"
+  --accept-lost-work` (parked work items only, as before).
+- `pf resume <id> --replan` and `--lane-version vN` have no replacement:
+  to change direction tell the step to go back (it hands off `rewind`), or
+  `pf cancel` it and file it again; AIHub's `{to: draft}` door and its
+  repin route stay, with no pf verb calling them.
+
+Nothing on disk or in AIHub changes. An rc.2 `pf` keeps its own `pf
+resume` against an rc.3 station: the station's claim and resume-paused
+routes are unchanged.
+
+## v0.3.0, every mapped project gets its butler session (polyforge#477, rc.3)
+
+The host now starts a butler session for each project it maps, with no switch. Nothing needs doing on upgrade, but check that each project has a model the host can run (`steps.<project>.default.models` in the workspace yaml, else the host default chain `pf config set step_tiers.default '["<harness>:<model>"]' --host`): without one, 设置 › AIHub › 自动运行 shows the project as 没有可用模型 and no ready ticket is pulled for it. Until a project's butler runs, `pf ops pull` and `pf submit` still start work by hand.
+
+- **What runs.** The session runs as the butler (`PF_ACTOR=butler`) in the workspace that maps the project. It starts the shipped watcher `workflows/_butler/watch.mjs` in the background, which runs `pf ops pull` every few seconds and wakes the session only when a run stops, stalls, waits too long for a model or a ready ticket is held. The session keeps its 「待你确认」 questions on the host, and the 运行态 panel answers them.
+- **Restarts and handovers.** A session whose process dies is started again (5 s, then longer, up to 5 minutes; after five failures in a row it shows 已停止 until 重启). At the handover threshold (600 000 tokens by default, 自动运行's one setting) it writes a handover and the host opens the next session from it.
+- **Its handbook and scripts.** The general handbook, `watch.mjs` and `pending.mjs` are the host's installed copy under `_butler/` beside the installed lanes. You, or the butler at your word, may edit them; an upgrade keeps an edited copy and 自动运行's 手册 says a newer shipped one waits, and 恢复出厂 puts the shipped ones back. The project's own part is its newest `rule.butler` memory.
+- **Where it keeps things.** `<state>/butler/` holds the threshold, and per project the handovers, the pending list, the watcher's heartbeat, log and state. The sessions are ordinary session directories of kind `butler`, left out of the session list.
+
+Rolling back to rc.2: an rc.2 host skips the butler sessions' directories (their kind is unknown to it) and leaves them as they are, and it never reads `<state>/butler/`. Its own pull switch takes over again. Delete both by hand once you stay on rc.2.
+
+## v0.3.0, the host page's jobs panel becomes 运行态 (polyforge#478, rc.3)
+
+The top bar's 工单 button is now 运行态. The panel opens the same way, but what it shows has changed:
+
+- **Running cards** for this host's running work items and tasks, and a 分析 card for each work item whose analysis is waiting on you. A click opens the run detail next to the panel. It shows the lane graph with run counts and rewinds, the step settings (per-step Harness, model, thinking level, fallbacks and skip, written with `pf override`), the rounds, the step agent's live conversation and the log tail. A 分析 card's detail shows the analysis and the same 按建议放行 / 回答并重新分析 decision as the work page.
+- **A tab per project's butler**, with its state, its questions for you and its session. 设置 › AIHub gains 自动运行: one status row per project, a restart button, and the handover threshold.
+- **The 任务 and 待确认 tabs are gone.** Running tasks are cards. The run notes' 待确认 tab and the amber mark on the button go away with the run notes' conclusions.
+
+A page from this release talks to the host through `GET /api/butler` and `GET /api/polyforge/run`. A host that does not serve them yet shows 无法读取管家 in the panel and in 自动运行, and an error in the run detail; the cards and the step settings keep working. Rolling the page back to rc.2 brings the old panel back. No data changes either way.
+
+## v0.3.0, a workspace's www/ opens in the browser at `/files/<workspace>/` (polyforge#482, rc.3)
+
+Static pages a session makes — reports, prototypes, charts — open in the
+browser without a dev server.
+
+- **`www/` in every workspace.** `pf init` creates `<workspace>/www/`
+  beside `scratch/` and reports it (`www/  created`; `--json` adds
+  `"www": "created"` or `"exists"`); the layout section it writes names
+  it, so an existing workspace's section reads outdated in `pf doctor`
+  until `pf init <workspace>` runs again. `pf doctor` counts `www/` as
+  part of the layout and never cleans it. A `www` that is a file or a
+  symlink makes `pf init` refuse, as a broken `scratch` does.
+- **`/files/<workspace>/<path>`** serves a file of that workspace's
+  `www/` (`<workspace>` is its folder name). It is served only on the
+  host's preview origin, behind the host login (and 对外访问's account
+  check on the tailnet name's preview port), so a page there is of
+  another origin than the host page; the host's own address redirects
+  there, and a host without a preview origin answers a page saying so.
+  Read-only: a folder opens its `index.html` and is never listed; a dot
+  segment, an encoded separator, a dot-name or a symlink out of `www/`
+  is 404. Step agents cannot use it (no host login).
+- **Sessions** get a third session rule: put a static page in
+  `<workspace>/www/<folder>/` and give the link `/files/<workspace>/<folder>/`.
+  A reply's `/files/…` address is a link like a `/preview/` one, and
+  clicking a file path that lies in a workspace's `www/` (relative to the
+  session's workspace, or absolute) opens that page instead of the files
+  panel. The Mac app opens it in its preview window with the host login.
+
+Nothing to migrate. Rolling back to rc.2: `/files/` is 404 there and
+`pf doctor` lists `www/` as an entry outside the layout (a warning; the
+folder and its files stay).
+
+## v0.3.0, the page notices a dropped connection sooner (polyforge#485, rc.3)
+
+The host's event stream beats every 2 s instead of 5 s, and the page's
+connection timings follow it; nothing to do on upgrade, the page and the
+host it is served by always share one version.
+
+| What | rc.2 | rc.3 |
+|---|---|---|
+| host heartbeat on the event stream | 5 s | 2 s |
+| page ends a stream with no frame (three heartbeats) | 15 s | 6 s |
+| back in the foreground or on a network change, a stream this quiet is reopened | 8 s | 3 s |
+| a stream not open after this is opened again | 25 s | 10 s |
+| while short requests are down, the host is probed after | 2 s, 4 s, then every 5 s | 1 s, 2 s, then every 2 s |
+| each probe's time limit | 3 s | 2 s |
+| the connection bar shows after a drop of | 3 s | 2 s |
+| … while only short requests are down | 10 s | 5 s |
+| 调试 panel: 「连接已断开」 is an issue after (the bar's threshold) | 3 s | 2 s |
+| 调试 panel: 「事件流…没有收到数据」 after (two heartbeats) | 20 s | 4 s |
+
+An open event stream now carries a heartbeat of about 20 bytes every 2 s;
+a stream is open only while its page is.
