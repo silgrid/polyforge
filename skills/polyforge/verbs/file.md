@@ -387,9 +387,12 @@ must be an execution ticket (a bundle is bound) — a registration ticket
 `pf wrap` on it once done (an unbound parent only after its children are
 terminal), so aihub refuses it as a blocker. B
 stays unclaimed — out of the ready queue, its claim refused — until A is
-**done**. A failed or canceled A keeps B waiting; nobody releases it
-automatically. When only the order mattered, remove the edge (`pf file
-dep rm A B`) and B becomes claimable; there is no `--force`. Done
+**done**. A failed or canceled A never releases B: in the transaction
+that closes A that way (or that moves B into ready while A is so), AIHub
+moves a ready B to `needs_owner` with a comment naming the three ways on —
+remove the edge and confirm B again, cancel B, or change its plan. When
+only the order mattered, remove the edge (`pf file dep rm A B`) and B
+becomes claimable once ready; there is no `--force`. Done
 means A finished, not that A's PR merged: a B released by a done A
 whose PR is still open clones the default branch without A's changes.
 
