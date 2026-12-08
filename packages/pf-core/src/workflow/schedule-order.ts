@@ -1,4 +1,4 @@
-// schedule-order.ts — what the built-in pull-ready schedule judges before a host claims a ready work item: the ready
+// schedule-order.ts — what the auto-pull judges before a host claims a ready work item: the ready
 // order (the one the AIHub's ready queue answers too: conformance/tables/ready-order.json), whether AIHub holds it
 // (for this host: its executor's primary host claims it), and whether this host carries the capabilities the work item
 // needs. Pure: the station supplies the capabilities its checks found.

@@ -3,9 +3,10 @@ package core
 // workflows.go — the AIHub workflow registry (polyforge#286 dev.31
 // REG-HUB): public workflows (global names, an original publisher, a
 // tombstone status), their immutable versions (an archive and its
-// manifest), the lane installs (one per AIHub), the schedule installs (per
-// project), the validation of a work item's lane_pin and the anonymous
-// market's reads. The wire contract is internal/common/api/workflows.go.
+// manifest), the lane installs (one per AIHub), the validation of a work
+// item's lane_pin and the anonymous market's reads. Rows a store keeps
+// from the retired schedule kind (workflow_kinds, workflow_installs) stay
+// readable but never count as lanes, and no new one is written. The wire contract is internal/common/api/workflows.go.
 //
 // AIHub never parses a lane. A publish is checked for the name rule, the
 // archive's shape (the authoring layout, workflow.yaml present, the
@@ -104,28 +105,13 @@ const workflowFileName = `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`
 var workflowLayout = regexp.MustCompile(`^(workflow\.yaml|README\.md|(steps|skills|fragments)/` + workflowFileName +
 	`\.md|tests/` + workflowFileName + `\.yaml|scripts/` + workflowFileName + `\.py)$`)
 
-// scheduleLayout is a schedule's layout: its definition, a README and its
-// check scripts.
-var scheduleLayout = regexp.MustCompile(`^(schedule\.yaml|README\.md|scripts/` + workflowFileName + `\.(py|sh))$`)
-
-// archiveLayout answers kind's layout rule, its definition file and the
-// layout's wording in a refusal.
-func archiveLayout(kind string) (*regexp.Regexp, string, string) {
-	if kind == api.WorkflowKindSchedule {
-		return scheduleLayout, "schedule.yaml", "schedule.yaml, README.md, scripts/<file>.py|.sh"
-	}
-	return workflowLayout, "workflow.yaml", "workflow.yaml, README.md, steps|skills|fragments/<file>.md, tests/<file>.yaml, scripts/<file>.py"
-}
-
 // kindOf answers a request's kind ("" is a lane), CORE-400 for any other.
 func kindOf(kind string) (string, error) {
 	switch kind {
 	case "", api.WorkflowKindLane:
 		return api.WorkflowKindLane, nil
-	case api.WorkflowKindSchedule:
-		return kind, nil
 	}
-	return "", Fail(api.ErrCoreBadInput, "", "kind %q: want lane or schedule", kind)
+	return "", Fail(api.ErrCoreBadInput, "", "kind %q: want lane (the only kind)", kind)
 }
 
 // ParseWorkflowArchive reads an archive strictly — canonical lengths,
@@ -134,12 +120,7 @@ func kindOf(kind string) (string, error) {
 // A malformed archive is CORE-400; one over a limit (file count, one
 // file's bytes, the bytes summed) CORE-413.
 func ParseWorkflowArchive(archive []byte) ([]api.WorkflowFile, int64, error) {
-	return parseArchive(archive, api.WorkflowKindLane)
-}
-
-// parseArchive is ParseWorkflowArchive under kind's layout.
-func parseArchive(archive []byte, kind string) ([]api.WorkflowFile, int64, error) {
-	layout, defFile, layoutText := archiveLayout(kind)
+	layout, defFile, layoutText := workflowLayout, "workflow.yaml", "workflow.yaml, README.md, steps|skills|fragments/<file>.md, tests/<file>.yaml, scripts/<file>.py"
 	var files []api.WorkflowFile
 	var total int64
 	at := 0
@@ -421,9 +402,6 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 	if req.Install && req.Base > 0 {
 		return nil, Fail(api.ErrCoreBadInput, "", "install rides a new lane's first publish only: install a later version through PUT /api/v1/lane-installs/%s", name)
 	}
-	if k, _ := kindOf(req.Kind); req.Install && k != api.WorkflowKindLane {
-		return nil, Fail(api.ErrCoreBadInput, "", "install installs a lane for the whole AIHub: a %s installs per project", k)
-	}
 	var policy any
 	if p := bytes.TrimSpace(req.PolicySummary); len(p) > 0 && string(p) != "null" {
 		if p[0] != '{' {
@@ -431,26 +409,19 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 		}
 		policy = string(p)
 	}
-	// a new name takes the request's kind; a later version is the
-	// workflow's own kind (immutable, so reading it outside the
-	// transaction is safe), the request's only checked against it
-	kind, _ := kindOf(req.Kind)
+	// a retired schedule's name (its kind row is immutable, so reading it
+	// outside the transaction is safe) takes no new version
 	if req.Base > 0 {
 		var k sql.NullString
 		if err := m.db.QueryRow(`SELECT kind FROM workflow_kinds WHERE name=?1`, name).Scan(&k); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
-		have := api.WorkflowKindLane
 		if k.Valid {
-			have = k.String
-		}
-		if req.Kind != "" && kind != have {
 			return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowKindMismatch,
-				"workflow %q is a %s: a %s publishes under another name", name, have, kind)
+				"workflow %q is a %s, a kind this AIHub no longer takes versions of", name, k.String)
 		}
-		kind = have
 	}
-	files, size, err := parseArchive(req.Archive, kind)
+	files, size, err := ParseWorkflowArchive(req.Archive)
 	if err != nil {
 		return nil, err
 	}
@@ -478,11 +449,6 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 		if _, err := tx.Exec(`INSERT INTO workflows(name, publisher_user_id, derived_from, status, created_at)
 			VALUES (?1,?2,?3,'active',?4)`, name, publisher, nullableString(req.DerivedFrom), now); err != nil {
 			return nil, err
-		}
-		if kind == api.WorkflowKindSchedule {
-			if _, err := tx.Exec(`INSERT INTO workflow_kinds(name, kind) VALUES (?1,?2)`, name, kind); err != nil {
-				return nil, err
-			}
 		}
 		version = 1
 	default:
@@ -569,33 +535,15 @@ func (m *RegistryManager) Delete(name, actor string, admin bool) (*api.Workflow,
 	return w, nil
 }
 
-// installCols reads a schedule install row with its workflow's status,
-// newest version and the installed version's content hash.
-const installCols = `i.project_id, i.name, COALESCE(k.kind,'lane'), i.version, v.content_hash, i.installed_by, i.installed_at, w.status,
-	(SELECT MAX(version) FROM workflow_versions x WHERE x.name=i.name)`
-
-const installFrom = ` FROM workflow_installs i JOIN workflows w ON w.name=i.name
-	JOIN workflow_versions v ON v.name=i.name AND v.version=i.version LEFT JOIN workflow_kinds k ON k.name=i.name`
-
 func scanInstall(scan func(dest ...any) error) (api.WorkflowInstall, error) {
 	var in api.WorkflowInstall
 	err := scan(&in.ProjectID, &in.Name, &in.Kind, &in.Version, &in.ContentHash, &in.InstalledBy, &in.InstalledAt, &in.Status, &in.LatestVersion)
 	return in, err
 }
 
-func loadInstall(q queryRower, projectID, name string) (*api.WorkflowInstall, error) {
-	in, err := scanInstall(q.QueryRow(`SELECT `+installCols+installFrom+` WHERE i.project_id=?1 AND i.name=?2 AND k.kind IS NOT NULL`, projectID, name).Scan)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, Fail(api.ErrCoreNotFound, "", "workflow %q is not installed in the project", name)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &in, nil
-}
-
-// laneInstallCols reads a lane install row the way scanInstall reads a
-// schedule's, with an empty project.
+// laneInstallCols reads a lane install row with its workflow's status,
+// newest version and the installed version's content hash (no project: a
+// lane installs for the whole AIHub).
 const laneInstallCols = `'', i.name, 'lane', i.version, v.content_hash, i.installed_by, i.installed_at, w.status,
 	(SELECT MAX(version) FROM workflow_versions x WHERE x.name=i.name)`
 
@@ -611,29 +559,6 @@ func loadLaneInstall(q queryRower, name string) (*api.WorkflowInstall, error) {
 		return nil, err
 	}
 	return &in, nil
-}
-
-// Installs answers one project's schedule installs by name. A lane is not
-// installed per project: asking for lanes is CORE-400 naming the route
-// that answers them.
-func (m *RegistryManager) Installs(projectID, kind string) (*api.WorkflowInstallsList, error) {
-	if kind != api.WorkflowKindSchedule {
-		return nil, Fail(api.ErrCoreBadInput, "", "a project installs schedules only (?kind=schedule): lanes install for the whole AIHub, GET /api/v1/lane-installs")
-	}
-	rows, err := m.db.Query(`SELECT `+installCols+installFrom+` WHERE i.project_id=?1 AND k.kind=?2 ORDER BY i.name`, projectID, kind)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []api.WorkflowInstall{}
-	for rows.Next() {
-		in, err := scanInstall(rows.Scan)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, in)
-	}
-	return &api.WorkflowInstallsList{Kind: kind, Installs: out}, rows.Err()
 }
 
 // installTarget reads the workflow and the version an install names
@@ -657,64 +582,6 @@ func installTarget(tx *sql.Tx, name string, version int64) (*api.Workflow, *api.
 		return nil, nil, err
 	}
 	return w, v, nil
-}
-
-// Install installs, upgrades or moves the schedule name in projectID to
-// req.Version (0 = the newest); a lane installs for the whole AIHub
-// (InstallLane) and a schedule re-pins nothing.
-func (m *RegistryManager) Install(projectID, name string, req api.WorkflowInstallRequest, actor string) (*api.WorkflowInstallResult, error) {
-	tx, err := m.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	w, v, err := installTarget(tx, name, req.Version)
-	if err != nil {
-		return nil, err
-	}
-	if w.Kind == api.WorkflowKindLane {
-		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowKindMismatch,
-			"workflow %q is a lane: lanes install for the whole AIHub (PUT /api/v1/lane-installs/%s)", name, name)
-	}
-	if req.RepinUnclaimed {
-		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowKindMismatch,
-			"workflow %q is a %s: no work item is pinned to it, so there is nothing to re-pin", name, w.Kind)
-	}
-	if _, err := tx.Exec(`INSERT INTO workflow_installs(project_id, name, version, installed_by, installed_at)
-		VALUES (?1,?2,?3,?4,?5)
-		ON CONFLICT(project_id, name) DO UPDATE SET version=excluded.version, installed_by=excluded.installed_by,
-		installed_at=excluded.installed_at`, projectID, name, v.Version, actor, Now()); err != nil {
-		return nil, err
-	}
-	in, err := loadInstall(tx, projectID, name)
-	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return &api.WorkflowInstallResult{Install: *in, Repinned: []string{}}, nil
-}
-
-// Uninstall removes the schedule name's install from projectID and answers
-// the removed row (CORE-404 when it is not installed).
-func (m *RegistryManager) Uninstall(projectID, name string) (*api.WorkflowInstall, error) {
-	tx, err := m.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	in, err := loadInstall(tx, projectID, name)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(`DELETE FROM workflow_installs WHERE project_id=?1 AND name=?2`, projectID, name); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return in, nil
 }
 
 // LaneInstalls answers the AIHub's lane installs by name.
@@ -754,7 +621,7 @@ func (m *RegistryManager) InstallLane(name string, req api.WorkflowInstallReques
 	}
 	if w.Kind != api.WorkflowKindLane {
 		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowKindMismatch,
-			"workflow %q is a %s: it installs per project (PUT /api/v1/projects/{id}/workflows/%s)", name, w.Kind, name)
+			"workflow %q is a %s, not a lane: only a lane installs", name, w.Kind)
 	}
 	now := Now()
 	if _, err := tx.Exec(`INSERT INTO lane_installs(name, version, installed_by, installed_at) VALUES (?1,?2,?3,?4)

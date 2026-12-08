@@ -127,7 +127,7 @@ func TestV0311ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	}
 
 	// the current code on the upgraded store: the scoped workflow is
-	// everyone's, and its project install is not a lane install
+	// everyone's, and its old project install is not a lane install
 	db, err := Open(dataDir)
 	if err != nil {
 		t.Fatal(err)
@@ -139,13 +139,6 @@ func TestV0311ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	}
 	if list, err := reg.LaneInstalls(); err != nil || len(list.Installs) != 0 {
 		t.Fatalf("lane installs on the upgraded store: %+v %v (want none: lanes are not migrated)", list, err)
-	}
-	var project string
-	if err := db.QueryRow(`SELECT id FROM projects LIMIT 1`).Scan(&project); err != nil {
-		t.Fatal(err)
-	}
-	if list, err := reg.Installs(project, "schedule"); err != nil || len(list.Installs) != 0 {
-		t.Fatalf("the project's schedule installs: %+v %v (a lane row is not one)", list, err)
 	}
 	db.Close()
 

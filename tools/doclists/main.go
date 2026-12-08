@@ -19,10 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -39,7 +36,6 @@ type block struct {
 
 var blocks = []block{
 	{"verbs", "docs/reference/commands.md", verbIndex},
-	{"schedules", "docs/reference/schedule-contract.md", scheduleIndex},
 }
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -160,59 +156,6 @@ func verbIndex(root string) (string, error) {
 			return "", fmt.Errorf("command.ts: group %s has no verb", g[1])
 		}
 		fmt.Fprintf(&b, "| %s | %s |\n", title, strings.Join(verbs[g[1]], ", "))
-	}
-	return b.String(), nil
-}
-
-type schedule struct {
-	Name    string `yaml:"name"`
-	Scope   string `yaml:"scope"`
-	Lock    bool   `yaml:"lock"`
-	Trigger struct {
-		Every string `yaml:"every"`
-	} `yaml:"trigger"`
-	Run struct {
-		Builtin string `yaml:"builtin"`
-		OptIn   bool   `yaml:"opt_in"`
-	} `yaml:"run"`
-}
-
-// scheduleIndex is one row per built-in schedule, by name.
-func scheduleIndex(root string) (string, error) {
-	files, err := filepath.Glob(filepath.Join(root, "workflows", "_schedules", "*", "schedule.yaml"))
-	if err != nil {
-		return "", err
-	}
-	if len(files) == 0 {
-		return "", fmt.Errorf("no workflows/_schedules/*/schedule.yaml")
-	}
-	sort.Strings(files)
-	var b strings.Builder
-	b.WriteString("| Schedule | Handler | Scope | Every | Lock | Opt-in |\n| --- | --- | --- | --- | --- | --- |\n")
-	yes := func(v bool) string {
-		if v {
-			return "yes"
-		}
-		return "no"
-	}
-	for _, f := range files {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			return "", err
-		}
-		var s schedule
-		if err := yaml.Unmarshal(raw, &s); err != nil {
-			return "", fmt.Errorf("%s: %w", f, err)
-		}
-		scope := s.Scope
-		if scope == "" {
-			scope = "project"
-		}
-		handler := "—"
-		if s.Run.Builtin != "" {
-			handler = "`" + s.Run.Builtin + "`"
-		}
-		fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s |\n", s.Name, handler, scope, s.Trigger.Every, yes(s.Lock), yes(s.Run.OptIn))
 	}
 	return b.String(), nil
 }

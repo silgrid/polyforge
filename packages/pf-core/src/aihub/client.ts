@@ -144,7 +144,7 @@ export interface HubTransport {
  */
 // One keep-alive agent per scheme: node's global agent's settings (keep-alive, lifo, a 5 s idle timeout) but one idle
 // connection a host. A station holds one call open at all times (the inbox long-poll), so a burst of concurrent calls
-// (the schedules beside the heartbeat) leaves it at two connections, the bound the leak probe holds it to.
+// (the auto-pull beside the heartbeat) leaves it at two connections, the bound the leak probe holds it to.
 export const MaxIdleConnsPerHost = 1;
 const agents = new Map<string, unknown>();
 
@@ -1230,15 +1230,6 @@ export class AihubClient {
   workflowCatalog(includeDeleted = false): Promise<api.WorkflowCatalog> {
     return this.#typed(api.WorkflowCatalog, 'GET', '/api/v1/workflows' + (includeDeleted ? '?include_deleted=1' : ''));
   }
-  /**
-   * The published schedules by name (the tombstones too with includeDeleted). An AIHub whose answer does not echo the
-   * schedule kind keeps no schedules (it answered its lanes): refused SCHEDULES_ABSENT, never read as schedules.
-   */
-  async scheduleCatalog(includeDeleted = false): Promise<api.WorkflowCatalog> {
-    const cat = await this.#typed(api.WorkflowCatalog, 'GET', '/api/v1/workflows?kind=schedule' + (includeDeleted ? '&include_deleted=1' : ''));
-    if (cat.kind !== 'schedule') throw schedulesAbsent();
-    return cat;
-  }
   /** One public workflow (a tombstone included) with every version, ascending (no manifests). */
   getWorkflow(name: string): Promise<api.Workflow> {
     return this.#typed(api.Workflow, 'GET', '/api/v1/workflows/' + p(name));
@@ -1270,20 +1261,6 @@ export class AihubClient {
   /** Uninstalls one lane; answers the removed install. */
   uninstallLane(name: string): Promise<api.WorkflowInstall> {
     return this.#typed(api.WorkflowInstall, 'DELETE', '/api/v1/lane-installs/' + p(name));
-  }
-  /** One project's schedule installs by name; an answer without the schedule kind's echo is refused SCHEDULES_ABSENT. */
-  async projectSchedules(project: string): Promise<api.WorkflowInstallsList> {
-    const list = await this.#typed(api.WorkflowInstallsList, 'GET', '/api/v1/projects/' + p(project) + '/workflows?kind=schedule');
-    if (list.kind !== 'schedule') throw schedulesAbsent();
-    return list;
-  }
-  /** Installs, upgrades or moves one schedule in a project (version 0 = the newest). */
-  installWorkflow(project: string, name: string, req: api.WorkflowInstallRequest): Promise<api.WorkflowInstallResult> {
-    return this.#typed(api.WorkflowInstallResult, 'PUT', '/api/v1/projects/' + p(project) + '/workflows/' + p(name), new GoTypedBody(api.WorkflowInstallRequest, req));
-  }
-  /** Uninstalls one schedule from a project; answers the removed install. */
-  uninstallWorkflow(project: string, name: string): Promise<api.WorkflowInstall> {
-    return this.#typed(api.WorkflowInstall, 'DELETE', '/api/v1/projects/' + p(project) + '/workflows/' + p(name));
   }
   /** Re-pins a BLOCKED work item's public lane to another version of its workflow (`pf resume --lane-version`). */
   repinWorkItem(idOrSlug: string, req: api.LaneRepinRequest): Promise<api.WorkItem> {
@@ -1345,14 +1322,6 @@ export function marketClosed(err: unknown): boolean {
 
 /** extra.reason of the refusal an AIHub that ignores a create's idempotency key earns. */
 export const IDEMPOTENCY_ABSENT = 'IDEMPOTENCY_ABSENT';
-
-/** extra.reason of the refusal an AIHub that keeps no schedules earns (its registry answers lanes only). */
-export const SCHEDULES_ABSENT = 'SCHEDULES_ABSENT';
-
-function schedulesAbsent(): PfError {
-  return new PfError(ERROR_CODES.ErrCoreNotFound, 'this AIHub keeps no schedules (its program or its database predates them): upgrade it',
-    new GoRawJSON(JSON.stringify({ reason: SCHEDULES_ABSENT })));
-}
 
 /** registryAbsent: err is the plain-text 404 an AIHub without the workflow registry answers a registry route. */
 export function registryAbsent(err: unknown): boolean {

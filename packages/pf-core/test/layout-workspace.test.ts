@@ -147,6 +147,7 @@ test('TestStrayEntries: entries outside the convention, sorted, with their desti
   assert.deepEqual(strayEntries(ws), [
     { path: '.polyforge.yaml.bak-v270', dest: DestScratch },
     { path: '.polyforge/design.md', dest: DestAihub },
+    { path: '.polyforge/schedules', dest: DestDir },
     { path: '.polyforge/state.json', dest: DestScratch },
     { path: 'clone', dest: DestRepo },
     { path: 'docs', dest: DestDir },

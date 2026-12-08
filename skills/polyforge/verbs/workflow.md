@@ -101,28 +101,16 @@ pf [--json] workflows market [--open | --close | --init [--url <market>]]
   cannot take exits 1 naming why. It writes the AIHub: run it when the
   owner asks, or when `pf doctor`'s `lanes available` row warns and the
   owner agrees.
-- **Schedules** (a directory holding a `schedule.yaml`: a timed check
-  that files, submits, comments or messages) take the same publish,
-  clone and delete; the kind is read from the directory or the registry.
-  A schedule installs per project: install and uninstall name
-  `--project <p>`. Its install prints what its check runs on the hosts
-  that serve the project and needs `--yes`: show the owner that review
-  and let them decide; it then runs on this host, and on any other host
-  once its operator confirms it there (`pf ops schedules enable`). An
-  AIHub that keeps no schedules is refused (`extra.reason`
-  `SCHEDULES_ABSENT`): report it and stop.
 
 ## Errors
 
 Refusals keep AIHub's code (`CORE-404` a workflow, version or install
 that does not exist; `CORE-409` with a reason — `WORKFLOW_BASE_STALE`,
 `WORKFLOW_NAME_TAKEN`, `WORKFLOW_DELETED`, `WORKFLOW_SAME_CONTENT`,
-`WORKFLOW_KIND_MISMATCH` (a lane installed into one project, a schedule
-installed for the whole AIHub, or a version of another kind than the
-workflow's); `AUTH-403` not the publisher, a machine user or a
-project-scoped key — or, on a lane's install and uninstall, neither an
-admin nor a project maintainer, on a schedule's not the project's
-maintainer or an admin; `CORE-403` a deactivated project) and add the
+`WORKFLOW_KIND_MISMATCH` (a workflow an earlier AIHub kept as a schedule:
+it takes no version, install or pin); `AUTH-403` not the publisher, a
+machine user or a project-scoped key — or, on a lane's install and
+uninstall, neither an admin nor a project maintainer; `CORE-403` a deactivated project) and add the
 next move. Relay the refusal verbatim. Exit 1 on any refusal, 2 on a
 server-class failure.
 

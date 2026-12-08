@@ -5,11 +5,16 @@
 // read again in the background, so the pull wave never waits on a check; until a workspace's first round finished,
 // `have` is null and a work item needing capabilities is not claimed here.
 
+import { spawn } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorText } from '@polyforge/pf-core/errors';
 import { CapabilitiesFile, parseCapabilities, type Capability } from '@polyforge/pf-core/workflow';
-import { CheckEnvAllowlist, runCheck } from './runner.ts';
+
+/** The variables a capability or deploy check inherits from the station (no AIHub key, no step or task token). */
+export const CheckEnvAllowlist: readonly string[] = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'USER', 'TZ'];
+/** The bytes of a check's stdout read; more ends the check. */
+export const MaxCheckOutputBytes = 1 << 20;
 
 export const CapabilitiesEveryMs = 600_000;
 export const CapabilityCheckTimeoutMs = 30_000;
@@ -113,4 +118,57 @@ export class HostCapabilities {
       e.running = null;
     }
   }
+}
+
+/** The check's answer: its exit code (null: killed by its timeout), its stdout and the tail of its stderr. */
+interface CheckAnswer {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+  overflow: boolean;
+}
+
+/** runCheck: the command under /bin/sh in its own process group, killed whole past the timeout. */
+export function runCheck(cmd: string, cwd: string, env: Record<string, string>, timeoutMs: number): Promise<CheckAnswer> {
+  return new Promise((resolve) => {
+    const p = spawn('/bin/sh', ['-c', cmd], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const out: Buffer[] = [];
+    let outBytes = 0;
+    let overflow = false;
+    let err = '';
+    let timedOut = false;
+    const kill = (): void => {
+      try {
+        if (p.pid !== undefined) process.kill(-p.pid, 'SIGKILL');
+      } catch {
+        // the group already ended
+      }
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      kill();
+    }, timeoutMs);
+    p.stdout.on('data', (c: Buffer) => {
+      if (outBytes + c.length > MaxCheckOutputBytes) {
+        overflow = true;
+        kill();
+        return;
+      }
+      out.push(c);
+      outBytes += c.length;
+    });
+    p.stderr.on('data', (c: Buffer) => {
+      err = (err + c.toString('utf8')).slice(-2000);
+    });
+    p.on('error', (e) => {
+      clearTimeout(timer);
+      resolve({ code: 127, stdout: '', stderr: e.message, overflow: false });
+    });
+    p.on('close', (code) => {
+      clearTimeout(timer);
+      // the group's other members end with their leader's run
+      kill();
+      resolve({ code: timedOut ? null : code, stdout: Buffer.concat(out).toString('utf8'), stderr: err, overflow });
+    });
+  });
 }

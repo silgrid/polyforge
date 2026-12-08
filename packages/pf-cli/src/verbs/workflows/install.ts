@@ -3,8 +3,7 @@
 // makes one public version of a lane choosable by every project's new work items (one row per AIHub: name → vN); the
 // same command upgrades or moves it, and by default the work items pinned to another version of it and never claimed
 // are re-pinned in the same AIHub transaction (--no-repin keeps them) — every project's for an admin, the maintained
-// ones' for a project maintainer. A schedule installs per project instead (--project, schedules.ts). Nothing is
-// downloaded to keep: a claiming host fetches the version its work item is pinned to. No automatic upgrade: an
+// ones' for a project maintainer. Nothing is downloaded to keep: a claiming host fetches the version its work item is pinned to. No automatic upgrade: an
 // upgrade is this one explicit act.
 //
 // The version is fetched and judged here before the install is written: the one lane loader reads it the way a
@@ -28,7 +27,6 @@ import { workflowsCheck, type CheckReview } from './check.ts';
 import { emitJSON, onlyFlags, S, stringFlag } from './common.ts';
 import { diffFiles, type FileDiff } from './diff.ts';
 import { FileDiffT } from './publish.ts';
-import { scheduleInstall, ScheduleInstallDocT, scheduleInstallText } from './schedules.ts';
 import {
   confirmHere, contractText, hostLanes, hubFor, judgeLane, looserRefusal, looserText, onRegistry, parseRef, readPublicVersion, refText, registryCli, textMap,
   WorkflowDeleted, withHint, withStaged, workflowsUninstall, type VersionRef,
@@ -73,7 +71,6 @@ export async function workflowsInstallPlan(cli: CliContext, input: WorkflowsInst
   const hub = await hubFor(cli);
   const ref: VersionRef = { name: input.name, version: input.version ?? null };
   const pv = await readPublicVersion(hub, ref);
-  if (pv.workflow.kind === 'schedule') throw new Error(`workflows install: ${input.name} is a schedule, not a lane (pf workflows install ${input.name} --project <p> reviews its commands)`);
   const installs = await onRegistry(hub, hub.laneInstalls());
   const from = (installs.installs ?? []).find((i) => i.name === input.name) ?? null;
   const version = pv.version.version;
@@ -169,26 +166,10 @@ function installText(plan: InstallPlan, result: api.WorkflowInstallResult | null
 /** runWorkflowsInstall: `pf workflows install` (args: what follows `install`). */
 export async function runWorkflowsInstall(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
   const pos = parseCommandArgs(fs, args);
-  onlyFlags(fs, 'workflows install', 'project', 'no-repin', 'yes', 'dry-run');
+  onlyFlags(fs, 'workflows install', 'no-repin', 'yes', 'dry-run');
   if (pos.length !== 1) throw new Error(`workflows install: name one workflow (<name> or <name>@v<N>), got ${pos.length} argument(s)`);
-  const project = stringFlag(fs, 'project');
   const ref = parseRef(pos[0]!, 'workflows install');
   registryCli(cli);
-  const yes = fs.lookup('yes')!.value.string() === 'true';
-  const dryRun = fs.lookup('dry-run')!.value.string() === 'true';
-  await hostLanes(cli, 'workflows install');
-  const hub = await hubFor(cli, project);
-  const wf = await onRegistry(hub, hub.getWorkflow(ref.name));
-  if (wf.kind === 'schedule') {
-    if (project === '') throw new Error('workflows install: --project <p> is required for a schedule (it installs per project)');
-    if (fs.lookup('no-repin')!.value.string() === 'true') throw new Error('workflows install: --no-repin is a lane\'s: no work item is pinned to a schedule');
-    const r = await scheduleInstall(cli, { project, ref, workflow: wf, yes, dryRun });
-    if (cli.json) emitJSON(cli, ScheduleInstallDocT, r);
-    else cli.stdout.write(scheduleInstallText(r.plan, r.result, r.confirmed, dryRun));
-    if (r.plan.blockers.length > 0) throw new Error(`workflows install: refused — ${r.plan.blockers.length} reason(s) above`);
-    return;
-  }
-  if (project !== '') throw new Error(`workflows install: ${ref.name} is a lane, installed for every project of this AIHub: drop --project`);
   const input: WorkflowsInstallInput = {
     name: ref.name, version: ref.version, repinUnclaimed: fs.lookup('no-repin')!.value.string() !== 'true',
     confirmRelaxations: fs.lookup('yes')!.value.string() === 'true',
@@ -218,14 +199,12 @@ const UninstallT: GoType<api.WorkflowInstall> = api.WorkflowInstall;
 /** runWorkflowsUninstall: `pf workflows uninstall` (args: what follows `uninstall`). */
 export async function runWorkflowsUninstall(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
   const pos = parseCommandArgs(fs, args);
-  onlyFlags(fs, 'workflows uninstall', 'project');
+  onlyFlags(fs, 'workflows uninstall');
   if (pos.length !== 1) throw new Error(`workflows uninstall: name one workflow, got ${pos.length} argument(s)`);
-  const project = stringFlag(fs, 'project');
   const ref = parseRef(pos[0]!, 'workflows uninstall');
   if (ref.version !== null) throw new Error('workflows uninstall: an install is removed by its name alone (no @v<N>)');
   registryCli(cli);
-  const removed = await workflowsUninstall(cli, { project, name: ref.name });
+  const removed = await workflowsUninstall(cli, { name: ref.name });
   if (cli.json) emitJSON(cli, UninstallT, removed);
-  else if (project !== '') cli.stdout.write(`uninstalled schedule ${refText(removed.name, removed.version)} from project ${project}\n`);
   else cli.stdout.write(`uninstalled ${refText(removed.name, removed.version)} from this AIHub; its pinned work items keep running it, and a new work item can no longer choose it\n`);
 }

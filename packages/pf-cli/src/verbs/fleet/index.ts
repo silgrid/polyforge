@@ -41,13 +41,8 @@ const fleetVerb: Verb = {
     'the verb fails; one that does not echo --mine is refused rather than shown\n' +
     'unfiltered. --json prints AIHub\'s answer as is.\n\n' +
     'alerts lists the open alert records (--all: the cleared ones of the last\n' +
-    '30 days too). An AIHub admin\'s host patrols every minute: a machine whose\n' +
-    'last heartbeat held a work item and is older than the machine-lost minutes\n' +
-    '(default 10) is lost until its next heartbeat; a model with a job in a\n' +
-    'rate-limit backoff at every patrol for the rate-limit minutes (default 5)\n' +
-    'is rate-limited until 10 minutes pass without one. A record opens and\n' +
-    'clears once however many hosts patrol, and each change posts one team\n' +
-    'message to the settings\' group. A machine-lost record shows only to\n' +
+    '30 days too). No host looks for new ones at present: the records an\n' +
+    'earlier host opened stay readable. A machine-lost record shows only to\n' +
     'admins and the machine\'s operator.\n\n' +
     'alerts config shows the settings; with a flag it writes them (an AIHub\n' +
     'admin only): --group names the group conversation by id or by the name\n' +

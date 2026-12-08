@@ -240,8 +240,7 @@ test('install: the newest version by default, named explicitly on the wire; an u
   assert.match(r.stdout, /^move alpha for every project of this AIHub: v2 → v1\n/);
   assert.match(r.stdout, /unclaimed work items keep their pin \(--no-repin\)\n$/);
   r = await pf(b, ['workflows', 'install', 'alpha', '--project', 'proj']);
-  assert.equal(r.code, 1);
-  assert.equal(r.stderr, 'pf: workflows install: alpha is a lane, installed for every project of this AIHub: drop --project\n');
+  assert.equal(r.code, 2, 'the --project flag is gone: lanes install for every project');
 }));
 
 test('install: a deleted workflow is refused; --dry-run writes nothing; --json prints the plan and the result', T, () => withBench(async (b) => {
@@ -298,7 +297,7 @@ test('the listing: --public adds the catalog, --installs the lane installs with 
   assert.deepEqual(doc.catalog!.map((w) => [w.name, w.latest_version]), [['alpha', 2]]);
   assert.deepEqual(doc.installed, [{ name: 'alpha', kind: 'lane', version: 1, content_hash: b.reg.workflows.get('alpha')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't', status: 'active', latest_version: 2 }]);
   r = await pf(b, ['workflows', '--project', 'proj']);
-  assert.equal(r.code, 1, 'the listing reads no project: lanes install for every project');
+  assert.equal(r.code, 2, 'the --project flag is gone: lanes install for every project');
 }));
 
 test('show <name>@v<N>: the public version as the loader reads it on this host, with its registry facts; paths lane-relative', T, () => withBench(async (b) => {
@@ -422,7 +421,7 @@ test('no station: the registry subcommands that judge a lane say so, naming the 
 
 // ---- no scope; a first publish may install ---------------------------------------------
 
-test('publish --install: a new lane installed for every project with its first version; refused on a later version and on a schedule', T, () => withBench(async (b) => {
+test('publish --install: a new lane installed for every project with its first version; refused on a later version', T, () => withBench(async (b) => {
   const dir = writeLane(join(b.dir, 'src'), 'alpha', laneFiles('alpha'));
   let r = await pf(b, ['workflows', 'publish', dir, '--install']);
   assert.equal(r.code, 0, r.stderr + r.stdout);

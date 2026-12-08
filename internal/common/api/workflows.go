@@ -4,8 +4,8 @@ package api
 // (polyforge#286 dev.31 REG-HUB). AIHub stores the workflows users
 // publish — names unique across the AIHub, every one visible to every key
 // of the AIHub, immutable versions — the lane installs (one version per
-// lane for every project of the AIHub), the schedule installs (per
-// project) and a work item's pinned lane (lane_pin). The built-in lanes
+// lane for every project of the AIHub) and a work item's pinned lane
+// (lane_pin). The built-in lanes
 // never enter AIHub: they ship with the host Bundle. AIHub never parses a
 // lane: it checks the content hash, the size and path limits, the name
 // rule, the publisher's right, version monotonicity and the optimistic
@@ -24,9 +24,6 @@ package api
 //	GET    /api/v1/lane-installs                         WorkflowInstallsList (kind lane)
 //	PUT    /api/v1/lane-installs/{name}                  WorkflowInstallRequest → WorkflowInstallResult
 //	DELETE /api/v1/lane-installs/{name}                  WorkflowInstall (the removed row)
-//	GET    /api/v1/projects/{id}/workflows?kind=schedule WorkflowInstallsList
-//	PUT    /api/v1/projects/{id}/workflows/{name}        WorkflowInstallRequest → WorkflowInstallResult (a schedule)
-//	DELETE /api/v1/projects/{id}/workflows/{name}        WorkflowInstall (the removed row)
 //	POST   /api/v1/work-items/{id}/repin                 LaneRepinRequest → WorkItem
 //	PUT    /api/v1/market                                MarketState → MarketState (an admin)
 //
@@ -61,16 +58,9 @@ const (
 	LaneSourcePublic    = "public"
 )
 
-// Workflow kinds: a lane (workflow.yaml, what a work item runs) or a
-// schedule (schedule.yaml, what a host runs on its clock). One name space
-// and one set of routes keep both; every read answers one kind — lane
-// unless the caller asks ?kind=schedule — so a reader that knows only
-// lanes never meets a schedule, and the answer's kind echo tells a caller
-// that asked for schedules whether this AIHub keeps them at all.
-const (
-	WorkflowKindLane     = "lane"
-	WorkflowKindSchedule = "schedule"
-)
+// WorkflowKindLane is the one kind a workflow is published as. A store may
+// keep workflows of a retired kind: they are never listed and never run.
+const WorkflowKindLane = "lane"
 
 // Workflow statuses: a deleted workflow is a tombstone — out of the
 // catalog, not installable, not choosable by a new work item, its name
@@ -120,10 +110,9 @@ const (
 	// ReasonWorkItemNotParked: CORE-409, an explicit repin on a work item
 	// that is not parked.
 	ReasonWorkItemNotParked = "NOT_PARKED"
-	// ReasonWorkflowKindMismatch: CORE-409, a lane's use of a schedule (a
-	// lane pin, a repin, re-pinning on install, a lane install), a
-	// schedule's use of a lane (a project install), or a later version of
-	// another kind than the workflow's.
+	// ReasonWorkflowKindMismatch: CORE-409, a lane's use of a workflow of
+	// a retired kind (a lane pin, a repin, a lane install) or a new version
+	// of one.
 	ReasonWorkflowKindMismatch = "WORKFLOW_KIND_MISMATCH"
 	// ReasonMarketClosed: CORE-404, a market read on an AIHub whose admin
 	// has not opened the market (an AIHub without the market answers the
@@ -194,18 +183,15 @@ type Workflow struct {
 	Versions        []WorkflowVersion `json:"versions,omitempty"`
 }
 
-// WorkflowCatalog is GET /api/v1/workflows[?kind=lane|schedule]: the
-// active workflows of the kind (lane when unasked) by name (the tombstones
-// too with ?include_deleted=1).
+// WorkflowCatalog is GET /api/v1/workflows[?kind=lane]: the active lanes
+// by name (the tombstones too with ?include_deleted=1); Kind echoes lane.
 type WorkflowCatalog struct {
 	Kind      string     `json:"kind"`
 	Workflows []Workflow `json:"workflows"`
 }
 
 // WorkflowPublishRequest is POST /api/v1/workflows/{name}/versions. Kind
-// (lane when empty) is fixed with the name: a later version carries the
-// workflow's own or none (else CORE-409 WORKFLOW_KIND_MISMATCH), and the
-// archive's layout is the kind's (workflow.yaml or schedule.yaml). Base
+// is empty or lane (anything else CORE-400). Base
 // is the newest version the publisher read: 0 creates the name (it must
 // not exist), N adds version N+1 (N must be the newest — else CORE-409
 // WORKFLOW_BASE_STALE). DerivedFrom (a clone's source,
@@ -227,9 +213,8 @@ type WorkflowPublishRequest struct {
 	Archive       []byte          `json:"archive"`
 }
 
-// WorkflowInstall is one install: a lane's (ProjectID empty — every
-// project of the AIHub may choose it) or a schedule's in one project, at
-// exactly this version. Status and LatestVersion are the workflow's
+// WorkflowInstall is one lane install (ProjectID empty: every project of
+// the AIHub may choose it), at exactly this version. Status and LatestVersion are the workflow's
 // (LatestVersion > Version: a newer version exists; Status deleted: the
 // author deleted it — no new pin).
 type WorkflowInstall struct {
@@ -244,17 +229,15 @@ type WorkflowInstall struct {
 	LatestVersion int64  `json:"latest_version"`
 }
 
-// WorkflowInstallsList is GET /api/v1/lane-installs (kind lane, the
-// AIHub's) or GET /api/v1/projects/{id}/workflows?kind=schedule (the
-// project's schedules), by name.
+// WorkflowInstallsList is GET /api/v1/lane-installs: the AIHub's lane
+// installs by name (Kind echoes lane).
 type WorkflowInstallsList struct {
 	Kind     string            `json:"kind"`
 	Installs []WorkflowInstall `json:"installs"`
 }
 
-// WorkflowInstallRequest is PUT /api/v1/lane-installs/{name} or PUT
-// /api/v1/projects/{id}/workflows/{name} (a schedule): install, upgrade or
-// move to Version (0 = the newest). RepinUnclaimed (a lane only) also
+// WorkflowInstallRequest is PUT /api/v1/lane-installs/{name}: install,
+// upgrade or move to Version (0 = the newest). RepinUnclaimed also
 // re-pins, in the same transaction, every work item pinned to the lane
 // that is still inside the R2 window (queued, never claimed) — in every
 // project for an admin, in the projects the caller maintains otherwise —

@@ -58,9 +58,8 @@ pf fleet alerts config [--group G] [--machine-lost-minutes N] [--rate-limit-minu
   rate-limit backoff at every look for the rate-limit minutes, default 5;
   clears after 10 minutes without one). A machine-lost record shows only
   to AIHub admins and that machine's operator.
-- The hosts of AIHub admins look every minute; each record opens and
-  clears once however many hosts look, and each change posts one team
-  message (「【告警】…」 / 「【已恢复】…」) to the settings' group.
+- No host looks for new records at present: the ones an earlier host
+  opened stay readable, and none opens or clears by itself.
 - `pf fleet alerts config` shows the settings; any flag writes them (an
   AIHub admin only), keeping what is not given: `--group` by conversation
   id or by the name of a group the caller is in (`""` stops the

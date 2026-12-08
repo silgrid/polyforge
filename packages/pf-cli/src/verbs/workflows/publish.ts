@@ -23,7 +23,7 @@ import { join } from 'node:path';
 import { api, encodeLine, go, GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { base as baseName } from '@polyforge/pf-core/gostd';
-import { ContractVersion, contractErrorText, isScheduleDir, SourceWorkspace } from '@polyforge/pf-core/workflow';
+import { ContractVersion, contractErrorText, SourceWorkspace } from '@polyforge/pf-core/workflow';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import { checkReportJSON, workflowsCheck, type CheckReport } from './check.ts';
 import { emitJSON, goAbs, isDir, laneFiles, onlyFlags, S, stringFlag, type JudgedLane } from './common.ts';
@@ -33,7 +33,6 @@ import {
   readPublicVersion, reasonOf, ReasonWorkflowBaseStale, ReasonWorkflowNameTaken, refText, registryCli, textMap, WorkflowDeleted, withHint,
 } from './registry.ts';
 import { reportLane, ValidateReportT, type ValidateReport } from './validate.ts';
-import { schedulePublish, SchedulePublishDocT, schedulePublishText } from './schedules.ts';
 
 /** WorkflowsPublishInput: what a publish names. */
 export interface WorkflowsPublishInput {
@@ -102,7 +101,7 @@ async function prepare(cli: CliContext, input: WorkflowsPublishInput): Promise<P
   const judged = judgeLane(dir, root);
   const name = judged.lane?.name || baseName(dir);
   const sl: JudgedLane = { name, dir, source: SourceWorkspace, lane: judged.lane, errors: judged.errors, shadowed: false };
-  const validate: ValidateReport = { ok: judged.errors.length === 0, contract: ContractVersion, workspace: '', lane_set: root, user_lanes: '', cells: null, lanes: [reportLane(sl)], schedules: [], rehearsals: [] };
+  const validate: ValidateReport = { ok: judged.errors.length === 0, contract: ContractVersion, workspace: '', lane_set: root, user_lanes: '', cells: null, lanes: [reportLane(sl)], rehearsals: [] };
   if (!validate.ok) blockers.push(`the lane does not load: ${contractText(judged.errors)} (\`pf workflows validate\` over a workspace's .polyforge/workflows/ prints each)`);
   let check: CheckReport;
   try {
@@ -289,14 +288,6 @@ export async function runWorkflowsPublish(cli: CliContext, fs: FlagSet, args: st
   const dryRun = fs.lookup('dry-run')!.value.string() === 'true';
   const install = fs.lookup('install')!.value.string() === 'true';
   registryCli(cli);
-  if (isScheduleDir(goAbs(cli.cwd, pos[0]!))) {
-    if (install) throw new Error('workflows publish: --install is a lane\'s (a schedule installs per project: pf workflows install <name> --project <p>)');
-    const r = await schedulePublish(cli, { dir: pos[0]!, base, derivedFrom: derived === '' ? null : derived }, dryRun);
-    if (cli.json) emitJSON(cli, SchedulePublishDocT, r);
-    else cli.stdout.write(schedulePublishText(r.plan, r.published, dryRun));
-    if (r.plan.blockers.length > 0) throw new Error(`workflows publish: refused — ${r.plan.blockers.length} reason(s) above`);
-    return;
-  }
   const p = await prepare(cli, { dir: pos[0]!, base, derivedFrom: derived === '' ? null : derived, install });
   let published: api.WorkflowVersion | null = null;
   if (p.plan.blockers.length === 0 && !dryRun) published = await send(p);

@@ -27,7 +27,6 @@ import type { EngineTransport, Op, OpContext, RawJSON } from '../../kernel/op.ts
 import { stepModeNote } from '../../kernel/stepctx.ts';
 import { finish, finishAs, finishLine, finishOrRaw, printJSON } from '../../render/index.ts';
 import * as d from './daemon.ts';
-import { opsSchedules, schedulesUsage } from './schedules.ts';
 import { envsUsage, opsEnvs } from './envs.ts';
 import { onOff, renderStatus } from './render.ts';
 import { laneOf } from '../../shared/lanes.ts';
@@ -808,11 +807,10 @@ export const opsVerb: Verb = {
     'pf ops max [N]          # max concurrent jobs on this machine, N >= 1; lasts until the daemon restarts, and a `pf config set` that changes [daemon] max_concurrent_jobs overrides it (last action wins); bare = show\n' +
     'pf ops drain --upgrade [--force]  # the Host-level upgrade drain (polyforge#160): from here on new submits, automatic claims and task spawns are refused (DAEMON-409) while running work goes on; an idle Host answers and it is safe to upgrade, a busy one refuses until --force (in-flight sessions are interrupted and resume after the restart); the refusal ends with the daemon restart — Host-level, takes no --profile\n' +
     'pf ops end-session <wi> --reason <text>  # admin/maintainer, or a project writer operating the holder\'s machine: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)\n' +
-    schedulesUsage + '\n' +
     envsUsage,
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('ops: expected status|auto|max|drain|end-session|schedules|envs');
+    if (args.length === 0) throw new Error('ops: expected status|auto|max|drain|end-session|envs');
     if (args[0] === 'end-session') return opsEndSession(cli, args.slice(1));
     // Host-scoped: status/max/auto/drain address the Host aggregate unless --profile names a Cell
     if (args[0] === 'drain' && cli.flagProfile !== '') {
@@ -835,8 +833,6 @@ export const opsVerb: Verb = {
         return opsMax(cli, ctx.engine, args.slice(1));
       case 'drain':
         return opsDrain(cli, ctx.engine, args.slice(1));
-      case 'schedules':
-        return opsSchedules(cli, ctx.engine, args.slice(1));
       case 'envs':
         return opsEnvs(cli, ctx.engine, args.slice(1));
       default:

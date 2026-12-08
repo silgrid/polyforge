@@ -8,8 +8,8 @@
 //	pf file release waive <fix-id> --reason R --until T
 //
 // A version ticket stays unbound until a maintainer confirms it: the confirmation binds the release lane and moves
-// the ticket from needs_owner to ready in one write (AIHub refuses any other way). check judges the gate as the host's
-// release-gate schedule does and writes nothing. A step agent cannot run any of it: `pf file` is a data verb the step
+// the ticket from needs_owner to ready in one write (AIHub refuses any other way). check judges the gate and writes
+// nothing. A step agent cannot run any of it: `pf file` is a data verb the step
 // token is refused.
 
 import { api, cli as clic } from '@polyforge/pf-core/contract';
