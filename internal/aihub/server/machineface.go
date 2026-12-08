@@ -50,15 +50,16 @@ type machineHandler func(w http.ResponseWriter, r *http.Request, idn *identity, 
 type replayLane string
 
 const (
-	laneHeartbeat  replayLane = "heartbeat"   // POST /machines/heartbeat
-	laneInbox      replayLane = "inbox"       // GET /machines/inbox
-	laneAnswer     replayLane = "answer"      // POST /queries/{qid}/answer
-	laneQuery      replayLane = "query"       // POST /work-items/{id}/progress-query, /artifact-query
-	laneAttrs      replayLane = "attrs"       // PATCH /work-items/{id}/attrs
-	laneCreate     replayLane = "create"      // POST /work-items carrying the station's source stamp
-	laneNotes      replayLane = "notes"       // POST /work-items/{id}/notes, /notes/{nid}/mark
-	laneFollowups  replayLane = "followups"   // POST /work-items/{id}/followups
-	laneRunSummary replayLane = "run-summary" // PUT /work-items/{id}/run-summary
+	laneHeartbeat     replayLane = "heartbeat"      // POST /machines/heartbeat
+	laneInbox         replayLane = "inbox"          // GET /machines/inbox
+	laneAnswer        replayLane = "answer"         // POST /queries/{qid}/answer
+	laneQuery         replayLane = "query"          // POST /work-items/{id}/progress-query, /artifact-query
+	laneAttrs         replayLane = "attrs"          // PATCH /work-items/{id}/attrs
+	laneCreate        replayLane = "create"         // POST /work-items carrying the station's source stamp
+	laneNotes         replayLane = "notes"          // POST /work-items/{id}/notes, /notes/{nid}/mark
+	laneFollowups     replayLane = "followups"      // POST /work-items/{id}/followups
+	laneRunSummary    replayLane = "run-summary"    // PUT /work-items/{id}/run-summary
+	laneAnalysisFacts replayLane = "analysis-facts" // PUT /work-items/{id}/analysis-facts
 	// The lease base's two lanes (polyforge#245 Q12): a waiter's poll
 	// and the holder's renew/release are separate buckets, and both are
 	// scoped by work item (replayBucketScoped), so one ticket's poll

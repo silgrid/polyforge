@@ -773,6 +773,18 @@ test('the Mac app menu\'s 「设置…」 (⌘,) opens 设置 on the page shown 
   await expectSettingsPage(page, '对外访问');
 });
 
+// A saved host named by its tailnet address: the button and every row show its first label, the rows' address without
+// the tailnet suffix, as on a phone.
+test('a host saved under a tailnet name shows its short name in the button and the list, never the tailnet suffix', async ({ page }) => {
+  const tailnetHost: Row = { id: 'r-1234123412341234', local: false, name: 'devbox.tail0000.ts.net',
+    origin: 'https://devbox.tail0000.ts.net:8443', current: false, status: 'online' };
+  await openSignedIn(page, { rows: [localRow(), tailnetHost], installer });
+  await summary(page).click();
+  await expect(options(page).getByRole('button', { name: /^devbox/ })).toHaveText('devboxhttps://devbox:8443');
+  await expect(options(page).getByRole('button', { name: '管理 devbox…', exact: true })).toBeVisible();
+  await expect(page.getByText(/\.ts\.net/)).toHaveCount(0);
+});
+
 test('a narrow window keeps the menu on screen and the address beside its port, under it below 350px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openSignedIn(page, { rows: [localRow(), office, lab], installer });

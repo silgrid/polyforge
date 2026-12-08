@@ -1,7 +1,7 @@
 {
-  "commit": "8cb9e1b87541e23838ba2ff877de5d674d88f2b2",
-  "describe": "v0.3.0-rc.2-59-g8cb9e1b87",
-  "pf_under_test": "lane ENVSDECL build of 8cb9e1b87",
+  "commit": "b122e409ea2ee68ce4e24e67a881c23395ad8841",
+  "describe": "v0.3.0-rc.2-65-gb122e409e",
+  "pf_under_test": "this tree's TS pf (run-g.sh G1 build) on lane/rc3/LEDGERGATES: the integrate close texts name the gate commands' results",
   "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
-  "recorded_at": "2026-12-08T07:31:03.899Z"
+  "recorded_at": "2026-12-08T07:35:17.692Z"
 }

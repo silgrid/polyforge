@@ -254,7 +254,16 @@ session ends) and `parked_seal` (AIHub's own). A third, `claim_for`
 (`{user, reason: "fixes:<id>"}`, the user a fix ticket is to be claimed
 for), is a step's only when its `hub.attrs` lists it, as any key; AIHub
 checks its shape, takes it only on a work item in preparation and clears
-it at the claim. A work item a step files (`pf step hub file`) is stamped
+it at the claim. Two more, `components` (`["<repo>:<component>", …]`,
+deduplicated and sorted, at most 32) and `foundational` (a boolean), are
+the facts a ticket's analysis round found: AIHub takes them only through
+`PUT /work-items/{id}/analysis-facts`, both at once, signed by the
+machine holding the ticket's live analysis lease (another machine is
+`CORE-409 ANALYSIS_LEASE_NOT_HELD`); a create, an attrs write (a step's
+included, whatever its `hub.attrs` says) and a session end carrying
+either key are refused `CORE-400 ANALYSIS_FACTS_RESERVED`. The route is
+not step-reachable: a step holds no AIHub key and no machine key. The
+ready queue's items view carries both on each row. A work item a step files (`pf step hub file`) is stamped
 `source: ai` — save a step whose `hub.attrs` lists `claim_for` on a work
 item a schedule filed, whose filings keep that `schedule:<name>` — and
 starts `draft` like any other. Its `--relation KIND:ID` edges (`relations:
