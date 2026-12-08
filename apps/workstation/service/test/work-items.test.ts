@@ -1385,3 +1385,23 @@ test('a row says when its confirm needs a maintainer\'s approval: an AI\'s, a bu
   assert.equal(approval('butler', { claim_for: 'usr_ops' }), undefined);
   assert.equal(approval('human'), undefined);
 });
+
+test('the run detail composes the work item, its watch snapshot and its lane; no execution here is 404', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  await f.replies({ watch: { json: { known: true, work_item: wi, slug: row.slug,
+    execution: { workflow_status: 'running', current_step: 'build', declared_steps: [{ id: 'build', on_fail: null, skippable: false }],
+      rewinds: { agent: 0, owner: 0, uncounted: 0, max_rewinds: 2, max_uncounted_rewinds: 0 } },
+    events: [{ at: asked, kind: 'step_started', body: { step: 'build', resume: false } }] } } });
+  const answer = await f.raw(`${prefix}/run?wi=${wi}&profile=fixture-cell`);
+  assert.equal(answer.status, 200);
+  const { run } = answer.body;
+  assert.equal(run.wi, wi);
+  assert.equal(run.slug, row.slug);
+  assert.equal(run.profile, 'fixture-cell');
+  assert.equal(run.lane.name, 'quick-fix');
+  assert.ok(run.lane.steps.some((step: { id: string }) => step.id === 'build'));
+  assert.deepEqual(run.runs, { build: 1 });
+  await f.replies({ watch: { json: { known: false, work_item: wi } } });
+  assert.equal((await f.raw(`${prefix}/run?wi=${wi}&profile=fixture-cell`)).status, 404);
+  assert.equal((await f.raw(`${prefix}/run?wi=${wi}&profile=fixture-cell&extra=1`)).status, 400);
+});

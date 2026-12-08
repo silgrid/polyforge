@@ -21,6 +21,8 @@ import { analysisEnqueue, analysisWanted, checkPlacementProject, fileAnalysisAns
   laneFor, stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
 import { queue } from '@polyforge/pf-cli/verbs/queue';
 import { watchOnce, watchTranscript } from '@polyforge/pf-cli/verbs/watch';
+import { ShowDocT, workflowsShowFor } from '@polyforge/pf-cli/verbs/workflows';
+import { runView } from './run-view.ts';
 import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
@@ -1054,6 +1056,23 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     return { transcript: page };
   }
 
+  /**
+   * The run detail (run-view.ts): the work item, its watch snapshot and its lane. A lane that does not read leaves the
+   * capsule's declared steps; a host without the execution answers 404.
+   */
+  async function runRead(cell: Cell, wi: string, verify: Verify) {
+    const { item, unavailable, foreign } = await findWork(cell, wi, verify);
+    if (foreign) throw new HttpError(403, workOutOfScope);
+    if (!item) throw new HttpError(unavailable ? 503 : 404, unavailable ? workUnavailable : workMissing);
+    const snapshot = decoded(await watch(cell, wi));
+    const lane = item.bundle_name;
+    const show = lane ? decoded(await run(cell, 'workflows show', async (_ctx, cli) => wire(ShowDocT, await workflowsShowFor(cli, lane, cell.cwd)))) : undefined;
+    verify();
+    const view = runView({ id: item.id, slug: item.slug, project: item.project, goal: item.goal || undefined, bundle: lane }, cell.profile, snapshot, show);
+    if (!view) throw new HttpError(404, '本机没有此工单的运行记录。');
+    return { run: view };
+  }
+
   /** The transcript selection pf reads; a conflict or an out-of-range value is refused before any pf call. */
   function transcriptSelection(query: URLSearchParams): TranscriptSelection {
     const step = query.get('step');
@@ -1156,7 +1175,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
   }
 
   const handle: RouteHandler = async (req, res, url, { verify }) => {
-    const route = /^\/api\/polyforge\/(work-items|tasks|cards|running|watch|prep|override|transcript)(?:\/([^/]+))?$/.exec(url.pathname);
+    const route = /^\/api\/polyforge\/(work-items|tasks|cards|running|watch|run|prep|override|transcript)(?:\/([^/]+))?$/.exec(url.pathname);
     if (!route) return false;
     const [, kind, id] = route;
     if (id && kind !== 'work-items' && kind !== 'tasks') return false;
@@ -1176,9 +1195,9 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
       return true;
     }
     verify();
-    const single = id || kind === 'watch' || kind === 'override' || kind === 'transcript';
+    const single = id || kind === 'watch' || kind === 'run' || kind === 'override' || kind === 'transcript';
     const allowed = kind === 'transcript' ? ['workspace', 'profile', 'wi', 'step', 'round', 'spawn', 'after', 'limit']
-      : kind === 'watch' || kind === 'override' ? ['workspace', 'profile', 'wi']
+      : kind === 'watch' || kind === 'run' || kind === 'override' ? ['workspace', 'profile', 'wi']
       : id ? ['workspace', 'profile'] : kind === 'work-items' ? ['workspace', 'profile', 'project', 'status', 'cursor']
         : ['workspace', 'profile', 'project'];
     for (const key of query.keys()) {
@@ -1209,6 +1228,8 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
         json(res, 200, await dispatchView(cell, wi as string, verify));
       } else if (kind === 'watch') {
         json(res, 200, await watchRead(cell, wi as string, verify));
+      } else if (kind === 'run') {
+        json(res, 200, await runRead(cell, wi as string, verify));
       } else if (kind === 'tasks') {
         const result = await run(cell, 'task show', async ctx => jsonOf(await taskShow(ctx, { id: id! })));
         verify();
