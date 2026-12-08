@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/host-resources.ts apps/workstation/service/station.ts packages/shared/src/resources.ts
+// carries: apps/workstation/service/host-resources.ts apps/workstation/service/host-resource-history.ts apps/workstation/service/station.ts packages/shared/src/resources.ts
 // The 调试 panel's 主机资源 (GET /api/workstation/resources, README「主机资源」, polyforge#315): what the host container
 // may use and uses, read from cgroup v2, /proc and statfs — a Linux remote host's layout (its own limits), a Mac's
 // (Kiri: no limit on the container, so the virtual machine's), one where nothing is readable — and who may read it.
@@ -194,8 +194,17 @@ test('only the host login reads it, with GET and no query, from its own origin',
   assert.equal(login.status, 200);
   const cookie = login.headers.get('set-cookie')!.split(';', 1)[0];
   assert.equal((await fetch(`${origin}/api/workstation/resources`, { method: 'POST', headers: { cookie, origin } })).status, 405);
-  for (const query of ['?x=1', '?stream=1', '?']) {
+  for (const query of ['?x=1', '?stream=1', '?', '?window=2h', '?window=', '?window=5m&x=1', '?window=5m&window=1h']) {
     assert.equal((await get(`/api/workstation/resources${query}`, cookie)).status, query === '?' ? 200 : 400, query);
+  }
+  // A window adds the sampler's history (from the service's start); without one the answer has none.
+  assert.equal('history' in await (await get('/api/workstation/resources', cookie)).json(), false);
+  for (const window of ['5m', '10m', '15m', '1h', '6h', '24h']) {
+    const answer = await get(`/api/workstation/resources?window=${window}`, cookie);
+    assert.equal(answer.status, 200, window);
+    const { history, now } = await answer.json() as HostResources;
+    assert.ok(history && history.window === window && Array.isArray(history.points), window);
+    assert.ok(history.since <= now && history.since > now - 60_000, window);
   }
   assert.equal((await get('/api/workstation/resources', cookie, { origin: 'http://elsewhere.test' })).status, 403);
   assert.equal((await get('/api/workstation/resources', cookie, { 'sec-fetch-site': 'cross-site' })).status, 403);

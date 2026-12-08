@@ -3,7 +3,8 @@
 // container may use (its cgroup v2 limits) and what it uses now, as limits and running counters: the page turns two
 // reads into rates. Both sides build it field by field (the host from its readers, the page in parseHostResources), so a
 // field an object gains later never rides along. Never a configuration value, an address or a login token; the paths
-// are the container's own mount points.
+// are the container's own mount points. With `?window=` the answer also carries the curves' history from the host's own
+// sampler (memory only, from the host service's start).
 
 export const hostResourcesVersion = 1;
 /** The disks a read lists at most, one per device (the others are left out). */
@@ -50,6 +51,31 @@ export type HostDisk =
   | { mount: string; also: string[]; fs: string; totalBytes: number; usedBytes: number; availableBytes: number }
   | { mount: string; also: string[]; fs: string; unreadable: true };
 
+/** The history windows a read may ask for (`?window=`), the page's time choices. */
+export const hostResourceWindows = ['5m', '10m', '15m', '1h', '6h', '24h'] as const;
+export type HostResourceWindow = typeof hostResourceWindows[number];
+export const hostResourceWindowMs: Record<HostResourceWindow, number> = {
+  '5m': 5 * 60_000, '10m': 10 * 60_000, '15m': 15 * 60_000, '1h': 3_600_000, '6h': 6 * 3_600_000, '24h': 24 * 3_600_000,
+};
+/** The host samples every 5 s and keeps the last hour of those, and 24 hours of 1-minute averages. */
+export const hostSampleMs = 5_000;
+export const hostFineSamples = 720;
+export const hostMinuteMs = 60_000;
+export const hostMinuteSamples = 1440;
+
+/**
+ * One point of the curves: what was used per second over the `seconds` before `at` (the host's clock, ms since the
+ * epoch); null where a counter is unknown or went back.
+ */
+export type HostResourcePoint = { at: number; seconds: number; cpuCores: number | null; rxPerSec: number | null;
+  txPerSec: number | null; readPerSec: number | null; writePerSec: number | null };
+
+/**
+ * The window's points, oldest first: 1-minute averages older than the last hour, 5 s points within it. `since`: when the
+ * sampler started (the host service's start); nothing before it is known.
+ */
+export type HostResourceHistory = { window: HostResourceWindow; since: number; points: HostResourcePoint[] };
+
 export type HostResources = {
   version: typeof hostResourcesVersion;
   /** The host's clock when it read (ms since the epoch). */
@@ -61,4 +87,6 @@ export type HostResources = {
   /** null: no cgroup v2 io.stat. */
   io: HostIo | null;
   disks: HostDisk[];
+  /** Only with `?window=`. */
+  history?: HostResourceHistory;
 };
