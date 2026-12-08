@@ -183,7 +183,7 @@ class Station implements EngineHost {
       now: () => this.#now(),
     });
     registerAnalysis(r, { face: (c) => engineOf(c).analysis });
-    for (const row of PULL_ROUTES) r.registerRoute(row.method, row.path, row.scope, row.handler({ pull: (c) => engineOf(c).pullOnce() }));
+    for (const row of PULL_ROUTES) r.registerRoute(row.method, row.path, row.scope, row.handler({ pull: (c, project) => engineOf(c).pullOnce(project) }));
     registerEnvs(r, { context: (c) => this.#envsContext(c) });
     const view = this.#view();
     for (const row of ENGINE_ROUTES) r.registerRoute(row.method, row.path, row.scope, row.handler(view));
@@ -452,7 +452,6 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions)
     containerEngine: resolveContainerEngine(host.daemon.containerEngine),
     maxConcurrent: maxConcurrent > 0 ? maxConcurrent : defaultMaxConcurrentJobs(),
     recallTopK: launch.recallTopK,
-    auto: launch.auto,
     heartbeatEveryMs: launch.heartbeatEveryMs,
     launcher: launch.launcher,
     envWarnings,

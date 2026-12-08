@@ -1509,14 +1509,19 @@ func TestW113DrainIteratesAllMappedProjects(t *testing.T) {
 	wiA := w113NewWI(t, inst, "e2e", "w113 drain across workspaces alpha", envelopeMicro())
 	wiB := w113NewWI(t, inst, "acme-ops", "w113 drain across workspaces beta", envelopeMicro())
 
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--auto"))
+	d := w113NewDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
 	defer d.stop()
 
+	// the butler's pull: one `pf ops pull` claims across both workspaces
 	capA := w113Capsule(t, inst, wsA, wiA)
 	capB := w113Capsule(t, inst, wsB, wiB)
-	w113WaitCapsule(t, capA, 90*time.Second)
-	w113WaitCapsule(t, capB, 90*time.Second)
+	waitUntil(t, 90*time.Second, "one pull never claimed both workspaces' work items", func() bool {
+		d.pf(inst, "ops", "pull")
+		_, errA := os.Stat(capA)
+		_, errB := os.Stat(capB)
+		return errA == nil && errB == nil
+	})
 	w113WaitCompleted(t, capA, 240*time.Second)
 	w113WaitCompleted(t, capB, 240*time.Second)
 	inst.waitWIStatus(t, wiA, "done", 90*time.Second)

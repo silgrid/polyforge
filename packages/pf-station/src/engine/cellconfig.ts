@@ -39,8 +39,6 @@ export interface CellConfig {
   maxConcurrent: number;
   cellMaxConcurrentJobs: number;
   recallTopK: number;
-  /** the initial auto switch; null = the persisted switch wins */
-  auto: boolean | null;
   heartbeatEveryMs: number;
   launcher: string;
   /** the retired POLYFORGE_* variables set to a differing value (GET /status env_warnings) */
@@ -116,7 +114,6 @@ export async function cellConfig(base: CellBase, inp: CellBuildInput): Promise<C
   // every Cell, named or not, runs on the default Cell's model credentials (the Settings › Harness ones)
   const operatorAgentDir = base.operatorAgentDir;
   const operatorAgentDirExplicit = base.operatorAgentDirExplicit;
-  let auto = base.auto;
   let envWarnings = base.envWarnings;
   let server = c.server;
   let apiKey = c.apiKey;
@@ -126,7 +123,6 @@ export async function cellConfig(base: CellBase, inp: CellBuildInput): Promise<C
     // a named Cell's knobs come from its own file only
     supervision.stepTimeoutMs = Number(c.daemon.stepTimeout / 1_000_000n);
     supervision.stallWindowMs = Number(c.daemon.stallWindow / 1_000_000n);
-    auto = null;
     envWarnings = [];
   } else {
     if (inp.flagServer !== '') server = inp.flagServer;
@@ -175,7 +171,6 @@ export async function cellConfig(base: CellBase, inp: CellBuildInput): Promise<C
     operatorAgentDir,
     operatorAgentDirExplicit,
     executionDisabled: '',
-    auto,
     envWarnings,
     heartbeatEveryMs,
     maxConcurrent,

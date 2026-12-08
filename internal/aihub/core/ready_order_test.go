@@ -64,7 +64,7 @@ func TestReadyQueueWaitedByAndRowAttrs(t *testing.T) {
 	mk := func(goal, priority string, attrs map[string]any) *WIView {
 		bundle := "develop"
 		wi, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: goal, Priority: priority, Reporter: env.UserID,
-			BundleName: &bundle, Status: api.StatusReady, Source: "schedule:t", Attrs: attrs})
+			BundleName: &bundle, Status: api.StatusReady, Source: api.SourceButler, Attrs: attrs})
 		if err != nil {
 			t.Fatalf("create %s: %v", goal, err)
 		}

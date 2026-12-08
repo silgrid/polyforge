@@ -315,7 +315,7 @@ type SinkHub = Pick<AihubClient, 'listWorkItems' | 'createWorkItem' | 'writeAttr
 
 /**
  * stepFileSource: the source a step's filing is stamped with — ai, save a step whose hub.attrs lists claim_for (the
- * step that names who fixes what it found) on a work item a schedule filed: its filings keep the schedule's source.
+ * step that names who fixes what it found) on a work item the butler filed: its fixes are the butler's too.
  * A work item that cannot be read is ai too. The stamp is the station's: AIHub takes it off the signed create only.
  */
 export async function stepFileSource(hub: Pick<AihubClient, 'getWorkItem'>, wi: string, declaresClaimFor: boolean): Promise<string> {
@@ -323,7 +323,7 @@ export async function stepFileSource(hub: Pick<AihubClient, 'getWorkItem'>, wi: 
   try {
     const item = await hub.getWorkItem(wi);
     const source = item?.source ?? '';
-    return source.startsWith(wistatus.SourceSchedulePrefix) ? source : wistatus.SourceAI;
+    return source === wistatus.SourceButler ? source : wistatus.SourceAI;
   } catch {
     return wistatus.SourceAI;
   }

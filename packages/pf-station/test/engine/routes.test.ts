@@ -178,7 +178,7 @@ test('GET /status: the Host aggregate without a profile (and for an agent), the 
   }
 });
 
-test('POST /ops/config: the Host switch and ceiling without a profile, the named Cell\'s own with one; agents refused', T, async () => {
+test('POST /ops/config: the Host ceiling without a profile, the named Cell\'s own with one; no auto switch; agents refused', T, async () => {
   const w = await world();
   try {
     const host = await w.call('POST', '/ops/config', user(), '{"max":3}');
@@ -187,7 +187,12 @@ test('POST /ops/config: the Host switch and ceiling without a profile, the named
     assert.equal((await w.call('GET', '/status', user())).json().queue.max_concurrent, 3, 'the Host ceiling');
     const empty = await w.call('POST', '/ops/config', user(), '{}');
     assert.equal(empty.status, 400);
-    assert.deepEqual(empty.json(), { code: 'DAEMON-400', detail: 'ops config requires auto and/or max' });
+    assert.deepEqual(empty.json(), { code: 'DAEMON-400', detail: 'ops config requires max' });
+    for (const body of ['{"auto":true}', '{"auto":false,"max":2}']) {
+      const gone = await w.call('POST', '/ops/config', user(), body);
+      assert.equal(gone.status, 400, gone.text);
+      assert.match(gone.json().detail, /there is no auto switch/);
+    }
     const bad = await w.call('POST', '/ops/config', user(), 'not json');
     assert.equal(bad.status, 400);
     assert.equal(bad.json().code, 'DAEMON-400');
@@ -200,7 +205,10 @@ test('POST /ops/config: the Host switch and ceiling without a profile, the named
     assert.equal((await w.call('GET', '/status', user('default'))).json().queue.max_concurrent, 3, 'the default Cell untouched');
     const ownEmpty = await w.call('POST', '/ops/config', user('default'), '{}');
     assert.equal(ownEmpty.status, 400);
-    assert.deepEqual(ownEmpty.json(), { code: 'DAEMON-400', detail: 'ops config requires auto and/or max' });
+    assert.deepEqual(ownEmpty.json(), { code: 'DAEMON-400', detail: 'ops config requires max' });
+    const ownAuto = await w.call('POST', '/ops/config', user('default'), '{"auto":true}');
+    assert.equal(ownAuto.status, 400);
+    assert.match(ownAuto.json().detail, /there is no auto switch/);
     const ownBad = await w.call('POST', '/ops/config', user('default'), 'not json');
     assert.equal(ownBad.status, 400);
     assert.match(ownBad.json().detail, /^body: /, 'a Cell decodes as the Host does (decodeBody: dev.30 M6)');
@@ -266,12 +274,17 @@ test('another method on the three paths is ServeMux\'s 405 with Allow; an unknow
   }
 });
 
-test('POST /ops/pull: one wave for a human session, answering whether auto is on; refused to an agent', T, async () => {
+test('POST /ops/pull: one pull for a human session, answering what it enqueued and held; refused to an agent', T, async () => {
   const w = await world();
   try {
+    assert.equal((await w.call('GET', '/status', user())).json().auto, false, 'no pull yet');
     const r = await w.call('POST', '/ops/pull', user());
     assert.equal(r.status, 200, r.text);
-    assert.equal(typeof r.json().auto, 'boolean', r.text);
+    assert.deepEqual(r.json(), { enqueued: [], held: [] });
+    assert.equal((await w.call('GET', '/status', user())).json().auto, true, 'a pull just now: the status says auto');
+    const ghost = await w.call('POST', '/ops/pull', user(), '{"project":"no-such"}');
+    assert.equal(ghost.status, 400, ghost.text);
+    assert.match(ghost.json().detail, /this Cell maps no project "no-such"/);
     for (const id of [agent('step', 'default'), agent('task', 'default')]) {
       const a = await w.call('POST', '/ops/pull', id);
       assert.equal(a.status, 403, a.text);

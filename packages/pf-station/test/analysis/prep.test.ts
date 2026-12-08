@@ -259,11 +259,12 @@ test('a draft written while the analysis task still runs keeps the ticket in dra
   }
 });
 
-const stationAsks: [string, ReportParts, { waitingFor?: { slug: string; status: string }[]; source?: string; content?: string }, string][] = [
+const stationAsks: [string, ReportParts, { waitingFor?: { slug: string; status: string }[]; source?: string; content?: string; attrs?: Record<string, unknown> }, string][] = [
   ['an acceptance line without a command and a result', { ac: '- AC1 只说了动作' }, {}, '[验收写不清] AC1'],
   ['a report missing its question list', { drop8: true }, {}, '[分析报告不完整] 缺第 8 项'],
   ['a blocker that failed', {}, { waitingFor: [{ slug: 'proj#9', status: 'failed' }] }, '[前置票取消或失败] 前置票 proj#9 是 failed'],
   ['an AI-started ticket nobody approved', {}, { source: 'ai' }, '[立项同意]'],
+  ["the butler's ticket nobody approved", {}, { source: 'butler' }, '[立项同意]'],
   ['a ticket asking to see the plan', {}, { content: body + '\nconfirm_plan: true\n' }, '[要求过目方案]'],
 ];
 for (const [name, parts, over, want] of stationAsks) {
@@ -289,6 +290,18 @@ test('an AI-started ticket a maintainer approved (the event says approved, not a
     await w.enqueue('wi_p');
     await settled(w);
     assert.equal(w.hub.tickets.get('wi_p')!.status, 'ready');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("the butler's fix of what a step found (it names whose host claims it) needs no approval → ready", T, async () => {
+  const w = await world(body, { source: 'butler', attrs: { claim_for: { user: 'usr_1', reason: 'fixes:proj#3' } } });
+  try {
+    w.runner.custom = writingRunner(w, () => report());
+    await w.enqueue('wi_p');
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'ready', w.hub.commentsOf('wi_p').join('\n'));
   } finally {
     await w.dispose();
   }

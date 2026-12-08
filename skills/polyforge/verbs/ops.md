@@ -1,9 +1,9 @@
-# ops — daemon operations: status, auto-pull, max jobs, the upgrade drain, environments; end-session recovery
+# ops — daemon operations: status, pull, max jobs, the upgrade drain, environments; end-session recovery
 
 Execution-plane verb: routed to the local daemon (status / ops-config /
 drain routes) — the station's engine, which the workstation launcher keeps
 running. The daemon is one Host serving one or more Cells (one
-per AIHub profile): `status`, `auto` and `max` address the Host aggregate
+per AIHub profile): `status` and `max` address the Host aggregate
 — the Host ceiling, every Cell's jobs and a block per Cell — unless an
 explicit `pf --profile <name> ops …` targets one Cell (`PF_PROFILE` and
 the cwd never change their scope); `drain --upgrade [--force]` is Host-level — the upgrade
@@ -17,20 +17,20 @@ the aggregate also reports
 `background_model_calls: {bound, running}` — every Cell's one-off tasks
 share the task lane's one Host bound `[daemon] max_concurrent_tasks`
 (default 2). Machine-local operations only: what this daemon is
-managing and whether it also pulls work by itself. The
-daemon has ONE switch and ONE number: `auto` (off = only explicit
-`pf submit`; on = the daemon additionally pulls the aihub ready queue by
-itself) and `max` (concurrent jobs). Manual `pf submit` stays legal while
-auto is on. Starting, stopping and restarting the station is not an ops
-action: the workstation launcher runs it.
+managing. The daemon pulls nothing by itself — no switch, no timer:
+`pf ops pull` pulls the routed Cell's ready queue once (the butler runs
+it every few seconds); without it only an explicit `pf submit` starts
+work. ONE number: `max` (concurrent jobs). Starting, stopping and
+restarting the station is not an ops action: the workstation launcher
+runs it.
 
 ## Triggers
 
-- EN: daemon status / what's this machine running / how many jobs / turn
-  auto-pull on / turn auto-pull off / let the machine pick up ready work
-  itself / raise the concurrency / pre-upgrade check / the daemon is down
-- 中文: 升级前自检 / daemon 挂了 / 守护进程状态 / 本机在跑什么 / 开启自动领取 /
-  关闭自动领取 / 调大并发
+- EN: daemon status / what's this machine running / how many jobs / pull
+  ready work now / raise the concurrency / pre-upgrade check / the daemon
+  is down
+- 中文: 升级前自检 / daemon 挂了 / 守护进程状态 / 本机在跑什么 / 现在领一次票 /
+  调大并发
 - EN (recovery): take over a stuck work item / its daemon is dead / the
   machine holding it is gone / force-end the session
 - 中文 (恢复): 接管卡住的 WI / 持有它的机器挂了 / 强制结束会话
@@ -41,8 +41,8 @@ action: the workstation launcher runs it.
 ## Command
 
 ```
-pf ops status                                        # local jobs + auto/max + queue counters (never reads aihub)
-pf ops auto [on|off]                                 # bare: show; on: pull the ready queue itself; off: explicit pf submit only
+pf ops status                                        # local jobs + auto/max + queue counters (never reads aihub); auto: on = a pull arrived in the last minute
+pf ops pull [--project <p>]                          # pull the routed Cell's ready queue once now: one line per work item enqueued or left to another host
 pf ops max [N]                                       # bare: show; N >= 1: the cap until the station restarts or a pf config set changes [daemon] max_concurrent_jobs (last action wins)
 pf ops drain --upgrade [--force]                      # the Host-level upgrade drain (polyforge#160): from here on new submits, automatic claims and one-off tasks are refused (DAEMON-409) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses (409, the drain stays set) until --force; the refusal ends with the station restart
 pf ops end-session <wi> --reason <text>              # force-end a stuck holder's session (aihub-direct)
@@ -97,17 +97,14 @@ the cap in force. A Cell's `cell_max_concurrent_jobs` is applied at once,
 clamped to the Host ceiling (unset = the Host ceiling); a
 Host-wide `pf ops max` never lifts a Cell above it.
 
-`pf ops auto off` is more than the switch: the queue's not-yet-started
-`origin=auto` entries are REMOVED at the same time (from memory and from
-the persisted `submit-queue.json` a restart replays — auto off = only
-explicit `pf submit`, v2-converge §5), each with a `submit_dropped` event
-in `pf watch`; explicit `pf submit` entries ride untouched, and so
-do entries already being claimed. A restart with auto off replays the
-same rule: the previous process's auto entries are dropped, never
-re-admitted.
+A pull's entries (`origin=auto`) wait in the queue like an explicit
+submit's and replay after a restart the same way. To stop pulling, stop
+whatever runs `pf ops pull` (the butler); there is no `pf ops auto` any
+more, and the station has no `--auto` launch flag. The butler (`PF_ACTOR=butler`) is refused `pf ops drain`
+— a person's act.
 
 On a lane that requires acceptance (its `workflow.yaml` key `acceptance`,
-default `required`; a lane that cannot be read counts as requiring it), auto
+default `required`; a lane that cannot be read counts as requiring it), a
 pull claims only ready execution tickets whose content lists an acceptance
 criterion (under `## Acceptance` or `## 验收`) and carries a pre-submit
 analysis section with content (under `## 分析` or `## Analysis` — 「免分析」
@@ -125,7 +122,7 @@ owner's answers — `pf queue` marks it 需要交互：分析待确认
 Or submit by hand
 (`verbs/submit.md`).
 
-To see what is ready before turning auto on (or to submit by hand), use
+To see what is ready before pulling (or to submit by hand), use
 `pf queue --ready`.
 
 `end-session` is the one `ops` action that does not touch the local daemon:
@@ -154,7 +151,7 @@ end), `CORE-410` (terminal).
   ITEM — the slug, e.g. `polyforge#140`, or the id for a job claimed before
   slugs were recorded —, STATUS, SESSION, SPAWN, AGENT PID, QUESTION, STEP-AGE, LAST-WORK;
   plus ORIGIN when some job has one — the ORIGIN cell is `chat` for an
-  interactive submit, `auto` for an auto-claim, and `-` when the job has
+  interactive submit, `auto` for a pulled claim, and `-` when the job has
   no origin; plus RETRY while some job waits a retry backoff before its
   step's next dispatch — `retry in 3m: upstream_transient`, the death cause
   that owes it; the driver paces consecutive model_error /
@@ -176,8 +173,12 @@ end), `CORE-410` (terminal).
   the hub (reason note names the cause; the event shows in `pf watch`).
   The owner's moves: fix the cause if any and `pf resume <id>`, or give up
   with `pf cancel <id>` (`pf wrap` is refused on a parked WI).
-- `auto` / `max` bare: `auto: on|off` / `max: N`; a change answers with
-  the effective `{"auto":..,"max":..}`.
+- `pull`: `enqueued <wi>` per work item taken, `held <wi>: <reason>` per
+  work item left to another host (its executor's primary host, a taken
+  component, a missing capability), `nothing to pull` when neither;
+  `--json` is `{"enqueued":[…],"held":[{"work_item","reason"}]}`.
+- `max` bare: `max: N`; a change answers with the effective
+  `{"auto":..,"max":..}`.
 
 ## Failure branches
 
@@ -186,8 +187,8 @@ end), `CORE-410` (terminal).
 | Code | When | What to tell the user |
 |---|---|---|
 | `DAEMON-410` (`SHUTTING_DOWN`) | Any external submit while the station is stopping | Wait until the station is back (the workstation launcher restarts it), then retry once. |
-| `DAEMON-400` | Malformed ops-config request (`max < 1`, empty body) — the CLI's own argument validation usually catches this first with a usage error | Fix the invocation; read the detail. |
+| `DAEMON-400` | Malformed ops-config request (`max < 1`, empty body, an `auto` key — there is no auto switch) — the CLI's own argument validation usually catches this first with a usage error; or `pf ops pull --project` naming a project the Cell does not map | Fix the invocation; read the detail. |
 | `dial unix …` | The station is not answering on this machine | Nothing is executing here: tell the owner to start the station (the workstation launcher runs it), run `pf doctor` for the cause, and stop. Check `--socket` / `PF_DAEMON_SOCKET` if you expect it elsewhere. |
 
-With auto on the machine also claims and runs ready-queue work by itself
-(an internal loop; idle-polls when the queue is empty, never exits).
+Each pull claims and runs what the ready queue holds for this host; the
+daemon never polls the queue by itself.
