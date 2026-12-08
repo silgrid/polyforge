@@ -414,6 +414,25 @@ ok 'stage（MACSPLIT）：两个 base 条目各写 arch，arm64 的来自 W/host
 SB=$(DRY=1 MODE=bundle DIST_CHANNEL=dev W=/w L=/l VERSION=0.3.0-dev.27 TAG=dev27 PFX=x FULL_IMAGE_amd64=img:seedless bash "$LIB/steps/smoke-bundle.sh" 2>&1)
 ok 'smoke-bundle（dry-run）：M 镜像带 --seed-version，真实信封、真 dev key id、本地频道副本' bash -c '
   [[ $1 == *"msmoke.py channel-upgrade"*"--image $2"*"--release /w/bundle/amd64"*"--key-id $3"*"--version 0.3.0-dev.27 --seed-version $4"* ]]' _ "$SB" "$M_IMAGE_amd64" "$DEV_KEY_ID" "$M_VERSION"
+# The external mode's team AIHub is the last one a v0.2.4 workstation still works with, declared and pinned in common.sh
+# (an environment override swaps it without editing a script); run.sh itself has no default.
+mige_dry() { DRY=1 MODE=bundle DIST_CHANNEL=dev W=/w L=/l VERSION=0.3.0-dev.27 TAG=dev27 PFX=x "$@" bash "$LIB/steps/migrate-e2e.sh" 2>&1; }
+ok 'migrate-e2e（dry-run）：外部模式的团队 AIHub 镜像由发版工具传入（common.sh 的钉值）' bash -c '
+  [[ $1 == *"--team-hub-image $2 "* && $2 == *":v0.3.0-rc.1" ]] || { printf "%s\n" "$1"; exit 1; }' _ "$(mige_dry env)" "${MIGE_TEAM_HUB_IMAGE:-}"
+ok 'migrate-e2e（dry-run）：RELEASE_MIGE_TEAM_HUB_IMAGE 换镜像不改脚本' bash -c '
+  [[ $1 == *"--team-hub-image example.invalid/hub:other "* ]] || { printf "%s\n" "$1"; exit 1; }' _ \
+  "$(mige_dry env RELEASE_MIGE_TEAM_HUB_IMAGE=example.invalid/hub:other RELEASE_MIGE_TEAM_HUB_IMAGE_ID=sha256:0)"
+eq 'migrate-e2e run.sh：选了 external 却没给 --team-hub-image → 退出 2' 2 bash -c '
+  bash "$1" --g-repo "$2/no-repo" --work "$2/mige-noimage" --only external > "$2/mige-noimage.err" 2>&1; echo $?' _ \
+  "$REPO/apps/workstation/migrate-v02/e2e/run.sh" "$T"
+ok 'migrate-e2e run.sh：退出 2 时说明要 --team-hub-image，且没建工作目录' bash -c '
+  grep -q -- "--team-hub-image" "$1/mige-noimage.err" && [[ ! -e $1/mige-noimage ]]' _ "$T"
+ok 'mige_hub_image_ok：镜像在本机且 ID 是钉值' bash -c '. "$1"; docker() { echo "$MIGE_TEAM_HUB_IMAGE_ID"; }; mige_hub_image_ok' _ "$LIB/common.sh"
+ok 'mige_hub_image_ok：ID 不同 → 失败并说出镜像、钉值与覆盖用的变量' bash -c '. "$1"; docker() { echo sha256:other; }
+  out=$(mige_hub_image_ok) && exit 1; [[ $out == *"$MIGE_TEAM_HUB_IMAGE"*"$MIGE_TEAM_HUB_IMAGE_ID"*RELEASE_MIGE_TEAM_HUB_IMAGE_ID* ]]' _ "$LIB/common.sh"
+ok 'mige_hub_image_ok：镜像不在 → 失败' bash -c '. "$1"; docker() { return 1; }; ! mige_hub_image_ok > /dev/null' _ "$LIB/common.sh"
+ok 'preflight 与 migrate-e2e 都核对团队 AIHub 镜像（计划里有 migrate-e2e 时）' bash -c '
+  grep -q "in_plan \"\$MODE\" migrate-e2e || verdict .*mige_hub_image_ok" "$1/steps/preflight.sh" && grep -q "mige_hub_image_ok" "$1/steps/migrate-e2e.sh"' _ "$LIB"
 ok 'smoke-local 与 drill：legacy 起点是 LEGACY_*（dev.25），不是上次 full' bash -c '
   grep -q -- "--old-image \"\$LEGACY_IMAGE_amd64\"" "$1/steps/smoke-local.sh" && grep -q -- "--old-image \"\$LEGACY_IMAGE_arm64\"" "$1/steps/drill.sh" &&
   ! grep -q "FULL_IMAGE_" "$1/steps/smoke-local.sh" "$1/steps/drill.sh"' _ "$LIB"
