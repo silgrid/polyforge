@@ -33,9 +33,14 @@ for arch in "${ARCHES[@]}"; do
   if dry; then note "频道 $DIST_CHANNEL 上线 Bundle（$arch）的 workflows/_official.json → W/official-history-$arch.json，有就传 --official-history"; continue; fi
   live_official "$MIRROR_ROOT" "$DIST_CHANNEL" "$arch" "$W/official-history-$arch.json" || die "读不出频道 $DIST_CHANNEL 上线 Bundle（$arch）的官方车道表"
 done
-if ! dry && [[ -f $W/official-history-amd64.json || -f $W/official-history-arm64.json ]]; then
+if (( REHEARSAL )); then
+  say '演练：不传 --official-history（test 频道没有要接续的发布历史）'
+elif ! dry && [[ -f $W/official-history-amd64.json || -f $W/official-history-arm64.json ]]; then
   cmp -s "$W/official-history-amd64.json" "$W/official-history-arm64.json" || die '频道上线的两个架构 Bundle 的官方车道表不同'
   history=(--official-history "$W/official-history-amd64.json")
+  say "官方车道表的 history 接续频道 $DIST_CHANNEL 上线 Bundle 的表（$(jq -r .release "$W/official-history-amd64.json")，W/official-history-amd64.json）"
+elif ! dry; then
+  say "频道 $DIST_CHANNEL 没有上线 Bundle 或它不带官方车道表（更早的版本）：不传 --official-history，本版表的 history 只有本版的哈希"
 fi
 for arch in "${ARCHES[@]}"; do
   digest=$(dryval "<W/pf-artifact/SHA256SUMS 里 $arch/aihub 的 sha256>" aihub_digest "$W/pf-artifact" "$arch")
