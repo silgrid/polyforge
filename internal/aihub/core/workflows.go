@@ -788,6 +788,14 @@ func backfillLanePinTx(tx *sql.Tx, wiID string, pin *api.LanePin, now string) er
 	if claims > 0 || current.Valid {
 		return nil
 	}
+	// Transition for a safe rollout and rollback: an rc.2 host backfills a
+	// builtin pin on every first claim, and the shared AIHub ships before
+	// the hosts. Its claim goes on with no pin written; the next claim on a
+	// current host pins the installed lane. Delete once no rc.2 host
+	// connects (from rc.4 on).
+	if pin.Source == api.LaneSourceBuiltin || pin.Source == api.LaneSourcePublic {
+		return nil
+	}
 	if err := checkLanePinTx(tx, bundle.String, pin); err != nil {
 		return err
 	}

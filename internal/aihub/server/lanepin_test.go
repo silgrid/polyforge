@@ -6,6 +6,7 @@ package server
 // pin, which is frozen from then on.
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -102,9 +103,19 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 		}
 		return e.do(t, "POST", "/api/v1/work-items/"+id+"/claim", e.key, body, nil)
 	}
+	// an earlier release's host backfills a builtin or public pin: its claim goes on, no pin is written
+	for i, old := range []api.LanePin{{Source: "builtin", Name: "demo"}, {Source: "public", Name: "demo", Version: 1, Hash: hash}} {
+		_, _, w := create("demo", nil)
+		if code, body := claim(w.ID, fmt.Sprintf("s-old-%d", i), &old); code != http.StatusOK {
+			t.Fatalf("a first claim backfilling a %s pin: %d %s", old.Source, code, body)
+		}
+		if got := get(w.ID); got.LanePin != nil {
+			t.Fatalf("a %s backfill was written: %+v", old.Source, got.LanePin)
+		}
+	}
 	_, _, bare := create("demo", nil)
-	code, body = claim(bare.ID, "s-bad", &api.LanePin{Source: "builtin", Name: "demo"})
-	wantErr("a first claim with an earlier release's pin", code, body, api.ErrCoreBadInput, http.StatusBadRequest)
+	code, body = claim(bare.ID, "s-bad", &api.LanePin{Source: "installed", Name: "demo"})
+	wantErr("a first claim with a malformed installed pin", code, body, api.ErrCoreBadInput, http.StatusBadRequest)
 	if got := get(bare.ID); got.Status != api.StatusReady || got.LanePin != nil {
 		t.Fatalf("a refused claim wrote: %+v", got)
 	}
