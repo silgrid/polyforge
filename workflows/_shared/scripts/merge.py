@@ -63,8 +63,20 @@ landed and a re-run takes them by the landing rules.
 The result's details::
 
     { "publish": "<file>", "verified": "<file>",
-      "repos": [{name, pr_url, branch, head, published, merge_commit, how, branch_side, by_this_run, why}],
+      "repos": [{name, pr_url, branch, head, published, merge_commit, how, branch_side, by_this_run, why,
+                 branch_deleted, branch_kept}],
       "merge_commits": {"<repo>": ["<sha>"]} }
+
+Once every PR is landed (exit 0, both modes), each repo's ticket branch
+(publish's ``branch``) is deleted from origin when the base branch's
+``.polyforge/branch-sweep.conf`` says ``delete=true`` — compare-and-set
+on the landed head, and only when that head is in the base:
+``branch_deleted`` names the head it went at (the summary says how to
+push it back). Without ``delete=true`` it stays (``branch_kept`` says so,
+the summary does not); a refused push, an unreadable setting or an
+unreachable remote keeps it too, named in ``branch_kept`` and the
+summary — never a change of the exit code. A branch already gone is left
+alone.
 
 ``heads`` are each repo's HEAD in the capsule (unchanged by the merge).
 
@@ -157,10 +169,14 @@ class MergeRepo:
     verified_base: str = ""
     base: str = ""
     tip: str = ""
+    # after the landing: the head the ticket branch was deleted at, or why
+    # it stays (at most one of the two is set)
+    branch_deleted: str = ""
+    branch_kept: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         d: Dict[str, Any] = {"name": self.name, "pr_url": self.pr_url, "branch": self.branch, "head": self.head}
-        for k in ("published", "merge_commit", "how", "branch_side"):
+        for k in ("published", "merge_commit", "how", "branch_side", "branch_deleted", "branch_kept"):
             if getattr(self, k):
                 d[k] = getattr(self, k)
         if self.by_this_run:
@@ -254,6 +270,30 @@ def landed_of(c: Landed) -> Dict[str, Any]:
     """One landed commit as the record's entry: its sha and whether it is
     a merge commit."""
     return {"sha": c.sha, "merge": c.merge}
+
+
+SWEEP_CONF = ".polyforge/branch-sweep.conf"
+
+
+def parse_sweep_conf(text: str) -> bool:
+    """Whether the sweep setting turns deletion on: ``delete=true|false``
+    (false unless set); ``canceled_days=`` is accepted and has no effect
+    here; # and blank lines are skipped; any other line raises
+    ValueError."""
+    on = False
+    for i, raw in enumerate(text.split("\n")):
+        line = raw.strip()
+        if line == "" or line.startswith("#"):
+            continue
+        key, eq, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if eq and key == "delete" and value in ("true", "false"):
+            on = value == "true"
+        elif eq and key == "canceled_days" and value.isdigit() and len(value) <= 4:
+            pass
+        else:
+            raise ValueError("%s:%d: %s is not delete=true|false" % (SWEEP_CONF, i + 1, json.dumps(line)))
+    return on
 
 
 def remove_stale(*paths: str) -> None:
@@ -413,6 +453,53 @@ class Merge:
         landed = ["repos/%s %s (%s)" % (r.name, gotext.short(r.merge_commit), r.how) for r in details.repos]
         inv.summary = "%d PR(s) landed on the default branch: %s" % (len(details.repos), ", ".join(landed))
         return 0
+
+    def delete_branches(self, details: Details) -> None:
+        """Every landed repo's ticket branch deleted from origin when the
+        base branch's sweep setting says delete=true. Deleting writes to
+        the repository's remote, so the setting lives where its
+        maintainers decide what lands. The push is compare-and-set on the
+        landed head: anything pushed to the branch since is nobody's
+        landing and keeps it. Nothing here changes the verdict — a
+        failure is recorded on the repo and the summary."""
+        g, inv = self.g, self.inv
+        deleted: List[str] = []
+        kept: List[str] = []
+        for r in details.repos:
+            if not r.how or r.branch == r.base:
+                continue
+            lease = r.branch_side or r.head
+            try:
+                g.fetch(r.dir, r.base)
+                try:
+                    text = g.git(r.dir, "show", "refs/remotes/origin/%s:%s" % (r.base, SWEEP_CONF))
+                except GoError:
+                    text = ""
+                if not parse_sweep_conf(text):
+                    # the repository's choice, not a failure: the details only
+                    r.branch_kept = "%s on %s has no delete=true" % (SWEEP_CONF, r.base)
+                    continue
+                if g.git(r.dir, "ls-remote", "--heads", "origin", "refs/heads/" + r.branch).strip() == "":
+                    continue
+                if not g.is_ancestor(r.dir, lease, "refs/remotes/origin/" + r.base):
+                    r.branch_kept = "its landed head %s is not in %s" % (gotext.short(lease), r.base)
+                else:
+                    g.git(r.dir, "push", "-q", "--force-with-lease=refs/heads/%s:%s" % (r.branch, lease),
+                          "origin", ":refs/heads/" + r.branch)
+                    r.branch_deleted = lease
+            except Exception as err:  # never the verdict's: the landing stands
+                r.branch_kept = "not deleted: %s" % err
+            if r.branch_deleted:
+                inv.say("repos/%s: ticket branch %s deleted at %s" % (r.name, r.branch, lease))
+                deleted.append("repos/%s %s at %s (git push origin %s:refs/heads/%s brings it back)"
+                               % (r.name, r.branch, lease, lease, r.branch))
+            elif r.branch_kept:
+                inv.say("repos/%s: ticket branch %s kept: %s" % (r.name, r.branch, r.branch_kept))
+                kept.append("repos/%s %s: %s" % (r.name, r.branch, r.branch_kept))
+        if deleted:
+            inv.summary += "; ticket branch deleted: " + ", ".join(deleted)
+        if kept:
+            inv.summary += "; ticket branch kept: " + "; ".join(kept)
 
     def judge_human(self, details: Details) -> int:
         """The human-merge mode's judgment (mode file + PF_STEP, run()):
@@ -617,7 +704,10 @@ def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
     ctx = Ctx(inv.deadline(a.deadline) / 1e9)
     m = Merge(inv, Git(ctx, inv.env), ctx, human=step_mode(capsule, inv.getenv("PF_STEP")), target=details.target)
     try:
-        return m.judge(details)
+        code = m.judge(details)
+        if code == 0:
+            m.delete_branches(details)
+        return code
     finally:
         bg = m.g.with_ctx(background())
         for r in details.repos:
