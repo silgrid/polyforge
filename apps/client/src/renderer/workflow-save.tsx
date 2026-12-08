@@ -9,12 +9,12 @@ import { DiffView, finalLabel, Findings, scenarioLabel } from './workflow-parts.
 import { useReadAgain } from './after-outage.ts';
 
 /**
- * 保存到已安装 (WF design §6, owner 12-03). The host checks the rev again for the review and answers the installed lane
+ * 保存到已安装. The host checks the rev again for the review and answers the installed lane
  * it replaces (or that it is a new one), the whole diff against it, the findings, the review items and why it cannot be
  * saved; every script is shown in full, and each item — a script, a high-risk key such as access looser than the
  * default — is ticked on its own before the save: saving is the owner's confirmation of what the lane may do here. A
  * review that went stale meanwhile (new content, a changed script) comes back from the host and is reviewed again.
- * ×, Esc and 取消 close it at any time (owner 12-03): the review read is aborted; a save under way goes on, and a toast
+ * ×, Esc and 取消 close it at any time: the review read is aborted; a save under way goes on, and a toast
  * says how it ended.
  */
 export function SaveReview({ draft, onClose, onSaved }: { draft: Draft; onClose: () => void; onSaved: (lane: string) => void }) {

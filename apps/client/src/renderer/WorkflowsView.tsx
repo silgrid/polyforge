@@ -60,7 +60,7 @@ const plusIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" str
   aria-hidden="true"><path d="M8 3.4v9.2M3.4 8h9.2" /></svg>;
 
 /**
- * 工作流 (dev.28 WF design §2): the lanes a workspace's work items can run — 已安装 (this host's installed lanes, synced
+ * 工作流: the lanes a workspace's work items can run — 已安装 (this host's installed lanes, synced
  * from its release at each start: each with its state — 出厂, 已修改, 出厂版本有更新, 自建, 已不随主机发布 — and the
  * workspace's local lanes, `.polyforge/workflows/<lane>/`, marked 本地: kept by hand, runnable only on a host that maps
  * it) — and below them the drafts the host keeps. A draft opens the editor: the AI conversation beside its live DAG,
