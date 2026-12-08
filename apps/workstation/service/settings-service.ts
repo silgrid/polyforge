@@ -238,7 +238,7 @@ function workflowsFrom(doc: ReturnType<typeof record>) {
   const workflows = [];
   for (const entry of doc.bundles) {
     const row = record(entry);
-    if (!row || !text(row.name) || !lanePattern.test(row.name) || !Array.isArray(row.steps) || (row.source !== 'builtin' && row.source !== 'workspace')) return;
+    if (!row || !text(row.name) || !lanePattern.test(row.name) || !Array.isArray(row.steps) || (row.source !== 'installed' && row.source !== 'workspace')) return;
     const steps = [];
     for (const entry of row.steps) {
       const step = record(entry);

@@ -22,7 +22,7 @@ func runSummaryDoc(wi, machine, outcome, ended string, version any) map[string]a
 		"schema":     api.RunSummarySchema,
 		"written_at": ended,
 		"work_item":  map[string]any{"id": wi, "slug": "alpha#1", "project": "alpha"},
-		"lane":       map[string]any{"source": "builtin", "name": "develop", "version": version, "hash": "sha256:abc", "max_rewinds": 2},
+		"lane":       map[string]any{"source": "installed", "name": "develop", "version": version, "hash": "sha256:abc", "max_rewinds": 2},
 		"capsule":    map[string]any{"id": "cap_1", "machine": machine, "first_claim_at": ended, "session_claimed_at": ended, "session_ended_at": ended},
 		"outcome":    map[string]any{"status": outcome, "reason": "", "reason_kind": ""},
 	}
@@ -122,7 +122,7 @@ func TestRunSummaryWriteIsTheHoldersPerSessionEnd(t *testing.T) {
 		Scan(&name, &source, &version, &hash, &ended); err != nil {
 		t.Fatal(err)
 	}
-	if name != "develop" || source != "builtin" || version == nil || *version != 3 || hash != "sha256:abc" || ended != "2026-12-07T11:00:00Z" {
+	if name != "develop" || source != "installed" || version == nil || *version != 3 || hash != "sha256:abc" || ended != "2026-12-07T11:00:00Z" {
 		t.Fatalf("the lane columns: %s %s %v %s %s", name, source, version, hash, ended)
 	}
 	setStatus(t, e, wi, api.StatusDone)
