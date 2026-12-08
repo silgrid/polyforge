@@ -394,21 +394,29 @@ func TestCreateStatusAndSource(t *testing.T) {
 	create := func(status, source string, b *string) (*WIView, error) {
 		return env.WIs.Create(CreateRequest{Project: "alpha", Goal: "g", Reporter: env.UserID, Status: status, Source: source, BundleName: b})
 	}
-	if _, err := create(api.StatusReady, api.SourceHuman, bundle); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "READY_NEEDS_SCHEDULE" {
-		t.Fatalf("a human filing ready: %v", err)
+	for _, src := range []string{api.SourceHuman, api.SourceAI} {
+		if _, err := create(api.StatusReady, src, bundle); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "READY_NEEDS_BUTLER" {
+			t.Fatalf("%s filing ready: %v", src, err)
+		}
 	}
-	if _, err := create(api.StatusReady, "schedule:integrate", nil); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "READY_NEEDS_BUNDLE" {
+	if _, err := create(api.StatusReady, api.SourceButler, nil); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "READY_NEEDS_BUNDLE" {
 		t.Fatalf("a ready create without a lane: %v", err)
 	}
 	wantReason(t, func() error { _, err := create(api.StatusRunning, "", nil); return err }(), api.ErrCoreConflict, "ILLEGAL_TRANSITION", "filing running")
-	wi, err := create(api.StatusReady, "schedule:integrate", bundle)
-	if err != nil || wi.Status != api.StatusReady || wi.Source != "schedule:integrate" {
-		t.Fatalf("a schedule filing ready: %v %+v", err, wi)
+	wi, err := create(api.StatusReady, api.SourceButler, bundle)
+	if err != nil || wi.Status != api.StatusReady || wi.Source != api.SourceButler {
+		t.Fatalf("the butler filing ready: %v %+v", err, wi)
 	}
-	for _, bad := range []string{"robot", "schedule:", "schedule:Bad", "schedule:-x", "AI"} {
+	// schedules are gone: a create naming one is refused, an older row keeps it
+	for _, bad := range []string{"robot", "schedule:", "schedule:integrate", "schedule:Bad", "AI", "Butler"} {
 		if _, err := create("", bad, nil); !IsCode(err, api.ErrCoreBadInput) {
 			t.Fatalf("source %q: %v", bad, err)
 		}
+	}
+	if _, err := env.DB.Exec(`INSERT INTO work_items(id,seq,project_id,goal,reporter,source,created_at,updated_at)
+		SELECT 'wi_old_sched', MAX(seq)+1, project_id, 'old batch', reporter, 'schedule:integrate', created_at, updated_at
+		  FROM work_items WHERE id=?1`, wi.ID); err != nil {
+		t.Fatal(err)
 	}
 	if wi, err := create("", api.SourceAI, nil); err != nil || wi.Source != api.SourceAI || wi.Status != api.StatusDraft {
 		t.Fatalf("an ai filing: %v %+v", err, wi)
@@ -416,7 +424,7 @@ func TestCreateStatusAndSource(t *testing.T) {
 	for _, c := range []struct {
 		source string
 		want   int
-	}{{"human", 0}, {"ai", 1}, {"schedule", 1}, {"schedule:integrate", 1}, {"schedule:other", 0}} {
+	}{{"human", 0}, {"ai", 1}, {"butler", 1}, {"schedule", 1}, {"schedule:integrate", 1}, {"schedule:other", 0}} {
 		items, _, err := env.WIs.List(ListFilters{Project: "alpha", Source: c.source})
 		if err != nil || len(items) != c.want {
 			t.Fatalf("source=%s: %d items (%v), want %d", c.source, len(items), err, c.want)

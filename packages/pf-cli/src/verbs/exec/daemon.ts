@@ -46,13 +46,11 @@ const AnswerPayload: GoType<AnswerPayload> = go.struct<AnswerPayload>('cli.Answe
   go.field('origin', go.ptr(SubmitOrigin), 'omitempty'),
 ]);
 
-/** Go OpsConfigRequest: the POST /ops/config body (at least one of the two). */
+/** Go OpsConfigRequest: the POST /ops/config body. */
 export interface OpsConfigRequest {
-  auto?: boolean | null;
   max?: number | null;
 }
 const OpsConfigRequest: GoType<OpsConfigRequest> = go.struct<OpsConfigRequest>('cli.OpsConfigRequest', () => [
-  go.field('auto', go.ptr(go.bool), 'omitempty'),
   go.field('max', go.ptr(go.int), 'omitempty'),
 ]);
 
@@ -145,6 +143,11 @@ export function status(engine: EngineTransport): Promise<RawJSON> {
 /** Go OpsConfig: POST /ops/config. */
 export function opsConfig(engine: EngineTransport, req: OpsConfigRequest): Promise<RawJSON> {
   return callEngine(engine, 'POST', '/ops/config', { body: new GoTyped(OpsConfigRequest, req) });
+}
+
+/** One pull of the ready queue onto this host now (POST /ops/pull); project '' = every project the Cell maps. */
+export function pull(engine: EngineTransport, project: string): Promise<RawJSON> {
+  return callEngine(engine, 'POST', '/ops/pull', { body: project === '' ? {} : { project } });
 }
 
 /** Go Drain: the Host-level upgrade drain (POST /ops/drain). */

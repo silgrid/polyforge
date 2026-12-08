@@ -256,6 +256,8 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   const children = count(row.child_count);
   // Who started it (human, ai, schedule:<name>); an AIHub before the field sends none.
   const source = line(row.source, 80);
+  // a confirm the AIHub refuses without a maintainer's approval: the one rule pf and the station apply
+  const approval = wistatus.approvalNeeded(source ?? '', record(row.attrs));
   // filed without a lane, for the analysis to suggest one
   const suggestLane = !bundle && record(row.attrs)?.prep_lane === 'suggest';
   // a milestone's version ticket: its confirmation is a maintainer's release confirmation
@@ -279,7 +281,7 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   return { id: row.id, slug: row.slug, project: pair.project, profile: pair.profile,
     status, goal: cappedText(row.goal, 16_000) ?? '', ...(bundle ? { bundle_name: bundle } : {}),
     ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}),
-    ...(source ? { source } : {}), ...(suggestLane ? { suggestLane: true } : {}), ...(version ? { version } : {}),
+    ...(source ? { source } : {}), ...(approval ? { approval: true } : {}), ...(suggestLane ? { suggestLane: true } : {}), ...(version ? { version } : {}),
     ...(suggestedLane && matches(suggestedLane, bundleName) ? { suggestedLane } : {}),
     ...(prepAsks.length ? { prepAsks } : {}), ...(parked.length ? { blockerParked: parked } : {}) };
 }

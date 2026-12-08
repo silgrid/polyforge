@@ -2,8 +2,8 @@
 
 Execution-plane verb: the `pf` CLI talks to the local daemon over its unix
 socket (claim / resume route family). Explicit submit of
-exactly one work item; always legal, also while the daemon's auto-pull
-(`pf ops auto on`) is on. To see what is ready, use `pf queue --ready`.
+exactly one work item; always legal, also while the butler pulls ready
+work (`pf ops pull`). To see what is ready, use `pf queue --ready`.
 
 ## Triggers
 

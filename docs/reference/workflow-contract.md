@@ -274,11 +274,11 @@ wrapping work items reach its `max_running` (a project field, default
 8). Before these, only the executor's primary host claims a work item
 (the executor: its assignee, else its `claim_for` user, else its
 reporter). A held claim is refused `CORE-409 CLAIM_HELD`; the items view
-asked for a machine says why on the row as `held_by`, and the auto-pull
-skips such a row. A work item a step files (`pf step hub file`) is stamped
-`source: ai` — save a step whose `hub.attrs` lists `claim_for` on a work
-item a schedule filed, whose filings keep that `schedule:<name>` — and
-starts `draft` like any other. Its `--relation KIND:ID` edges (`relations:
+asked for a machine says why on the row as `held_by`, and a pull
+(`pf ops pull`) skips such a row. A work item a step files (`pf step hub
+file`) is stamped `source: ai` — save a step whose `hub.attrs` lists
+`claim_for` on a work item the butler filed, whose filings keep `butler`
+and need no person's approval — and starts `draft` like any other. Its `--relation KIND:ID` edges (`relations:
 [{kind, from}]` in a batch, `from` an id, a slug or `key:<K>`) are written
 with the create; a kind outside `blocks`, `supersedes`, `related`, `fixes`,
 `follows_up` or an empty work item refuses the call `DAEMON-400`.
@@ -1590,7 +1590,7 @@ newer release may define it); a capsule whose snapshot carries such keys —
 a work item the newer release claimed, after the host went back — parks
 kind `contract` ("When a lane is judged"). A version whose adapter covers
 the previous one deploys without draining lanes; otherwise it is deployed by draining:
-stop claiming (`pf ops auto off`), let the work items in flight finish,
+stop claiming (stop the butler's pulls), let the work items in flight finish,
 deploy, then cancel and re-file whatever is left parked with kind
 `contract`, and re-bind every work item in preparation whose lane the new release
 no longer installs (`WFC-123`).

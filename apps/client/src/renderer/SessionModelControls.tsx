@@ -1,9 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { effortLabel, sameModel } from '@polyforge/shared';
-import type { CatalogModel, ModelRef } from '@polyforge/shared';
+import type { CatalogModel, HarnessOptions, HarnessPicks, ModelRef } from '@polyforge/shared';
 import type { Harness } from '../shared/contract.ts';
-import type { useSessionOptions } from './useSessionOptions.ts';
 import './session-model-controls.css';
 
 const effortName = (value?: string) => value ? effortLabel(value) : '未报告';
@@ -31,8 +30,19 @@ export type HarnessChoice = {
   onManage?: () => void;
 };
 
+/**
+ * What the pickers read and change: a session's options (useSessionOptions), or a step's next-dispatch candidate in the
+ * run detail's step settings — one Harness → 模型 → Effort control for both.
+ */
+export type ModelPickerSource = {
+  value?: Pick<HarnessOptions, 'requested' | 'runtime' | 'catalog'> & Partial<Pick<HarnessOptions, 'locked'>>;
+  saving: boolean; catalogLoading: boolean; noModels?: boolean;
+  loadCatalog: () => unknown;
+  change: (picks: HarnessPicks) => unknown;
+};
+
 export function SessionModelControls({ options, disabled, harness, harnessChoice, onManageConnections }: {
-  options: ReturnType<typeof useSessionOptions>; disabled: boolean; harness: string; harnessChoice?: HarnessChoice;
+  options: ModelPickerSource; disabled: boolean; harness: string; harnessChoice?: HarnessChoice;
   onManageConnections?: () => void;
 }) {
   const [open, setOpen] = useState<Picker>();
@@ -55,7 +65,8 @@ export function SessionModelControls({ options, disabled, harness, harnessChoice
   useLayoutEffect(() => {
     const popup = menu.current;
     const anchor = root.current?.querySelector(`[data-picker="${open}"]`);
-    const pane = anchor?.closest('.session-view');
+    // The menu stays inside the pane that holds the pickers: a session, or a box marked data-picker-bounds.
+    const pane = anchor?.closest('.session-view, [data-picker-bounds]');
     if (!open || !popup || !anchor || !pane) return;
     // The menu is as wide as its rows, up to 320px and the pane (desktop-surfaces.css .composer-choice-menu).
     const place = () => {

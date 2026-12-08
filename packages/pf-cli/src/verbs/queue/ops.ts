@@ -39,7 +39,7 @@ export interface QueueInput {
   /** the summary rows (no content, attrs, labels or comments) */
   summary?: boolean;
   status?: string;
-  /** the source filter: human, ai, schedule or schedule:<name> */
+  /** the source filter: human, ai, butler, schedule or schedule:<name> (older rows) */
   source?: string;
   /** the lane (bundle) filter */
   bundle?: string;

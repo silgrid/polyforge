@@ -49,8 +49,9 @@ a person), `wrapping` (finished, the wrap-up still holds the session),
 then the terminal `done`, `canceled` and `failed`.
 
 `--source W` filters by who filed the work item (`?source=`, list mode
-only): `human`, `ai`, `schedule` (every scheduled one) or
-`schedule:<name>`; a row's `source` field says the same.
+only): `human`, `ai`, `butler`, or for rows filed before the butler
+`schedule` (every scheduled one) or `schedule:<name>`; a row's `source`
+field says the same.
 
 `--readable` (polyforge#286 dev.30) reads every project the routed Cell's
 AIHub key may read, in ONE query that names no project: AIHub narrows the

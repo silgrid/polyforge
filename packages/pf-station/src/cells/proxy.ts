@@ -100,8 +100,10 @@ const rawMap = go.map(go.raw);
 
 /**
  * stampCreateSource: for a work-item create through the proxy — a pf CLI process, a session agent's or a script's —
- * the body with source "ai", whatever it carried, forwarded signed so AIHub takes the stamp; null for any other
- * request. A create the page makes runs in-process without the proxy and is filed human; a body that is not one JSON
+ * the body with source "ai", or "butler" when it says so (pf running as the butler), forwarded signed so AIHub takes
+ * the stamp; null for any other request. The butler stamp only spares its batch, rehearsal and fix tickets a
+ * person's approval and lets them file ready: a guard against slips, not a boundary — the proxy serves the user face
+ * alone. A create the page makes runs in-process without the proxy and is filed human; a body that is not one JSON
  * object is forwarded as it is, for AIHub's own refusal.
  */
 export function stampCreateSource(method: string, pathQuery: string, body: Uint8Array): Uint8Array | null {
@@ -113,7 +115,8 @@ export function stampCreateSource(method: string, pathQuery: string, body: Uint8
     return null;
   }
   if (fields === null || typeof fields !== 'object') return null;
-  fields['source'] = new GoRawJSON(JSON.stringify(wistatus.SourceAI));
+  const source = rawString(fields['source']) === wistatus.SourceButler ? wistatus.SourceButler : wistatus.SourceAI;
+  fields['source'] = new GoRawJSON(JSON.stringify(source));
   return gostd.encodeGoString(marshal(rawMap, fields));
 }
 

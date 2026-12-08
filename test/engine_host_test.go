@@ -44,7 +44,7 @@ package test
 // The engine flag vocabulary every launcher passes (and the station's
 // dev entry maps onto its own launch): --socket, --server, --api-key,
 // --machine-id, --data-dir, --workflows-dir, --pi-bin, --claude-bin,
-// --config, --git-remote-base, --auto and the supervision bounds
+// --config, --git-remote-base and the supervision bounds
 // (--silence-window, --tool-window, --step-timeout, --stall-window,
 // --model-error-grace). --pi-bin/--claude-bin are the harness injection
 // points fakepi needs (plan-test §1.1: a hard requirement on the engine).
