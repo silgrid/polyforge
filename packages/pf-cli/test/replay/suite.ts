@@ -81,6 +81,27 @@ export function selectTests(all: GoldenTest[], opt: Pick<SuiteOptions, 'only' | 
   return sel;
 }
 
+/** The latest recording among the selection: the newest <Test>.meta.json's describe, else the manifest's. */
+function recordedAtOf(golden: string, tests: GoldenTest[]): string {
+  let at = '';
+  let describe = '';
+  for (const g of tests) {
+    try {
+      const m = JSON.parse(readFileSync(join(golden, `${g.name}.meta.json`), 'utf8')) as { describe?: string; recorded_at?: string };
+      if ((m.recorded_at ?? '') > at) [at, describe] = [m.recorded_at ?? '', m.describe ?? ''];
+    } catch {
+      // not re-recorded since the per-test split
+    }
+  }
+  if (describe !== '') return describe;
+  try {
+    const m = JSON.parse(readFileSync(join(golden, 'MANIFEST.json'), 'utf8')) as { until_per_test_meta?: { describe?: string } };
+    return m.until_per_test_meta?.describe ?? '';
+  } catch {
+    return '';
+  }
+}
+
 /** Replays the selection and answers the report. */
 export async function replaySuite(opt: SuiteOptions): Promise<Report> {
   const golden = opt.golden ?? GOLDEN_DIR;
@@ -106,12 +127,7 @@ export async function replaySuite(opt: SuiteOptions): Promise<Report> {
     }
   };
   await Promise.all(Array.from({ length: Math.min(jobs, tests.length) }, worker));
-  let recordedAt = '';
-  try {
-    recordedAt = (JSON.parse(readFileSync(join(golden, 'MANIFEST.json'), 'utf8')) as { describe?: string }).describe ?? '';
-  } catch {
-    // no manifest
-  }
+  const recordedAt = recordedAtOf(golden, tests);
   const runs = results.flatMap((r) => r.runs);
   return {
     pf: opt.pf,
