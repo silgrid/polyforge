@@ -289,11 +289,12 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     const root = page.locator('html');
     const fontSize = () => root.evaluate(node => node.style.getPropertyValue('--pf-chat-font-size'));
     const send = page.locator('.conversation-pane[data-session="seed-pi"]').getByRole('button', { name: '发送', exact: true });
-    const jump = page.getByRole('combobox', { name: '跳到会话窗格' });
+    const splits = page.getByRole('region', { name: '会话分屏区域' });
+    const overflows = () => splits.evaluate(node => node.scrollWidth > node.clientWidth + 1);
     const row = rail(page).getByRole('button', { name: 'Pi 历史', exact: false });
     await selected(page).locator('summary[aria-label="窗格布局"]').click();
     await selected(page).getByRole('button', { name: '左右分屏', exact: true }).click();
-    await expect(jump).toBeVisible();
+    await expect.poll(overflows).toBe(true);
     await expect(root).toHaveAttribute('data-chat-width', 'tiled');
     expect(await fontSize()).toBe('14px');
     await expect(send).toHaveAttribute('aria-keyshortcuts', 'Enter');
@@ -319,7 +320,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
       await expect(root).toHaveAttribute('data-chat-width', 'narrow');
       expect(await fontSize()).toBe('18px');
       await expect(send).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
-      await expect(jump).toBeVisible();
+      await expect.poll(overflows).toBe(true);
       expect(await page.locator('.conversation-pane').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width))))
         .toEqual([1980, 1980]);
       await expect(page.locator('.app-shell')).toHaveAttribute('data-compact', 'true');
