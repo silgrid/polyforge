@@ -102,7 +102,7 @@ test('a curve over time: a null or missing time breaks the line, minutes join th
     'M60.0 99.0L120.0 99.0L150.0 99.0');
 });
 
-const history = (window: '5m' | '24h', since: number, points: HostResourcePoint[]) => ({ ...read(), history: { window, since, points } });
+const history = (window: '5m' | '24h', since: number, points: HostResourcePoint[]) => ({ ...read(), history: { span: window, since, points } });
 
 test("a window's history replaces the curves; later reads append and the window's start cuts the oldest", { timeout: 5_000 }, () => {
   const points = Array.from({ length: 60 }, (_, index) => point(now - 295_000 + index * 5_000, 5, 1));
@@ -122,13 +122,13 @@ test("a window's history replaces the curves; later reads append and the window'
 });
 
 test('a history that is off makes the answer no answer', { timeout: 5_000 }, () => {
-  assert.equal(parseHostResources({ ...read(), history: { window: '2h', since: now, points: [] } }), null);
-  assert.equal(parseHostResources({ ...read(), history: { window: '5m', since: 0, points: [] } }), null);
-  assert.equal(parseHostResources({ ...read(), history: { window: '5m', since: now, points: [{ ...point(now, 5, 1), cpuCores: -1 }] } }), null);
-  assert.equal(parseHostResources({ ...read(), history: { window: '5m', since: now, points: [{ ...point(now, 0, 1) }] } }), null);
-  assert.equal(parseHostResources({ ...read(), history: { window: '5m', since: now, points: Array(3000).fill(point(now, 5, 1)) } }), null);
-  const extra = parseHostResources({ ...read(), history: { window: '5m', since: now, more: 1, points: [{ ...point(now, 5, 0.5), more: 1 }] } });
-  assert.deepEqual(extra?.history, { window: '5m', since: now, points: [point(now, 5, 0.5)] });
+  assert.equal(parseHostResources({ ...read(), history: { span: '2h', since: now, points: [] } }), null);
+  assert.equal(parseHostResources({ ...read(), history: { span: '5m', since: 0, points: [] } }), null);
+  assert.equal(parseHostResources({ ...read(), history: { span: '5m', since: now, points: [{ ...point(now, 5, 1), cpuCores: -1 }] } }), null);
+  assert.equal(parseHostResources({ ...read(), history: { span: '5m', since: now, points: [{ ...point(now, 0, 1) }] } }), null);
+  assert.equal(parseHostResources({ ...read(), history: { span: '5m', since: now, points: Array(3000).fill(point(now, 5, 1)) } }), null);
+  const extra = parseHostResources({ ...read(), history: { span: '5m', since: now, more: 1, points: [{ ...point(now, 5, 0.5), more: 1 }] } });
+  assert.deepEqual(extra?.history, { span: '5m', since: now, points: [point(now, 5, 0.5)] });
 });
 
 test('the axis times and the note when the window reaches back before the host started', { timeout: 5_000 }, () => {

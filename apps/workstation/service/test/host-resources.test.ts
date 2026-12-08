@@ -203,7 +203,7 @@ test('only the host login reads it, with GET and no query, from its own origin',
     const answer = await get(`/api/workstation/resources?window=${window}`, cookie);
     assert.equal(answer.status, 200, window);
     const { history, now } = await answer.json() as HostResources;
-    assert.ok(history && history.window === window && Array.isArray(history.points), window);
+    assert.ok(history && history.span === window && Array.isArray(history.points), window);
     assert.ok(history.since <= now && history.since > now - 60_000, window);
   }
   assert.equal((await get('/api/workstation/resources', cookie, { origin: 'http://elsewhere.test' })).status, 403);

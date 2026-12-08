@@ -72,11 +72,11 @@ function point(value: unknown): HostResourcePoint | undefined {
 
 function history(value: unknown): HostResourceHistory | null | undefined {
   if (value === undefined) return null;
-  if (!isRecord(value) || !isWindow(value.window) || !epochMs(value.since) || !Array.isArray(value.points) ||
+  if (!isRecord(value) || !isWindow(value.span) || !epochMs(value.since) || !Array.isArray(value.points) ||
     value.points.length > seriesPointsMax) return;
   const points = value.points.map(point);
   if (points.some(item => !item)) return;
-  return { window: value.window, since: value.since, points: points as HostResourcePoint[] };
+  return { span: value.span, since: value.since, points: points as HostResourcePoint[] };
 }
 
 /** The host's answer as the read it should be, rebuilt field by field; null for anything else. */
@@ -123,7 +123,7 @@ function kept(points: ResourcePoint[], window: HostResourceWindow | null, now: n
 
 /** A read that carries a window's history: its points replace the curves. */
 export function addHistory(series: ResourceSeries, read: HostResources & { history: HostResourceHistory }): ResourceSeries {
-  const { window, since, points } = read.history;
+  const { span: window, since, points } = read.history;
   const { history: _history, ...plain } = read;
   return { last: plain, points: kept(points, window, read.now), failure: null, window, since };
 }

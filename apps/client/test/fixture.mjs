@@ -972,7 +972,7 @@ export function createFixture({ tls, assets } = {}) {
     const points = [];
     for (let at = Math.ceil(from / 60_000) * 60_000 + 60_000; at <= fineFrom; at += 60_000) points.push(point(at, 60));
     for (let at = now - 715 * 5_000; at <= now; at += 5_000) if (at - 5_000 >= from) points.push(point(at, 5));
-    return { window, since: resourcesStartedAt, points };
+    return { span: window, since: resourcesStartedAt, points };
   }
 
   // The host's 调试 snapshot (workstation/service/debug-snapshot.ts) from this fixture's streams, all of one login, and

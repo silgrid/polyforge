@@ -65,7 +65,7 @@ export function createResourceHistory(since: number) {
       const from = now - hostResourceWindowMs[window];
       const fineFrom = fine.length ? fine[0].at - fine[0].seconds * 1000 : Infinity;
       const older = minutes.filter(point => point.at > from && point.at <= fineFrom);
-      return { window, since, points: [...older, ...fine.filter(point => point.at > from)] };
+      return { span: window, since, points: [...older, ...fine.filter(point => point.at > from)] };
     },
     size: () => ({ fine: fine.length, minutes: minutes.length }),
   };

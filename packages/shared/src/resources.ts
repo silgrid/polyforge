@@ -71,10 +71,10 @@ export type HostResourcePoint = { at: number; seconds: number; cpuCores: number 
   txPerSec: number | null; readPerSec: number | null; writePerSec: number | null };
 
 /**
- * The window's points, oldest first: 1-minute averages older than the last hour, 5 s points within it. `since`: when the
+ * The points of the window asked for (`span`), oldest first: 1-minute averages older than the last hour, 5 s points within it. `since`: when the
  * sampler started (the host service's start); nothing before it is known.
  */
-export type HostResourceHistory = { window: HostResourceWindow; since: number; points: HostResourcePoint[] };
+export type HostResourceHistory = { span: HostResourceWindow; since: number; points: HostResourcePoint[] };
 
 export type HostResources = {
   version: typeof hostResourcesVersion;

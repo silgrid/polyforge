@@ -2,7 +2,7 @@
 // The 主机资源 card's history (README「主机资源」): the host samples its counters every 5 s into memory, keeps the last
 // hour at that step and 24 hours of 1-minute averages, never more, and answers a window of them.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -30,7 +30,7 @@ test('the last hour at 5 s, older ones as 1-minute averages; each window cut at 
   const history = createResourceHistory(start);
   const now = feed(history, 2 * hour);
   const five = history.window('5m', now);
-  assert.equal(five.window, '5m');
+  assert.equal(five.span, '5m');
   assert.equal(five.since, start);
   assert.equal(five.points.length, 60);
   assert.ok(five.points.every(point => point.seconds === 5 && point.at > now - hostResourceWindowMs['5m']));
@@ -84,9 +84,13 @@ test('the sampler reads every interval until stopped, then leaves no timer behin
   await mkdir(join(root, 'cgroup'));
   await mkdir(join(root, 'proc', 'net'), { recursive: true });
   let usage = 0;
-  const write = () => Promise.all([writeFile(join(root, 'cgroup', 'cpu.stat'), `usage_usec ${usage}\n`),
-    writeFile(join(root, 'cgroup', 'io.stat'), '8:0 rbytes=10 wbytes=20\n'),
-    writeFile(join(root, 'proc', 'net', 'dev'), 'h\nh\n  eth0: 100 1 0 0 0 0 0 0 200 2 0 0 0 0 0 0\n')]);
+  await writeFile(join(root, 'cgroup', 'io.stat'), '8:0 rbytes=10 wbytes=20\n');
+  await writeFile(join(root, 'proc', 'net', 'dev'), 'h\nh\n  eth0: 100 1 0 0 0 0 0 0 200 2 0 0 0 0 0 0\n');
+  // Replaced whole by rename: a sample never reads a half-written file.
+  const write = async () => {
+    await writeFile(join(root, 'cpu.stat.next'), `usage_usec ${usage}\n`);
+    await rename(join(root, 'cpu.stat.next'), join(root, 'cgroup', 'cpu.stat'));
+  };
   await write();
   let clock = start;
   const sampler = startResourceSampler({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') },
