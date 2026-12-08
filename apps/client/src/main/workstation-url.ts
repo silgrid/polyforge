@@ -35,15 +35,19 @@ function onHostName(origin: string, url: URL): boolean {
 const previewPath = (url: URL) =>
   /^\/preview\/[1-9][0-9]{0,4}\//.test(url.pathname) && Number(url.pathname.split('/')[2]) <= 65_535 && !/%(?:2f|5c)/i.test(url.pathname);
 
+/** A workspace's static page, /files/<workspace>/… (workstation/service/www.ts): no encoded separator. */
+const filesPath = (url: URL) => /^\/files\/[^/]+\//.test(url.pathname) && !/%(?:2f|5c)/i.test(url.pathname);
+
 /**
- * Whether `address` is a preview of the host at `origin` (polyforge#286 dev.31 PREVIEW, workstation/service/preview.ts):
+ * Whether `address` is a preview of the host at `origin` (polyforge#286 dev.31 PREVIEW, workstation/service/preview.ts),
+ * or a workspace's static page there (/files/, which needs the same login):
  * the /preview/<port>/ pages of its scheme and host name on any port — its own origin's, or its preview origin's (the
  * same name on another port, workstation/service/origins.ts). The Mac app opens one in a window of its own with the
  * host page's login (index.ts openPreview).
  */
 export function isPreviewPage(origin: string, address: string): boolean {
   const url = URL.parse(address);
-  return !!url && onHostName(origin, url) && previewPath(url);
+  return !!url && onHostName(origin, url) && (previewPath(url) || filesPath(url));
 }
 
 /**

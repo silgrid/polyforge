@@ -4,7 +4,8 @@
 // the dev server's own local address under it (http://localhost:<port>/preview/<port>/…, as a dev server prints it)
 // open through the page's own host in a new tab (SafeSessionMarkdown.tsx): the path is relative, so the browser, the
 // phone and the Mac app each reach it through the address they reach the host by. Unlike file paths (file-link.ts),
-// plain text is scanned for these.
+// plain text is scanned for these. A workspace's static page, /files/<workspace>/…, is such a link too: the host serves
+// it from that workspace's www/ on its preview origin (workstation/service/www.ts) and has no 网页 tab for it.
 import type { Parent, PhrasingContent, Root, RootContent } from 'mdast';
 
 /** Who started a listener (端口, PORTS polyforge#308): a session by id, the host's terminal, a step by its work item. */
@@ -21,9 +22,23 @@ const portOf = (digits: string | undefined) => {
 };
 const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-/** The host path a preview address names: the bare `/preview/<port>/…`, or the dev server's local URL with the same port. */
+/**
+ * A static file address `/files/<workspace>/…` as written, or undefined: one that resolves out of /files/ (a dot
+ * segment) or hides a separator in an escape is none.
+ */
+export function filesHref(text: string): string | undefined {
+  if (/\s/.test(text) || !/^\/files\/[^/]+\//.test(text) || /%(?:2f|5c)/i.test(text)) return;
+  const dotted = text.split(/[?#]/, 1)[0].split('/').some(name => /^(?:\.|%2e){1,2}$/i.test(name));
+  return dotted ? undefined : text;
+}
+
+/**
+ * The host path a preview address names: the bare `/preview/<port>/…`, or the dev server's local URL with the same port;
+ * or a static file address (filesHref).
+ */
 export function previewHref(text: string): string | undefined {
   if (/\s/.test(text)) return;
+  if (text.startsWith('/files/')) return filesHref(text);
   if (text.startsWith('/')) {
     const bare = /^\/preview\/([^/]+)\//.exec(text);
     return portOf(bare?.[1]) ? text : undefined;
@@ -37,15 +52,15 @@ export function previewHref(text: string): string | undefined {
 
 // A path in prose: not inside another path or address (no word, `/`, `:`, `.`, `@` or `-` before it), URL characters
 // after the port; a sentence's closing punctuation stays text.
-const inProse = /(?<![\w/:.@-])\/preview\/([1-9][0-9]{0,4})\/[\w\-.~%/?#=&+:@!$*,;]*/g;
+const inProse = /(?<![\w/:.@-])\/(?:preview\/([1-9][0-9]{0,4})|files\/[\w\-.~%]+)\/[\w\-.~%/?#=&+:@!$*,;]*/g;
 
 /** `text` cut into plain pieces and preview links, in order; one plain piece when it names none. */
 export function splitPreviewText(text: string): ({ text: string } | { href: string; text: string })[] {
   const pieces: ({ text: string } | { href: string; text: string })[] = [];
   let at = 0;
   for (const match of text.matchAll(inProse)) {
-    if (!portOf(match[1])) continue;
     const found = match[0].replace(/[.,;:!?]+$/, '');
+    if (match[1] === undefined ? !filesHref(found) : !portOf(match[1])) continue;
     if (match.index > at) pieces.push({ text: text.slice(at, match.index) });
     pieces.push({ href: found, text: found });
     at = match.index + found.length;

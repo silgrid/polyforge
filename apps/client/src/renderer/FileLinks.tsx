@@ -1,7 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
-import { fileLinkName, resolveFileLink } from './file-link.ts';
+import { fileLinkName, ownWwwAddress, resolveFileLink } from './file-link.ts';
 import type { FileLinkTarget, FileMatch, FileSearchResult, WorkspaceSearchResult } from './file-link.ts';
 import { useOpenInFiles } from './open-in-files.ts';
 import type { OpenInFilesResult } from './open-in-files.ts';
@@ -67,6 +67,14 @@ type Notice =
   | { kind: 'message'; text: string }
   | { kind: 'choose'; target: FileLinkTarget; matches: FileMatch[]; truncated: boolean };
 
+/**
+ * A workspace's static page (www/) in a page of its own: through the page's own host, which sends the browser on to its
+ * preview origin (workstation/service/www.ts).
+ */
+function openPage(href: string): void {
+  window.open(href, '_blank', 'noopener,noreferrer');
+}
+
 /** A superseded click's further opens: nothing happens, and its outcome is not shown. */
 const superseded: OpenInFilesResult = { ok: false, reason: 'no-session', message: '' };
 
@@ -89,6 +97,9 @@ export function useFileLinks(session: { id: string; cwd: string; workspace: stri
     search.current?.abort();
     const controller = search.current = new AbortController();
     setNotice(undefined);
+    // Opened within the click itself where it can be, so no popup blocker takes it for a script's window.
+    const own = ownWwwAddress({ sessionId: id, cwd, root }, target.path);
+    if (own) return openPage(own);
     void resolveFileLink({ sessionId: id, cwd, root }, target, {
       open: request => current() ? openInFiles(request) : Promise.resolve(superseded),
       search: (sessionId, path) => searchFiles(sessionId, path, controller.signal),
@@ -96,6 +107,7 @@ export function useFileLinks(session: { id: string; cwd: string; workspace: stri
       searching: () => { if (current()) setNotice({ kind: 'searching', path: target.path }); },
     }).then(outcome => {
       if (!current()) return;
+      if (outcome.kind === 'web') return openPage(outcome.href);
       setNotice(outcome.kind === 'opened' ? undefined : outcome.kind === 'message' ? { kind: 'message', text: outcome.text }
         : { kind: 'choose', target, matches: outcome.matches, truncated: outcome.truncated });
     }, error => {
