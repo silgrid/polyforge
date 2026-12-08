@@ -8743,6 +8743,11 @@ work items go to any host.
   primary` alone shows it, and `GET /api/v1/me` carries it as
   `primary_machine_id`. A step agent reaches neither: it holds no AIHub
   key.
+- A workspace moved off a v0.2 workstation (数据迁移, a team AIHub or
+  bare-metal package): the workstation registered first, so it is still
+  the primary host, and the import's `RESUME.md` names
+  `pf --profile <cell> machines primary <this host>` between
+  `pf ops end-session` and `pf submit`; without it the submit is refused.
 - The ready queue's items view takes `?machine=<id>`: each row's
   `held_by` then also says when it waits for its executor's primary host.
   A host's auto-pull asks for its own machine and skips such rows.

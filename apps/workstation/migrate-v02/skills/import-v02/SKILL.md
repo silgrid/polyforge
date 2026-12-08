@@ -9,7 +9,7 @@ description: Imports a migration package (pf-v02-export/2, or /1 from an older e
 
 ## 禁止动作
 
-- 只运行 `node <脚本> inspect|apply|resume|undo …`，以及用户同意后 `RESUME.md` 里列出的命令（补仓库、外部模式的 end-session 与 submit）。内置模式的续跑一律用 `node <脚本> resume`，不要自己跑 `pf submit --adopt-capsule`。
+- 只运行 `node <脚本> inspect|apply|resume|undo …`，以及用户同意后 `RESUME.md` 里列出的命令（补仓库、外部模式的 end-session、machines primary 与 submit）。内置模式的续跑一律用 `node <脚本> resume`，不要自己跑 `pf submit --adopt-capsule`。
 - 不自己读写包里的内容（含 `records/*.jsonl` 工单、记忆记录），不解包，不手动 `pf file create` / `pf remember` / `pf file comment` 补数据。
 - 不执行包里的任何东西：不运行其中的脚本，不 `git apply` 其中的 diff。
 - 不改、不删 `v02-import/<包8>/` 下脚本写的文件和 `<state>/imports/<importId>/` 下的 journal；不自己写 `import.json`，不读、不打印令牌文件。
@@ -79,7 +79,9 @@ description: Imports a migration package (pf-v02-export/2, or /1 from an older e
      - 只有成功时才告诉用户「已续跑」；`adopt-failed`、`adopt-pending`、`adopt-unconfirmed` 都不是成功（见错误表）。
      - 同一张票再运行一次会回答 `already: "resumed"`。
      - 失败码见文末错误表；`adopt-lane-unfit`、`adopt-chain-not-empty`、`adopt-damaged` 都是终局，不要再试。
-   - **external**：先 `pf ops end-session <wi> --reason "v0.2→v0.3 迁移"`（要 AIHub 管理员或项目维护者，没有权限就请维护者执行），再 `pf submit <wi>`。
+   - **external**：先 `pf ops end-session <wi> --reason "v0.2→v0.3 迁移"`（要 AIHub 管理员或项目维护者，没有权限就请维护者执行），再 `pf machines primary <本机 machine id>`（`RESUME.md` 里写好了本机的 id），最后 `pf submit <wi>`。
+     - `machines primary` 把这台主机设为用户的主主机：工单只在执行人的主主机上领取，从 v0.2 迁来的人主主机通常还是旧工作站，不设的话 `pf submit` 会被拒（`waits for the primary host`）。执行前讲清：设一次就够，之后用户执行的工单只在这台主机上领，旧主机不再领。
+     - `RESUME.md` 里写的是 `<本机 machine id>` 时，先运行 `pf --profile <cell> ops status`，第一行 `daemon:` 后面的第一个词就是本机 id。
    - `RESUME.md` 末尾的「依赖」要等两张票都绑定 lane 之后再建。
 7. **撤销**（用户说「撤销 v0.2 导入」时）：先讲清会删什么、留什么——删掉本次导入写入且之后没被改动的文件、会话、仓库 clone、记忆（永久删除）、未开始续跑的登记工单（取消）；改动过的、已开始续跑的、作者不是本人的一律保留并点名；导入前就有的东西不动；迁来的包和 `import.json` 留着，以后可以重新导入。用户同意后运行 `node <脚本> undo <import.json>`，把 `counts` 和 `kept` 讲给用户。`already: "undone"` 表示早就撤销过。
 
