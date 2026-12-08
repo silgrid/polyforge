@@ -1135,7 +1135,7 @@ class Gate:
         spec = runner.ExecSpec(argv=runner.bash_argv(c.cmd), dir=o.directory, cwd=".",
                                timeout=timeout / duration.SECOND, private_tmp=True)
         with heavy.hold(c.heavy, "integrate", self.cmd_env, self.until, self.say):
-            # polyforge#244: a grouped command's log name is its plan index's,
+            # A grouped command's log name is its plan index's,
             # reserved by the scheduler; the serial path keeps the plain counter.
             if log_path:
                 er = r.exec_to(spec, log_path, box)
