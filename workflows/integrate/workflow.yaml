@@ -39,7 +39,12 @@ steps:
     # steps.<project>.full-gate.params.audit to "off" (or a ticket
     # override); no key of a repository's verify-scope.conf can turn it
     # off. The value reaches gate.py as PF_PARAM_AUDIT.
-    params: { image: "", audit: "on" }
+    # The step's `e2e_env` parameter, default empty: a value names a
+    # shared environment the project's repositories declare; once every
+    # repo passed, and before any green tag, the gate has the station
+    # deploy the pins there and run its e2e, one batch at a time — a red
+    # e2e is a red batch. The value reaches gate.py as PF_PARAM_E2E_ENV.
+    params: { image: "", audit: "on", e2e_env: "" }
     hub: { verbs: [get, list, batch, file], attrs: [known_red, claim_for] }
   - id: close
     skill: close

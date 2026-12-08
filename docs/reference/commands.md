@@ -1827,6 +1827,7 @@ pf step memory show <id>
 pf step remember --type experience.wrap --title S [--tags a,b] <content | - | @file>
 pf step lock-check --repo <claim repo name>
 pf step heavy [--] <command> [args]...
+pf step env deploy <env>
 pf step hub get <wi>
 pf step hub list [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]
 pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]... [--relation KIND:ID]...
@@ -1892,6 +1893,29 @@ past it the verb exits **75** with nothing run, and the same line run
 again keeps its place for 90 s. The command sees both bounds shortened
 by the time it waited. A killed verb's slot ends 90 s after its last
 renewal; every slot of a dispatch ends with its accepted hand-off.
+
+`pf step env deploy <env>` (`env.deploy`) has the daemon deploy one
+environment the project's repositories declare (`.polyforge/envs/<env>.json`,
+[config.md](config.md#environment-declarations)) at the calling work
+item's commits — each capsule clone's HEAD, a repository the capsule does
+not hold at its default branch's head — and record the outcome on the work
+item (attrs `env_deploy`). The work item is the token's; the step names the
+environment and nothing else, and gets back the outcome and the redacted
+tail of the output: never a variable's or a credential's value, an address
+or a host path (the values stay in this host's files and reach only the
+deploy's own processes). A `personal` environment runs deploy and health; a
+`shared` one runs deploy, health and e2e under the project's AIHub lease of
+kind `env` — one run at a time across every host — and then its teardown,
+whatever came of the run (a teardown's failure is noted in the detail, never
+the result). A `production` environment is refused `DAEMON-409`. It prints
+`env <env> (<kind>) at <commit>: <result>: <detail>`, the evidence line and
+the tail. Exit **0** on `ok` and on `skipped` (this host holds no values for
+the environment: the detail names the missing ones, nothing ran, nothing is
+recorded), **1** on `failed` or `timeout`; a shared environment another run
+holds (`busy`, the holder named) is asked again every 10 s until half the
+step's shell-call bound, then exit **75**, and the same line run again asks
+anew. Reach: step agents only — a step deploys only for its own work item
+and never reads or sets a value (`pf ops envs` is the operator's face).
 
 Inside a workflow step only: the step's one way to
 reach the daemon, and through it aihub. Outside a step (no `PF_WI_ID` +

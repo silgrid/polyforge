@@ -388,14 +388,17 @@ export class CliContext {
     }
     return this.link.hub(profile, { socket: this.cfg.daemonSocket, token: this.#token() });
   }
-  /** Go ctx.daemon(): the station transport stamped with the routed Cell (none in a step or task). */
-  async engine(): Promise<EngineTransport> {
+  /**
+   * Go ctx.daemon(): the station transport stamped with the routed Cell (none in a step or task); timeoutMs bounds
+   * each request (default the transport's).
+   */
+  async engine(timeoutMs?: number): Promise<EngineTransport> {
     let profile = '';
     if (this.step === '' && this.task === '') {
       profile = await this.cellProfile();
       if (this.#resolveErr) return this.link.engine('', { socket: this.cfg.daemonSocket, token: '', refusal: this.#resolveErr });
     }
-    return this.link.engine(profile, { socket: this.cfg.daemonSocket, token: this.#token() });
+    return this.link.engine(profile, { socket: this.cfg.daemonSocket, token: this.#token(), ...(timeoutMs !== undefined ? { timeoutMs } : {}) });
   }
   /**
    * The station transport for an explicit route (Go: NewDaemonClient(sock)

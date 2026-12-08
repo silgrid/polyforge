@@ -1,0 +1,111 @@
+// carries: packages/pf-station/src/step/stepenvdeploy.ts, packages/pf-station/src/envs/deploy.ts, packages/pf-cli/src/verbs/step/verbs_step.ts, packages/pf-station/src/engine/station.ts
+
+package test
+
+// pf451_envs_lanes_test.go: a step deploys a declared personal environment
+// through the station — one real AIHub, one station, a fake agent whose
+// step runs `pf step env deploy dev` in a project repository declaring
+// `.polyforge/envs/dev.json`.
+//
+//   - the deploy's process gets the credential (the sha256 it writes
+//     outside the capsule matches) and the work item's attrs env_deploy
+//     records the run at the work item's commit;
+//   - the step process's own environment carries neither the credential's
+//     name nor its value, and no byte of the capsule, the station's data
+//     dir (the step sessions and transcripts included), the workspace or
+//     the AIHub's data dir and tables does.
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/internal/common/api"
+)
+
+func TestPF451StepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
+	remote := pf450Remote(t)
+	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "app", URL: remote.url}})
+	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
+	d := newV1Daemon(t, inst, optDaemonKeys("command_path = "+strconv.Quote(commandPath)), optHostChain())
+	d.start()
+	outDir := t.TempDir()
+	pf450MustPf(t, inst, d, "", "set", "dev", "OUT_DIR="+outDir)
+	pf450MustPf(t, inst, d, pf450Token+"\n", "credential", "set", "dev", "DEPLOY_TOKEN")
+
+	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
+		Project: v1Project, Goal: "pf451: a step deploys its environment", Content: strPtr(v1AcceptanceContent), BundleName: strPtr(vehicleLane),
+	})
+	if err != nil {
+		t.Fatalf("create work item: %v", err)
+	}
+	var item struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &item); err != nil {
+		t.Fatalf("create work item answer: %v (%s)", err, raw)
+	}
+	wi := item.ID
+	inst.setPlanFull(t, wi, []map[string]any{
+		{"do": "envelope", "id": "fix", "run": []string{
+			"mkdir -p artifacts && env > artifacts/step-env.txt",
+			"pf step env deploy dev > artifacts/deploy.txt 2>&1; echo exit=$? >> artifacts/deploy.txt",
+		}},
+		{"do": "envelope", "id": "review", "outcome": "completed"},
+	}, nil)
+	inst.trackWI(wi)
+	runNotesDump(t, d, wi)
+	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
+		t.Fatalf("submit answer: %q", out)
+	}
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
+
+	capsule := d.capsuleDir(wi)
+	deployOut, _ := os.ReadFile(filepath.Join(capsule, "artifacts", "deploy.txt"))
+	if !strings.Contains(string(deployOut), "env dev (personal) at "+remote.head[:12]+": ok") || !strings.Contains(string(deployOut), "exit=0") {
+		t.Fatalf("pf step env deploy printed:\n%s\n%s", deployOut, d.logTail())
+	}
+	// the deploy's process had the credential
+	sha, err := os.ReadFile(filepath.Join(outDir, "token.sha"))
+	sum := sha256.Sum256([]byte(pf450Token))
+	if err != nil || strings.TrimSpace(string(sha)) != hex.EncodeToString(sum[:]) {
+		t.Fatalf("the deploy's credential hash %q (%v), want sha256 of the credential", sha, err)
+	}
+	// the step's own environment had neither the name nor the value
+	stepEnv, err := os.ReadFile(filepath.Join(capsule, "artifacts", "step-env.txt"))
+	if err != nil || !strings.Contains(string(stepEnv), "PF_STEP_TOKEN=") {
+		t.Fatalf("the step's environment was not captured: %v\n%s", err, stepEnv)
+	}
+	if strings.Contains(string(stepEnv), "DEPLOY_TOKEN") || strings.Contains(string(stepEnv), pf450Token) {
+		t.Fatal("the step process's environment carries the credential")
+	}
+	// nowhere else: the capsule (the call ledger, the fake agent's journal), the station (sessions, transcripts, log),
+	// the workspace, the AIHub
+	for _, root := range []string{capsule, d.dataDir, d.workspace, inst.dataDir} {
+		if hits := pf450Leaks(t, root, pf450Token); len(hits) > 0 {
+			t.Errorf("files carry the credential: %v", hits)
+		}
+	}
+	if strings.Contains(pf450TableDump(t, inst), pf450Token) || strings.Contains(v1ReadString(d.logPath), pf450Token) {
+		t.Error("the AIHub tables or the daemon log carry the credential")
+	}
+	got, err := inst.client.GetWorkItem(wi)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawEv, _ := json.Marshal(got.Attrs["env_deploy"])
+	var ev []map[string]string
+	if err := json.Unmarshal(rawEv, &ev); err != nil {
+		t.Fatalf("attrs env_deploy %s: %v", rawEv, err)
+	}
+	if len(ev) != 1 || ev[0]["env"] != "dev" || ev[0]["result"] != "ok" || ev[0]["commit"] != remote.head || ev[0]["machine"] != d.machineID {
+		t.Fatalf("attrs env_deploy = %v, want one ok run of dev at %s by %s", ev, remote.head, d.machineID)
+	}
+}

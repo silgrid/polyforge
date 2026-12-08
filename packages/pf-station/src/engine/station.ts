@@ -25,7 +25,7 @@ import { CELLS_ROUTES, CellRegistry, cellStarted, machineIDConflict, registerCel
 import { ANALYSIS_ROUTES, registerAnalysis } from '../analysis/index.ts';
 import { JOBS_ROUTES, registerJobs } from '../jobs/index.ts';
 import { SCHEDULE_ROUTES, registerSchedules } from '../schedules/index.ts';
-import { ENVS_ROUTES, recoverDeploys, registerEnvs } from '../envs/index.ts';
+import { ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '../envs/index.ts';
 import { HostSlots, VerifyQueue } from '../resources/index.ts';
 import { Router, type Cell, type RoutePattern } from '../routes/index.ts';
 import { listenStation, type StationServer } from '../server/index.ts';
@@ -174,32 +174,40 @@ class Station implements EngineHost {
     registerCells(r, { registry: this.#registry });
     registerJobs(r, { cell: (c) => engineOf(c).jobsCell, now: () => this.#now() });
     registerWatch(r, { cell: (c) => engineOf(c).jobsCell, now: () => this.#now() });
-    registerStep(r, { cell: (c) => engineOf(c).stepCell, tokens: this.#tokens, now: () => this.#now() });
+    registerStep(r, {
+      cell: (c) => {
+        const sc = engineOf(c).stepCell;
+        return { ...sc, envDeploy: (req) => deployForStep(this.#envsContext(c), req) };
+      },
+      tokens: this.#tokens,
+      now: () => this.#now(),
+    });
     registerAnalysis(r, { face: (c) => engineOf(c).analysis });
     registerSchedules(r, { scheduler: (c) => engineOf(c).schedules, dataDir: (c) => engineOf(c).cfg.dataDir });
-    registerEnvs(r, {
-      context: (c) => {
-        const e = engineOf(c);
-        return {
-          dataDir: this.dataDir,
-          configDir: this.#set.dir,
-          hub: e.hub,
-          projects: () => {
-            try {
-              return e.plan().projects();
-            } catch {
-              return [];
-            }
-          },
-          machineID: () => e.cfg.machineID,
-          env: this.#opts.env,
-          log: (line: string) => this.#opts.log(line),
-          now: () => this.#now(),
-        };
-      },
-    });
+    registerEnvs(r, { context: (c) => this.#envsContext(c) });
     const view = this.#view();
     for (const row of ENGINE_ROUTES) r.registerRoute(row.method, row.path, row.scope, row.handler(view));
+  }
+
+  /** What a Cell's environment deploys read (the routes behind `pf ops envs` and a step's env.deploy). */
+  #envsContext(c: unknown): EnvsContext {
+    const e = engineOf(c);
+    return {
+      dataDir: this.dataDir,
+      configDir: this.#set.dir,
+      hub: e.hub,
+      projects: () => {
+        try {
+          return e.plan().projects();
+        } catch {
+          return [];
+        }
+      },
+      machineID: () => e.cfg.machineID,
+      env: this.#opts.env,
+      log: (line: string) => this.#opts.log(line),
+      now: () => this.#now(),
+    };
   }
 
   #view(): HostView {
