@@ -37,7 +37,7 @@ func idemPost(t *testing.T, e *srvEnv, body map[string]any) (int, string, api.Wo
 
 func TestIdempotentCreateEcho(t *testing.T) {
 	e := newSrvEnv(t)
-	body := map[string]any{"project": "alpha", "goal": "sweep", "idempotency_key": "schedule:sweep:b1"}
+	body := map[string]any{"project": "alpha", "goal": "sweep", "idempotency_key": "butler:sweep:b1"}
 	code, echo, first := idemPost(t, e, body)
 	if code != http.StatusCreated || echo != api.IdempotencyCreated || first.ID == "" {
 		t.Fatalf("first create = %d %q %+v, want 201 created", code, echo, first)
