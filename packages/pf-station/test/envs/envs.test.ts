@@ -177,7 +177,7 @@ test('deploy: only a personal environment deploys; a declaration carrying a secr
     '.polyforge/envs/leaky.json': decl({ deploy: { run: 'echo ghp_' + 'a'.repeat(36), timeout_minutes: 1 } }),
   });
   try {
-    for (const [env, re] of [['shared', /is shared: only a personal environment/], ['prod', /is production: .*release lane/], ['leaky', /is refused: .*secret-shaped/], ['nope', /no repository of p declares it/]] as const) {
+    for (const [env, re] of [['shared', /is shared: only a personal environment/], ['prod', /is production: .*only through the release/], ['leaky', /is refused: .*secret-shaped/], ['nope', /no repository of p declares it/]] as const) {
       await assert.rejects(deployEnv(w.c, { project: 'p', env, commit: '', wi: '' }), (err) => (assert.match(asPfError(err)!.message, re), true));
     }
     const leaky = (await listEnvs(w.c, 'p')).find((r) => r.name === 'leaky')!;
