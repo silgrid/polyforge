@@ -196,6 +196,36 @@ on the host that swept it, and a line in the station log when it listed,
 deleted or refused anything. `pf ops schedules disable branch-sweep` stops it
 on a host.
 
+**`pf ops envs`.** The environments the routed Cell's project declares
+(`.polyforge/envs/<name>.json`, [config.md](config.md)) and this host's
+values for them. `pf ops envs [list] [--project <p>]` lists each
+declaration on the repositories' default branches with its kind, its
+repository, each declared variable and credential as `set` or `MISSING`
+(a value is never shown), a refused declaration's reasons, an
+address-shaped literal's warning and this host's last deploy; `show
+<env>` adds the deploy and health commands and the last run's log path.
+`set <env> NAME=VALUE` sets a variable (`NAME=` removes it); `credential
+set <env> NAME` sets a credential from stdin — a no-echo prompt on a
+terminal, else all of stdin less one trailing newline; an empty value
+removes it; a `NAME=VALUE` argument is refused — so it is in no argv or
+shell history. `deploy <env> [--commit <c>] [--wi <wi>]` deploys a
+`personal` environment on this host and waits for it: refused
+`DAEMON-409` naming every missing variable and credential
+(`env dev: missing credential DEPLOY_TOKEN (set with pf ops envs
+credential set dev <NAME>, the value on stdin)`), for a `shared` or
+`production` environment, for a refused declaration, or while the same
+environment is deploying here; `DAEMON-404` when no repository declares
+it at the commit (default: the default branch's head; a sha or a branch
+name). It prints `ok`, `failed` (naming the step and its exit code) or
+`timeout`, the log path and the redacted tail of the output, and exits 1
+unless `ok`; `--wi` (the work item's project is used) appends the outcome
+to its attrs `env_deploy`. A deploy cut by a station stop is
+`interrupted` at the next start and is not run again. `--project` names
+the project when the Cell maps several. The routes are the station's `GET
+/ops/envs`, `GET /ops/envs/show` and `POST
+/ops/envs/{set,credential,deploy}` ([routes](uds-routes.md)); a step or
+task agent reaches none of them.
+
 ## The verb index
 
 The groups and their verbs in `pf help`'s order, generated from the CLI's
@@ -3360,6 +3390,21 @@ A running AIHub server looks after two things on its own disk:
   is removed at start-up or when a snapshot fails to write, and no other
   file under `backups/` is touched. `--backup-keep` below 1 is refused
   (exit 2).
+
+**The feedback intake** is closed unless the server starts with
+`--feedback-project <project>` (a project that does not exist stops the
+start). Open, an install of polyforge may send a problem report without
+an account, signed with its own feedback key (`POST /api/v1/feedback`),
+and read the state of the reports it sent (`GET /api/v1/feedback`). Each
+report becomes a draft work item in that project — reporter
+`usr_feedback`, source `human`, label `feedback`, `attrs.feedback` — or,
+while a report with the same error code and pf version has a work item
+that is not canceled, a comment on it. The server bounds senders in
+memory (3 reports per install per 10 minutes and 20 per day, 50 per
+address per day, 1000 per day in all: `CORE-429`), refuses a report over
+256 KiB of text or a 1 MiB screenshot (`CORE-413`) or carrying a
+secret-shaped value (`CORE-422`), and stores nothing for a refused one. A
+step agent cannot send: the install key lives in the station's data dir.
 
 ## The station's engine — what the daemon became (dev.29)
 
