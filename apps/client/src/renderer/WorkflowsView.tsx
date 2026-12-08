@@ -259,7 +259,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                     {current?.error ? <EmptyState tone="alert" actions={<Button onClick={refresh}>重试</Button>}>无法读取工作流：{current.error}</EmptyState>
                       : !list ? <p className="wf-muted" role="status">正在读取工作流…</p>
                         : <nav className="work-card wf-list" aria-label="工作流列表">
-                          <section aria-label="工作流"><h2>工作流</h2>
+                          <section aria-label="全部工作流"><h2>全部</h2>
                             {builtin.length + installedCount > 0 ? <>
                               {builtin.length > 0 && <ul>{builtin.map(rowButton)}</ul>}
                               {installed.filter(group => group.rows.length).map(group => severalHubs

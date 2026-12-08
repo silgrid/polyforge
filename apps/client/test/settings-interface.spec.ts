@@ -109,7 +109,9 @@ test('使用偏好 draws 入门\'s steps in place: they go to 此主机 and Harn
   await expect(shown(page).getByRole('switch', { name: '紧凑列表' })).toHaveCount(0);
 
   const steps = section(page, '入门');
-  await expect(steps.locator('.pf-settings-row-label')).toHaveText([/^1\. 连接主机/, /^2\. 连接账号或 API/, /^3\. 打开第一个会话/]);
+  // A connected host adds 初始化车道 (it ships no lanes): its button installs the official ones.
+  await expect(steps.locator('.pf-settings-row-label')).toHaveText([/^1\. 连接主机/, /^2\. 连接账号或 API/, /^3\. 打开第一个会话/, /^4\. 初始化车道/]);
+  await expect(steps.getByRole('button', { name: '初始化车道', exact: true })).toBeVisible();
   // The host is connected: its step says so.
   await expect(steps.locator('.pf-settings-row-label').first()).toContainText('已完成');
   await expect(settings(page).getByRole('button', { name: '打开引导', exact: true })).toHaveCount(0);

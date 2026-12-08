@@ -108,6 +108,8 @@ async function mock(page: Page, options: {
   createGates?: Promise<void>[];
   /** GET /api/workflows (the create form's 工作流 choices) fails. */
   workflowsFail?: boolean;
+  /** A host that ships no lanes and whose AIHub installs none: 初始化车道 (POST /api/workflow-market/init) installs develop. */
+  noLanes?: boolean;
   team?: { aboutWi: string; text: string }; transcript?: 'ready' | 'running' | 'not-found' | 'unrounded' | 'starting';
   /** A blocked work item wi_290 pinned to a public version whose step loosens network access this host has not confirmed. */
   laneConfirm?: boolean;
@@ -128,6 +130,7 @@ async function mock(page: Page, options: {
   const watches = new Map<string, unknown>();
   const requests: string[] = [];
   const overrides: unknown[] = [];
+  let laneInit = false;
   const queue = [...items, ...(options.long ? [longRow] : []), ...extraRows(options.more ?? 0),
     ...(options.laneConfirm ? [{ id: 'wi_290', slug: 'polyforge#290', project: 'polyforge', profile: 'public', status: 'parked', goal: '抓取发布说明',
       bundle_name: 'net-x', updatedAt: at }] : []),
@@ -228,6 +231,10 @@ async function mock(page: Page, options: {
       if (options.create === 'garbled') return send({ ok: true, item: { id: item.id } });
       return send({ ok: true, item });
     }
+    if (pathname === '/api/workflow-market/init' && request.method() === 'POST') {
+      laneInit = true;
+      return send({ url: 'https://market.invalid', needed: false, cells: [{ profile: 'public', lanes: [{ name: 'develop', state: 'copied', version: 1, reason: '' }] }] });
+    }
     if (request.method() !== 'GET') return route.fulfill({ status: 405 });
     if (pathname === '/api/settings') return send({ harnessCatalogs: catalogs });
     // The workspace's lane set (workstation/service/workflows.ts, WFS interface §1.1): the built-in lanes, each mapped
@@ -236,6 +243,11 @@ async function mock(page: Page, options: {
       if (options.workflowsFail) return send({ error: 'pf 不可用。' }, 503);
       const row = (name: string, source: string) => ({ name, source, description: '', steps: 3, ok: true, errors: 0, shadowed: false, drafts: [] });
       const install = (name: string, version: number, latest: number, status = 'active') => ({ name, version, latest, status, contentHash: 'h', installedBy: 'u', installedAt: 't' });
+      if (options.noLanes) {
+        return send({ workspace: searchParams.get('workspace'), workflowsDir: '/release/workflows', builtin: [], local: [], drafts: [], migration: [],
+          hubs: [{ profile: 'public', builtin: false, registry: 'ok', me: null, catalog: [], deleted: [], projects: ['polyforge'], canInstall: false,
+            installs: laneInit ? [install('develop', 1, 1)] : [] }] });
+      }
       return send({ workspace: searchParams.get('workspace'), workflowsDir: '/release/workflows',
         builtin: ['develop', 'epic', 'integrate', 'micro', 'release'].map(name => row(name, 'builtin')),
         local: [row('docs-review', 'workspace'), row('nope', 'workspace')], drafts: [], migration: [],
@@ -967,25 +979,39 @@ async function openCreate(page: Page) {
   return page.getByRole('dialog', { name: '建工单' });
 }
 
+test('建工单：主机不自带工作流、项目也没装时，弹窗直接指向「初始化车道」，装好后工作流可选', async ({ page }) => {
+  const { requests } = await mock(page, { noLanes: true });
+  await page.goto(url);
+  const dialog = await openCreate(page);
+  const lane = dialog.getByRole('combobox', { name: '工作流' });
+  await expect(lane.locator('option')).toHaveText(['不执行，只登记', '由分析建议']);
+  await expect(dialog.getByRole('note')).toContainText('这个项目还没有可用的工作流');
+  await dialog.getByRole('button', { name: '初始化车道' }).click();
+  await expect(lane.locator('option')).toHaveText(['不执行，只登记', '由分析建议', 'develop · v1']);
+  expect(requests).toContain('POST /api/workflow-market/init');
+  await expect(dialog.getByText('这个项目还没有可用的工作流')).toHaveCount(0);
+});
+
 test('建工单：标题与目标必填，工作流默认不执行即「登记」，选了工作流才「加入队列」，没有创建后提交', async ({ page }, testInfo) => {
   const { created, requests } = await mock(page, { create: 'ok' });
   await page.goto(url);
   const dialog = await openCreate(page);
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' })).toHaveValue(pairKey('public', 'polyforge'));
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' }).locator('option')).toHaveText(['public.polyforge', 'lab.sandbox']);
-  // 「工作流」: built-in, then the installed ones — the lanes installed on the chosen
+  // 「工作流」, one list: built-in, then the installed ones — the lanes installed on the chosen
   // project's AIHub (one its author deleted is not offered; a newer version is named) and the workspace's local lanes.
   const lane = dialog.getByRole('combobox', { name: '工作流' });
   await expect(lane).toHaveValue('');
-  await expect(lane.locator('option')).toHaveText(['不执行，只登记', '由分析建议', 'develop', 'epic', 'integrate', 'micro', 'release',
+  await expect(lane.locator('option')).toHaveText(['不执行，只登记', '由分析建议', 'develop · 内置', 'epic · 内置', 'integrate · 内置', 'micro · 内置', 'release · 内置',
     'team-review · v1（有新版本 v2）', 'docs-review · 本地', 'nope · 本地']);
-  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '已安装']);
+  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['工作流']);
+  await expect(dialog.getByRole('button', { name: '初始化车道' })).toHaveCount(0);
   // A public workflow runs on any host: no hint. A project on another AIHub has none of these installs.
   await lane.selectOption('team-review');
   await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
   await dialog.getByRole('combobox', { name: 'AIHub · 项目' }).selectOption(pairKey('lab', 'sandbox'));
-  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '已安装']);
-  await expect(lane.locator('optgroup[label="已安装"] option')).toHaveText(['docs-review · 本地', 'nope · 本地']);
+  await expect(lane.locator('optgroup[label="工作流"] option')).toHaveText(['develop · 内置', 'epic · 内置', 'integrate · 内置', 'micro · 内置', 'release · 内置',
+    'docs-review · 本地', 'nope · 本地']);
   await dialog.getByRole('combobox', { name: 'AIHub · 项目' }).selectOption(pairKey('public', 'polyforge'));
   await lane.selectOption('');
   expect(requests).toContain(`GET /api/workflows?${new URLSearchParams({ workspace: home })}`);

@@ -27,6 +27,7 @@ import { connectionLost, HostError, hostJson, writeRefused } from './host-login.
 import { useAfterOutage } from './after-outage.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { confirmLane, listWorkflows, readLaneConfirmation } from './workflow-client.ts';
+import { LaneInitButton } from './lane-init.tsx';
 import { prepFailure, prepRequest, ReadyButton } from './PrepReady.tsx';
 import type { LaneConfirmation, WorkflowList } from './workflow-client.ts';
 import './list-filters.css';
@@ -589,9 +590,10 @@ function ReleaseDecision({ wi, profile, workspace, version, onDecided }: {
  * The design's 建工单: the Cell·项目 of the workspace, title and goal, both required. The title is pf's one-line --goal
  * and the goal text the ticket body (what to deliver and how to accept it). The 工作流 (the lane) starts empty: pf then
  * files a registration ticket the daemon never claims (「登记」); a lane queues it to run (「加入队列」). The lanes offered
- * (GET /api/workflows): the built-in ones, the public workflows the chosen project installed (the host pins the installed
- * version when it files the work item; one whose author deleted it is not offered), then the workspace's local lanes —
- * only a host mapping this workspace runs those, which the field's hint says.
+ * (GET /api/workflows), one list: the built-in ones (a development host's), the public workflows the chosen project
+ * installed (the host pins the installed version when it files the work item; one whose author deleted it is not
+ * offered), then the workspace's local lanes — only a host mapping this workspace runs those, which the field's hint
+ * says. None at all points at 初始化车道.
  * ×, Esc and 取消 close it at any time (owner 12-03); a create under way goes on, and a toast says how it ended
  * (`closed` in onCreated; onUnknown when it may have made the work item).
  */
@@ -626,6 +628,8 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
   // A local lane named like an installed one is shadowed by the install.
   const locals = lanes.value?.local.filter(row => !installs.some(item => item.name === row.name)) ?? [];
   const local = locals.some(row => row.name === lane);
+  // Nothing to run a work item on yet: the entry points at 初始化车道 (a host ships no lanes).
+  const noLanes = Boolean(lanes.value) && !lanes.value!.builtin.length && !installs.length && !locals.length;
   const suggest = lane === suggestOption;
   const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '';
   const locked = Boolean(state.sending || state.unknown);
@@ -712,12 +716,15 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
       <select aria-label="工作流" value={lane} disabled={locked} onChange={event => setLane(event.target.value)}>
         <option value="">不执行，只登记</option>
         <option value={suggestOption}>由分析建议</option>
-        {lanes.value && lanes.value.builtin.length > 0 && <optgroup label="内置">
-          {lanes.value.builtin.map(row => <option key={row.name} value={row.name}>{row.name}</option>)}</optgroup>}
-        {installs.length + locals.length > 0 && <optgroup label="已安装">
+        {(lanes.value?.builtin.length ?? 0) + installs.length + locals.length > 0 && <optgroup label="工作流">
+          {lanes.value?.builtin.map(row => <option key={row.name} value={row.name}>{`${row.name} · 内置`}</option>)}
           {installs.map(row => <option key={row.name} value={row.name}>{`${row.name} · v${row.version}${row.latest > row.version ? `（有新版本 v${row.latest}）` : ''}`}</option>)}
           {locals.map(row => <option key={row.name} value={row.name}>{`${row.name} · 本地`}</option>)}</optgroup>}
       </select></Field>
+    {noLanes && <div className="work-create-no-lanes" role="note">
+      <p>这个项目还没有可用的工作流：主机不自带工作流，先初始化车道，从工作流市场安装官方工作流。</p>
+      <LaneInitButton size="small" kind="secondary" onDone={() => setLanesRead(value => value + 1)} />
+    </div>}
     {suggest && <p className="desktop-field-hint">分析会按每个工作流声明的适用范围建议一个，你一键确认后才绑定并加入队列。</p>}
     {!lanes.value && !lanes.error && <p className="desktop-field-hint" role="status">正在读取工作流…</p>}
     {lanes.error && <ErrorDetail detail={lanes.error}>无法读取工作流，现在只能登记。</ErrorDetail>}
