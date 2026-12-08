@@ -1,7 +1,8 @@
 // verbs_task.ts — `pf task` (polyforge#286 dev.29 C5; Go:
 // internal/polyforge/cli/verbs_task.go): the one-shot task agents on the
 // station — list, show, cancel, and the running analysis task's one write
-// (`pf task analysis-write`, polyforge#72) and its one project read (`pf task queue`).
+// (`pf task analysis-write`, polyforge#72).
+// A running task's one project read: `pf task queue`.
 //
 // Not ported: `task spawn` and its six flags (cut-list D10, TS-SPLIT §9.1
 // C-3): the session's own sub-agents run read-only errands; task.ParseDuration
