@@ -90,7 +90,8 @@ and ``--mark-green`` tags each head once every repo passed, as the lane's
 own identity. Exit 0 every gated repo passed (or none is gated), 1 one
 failed, 2 one could not be judged, 3 every repo passed but a tag was not
 written. Details: ``{mode, pins, gated, repos: {repo: {head, branch,
-result, tag, tag_error}}, tags, failed, incomplete, log_dir}``.
+result, tag, tag_error}}, tags, failed, incomplete, log_dir, machine}``,
+``machine`` the step's ``PF_DAEMON_ID`` (absent on a hand run).
 
 ``--triage`` (the command produces the facts, the agent decides)
 triages the red repos of ``--gate`` (this script's result for the same
@@ -2456,7 +2457,7 @@ def repo_detail(head: str, branch: str) -> Dict[str, Any]:
     return {"head": head, "branch": branch, "result": None}
 
 
-GATE_KEYS = ("mode", "pins", "gated", "repos", "tags", "failed", "incomplete", "log_dir")
+GATE_KEYS = ("mode", "pins", "gated", "repos", "tags", "failed", "incomplete", "log_dir", "machine")
 REPO_KEYS = ("head", "branch", "result", "tag", "tag_error")
 TRIAGE_KEYS = ("pins", "gate", "repos", "baselines", "units", "classes", "all_flaky", "new_red", "regate", "log_dir", "gate_run")
 
@@ -2486,6 +2487,11 @@ def _capsule_mode(gate: Gate, g: Git, capsule: str, pins: Pins, pins_path: str, 
                   remote: str, inv: Invocation) -> Tuple[Dict[str, Any], str, int]:
     repos: Dict[str, Dict[str, Any]] = {}
     d: Dict[str, Any] = {"mode": "capsule", "pins": pins_path, "gated": list(pins.gated), "repos": repos, "log_dir": log_root}
+    # the machine label beside the logs: the batch's record names a log by
+    # it and a capsule-relative path, never this host's path
+    machine = gate.cmd_env.get(stepenv.ENV_DAEMON_ID, "")
+    if machine:
+        d["machine"] = machine
     if not pins.gated:
         return d, "nothing gated: the pins name no repo to judge", 0
     # every clone fetched and checked out first: a clone or head that

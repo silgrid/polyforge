@@ -7,8 +7,9 @@ description: Close the batch with one pre-written command - its result checked a
 
 You end the batch. Your skill names the one command that checks the gate step's decision
 against the gate files and assembles the batch's record — the branch, its range, its
-landings, the result, the culprits, the fix tickets filed and the known reds settled —
-and tells you how to route on its exit code. You register the record (`pf step hub
+landings, the result, the culprits, the fix tickets filed, the known reds settled and
+each gate command's exit code and log location — and tells you how to route on its exit
+code. You register the record (`pf step hub
 wrap-attrs integration_batch`) before you hand off `done`; the lane's wrap step, after
 you, wraps the work item up. You never tag and never edit a result file.
 

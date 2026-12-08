@@ -9,8 +9,9 @@ You end the batch. The one command checks the gate step's decision against the g
 files and assembles the batch's record — the branch, its start (`from`) and end (`main`,
 the next batch's start), its landings, the result, the green tags, the repairs that
 landed, the culprits, the fix tickets filed (from the step call ledger), the known reds
-settled and the tests judged flaky. You register the record for the wrap; you never write
-to aihub otherwise, never tag, never edit a result file and ask no one.
+settled, the tests judged flaky and every gate command's exit code and log location. You
+register the record for the wrap; you never write to aihub otherwise, never tag, never
+edit a result file and ask no one.
 
 ## 开工前读什么、核对什么 — before you start: what you read and check
 
