@@ -2939,7 +2939,7 @@ action is refused before anything is read or sent:
 `pf workflows [--cwd <dir>] [--installs] [--public]` prints one JSON document (with or without
 `--json`) read fresh from the installed bundle files on every call: the
 station-reported `workflows_dir`, `daemon_reachable`, `reason`, and per
-bundle (sorted; `_shared` is no bundle) its `source` (`builtin`; with
+bundle (sorted; `_shared` is no bundle) its `source` (`installed`, the host's installed lanes; with
 `--cwd`, the workspace's own user lanes are listed too, `workspace`), its
 `description`, `max_rewinds` (the lane's rewind budget) and `resume_reset`
 (an epic lane's reset step; each absent when the lane declares none), its
@@ -3178,9 +3178,8 @@ AIHub keeps the workflows users publish: a name unique across the AIHub
 (the lane name rule, `^[a-z][a-z0-9-]{0,39}$`) that every key of the
 AIHub sees, versions that never change once published, and one install
 per lane for the whole AIHub — every project of it may choose an
-installed lane. A host Bundle ships no lane, only the official set naming
-the versions its release made: a host installs those from a market
-(`market --init`). The name, its versions and the install live in AIHub, the
+installed lane. A host Bundle ships its release's lanes, installed under
+the host's data dir at every engine start. The name, its versions and the install live in AIHub, the
 pin lives on the work item (`lane_pin`, written when it binds its lane,
 frozen at its first claim) and the run happens on the claiming host,
 which fetches the pinned version by its content hash

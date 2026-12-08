@@ -31,8 +31,8 @@ station's execution engine):
         SKILL.md            # page's Workflows view gives its AI session
       _official.json         # not a bundle: the official lane set, written
                              # when the Bundle is packed (below)
-      develop/               # a lane (the repository's workflows/ only: a
-                             # host Bundle ships no lane directory)
+      develop/               # a lane (a host Bundle ships these as its
+                             # factory lanes; a host installs them)
         workflow.yaml        # the lane: the steps, their order, budgets, candidates
         README.md            # the lane's narrative (the daemon never reads it)
         fragments/<name>.md  # long vars, read through vars_files
@@ -609,10 +609,10 @@ built-in lane's name) that everyone on the AIHub sees, versions that
 never change once published, and an original publisher: only that user
 adds versions; anyone else clones it into a workflow of their own. A
 lane is installed once for the whole AIHub: every project of it may then
-choose it. A host Bundle ships no lane: it carries the shared trees and
-the official set naming the lanes its release made, and a host installs
-those from a market (**Initializing a host's lanes**, below). Only a
-development checkout's `workflows/` holds built-in lanes.
+choose it. A host Bundle ships its release's lanes as factory lanes,
+with the shared trees and the official set naming them; every engine
+start installs them under the host's data dir, keeping a lane the owner
+edited ([Installed lanes](reference/workflow-contract.md#installed-lanes)).
 
 ```
 pf workflows publish .polyforge/workflows/apidocs --install    # the first version, apidocs@v1, installed at once
@@ -691,11 +691,11 @@ pf workflows --installs                                        # the AIHub's ins
   market: its admin initializes the team AIHub once and opens its market,
   and every other host names the team AIHub as its market (设置 › AIHub)
   or passes it as `--url`.
-- **A built-in pin on an upgraded host.** A work item pinned to a built-in
-  lane (`{source: builtin, name}`) runs, on a host whose Bundle no longer
-  ships that lane, the project's install of that name whose content hash
-  the host's official set names; with no such install the claim refuses it
-  (`WFC-123`, naming the official lane to install) and it stays queued.
+- **A pin of an earlier release.** A work item pinned by an earlier
+  release (`{source: builtin, name}` or `{source: public, …}`) runs the
+  host's installed lane of that name, edited or not, and the claim records
+  a `lane_changed` event; with no such lane the claim refuses it
+  (`WFC-123`) and it stays queued.
 
 Clone and install judge the version on the host they run on and refuse
 access looser than the default unless it is confirmed (`--yes`). The

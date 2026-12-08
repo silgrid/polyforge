@@ -270,17 +270,15 @@ Host state — the socket, `migration/` — and the read-only `layout-version`
 (`cells-v1`). dev.28's `daemon.lock` is no longer written (the launcher
 keeps one station per host) and its decision feed's `decisions.json` is
 no longer read or written (cut-list D1); a rollback to dev.28 finds both as
-dev.28 left them. Every Cell shares two Host files of the AIHub workflow
-registry (dev.31): `lanes/<hex>/<name>/`, the cache of the public
-workflow versions this host's claims ran (read-only, fetched by content
-hash; bounded at 256 MiB — a named constant, no conf key — least recently
-used first, never a version a local unfinished capsule pins; a
-`lanes/.tmp-*` directory is a download a kill -9 cut short, removed at
-the next start), and `lane-confirmations.json`, this host's
-confirmations of a public version's looser access keys
-([workflow contract](workflow-contract.md#pinned-lanes-and-public-workflows)).
-`pf` reads the cache under the data dir its own environment names (the
-station's, on one host). dev.30 never reads either.
+dev.28 left them. Every Cell runs the host's installed lanes,
+`workflows/`: the factory lanes the host Bundle ships, brought in at
+every engine start, and the lanes the owner edited or added
+(`_installed.json` records which; a `workflows/.tmp-*` entry is a lane a
+kill -9 cut short mid-swap, removed at the next start —
+[workflow contract](workflow-contract.md#installed-lanes)); a release
+before rc.3 never reads it. The engine no longer reads or writes the
+registry era's `lanes/` cache or `lane-confirmations.json`; both stay as
+they are.
 The Host root's `envs/` belongs to `pf ops envs`: `cache/<project>/<repo>.git`
 (the bare copies a deploy reads declarations from), `state/<project>.<env>.json`
 (the last deploy's record; one still `running` at a start was cut by a
