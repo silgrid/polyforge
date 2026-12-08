@@ -7,8 +7,8 @@ import type { APIRequestContext, Page } from '@playwright/test';
 // and the request that met the 401 goes on. A write is sent again only when the host refused it at its login check.
 
 const prompt = (page: Page) => page.getByRole('dialog', { name: '登录已过期，请重新输入主机密钥' });
-const jobsPane = (page: Page) => page.getByRole('complementary', { name: '工单', exact: true });
-const refreshJobs = (page: Page) => jobsPane(page).getByRole('button', { name: /刷新.*工单/ });
+const jobsPane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
+const refreshJobs = (page: Page) => jobsPane(page).getByRole('button', { name: /刷新运行态/ });
 const row = (page: Page) => jobsPane(page).getByRole('button', { name: /polyforge#999/ });
 
 async function trace(request: APIRequestContext) {
@@ -24,7 +24,7 @@ async function signIn(page: Page) {
 }
 
 async function openJobs(page: Page) {
-  if (!await jobsPane(page).isVisible()) await page.getByRole('button', { name: '工单', exact: true }).click();
+  if (!await jobsPane(page).isVisible()) await page.getByRole('button', { name: '运行态', exact: true }).click();
   await expect(row(page)).toBeVisible();
 }
 
@@ -82,8 +82,7 @@ test('a browser asks once for the key when the work items read meets an expired 
   await expect(prompt(page)).toHaveCount(0);
   await expect(row(page)).toBeVisible();
   await expect(jobsPane(page).getByRole('alert')).toHaveCount(0);
-  // The 任务 tab read behind the same prompt: whatever it shows, it is not the lost login.
-  await jobsPane(page).getByRole('tab', { name: /^任务/ }).click();
+  // The tasks and the butlers read behind the same prompt: whatever the panel shows, it is not the lost login.
   await expect(jobsPane(page).getByRole('tabpanel')).not.toContainText(/登录|认证/);
   // One prompt: every read that met the 401 meanwhile waited for it.
   const logins = (await trace(page.request)).filter(entry => entry.pathname === '/api/web-auth' && entry.method === 'POST');

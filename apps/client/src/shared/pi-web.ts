@@ -576,6 +576,14 @@ export class PiWeb {
     return { id: response.sessionId, harness: 'pi', cwd: response.cwd, title: '工作流编辑对话', archived: false, workspace: null, general: false };
   }
 
+  async butlerSession(cell: string, project: string): Promise<Session> {
+    const rows = await this.json('/api/butler');
+    const row = (Array.isArray(rows.rows) ? rows.rows : []).map(record).find(item => item.cell === cell && item.project === project);
+    if (!row || !validId(row.sessionId) || typeof row.cwd !== 'string' || !row.cwd.trim()) throw new Error('主机没有这个项目的管家会话。');
+    return { id: row.sessionId, harness: row.harness === 'claude' ? 'claude' : 'pi', cwd: row.cwd, title: `${project} 的管家`, archived: false,
+      workspace: null, general: false };
+  }
+
   /**
    * Deletes a session nobody used; a terminal running in its directory keeps running. The workstation refuses one with
    * messages or a run (409) and a missing one (404), with `outcome: 'refused'`: nothing was deleted.
