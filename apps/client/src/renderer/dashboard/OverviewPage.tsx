@@ -1,6 +1,5 @@
-// 运行态势 (design v2 §4): the numbers it can count — dev.31 adds the live view's: the slots in use (an admin's) and the
-// rate-limited jobs —, one small line under a block naming those it cannot yet (owner 12-06,
-// UI-COPY: no dashed cell each), 异常汇总, 需要关注 (one row per work item, the host's order) and 项目分布 — or, 只看我的,
+// 运行态势: the numbers it can count — with the live view, the slots in use (an admin's) and the rate-limited jobs —,
+// one small line under a block naming those it cannot yet (no dashed cell each), 异常汇总, 需要关注 (one row per work item, the host's order) and 项目分布 — or, 只看我的,
 // my numbers and 我的执行.
 import type { ReactNode } from 'react';
 import type { AttentionRow, DashboardOverview, DashboardStatus, Row } from '@polyforge/shared';

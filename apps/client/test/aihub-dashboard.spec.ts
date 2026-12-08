@@ -84,7 +84,7 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   await expect(metric(page, '排队已等待').locator('.dash-metric-value')).toHaveText('p50 39 分钟');
   await expect(metric(page, '排队已等待')).toContainText('p95 2 小时 34 分 · 按进入排队的时间近似');
   await expect(metric(page, '机器失联').locator('.dash-metric-value')).toHaveText('1');
-  // dev.31, from the live view: the slots (an admin's), the rate-limited jobs; no question count (a step asks no one).
+  // From the live view: the slots (an admin's), the rate-limited jobs; no question count (a step asks no one).
   await expect(metric(page, '运行中')).toContainText('已用 / 总槽位 98/126 · 失联机器另持有 28 张');
   await expect(metric(page, '等待答复')).toHaveCount(0);
   await expect(metric(page, '限流中').locator('.dash-metric-value')).toHaveText('6');

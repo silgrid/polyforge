@@ -30,7 +30,7 @@ import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
 // call; a failed read is not kept, and no shared read carries a request's abort. Reach: the host login only — a step or
 // task agent's process has none.
 //
-// dev.31 (FLEET): what runs where — a row's step, round, harness, model and its rate-limit backoff
+// What runs where — a row's step, round, harness, model and its rate-limit backoff
 // — is AIHub's live view (`pf fleet live`, every reporting host's heartbeat summary), one read every 10 s at most shared
 // by every route, and GET /api/dashboard/live hands it to the page whole. An AIHub that predates the view leaves those
 // parts empty (`live: 'unsupported'`); nothing else is read in their place.

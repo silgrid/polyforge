@@ -64,7 +64,7 @@
 .jobs-detail .jobs-link .shell-icon { width: 16px; height: 16px; }
 .jobs-back { justify-self: start; margin-bottom: 9px; }
 .jobs-detail-title { display: grid; }
-/* A phone: 「← #999 标题」 one row. */
+/* A phone: the back arrow and the title in one row. */
 .jobs-pane[data-phone] .jobs-detail-title { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .jobs-pane[data-phone] .jobs-detail-title .jobs-back { flex: none; width: 40px; min-height: 40px; margin: 0 0 0 -8px; padding: 0; justify-content: center; }
 .jobs-pane[data-phone] .jobs-detail-title h3 { min-width: 0; font-size: calc(15px * var(--pf-ui-scale, 1)); }
