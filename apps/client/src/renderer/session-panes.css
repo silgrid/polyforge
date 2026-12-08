@@ -105,20 +105,6 @@
 .pane-workspace[data-resizing='columns'] * { cursor: col-resize; user-select: none; }
 .pane-workspace[data-resizing='rows'] * { cursor: row-resize; user-select: none; }
 
-.pane-overflow-nav {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 3px;
-  min-height: 28px;
-  padding: 1px 6px;
-  border-top: 1px solid var(--line);
-  background: var(--sub);
-}
-.pane-overflow-nav .shell-button { width: 25px; min-height: 24px; }
-.pane-overflow-nav select { max-width: min(180px, 60%); padding: 1px 4px; min-height: calc(24px * var(--pf-ui-scale, 1)); border-color: var(--line); border-radius: 4px; background: var(--surface); font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.pane-prev .shell-icon { transform: rotate(180deg); }
-
 /* The session picker (design desktop-surfaces.css #modal .choice). The rows stack as blocks, each as tall as its title
    of at most two lines and the line under it: grid rows under the list's max-height had shrunk below their content. */
 .pane-session-picker { display: flex; flex-direction: column; gap: 8px; min-height: 0; }

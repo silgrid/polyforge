@@ -1,5 +1,5 @@
 {
- "comment": "The release object and known-red rules the release gate (pf-core workflow/releasegate.ts) and the release lane's resolver (workflows/_shared/scripts/release.py) both replay. Times are RFC 3339 with a zone; labels are the slug when the item has one, else its id. A known red is active while open or waived (fixed and not_fixed are settled); a waived one passes only under a waiver with a reason, a signer and an end later than now.",
+ "comment": "The release object and known-red rules the release gate (pf-core workflow/releasegate.ts) and the release lane's resolver (workflows/_shared/scripts/release.py) both replay, and the rehearsal rule the gate alone replays (a version ticket reaches the release lane only past the gate). Times are RFC 3339 with a zone; labels are the slug when the item has one, else its id. A known red is active while open or waived (fixed and not_fixed are settled); a waived one passes only under a waiver with a reason, a signer and an end later than now. A rehearsal record covers a pin when the latest finished rehearsal of the branch is green, its repo entry is green and lists the pin in covers; a branch with no rehearsal record requires none.",
  "batch_selection": [
   {
    "name": "the latest green batch wins",
@@ -1041,6 +1041,434 @@
      "wi_f1"
     ],
     "waived": []
+   }
+  }
+ ],
+ "rehearsal": [
+  {
+   "name": "no rehearsal record on the branch: none is required",
+   "branch": "main",
+   "main": {
+    "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "items": [
+    {
+     "id": "wi_o",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "rehearsal": {
+       "result": "red",
+       "branch": "epic/7",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "repos": {
+        "app": {
+         "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "result": "red",
+         "covers": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+         ]
+        }
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": true,
+    "required": false
+   }
+  },
+  {
+   "name": "a green rehearsal at the pin covers it",
+   "branch": "main",
+   "main": {
+    "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "items": [
+    {
+     "id": "wi_r1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "rehearsal": {
+       "result": "green",
+       "branch": "main",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "repos": {
+        "app": {
+         "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "result": "green",
+         "covers": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+         ]
+        }
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": true,
+    "required": true,
+    "rehearsal": "wi_r1"
+   }
+  },
+  {
+   "name": "a green rehearsal of a later head covers an earlier pin it lists",
+   "branch": "main",
+   "main": {
+    "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "items": [
+    {
+     "id": "wi_r1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "rehearsal": {
+       "result": "green",
+       "branch": "main",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "repos": {
+        "app": {
+         "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "result": "green",
+         "covers": [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cccccccccccccccccccccccccccccccccccccccc",
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+         ]
+        }
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": true,
+    "required": true,
+    "rehearsal": "wi_r1"
+   }
+  },
+  {
+   "name": "a pin the covers list lacks is not covered (a release path changed in between, or off the history)",
+   "branch": "main",
+   "main": {
+    "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "items": [
+    {
+     "id": "wi_r1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "rehearsal": {
+       "result": "green",
+       "branch": "main",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "repos": {
+        "app": {
+         "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "result": "green",
+         "covers": [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cccccccccccccccccccccccccccccccccccccccc"
+         ]
+        }
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-REHEARSAL_STALE",
+    "rehearsal": "wi_r1"
+   }
+  },
+  {
+   "name": "a record without covers covers nothing",
+   "branch": "main",
+   "main": {
+    "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "items": [
+    {
+     "id": "wi_r1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "rehearsal": {
+       "result": "green",
+       "branch": "main",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "repos": {
+        "app": {
+         "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "result": "green"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-REHEARSAL_STALE",
+    "rehearsal": "wi_r1"
+   }
+  },
+  {
+   "name": "the latest rehearsal is red: an older green one does not count",
+   "branch": "main",
+   "main": {
+    "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "items": [
+    {
+     "id": "wi_r1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "rehearsal": {
+       "result": "green",
+       "branch": "main",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "repos": {
+        "app": {
+         "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "result": "green",
+         "covers": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+         ]
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_r2",
+     "seq": 2,
+     "status": "done",
+     "attrs": {
+      "rehearsal": {
+       "result": "red",
+       "branch": "main",
+       "closed_at": "2026-12-07T11:00:00Z",
+       "repos": {
+        "app": {
+         "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "result": "red",
+         "covers": [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+         ]
+        }
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-REHEARSAL_NOT_GREEN",
+    "rehearsal": "wi_r2"
+   }
+  },
+  {
+   "name": "an unfinished or canceled rehearsal is not the latest",
+   "branch": "main",
+   "main": {
+    "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "items": [
+    {
+     "id": "wi_r1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "rehearsal": {
+       "result": "green",
+       "branch": "main",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "repos": {
+        "app": {
+         "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "result": "green",
+         "covers": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+         ]
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_r2",
+     "seq": 2,
+     "status": "running",
+     "attrs": {
+      "rehearsal": {
+       "result": "red",
+       "branch": "main",
+       "closed_at": "2026-12-07T12:00:00Z",
+       "repos": {
+        "app": {
+         "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "result": "red",
+         "covers": [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+         ]
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_r3",
+     "seq": 3,
+     "status": "canceled",
+     "attrs": {
+      "rehearsal": {
+       "result": "error",
+       "branch": "main",
+       "closed_at": "2026-12-07T12:30:00Z",
+       "repos": {}
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": true,
+    "required": true,
+    "rehearsal": "wi_r1"
+   }
+  },
+  {
+   "name": "records on the branch but none finished refuse",
+   "branch": "main",
+   "main": {
+    "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "items": [
+    {
+     "id": "wi_r2",
+     "seq": 2,
+     "status": "running",
+     "attrs": {
+      "rehearsal": {
+       "result": "green",
+       "branch": "main",
+       "closed_at": "2026-12-07T12:00:00Z",
+       "repos": {
+        "app": {
+         "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "result": "green",
+         "covers": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+         ]
+        }
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-REHEARSAL_NOT_GREEN",
+    "rehearsal": ""
+   }
+  },
+  {
+   "name": "a green rehearsal of other repos only does not cover the release",
+   "branch": "main",
+   "main": {
+    "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "items": [
+    {
+     "id": "wi_r1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "rehearsal": {
+       "result": "green",
+       "branch": "main",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "repos": {
+        "web": {
+         "commit": "cccccccccccccccccccccccccccccccccccccccc",
+         "result": "green",
+         "covers": [
+          "cccccccccccccccccccccccccccccccccccccccc"
+         ]
+        }
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-REHEARSAL_STALE",
+    "rehearsal": "wi_r1"
+   }
+  },
+  {
+   "name": "equal close times: the higher seq is the latest",
+   "branch": "main",
+   "main": {
+    "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "items": [
+    {
+     "id": "wi_r2",
+     "seq": 2,
+     "status": "done",
+     "attrs": {
+      "rehearsal": {
+       "result": "red",
+       "branch": "main",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "repos": {
+        "app": {
+         "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "result": "red",
+         "covers": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+         ]
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "wi_r1",
+     "seq": 1,
+     "status": "done",
+     "attrs": {
+      "rehearsal": {
+       "result": "green",
+       "branch": "main",
+       "closed_at": "2026-12-07T10:00:00Z",
+       "repos": {
+        "app": {
+         "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "result": "green",
+         "covers": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+         ]
+        }
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "ok": false,
+    "code": "PF-RELEASE-REHEARSAL_NOT_GREEN",
+    "rehearsal": "wi_r2"
    }
   }
  ]

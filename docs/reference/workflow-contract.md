@@ -1360,8 +1360,19 @@ reds the run judged; its re-runs are kept in
 `artifacts/rehearse/reruns.json` and the command goes on over several tool
 windows (exit 3). `close` registers the wrap attr `rehearsal`: {result,
 branch, trigger, repos: {repo: {commit, assembled_commit, version, from,
-result, reason, env_fingerprint, checks}}, flaky, culprits, fix_tickets,
-known_red, closed_at}.
+covers, result, reason, env_fingerprint, checks}}, flaky, culprits, fix_tickets,
+known_red, closed_at}. Each repo's `covers` lists the commits the
+rehearsal vouches for, newest first: the head and the first-parent commits
+before it back to and including the newest one whose change against its
+first parent touched a `release_paths` glob (at most 500; no globs: the
+whole first-parent history up to that bound) — between a listed commit and
+the head nothing on a release path changed.
+
+**The release gate** reads these records: a version ticket's gate (item 2,
+[`pf file release`](commands.md)) passes on a branch that carries any
+rehearsal record only when the branch's latest finished rehearsal is green
+and lists the release batch's pin in its repo's `covers`; a branch with no
+rehearsal record requires none.
 
 ## User lanes
 

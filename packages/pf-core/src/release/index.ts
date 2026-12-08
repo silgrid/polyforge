@@ -1,5 +1,5 @@
 // @polyforge/pf-core/release — the release gate's reads and writes against AIHub: gathering a version ticket's
-// inputs (its milestone's work items, the batches and known reds of its branch, the run notes, the tickets its
+// inputs (its milestone's work items, the batches, known reds and rehearsals of its branch, the run notes, the tickets its
 // rulings name), judging them (workflow/releasegate.ts) and recording the answer on the ticket. The host's built-in
 // schedules and the CLI share it; only a machine-signed client records the freeze and the report attrs.
 //
@@ -13,7 +13,7 @@ import { AihubError } from '../aihub/client.ts';
 import type { WorkItemFilter } from '../aihub/types.ts';
 import { trimSpace } from '../gostd/text.ts';
 import {
-  BatchAttr, KnownRedAttr, ReleaseAttr, ReleaseGateAttr, ReleaseGateHeading, TerminalStatuses, cutoffDecision, evaluateReleaseGate, manualChecksOf,
+  BatchAttr, KnownRedAttr, RehearsalAttr, ReleaseAttr, ReleaseGateAttr, ReleaseGateHeading, TerminalStatuses, cutoffDecision, evaluateReleaseGate, manualChecksOf,
   releasePlanOf, releaseTicketDraft, renderGateSection, replaceGateSection, rulingsOf,
   type GateNote, type GateResult, type GateWorkItem, type ReleasePlan,
 } from '../workflow/releasegate.ts';
@@ -83,6 +83,7 @@ export async function checkVersionTicket(hub: ReleaseHub, ref: string, now: numb
   const milestoneItems = milestone === '' ? [] : await listAll(hub, { project, milestone });
   const batches = branch === '' ? [] : await listAll(hub, { project, attrs: [`${BatchAttr}.branch:${branch}`] });
   const knownReds = branch === '' ? [] : await listAll(hub, { project, attrs: [`${KnownRedAttr}.branch:${branch}`] });
+  const rehearsals = branch === '' ? [] : await listAll(hub, { project, attrs: [`${RehearsalAttr}.branch:${branch}`] });
   let notes: GateNote[] | null = null;
   try {
     notes = milestone === '' ? [] : await unresolvedNotes(hub, project, milestone);
@@ -123,6 +124,7 @@ export async function checkVersionTicket(hub: ReleaseHub, ref: string, now: numb
     milestoneItems: items,
     batches: batches.map(asGate),
     knownReds: knownReds.map(asGate),
+    rehearsals: rehearsals.map(asGate),
     unresolvedNotes: notes,
     notesOf: (wi) => notesBy.get(wi) ?? null,
     statusOf: (r) => statuses.get(r) ?? null,

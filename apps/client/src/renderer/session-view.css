@@ -88,7 +88,9 @@
   overflow-anchor: none;
 }
 
-/* 「回到最新消息」 over the thread's foot, centred, so it stays above the dock (the queue and the composer). */
+/* 「回到最新消息」 over the thread's foot, centred, so it stays above the dock (the queue and the composer). pi-web's
+   .chat-scroll-to-bottom: small and faint over the text, clear under the pointer or the keyboard's focus; it fades and
+   rises in and out. Hidden, it stays mounted for its fade but is out of reach (visibility). */
 .session-view .session-jump-latest {
   position: absolute;
   z-index: 2;
@@ -96,16 +98,35 @@
   inset-inline-start: 50%;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 50%;
   background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--desktop-menu-shadow);
-  transform: translateX(-50%);
+  color: var(--muted);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--text) 16%, transparent);
   cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(4px) scale(.96);
+  transition: opacity .16s ease, transform .16s ease, background .12s, color .12s, visibility 0s linear .16s;
+}
+
+.session-view .session-jump-latest[data-shown] {
+  opacity: .28;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateX(-50%);
+  transition: opacity .16s ease, transform .16s ease, background .12s, color .12s, visibility 0s;
+}
+
+.session-view .session-jump-latest[data-shown]:is(:hover, :focus-visible) {
+  opacity: 1;
+  background: var(--hover);
+  color: var(--text);
 }
 
 .session-jump-latest .session-icon {
@@ -113,20 +134,31 @@
   height: 16px;
 }
 
+/* The dot of a reply that came meanwhile: inside the button, it fades and clears with it. */
 .session-jump-unseen {
   position: absolute;
-  inset-block-start: 3px;
-  inset-inline-end: 3px;
-  width: 8px;
-  height: 8px;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--blue);
 }
 
+/* A finger: the same small circle, pressed anywhere within 44 px around it. */
 @media (pointer: coarse) {
-  .session-view .session-jump-latest {
-    width: 44px;
-    height: 44px;
+  .session-view .session-jump-latest::before {
+    position: absolute;
+    inset: -7px;
+    border-radius: 50%;
+    content: '';
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-view .session-jump-latest,
+  .session-view .session-jump-latest[data-shown] {
+    transform: translateX(-50%);
   }
 }
 
@@ -811,9 +843,11 @@
 }
 
 /* A reply's thinking summary above its text (pi-web ThinkingBlock): a muted line that opens the summary on a line in
-   the muted tone; open while the model thinks and no text has come. */
+   the muted tone; open while the model thinks and no text has come. Folded, the line is the summary's first line, cut
+   with an ellipsis, and how long it thought at the end. */
 .session-thinking {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 4px;
   margin-block-end: 6px;
@@ -833,6 +867,26 @@
   color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   text-align: start;
+}
+
+.session-view .session-thinking-toggle:has(> .session-thinking-preview) {
+  justify-self: stretch;
+  min-width: 0;
+}
+
+.session-thinking-preview {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-thinking-time {
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline-start: 8px;
+  font-variant-numeric: tabular-nums;
 }
 
 .session-view .session-thinking-toggle:not(:disabled):hover {
@@ -888,6 +942,18 @@
   --tool-fill: rgb(248 113 113 / .05);
   --tool-divider: rgb(248 113 113 / .25);
   --tool-name: #f87171;
+}
+
+/* One model call's thinking and the calls it made: one block, 6px apart inside (pi-web's message blocks). */
+.session-call {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 6px;
+}
+
+.session-call > .session-message .session-thinking {
+  margin-block-end: 0;
 }
 
 /* Consecutive calls stay together: 6px apart in the thread, as in an open process. */
@@ -1402,6 +1468,52 @@
   font-weight: var(--pf-ui-medium, 620);
   line-height: 17px;
   white-space: nowrap;
+}
+
+/* The state is a button (its popover lists the running sub-agents and tasks) in the look it had as a word. */
+.session-view .session-state {
+  position: relative;
+  z-index: 1;
+  min-height: 0;
+  border: 0;
+  cursor: pointer;
+}
+
+/* Its tone over the buttons' own fill, hovered too (the hover darkens it instead). */
+.session-view .session-state,
+.session-view .session-state:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--dim);
+}
+
+.session-view .session-state[data-tone='running'],
+.session-view .session-state[data-tone='running']:not(:disabled):hover {
+  background: var(--blue-bg);
+  color: var(--blue);
+}
+
+.session-view .session-state[data-tone='awaiting'],
+.session-view .session-state[data-tone='awaiting']:not(:disabled):hover {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.session-view .session-state:is(:hover, [aria-expanded='true']) {
+  filter: brightness(.96);
+}
+
+/* A finger presses it anywhere within 44 px of height: the pill keeps its look, the row 10 px more room above it, inside
+   the dock's scrolling box that would clip the press area, which reaches up more than down, clear of the composer. */
+@media (any-pointer: coarse) {
+  .session-view .session-meta {
+    padding-top: 10px;
+  }
+
+  .session-view .session-state::before {
+    position: absolute;
+    inset: -16px -2px -8px;
+    content: '';
+  }
 }
 
 .session-state[data-tone='running'] {
@@ -1947,7 +2059,7 @@
   border-color: currentColor;
 }
 
-/* The composer's buttons — 引导, 后续消息, 停止/发送 (and 恢复) — take the action buttons' size above, 30 px with 12px text
+/* The composer's buttons — 引导, 排队, 停止/发送 (and 恢复) — take the action buttons' size above, 30 px with 12px text
    (owner 12-06, polyforge#330; 12-03's one size smaller, 26 px and 11px, is gone): as tall as the textarea's one row, so
    the box keeps its height and the last button sits as far from its right edge as from its top and bottom. A 普通屏's
    larger 界面字号 makes the row taller (30px × the scale): the buttons rise by half the difference to stay on its middle. */
@@ -2162,7 +2274,7 @@
     padding: 5px 5px 5px 9px;
   }
 
-  /* A 120 px start (160 px on a desktop) keeps 引导, 后续消息 and 停止 beside the text down to a 360 px phone. */
+  /* A 120 px start (160 px on a desktop) keeps 引导, 排队 and 停止 beside the text down to a 360 px phone. */
   .session-input-row > textarea {
     flex-basis: 120px;
     min-height: 44px;
