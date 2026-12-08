@@ -31,9 +31,9 @@ package test
 //     TestV2OkEndedTurnWithoutResultRetriesSameModel is its e2e smoke.
 //   - TestW33InvalidYamlBlocksAndResumeContinues: AC5 (the DAEMON-414
 //     dispatch block; fix + `pf resume` continues from the checkpoint).
-//   - TestW33ChainEndModelDeathBlocksAndResumeKeepsEndModel: AC10 (the
-//     chain end blocks with an actionable reason) + AC8's second half
-//     (blocked→resume does not restore the bad model).
+//   - AC10 and AC8's second half (the chain end blocked; resume kept the
+//     end model) left when the chain end became a model wait: see
+//     pf471_model_wait_test.go.
 //   - TestW33ManualModelsFrozenWithModelRotation: AC11 (manual --models
 //     lists are not recomposed; the model-class switch moves within them).
 //   - TestW33SummarizeLaneReadsLive: AC2's summarize half (the lane
@@ -391,69 +391,8 @@ func TestW33InvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	w33WantModels(t, capDir, []string{"w33-a", "w33-a"})
 }
 
-// ---------------------------------------------------------------------------
-// Scenario 6 — a model-class death at the chain end blocks actionably;
-// resume does not restore the bad model (AC10, AC8 second half; workflow
-// contract 4, design #483 §7: no candidate left blocks at once).
-// ---------------------------------------------------------------------------
-
-// TestW33ChainEndModelDeathBlocksAndResumeKeepsEndModel: GIVEN a work
-// item whose model-class death moved it to the last candidate w33-b of
-// [w33-a, w33-b], WHEN a second model-class death lands on w33-b (no
-// candidate left), THEN the step blocks at once — candidates_exhausted
-// fires, the block reason names no usable model, the current model and
-// the escape hatch (edit .polyforge.yaml, then `pf resume`) — AND `pf
-// resume` keeps the end model w33-b: the human loop cannot silently
-// restore the earlier candidate.
-func TestW33ChainEndModelDeathBlocksAndResumeKeepsEndModel(t *testing.T) {
-	inst := newV1Install(t)
-	ws := t.TempDir()
-	w33Yaml(t, ws, w33StepYaml("pi:w33-a, pi:w33-b"))
-	rig := w33RigAt(t, inst, ws)
-	d := rig.daemon(t, "--model-error-grace", "2s")
-	wi := w113NewWI(t, inst, "e2e", "w33: a chain-end model death blocks actionably", []map[string]any{
-		{"do": "envelope", "id": "fix", "crash": "before", "crash_stderr": w079ProviderErr}, // a → b
-		{"do": "envelope", "id": "fix", "crash": "before", "crash_stderr": w079ProviderErr}, // b: no candidate left
-		{"do": "envelope", "id": "fix", "outcome": "completed"},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	})
-	t.Cleanup(func() { killOrphans(wi) })
-	d.pfWant(inst, -1, "submit", wi)
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-	waitExecution(t, capDir, 180*time.Second, "the chain-end model death never blocked", func(x *executionView) bool {
-		return x.WorkflowStatus == "blocked"
-	})
-
-	if causes := w33Causes(t, capDir, "fix"); strings.Join(causes, ",") != "exit_model_class,exit_model_class" {
-		t.Fatalf("fix's attempt causes %v, want the switch then the chain-end death", causes)
-	}
-	// Events are news: a transition persists execution.json first and
-	// emits its events after the rename (Go driver/transition.go:258,269;
-	// TS pf-engine driver/state/transition.ts), so the blocked state can be
-	// read before this very transition's candidates_exhausted lands. Wait
-	// for it, then count. (A later transition's state is no such window:
-	// it is taken only after the earlier emit, under the same lock.)
-	w33WaitEvent(t, d.dataDir, wi, "candidates_exhausted", 30*time.Second)
-	if n := len(w33EventsOf(t, d.dataDir, wi, "candidates_exhausted")); n != 1 {
-		t.Fatalf("candidates_exhausted fired %d times, want exactly 1 (the chain-end death)", n)
-	}
-	reason := readExecution(t, capDir).BlockedReason
-	for _, needle := range []string{"no usable model", "w33-b", ".polyforge.yaml", "pf resume"} {
-		if !strings.Contains(reason, needle) {
-			t.Fatalf("the chain-end block reason %q does not name %q", reason, needle)
-		}
-	}
-
-	// The owner resumes: the pointer stays at the end model — the earlier
-	// candidate is never silently restored. (review is its own step: it
-	// starts from its list head w33-a, not from fix's end model.)
-	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
-	d.pfWant(inst, -1, "resume", wi)
-	w113WaitCompleted(t, capDir, 180*time.Second)
-	inst.waitWIStatus(t, wi, "done", 90*time.Second)
-	w33WantModels(t, capDir, []string{"w33-a", "w33-b", "w33-b", "w33-a"})
-}
+// (Scenario 6 — the chain end blocked and resume kept the end model — left:
+// the chain end waits and retries the list head, pf471_model_wait_test.go.)
 
 // ---------------------------------------------------------------------------
 // Scenario 7 — manual --models lists stay frozen; the model-class switch

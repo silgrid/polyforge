@@ -7,7 +7,8 @@
 // The process supervision rules (workflow contract 4, design #483 §7): every dispatch that ended without a
 // hand-off is one of five classes, and each class has one disposal:
 //   - ended without a hand-off: the same session resumes with the reminder; MaxEwrStreak in a row block;
-//   - model class: the next candidate; none left blocks (NoUsableModelBlockPrefix);
+//   - model class: the next candidate; none left waits a rung of ModelWaitLadderMs, then retries the list head
+//     in a fresh session (model_wait);
 //   - transient (rate_limited, upstream_transient): the same model after the transient backoff, never counted —
 //     until the TransientSwitchStreak-th in a row on that model, which switches to the next candidate in a fresh
 //     session; the last candidate keeps backing off (supervise/failover.ts, owner ruling 2026-12-05);
@@ -85,8 +86,11 @@ export const MaxOtherStreak = 2;
 export const MaxTimeouts = 2;
 /** Config.maxStepFailures's default (0 = this) */
 export const DefaultMaxStepFailures = MaxEwrStreak;
-/** opens the blocked reason of a step whose model-class death found no candidate left (no message wakes it) */
+/** opens the blocked reason of a step whose model-class death found no candidate left: a capsule an older pf parked so
+ * still carries it (no message wakes it); this driver waits instead (ModelWaitLadderMs) */
 export const NoUsableModelBlockPrefix = 'no usable model: ';
+/** the waits before retrying the list head when no candidate is usable, ms; the last rung repeats without a bound */
+export const ModelWaitLadderMs: readonly number[] = [5, 10, 20, 40, 60].map((m) => m * 60_000);
 /** the transient backoff (supervise/failover.ts, the one ladder a step and a task wait by), ms */
 export { TransientBackoffBase, TransientBackoffMax, transientBackoff, transientCause };
 
@@ -126,6 +130,13 @@ export interface FailureDecision {
   fresh: boolean;
   /** the wait the driver owes before the step's next dispatch, ms */
   backoffMs: number;
+  /** no candidate was usable: wait backoffMs, then retry the head of the live list */
+  wait: boolean;
+  /** the list head as of the decision ("" without a list) */
+  retryCandidate: string;
+  /** set by the write: the step's model waits so far and when this one ends */
+  waitCount: number;
+  waitUntil: string;
 }
 
 /** Go: timeoutCause — the timeout class: the bound doubled, one resume. */
@@ -199,15 +210,13 @@ export function decidedBackoff(prior: readonly capsule.Attempt[] | null | undefi
  * owe nothing.
  */
 export function retryOwed(exec: capsule.Execution | null, now: Date): [waitMs: number, cause: string] {
-  if (exec === null || exec.workflow_status !== StatusRunning) return [0, ''];
-  const st = stepOf(exec, exec.current_step ?? '');
-  if (st === null || st.status !== capsule.StepInProgress) return [0, ''];
-  const list = st.attempts ?? [];
-  let j = list.length - 1;
-  while (j >= 0 && auditOnly(list[j]!)) j--;
-  if (j < 0) return [0, ''];
-  const a = list[j]!;
+  const [st, a] = owedCandidates(exec);
+  if (st === null || a === null) return [0, ''];
   const era = streakEra(st);
+  const mw = modelWaitOwed(st, a, era, now);
+  if (mw > 0) return [mw, a.failure_cause ?? ''];
+  const list = st.attempts ?? [];
+  const j = list.lastIndexOf(a);
   if (
     a.cause !== CauseInfraFailure ||
     (a.started_at ?? '') !== (st.step_started_at ?? '') ||
@@ -225,6 +234,38 @@ export function retryOwed(exec: capsule.Execution | null, now: Date): [waitMs: n
   if (waitNs <= 0n) return [0, ''];
   const owed = waitNs < backoffNs ? waitNs : backoffNs;
   return [Number(owed) / 1_000_000, a.failure_cause ?? ''];
+}
+
+/** the current running step and its newest attempt that is not audit-only, when either can owe a wait */
+function owedCandidates(exec: capsule.Execution | null): [capsule.Step | null, capsule.Attempt | null] {
+  if (exec === null || exec.workflow_status !== StatusRunning) return [null, null];
+  const st = stepOf(exec, exec.current_step ?? '');
+  if (st === null || st.status !== capsule.StepInProgress) return [null, null];
+  const list = st.attempts ?? [];
+  let j = list.length - 1;
+  while (j >= 0 && auditOnly(list[j]!)) j--;
+  return j < 0 ? [st, null] : [st, list[j]!];
+}
+
+/** modelWaitOwedOf — the part of retryOwed a model wait owes (ms; 0 = the owed wait, if any, is another kind). */
+export function modelWaitOwedOf(exec: capsule.Execution | null, now: Date): number {
+  const [st, a] = owedCandidates(exec);
+  return st === null || a === null ? 0 : modelWaitOwed(st, a, streakEra(st), now);
+}
+
+/**
+ * modelWaitOwed — what is left of the model wait the newest death a began (ms; 0 = none): only while no dispatch
+ * started since and no owner continue followed, never more than the wait's own rung (a clock behind the death).
+ */
+function modelWaitOwed(st: capsule.Step, a: capsule.Attempt, era: bigint, now: Date): number {
+  const sup = st.supervision ?? {};
+  const waits = Number(sup.model_waits ?? 0);
+  const until = gostd.parseRFC3339Nano(sup.model_wait_until ?? '');
+  if (waits <= 0 || until === null) return 0;
+  if (a.cause !== CauseInfraFailure || (a.started_at ?? '') !== (st.step_started_at ?? '') || beforeEra(a, era)) return 0;
+  const left = Number((until - BigInt(now.getTime()) * 1_000_000n) / 1_000_000n);
+  if (left <= 0) return 0;
+  return Math.min(left, modelWaitMs(waits - 1));
 }
 
 /**
@@ -263,9 +304,10 @@ export function maxStepFailures(d: DriverCore): number {
   return n > 0 ? n : DefaultMaxStepFailures;
 }
 
-/** Go: failureDecision.disposition — blocked, switch_model or retry_same_model. */
+/** Go: failureDecision.disposition — blocked, model_wait, switch_model or retry_same_model. */
 export function disposition(dec: FailureDecision): string {
   if (dec.block) return 'blocked';
+  if (dec.wait) return 'model_wait';
   if (dec.switch) return 'switch_model';
   return 'retry_same_model';
 }
@@ -293,6 +335,10 @@ export function decideFailureLocked(d: DriverCore, stepID: string, st: capsule.S
     relaxWallMs: 0,
     fresh: false,
     backoffMs: 0,
+    wait: false,
+    retryCandidate: '',
+    waitCount: 0,
+    waitUntil: '',
   };
   const sup: capsule.StepSupervision = st.supervision ?? {};
   const era = streakEra(st);
@@ -333,13 +379,13 @@ export function decideFailureLocked(d: DriverCore, stepID: string, st: capsule.S
       dec.from = cands[ptr]!;
       dec.to = cands[ptr + 1]!;
     } else {
-      dec.block = true;
-      dec.report = true;
+      dec.wait = true;
+      dec.fresh = true;
       dec.noChain = cands.length === 0;
       dec.exhausted = !dec.noChain;
       dec.count = Number(sup.failure_count ?? 0) + 1;
-      const what = dec.noChain ? 'the step has no candidate list to switch along' : "the step's candidate list is spent";
-      dec.blockReason = `${NoUsableModelBlockPrefix}step ${stepID}: a model-class death (${cause}) on ${q(st.candidate ?? '')} and ${what}: ${detail} — edit .polyforge.yaml (steps.${stepID}.models) to add or change a model, then \`pf resume\` (or \`pf cancel\`)`;
+      dec.retryCandidate = cands[0] ?? '';
+      dec.backoffMs = modelWaitMs(Number(sup.model_waits ?? 0));
     }
   } else if (cause === FailEndedWithoutResult) {
     dec.count = classStreak(st.attempts, era, (c) => c === FailEndedWithoutResult) + 1;
@@ -363,6 +409,11 @@ export function decideFailureLocked(d: DriverCore, stepID: string, st: capsule.S
   }
   if (dec.block || dec.switch) dec.backoffMs = 0;
   return dec;
+}
+
+/** modelWaitMs — the rung of the (waits+1)-th model wait of a step. */
+export function modelWaitMs(waits: number): number {
+  return ModelWaitLadderMs[Math.min(Math.max(waits, 0), ModelWaitLadderMs.length - 1)]!;
 }
 
 /**
@@ -395,6 +446,7 @@ export function applyStepFailedLocked(d: DriverCore, req: TransitionRequest, inf
       ' (archived as step_timeout_long_task: this step already rotated the candidate on a slow-model timeout since its timeout ledger was last reset)';
   }
   const dec = decideFailureLocked(d, id, st, f);
+  const at = stamp(d);
   st.dispatch = 0;
   st.attempts = [
     ...(st.attempts ?? []),
@@ -403,7 +455,7 @@ export function applyStepFailedLocked(d: DriverCore, req: TransitionRequest, inf
       failure_cause: f.cause ?? '',
       attempt_seq: nextAttemptSeq(st),
       started_at: st.step_started_at ?? '',
-      interrupted_at: stamp(d),
+      interrupted_at: at,
       detail: f.detail ?? '',
       candidate: st.candidate ?? '',
       tree_hash: f.treeHash ?? '',
@@ -412,13 +464,22 @@ export function applyStepFailedLocked(d: DriverCore, req: TransitionRequest, inf
   if (dec.switch) st.candidate = dec.to;
   st.supervision ??= {};
   const sup = st.supervision;
+  if (dec.wait) {
+    // an empty anchor makes the next dispatch read the head of the list as it is then (an owner edit counts)
+    st.candidate = '';
+    sup.model_waits = Number(sup.model_waits ?? 0) + 1;
+    sup.model_wait_until = gostd.formatRFC3339NanoUTC((gostd.parseRFC3339Nano(at) ?? 0n) + BigInt(Math.trunc(dec.backoffMs)) * 1_000_000n);
+    dec.waitCount = sup.model_waits;
+    dec.waitUntil = sup.model_wait_until;
+  }
   sup.failure_count = dec.count;
   if (timeoutCause(f.cause)) sup.long_task_timeouts = Number(sup.long_task_timeouts ?? 0) + 1;
   if (f.cause === FailStepTimeoutSlowModel) sup.slow_model_timeouts = Number(sup.slow_model_timeouts ?? 0) + 1;
   sup.relaxed_tool_ms = Math.max(Number(sup.relaxed_tool_ms ?? 0), dec.relaxToolMs);
   sup.relaxed_wall_ms = Math.max(Number(sup.relaxed_wall_ms ?? 0), dec.relaxWallMs);
   sup.next_dispatch = dec.fresh ? capsule.NextDispatchFresh : '';
-  const wall = (f.wallMs ?? 0) + Math.trunc(dec.backoffMs);
+  // a model wait can last hours: booked into T it would time out the retry it waits for
+  const wall = (f.wallMs ?? 0) + (dec.wait ? 0 : Math.trunc(dec.backoffMs));
   if (wall > 0) addWallLocked(d, st, wall);
   f.backoffMs = dec.backoffMs;
   if (dec.block) {
@@ -426,6 +487,26 @@ export function applyStepFailedLocked(d: DriverCore, req: TransitionRequest, inf
     d.exec.blocked_reason = dec.blockReason;
   }
   info.failure = dec;
+}
+
+/** the event a step's model wait writes (begun, or served on after a restart): who reminds a person reads it */
+export const ModelWaitEvent = 'model_wait';
+
+/** modelWaitBody — model_wait's body: why the step waits, the model that died, what it retries and when. */
+export function modelWaitBody(
+  step: string,
+  cause: string,
+  reason: string,
+  candidate: string,
+  retryCandidate: string,
+  count: number,
+  until: string,
+  waitMs: number,
+  resumed = false,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = { step, cause, reason, candidate, retry_candidate: retryCandidate, count, until, wait_ms: Math.trunc(waitMs) };
+  if (resumed) body['resumed'] = true;
+  return body;
 }
 
 /**

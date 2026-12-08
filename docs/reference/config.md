@@ -840,7 +840,7 @@ too, until it is fixed. A manual `pf submit --models` list stays
 frozen for the work item. A switch decided by a death is announced by
 the existing `candidate_switched` event at that failure (cause: the death
 cause); a dispatch announces only `config_changed` or a switch it makes
-itself (an owner list edit after a chain-end death). Two `ended_without_result` deaths on one candidate (the
+itself (an owner list edit read at the retry after a model wait). Two `ended_without_result` deaths on one candidate (the
 turn ended cleanly, no envelope; rate-limit, upstream-transient and restart
 entries neither count nor break the streak, an accepted result resets it)
 rotate to the next candidate like a model error; at the chain end it counts
