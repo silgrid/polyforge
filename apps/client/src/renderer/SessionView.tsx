@@ -302,6 +302,18 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     reply.showThinking = showThinking;
     setStreaming(reply.shows);
   }, [reply, showThinking]);
+  // The model writes the reply, whatever of it shows (hidden thinking, a call's arguments): its head has its rate.
+  const [replying, setReplying] = useState(false);
+  useLayoutEffect(() => {
+    const read = () => setReplying(reply.writes || activity.calls.length > 0);
+    read();
+    const unsubscribe = reply.subscribe(read);
+    const unwatch = activity.subscribe(read);
+    return () => {
+      unsubscribe();
+      unwatch();
+    };
+  }, [reply, activity]);
   const [tools, dispatchTools] = useReducer(reduceToolRuns, emptyToolRuns);
   const [status, setStatus] = useState<Lease>({ running: connection.list.running.includes(id), awaiting: connection.list.awaiting.includes(id) });
   const [leaseKnown, setLeaseKnown] = useState(false);
@@ -1753,7 +1765,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     const shown = model && modelDisplay(catalogModels, model);
     return <div className="session-turn-head">
       <h2>{harness}{shown && <span className="session-model-name" title={shown.title}>/{shown.name}</span>}</h2>
-      {streaming && <StreamRate reply={reply} />}
+      {streaming && <StreamRate reply={reply} activity={activity} />}
     </div>;
   }
 
@@ -1828,11 +1840,12 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           <FileLinkProvider value={fileLinks.open}>
           <HistoryImageSession.Provider value={id}>
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
+            replying={replying}
             streamed={streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
               : undefined}
             // A prompt the Harness has not echoed yet stands after the transcript: the at-work line goes under it.
             runtimeModel={runtimeModel} working={working && !pending} activity={pending ? undefined : activity} waitingSince={waitingSince}
-            running={status.running || Boolean(streamed)} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
+            running={status.running || Boolean(streamed) || replying} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
             background={backgroundAgents} onLocate={key => setReveal({ key })} />
           {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} sessionId={id} onError={setError}
             pending={{ phase: pending.phase, images: pending.images, status: pendingLine(pending) }} />}

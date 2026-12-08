@@ -392,7 +392,7 @@ function noticed(run: ToolRun, status: SubagentRun['status']): ToolRun {
   return value;
 }
 
-export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, runtimeModel, working = false, activity,
+export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, replying = false, runtimeModel, working = false, activity,
   waitingSince, running = false, interrupted = false, foldKey = '', reveal, background, onLocate }: {
   runs: ToolRuns;
   history: History;
@@ -404,6 +404,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   renderHead: (model?: ModelRef, streaming?: boolean) => ReactNode;
   /** The reply still streaming. */
   streamed?: ReactNode;
+  /** The model writes a reply, shown or not (thinking it hides, a call's arguments): the last turn's head has its rate. */
+  replying?: boolean;
   /** The model the runtime runs with: it heads the turn in progress until a reply records its own. */
   runtimeModel?: ModelRef;
   /** The turn in progress has nothing streaming and no call of its own running: a line says it is at work. */
@@ -515,7 +517,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
       .map(run => ({ seq: run.seq ?? unknown, row: toolRow(run) })),
   ].sort((a, b) => a.seq - b.seq);
   for (const { row } of pending) rows.push(row);
-  if (streamed) rows.push({ node: streamed, role: 'assistant' });
+  // A reply that shows nothing yet still heads its turn, for its rate.
+  if (streamed || replying) rows.push({ node: streamed, role: 'assistant' });
 
   const latestPlan = rows.findLast(row => row.run && planItems(row.run))?.run?.key;
   const card = (run: ToolRun, inline: boolean) =>
@@ -560,7 +563,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   const nodes = turns.flatMap((turn, index) => {
     const anchor = turn.kind === 'flat' ? (isAnchor(turn.rows[0]) ? turn.rows[0] : undefined) : turn.anchor;
     // The reply still streaming comes last: it is the last turn's.
-    const streaming = Boolean(streamed) && index === turns.length - 1;
+    const streaming = Boolean(streamed || replying) && index === turns.length - 1;
     const head = turn.head && <Fragment key={`head:${anchor?.key ?? 'start'}`}>{renderHead(turn.head.model, streaming)}</Fragment>;
     if (turn.kind === 'flat') {
       return [...renderRows(anchor ? [anchor] : []), head, ...renderRows(anchor ? turn.rows.slice(1) : turn.rows, turn)];
