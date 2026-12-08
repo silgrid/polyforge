@@ -160,6 +160,12 @@ export const EnvRound = 'PF_ROUND';
  */
 export const EnvStep = 'PF_STEP';
 export const EnvSpawn = 'PF_SPAWN';
+/**
+ * The line a step ends each commit message with (`Co-Authored-By: <model> via <harness> <noreply@polyforge.invalid>`):
+ * the model that made the commit, beside the author the station HOME's git identity gives. The shared facts check
+ * reads its shape, so the address and the " via " stay fixed.
+ */
+export const EnvCommitTrailer = 'PF_COMMIT_TRAILER';
 
 /*
  * The places a step's scripts run from (the workflow contract's "Scripts" section): the capsule root

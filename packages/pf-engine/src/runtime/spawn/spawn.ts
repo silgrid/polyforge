@@ -251,6 +251,8 @@ export function stepEnvParams(p: Params): StepEnvParams {
     spawnN: p.spawnN,
     params: p.params ? Object.fromEntries(p.params) : null,
     toolWindowMs: p.toolWindowMs,
+    model: p.model,
+    harness: p.harness,
   };
 }
 

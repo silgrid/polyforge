@@ -404,7 +404,7 @@ export class CellEngine implements Cell {
     await syncStepAgentDir(rtCfg);
     const spawner = defaultSpawner(rtCfg, { tokens: host.tokens, cell: cfg.profile });
     rtCfg.agentStarter = (signal, inp) => d.#startAgent(signal, inp);
-    rtCfg.eventTap = (wi, kind, body) => void d.#append(wi, kind, body);
+    rtCfg.eventTap = (wi, kind, body) => d.#append(wi, kind, body);
     rtCfg.stepEnv = () => cellStepEnv(d.envSource());
     // a step starts from the environment the station handed its engine (mise's shims on its PATH), as a task does
     rtCfg.baseEnv = () => host.env;

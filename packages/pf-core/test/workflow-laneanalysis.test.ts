@@ -228,7 +228,7 @@ test('the shipped example reads as one ticket counted by hand', { timeout: 10_00
 test('the fields and values this module reads are the schema\'s', { timeout: 10_000 }, () => {
   const example = JSON.parse(readFileSync(join(tables, 'run-summary.example.json'), 'utf8')) as Record<string, unknown>;
   const read: (keyof RunSummary)[] = ['schema', 'written_at', 'work_item', 'lane', 'capsule', 'outcome', 'steps', 'infra_failures', 'rewinds',
-    'review', 'verification', 'notes', 'usage'];
+    'review', 'verification', 'notes', 'events', 'usage'];
   assert.deepEqual([...read].sort(), Object.keys(schema.properties).sort());
   assert.deepEqual(Object.keys(example).sort(), [...read].sort());
   assert.equal(schema.properties.schema.const, RunSummarySchema);

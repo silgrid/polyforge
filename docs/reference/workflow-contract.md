@@ -237,8 +237,12 @@ For example, the integrate lane's full-gate step: `hub: { verbs: [get, list, bat
 
 Two attrs keys are reserved and refused to every step whatever its
 `hub.attrs` says (`DAEMON-403`): `current_step` (the holding daemon writes
-`{step, since, machine}` as each step starts; AIHub clears it when the
-session ends) and `parked_seal` (AIHub's own). A third, `claim_for`
+`{step, since, machine, last?}` as each step starts, `last`
+`{step, outcome, ended_at}` being how the step before it ended — `done`,
+`fixup`, `fail` or `rewind`, absent for a driver's first step since its
+start; AIHub copies each mark into its `attrs_written` event, so the
+events replay the step history, the last step's end being the session's;
+AIHub clears it when the session ends) and `parked_seal` (AIHub's own). A third, `claim_for`
 (`{user, reason: "fixes:<id>"}`, the user a fix ticket is to be claimed
 for), is a step's only when its `hub.attrs` lists it, as any key; AIHub
 checks its shape, takes it only on a work item in preparation and clears
@@ -465,6 +469,7 @@ and `--help` is its full reference: a skill does not repeat it.
 | `PF_CELL_SERVER` | that Cell's server as configured |
 | `PF_DEPLOY_ENV` | the deploy configuration file that Cell's deploys read |
 | `PF_CELL_TARGETS` | every serving Cell of this machine, one line each: its profile, its server and its deploy configuration file, tab-separated |
+| `PF_COMMIT_TRAILER` | a step's signature line, `Co-Authored-By: <model> via <harness> <noreply@polyforge.invalid>` (the dispatched candidate's model without its provider, `default model` when none is pinned): the step ends every commit message with it; the commit's author is the git identity the station's `HOME` gives for the repository's remote (设置 › 主机 › Git 与 GitHub). `branch_push.py` refuses to push a commit without such a line, `facts.py handoff` (D19) and `facts.py fixup` (X5) fail on one; unset (a run outside a dispatch), none of them checks |
 | `TMPDIR` | `/tmp/pf-<uid>/<12 hex>`, a short link to `<capsule>/artifacts/downloads/tmp/` (a unix socket path must fit 107 bytes), made with the directory before the harness starts; the files stay capsule-local, distinct between capsules. Where `/tmp/pf-<uid>` is not this user's own `0700` directory the step gets the capsule path itself |
 
 A step's `TMPDIR` is daemon-owned for the process it starts. The daemon does not fall back to the host's shared `/tmp` when creation fails; spawn fails instead. A tool or configuration that explicitly overwrites `TMPDIR` is outside this guarantee. Shell background processes end with their tool call, so a later tool call must never wait for one; long commands run in the foreground and use `$TMPDIR` or `artifacts/downloads/` for temporary files.
@@ -655,7 +660,7 @@ The daemon never reads a result file: the hand-off's status and its
 ### Environment
 
 The daemon starts every step process with `PF_WI_ID`, `PF_DAEMON_ID`,
-`PF_DAEMON_SOCKET`, `PF_ROUND`, `PF_STEP`, `PF_SPAWN` and
+`PF_DAEMON_SOCKET`, `PF_ROUND`, `PF_STEP`, `PF_SPAWN`, `PF_COMMIT_TRAILER` and
 `PF_TOOL_WINDOW_MS` ([config.md](config.md), "the step environment"), with
 the four a step's scripts run from: `PF_CAPSULE`, `PF_LANE_DIR`,
 `PF_SHARED_DIR` and `PF_PYTHON` ([Scripts](#scripts)), and with the work
@@ -1218,7 +1223,14 @@ skill, `wrap_attrs: [wrap_report]`).
   item, naming why, and the step never dispatches with the work item still
   showing running.
 - **The step.** It reads the run's record — `handoff.md`, the run notes, the
-  delivery's leftovers — and writes `artifacts/wrap/wrap.json`
+  delivery's leftovers — first as the digest `wrap.py --digest` prints and
+  writes to `artifacts/wrap/digest.json` (`pf-wrap-digest/1`: each section's
+  header facts, conclusion, problems and open items, a step's earlier
+  dispatches cut shorter; the open notes; the work item's ledger reports and
+  the project's open items by title; the review's non-blocking findings; an
+  earlier wrap; every text cut to a limit and marked where it was, nothing
+  written through the daemon), opening a source only where the digest cut it —
+  and writes `artifacts/wrap/wrap.json`
   (`pf-wrap/1`: the conclusion and its evidence, a mark for every run note
   still open, the follow-ups, the wrap summary). The script
   `wrap.py` checks the record and carries it out through the daemon: the
@@ -1247,7 +1259,10 @@ At every session end that leaves the capsule — `done` after the wrap,
 `parked`, `failed` — the daemon writes the run's summary to AIHub
 (`pf-run-summary/1`, `conformance/tables/run-summary.schema.json`: the
 stamped hand-off sections, the execution record, the review record, the
-run notes, numbers only), before the end that clears the session; AIHub
+run notes, numbers only; a section whose status is an owner's word —
+`rewind`, `cancel`, `waive` — is listed under `events` by its status, not
+under `steps`, and its tokens count in the usage sums), before the end
+that clears the session; AIHub
 keeps one per session and outcome.
 `GET /api/v1/run-summaries?lane=<name>` reads one lane's summaries back,
 newest session end first, across the projects the key reads (or the one

@@ -12,6 +12,7 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -234,6 +235,72 @@ func TestForceEndFromWrappingAndTheStepMark(t *testing.T) {
 	}
 	if seal, _ := wi.Attrs["parked_seal"].(map[string]any); seal["head"] != "h1" {
 		t.Fatalf("parked records the seal: %v", wi.Attrs)
+	}
+}
+
+// The step history is replayed from the attrs_written events alone: each
+// mark carries the step it starts and, optionally, how the one before it
+// ended; the event copies the mark's value (and no other key's).
+func TestStepMarkCarriesTheLastStepAndItsEventTheValue(t *testing.T) {
+	env, m := sessionEnv(t)
+	secret := strings.Repeat("d5", 16)
+	id := mustCreateExecWI(t, env, "history", nil, "")
+	mustSessionClaim(t, m, env, id, secret)
+	mark := func(value string) error {
+		_, err := env.WIs.WriteAttr(id, api.AttrsWriteRequest{Key: api.CurrentStepKey, Value: json.RawMessage(value)}, env.UserID, "m1")
+		return err
+	}
+	first := `{"step":"build","since":"2026-12-07T09:00:00Z","machine":"m1"}`
+	second := `{"step":"review","since":"2026-12-07T09:10:00Z","machine":"m1","last":{"step":"build","outcome":"done","ended_at":"2026-12-07T09:09:59Z"}}`
+	for _, v := range []string{first, second} {
+		if err := mark(v); err != nil {
+			t.Fatalf("mark %s: %v", v, err)
+		}
+	}
+	for _, bad := range []string{
+		`{"step":"r","since":"2026-12-07T09:00:00Z","machine":"m1","last":{"step":"build","outcome":"won","ended_at":"2026-12-07T09:00:00Z"}}`,
+		`{"step":"r","since":"2026-12-07T09:00:00Z","machine":"m1","last":{"step":"","outcome":"done","ended_at":"2026-12-07T09:00:00Z"}}`,
+		`{"step":"r","since":"2026-12-07T09:00:00Z","machine":"m1","last":{"step":"build","outcome":"done","ended_at":"soon"}}`,
+		`{"step":"r","since":"2026-12-07T09:00:00Z","machine":"m1","last":{"step":"build","outcome":"done"}}`,
+		`{"step":"r","since":"2026-12-07T09:00:00Z","machine":"m1","last":"build"}`,
+		`{"step":"r","since":"2026-12-07T09:00:00Z","machine":"m1","next":"x"}`,
+	} {
+		if err := mark(bad); !IsCode(err, api.ErrCoreBadInput) {
+			t.Fatalf("mark %s: %v", bad, err)
+		}
+	}
+	if _, err := env.WIs.WriteAttr(id, attrsReq("note", `{"a":1}`, nil), env.UserID, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	evs, _ := env.WIs.Events(id)
+	var values []string
+	for _, e := range evs {
+		if e.Type != "attrs_written" {
+			continue
+		}
+		var p map[string]json.RawMessage
+		_ = json.Unmarshal(e.Payload, &p)
+		var key string
+		_ = json.Unmarshal(p["key"], &key)
+		if key != api.CurrentStepKey {
+			if _, has := p["value"]; has {
+				t.Fatalf("only the step mark's value is copied: %s", e.Payload)
+			}
+			continue
+		}
+		var v any
+		_ = json.Unmarshal(p["value"], &v)
+		b, _ := json.Marshal(v)
+		values = append(values, string(b))
+	}
+	canon := func(s string) string {
+		var v any
+		_ = json.Unmarshal([]byte(s), &v)
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+	if want := []string{canon(first), canon(second)}; fmt.Sprint(values) != fmt.Sprint(want) {
+		t.Fatalf("the events replay the marks: %v, want %v", values, want)
 	}
 }
 

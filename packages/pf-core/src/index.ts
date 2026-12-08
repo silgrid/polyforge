@@ -19,3 +19,4 @@ export * as secretpat from './secretpat/index.ts';
 export * as errors from './errors/index.ts';
 export * as crashpoint from './crashpoint/index.ts';
 export * as stepmem from './stepmem/index.ts';
+export * as feedback from './feedback/index.ts';
