@@ -20,7 +20,7 @@ import { ERROR_CODES, GoTyped, go, api, protocol, runnotes, wistatus } from '@po
 import { at } from '@polyforge/pf-core/crashpoint';
 import { PfError, WrappedError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
-  CodeLaneMissing, LaneSet, SharedDir, SourceBuiltinPin, SourceInstalled, SourcePublic, SourceWorkspace, WorkflowFile, asLoadError,
+  CodeLaneMissing, LaneSet, SharedDir, SourceBuiltinPin, SourceInstalled, SourcePublicPin, SourceWorkspace, WorkflowFile, asLoadError,
   laneDirHash, lanePresent, loadLane, pinFor, pinText, pinnedLaneDir, samePin, type Lane,
 } from '@polyforge/pf-core/workflow';
 import { readFile } from 'node:fs/promises';
@@ -745,7 +745,7 @@ export function pinMissingDetail(bundle: string, pin: api.LanePin, set: LaneSet)
   if (pin.source === SourceWorkspace) {
     return `${what}, and ${set.user !== '' ? `the workspace's user lanes ${set.user} have no ${bundle}` : 'this host maps no workspace for its project'}; ${tail}`;
   }
-  if (pin.source !== SourceInstalled && pin.source !== SourceBuiltinPin && pin.source !== SourcePublic) {
+  if (pin.source !== SourceInstalled && pin.source !== SourceBuiltinPin && pin.source !== SourcePublicPin) {
     return `${what}, a lane source this pf does not know; ${tail}`;
   }
   return `${what}, and this host's installed lanes (${set.builtin}) have no ${bundle}: create it on the workflows page or restore the factory lane of that name; ${tail}`;

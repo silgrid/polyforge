@@ -42,18 +42,12 @@ type Server struct {
 	// Repos normalizes a landing repository through the trusted project
 	// declaration and the explicit alias table (已定 Q2).
 	Repos *core.RepoIdentities
-	// Registry is the workflow registry (polyforge#286 dev.31,
-	// workflows.go): its routes exist only on a store with its schema.
-	Registry *core.RegistryManager
 	// Alerts keeps the alert records and settings (alerts.go).
 	Alerts *core.AlertManager
 	// Followups keeps the follow-up ledger (followups.go).
 	Followups *core.FollowupManager
 	// RunSummaries keeps the run summaries (runsummaries.go).
 	RunSummaries *core.RunSummaryManager
-	// PublishAdminOnly keeps registry publishes to admins: a public AIHub
-	// lists the market without letting every account publish into it.
-	PublishAdminOnly bool
 
 	// StaleAfter is the machines liveness threshold used by the machines
 	// read face: a machine whose last_heartbeat_at is older than this is
@@ -95,7 +89,6 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		DataDir:      dataDir,
 		Leases:       core.NewLeaseManager(db),
 		Repos:        core.NewRepoIdentities(db),
-		Registry:     core.NewRegistryManager(db),
 		Alerts:       core.NewAlertManager(db),
 		Followups:    core.NewFollowupManager(db),
 		RunSummaries: core.NewRunSummaryManager(db),
@@ -313,39 +306,6 @@ func (s *Server) routes() {
 	// a capsule.
 	m.HandleFunc("DELETE /api/v1/projects/{id}", s.authAdmin(s.hDeleteProject))
 	m.HandleFunc("POST /api/v1/admin/backup", s.authAdmin(s.hBackup))
-
-	// The workflow registry (polyforge#286 dev.31, workflows.go): workflows
-	// visible to every key, their immutable versions, the lane installs
-	// (one per AIHub), the explicit
-	// repin of a parked work item's lane and the market. Registered only on
-	// a store that carries deploy/sql/v0.3.1 — elsewhere these paths answer
-	// the router's plain-text 404, as an AIHub before the registry does
-	// (transition code: the condition goes with core.DB.RegistryPresent,
-	// in the release after both shared AIHubs carry v0.3.1 and passed
-	// their acceptance).
-	// Reachability: a step agent reaches none of the authenticated ones — a
-	// step process holds no aihub key, the daemon's /aihub proxy refuses a
-	// step or task agent (DAEMON-403), and the station's step hub forwards
-	// none. The market reads are anonymous: anyone who reaches the AIHub
-	// reads them while an admin keeps the market open.
-	if s.DB.RegistryPresent() {
-		m.HandleFunc("GET /api/v1/workflows", s.auth(s.hWorkflowCatalog))
-		m.HandleFunc("GET /api/v1/workflows/{name}", s.auth(s.hGetWorkflow))
-		m.HandleFunc("GET /api/v1/workflows/{name}/versions/{version}", s.auth(s.hGetWorkflowVersion))
-		m.HandleFunc("GET /api/v1/workflow-archives/{hash}", s.auth(s.hWorkflowArchive))
-		m.HandleFunc("POST /api/v1/workflows/{name}/versions", s.auth(s.hPublishWorkflow))
-		m.HandleFunc("DELETE /api/v1/workflows/{name}", s.auth(s.hDeleteWorkflow))
-		m.HandleFunc("GET /api/v1/lane-installs", s.auth(s.hLaneInstalls))
-		m.HandleFunc("PUT /api/v1/lane-installs/{name}", s.auth(s.hInstallLane))
-		m.HandleFunc("DELETE /api/v1/lane-installs/{name}", s.auth(s.hUninstallLane))
-		m.HandleFunc("POST /api/v1/work-items/{id}/repin", s.auth(s.hRepinWI))
-		m.HandleFunc("PUT /api/v1/market", s.authAdmin(s.hPutMarket))
-		m.HandleFunc("GET /api/v1/market", anon(s.hMarket))
-		m.HandleFunc("GET /api/v1/market/workflows", anon(s.hMarketCatalog))
-		m.HandleFunc("GET /api/v1/market/workflows/{name}", anon(s.hMarketWorkflow))
-		m.HandleFunc("GET /api/v1/market/workflows/{name}/versions/{version}", anon(s.hMarketVersion))
-		m.HandleFunc("GET /api/v1/market/archives/{hash}", anon(s.hMarketArchive))
-	}
 
 	// Git proxy (own auth: session-scoped Basic credential).
 	m.Handle("/git/", http.HandlerFunc(s.Git.HandleGit))

@@ -1,13 +1,11 @@
 // official.ts — the official lane set a host Bundle carries: `<workflows>/_official.json`, written when the Bundle is
 // packed (apps/workstation/bundle/package.mjs) and covered by the Bundle's signature, so a host trusts it as far as it
-// trusts its own release. A lane version whose content hash the set names is one this project released:
-// a copy from a market or an install of it skips the item-by-item review, and its looser access counts as confirmed.
-// Any other version is a third party's and keeps the full review.
+// trusts its own release. A lane version whose content hash the set names is one this project released: the
+// installed-lane sync (installed.ts) treats a local lane with such a hash as unchanged and replaces it with the new one.
 //
 //   {"version":1,"release":"<v>","lanes":[{name,kind,hash,contract}],"history":[{name,hash,release}]}
 //
-// The hash is the lane directory's content hash, which is the workflowArchiveHash of its archive, so a market version
-// copied under its own name keeps it. history lists every official hash so far (this release's too), each with the
+// The hash is the lane directory's content hash. history lists every official hash so far (this release's too), each with the
 // release that first shipped it. A host without the file (a development checkout, an earlier Bundle) has an empty
 // set; a set that cannot be read counts as empty too, so nothing is trusted by mistake.
 

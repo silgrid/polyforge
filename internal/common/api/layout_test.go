@@ -29,10 +29,7 @@ type layoutField struct {
 // type the layout adds later joins the list with its own change).
 var layoutChecked = []any{
 	WorkItem{}, SessionClaimRequest{}, Project{}, ProjectPatchRequest{}, Me{},
-	LanePin{}, WorkflowFile{}, WorkflowVersion{}, Workflow{}, WorkflowCatalog{},
-	WorkflowPublishRequest{}, WorkflowInstall{}, WorkflowInstallsList{},
-	WorkflowInstallRequest{}, WorkflowInstallResult{}, LaneRepinRequest{},
-	MarketState{}, MarketWorkflow{}, MarketCatalog{},
+	LanePin{},
 	WorkItemSummary{}, ResumeParkedRequest{}, TransitionRequest{}, WrapRequest{},
 	Alert{}, AlertsList{}, AlertOpen{}, AlertClear{}, AlertChange{}, AlertSettings{},
 	RunNote{}, RunNoteTicket{}, RunNotesList{}, RunNoteAdd{}, RunNoteMark{},

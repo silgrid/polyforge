@@ -132,13 +132,11 @@ func TestV0311ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := NewRegistryManager(db)
-	cat, err := reg.Catalog("lane", false)
-	if err != nil || len(cat.Workflows) != 1 || cat.Workflows[0].Name != "scoped" {
-		t.Fatalf("the catalog on the upgraded store: %+v %v", cat, err)
+	if n := v0311Count(t, db.DB, `SELECT COUNT(*) FROM workflows WHERE name='scoped'`); n != 1 {
+		t.Fatalf("the scoped workflow on the upgraded store: %d rows", n)
 	}
-	if list, err := reg.LaneInstalls(); err != nil || len(list.Installs) != 0 {
-		t.Fatalf("lane installs on the upgraded store: %+v %v (want none: lanes are not migrated)", list, err)
+	if n := v0311Count(t, db.DB, `SELECT COUNT(*) FROM lane_installs`); n != 0 {
+		t.Fatalf("lane installs on the upgraded store: %d (want none: lanes are not migrated)", n)
 	}
 	db.Close()
 
@@ -176,7 +174,7 @@ func TestV0311BinaryOpeningTheStoreFirstLeavesTheWindowNothing(t *testing.T) {
 	if got := v0311Probe(t, db.DB); got != 0 {
 		t.Fatalf("probe after Open = %d, want 0 (the DDL created both tables)", got)
 	}
-	if open, err := NewRegistryManager(db).MarketOpen(); err != nil || open {
-		t.Fatalf("the market on the opened store: %v %v, want closed", open, err)
+	if n := v0311Count(t, db.DB, `SELECT COUNT(*) FROM workflow_market WHERE open=1`); n != 0 {
+		t.Fatalf("the market on the opened store: %d open rows, want none", n)
 	}
 }

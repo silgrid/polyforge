@@ -13,7 +13,7 @@ user's request, decide which of the 18 routing verbs it is, and run the
 `pf` CLI verb that carries it.
 Nothing else. The split between the target faces is fixed (the architecture's routing table):
 
-- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg send`/`list`/`members`/`group`/`ack`/`show`/`contacts`, `workflow` — the workflow registry's `pf workflows` publish/clone/install/uninstall/delete/market, `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only, and `pf fleet alerts`, its alert records and settings): pure
+- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg send`/`list`/`members`/`group`/`ack`/`show`/`contacts`, `workflow` — `pf workflows`, this host's installed lanes and their state (read only; the host page writes them), `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only, and `pf fleet alerts`, its alert records and settings): pure
   Core data reads/writes that do not touch any execution scene. The `pf` CLI
   sends them to the local daemon, which forwards each one through the
   resolved Cell's configured AIHub connection (`ANY /aihub/…`, the Cell's
@@ -119,9 +119,9 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 提个 bug / 我的反馈在哪 | `verbs/feedback.md` (preview → the user reviews and agrees → `pf feedback issue` prints the GitHub link the user opens and submits) | GitHub (the user's browser) |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/doctor.md` (`pf workflows validate`) | CLI (the daemon's own loader) |
-| write a workflow / edit a custom lane / design a new bundle / 写工作流 / 改工作流 / 新建自定义工作流 | the host page's workflow editor (its Workflows view: an AI session drafts the lane, the checks gate every patch, a person reviews and publishes); a CLI user reads [docs/bundles.md](../../docs/bundles.md) and judges the draft with `pf workflows check` / `simulate` (`verbs/doctor.md`) | host page; CLI |
-| publish this workflow / publish a new version / clone that workflow / make my own copy of a lane / install it / upgrade the installed workflow / uninstall it / delete my workflow / 发布工作流 / 发个新版本 / 克隆工作流 / 安装工作流 / 升级工作流 / 卸载工作流 / 删掉我发布的工作流 | `verbs/workflow.md` (a data-plane write: only when the owner explicitly asks for that act — never confirm looser access, an install or a delete for them) | AIHub (clone: local files) |
-| what workflows are there / what's installed / is there a newer version / 有哪些工作流 / 装了哪些工作流 / 有没有新版本 | `verbs/workflow.md` (`pf workflows --public`, `pf workflows --installs`, `pf workflows show <name>@v<N>`) | AIHub |
+| write a workflow / edit a custom lane / design a new bundle / 写工作流 / 改工作流 / 新建自定义工作流 | the host page's workflow editor (its Workflows view: an AI session drafts the lane, the checks gate every patch, a person reviews and saves it to the installed lanes); a CLI user reads [docs/bundles.md](../../docs/bundles.md) and judges the draft with `pf workflows check` / `simulate` (`verbs/doctor.md`) | host page; CLI |
+| restore the factory lane / keep my version / delete my workflow / publish or install a workflow / 换成出厂版本 / 保留我的 / 删掉我的工作流 / 发布工作流 / 安装工作流 | `verbs/workflow.md` (the host page's 工作流 view does it, the owner's act; no `pf` verb writes a lane, there is no market or publish) | host page |
+| what workflows are there / what's installed / which lanes did I change / is there a new factory version / 有哪些工作流 / 装了哪些工作流 / 出厂版本有没有更新 | `verbs/workflow.md` (`pf workflows`: each installed lane's state) | CLI (the station's installed lanes) |
 | init / install / upgrade / machine setup / 装机 / 升级 | `verbs/init.md` (machine pointer) | CLI |
 | init this workspace / initialize the workspace / write the workspace yaml / 初始化工作区 / 生成工作区配置 | `verbs/init.md` (workspace init) | CLI |
 | help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |

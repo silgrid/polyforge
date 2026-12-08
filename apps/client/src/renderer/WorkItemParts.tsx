@@ -72,11 +72,10 @@ export function PrepDecision({ wi, profile, workspace, aiStarted, onDecided, sug
   useEffect(() => {
     if (!choosing || !workspace) return;
     const controller = new AbortController();
-    // the lanes a person may pick instead: built-in, installed on this AIHub, then the workspace's own
+    // the lanes a person may pick instead: this host's installed lanes, then the workspace's own
     listWorkflows(workspace, controller.signal).then(list => {
       if (controller.signal.aborted) return;
-      const installed = list.hubs.find(hub => hub.profile === profile)?.installs.filter(row => row.status === 'active').map(row => row.name) ?? [];
-      setNames([...new Set([...list.builtin.map(row => row.name), ...installed, ...list.local.map(row => row.name)])]);
+      setNames([...new Set([...list.builtin.map(row => row.name), ...list.local.map(row => row.name)])]);
     }, () => undefined);
     return () => controller.abort();
   }, [choosing, workspace, profile]);

@@ -2681,15 +2681,13 @@ test('workspace routes sit behind login, refuse writes during maintenance and re
   assert.equal((await raw('/api/workspaces/folders', { headers: { cookie } })).status, 200);
 });
 
-test('the workflow list and the registry routes (public workflows, installs, the migration) need the host login, which a step agent never holds', { timeout: 20_000 }, async t => {
+test('the workflow list and the installed-lane routes need the host login, which a step agent never holds; no AIHub workflow route is left', { timeout: 20_000 }, async t => {
   const { config, workspace } = await setup(t);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
   const ws = `workspace=${encodeURIComponent(join(workspace, 'project'))}`;
   const list = `/api/workflows?${ws}`;
-  const registry = ['/api/public-workflows/notes?profile=cell-a', '/api/public-workflows/notes/versions/1?profile=cell-a',
-    '/api/workflow-installs?profile=cell-a&project=app', '/api/workflow-installs/plan?profile=cell-a&project=app&name=notes',
-    `/api/workflow-migrations?${ws}&lane=notes&profile=cell-a`, '/api/workflow-confirmations?profile=cell-a&wi=wi_1'];
-  for (const path of [list, ...registry]) {
+  const installed = [`/api/workflows/develop/factory?${ws}`];
+  for (const path of [list, ...installed]) {
     const anonymous = await raw(path);
     assert.equal(anonymous.status, 401, path);
     assert.equal((await jsonOf(anonymous)).error, '主机登录已失效，请重新登录。', path);
@@ -2697,11 +2695,14 @@ test('the workflow list and the registry routes (public workflows, installs, the
   const cookie = await stationCookie(raw);
   const listed = await raw(list, { headers: { cookie } });
   assert.equal(listed.status, 200);
-  assert.deepEqual([(await jsonOf(listed)).local, (await jsonOf(await raw(list, { headers: { cookie } }))).hubs], [[], []]);
-  // Without an engine no AIHub answers: a registry read says so (DAEMON-410), it writes nothing.
-  const detail = await raw(registry[0], { headers: { cookie } });
-  assert.equal(detail.status, 503);
-  assert.equal((await jsonOf(detail)).code, 'DAEMON-410');
+  const body = await jsonOf(listed);
+  assert.deepEqual([body.local, body.hubs, body.writable], [[], undefined, false]);
+  for (const path of ['/api/public-workflows/notes?profile=cell-a', '/api/workflow-installs?profile=cell-a', `/api/workflow-migrations?${ws}&lane=notes&profile=cell-a`,
+    '/api/workflow-confirmations?profile=cell-a&wi=wi_1', '/api/workflow-market']) {
+    assert.equal((await raw(path, { headers: { cookie } })).status, 404, path);
+  }
+  // A write on an installed lane is the page's alone: it needs the page's Origin too.
+  assert.equal((await raw(`/api/workflows/develop/factory?${ws}`, { method: 'POST', headers: { cookie } })).status, 403);
 });
 
 test('login cookies survive a restart in a 0600 file without the cookie or password, and a new password revokes them', { timeout: 10_000 }, async t => {

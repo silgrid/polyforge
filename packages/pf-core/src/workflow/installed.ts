@@ -79,6 +79,11 @@ export function readInstalled(local: string): InstalledRecord {
   return { version: 1, release: '', lanes: {} };
 }
 
+/** hasInstalledRecord: local is a host's installed lane tree (it carries the record); a development checkout is not. */
+export function hasInstalledRecord(local: string): boolean {
+  return fs.existsSync(join(local, InstalledFile));
+}
+
 function writeInstalled(local: string, rec: InstalledRecord): void {
   const tmp = join(local, `${tmpPrefix}${InstalledFile}-${randomBytes(4).toString('hex')}`);
   fs.writeFileSync(tmp, JSON.stringify(rec, null, 2) + '\n', { mode: 0o644 });
@@ -201,6 +206,35 @@ export function restoreFactory(factory: string, local: string, name: string): vo
   const rec = readInstalled(local);
   rec.lanes[name] = { factory_hash: fh, origin: 'factory' };
   writeInstalled(local, rec);
+}
+
+/**
+ * saveInstalled: the lane directory src put in place as the installed lane name; a name the record does not know joins
+ * as the owner's own, a factory lane saved over stays a factory lane (its state reads modified).
+ */
+export function saveInstalled(src: string, local: string, name: string): void {
+  replace(src, local, name);
+  const rec = readInstalled(local);
+  if (rec.lanes[name] === undefined) {
+    rec.lanes[name] = { factory_hash: '', origin: 'user' };
+    writeInstalled(local, rec);
+  }
+}
+
+/**
+ * removeInstalled: the installed lane name removed — the owner's own, or a factory lane the release no longer ships. A
+ * factory lane the release ships is refused: the next sync would install it again; restoreFactory puts it back instead.
+ */
+export function removeInstalled(local: string, name: string): void {
+  const rec = readInstalled(local);
+  const e = rec.lanes[name];
+  if (!fs.existsSync(join(local, name))) throw new Error(`no installed lane ${name}`);
+  if (e !== undefined && e.origin === 'factory' && e.retired !== true) throw new Error(`${name} is a factory lane: restore it instead`);
+  replace(null, local, name);
+  if (e !== undefined) {
+    delete rec.lanes[name];
+    writeInstalled(local, rec);
+  }
 }
 
 /** keepMine: the owner keeps their edited lane name; the waiting factory version is no longer offered. */

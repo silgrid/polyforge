@@ -1,24 +1,17 @@
-// The official lane set a Bundle carries: each entry's hash is the hash a market version of that lane carries and
-// keeps through a copy under its own name; history carries earlier releases forward; a set that cannot be read
-// trusts nothing.
+// The official lane set a Bundle carries: each entry's hash is the lane directory's content hash; history carries
+// earlier releases forward; a set that cannot be read trusts nothing.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkWorkflowFiles, decodeWorkflowArchive, encodeWorkflowArchive, workflowArchiveHash, type WorkflowArchiveFile } from '../src/aihub/index.ts';
 import {
   buildOfficialSet, ContractVersion, laneDirHash, officialHere, officialLaneOf, officialOf, OfficialFile, parseOfficialSet, readOfficialSet,
 } from '../src/workflow/index.ts';
 
 const repoWorkflows = fileURLToPath(new URL('../../../workflows', import.meta.url));
-
-function filesOf(dir: string): WorkflowArchiveFile[] {
-  return readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
-    .map((e) => { const p = join(e.parentPath, e.name); return { path: p.slice(dir.length + 1), bytes: readFileSync(p) }; });
-}
 
 function scratch(t: { after(fn: () => void): void }): string {
   const d = mkdtempSync(join(tmpdir(), 'pf-official-'));
@@ -31,19 +24,13 @@ function write(root: string, rel: string, text: string): void {
   writeFileSync(join(root, rel), text);
 }
 
-test('every shipped lane is a publishable version whose archive hash is its official hash, kept by a copy under its own name', { timeout: 30_000 }, () => {
+test('every shipped lane is listed with its directory content hash as its official hash', { timeout: 30_000 }, () => {
   const set = buildOfficialSet(repoWorkflows, '0.3.0-test');
   const lanes = set.lanes.filter((l) => l.kind === 'lane');
   assert.ok(lanes.length >= 5, 'the shipped lanes are listed');
   for (const l of lanes) {
     const dir = join(repoWorkflows, l.name);
-    const files = filesOf(dir);
-    assert.equal(checkWorkflowFiles(files), null, `${l.name} keeps the authoring layout`);
-    const archive = encodeWorkflowArchive(files);
-    assert.equal(workflowArchiveHash(archive), l.hash, `${l.name}: the market archive hashes to the official hash`);
     assert.equal(laneDirHash(dir), l.hash, `${l.name}: the directory's content hash is the official hash`);
-    // a copy writes the decoded files under the same name: same bytes, same hash
-    assert.equal(workflowArchiveHash(encodeWorkflowArchive(decodeWorkflowArchive(archive))), l.hash);
     assert.equal(l.contract, ContractVersion);
   }
   assert.equal(set.lanes.length, lanes.length, 'the set names lanes only');
