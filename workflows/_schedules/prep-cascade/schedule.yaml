@@ -1,8 +1,0 @@
-contract: 1
-name: prep-cascade
-description: Lists this host's projects' ready work items every minute and moves one whose dependency blocker failed or was canceled to needs_owner, with a comment naming the ways on (remove the edge, cancel, or answer with a new plan); a parked blocker moves nothing. Every host may look at once - the move is a compare-and-set from ready.
-scope: global
-trigger:
-  every: 60s
-run:
-  builtin: prep-cascade

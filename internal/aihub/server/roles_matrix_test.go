@@ -222,16 +222,6 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 						t.Fatalf("install %s: %d %s", f.workflow, code, raw)
 					}
 				}
-			case "schedule_install", "schedule_uninstall":
-				f.workflow = fmt.Sprintf("roles-%d-%s", i, strings.ReplaceAll(c, "_", "-"))
-				if code, raw, _ := e.publish(t, e.alice, f.workflow, schedBody(regSchedule(f.workflow), 0)); code != 201 {
-					t.Fatalf("publish %s: %d %s", f.workflow, code, raw)
-				}
-				if d.Door == "schedule_uninstall" {
-					if code, raw, _ := e.installSchedule(t, e.key, f.workflow, api.WorkflowInstallRequest{}); code != 200 {
-						t.Fatalf("install %s: %d %s", f.workflow, code, raw)
-					}
-				}
 			default:
 				t.Fatalf("door %s has no fixture in this test", d.Door)
 			}
@@ -289,10 +279,6 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 				method, path, body = "PUT", "/api/v1/lane-installs/"+f.workflow, api.WorkflowInstallRequest{}
 			case "lane_uninstall":
 				method, path, body = "DELETE", "/api/v1/lane-installs/"+f.workflow, nil
-			case "schedule_install":
-				method, path, body = "PUT", "/api/v1/projects/alpha/workflows/"+f.workflow, api.WorkflowInstallRequest{}
-			case "schedule_uninstall":
-				method, path, body = "DELETE", "/api/v1/projects/alpha/workflows/"+f.workflow, nil
 			}
 			code, raw := e.do(t, method, path, keys[c], body, nil)
 			if got := rolesVerdict(code); got != want {

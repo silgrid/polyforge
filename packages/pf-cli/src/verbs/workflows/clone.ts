@@ -26,7 +26,6 @@ import {
   builtinName, confirmHere, contractText, filesOfDir, hostLanes, hubFor, judgeLane, looserRefusal, looserText, notFound, onRegistry, parseRef, readPublicVersion,
   refText, registryCli, textOf, writeFiles, type VersionRef,
 } from './registry.ts';
-import { builtinSchedule, scheduleClone, ScheduleCloneResultT } from './schedules.ts';
 
 /** Where a clone comes from: its files, the derivation record a publish carries, and its base. */
 export interface CloneSource {
@@ -137,20 +136,6 @@ export async function workflowsClone(cli: CliContext, input: WorkflowsCloneInput
   }
 }
 
-/** cloneIsSchedule: the clone's base is a schedule — a built-in one of this host, or a published one. */
-async function cloneIsSchedule(cli: CliContext, ref: VersionRef): Promise<boolean> {
-  const { root } = await hostLanes(cli, 'workflows clone');
-  if (ref.version === null && builtinName(root, ref.name)) return false;
-  if (ref.version === null && builtinSchedule(root, ref.name)) return true;
-  const hub = await hubFor(cli);
-  try {
-    return (await onRegistry(hub, hub.getWorkflow(ref.name))).kind === 'schedule';
-  } catch (e) {
-    if (notFound(e)) return false;
-    throw e;
-  }
-}
-
 // ---- the CLI face ---------------------------------------------------------------------
 
 const CloneResultT: GoType<CloneResult> = go.struct<CloneResult>('cli.cloneResult', () => [
@@ -169,12 +154,6 @@ export async function runWorkflowsClone(cli: CliContext, fs: FlagSet, args: stri
   if (as === '' || out === '') throw new Error('workflows clone: --as <new-name> and --out <dir> are required (the clone lands at <dir>/<new-name>/)');
   const source = parseRef(pos[0]!, 'workflows clone');
   registryCli(cli);
-  if (await cloneIsSchedule(cli, source)) {
-    const r = await scheduleClone(cli, { source, as, out });
-    if (cli.json) emitJSON(cli, ScheduleCloneResultT, r);
-    else cli.stdout.write(`cloned ${r.source} as the schedule ${r.name} into ${r.dir} (${r.files} file(s)); nothing is published yet\nnext, after editing: ${r.publish}\n`);
-    return;
-  }
   const r = await workflowsClone(cli, { source, as, out, confirmRelaxations: fs.lookup('yes')!.value.string() === 'true' });
   if (cli.json) {
     emitJSON(cli, CloneResultT, r);

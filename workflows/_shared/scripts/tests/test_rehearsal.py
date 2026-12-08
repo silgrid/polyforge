@@ -123,11 +123,6 @@ class ContractTest(World):
             c = rehearsal.contract_of(f.read())
         self.assertLessEqual(c["timeout_minutes"], rehearsal.MAX_TIMEOUT_MINUTES)
 
-    def test_the_start_key_is_the_trigger_schedules_attr_param(self) -> None:
-        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(rehearsal.__file__))))
-        with open(os.path.join(root, "_schedules", "l3-rehearsal", "schedule.yaml"), encoding="utf-8") as f:
-            self.assertIn("\n  attr: %s\n" % rehearsal.START_KEY, f.read())
-
     def test_a_result_its_exit_code_contradicts_is_an_error(self) -> None:
         ok = {"schema": "pf-rehearsal-result/1", "commit": "c", "status": "green", "checks": [{"name": "a", "status": "pass"}]}
         self.assertEqual(rehearsal.result_of(json.dumps(ok), 0)["status"], "green")

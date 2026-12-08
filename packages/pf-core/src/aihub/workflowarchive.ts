@@ -40,13 +40,6 @@ export const WORKFLOW_LAYOUT: readonly RegExp[] = [
   new RegExp(`^scripts/${fileName}\\.py$`),
 ];
 
-/** A schedule's layout: its definition, a README and its check scripts. */
-export const SCHEDULE_LAYOUT: readonly RegExp[] = [
-  /^schedule\.yaml$/,
-  /^README\.md$/,
-  new RegExp(`^scripts/${fileName}\.(py|sh)$`),
-];
-
 /** One file of a version: its lane-relative slash path and bytes. */
 export interface WorkflowArchiveFile {
   path: string;
@@ -54,14 +47,13 @@ export interface WorkflowArchiveFile {
 }
 
 /**
- * checkWorkflowFiles: the first reason files cannot be one version of kind (layout, its definition file, duplicates,
+ * checkWorkflowFiles: the first reason files cannot be one lane version (layout, its definition file, duplicates,
  * limits), null when they can.
  */
-export function checkWorkflowFiles(files: readonly WorkflowArchiveFile[], kind: 'lane' | 'schedule' = 'lane'): string | null {
-  const layout = kind === 'schedule' ? SCHEDULE_LAYOUT : WORKFLOW_LAYOUT;
-  const def = kind === 'schedule' ? 'schedule.yaml' : 'workflow.yaml';
-  const layoutText = kind === 'schedule' ? 'schedule.yaml, README.md, scripts/<file>.py|.sh'
-    : 'workflow.yaml, README.md, steps|skills|fragments/<file>.md, tests/<file>.yaml, scripts/<file>.py';
+export function checkWorkflowFiles(files: readonly WorkflowArchiveFile[]): string | null {
+  const layout = WORKFLOW_LAYOUT;
+  const def = 'workflow.yaml';
+  const layoutText = 'workflow.yaml, README.md, steps|skills|fragments/<file>.md, tests/<file>.yaml, scripts/<file>.py';
   if (files.length > WORKFLOW_MAX_FILES) return `${files.length} files: a version carries at most ${WORKFLOW_MAX_FILES}`;
   const seen = new Set<string>();
   let total = 0;

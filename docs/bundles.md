@@ -25,11 +25,8 @@ station's execution engine):
         handoff.md          # the hand-off body's seven-section template
         steps/<id>.md        # shared step definitions
         skills/<name>.md     # shared skills
-      _schema/               # not a bundle: the lane file's and the schedule
-        workflow-2.schema.json  # file's JSON Schemas
-        schedule-1.schema.json
-      _schedules/            # not a bundle: the built-in schedules the
-        <name>/schedule.yaml # station runs (docs/reference/schedule-contract.md)
+      _schema/               # not a bundle: the lane file's JSON Schema
+        workflow-2.schema.json
       _authoring/            # not a bundle: the authoring skill the host
         SKILL.md            # page's Workflows view gives its AI session
       _official.json         # not a bundle: the official lane set, written
@@ -669,9 +666,8 @@ pf workflows --installs                                        # the AIHub's ins
   1–2，请升级主机) and cannot be copied.
 - **Official lanes.** A host Bundle carries `workflows/_official.json`,
   written when the Bundle is packed and covered by its signature:
-  `{version: 1, release, lanes: [{name, kind: lane|schedule, hash,
-  contract}], history: [{name, hash, release}]}` — every lane and schedule
-  the release ships with its content hash (the hash its market archive
+  `{version: 1, release, lanes: [{name, kind: lane, hash, contract}],
+  history: [{name, hash, release}]}` — every lane the release ships with its content hash (the hash its market archive
   carries, kept by a copy under its own name), and every official hash of
   the releases before. A copy or an install of a version whose hash the
   set names (this release's or an earlier one's) is official: the review

@@ -1346,10 +1346,10 @@ key at any level, `RHS-112` a value of the wrong type or outside its range,
 status its exit code contradicts, or a red naming no failing check is an
 error.
 
-**When it fires** (pf-core `decideRehearsal`; the built-in schedule
-`l3-rehearsal`, opt-in, every 10 minutes, per project on a host that has
-every required capability — `.polyforge/capabilities.json` in the
-workspace's clone, [schedule contract](schedule-contract.md)): not while a rehearsal of the project
+**When it fires** (pf-core `decideRehearsal`, a pure judgement for whoever
+decides when to rehearse — a person or the butler — on a host that has
+every required capability, `.polyforge/capabilities.json` in the
+workspace's clone): not while a rehearsal of the project
 is unfinished; at once when there was none on this host before or the
 host's environment fingerprint differs from the last rehearsal's (a new
 host, engine or base image), whatever landed; else only when the default
@@ -1357,13 +1357,12 @@ branch moved since the last rehearsal — at once when a landing touched a
 release path or a fix ticket of an active rehearsal known red landed, else
 once a day from `daily_after`. One rehearsal per commit and environment
 fingerprint (its idempotency key). The environment fingerprint is
-computed by the trigger alone — sha256 of `env-fingerprint`'s lines and
-the probe's output, both run in the workspace's clone — and the work item
-is filed `ready` with attrs `rehearsal_start: {trigger, env_fingerprint,
-repo, head}` (and `required_capabilities`); the lane records the
-fingerprint as it is, so the next comparison is against the value this
-host computed. A rehearsal filed by hand carries none: trigger `manual`,
-no fingerprint (the next look on a host is then forced once).
+whoever files the rehearsal computes — sha256 of `env-fingerprint`'s
+lines and the probe's output, both run in the workspace's clone — and
+files it with attrs `rehearsal_start: {trigger, env_fingerprint, repo,
+head}` (and `required_capabilities`); the lane records the fingerprint as
+it is. A rehearsal filed without them is trigger `manual`, no
+fingerprint.
 
 **The lane** (`workflows/rehearse/`, `rehearsal.py`): `rehearse` pins each
 task repo's default-branch head, runs `run` there and records the commit,
@@ -1485,12 +1484,10 @@ registry. A work item runs the lane its pin names:
 | deleted | a workflow its author deleted stays runnable for the work items pinned to it (its versions stay readable by hash) and is no longer selectable for a new one |
 | the cache | `<data-dir>/lanes/<hex>/<name>/` on the claiming host, read-only, filled by the station with its Cell's credential (a step never reaches the registry); bounded at 256 MiB, least recently used first, never a version a local unfinished capsule pins; a download a kill -9 cut short leaves only a temporary directory, removed at the next start |
 
-The registry keeps schedules too (kind `schedule`, the [schedule
-contract](schedule-contract.md)): a name is one kind for good, and a pin,
-a repin or an install's re-pin naming a schedule is refused `CORE-409
-WORKFLOW_KIND_MISMATCH` — a work item runs a lane. A schedule installs per
-project, a lane for the whole AIHub; each other's install is refused the
-same way.
+The registry keeps lanes only. A workflow an earlier AIHub kept as a
+schedule (kind `schedule`) is never listed, takes no new version, and a
+pin, a repin or an install naming it is refused `CORE-409
+WORKFLOW_KIND_MISMATCH`.
 
 ## When a lane is judged
 

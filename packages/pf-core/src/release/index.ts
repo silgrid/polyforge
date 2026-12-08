@@ -1,7 +1,7 @@
 // @polyforge/pf-core/release — the release gate's reads and writes against AIHub: gathering a version ticket's
 // inputs (its milestone's work items, the batches, known reds and rehearsals of its branch, the run notes, the tickets its
-// rulings name), judging them (workflow/releasegate.ts) and recording the answer on the ticket. The host's built-in
-// schedules and the CLI share it; only a machine-signed client records the freeze and the report attrs.
+// rulings name), judging them (workflow/releasegate.ts) and recording the answer on the ticket. The CLI uses it; only a
+// machine-signed client records the freeze and the report attrs.
 //
 // Every write is guarded by what it read: the report section is rewritten only when its findings changed, a status
 // move is a compare-and-set on the status read, the freeze is fenced on the ticket's milestone. Hosts judging at
@@ -23,7 +23,7 @@ export type ReleaseHub = Pick<AihubClient,
   'getWorkItem' | 'listWorkItemsFilteredRaw' | 'listNotesRaw' | 'workItemNotesRaw' | 'patchWorkItem' |
   'transitionWorkItem' | 'createWorkItemIdempotent' | 'writeAttrs'>;
 
-/** The schedule name a version ticket filed by a host carries as its source. */
+/** The source name a version ticket filed by a host carries (`schedule:<name>`, the machine-filed source). */
 export const VersionTicketSchedule = 'release-ticket';
 /** Statuses a work item is still in preparation or in flight in. */
 const OpenStatuses = ['draft', 'needs_owner', 'ready', 'running', 'paused', 'parked', 'wrapping'];

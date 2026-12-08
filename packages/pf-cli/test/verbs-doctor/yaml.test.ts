@@ -80,26 +80,6 @@ test('TestDoctorWarnsOnAPlaceholderFirstCandidate', T, () => {
   assert.ok(!detail.includes('placeholder'));
 });
 
-test('a schedules entry naming no schedule of the host, or a param its schedule does not declare, is a warn; a declared one passes', T, () => {
-  const wf = t.dir();
-  writeLane(wf, 'autopilot', 'defaults:\n  model_candidates: [pi:prov/model-a]\nsteps:\n  - id: work\n');
-  mkdirSync(join(wf, '_schedules', 'pull-ready'), { recursive: true });
-  writeFileSync(join(wf, '_schedules', 'pull-ready', 'schedule.yaml'), 'contract: 1\nname: pull-ready\ndescription: d\nscope: global\ntrigger:\n  every: 5s\nparams:\n  reporter_grace_minutes: "10"\nrun:\n  builtin: pull-ready\n');
-  const ws = t.dir();
-  mkdirSync(join(ws, '.polyforge', 'schedules', 'mine'), { recursive: true });
-  writeFileSync(join(ws, '.polyforge', 'schedules', 'mine', 'schedule.yaml'), 'contract: 1\nname: mine\ndescription: d\ntrigger:\n  every: 60s\ncheck:\n  run: "true"\n  timeout: 5s\naction:\n  - comment:\n      wi: "p#1"\n      body: "x"\nparams:\n  depth: "1"\n');
-  const plan = Plan.build([{ workspace: ws, projects: ['p'] }]);
-  writeFileSync(join(ws, '.polyforge.yaml'), 'schedules:\n  p:\n    pull-ready: { params: { reporter_grace_minutes: "2" } }\n    mine: { params: { depth: "3" } }\n');
-  let [st, detail] = workspaceYamlCheck(plan, null, null, wf, true);
-  assert.equal(st, 'pass', detail);
-  writeFileSync(join(ws, '.polyforge.yaml'), 'schedules:\n  p:\n    pull-ready: { params: { grace: "2" } }\n    nosuch: { params: { x: "1" } }\n');
-  [st, detail] = workspaceYamlCheck(plan, null, null, wf, true);
-  assert.equal(st, 'warn', detail);
-  const yamlPath = join(ws, '.polyforge.yaml');
-  assert.ok(detail.includes(`2 schedules key(s) govern nothing: ${yamlPath}: schedules.p.nosuch, ${yamlPath}: schedules.p.pull-ready.params.grace`), detail);
-  assert.ok(detail.includes('a schedule a project installs from AIHub is not judged here'), detail);
-});
-
 test('TestDoctorCandidatePrefixAndClaudeTrigger', T, async () => {
   // the workspace yaml half (the harness claude half is not applicable: the row joined the workstation's harness list, owner 12-04)
   const m = await catalogEnv('', 'steps:\n  polyforge:\n    fix: { models: [claude-opus-5-5] }\n', 'steps:\n  - { id: fix }\n');

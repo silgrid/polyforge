@@ -129,14 +129,9 @@ dismissing happen only on the owner's naming. A ledger row is not a
 ticket: a row records what a delivery left behind; a ticket queues work,
 and only the owner decides that a follow-up becomes work.
 
-The one automatic claimant is not a session: once a project holds 50
-unclaimed items, a host's built-in schedule `followup-sweep` files one
-sweep ticket (a draft with no lane, its source `schedule:followup-sweep`)
-that claims them all, and files no second one while it is open. Its
-preparation splits the work into tickets by area, each waiting for a
-maintainer's consent before it runs; an item the owner does not want is
-dismissed as above. Present a row claimed by the sweep ticket as claimed
-by it, like any other.
+A sweep ticket an earlier host filed (its source `schedule:followup-sweep`)
+claims the items it names like any other ticket: present a row claimed by
+it as claimed by it.
 
 ## The old memory ledger
 

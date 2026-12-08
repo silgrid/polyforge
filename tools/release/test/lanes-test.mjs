@@ -24,10 +24,8 @@ function makeTree(root, laneTag) {
   mkdirSync(join(wf, 'alpha', 'steps'), { recursive: true });
   writeFileSync(join(wf, 'alpha', 'workflow.yaml'), `contract: 2\nname: alpha\n# ${laneTag}\n`);
   writeFileSync(join(wf, 'alpha', 'steps', 'build.md'), '# build\n');
-  mkdirSync(join(wf, '_schedules', 'nightly'), { recursive: true });
-  writeFileSync(join(wf, '_schedules', 'nightly', 'schedule.yaml'), 'contract: 1\nname: nightly\n');
-  mkdirSync(join(wf, '_schedules', 'keepalive'), { recursive: true });
-  writeFileSync(join(wf, '_schedules', 'keepalive', 'schedule.yaml'), 'contract: 1\nname: keepalive\n');
+  mkdirSync(join(wf, 'beta'), { recursive: true });
+  writeFileSync(join(wf, 'beta', 'workflow.yaml'), 'contract: 2\nname: beta\n');
   return wf;
 }
 
@@ -41,8 +39,7 @@ function table(wf, release = '0.3.0-rc.3') {
     version: 1, release,
     lanes: [
       { name: 'alpha', kind: 'lane', hash: hashOf(join(wf, 'alpha'), ['workflow.yaml', 'steps/build.md']), contract: 2 },
-      { name: 'keepalive', kind: 'schedule', hash: hashOf(join(wf, '_schedules', 'keepalive'), ['schedule.yaml']), contract: 1 },
-      { name: 'nightly', kind: 'schedule', hash: hashOf(join(wf, '_schedules', 'nightly'), ['schedule.yaml']), contract: 1 },
+      { name: 'beta', kind: 'lane', hash: hashOf(join(wf, 'beta'), ['workflow.yaml']), contract: 2 },
     ],
     history: [],
   };
@@ -109,20 +106,19 @@ async function setup(t, key = ADMIN) {
   chmodSync(keyFile, 0o600);
   const hub = await fakeHub();
   t.after(() => hub.server.close());
-  const args = (...extra) => ['--official', official, '--workflows', wf, '--codec', codecPath, '--hub', hub.origin, '--key-file', keyFile, '--report', join(dir, 'report.json'), '--schedules', 'nightly', ...extra];
+  const args = (...extra) => ['--official', official, '--workflows', wf, '--codec', codecPath, '--hub', hub.origin, '--key-file', keyFile, '--report', join(dir, 'report.json'), ...extra];
   return { dir, wf, official, keyFile, hub, args };
 }
 
-test('an empty registry: every entry published as v1 with its kind; a rerun publishes nothing', { timeout: 60_000 }, async (t) => {
+test('an empty registry: every entry published as v1; a rerun publishes nothing', { timeout: 60_000 }, async (t) => {
   const s = await setup(t);
   let r = await run(s.args());
   assert.equal(r.rc, 0, r.out);
   assert.deepEqual(s.hub.st.posts, [
-    { name: 'alpha', base: 0, kind: 'lane', contract: 2, built_against: '0.3.0-rc.3' },
-    { name: 'nightly', base: 0, kind: 'schedule', contract: 1, built_against: '0.3.0-rc.3' },
+    { name: 'alpha', base: 0, kind: undefined, contract: 2, built_against: '0.3.0-rc.3' },
+    { name: 'beta', base: 0, kind: undefined, contract: 2, built_against: '0.3.0-rc.3' },
   ]);
   assert.match(r.out, /完成：发布 2 条/);
-  assert.match(r.out, /随主机发布、不进市场的定时任务：keepalive/);
   assert.doesNotMatch(r.out, new RegExp(ADMIN));
   r = await run(s.args());
   assert.equal(r.rc, 0, r.out);
@@ -172,26 +168,16 @@ test('an AIHub without the registry: blocked, upgrade it first', { timeout: 60_0
 test('a writer key, another publisher, a deleted name, a kind mismatch: all listed, nothing written', { timeout: 60_000 }, async (t) => {
   const s = await setup(t, WRITER);
   s.hub.st.workflows.set('alpha', { kind: 'lane', publisher: 'usr_other', status: 'active', versions: ['sha256:' + '1'.repeat(64)] });
-  s.hub.st.workflows.set('nightly', { kind: 'lane', publisher: 'usr_w', status: 'active', versions: ['sha256:' + '2'.repeat(64)] });
+  s.hub.st.workflows.set('beta', { kind: 'schedule', publisher: 'usr_w', status: 'active', versions: ['sha256:' + '2'.repeat(64)] });
   let r = await run(s.args());
   assert.equal(r.rc, 1);
   assert.equal(s.hub.st.posts.length, 0);
   assert.match(r.out, /human admin/);
   assert.match(r.out, /只有原发布者能加版本/);
   assert.match(r.out, /同名不同类/);
-  s.hub.st.workflows.set('nightly', { kind: 'schedule', publisher: 'usr_w', status: 'deleted', versions: ['sha256:' + '2'.repeat(64)] });
+  s.hub.st.workflows.set('beta', { kind: 'lane', publisher: 'usr_w', status: 'deleted', versions: ['sha256:' + '2'.repeat(64)] });
   r = await run(s.args());
   assert.match(r.out, /已删除/);
-  assert.equal(s.hub.st.posts.length, 0);
-});
-
-test('a --schedules name the table does not carry is refused', { timeout: 60_000 }, async (t) => {
-  const s = await setup(t);
-  const args = s.args();
-  args[args.indexOf('nightly')] = 'nightly,nosuch';
-  const r = await run(args);
-  assert.equal(r.rc, 1);
-  assert.match(r.out, /nosuch 不在官方表的定时任务里/);
   assert.equal(s.hub.st.posts.length, 0);
 });
 

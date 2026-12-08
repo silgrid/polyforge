@@ -422,7 +422,7 @@ test('no station: the registry subcommands that judge a lane say so, naming the 
 
 // ---- no scope; a first publish may install ---------------------------------------------
 
-test('publish --install: a new lane installed for every project with its first version; refused on a later version and on a schedule', T, () => withBench(async (b) => {
+test('publish --install: a new lane installed for every project with its first version; refused on a later version', T, () => withBench(async (b) => {
   const dir = writeLane(join(b.dir, 'src'), 'alpha', laneFiles('alpha'));
   let r = await pf(b, ['workflows', 'publish', dir, '--install']);
   assert.equal(r.code, 0, r.stderr + r.stdout);

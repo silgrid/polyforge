@@ -1,4 +1,4 @@
-# ops — daemon operations: status, auto-pull, max jobs, the upgrade drain, schedules, environments; end-session recovery
+# ops — daemon operations: status, auto-pull, max jobs, the upgrade drain, environments; end-session recovery
 
 Execution-plane verb: routed to the local daemon (status / ops-config /
 drain routes) — the station's engine, which the workstation launcher keeps
@@ -34,9 +34,6 @@ action: the workstation launcher runs it.
 - EN (recovery): take over a stuck work item / its daemon is dead / the
   machine holding it is gone / force-end the session
 - 中文 (恢复): 接管卡住的 WI / 持有它的机器挂了 / 强制结束会话
-- EN (schedules): which schedules run here / enable this schedule / run the
-  schedule now / why did the schedule not fire
-- 中文 (定时任务): 本机有哪些定时任务 / 启用这个定时任务 / 现在跑一次定时任务 / 定时任务为什么没触发
 - EN (environments): which environments can I deploy / deploy my dev
   environment / set the deploy target / set the deploy token
 - 中文 (环境): 有哪些环境 / 部署我的个人环境 / 设置部署地址 / 设置部署凭据
@@ -49,9 +46,6 @@ pf ops auto [on|off]                                 # bare: show; on: pull the 
 pf ops max [N]                                       # bare: show; N >= 1: the cap until the station restarts or a pf config set changes [daemon] max_concurrent_jobs (last action wins)
 pf ops drain --upgrade [--force]                      # the Host-level upgrade drain (polyforge#160): from here on new submits, automatic claims and one-off tasks are refused (DAEMON-409) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses (409, the drain stays set) until --force; the refusal ends with the station restart
 pf ops end-session <wi> --reason <text>              # force-end a stuck holder's session (aihub-direct)
-pf ops schedules [list]                              # this host's schedules: built-in, the workspace's own, the projects' installed ones; state and last run
-pf ops schedules enable|disable <name>               # confirm a schedule's exact content on this host (only then it runs) / take it back
-pf ops schedules run <name> [--project <p>]          # run an active schedule now; prints fired / skipped / lock_busy / limit_reached / check_error
 pf ops envs [list] [--project <p>]                   # the environments the project's repositories declare; each variable and credential set or MISSING on this host
 pf ops envs show <env>                               # one environment: its commands, its values (set or missing, never shown), the last deploy here
 pf ops envs set <env> NAME=VALUE                     # this host's value of a variable (NAME= removes it)
@@ -66,16 +60,6 @@ echo). A deploy refused for missing values names them; ask the owner for
 those values (variables) or to set them (credentials). Only a `personal`
 environment deploys by hand: a `shared` one is the integrate lane's, a
 `production` one the release lane's.
-
-A schedule that is not built in runs its check command on this host:
-enable one only when the owner asked for it, after showing them what it
-runs (`pf workflows install` prints that review). `pull-ready` is switched
-with `pf ops auto`, not enable/disable. The built-in `integrate-trigger` is
-off until `pf ops schedules enable integrate-trigger` on a host: it then
-files integration batches by itself — a branch no batch ever covered gets
-one within a minute, and a batch tags the owner's repositories and runs the
-gate — so enable it only when the owner asked; `disable` stops it again
-(batches can still be filed by hand).
 
 The daemon is the station's engine: the workstation launcher starts the
 station, restarts it when it exits and stops it — no `pf` verb and no
@@ -153,11 +137,8 @@ secret no longer matches). Then any daemon claims it with a plain
 `pf submit <wi>` — progress is restored from the aihub capsule revision chain
 and the driver continues from the recorded current step; the pre-submit
 analysis check does not re-apply to such a ticket (its history shows it
-already ran, polyforge#47). A work item whose holding host stopped
-heartbeating needs no one: the built-in `stall-watch` schedule returns it
-to `ready` after 10 minutes of silence (a paused one and a session's are
-left alone), and a job whose step shows no sign of work past its limit
-is returned to `ready` by its own host's `stall-local`. Failures: `AUTH-403`
+already ran, polyforge#47). Nothing returns a silent host's work item by
+itself: a person (or the butler) runs `pf ops end-session` for it. Failures: `AUTH-403`
 (not admin/maintainer nor the holding machine's operator), `CORE-409` (`NOT_HELD`: not running/paused, nothing to
 end), `CORE-410` (terminal).
 

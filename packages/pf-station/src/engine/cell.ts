@@ -41,9 +41,8 @@ import { ExecRunner, Store, type Manager, type Slots } from '@polyforge/pf-engin
 import type { TokenRegistry } from '@polyforge/pf-engine/token';
 import { AnalysisFace, newTaskManager } from '../analysis/index.ts';
 import {
-  AlertPatrol,
-  CascadePatrol,
   CellCore,
+  HostCapabilities,
   beginAdmit,
   degradedReason,
   drainRefusal,
@@ -89,13 +88,6 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import {
-  BuiltinAlertsScan, BuiltinBranchSweep, BuiltinFollowupSweep, BuiltinLandingBatches, BuiltinParentWrap, BuiltinPrepCascade, BuiltinPullReady, BuiltinRehearsal,
-  BuiltinStallLocal, BuiltinStallWatch, HostCapabilities, Scheduler, followupSweep, landingBatches, modelWait, parentWrap, rehearsalTrigger, stallLocal, stallWatch,
-  stuckJobs,
-} from '../schedules/index.ts';
-import { BuiltinReleaseGate, BuiltinReleaseTicket, ReleasePatrol } from '../release/patrol.ts';
-import { BranchSweep } from '../schedules/branchsweep.ts';
 import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { capsuleWorkflow, execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
@@ -107,7 +99,7 @@ import { stepMarkLog } from './stepmark.ts';
 export const wipLimitMs = 30_000;
 /** Go obsDrainLimit: the shutdown's wait for the observe lane. */
 export const obsDrainLimitMs = 10_000;
-/** How long another host leaves a ready work item to its claimant's host when the Bundle's pull-ready names no head start. */
+/** How long another host leaves a ready work item to its claimant's host. */
 export const DefaultReporterGraceMinutes = 10;
 
 /** Go Config.fill: the dispatcher tick, the auto-pull wave period, the observe poll. */
@@ -167,8 +159,6 @@ export class CellEngine implements Cell {
   readonly verifyQ: VerifyQueue;
   readonly core: CellCore;
   readonly analysis: AnalysisFace;
-  /** the Cell's schedules: the built-in pull-ready and alert patrol among them */
-  readonly schedules: Scheduler;
   /** the capabilities this host has, per mapped workspace (the pull's judgement and the heartbeat's) */
   readonly capabilities: HostCapabilities;
   /** when this Cell first saw each ready work item (the claimant's head start runs from it) */
@@ -176,9 +166,6 @@ export class CellEngine implements Cell {
   readonly #claimHeld = new Map<string, string>();
   /** the operators of the hosts that are up, read at most once a minute (null: unknown) */
   #operatorsUp: { at: number; set: Set<string> | null } = { at: -Infinity, set: null };
-  readonly #alerts: AlertPatrol;
-  readonly #branchSweep: BranchSweep;
-  readonly #cascade: CascadePatrol;
   /** the Cell's view of the AIHub workflow registry: the projects' installs and the pinned versions (dev.31 REG-HOST) */
   readonly publicLanes: PublicLanes;
   /** the work items sessions on this host hold by hand (no lane runs them) */
@@ -302,110 +289,7 @@ export class CellEngine implements Cell {
       now: () => host.now(),
       roundHub: this.hub instanceof AihubClient ? this.hub : null,
     });
-    this.#alerts = new AlertPatrol(this.hub, (line) => host.log(line));
     this.capabilities = new HostCapabilities(host.env, (line) => host.log(line), () => host.now().getTime());
-    this.#branchSweep = new BranchSweep({
-      dataDir: cfg.dataDir, hub: this.hub, log: (line) => host.log(line), now: () => host.now(),
-      projects: () => this.#planOr((pl) => pl.projects(), []),
-    });
-    this.#cascade = new CascadePatrol(this.hub, () => this.#planOr((pl) => pl.projects(), []), (line) => host.log(line));
-    const release = new ReleasePatrol({
-      hub: this.hub,
-      projects: () => this.#planOr((pl) => pl.projects(), []),
-      workspaceFor: (project) => this.plan().workspaceFor(project),
-      log: (line) => host.log(line),
-      now: () => host.now().getTime(),
-    });
-    const submitHere = async (wi: string): Promise<void> => {
-      if (!(await this.q.enqueueIf({ workItemID: wi, priority: '', origin: { kind: OriginAuto } as protocol.Origin }, () => !this.modes.shuttingDown()))) {
-        throw new Error(`submit ${wi}: this Cell is shutting down`);
-      }
-    };
-    this.schedules = new Scheduler({
-      dataDir: cfg.dataDir,
-      workflowsDir: cfg.workflowsDir,
-      projects: () => this.#planOr((pl) => pl.projects(), []),
-      workspaceFor: (project) => this.plan().workspaceFor(project),
-      workspaces: () => this.#planOr((pl) => pl.workspaces(), []),
-      hub: this.hub,
-      builtins: {
-        [BuiltinPullReady]: () => this.#wave(),
-        [BuiltinAlertsScan]: () => this.#alerts.look(),
-        [BuiltinBranchSweep]: () => this.#branchSweep.run(),
-        [BuiltinPrepCascade]: async () => {
-          await this.#cascade.look();
-        },
-        [BuiltinReleaseTicket]: () => release.file(),
-        [BuiltinReleaseGate]: () => release.gate(),
-        [BuiltinLandingBatches]: landingBatches({
-          dataDir: cfg.dataDir,
-          workflowsDir: cfg.workflowsDir,
-          hub: this.hub,
-          epicLanes: (project) => laneSet(this.rt, project).runnable().lanes.filter((l) => l.epic && l.childrenBranch !== ''),
-          log: (line) => host.log(line),
-        }),
-        [BuiltinFollowupSweep]: followupSweep({ hub: this.hub, log: (line) => host.log(line) }),
-        [BuiltinParentWrap]: parentWrap({ hub: this.hub, log: (line) => host.log(line) }),
-        [BuiltinRehearsal]: rehearsalTrigger({
-          dataDir: cfg.dataDir,
-          workflowsDir: cfg.workflowsDir,
-          hub: this.hub,
-          workspaceFor: (project) => this.#planOr((pl) => pl.workspaceFor(project), ''),
-          capabilities: async (ws) => {
-            if (this.capabilities.facts(ws).have === null) await this.capabilities.refresh(ws);
-            return this.capabilities.facts(ws);
-          },
-          env: host.env,
-          log: (line) => host.log(line),
-          now: () => host.now(),
-        }),
-        [BuiltinStallWatch]: stallWatch({ hub: this.hub, machineID: () => cfg.machineID, log: (line) => host.log(line) }),
-        [BuiltinStallLocal]: stallLocal(
-          modelWait({
-            hub: this.hub,
-            dataDir: cfg.dataDir,
-            machineID: () => cfg.machineID,
-            projects: () => this.#planOr((pl) => pl.projects(), []),
-            workspaceFor: (project) => this.plan().workspaceFor(project),
-            enqueue: submitHere,
-            log: (line) => host.log(line),
-          }),
-          stuckJobs({
-            hub: this.hub,
-            jobs: () => this.facade.list().filter((ji) => ji.state === StateRunning).map((ji) => ({
-              workItem: ji.workItem, slug: ji.slug, project: ji.project, capsuleDir: ji.capsuleDir, sessionFingerprint: ji.sessionFingerprint,
-              transcript: ji.transcript, live: ji.agent !== null,
-            })),
-            waiting: async (job) => {
-              if (this.verifyQ.queuedFor(job.workItem)) return 'queued for a heavy-run slot';
-              if (this.leases?.queuedFor(job.workItem)) return 'queued for the landing lock';
-              const face = (await execFaces(this.jobsCell, host.now())).get(job.workItem);
-              return face !== undefined && (face.retryInMs > 0 || face.retryCause !== '') ? `retry backoff (${face.retryCause})` : '';
-            },
-            lastWork: async (wi) => (await this.obs.activities()).get(wi)?.lastWorkAt,
-            workspaceFor: (project) => this.plan().workspaceFor(project),
-            wallMinutes: async (dir, step) => Number((await capsuleWorkflow(dir))?.step(step)?.wallMinutes ?? 0),
-            kill: async (wi, boundMs) => {
-              try {
-                await terminateAgentHandle(this.facade.info(wi)?.agent ?? null, boundMs);
-                return true;
-              } catch {
-                return false;
-              }
-            },
-            saveWIP: (signal, wi) => this.facade.saveTaskWIP(signal, wi),
-            log: (line) => host.log(line),
-            now: () => host.now().getTime(),
-          }),
-        ),
-      },
-      submit: submitHere,
-      env: host.env,
-      log: (line) => host.log(line),
-      now: () => host.now().getTime(),
-      admit: () => this.#ready && !this.modes.shuttingDown(),
-      workspaceConfig: (project) => this.facade.loadWorkspace(project),
-    });
   }
 
   /** #planOr: f over the live mapping, or fallback while the Cell has none. */
@@ -816,7 +700,8 @@ export class CellEngine implements Cell {
     this.#ready = true;
     this.#timers.push(setInterval(() => this.#tick(), dispatchTickMs));
     void heartbeatLoop(this.core, signal).catch((err) => log(`daemon: heartbeat loop: ${(err as Error).message}`));
-    this.schedules.start();
+    // Transitional: the auto-pull runs on its own timer until the butler drives POST /ops/pull; then this goes.
+    this.#timers.push(setInterval(() => void this.#wave(), drainIntervalMs));
   }
 
   /** The Cell reached its serving point. */
@@ -846,6 +731,12 @@ export class CellEngine implements Cell {
         this.#dispatching = false;
       }
     })();
+  }
+
+  /** One auto-pull wave now (POST /ops/pull); resolves to whether auto is on. A wave already under way is not doubled. */
+  async pullOnce(): Promise<boolean> {
+    await this.#wave();
+    return this.modes.admitAutoPull();
   }
 
   /** The auto-pull tick (Go Run's drain.C case). */
@@ -990,9 +881,7 @@ export class CellEngine implements Cell {
     for (const id of [...this.#claimHeld.keys()]) if (!present.has(id)) this.#claimHeld.delete(id);
     const graces = new Map<string, number>();
     for (const project of new Set(items.map((x) => x.item.project))) {
-      const graceText = await this.schedules.builtinParamFor(BuiltinPullReady, 'reporter_grace_minutes', project);
-      const graceMin = graceText === '' ? NaN : Number(graceText);
-      graces.set(project, (Number.isFinite(graceMin) && graceMin >= 0 ? graceMin : DefaultReporterGraceMinutes) * 60_000);
+      graces.set(project, DefaultReporterGraceMinutes * 60_000);
     }
     if (now - this.#operatorsUp.at >= 60_000) {
       let set: Set<string> | null = null;
@@ -1158,7 +1047,6 @@ export class CellEngine implements Cell {
     this.modes.setShuttingDown();
     for (const t of this.#timers) clearInterval(t);
     this.#timers = [];
-    await this.schedules.stop();
     // W72 2-3: the analysis queue stops and the task manager's in-flight work ends (OnTerminal writes included)
     await this.analysis.close();
     // the runtime's entry closes; the loops and every driver (their signal is the run signal) stop

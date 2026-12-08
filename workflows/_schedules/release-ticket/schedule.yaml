@@ -1,8 +1,0 @@
-contract: 1
-name: release-ticket
-description: Files the version ticket of every milestone an open work item names and no version ticket covers yet, in a project one of whose repositories carries the release procedure — unbound, as a draft, once per milestone whatever the number of hosts.
-scope: global
-trigger:
-  every: 10m
-run:
-  builtin: release-ticket

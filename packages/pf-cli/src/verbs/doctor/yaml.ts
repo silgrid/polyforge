@@ -13,21 +13,17 @@
 // are accepted and never read. A key the built-in and user lanes leave
 // stale is judged again over the public workflows its project installs
 // (dev.31 REG-HOST review R4: the lane set's third source; read only then).
-// A `schedules:` entry naming no schedule of the Bundle or the workspace, or
-// a param its schedule does not declare, is a warn: it governs nothing. A
-// schedule a project installs from AIHub is not judged here.
 //
 // dev.29: the row no longer collects the claude steps — their consumer, the
 // `harness claude` row, is gone (owner 12-04, merged into M4); a candidate
 // whose harness does not parse is still this row's fail.
 
 import { statSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   bundles, DefaultTierName, FileName, isPlaceholder, loadWorkspaceYAML, pathFor, PlaceholderPrefix, projectKeys, resolvePath, resolveSteps,
-  staleKeys, StaleKeyHint, staleScheduleKeys, stepResolutionHarnesses, type Catalog, type Plan, type WorkspaceConfig,
+  staleKeys, StaleKeyHint, stepResolutionHarnesses, type Catalog, type Plan, type WorkspaceConfig,
 } from '@polyforge/pf-core/config';
-import { BuiltinSchedulesDir, LaneSet, loadSchedule, scheduleDirs, UserLanesError, WorkspaceSchedulesDir, type InstalledLane } from '@polyforge/pf-core/workflow';
+import { LaneSet, UserLanesError, type InstalledLane } from '@polyforge/pf-core/workflow';
 import { hostLaneCache, installsReader, type InstallsHub } from '../../shared/lanes.ts';
 import { extensionsPointer } from '../../kernel/command.ts';
 import { compareGo } from '@polyforge/pf-core/gostd';
@@ -46,18 +42,6 @@ function bundlesOf(set: LaneSet): ReturnType<typeof bundles> {
   } catch {
     return { lanes: new Map(), bad: new Map() };
   }
-}
-
-/** knownSchedules: name → declared params of the Bundle's schedules and the workspace's own (a later name wins). */
-function knownSchedules(workflowsDir: string, ws: string): Map<string, Set<string>> {
-  const out = new Map<string, Set<string>>();
-  for (const [root, builtin] of [[join(workflowsDir, BuiltinSchedulesDir), true], [join(ws, '.polyforge', WorkspaceSchedulesDir), false]] as const) {
-    for (const dir of scheduleDirs(root)) {
-      const { schedule } = loadSchedule(dir, { builtin });
-      out.set(schedule?.name ?? dir.split('/').pop()!, new Set(Object.keys(schedule?.params ?? {})));
-    }
-  }
-  return out;
 }
 
 /** Go workspaceYamlCheck (dirs: dirProjects limited to this Cell's first-judged directories; null = not judged). */
@@ -79,7 +63,6 @@ export function workspaceYamlCheck(
   const unjudged: string[] = [];
   const placeholders: string[] = [];
   const unmappedKeys: string[] = [];
-  const staleSchedules: string[] = [];
   // polyforge#316: the retired capability-tier keys, each once (a lane every workspace's set shares is named once)
   const retired = new Set<string>();
   const unreadRows = [...(catalog?.keys() ?? [])].filter((t) => t !== DefaultTierName).sort(compareGo);
@@ -105,7 +88,6 @@ export function workspaceYamlCheck(
     if (cfg !== null && (cfg.models?.size ?? 0) > 0) withSteps++;
     if (cfg?.tiers) retired.add(`${pathFor(ws)}: tiers`);
     if (workflowsDir === '') continue;
-    if (cfg?.schedules) for (const k of staleScheduleKeys(cfg, knownSchedules(workflowsDir, ws))) staleSchedules.push(pathFor(ws) + ': ' + k);
     const set = LaneSet.forWorkspace(workflowsDir, ws, installedOf?.get(ws) ?? []);
     let keys: string[] = [];
     try {
@@ -161,9 +143,6 @@ export function workspaceYamlCheck(
   if (stale.length > 0) add(`${stale.length} stale key(s) name no step of an installed lane and govern nothing: ${stale.join(', ')} — rename or delete each (${StaleKeyHint})`);
   if (staleParams.length > 0) {
     add(`${staleParams.length} param value(s) set a param no lane of the set declares for its step and govern nothing: ${staleParams.join(', ')} — declare the param in the lane's step entry (params) or delete each`);
-  }
-  if (staleSchedules.length > 0) {
-    add(`${staleSchedules.length} schedules key(s) govern nothing: ${staleSchedules.join(', ')} — each names no schedule of the Bundle or the workspace, or a param its schedule does not declare; rename or delete each (a schedule a project installs from AIHub is not judged here)`);
   }
   if (unmappedKeys.length > 0) {
     add(`${unmappedKeys.length} project key(s) name a project no Cell of this machine maps in that directory and govern nothing: ${unmappedKeys.join(', ')} — map the project there in a Cell's [workspace] section or delete its keys`);

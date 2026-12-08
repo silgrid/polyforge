@@ -1,7 +1,7 @@
 // registry.ts — what the `pf workflows` registry subcommands share, and their plain reads and writes
 // (polyforge#286 dev.31 REG-CLI; design inv/dev31/workflow-design.md §5.2, §5.3, §5.8; the wire contract
 // internal/common/api/workflows.go). AIHub keeps the public workflows users publish: a global name every key sees,
-// immutable versions, one lane install for every project, schedule installs per project; the built-in lanes never
+// immutable versions, one lane install for every project; the built-in lanes never
 // enter it (they ship with the host Bundle). Every
 // registry request goes through the routed Cell's AIHub client — the station's /aihub proxy for the CLI, the
 // station's own link for the host service, which calls these functions in its process.
@@ -299,8 +299,8 @@ export async function readPublicVersion(hub: AihubClient, ref: VersionRef, read?
   } catch (e) {
     throw new Error(`the archive of ${refText(ref.name, want)} is unreadable: ${errorText(e)}`, { cause: e });
   }
-  const bad = checkWorkflowFiles(files, workflow.kind === 'schedule' ? 'schedule' : 'lane');
-  if (bad !== null) throw new Error(`the archive of ${refText(ref.name, want)} is no ${workflow.kind === 'schedule' ? 'schedule' : 'workflow'}: ${bad}`);
+  const bad = checkWorkflowFiles(files);
+  if (bad !== null) throw new Error(`the archive of ${refText(ref.name, want)} is no workflow: ${bad}`);
   return { workflow, version, files };
 }
 
@@ -373,19 +373,15 @@ export async function workflowsInstalls(cli: CliContext): Promise<api.WorkflowIn
   return onRegistry(hub, hub.laneInstalls());
 }
 
-/**
- * workflowsUninstall: removes one lane's install (project absent) or one schedule's from a project; answers the removed
- * install. Work items pinned to a lane keep their pin.
- */
-export async function workflowsUninstall(cli: CliContext, input: { project?: string; name: string }): Promise<api.WorkflowInstall> {
+/** workflowsUninstall: removes one lane's install; answers the removed install. Work items pinned to it keep their pin. */
+export async function workflowsUninstall(cli: CliContext, input: { name: string }): Promise<api.WorkflowInstall> {
   if (!WORKFLOW_NAME_RE.test(input.name)) throw new Error(`workflows uninstall: ${JSON.stringify(input.name)} is not a workflow name`);
-  const project = input.project ?? '';
-  const hub = await hubFor(cli, project);
+  const hub = await hubFor(cli);
   try {
-    return await onRegistry(hub, project === '' ? hub.uninstallLane(input.name) : hub.uninstallWorkflow(project, input.name));
+    return await onRegistry(hub, hub.uninstallLane(input.name));
   } catch (e) {
     if (asPfError(e)?.code === 'AUTH-403') {
-      throw withHint(e, project === '' ? 'a lane is uninstalled for every project by an admin or a project maintainer, with an unscoped key' : 'a schedule is uninstalled by the project\'s maintainer or an admin');
+      throw withHint(e, 'a lane is uninstalled for every project by an admin or a project maintainer, with an unscoped key');
     }
     throw e;
   }

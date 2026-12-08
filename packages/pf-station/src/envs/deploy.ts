@@ -24,7 +24,7 @@ import { mask } from '@polyforge/pf-core/secretpat';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { checkEnvDecl, EnvDeclDir, envNameOf, type EnvDecl, type EnvStep } from '@polyforge/pf-core/workflow';
 import { command, env as gitEnv } from '@polyforge/pf-engine/taskrepo';
-import { CheckEnvAllowlist } from '../schedules/runner.ts';
+import { CheckEnvAllowlist } from '../cells/capabilities.ts';
 import { checkTarget, readHostValues } from './hostconfig.ts';
 import {
   ResultFailed, ResultOK, ResultRunning, ResultTimeout, RunMarkerVar, envsRoot, readRecord, runDir, writeRecord, writeRecordSync,

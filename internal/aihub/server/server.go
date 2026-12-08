@@ -319,7 +319,7 @@ func (s *Server) routes() {
 
 	// The workflow registry (polyforge#286 dev.31, workflows.go): workflows
 	// visible to every key, their immutable versions, the lane installs
-	// (one per AIHub), the schedule installs (per project), the explicit
+	// (one per AIHub), the explicit
 	// repin of a parked work item's lane and the market. Registered only on
 	// a store that carries deploy/sql/v0.3.1 — elsewhere these paths answer
 	// the router's plain-text 404, as an AIHub before the registry does
@@ -341,9 +341,6 @@ func (s *Server) routes() {
 		m.HandleFunc("GET /api/v1/lane-installs", s.auth(s.hLaneInstalls))
 		m.HandleFunc("PUT /api/v1/lane-installs/{name}", s.auth(s.hInstallLane))
 		m.HandleFunc("DELETE /api/v1/lane-installs/{name}", s.auth(s.hUninstallLane))
-		m.HandleFunc("GET /api/v1/projects/{id}/workflows", s.auth(s.hProjectWorkflows))
-		m.HandleFunc("PUT /api/v1/projects/{id}/workflows/{name}", s.auth(s.hInstallWorkflow))
-		m.HandleFunc("DELETE /api/v1/projects/{id}/workflows/{name}", s.auth(s.hUninstallWorkflow))
 		m.HandleFunc("POST /api/v1/work-items/{id}/repin", s.auth(s.hRepinWI))
 		m.HandleFunc("PUT /api/v1/market", s.authAdmin(s.hPutMarket))
 		m.HandleFunc("GET /api/v1/market", anon(s.hMarket))

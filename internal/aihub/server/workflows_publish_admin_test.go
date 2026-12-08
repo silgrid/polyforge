@@ -27,10 +27,6 @@ func TestRegistryPublishAdminOnlySwitch(t *testing.T) {
 	withInstall.Install = true
 	code, body, _ = r.publish(t, r.maint, "maintained", withInstall)
 	r.wantErr(t, "a maintainer's install publish", code, body, api.ErrAuthForbidden, api.ReasonRegistryPublishAdmin, http.StatusForbidden)
-	sched := regPublishBody(map[string]string{"schedule.yaml": "contract: 1\n"}, 0)
-	sched.Kind = api.WorkflowKindSchedule
-	code, body, _ = r.publish(t, r.alice, "nightly", sched)
-	r.wantErr(t, "a writer's schedule", code, body, api.ErrAuthForbidden, api.ReasonRegistryPublishAdmin, http.StatusForbidden)
 
 	// the admin publishes a new name and its next version
 	v1 := r.mustPublish(t, r.key, "official", regLane("o1"), 0)

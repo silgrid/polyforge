@@ -1,6 +1,6 @@
 // official.ts — the official lane set a host Bundle carries: `<workflows>/_official.json`, written when the Bundle is
 // packed (apps/workstation/bundle/package.mjs) and covered by the Bundle's signature, so a host trusts it as far as it
-// trusts its own release. A lane or schedule version whose content hash the set names is one this project released:
+// trusts its own release. A lane version whose content hash the set names is one this project released:
 // a copy from a market or an install of it skips the item-by-item review, and its looser access counts as confirmed.
 // Any other version is a third party's and keeps the full review.
 //
@@ -11,7 +11,7 @@
 // release that first shipped it. A host without the file (a development checkout, an earlier Bundle) has an empty
 // set; a set that cannot be read counts as empty too, so nothing is trusted by mistake.
 
-import { readdirSync, readFileSync, statSync, type Dirent } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from '../gostd/filepath.ts';
 import { compareGo } from '../gostd/text.ts';
 import { contentHash } from './snapshot.ts';
@@ -19,10 +19,10 @@ import { contentHash } from './snapshot.ts';
 /** OfficialFile: the set's file under the Bundle's workflows dir. */
 export const OfficialFile = '_official.json';
 
-/** One official lane or schedule of this release. */
+/** One official lane of this release. */
 export interface OfficialLane {
   name: string;
-  kind: 'lane' | 'schedule';
+  kind: 'lane';
   hash: string;
   contract: number;
 }
@@ -77,7 +77,7 @@ function isFile(p: string): boolean {
 }
 
 /**
- * buildOfficialSet: the set of the lanes and schedules under root (a Bundle's workflows dir) for release; previous,
+ * buildOfficialSet: the set of the lanes under root (a Bundle's workflows dir) for release; previous,
  * the set of the release before, carries its history forward.
  */
 export function buildOfficialSet(root: string, release: string, previous?: OfficialSet | null): OfficialSet {
@@ -88,19 +88,7 @@ export function buildOfficialSet(root: string, release: string, previous?: Offic
     if (!isFile(join(dir, 'workflow.yaml'))) continue;
     lanes.push({ name: e.name, kind: 'lane', hash: contentHash(dir, filesUnder(dir)), contract: declaredContract(join(dir, 'workflow.yaml')) });
   }
-  const schedules = join(root, '_schedules');
-  let entries: Dirent[] = [];
-  try {
-    entries = readdirSync(schedules, { withFileTypes: true });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
-  for (const e of entries) {
-    const dir = join(schedules, e.name);
-    if (!e.isDirectory() || !isFile(join(dir, 'schedule.yaml'))) continue;
-    lanes.push({ name: e.name, kind: 'schedule', hash: contentHash(dir, filesUnder(dir)), contract: declaredContract(join(dir, 'schedule.yaml')) });
-  }
-  lanes.sort((a, b) => compareGo(a.kind, b.kind) || compareGo(a.name, b.name));
+  lanes.sort((a, b) => compareGo(a.name, b.name));
   const history: OfficialHistory[] = [];
   const seen = new Set<string>();
   const add = (h: OfficialHistory): void => {
@@ -122,7 +110,7 @@ export function parseOfficialSet(text: string): OfficialSet {
     throw new Error(`${OfficialFile} is not an official lane set (version 1)`);
   }
   for (const l of v.lanes) {
-    if (!str(l?.name) || (l.kind !== 'lane' && l.kind !== 'schedule') || !str(l.hash) || !hashRe.test(l.hash) || !Number.isSafeInteger(l.contract)) {
+    if (!str(l?.name) || l.kind !== 'lane' || !str(l.hash) || !hashRe.test(l.hash) || !Number.isSafeInteger(l.contract)) {
       throw new Error(`${OfficialFile} names a lane it cannot describe: ${JSON.stringify(l)}`);
     }
   }
@@ -165,6 +153,6 @@ export function officialHere(root: string, hash: string, onError?: (err: unknown
 }
 
 /** officialLaneOf: this release's official version of lane name (null when the set names none). */
-export function officialLaneOf(set: OfficialSet, name: string, kind: 'lane' | 'schedule' = 'lane'): OfficialLane | null {
-  return set.lanes.find((l) => l.name === name && l.kind === kind) ?? null;
+export function officialLaneOf(set: OfficialSet, name: string): OfficialLane | null {
+  return set.lanes.find((l) => l.name === name) ?? null;
 }

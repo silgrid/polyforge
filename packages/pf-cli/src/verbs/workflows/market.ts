@@ -169,7 +169,7 @@ export async function readMarketVersion(url: string, name: string, version: numb
   } catch (e) {
     throw new Error(`the market archive of ${refText(name, want)} is unreadable: ${errorText(e)}`, { cause: e });
   }
-  const bad = checkWorkflowFiles(files, 'lane');
+  const bad = checkWorkflowFiles(files);
   if (bad !== null) throw new Error(`the market archive of ${refText(name, want)} is no lane: ${bad}`);
   return { workflow, version: v, files };
 }

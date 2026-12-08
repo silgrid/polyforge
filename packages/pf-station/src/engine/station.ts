@@ -24,7 +24,6 @@ import { AcceptedWorkMarker, MigrationDirName, cellDir, checkLayout, initLayout 
 import { CELLS_ROUTES, CellRegistry, cellStarted, machineIDConflict, registerCells, reinstallCell } from '../cells/index.ts';
 import { ANALYSIS_ROUTES, registerAnalysis } from '../analysis/index.ts';
 import { JOBS_ROUTES, registerJobs } from '../jobs/index.ts';
-import { SCHEDULE_ROUTES, registerSchedules } from '../schedules/index.ts';
 import { ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '../envs/index.ts';
 import { FeedbackResender } from '../feedback/index.ts';
 import { HostSlots, VerifyQueue } from '../resources/index.ts';
@@ -44,12 +43,13 @@ import { acquireDataDirLock, type DataDirLock } from './datalock.ts';
 import { ENGINE_EXIT, EngineRefusal, type EngineHost, type EngineOptions } from './host.ts';
 import type { EngineLaunch } from './launch.ts';
 import { ENGINE_ROUTES, UpgradeDrain, type HarnessProvider, type HostView } from './status.ts';
+import { PULL_ROUTES } from './pull.ts';
 
 /**
  * Every row the station serves: the modules' tables in registration order (Station#register attaches each with its
  * module's dependencies). The route set's one declaration; test/engine/routes.test.ts pins it.
  */
-export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...CELLS_ROUTES, ...JOBS_ROUTES, ...WATCH_ROUTES, ...STEP_ROUTES, ...ANALYSIS_ROUTES, ...SCHEDULE_ROUTES, ...ENVS_ROUTES, ...ENGINE_ROUTES]);
+export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...CELLS_ROUTES, ...JOBS_ROUTES, ...WATCH_ROUTES, ...STEP_ROUTES, ...ANALYSIS_ROUTES, ...PULL_ROUTES, ...ENVS_ROUTES, ...ENGINE_ROUTES]);
 
 /** Go cellStartBound: how long the Host waits for one Cell to reach its serving point. */
 export const cellStartBoundMs = 60_000;
@@ -185,7 +185,7 @@ class Station implements EngineHost {
       now: () => this.#now(),
     });
     registerAnalysis(r, { face: (c) => engineOf(c).analysis });
-    registerSchedules(r, { scheduler: (c) => engineOf(c).schedules, dataDir: (c) => engineOf(c).cfg.dataDir });
+    for (const row of PULL_ROUTES) r.registerRoute(row.method, row.path, row.scope, row.handler({ pull: (c) => engineOf(c).pullOnce() }));
     registerEnvs(r, { context: (c) => this.#envsContext(c) });
     const view = this.#view();
     for (const row of ENGINE_ROUTES) r.registerRoute(row.method, row.path, row.scope, row.handler(view));

@@ -45,7 +45,6 @@ test('every registry method: method, request URI and body on the wire; the typed
   const version = '{"name":"demo","version":2,"content_hash":"sha256:ab","contract":1,"size":20,"published_at":"t","files":[{"path":"workflow.yaml","size":12,"sha256":"cd"}]}';
   const workflow = '{"name":"demo","publisher_user_id":"usr_a","derived_from":null,"status":"active","created_at":"t","latest_version":2}';
   const laneInstall = '{"name":"demo","kind":"lane","version":2,"content_hash":"sha256:ab","installed_by":"usr_a","installed_at":"t","status":"active","latest_version":2}';
-  const install = '{"project_id":"prj_1","name":"sweep","kind":"schedule","version":1,"content_hash":"sha256:ef","installed_by":"usr_a","installed_at":"t","status":"active","latest_version":1}';
   const market = '{"name":"demo","publisher_name":"Alice","created_at":"t","latest_version":2}';
   const archive = encodeWorkflowArchive(files);
   const { t, sent } = fake([
@@ -59,8 +58,6 @@ test('every registry method: method, request URI and body on the wire; the typed
     { status: 200, body: `{"kind":"lane","installs":[${laneInstall}]}` },
     { status: 200, body: `{"install":${laneInstall},"repinned":["wi_1"]}` },
     { status: 200, body: laneInstall },
-    { status: 200, body: `{"install":${install},"repinned":[]}` },
-    { status: 200, body: install },
     { status: 200, body: '{"id":"wi_1","lane_pin":{"source":"public","name":"demo","version":2,"hash":"sha256:ab"}}' },
     { status: 200, body: '{"open":true}' },
     { status: 200, body: '{"open":false}' },
@@ -82,8 +79,6 @@ test('every registry method: method, request URI and body on the wire; the typed
   assert.equal((await c.laneInstalls()).installs?.[0]?.project_id, undefined, 'a lane install names no project');
   assert.deepEqual((await c.installLane('demo', { version: 2, repin_unclaimed: true })).repinned, ['wi_1']);
   await c.uninstallLane('demo');
-  assert.equal((await c.installWorkflow('alpha', 'sweep', { version: 1 })).install.kind, 'schedule');
-  await c.uninstallWorkflow('alpha', 'sweep');
   assert.equal((await c.repinWorkItem('alpha#3', { version: 2 })).lane_pin?.version, 2);
   assert.equal((await c.marketState()).open, true);
   assert.equal((await c.setMarket(false)).open, false);
@@ -104,8 +99,6 @@ test('every registry method: method, request URI and body on the wire; the typed
     'GET /api/v1/lane-installs',
     'PUT /api/v1/lane-installs/demo',
     'DELETE /api/v1/lane-installs/demo',
-    'PUT /api/v1/projects/alpha/workflows/sweep',
-    'DELETE /api/v1/projects/alpha/workflows/sweep',
     'POST /api/v1/work-items/alpha%233/repin',
     'GET /api/v1/market',
     'PUT /api/v1/market',
@@ -119,9 +112,8 @@ test('every registry method: method, request URI and body on the wire; the typed
     policy_summary: { steps: {} }, archive: archive.toString('base64'),
   });
   assert.deepEqual(sent[8]!.body, { version: 2, repin_unclaimed: true });
-  assert.deepEqual(sent[10]!.body, { version: 1 });
-  assert.deepEqual(sent[12]!.body, { version: 2 });
-  assert.deepEqual(sent[14]!.body, { open: false });
+  assert.deepEqual(sent[10]!.body, { version: 2 });
+  assert.deepEqual(sent[12]!.body, { open: false });
 });
 
 test('a market read on a closed market is marketClosed; an AIHub without the market is registryAbsent', { timeout: 10_000 }, async () => {

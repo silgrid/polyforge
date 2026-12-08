@@ -5,8 +5,8 @@ package server
 // lease_env_test.go: a shared environment's lease over the signed lease
 // face. It is a project's, keyed by the project's id and the environment's
 // name: two batches racing for one environment get exactly one grant per
-// round, the other an immediate LEASE_HELD naming the holder; the same
-// environment name of another kind (a schedule's lock) is another lease.
+// round, the other an immediate LEASE_HELD naming the holder; the retired
+// schedule kind is refused.
 
 import (
 	"crypto/ed25519"
@@ -86,10 +86,10 @@ func TestLeaseEnvOneBatchAtATime(t *testing.T) {
 	if code != http.StatusConflict || errCode != "CORE-409" || extra["reason"] != "LEASE_HELD" || extra["machine_id"] != "m-a" {
 		t.Fatalf("the second batch = %d %s, want LEASE_HELD naming m-a", code, raw)
 	}
-	// another kind's lease of the same name is not this one
+	// the retired schedule kind is no lease kind any more
 	if code, _, raw := leasePost(t, e, "/api/v1/leases/schedule/acquire", keyB, "m-b", privB, 0,
-		map[string]any{"key": "staging", "request_id": "sch_same_name", "project": "alpha"}); code != http.StatusOK {
-		t.Fatalf("a schedule lock of the same name: %d %s, want granted", code, raw)
+		map[string]any{"key": "staging", "request_id": "sch_same_name", "project": "alpha"}); code != http.StatusBadRequest {
+		t.Fatalf("a schedule lock: %d %s, want refused", code, raw)
 	}
 	if code, _, raw := leasePost(t, e, envKindPath+"/renew", e.key, "m-a", privA, 0,
 		map[string]any{"key": "staging", "request_id": "env_hold", "project": "alpha", "token": g.Token}); code != http.StatusOK {

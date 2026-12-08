@@ -166,7 +166,7 @@ test('release flow: a bound or terminal version ticket is left alone', { timeout
   assert.deepEqual(h.writes, []);
 });
 
-test('release flow: one version ticket per milestone an open ticket names, filed by the schedule', { timeout: 10_000 }, async () => {
+test('release flow: one version ticket per milestone an open ticket names, filed by a host', { timeout: 10_000 }, async () => {
   const h = world();
   h.add(wi({ id: 'wi_5', slug: 'p#5', status: 'ready', milestone: 'v3' }), wi({ id: 'wi_6', slug: 'p#6', status: 'done', milestone: 'v4' }),
     wi({ id: 'wi_7', slug: 'p#7', status: 'draft', milestone: 'v5' }), wi({ id: 'wi_8', slug: 'p#8', status: 'canceled', milestone: 'v5', attrs: { release: { milestone: 'v5' } } }));

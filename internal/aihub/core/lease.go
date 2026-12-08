@@ -62,11 +62,6 @@ type LeaseConfig struct {
 // ticket's status is called.
 const LeaseKindAnalysis = "analysis"
 
-// LeaseKindSchedule is the kind of a schedule's run lock: one host runs a
-// locked schedule of a project at a time; the lease is short, renewed
-// while the run lasts, and lapses on its own when the host goes away.
-const LeaseKindSchedule = "schedule"
-
 // LeaseKindEnv is the kind of a shared environment's lease: one batch
 // deploys to and tests against a project's shared environment at a time,
 // across every machine; the lease is renewed while the run lasts and
@@ -81,7 +76,6 @@ func DefaultLeaseKinds() map[string]LeaseConfig {
 	return map[string]LeaseConfig{
 		"landing":         {TTL: 300 * time.Second, WaiterTTL: 60 * time.Second, RequireSession: true},
 		LeaseKindAnalysis: {TTL: 300 * time.Second, Exclusive: true, WorkItemKey: true},
-		LeaseKindSchedule: {TTL: 120 * time.Second, Exclusive: true, ProjectKey: true},
 		LeaseKindEnv:      {TTL: 300 * time.Second, Exclusive: true, ProjectKey: true},
 	}
 }

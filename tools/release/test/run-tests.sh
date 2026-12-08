@@ -213,9 +213,6 @@ ok 'lanes 步：bundle、full 里在 rehearse 与 publish-vm 之间；image、ap
   for m in image app site; do [[ " $(plan_for $m) " != *" lanes "* ]] || exit 1; done
   [[ " $(rehearsal_plan full) " != *" lanes "* ]]' _ "$LIB/common.sh"
 ok 'lanes 步有标题、超时与停滞阈值' bash -c '. "$1"; [[ $(step_title lanes) != "?" ]] && step_limits lanes > /dev/null' _ "$LIB/common.sh"
-ok 'LANES_MARKET_SCHEDULES：每个都是 workflows/_schedules/ 下的定时任务' bash -c '. "$1"
-  (( ${#LANES_MARKET_SCHEDULES[@]} > 0 )) || exit 1
-  for n in "${LANES_MARKET_SCHEDULES[@]}"; do [[ -f $2/workflows/_schedules/$n/schedule.yaml ]] || { echo "没有 $n"; exit 1; }; done' _ "$LIB/common.sh" "$REPO"
 LC=$T/lanes-cfg
 mkdir -p "$LC"
 no 'lanes_config_ok：没配公开 AIHub → 失败' bash -c '. "$1"; LANES_HUB= LANES_KEY_FILE=$2/k lanes_config_ok' _ "$LIB/common.sh" "$LC"
@@ -233,10 +230,10 @@ ok '发布配置接受 PF_RELEASE_AIHUB_ORIGIN、PF_RELEASE_AIHUB_ADMIN_KEY（�
 no '发布配置：PF_RELEASE_AIHUB_ORIGIN 带路径 → 拒绝' bash -c '
   cp "$PF_RELEASE_CONFIG" "$2/bad.env" && printf "PF_RELEASE_AIHUB_ORIGIN=https://hub.example.org/api\n" >> "$2/bad.env" &&
   chmod 600 "$2/bad.env" && PF_RELEASE_CONFIG=$2/bad.env bash -c ". \"\$1\"" _ "$1"' _ "$LIB/common.sh" "$LC"
-ok 'lanes 步（dry-run）：从签名 Bundle 读官方表、两架构比对、带市场定时任务调 lanes.mjs，不连网' bash -c '
+ok 'lanes 步（dry-run）：从签名 Bundle 读官方表、两架构比对、调 lanes.mjs，不连网' bash -c '
   out=$(DRY=1 MODE=bundle VERSION=0.3.0-rc.3 TAG=rc3 PFX=x DIST_CHANNEL=dev W=/w L=/l bash "$1/steps/lanes.sh" 2>&1) &&
   [[ $out == *"components/workflows.zip workflows/_official.json"* && $out == *"lanes.mjs"* &&
-     $out == *"--schedules integrate-trigger"*"l3-rehearsal"*"release-gate"*"release-ticket --report"* ]]' _ "$LIB"
+     $out != *"--schedules"* ]]' _ "$LIB"
 # live_official: the channel's live Bundle's official set (package passes it as --official-history).
 LO=$T/live-official
 mkdir -p "$LO/mroot"

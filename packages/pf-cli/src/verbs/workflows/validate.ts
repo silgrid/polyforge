@@ -12,13 +12,9 @@
 // defect exits 1.
 
 import { go, type GoType } from '@polyforge/pf-core/contract';
-import {
-  BuiltinSchedulesDir, ContractErrorType, contractErrorText, ContractVersion, isScheduleDir, LaneSet, loadRehearsal, scheduleDirs, SourceBuiltin,
-  SourceWorkspace, WorkspaceSchedulesDir, type ContractError, type SetLane,
-} from '@polyforge/pf-core/workflow';
+import { ContractErrorType, contractErrorText, ContractVersion, LaneSet, loadRehearsal, SourceWorkspace, type ContractError, type SetLane } from '@polyforge/pf-core/workflow';
 import { readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
-import { scheduleReport, type ScheduleReport } from './schedules.ts';
+import { basename } from 'node:path';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import { emitJSON, goAbs, isDir, laneSetRoot, loadLaneDir, onlyFlags, S, stringFlag, strs, Wrapped, type JudgedLane } from './common.ts';
 import { errorText } from '@polyforge/pf-core/errors';
@@ -44,8 +40,6 @@ export interface ValidateReport {
   /** every Cell mapping the judged directory when several do (null otherwise) */
   cells: string[] | null;
   lanes: LaneReport[];
-  /** the schedules judged: the named schedule directories, or the built-in and the workspace's own */
-  schedules: ScheduleReport[];
   /** the rehearsal declarations judged: the named rehearsal.json files */
   rehearsals: LaneReport[];
 }
@@ -59,7 +53,6 @@ export const ValidateReportT: GoType<ValidateReport> = go.struct<ValidateReport>
   go.field('ok', go.bool), go.field('contract', go.int), go.field('workspace', S, 'omitempty'),
   go.field('lane_set', S, 'omitempty'), go.field('user_lanes', S, 'omitempty'), go.field('cells', strs, 'omitempty'),
   go.field('lanes', go.slice(LaneReportT)),
-  go.field('schedules', go.slice(LaneReportT), 'omitempty'),
   go.field('rehearsals', go.slice(LaneReportT), 'omitempty'),
 ]);
 
@@ -92,13 +85,12 @@ export type WorkflowsValidateInput =
  */
 export async function workflowsValidate(input: WorkflowsValidateInput): Promise<ValidateReport> {
   const rep: ValidateReport = {
-    ok: false, contract: ContractVersion, workspace: '', lane_set: '', user_lanes: '', cells: null, lanes: [], schedules: [], rehearsals: [],
+    ok: false, contract: ContractVersion, workspace: '', lane_set: '', user_lanes: '', cells: null, lanes: [], rehearsals: [],
   };
   if ('dirs' in input) {
     for (const d of input.dirs) {
       const abs = input.cwd === undefined ? d : goAbs(input.cwd, d);
       if (basename(abs) === 'rehearsal.json') rep.rehearsals.push(rehearsalReport(abs));
-      else if (isScheduleDir(abs)) rep.schedules.push(scheduleReport(abs, '', false));
       else rep.lanes.push(reportLane(await input.loadLaneDir(d)));
     }
   } else {
@@ -116,10 +108,8 @@ export async function workflowsValidate(input: WorkflowsValidateInput): Promise<
     }
     if (lanes.length === 0) throw new Error(`the lane set ${root} holds no lane`);
     rep.lanes = lanes.map(reportLane);
-    for (const d of scheduleDirs(join(root, BuiltinSchedulesDir))) rep.schedules.push(scheduleReport(d, SourceBuiltin, true));
-    if (workspace !== '') for (const d of scheduleDirs(join(workspace, '.polyforge', WorkspaceSchedulesDir))) rep.schedules.push(scheduleReport(d, SourceWorkspace, false));
   }
-  rep.ok = rep.lanes.every((l) => l.ok) && rep.schedules.every((s) => s.ok) && rep.rehearsals.every((r) => r.ok);
+  rep.ok = rep.lanes.every((l) => l.ok) && rep.rehearsals.every((r) => r.ok);
   return rep;
 }
 
@@ -137,15 +127,6 @@ function printValidate(cli: CliContext, rep: ValidateReport): void {
     }
     b += `fail  ${l.name}  ${where} (${l.errors.length} contract error(s))\n`;
     for (const e of l.errors) b += `      ${contractErrorText(e)}\n`;
-  }
-  for (const s of rep.schedules) {
-    const where = s.dir + (s.source === SourceWorkspace ? ' (workspace schedule)' : s.source === SourceBuiltin ? ' (built-in schedule)' : ' (schedule)');
-    if (s.ok) {
-      b += `ok    ${s.name}  ${where}\n`;
-      continue;
-    }
-    b += `fail  ${s.name}  ${where} (${s.errors.length} contract error(s))\n`;
-    for (const e of s.errors) b += `      ${contractErrorText(e)}\n`;
   }
   for (const r of rep.rehearsals) {
     if (r.ok) {
@@ -167,7 +148,6 @@ export async function runWorkflowsValidate(cli: CliContext, fs: FlagSet, args: s
   if (cli.json) emitJSON(cli, ValidateReportT, rep);
   else printValidate(cli, rep);
   if (!rep.lanes.every((l) => l.ok)) throw new Error('workflows validate: lanes with contract errors — see the report above');
-  if (!rep.schedules.every((s) => s.ok)) throw new Error('workflows validate: schedules with contract errors — see the report above');
   if (!rep.ok) throw new Error('workflows validate: rehearsal declarations with contract errors — see the report above');
 }
 

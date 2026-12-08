@@ -14,8 +14,7 @@
 //	  .repo/<repo>/     clones for humans and interactive agents
 //	  capsules/<wi>/    work item workspaces (daemon-managed)
 //	  .polyforge/       polyforge-generated files only (no documents) —
-//	                    and workflows/<lane>/, the workspace's user lanes,
-//	                    and schedules/<name>/, its own schedules
+//	                    and workflows/<lane>/, the workspace's user lanes
 //	  scratch/          disposable output in fixed categories (polyforge#121):
 //	                    raw/ (raw data, 3 days), tasks/ (background
 //	                    tasks, 14 days), sessions/ (sessions, 14 days);
@@ -98,10 +97,9 @@ const rootAllowed: ReadonlySet<string> = new Set([
 
 /**
  * generatedAllowed are the entries tolerated under .polyforge/: the user
- * lanes (workflows/), the workspace's schedules (schedules/) and legacy v1
- * artifacts nothing generates any more.
+ * lanes (workflows/) and legacy v1 artifacts nothing generates any more.
  */
-const generatedAllowed: ReadonlySet<string> = new Set(['workflows', 'schedules', 'repo-map', 'watchers']);
+const generatedAllowed: ReadonlySet<string> = new Set(['workflows', 'repo-map', 'watchers']);
 
 /** Stray is one entry outside the convention and where it should go (Go's Stray{Path, Dest}). */
 export interface Stray {
