@@ -35,7 +35,7 @@ for (const [id, detail] of [['seed-claude', true], ['seed-pi', false]] as const)
   });
 }
 
-test('on a phone a thinking summary streams open above its reply, folds once the text comes and stays in the history', async ({ page, request }) => {
+test('on a phone a thinking summary streams folded above its reply, opens on a press and stays in the history', async ({ page, request }) => {
   await thinkingTurn(page, request, 'seed-pi');
 });
 
