@@ -42,7 +42,10 @@ below.
    capsule root, without a Bash timeout (it takes the full tool window; `--mark-green`
    writes the green tag itself when every repo passes):
    `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/gate.py" --isolation container --keep-going --capsule . --pins artifacts/integrate/land.json --mark-green --summary "integration batch $PF_WI_ID" --json --out artifacts/integrate/gate.json`
-   (`--help` is the script's full reference). A repo that declares parallel groups in its
+   (`--help` is the script's full reference). With the step's `e2e_env` parameter set, the
+   same line, once every repo passed and before any tag, has the station deploy the pins to
+   that shared environment and run its e2e (`details.e2e`): a red e2e is the gate's exit 1,
+   a skip or a held environment its exit 2 — you never deploy or run it yourself. A repo that declares parallel groups in its
    `.polyforge/verify-scope.conf` runs them side by side, each group in plan order in its
    own container: the progress lines of two groups interleave, so read a command's start
    and its PASS/FAIL by its `[i/n]` prefix, never by adjacency; the result and the summary
@@ -60,7 +63,8 @@ below.
        left out), `flaky` (passed its isolated re-runs and its parallel control),
        `pre_existing` (red at the batch's start too), `attributed` (`item` the landing it
        is blamed on, `commit` that landing's commit, `why`, `log`, `excerpt`) or
-       `unattributed`. With `details.new_red` false every red left is a known red: go to 4.
+       `unattributed` (a red e2e is one such unit, `command` `e2e`: never the batch's to
+       repair in place). With `details.new_red` false every red left is a known red: go to 4.
        Otherwise **the batch repairs in place when it can**: every unit that is neither
        `known_red` nor `flaky` is `attributed`, and the fix of every one touches only
        tests or documentation — a stale expectation, a test the landed change outgrew; you

@@ -120,7 +120,18 @@ later step's command needs travels in files, never in a body: `batch.json`, `lan
   option is blocked by name, not silently audited and not silently
   switched to the lane's engine; any other parameter value is a named
   error before any container starts (exit 2, the fixed mark
-  `pf-audit-param-invalid`). Nothing gated → result
+  `pf-audit-param-invalid`). The full-gate step's `e2e_env` parameter
+  (`PF_PARAM_E2E_ENV`, default empty: none) names a shared environment the
+  project's repositories declare: once every gated repo passed, and before
+  any green tag, the gate has the station deploy the pins there and run its
+  e2e (`pf step env deploy`: the station holds the environment's values and
+  credentials and its AIHub lease, one batch at a time, and tears it down
+  after); the gate records the outcome in `details.e2e`. A red e2e is a red
+  gate (no tag): its triage names one unit (`e2e`, `env:<env>`) —
+  unattributed, so it goes to the one fix ticket for the reds no landing is
+  blamed for, or a known red when one carries it. A skip (this host lacks
+  the environment's values), a held environment or a failed call is not
+  judged (exit 2). The batch's record carries `e2e`. Nothing gated → result
   `empty`. Green → `green`. Red → `gate.py --triage` (known reds left out, the flaky
   standard, the baseline at the batch's start, attribution to the batch's landings,
   bisection); the agent judges whether the batch repairs in place — every new red unit
