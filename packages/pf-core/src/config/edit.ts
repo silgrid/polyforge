@@ -26,7 +26,7 @@ import { decodeGoString, encodeGoString, fsPath, goQuote, trimSpace, containsAny
 import { isNotExist, readFileError } from '../gostd/oserr.ts';
 import { parseSectionHeader, parseTableHeader, stripTOMLComment, arrayClosed, isBareName, StepTiersSection } from './toml.ts';
 import { normalizeCandidateList } from './tables.ts';
-import { parseConfigKey, type ConfigKey } from './keys.ts';
+import { parseConfigKey, RetiredModelSourceReason, type ConfigKey } from './keys.ts';
 import { DefaultKey, defaultMemoryPolicy, type PolicyEntry } from './memorypolicy.ts';
 import { mappingWriteConflict, parseConfigText, projectTakenError, validateConfigForDaemon, type Config } from './load.ts';
 import type { Plan } from './mapping.ts';
@@ -285,10 +285,6 @@ export class ConfigLines {
     return this.findTableHeader((kind) => kind === 'step_tiers');
   }
 
-  setModel(name: string, value: string): void {
-    this.setTableKey(this.findModelHeader(), '[model]', name, value);
-  }
-
   unsetModel(name: string): void {
     this.unsetTableKey(this.findModelHeader(), name);
   }
@@ -437,7 +433,7 @@ export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: s
       return { value: '', items: r0.items ?? [] };
     }
     case 'model':
-      return { value: goQuote(val), items: [] };
+      throw new Error(`config set ${k.raw}: ${RetiredModelSourceReason} — \`pf config unset ${k.raw}\` removes the old row`);
     case 'daemon':
       switch (k.name) {
         case 'transient_error_patterns':
@@ -505,7 +501,6 @@ export function planConfigEdit(e: ConfigEdit): { key: ConfigKey; apply: (text: s
       switch (k.kind) {
         case 'workspace': c.setWorkspace(k.name, items); break;
         case 'daemon': c.setDaemon(k.name, value); break;
-        case 'model': c.setModel(k.name.slice('model.'.length), value); break;
         case 'step_tiers': c.setStepTiers(k.name, value); break;
         case 'policy': c.setPolicyList(ws, k.name, k.list, items); break;
         default: c.setFlat(k.name, value);
@@ -519,9 +514,8 @@ export function planConfigEdit(e: ConfigEdit): { key: ConfigKey; apply: (text: s
 // Texts pf writes whole.
 
 /** `pf cell add`'s new Cell file (verbs_cell.go). */
-export function renderCellFile(o: { server: string; apiKey: string; modelSource?: string; workspace?: string; projects?: string }): string {
+export function renderCellFile(o: { server: string; apiKey: string; workspace?: string; projects?: string }): string {
   let b = `server = ${goQuote(o.server)}\napi_key = ${goQuote(trimSpace(o.apiKey))}\n`;
-  if (o.modelSource !== undefined && o.modelSource !== '') b += `\n[model]\nsource = ${goQuote(o.modelSource)}\n`;
   if (o.workspace !== undefined && o.workspace !== '') {
     const quoted = (o.projects ?? '').split(',').map(trimSpace).filter((p) => p !== '').map(goQuote);
     b += `\n[workspace.${goQuote(o.workspace)}]\nprojects = [${quoted.join(', ')}]\n`;
