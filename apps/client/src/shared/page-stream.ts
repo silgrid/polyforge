@@ -18,8 +18,10 @@ export type ChannelListener = {
 const closedText = '事件流已关闭。可刷新历史并重新连接会话。';
 /** Room for a phone's radio waking cold and a TLS handshake; a stream not open by then is opened again. */
 export const openTimeoutMs = 10_000;
-/** Three of the host's heartbeats (every 2 s, workstation/service/event-stream.ts heartbeatMs) without a frame: dropped. */
-export const idleTimeoutMs = 6_000;
+/** The host's heartbeat: equal to workstation/service/event-stream.ts heartbeatMs (connection-timing.test.ts). */
+export const hostHeartbeatMs = 2_000;
+/** Three of the host's heartbeats without a frame: dropped. */
+export const idleTimeoutMs = 3 * hostHeartbeatMs;
 /**
  * A page that stalled (a starved process, a busy or frozen tab) runs its due timers before the frames that came
  * meanwhile are read: a watchdog that fires waits this much more, and any frame read by then keeps the stream.

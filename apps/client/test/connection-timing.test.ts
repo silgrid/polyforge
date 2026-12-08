@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { heartbeatMs } from '../../workstation/service/event-stream.ts';
-import { idleTimeoutMs, openTimeoutMs, wakeStaleMs } from '../src/shared/page-stream.ts';
+import { hostHeartbeatMs, idleTimeoutMs, openTimeoutMs, wakeStaleMs } from '../src/shared/page-stream.ts';
 import { probeMs, probeTimeoutMs } from '../src/shared/request-links.ts';
 import { requestShowAfterMs, restoredMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
 
 test('the host beats every 2 s and the page counts a stream silent for three beats (6 s) as dropped', () => {
   assert.equal(heartbeatMs, 2_000);
+  assert.equal(hostHeartbeatMs, heartbeatMs, 'the page counts the beats the host sends');
   assert.equal(idleTimeoutMs, 6_000);
   assert.equal(idleTimeoutMs, 3 * heartbeatMs);
 });
