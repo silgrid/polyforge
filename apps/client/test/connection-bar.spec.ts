@@ -1,7 +1,7 @@
 // carries: apps/client/src/renderer/ConnectionBar.tsx, apps/client/src/renderer/connection-bar.css, apps/client/src/renderer/connection-bar-state.ts, apps/client/src/shared/connection-status.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/main.tsx
-// The page's one connection bar (polyforge#286 CONN-BAR, owner 2026-12-04): a drop that recovers within 2 s shows
-// nothing, a longer one shows 「网络断开，正在重连…」 with 「立即重试」 at the top of the page and nowhere else, and
-// 「已重新连接」 for a moment once the host answers again. The session area no longer speaks of the network.
+// The page's one connection bar: a drop that recovers within 2 s shows nothing, a longer one shows 「网络断开，正在重连…」
+// with 「立即重试」 at the top of the page and nowhere else, and 「已重新连接」 for a moment once the host answers again.
+// The session area no longer speaks of the network.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
