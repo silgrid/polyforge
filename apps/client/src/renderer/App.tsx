@@ -50,7 +50,7 @@ import { useClientState, withFileTabs, withFileTree } from './client-state.ts';
 import { filterSessions } from './session-filter.ts';
 import { usePullRefresh } from './pull-refresh.ts';
 import { topFolder, WorkspaceAdd } from './WorkspaceAdd.tsx';
-import { PortsPopover, PreviewDialog } from './PreviewDialog.tsx';
+import { PortsButton, PortsPopover, PreviewDialog } from './PreviewDialog.tsx';
 import { OpenWebTabContext, PreviewOriginContext } from './web-tab-context.ts';
 import { WorkRefs } from './SafeSessionMarkdown.tsx';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
@@ -1663,15 +1663,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
       </div>
       {connection && archivedCount > 0 && !archiveOpen && <button type="button" className="shell-button shell-archive-toggle"
         onClick={() => setShowArchived(true)}><Icon name="archive" />已归档 {archivedCount}</button>}
-      {/* A desktop's foot is icons only, so it stays one line at the narrowest rail and in the folded strip. */}
-      <div className="shell-rail-footer" data-icons={!phone || undefined}>
-        {phone ? <button className="shell-button" onClick={() => openSettings()}><Icon name="settings" />设置</button>
-          : <button className="shell-button shell-icon-button" aria-label="设置" title="设置" onClick={() => openSettings()}><Icon name="settings" /></button>}
+      {/* The foot is icons only, together at its right end, so it stays one line at the narrowest rail and in the
+          folded strip. */}
+      <div className="shell-rail-footer">
+        <button type="button" className="shell-button shell-icon-button" aria-label="设置" title="设置" onClick={() => openSettings()}><Icon name="settings" /></button>
         {/* 端口 (PreviewDialog.tsx; 预览 among the page links before rc.1, polyforge#313): the dev servers listening
             inside the host, opened through its /preview/<port>/ — on a desktop a popover above, a row in a 网页 tab
             (PORTS polyforge#308); on a phone a dialog, a row in a page of its own. */}
-        {phone ? <button className="shell-button shell-preview-nav" aria-haspopup="dialog" disabled={!connection}
-          onClick={showPreview}><Icon name="preview" />端口</button>
+        {phone ? <PortsButton key={connection?.key ?? 'disconnected'} disabled={!connection} onClick={showPreview} icon={<Icon name="preview" />} />
           : <PortsPopover key={connection?.key ?? 'disconnected'} disabled={!connection} sessionTitle={sessionTitle}
             onOpen={webTabs ? port => openWebTab(port) : undefined} onOrigin={setPreviewOrigin} icon={<Icon name="preview" />} />}
         {!phone && <button type="button" className="shell-button shell-icon-button shell-rail-fold" aria-label={railFolded ? '展开侧栏' : '收起侧栏'}
