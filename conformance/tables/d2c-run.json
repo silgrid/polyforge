@@ -270,7 +270,7 @@
       "execution": "{\n  \"capsule_id\": \"cap_wi_d2c\",\n  \"work_item_id\": \"wi_d2c\",\n  \"current_step\": \"s\",\n  \"workflow_status\": \"completed\",\n  \"steps\": {\n    \"s\": {\n      \"status\": \"done\",\n      \"step_started_at\": \"2026-09-20T08:00:00Z\",\n      \"round\": 1,\n      \"budget_consumed\": {\n        \"wall_ms\": 1000\n      },\n      \"attempts\": [\n        {\n          \"cause\": \"infra_failure\",\n          \"attempt_seq\": 1,\n          \"started_at\": \"2026-09-20T08:00:00Z\",\n          \"interrupted_at\": \"2026-09-20T08:00:00Z\",\n          \"detail\": \"driver: step  spawn 0 exited without a result (code 1): provider returned HTTP 429\",\n          \"failure_cause\": \"rate_limited\"\n        },\n        {\n          \"cause\": \"accepted\",\n          \"attempt_seq\": 2,\n          \"started_at\": \"2026-09-20T08:00:00Z\",\n          \"archived_at\": \"2026-09-20T08:00:00Z\"\n        }\n      ],\n      \"supervision\": {}\n    }\n  },\n  \"rewind_stats\": {\n    \"count\": 0,\n    \"rewinds\": null\n  },\n  \"budget_consumed\": {\n    \"wall_ms\": 1000\n  },\n  \"updated_at\": \"2026-09-20T08:00:00Z\",\n  \"version\": 6\n}"
     },
     {
-      "name": "model error with no chain blocks",
+      "name": "model error with no chain waits then retries",
       "steps": [
         {
           "id": "s"
@@ -281,19 +281,26 @@
           "kind": "exit",
           "exit_code": 1,
           "turn_error": true
+        },
+        {
+          "kind": "done"
         }
       ],
       "dispatched": [
-        "s@1(resume=false)"
+        "s@1(resume=false)",
+        "s@2(resume=false)"
       ],
       "run_error": "",
       "events": [
         "exec_init",
         "step_started",
         "step_failed",
-        "blocked"
+        "model_wait",
+        "step_started",
+        "step_done",
+        "terminal"
       ],
-      "execution": "{\n  \"capsule_id\": \"cap_wi_d2c\",\n  \"work_item_id\": \"wi_d2c\",\n  \"current_step\": \"s\",\n  \"workflow_status\": \"blocked\",\n  \"steps\": {\n    \"s\": {\n      \"status\": \"in_progress\",\n      \"step_started_at\": \"2026-09-20T08:00:00Z\",\n      \"round\": 1,\n      \"budget_consumed\": {\n        \"wall_ms\": 0\n      },\n      \"attempts\": [\n        {\n          \"cause\": \"infra_failure\",\n          \"attempt_seq\": 1,\n          \"started_at\": \"2026-09-20T08:00:00Z\",\n          \"interrupted_at\": \"2026-09-20T08:00:00Z\",\n          \"detail\": \"driver: step  spawn 0 exited without a result (code 1)\",\n          \"failure_cause\": \"exit_model_class\"\n        }\n      ],\n      \"supervision\": {\n        \"failure_count\": 1\n      }\n    }\n  },\n  \"rewind_stats\": {\n    \"count\": 0,\n    \"rewinds\": null\n  },\n  \"budget_consumed\": {\n    \"wall_ms\": 0\n  },\n  \"updated_at\": \"2026-09-20T08:00:00Z\",\n  \"version\": 3,\n  \"blocked_reason\": \"no usable model: step s: a model-class death (exit_model_class) on \\\"\\\" and the step has no candidate list to switch along: driver: step  spawn 0 exited without a result (code 1) — edit .polyforge.yaml (steps.s.models) to add or change a model, then `pf resume` (or `pf cancel`)\"\n}"
+      "execution": "{\n  \"capsule_id\": \"cap_wi_d2c\",\n  \"work_item_id\": \"wi_d2c\",\n  \"current_step\": \"s\",\n  \"workflow_status\": \"completed\",\n  \"steps\": {\n    \"s\": {\n      \"status\": \"done\",\n      \"step_started_at\": \"2026-09-20T08:00:00Z\",\n      \"round\": 1,\n      \"budget_consumed\": {\n        \"wall_ms\": 0\n      },\n      \"attempts\": [\n        {\n          \"cause\": \"infra_failure\",\n          \"attempt_seq\": 1,\n          \"started_at\": \"2026-09-20T08:00:00Z\",\n          \"interrupted_at\": \"2026-09-20T08:00:00Z\",\n          \"detail\": \"driver: step  spawn 0 exited without a result (code 1)\",\n          \"failure_cause\": \"exit_model_class\"\n        },\n        {\n          \"cause\": \"accepted\",\n          \"attempt_seq\": 2,\n          \"started_at\": \"2026-09-20T08:00:00Z\",\n          \"archived_at\": \"2026-09-20T08:00:00Z\"\n        }\n      ],\n      \"supervision\": {\n        \"failure_count\": 1,\n        \"model_waits\": 1,\n        \"model_wait_until\": \"2026-09-20T08:05:00Z\"\n      }\n    }\n  },\n  \"rewind_stats\": {\n    \"count\": 0,\n    \"rewinds\": null\n  },\n  \"budget_consumed\": {\n    \"wall_ms\": 0\n  },\n  \"updated_at\": \"2026-09-20T08:00:00Z\",\n  \"version\": 6\n}"
     }
   ]
 }

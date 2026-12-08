@@ -38,6 +38,11 @@ import {
   limits,
   now,
   retryOwed,
+  modelWaitOwedOf,
+  ModelWaitEvent,
+  modelWaitBody,
+  auditOnly,
+  effectiveCandidates,
   StatusBlocked,
   stepBases,
   stepOf,
@@ -759,10 +764,19 @@ export async function waitRetry(d: DriverCore, signal: AbortSignal, stepID: stri
  * before this run's first dispatch. Rejects when the signal ends the wait.
  */
 export async function awaitOwedRetry(d: DriverCore, signal: AbortSignal): Promise<void> {
-  const [waitMs, cause] = retryOwed(d.exec, now(d));
+  const at = now(d);
+  const [waitMs, cause] = retryOwed(d.exec, at);
   const stepID = d.exec.current_step ?? '';
   if (waitMs <= 0) return;
-  await emit(d, 'retry_wait', { step: stepID, cause, wait_ms: Math.trunc(waitMs), resumed: true });
+  if (modelWaitOwedOf(d.exec, at) > 0) {
+    const st = stepOf(d.exec, stepID)!;
+    const a = (st.attempts ?? []).filter((x) => !auditOnly(x)).at(-1);
+    const sup = st.supervision ?? {};
+    await emit(d, ModelWaitEvent, modelWaitBody(stepID, cause, a?.detail ?? '', a?.candidate ?? '', effectiveCandidates(d, stepID)?.[0] ?? '',
+      Number(sup.model_waits ?? 0), sup.model_wait_until ?? '', waitMs, true));
+  } else {
+    await emit(d, 'retry_wait', { step: stepID, cause, wait_ms: Math.trunc(waitMs), resumed: true });
+  }
   await waitRetry(d, signal, stepID, cause, waitMs);
   if (signal.aborted) throw new WrappedError(`driver: step ${stepID} retry backoff (${cause}) interrupted: `, signal.reason);
 }

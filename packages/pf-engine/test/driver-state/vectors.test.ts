@@ -6,6 +6,10 @@
 // dev.30 D2a rewrote two scenarios' outputs for the Go behaviours fixed as bugs: "epic" (an epic_resume that moves
 // the position now emits owner_rewind and epic_resume) and "intents" (the refused intent write of op 6 no longer
 // leaves its 700 ms wall for the next write to persist).
+//
+// The outputs of "step-failed", "candidate-switch" and "slow-model" from the first model-class death with no candidate
+// left are this port's own: such a step waits (model_wait) where the Go driver blocked, so the ops written for the
+// block that follow (an owner's resume of a running step is refused) record what this state machine does.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
