@@ -565,7 +565,7 @@ func measureClaim(dir string, s claimShape, k, body, n int, opt claimOptions) (*
 	for i := 0; i < n; i++ {
 		t := targets[i%len(targets)]
 		t0 := time.Now()
-		err := sessions.ClaimGate(t.id, fmt.Sprintf("measure-session-%d", i))
+		err := sessions.ClaimGate(t.id, fmt.Sprintf("measure-session-%d", i), "")
 		lat = append(lat, time.Since(t0))
 		got := outcomeOf(err)
 		if i < len(targets) {
