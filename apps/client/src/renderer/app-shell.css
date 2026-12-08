@@ -478,16 +478,18 @@
 @media (max-width: 350px) {
   .shell-station-menu summary .shell-icon:first-child { display: none; }
 }
-/* A phone: the host is its icon (its name in the menu and the button's name) and its state's dot, never
-   squeezed by the tools beside it. */
-.app-shell[data-phone] .shell-station-menu { flex: none; }
-.app-shell[data-phone] .shell-station-menu summary :is(span:not(.shell-station-dot), .shell-icon:last-child) { display: none; }
-.app-shell[data-phone] .shell-station-menu summary { justify-content: center; min-width: 40px; }
-.app-shell[data-phone] .shell-station-menu summary .shell-icon:first-child { display: block; width: 18px; height: 18px; }
+/* A phone: the host's icon, its state's dot, its short name and the chevron; the name gives way first (cut with an
+   ellipsis), then at the narrowest width the icon, never the tools beside it. */
+.app-shell[data-phone] .shell-station-menu { flex: 0 1 auto; min-width: 0; max-width: none; }
+.app-shell[data-phone] .shell-station-menu summary { justify-content: start; min-width: 40px; gap: 4px; padding-inline: 6px 4px; }
+.app-shell[data-phone] .shell-station-menu summary .shell-icon:first-child { display: block; flex: none; width: 18px; height: 18px; }
+.app-shell[data-phone] .shell-station-menu summary span:not(.shell-station-dot) { order: 2; flex: 0 1 auto; max-width: none; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
+.app-shell[data-phone] .shell-station-menu summary svg:last-of-type { order: 3; flex: none; }
+.app-shell[data-phone] .shell-mobile-nav { flex: none; }
 .shell-station-dot { display: none; }
-.app-shell[data-phone] .shell-station-menu summary { position: relative; }
-.app-shell[data-phone] .shell-station-dot { position: absolute; inset-block-start: 7px; inset-inline-end: 7px; display: block; width: 7px; height: 7px;
+.app-shell[data-phone] .shell-station-dot { order: 1; display: block; flex: none; width: 7px; height: 7px;
   border-radius: 50%; background: var(--green); }
+@media (max-width: 370px) { .app-shell[data-phone] .shell-station-menu summary .shell-icon:first-child { display: none; } }
 .app-shell[data-phone] .shell-station-dot[data-state='down'] { background: var(--amber); }
 .app-shell[data-phone] .shell-station-dot[data-state='off'] { background: var(--red); }
 

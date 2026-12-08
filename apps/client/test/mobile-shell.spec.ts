@@ -312,26 +312,30 @@ test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyf
   expect(await toasts()).toEqual([]);
 });
 
-// The top bar in the app (dev.30 M-NAV, design M-DESIGN): 工单, 团队消息, 文件 and the terminal, each a finger wide, all
-// inside the window at 360 px too (the theme is 设置 › 外观's on a phone, polyforge#318); files and the terminal open over
-// the whole width, and back closes them.
-test('the Android shell\'s top bar holds four 36 px tools; files and the terminal open full width and back closes them',
+// The top bar in the app (dev.30 M-NAV, design M-DESIGN): 工单, 团队消息, 文件, the terminal and the theme menu, each 36 px
+// wide and touching, all inside the window at 360 px too; files and the terminal open over the whole width, and back
+// closes them.
+test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; files and the terminal open full width and back closes them',
   async ({ page }, info) => {
     await routeFiles(page);
     await signIn(page);
     await navButton(page).click();
     await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
     const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
-    await expect(tools).toHaveCount(4);
+    await expect(tools).toHaveCount(5);
     expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-      .toEqual(['工单', '团队消息', '文件', '终端']);
+      .toEqual(['工单', '团队消息', '文件', '终端', '主题：跟随系统']);
     const width = page.viewportSize()!.width;
+    const boxes = [];
     for (const button of await tools.all()) {
       await expect(button).toBeVisible();
       const box = (await button.boundingBox())!;
       expect(box.width, String(button)).toBe(36);
       expect(box.x + box.width, String(button)).toBeLessThanOrEqual(width);
+      boxes.push(box);
     }
+    // Touching, never overlapping: one target ends where the next begins.
+    for (let at = 1; at < boxes.length; at++) expect(Math.abs(boxes[at].x - (boxes[at - 1].x + boxes[at - 1].width)), `${at}`).toBeLessThanOrEqual(0.5);
     await fitsWidth(page);
 
     await tool(page, '文件').click();
@@ -389,7 +393,7 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     await expect(summary).toBeVisible();
     // At the top bar's left, beside the drawer button; the four tools still fit.
     expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '工单').boundingBox())!.x);
-    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(4);
+    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
     await fitsWidth(page);
 
     await summary.click();
@@ -460,12 +464,16 @@ test('a host switch that throws says 切换主机失败 with its reason, and the
 });
 
 // Before the menu first opens the button has only the page's own address: a tailnet name is its first label, as the
-// session's place line does (session-place.ts), the full address in its title; opened, the app's name for the host. A
-// phone's button shows its icon and state's dot only (polyforge#318): the name is the button's, for a screen reader.
-test('at a tailnet address the top bar\'s host button is named by the first label until the app\'s list names the host',
+// session's place line does (session-place.ts), the full address in its title; opened, the app's name for the host, cut
+// to its first label too when it is a tailnet name, as is every row's name and address in the list. The button shows its
+// icon, its state's dot, the name and the chevron; the name gives way with an ellipsis, then below 370 px the icon, never
+// the tools.
+test('at a tailnet address the top bar\'s host button shows the short name, from the page\'s address and then the app\'s list, never a tailnet suffix',
   async ({ page }) => {
     await page.addInitScript(() => {
-      const hosts = [{ id: 'h1', name: '开发机', origin: location.origin, current: true, status: 'online' }];
+      const hosts = [{ id: 'h1', name: 'polyforge-gcp-dev.tail0000.ts.net', origin: location.origin, current: true, status: 'online' },
+        { id: 'h2', name: 'gmi-build-server-long-name.tail0000.ts.net', origin: 'https://gmi-build-server-long-name.tail0000.ts.net:8443',
+          current: false, status: 'online' }];
       Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
         platform: 'android', version: '0.3.0-test',
         onBack() { return () => {}; },
@@ -481,20 +489,53 @@ test('at a tailnet address the top bar\'s host button is named by the first labe
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
     const summary = page.getByRole('banner').locator('.shell-station-menu summary');
     await expect(summary).toHaveAccessibleName(`切换主机，当前为 ${tailnet.short}`);
-    await expect(summary.getByText(tailnet.short, { exact: true })).toBeHidden();
+    await expect(summary.getByText(tailnet.short, { exact: true })).toBeVisible();
     await expect(summary.locator('.shell-station-dot')).toBeVisible();
     await expect(summary).toHaveAttribute('title', tailnet.origin);
     // Nothing runs past the width: the button, and the top bar's four tools whole.
     await expect(summary).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(4);
+    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
     for (const button of await page.getByRole('group', { name: '工作区工具' }).getByRole('button').all()) {
       await expect(button).toBeInViewport({ ratio: 1 });
     }
     await fitsWidth(page);
+    const name = summary.getByText('polyforge-gcp-dev', { exact: true });
+    const width = page.viewportSize()!.width;
+    await expect(summary.locator('svg').first()).toBeVisible({ visible: width > 370 });
     await summary.click();
-    await expect(summary).toHaveAccessibleName('切换主机，当前为 开发机');
+    await expect(summary).toHaveAccessibleName('切换主机，当前为 polyforge-gcp-dev');
     await expect(summary).toHaveAttribute('title', tailnet.origin);
+    const list = page.getByRole('banner').getByRole('group', { name: '主机' });
+    await expect(list.getByRole('button', { name: /gmi-build-server-long-name/ })).toContainText('https://gmi-build-server-long-name:8443');
+    await expect(page.getByText(/\.ts\.net/)).toHaveCount(0);
+    await summary.click();
+    await expect(list).toBeHidden();
+    // The name is shown whole when it fits, else cut with an ellipsis; the tools stay whole.
+    await expect(name).toBeVisible();
+    const cut = await name.evaluate(node => node.scrollWidth > node.clientWidth);
+    expect(await name.evaluate(node => getComputedStyle(node).textOverflow)).toBe('ellipsis');
+    if (width >= 412) expect(cut).toBe(false);
+    for (const button of await page.getByRole('group', { name: '工作区工具' }).getByRole('button').all()) {
+      await expect(button).toBeInViewport({ ratio: 1 });
+    }
+    await fitsWidth(page);
   });
+
+// The desktop's theme menu in the phone's top bar: it opens below its button, a tap picks a choice, applied and saved at
+// once with 设置 › 外观's.
+test('the top bar\'s theme menu opens on a phone, a tap switches the theme and the choice is saved', async ({ page }) => {
+  await signIn(page);
+  const button = page.getByRole('banner').getByRole('button', { name: '主题：跟随系统', exact: true });
+  await button.tap();
+  const menu = page.getByRole('menu', { name: '主题' });
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  for (const choice of await menu.getByRole('menuitemradio').all()) expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await menu.getByRole('menuitemradio', { name: '深色' }).tap();
+  await expect(menu).toBeHidden();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByRole('banner').getByRole('button', { name: '主题：深色', exact: true })).toBeVisible();
+  await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.theme).toBe('dark');
+});
 
 test('back closes the overlays top first: dialog, menu, drawer, panel, then history', async ({ page }) => {
   await signIn(page);

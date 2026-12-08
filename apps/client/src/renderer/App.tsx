@@ -1732,8 +1732,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             {which === 'jobs' && pendingNotes ? <span className="shell-tool-attention" title={`${pendingNotes} 条待确认`} aria-hidden="true" /> : null}
           </button>)}
         {/* The theme menu (ThemeMenu.tsx): the four choices of 设置 › 界面 › 外观, picked and saved at once. */}
-        {/* A phone picks its theme in 设置 › 外观. */}
-        {!phone && <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />}
+        <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />
       </div>
     </header>
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
