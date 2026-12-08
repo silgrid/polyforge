@@ -80,6 +80,7 @@ import './app-shell.css';
 // builds a copy of apps/client alone); inlined by Vite as a data: URL (index.html's img-src allows it).
 import brandMark from './pwa/favicon.svg';
 import { sendQueue } from './send-queue.ts';
+import { FeedbackProvider } from './feedback/FeedbackDialog.tsx';
 
 // When the page last asked the Mac app to sign it in again by itself; a login that fails at once stops the loop.
 const autoSignInKey = 'polyforge.signInAgain';
@@ -1554,7 +1555,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
     disabled={!canCreate} onClick={() => newSession(layout.selected, root)}><Icon name="plus" /></button>;
   const generalRowsView = <div className="shell-directory-rows shell-general-rows">{renderSessionRows(generalRows)}
     {connection && !term && !generalRows.length && <p className="shell-list-note shell-group-empty">暂无对话</p>}</div>;
-  return <div className="app-shell" data-compact={compact || undefined} data-phone={phone || undefined}
+  // 反馈: every entry below (session, work item, 设置, an error's or a failed step's card) opens one dialog, through the host.
+  return <FeedbackProvider enabled={Boolean(connection)}
+    // The Mac app's own version, else the host's page, which is the Bundle's.
+    clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
+  <div className="app-shell" data-compact={compact || undefined} data-phone={phone || undefined}
     data-foot={onConversationPage || panelOpen ? 'surface' : undefined}
     data-rail-folded={railFolded || undefined} data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <aside id="session-navigation" className={`shell-rail ${mobileNav ? 'is-open' : ''}`} aria-label="会话导航">
@@ -2064,5 +2069,5 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </>}
       </>} />}
     <HostMemoryNotice />
-  </div>;
+  </div></FeedbackProvider>;
 }
