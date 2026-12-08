@@ -1,7 +1,7 @@
 {
-  "commit": "3160bdb0e80576dd5d6ce478971fbdf96d2e04a2",
-  "describe": "v0.3.0-rc.2-37-g3160bdb0e",
-  "pf_under_test": "this tree's TS pf (merge of polyforge/rc3 e68f02627 into lane/rc3/NOASK, packages/pf-cli/scripts/build.mjs)",
+  "commit": "93c1b4d392c5ed3a5d08457db1fa7b0e5367fae0",
+  "describe": "v0.3.0-rc.2-180-g93c1b4d39",
+  "pf_under_test": "this tree's TS pf (lane/rc3/ENVSLANES, packages/pf-cli/scripts/build.mjs)",
   "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
-  "recorded_at": "2026-12-08T07:52:56.093Z"
+  "recorded_at": "2026-12-08T08:59:58.066Z"
 }
